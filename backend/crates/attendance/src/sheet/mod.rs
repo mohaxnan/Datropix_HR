@@ -77,7 +77,10 @@ pub use differences::{
     DIFFERENCE_MOVE, DifferenceFilter, decide_difference, difference, differences, move_difference,
 };
 pub use export::{SheetExport, export_data, record_export};
-pub use list::{confirmed_at, confirmed_days, last_confirmed_of, sheets, versions_confirmed_at};
+pub use list::{
+    confirmed_at, confirmed_days, first_days, last_confirmed_of, months_confirmed, sheets,
+    versions_confirmed_at,
+};
 pub use me::my_month;
 pub use month_end::{
     MONTH_END_JOB, MonthEndHandler, Ran, entities as month_end_entities, run as run_month_end,
@@ -99,7 +102,7 @@ pub use review::{
 pub use shapes::*;
 pub(crate) use switches::policy_at;
 pub use switches::{SheetSwitches, SwitchesOf};
-pub use unpaid::{PaidPerson, PaidWithout, paid_without_of};
+pub use unpaid::{PaidPerson, PaidWithout, paid_without_of, run_locked};
 pub use waiting::{
     SheetForPay, SheetReminder, SheetsWaitFor, confirmed_from, days_of, for_pay, may_confirm,
     remind, waits_for,

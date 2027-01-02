@@ -9,7 +9,7 @@
 //! - **A sheet confirmed after the run was sent** changes nothing in it. What it says about them becomes differences against "paid in full"
 //!   ([`attendance::sheet`], `unpaid`), which HR settles with a later month. Until then the run and the month keep naming the open sheet.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 
 use attendance::sheet::{PaidPerson, PaidWithout, SheetKey, SheetOf};
 use chrono::{DateTime, NaiveDate, Utc};
@@ -23,7 +23,7 @@ use crate::attendance_month::{ATTENDANCE_NOT_CONFIRMED, sheet_of_run};
 use crate::payslips::{Payslip, payslips_of};
 use crate::runs::PayrollRun;
 use crate::time_locks::{HOLD_RUNS_OF_SHEET, busy, is_lock_not_available};
-use crate::{conflict, field_error, invalid, query_failed};
+use crate::{Payroll, conflict, field_error, invalid, query_failed};
 
 /// The query field with the mark.
 const FIELD: &str = "accept_unconfirmed";
@@ -92,8 +92,8 @@ pub(crate) async fn of_run(
 }
 
 /// Whom a run that is sent pays without attendance, for the approver: those of open sheets (`open`), and those of a sheet that was confirmed
-/// after an earlier sending of the same run, whose days are differences all the same (q1106-3). People, sheets, and the overtime the open
-/// sheets show until now.
+/// after an earlier sending of the same run, whose days are differences all the same (q1106-3). People, sheets, and the overtime that is
+/// not paid: what the open sheets show until now and what the others accepted.
 pub(crate) async fn told_to_approver(
     tx: &mut TenantTx,
     payslips: &[Payslip],
@@ -110,12 +110,13 @@ pub(crate) async fn told_to_approver(
     let versions: BTreeSet<Uuid> = used.iter().map(|(version, _)| *version).collect();
     let versions: Vec<Uuid> = versions.into_iter().collect();
     let beside = attendance::sheet::paid_without_of(tx, &versions).await?;
-    let later: Vec<_> = used.iter().filter(|one| beside.contains(one)).collect();
+    let later: Vec<_> = used.iter().filter(|one| beside.contains_key(one)).collect();
     let later_sheets: BTreeSet<Uuid> = later.iter().map(|(version, _)| *version).collect();
     let mut people: BTreeSet<Uuid> = later.iter().map(|(_, employee)| *employee).collect();
     people.extend(open.into_iter().flat_map(|open| &open.people));
     let sheets = later_sheets.len() + open.map_or(0, |open| open.sheets);
-    let overtime = open.map_or(0, |open| open.overtime_minutes);
+    let accepted: i64 = later.iter().filter_map(|one| beside.get(one)).sum();
+    let overtime = accepted + open.map_or(0, |open| open.overtime_minutes);
     Ok((!people.is_empty()).then_some((people.len(), sheets, overtime)))
 }
 
@@ -323,4 +324,126 @@ pub(crate) async fn paid_without(
         nothing_taken: !sent || (!rows.is_empty() && people.len() == rows.len()),
         people,
     })
+}
+
+/// `run` was locked just now: what a sheet that took force since it was sent says is measured against the leave the run really counted.
+pub(crate) async fn locked(
+    module: &Payroll,
+    tx: &mut TenantTx,
+    run: &PayrollRun,
+) -> Result<(), AppError> {
+    let people: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT employee_id FROM payroll_payslips WHERE tenant_id = $1 AND run_id = $2",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(run.id)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read whom a locked run paid"))?;
+    let calendar = module.attendance.calendar.as_ref();
+    let month = run.period_start.as_naive();
+    attendance::sheet::run_locked(calendar, tx, month, &people).await
+}
+
+/// A month of somebody that was paid without a sheet of his.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PaidWithoutSheet {
+    /// The first day of the month of the run.
+    pub month: NaiveDate,
+    pub run_id: Uuid,
+    pub sheet: SheetOf,
+    /// The days the run counted of him, up to the last day that was asked for. Who changed his legal entity inside the month stands on two
+    /// sheets, and both have all of them here.
+    pub from: NaiveDate,
+    pub to: NaiveDate,
+    /// When the sheet in force was confirmed; None = it is open or its approval chain has not decided.
+    pub confirmed_at: Option<DateTime<Utc>>,
+}
+
+/// The sheets `employee` was paid without by a run that was sent, of the days up to `last_day`, the oldest month first: those that are not
+/// confirmed, and those confirmed since while a difference of his on them is not settled by a locked run. For his final settlement: he may
+/// never be in a run again. It reads only. No permission check: the caller checks its own.
+pub async fn paid_without_sheet(
+    tx: &mut TenantTx,
+    employee: Uuid,
+    last_day: NaiveDate,
+) -> Result<Vec<PaidWithoutSheet>, AppError> {
+    type Row = (
+        NaiveDate,
+        Uuid,
+        Uuid,
+        Option<Uuid>,
+        NaiveDate,
+        NaiveDate,
+        Option<Uuid>,
+        Option<DateTime<Utc>>,
+    );
+    let rows: Vec<Row> = sqlx::query_as(
+        "SELECT r.period_start, r.id, used.entity, used.pay_group, \
+                COALESCE((p.facts->'attendance'->'window'->>'from')::date, r.window_from, r.period_start), \
+                LEAST(COALESCE((p.facts->'attendance'->'window'->>'to')::date, r.window_to, r.period_end), $3), v.id, v.confirmed_at \
+         FROM payroll_runs r JOIN payroll_payslips p ON p.tenant_id = r.tenant_id AND p.run_id = r.id \
+         CROSS JOIN LATERAL (SELECT (sheet->>'legal_entity_id')::uuid AS entity, (sheet->>'pay_group_id')::uuid AS pay_group, \
+                                    (sheet->>'version_id')::uuid AS version \
+                             FROM jsonb_array_elements(p.facts->'attendance'->'sheets') AS named(sheet)) AS used \
+         LEFT JOIN time_sheets s ON s.tenant_id = r.tenant_id AND s.legal_entity_id = used.entity AND s.month = r.period_start \
+           AND s.pay_group_id IS NOT DISTINCT FROM used.pay_group \
+         LEFT JOIN time_sheet_versions v ON v.tenant_id = s.tenant_id AND v.id = s.current_version_id AND NOT s.review_pending \
+         WHERE r.tenant_id = $1 AND p.employee_id = $2 AND NOT r.is_trial AND r.status IN ('REVIEWED', 'APPROVED', 'LOCKED') \
+           AND ((used.version IS NULL AND r.attendance_accepted_at IS NOT NULL) \
+                OR EXISTS (SELECT 1 FROM time_sheet_unpaid_people u WHERE u.tenant_id = r.tenant_id AND u.version_id = used.version \
+                             AND u.employee_id = p.employee_id)) \
+         ORDER BY r.period_start, r.created_at, used.entity, used.pay_group NULLS FIRST",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(employee)
+    .bind(last_day)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read which sheets somebody was paid without"))?;
+    if rows.is_empty() {
+        return Ok(Vec::new());
+    }
+    let settled = settled_by_locked(tx, employee).await?;
+    let waits: HashSet<Uuid> = attendance::sheet::open_days(tx, None)
+        .await?
+        .into_iter()
+        .filter(|day| day.employee == employee && !settled.contains(&day.id))
+        .map(|day| day.version)
+        .collect();
+    Ok(rows
+        .into_iter()
+        .filter(|(_, _, _, _, from, to, version, _)| {
+            from <= to && version.is_none_or(|version| waits.contains(&version))
+        })
+        .map(
+            |(month, run_id, entity, group, from, to, _, confirmed_at)| PaidWithoutSheet {
+                month,
+                run_id,
+                sheet: SheetOf { entity, group },
+                from,
+                to,
+                confirmed_at,
+            },
+        )
+        .collect())
+}
+
+/// The differences of `employee` that a locked run paid or took.
+async fn settled_by_locked(tx: &mut TenantTx, employee: Uuid) -> Result<HashSet<Uuid>, AppError> {
+    let held = crate::attendance_difference::holders(tx, &[employee]).await?;
+    let runs: Vec<Uuid> = held.values().copied().collect();
+    let locked: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM payroll_runs WHERE tenant_id = $1 AND id = ANY($2) AND status = 'LOCKED'",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(&runs)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read which runs of differences are locked"))?;
+    Ok(held
+        .into_iter()
+        .filter(|(_, run)| locked.contains(run))
+        .map(|(difference, _)| difference)
+        .collect())
 }

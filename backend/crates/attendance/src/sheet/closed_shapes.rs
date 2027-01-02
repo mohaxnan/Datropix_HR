@@ -55,6 +55,7 @@ pub struct SheetConfirmInput {
     pub without_effect: bool,
     /// Leave the whole sheet out of pay although people punched (T-0288): pay takes nothing from attendance for anybody on it, and a day
     /// corrected later opens no difference. Needs `reason`. Opening the sheet again undoes it.
+    /// 403 `left_out` OWN_RECORD (and `without_effect`) for whoever stands on the sheet himself, except the account owner.
     #[serde(default)]
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub left_out: bool,

@@ -219,6 +219,37 @@ pub async fn confirmed_days(
     .map_err(query_failed("read the days of a confirmed sheet"))
 }
 
+/// The first day of each person in the numbers of the version `id`.
+pub async fn first_days(tx: &mut TenantTx, id: Uuid) -> Result<HashMap<Uuid, NaiveDate>, AppError> {
+    let rows: Vec<(Uuid, NaiveDate)> = sqlx::query_as(
+        "SELECT employee_id, min(work_date) FROM time_sheet_days WHERE tenant_id = $1 AND version_id = $2 GROUP BY employee_id",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(id)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read the first days on a confirmed sheet"))?;
+    Ok(rows.into_iter().collect())
+}
+
+/// The months before `month` whose sheet of the pay group `group` is confirmed, the oldest first.
+pub async fn months_confirmed(
+    tx: &mut TenantTx,
+    group: Uuid,
+    month: NaiveDate,
+) -> Result<Vec<NaiveDate>, AppError> {
+    sqlx::query_scalar(
+        "SELECT month FROM time_sheets WHERE tenant_id = $1 AND pay_group_id = $2 AND month < $3 \
+           AND current_version_id IS NOT NULL ORDER BY month",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(group)
+    .bind(month)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read the confirmed months of a pay group"))
+}
+
 /// The month and the last day of the latest confirmed sheet of the pay group `group` before `month` (q1096-4).
 pub async fn last_confirmed_of(
     tx: &mut TenantTx,

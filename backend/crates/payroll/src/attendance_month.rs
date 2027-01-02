@@ -1392,17 +1392,10 @@ pub(crate) async fn gate(
         if let Some(version) = in_force.get(&own).filter(|_| own.of.group.is_some()) {
             let (first, last) = attendance::sheet::confirmed_days(tx, *version).await?;
             let (from, to) = run.attendance_window.days();
-            // Nor one that begins before every day this run counts of anybody: it was confirmed while an earlier month was not expected, and
-            // its first days would be taken by a payslip that does not say so (q1103-1).
-            if first > from || last != to || first < counted_from(tx, run).await? {
-                let mut error = conflict(
-                    "The attendance sheet of this pay group was confirmed with other days than this run counts. Open it again and confirm it, calculate the run again, then send it. When an earlier month whose sheet is confirmed was not paid, pay that month first.",
-                    "run",
-                    ATTENDANCE_CHANGED,
-                );
-                let days = format!("days:{from}/{to}");
-                error.details.push(field_error(days, ATTENDANCE_CHANGED));
-                return Err(error);
+            // Nor one with a day of somebody this run pays before the first one it counts of him: it was confirmed while an earlier month
+            // was not expected, and the day would be taken by a payslip that does not say so (q1103-1, q1103-3).
+            if first > from || last != to || begins_early(tx, run, *version).await? {
+                return Err(other_days(tx, run, (from, to)).await?);
             }
         }
     }
@@ -1413,17 +1406,60 @@ pub(crate) async fn gate(
     }
 }
 
-/// The first day the last calculation of `run` counts of anybody.
-async fn counted_from(tx: &mut TenantTx, run: &PayrollRun) -> Result<NaiveDate, AppError> {
-    sqlx::query_scalar(
-        "SELECT LEAST(counted_from, window_from, CASE WHEN window_from IS NULL THEN period_start END) \
-         FROM payroll_runs WHERE tenant_id = $1 AND id = $2",
+/// Somebody `run` pays has a day on the sheet `version` before the days his payslip counts.
+async fn begins_early(
+    tx: &mut TenantTx,
+    run: &PayrollRun,
+    version: Uuid,
+) -> Result<bool, AppError> {
+    let on_sheet = attendance::sheet::first_days(tx, version).await?;
+    let counted: Vec<(Uuid, NaiveDate)> = sqlx::query_as(
+        "SELECT p.employee_id, COALESCE((p.facts->'attendance'->'window'->>'from')::date, r.window_from, r.period_start) \
+         FROM payroll_payslips p JOIN payroll_runs r ON r.tenant_id = p.tenant_id AND r.id = p.run_id \
+         WHERE p.tenant_id = $1 AND p.run_id = $2",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(run.id)
-    .fetch_one(&mut **tx)
+    .fetch_all(&mut **tx)
     .await
-    .map_err(query_failed("read the first day a run counts"))
+    .map_err(query_failed("read the first day a run counts of each person"))?;
+    Ok(counted
+        .iter()
+        .any(|(employee, from)| on_sheet.get(employee).is_some_and(|first| first < from)))
+}
+
+/// 409 `run` [`ATTENDANCE_CHANGED`] for a sheet with other days than `run`, with `days:<from>/<to>` of the run. When an earlier month of the
+/// pay group has a confirmed sheet and no run, `unpaid_month:<YYYY-MM>` names the first one: paying it is the way that loses no day
+/// (q1103-4).
+async fn other_days(
+    tx: &mut TenantTx,
+    run: &PayrollRun,
+    (from, to): Span,
+) -> Result<AppError, AppError> {
+    let month = run.period_start.as_naive();
+    let confirmed = attendance::sheet::months_confirmed(tx, run.pay_group_id, month).await?;
+    let paid: Vec<NaiveDate> = sqlx::query_scalar(
+        "SELECT period_start FROM payroll_runs WHERE tenant_id = $1 AND pay_group_id = $2 AND NOT is_trial",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(run.pay_group_id)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read the months of a pay group that have a run"))?;
+    let unpaid = confirmed.iter().find(|month| !paid.contains(month));
+    let message = if unpaid.is_some() {
+        "The attendance sheet of an earlier month of this pay group is confirmed, and that month has no payroll run. Delete this run, pay or skip the earlier month, then open this month again. Only when this run cannot be deleted any more: open the attendance sheet of this month again and confirm it, then calculate the run again."
+    } else {
+        "The attendance sheet of this pay group was confirmed with other days than this run counts. Open it again and confirm it, calculate the run again, then send it."
+    };
+    let mut error = conflict(message, "run", ATTENDANCE_CHANGED);
+    let days = format!("days:{from}/{to}");
+    error.details.push(field_error(days, ATTENDANCE_CHANGED));
+    if let Some(month) = unpaid {
+        let field = format!("unpaid_month:{}", month.format("%Y-%m"));
+        error.details.push(field_error(field, ATTENDANCE_CHANGED));
+    }
+    Ok(error)
 }
 
 /// Before an approved run is locked: the sheets it was calculated from are still the confirmed ones, else

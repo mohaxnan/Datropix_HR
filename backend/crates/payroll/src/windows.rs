@@ -534,10 +534,11 @@ async fn between(
         return Ok(Vec::new());
     }
     // `latest`: the last run that really counted him, or is still open and will. `passed`: one of his group that was sent without him,
-    // because he was recorded after it (q1103-2): it counted none of his days.
-    type Row = (Uuid, Option<NaiveDate>, Option<bool>, bool);
+    // because he was recorded after it (q1103-2): it counted none of his days. The first one says where they begin, not a hire date years before
+    // the company ran its salaries here (q1103-5).
+    type Row = (Uuid, Option<NaiveDate>, Option<bool>, Option<NaiveDate>);
     let rows: Vec<Row> = sqlx::query_as(concat!(
-        "SELECT e.id, latest.last_day, latest.by_days, passed.by_days FROM employees e LEFT JOIN LATERAL ( \
+        "SELECT e.id, latest.last_day, latest.by_days, passed.first_day FROM employees e LEFT JOIN LATERAL ( \
            SELECT COALESCE(r.window_to, r.period_end) AS last_day, r.window_to IS NOT NULL AS by_days FROM payroll_runs r \
            WHERE r.tenant_id = e.tenant_id AND r.period_start < $3 AND NOT r.is_trial AND r.status <> 'SKIPPED' AND ( \
              EXISTS (SELECT 1 FROM payroll_payslips p WHERE p.tenant_id = r.tenant_id AND p.run_id = r.id AND p.employee_id = e.id) \
@@ -546,13 +547,13 @@ async fn between(
              OR (r.status IN ('DRAFT', 'CALCULATED') AND e.legal_entity_id = r.legal_entity_id AND",
         crate::pay_groups::run_pays!("r", "e.id"),
         ")) ORDER BY r.period_start DESC, last_day DESC LIMIT 1) latest ON true \
-         CROSS JOIN LATERAL (SELECT EXISTS (SELECT 1 FROM payroll_runs r \
+         CROSS JOIN LATERAL (SELECT min(r.window_from) AS first_day FROM payroll_runs r \
            WHERE r.tenant_id = e.tenant_id AND r.period_start < $3 AND NOT r.is_trial AND r.window_to IS NOT NULL \
              AND r.window_to >= e.hire_date AND r.status IN ('REVIEWED', 'APPROVED', 'LOCKED') \
              AND NOT EXISTS (SELECT 1 FROM payroll_payslips p WHERE p.tenant_id = r.tenant_id AND p.run_id = r.id AND p.employee_id = e.id) \
              AND e.legal_entity_id = r.legal_entity_id AND",
         crate::pay_groups::run_pays!("r", "e.id"),
-        ") AS by_days) passed WHERE e.tenant_id = $1 AND e.id = ANY($2)"
+        ") passed WHERE e.tenant_id = $1 AND e.id = ANY($2)"
     ))
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(&asked)
@@ -560,18 +561,20 @@ async fn between(
     .fetch_all(&mut **tx)
     .await
     .map_err(query_failed("read the last days that were counted"))?;
-    let latest: HashMap<Uuid, (Option<NaiveDate>, bool)> = rows
+    // The first day after those, and whether a cut-off day is at work.
+    let latest: HashMap<Uuid, (NaiveDate, bool)> = rows
         .into_iter()
-        .filter(|(_, last, _, passed)| last.is_some() || *passed)
-        .map(|(employee, last, by_days, passed)| {
-            (employee, (last, by_days.unwrap_or(false) || passed))
+        .filter_map(|(employee, last, by_days, passed)| {
+            let begins = last.map(next_day).or(passed)?;
+            let by_days = by_days.unwrap_or(false) || passed.is_some();
+            Some((employee, (begins, by_days)))
         })
         .collect();
     Ok(employees
         .iter()
         .filter_map(|one| {
-            let (last, by_days) = latest.get(&one.id).copied()?;
-            let first = last.map_or(one.hire_date, |last| one.hire_date.max(next_day(last)));
+            let (begins, by_days) = latest.get(&one.id).copied()?;
+            let first = one.hire_date.max(begins);
             let end = windows.of(one.id).0.pred_opt()?;
             let end = one.end_date.map_or(end, |left| left.min(end));
             let at_work = by_days || windows.differs(one.id);

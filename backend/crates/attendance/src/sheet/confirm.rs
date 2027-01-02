@@ -23,12 +23,12 @@ use super::read::{counts_of, lines_of};
 use super::reconcile::{self, Judged};
 use super::review;
 use super::unpaid;
-use super::write::{lock_scope, record};
+use super::write::{lock_scope, own_record, record};
 use super::{
     Person, Records, Scope, SheetChange, SheetConfirmInput, SheetDifferenceCause, SheetEvent,
     SheetEventKind, SheetHistory, SheetOf, SheetReopenInput, SheetStatus, SwitchesOf, Version,
-    covers_all, last_day, month_end, month_of, month_text, names_of, open_for_write, people_of,
-    records_of, refusal,
+    covers_all, is_owner, last_day, month_end, month_of, month_text, names_of, open_for_write,
+    people_of, records_of, refusal,
 };
 use crate::compute::DayStatus;
 use crate::{Attendance, SHEET_CONFIRM, SHEET_MANAGE, invalid, query_failed};
@@ -161,6 +161,17 @@ pub async fn confirm(
     let people = people_of(&mut tx, caller, &scope, None).await?;
     if !covers_all(&grants, caller, &people) {
         return Err(out_of_reach());
+    }
+    // Both take his own absences out of pay too: somebody else does it. With its numbers he can confirm the sheet.
+    if without_effect
+        && people.iter().any(|person| person.own)
+        && !is_owner(&mut tx, caller).await?
+    {
+        return Err(own_record(if input.left_out {
+            "left_out"
+        } else {
+            "without_effect"
+        }));
     }
     let records = records_of(module, &mut tx, &scope, &people).await?;
     let punched = records.days.values().flatten().any(SheetDay::has_punch);

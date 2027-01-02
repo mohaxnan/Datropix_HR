@@ -184,12 +184,15 @@ pub async fn list(
         .flat_map(|(_, facts)| versions_of(facts))
         .collect();
     let confirmed = attendance::sheet::versions_confirmed_at(&mut tx, &versions).await?;
+    // Paid without the sheet: the leave his run counted is the one of its lock (q1106-12).
+    let without = attendance::sheet::paid_without_of(&mut tx, &versions).await?;
 
     let mut paid = Vec::with_capacity(read.len());
     let mut spans = Vec::with_capacity(read.len());
     for ((run_id, employee_id, from, to, closed_at, lines, wage, _), facts) in read {
         let confirmed_at = versions_of(&facts)
             .iter()
+            .filter(|version| !without.contains_key(&(**version, employee_id)))
             .filter_map(|version| confirmed.get(version).copied())
             .max();
         let lines: Vec<PayLine> =
