@@ -5,7 +5,7 @@ import { useApiClient } from '@/lib/api';
 import { useApiLoad } from '@/lib/apiResult';
 import { shiftMonth } from '@/modules/leave/leaveModel';
 import { useMonthLabel } from '@/modules/time/timeUi';
-import { PAYROLL_MAX_PAGE } from '../payrollApi';
+import { PAYROLL_MAX_PAGE, payrollApi } from '../payrollApi';
 import type { PayrollRun } from '../payrollTypes';
 import { SideDrawer } from '../run/SideDrawer';
 import { usePayrollTranslation } from '../usePayrollTranslation';
@@ -14,10 +14,10 @@ import { payGroupsApi } from './payGroupsApi';
 import { type PayGroup, otherGroups } from './payGroupsModel';
 
 /**
- * Somebody this run leaves out is paid by another group from the month after it on (T-0280 S5). The run itself keeps its
- * people; the server says from which month he can be moved.
+ * Somebody this run leaves out is paid by another group from the month after the latest run of its group on (T-0280 S5), as on
+ * the page of the group. The runs keep their people; the server says from which month he can be moved.
  */
-export function MovePerson({ run, person, groups, onClose, onMoved }: { run: PayrollRun; person: { id: string; code: string; name: string }; groups: readonly PayGroup[]; onClose: () => void; onMoved: (message: string) => void }) {
+export function MovePerson({ run, person, groups, onClose, onMoved }: { run: PayrollRun; person: { id: string; code: string; name: string }; groups: readonly PayGroup[]; onClose: () => void; /** `complete` false: he was not moved, or it is not known. */ onMoved: (message: string, complete: boolean) => void }) {
   const { t } = usePayrollTranslation();
   const client = useApiClient();
   const monthLabel = useMonthLabel();
@@ -33,9 +33,16 @@ export function MovePerson({ run, person, groups, onClose, onMoved }: { run: Pay
     [opener],
   );
   const from = groups.find(({ id }) => id === run.pay_group_id);
-  const after = shiftMonth(run.month, 1);
-  const { state, reload } = useApiLoad(() => payGroupsApi.members(client, run.pay_group_id ?? '', { month: after, who: 'MEMBERS', q: person.code, limit: PAYROLL_MAX_PAGE }), [client, run.pay_group_id, after, person.code]);
-  const member = state.status === 'ready' ? state.data.items.find(({ employee }) => employee.id === person.id) : undefined;
+  const group = run.pay_group_id ?? '';
+  const { state, reload } = useApiLoad(async () => {
+    // Newest month first: the first page has the latest run.
+    const runs = await payrollApi.listRuns(client, { pay_group_id: group });
+    if (!runs.data) return { ...runs, data: undefined };
+    const after = shiftMonth(runs.data.items.reduce((latest, { month }) => (month > latest ? month : latest), run.month), 1);
+    const members = await payGroupsApi.members(client, group, { month: after, who: 'MEMBERS', q: person.code, limit: PAYROLL_MAX_PAGE });
+    return { ...members, data: members.data && { after, member: members.data.items.find(({ employee }) => employee.id === person.id) } };
+  }, [client, group, run.month, person.code, person.id]);
+  const { after = run.month, member } = state.status === 'ready' ? state.data : {};
   if (from && member) return <LeaveDialog people={[member]} listed={after} targets={otherGroups(groups, from)} from={from} groups={groups} after={after} onClose={onClose} onPlaced={onMoved} />;
   return (
     <SideDrawer title={t('exclusions.moveOf', { name: person.name })} back onClose={onClose}>

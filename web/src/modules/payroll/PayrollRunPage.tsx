@@ -3,6 +3,7 @@ import { type RefObject, Suspense, lazy, useEffect, useRef, useState } from 'rea
 import { navigate, useLocationSearch } from '@/app/router';
 import { ApiFailureState, EmptyState, LoadingState } from '@/components/states';
 import { Button } from '@/components/ui/button';
+import { InlineMessage } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import { type ApiFailure, callApi, useApiLoad } from '@/lib/apiResult';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
@@ -128,6 +129,12 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
   const [salary, setSalary] = useState<{ person: { id: string; name: string }; held: boolean } | null>(null);
   /** Somebody left out who is to be paid by another group. */
   const [moving, setMoving] = useState<{ id: string; code: string; name: string } | null>(null);
+  /** A move that was not done, or is not known: it stands over the list until the next one or until the list closes. */
+  const [unmoved, setUnmoved] = useState<string | null>(null);
+  const unmovedRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (unmoved) unmovedRef.current?.focus();
+  }, [unmoved]);
   const [editingSalary, setEditingSalary] = useState<DrawerPerson | null>(null);
   /** Whose salary was changed here, and after which calculation: the server says only that the run is out of date. */
   const [newSalaries, setNewSalaries] = useState<{ after: string | null; ids: ReadonlySet<string> }>({ after: null, ids: new Set() });
@@ -523,8 +530,11 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
         </Suspense>
       ) : null}
       {panel?.kind === 'leftOut' ? (
-        <SideDrawer title={t('runPage.leftOut')} description={leftOutCount === 0 ? undefined : t('exclusions.lead')} onClose={() => setPanel(null)}>
-          <RunExclusions run={run} exclusions={exclusions} outdated={outdated} onPayAgain={month.onSalary && ((person) => month.onSalary?.(person, true))} onMove={mayMove ? setMoving : null} />
+        <SideDrawer title={t('runPage.leftOut')} description={leftOutCount === 0 ? undefined : t('exclusions.lead')} onClose={() => { setPanel(null); setUnmoved(null); }}>
+          <div ref={unmovedRef} role="status" aria-live="polite" tabIndex={-1} className="outline-none empty:hidden">
+            {unmoved ? <InlineMessage tone="warning" className="whitespace-pre-line">{unmoved}</InlineMessage> : null}
+          </div>
+          <RunExclusions run={run} exclusions={exclusions} outdated={outdated} onPayAgain={month.onSalary && ((person) => month.onSalary?.(person, true))} onMove={mayMove ? (person) => { setUnmoved(null); setMoving(person); } : null} />
         </SideDrawer>
       ) : null}
       {moving ? (
@@ -534,10 +544,11 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
             person={moving}
             groups={payGroups.groups}
             onClose={() => setMoving(null)}
-            onMoved={(message) => {
+            onMoved={(message, complete) => {
               setMoving(null);
               // The drawer under it says nothing of a later month.
-              saidNow(message);
+              if (complete) saidNow(message);
+              else setUnmoved(message);
             }}
           />
         </Suspense>

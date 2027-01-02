@@ -3682,7 +3682,9 @@
     "addTitle": "Add: {{item}}",
     "add": "Add to the run",
     "editTitle": "Edit: {{item}}",
-    "none": "Nothing of this item in the pay of this month."
+    "none": "Nothing of this item in the pay of this month.",
+    "notKnown": "Not known",
+    "withheld": "The server did not send the items of this pay, so the amount of this item is not known here."
   },
   "trail": {
     "title": "Who added and changed it",
@@ -3773,7 +3775,8 @@
     "title": "Payslip",
     "preview": "Preview",
     "mayChange": "This preview is for information only and may differ from the final payslip: the run is not approved yet.",
-    "page": "Full payslip with the calculation"
+    "page": "Full payslip with the calculation",
+    "withheld": "The server did not send the items of this payslip, so only the totals stand here."
   },
   "notes": {
     "title": "Notes",
