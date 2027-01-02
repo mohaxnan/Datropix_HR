@@ -71,7 +71,7 @@ fn step(row: &PayrollMonthGroup, code: PayrollMonthStepCode) -> &PayrollMonthSte
     row.steps.iter().find(|step| step.step == code).unwrap()
 }
 
-async fn sql(w: &World, statement: &str, id: Uuid) {
+async fn sql(w: &World, statement: &'static str, id: Uuid) {
     let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
     sqlx::query(statement)
         .bind(id)
