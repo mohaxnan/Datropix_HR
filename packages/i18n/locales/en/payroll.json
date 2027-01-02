@@ -3456,7 +3456,7 @@
       "noHalves": "No split or move is unfinished now.",
       "returned": "The run came back from approval",
       "unpaidMonth": "The {{month}} attendance sheet is confirmed but that month has no run. Pay or skip it first: delete this run, create or skip the {{month}} run, then create the run of this month again.",
-      "unpaidMonthSent": "The {{month}} attendance sheet is confirmed but that month has no run. This run cannot be deleted, so open the attendance sheet of this month again, confirm it, then calculate the run again.",
+      "unpaidMonthSent": "The {{month}} attendance sheet is confirmed but that month has no run, and this run cannot be deleted. Open the {{month}} sheet again and confirm it, then calculate the run again. If it still cannot be sent, open the sheet of this month too and confirm it.",
       "toGroupRuns": "Runs of the group"
     },
     "notes": {
