@@ -262,6 +262,75 @@ describe('a formula', () => {
     expect(db.versions.size).toBe(0);
   });
 
+  const FOOD = { code: 'FOOD', name_ar: 'بدل طعام', name_en: 'Food allowance', held: true };
+  const HOUSING = { code: 'HOUSING', name_ar: 'بدل السكن', name_en: 'Housing allowance', held: true };
+  const plain = (text: string | null | undefined) => (text ?? '').replace(/[\u2066-\u2069]/g, '');
+  const withStored = (text: string, given: Partial<SettlementSettingsDb>, extra: () => RequestHandler[] = () => [], locale: 'ar' | 'en' = 'ar') => {
+    const versions = new Map();
+    addFormulaVersion(createSettlementSettingsDb({ groups: () => GROUPS, versions, ...given }), A, { formula: 'LEAVE_BALANCE', effective_from: '2026-01-01', parts: partsOf(text) });
+    return open('eos', { versions, seq: 1, ...given }, { extra, locale });
+  };
+
+  it('offers the allowances in use, asks what each is in the example, and saves it with them (ML-1206)', async () => {
+    const { db, user } = open('eos', { allowances: [HOUSING, FOOD], off: ['FOOD'] });
+    const leave = await card(LEAVE);
+    expect(leave.queryByText('مبالغ البدلات في المثال')).toBeNull();
+    await user.click(leave.getByLabelText(/^المعادلة/));
+    await user.keyboard('{End}+');
+    await user.click(leave.getByRole('button', { name: /متغير/ }));
+    expect(screen.queryByText('بدل طعام')).toBeNull();
+    await user.click(await screen.findByRole('option', { name: /بدل السكن/ }));
+    const amount = await leave.findByLabelText(/بدل السكن \(ر\.س في الشهر\)/, {}, { timeout: 4000 });
+    await waitFor(() => expect(plain(leave.getByText(/مثال: أجر شهري/).textContent)).toMatch(/بدل السكن 0\.00 ر\.س.*5,000\.00/), { timeout: 4000 });
+    expect(leave.getByText(/بمبلغه الشهري في آخر يوم عمل كما هو في أجر المخالصة/)).toBeInTheDocument();
+    await user.type(amount, '2500');
+    // (10,000 + 2,500) / 30 × 15
+    await waitFor(() => expect(plain(leave.getByText(/مثال: أجر شهري/).textContent)).toMatch(/بدل السكن 2,500\.00 ر\.س.*6,250\.00/), { timeout: 4000 });
+    // What cannot be read is said, and the example keeps and names the last amount.
+    await user.type(amount, 'x');
+    expect(leave.getByText('اكتب مبلغًا بالريال، مثل 1500 أو 1500.50.')).toBeInTheDocument();
+    expect(plain(leave.getByText(/مثال: أجر شهري/).textContent)).toContain('بدل السكن 2,500.00 ر.س');
+    await user.click(leave.getByRole('button', { name: 'حفظ' }));
+    await waitFor(() => expect(db.versions.get(A)).toMatchObject([{ stated: { parts: partsOf('( LEAVE_WAGE + #HOUSING ) / 30 * LEAVE_DAYS') } }]));
+  });
+
+  it('that gives too little for somebody without the allowance says so in the case', async () => {
+    withStored('( BASIC_SALARY + #HOUSING ) / 30 * LEAVE_DAYS', {});
+    const alert = await (await card(LEAVE)).findByRole('alert');
+    expect(plain(alert.textContent)).toMatch(/أقل من الحد النظامي.*الأساسي 2,500\.00\)، بدل السكن 0\.00 ر\.س/);
+  });
+
+  it('that takes an allowance off says in the case with how much of it', async () => {
+    withStored('( LEAVE_WAGE - #HOUSING ) / 30 * LEAVE_DAYS', {}, undefined, 'en');
+    const alert = await (await card('How the leave balance is calculated')).findByRole('alert');
+    expect(plain(alert.textContent)).toMatch(/Housing allowance SAR 7,500\.00/);
+  });
+
+  it('that names an allowance switched off since keeps its name with a mark; only a new version cannot have it', async () => {
+    const asked: string[] = [];
+    const { user } = withStored('LEAVE_WAGE / 30 * LEAVE_DAYS + #FOOD', { allowances: [HOUSING, FOOD], off: ['FOOD'] }, () => [http.post('*/v1/eos/settlement-formulas/preview', async ({ request }) => void asked.push(await request.clone().text()))]);
+    const leave = await card(LEAVE);
+    expect(await leave.findByText('بدل طعام (موقوف)')).toBeInTheDocument();
+    expect(leave.getByText(/بدل طعام \(موقوف\): تبقى المعادلة المحفوظة كما هي، ويُحسب البدل لمن ما زال له/)).toBeInTheDocument();
+    await user.click(leave.getByLabelText(/^المعادلة/));
+    await user.click(document.body);
+    expect(leave.getByLabelText(/^المعادلة/)).not.toHaveAttribute('aria-invalid');
+    expect(asked.filter((text) => text.includes('FOOD'))).toEqual([]);
+    await user.click(leave.getByLabelText(/^المعادلة/));
+    await user.keyboard('{End}+1{Enter}');
+    await user.click(document.body);
+    expect(await leave.findByText('هذا البند موقوف. فعّله أو احذفه من المعادلة.')).toBeInTheDocument();
+    expect(leave.queryByText(/تبقى المعادلة المحفوظة كما هي/)).toBeNull();
+    expect(leave.getByRole('button', { name: 'حفظ' })).toBeDisabled();
+  });
+
+  it('with a switched-off allowance whose name cannot be read says that it is one, and never the code', async () => {
+    withStored('LEAVE_WAGE / 30 * LEAVE_DAYS + #FOOD', { allowances: [HOUSING, FOOD], off: ['FOOD'] }, () => [http.get('*/v1/payroll/pay-items', () => HttpResponse.json({ error: { code: 'FORBIDDEN', message: 'x', request_id: 'r', details: [] } }, { status: 403 }))]);
+    const leave = await card(LEAVE);
+    expect(await leave.findByText('بدل موقوف')).toBeInTheDocument();
+    expect(leave.queryByText(/FOOD/)).toBeNull();
+  });
+
   it('below the rules of the company only warns', async () => {
     const { db, user } = open('eos', { rules: { leaveDays: 26, firstRate: '0.5' } });
     addFormulaVersion(db, B, { formula: 'LEAVE_BALANCE', effective_from: '2026-01-01', parts: partsOf('LEAVE_WAGE / 30 * LEAVE_DAYS') });

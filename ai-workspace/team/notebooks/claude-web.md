@@ -2540,3 +2540,8 @@
 - `useSavedPart().put` saves a value as it is chosen; with it `SaveLine` takes `atOnce`. Do not disable the control while it saves: it would lose the focus.
 - The mock gives every legal entity a main group, so "one group alone" needs its own answer for `GET /v1/payroll/pay-groups`.
 - A new worktree has no `packages/design-tokens/dist`: run `npm run tokens` in `web` before the dev server.
+
+## 2027-01-02 — T-0280: allowances in settlement formulas (branch `task/T-0280-pay-items-web2`)
+- `words.items` has only the allowances in use. The switched-off ones of saved versions come from `useOffAllowances`, already with the mark in the name: give them as `known.items`, and the field marks them as ITEM_OFF.
+- An unchanged saved formula with such a one is no mistake: no red, no preview request (the server refuses it).
+- In the mock `partsOf('#HOUSING')` is an allowance; `off` lists those switched off.

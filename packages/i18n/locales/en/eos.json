@@ -1554,7 +1554,8 @@
         "leave": "{{days}} days of leave left",
         "fixed": "a fixed-term contract with {{days}} days left",
         "open": "a contract without an end",
-        "and": ", "
+        "and": ", ",
+        "allowance": "{{name}} SAR {{amount}}"
       },
       "belowLaw": "This formula cannot be saved: it gives less than the legal minimum (Article {{article}} of the Labour Law).",
       "cannot": "This formula cannot be saved: there are cases in which it cannot be worked out.",
@@ -1603,7 +1604,18 @@
       "pickDay": "choose the first day",
       "editWhole": "Edit the whole formula",
       "shownFrom": "What is shown here counts from {{date}}.",
-      "laterFrom": "Another saved version counts from {{date}}."
+      "laterFrom": "Another saved version counts from {{date}}.",
+      "off": {
+        "name": "{{name}} (switched off)",
+        "noName": "Switched-off allowance",
+        "stays": "{{names}}: the saved formula stays as it is, and the allowance counts for whoever still has it. A new version cannot have an allowance that is switched off, and this formula has no worked example."
+      },
+      "amounts": {
+        "title": "The allowances in the example",
+        "about": "In a settlement an allowance counts with its amount of a month on the last working day, as it stands in the wage of the settlement; one with a formula counts with what that gives for a full month. It is 0 for somebody who does not have it. Every allowance is already a part of the monthly wage.",
+        "of": "{{name}} (SAR a month)",
+        "wrong": "Enter an amount in riyals, such as 1500 or 1500.50."
+      }
     },
     "pickGroup": "Choose the group",
     "groupGone": "The pay group in the link is not there. Choose a group to see its settings."
