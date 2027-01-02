@@ -431,7 +431,7 @@ async fn the_last_approval_waits_for_the_rule_and_everything_else_goes_on() {
     // A city the policy no longer has, and nobody's policy: each says what to do.
     let fourth = new(day(6, 2), day(6, 2)).await;
     let elsewhere = place(self::city(&w, "Another city").await, [0, 0, 0]);
-    pays(&w, &stored, &[him], &[elsewhere.clone()]).await;
+    pays(&w, &stored, &[him], &[elsewhere]).await;
     refused(
         answers(&w, &other, &fourth, Decision::Approve).await,
         ErrorCode::Conflict,

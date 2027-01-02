@@ -9,7 +9,7 @@ Branch `task/T-0270-s1-trip-request-server`, on `task/T-0280-joined-0162`. Migra
 - Rows of the permission matrix, isolation registry, db fixtures and restore drill; READMEs; tests `trips_db.rs` and one in `sheet_pay_db.rs`.
 
 ## Checked
-- clippy on libs and bins of the changed crates: clean, before the refusal text and the join of the base changed.
+- clippy `--all-targets` on the changed crates and the isolation suite: clean except one line of `trips_db.rs`, changed since and not linted again.
 - `trips_db`: 4 of 8 passed on the first run; the other four tests were changed and have not run again.
 - Not run: the new attendance test, matrix, isolation, db catalogue, restore drill, `npm run check`.
 
