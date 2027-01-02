@@ -85,28 +85,42 @@ pub async fn item(
     })
 }
 
-/// Which of `items` (kind, code) stand for the employee in a run that is not locked yet: whoever adds them to the settlement too
-/// would pay or take them twice. A skipped month and a trial run pay nobody.
+/// Does one of `items` (kind, code) also stand for the employee in a run that is not locked yet? Whoever adds it to the settlement
+/// too would pay or take it twice. It stands there as an entry of the run, or, an addition, as a monthly amount of his that the run
+/// of a month up to `last_day` pays. A skipped month and a trial run pay nobody.
 pub async fn in_open_runs(
     tx: &mut TenantTx,
     employee_id: Uuid,
+    last_day: NaiveDate,
     items: &[(EntryKind, &str)],
 ) -> Result<bool, AppError> {
     if items.is_empty() {
         return Ok(false);
     }
+    let Some(person) = people::directory::employee_facts(tx, employee_id).await? else {
+        return Ok(false);
+    };
     let kinds: Vec<&str> = items.iter().map(|(kind, _)| kind.db_value()).collect();
     let codes: Vec<&str> = items.iter().map(|(_, code)| *code).collect();
-    sqlx::query_scalar(
+    sqlx::query_scalar(concat!(
         "SELECT EXISTS (SELECT 1 FROM payroll_run_entries e \
              JOIN payroll_runs r ON r.tenant_id = e.tenant_id AND r.id = e.run_id \
              JOIN UNNEST($3::text[], $4::text[]) AS i (kind, code) ON i.kind = e.kind AND i.code = e.code \
-         WHERE e.tenant_id = $1 AND e.employee_id = $2 AND r.status NOT IN ('LOCKED', 'SKIPPED') AND NOT r.is_trial)",
-    )
+         WHERE e.tenant_id = $1 AND e.employee_id = $2 AND r.status NOT IN ('LOCKED', 'SKIPPED') AND NOT r.is_trial) \
+         OR EXISTS (SELECT 1 FROM payroll_pay_components c \
+             JOIN UNNEST($3::text[], $4::text[]) AS i (kind, code) ON i.kind = 'ADDITION' AND i.code = c.code \
+             JOIN payroll_runs r ON r.tenant_id = c.tenant_id AND r.legal_entity_id = $5 AND r.period_start <= $6 \
+               AND c.effective_from <= r.period_end AND (c.effective_to IS NULL OR c.effective_to >= r.period_start) \
+         WHERE c.tenant_id = $1 AND c.employee_id = $2 AND r.status NOT IN ('LOCKED', 'SKIPPED') AND NOT r.is_trial AND",
+        crate::pay_groups::run_pays!("r", "c.employee_id"),
+        ")"
+    ))
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(employee_id)
     .bind(kinds)
     .bind(codes)
+    .bind(person.legal_entity_id)
+    .bind(last_day)
     .fetch_one(&mut **tx)
     .await
     .map_err(query_failed("find the items of a settlement in open runs"))

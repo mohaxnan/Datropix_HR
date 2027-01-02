@@ -365,7 +365,9 @@ pub struct Settlement {
     /// the last working day is not the one it was calculated with: recalculate. Once sent only an amount entered in the contract or the
     /// allowances counts, not a formula changed since; its approval then sends it back to DRAFT), EDIT_OUTDATED (an amount set by
     /// hand was made for another calculated amount: blocks sending until an amount is saved again), ENTRY_IN_OPEN_RUN (the same
-    /// addition or deduction also stands for him in a payroll run that is not locked: he would get or lose it twice).
+    /// addition or deduction also stands for him in a payroll run that is not locked, as an entry or as a monthly amount of his: he
+    /// would get or lose it twice. Worked out anew when the settlement or its document is read, until it is confirmed; in the list as
+    /// of its calculation).
     pub warnings: Vec<String>,
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub approval_request_id: Option<Uuid>,
@@ -945,6 +947,32 @@ pub(crate) async fn wage_changed(tx: &mut TenantTx, s: &Settlement) -> Result<bo
     })
 }
 
+/// Says on a settlement that is read and not confirmed yet whether one of its entries stands in an open run NOW: runs are made and
+/// locked after it was calculated.
+async fn say_open_run(tx: &mut TenantTx, s: &mut Settlement) -> Result<(), AppError> {
+    let open = matches!(
+        s.status,
+        SettlementStatus::Draft | SettlementStatus::PendingApproval
+    );
+    if !open {
+        return Ok(());
+    }
+    let items: Vec<_> = s
+        .entries
+        .iter()
+        .map(|entry| (entry.kind, entry.code.as_str()))
+        .collect();
+    let last_day = s.last_working_day.as_naive();
+    let twice = payroll::for_settlement::in_open_runs(tx, s.employee_id, last_day, &items).await?;
+    s.warnings
+        .retain(|w| w != settlement_amounts::ENTRY_IN_OPEN_RUN);
+    if twice {
+        s.warnings
+            .push(settlement_amounts::ENTRY_IN_OPEN_RUN.to_owned());
+    }
+    Ok(())
+}
+
 /// Says [`WAGE_CHANGED`] on a settlement that is read and not confirmed yet.
 async fn say_wage_changed(tx: &mut TenantTx, s: &mut Settlement) -> Result<(), AppError> {
     let open = matches!(
@@ -1233,7 +1261,8 @@ async fn recalculate_with(
     override_reason: Option<&str>,
     said: ExitSaid,
 ) -> Result<Settlement, AppError> {
-    let by_hand = settlement_amounts::by_hand_of(tx, current.id, current.employee_id).await?;
+    let by_hand =
+        settlement_amounts::by_hand_of(tx, current.id, current.employee_id, last_day).await?;
     let computed = compute(
         tx,
         current.employee_id,
@@ -1824,6 +1853,7 @@ pub async fn get(module: &Eos, caller: &Caller<'_>, id: Uuid) -> Result<Settleme
     caller.require(&mut tx, SETTLEMENT_READ).await?;
     let mut found = load(&mut tx, id).await?.ok_or_else(AppError::not_found)?;
     say_wage_changed(&mut tx, &mut found).await?;
+    say_open_run(&mut tx, &mut found).await?;
     tx.commit().await?;
     Ok(found)
 }
@@ -1842,6 +1872,7 @@ pub async fn document(
     caller.require(&mut tx, SETTLEMENT_READ).await?;
     let mut settlement = load(&mut tx, id).await?.ok_or_else(AppError::not_found)?;
     say_wage_changed(&mut tx, &mut settlement).await?;
+    say_open_run(&mut tx, &mut settlement).await?;
     let facts = people::directory::employee_facts(&mut tx, settlement.employee_id)
         .await?
         .ok_or_else(AppError::internal)?;

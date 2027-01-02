@@ -16,9 +16,9 @@
 
 use std::collections::BTreeSet;
 
-use access::{Caller, DefaultRole};
+use access::Caller;
 use audit::{Action, Actor, AuditEvent, RequestMeta};
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, NaiveDate, Utc};
 use db::TenantTx;
 use kernel::{AppError, EmployeeRef, Money, Timestamp};
 use payroll::entry_names::EntryNameList;
@@ -31,6 +31,7 @@ use sqlx::postgres::PgRow;
 use uuid::Uuid;
 
 use crate::rules::{EosLine, EosLineKind};
+use crate::settlement_makers;
 use crate::settlement_remarks::{self, PartFiles};
 use crate::settlements::{self, Settlement, lock_draft, recalculate_in};
 use crate::{
@@ -222,6 +223,7 @@ pub(crate) async fn by_hand_of(
     tx: &mut TenantTx,
     id: Uuid,
     employee_id: Uuid,
+    last_day: NaiveDate,
 ) -> Result<ByHand, AppError> {
     let mut by_hand = ByHand::default();
     for (_, row) in edits_in_force(tx, &[id]).await? {
@@ -247,7 +249,7 @@ pub(crate) async fn by_hand_of(
         .iter()
         .map(|(_, entry)| (entry.kind, entry.code.as_str()))
         .collect();
-    by_hand.in_open_run = for_settlement::in_open_runs(tx, employee_id, &items).await?;
+    by_hand.in_open_run = for_settlement::in_open_runs(tx, employee_id, last_day, &items).await?;
     Ok(by_hand)
 }
 
@@ -564,9 +566,7 @@ pub(crate) async fn refuse_own(
     if own != Some(employee_id) {
         return Ok(());
     }
-    let owner = access::roles::find_role(tx, DefaultRole::Owner.code()).await?;
-    let roles = access::pools::roles_of(tx, member).await?;
-    if owner.is_some_and(|role| roles.contains(&role.id)) {
+    if settlement_makers::is_account_owner(tx, member).await? {
         Ok(())
     } else {
         Err(invalid(field, "OWN_SETTLEMENT"))
