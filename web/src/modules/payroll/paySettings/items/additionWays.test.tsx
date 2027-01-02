@@ -166,6 +166,9 @@ describe('the ready additions', () => {
     expect(row('ADD_READY_EID')).toHaveTextContent('مكافأة العيد');
     expect(row('ADD_READY_EID')).toHaveTextContent('مكافأة بمناسبة العيد');
     expect(document.querySelectorAll('[data-item^="ADD_READY_"]')).toHaveLength(10);
+    const codes = [...document.querySelectorAll<HTMLElement>('[data-item]')].map(({ dataset }) => dataset.item!);
+    // After overtime, in its own card: the two that come from other parts, then the names from Z to A.
+    expect(codes.slice(codes.indexOf('OVERTIME') + 1).slice(0, 3)).toEqual(['ADD_READY_EXPENSE_CLAIM', 'ADD_READY_BUSINESS_TRIP', 'PRIOR_UNDERPAYMENT']);
     expect(row('ADD_READY_BUSINESS_TRIP')).toHaveTextContent('ما يستحقه الموظف عن رحلة عمل كلفه بها صاحب العمل');
     expect(row('ADD_READY_EXPENSE_CLAIM')).toHaveTextContent('مبلغ دفعه الموظف عن العمل ويُعاد إليه');
     view.unmount();

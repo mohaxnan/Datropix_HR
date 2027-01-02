@@ -556,7 +556,7 @@ async fn stored_sheet(
 /// The id of the row of a sheet, created when it is needed first.
 async fn ensure_sheet(tx: &mut TenantTx, of: SheetOf, month: NaiveDate) -> Result<Uuid, AppError> {
     let tenant = *tx.tenant().tenant_id.as_uuid();
-    // Either of the two unique keys: of the legal entity, or of the pay group.
+    // No key is named: either of the two unique ones, of the legal entity or of the pay group.
     sqlx::query(
         "INSERT INTO time_sheets (tenant_id, legal_entity_id, month, pay_group_id) VALUES ($1, $2, $3, $4) \
          ON CONFLICT DO NOTHING",

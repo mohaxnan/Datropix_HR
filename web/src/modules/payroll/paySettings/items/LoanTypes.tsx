@@ -20,11 +20,12 @@ import { useLoanTypes } from './loanTypeChanges';
 type Task = { what: 'off' | 'on' | 'delete'; type: LoanType };
 type Said = { tone: 'success' | 'warning'; text: string };
 
-/** What a type is, and how many loans have it. */
+/** What a type is, and how many loans have it when some do. */
 export function TypeAbout({ type }: { type: LoanType }) {
   const { t } = usePayrollTranslation();
   const about = type.description ?? (type.ready ? t(`paySettings.loans.what.${type.kind}`) : null);
-  const count = type.loan_count === null ? null : type.loan_count > 0 ? t('paySettings.loans.types.count', { n: type.loan_count }) : t('paySettings.loans.types.none');
+  // None is not said; that it is not shown to him is, or it would look like none.
+  const count = type.loan_count === null ? t('paySettings.loans.types.countHidden') : type.loan_count > 0 ? t('paySettings.loans.types.count', { n: type.loan_count }) : null;
   return (
     <>
       {about ? <bdi className="block wrap-anywhere whitespace-pre-line">{about}</bdi> : null}
@@ -116,7 +117,7 @@ export function LoanTypes({ settings, onSettings, perEntity }: { settings: Setti
       {asked && !page ? <InlineMessage tone="warning">{t('paySettings.loans.types.notHere')}</InlineMessage> : null}
       {mayChange ? <AddTypeLink /> : null}
       <div ref={table}>
-        <ItemsTable label={t('paySettings.items.tab.loans')} rows={rows} />
+        <ItemsTable label={t('paySettings.items.tab.loans')} rows={rows} height="tall" />
       </div>
       {page ? (
         <InPlaceOfTab>

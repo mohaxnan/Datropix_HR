@@ -647,6 +647,19 @@ pub(crate) fn check_settings(ahead: &Ahead, cutoff: Option<i32>) -> Result<bool,
     Ok(changes)
 }
 
+/// `group` counts other days than the calendar month in the month starting `month` or can in a later one: it has sheets of its own.
+pub(crate) async fn has_own_sheets(
+    tx: &mut TenantTx,
+    group: Uuid,
+    month: NaiveDate,
+) -> Result<bool, AppError> {
+    let ends = ends_of(tx, group).await?;
+    if ends.cutoff.is_some() || ends.by_hand.keys().any(|of| *of >= month) {
+        return Ok(true);
+    }
+    Ok(window_of_month(tx, group, month).await? != (month, month_end(month)))
+}
+
 /// 409 `field` [`SHEET_CONFIRMED`] when a sheet of `group`, or the one of its legal entity, is confirmed for `month` or a later month
 /// (None = from the first month without a run on): its people and days would stand on another sheet than the one they were
 /// confirmed on. No confirmation passes until the transaction ends.

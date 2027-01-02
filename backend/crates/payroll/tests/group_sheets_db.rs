@@ -20,8 +20,8 @@ use attendance::sheet::{
 use chrono::NaiveDate;
 use group_world::windows::{by_hand, choose, counted, day, days, punches, slip, span, sql};
 use group_world::{World, caller, group, locked, meta, refused, world};
-use kernel::{CivilDate, ErrorCode, PageRequest, Timestamp};
-use payroll::pay_groups::{PayGroupMemberInput, place};
+use kernel::{AppError, CivilDate, ErrorCode, PageRequest, Timestamp};
+use payroll::pay_groups::{PayGroupMember, PayGroupMemberInput, place};
 use payroll::run_attendance::{self, RunAttendanceState};
 use payroll::time_locks::LockedMonths;
 use payroll::windows::{GROUP_RUN_OPEN, SHEET_CONFIRMED};
@@ -93,14 +93,21 @@ async fn reopen(w: &World, of: impl Into<SheetOf>, month: &str) {
 }
 
 async fn placed(w: &World, who: usize, group: Uuid, month: &str) {
+    places(w, who, group, month).await.unwrap();
+}
+
+async fn places(
+    w: &World,
+    who: usize,
+    group: Uuid,
+    month: &str,
+) -> Result<PayGroupMember, AppError> {
     let input = PayGroupMemberInput {
         employee_id: w.people[who],
         from_month: month.to_owned(),
         expected_pay_group_id: None,
     };
-    place(&w.module, &caller(&w.owner), &meta(), group, &input)
-        .await
-        .unwrap();
+    place(&w.module, &caller(&w.owner), &meta(), group, &input).await
 }
 
 /// E1, E2 and E3 by their place in the world, as the sheet names them.
@@ -330,16 +337,14 @@ async fn the_days_of_somebody_left_out_stand_on_no_second_sheet() {
     placed(&w, 2, cut, "2027-02").await;
     left_out(&w, of_group(&w, cut), "2027-02", 2).await;
     confirm(&w, of_group(&w, cut), "2027-02").await;
-    placed(&w, 2, main, "2027-02").await;
+    locked(&w, w.open(cut, "2027-02").await).await;
+    placed(&w, 2, main, "2027-03").await;
     // Left out on the sheet of the legal entity, then he comes into the group: March is his first month there.
     left_out(&w, w.entity, "2027-02", 0).await;
     confirm(&w, w.entity, "2027-02").await;
     placed(&w, 0, cut, "2027-03").await;
     confirm(&w, of_group(&w, cut), "2027-03").await;
-    assert_eq!(
-        confirmed_days(&w, 2).await,
-        [(day(2, 1), false, day(2, 26), day(2, 28))]
-    );
+    assert!(confirmed_days(&w, 2).await.is_empty());
     assert_eq!(
         confirmed_days(&w, 0).await,
         [(day(3, 1), true, day(3, 1), day(3, 25))]
@@ -347,7 +352,46 @@ async fn the_days_of_somebody_left_out_stand_on_no_second_sheet() {
 
     // An opened sheet finds his days again: no other one has taken them.
     reopen(&w, w.entity, "2027-02").await;
-    assert_eq!(people_of(&w, w.entity, "2027-02").await, [0, 1, 2]);
+    assert_eq!(people_of(&w, w.entity, "2027-02").await, [0, 1]);
+    confirm(&w, w.entity, "2027-02").await;
+    confirm(&w, w.entity, "2027-03").await;
+    assert_eq!(
+        confirmed_days(&w, 2).await,
+        [(day(3, 1), false, day(2, 26), day(3, 31))]
+    );
+    w.db.drop_database().await;
+}
+
+/// A run reads the sheet of its own group only. So nobody changes his group for a month whose sheet is confirmed, in neither direction:
+/// what it found about him would reach no pay. Without the move the absence of both is deducted.
+#[tokio::test]
+async fn nobody_leaves_the_group_whose_sheet_has_his_confirmed_days() {
+    let w = world().await;
+    let main = w.default_group().await;
+    let cut = group(&w, "مجموعة ب").await;
+    let plain = group(&w, "مجموعة ج").await;
+    punches(&w, &[(0, day(2, 24)), (1, day(2, 24))]).await;
+    for (one, cutoff) in [(main, None), (plain, None), (cut, Some(25))] {
+        choose(&w, one, cutoff, Some(ConfirmedSheet)).await.unwrap();
+    }
+    placed(&w, 1, cut, "2027-02").await;
+    let stays = |answer| refused(answer, ErrorCode::Conflict, "from_month", SHEET_CONFIRMED);
+
+    confirm(&w, of_group(&w, cut), "2027-02").await;
+    stays(places(&w, 1, main, "2027-02").await);
+    confirm(&w, w.entity, "2027-02").await;
+    stays(places(&w, 0, cut, "2027-02").await);
+    // Two groups on the sheet of the legal entity: his days stay where they are.
+    placed(&w, 2, plain, "2027-02").await;
+
+    for (who, pay) in [(1, cut), (0, main)] {
+        let run = w.open(pay, "2027-02").await;
+        locked(&w, run).await;
+        assert_eq!(days(&slip(&w, run, who).await), (1, 0), "E{}", who + 1);
+    }
+    // The next month is free.
+    placed(&w, 1, main, "2027-03").await;
+    placed(&w, 0, cut, "2027-03").await;
     w.db.drop_database().await;
 }
 
