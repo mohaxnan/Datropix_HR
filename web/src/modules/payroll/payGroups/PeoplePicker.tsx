@@ -11,6 +11,7 @@ import { isMonth } from '../paths';
 import { usePayrollTranslation } from '../usePayrollTranslation';
 import type { PayGroup } from './payGroupsModel';
 import { useGroupName } from './PayGroupUi';
+import { PeopleFilter } from './PeopleFilter';
 import { MorePeople, PeopleSearch, PeopleShown, PersonCell, cellClasses, headClasses, usePersonWords } from './peopleUi';
 import { PlacingResults, usePlacing } from './placing';
 import { SavedMovesQuestion, type Seen, useSavedMoves } from './savedMoves';
@@ -40,7 +41,7 @@ export function PeoplePicker({
   const { t } = usePayrollTranslation();
   const monthLabel = useMonthLabel();
   const groupName = useGroupName();
-  const { nameOf, unitOf, labelOf, groupOf, nextMoveOf } = usePersonWords(groups);
+  const { nameOf, unitOf, labelOf, groupOf, nextMoveOf, whyNotOf } = usePersonWords(groups);
   const [opener] = useState(() => document.activeElement);
   /** What the field says; undefined = the month the server proposes. */
   const [typedMonth, setTypedMonth] = useState<string>();
@@ -69,7 +70,7 @@ export function PeoplePicker({
   /** Why he cannot be moved in the month of the list; null = he can. */
   function reasonOf(person: GroupPerson): string | null {
     if (person.movable_from === list.month) return null;
-    return person.movable_from ? t('paySettings.people.freeFrom', { month: monthLabel(person.movable_from) }) : (nextMoveOf(person) ?? t('paySettings.people.fixed'));
+    return person.movable_from ? t('paySettings.people.freeFrom', { month: monthLabel(person.movable_from) }) : (whyNotOf(person) ?? t('paySettings.people.fixed'));
   }
 
   function choose(people: readonly GroupPerson[], on: boolean) {
@@ -164,8 +165,9 @@ export function PeoplePicker({
               />
             )}
           </Field>
-          <div className="flex">
+          <div className="flex flex-wrap items-center gap-2.5">
             <PeopleSearch value={list.typed} onChange={list.setTyped} />
+            <PeopleFilter legalEntityId={group.legal_entity_id} filters={list.filters} onFilters={list.setFilters} />
           </div>
           {errors.people ? (
             <InlineMessage tone="danger" role="alert">
@@ -184,7 +186,7 @@ export function PeoplePicker({
               )}
             </InlineMessage>
           ) : found.length === 0 ? (
-            <p className="rounded-card border border-border px-4 py-6 text-center text-sm text-muted-foreground">{t(list.searched ? 'groups.place.none' : 'paySettings.people.nobodyElse')}</p>
+            <p className="rounded-card border border-border px-4 py-6 text-center text-sm text-muted-foreground">{t(list.filtered ? 'paySettings.people.noMatchFilter' : list.searched ? 'groups.place.none' : 'paySettings.people.nobodyElse')}</p>
           ) : (
             <>
               <PeopleShown list={list} />

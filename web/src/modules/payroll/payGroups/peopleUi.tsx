@@ -47,12 +47,18 @@ export function usePersonWords(groups: readonly PayGroup[]) {
     const group = groups.find((one) => one.id === id);
     return group ? groupName(group) : t('paySettings.people.unnamed');
   };
+  const nextMoveOf = ({ next_move: next }: GroupPerson) => (next ? t('paySettings.people.nextMove', { group: groupOf(next.pay_group_id), month: monthLabel(next.from_month) }) : null);
   return {
     nameOf,
     labelOf: (person: GroupPerson) => `${nameOf(person)} · ${person.employee.employee_code}`,
     unitOf: (person: GroupPerson) => pick(person.org_unit_name_ar ?? '', person.org_unit_name_en ?? ''),
     groupOf,
-    nextMoveOf: ({ next_move: next }: GroupPerson) => (next ? t('paySettings.people.nextMove', { group: groupOf(next.pay_group_id), month: monthLabel(next.from_month) }) : null),
+    nextMoveOf,
+    /** Why no month is named for him, as far as this reader is told: nothing for who was never asked about. */
+    whyNotOf: (person: GroupPerson) => {
+      const why = person.not_movable ? t(`paySettings.people.why.${person.not_movable}`) : null;
+      return [nextMoveOf(person), why].filter(Boolean).join(' ') || null;
+    },
   };
 }
 

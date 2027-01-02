@@ -16,6 +16,7 @@ import type { PayrollRun } from '../payrollTypes';
 import { usePayrollTranslation } from '../usePayrollTranslation';
 import type { PayGroup } from './payGroupsModel';
 import { useGroupName } from './PayGroupUi';
+import { PeopleFilter } from './PeopleFilter';
 import { PeoplePicker } from './PeoplePicker';
 import { MorePeople, PeopleSearch, PeopleShown, PersonCell, cellClasses, headClasses, usePersonWords } from './peopleUi';
 import { PlacingResults, usePlacing } from './placing';
@@ -39,6 +40,9 @@ export function GroupPeople({ group, groups, runs, entity, onOpen, onPlaced }: {
   // Moving somebody, and the list of who could be moved, need the right of the company: no role of a group gives it.
   const { can } = usePermissions();
   const mayManage = can(PERMISSION.payrollRunManage);
+  // Who leaves and when is told to them alone, so nobody else may ask for a month after the one the group runs next (q1048-1).
+  const knowsLater = mayManage || can(PERMISSION.employeeRead);
+  const [running, setRunning] = useState<string | null>(null);
   // The drawer of the run says what a new salary does to the open month; without an open run it is changed in his file.
   const open = runs.find((run) => run.month === list.month && !run.is_trial && isOpenRun(run)) ?? null;
   const maySalary = can(PERMISSION.employeeWrite) && can(PERMISSION.payrollRunRead);
@@ -105,7 +109,13 @@ export function GroupPeople({ group, groups, runs, entity, onOpen, onPlaced }: {
         list={list}
         groups={groups}
         month={month ?? list.month ?? ''}
-        onMonth={setMonth}
+        last={knowsLater ? null : (running ?? list.month)}
+        onMonth={(next) => {
+          // The first list is that of the month the group runs next.
+          setRunning((before) => before ?? list.month);
+          setMonth(next);
+        }}
+        legalEntityId={group.legal_entity_id}
         picked={picked}
         onPick={
           mayMove
@@ -148,7 +158,9 @@ function MembersTable({
   list,
   groups,
   month,
+  last,
   onMonth,
+  legalEntityId,
   picked,
   onPick,
   anyone,
@@ -161,7 +173,10 @@ function MembersTable({
   groups: readonly PayGroup[];
   /** '' until it is known. */
   month: string;
+  /** The last month this reader may ask for; null = any. */
+  last: string | null;
   onMonth: (month: string) => void;
+  legalEntityId: string;
   picked: ReadonlyMap<string, GroupPerson>;
   /** null = nobody is chosen here. */
   onPick: ((people: ReadonlyMap<string, GroupPerson>) => void) | null;
@@ -176,8 +191,11 @@ function MembersTable({
   onRemove: (() => void) | null;
 }) {
   const { t } = usePayrollTranslation();
-  const { nameOf, unitOf, labelOf, nextMoveOf } = usePersonWords(groups);
+  const { nameOf, unitOf, labelOf, nextMoveOf, whyNotOf } = usePersonWords(groups);
   const { state, people } = list;
+  const monthLabel = useMonthLabel();
+  /** A month was asked for that this reader may not see. */
+  const [tooLate, setTooLate] = useState(false);
   const toFile = salary === 'file' && mayFile;
   const acts = mayFile || typeof salary === 'function';
   const isFixed = (person: GroupPerson) => onPick !== null && !anyone && person.movable_from === null;
@@ -196,30 +214,41 @@ function MembersTable({
     <>
       <div className="flex flex-wrap items-center gap-2.5">
         <PeopleSearch value={list.typed} onChange={list.setTyped} />
-        <Input
-          type="month"
-          className="w-auto grow basis-36 sm:max-w-48"
-          aria-label={t('paySettings.people.month')}
-          value={month}
-          onChange={(event) => {
-            // An emptied field is no month to ask for.
-            if (isMonth(event.target.value)) onMonth(event.target.value);
-          }}
-        />
-        {onRemove ? (
-          <Button
-            type="button"
-            variant="ghost"
-            className="ms-auto max-md:h-11"
-            aria-haspopup="dialog"
-            onClick={onRemove}
-          >
-            <DeleteIcon className="ltr:-scale-x-100" aria-hidden="true" />
-            {t('paySettings.people.remove')}
-            {picked.size > 0 ? <bdi className="tabular-nums">({picked.size})</bdi> : null}
-          </Button>
-        ) : null}
+        <PeopleFilter legalEntityId={legalEntityId} filters={list.filters} onFilters={list.setFilters}>
+          <Input
+            type="month"
+            className="w-auto grow basis-36 sm:max-w-48"
+            aria-label={t('paySettings.people.month')}
+            value={month}
+            max={last ?? undefined}
+            onChange={({ target: { value } }) => {
+              // An emptied field is no month to ask for.
+              if (!isMonth(value)) return;
+              const late = last !== null && value > last;
+              setTooLate(late);
+              if (!late) onMonth(value);
+            }}
+          />
+          {onRemove ? (
+            <Button
+              type="button"
+              variant="ghost"
+              className="ms-auto max-md:h-11"
+              aria-haspopup="dialog"
+              onClick={onRemove}
+            >
+              <DeleteIcon className="ltr:-scale-x-100" aria-hidden="true" />
+              {t('paySettings.people.remove')}
+              {picked.size > 0 ? <bdi className="tabular-nums">({picked.size})</bdi> : null}
+            </Button>
+          ) : null}
+        </PeopleFilter>
       </div>
+      {tooLate && last ? (
+        <InlineMessage tone="info" role="status">
+          {t('paySettings.people.lastMonth', { month: monthLabel(last) })}
+        </InlineMessage>
+      ) : null}
       {none ? (
         <InlineMessage tone="danger" role="alert">
           {t('paySettings.people.noneChosen')}
@@ -231,7 +260,7 @@ function MembersTable({
         <ApiFailureState failure={state.failure} onRetry={list.reload} headingLevel={3} />
       ) : people.length === 0 ? (
         <p role="status" className="rounded-card border border-border px-4 py-6 text-center text-sm text-muted-foreground">
-          {t(list.searched ? 'paySettings.people.noMatch' : 'paySettings.people.nobody')}
+          {t(list.filtered ? 'paySettings.people.noMatchFilter' : list.searched ? 'paySettings.people.noMatch' : 'paySettings.people.nobody')}
         </p>
       ) : (
         <>
@@ -264,8 +293,8 @@ function MembersTable({
               </thead>
               <tbody>
                 {people.map((person) => {
-                  const next = nextMoveOf(person);
                   const fixed = isFixed(person);
+                  const note = fixed ? (whyNotOf(person) ?? t('paySettings.people.fixed')) : nextMoveOf(person);
                   return (
                     <tr key={person.employee.id} className="border-t border-border">
                       {onPick ? (
@@ -274,14 +303,14 @@ function MembersTable({
                             type="checkbox"
                             className="block size-4 accent-primary disabled:opacity-50"
                             aria-label={labelOf(person)}
-                            aria-describedby={next || fixed ? `note-${person.employee.id}` : undefined}
+                            aria-describedby={note ? `note-${person.employee.id}` : undefined}
                             disabled={fixed}
                             checked={picked.has(person.employee.id)}
                             onChange={(event) => choose([person], event.target.checked)}
                           />
                         </td>
                       ) : null}
-                      <PersonCell name={nameOf(person)} code={person.employee.employee_code} note={next ?? (fixed ? t('paySettings.people.fixed') : null)} noteId={`note-${person.employee.id}`} />
+                      <PersonCell name={nameOf(person)} code={person.employee.employee_code} note={note} noteId={`note-${person.employee.id}`} />
                       <td className={cellClasses}>{unitOf(person) || '—'}</td>
                       {acts ? (
                         <td className="pe-2 text-end whitespace-nowrap">

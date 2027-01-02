@@ -1700,7 +1700,8 @@
       "insurance": "No social insurance",
       "nobodyInsured": "Nobody has social insurance",
       "someWages": "Not kept for some"
-    }
+    },
+    "insurance": "Social insurance"
   },
   "view": {
     "filter": "Filter",
@@ -3914,7 +3915,9 @@
       "clear": "Clear all filters",
       "apply": "Apply",
       "entriesOff": "The kinds of items couldn't be loaded, so people with additions or deductions can't be picked out now. Refresh the page and try again.",
-      "limit": "You reached the limit: {{max}} values of this part. Remove one to choose another."
+      "limit": "You reached the limit: {{max}} values of this part. Remove one to choose another.",
+      "find": "Search in: {{name}}",
+      "findNone": "No choice with this name."
     },
     "leftOut": {
       "reason": "Reason",
@@ -4337,7 +4340,25 @@
       },
       "actions": "Actions",
       "profile": "Open the file of {{name}}",
-      "salary": "Edit the salary of {{name}}"
+      "salary": "Edit the salary of {{name}}",
+      "noMatchFilter": "Nobody matches the current filters.",
+      "lastMonth": "You can view months up to {{month}} only. For a later one you need the right to manage runs or to read employee files.",
+      "why": {
+        "GROUP_OFF": "He cannot be moved because the group he would move to is turned off.",
+        "LATER_MOVE": "There is no month he can be moved in before his saved move.",
+        "LEAVES_BEFORE": "He leaves before the first month he could be moved in."
+      },
+      "filter": {
+        "title": "Filter the employees",
+        "about": "By the employee's record today. A department does not include those under it.",
+        "off": "{{name}} (turned off)",
+        "loading": "Loading the other choices…",
+        "failed": "Some of the filter choices could not be loaded.",
+        "insurance": {
+          "REGISTERED": "Insurance wage recorded",
+          "NOT_REGISTERED": "No insurance wage recorded"
+        }
+      }
     },
     "roles": {
       "link": "See and change the approval path"
