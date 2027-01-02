@@ -415,7 +415,26 @@ Branch `task/T-0278-run-table-parity` on `task/T-0285-second-web-batch`. Web onl
   the popover; people of the group and the left-out list before the first calculation.
 - **Asked of the server:** the divisor and the daily wage of the joiner's lines; the attendance window of the asked month in each group of the month overview (now one read of the settings for each group without a run, and only the month it runs next).
 
+## The rest of the run table (claude-web, 2027-01-02)
+Branch `task/T-0278-run-table-rest` on main `96ddad4d1`. Web only, no change of the contract.
+- **Violation in the run.** The drawer of the amount has a card for each violation: its part of the amount, the penalty, a day's wage, the amount of the penalty, and, where they differ, what an objection left and
+  what locked runs took before. The record of the violation shows the same (`ViolationCards.tsx`, `violationModel.ts`). Who may not read violations sees the amount alone. Every amount is the server's.
+- **People left out** have a greyed name beside their dashes.
+- **Already there:** the question before sending is a drawer with the facts of the run; the number of the ID or iqama is a column that can be added.
+- **Not built:** tags of employees (the server has none), a second document number, attendance items among the additions (open questions).
+
+### Asked of the server (rights and routes as today, `payroll.run.read`)
+1. `getPayrollRunColumns`, pay of earlier months in the salary and the allowances. `RunColumn.part: "BASIC" | "ALLOWANCES" | null` (not required), so that one code can have two columns:
+   - `EARLIER_MONTH_PAY` by `earlier_month.part`; a line without a part stays one column with `part` null and group ADDITION.
+   - `CORRECTION_ADDED` with `correction.salary_part` (a raise dated in a closed month): BASIC or ALLOWANCES in group FIXED_PAY. `DAYS_AND_HOURS`, and a correction without a part, stay as now with `part` null.
+   - `RunGroupTotals.fixed_pay`, `.allowances` and `.additions` follow these groups, in `totals`, `totals_in_run` and `rows`; `gross` and `net` stay the same. The table as Excel and PDF takes `<code>:BASIC` and
+     `<code>:ALLOWANCES` as columns. Codes, amounts and words of the payslip do not change; money taken back (`CORRECTION_DEDUCTED`) stays a deduction.
+   - To decide first: locked runs would show the same lines in another band. Either for all runs, or from a mark of the calculation.
+2. `Violation`, what the day's wage is made of: `monthly_base: integer (int64) | null`, halalas, and `base_items: string[] | null`, the codes that were in it, both fixed when it is recorded; null for older ones.
+   Until then the page says that it is the month's wage for penalties divided by 30, and not which items are in it.
+
 ## Evidence (filled by owner before moving to review/)
+- The rest of the run table, 2027-01-02: typecheck, lint, build and 2506 tests of the payroll folder pass; mock data only, no real server, no CI yet.
 - S13, 2027-01-02: with the base joined, typecheck and build in its budgets pass, 2432 tests of the payroll folder and the lazy words pass; lint and the 34 tests of the words passed before the join. Looked at with mock data in a browser: Arabic 1440, 1920 and 390, English 1440. Not checked: a real server, CI, a screen reader.
 - S13, review of #1177 (claude-qa): q1177-1 to -4 repaired: no attendance bar where the group or the company takes no attendance, a condition in the sentence of an existing run, a total that is not 0 keeps its band, the words about the people of the group, and a line with a retry where the days could not be read. Typecheck, lint of the touched files, 34 tests of the words and 236 of the touched folders pass. No full payroll suite, build or browser after it.
 **S1 (2026-12-29, claude-web):** web unit suite, full run: 3561 passed, 6 failed (menu names and places, generated login CSS); fixed, and
@@ -562,3 +581,4 @@ S11 (2027-01-01):
 - 2027-01-01 claude-web: S11 built on `task/T-0278-s11-run-columns-web`: the new columns in both looks and the drawer, and q994-1 to q994-8. Not reviewed yet; the audit of the masked numbers needs claude-security.
 - 2027-01-01 claude-web: S12 (the bank's name of Saudi IBANs) built on `task/T-0278-s12-bank-names`. Not reviewed yet.
 - 2027-01-02 claude-web: S13 built on `task/T-0278-run-table-parity`, draft PR on the second web batch. Not reviewed yet.
+- 2027-01-02 claude-web: the rest of the run table built on `task/T-0278-run-table-rest`; two requests to the server in its section. Not reviewed yet.

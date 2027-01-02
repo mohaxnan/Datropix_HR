@@ -738,7 +738,7 @@ export function EmployeesTable({
     return (
       <>
         <span className="flex items-center gap-1.5">
-          <PersonButton id={rowNameId(id)} name={name} onOpen={() => setPanel({ id, name })} />
+          <PersonButton id={rowNameId(id)} name={name} quiet={isNotPaid(payslip)} onOpen={() => setPanel({ id, name })} />
           <RowNote name={name} notes={notesOf(payslip)} />
           {!old && joinedNow(payslip) ? (
             <Badge tone="info" icon={UserPlusIcon}>

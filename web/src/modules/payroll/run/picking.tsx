@@ -68,14 +68,14 @@ export function PickOne({ person, picking, avatar, children }: { person: Person;
 }
 
 /** The name in a row opens the employee's panel; the payslip and the file are linked there. */
-export function PersonButton({ name, onOpen, id }: { name: string; onOpen: () => void; /** For the row's ⋮, which takes the name as its description. */ id?: string }) {
+export function PersonButton({ name, onOpen, id, quiet = false }: { name: string; onOpen: () => void; /** Greyed: the run does not pay him. */ quiet?: boolean; /** For the row's ⋮, which takes the name as its description. */ id?: string }) {
   return (
     <button
       id={id}
       type="button"
       data-person-button=""
       aria-haspopup="dialog"
-      className="cursor-pointer rounded-input text-start font-semibold underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-11"
+      className={cn('cursor-pointer rounded-input text-start font-semibold underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-11', quiet && 'text-muted-foreground')}
       onClick={onOpen}
     >
       {name}

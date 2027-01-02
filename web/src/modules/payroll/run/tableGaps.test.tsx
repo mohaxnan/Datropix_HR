@@ -82,6 +82,8 @@ describe('who is shown', () => {
     const { user } = api.show();
     await table();
     await waitFor(() => expect(cellOf(out, 'net')).toHaveTextContent('مستبعد'));
+    // Greyed as his dashes are; the others stand out.
+    expect([...document.querySelectorAll('tr[data-employee] [data-person-button]')].filter((one) => one.classList.contains('text-muted-foreground')).map((one) => one.closest('tr')!.dataset.employee)).toEqual([out]);
     const sort = () => within(document.querySelector<HTMLElement>('[data-column="net"]')!).getByRole('button', { name: 'الراتب الصافي' });
     await user.click(sort());
     expect(shownPeople()[0]).toBe(byNet[1]!.employee_id);

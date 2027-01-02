@@ -22,13 +22,15 @@ import type { PayrollRun, Payslip, PayslipSource } from '../payrollTypes';
 import { usePayrollTranslation } from '../usePayrollTranslation';
 import { type Fact, FactRows, SideDrawer } from './SideDrawer';
 import { useRecordRights } from '../groupRights';
+import { DayNote, useWorkingFacts } from './ViolationCards';
 
 /** Where an amount that nobody typed comes from (T-0278 S3): its record, for who may read that record; nothing otherwise. */
 export function SourceButtons({ run, payslip, code, source, whose, onLoans }: { run: PayrollRun; payslip: Payslip; code: string; source: LineSource; whose: ReactNode; /** Opens his loans over this drawer (T-0279 S2). */ onLoans?: () => void }) {
   const { t } = usePayrollTranslation();
   const { can } = useRecordRights();
   const [open, setOpen] = useState<PayslipSource | null>(null);
-  const records = (payslip.facts.sources ?? []).filter((one) => one.code === code);
+  // A violation has a card of its own in the drawer (`ViolationCards`).
+  const records = (payslip.facts.sources ?? []).filter((one) => one.code === code && one.record_kind !== 'VIOLATION');
   const link = (key: string, href: string, label: string) => (
     <Button key={key} asChild variant="outline" className="max-md:h-11">
       <Link href={href}>{label}</Link>
@@ -52,7 +54,7 @@ export function SourceButtons({ run, payslip, code, source, whose, onLoans }: { 
         : [];
     }
     if (record.record_kind === 'CUSTODY_CHARGE') return can(PERMISSION.custodyDamageManage) ? [link(key, CUSTODY_PATHS.damageCase(record.record_id), label)] : [];
-    if (!can(record.record_kind === 'VIOLATION' ? PERMISSION.disciplineRead : PERMISSION.leaveRead)) return [];
+    if (!can(PERMISSION.leaveRead)) return [];
     return [
       <Button key={key} type="button" variant="outline" className="max-md:h-11" aria-haspopup="dialog" onClick={() => setOpen(record)}>
         {label}
@@ -69,14 +71,13 @@ export function SourceButtons({ run, payslip, code, source, whose, onLoans }: { 
   return (
     <>
       <div className="flex flex-wrap gap-2">{buttons}</div>
-      {open?.record_kind === 'VIOLATION' ? <ViolationDrawer id={open.record_id} whose={whose} onClose={() => setOpen(null)} /> : null}
       {open?.record_kind === 'LEAVE_REQUEST' ? <LeaveDrawer id={open.record_id} whose={whose} onClose={() => setOpen(null)} /> : null}
     </>
   );
 }
 
 /** One record, read when it is opened; its own page, when it has one, is a link under it. */
-function RecordDrawer<T>({ title, whose, load, id, facts, href, onClose }: { title: string; whose: ReactNode; load: (client: ApiClient, id: string) => Promise<ClientResult<T>>; id: string; facts: (record: T) => Fact[]; href?: string; onClose: () => void }) {
+function RecordDrawer<T>({ title, whose, load, id, facts, more, href, onClose }: { title: string; whose: ReactNode; load: (client: ApiClient, id: string) => Promise<ClientResult<T>>; id: string; facts: (record: T) => Fact[]; /** Under the facts. */ more?: (record: T) => ReactNode; href?: string; onClose: () => void }) {
   const { t } = usePayrollTranslation();
   const client = useApiClient();
   const { state, reload } = useApiLoad(() => load(client, id), [client, id]);
@@ -86,6 +87,7 @@ function RecordDrawer<T>({ title, whose, load, id, facts, href, onClose }: { tit
       {state.status === 'loading' ? <LoadingState lines={4} /> : null}
       {state.status === 'failed' ? <ApiFailureState failure={state.failure} onRetry={reload} /> : null}
       {state.status === 'ready' ? <FactRows facts={facts(state.data)} /> : null}
+      {state.status === 'ready' ? more?.(state.data) : null}
       {state.status === 'ready' && href ? (
         <Button asChild variant="outline" className="max-md:h-11">
           <Link href={href}>
@@ -98,11 +100,12 @@ function RecordDrawer<T>({ title, whose, load, id, facts, href, onClose }: { tit
   );
 }
 
-function ViolationDrawer({ id, whose, onClose }: { id: string; whose: ReactNode; onClose: () => void }) {
+export function ViolationDrawer({ id, taken, whose, onClose }: { id: string; /** Its part of the payslip. */ taken: number | null; whose: ReactNode; onClose: () => void }) {
   const { t } = usePayrollTranslation();
   const dates = useDateFormatters();
   const penalty = usePenaltyLabel();
   const typeName = useTypeName();
+  const working = useWorkingFacts();
   return (
     <RecordDrawer
       title={t('record.open.VIOLATION')}
@@ -115,8 +118,10 @@ function ViolationDrawer({ id, whose, onClose }: { id: string; whose: ReactNode;
         { label: t('record.violation'), value: typeName(violation) },
         { label: t('record.date'), value: dates.civil(violation.occurred_on) },
         { label: t('record.penalty'), value: penalty(violation.penalty) },
+        ...working(violation, taken),
         { label: t('record.status'), value: <ViolationStatusBadge status={violation.status} /> },
       ]}
+      more={(violation) => <DayNote violation={violation} />}
     />
   );
 }

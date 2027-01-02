@@ -30,6 +30,7 @@ import { type Fact, FactRows, PersonHead, SideDrawer, Steps } from './SideDrawer
 import { SalaryChanges } from './SalaryChanges';
 import { changesBehind } from './changesInMonth';
 import { SourceButtons } from './SourceDrawer';
+import { ViolationCards, violationsOf } from './ViolationCards';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
 
 /** Somebody of the run as the drawers name him. */
@@ -137,8 +138,10 @@ export function AmountDrawer({
   const sourceFact: Fact[] = stopped || sourceless || withheld || mixed ? [] : [{ label: t('drawer.source'), value: t(source === 'entered' ? 'drawer.byHand' : `panel.source.${source}`) }];
   /** His pay changed inside the month, and this item is of it: from when, from how much, and who entered it (T-0280 S7). */
   const salaryChanges = changesBehind(payslip.facts, lines);
+  /** Each violation has a card with its own amount. */
+  const violations = lines.length > 0 && !withheld ? violationsOf(payslip, line.code) : [];
   const facts: Fact[] = [
-    { label: t('drawer.amount'), value: withheld ? <NoValue why={t('drawer.notKnown')} /> : <Sar halalas={amount} unit /> },
+    ...(violations.length > 0 ? [] : [{ label: t('drawer.amount'), value: withheld ? <NoValue why={t('drawer.notKnown')} /> : <Sar halalas={amount} unit /> }]),
     // Several loans paid out in one run: each with the name of its type. The days of several allowances: each by itself.
     ...(lines.length > 1 && (line.code === 'LOAN_PAYOUT' || isPartOfComponent(line.code)) ? lines.map((one) => ({ label: lineLabel(one), value: <Sar halalas={one.amount} unit /> })) : []),
     ...(quantity?.quantity != null && quantity.unit
@@ -186,6 +189,7 @@ export function AmountDrawer({
       {none ? <p className="text-sm text-muted-foreground">{t('drawer.none')}</p> : null}
       {withheld ? <InlineMessage tone="warning">{t('drawer.withheld')}</InlineMessage> : null}
       <FactRows facts={joiner ? [...joinerFacts, ...sourceFact] : facts} />
+      <ViolationCards key={person.id} records={violations} label={title} whose={whose} />
       {joiner ? <JoinerDifference payslip={payslip} run={run} lineLabel={lineLabel} /> : null}
       {apart ? (
         <>
