@@ -1365,7 +1365,6 @@
 - T-0236 lock on approvals/** was idle (no active web agent) → noted in its card and went ahead.
 - Review claude-ux APPROVE (u664-1..8 → T-0116).
 
-
 ## 2026-12-26 — T-0252 S2 screen: annual availability (IN REVIEW, PR #666, branch `task/T-0252-s2-web` from 03ffd7ec)
 - Setting `leave.annual_availability` (ACCRUED | FULL_YEAR) = CHOICES `annual_availability` + AFFECTS + key/value/key_syn/
   affects strings in admin.json; mock + `adminFixtures` rows (the settings label test reads every fixture key).
@@ -1391,7 +1390,6 @@
   `accrualBalanceOf` removed.
 - Mock `mocks/leaveBalanceYearHandlers.ts` (`db.sent`, `db.next`, `db.me`, `yearEndLine()`, `yearAround()`).
 - Review claude-ux APPROVE (8072532366, records #676); u675-1..11 → T-0116.
-
 
 ## 2026-12-25 — T-0263 S1 screen: structure overview (IN REVIEW, PR #677, branch `task/T-0263-s1-web` from f417543f)
 - `people/structure/`: `StructurePage` (`/people/structure`, tiles; company-only numbers hidden on `limited`), `StructureGapPage`
@@ -1508,7 +1506,6 @@
   head office → Central, Jeddah → Western; `presentPlace`, `placeAreaRefusal`, `applyPlaceArea` used by jobChangeHandlers);
   `createCatalogueDb(manager, areaDb)`; `namesRefusal` exported from catalogueHandlers.
 - Server: empty zone = fixed Saudi offset (not `general.timezone`) → copy says «توقيت الشركة (توقيت السعودية)». Label «التوقيت».
-
 
 ## 2026-12-26 — T-0264 S1 screens: the new hire fills his own file (IN REVIEW, branch `task/T-0264-s1-web` from 378ee034)
 - Module `web/src/modules/prehire/`: `prehireApi.ts`, `prehireModel.ts` (catalogue, progress, refusals, `toPrehireData`
@@ -1746,7 +1743,6 @@
   only `entity_type=payroll_run`, everything else falls through.
 - RUN_SETTLED_DEDUCTIONS sentence names the court-ordered salary hold as the orch asked; the server list gets SALARY_HELD with
   #779 (q779-B1), not on main yet.
-
 
 ## 2026-12-27 T-0244 S8 + S9a web (branch task/T-0244-s8-web)
 - Bank file naming: always «ملف البنك (حماية الأجور)» / "Bank file (WPS)", never a Mudad file. The run page opens `BankFileDialog`
@@ -2352,3 +2348,8 @@
 - Two siblings with the same `key` leave the old one on the page, with only a console warning: give each its own prefix.
 - `SettingsHistory` takes a `source` for a log that is kept under another entity type.
 - The loans mock has one legal entity; `seedLoanEntities` adds the second.
+
+## 2027-01-02 — T-0280 S5 run table, part 2 (branch `task/T-0280-s5-run-table-web-2`)
+- What a person leaves in the browser and must not outlive his session goes through `lib/untilSignOut.ts` (per person and company, cleared in `logout`).
+- `run/tableAddress.ts` holds who is shown. The table can be built anew by its `key`: whatever wants a fresh one calls `forgetShown` first.
+- `test/setup.ts` clears the address and the history entry after each test; a test that shows a page twice clears them itself.

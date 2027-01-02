@@ -27,10 +27,10 @@ import { usePayrollTranslation } from '../usePayrollTranslation';
 import type { DrawerPerson } from './AmountDrawer';
 import { type RunMonth, panelMonth } from './runMonth';
 import { Establishment, NoValue } from './NoValue';
-import { PersonHead, SideDrawer } from './SideDrawer';
+import { PersonHead, SideDrawer, Steps } from './SideDrawer';
 import { useRecordRights } from '../groupRights';
 
-type TableNumbers = 'reading' | 'read' | 'failed' | null;
+export type TableNumbers = 'reading' | 'read' | 'failed' | null;
 
 /** An amount of one group; undefined = the server did not say how the earnings are split. */
 interface Sums {
@@ -59,6 +59,9 @@ export function PersonDrawer({
   onItem,
   onLoans,
   listItems,
+  before,
+  after,
+  onPerson,
   onClose,
 }: {
   month: RunMonth;
@@ -82,6 +85,10 @@ export function PersonDrawer({
   onLoans: (() => void) | null;
   /** The table shows no column per item (a phone): his items stand here in both looks, each leading to its history. */
   listItems: boolean;
+  /** The people before and after him in the table; null = at its end. */
+  before: string | null;
+  after: string | null;
+  onPerson: (id: string) => void;
   onClose: () => void;
 }) {
   const { t } = usePayrollTranslation();
@@ -92,6 +99,7 @@ export function PersonDrawer({
   const pay = { ...panelMonth(month), employeeId: person.id, name: person.name, payslip, changes, onAdd };
   const split: Sums = { pay: sums?.fixed_pay, additions: sums?.additions };
   const code = <bdi dir="ltr">{person.code}</bdi>;
+  const steps = <Steps onPrevious={before === null ? null : () => onPerson(before)} onNext={after === null ? null : () => onPerson(after)} />;
   const data = (
     <>
       <EmployeeData key={person.id} runId={run.id} employeeId={person.id} facts={facts} code={person.code} table={tableNumbers} seen={!old || openedFor === person.id} />
@@ -112,7 +120,7 @@ export function PersonDrawer({
       back={old}
       onClose={onClose}
     >
-      {old ? null : <PersonHead {...person} />}
+      {old ? <div className="flex justify-end">{steps}</div> : <PersonHead {...person}>{steps}</PersonHead>}
       {leftOut !== null ? (
         <InlineMessage tone="warning">
           {t('person.leftOut')} {leftOut}
@@ -216,7 +224,7 @@ function Total({ payslip, split, paid }: { payslip: Payslip; split: Sums; paid: 
  * His masked numbers, read for him alone when the table did not read them (T-0278 S11). Each reading is recorded, so not
  * before they are `seen`, and not beside the table's own. Null for who may not see them: then nothing is said about them.
  */
-function useNumbers(runId: string, employeeId: string, facts: PayslipEmployee | undefined, table: TableNumbers, seen: boolean) {
+export function useNumbers(runId: string, employeeId: string, facts: PayslipEmployee | undefined, table: TableNumbers, seen: boolean) {
   const client = useApiClient();
   const may = useRecordRights().can(PERMISSION.employeeRead);
   const known = facts?.identity || facts?.identity_unreadable ? facts : null;
@@ -278,7 +286,7 @@ function EmployeeData({ runId, employeeId, facts, code, table, seen }: { runId: 
 }
 
 /** What his social insurance is counted on, both shares, and where he is registered (T-0278 S11). */
-function Insurance({ payslip, establishment }: { payslip: Payslip; establishment: RunEstablishment | undefined }) {
+export function Insurance({ payslip, establishment }: { payslip: Payslip; establishment: RunEstablishment | undefined }) {
   const { t } = usePayrollTranslation();
   const mayReadNumber = usePermissions().can(PERMISSION.companyRead);
   const heading = useId();
@@ -312,7 +320,7 @@ function Insurance({ payslip, establishment }: { payslip: Payslip; establishment
 }
 
 /** To the pay of the employee in his file, for who may open it. */
-function FileButton({ employeeId }: { employeeId: string }) {
+export function FileButton({ employeeId }: { employeeId: string }) {
   const { t } = usePayrollTranslation();
   if (!useRecordRights().can(PERMISSION.employeeRead)) return null;
   return (

@@ -77,7 +77,7 @@ export const showsIdentity = (view: TableView): boolean => (view.layout === 'com
 export const isItemColumn = (id: string): id is ItemColumn => /^(EARNING|DEDUCTION):\w{1,64}$/.test(id);
 export const isFactColumn = (id: string): id is RowFact => (ROW_FACTS as readonly string[]).includes(id);
 export const isTotalColumn = (id: string): id is TotalColumn => (TOTAL_COLUMNS as readonly string[]).includes(id);
-const isColumn = (id: unknown): id is ColumnId =>
+export const isColumn = (id: unknown): id is ColumnId =>
   typeof id === 'string' && (isFactColumn(id) || (AMOUNT_COLUMNS as readonly string[]).includes(id) || isTotalColumn(id) || isItemColumn(id));
 
 /** Everything this run can show, in the order of the standard table: an item stands after its total. */
@@ -126,9 +126,9 @@ export function sorted<Row>(rows: readonly Row[], down: boolean, valueOf: (row: 
 
 // --- filters ---------------------------------------------------------------------------------------
 
-export const FILTER_FACTS = ['payment', 'nationality', 'location', 'department', 'jobTitle'] as const;
+export const FILTER_FACTS = ['payment', 'nationality', 'location', 'department', 'jobTitle', 'employmentKind'] as const;
 export type FilterFact = (typeof FILTER_FACTS)[number];
-/** The values wanted of each fact: one of them is enough, and every fact counts. Never stored: somebody who comes back must not miss people without knowing it. */
+/** The values wanted of each fact: one of them is enough, and every fact counts. Remembered per person (`run/tableAddress.ts`), and always said over the table. */
 export type Filters = Partial<Record<FilterFact, readonly string[]>>;
 /** What there is to choose from, for the facts the server sends. */
 export type FilterOptions = Partial<Record<FilterFact, readonly FilterOption[]>>;
@@ -142,6 +142,7 @@ export function filterKey(person: PayslipEmployee | undefined, fact: FilterFact)
   if (!person) return NOT_RECORDED;
   if (fact === 'payment') return payMethodOf(person);
   if (fact === 'nationality') return person.nationality || NOT_RECORDED;
+  if (fact === 'employmentKind') return person.employment_kind || NOT_RECORDED;
   const [ar, en] = factNames(person, fact);
   return ar || en ? JSON.stringify([ar, en]) : NOT_RECORDED;
 }

@@ -708,7 +708,11 @@ Pictures (both languages, phone width) are with claude-orch, not in this repo.
 | W5 | Signs on the monthly allowances, totals, overtime and insurance; brackets of a long name on their own line; columns of entered amounts are marked | built |
 | W4 | Search in the two long parts of the customise drawer; the button counts the choices that differ from the standard table | built |
 | q1025-1 to -7 | The last row says when it holds amounts of left-out people, and is of those found once the search or a filter hides anybody; what a formula gives has only its own sentence; absence and unpaid leave do not lower an allowance; a calculated net below zero stands in the drawer of whoever is not paid; "no earlier locked run" | built |
-| Next | Search, filter and tab in the address (W2), previous and next in the drawers (W10), cells that open their part (W7), then W8, W11, W9, W13; notes, bank filter and the filter of the figures after the server part | open |
+| W2 | The tab, the filters and the order stand in the address; the tab and the filters come back at the next visit, per person and company, and are cleared at sign-out. What is searched for stays with this page alone, never in the address or the storage. A clear button beside the filters. New filter: employment type | built |
+| W10 | Previous and next person in every drawer of one person, in the order of the table; whoever is left out is passed by, except in his own tab | built |
+| W7 | The days, insurance, payment and company cost cells open a drawer of that part; a cell of 0.00 does not open yet | built |
+| B1, q1033-1 to -5 | The change from last month belongs to the person on screen, and somebody without a payslip then has nothing to compare with; the cell drawers say when the run does not pay him; the remembered order stands in the address from the start; the way back after a session that ended or into another company has none of it; a second tab brings nothing back after the sign-out; tests for each | built |
+| Next | W8, W11, W9, W13; notes, bank filter and the filter of the figures after the server part. Cells of 0.00 that open come with them. The chosen columns stay out of the address on purpose | open |
 
 **S5, run table, server part (claude-backend, 2027-01-02, branch `task/T-0280-s5-run-table-server`, on #1019 and S3d, migration 0141).**
 
@@ -851,3 +855,4 @@ Merge order: after #1028 and #1023.
 - 2027-01-02 claude-backend: S3f server built (payment way of additions, eight ready additions), migration 0138. Draft PR on top of #1013.
 - 2027-01-02 claude-web: S3e web built (s3d-2, s3a-6, q1011-1 to -6). Draft PR on top of #1011 and #1013, waits for one reviewer. Overtime waits for its server step (s3e-1).
 - 2027-01-02 claude-web: S3i web built (s3f-1, s3e-2): payment way of additions, ready additions, amounts outside the run. Draft PR, waits for one reviewer and for the server of S3f.
+- 2027-01-02 claude-web: S5 web part 2 built (W2, W10, W7), branch `task/T-0280-s5-run-table-web-2`. Draft PR on main, waits for one reviewer.

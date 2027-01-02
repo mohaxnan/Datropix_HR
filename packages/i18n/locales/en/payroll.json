@@ -3790,6 +3790,13 @@
     },
     "calculatedNet": "Calculated net:"
   },
+  "cellDrawer": {
+    "payment": "Payment details",
+    "insurance": "Social insurance",
+    "days": "Paid days",
+    "cost": "Cost to the company",
+    "noData": "No data."
+  },
   "tools": {
     "cancel": "Cancel",
     "more": "More table options",

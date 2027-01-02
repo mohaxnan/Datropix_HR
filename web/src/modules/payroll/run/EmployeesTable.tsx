@@ -14,7 +14,7 @@ import { Badge, usePick } from '@/modules/approvals/approvalsUi';
 import { AmountButton, AmountPanel, TotalPanel } from '../AmountPanel';
 import type { ItemGroups } from '../amountParts';
 import { useCarryReason } from '../CarriedForward';
-import { type Band, extraOffered, groupTotal, groupedColumns, groupedItems, isAllowance, isOfPayslip, isWithheld, rowGroupTotals, runGroupTotals, totalAmount } from '../groupedTable';
+import { type Band, extraOffered, groupTotal, groupedColumns, groupedItems, isAllowance, isOfPayslip, isPayInfo, isWithheld, rowGroupTotals, runGroupTotals, totalAmount } from '../groupedTable';
 import { isOpenRun } from '../entryMonth';
 import { isOutside } from '../EntryWayField';
 import { moneyWarnings } from '../MoneyWarnings';
@@ -54,7 +54,6 @@ import {
   DEFAULT_VIEW,
   FILTER_FACTS,
   type FilterOptions,
-  type Filters,
   type SortBy,
   type TotalColumn,
   extraOf,
@@ -79,6 +78,7 @@ import { DifferencesDrawer } from './DifferencesDrawer';
 import { isLoanItem, loanNames, takesLoan } from './loans/loanItems';
 import { Establishment, NoValue } from './NoValue';
 import { Pager } from './Pager';
+import { CellButton, CellDrawer, type CellSubject } from './CellDrawer';
 import { PersonDrawer } from './PersonDrawer';
 import { ownWarnings, signWarnings } from './payNotes';
 import { type Person, PersonButton, PickAll, PickBar, PickOne, type Picking } from './picking';
@@ -87,6 +87,7 @@ import type { RunData } from './runData';
 import { LineButton, RunLine } from './RunLine';
 import type { AddFor, RunMonth, ShowFor } from './runMonth';
 import { ALL_ROWS, WindowedRows } from './WindowedRows';
+import { useTablePeople } from './tableAddress';
 import { DEFAULT_PAGE_SIZE, type PageSize, type PeopleTab, inTab, pageCount, pageOfRow, pageRows } from './runPageModel';
 import { useRunDirectory } from './runDirectory';
 import { useRecordRights } from '../groupRights';
@@ -128,7 +129,7 @@ function summaryPin(id: ColumnId, summary: readonly ColumnId[]): string | null {
 export function EmployeesTable({
   month,
   data,
-  tableView: { view, change: setView },
+  tableView: { who: reader, view, change: setView },
   changedEntries,
   warningsOnly,
   onWarningsOnly: setWarningsOnly,
@@ -186,14 +187,12 @@ export function EmployeesTable({
   const carryReason = useCarryReason();
   const wide = useIsWide();
   const [opened, setOpened] = useState<Record<ItemGroup, boolean>>({ allowances: false, deductions: false });
-  const [query, setQuery] = useState('');
+  const { query, tab, filters: wanted, onQuery, onTab, onFilters, clear } = useTablePeople(reader);
   const idSearch = useIdSearch(query, run.legal_entity_id);
   const [changedOnly, setChangedOnly] = useState(false);
   const [moneyOnly, setMoneyOnly] = useState(false);
   const [entriesOnly, setEntriesOnly] = useState(false);
   const [tool, setTool] = useState<'customise' | 'differences' | null>(null);
-  const [wanted, setWanted] = useState<Filters>({});
-  const [tab, setTab] = useState<PeopleTab>('all');
   const [size, setSize] = useState<PageSize>(DEFAULT_PAGE_SIZE);
   /** The page somebody chose, and for which list: with another search, order or size the first page opens. */
   const [turned, setTurned] = useState<{ list: string; page: number } | null>(null);
@@ -204,6 +203,8 @@ export function EmployeesTable({
   const [parts, setParts] = useState<{ person: Person | null; column: string; label: string } | null>(null);
   /** The item of one person whose drawer is open, over the table or over his own drawer. */
   const [amount, setAmount] = useState<{ id: string; item: string; label: string } | null>(null);
+  /** What is open of one person that is no amount of an item: his payment, insurance, days or cost. */
+  const [subject, setSubject] = useState<{ id: string; kind: CellSubject } | null>(null);
   /** Whose loans are open. */
   const [loans, setLoans] = useState<string | null>(null);
   const records = useRecordRights();
@@ -386,20 +387,18 @@ export function EmployeesTable({
   const onSort = (next: typeof sort) => setView({ ...view, sort: next });
   /** The search or a filter hides somebody of the run: the last row then adds up those of this tab who match. A tab or a page alone never changes it. */
   const partial = found.length < everybody.length;
-  const clearAll = () => {
-    setQuery('');
+  const clearAll = (then: PeopleTab = tab) => {
+    clear(then);
     setChangedOnly(false);
     setWarningsOnly(false);
     setMoneyOnly(false);
     setEntriesOnly(false);
-    setWanted({});
   };
   /** Whose pay may be wrong but who is not on screen: another page or tab, the search or a filter hides him (q955-7). */
   const onThisPage = new Set(onPage.map(({ payslip }) => payslip.employee_id));
   const unseen = inDoubt.filter(({ employee_id: id }) => !onThisPage.has(id)).length;
   const showInDoubt = () => {
-    clearAll();
-    setTab('all');
+    clearAll('all');
     setMoneyOnly(true);
     // Also those of the next pages.
     setSize('all');
@@ -415,6 +414,15 @@ export function EmployeesTable({
   /** The people of the table who have the open item, in its order, whatever page they are on. */
   const withItem = amount ? rows.filter((row) => (row.amounts.get(amount.item) ?? 0) > 0).map(({ payslip }) => payslip.employee_id) : [];
   const place = amount ? withItem.indexOf(amount.id) : -1;
+  /** The next of the table in this direction; whom the run does not pay is passed by, except in his own tab. */
+  const neighbour = (id: string | undefined, by: 1 | -1): string | null => {
+    const order = rows.map(({ payslip }) => payslip.employee_id);
+    const from = id === undefined ? -1 : order.indexOf(id);
+    if (from < 0) return null;
+    const beyond = by === 1 ? order.slice(from + 1) : order.slice(0, from).reverse();
+    return beyond.find((one) => tab === 'out' || !isLeftOut(one)) ?? null;
+  };
+  const inSubject = subject ? all.find((payslip) => payslip.employee_id === subject.id) : undefined;
   const inPanel = all.find((payslip) => payslip.employee_id === panel?.id) ?? null;
   const picking: Picking = {
     ...choosing,
@@ -441,6 +449,13 @@ export function EmployeesTable({
   const anyOpen = open.allowances.length > 0 || open.deductions.length > 0;
   /** Every column on screen in its order, the opened items after their total. */
   const onScreen = visible.flatMap((id): ColumnId[] => (id === 'allowances' || id === 'deductions' ? [id, ...open[id].map(({ key }) => key).filter(isItemColumn)] : [id]));
+  /** Behind a fact stands the subject it belongs to, else everything about him. */
+  const openFact = (person: Person, fact: RowFact) => {
+    if (fact === 'workDays') setSubject({ id: person.id, kind: 'days' });
+    else if (fact === 'establishment') setSubject({ id: person.id, kind: 'insurance' });
+    else if (isPayInfo(fact)) setSubject({ id: person.id, kind: 'payment' });
+    else setPanel(person);
+  };
   /** An amount of a loan opens the loans, for who may read them; also a 0.00, because the month may be skipped. Any other its own drawer. */
   const openItem = (id: string, item: string, label: string) => {
     const payslip = all.find((one) => one.employee_id === id);
@@ -474,6 +489,10 @@ export function EmployeesTable({
   const waiting = new Map([...itemsWithEntries].map((item) => [item, changesOf((one) => one === item)]));
   const elsewhere = changesOf((item) => !shownByHand.has(item));
   const drawerPerson = (id: string): DrawerPerson => ({ id, name: nameOf(id), code: all.find((one) => one.employee_id === id)?.employee_code ?? '', job: factOf(id, 'jobTitle') });
+  const stepParts = (by: 1 | -1) => {
+    const id = neighbour(parts?.person?.id, by);
+    return parts && id !== null ? () => setParts({ ...parts, person: { id, name: nameOf(id) } }) : null;
+  };
   const partsOf = parts?.person ? all.find((payslip) => payslip.employee_id === parts.person?.id) : undefined;
   const itemSums = new Map(printed.map((column) => [itemKey(column), column.amount]));
   /** The total of an item: of the whole run the server's own sum, when it sent one. */
@@ -767,7 +786,7 @@ export function EmployeesTable({
                   placeholder={t('runPage.table.placeholder')}
                   title={searchLabel}
                   value={query}
-                  onChange={(event) => setQuery(event.target.value)}
+                  onChange={(event) => onQuery(event.target.value)}
                 />
               </div>
               <TableTools
@@ -778,9 +797,10 @@ export function EmployeesTable({
                 onView={setView}
                 filters={filters}
                 options={options}
-                onFilters={setWanted}
+                onFilters={onFilters}
+                onClear={rows.length > 0 ? () => clearAll() : undefined}
                 checks={checks}
-                tabs={leftOut ? <PeopleTabs tab={tab} onTab={setTab} counts={tabCounts} /> : null}
+                tabs={leftOut ? <PeopleTabs tab={tab} onTab={onTab} counts={tabCounts} /> : null}
                 actions={menu}
                 onCustomise={() => setTool('customise')}
                 onDifferences={() => setTool('differences')}
@@ -825,7 +845,7 @@ export function EmployeesTable({
           icon={UsersIcon}
           title={t(listedPeople.length === 0 && all.length > 0 ? `table.nobody.${tab === 'out' ? 'out' : 'in'}` : 'table.emptyTitle')}
           description={t(listedPeople.length === 0 && all.length > 0 ? `table.nobody.${tab === 'out' ? 'outSay' : 'inSay'}` : 'table.empty')}
-          action={rows.length < listedPeople.length ? <Button type="button" variant="outline" className="max-md:h-11" onClick={clearAll}>{t('view.clear')}</Button> : undefined}
+          action={rows.length < listedPeople.length ? <Button type="button" variant="outline" className="max-md:h-11" onClick={() => clearAll()}>{t('view.clear')}</Button> : undefined}
         />
       ) : (
         <RowNoteProvider>
@@ -893,7 +913,7 @@ export function EmployeesTable({
                         <span className="inline-flex items-center gap-1.5">
                           {/* The row stays the place to work (T-0197): here an item that has no column of its own yet. */}
                           {add ? kinds.filter((kind) => kind !== 'OVERTIME' || !(byHand.has(OVERTIME_ITEM) && visible.includes(OVERTIME_ITEM))).map((kind) => <AddEntryButton key={kind} compact kind={kind} name={name} onAdd={add} />) : null}
-                          {notPaid ? <NoPay /> : totalText(id, amount, payslip, (halalas) => amountOf(person, id, labelOf(id), halalas))}
+                          {notPaid ? <NoPay /> : !old && amount !== undefined && (id === 'cost' || isOfPayslip(id)) ? <CellButton about={[labelOf(id), name].join(t('common.comma'))} onOpen={() => setSubject({ id: person.id, kind: id === 'cost' ? 'cost' : 'insurance' })}><Sar halalas={amount} /></CellButton> : totalText(id, amount, payslip, (halalas) => amountOf(person, id, labelOf(id), halalas))}
                           {kinds.map((kind) => (
                             <EntryMarks key={kind} only="changes" changes={elsewhere} employeeId={payslip.employee_id} name={name} kind={kind} onShow={show} editable={month.editable} />
                           ))}
@@ -904,7 +924,7 @@ export function EmployeesTable({
                     const addsTo: TotalColumn = split ? 'additionTotal' : 'gross';
                     const content = (id: ColumnId): ReactNode => {
                       if (notPaid && (id === 'workDays' || id === 'diff')) return <NoPay />;
-                      if (isFactColumn(id)) return factCell(payslip, id);
+                      if (isFactColumn(id)) return old ? factCell(payslip, id) : <CellButton about={[labelOf(id), name].join(t('common.comma'))} onOpen={() => openFact(person, id)}>{factCell(payslip, id)}</CellButton>;
                       if (id === 'payslip') {
                         return (
                           <Link href={PAYROLL_PATHS.payslip(run.id, payslip.employee_id)} className={cn('rounded-input font-semibold text-primary underline underline-offset-4', focusRingClasses)}>
@@ -1154,6 +1174,8 @@ export function EmployeesTable({
           diff={diffs.get(partsOf.employee_id)}
           comparison={comparison.state.status === 'ready' ? comparison.state.data : null}
           groups={itemGroups}
+          onPrevious={stepParts(-1)}
+          onNext={stepParts(1)}
           onWhole={() => setPanel(parts.person)}
           onClose={() => setParts(null)}
         />
@@ -1175,8 +1197,28 @@ export function EmployeesTable({
           onAdd={addFor(panel.id, panel.name)}
           onItem={(item, label) => openItem(panel.id, item, label)}
           listItems={!wide}
+          before={neighbour(panel.id, -1)}
+          after={neighbour(panel.id, 1)}
+          onPerson={(id) => setPanel({ id, name: nameOf(id) })}
           onLoans={readsLoans ? () => setLoans(panel.id) : null}
           onClose={() => setPanel(null)}
+        />
+      ) : null}
+      {subject && inSubject ? (
+        <CellDrawer
+          subject={subject.kind}
+          runId={run.id}
+          person={drawerPerson(subject.id)}
+          payslip={inSubject}
+          facts={people.get(subject.id)}
+          tableNumbers={tableNumbers}
+          establishment={establishment}
+          sums={rowSums.get(subject.id)}
+          leftOut={isLeftOut(subject.id) ? leftOutReason(subject.id) : null}
+          before={neighbour(subject.id, -1)}
+          after={neighbour(subject.id, 1)}
+          onPerson={(id) => setSubject({ ...subject, id })}
+          onClose={() => setSubject(null)}
         />
       ) : null}
       {amount && amountSlip ? (
