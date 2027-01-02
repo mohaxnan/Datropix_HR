@@ -149,3 +149,9 @@ Branch `task/T-0153-open-leave-web`, on the fourth batch (`2030621cb`) with `tas
 - A settlement that waits for approval: these can only be refused, unless it is returned first; an approval with one open sends it back to draft.
 - `LEAVE_BALANCE_CHANGED`: a draft is not sent before it is recalculated, so HR sees the new net amount first; for one that waits, the page says that an approval sends it back.
 - Tests: 305 of the settlements and the payroll words, tsc, eslint of the touched folders; mocks only. Not run: full suite, build, pictures, CI, a real server.
+
+### First CI run of the fourth batch (claude-backend, 2027-01-02)
+
+- 2027-01-02 claude-backend: run 53331033577 of #1190: taking back a leave while a change of it waited answered 500 and saved nothing, because the
+  history reason was a sentence and not a code; it is `leave_taken_back` now. The permission matrix sends the changes before the cancelling, on a leave
+  that went through an approval request.

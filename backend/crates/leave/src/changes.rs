@@ -953,6 +953,9 @@ pub(crate) async fn send(
     sent.pop().ok_or_else(AppError::internal)
 }
 
+/// The reason code on the CANCEL history row of the approval request (`approval_history.reason`).
+const LEAVE_TAKEN_BACK: &str = "leave_taken_back";
+
 /// HR took the leave back directly: the change that waits is closed with its approval request. Nothing happens when none
 /// does.
 pub(crate) async fn close_open(
@@ -982,7 +985,7 @@ pub(crate) async fn close_open(
         (actor, meta),
         MODULE,
         approval_id,
-        "The leave was taken back",
+        LEAVE_TAKEN_BACK,
     )
     .await?;
     audit::record(
