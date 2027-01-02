@@ -15530,6 +15530,35 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
   /v1/payroll/runs/{run_id}/entries-excel/refused:
+    get:
+      tags:
+        - payroll
+      operationId: listRefusedPayrollEntries
+      description: |-
+        The rows that the last saved file of entries of this run did not save, and why: row number, employee number and reason
+        codes, never an amount, a name or a note. Replaced by the next saved file, and empty once the run was locked; while it is
+        sent or approved they are not shown. The counts are `last_entry_file` of the run.
+        Needs `payroll.run.edit_amounts`, as the upload. 404 unknown run.
+      parameters:
+        - name: run_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The refused rows of the last saved file.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EntryFileRefusals"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
     post:
       tags:
         - payroll
@@ -42921,6 +42950,64 @@ components:
             it as a warning. The row is saved as one more entry; nothing is replaced.
         status:
           $ref: "#/components/schemas/EntryRowStatus"
+    RunEntryFile:
+      type: object
+      description: The last file of entries that was saved in the run.
+      required: [ at, by, saved, already_saved, refused ]
+      properties:
+        at:
+          $ref: "#/components/schemas/Timestamp"
+        by:
+          oneOf:
+            - $ref: "#/components/schemas/EmployeeRef"
+              description: Who saved it, by his employee record today; null when the user has none.
+            - type: "null"
+        saved:
+          type: integer
+          format: int64
+          description: Entries it added.
+        already_saved:
+          type: integer
+          format: int64
+          description: Rows the run already held.
+        refused:
+          type: integer
+          format: int64
+          description: "Rows that were not saved. Which ones: `listRefusedPayrollEntries`, while the run is open."
+    EntryFileRefusals:
+      type: object
+      description: The refused rows of the last saved file of a run.
+      required: [ at, items ]
+      properties:
+        at:
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+              description: |-
+                `last_entry_file.at` of the run; null when no file was saved. Another value than the one shown: a newer file was
+                saved.
+            - type: "null"
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/EntryFileRefusal"
+          description: In the order of the file. Empty when every row was taken, and when the run was locked since.
+    EntryFileRefusal:
+      type: object
+      description: One row that was not saved.
+      required: [ row, employee_code, problems ]
+      properties:
+        row:
+          type: integer
+          format: int64
+          description: The row number in Excel (the headers are row 1).
+        employee_code:
+          type: [string, "null"]
+          description: As typed in the file; null when the cell was empty or held no number.
+        problems:
+          type: array
+          items:
+            $ref: "#/components/schemas/FieldError"
+          description: Why, as in `problems` of the check.
     EntryFileSaved:
       type: object
       description: What was saved.
@@ -44435,6 +44522,13 @@ components:
             - $ref: "#/components/schemas/RunPaymentSummary"
               description: Who was paid and who is still due (T-0150). Sent for a LOCKED run only.
             - type: "null"
+        last_entry_file:
+          oneOf:
+            - $ref: "#/components/schemas/RunEntryFile"
+              description: |-
+                The last file of entries that was saved in this run (T-0280 S5): when, by whom and the counts; null when none was.
+                Always sent.
+            - type: "null"
         payslips_shared_from:
           oneOf:
             - $ref: "#/components/schemas/CivilDate"
@@ -45533,6 +45627,21 @@ components:
       enum:
         - NEXT_RUN
         - FINAL_SETTLEMENT
+    PayslipMovedFrom:
+      type: object
+      description: |-
+        The pay group somebody was moved from. All three are null for a reader who may not see that group: he learns only that the
+        person was moved.
+      required: [ id, name_ar, name_en ]
+      properties:
+        id:
+          type: [string, "null"]
+          format: uuid
+        name_ar:
+          type: [string, "null"]
+        name_en:
+          type: [string, "null"]
+          description: Null also when the group has no English name.
     PayslipEmployee:
       type: object
       description: |-
@@ -45591,6 +45700,14 @@ components:
           type:
             - string
             - "null"
+        moved_from_group:
+          oneOf:
+            - $ref: "#/components/schemas/PayslipMovedFrom"
+              description: |-
+                The pay group that paid him until the month before, when this run is the first one of its group for him (T-0280 S5):
+                he was moved. Null for everybody else, and for somebody who joined in this month. Only in the payslips of a run;
+                every other list sends null.
+            - type: "null"
         identity:
           oneOf:
             - $ref: "#/components/schemas/PayslipEmployeeIdentity"

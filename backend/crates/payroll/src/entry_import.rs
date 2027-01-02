@@ -2,8 +2,9 @@
 //! [`check`] (writes nothing, says for every row what would happen) → [`save`] → [`refused`] (only the
 //! refused rows, with the reason, to correct and send alone).
 //!
-//! - **Nothing is kept.** The same file is sent for the check, for saving and for the refused rows; it
-//!   lives in memory for that request only.
+//! - **The file is not kept.** The same file is sent for the check, for saving and for the refused rows; it
+//!   lives in memory for that request only. Of the last one that was saved the run keeps the counts and which rows were
+//!   refused and why ([`crate::entry_file_record`]), without amounts, names and notes.
 //! - **What is saved is what was shown.** The check gives a fingerprint of the rows that are ready;
 //!   [`save`] wants it back and refuses (`check` CHANGED) when the ready rows are no longer the same.
 //! - **The same file twice adds nothing.** A row is recognised by what it says: employee, kind, name,
@@ -284,6 +285,11 @@ pub async fn save(
         }
         Some(_) => {}
     }
+    let refused = judged
+        .iter()
+        .map(|row| &row.shown)
+        .filter(|row| row.status == EntryRowStatus::Refused);
+    crate::entry_file_record::keep(&mut tx, caller, run_id, &result, refused).await?;
     let switches = EntrySwitches::read(&mut tx, Some(run.pay_group_id)).await?;
     for ready in judged.into_iter().filter_map(|row| row.ready) {
         let item =

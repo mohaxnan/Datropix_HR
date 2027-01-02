@@ -348,6 +348,9 @@ Only for an open run, all with `payroll.run.edit_amounts`. No table and no file 
   Two equal rows inside one file: the second is refused (REPEATED_IN_FILE). Another amount = one more entry, `same_name_in_run` warns.
 - Overtime is typed as hours (`2:30`, a time cell of Excel, or whole hours) or in the minutes column of older files; both in one row is
   refused, and so is 2.5 or 2,5 (`overtime_hours: DECIMAL_HOURS`). The hours column is a text column, so Excel changes nothing in it.
+- **The last saved file** (T-0280 S5, `src/entry_file_record.rs`, migration 0147): the run answers `last_entry_file` (when, by whom, counts) to whoever reads it, and `GET …/entries-excel/refused` the
+  refused rows (row, employee number, reason codes) to whoever may upload. No amount, name or note is kept; text without a digit in the number column is not kept either. The next file replaces them, the
+  lock empties the rows and keeps the counts, skipping or deleting the run deletes all. A file sent again saves nothing and leaves the record.
 - Rows follow the rules of an entry typed by hand (`runs::entry_problems`, `stored_item`, `insert_entry`). Amounts are never rounded.
 - Reading: `calamine` (rust_xlsxwriter only writes). The file is untrusted: 2 MiB, 10 MiB unpacked (measured before it is parsed), 1000
   filled rows, at most two files read at once. Formulas are never evaluated, the saved value counts. Text is written as text cells.

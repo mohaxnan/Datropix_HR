@@ -5163,7 +5163,13 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * @description The rows that the last saved file of entries of this run did not save, and why: row number, employee number and reason
+         *     codes, never an amount, a name or a note. Replaced by the next saved file, and empty once the run was locked; while it is
+         *     sent or approved they are not shown. The counts are `last_entry_file` of the run.
+         *     Needs `payroll.run.edit_amounts`, as the upload. 404 unknown run.
+         */
+        get: operations["listRefusedPayrollEntries"];
         put?: never;
         /**
          * @description The refused rows of the file as a new Excel file, as they were typed, each with its reason in Arabic in
@@ -14126,6 +14132,24 @@ export interface components {
             /** @description In the order of the file. */
             rows: components["schemas"]["EntryFileRow"][];
         };
+        /** @description One row that was not saved. */
+        EntryFileRefusal: {
+            /** @description As typed in the file; null when the cell was empty or held no number. */
+            employee_code: string | null;
+            /** @description Why, as in `problems` of the check. */
+            problems: components["schemas"]["FieldError"][];
+            /**
+             * Format: int64
+             * @description The row number in Excel (the headers are row 1).
+             */
+            row: number;
+        };
+        /** @description The refused rows of the last saved file of a run. */
+        EntryFileRefusals: {
+            at: components["schemas"]["Timestamp"] | null;
+            /** @description In the order of the file. Empty when every row was taken, and when the run was locked since. */
+            items: components["schemas"]["EntryFileRefusal"][];
+        };
         /** @description One filled row of the file. Rows of the template where nothing was typed are left out. */
         EntryFileRow: {
             amount: components["schemas"]["Money"] | null;
@@ -20806,6 +20830,7 @@ export interface components {
              *     never the employees'. Always sent.
              */
             is_trial?: boolean;
+            last_entry_file?: components["schemas"]["RunEntryFile"] | null;
             /** Format: uuid */
             legal_entity_id: string;
             locked_at: components["schemas"]["Timestamp"] | null;
@@ -21545,6 +21570,7 @@ export interface components {
              * @description The job title; two of them may have one name.
              */
             job_title_id?: string | null;
+            moved_from_group?: components["schemas"]["PayslipMovedFrom"] | null;
             /** @description ISO 3166-1 alpha-3 (card T-0201). */
             nationality: string;
             /**
@@ -21715,6 +21741,17 @@ export interface components {
             kind: components["schemas"]["LoanKind"];
             name_ar: string;
             name_en: string;
+        };
+        /**
+         * @description The pay group somebody was moved from. All three are null for a reader who may not see that group: he learns only that the
+         *     person was moved.
+         */
+        PayslipMovedFrom: {
+            /** Format: uuid */
+            id: string | null;
+            name_ar: string | null;
+            /** @description Null also when the group has no English name. */
+            name_en: string | null;
         };
         PayslipPage: {
             /**
@@ -23988,6 +24025,26 @@ export interface components {
              *     in the history of the entry (T-0278). Optional here; the page asks for it.
              */
             reason?: string | null;
+        };
+        /** @description The last file of entries that was saved in the run. */
+        RunEntryFile: {
+            /**
+             * Format: int64
+             * @description Rows the run already held.
+             */
+            already_saved: number;
+            at: components["schemas"]["Timestamp"];
+            by: components["schemas"]["EmployeeRef"] | null;
+            /**
+             * Format: int64
+             * @description Rows that were not saved. Which ones: `listRefusedPayrollEntries`, while the run is open.
+             */
+            refused: number;
+            /**
+             * Format: int64
+             * @description Entries it added.
+             */
+            saved: number;
         };
         /** @description A new one-off entry. */
         RunEntryInput: {
@@ -40766,6 +40823,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EntryFileCheck"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listRefusedPayrollEntries: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The refused rows of the last saved file. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EntryFileRefusals"];
                 };
             };
             /** @description Any error, in the standard error format. */

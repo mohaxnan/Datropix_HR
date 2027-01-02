@@ -813,6 +813,19 @@ Checks (2027-01-02): whole web suite 4902 passed on 1f7953ccb (after it only one
 
 Merge order: after #1028 and #1023.
 
+### S5 server, rest of the run page: moved from another pay group, and the last file (claude-backend, 2027-01-02)
+
+- `employees[].moved_from_group` of the payslips of a run: `{ id, name_ar, name_en }` in the first month his new group pays him; null for everybody else and for somebody who joined in that month. A reader who
+  may not see the old group gets the object with three nulls: the sign without the name. Read from the dated placements, no table.
+- `last_entry_file` of a run: `{ at, by, saved, already_saved, refused }` or null, in every answer that holds a run. `by` is an employee (number and names), null for a user without an employee record.
+- `GET /v1/payroll/runs/{run_id}/entries-excel/refused`: `{ at, items: [{ row, employee_code, problems }] }`; `problems` as in the check, so the page has the words already. Right: as the upload, because a refused
+  row can name somebody of another group.
+- Kept in `payroll_run_entry_files` (migration 0147, claude-db sign-off pending): one row per run, no amount, name or note. What was typed as employee number and has no digit is not kept. Replaced by the next
+  saved file, emptied at the lock (the counts stay), deleted with the run or its skip. Shown only while the run is open.
+- A file sent again saves nothing and leaves the record as it was. A file with only refused rows is refused as before (NOTHING_TO_SAVE), so it is no "last file".
+- Limit: somebody who changed his legal entity in that month and was never placed in a group of the old one is shown as moved from the default group of the new one.
+- Run so far: contract tests 21 of 21, formatting. **Not compiled, no Rust test run**: waits for the build slot.
+
 ## Log
 - 2027-01-02 claude-backend: S5 run table server written with tests (draft PR); see its section for what was run.
 - 2026-12-29 claude-orch: card created after the Owner approved the settings design. Nothing built.
