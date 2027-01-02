@@ -565,7 +565,10 @@ describe('one amount', () => {
       return within(await screen.findByRole('dialog'));
     };
     const panel = await open(first.user);
-    expect(panel.getByText('من المخالفات والجزاءات')).toBeInTheDocument();
+    expect(panel.getByText('لائحة الجزاءات')).toBeInTheDocument();
+    // One alone is the amount above it: no heading, and no second box for where it comes from.
+    expect(panel.queryByRole('heading', { name: /^تفاصيل المبلغ/ })).toBeNull();
+    expect(panel.queryByText('المصدر')).toBeNull();
     expect(panel.queryByRole('button', { name: /^(تعديل|حذف)/ })).toBeNull();
     await waitFor(() => expect(trail(panel)).toEqual([expect.stringMatching(/^النظام.*حُسب بمبلغ 75\.00$/)]));
     await first.user.click(panel.getByRole('button', { name: 'تفاصيل المخالفة' }));
@@ -598,10 +601,11 @@ describe('one amount', () => {
     const card = async (n: number) => within(await screen.findByRole('region', { name: new RegExp(`^تفاصيل المبلغ ${n}: `) }));
     const facts = (one: Awaited<ReturnType<typeof card>>) => one.getAllByRole('term').map((term) => [term.textContent, term.nextElementSibling!.textContent!.replace(/[^\d.]/g, '').replace(/\.$/, '')]);
     await waitFor(async () =>
-      expect(facts(await card(1))).toEqual([['المبلغ', '300.00'], ['الجزاء', expect.stringContaining('3')], ['أجر اليوم', '166.67'], ['مبلغ الجزاء', '500.00'], ['خُصم منه في مسيرات مقفلة', '200.00']]),
+      expect(facts(await card(1))).toEqual([['المبلغ', '300.00'], ['الجزاء', expect.stringContaining('3')], ['أجر اليوم', '166.67'], ['مبلغ الجزاء', '500.00'], ['خُصم منه في مسيرات مقفلة', '200.00'], ['محسوب على', '']]),
     );
+    expect((await card(1)).getByRole('heading', { name: /^تفاصيل المبلغ 1: / })).toBeInTheDocument();
     expect((await card(1)).getByText(/مقسومًا على 30.*معروض هنا مقرّبًا/)).toBeInTheDocument();
-    await waitFor(async () => expect(facts(await card(2))).toEqual([['المبلغ', '40.00'], ['الجزاء', expect.stringContaining('50')], ['أجر اليوم', '200.00'], ['مبلغ الجزاء', '100.00'], ['المبلغ بعد الاعتراض', '40.00']]));
+    await waitFor(async () => expect(facts(await card(2))).toEqual([['المبلغ', '40.00'], ['الجزاء', expect.stringContaining('50')], ['أجر اليوم', '200.00'], ['مبلغ الجزاء', '100.00'], ['المبلغ بعد الاعتراض', '40.00'], ['محسوب على', '']]));
     expect((await card(2)).queryByText(/مقرّبًا/)).toBeNull();
     await first.user.click((await card(2)).getByRole('button', { name: 'تفاصيل المخالفة (2)' }));
     expect(await (await drawer('تفاصيل المخالفة')).findByText('المبلغ بعد الاعتراض')).toBeInTheDocument();

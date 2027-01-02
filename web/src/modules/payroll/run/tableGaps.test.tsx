@@ -160,10 +160,23 @@ describe('who is shown', () => {
     storeView('member-1', { ...DEFAULT_VIEW, extra: [...DEFAULT_VIEW.extra, 'diff'] });
     api.show();
     await table();
-    await waitFor(() => expect(cellOf(slip.employee_id, 'net')).toHaveTextContent('—مستبعد'));
+    await waitFor(() => expect(cellOf(slip.employee_id, 'net')).toHaveTextContent(/^مستبعد$/));
     for (const column of ['EARNING:BASIC', 'deductionTotal', 'workDays', 'diff']) expect(cellOf(slip.employee_id, column), column).toHaveTextContent(/^—$/);
     expect(slip.net_amount).toBeGreaterThan(0);
     expect(within(await table()).getAllByRole('row').at(-1)!).toHaveTextContent(formatSar(api.slips().reduce((sum, one) => sum + one.net_amount, 0)));
+  });
+
+  it('the sign of a heading stands after its name, and the old look has none', async () => {
+    const api = setup();
+    const { user } = api.show();
+    await table();
+    const head = () => document.querySelector<HTMLElement>('th[data-column="EARNING:BASIC"]')!;
+    const buttons = () => within(head()).getAllByRole('button');
+    await waitFor(() => expect(buttons()).toHaveLength(2));
+    expect(buttons()[0]).toHaveTextContent('الراتب الأساسي');
+    await user.click(screen.getByRole('switch', { name: 'جدول الرواتب الجديد' }));
+    await waitFor(() => expect(buttons()).toHaveLength(1));
+    expect(buttons()[0]).toHaveTextContent('الراتب الأساسي');
   });
 
   it('the last row says whose amounts it holds: of those found, also the left-out ones, and only them in their tab', async () => {

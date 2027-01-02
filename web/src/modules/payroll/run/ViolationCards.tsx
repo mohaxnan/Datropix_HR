@@ -1,9 +1,11 @@
-import { useId, useState, type ReactNode } from 'react';
+import { InfoIcon } from 'lucide-react';
+import { useState, type ReactNode } from 'react';
 import { ApiFailureState, LoadingState } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { useApiClient } from '@/lib/api';
 import { useApiLoad } from '@/lib/apiResult';
 import { PERMISSION } from '@/lib/permissions';
+import { cn } from '@/lib/utils';
 import { disciplineApi } from '@/modules/discipline/disciplineApi';
 import { usePenaltyLabel } from '@/modules/discipline/disciplineUi';
 import { useRecordRights } from '../groupRights';
@@ -37,25 +39,30 @@ export function DayNote({ violation }: { violation: PricedViolation }) {
 
 /** One card for each violation: its amount, how it was worked out, and the way to the violation. */
 export function ViolationCards({ records, label, whose }: { records: readonly PayslipSource[]; /** The name of the item. */ label: string; whose: ReactNode }) {
-  return records.map((record, index) => <ViolationCard key={`${record.record_id}-${index}`} record={record} n={index + 1} of={records.length} label={label} whose={whose} />);
+  return records.map((record, index) => <ViolationCard key={`${record.record_id}-${index}`} record={record} n={index + 1} several={records.length > 1} label={label} whose={whose} />);
 }
 
-function ViolationCard({ record, n, of, label, whose }: { record: PayslipSource; n: number; of: number; label: string; whose: ReactNode }) {
+/** One alone is the amount of the drawer: its card needs no heading, and its button stands under it. Each of several has its own in the card. */
+function ViolationCard({ record, n, several, label, whose }: { record: PayslipSource; n: number; several: boolean; label: string; whose: ReactNode }) {
   const { t } = usePayrollTranslation();
   const { t: words } = usePayrunTranslation();
   const mayRead = useRecordRights().can(PERMISSION.disciplineRead);
   const [open, setOpen] = useState(false);
-  const heading = useId();
+  const ends = useEnds(record);
+  const name = words('violation.card', { n, item: label });
   return (
-    <section aria-labelledby={heading} className="flex flex-col gap-2.5">
-      <h3 id={heading} className="text-sm font-semibold">
-        {words('violation.card', { n, item: label })}
-      </h3>
-      {mayRead ? <Worked record={record} /> : <FactRows facts={amountFact(record, t('drawer.amount'))} />}
+    <section aria-label={name} className={cn('flex flex-col gap-3', several && 'rounded-card border border-border px-4 py-3.5')}>
+      {several ? (
+        <h3 className="flex items-center gap-2 text-sm font-semibold">
+          <InfoIcon className="size-4 shrink-0" aria-hidden="true" />
+          {name}
+        </h3>
+      ) : null}
+      {mayRead ? <Worked record={record} bare={several} /> : <FactRows facts={[...ends.amount, ...ends.basis]} bare={several} />}
       {mayRead ? (
         <Button type="button" variant="outline" className="self-start max-md:h-11" aria-haspopup="dialog" onClick={() => setOpen(true)}>
           {t('record.open.VIOLATION')}
-          {of > 1 ? ` (${n})` : null}
+          {several ? ` (${n})` : null}
         </Button>
       ) : null}
       {open ? <ViolationDrawer id={record.record_id} taken={record.amount} whose={whose} onClose={() => setOpen(false)} /> : null}
@@ -63,27 +70,35 @@ function ViolationCard({ record, n, of, label, whose }: { record: PayslipSource;
   );
 }
 
-const amountFact = ({ amount }: PayslipSource, label: string): Fact[] => (amount === null ? [] : [{ label, value: <Sar halalas={amount} unit /> }]);
-
-function Worked({ record }: { record: PayslipSource }) {
+function Worked({ record, bare }: { record: PayslipSource; bare: boolean }) {
   const { t } = usePayrollTranslation();
   const client = useApiClient();
   const penalty = usePenaltyLabel();
   const working = useWorkingFacts();
+  const ends = useEnds(record);
   const { state, reload } = useApiLoad(() => disciplineApi.get(client, record.record_id), [client, record.record_id]);
-  const own = amountFact(record, t('drawer.amount'));
   if (state.status !== 'ready') {
     return (
       <>
-        <FactRows facts={own} />
+        <FactRows facts={[...ends.amount, ...ends.basis]} bare={bare} />
         {state.status === 'loading' ? <LoadingState lines={2} /> : <ApiFailureState failure={state.failure} onRetry={reload} />}
       </>
     );
   }
   return (
     <>
-      <FactRows facts={[...own, { label: t('record.penalty'), value: penalty(state.data.penalty) }, ...working(state.data, record.amount)]} />
+      <FactRows facts={[...ends.amount, { label: t('record.penalty'), value: penalty(state.data.penalty) }, ...working(state.data, record.amount), ...ends.basis]} bare={bare} />
       <DayNote violation={state.data} />
     </>
   );
+}
+
+/** What the payslip itself says about it: how much at the start, and at the end what that is calculated on. */
+function useEnds({ amount }: PayslipSource): { amount: Fact[]; basis: Fact[] } {
+  const { t } = usePayrollTranslation();
+  const { t: words } = usePayrunTranslation();
+  return {
+    amount: amount === null ? [] : [{ label: t('drawer.amount'), value: <Sar halalas={amount} unit /> }],
+    basis: [{ label: words('violation.basis'), value: words('violation.rules') }],
+  };
 }

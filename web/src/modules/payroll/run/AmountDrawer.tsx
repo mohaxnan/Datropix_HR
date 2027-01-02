@@ -163,7 +163,8 @@ export function AmountDrawer({
     ...(line.code === 'SALARY_CHANGE_BASIC' && salaryChanges.length === 0
       ? (payslip.facts.attendance?.rates?.stretches ?? []).map(({ days, monthly_basic }) => ({ label: t('drawer.stretch', { days: t('payslip.days', { count: days }) }), value: <Sar halalas={monthly_basic} unit /> }))
       : []),
-    ...sourceFact,
+    // Each violation says itself what it is calculated on.
+    ...(violations.length > 0 ? [] : sourceFact),
   ];
   const whose = <PersonHead name={person.name} code={person.code} job={person.job} />;
   // Of several entries each says its own value; one alone says the calculated amount when it is another.
@@ -188,7 +189,7 @@ export function AmountDrawer({
       {outdated ? <InlineMessage tone="warning">{t('drawer.outdated')}</InlineMessage> : null}
       {none ? <p className="text-sm text-muted-foreground">{t('drawer.none')}</p> : null}
       {withheld ? <InlineMessage tone="warning">{t('drawer.withheld')}</InlineMessage> : null}
-      <FactRows facts={joiner ? [...joinerFacts, ...sourceFact] : facts} />
+      {joiner || facts.length > 0 ? <FactRows facts={joiner ? [...joinerFacts, ...sourceFact] : facts} /> : null}
       <ViolationCards key={person.id} records={violations} label={title} whose={whose} />
       {joiner ? <JoinerDifference payslip={payslip} run={run} lineLabel={lineLabel} /> : null}
       {apart ? (

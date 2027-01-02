@@ -596,13 +596,13 @@ export function EmployeesTable({
   const pinned = scrolls ? 'sticky start-0 z-10 border-e border-border' : '';
 
   const sortable = (by: SortBy, label: ReactNode) => (wide ? <SortButton by={by} sort={sort} onSort={onSort} quiet={grouped}>{label}</SortButton> : label);
-  /** Why a column holds what it holds; on a phone the heads are off the screen. */
+  /** Why a column of the new look holds what it holds; on a phone the heads are off the screen. */
   const monthly = new Set<string>((split?.fixedPay ?? []).filter(isAllowance).map((item) => itemKey(item)));
   /** Amounts are entered in it by hand. */
   const isOwn = (id: ColumnId) => !old && isItemColumn(id) && byHand.has(id);
   const byFormula = new Set<string>(all.flatMap(({ lines }) => lines.filter((line) => line.formula).map((line) => itemKey(line))));
   const codes = new Set(all.flatMap(({ lines }) => lines.map(({ code }) => code)));
-  const ruleOf = (id: ColumnId) => (wide ? columnRule(id, run.day_rules, monthly.has(id) ? (byFormula.has(id) ? 'formula' : 'amount') : undefined, (code) => codes.has(code)) : []);
+  const ruleOf = (id: ColumnId) => (wide && !old ? columnRule(id, run.day_rules, monthly.has(id) ? (byFormula.has(id) ? 'formula' : 'amount') : undefined, (code) => codes.has(code)) : []);
   /** The sign is no part of the name that is read with every cell of the column. */
   const headName = (id: ColumnId) => (ruleOf(id).length > 0 ? labelOf(id) : undefined);
   const explained = (id: ColumnId, name: ReactNode) => {
@@ -610,8 +610,8 @@ export function EmployeesTable({
     if (rule.length === 0) return name;
     return (
       <span className="inline-flex items-center gap-1 align-middle">
-        <ColumnInfo label={labelOf(id)} rule={rule} />
         {name}
+        <ColumnInfo label={labelOf(id)} rule={rule} />
       </span>
     );
   };
@@ -1065,7 +1065,7 @@ export function EmployeesTable({
                       if (id === 'outsideRun') return outsideCell(payslip, person, 'changes');
                       if (id === 'deductionTotal') return totalCell(id, ['DEDUCTION']);
                       if (isTotalColumn(id)) return totalCell(id, id === addsTo ? ['ADDITION', 'OVERTIME'] : []);
-                      if (notPaid && id === 'net') return <NoPay>{leftOutBadge(payslip.employee_id)}</NoPay>;
+                      if (notPaid && id === 'net') return leftOutBadge(payslip.employee_id) ?? <NoPay />;
                       if (notPaid && isItemColumn(id)) {
                         // What was entered after the calculation is never hidden by the dash.
                         const kind = byHand.get(id)?.kind;
