@@ -3346,25 +3346,48 @@ async fn the_months_of_a_raise_without_its_past_are_named_as_they_are() {
     assert!(shown.months[0].raise_left_unpaid);
     later.check = Some(shown.check);
     w.change(&later).await.unwrap();
-    let paid = [
-        ("2027-01", RaiseMonthState::PaidByLaterChange),
-        ("2027-02", RaiseMonthState::PaidByLaterChange),
+    // It is lower than the raise that was left unpaid: 500 a month of that one stay open (q1108-5).
+    let partly = [
+        ("2027-01", RaiseMonthState::PartlyPaid),
+        ("2027-02", RaiseMonthState::PartlyPaid),
     ];
-    assert_eq!(states(&w.left_unpaid(march).await[0]), paid);
+    let both = |raise: &salary_kinds::RaiseWithoutPastPay| -> Vec<_> {
+        let halalas = |amount: Option<Money>| amount.map(Money::halalas);
+        let months = raise.months.iter();
+        months
+            .map(|one| (halalas(one.agreed_amount), halalas(one.paid_amount)))
+            .collect()
+    };
+    let now = w.left_unpaid(march).await;
+    assert_eq!(states(&now[0]), partly);
+    assert_eq!(both(&now[0]), [(Some(700_000), Some(650_000)); 2]);
     w.calculate(february).await;
     w.move_to(february, RunStatus::Locked).await;
     w.calculate(march).await;
-    assert_eq!(states(&w.left_unpaid(march).await[0]), paid);
+    let now = w.left_unpaid(march).await;
+    assert_eq!(states(&now[0]), partly);
+    assert_eq!(both(&now[0]), [(Some(700_000), Some(650_000)); 2]);
 
     // So a third raise over them pays only what it adds (q1108-1).
     let mut third = w.form(day(2027, 1, 1)).await;
-    third.basic_salary = Money::from_halalas(660_000);
+    third.basic_salary = Money::from_halalas(710_000);
     third.keep_later_changes = true;
-    let third = w.preview_as(&w.hr, w.person, &third).await.unwrap();
-    assert_eq!(third.months.len(), 2);
-    assert!(third.months.iter().all(|month| !month.raise_left_unpaid));
+    let shown = w.preview_as(&w.hr, w.person, &third).await.unwrap();
+    assert_eq!(shown.months.len(), 2);
+    assert!(shown.months.iter().all(|month| !month.raise_left_unpaid));
+    third.check = Some(shown.check);
+    w.change(&third).await.unwrap();
+    let now = w.left_unpaid(march).await;
+    assert_eq!(
+        states(&now[0]),
+        [
+            ("2027-01", RaiseMonthState::PaidByLaterChange),
+            ("2027-02", RaiseMonthState::PaidByLaterChange)
+        ]
+    );
+    assert_eq!(both(&now[0]), [(Some(700_000), Some(710_000)); 2]);
 
-    // The difference of January is taken back: that month is not paid after all.
+    // The differences are taken back: nothing pays January after all, and February keeps what its own run paid.
     let mut tx = app.begin_tenant(&w.tenant).await.unwrap();
     sqlx::query(
         "UPDATE payroll_payslip_corrections SET cancelled_at = now(), cancel_reason = 'MISTAKE' \
@@ -3376,7 +3399,7 @@ async fn the_months_of_a_raise_without_its_past_are_named_as_they_are() {
     tx.commit().await.unwrap();
     assert_eq!(
         states(&w.left_unpaid(march).await[0]),
-        [("2027-01", RaiseMonthState::NotPaid), paid[1]]
+        [("2027-01", RaiseMonthState::NotPaid), partly[1]]
     );
     w.db.drop_database().await;
 }

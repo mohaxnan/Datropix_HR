@@ -624,16 +624,56 @@ pub struct RaiseWithoutPast {
     pub changes: Vec<FieldChange>,
     pub recorded_by_membership_id: Uuid,
     pub recorded_at: DateTime<Utc>,
-    /// The changes of the same contract that were recorded after it.
+    /// The changes of the same contract that were recorded after it, oldest first.
     pub later: Vec<RecordedAfter>,
 }
 
-/// A change that was recorded after another one of the same contract.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// A change that was recorded after another one of the same contract, with the whole pay of the contract from its day on.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct RecordedAfter {
-    pub id: Uuid,
     pub effective_from: NaiveDate,
     pub recorded_at: DateTime<Utc>,
+    /// Rows of one entry share it: the later ones were carried along ([`record`]).
+    pub history_event_id: Uuid,
+    /// What the entry changed, as the history says it.
+    pub changes: Vec<FieldChange>,
+    /// The rows of the entry, for what refers to one of them.
+    pub entry_ids: Vec<Uuid>,
+    basic_salary: i64,
+    housing_allowance: i64,
+    other_allowances: i64,
+}
+
+impl RecordedAfter {
+    /// The monthly amount of `field` (as [`FieldChange::field`] names it) from its day on; `None` = this change says nothing about it.
+    pub fn amount_of(&self, field: &str) -> Option<i64> {
+        match field {
+            BASIC_SALARY => Some(self.basic_salary),
+            HOUSING_ALLOWANCE => Some(self.housing_allowance),
+            OTHER_ALLOWANCES => Some(self.other_allowances),
+            _ => {
+                let change = self.changes.iter().find(|change| change.field == field)?;
+                Some(amount(change.after.as_deref()))
+            }
+        }
+    }
+}
+
+/// A monthly amount of a [`FieldChange`]; an allowance that is not paid is 0.
+fn amount(value: Option<&str>) -> i64 {
+    value.and_then(|value| value.parse().ok()).unwrap_or(0)
+}
+
+impl RaiseWithoutPast {
+    /// The amounts the raise changed: (field, monthly amount before, from its day on). Without the later dates it moved.
+    pub fn amounts(&self) -> impl Iterator<Item = (&str, i64, i64)> {
+        let own = self.changes.iter();
+        own.filter(|change| !change.field.starts_with(LATER_FIELD))
+            .map(|change| {
+                let (before, after) = (change.before.as_deref(), change.after.as_deref());
+                (change.field.as_str(), amount(before), amount(after))
+            })
+    }
 }
 
 /// The raises of `employees` whose past is not paid, by the first day they are paid; only those that are paid from `until` at the
@@ -645,15 +685,20 @@ pub async fn raises_without_past(
 ) -> Result<Vec<RaiseWithoutPast>, AppError> {
     let rows = sqlx::query(
         "SELECT p.id, c.employee_id, p.effective_from, p.agreed_from, p.past_unpaid_reason, p.reason, p.history_event_id, e.changes, \
-           p.created_by_membership_id, p.created_at, q.ids, q.days, q.times \
+           p.created_by_membership_id, p.created_at, q.later \
          FROM contract_pay_changes p \
          JOIN contracts c ON c.tenant_id = p.tenant_id AND c.id = p.contract_id \
          JOIN employment_events e ON e.tenant_id = p.tenant_id AND e.id = p.history_event_id \
          CROSS JOIN LATERAL ( \
-           SELECT COALESCE(array_agg(l.id ORDER BY l.change_no), '{}') AS ids, \
-             COALESCE(array_agg(l.effective_from ORDER BY l.change_no), '{}') AS days, \
-             COALESCE(array_agg(l.created_at ORDER BY l.change_no), '{}') AS times \
-           FROM contract_pay_changes l WHERE l.tenant_id = p.tenant_id AND l.contract_id = p.contract_id \
+           SELECT COALESCE(jsonb_agg(jsonb_build_object('effective_from', l.effective_from, 'recorded_at', l.created_at, \
+             'history_event_id', l.history_event_id, 'changes', le.changes, \
+             'entry_ids', (SELECT jsonb_agg(o.id) FROM contract_pay_changes o \
+                           WHERE o.tenant_id = l.tenant_id AND o.history_event_id = l.history_event_id), \
+             'basic_salary', l.basic_salary, 'housing_allowance', l.housing_allowance, \
+             'other_allowances', l.other_allowances) ORDER BY l.change_no), '[]') AS later \
+           FROM contract_pay_changes l \
+           JOIN employment_events le ON le.tenant_id = l.tenant_id AND le.id = l.history_event_id \
+           WHERE l.tenant_id = p.tenant_id AND l.contract_id = p.contract_id \
              AND l.change_no > p.change_no AND l.history_event_id <> p.history_event_id) q \
          WHERE p.tenant_id = $1 AND c.employee_id = ANY($2) AND p.agreed_from IS NOT NULL \
            AND ($3::date IS NULL OR p.effective_from <= $3) \
@@ -667,10 +712,7 @@ pub async fn raises_without_past(
     .map_err(query_failed("read the raises whose past is not paid"))?;
     let read = |row: &sqlx::postgres::PgRow| -> Result<RaiseWithoutPast, sqlx::Error> {
         let changes: serde_json::Value = row.try_get("changes")?;
-        let ids: Vec<Uuid> = row.try_get("ids")?;
-        let days: Vec<NaiveDate> = row.try_get("days")?;
-        let times: Vec<DateTime<Utc>> = row.try_get("times")?;
-        let later = ids.into_iter().zip(days).zip(times);
+        let later: sqlx::types::Json<Vec<RecordedAfter>> = row.try_get("later")?;
         Ok(RaiseWithoutPast {
             id: row.try_get("id")?,
             employee_id: row.try_get("employee_id")?,
@@ -685,13 +727,7 @@ pub async fn raises_without_past(
                 .map_err(|error| sqlx::Error::Decode(Box::new(error)))?,
             recorded_by_membership_id: row.try_get("created_by_membership_id")?,
             recorded_at: row.try_get("created_at")?,
-            later: later
-                .map(|((id, effective_from), recorded_at)| RecordedAfter {
-                    id,
-                    effective_from,
-                    recorded_at,
-                })
-                .collect(),
+            later: later.0,
         })
     };
     rows.iter()

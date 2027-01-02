@@ -24609,14 +24609,18 @@ export interface components {
          */
         QuantityUnit: "DAYS" | "DAYS_X100";
         /**
-         * @description What a month between the two days of such a raise pays him. NOT_PAID: it is closed and paid him without the raise. OPEN: its run is open, for example after it was opened again, and pays him without the raise. SKIPPED: nobody was paid with it here. PAID_BY_LATER_CHANGE: a change that was recorded later is dated in it and pays it, with a run of its own or as a difference.
+         * @description What a month between the two days of such a raise pays him. NOT_PAID: it is closed and paid him without the raise. OPEN: its run is open, for example after it was opened again, and pays him without the raise. SKIPPED: nobody was paid with it here. PAID_BY_LATER_CHANGE: a change that was recorded later is dated in it and pays him the amount of this raise, or more, for all its days from `agreed_from` on, by its own run or as a difference. PARTLY_PAID: the same with a lower amount, or not for all those days; the rest stays unpaid.
          * @enum {string}
          */
-        RaiseMonthState: "NOT_PAID" | "OPEN" | "SKIPPED" | "PAID_BY_LATER_CHANGE";
+        RaiseMonthState: "NOT_PAID" | "OPEN" | "SKIPPED" | "PAID_BY_LATER_CHANGE" | "PARTLY_PAID";
         /** @description One month between the two days. */
         RaiseWithoutPastMonth: {
+            /** @description What this raise makes of the amounts it changed (`changes`), a whole month. Only with PAID_BY_LATER_CHANGE and PARTLY_PAID. */
+            agreed_amount: components["schemas"]["Money"] | null;
             /** @description `YYYY-MM`. */
             month: string;
+            /** @description The same amounts as he is paid them in that month, a whole month; the lowest when they moved inside it. As `agreed_amount`. */
+            paid_amount: components["schemas"]["Money"] | null;
             state: components["schemas"]["RaiseMonthState"];
         };
         /** @description A raise that a run pays first and that was agreed from an earlier day, without its past. */

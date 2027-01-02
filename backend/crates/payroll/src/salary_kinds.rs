@@ -13,13 +13,14 @@
 //! - **A correction** ([`SalaryChangeKind::Correction`]) starts in his open payroll month, neither before it nor after.
 
 use std::collections::BTreeMap;
+use std::collections::btree_map::Entry;
 
 use access::Caller;
 use chrono::{DateTime, Months, NaiveDate, Utc};
 use db::TenantTx;
-use kernel::{AppError, CivilDate, EmployeeRef, Timestamp};
+use kernel::{AppError, CivilDate, EmployeeRef, Money, Timestamp};
 use people::events::FieldChange;
-use people::pay_changes::{self, RaiseWithoutPast, SalaryChangeKind};
+use people::pay_changes::{self, RaiseWithoutPast, RecordedAfter, SalaryChangeKind};
 use serde::Serialize;
 use uuid::Uuid;
 
@@ -162,8 +163,11 @@ pub enum RaiseMonthState {
     Open,
     /// It was skipped: nobody was paid with it here.
     Skipped,
-    /// A change that was recorded later is dated in it and pays it, with a run of its own or as a difference.
+    /// A change that was recorded later is dated in it and pays him the amount of this raise, or more, for all its days from
+    /// `agreed_from` on: by the month's own run or as a difference.
     PaidByLaterChange,
+    /// The same, with a lower amount, or not for all those days: the rest stays unpaid.
+    PartlyPaid,
 }
 
 /// One month between the two days.
@@ -173,6 +177,12 @@ pub struct RaiseWithoutPastMonth {
     /// `YYYY-MM`.
     pub month: String,
     pub state: RaiseMonthState,
+    /// What this raise makes of the amounts it changed (`changes`), a whole month. Only with PAID_BY_LATER_CHANGE and PARTLY_PAID.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub agreed_amount: Option<Money>,
+    /// The same amounts as he is paid them in that month, a whole month; the lowest when they moved inside it. As `agreed_amount`.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub paid_amount: Option<Money>,
 }
 
 /// A raise that a run pays first and that was agreed from an earlier day, without its past.
@@ -357,7 +367,8 @@ async fn months_between(
     let runs: Vec<MonthRun> = sqlx::query_as(
         "SELECT r.id, r.period_start, r.period_end, r.status, r.calculated_at, ARRAY( \
            SELECT c.contract_pay_change_id FROM payroll_payslip_corrections c \
-           WHERE c.tenant_id = r.tenant_id AND c.run_id = r.id AND c.employee_id = $3 AND c.cancelled_at IS NULL \
+           WHERE c.tenant_id = r.tenant_id AND c.run_id = r.id AND c.employee_id = $3 \
+             AND (c.cancelled_at IS NULL OR c.cancel_reason = 'FINAL_SETTLEMENT') \
              AND c.contract_pay_change_id IS NOT NULL AND (c.net_difference > 0 OR c.outside_run_now IS NOT NULL)) \
          FROM payroll_runs r WHERE r.tenant_id = $1 AND r.id = ANY($2) ORDER BY r.period_start, r.id",
     )
@@ -367,38 +378,80 @@ async fn months_between(
     .fetch_all(&mut **tx)
     .await
     .map_err(query_failed("read the months a raise is not paid for"))?;
-    let mut months: BTreeMap<NaiveDate, RaiseMonthState> = BTreeMap::new();
+    let mut months: BTreeMap<NaiveDate, RaiseWithoutPastMonth> = BTreeMap::new();
     for (_, first, last, status, calculated_at, differences) in runs {
         let open = is_open(&status);
         // A month that was open when the later change was recorded pays it itself; a closed one owes it as a difference, and that can
         // be taken back.
-        let later = raise.later.iter().any(|change| {
-            let itself = change.effective_from <= last
-                && (open || calculated_at.is_some_and(|at| at > change.recorded_at));
-            itself || differences.contains(&change.id)
-        });
+        let counts = |change: &&RecordedAfter| {
+            change.effective_from <= last
+                && (open
+                    || calculated_at.is_some_and(|at| at > change.recorded_at)
+                    || change.entry_ids.iter().any(|id| differences.contains(id)))
+        };
+        let later: Vec<&RecordedAfter> = raise.later.iter().filter(counts).collect();
+        let due = (raise.past.agreed_from.as_naive().max(first), last);
+        let mut amounts = None;
         let state = if skipped(&status) {
             RaiseMonthState::Skipped
-        } else if later {
-            RaiseMonthState::PaidByLaterChange
+        } else if !later.is_empty() {
+            let (agreed, paid) = agreed_and_paid(raise, &later, due);
+            amounts = Some((Money::from_halalas(agreed), Money::from_halalas(paid)));
+            if paid < agreed {
+                RaiseMonthState::PartlyPaid
+            } else {
+                RaiseMonthState::PaidByLaterChange
+            }
         } else if open {
             RaiseMonthState::Open
         } else {
             RaiseMonthState::NotPaid
         };
+        let (agreed_amount, paid_amount) = amounts.unzip();
+        let shown = RaiseWithoutPastMonth {
+            month: month_text(first),
+            state,
+            agreed_amount,
+            paid_amount,
+        };
         // Two runs of one month, one of them skipped: the other one pays him.
-        let of_month = months.entry(first).or_insert(state);
-        if *of_month == RaiseMonthState::Skipped {
-            *of_month = state;
+        match months.entry(first) {
+            Entry::Vacant(empty) => {
+                empty.insert(shown);
+            }
+            Entry::Occupied(mut of_month) => {
+                if of_month.get().state == RaiseMonthState::Skipped {
+                    of_month.insert(shown);
+                }
+            }
         }
     }
-    Ok(months
-        .into_iter()
-        .map(|(month, state)| RaiseWithoutPastMonth {
-            month: month_text(month),
-            state,
-        })
-        .collect())
+    Ok(months.into_values().collect())
+}
+
+/// What `raise` makes of the amounts it changed, and the lowest he is paid of them on a day of `first..=last` by `later`, the changes
+/// that month pays, in the order they were recorded.
+fn agreed_and_paid(
+    raise: &RaiseWithoutPast,
+    later: &[&RecordedAfter],
+    (first, last): (NaiveDate, NaiveDate),
+) -> (i64, i64) {
+    let agreed = raise.amounts().map(|(_, _, now)| now).sum();
+    // As the pay itself is read: of two days the later one, of two entries for one day the one recorded last.
+    let mut later = later.to_vec();
+    later.sort_by_key(|change| change.effective_from);
+    let on = |day: NaiveDate| -> i64 {
+        let until = later.iter().filter(|change| change.effective_from <= day);
+        let of = |(field, before, _): (&str, i64, i64)| {
+            let said = until.clone().rev().find_map(|one| one.amount_of(field));
+            said.unwrap_or(before)
+        };
+        raise.amounts().map(of).sum()
+    };
+    let inside = later.iter().map(|change| change.effective_from);
+    let inside = inside.filter(|day| (first..=last).contains(day));
+    let paid = inside.map(on).fold(on(first), i64::min);
+    (agreed, paid)
 }
 
 /// A skipped month pays nobody here.
