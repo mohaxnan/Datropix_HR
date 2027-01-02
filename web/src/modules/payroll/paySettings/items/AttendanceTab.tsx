@@ -3,12 +3,13 @@ import { navigate, useLocationSearch } from '@/app/router';
 import { Button } from '@/components/ui/button';
 import { Field, InlineMessage, Select } from '@/components/ui/field';
 import { usePayrollTranslation } from '../../usePayrollTranslation';
+import { useSettingsGroup } from '../settingsGroup';
 import { AttendanceItemPage } from './AttendanceItemPage';
 import { AttendanceAdditions, AttendanceDeductions } from './AttendanceItems';
 import { useSettableGroups } from './ItemValueFields';
 import type { Said } from './ItemsCard';
 import { VariableTab } from './VariableTab';
-import { type AttendanceKind, attendanceKind, groupItemsHref, isAttendanceItem } from './itemPaths';
+import { type AttendanceKind, attendanceKind, groupItemsHref, isAttendanceItem, itemHref, itemsHref } from './itemPaths';
 
 /**
  * The additions or the deductions: those attendance works out, for the company or the pay group of `&group=`, and those somebody
@@ -17,12 +18,8 @@ import { type AttendanceKind, attendanceKind, groupItemsHref, isAttendanceItem }
 export function AttendanceTab({ kind, head }: { kind: AttendanceKind; head: ReactNode }) {
   const { t } = usePayrollTranslation();
   const groups = useSettableGroups();
-  const asked = new URLSearchParams(useLocationSearch());
-  const inAddress = asked.get('group');
-  const item = asked.get('item');
-  // The forms of the other items have no group in their address: the one chosen here stays for the way back.
-  const [chosen, setChosen] = useState(inAddress ?? '');
-  if (inAddress !== null && inAddress !== chosen) setChosen(inAddress);
+  const { group: inAddress } = useSettingsGroup();
+  const item = new URLSearchParams(useLocationSearch()).get('item');
   const [said, setSaid] = useState<Said | null>(null);
   const [left, setLeft] = useState<string | null>(null);
   const opened = isAttendanceItem(item) && attendanceKind(item) === kind ? item : null;
@@ -39,19 +36,18 @@ export function AttendanceTab({ kind, head }: { kind: AttendanceKind; head: Reac
   useEffect(() => {
     if (!inAddress || !known || settable) return;
     setLeft(null);
-    setChosen('');
     if (!inUse) setSaid((now) => now ?? { tone: 'warning', text: t('paySettings.items.amount.notHere') });
-    navigate(groupItemsHref(kind, ''), { replace: true });
-  }, [inAddress, known, settable, inUse, kind, t]);
+    // The form of an entered item is the same for every group: it stays open.
+    navigate(item && !opened ? itemHref(kind, item) : itemsHref(kind), { replace: true });
+  }, [inAddress, known, settable, inUse, kind, item, opened, t]);
 
   // A form opened straight from its address may come before the groups, and says itself when the group is not there.
   if (opened) return <AttendanceItemPage key={`${opened} ${inAddress ?? ''}`} code={opened} group={inAddress ?? ''} groups={groups} onSaid={setSaid} />;
 
-  const group = groups.loading || groups.groups.some(({ id }) => id === chosen) ? chosen : '';
+  const group = groups.loading || settable ? (inAddress ?? '') : '';
   function choose(id: string) {
     setSaid(null);
     setLeft(null);
-    setChosen(id);
     navigate(groupItemsHref(kind, id), { replace: true });
   }
 

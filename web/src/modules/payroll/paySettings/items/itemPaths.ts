@@ -1,4 +1,5 @@
 import type { PayItemKind } from '../../payrollTypes';
+import { withGroup } from '../settingsGroup';
 
 const TAB = { ALLOWANCE: 'allowances', ADDITION: 'additions', DEDUCTION: 'deductions' } as const satisfies Record<PayItemKind, string>;
 
@@ -15,7 +16,7 @@ export type AttendanceKind = 'ADDITION' | 'DEDUCTION';
 export const attendanceKind = (code: AttendanceCode): AttendanceKind => (code === 'OVERTIME' ? 'ADDITION' : 'DEDUCTION');
 
 /** The additions or the deductions as they are for one pay group; `group` empty: for the company. */
-export const groupItemsHref = (kind: AttendanceKind, group: string) => `${itemsHref(kind)}${group ? `&group=${encodeURIComponent(group)}` : ''}`;
+export const groupItemsHref = (kind: AttendanceKind, group: string) => withGroup(itemsHref(kind), group);
 export const attendanceItemHref = (code: AttendanceCode, group: string) => `${groupItemsHref(attendanceKind(code), group)}&item=${code}`;
 /** In place of a code in the address: one that is not there yet. Codes are in capitals. */
 export const NEW_ITEM = 'new';

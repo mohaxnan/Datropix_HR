@@ -19,6 +19,7 @@ import { ItemDeleteDialog, ItemSwitchDialog } from './ItemDialogs';
 import { type ItemRow, ItemsTable, RowSwitch } from './itemsUi';
 import { usePayItems } from './itemChanges';
 import { useItemAbout, useItemName } from './itemName';
+import { useSettingsGroup } from '../settingsGroup';
 import { NEW_ITEM, itemHref } from './itemPaths';
 import { isDescribed, isHousing } from './itemValue';
 import type { FormProps, HalfSaved } from './useItemForm';
@@ -187,6 +188,7 @@ export type ItemTasks = ReturnType<typeof usePayItemTasks>;
 /** One card of the page: the items of a section, with what this reader may do to each. */
 export function ItemsCard({ tasks, kind, section, add = false, group, onGroupGone, mark, children }: { tasks: ItemTasks; kind: PayItemKind; section: Section; /** With the button that adds one. */ add?: boolean; /** The switches are those of this pay group. */ group?: { id: string; name: string }; onGroupGone?: () => void; /** Beside the title. */ mark?: ReactNode; children?: ReactNode }) {
   const { t } = usePayrollTranslation();
+  const { keep } = useSettingsGroup();
   const monthLabel = useMonthLabel();
   const nameOf = useItemName();
   const aboutItem = useItemAbout();
@@ -238,7 +240,7 @@ export function ItemsCard({ tasks, kind, section, add = false, group, onGroupGon
       </Button>
     );
     const edit = (
-      <Link href={itemHref(itemKind, code)} data-form-of={code} title={t('paySettings.items.act.edit')} className={cn(buttonVariants({ variant: 'ghost', size: 'icon' }), 'max-md:size-11')}>
+      <Link href={keep(itemHref(itemKind, code))} data-form-of={code} title={t('paySettings.items.act.edit')} className={cn(buttonVariants({ variant: 'ghost', size: 'icon' }), 'max-md:size-11')}>
         <PencilIcon aria-hidden="true" />
         <span className="sr-only">
           {t('paySettings.items.act.edit')}: {name}
@@ -336,7 +338,7 @@ export function ItemsCard({ tasks, kind, section, add = false, group, onGroupGon
       about={t(`paySettings.items.about.${card}`)}
       action={
         !add || !mayChange ? undefined : (
-          <Link href={itemHref(kind, NEW_ITEM)} data-form-of={NEW_ITEM} className={cn(buttonVariants({ variant: 'outline' }), 'max-md:h-11')} aria-label={kind === 'ALLOWANCE' ? undefined : /* The label names what is added and not that something is. */ t('paySettings.items.add.label', { what: addLabel })}>
+          <Link href={keep(itemHref(kind, NEW_ITEM))} data-form-of={NEW_ITEM} className={cn(buttonVariants({ variant: 'outline' }), 'max-md:h-11')} aria-label={kind === 'ALLOWANCE' ? undefined : /* The label names what is added and not that something is. */ t('paySettings.items.add.label', { what: addLabel })}>
             <PlusIcon aria-hidden="true" />
             {addLabel}
           </Link>
