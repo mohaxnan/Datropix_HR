@@ -1,5 +1,6 @@
 import type { Schemas } from '@datropix/api-client';
 import type { ApiFailure } from '@/lib/apiResult';
+import type { Settlement } from '../eosTypes';
 
 // The attendance of the last days, reviewed before a settlement is sent (T-0290 W9). The rules are the server's
 // (`eos/src/settlement_sheets.rs`).
@@ -22,6 +23,21 @@ export type Act = { kind: 'ask' } | { kind: 'confirm' } | { kind: 'dismiss'; rea
 
 /** Overtime of the days shown that the settlement pays only when they are confirmed. */
 export const overtimeOf = (totals: Pick<SheetTotals, 'overtime_approved_minutes' | 'overtime_waiting_minutes'>): number => totals.overtime_approved_minutes + totals.overtime_waiting_minutes;
+
+/**
+ * What can still be done about overtime the settlement does not count, by where the settlement and its sheet stand. Never "add it here":
+ * an addition typed by hand is not tied to the overtime, so nobody would know that it was paid. Nothing was settled by a cancelled one.
+ */
+export function overtimeWays({ status, attendance_sheet: sheet, salary_months }: Pick<Settlement, 'status' | 'attendance_sheet' | 'salary_months'>): Array<'undecided' | 'bySheet' | 'byHand' | 'records' | 'pending' | 'after' | 'closed'> {
+  if (status === 'CANCELLED') return [];
+  if (status === 'PENDING_APPROVAL') return ['pending', 'after'];
+  if (status !== 'DRAFT') return ['closed'];
+  const months = (salary_months ?? []).filter((one) => one.counts && one.overtime_unpaid_minutes > 0);
+  // Paid by the records: confirming the days brings no overtime in.
+  if (months.length > 0 && months.every((one) => one.attendance === 'RECORDS')) return ['records', 'after'];
+  if (!sheet || sheet.changed || (sheet.state !== 'CONFIRMED' && sheet.state !== 'DISMISSED')) return ['undecided'];
+  return sheet.state === 'DISMISSED' ? ['bySheet', 'byHand', 'after'] : ['byHand', 'after'];
+}
 
 /** `now` is what `act` asked for, seen from how it stood `before`. */
 export function isDone(act: Act, before: SettlementAttendance, now: SettlementAttendance): boolean {

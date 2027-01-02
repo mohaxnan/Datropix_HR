@@ -334,7 +334,7 @@
     "ackHandMonth": "{{month}} ({{amount}} SAR)",
     "ackOutside": "It does not cover the additions that are paid by hand outside this settlement: {{items}}.",
     "ackOutsideOne": "{{name}} ({{amount}} SAR)",
-    "ackOvertime": "It does not cover overtime recorded for me that is in no amount of this settlement: {{time}}."
+    "ackOvertime": "It does not cover overtime recorded for me that this settlement does not count: {{time}}."
   },
   "exitLines": {
     "title": "Exit amounts",
@@ -1339,7 +1339,8 @@
     "did": {
       "ASKED": "Asked for by",
       "CONFIRMED": "Confirmed by",
-      "DISMISSED": "Left out by"
+      "DISMISSED": "Left out by",
+      "REJECTED": "Rejected by"
     },
     "because": "Reason: {{reason}}",
     "confirmedDays": "Days confirmed: {{number}}, last working day {{date}}",
@@ -1356,7 +1357,7 @@
     "confirm": {
       "open": "Confirm the days",
       "title": "Confirm the last days of {{name}}?",
-      "text": "You confirm that you reviewed the days shown, for this settlement. The salary in it may count with them, and overtime nobody answered is accepted for it. This confirms no day for a payroll run and changes no attendance.",
+      "text": "You confirm that you reviewed the days shown, for this settlement. If his pay group is paid by the monthly sheet and that sheet is not confirmed, the salary in the settlement counts with these days, and overtime nobody answered counts as accepted. If it is paid by the attendance records, the settlement does not count overtime by itself. This confirms no day for a payroll run and changes no attendance.",
       "submit": "Confirm",
       "done": "The days were confirmed for this settlement. While it is a draft, recalculate it so that its amounts follow."
     },
@@ -1368,8 +1369,8 @@
       "hint": "{{min}} to {{max}} characters. Whoever reads the settlement can read it.",
       "length": "Write {{min}} to {{max}} characters.",
       "overtime": "These days have overtime. Approved: {{approved}}. Not answered: {{waiting}}.",
-      "overtimeHow": "The settlement does not pay it. While the settlement is a draft, it can be entered as overtime in his open payroll run of the month, or as an addition in the settlement. Once the settlement is confirmed, no payroll run and no correction of a payslip pays it.",
-      "tick": "I know that this overtime is not paid in the settlement",
+      "overtimeHow": "The settlement does not count it if you go on. If his pay group is paid by the monthly sheet, confirm the days instead and it counts. If overtime is entered by hand in his pay group, enter it in his open payroll run of that month while the settlement is a draft; without an open run, this settlement does not count it. Once the settlement is confirmed, no payroll run and no correction of a payslip pays it.",
+      "tick": "I know that the settlement does not count this overtime",
       "tickNeeded": "Tick this to go on without these days.",
       "submit": "Go on without them",
       "done": "The settlement goes on without these days. While it is a draft, recalculate it so that its amounts follow."
@@ -1416,6 +1417,7 @@
     "total": "Total",
     "bySystem": "Asked for by the system",
     "becauseOf": "after a change by {{name}}",
+    "leftNothingOut": "It left nothing out of the settlement.",
     "leftOutDays": "Days left out: {{number}}, last working day {{date}}",
     "leftOut": {
       "title": "What the settlement is without",
@@ -1424,10 +1426,14 @@
       "nothing": "There was no lateness, absence or overtime in them."
     },
     "overtimeUnpaid": {
-      "text": "Overtime recorded for him that is in no amount of this settlement: {{time}}.",
-      "draft": "To pay it, enter it as overtime in his open payroll run of the month, or as an addition here. Once the settlement is confirmed, no payroll run and no correction of a payslip pays it.",
-      "pending": "Once the settlement is confirmed, no payroll run and no correction of a payslip pays it.",
-      "closed": "No payroll run and no correction of a payslip pays it any more. The receipt says that it is not included."
+      "text": "Overtime recorded for him that this settlement does not count: {{time}}.",
+      "undecided": "Confirming the days can still bring it into the amounts. Decide the review first, then enter by hand only what is still named here. Once the settlement is confirmed, no payroll run and no correction of a payslip pays it.",
+      "bySheet": "If his pay group is paid by the monthly sheet: while the settlement is a draft, ask for the review again, have the days confirmed, then recalculate. The settlement then counts it.",
+      "byHand": "If overtime is entered by hand in his pay group: enter it in his open payroll run of that month, then recalculate. Without an open run, this settlement does not count it.",
+      "records": "His pay group is paid by the attendance records, and overtime is entered by hand: enter it in his open payroll run of that month, then recalculate. Without an open run, this settlement does not count it.",
+      "pending": "It can be counted only while the settlement is a draft, so the settlement has to go back to draft first.",
+      "after": "Once the settlement is confirmed, no payroll run and no correction of a payslip pays it.",
+      "closed": "No payroll run and no correction of a payslip pays it any more. The receipt says that this settlement does not count it."
     },
     "waiting": {
       "text": "Requests of his that touch these days wait for a decision. Decided first, they change the days.",
@@ -1857,7 +1863,7 @@
     "runClosedPay": "The payroll run of a salary month in this settlement was sent or locked after the settlement was sent, so the month was not calculated again. Before you pay, check whether the salary, leave or attendance of that month changed since.",
     "runClosedWays": "There are two ways out: HR returns or reopens that run and then recalculates the settlement, or you leave the month out with a reason and add the salary by hand under \"Additions and deductions\".",
     "leftOutClosed": "This settlement does not calculate it, and its run was sent or locked without the employee. The salary is paid only if it is added by hand under \"Additions and deductions\", or if the run is returned or reopened to include the employee.",
-    "overtimeUnpaid": "Overtime of this month that is in no amount: {{time}}."
+    "overtimeUnpaid": "Overtime of this month that this settlement does not count: {{time}}."
   },
   "openLeaves": {
     "kind": {

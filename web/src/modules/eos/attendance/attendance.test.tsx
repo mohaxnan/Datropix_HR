@@ -7,10 +7,14 @@ import { createLoansDb } from '@/mocks/loansHandlers';
 import { createMockApiClient } from '@/mocks/mockApiClient';
 import { createPeopleDb } from '@/mocks/peopleData';
 import { createPeopleHandlers } from '@/mocks/peopleHandlers';
+import { salaryMonth } from '@/mocks/settlementSalaryMock';
 import { type MockSheet, giveMockSheet, mockLeaverDay } from '@/mocks/settlementSheetMock';
 import { renderScreen } from '@/test/fakeApi';
 import { EosRoutePage } from '../EosRoutePage';
 import { EosSettlementsPage } from '../EosSettlementsPage';
+import type { Settlement } from '../eosTypes';
+import type { SalaryMonth } from '../salary/salaryModel';
+import { type SheetState, overtimeWays } from './attendanceModel';
 import { SheetsPage } from './SheetsPage';
 
 vi.setConfig({ testTimeout: 20_000 });
@@ -278,7 +282,7 @@ describe('the attendance of the last days before a settlement (T-0290 W9)', () =
     await inDialog(user, 'Go on without them');
     expect(within(dialog).getByText('Tick this to go on without these days.')).toBeInTheDocument();
     expect(bodies).toEqual([]);
-    await user.click(within(dialog).getByRole('checkbox', { name: 'I know that this overtime is not paid in the settlement' }));
+    await user.click(within(dialog).getByRole('checkbox', { name: 'I know that the settlement does not count this overtime' }));
     await inDialog(user, 'Go on without them');
     expect(await screen.findByText(/^The settlement goes on without these days\./)).toBeInTheDocument();
     expect(bodies).toEqual([{ days_key: expect.any(String), reason: 'Settled by agreement', leave_overtime_unpaid: true }]);
@@ -290,8 +294,80 @@ describe('the attendance of the last days before a settlement (T-0290 W9)', () =
     w.show(1, HR, `/eos/settlements/${w.settlement.id}`);
     const card = within(await screen.findByRole('region', { name: 'Attendance review' }));
     expect(card.getByText('Reason: Settled by agreement')).toBeInTheDocument();
-    expect(card.getByText('Overtime recorded for him that is in no amount of this settlement: 1 hour 30 minutes.')).toBeInTheDocument();
-    expect(card.getByText(/^To pay it, enter it as overtime in his open payroll run/)).toBeInTheDocument();
+    expect(card.getByText('Overtime recorded for him that this settlement does not count: 1 hour 30 minutes.')).toBeInTheDocument();
+    expect(card.getByText(/^If his pay group is paid by the monthly sheet: .* ask for the review again/)).toBeInTheDocument();
+    expect(card.getByText(/^If overtime is entered by hand in his pay group: enter it in his open payroll run of that month/)).toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent(/as an addition/);
+  });
+
+  /** A settlement whose sheet was dismissed with overtime in its days. */
+  const withoutOvertime = async () => {
+    const w = world();
+    w.given.days[0] = mockLeaverDay('2026-03-30', { overtime_approved_minutes: 60, overtime_waiting_minutes: 30 });
+    w.asked();
+    const { user, unmount } = w.show(2, REVIEWER);
+    await screen.findByRole('table');
+    await press(user, 'Go on without these days');
+    const dialog = within(await screen.findByRole('dialog'));
+    await user.type(dialog.getByLabelText(/^Reason/), 'Agreed');
+    await user.click(dialog.getByRole('checkbox'));
+    await inDialog(user, 'Go on without them');
+    await screen.findByText(/^The settlement goes on without these days\./);
+    unmount();
+    return w;
+  };
+  const NOT_COUNTED = /^Overtime recorded for him that this settlement does not count/;
+
+  it('a day changed after that: nobody is told to enter the overtime before the review is decided', async () => {
+    const w = await withoutOvertime();
+    w.given.days[1] = mockLeaverDay('2026-03-31', { late_minutes: 5 });
+    w.show(1, HR, `/eos/settlements/${w.settlement.id}`);
+    const card = within(await screen.findByRole('region', { name: 'Attendance review' }));
+    expect(card.getByText(NOT_COUNTED)).toBeInTheDocument();
+    expect(card.getByText(/^Confirming the days can still bring it into the amounts\. Decide the review first/)).toBeInTheDocument();
+    expect(card.queryByText(/^If /)).toBeNull();
+  });
+
+  it('a cancelled settlement says nothing about payroll runs or the receipt', async () => {
+    const w = await withoutOvertime();
+    w.settlement.status = 'CANCELLED';
+    w.show(1, HR, `/eos/settlements/${w.settlement.id}`);
+    const card = within(await screen.findByRole('region', { name: 'Attendance review' }));
+    expect(card.getByText(NOT_COUNTED).parentElement).not.toHaveTextContent(/payroll run|receipt/);
+  });
+
+  it('what can still be done follows where the settlement and its sheet stand', () => {
+    const sheet = (state: SheetState, changed = false) => ({ state, changed, left_out: null, overtime_unpaid_minutes: 90 });
+    const ways = (status: Settlement['status'], state: SheetState, changed = false, attendance?: SalaryMonth['attendance']) =>
+      overtimeWays({ status, attendance_sheet: sheet(state, changed), salary_months: attendance ? [salaryMonth('2026-03', { attendance, overtime_unpaid_minutes: 90 })] : [] });
+    expect(ways('DRAFT', 'PENDING', false, 'NOT_REVIEWED')).toEqual(['undecided']);
+    expect(ways('DRAFT', 'NOT_ASKED', false, 'NOT_REVIEWED')).toEqual(['undecided']);
+    expect(ways('DRAFT', 'DISMISSED', false, 'LEFT_OUT')).toEqual(['bySheet', 'byHand', 'after']);
+    expect(ways('DRAFT', 'CONFIRMED', true)).toEqual(['undecided']);
+    expect(ways('DRAFT', 'CONFIRMED')).toEqual(['byHand', 'after']);
+    // Paid by the records: no confirmation brings it in.
+    expect(ways('DRAFT', 'NOT_ASKED', false, 'RECORDS')).toEqual(['records', 'after']);
+    expect(ways('PENDING_APPROVAL', 'DISMISSED')).toEqual(['pending', 'after']);
+    expect(ways('CONFIRMED', 'DISMISSED')).toEqual(['closed']);
+    expect(ways('CANCELLED', 'DISMISSED')).toEqual([]);
+  });
+
+  it('a dismissal from before it meant to go on without the days is shown as a rejection', async () => {
+    const w = world();
+    w.asked();
+    Object.assign(w.given.requests[0]!, { state: 'DISMISSED', decided_at: '2026-04-02T08:00:00Z', reason: 'The days are wrong' });
+    w.show(1, HR);
+    expect(await screen.findByText('Rejected by')).toBeInTheDocument();
+    expect(screen.getByText('It left nothing out of the settlement.')).toBeInTheDocument();
+    expect(screen.queryByText('Left out by')).toBeNull();
+  });
+
+  it('whoever reaches a sheet finds the way to the list, also without a right of his own', async () => {
+    const w = world();
+    w.asked();
+    w.show(2, [P.employeeRead]);
+    await screen.findByRole('table');
+    expect(screen.getByRole('link', { name: 'All attendance sheets of settlements' })).toHaveAttribute('href', '/eos/settlement-sheets');
   });
 
   it('without overtime no tick is asked, and false is sent', async () => {

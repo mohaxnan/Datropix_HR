@@ -47,7 +47,6 @@ function Review({ id, sheet, onChange, onReload }: { id: string; sheet: Settleme
   const pick = usePick();
   const { can } = usePermissions();
   const mayRead = can(PERMISSION.eosRead);
-  const mayList = mayRead || can(PERMISSION.timeSheetConfirm);
   const me = useMyEmployee();
   const mine = me.state.status === 'ready' ? me.state.data.employee_id : null;
   const [said, setSaid] = useState<Said | null>(null);
@@ -72,11 +71,10 @@ function Review({ id, sheet, onChange, onReload }: { id: string; sheet: Settleme
             {t('attendance.back')}
           </Link>
         ) : null}
-        {mayList ? (
-          <Link href={EOS_PATHS.sheets} className="inline-block text-primary underline-offset-4 hover:underline">
-            {t('attendance.sheets.all')}
-          </Link>
-        ) : null}
+        {/* Whoever reaches this sheet, also one named by the pay group or handed to, may ask for the list: the server answers. */}
+        <Link href={EOS_PATHS.sheets} className="inline-block text-primary underline-offset-4 hover:underline">
+          {t('attendance.sheets.all')}
+        </Link>
       </div>
       <PageHeader
         title={t('attendance.pageTitle', { name })}
@@ -289,6 +287,9 @@ function Days({ days, totals }: { days: readonly LeaverDay[]; totals: SheetTotal
   );
 }
 
+/** Dismissed before dismissing meant to go on without the days (T-0326): it was a rejection. */
+const rejected = (one: SheetRequest) => one.state === 'DISMISSED' && one.day_count === null;
+
 /** Every request and what became of it, the newest first. */
 function Requests({ requests }: { requests: readonly SheetRequest[] }) {
   const { t } = useEosTranslation();
@@ -305,11 +306,12 @@ function Requests({ requests }: { requests: readonly SheetRequest[] }) {
           <li key={one.id} className="border-s-2 border-border ps-3">
             {one.decided_at && (one.state === 'CONFIRMED' || one.state === 'DISMISSED') ? (
               <p>
-                <span className="font-medium">{t(`attendance.did.${one.state}`)}</span> {who(one.decided_by)} · {dates.instant(one.decided_at)}
+                <span className="font-medium">{t(`attendance.did.${rejected(one) ? 'REJECTED' : one.state}`)}</span> {who(one.decided_by)} · {dates.instant(one.decided_at)}
               </p>
             ) : null}
             {one.reason ? <p className="wrap-anywhere whitespace-pre-line">{t('attendance.because', { reason: one.reason })}</p> : null}
             {one.day_count !== null && one.last_day ? <p>{t(one.state === 'DISMISSED' ? 'attendance.leftOutDays' : 'attendance.confirmedDays', { number: one.day_count, date: dates.civil(one.last_day) })}</p> : null}
+            {rejected(one) ? <p>{t('attendance.leftNothingOut')}</p> : null}
             {one.handed_to ? <p>{t('attendance.handedTo', { name: who(one.handed_to) })}</p> : null}
             <p className="text-muted-foreground">
               {one.by_system ? `${t('attendance.bySystem')}${one.asked_by ? ` ${t('attendance.becauseOf', { name: who(one.asked_by) })}` : ''}` : `${t('attendance.did.ASKED')} ${who(one.asked_by)}`} · {dates.instant(one.asked_at)}

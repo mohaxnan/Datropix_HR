@@ -5,7 +5,7 @@ import { useDuration } from '@/modules/time/timeUi';
 import type { Settlement } from '../eosTypes';
 import { EOS_PATHS } from '../paths';
 import { useEosTranslation } from '../useEosTranslation';
-import { SHEET_MISSING, SHEET_WARNINGS } from './attendanceModel';
+import { SHEET_MISSING, SHEET_WARNINGS, overtimeWays } from './attendanceModel';
 import { LeftOut } from './LeftOut';
 import { SheetBadge } from './SheetBadge';
 
@@ -57,7 +57,9 @@ export function AttendanceCard({
       {unpaid > 0 ? (
         <InlineMessage tone="warning">
           <p>{t('attendance.overtimeUnpaid.text', { time: duration(unpaid) })}</p>
-          <p>{t(`attendance.overtimeUnpaid.${s.status === 'DRAFT' ? 'draft' : s.status === 'PENDING_APPROVAL' ? 'pending' : 'closed'}`)}</p>
+          {overtimeWays(s).map((key) => (
+            <p key={key}>{t(`attendance.overtimeUnpaid.${key}`)}</p>
+          ))}
         </InlineMessage>
       ) : null}
     </section>
