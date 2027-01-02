@@ -27,6 +27,7 @@
 -- (1) ---------------------------------------------------------------------------------------------------------------
 
 CREATE TABLE discipline_counters (
+    id          uuid    NOT NULL DEFAULT gen_random_uuid() UNIQUE,
     tenant_id   uuid    NOT NULL REFERENCES tenants (id),
     kind        text    NOT NULL CHECK (kind IN ('VIOLATION', 'REPORT', 'RULE')),
     last_number bigint  NOT NULL CHECK (last_number BETWEEN 1 AND 1000000000),
