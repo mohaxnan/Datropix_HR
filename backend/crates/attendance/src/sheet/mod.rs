@@ -150,13 +150,6 @@ struct Stored {
 }
 
 impl Stored {
-    fn of(&self) -> SheetOf {
-        SheetOf {
-            entity: self.entity,
-            group: self.group,
-        }
-    }
-
     /// The last day the confirmed sheet answers for: the closing day, or the end of the month once
     /// the later days were judged. The sheet of a pay group ends on its closing day: the next day is on its next sheet.
     fn judged_through(&self, version: &Version) -> NaiveDate {

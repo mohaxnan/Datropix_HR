@@ -360,9 +360,10 @@ async fn a_night_shift_at_a_zone_location_and_its_pay_month() {
     let people = people::directory::employees_employed_between(&mut tx, month.0, month.1)
         .await
         .unwrap();
-    let paid = attendance::sheet::pay_month(&site.module, &mut tx, site.entity, month, &people)
-        .await
-        .unwrap();
+    let paid =
+        attendance::sheet::pay_month(&site.module, &mut tx, site.entity.into(), month.0, &people)
+            .await
+            .unwrap();
     tx.commit().await.unwrap();
     let first = |person: Uuid| {
         let days = &paid.people[&person][0].days;

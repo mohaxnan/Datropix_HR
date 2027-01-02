@@ -22,7 +22,6 @@ use documents::RenderError;
 use kernel::{AppError, Timestamp};
 use payroll::payslip_pdf::{PayslipLanguage, month_name};
 use serde_json::{Value, json};
-use uuid::Uuid;
 
 use crate::handover::isolated;
 use crate::xlsx::{Cell, Sheet, column, render};
@@ -621,6 +620,8 @@ mod tests {
         SheetAttendanceSource, SheetDeductionRule, SheetDifferenceRecovery,
         SheetOpenExceptionsRule, SheetPolicy,
     };
+
+    use uuid::Uuid;
 
     use super::*;
 
