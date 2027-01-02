@@ -454,14 +454,14 @@ function Values({
               <dt className="text-xs text-muted-foreground">{t('fix.col.paid')}</dt>
               <dd>
                 <Sar halalas={line.wrong_amount} />
-                <Quantity value={line.wrong_quantity} unit={line.unit} />
+                <Quantity value={line.wrong_quantity} exact={line.wrong_quantity_x100} unit={line.unit} />
               </dd>
             </div>
             <div>
               <dt className="text-xs text-muted-foreground">{t('fix.col.right')}</dt>
               <dd className={cn(isChangedLine(line) && 'font-semibold')}>
                 <Sar halalas={line.right_amount} />
-                <Quantity value={line.right_quantity} unit={line.unit} />
+                <Quantity value={line.right_quantity} exact={line.right_quantity_x100} unit={line.unit} />
               </dd>
             </div>
             <div>
@@ -497,11 +497,11 @@ function Values({
               </th>
               <td className={moneyClasses}>
                 <Sar halalas={line.wrong_amount} />
-                <Quantity value={line.wrong_quantity} unit={line.unit} />
+                <Quantity value={line.wrong_quantity} exact={line.wrong_quantity_x100} unit={line.unit} />
               </td>
               <td className={cn(moneyClasses, isChangedLine(line) && 'font-semibold')}>
                 <Sar halalas={line.right_amount} />
-                <Quantity value={line.right_quantity} unit={line.unit} />
+                <Quantity value={line.right_quantity} exact={line.right_quantity_x100} unit={line.unit} />
               </td>
               <td className={moneyClasses}>{difference(line)}</td>
               <td className={tdClasses}>{actions(line)}</td>
@@ -579,7 +579,9 @@ function ValueDialog({
   const lineLabel = useLineLabel();
   const [code, setCode] = useState(line?.code ?? '');
   const unit = code ? unitFor(code) : null;
-  const [text, setText] = useState(() => (line && unit ? inputOf(unit, valueOf(line, unit)) : ''));
+  const now = line && unit ? valueOf(line, unit) : null;
+  const [text, setText] = useState(() => (unit && now !== null ? inputOf(unit, now) : ''));
+  const half = unit === 'DAYS' && line?.right_quantity_x100 != null ? t('fix.wholeDays', { days: t('payslip.days', { count: line.right_quantity_x100 / 100 }) }) : null;
   const [errors, setErrors] = useState<{ code?: string; value?: string }>({});
 
   function submit() {
@@ -633,7 +635,7 @@ function ValueDialog({
       {unit ? (
         <Field
           label={<RiyalText>{t(`fix.value.${unit}`)}</RiyalText>}
-          hint={line ? `${t(`fix.valueHint.${unit}`)} ${t('fix.zeroHint')}` : t(`fix.valueHint.${unit}`)}
+          hint={line ? `${half ?? t(`fix.valueHint.${unit}`)} ${t('fix.zeroHint')}` : t(`fix.valueHint.${unit}`)}
           required
           error={errors.value ? t(errors.value) : undefined}
         >

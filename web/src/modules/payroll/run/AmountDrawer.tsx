@@ -15,7 +15,7 @@ import { OutsideOvertimeSteps } from '../OutsideRun';
 import { OvertimeSteps } from '../OvertimeExplanation';
 import { outsideOvertime } from '../overtimeHours';
 import { LineFormula, StoppedNote } from '../formula/LineFormula';
-import { PRIOR_OVERPAYMENT, carriedOf, formatHours, formatSar, itemKey } from '../payrollModel';
+import { PRIOR_OVERPAYMENT, carriedOf, formatHours, formatSar, itemKey, pricedAfterChange } from '../payrollModel';
 import type { PayLine, Payslip, RunEntry } from '../payrollTypes';
 import { CorrectedNote, Sar, entryText, quantityText } from '../payrollUi';
 import { usePayrollTranslation } from '../usePayrollTranslation';
@@ -143,6 +143,10 @@ export function AmountDrawer({
           { label: t('person.insurance.employer'), value: <Sar halalas={payslip.social_insurance.employer_share} unit /> },
         ]
       : []),
+    // What the basic salary was on which days of the month; kept with the attendance only.
+    ...(line.code === 'SALARY_CHANGE_BASIC'
+      ? (payslip.facts.attendance?.rates?.stretches ?? []).map(({ days, monthly_basic }) => ({ label: t('drawer.stretch', { days: t('payslip.days', { count: days }) }), value: <Sar halalas={monthly_basic} unit /> }))
+      : []),
     ...(stopped || sourceless || withheld || mixed ? [] : [{ label: t('drawer.source'), value: t(source === 'entered' ? 'drawer.byHand' : `panel.source.${source}`) }]),
   ];
   const whose = <PersonHead name={person.name} code={person.code} job={person.job} />;
@@ -178,6 +182,7 @@ export function AmountDrawer({
       {lines.map((one, index) => (one.overtime ? <OvertimeSteps key={index} line={one} basis={one.overtime} /> : null))}
       {lines.map((one, index) => (one.formula ? <LineFormula key={index} basis={one.formula} code={one.code} /> : null))}
       {line.code === 'GOSI_EMPLOYEE' && !withheld ? <InsuranceBasis payslip={payslip} /> : null}
+      {pricedAfterChange(payslip.lines, lines) ? <p className="text-sm text-muted-foreground">{t('changeNote')}</p> : null}
       <StoppedNote payslip={payslip} code={line.code} />
       {entries.map((entry) => (
         <div key={entry.id} className="flex flex-col gap-2 text-sm" data-entry={entry.id}>

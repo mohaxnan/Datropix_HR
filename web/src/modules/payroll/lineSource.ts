@@ -29,8 +29,8 @@ const BY_CODE: Readonly<Record<string, LineSource>> = {
   GOSI_EMPLOYER: 'gosi',
 };
 
-/** A part of a component that the run shows on a line of its own: the days before joining, and those of annual leave. */
-const PARTS: ReadonlySet<string> = new Set(['JOINER_DIFFERENCE_BASIC', 'JOINER_DIFFERENCE_ALLOWANCE', 'PAID_LEAVE_BASIC', 'PAID_LEAVE_ALLOWANCE']);
+/** A part of a component that the run shows on a line of its own: the days before joining, those of annual leave, and those before a salary change. */
+const PARTS: ReadonlySet<string> = new Set(['JOINER_DIFFERENCE_BASIC', 'JOINER_DIFFERENCE_ALLOWANCE', 'PAID_LEAVE_BASIC', 'PAID_LEAVE_ALLOWANCE', 'SALARY_CHANGE_BASIC', 'SALARY_CHANGE_ALLOWANCE']);
 export const isPartOfComponent = (code: string): boolean => PARTS.has(code);
 
 /** Codes only an entry of the month can have, also after that entry was deleted. */

@@ -368,7 +368,9 @@
     "ADD_READY_EID": "Eid bonus",
     "ADD_READY_TRIP_EXPENSES": "Business trip expenses",
     "ADD_READY_BUSINESS_TRIP": "Business trip",
-    "ADD_READY_EXPENSE_CLAIM": "Expense claim"
+    "ADD_READY_EXPENSE_CLAIM": "Expense claim",
+    "SALARY_CHANGE_BASIC": "Days before the salary change: basic salary",
+    "SALARY_CHANGE_ALLOWANCE": "Days before the salary change: allowances"
   },
   "pay": {
     "contractTitle": "Contract components",
@@ -1431,7 +1433,8 @@
       "none": "This payslip has no overtime to be paid by hand.",
       "typeRest": "If you type the hours of overtime here, type only those paid with the salary.",
       "changed": "By the data of today the hours paid by hand, or their amount, are not those of the payslip. This correction does not settle that difference."
-    }
+    },
+    "wholeDays": "It is {{days}} now. Only whole days can be entered here."
   },
   "hist": {
     "title": "Previous salaries",
@@ -3207,7 +3210,20 @@
       "whyKept": "The run keeps the values it was created with; a change of the setting applies only to the runs created after it.",
       "open": "Payroll calculation settings"
     },
-    "unread": "Nothing was saved: the settings in force now couldn't be read before saving. Press save again."
+    "unread": "Nothing was saved: the settings in force now couldn't be read before saving. Press save again.",
+    "salary_change_in_month": {
+      "title": "A salary change inside the month",
+      "about": "What is paid for the days before the change, when the new salary starts after the first day of the month.",
+      "not": "This choice changes what is paid in the month in which a salary changes. Social insurance follows the new salary either way.",
+      "value": {
+        "WHOLE_MONTH": "The whole month at the new salary",
+        "FROM_ITS_DAY": "From the day of the change"
+      },
+      "valueAbout": {
+        "WHOLE_MONTH": "The whole month is paid at the salary in force on its last paid day, whether it went up or down.",
+        "FROM_ITS_DAY": "The days before the change are paid at the earlier salary. The basic salary and each allowance show the new amount, and the difference of those days stands in a column beside them: below zero after a raise, above zero after a cut."
+      }
+    }
   },
   "runPage": {
     "period": "From {{from}} to {{to}}",
@@ -3700,6 +3716,7 @@
       "runSame": "The amounts of this {{run}} run do not change.",
       "calculateAnyway": "The system will ask for a new calculation of the run before it is sent.",
       "whole": "A month is paid in full with the salary in force on the employee's last paid day in it. It is not split between two salaries.",
+      "fromDay": "In this run the days before the date are paid at the old salary, and the rest at the new one.",
       "notThis": "This {{run}} run does not change.",
       "draft": "The new salary enters when the run is calculated.",
       "calculate": "The run must be calculated again to include the new salary."
@@ -3802,7 +3819,8 @@
     "editTitle": "Edit: {{item}}",
     "none": "Nothing of this item in the pay of this month.",
     "notKnown": "Not known",
-    "withheld": "The server did not send the items of this pay, so the amount of this item is not known here."
+    "withheld": "The server did not send the items of this pay, so the amount of this item is not known here.",
+    "stretch": "Monthly basic salary ({{days}})"
   },
   "trail": {
     "title": "Who added and changed it",
@@ -3967,14 +3985,14 @@
       "noColumn": "No column has this name.",
       "changes_one": "{{count}} change",
       "changes_other": "{{count}} changes",
-      "split": "How differences are shown",
-      "splitHint": "For everybody who opens this group's runs; the net doesn't change",
+      "split": "Settings for differences",
+      "splitHint": "For everybody who opens this group's runs",
       "splitNext": "Holds for the runs created from now on. This run stays as it was created.",
       "splitInherited": "The group follows the company's setting now. Choosing another one gives it its own.",
-      "splitSaved": "How differences are shown was saved for the group. It holds for the runs created from now on.",
-      "splitUnsure": "There was no answer, so we don't know whether the way differences are shown was saved. Press save again: repeating it does no harm.",
-      "splitDropped": "The way to show differences that you chose wasn't saved; the group's stays as it was.",
-      "splitNotKnown": "There was no answer when how differences are shown was saved, so we don't know whether it was saved. Open “Customise view” to see what holds."
+      "splitSaved": "The settings for differences were saved for the group. They hold for the runs created from now on.",
+      "splitUnsure": "There was no answer, so we don't know whether the settings for differences were saved. Press save again: repeating it does no harm.",
+      "splitDropped": "The settings for differences that you chose weren't saved; the group's stay as they were.",
+      "splitNotKnown": "There was no answer when the settings for differences were saved, so we don't know whether they were. Open “Customise view” to see what holds."
     },
     "filter": {
       "title": "Filter the run",
@@ -5511,7 +5529,8 @@
       "full": "The basic salary of a full month, as it is on the last paid day of the month.",
       "ownColumn": "For somebody who starts during the month, it is shown as if they had started on the first day. What is not paid for the days before is in a column of its own.",
       "leaveColumn": "The paid days of annual leave are not in this column. They have a column of their own.",
-      "unpaidDays": "Absence and unpaid leave do not lower this column. They are among the deductions."
+      "unpaidDays": "Absence and unpaid leave do not lower this column. They are among the deductions.",
+      "changeColumn": "For somebody whose salary changed in the month: the difference of the days before the change is not in this column. It has a column of its own."
     },
     "part": {
       "calendar": "For somebody who starts or leaves during the month: the monthly amount × the days employed in the month ÷ the days of the month.",
@@ -5559,7 +5578,8 @@
       "full": "The monthly amount of the item, as on the last paid day of the month.",
       "ownColumn": "For somebody who joined in the month the allowance stands here as if he had been there from the first day. What he is not paid for the days before joining has a column of its own.",
       "leaveColumn": "The paid days of annual leave are not in this column. They have a column of their own.",
-      "formula": "The amount is what the formula of this item gives for each employee."
+      "formula": "The amount is what the formula of this item gives for each employee.",
+      "changeColumn": "For somebody whose allowance changed in the month: the difference of the days before the change is not in this column. It has a column of its own."
     },
     "total": {
       "allowances": "All monthly allowances together, after what is taken off for the days before joining.",
@@ -5575,6 +5595,14 @@
       "employer": "What the company pays to social insurance for the employee. It is not taken from his pay.",
       "employee": "The employee's social insurance share. It is taken from his pay.",
       "both": "The employee's share and the company's share together."
+    },
+    "change": {
+      "inside": "For somebody whose salary changed in the month, the days before the change are paid at the earlier salary.",
+      "basic": "The difference of the basic salary for the days before it changed in the month. It is below zero after a raise and above zero after a cut, and counts in the gross pay.",
+      "allowances": "The difference of the monthly allowances for the days before they changed in the month. It is below zero after a raise and above zero after a cut, and counts in the gross pay.",
+      "calendar": "(The earlier monthly amount − the new one) × the days before the change ÷ the days of the month.",
+      "thirty": "(The earlier monthly amount − the new one) × the days before the change ÷ 30.",
+      "formula": "For an allowance worked out by a formula: the difference between what the formula gives for those days with each of the two salaries."
     }
   },
   "formula": {
@@ -5849,5 +5877,7 @@
     "noMatchText": "Change the search, the item or the status.",
     "noneDue": "No amount is waiting to be paid",
     "noneDueText": "The others are under \"All\"."
-  }
+  },
+  "beforeChange": "Days before the salary change: {{name}}",
+  "changeNote": "The salary changed inside the month: days and minutes taken off are taken from the days of the lower pay first, and overtime is paid at the days that give the most for an hour."
 }

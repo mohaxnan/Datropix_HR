@@ -108,7 +108,8 @@ export function Effects({ salary, parts, run, terms }: { salary: Salary; parts: 
           </p>
         ))
       )}
-      <p>{t('editSalary.effect.whole')}</p>
+      {/* As the pay group of this run chose it; a run from before the choice pays the whole month. */}
+      <p>{t(run.day_rules?.salary_change_in_month === 'FROM_ITS_DAY' ? 'editSalary.effect.fromDay' : 'editSalary.effect.whole')}</p>
     </InlineMessage>
   );
 }

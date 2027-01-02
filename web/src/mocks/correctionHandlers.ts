@@ -108,8 +108,8 @@ export function createCorrectionHandlers(db: PayrollDb, calculate: (db: PayrollD
     const side = (lines: PayLine[], of: PayLine) => {
       const found = lines.filter((line) => line.kind === of.kind && line.code === of.code);
       const unit = found.find((line) => line.unit)?.unit ?? null;
-      const quantity = unit ? found.reduce((sum, line) => sum + (line.quantity ?? 0), 0) : null;
-      return { amount: found.reduce((sum, { amount }) => sum + amount, 0), unit, quantity };
+      const exact = unit ? found.reduce((sum, line) => sum + (line.quantity_x100 ?? (line.quantity ?? 0) * 100), 0) : null;
+      return { amount: found.reduce((sum, { amount }) => sum + amount, 0), unit, quantity: exact === null ? null : Math.floor(exact / 100), half: unit === 'DAYS' && exact! % 100 !== 0 ? exact : null };
     };
     const lines = keys.map((line): PayslipCorrectionLine => {
       const [was, is] = [side(wrong, line), side(right, line)];
@@ -122,6 +122,8 @@ export function createCorrectionHandlers(db: PayrollDb, calculate: (db: PayrollD
         difference: line.kind === 'DEDUCTION' ? was.amount - is.amount : is.amount - was.amount,
         wrong_quantity: was.quantity,
         right_quantity: is.quantity,
+        ...(was.half === null ? {} : { wrong_quantity_x100: was.half }),
+        ...(is.half === null ? {} : { right_quantity_x100: is.half }),
         unit: was.unit ?? is.unit,
       };
     });

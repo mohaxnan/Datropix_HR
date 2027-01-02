@@ -5,9 +5,10 @@ import type { ApiFailure } from '@/lib/apiResult';
  * Payroll calculation settings (T-0251 S1), as the server rules them (`/v1/payroll/calculation-settings` and
  * `/v1/payroll/pay-groups/{id}/calculation-settings`). Pure: no React, no client.
  *
- * Four settings: the day basis (what the monthly wage is divided by for the wage of a day), the proration (how a
+ * Five settings: the day basis (what the monthly wage is divided by for the wage of a day), the proration (how a
  * month worked in part is paid: joined or left inside it, never the unpaid days, which follow the day basis), and how
- * the days before joining (T-0278 S7) and the days of annual leave (T-0280 S7) are shown, which changes no net and is chosen at the run's table too. A pay
+ * the days before joining (T-0278 S7) and the days of annual leave (T-0280 S7) are shown, which changes no net; and what a salary that
+ * changes inside the month pays for the days before (T-0280 S7), which changes it. These three are chosen at the run's table too. A pay
  * group that states nothing follows the company; the company that states nothing has the value the system starts
  * with. Only the values the answer lists as offered may be chosen; the screen never names another one as a choice.
  */
@@ -16,7 +17,7 @@ export type CalculationSettings = Schemas['CalculationSettings'];
 export type CalculationSettingsInput = Schemas['CalculationSettingsInput'];
 export type DayRules = Schemas['DayRules'];
 
-export const SETTINGS = ['day_basis', 'proration', 'joiner_difference', 'paid_leave_difference'] as const;
+export const SETTINGS = ['day_basis', 'proration', 'joiner_difference', 'paid_leave_difference', 'salary_change_in_month'] as const;
 export type Setting = (typeof SETTINGS)[number];
 
 /** The values that have words (`payroll:calc.<setting>.value.<value>`); another one (a newer server) is never offered or printed. */
@@ -25,11 +26,12 @@ const WORDED: Record<Setting, readonly string[]> = {
   proration: ['CALENDAR_DAYS', 'DAY_BASIS'],
   joiner_difference: ['IN_PAY', 'OWN_LINES'],
   paid_leave_difference: ['IN_PAY', 'OWN_LINES'],
+  salary_change_in_month: ['WHOLE_MONTH', 'FROM_ITS_DAY'],
 };
 export const hasWords = (setting: Setting, value: string): boolean => WORDED[setting].includes(value);
 
-/** The value in force for the next run opened. The generated client has how days are shown as optional: without it they are in the pay. */
-export const valueOf = (settings: CalculationSettings | DayRules, setting: Setting): string => settings[setting] ?? 'IN_PAY';
+/** The value in force for the next run opened. The newer settings are optional in the generated client: without them their built-in value holds. */
+export const valueOf = (settings: CalculationSettings | DayRules, setting: Setting): string => settings[setting] ?? (setting === 'salary_change_in_month' ? 'WHOLE_MONTH' : 'IN_PAY');
 
 /** Not stated in this scope: a group follows the company, the company the value the system starts with. */
 export const isInherited = (settings: CalculationSettings, setting: Setting): boolean =>
@@ -40,6 +42,7 @@ const OFFERED = {
   proration: 'offered_prorations',
   joiner_difference: 'offered_joiner_differences',
   paid_leave_difference: 'offered_paid_leave_differences',
+  salary_change_in_month: 'offered_salary_changes_in_month',
 } as const satisfies Record<Setting, keyof CalculationSettings>;
 
 /** What the server offers for a setting, in its order, without what the screen has no words for. */
@@ -62,7 +65,7 @@ export type Stated = Record<Setting, string | null>;
 
 export const statedOf = (settings: CalculationSettings): Stated => {
   const own = (setting: Setting) => (isInherited(settings, setting) ? null : valueOf(settings, setting));
-  return { day_basis: own('day_basis'), proration: own('proration'), joiner_difference: own('joiner_difference'), paid_leave_difference: own('paid_leave_difference') };
+  return { day_basis: own('day_basis'), proration: own('proration'), joiner_difference: own('joiner_difference'), paid_leave_difference: own('paid_leave_difference'), salary_change_in_month: own('salary_change_in_month') };
 };
 
 /** What was touched: the settings that no longer say what was read. */

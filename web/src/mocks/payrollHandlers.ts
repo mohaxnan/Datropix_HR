@@ -377,6 +377,19 @@ function insuranceOf(db: PayrollDb, { id, nationality, birth_date }: PeopleDb['e
   return ofAge ? { gosi_basis, gosi_reduction: 'HAZARDS_ONLY' } : { gosi_basis: 'ASSUMED' };
 }
 
+/** The days before a salary change inside the month, on lines of their own (`salary_change_lines` in calc.rs). Basic salary, housing and the other allowances of the contract only. */
+function showChange(db: PayrollDb, lines: PayLine[], run: PayrollRun, stored: Parameters<typeof payOn>[1], now: ReturnType<typeof payOn>) {
+  if (run.day_rules?.salary_change_in_month !== 'FROM_ITS_DAY') return;
+  const length = Number(run.period_end.slice(8));
+  const pays = Array.from({ length }, (_, day) => payOn(db.people, stored, `${run.month}-${String(day + 1).padStart(2, '0')}`));
+  for (const [code, part] of [['BASIC', 'basic_salary'], ['HOUSING', 'housing_allowance'], ['OTHER', 'other_allowances']] as const) {
+    if (lines.some((line) => line.code === code && line.formula)) continue;
+    const moved = pays.map((pay) => pay[part] - now[part]).filter((one) => one !== 0);
+    const amount = Math.round(moved.reduce((sum, one) => sum + one, 0) / length);
+    if (amount !== 0) lines.push({ code: code === 'BASIC' ? 'SALARY_CHANGE_BASIC' : 'SALARY_CHANGE_ALLOWANCE', kind: 'EARNING', of_code: code, amount, quantity: moved.length, unit: 'DAYS', rate_bp: null });
+  }
+}
+
 export function calculate(db: PayrollDb, run: PayrollRun) {
   const slips: Payslip[] = [];
   const employees = paidIn(db, run);
@@ -402,6 +415,7 @@ export function calculate(db: PayrollDb, run: PayrollRun) {
     earn('OTHER', contract.other_allowances);
     for (const one of paid) if (one.code !== 'HOUSING') pay(one);
     showLeave(lines, run, db.annualLeave?.get(employee.id) ?? 0);
+    showChange(db, lines, run, stored, contract);
     const entries = db.entries.filter((entry) => entry.run_id === run.id && entry.employee_id === employee.id);
     let overtimeMinutes = 0;
     /** Of these, entered to be paid by hand. */
@@ -704,7 +718,7 @@ function runColumns(db: PayrollDb, slips: readonly Payslip[]): RunColumn[] {
 function groupOf(db: PayrollDb, { code, kind }: Pick<RunColumn, 'code' | 'kind'>): RunColumnGroup {
   if (kind === 'DEDUCTION') return 'DEDUCTION';
   if (kind === 'EMPLOYER') return 'EMPLOYER';
-  return ['BASIC', 'HOUSING', 'OTHER', 'PAID_LEAVE_BASIC', 'PAID_LEAVE_ALLOWANCE'].includes(code) || db.components.some((component) => component.code === code) ? 'FIXED_PAY' : 'ADDITION';
+  return ['BASIC', 'HOUSING', 'OTHER', 'PAID_LEAVE_BASIC', 'PAID_LEAVE_ALLOWANCE', 'SALARY_CHANGE_BASIC', 'SALARY_CHANGE_ALLOWANCE'].includes(code) || db.components.some((component) => component.code === code) ? 'FIXED_PAY' : 'ADDITION';
 }
 
 /** The sums of the groups of one payslip, from its stored totals and its lines, as the server adds them. */

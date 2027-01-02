@@ -166,11 +166,11 @@ export function CorrectionCard({
               <span className="flex gap-4 text-end">
                 <span>
                   <span className="text-xs text-muted-foreground">{t('fix.col.paid')}</span> <Sar halalas={line.wrong_amount} />
-                  <Quantity value={line.wrong_quantity} unit={line.unit} />
+                  <Quantity value={line.wrong_quantity} exact={line.wrong_quantity_x100} unit={line.unit} />
                 </span>
                 <span>
                   <span className="text-xs text-muted-foreground">{t('fix.col.right')}</span> <Sar halalas={line.right_amount} />
-                  <Quantity value={line.right_quantity} unit={line.unit} />
+                  <Quantity value={line.right_quantity} exact={line.right_quantity_x100} unit={line.unit} />
                 </span>
               </span>
             </li>

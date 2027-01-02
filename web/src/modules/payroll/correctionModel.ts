@@ -68,9 +68,9 @@ export function parseValue(unit: ValueUnit, input: string): number | null {
 export const inputOf = (unit: ValueUnit, value: number): string =>
   unit === 'DAYS' ? String(value) : unit === 'MINUTES' ? formatHours(value) : sarInputValue(value);
 
-/** What the line says now, in the unit HR types. */
-export const valueOf = (line: PayslipCorrectionLine, unit: ValueUnit): number =>
-  unit === 'AMOUNT' ? line.right_amount : (line.right_quantity ?? 0);
+/** What the line says now, in the unit HR types; null = it has half a day, and only whole days can be typed. */
+export const valueOf = (line: PayslipCorrectionLine, unit: ValueUnit): number | null =>
+  unit === 'AMOUNT' ? line.right_amount : unit === 'DAYS' && line.right_quantity_x100 != null ? null : (line.right_quantity ?? 0);
 
 export interface Draft {
   start: PayslipCorrectionStart;
@@ -109,7 +109,7 @@ export const withStart = (draft: Draft, start: PayslipCorrectionStart): Draft =>
 });
 
 export const isChangedLine = (line: PayslipCorrectionLine): boolean =>
-  line.wrong_amount !== line.right_amount || line.wrong_quantity !== line.right_quantity;
+  line.wrong_amount !== line.right_amount || line.wrong_quantity !== line.right_quantity || (line.wrong_quantity_x100 ?? null) !== (line.right_quantity_x100 ?? null);
 
 const has = (failure: ApiFailure, ...codes: string[]) => failure.details.some(({ code }) => codes.includes(code));
 

@@ -26,6 +26,10 @@ const withoutLeave = (rules: DayRules, sentence: string, there: boolean): string
 /** The wage of a day, as an absent day costs; all of the item for who was on leave all his days of the month. */
 const leaveDays = (rules: DayRules): string[] => (rules ? [rules.day_basis === 'DAYS_30' ? 'leave.thirty' : 'leave.calendar', 'leave.whole'] : []);
 
+/** With FROM_ITS_DAY the fixed items are shown at the last pay of the month (`salary_change_lines` in calc.rs), and the days before the change move it. */
+const fromItsDay = (rules: DayRules, sentence: string, there: boolean): string[] => (there && rules?.salary_change_in_month === 'FROM_ITS_DAY' ? [sentence] : []);
+const daysBefore = (rules: DayRules): string[] => (rules ? [partOfMonth(rules)[0] === 'part.calendar' ? 'change.calendar' : 'change.thirty'] : []);
+
 const differenceOf = (rules: DayRules): string[] => partOfMonth(rules).map((part) => part.replace('part.', 'difference.'));
 
 /** The sentences behind the sign of a column, as keys under `columnRule`; empty = the column has no sign. `allowance`: a monthly item that is not the basic pay, of a fixed amount or worked out by its formula. `inRun`: does somebody in the run have this line; a column nobody has is not pointed to. */
@@ -37,12 +41,13 @@ export function columnRule(id: ColumnId, rules: DayRules, allowance?: 'amount' |
     // `fixed_lines` in calc.rs; the pay in force: `employees_for_period` in people/src/payroll.rs.
     // The short table has the days shown apart in this column.
     case 'basic':
-      return ['basic.full', ...partOfMonth(rules), 'basic.unpaidDays'];
+      return ['basic.full', ...fromItsDay(rules, 'change.inside', true), ...partOfMonth(rules), 'basic.unpaidDays'];
     case 'EARNING:BASIC':
       return [
         'basic.full',
         ...(rules?.joiner_difference === 'OWN_LINES' ? [...(inRun('JOINER_DIFFERENCE_BASIC') ? ['basic.ownColumn'] : []), ...shownToLeaver(rules)] : partOfMonth(rules)),
         ...withoutLeave(rules, 'basic.leaveColumn', inRun('PAID_LEAVE_BASIC')),
+        ...fromItsDay(rules, 'basic.changeColumn', inRun('SALARY_CHANGE_BASIC')),
         'basic.unpaidDays',
       ];
     case 'EARNING:JOINER_DIFFERENCE_BASIC':
@@ -53,6 +58,10 @@ export function columnRule(id: ColumnId, rules: DayRules, allowance?: 'amount' |
       return ['leave.basic', ...leaveDays(rules)];
     case 'EARNING:PAID_LEAVE_ALLOWANCE':
       return ['leave.allowances', ...leaveDays(rules)];
+    case 'EARNING:SALARY_CHANGE_BASIC':
+      return ['change.basic', ...daysBefore(rules)];
+    case 'EARNING:SALARY_CHANGE_ALLOWANCE':
+      return ['change.allowances', ...daysBefore(rules), 'change.formula'];
     // `calculate` in calc.rs; what a legal limit moves on: `carried_forward`.
     case 'net':
       return ['net.sum', 'net.employer', 'net.carried'];
@@ -92,6 +101,7 @@ export function columnRule(id: ColumnId, rules: DayRules, allowance?: 'amount' |
         'allowance.full',
         ...(rules?.joiner_difference === 'OWN_LINES' ? [...(inRun('JOINER_DIFFERENCE_ALLOWANCE') ? ['allowance.ownColumn'] : []), ...shownToLeaver(rules)] : partOfMonth(rules)),
         ...withoutLeave(rules, 'allowance.leaveColumn', inRun('PAID_LEAVE_ALLOWANCE')),
+        ...fromItsDay(rules, 'allowance.changeColumn', inRun('SALARY_CHANGE_ALLOWANCE')),
         'basic.unpaidDays',
       ];
   }

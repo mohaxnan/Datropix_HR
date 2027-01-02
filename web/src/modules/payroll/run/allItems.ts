@@ -53,7 +53,7 @@ function complete(found: readonly RunItem[], kind: RunItem['kind'], order: reado
   });
 }
 
-/** The company's own allowances first in the new look, last in the old one, always before the days of annual leave and what a joiner is not paid. */
+/** The company's own allowances first in the new look, last in the old one, always before the days shown apart. */
 const PAY_PLACES: Readonly<Record<TableDesign, Readonly<Record<string, number>>>> = {
   new: { BASIC: 0, OWN: 1, HOUSING: 2, PHONE: 3, OTHER: 4, TRANSPORT: 5 },
   old: { BASIC: 0, HOUSING: 1, TRANSPORT: 2, PHONE: 3, OTHER: 4, OWN: 5 },
