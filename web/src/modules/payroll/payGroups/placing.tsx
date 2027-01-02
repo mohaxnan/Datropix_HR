@@ -58,7 +58,7 @@ export function usePlacing(group: PayGroup) {
   const [groupOff, setGroupOff] = useState(false);
 
   /** Returns who is not placed yet, and what to say of everybody, those of earlier tries included. */
-  async function place(people: readonly Person[], month: string): Promise<{ rest: Person[]; summary: PlacingSummary | null }> {
+  async function place(people: readonly Person[], month: string, /** Another group than that of the page. */ to: PayGroup = group): Promise<{ rest: Person[]; summary: PlacingSummary | null }> {
     setFailure(null);
     setGroupOff(false);
     // Whose answer was lost stays not known until an answer comes, also when he is not tried again.
@@ -68,9 +68,9 @@ export function usePlacing(group: PayGroup) {
     const rest: Person[] = [];
     for (const [index, person] of people.entries()) {
       setProgress({ at: index + 1, of: people.length });
-      const move = (expected: string | undefined) => callApi(() => payGroupsApi.place(client, group.id, { employee_id: person.id, from_month: month, expected_pay_group_id: expected }));
+      const move = (expected: string | undefined) => callApi(() => payGroupsApi.place(client, to.id, { employee_id: person.id, from_month: month, expected_pay_group_id: expected }));
       // The answer of the try before was lost: first asked whether he is in the group already, which moves nobody.
-      let outcome = await move(wasLost.has(person.id) ? group.id : person.expected);
+      let outcome = await move(wasLost.has(person.id) ? to.id : person.expected);
       if (wasLost.has(person.id) && !outcome.ok) {
         const found = placeRefusal(outcome.failure)?.code;
         if (found === 'ALREADY_IN_GROUP') {
@@ -87,7 +87,7 @@ export function usePlacing(group: PayGroup) {
       let unread = false;
       // His first answer was lost and another month was chosen since: perhaps that try did move him (q989-1).
       if (everLost.has(person.id) && (refusal?.code === 'MOVED_MEANWHILE' || refusal?.code === 'ALREADY_IN_GROUP')) {
-        const now = await callApi(() => payGroupsApi.members(client, group.id, { month, who: 'MEMBERS', q: person.code, limit: PAYROLL_MAX_PAGE }));
+        const now = await callApi(() => payGroupsApi.members(client, to.id, { month, who: 'MEMBERS', q: person.code, limit: PAYROLL_MAX_PAGE }));
         const member = now.ok ? now.data.items.find(({ employee }) => employee.id === person.id) : undefined;
         if (member) {
           all.set(person.id, { person, month: member.since_month ?? month, result: 'moved' });
@@ -120,11 +120,11 @@ export function usePlacing(group: PayGroup) {
     const after = [...all.values()];
     setResults(after);
     setProgress(null);
-    return { rest, summary: summaryOf(after) };
+    return { rest, summary: summaryOf(after, to) };
   }
 
   /** What was done, what is not known and who was not reached, a line for each; null = nothing changed, as far as is known. */
-  function summaryOf(all: readonly Placed[] = results): PlacingSummary | null {
+  function summaryOf(all: readonly Placed[] = results, to: PayGroup = group): PlacingSummary | null {
     const of = (result: Placed['result']) => all.filter((one) => one.result === result);
     const names = (list: readonly Placed[]) => list.map(({ person }) => person.label).join(t('paySettings.people.separator'));
     const moved = of('moved');
@@ -135,12 +135,12 @@ export function usePlacing(group: PayGroup) {
     const lines = [...new Set(forGood.map(({ month }) => month))].sort().map((month) => {
       const them = forGood.filter((one) => one.month === month);
       return them.length === 1
-        ? t('groups.done.placed', { group: groupName(group), employee: them[0]!.person.label, month: monthLabel(month) })
-        : t('paySettings.people.placedMany', { group: groupName(group), n: them.length, month: monthLabel(month) });
+        ? t('groups.done.placed', { group: groupName(to), employee: them[0]!.person.label, month: monthLabel(month) })
+        : t('paySettings.people.placedMany', { group: groupName(to), n: them.length, month: monthLabel(month) });
     });
     // A move that was saved before takes them on: each has his own line.
     for (const { person, month } of moved)
-      if (person.until) lines.push(t('paySettings.people.saved.placedUntil', { group: groupName(group), employee: person.label, month: monthLabel(month), last: monthLabel(shiftMonth(person.until.month, -1)), next: person.until.group, from: monthLabel(person.until.month) }));
+      if (person.until) lines.push(t('paySettings.people.saved.placedUntil', { group: groupName(to), employee: person.label, month: monthLabel(month), last: monthLabel(shiftMonth(person.until.month, -1)), next: person.until.group, from: monthLabel(person.until.month) }));
     const done = lines.length;
     if (unknown.length > 0) lines.push(t('paySettings.people.notKnown', { names: names(unknown) }));
     if (of('refused').length > 0) lines.push(t('paySettings.people.notMoved', { names: names(of('refused')) }));

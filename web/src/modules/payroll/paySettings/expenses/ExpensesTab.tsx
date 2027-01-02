@@ -12,6 +12,7 @@ import { mayOpenTrips } from '@/modules/trips/ways';
 import { payrollApi } from '../../payrollApi';
 import { usePayrollTranslation } from '../../usePayrollTranslation';
 import { SettingsCard } from '../SettingsHead';
+import { useSettingsGroup } from '../settingsGroup';
 import { TicketPolicyPage } from './TicketPolicyPage';
 import { TripPoliciesPage } from './TripPoliciesPage';
 
@@ -20,6 +21,7 @@ const TAB = '/admin/settings/pay-components?tab=expenses';
 /** The last tab of the pay components: benefits that are not part of a wage. `&policy=` opens one of its policies. */
 export function ExpensesTab() {
   const { t } = usePayrollTranslation();
+  const { keep } = useSettingsGroup();
   const { can } = usePermissions();
   const mayTrips = mayOpenTrips(can);
   const open = new URLSearchParams(useLocationSearch()).get('policy');
@@ -48,7 +50,7 @@ export function ExpensesTab() {
           about={t(`paySettings.expenses.${policy}.about`)}
           icon={policy === 'ticket' ? <PlaneIcon /> : <BriefcaseIcon />}
           action={
-            <Link href={`${TAB}&policy=${policy}`} className={cn(buttonVariants({ variant: 'outline' }), 'max-md:h-11')}>
+            <Link href={keep(`${TAB}&policy=${policy}`)} className={cn(buttonVariants({ variant: 'outline' }), 'max-md:h-11')}>
               {t('paySettings.expenses.show')}
               <span className="sr-only">: {t(`paySettings.expenses.${policy}.title`)}</span>
             </Link>
@@ -61,8 +63,9 @@ export function ExpensesTab() {
 
 function BackLink() {
   const { t } = usePayrollTranslation();
+  const { keep } = useSettingsGroup();
   return (
-    <Link href={TAB} className="inline-flex items-center self-start text-sm underline underline-offset-4 hover:no-underline max-md:min-h-11">
+    <Link href={keep(TAB)} className="inline-flex items-center self-start text-sm underline underline-offset-4 hover:no-underline max-md:min-h-11">
       {t('paySettings.expenses.back')}
     </Link>
   );

@@ -3765,7 +3765,8 @@
       "choicesLink": "settings of the group",
       "added": "Who was added",
       "from": "From {{month}} on",
-      "remove": "Remove {{name}}"
+      "remove": "Remove {{name}}",
+      "until": "until {{last}}, then the group “{{group}}” pays"
     },
     "calculation": "Show the calculation",
     "payment": "Show the payment",

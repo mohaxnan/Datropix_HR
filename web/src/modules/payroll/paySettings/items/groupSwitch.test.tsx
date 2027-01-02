@@ -1,6 +1,7 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse, type RequestHandler } from 'msw';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { navigate } from '@/app/router';
 import { grantedPermissions } from '@/lib/permissions';
 import { createMockApiClient } from '@/mocks/mockApiClient';
 import { addPayGroup } from '@/mocks/payGroupsMock';
@@ -293,5 +294,45 @@ describe('the switch of an entered item for a pay group', () => {
     expect(await screen.findByText('“Bonus” is off for the pay group “Shops”.')).toBeInTheDocument();
     await user.click(row('BONUS').getByRole('button', { name: 'About “Bonus”' }));
     expect(await screen.findByText('Turned on or off for this group')).toBeInTheDocument();
+  });
+});
+
+describe('the group of the address (q1152-6)', () => {
+  const select = () => screen.findByRole<HTMLSelectElement>('combobox', { name: 'مجموعة الرواتب' });
+  const inAddress = () => new URLSearchParams(window.location.search).get('group');
+
+  it.each(['the form of an item', 'a new item'])('stays through %s, the way back and the other tabs', async (way) => {
+    const api = setup();
+    const { user } = open(api, 'deductions');
+    await shown('TRAFFIC_FINE');
+    await user.click(way === 'a new item' ? document.querySelector<HTMLElement>('[data-form-of="new"]')! : document.querySelector<HTMLElement>('[data-form-of="TRAFFIC_FINE"]')!);
+    await screen.findByRole('form');
+    expect(inAddress()).toBe(api.shops.id);
+    await user.click(screen.getByRole('button', { name: 'إلغاء' }));
+    await shown('TRAFFIC_FINE');
+    expect((await select()).value).toBe(api.shops.id);
+    expect(inAddress()).toBe(api.shops.id);
+    await user.click(screen.getByRole('link', { name: 'الأجور المتغيرة' }));
+    await shown('BONUS');
+    expect(inAddress()).toBe(api.shops.id);
+    await waitFor(async () => expect((await select()).value).toBe(api.shops.id));
+  });
+
+  it('an address without a group shows the company, also after one was chosen', async () => {
+    const api = setup();
+    open(api, 'deductions');
+    await shown('TRAFFIC_FINE');
+    expect((await select()).value).toBe(api.shops.id);
+    act(() => navigate('/admin/settings/pay-components?tab=deductions'));
+    await waitFor(async () => expect((await select()).value).toBe(''));
+  });
+
+  it('the policies of the expenses keep it too', async () => {
+    const api = setup();
+    window.history.replaceState(null, '', `/admin/settings/pay-components?tab=expenses&group=${api.shops.id}`);
+    const { user } = renderScreen(<SettingsRoutePage />, { client: api.client, permissions: grantedPermissions(['payroll.run.read', 'payroll.component.manage']) });
+    await user.click((await screen.findAllByRole('link', { name: /^عرض/ }))[0]!);
+    expect(new URLSearchParams(window.location.search).get('policy')).not.toBeNull();
+    expect(inAddress()).toBe(api.shops.id);
   });
 });
