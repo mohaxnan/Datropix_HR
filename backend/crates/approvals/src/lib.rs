@@ -23,6 +23,7 @@
 //! Every API service opens the caller's tenant transaction, checks permission / authority FIRST,
 //! writes history and its audit event in the same transaction.
 
+pub mod after_actions;
 pub mod audience;
 pub mod bulk;
 pub mod chain;
@@ -38,6 +39,7 @@ pub mod fact_catalog;
 pub mod form;
 pub mod kinds;
 pub mod money;
+pub mod my_approvals;
 mod names;
 mod notices;
 pub mod org;
@@ -257,6 +259,21 @@ pub trait TakenBack: Send + Sync {
     ) -> org::OrgFuture<'a, HashMap<Uuid, DateTime<Utc>>>;
 }
 
+/// What another module hangs on an approval path (the tasks it opens): it goes the way of its path, in the same
+/// transaction (T-0236).
+pub trait ChainPart: Send + Sync {
+    /// Path `to` was just made by `by` as a copy of `from`.
+    fn copied<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        from: Uuid,
+        to: Uuid,
+        by: Uuid,
+    ) -> GuardFuture<'a>;
+    /// Path `chain_id` was taken off the list; requests that were sent on it may still wait.
+    fn removed<'a>(&'a self, tx: &'a mut TenantTx, chain_id: Uuid) -> GuardFuture<'a>;
+}
+
 /// Types whose steps nobody takes over on an engine without their module's [`StandInGuard`].
 const NEED_STAND_IN_GUARD: &[&str] = &["payroll_run", "eos_settlement"];
 
@@ -272,6 +289,8 @@ pub struct Approvals {
     pub stand_in_guards: Vec<Arc<dyn StandInGuard>>,
     /// Asked whenever requests are shown; without one a request never says that it was taken back.
     pub taken_back: Vec<Arc<dyn TakenBack>>,
+    /// Told when a path is copied or removed.
+    pub chain_parts: Vec<Arc<dyn ChainPart>>,
 }
 
 impl Approvals {
@@ -284,6 +303,7 @@ impl Approvals {
             decide_guards: Vec::new(),
             stand_in_guards: Vec::new(),
             taken_back: Vec::new(),
+            chain_parts: Vec::new(),
         }
     }
 
@@ -309,6 +329,12 @@ impl Approvals {
     /// Adds a module that can take back what was approved (wired by the composition root).
     pub fn with_taken_back(mut self, module: Arc<dyn TakenBack>) -> Self {
         self.taken_back.push(module);
+        self
+    }
+
+    /// Adds what a module hangs on a path (wired by the composition root).
+    pub fn with_chain_part(mut self, part: Arc<dyn ChainPart>) -> Self {
+        self.chain_parts.push(part);
         self
     }
 

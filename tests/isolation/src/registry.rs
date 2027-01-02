@@ -2008,6 +2008,27 @@ pub const TENANT_TABLES: &[TenantTable] = &[
              SELECT r.tenant_id, r.id, jsonb_build_object('marker', p.marker) FROM r, p"
         ),
     },
+    // T-0209 (0179): a task of the company, and the same as a task of an approval path.
+    TenantTable {
+        name: "public.company_tasks",
+        insert: with_params!(
+            " INSERT INTO company_tasks (tenant_id, module, name_ar, name_en, due_days, assignee_kind, \
+             assignee_membership_id) \
+             SELECT tenant_id, 'GENERAL', 'مهمة', marker, 3, 'PERSON', membership_id FROM p"
+        ),
+    },
+    TenantTable {
+        name: "public.approval_chain_tasks",
+        insert: with_params!(
+            rule_cte!(),
+            ", c AS (INSERT INTO company_tasks (tenant_id, module, name_ar, name_en, due_days, assignee_kind, \
+                    assignee_membership_id) \
+                    SELECT tenant_id, 'GENERAL', 'مهمة', marker, 3, 'PERSON', membership_id FROM p \
+                    RETURNING tenant_id, id) \
+             INSERT INTO approval_chain_tasks (tenant_id, rule_id, company_task_id, position) \
+             SELECT r.tenant_id, r.id, c.id, 0 FROM r, c"
+        ),
+    },
     TenantTable {
         name: "public.task_series",
         insert: with_params!(
@@ -2249,6 +2270,8 @@ pub enum FkTarget {
     /// T-0148 tasks targets: a template, a rule, a series and a task of B.
     TaskTemplate,
     TaskRule,
+    /// T-0209: a task of the company of B.
+    CompanyTask,
     TaskSeries,
     TaskRuleRun,
     Task,
@@ -5133,6 +5156,48 @@ pub const FK_PROBES: &[FkProbe] = &[
                     VALUES ($2, 'EOS_CASE_OPENED', 'x', 'x', '[{}]', false) RETURNING id) \
                     INSERT INTO exit_plans (tenant_id, rule_id, created_by_membership_id) \
                     SELECT $2, id, $1::uuid FROM r",
+    },
+    // T-0209 (0179): who does a company task and who added it; the path of a rule; what a path opens.
+    FkProbe {
+        constraint: "public.company_tasks.company_tasks_assignee_membership_fk",
+        target: FkTarget::Membership,
+        statement: "INSERT INTO company_tasks (tenant_id, module, name_ar, name_en, due_days, assignee_kind, \
+                    assignee_membership_id) VALUES ($2, 'GENERAL', 'xxx', 'xxx', 3, 'PERSON', $1::uuid)",
+    },
+    FkProbe {
+        constraint: "public.company_tasks.company_tasks_assignee_role_fk",
+        target: FkTarget::RoleId,
+        statement: "INSERT INTO company_tasks (tenant_id, module, name_ar, name_en, due_days, assignee_kind, \
+                    assignee_role_id) VALUES ($2, 'GENERAL', 'xxx', 'xxx', 3, 'ROLE', $1::uuid)",
+    },
+    FkProbe {
+        constraint: "public.company_tasks.company_tasks_created_by_fk",
+        target: FkTarget::Membership,
+        statement: "INSERT INTO company_tasks (tenant_id, module, name_ar, name_en, due_days, assignee_kind, \
+                    assignee_membership_id, created_by_membership_id) \
+                    VALUES ($2, 'GENERAL', 'xxx', 'xxx', 3, 'PERSON', $3, $1::uuid)",
+    },
+    FkProbe {
+        constraint: "public.task_rules.task_rules_chain_fk",
+        target: FkTarget::ApprovalChain,
+        statement: "INSERT INTO task_rules (tenant_id, event_code, name_ar, name_en, lines, chain_id) \
+                    VALUES ($2, 'REQUEST_CHAIN_APPROVED', 'x', 'x', '[]', $1::uuid)",
+    },
+    FkProbe {
+        constraint: "public.approval_chain_tasks.approval_chain_tasks_rule_fk",
+        target: FkTarget::TaskRule,
+        statement: "WITH c AS (INSERT INTO company_tasks (tenant_id, module, name_ar, name_en, due_days, assignee_kind, \
+                    assignee_membership_id) VALUES ($2, 'GENERAL', 'xxx', 'xxx', 3, 'PERSON', $3) RETURNING id) \
+                    INSERT INTO approval_chain_tasks (tenant_id, rule_id, company_task_id, position) \
+                    SELECT $2, $1::uuid, id, 0 FROM c",
+    },
+    FkProbe {
+        constraint: "public.approval_chain_tasks.approval_chain_tasks_task_fk",
+        target: FkTarget::CompanyTask,
+        statement: "WITH r AS (INSERT INTO task_rules (tenant_id, event_code, name_ar, name_en, lines, enabled) \
+                    VALUES ($2, 'REQUEST_APPROVED', 'x', 'x', '[{}]', false) RETURNING id) \
+                    INSERT INTO approval_chain_tasks (tenant_id, rule_id, company_task_id, position) \
+                    SELECT $2, id, $1::uuid, 0 FROM r",
     },
     FkProbe {
         constraint: "public.task_series.task_series_creator_fk",

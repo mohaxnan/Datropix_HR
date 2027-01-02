@@ -10,7 +10,9 @@
 //!   SKIP; an AUTO_APPROVE actor stored around the rule waits for HR admin instead
 //!   (`engine::first_active`, reason `auto_held`).
 //!
-//! On every type the LAST step is never passed by silence either (T-0236): that would approve the request.
+//! On every type the last step that a PERSON decides is never passed by silence either (T-0236, q1157-1), also when
+//! automatic steps follow it: that would approve the request without anybody. An AUTO_APPROVE step itself is the company's
+//! own choice and stays allowed where no person must approve, also for a form with an amount (q1157-3).
 //!
 //! All of it is refused when a chain is saved, created with the type, or published; at run time a stored
 //! path that still says so is treated as ESCALATE: the request stays pending with a person and an audit
@@ -18,7 +20,7 @@
 //! allowed everywhere.
 //!
 //! The same rules hold for a kind that is not money but whose descriptor says `needs_person` (s879-1: the
-//! review of the monthly attendance sheet, the pay gate; s876-4: a resignation): [`needs_person`]. The field error code stays
+//! review of the monthly attendance sheet, the pay gate; s876-4: a resignation; q1155-1, q1157-3: overtime, a penalty): [`needs_person`]. The field error code stays
 //! NOT_ALLOWED_FOR_MONEY for them, the one code the clients know for "the system may not approve here".
 //!
 //! Every built-in type must have a descriptor: [`crate::config::ensure_builtin_type`] refuses one
@@ -117,7 +119,7 @@ pub fn pay_facts(code: &str) -> Option<&'static PayFacts> {
 /// The field error code of a step choice a money type may not use.
 pub const NOT_ALLOWED_FOR_MONEY: &str = "NOT_ALLOWED_FOR_MONEY";
 
-/// The field error code of a last step that silence would pass.
+/// The field error code of a last step of a person that silence would pass.
 pub const NOT_ON_LAST_STEP: &str = "NOT_ON_LAST_STEP";
 
 /// Does approving a request of this type move money? By code or by owning module (strict: either): a
@@ -156,15 +158,24 @@ pub fn is_classified_builtin(code: &str) -> bool {
     crate::kinds::kind(code).is_some()
 }
 
+/// Does no person decide after step `index` (0-based)? Then silence on it would end the request.
+pub fn no_person_after(steps: &[StepSpec], index: usize) -> bool {
+    steps
+        .iter()
+        .skip(index + 1)
+        .all(|step| step.actor.is_automatic())
+}
+
 /// The time limits by which silence would decide, as `steps[i].on_timeout`: on any step when `never`
-/// (NOT_ALLOWED_FOR_MONEY), else on the last one (NOT_ON_LAST_STEP). An automatic step never waits.
+/// (NOT_ALLOWED_FOR_MONEY), else on the last one of a person (NOT_ON_LAST_STEP). An automatic step never waits.
 pub fn clock_problems(steps: &[StepSpec], never: bool) -> Vec<FieldError> {
-    let count = steps.len();
     steps
         .iter()
         .enumerate()
         .filter(|(_, step)| !step.actor.is_automatic())
-        .filter(|(i, step)| timeout_override(step.on_timeout, i + 1 == count, never).is_some())
+        .filter(|(i, step)| {
+            timeout_override(step.on_timeout, no_person_after(steps, *i), never).is_some()
+        })
         .map(|(i, _)| {
             let code = if never {
                 NOT_ALLOWED_FOR_MONEY
@@ -231,7 +242,7 @@ pub fn check_steps(code: &str, module: Option<&str>, steps: &[StepSpec]) -> Resu
     }
 }
 
-/// What the timeout job does instead of passing a step by silence: on the last step, and on any step when
+/// What the timeout job does instead of passing a step by silence: on the last step of a person, and on any step when
 /// `never` ([`never_by_clock`], or the form asks for an amount), ESCALATE. `None` = keep the step's choice.
 pub fn timeout_override(on_timeout: OnTimeout, last: bool, never: bool) -> Option<OnTimeout> {
     match on_timeout {
@@ -363,6 +374,8 @@ mod tests {
             false,
             &["postponed_amount", "monthly_amount", "settle_amount"],
         ),
+        // q1155-1: after the old list.
+        ("overtime_request", "payroll.run.read", true, &[]),
         (
             "discipline_penalty",
             "discipline.violation.read",
@@ -427,13 +440,19 @@ mod tests {
         assert!(needs_person("resignation", Some("exit")));
         assert!(needs_person("resignation", None));
         assert!(!needs_person("company_x", Some("exit")));
-        // By its code only: the other kinds of its module, and a company type that names the module, stay free.
-        for code in [
-            "attendance_correction",
-            "short_absence",
-            "overtime_request",
-            "company_x",
+        // q1155-1, q1157-3: overtime is paid, and a penalty is decided after the employee was heard.
+        for (code, module) in [
+            ("overtime_request", "time"),
+            ("discipline_penalty", "discipline"),
         ] {
+            assert!(!is_money_type(code, Some(module)), "{code}");
+            assert!(
+                needs_person(code, None) && carries_money(code, None),
+                "{code}"
+            );
+        }
+        // By its code only: the other kinds of its module, and a company type that names the module, stay free.
+        for code in ["attendance_correction", "short_absence", "company_x"] {
             assert!(!needs_person(code, Some("time")), "{code}");
         }
         // Every money type needs a person, as before.
@@ -508,8 +527,26 @@ mod tests {
         money.push("steps[2].if_no_actor");
         assert_eq!(found("loan", None, false), all(&money));
         // It names an amount although it moves none, or its form asks for one.
-        assert_eq!(found("discipline_penalty", None, false), all(&clock));
+        assert_eq!(found("overtime_request", None, false), all(&money));
+        assert_eq!(found("discipline_penalty", None, false), all(&money));
         assert_eq!(found("req_0001", None, true), all(&clock));
+        // Only automatic steps follow the second one: it is the last that a person decides (q1157-1).
+        let system = |actor| StepSpec {
+            actor,
+            sla_days: 0,
+            role_code: None,
+            ..step(OnTimeout::Escalate, None)
+        };
+        let path = [
+            step(OnTimeout::AutoSkip, None),
+            step(OnTimeout::AutoSkip, None),
+            system(StepActor::AutoApprove),
+            system(StepActor::AutoApprove),
+        ];
+        let problems = clock_problems(&path, false);
+        assert_eq!(problems.len(), 1);
+        assert_eq!(problems[0].field, "steps[1].on_timeout");
+        assert_eq!(problems[0].code, NOT_ON_LAST_STEP);
         // Every other type: only the last step.
         for (code, module) in [("leave", Some("leave")), ("req_0001", None)] {
             assert_eq!(

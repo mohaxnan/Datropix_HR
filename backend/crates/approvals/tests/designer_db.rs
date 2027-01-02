@@ -1,7 +1,7 @@
 //! The request designer (card T-0147, spec 10 §10) against a real database, synthetic data only:
 //! template → publish → routing by an answer, form versions kept by old requests, drafts invisible,
 //! audience on submit / on behalf / picker, submit limit, answer validation and visibility, answers
-//! never in audit / outbox / notifications / jobs, field removal blocked by a condition, extra
+//! never in audit / outbox / notifications / jobs, field removal blocked by a condition, no extra
 //! fields on a built-in type, file fields (T-0208), timeouts never approve a custom request unless the step says so, no
 //! self-approval, draft deletion.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
@@ -295,6 +295,44 @@ impl World {
         Ok(request)
     }
 
+    /// Writes a form version around the designer (one stored before a rule).
+    async fn store_form(&self, type_id: Uuid, version: i32, fields: Value, published: bool) {
+        let mut tx = self.db.app_user().begin_tenant(&self.tenant).await.unwrap();
+        sqlx::query(
+            "INSERT INTO approval_form_versions (tenant_id, request_type_id, version, fields, created_by_membership_id) \
+             VALUES ($1, $2, $3, $4, $5)",
+        )
+        .bind(self.tenant.tenant_id.as_uuid())
+        .bind(type_id)
+        .bind(version)
+        .bind(fields)
+        .bind(self.hr.membership_id)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        if published {
+            sqlx::query(
+                "UPDATE approval_form_versions SET published_at = now(), published_by_membership_id = $3 \
+                 WHERE request_type_id = $1 AND version = $2",
+            )
+            .bind(type_id)
+            .bind(version)
+            .bind(self.hr.membership_id)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+            sqlx::query(
+                "UPDATE approval_request_types SET published_form_version = $2 WHERE id = $1",
+            )
+            .bind(type_id)
+            .bind(version)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        }
+        tx.commit().await.unwrap();
+    }
+
     /// Writes `steps` into a path around the save checks (a path stored before a rule).
     async fn store_steps(&self, chain: Uuid, steps: &[StepSpec]) {
         let mut tx = self.db.migrator().begin().await.unwrap();
@@ -325,6 +363,7 @@ impl World {
             &RequestMeta::default(),
             type_id,
             &ChainInput {
+                after_actions: None,
                 name: format!("chain {priority}"),
                 priority,
                 condition,
@@ -918,6 +957,22 @@ async fn answers_are_validated_shown_only_to_the_right_people_and_never_leak() {
         .unwrap();
     assert_eq!(seen.answers, None);
     assert_eq!(seen.form_fields.len(), 2);
+    // Nor how many files it has (q1166-1).
+    let file = w.unsent_file(w.hr, "CLEAN").await;
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query("UPDATE files SET owner_type = $3, owner_id = $4 WHERE tenant_id = $1 AND id = $2")
+        .bind(w.tenant.tenant_id.as_uuid())
+        .bind(file)
+        .bind(REQUEST_OWNER_TYPE)
+        .bind(behalf.id)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    for (who, count) in [(w.employee, 0), (w.hr, 1)] {
+        let seen = approvals::requests::get(&w.engine(), &w.caller(who), behalf.id).await;
+        assert_eq!(seen.unwrap().request.attachment_count, count);
+    }
 
     for table in [
         "audit_events",
@@ -936,6 +991,283 @@ async fn answers_are_validated_shown_only_to_the_right_people_and_never_leak() {
         w.rows_containing("notifications", &kind.code).await > 0,
         "the notices exist"
     );
+}
+
+/// T-0236: the person a request is about is told of its end when somebody else sent it, unless the type
+/// says no to that outcome. The one who sent it is always told.
+#[tokio::test]
+async fn the_person_a_request_is_about_is_told_unless_the_type_says_no() {
+    use approvals::requests::{Decision, DecisionInput, decide};
+
+    let w = World::new().await;
+    let kind = w
+        .designer_type("General", Some(RequestTemplate::GeneralHr))
+        .await;
+    // Nothing stored: both are on, and a body that does not name them says the same.
+    let default = AfterApproval::default();
+    assert!(default.notify_subject_on_approve && default.notify_subject_on_reject);
+    assert_eq!(kind.after_approval, default);
+    assert_eq!(
+        serde_json::from_value::<AfterApproval>(json!({})).unwrap(),
+        default
+    );
+    let mut step = role_step("hr_admin", 0, OnTimeout::Escalate);
+    step.actor = StepActor::DirectManager;
+    step.role_code = None;
+    step.manager_level = Some(1);
+    let to_manager = json!({"field": "request.f1", "op": "eq", "value": "o3"});
+    w.chain(kind.id, 10, Some(to_manager), vec![step]).await;
+    w.publish(kind.id).await;
+
+    // (told of the approval, told of the refusal, named among the people of the type too)
+    for (on_approve, on_reject, named) in [
+        (true, true, false),
+        (false, true, false),
+        (true, false, false),
+        (false, false, true),
+        (true, true, true),
+    ] {
+        let named_people = if named {
+            vec![w.employee.membership_id]
+        } else {
+            Vec::new()
+        };
+        let after = AfterApproval {
+            notify_subject_on_approve: on_approve,
+            notify_subject_on_reject: on_reject,
+            notify_membership_ids: named_people,
+            ..AfterApproval::default()
+        };
+        let saved = approvals::config::set_after_approval(
+            &w.engine(),
+            &w.caller(w.hr),
+            &RequestMeta::default(),
+            kind.id,
+            &after,
+        )
+        .await
+        .unwrap();
+        assert_eq!(saved.after_approval, after);
+        for (decision, notice, told) in [
+            (Decision::Approve, "REQUEST_APPROVED", on_approve || named),
+            (Decision::Reject, "REQUEST_REJECTED", on_reject),
+        ] {
+            for (sender, subject) in [(w.hr, Some(w.employee.membership_id)), (w.employee, None)] {
+                let answers = json!({"f1": "o3", "f2": "synthetic"});
+                let request = w
+                    .submit(sender, &kind.code, subject, answers)
+                    .await
+                    .unwrap();
+                let input = DecisionInput {
+                    decision,
+                    activation: request.activation,
+                    comment: Some("synthetic".into()),
+                };
+                decide(
+                    &w.engine(),
+                    &w.caller(w.manager),
+                    &RequestMeta::default(),
+                    request.id,
+                    &input,
+                )
+                .await
+                .unwrap();
+                let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+                let recipients: Vec<Uuid> = sqlx::query_scalar(
+                    "SELECT recipient_membership_id FROM notifications \
+                     WHERE tenant_id = $1 AND entity_id = $2 AND kind = $3",
+                )
+                .bind(w.tenant.tenant_id.as_uuid())
+                .bind(request.id)
+                .bind(notice)
+                .fetch_all(&mut *tx)
+                .await
+                .unwrap();
+                tx.commit().await.unwrap();
+                let times = |who: Principal| {
+                    let his = |id: &&Uuid| **id == who.membership_id;
+                    recipients.iter().filter(his).count()
+                };
+                let case = format!("{after:?} {notice} on behalf {}", subject.is_some());
+                assert_eq!(times(sender), 1, "the sender, {case}");
+                if subject.is_some() {
+                    assert_eq!(times(w.employee), usize::from(told), "{case}");
+                }
+            }
+        }
+    }
+}
+
+/// Migration 0188: in every company, what was stored while the two switches did nothing says "told" once.
+#[tokio::test]
+async fn the_switches_of_every_company_start_as_told() {
+    const READ: &str =
+        "SELECT after_approval, updated_at FROM approval_request_types WHERE id = $1";
+    type Row = (Option<Value>, chrono::DateTime<Utc>);
+
+    let w = World::new().await;
+    let (migrator, app) = (w.db.migrator(), w.db.app_user());
+    let second = tenant_with_roles(migrator, app, &REGISTRY).await;
+    let second_hr = member_with_role(migrator, app, second, DefaultRole::HrAdmin).await;
+    let mut stored = Vec::new();
+    for (tenant, hr) in [(w.tenant, w.hr), (second, second_hr)] {
+        for name in ["Saved", "Never saved"] {
+            let kind = approvals::config::create_type(
+                &w.engine(),
+                &w.caller(hr),
+                &RequestMeta::default(),
+                &RequestTypeInput {
+                    name_ar: format!("{name} ع"),
+                    name_en: name.into(),
+                    ..RequestTypeInput::default()
+                },
+            )
+            .await
+            .unwrap();
+            let before = (name == "Saved").then(|| {
+                json!({"notify_subject_on_approve": false, "notify_subject_on_reject": false,
+                    "notify_manager_on_approve": true, "notify_role_codes": ["hr_admin"],
+                    "notify_membership_ids": []})
+            });
+            let mut tx = app.begin_tenant(&tenant).await.unwrap();
+            sqlx::query("UPDATE approval_request_types SET after_approval = $2 WHERE id = $1")
+                .bind(kind.id)
+                .bind(&before)
+                .execute(&mut *tx)
+                .await
+                .unwrap();
+            tx.commit().await.unwrap();
+            stored.push((tenant, kind.id, before));
+        }
+    }
+    let read = async |tenant: TenantContext, id: Uuid| -> Row {
+        let mut tx = app.begin_tenant(&tenant).await.unwrap();
+        let row = sqlx::query_as(READ)
+            .bind(id)
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        row
+    };
+    let mut before = Vec::new();
+    for (tenant, id, _) in &stored {
+        before.push(read(*tenant, *id).await);
+    }
+
+    // The role that migrates is held by the forced policy: without the file's own step it reaches nothing.
+    let reached = sqlx::query(
+        "UPDATE approval_request_types SET enabled = enabled WHERE after_approval IS NOT NULL",
+    )
+    .execute(migrator)
+    .await
+    .unwrap();
+    assert_eq!(reached.rows_affected(), 0);
+
+    let mut tx = migrator.begin().await.unwrap();
+    sqlx::raw_sql(include_str!(
+        "../../../migrations/0188_approval_tell_the_subject.sql"
+    ))
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+
+    for ((tenant, id, was), (_, updated_at)) in stored.iter().zip(&before) {
+        let expected = was.clone().map(|mut value| {
+            value["notify_subject_on_approve"] = json!(true);
+            value["notify_subject_on_reject"] = json!(true);
+            value
+        });
+        assert_eq!(read(*tenant, *id).await, (expected, *updated_at));
+    }
+    // The policy is forced again and the clock of the row runs again.
+    let (forced, trigger): (bool, String) = sqlx::query_as(
+        "SELECT c.relforcerowsecurity, t.tgenabled::text FROM pg_class c JOIN pg_trigger t ON t.tgrelid = c.oid \
+         WHERE c.oid = 'approval_request_types'::regclass AND t.tgname = 'approval_request_types_set_updated_at'",
+    )
+    .fetch_one(migrator)
+    .await
+    .unwrap();
+    assert!(forced);
+    assert_eq!(trigger, "O");
+}
+
+/// T-0236: a published company type without a draft is checked with its published form: a path that asks
+/// for one of its fields is no fault, and nothing counts as removed. A path that names no such field is.
+#[tokio::test]
+async fn a_published_type_without_a_draft_is_checked_with_its_published_form() {
+    let w = World::new().await;
+    let (engine, hr) = (w.engine(), w.caller(w.hr));
+    let kind = w
+        .designer_type("Expense", Some(RequestTemplate::ExpenseClaim))
+        .await;
+    let chains = approvals::config::list_chains(&engine, &hr, kind.id)
+        .await
+        .unwrap();
+    assert!(chains.items.iter().any(|chain| chain.condition.is_some()));
+    assert!(w.publish(kind.id).await.publishable);
+
+    let nothing_new = [("NOTHING_TO_PUBLISH", "form")];
+    let check = approvals::designer::publish_check(&engine, &hr, kind.id)
+        .await
+        .unwrap();
+    let errors: Vec<_> = check
+        .errors
+        .iter()
+        .map(|issue| (issue.code.as_str(), issue.path.as_str()))
+        .collect();
+    assert_eq!(errors, nothing_new);
+    assert!(check.warnings.iter().all(|w| w.code != "FIELD_REMOVED"));
+    assert!(check.changes.is_empty());
+    let listed = approvals::designer::get_type(&engine, &hr, kind.id)
+        .await
+        .unwrap();
+    assert!(!listed.has_draft_form && listed.publishable);
+
+    // Its fields are enough without a description.
+    let bare = RequestTypeUpdate {
+        name_ar: kind.name_ar.clone(),
+        name_en: kind.name_en.clone(),
+        enabled: true,
+        submit_mode: SubmitMode::Both,
+        category: None,
+        description_ar: Some(String::new()),
+        description_en: Some(String::new()),
+        submit_limit: None,
+        requester_can_cancel: None,
+        reference_prefix: None,
+    };
+    let meta = RequestMeta::default();
+    let bare = approvals::config::update_type(&engine, &hr, &meta, kind.id, &bare)
+        .await
+        .unwrap();
+    assert!(bare.description_ar.is_none() && bare.description_en.is_none());
+    assert!(bare.publishable);
+
+    // A path that asks for a field the published form does not have is still a fault.
+    let wrong = w
+        .chain(
+            kind.id,
+            50,
+            Some(json!({"field": "request.f99", "op": "eq", "value": 1})),
+            vec![role_step("hr_admin", 0, OnTimeout::Escalate)],
+        )
+        .await;
+    let check = approvals::designer::publish_check(&engine, &hr, kind.id)
+        .await
+        .unwrap();
+    let missing: Vec<&str> = check
+        .errors
+        .iter()
+        .filter(|issue| issue.code == "CONDITION_FIELD_MISSING")
+        .map(|issue| issue.path.as_str())
+        .collect();
+    assert_eq!(missing, [format!("chains[{wrong}].condition")]);
+    let listed = approvals::designer::get_type(&engine, &hr, kind.id)
+        .await
+        .unwrap();
+    assert!(!listed.publishable);
 }
 
 /// §10.7: deleting a field a chain condition uses is blocked, naming the chain.
@@ -977,9 +1309,10 @@ async fn removing_a_field_used_in_a_condition_is_blocked() {
     assert_eq!(check.changes.len(), 3);
 }
 
-/// §10.9: a built-in type gets an extra field; the module's own submits keep working unchanged.
+/// T-0236: a built-in type takes no extra field. What a company stored on one before is kept and
+/// readable, nothing uses it, and the module's own submits keep working unchanged.
 #[tokio::test]
-async fn a_builtin_type_gets_an_extra_field_and_module_submits_are_unchanged() {
+async fn a_builtin_type_takes_no_extra_field_and_keeps_what_was_stored() {
     let w = World::new().await;
     let leave = approvals::config::create_type(
         &w.engine(),
@@ -1015,28 +1348,76 @@ async fn a_builtin_type_gets_an_extra_field_and_module_submits_are_unchanged() {
         .await
         .unwrap();
     assert_eq!(before.form_version, None);
-    w.put_form(leave.id, json!([{"field_type": "SHORT_TEXT", "label_ar": "رقم الرحلة", "label_en": "Trip number", "max_length": 20}]))
-        .await
-        .unwrap();
-    let published = w.publish(leave.id).await;
-    assert_eq!(published.published_form_version, Some(1));
-    // No file field here: the module decides who opens its papers (T-0208).
-    let error = w
-        .put_form(
-            leave.id,
-            json!([{"field_type": "ATTACHMENT", "label_ar": "مرفق", "label_en": "Paper"}]),
-        )
+    // Stored before the rule: a published field, and a draft that adds a required amount.
+    let trip = json!({"key": "f1", "field_type": "SHORT_TEXT", "label_ar": "رقم الرحلة",
+        "label_en": "Trip number", "max_length": 20});
+    let cost = json!({"key": "f2", "field_type": "AMOUNT", "label_ar": "التكلفة",
+        "label_en": "Cost", "required": true});
+    w.store_form(leave.id, 1, json!([trip]), true).await;
+    w.store_form(leave.id, 2, json!([trip, cost]), false).await;
+    // No door changes, publishes or drops it.
+    let not_allowed = [("fields".to_owned(), "NOT_ALLOWED".to_owned())];
+    let error = w.put_form(leave.id, json!([trip])).await.unwrap_err();
+    assert_eq!(error.code, ErrorCode::ValidationFailed);
+    assert_eq!(codes(&error), not_allowed);
+    let error = w.put_form(leave.id, json!([])).await.unwrap_err();
+    assert_eq!(codes(&error), not_allowed);
+    let (engine, hr) = (w.engine(), w.caller(w.hr));
+    let error = approvals::designer::discard_draft(&engine, &hr, leave.id)
         .await
         .unwrap_err();
+    assert_eq!(codes(&error), not_allowed);
+    let publish = PublishInput {
+        expected_draft_version: 2,
+    };
+    let error =
+        approvals::designer::publish(&engine, &hr, &RequestMeta::default(), leave.id, &publish)
+            .await
+            .unwrap_err();
     assert_eq!(
         codes(&error),
-        [("fields[0].field_type".to_owned(), "NOT_ALLOWED".to_owned())]
+        [("form".to_owned(), "NOTHING_TO_PUBLISH".to_owned())]
     );
+    for (version, keys) in [("draft", vec!["f1", "f2"]), ("published", vec!["f1"])] {
+        let form = approvals::designer::get_form(&engine, &hr, leave.id, Some(version))
+            .await
+            .unwrap();
+        let stored: Vec<&str> = form.fields.iter().map(FormField::key).collect();
+        assert_eq!(stored, keys, "{version}");
+    }
+    // Nothing uses it: the designer's list, the facts of a condition, the page that sends, the trial.
+    let seen = approvals::designer::get_type(&engine, &hr, leave.id)
+        .await
+        .unwrap();
+    assert!(!seen.has_draft_form && seen.publishable);
+    assert_eq!(seen.fields_count, 0);
+    let facts = approvals::designer::condition_facts(&engine, &hr, leave.id)
+        .await
+        .unwrap();
+    assert!(facts.facts.iter().all(|fact| fact.field_type.is_none()));
+    let offered = approvals::designer::available(&engine, &w.caller(w.employee), None)
+        .await
+        .unwrap();
+    let offered = offered.items.iter().find(|t| t.id == leave.id).unwrap();
+    assert!(offered.fields.is_empty());
+    for use_draft in [false, true] {
+        let input = DryRunInput {
+            request_type_id: leave.id,
+            subject_employee_id: None,
+            answers: None,
+            use_draft,
+        };
+        let who = if use_draft { w.hr } else { w.employee };
+        let dry = approvals::designer::dry_run(&engine, &w.caller(who), &input)
+            .await
+            .unwrap();
+        assert!(dry.answer_errors.is_empty(), "draft {use_draft}");
+    }
     // The module (no answers) still submits exactly as before.
     let after = w.submit_as_module(w.other, &module_submit).await.unwrap();
     assert_eq!(after.form_version, None);
     assert_eq!(after.facts, json!({"days": 3}));
-    // With answers: validated, stored with the version; module facts stay.
+    // A request that was sent with answers keeps them; the module's facts stay.
     let extra_submit = SubmitRequest {
         request_type_code: "leave.synthetic".into(),
         subject_ref: None,
@@ -1045,7 +1426,7 @@ async fn a_builtin_type_gets_an_extra_field_and_module_submits_are_unchanged() {
         answers: Some(json!({"f1": "SV-123"})),
     };
     let with_extra = w.submit_as_module(w.manager, &extra_submit).await.unwrap();
-    // The extra field does not open the API's submit for it (T-0188).
+    // The stored field does not open the API's submit for it (T-0188).
     let by_hand = w
         .submit(w.manager, "leave.synthetic", None, json!({"f1": "SV-123"}))
         .await
@@ -1139,6 +1520,13 @@ async fn a_request_takes_its_files_and_only_the_right_people_open_them() {
     let here = |status: &str| (REQUEST_OWNER_TYPE.to_owned(), request.id, status.to_owned());
     assert_eq!(w.file(good).await, here("CLEAN"));
     assert_eq!(w.file(checking).await, here("QUARANTINED"));
+    // The list says how many there are (T-0298).
+    let page = kernel::PageRequest::new(None, None).unwrap();
+    let mine = approvals::requests::list_mine(&w.engine(), &w.caller(w.employee), &page)
+        .await
+        .unwrap();
+    let listed = mine.items.iter().find(|item| item.id == request.id);
+    assert_eq!(listed.map(|item| item.attachment_count), Some(2));
     // One file never answers two requests.
     assert_eq!(refused(json!({"f1": [good]})).await, on_f1("NOT_FOUND"));
 
@@ -1245,6 +1633,7 @@ async fn a_timeout_never_approves_a_custom_request() {
         let silent = role_step("manager", 1, on_timeout);
         let save = |steps: Vec<StepSpec>| {
             let input = ChainInput {
+                after_actions: None,
                 name: "Timed".into(),
                 priority: 0,
                 condition: None,
@@ -1334,6 +1723,7 @@ async fn silence_decides_no_step_of_a_form_with_an_amount() {
         &RequestMeta::default(),
         kind.id,
         &ChainInput {
+            after_actions: None,
             name: "Silent".into(),
             priority: 77,
             condition: None,
@@ -1470,6 +1860,7 @@ async fn publish_guards_and_draft_deletion() {
         chains.items[0].id,
         None,
         &ChainInput {
+            after_actions: None,
             name: "Conditional".into(),
             priority: 0,
             condition: Some(json!({"field": "request.f1", "op": "eq", "value": true})),
@@ -1570,6 +1961,7 @@ async fn a_step_without_approver_can_be_skipped_and_returned_answers_can_be_corr
         chains.items[0].id,
         None,
         &ChainInput {
+            after_actions: None,
             name: "Skip then manager".into(),
             priority: 0,
             condition: None,
@@ -1663,6 +2055,7 @@ async fn a_step_without_approver_can_be_skipped_and_returned_answers_can_be_corr
         chains.items[0].id,
         None,
         &ChainInput {
+            after_actions: None,
             name: "Only missing".into(),
             priority: 0,
             condition: None,
@@ -1739,6 +2132,7 @@ async fn a_timeout_never_approves_a_money_request() {
     ];
     for (steps, field) in cases {
         let input = ChainInput {
+            after_actions: None,
             name: "Default".into(),
             priority: 0,
             condition: None,
@@ -1817,6 +2211,7 @@ async fn a_chain_change_names_the_version_it_read() {
         .unwrap();
     let read = chains.items[0].clone();
     let change = |name: &str, priority: i32| ChainInput {
+        after_actions: None,
         name: name.into(),
         priority,
         condition: read.condition.clone(),
@@ -1990,6 +2385,7 @@ async fn a_path_condition_reads_the_facts_of_the_catalogue_and_no_other() {
             &RequestMeta::default(),
             leave.id,
             &ChainInput {
+                after_actions: None,
                 name: "refused".into(),
                 priority: 99,
                 condition: Some(condition),
@@ -2048,6 +2444,7 @@ async fn a_path_condition_reads_the_facts_of_the_catalogue_and_no_other() {
             fallback,
             None,
             &ChainInput {
+                after_actions: None,
                 name: "moved".into(),
                 priority: 1,
                 condition: Some(condition),
@@ -2250,6 +2647,7 @@ async fn a_path_condition_asks_for_groups_units_above_and_the_line_above() {
             &RequestMeta::default(),
             leave.id,
             &ChainInput {
+                after_actions: None,
                 name: "refused".into(),
                 priority: 99,
                 condition: Some(condition),
@@ -2294,6 +2692,7 @@ async fn a_path_condition_asks_for_groups_units_above_and_the_line_above() {
         &RequestMeta::default(),
         leave.id,
         &ChainInput {
+            after_actions: None,
             name: "has a manager".into(),
             priority: 98,
             condition: Some(json!({"field": "employee.manager_ids_above", "op": "is_set"})),

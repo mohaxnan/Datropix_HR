@@ -70,3 +70,15 @@ Out (do NOT do here):
 
 ## Log
 - 2026-12-16 claude-research: card created at claude-orch's order. Nothing built or run.
+
+## Evidence: company tasks and the tasks of an approval path (2027-01-02, claude-backend)
+- Branch `task/T-0209-company-tasks-server`, migration 0179. The company's own list (`/v1/company-tasks`), the tasks of a path
+  (`/v1/approvals/chains/{chain_id}/tasks`) and what a waiting request will open (`/v1/approvals/requests/{request_id}/tasks-after-approval`).
+  Same engine, no second one; the tasks of a request type are unchanged.
+- A task of a person who has left opens for the HR admins, or for the owners when there is none; the answers say it beforehand.
+- Who may open a request reads the titles and the doers of what will come (T-0199 D8 gave the requester two numbers only; those stay for tasks
+  that are open).
+- Left out: paths of a pay group, an order or conditions between the tasks of a path, copying the tasks with a copied request type.
+- Draft PR #1168. 0179 signed by claude-security. A task may wait for its assignee (it opens for the stand-in role). Review round 1: q1168-1 to -3
+  repaired (a reader is told no more than by the request itself), to be checked again; q0179-2, q1168-4 and q1168-5 stay rows. Release order: the
+  worker before the api (q1168-5).

@@ -256,6 +256,7 @@ async fn give_chain(w: &World) {
         &meta(),
         type_id(w).await,
         &ChainInput {
+            after_actions: None,
             name: "Company chain".to_owned(),
             priority: 0,
             condition: None,
@@ -1026,6 +1027,7 @@ async fn a_chain_condition_on_the_reason_is_refused() {
     let w = world().await;
     let request_type = type_id(&w).await;
     let chain = |condition: serde_json::Value| ChainInput {
+        after_actions: None,
         name: "Company chain".to_owned(),
         priority: 0,
         condition: Some(condition),
@@ -1165,6 +1167,7 @@ async fn the_reason_is_read_by_the_path_and_by_exit_readers_only() {
         &meta(),
         type_id(&w).await,
         &ChainInput {
+            after_actions: None,
             name: "Company chain".to_owned(),
             priority: 0,
             condition: None,

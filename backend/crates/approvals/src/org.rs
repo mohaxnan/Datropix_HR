@@ -13,6 +13,7 @@ use access::{Caller, Subject};
 use chrono::NaiveDate;
 use db::TenantTx;
 use kernel::{AppError, EmployeeRef};
+use serde::Serialize;
 use uuid::Uuid;
 
 use crate::condition::Facts;
@@ -76,6 +77,37 @@ pub struct AudienceCandidate {
     pub hire_date: Option<NaiveDate>,
 }
 
+/// A department or a work location, by its names.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct RequesterUnit {
+    pub id: Uuid,
+    pub name_ar: String,
+    pub name_en: String,
+}
+
+/// Full time or part time, as the newest contract says.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum RequesterEmploymentKind {
+    FullTime,
+    PartTime,
+}
+
+/// Where the sender of a request works today (T-0298).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct RequesterWork {
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub department: Option<RequesterUnit>,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub work_location: Option<RequesterUnit>,
+    /// Null without a contract.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub employment_kind: Option<RequesterEmploymentKind>,
+}
+
 /// The org directory, read inside the caller's tenant transaction.
 pub trait OrgDirectory: Send + Sync {
     /// The subject reference of the person behind a membership (a request "for myself").
@@ -123,6 +155,16 @@ pub trait OrgDirectory: Send + Sync {
         _refs: &'a [Uuid],
     ) -> OrgFuture<'a, HashMap<Uuid, EmployeeRef>> {
         Box::pin(async { Ok(HashMap::new()) })
+    }
+
+    /// Where the person behind a membership works today; `None` = no employee record (T-0298). The caller
+    /// decides who may see it. Default: nobody has one.
+    fn work_of<'a>(
+        &'a self,
+        _tx: &'a mut TenantTx,
+        _membership_id: Uuid,
+    ) -> OrgFuture<'a, Option<RequesterWork>> {
+        Box::pin(async { Ok(None) })
     }
 
     /// [`Self::subject`] of many references at once; an unknown one is left out (T-0206).

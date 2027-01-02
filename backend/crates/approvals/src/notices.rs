@@ -3,7 +3,8 @@
 //!   the step's role COMPANY-WIDE (a narrower role scope is not resolved here; such members still see
 //!   the request in their inbox) — never to the requester or the subject. One per activation.
 //! - REQUEST_APPROVED / REQUEST_REJECTED when a round ends that way: to the requester and to the
-//!   subject (when he has a user). One per round.
+//!   subject (when he has a user), unless the request type says that he is not told of that outcome. One
+//!   per round.
 //! - What says "this waits for your decision" ([`ASKING`]) counts as read as soon as it does not: the
 //!   step was decided, given away or passed on, or the request ended (T-0230). Before that such a
 //!   notice stood on the home page for ever, beside an empty inbox.
@@ -207,6 +208,33 @@ pub(crate) async fn step_taken(
     Ok(())
 }
 
+/// Tells the notice of [`decided`] apart from those of other rounds.
+pub(crate) fn of_round(request: &RequestRow) -> String {
+    request.round.to_string()
+}
+
+/// The same for the notice of [`after_approval`].
+pub(crate) fn of_type_targets(request: &RequestRow) -> String {
+    format!("after-{}", request.round)
+}
+
+/// Does the type of `request` tell the person it is about of this outcome?
+async fn tells_subject(
+    tx: &mut TenantTx,
+    request: &RequestRow,
+    status: RequestStatus,
+) -> Result<bool, AppError> {
+    let told = crate::config::find_type(tx, request.request_type_id)
+        .await?
+        .map(|request_type| request_type.after_approval)
+        .unwrap_or_default();
+    Ok(if status == RequestStatus::Approved {
+        told.notify_subject_on_approve
+    } else {
+        told.notify_subject_on_reject
+    })
+}
+
 /// The round of `request` ended with `status`.
 pub(crate) async fn decided(
     tx: &mut TenantTx,
@@ -222,7 +250,12 @@ pub(crate) async fn decided(
         }
     };
     let mut recipients = vec![request.requester];
-    recipients.extend(request.subject_membership);
+    if let Some(subject) = request.subject_membership
+        && subject != request.requester
+        && tells_subject(tx, request, status).await?
+    {
+        recipients.push(subject);
+    }
     let subject = subject_of(tx, request).await?;
     let notice = Notice::new(kind, EntityType::ApprovalRequest, request.id)
         .about(subject.employee_id)
@@ -232,7 +265,7 @@ pub(crate) async fn decided(
             legal_entity_id: subject.legal_entity_id,
             ..NotificationParams::default()
         })
-        .once_per(request.round.to_string());
+        .once_per(of_round(request));
     alerts::notify(tx, &notice, &recipients).await?;
     Ok(())
 }
@@ -240,7 +273,8 @@ pub(crate) async fn decided(
 /// The type's extra notify targets after the final approval (T-0147 §3.5): the subject's direct
 /// manager, role members (company-wide) and named people. The notice carries the type code and the
 /// request id only — never answers — and names no employee (the recipient may not be in reach of
-/// the subject). The requester and the subject are told by [`decided`].
+/// the subject). The requester and the subject are told by [`decided`]; a subject whom the type does not
+/// tell still gets this one when he is named here himself.
 pub(crate) async fn after_approval(
     engine: &crate::Approvals,
     tx: &mut TenantTx,
@@ -273,9 +307,10 @@ pub(crate) async fn after_approval(
         .map_err(query_failed("find role members to notify"))?;
         recipients.extend(members);
     }
-    // The requester and the subject already have their own notice.
+    // Who already has his own notice.
     recipients.retain(|member| {
-        *member != request.requester && Some(*member) != request.subject_membership
+        *member != request.requester
+            && !(targets.notify_subject_on_approve && Some(*member) == request.subject_membership)
     });
     recipients.sort_unstable();
     recipients.dedup();
@@ -291,7 +326,7 @@ pub(crate) async fn after_approval(
         request_type_code: Some(request.type_code.clone()),
         ..NotificationParams::default()
     })
-    .once_per(format!("after-{}", request.round));
+    .once_per(of_type_targets(request));
     alerts::notify(tx, &notice, &recipients).await?;
     Ok(())
 }

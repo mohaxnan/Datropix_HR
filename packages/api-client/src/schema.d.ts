@@ -227,7 +227,9 @@ export interface paths {
         /**
          * Delete a custom role that no user holds.
          * @description Permission: `platform.role.manage` (scope ALL). 400 `role_code` SYSTEM_ROLE for a default role; 409
-         *     CONFLICT `role_code` ROLE_IN_USE while any user holds it. Audited (`access.role.delete`, before).
+         *     CONFLICT `role_code` ROLE_IN_USE while any user holds it, ROLE_ON_TASK while a company task gives its work
+         *     to it (`message` names the task), ROLE_NAMED while something else names it, such as an opened task.
+         *     Audited (`access.role.delete`, before).
          */
         delete: operations["deleteRole"];
         options?: never;
@@ -650,6 +652,39 @@ export interface paths {
         get?: never;
         put: operations["updateApprovalChain"];
         post?: never;
+        delete: operations["deleteApprovalChain"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/approvals/chains/{chain_id}/copy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["copyApprovalChain"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/approvals/chains/{chain_id}/tasks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** @description Needs `tasks.rule.manage`. Gives an approval path all its tasks at once, in order; an empty list = none. Counts for the requests approved from now on, also those that wait on this path already. All tasks of a path open together at the approval, once per request, and end with the request when it is taken back. 400 `task_ids` TOO_MANY (20), `task_ids[i]` DUPLICATE or NOT_FOUND. 409 `version` STATE_CHANGED when somebody else changed the tasks of this path. 404 unknown path. Audited. */
+        put: operations["setChainTasks"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -712,6 +747,38 @@ export interface paths {
             cookie?: never;
         };
         get: operations["listApprovalInbox"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/approvals/my-approvals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listMyApprovals"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/approvals/my-approvals/counts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["countMyApprovals"];
         put?: never;
         post?: never;
         delete?: never;
@@ -795,6 +862,23 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["previewRequestAudience"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/approvals/request-types/{request_type_id}/chain-tasks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Needs `tasks.rule.manage`. Every approval path of a request type with the tasks it opens after the approval, in the order of `listApprovalChains`. They open beside the tasks the rules of the type open (`listTaskRules`). A path that belongs to a pay group is not listed and has no tasks of its own. 404 unknown type. */
+        get: operations["listChainTasks"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1041,6 +1125,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/approvals/requests/{request_id}/tasks-after-approval": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description For whoever may open the request (`getRequest`: the same 403 and 404). The tasks that open once the request is approved, and for whom: those of its type, then those of its approval path. A forecast on the data of today: what is changed before the approval counts. `waiting` false with no items when the request does not wait for approval; once it is approved its tasks are read from the task pages. Nobody is told more than by the request itself (`withheld` true): the person it is about gets no items when somebody else sent it; a reader from whom a fact is withheld (an amount, the exact share of a wage) gets no task that depends on a fact or an amount, whether it would open or not. Without `tasks.rule.manage` a `doer` with `missing` true has no `person`: the answer says which role gets the task, not why. */
+        get: operations["getTasksAfterApproval"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/approvals/requests/counts": {
         parameters: {
             query?: never;
@@ -1252,6 +1353,59 @@ export interface paths {
          *     Audited (`identity.session.switch`) in the target company.
          */
         post: operations["switchCompany"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/company-tasks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Needs `tasks.rule.manage`. Every task of the company, those that are off included: by module in the order of the codes, then by Arabic name. The first read gives the company a few ready tasks as examples (`ready_made`), done by the HR admins: it changes, switches off or removes them like its own, and a removed one does not come back. */
+        get: operations["listCompanyTasks"];
+        put?: never;
+        /** @description Needs `tasks.rule.manage`. A new task, on from the start. 400 every problem: `name_ar` / `name_en` (3–200 characters) REQUIRED, TOO_SHORT, TOO_LONG, UNKNOWN_PLACEHOLDER (only `{employee}`, `{record_number}` and `{date}` may stand in braces; `{employee}` becomes the name of whom the request is about); `details` TOO_LONG (4000); `due_days` OUT_OF_RANGE (0–365, 3 when left out); `assignee.kind` NOT_ALLOWED (only PERSON or ROLE); `assignee.membership_id` / `assignee.role_id` REQUIRED, NOT_FOUND, NOT_ALLOWED (the id of the other kind); `assignee.membership_id` HAS_LEFT (his last working day has passed). `assignee` null = nobody yet (then `assignee.missing` is true and `assignee.stand_in` says who gets the task meanwhile). Audited. */
+        post: operations["createCompanyTask"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/company-tasks/{task_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** @description Needs `tasks.rule.manage`. The new content of a task, the checks as on create; an assignee who has left meanwhile may stay as he is. Counts for every approval path that opens the task, for the tasks opened from now on: a task that is open keeps its words and who does it. `version` is required (400 `version` REQUIRED); 409 `version` STATE_CHANGED when it is stale. 404 unknown or removed. Audited. */
+        put: operations["updateCompanyTask"];
+        post?: never;
+        /** @description Needs `tasks.rule.manage`. Takes a task off the list for good; the tasks it opened stay. 409 `task` IN_USE while an approval path opens it, also a draft path (`used_by` names them): take it off the path first, or switch the task off. 409 `version` STATE_CHANGED when `version` is stale; 404 unknown or removed. Audited. */
+        delete: operations["removeCompanyTask"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/company-tasks/{task_id}/active": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Needs `tasks.rule.manage`. Switches a task off or on. Off: it stays on its approval paths and opens nothing until it is on again; the tasks it opened stay. 409 `version` STATE_CHANGED; 404 unknown or removed. Audited. */
+        post: operations["setCompanyTaskActive"];
         delete?: never;
         options?: never;
         head?: never;
@@ -11232,6 +11386,35 @@ export interface components {
          * @enum {string}
          */
         ActorKind: "USER" | "SYSTEM" | "PLATFORM";
+        /**
+         * @description One thing a path does after the approval (T-0236). The request takes a copy of the actions when it is approved: a later change of the path changes neither who is told nor a text that somebody has. Nobody is told the same thing twice; an action without a text adds no second notification for somebody the request already told.
+         *     EMAIL is sent also when the company does not mail approvals, but only when the company sends e-mail at all, and it follows what the person chose for his e-mail (off, this kind muted, a digest). The e-mail has fixed words and a link; the text is read in the app.
+         */
+        AfterAction: {
+            kind: components["schemas"]["AfterActionKind"];
+            /** @description 1–500 characters, shown under the notification; null = the fixed words only. Never part of the e-mail. */
+            text_ar?: string | null;
+            text_en?: string | null;
+            to: components["schemas"]["AfterActionTo"];
+        };
+        /**
+         * @description NOTICE = a notification in the app. EMAIL = the same notification and an e-mail about it.
+         * @enum {string}
+         */
+        AfterActionKind: "NOTICE" | "EMAIL";
+        /** @description Who an action tells; at least one of them. Whoever is no active user of the company at the approval is told nothing. */
+        AfterActionTo: {
+            /** @description The direct manager of that person. */
+            manager?: boolean;
+            /** @description Up to 20 people of the company. */
+            membership_ids?: string[];
+            /** @description Who sent the request. */
+            requester?: boolean;
+            /** @description Up to 10 role codes: their members company-wide. */
+            role_codes?: string[];
+            /** @description The person the request is about, when he is a user. */
+            subject?: boolean;
+        };
         /** @description Who is told after the final decision (the requester always is). In-app notices carry the type and the request only, never answers. */
         AfterApproval: {
             /** @description The subject's direct manager. */
@@ -11240,7 +11423,12 @@ export interface components {
             notify_membership_ids?: string[];
             /** @description Up to 10 role codes; their members company-wide are told on approval. */
             notify_role_codes?: string[];
+            /**
+             * @description Default true. The person a request is about is told of the approval when somebody else sent it;
+             *     who sent his own is told as the requester.
+             */
             notify_subject_on_approve?: boolean;
+            /** @description Default true. The same for a refusal. */
             notify_subject_on_reject?: boolean;
         };
         Alert: {
@@ -11378,6 +11566,11 @@ export interface components {
             /** Format: uuid */
             assignee_membership_id: string | null;
             assignee_role_code: string | null;
+            /**
+             * Format: int64
+             * @description How many files are attached to the request itself. 0 in the opened request for the person it is about when somebody else sent it: its files are withheld from him.
+             */
+            attachment_count?: number;
             /**
              * @description It waits for you and is decided on its own page only, never with others (`decideRequests`): why. Only in the list of what
              *     waits for you. Left out otherwise.
@@ -12255,7 +12448,7 @@ export interface components {
             code: string;
             description_ar: string | null;
             description_en: string | null;
-            /** @description The published fields (for a built-in type: its extra fields only). */
+            /** @description The published fields (none for a built-in type). */
             fields: components["schemas"]["FormField"][];
             /** Format: int32 */
             form_version: number | null;
@@ -12613,12 +12806,14 @@ export interface components {
         CarryReason: "ART_70_MONTHLY_PENALTY_CAP" | "ART_93_HALF_WAGE_CAP" | "ART_91_MONTHLY_DAMAGE_CAP" | "OBJECTION_PENDING" | "OBJECTION_WINDOW" | "NO_CONTRACT" | "CONSENT_MISSING";
         Chain: {
             active: boolean;
+            /** @description What is done once a request on this path is approved (T-0236). A path of a pay group has none. */
+            after_actions: components["schemas"]["AfterAction"][];
             condition: Record<string, never> | null;
             created_at: components["schemas"]["Timestamp"];
             /** Format: uuid */
             id: string;
             name: string;
-            /** @description Everybody the steps name (`membership_id`, `reassign_to_membership_id`), each person once (T-0236). */
+            /** @description Everybody the steps (`membership_id`, `reassign_to_membership_id`) and the actions name, each person once (T-0236). */
             people: components["schemas"]["ChainPerson"][];
             /** Format: int32 */
             priority: number;
@@ -12632,9 +12827,16 @@ export interface components {
              */
             version: number;
         };
+        /** @description The name of a copied chain. */
+        ChainCopyInput: {
+            /** @description 1–200 characters. */
+            name: string;
+        };
         /** @description A chain (create and full replace). */
         ChainInput: {
             active: boolean;
+            /** @description Up to 10, done in this order once a request on this path is approved (400 `after_actions…` TOO_MANY / REQUIRED / NOT_FOUND / INVALID_VALUE). Left out or null: none on a new path, and a changed path keeps those it has. */
+            after_actions?: components["schemas"]["AfterAction"][] | null;
             /** @description Safe condition (`all` / `any` / `{field, op, value}`); null = matches everything (fallback). Besides form and module facts, `request.on_behalf` (yes/no, set by the server: someone other than the employee filed it) is on every type. The facts a condition may read, with their types and operators: `GET /v1/approvals/request-types/{request_type_id}/condition-facts`. */
             condition?: Record<string, never> | null;
             /** @description 1–200 characters. */
@@ -12654,12 +12856,40 @@ export interface components {
         };
         /** @description A person the steps of a path name. */
         ChainPerson: {
-            /** @description False: he is no active user of the company any more, so he can take no step. */
+            /** @description False: he is no active user of the company any more, so he can take no step and is told nothing. */
             active: boolean;
             /** Format: uuid */
             membership_id: string;
             /** @description Null for a user without an employee record. */
             person: null | components["schemas"]["EmployeeRef"];
+        };
+        /** @description An approval path with the tasks it opens after the approval. */
+        ChainTasks: {
+            /** @description The path is in use (not a draft). */
+            chain_active: boolean;
+            /** Format: uuid */
+            chain_id: string;
+            chain_name: string;
+            /** @description In the order they were given; one that is off opens nothing. */
+            tasks: components["schemas"]["CompanyTask"][];
+            /**
+             * Format: int32
+             * @description Of the tasks of this path, not of the path. 0 = nobody ever gave it tasks.
+             */
+            version: number;
+        };
+        /** @description All tasks of a path, in order; empty = none. */
+        ChainTasksInput: {
+            task_ids: string[];
+            /**
+             * Format: int32
+             * @description The `version` the person saw (0 for a path that never had tasks).
+             */
+            version: number;
+        };
+        ChainTasksList: {
+            /** @description Every path of the type, in the order the paths are tried. */
+            items: components["schemas"]["ChainTasks"][];
         };
         /** @description Another amount for one month; the last open installment takes the difference. */
         ChangeLoanMonthAmountInput: {
@@ -12801,6 +13031,71 @@ export interface components {
         };
         CompanySettingsUpdate: {
             changes: components["schemas"]["SettingChange"][];
+        };
+        /** @description One named task of the company. */
+        CompanyTask: {
+            /** @description Off: it stays on its paths and opens nothing. */
+            active: boolean;
+            assignee: components["schemas"]["TaskDoer"];
+            /** @description What to do; whoever gets the task reads it. */
+            details: string | null;
+            /**
+             * Format: int32
+             * @description Due so many days after the approval.
+             */
+            due_days: number;
+            /** Format: uuid */
+            id: string;
+            module: components["schemas"]["CompanyTaskModule"];
+            /** @description Also the title of the tasks it opens. */
+            name_ar: string;
+            name_en: string;
+            /** @description One of the examples the company started with. */
+            ready_made: boolean;
+            updated_at: components["schemas"]["Timestamp"];
+            /** @description The approval paths that open it. */
+            used_by: components["schemas"]["CompanyTaskUse"][];
+            /** Format: int32 */
+            version: number;
+        };
+        CompanyTaskActiveInput: {
+            active: boolean;
+            /** Format: int32 */
+            version: number;
+        };
+        /** @description A new task, or the new content of one (`version` is required then). `assignee.kind` is PERSON or ROLE. */
+        CompanyTaskInput: {
+            /** @description Null = nobody yet, named later. Such a task may stand on any approval path, also one in use: until somebody is named it opens for the HR admins, or the owners when no HR admin is active. Never left out (400), so an edit does not clear it by accident. */
+            assignee: components["schemas"]["TaskAssigneeSpec"] | null;
+            details?: string | null;
+            /** Format: int32 */
+            due_days?: number | null;
+            module: components["schemas"]["CompanyTaskModule"];
+            name_ar: string;
+            name_en: string;
+            /** Format: int32 */
+            version?: number | null;
+        };
+        CompanyTaskList: {
+            /** @description By module, in the order of its codes, then by name. */
+            items: components["schemas"]["CompanyTask"][];
+        };
+        /**
+         * @description The group a task of the company is listed under. GENERAL = none of the others.
+         * @enum {string}
+         */
+        CompanyTaskModule: "GENERAL" | "LEAVE" | "ATTENDANCE" | "PAYROLL" | "LOANS" | "EXPENSES" | "TRIPS" | "TICKETS" | "VISAS" | "LETTERS" | "CUSTODY" | "DISCIPLINE" | "INSURANCE" | "OFFBOARDING";
+        /** @description An approval path that opens the task. */
+        CompanyTaskUse: {
+            /** @description The path is in use (not a draft). */
+            chain_active: boolean;
+            /** Format: uuid */
+            chain_id: string;
+            chain_name: string;
+            /** Format: uuid */
+            request_type_id: string;
+            request_type_name_ar: string;
+            request_type_name_en: string;
         };
         /** @enum {string} */
         ComparisonChange: "NEW" | "REMOVED" | "CHANGED" | "SAME";
@@ -20767,6 +21062,25 @@ export interface components {
          * @enum {string}
          */
         MudadLevel: "ERROR" | "VIOLATION" | "ALERT" | "UNCHECKED";
+        /** @description A request that waits for you or on which you decided. */
+        MyApproval: {
+            request: components["schemas"]["ApprovalRequest"];
+            /** @description It waits for your decision now. Only then `request` has `bulk_refusal` and `approve_refusal`. */
+            waiting: boolean;
+        };
+        /** @description For the chips above `listMyApprovals`. */
+        MyApprovalCounts: {
+            states: components["schemas"]["RequestStatusCounts"];
+            /**
+             * Format: int64
+             * @description Wait for your decision now.
+             */
+            waiting: number;
+        };
+        MyApprovalPage: {
+            items: components["schemas"]["MyApproval"][];
+            page: components["schemas"]["PageInfo"];
+        };
         /** @description A day of this month that changed after the confirmation and was added to a later salary. */
         MyAttendanceDifference: {
             /** @description `YYYY-MM`. */
@@ -21166,6 +21480,8 @@ export interface components {
             kind: components["schemas"]["NotificationKind"];
             /** @description The legal entity it is about (a payroll run, T-0191); left out when there is none. */
             legal_entity?: null | components["schemas"]["NotificationLegalEntity"];
+            /** @description What the company wrote for it (REQUEST_APPROVED from an action of the approval path, T-0236): show it under the sentence. Left out when it wrote nothing. */
+            message?: null | components["schemas"]["NotificationMessage"];
             params: components["schemas"]["NotificationParams"];
             read: boolean;
         };
@@ -21193,6 +21509,11 @@ export interface components {
             id: string;
             name_ar: string;
             name_en: string;
+        };
+        /** @description What the company wrote for a notification (T-0236), read live; at least one of the two. */
+        NotificationMessage: {
+            text_ar: string | null;
+            text_en: string | null;
         };
         NotificationPage: {
             items: components["schemas"]["Notification"][];
@@ -21227,6 +21548,11 @@ export interface components {
             legal_entity_id?: string | null;
             /** @description LETTER_READY: the letter type code. */
             letter_type: string | null;
+            /**
+             * Format: int32
+             * @description REQUEST_APPROVED: the action of the approval path that sent it (T-0236); its text is the notification's `message`, read live.
+             */
+            message_no?: number | null;
             /**
              * Format: int32
              * @description APPROVAL_PENDING_LONG: the days-waiting threshold reached. CUSTODY_UNACKNOWLEDGED: the real
@@ -21372,7 +21698,7 @@ export interface components {
          */
         ObjectionStatus: "SUBMITTED" | "ACCEPTED" | "AMENDED" | "REJECTED" | "WITHDRAWN";
         /**
-         * @description What happens when a step stays undecided for `sla_days`. AUTO_SKIP and AUTO_APPROVE pass the step; silence never approves a request: on the last step both are refused on save (`NOT_ON_LAST_STEP` on `steps[i].on_timeout`), and on every step of a path that carries money or that a person must approve (its type, or its form has an AMOUNT field) `NOT_ALLOWED_FOR_MONEY`; a path stored before the rule escalates (T-0160, T-0236). A skip passes the owning module's rules like a person's approval; refused → HR admin (`auto_held`). REASSIGN = the step's `reassign_to_membership_id` takes it, allowed on every step of every path; a party or someone who left → ESCALATE, and the history row names him in `on_behalf_of` with `reason` self_actor or chosen_person_left; the holder himself → ESCALATE.
+         * @description What happens when a step stays undecided for `sla_days`. AUTO_SKIP and AUTO_APPROVE pass the step; silence never approves a request: on the last step that a person decides, also when automatic steps follow it, both are refused on save (`NOT_ON_LAST_STEP` on `steps[i].on_timeout`), and on every step of a path that carries money or that a person must approve (its type, or its form has an AMOUNT field) `NOT_ALLOWED_FOR_MONEY`; a path stored before the rule escalates (T-0160, T-0236). A skip passes the owning module's rules like a person's approval; refused → HR admin (`auto_held`). REASSIGN = the step's `reassign_to_membership_id` takes it, allowed on every step of every path; a party or someone who left → ESCALATE, and the history row names him in `on_behalf_of` with `reason` self_actor or chosen_person_left; the holder himself → ESCALATE.
          * @enum {string}
          */
         OnTimeout: "ESCALATE" | "AUTO_SKIP" | "DELEGATE" | "AUTO_APPROVE" | "REASSIGN";
@@ -26250,8 +26576,8 @@ export interface components {
              */
             can_decide?: boolean;
             /**
-             * @description You may remind him now (`remindRequestApprover`): `approvals.request.read` covers the subject, the
-             *     request waits for somebody else and no reminder went out today.
+             * @description You may remind him now (`remindRequestApprover`): you sent the request or `approvals.request.read` covers the
+             *     subject, the request waits for somebody else and no reminder went out today.
              */
             can_remind?: boolean;
             /** @description It came back to you: you may change it and send it again (`resubmitRequest`) (T-0236). */
@@ -26277,7 +26603,31 @@ export interface components {
             /** @description When the approver was last reminded; null = never (T-0206). */
             last_reminded_at?: null | components["schemas"]["Timestamp"];
             request: components["schemas"]["ApprovalRequest"];
+            /**
+             * @description Where the one who sent it works today. Null when he has no employee record, and for the person the request is
+             *     about when somebody else sent it.
+             */
+            requester_work?: components["schemas"]["RequesterWork"] | null;
             steps: components["schemas"]["StepSpec"][];
+        };
+        /**
+         * @description Full time or part time, as the newest contract says.
+         * @enum {string}
+         */
+        RequesterEmploymentKind: "FULL_TIME" | "PART_TIME";
+        /** @description A department or a work location, by its names. */
+        RequesterUnit: {
+            /** Format: uuid */
+            id: string;
+            name_ar: string;
+            name_en: string;
+        };
+        /** @description Where the sender of a request works today. */
+        RequesterWork: {
+            department: components["schemas"]["RequesterUnit"] | null;
+            /** @description Null without a contract. */
+            employment_kind: components["schemas"]["RequesterEmploymentKind"] | null;
+            work_location: components["schemas"]["RequesterUnit"] | null;
         };
         RequestForm: {
             fields: components["schemas"]["FormField"][];
@@ -26400,10 +26750,10 @@ export interface components {
             enabled: boolean;
             /**
              * Format: int32
-             * @description Fields of the published form (0 without one).
+             * @description Fields of the published form (0 without one, and for a built-in type).
              */
             fields_count: number;
-            /** @description An unpublished form draft exists (the designer's "unpublished changes" bar). */
+            /** @description An unpublished form draft exists (the designer's "unpublished changes" bar). Always false for a built-in type. */
             has_draft_form: boolean;
             /** Format: uuid */
             id: string;
@@ -31466,6 +31816,17 @@ export interface components {
         TaskCommentUpdateInput: {
             body: string;
         };
+        /** @description Who does a task, and what happens when he is not there. A named person who has left (his access is off, or his last working day has passed) gets no task: it opens in the pool of `stand_in`, the HR admins, or the owners when no HR admin is active. The log of the rules then says ASSIGNEE_FALLBACK. A role that nobody active holds keeps its task in the pool (`missing` true, `stand_in` null). Kind PERSON with `person` null = nobody is named yet: the task opens for `stand_in` too. */
+        TaskDoer: {
+            kind: components["schemas"]["TaskAssigneeKind"];
+            /** @description Nobody would do it today. */
+            missing: boolean;
+            /** @description The person, when he is known now. Null for a role and for LAST_APPROVER. */
+            person: components["schemas"]["TaskMember"] | null;
+            role: components["schemas"]["TaskRoleRef"] | null;
+            /** @description The role whose members get the task instead. */
+            stand_in: components["schemas"]["TaskRoleRef"] | null;
+        };
         /** @description Closing a task by hand. `result` = the answers by field key, as `result_fields` of the task asks (the answer shapes of FormField); omit it when the task asks for nothing. `reason` is accepted for older clients, not used. */
         TaskDoneInput: {
             reason?: string | null;
@@ -32533,6 +32894,37 @@ export interface components {
          * @enum {string}
          */
         UnpricedAttendance: "EARLY_LEAVE" | "SHORT_HOURS" | "MISSING_PUNCH" | "OVERTIME";
+        /** @description One task that comes after the approval. */
+        UpcomingTask: {
+            /** @description It opens when an earlier task of this list is done, not with the approval. */
+            after_another: boolean;
+            /** @description Whether it opens depends on the answer of that task. */
+            conditional: boolean;
+            doer: components["schemas"]["TaskDoer"];
+            /**
+             * Format: int32
+             * @description Due so many days after it opens.
+             */
+            due_days: number;
+            origin: components["schemas"]["UpcomingTaskOrigin"];
+            title_ar: string;
+            /** @description The same as `title_ar` for a rule of the type, whose tasks have one title. */
+            title_en: string;
+            /** @description The translated title of a ready rule, as on a task; show it instead when it is set. */
+            title_key: string | null;
+        };
+        /**
+         * @description TYPE = a rule of the request type; CHAIN = the approval path of this request.
+         * @enum {string}
+         */
+        UpcomingTaskOrigin: "TYPE" | "CHAIN";
+        UpcomingTasks: {
+            items: components["schemas"]["UpcomingTask"][];
+            /** @description The request waits for approval. False: `items` is empty. */
+            waiting: boolean;
+            /** @description The list is not whole for this reader. Say only that, never what is left out. */
+            withheld: boolean;
+        };
         /**
          * @description Whether the employee is linked to a user of the system. A user exists only after the person
          *     signed in once (an invite is accepted after a sign-in), so NONE = never signed in.
@@ -34504,6 +34896,108 @@ export interface operations {
             };
         };
     };
+    deleteApprovalChain: {
+        parameters: {
+            query?: {
+                /** @description The `version` of the chain the person saw (q569-1). Another one now: 409 `expected_version` STALE_VERSION and nothing changes. Omitted = not checked; a path reorder always sends it. */
+                expected_version?: number;
+            };
+            header?: never;
+            path: {
+                chain_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Taken off the list of its type for good, with the tasks it opens. Requests that wait on it go on. 409 `chain` LAST_FALLBACK for the last active chain without conditions; `expected_version` STALE_VERSION when the chain changed since the version named. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    copyApprovalChain: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                chain_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChainCopyInput"];
+            };
+        };
+        responses: {
+            /** @description The new chain: the same conditions, steps, priority and tasks, switched off. Checked like a new chain: 400 names a stored step that is refused today. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Chain"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    setChainTasks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                chain_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChainTasksInput"];
+            };
+        };
+        responses: {
+            /** @description The path with its new tasks. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChainTasks"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     listDelegations: {
         parameters: {
             query?: {
@@ -34659,6 +35153,78 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RequestPage"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listMyApprovals: {
+        parameters: {
+            query?: {
+                /** @description `page.next_cursor` of the previous page; omit for the first page. */
+                cursor?: string;
+                /** @description Page size, 1–200 (default 50). */
+                limit?: number;
+                /** @description Part of the name of the request type, the number of the request (its last 8 characters, or the first 4 or more of them), or part of the name or employee code of the person it is about or of the one who sent it (at most 100 characters; longer: 400 `q` TOO_LONG). */
+                q?: string;
+                /** @description Only requests in this state. */
+                status?: "IN_APPROVAL" | "APPROVED" | "REJECTED" | "RETURNED" | "CANCELLED";
+                /** @description true: only what waits for your decision now. false: only what does not. With `status`, both must hold. */
+                waiting?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Requests that wait for your decision (`listApprovalInbox`) and those on which a step was decided by you or in your name, newest first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyApprovalPage"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    countMyApprovals: {
+        parameters: {
+            query?: {
+                /** @description Part of the name of the request type, the number of the request (its last 8 characters, or the first 4 or more of them), or part of the name or employee code of the person it is about or of the one who sent it (at most 100 characters; longer: 400 `q` TOO_LONG). */
+                q?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description How many requests of `listMyApprovals` that fit `q` wait for you, and how many are in each state. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyApprovalCounts"];
                 };
             };
             /** @description Any error, in the standard error format. */
@@ -34934,6 +35500,37 @@ export interface operations {
             };
         };
     };
+    listChainTasks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                request_type_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Every approval path of the type with its tasks. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChainTasksList"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     listApprovalChains: {
         parameters: {
             query?: never;
@@ -35045,7 +35642,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The form fields of that version. */
+            /** @description The form fields of that version. Of a built-in type: fields stored on it earlier, which are kept but not in use. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -35080,7 +35677,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The saved draft (errors name `fields[i].…`; removing a field a chain condition uses → 409). */
+            /** @description The saved draft (errors name `fields[i].…`; removing a field a chain condition uses → 409). 400 `fields` NOT_ALLOWED for a built-in type: its module asks what it needs. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -35111,7 +35708,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The unpublished draft is discarded; the published version stays. */
+            /** @description The unpublished draft is discarded; the published version stays. 400 `fields` NOT_ALLOWED for a built-in type: what is stored there is kept. */
             204: {
                 headers: {
                     [name: string]: unknown;
@@ -35234,6 +35831,8 @@ export interface operations {
                 cursor?: string;
                 /** @description Page size, 1–200 (default 50). */
                 limit?: number;
+                /** @description Part of the name of the request type, the number of the request (its last 8 characters, or the first 4 or more of them), or part of the name or employee code of the person it is about or of the one who sent it (at most 100 characters; longer: 400 `q` TOO_LONG). */
+                q?: string;
                 /** @description OPEN: waiting for a decision or sent back to you. CLOSED: approved, rejected or cancelled. With `status`, both must hold. */
                 state?: "OPEN" | "CLOSED";
                 /** @description Only requests in this state. */
@@ -35514,7 +36113,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Whoever the request waits for was told again (APPROVAL_REMINDER). Needs `approvals.request.read`; 404 for an unknown request and for one out of your reach. At most once a day (Saudi time) for a request, whoever presses, the automatic reminder included: 409 `reminder` ALREADY_SENT_TODAY. 409 `status` NOT_WAITING; `assignee` NOBODY_TO_REMIND (nobody, or only you). Audited. */
+            /** @description Whoever the request waits for was told again (APPROVAL_REMINDER). For a request you sent yourself no permission is needed; any other needs `approvals.request.read`; 404 for an unknown request and for one out of your reach. At most once a day (Saudi time) for a request, whoever presses, the automatic reminder included: 409 `reminder` ALREADY_SENT_TODAY. 409 `status` NOT_WAITING; `assignee` NOBODY_TO_REMIND (nobody, or only you). Audited. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -35569,16 +36168,50 @@ export interface operations {
             };
         };
     };
-    countMyRequests: {
+    getTasksAfterApproval: {
         parameters: {
             query?: never;
+            header?: never;
+            path: {
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What the approval will open, and for whom. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UpcomingTasks"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    countMyRequests: {
+        parameters: {
+            query?: {
+                /** @description Part of the name of the request type, the number of the request (its last 8 characters, or the first 4 or more of them), or part of the name or employee code of the person it is about or of the one who sent it (at most 100 characters; longer: 400 `q` TOO_LONG). */
+                q?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description How many of your own requests are in each state (`listMyRequests`). */
+            /** @description How many of your own requests that fit `q` are in each state (`listMyRequests`). */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -35885,6 +36518,170 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AuthResult"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listCompanyTasks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Every task of the company. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CompanyTaskList"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createCompanyTask: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CompanyTaskInput"];
+            };
+        };
+        responses: {
+            /** @description The new task. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CompanyTask"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    updateCompanyTask: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CompanyTaskInput"];
+            };
+        };
+        responses: {
+            /** @description The changed task. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CompanyTask"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    removeCompanyTask: {
+        parameters: {
+            query: {
+                /** @description The `version` the person saw. */
+                version: number;
+            };
+            header?: never;
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    setCompanyTaskActive: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CompanyTaskActiveInput"];
+            };
+        };
+        responses: {
+            /** @description The task, on or off. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CompanyTask"];
                 };
             };
             /** @description Any error, in the standard error format. */

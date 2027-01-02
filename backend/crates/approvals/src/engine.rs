@@ -260,7 +260,11 @@ pub(crate) async fn resolve(
         }
     };
     match person {
-        Some(member) if parties.is_excluded(member) => fallback(tx, parties, SELF_ACTOR).await,
+        // Chosen by name, he is named in the record (q1157-2).
+        Some(member) if parties.is_excluded(member) => Ok(Resolution {
+            instead_of: (step.actor == StepActor::Person).then_some(member),
+            ..fallback(tx, parties, SELF_ACTOR).await?
+        }),
         Some(member) if crate::org::is_active_member(tx, member).await? => Ok(Resolution {
             assignee: Assignee::Member(member),
             reason: None,
@@ -494,7 +498,7 @@ pub(crate) fn passing_holder() -> Resolution {
 }
 
 /// Ends a request as its last decision does: the status with its event and notices, and for an
-/// approval what follows it.
+/// approval what follows it. What its path does then ([`crate::after_actions`]) is a job of the event.
 pub(crate) async fn conclude(
     engine: &Approvals,
     tx: &mut TenantTx,
@@ -688,7 +692,10 @@ pub(crate) async fn finish(
 ) -> Result<(), AppError> {
     sqlx::query(
         "UPDATE approval_requests SET status = $3, current_step = NULL, assignee_membership_id = NULL, \
-         assignee_role_code = NULL, step_due_at = NULL, decided_at = $4 WHERE tenant_id = $1 AND id = $2",
+         assignee_role_code = NULL, step_due_at = NULL, decided_at = $4, \
+         after_actions = CASE WHEN $3 = 'APPROVED' THEN (SELECT NULLIF(c.after_actions, '[]'::jsonb) FROM approval_chains c \
+           WHERE c.tenant_id = $1 AND c.id = approval_requests.chain_id) END \
+         WHERE tenant_id = $1 AND id = $2",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(request.id)

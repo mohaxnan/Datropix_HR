@@ -323,6 +323,20 @@ const EXIT_PLAN_OWNED: [(&str, &str); 6] = [
     ("GET", "/v1/exit-plan-match"),
 ];
 
+/// T-0209: a task of the company is changed by id with the version it has, and so are the tasks of a path, so no second
+/// role could get a 2xx here. `tasks.rule.manage` for each of them (403 for everybody else, 404 for another company's) is
+/// tested in crates/tasks tests/company_tasks_db.rs.
+const COMPANY_TASK_OWNED: [(&str, &str); 4] = [
+    ("PUT", "/v1/company-tasks/{task_id}"),
+    ("DELETE", "/v1/company-tasks/{task_id}"),
+    ("POST", "/v1/company-tasks/{task_id}/active"),
+    ("PUT", "/v1/approvals/chains/{chain_id}/tasks"),
+];
+
+/// T-0236: a path is removed once, so no second role could get a 2xx here. Who may (owner, hr_admin; 403 for everybody else, 404
+/// for another company's) is tested in crates/approvals tests/approvals_db.rs.
+const CHAIN_REMOVED_ONCE: [(&str, &str); 1] = [("DELETE", "/v1/approvals/chains/{chain_id}")];
+
 /// T-0206: what succeeds once per request and day (the reminder) or per waiting step (taking it over),
 /// so no second role could get a 2xx here. Who may is tested in crates/reports tests/all_requests_db.rs.
 const REMIND_ONCE: [(&str, &str); 3] = [
@@ -6590,6 +6604,31 @@ fn approval_cases(fixture: &Fixture) -> Vec<Case> {
             None,
             ADMINS,
         ),
+        // T-0209: the company's tasks and what a path opens follow `tasks.rule.manage`.
+        case(
+            "GET",
+            "/v1/company-tasks",
+            "/v1/company-tasks".into(),
+            None,
+            ADMINS,
+        ),
+        case(
+            "POST",
+            "/v1/company-tasks",
+            "/v1/company-tasks".into(),
+            Some(json!({
+                "module": "GENERAL", "name_ar": "مهمة تجريبية", "name_en": "Synthetic task",
+                "assignee": {"kind": "PERSON", "membership_id": target}
+            })),
+            ADMINS,
+        ),
+        case(
+            "GET",
+            "/v1/approvals/request-types/{request_type_id}/chain-tasks",
+            format!("/v1/approvals/request-types/{type_id}/chain-tasks"),
+            None,
+            ADMINS,
+        ),
         // T-0236 slice 6: the catalogue of condition facts is designer configuration.
         case(
             "GET",
@@ -6692,6 +6731,13 @@ fn approval_cases(fixture: &Fixture) -> Vec<Case> {
             ADMINS,
         ),
         case(
+            "POST",
+            "/v1/approvals/chains/{chain_id}/copy",
+            format!("/v1/approvals/chains/{chain}/copy"),
+            Some(json!({"name": "Fallback copy"})),
+            ADMINS,
+        ),
+        case(
             "PUT",
             "/v1/approvals/chains/{chain_id}",
             format!("/v1/approvals/chains/{chain}"),
@@ -6765,6 +6811,14 @@ fn approval_cases(fixture: &Fixture) -> Vec<Case> {
             None,
             HR,
         ),
+        // T-0209: whoever may open the request reads what its approval opens.
+        case(
+            "GET",
+            "/v1/approvals/requests/{request_id}/tasks-after-approval",
+            format!("/v1/approvals/requests/{decide}/tasks-after-approval"),
+            None,
+            HR,
+        ),
         case(
             "GET",
             "/v1/approvals/requests/{request_id}/pdf",
@@ -6797,6 +6851,21 @@ fn approval_cases(fixture: &Fixture) -> Vec<Case> {
             "GET",
             "/v1/approvals/inbox",
             "/v1/approvals/inbox".into(),
+            None,
+            EVERYONE,
+        ),
+        // T-0298: each reads only what waits for him or what he decided; tested in crates/approvals.
+        case(
+            "GET",
+            "/v1/approvals/my-approvals",
+            "/v1/approvals/my-approvals".into(),
+            None,
+            EVERYONE,
+        ),
+        case(
+            "GET",
+            "/v1/approvals/my-approvals/counts",
+            "/v1/approvals/my-approvals/counts".into(),
             None,
             EVERYONE,
         ),
@@ -7553,6 +7622,7 @@ async fn approval_ids(db: &TestDb, tenant: TenantContext, target: Principal) -> 
         &meta,
         request_type.id,
         &approvals::config::ChainInput {
+            after_actions: None,
             name: "Fallback".into(),
             priority: 0,
             condition: None,
@@ -7768,8 +7838,10 @@ fn the_matrix_lists_every_documented_operation() {
         .chain(OBJECTION_OWNED.iter())
         .chain(TASK_OWNED.iter())
         .chain(EXIT_PLAN_OWNED.iter())
+        .chain(COMPANY_TASK_OWNED.iter())
         .chain(SHEET_ONCE.iter())
         .chain(REMIND_ONCE.iter())
+        .chain(CHAIN_REMOVED_ONCE.iter())
         .chain(SETTLEMENT_SHEET_ONCE.iter())
         .chain(SHEET_REMINDER_ELSEWHERE.iter())
         .chain(EMAIL_TEST_NEEDS_SERVER.iter())
@@ -8191,6 +8263,7 @@ async fn the_builtin_request_fact_check_lists_only_what_differs() {
             &audit::RequestMeta::default(),
             switch.id,
             &approvals::config::ChainInput {
+                after_actions: None,
                 name: "Synthetic chain".to_owned(),
                 priority: 0,
                 condition: None,

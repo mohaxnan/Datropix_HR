@@ -146,6 +146,7 @@ impl World {
             &RequestMeta::default(),
             created.id,
             &ChainInput {
+                after_actions: None,
                 name: "Only path".into(),
                 priority: 0,
                 condition: None,
@@ -1453,4 +1454,58 @@ async fn a_branch_manager_is_set_with_the_version_read_and_stays_inside_the_comp
     let id = manager.employee.to_string();
     assert_eq!(audited, [(None, Some(id.clone())), (Some(id), None)]);
     w.db.drop_database().await;
+}
+
+/// T-0298: who decides a request sees where its sender works; the person it is about does not when somebody else sent it.
+#[tokio::test]
+async fn a_request_says_where_its_sender_works() {
+    use approvals::org::RequesterEmploymentKind;
+
+    let w = World::new().await;
+    w.request_type("leave", vec![role_step("hr_admin")]).await;
+    let jeddah = branch(&w, "Jeddah").await;
+    works_at(&w, w.worker.employee, jeddah.id).await;
+    let sent = w.submit(w.worker.user, "leave", None).await;
+    let work = async |who, id| {
+        requests::get(&w.engine(), &caller(who), id)
+            .await
+            .unwrap()
+            .requester_work
+    };
+    let shown = work(w.hr, sent.id).await.unwrap();
+    let department = shown.department.unwrap();
+    assert_eq!(
+        (department.id, department.name_en.as_str()),
+        (w.warehouse, "Warehouse")
+    );
+    assert_eq!(shown.work_location.unwrap().id, jeddah.id);
+    assert_eq!(shown.employment_kind, None);
+
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query(
+        "INSERT INTO contracts (tenant_id, employee_id, contract_type, start_date, end_date, weekly_hours, basic_salary, \
+           employment_kind) VALUES ($1, $2, 'FIXED', DATE '2026-01-01', DATE '2027-12-31', 20, 100000, 'PART_TIME')",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(w.worker.employee)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    for reader in [w.hr, w.worker.user] {
+        let shown = work(reader, sent.id).await.unwrap();
+        assert_eq!(
+            shown.employment_kind,
+            Some(RequesterEmploymentKind::PartTime)
+        );
+    }
+
+    // Sent about the worker by a colleague: nothing of the colleague for the worker.
+    let colleague = w.person("COLLEAGUE", Some(w.operations)).await;
+    let about = w
+        .submit(colleague.user, "leave", Some(w.worker.employee))
+        .await;
+    assert_eq!(work(w.worker.user, about.id).await, None);
+    let shown = work(colleague.user, about.id).await.unwrap();
+    assert_eq!(shown.department.unwrap().id, w.operations);
 }

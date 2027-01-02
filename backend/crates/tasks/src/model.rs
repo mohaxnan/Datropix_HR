@@ -326,6 +326,44 @@ codes!(TaskAssigneeKind {
     Requester = "REQUESTER",
 });
 
+/// The group a task of the company is listed under (T-0209).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum CompanyTaskModule {
+    General,
+    Leave,
+    Attendance,
+    Payroll,
+    Loans,
+    Expenses,
+    Trips,
+    Tickets,
+    Visas,
+    Letters,
+    Custody,
+    Discipline,
+    Insurance,
+    Offboarding,
+}
+
+codes!(CompanyTaskModule {
+    General = "GENERAL",
+    Leave = "LEAVE",
+    Attendance = "ATTENDANCE",
+    Payroll = "PAYROLL",
+    Loans = "LOANS",
+    Expenses = "EXPENSES",
+    Trips = "TRIPS",
+    Tickets = "TICKETS",
+    Visas = "VISAS",
+    Letters = "LETTERS",
+    Custody = "CUSTODY",
+    Discipline = "DISCIPLINE",
+    Insurance = "INSURANCE",
+    Offboarding = "OFFBOARDING",
+});
+
 /// AFTER_EVENT = N days after the event; EVENT_DATE = the record's own date ± N days.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -1395,6 +1433,7 @@ mod tests {
             TaskRepeatEnd,
             TaskBulkAction,
             TaskAssigneeKind,
+            CompanyTaskModule,
             TaskDueKind,
             TaskView,
             TaskDueFilter,

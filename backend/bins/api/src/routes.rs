@@ -12,6 +12,7 @@ pub mod alerts;
 pub mod approvals;
 pub mod audit;
 pub mod auth;
+pub mod company_tasks;
 pub mod custody;
 pub mod discipline;
 pub mod eos;
@@ -242,7 +243,8 @@ fn company_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
         .routes(routes!(approvals::dry_run_request))
         .routes(routes!(approvals::list_condition_facts))
         .routes(routes!(approvals::list_chains, approvals::create_chain))
-        .routes(routes!(approvals::update_chain))
+        .routes(routes!(approvals::update_chain, approvals::delete_chain))
+        .routes(routes!(approvals::copy_chain))
         .routes(routes!(
             approvals::list_my_requests,
             approvals::submit_request
@@ -261,6 +263,8 @@ fn company_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
         .routes(routes!(approvals::cancel_request))
         .routes(routes!(approvals::resubmit_request))
         .routes(routes!(approvals::list_inbox))
+        .routes(routes!(approvals::list_my_approvals))
+        .routes(routes!(approvals::count_my_approvals))
         .routes(routes!(approvals::list_history))
         .routes(routes!(
             approvals::list_delegations,
@@ -1243,6 +1247,18 @@ fn task_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
         .routes(routes!(exit_plans::set_exit_plan_default))
         .routes(routes!(exit_plans::duplicate_exit_plan))
         .routes(routes!(exit_plans::get_exit_plan_match))
+        .routes(routes!(
+            company_tasks::list_company_tasks,
+            company_tasks::create_company_task
+        ))
+        .routes(routes!(
+            company_tasks::update_company_task,
+            company_tasks::remove_company_task
+        ))
+        .routes(routes!(company_tasks::set_company_task_active))
+        .routes(routes!(company_tasks::list_chain_tasks))
+        .routes(routes!(company_tasks::set_chain_tasks))
+        .routes(routes!(company_tasks::get_tasks_after_approval))
 }
 
 /// The routes of [`documented`], ready to serve (without the shared middleware), with the

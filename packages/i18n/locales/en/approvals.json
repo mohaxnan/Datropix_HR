@@ -857,8 +857,9 @@
     },
     "field": {
       "title": "Fields",
-      "extra": "Extra fields",
-      "from_module": "The {{module}} module’s own fields stay as they are and aren’t edited here. Add extra fields that come after them.",
+      "from_module": "The {{module}} module’s fields come from the module itself and aren’t edited here.",
+      "unused": "Stored fields, not in use",
+      "unused_hint": "These fields were saved here earlier. They stay stored, and employees do not see them.",
       "empty": "No fields yet. Add the first one.",
       "add": "Add field",
       "add_this": "Add field",

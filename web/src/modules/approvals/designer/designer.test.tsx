@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { MOCK_ME, createApprovalsDb, createApprovalsHandlers } from '@/mocks/approvalsHandlers';
 import { createMockApiClient } from '@/mocks/mockApiClient';
+import { emptyForms } from '@/mocks/requestDesignerMock';
 import { SessionProvider } from '@/modules/auth/session';
 import { renderScreen } from '@/test/fakeApi';
 import { NewRequestPage } from '../NewRequestPage';
@@ -11,7 +12,6 @@ import { RequestDetailPage } from '../RequestDetailPage';
 import { RequestFormPage } from '../RequestFormPage';
 import { RequestTypesPage } from '../RequestTypesPage';
 import { fallbackKey } from './dryRunUi';
-import { FieldEditor } from './FieldEditor';
 import { RequestTypeDesigner } from './RequestTypeDesigner';
 
 configure({ asyncUtilTimeout: 8_000 });
@@ -118,11 +118,37 @@ describe('Request type designer (spec 10 §3)', () => {
     expect(draft.filter((field) => field.show_in_tasks).map((field) => field.label_en)).toEqual(['What is needed?']);
   });
 
-  it('a built-in request type does not offer it: no task reads its answers', () => {
-    const { client } = mockApi();
-    renderScreen(<FieldEditor field={null} fieldType="LONG_TEXT" earlier={[]} usedIn={[]} builtIn onClose={() => undefined} onSave={() => undefined} />, { client, locale: 'en' });
-    expect(screen.getByRole('checkbox', { name: 'Required' })).toBeInTheDocument();
-    expect(screen.queryByRole('checkbox', { name: /may read the answer/ })).toBeNull();
+  it('a built-in type takes no fields: stored ones are shown as not in use, and nothing asks them (T-0236)', async () => {
+    const { client, db } = mockApi();
+    const type = db.types.find((candidate) => candidate.module === 'leave')!;
+    const field = { key: 'f1', field_type: 'SHORT_TEXT' as const, label_ar: 'رقم الرحلة', label_en: 'Trip number' };
+    db.forms[type.id] = { ...emptyForms(), draft: [field] };
+    window.history.replaceState(null, '', `/admin/request-types/${type.id}?tab=form`);
+    const { user } = renderScreen(<RequestTypeDesigner id={type.id} />, { client, locale: 'en' });
+    const unused = await screen.findByRole('region', { name: 'Stored fields, not in use' });
+    expect(within(unused).getByText('Trip number')).toBeInTheDocument();
+    for (const name of ['Add field', 'Save draft', 'Publish changes', 'Discard changes']) {
+      expect(screen.queryByRole('button', { name })).toBeNull();
+    }
+    await user.click(screen.getByRole('tab', { name: 'Test' }));
+    expect(screen.queryByLabelText(/Trip number/)).toBeNull();
+  });
+
+  it('the employee concerned is told unless it is switched off (T-0236)', async () => {
+    const { client, db } = mockApi();
+    const type = typeByName(db, 'General HR request');
+    window.history.replaceState(null, '', `/admin/request-types/${type.id}?tab=after`);
+    const { user } = renderScreen(<RequestTypeDesigner id={type.id} />, { client, locale: 'en' });
+    const approved = await screen.findByRole('group', { name: 'Notify on final approval' });
+    const rejected = screen.getByRole('group', { name: 'Notify on rejection' });
+    expect(within(approved).getByRole('checkbox', { name: 'Employee concerned' })).toBeChecked();
+    const onReject = within(rejected).getByRole('checkbox', { name: 'Employee concerned' });
+    expect(onReject).toBeChecked();
+    await user.click(onReject);
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await screen.findByText('Who is told after the decision was saved.');
+    expect(type.after_approval).toMatchObject({ notify_subject_on_approve: true, notify_subject_on_reject: false });
+    expect(onReject).not.toBeChecked();
   });
 
   it('blocks deleting a field a path condition uses, naming the path', async () => {
@@ -191,9 +217,8 @@ describe('Request type designer (spec 10 §3)', () => {
     // A money type: the system's approval is held for the HR admin.
     Object.assign(type, { module: 'loans' });
     const again = renderScreen(<RequestTypeDesigner id={type.id} />, { client, locale: 'en' });
-    await again.user.selectOptions(await screen.findByLabelText(/^Expense type/), 'o1');
-    await again.user.type(screen.getByLabelText(/^Amount/), '1500');
-    await again.user.click(screen.getByRole('button', { name: 'Try it' }));
+    // A built-in type asks no fields here.
+    await again.user.click(await screen.findByRole('button', { name: 'Try it' }));
     expect(await screen.findByText(/The system can't approve this step/)).toBeInTheDocument();
     expect(screen.queryByText('The system approves this step automatically.')).not.toBeInTheDocument();
   });

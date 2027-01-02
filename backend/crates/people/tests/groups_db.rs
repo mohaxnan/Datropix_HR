@@ -236,6 +236,7 @@ impl World {
             &meta,
             created.id,
             &ChainInput {
+                after_actions: None,
                 name: "Only path".into(),
                 priority: 0,
                 condition: None,
@@ -1507,6 +1508,7 @@ async fn a_path_chosen_by_group_follows_the_members_and_holds_the_group() {
         reassign_to_membership_id: None,
     };
     let path = |condition: serde_json::Value| ChainInput {
+        after_actions: None,
         name: "Warehouse path".into(),
         priority: 10,
         condition: Some(condition),
@@ -1544,6 +1546,7 @@ async fn a_path_chosen_by_group_follows_the_members_and_holds_the_group() {
         chain.id,
         None,
         &ChainInput {
+            after_actions: None,
             priority: 11,
             ..path(by_unit)
         },
@@ -1583,6 +1586,7 @@ async fn a_path_chosen_by_group_follows_the_members_and_holds_the_group() {
         &meta,
         type_id,
         &ChainInput {
+after_actions: None,
             priority: 12,
             ..path(json!({"field": "employee.group_ids", "op": "has_any", "value": [Uuid::now_v7().to_string()]}))
         },
