@@ -26,6 +26,8 @@ export interface PayrollRun {
   month: string;
   period_start: string;
   period_end: string;
+  /** The days whose attendance and unpaid leave it counts: its month, or from one cut-off day to the next (T-0288). Absent from a server of the release before. */
+  attendance_window?: Schemas['AttendanceWindow'];
   status: RunStatus;
   approval_request_id: string | null;
   employee_count: number;
@@ -117,6 +119,8 @@ export interface RunEntry {
   file_count: number;
   /** Files nobody can open: harmful, or their check could not be done (T-0222). Not in `file_count`. */
   unusable_file_count?: number;
+  /** What the system takes or pays by itself as well, by its code; on an addition: an approved trip that is not paid yet. */
+  also_taken_by_system?: string | null;
   created_at: string;
 }
 
@@ -200,6 +204,7 @@ export type FormulaCheckInput = Schemas['FormulaCheckInput'];
 /** The items of a run with their printed names, one per code and kind (T-0180). */
 export type RunColumn = Schemas['RunColumn'];
 export type RunColumns = Schemas['RunColumns'];
+export type RunRowTotals = Schemas['RunRowTotals'];
 /** A note of the payroll team on one person in one run (T-0280 S5). */
 export type RunNote = Schemas['PayrollRunNote'];
 export type RunEntryFile = Schemas['RunEntryFile'];
@@ -238,6 +243,8 @@ export interface PayLine {
   overtime?: Schemas['OvertimeBasis'] | null;
   /** CORRECTION_ADDED and CORRECTION_DEDUCTED only: whose difference this is (T-0203). */
   correction?: Schemas['CorrectedPayslip'] | null;
+  /** EARLIER_MONTH_PAY only: the month since joining that this line pays (T-0280 S7). */
+  earlier_month?: Schemas['EarlierMonthPay'] | null;
 }
 
 /** The correction of a locked payslip (T-0203). */
@@ -433,6 +440,23 @@ export type HourPolicyEmployeePage = Schemas['HourPolicyEmployeePage'];
 export interface HourPolicyEmployeeQuery {
   policy_id?: string;
   q?: string;
+  limit?: number;
+  cursor?: string;
+}
+
+/** An employee and his social insurance in the month his pay group runs next (T-0291 S-B). */
+export type InsurancePerson = Schemas['InsurancePerson'];
+export type InsuranceIssue = Schemas['InsuranceIssue'];
+/** One value of each; what is left out is not asked for. */
+export interface InsurancePeopleQuery {
+  legal_entity_id?: string;
+  q?: string;
+  nationality_group?: 'SAUDI' | 'GCC' | 'OTHER';
+  regime?: Schemas['GosiRegime'];
+  registered?: 'YES' | 'NO' | 'NOT_RECORDED';
+  basis?: Schemas['GosiBasis'];
+  case?: 'ACTIVE' | 'PENSIONER' | 'NOT_RECORDED';
+  issue?: InsuranceIssue;
   limit?: number;
   cursor?: string;
 }

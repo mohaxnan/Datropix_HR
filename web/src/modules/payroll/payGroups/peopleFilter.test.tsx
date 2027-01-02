@@ -136,6 +136,8 @@ describe('the filters of the list', () => {
     const { user } = await open(api);
     const panel = await openFilter(user);
     await user.click(part(panel, 'الجنسية'));
+    // Further down than the first ten.
+    await user.type(panel.getByRole('searchbox', { name: 'ابحث في: الجنسية' }), 'اليابان');
     await user.click(panel.getByRole('checkbox', { name: 'اليابان' }));
     await user.click(panel.getByRole('button', { name: 'تطبيق' }));
     expect(await screen.findByText('لا أحد يطابق التصفية الحالية.')).toBeInTheDocument();

@@ -234,7 +234,7 @@ pub(crate) async fn check_ordinary_approval(
 // --- the rules ------------------------------------------------------------------------------------
 
 /// The request, locked and waiting at `activation`, and its approver: the assigned person, or the only
-/// one who could decide for the role (none: nobody could).
+/// one who can approve for the role (none: nobody can).
 async fn open(
     engine: &Approvals,
     tx: &mut TenantTx,
@@ -275,25 +275,28 @@ async fn open(
     }
     let (approver, for_him) = match assignee {
         Assignee::Member(member) => {
-            let free = free_to_approve(&engine.decide_guards, tx, &request, &[*member]).await?;
+            let free = able_to_approve(engine, tx, &request, &[*member]).await?;
             (Some(*member), !free.is_empty())
         }
         Assignee::Role(_) => {
             let deciders =
                 crate::remind::deciders(tx, engine.org.as_ref(), &request, assignee, engine.now())
                     .await?;
-            let free = free_to_approve(&engine.decide_guards, tx, &request, &deciders).await?;
-            let for_him = !free.is_empty();
-            if deciders.len() > 1 && for_him {
+            let free = able_to_approve(engine, tx, &request, &deciders).await?;
+            if free.len() > 1 {
                 return Err(refused(
                     "assignee",
                     "SEVERAL_APPROVERS",
                     "More than one person can decide this step: another one of them decides.",
                 ));
             }
-            // None of several may approve it: as if there were nobody, or the request would wait for ever (q1076-2).
-            let only = deciders.first().copied().filter(|_| deciders.len() == 1);
-            (only, for_him)
+            // One of several may still approve it: it waits for him alone, and he can be away (q1109-5). None of several: as if there
+            // were nobody, or the request would wait for ever (q1076-2).
+            match (free.as_slice(), deciders.as_slice()) {
+                ([only], _) => (Some(*only), true),
+                (_, [only]) => (Some(*only), false),
+                _ => (None, false),
+            }
         }
     };
     if approver == Some(me) && for_him {
@@ -482,6 +485,34 @@ pub(crate) async fn free_to_approve(
     Ok(free)
 }
 
+/// Those of `deciders` whose approval the decision itself would take: [`free_to_approve`], and nobody who decided or gave away another
+/// step ([`check_ordinary_approval`]). Otherwise two people could each be sent to the other, and none of them may (q1109-2).
+async fn able_to_approve(
+    engine: &Approvals,
+    tx: &mut TenantTx,
+    request: &RequestRow,
+    deciders: &[Uuid],
+) -> Result<Vec<Uuid>, AppError> {
+    let mut able = Vec::new();
+    for decider in free_to_approve(&engine.decide_guards, tx, request, deciders).await? {
+        let on_behalf_of = on_behalf_of(request, decider);
+        match check_ordinary_approval(engine, tx, request, decider, on_behalf_of).await {
+            Ok(()) => able.push(decider),
+            Err(error) if error.is_server_error() => return Err(error),
+            Err(_) => {}
+        }
+    }
+    Ok(able)
+}
+
+/// Whose delegate `member` is when he decides the active step: the person it waits for, if that is somebody else.
+fn on_behalf_of(request: &RequestRow, member: Uuid) -> Option<Uuid> {
+    match request.assignee {
+        Some(Assignee::Member(assigned)) if assigned != member => Some(assigned),
+        _ => None,
+    }
+}
+
 /// Does request `id` wait for people of whom the owning module lets none approve? No permission check, for that module: it warns. The
 /// step then goes on when somebody else gets it or decides it ([`hand_over`], [`decide_for`]).
 pub async fn nobody_may_approve(
@@ -501,7 +532,7 @@ pub async fn nobody_may_approve(
     };
     let org = engine.org.as_ref();
     let deciders = crate::remind::deciders(tx, org, &request, assignee, engine.now()).await?;
-    let free = free_to_approve(&engine.decide_guards, tx, &request, &deciders).await?;
+    let free = able_to_approve(engine, tx, &request, &deciders).await?;
     Ok(!deciders.is_empty() && free.is_empty())
 }
 
@@ -546,10 +577,6 @@ pub(crate) async fn approve_refusal(
     else {
         return Ok(None);
     };
-    let on_behalf_of = match assignee {
-        Assignee::Member(assigned) if *assigned != member => Some(*assigned),
-        _ => None,
-    };
     let guards: Vec<Arc<dyn DecideGuard>> = engine
         .decide_guards
         .iter()
@@ -560,6 +587,7 @@ pub(crate) async fn approve_refusal(
         .is_ok_and(|step| step >= request.steps.len());
     let mut asked = Ok(());
     if !listed {
+        let on_behalf_of = on_behalf_of(request, member);
         asked = check_ordinary_approval(engine, tx, request, member, on_behalf_of).await;
     }
     if asked.is_ok() {
@@ -583,7 +611,7 @@ pub(crate) async fn approve_refusal(
     let next = if engine::guards_allow(&guards, tx, of, system, last_step).await? {
         let org = engine.org.as_ref();
         let deciders = crate::remind::deciders(tx, org, request, assignee, engine.now()).await?;
-        let free = free_to_approve(&guards, tx, request, &deciders).await?;
+        let free = able_to_approve(engine, tx, request, &deciders).await?;
         if free.iter().any(|decider| *decider != member) {
             ApproveNext::AnotherApprover
         } else {

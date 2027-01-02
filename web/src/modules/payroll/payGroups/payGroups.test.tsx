@@ -137,7 +137,7 @@ describe('the pay groups screen (T-0250 S1)', () => {
     reader.unmount();
     api.store.settingsAllowed = false;
     const page = await openGroup(api, factory.id, undefined, grantedPermissions(READ));
-    await screen.findByRole('heading', { name: 'أساس أجر اليوم' });
+    await screen.findByRole('heading', { name: 'طريقة احتساب الراتب' });
     expect(within(document.querySelector('main') ?? document.body).queryByRole('button')).toBeNull();
     // The pay components are his to read since T-0280 S2, so the calculation part leads there.
     expect(within(screen.getByRole('navigation', { name: 'أقسام إعدادات المجموعة' })).getAllByRole('link').map((link) => link.textContent)).toEqual(['البيانات', 'موظفي المسير', 'المتعاونون والأدوار', 'طريقة الإحتساب']);
@@ -222,7 +222,7 @@ describe('the pay groups screen (T-0250 S1)', () => {
     await user.click(dialog.getByRole('button', { name: 'إيقاف المجموعة' }));
 
     const alert = await dialog.findByRole('alert');
-    expect(alert).toHaveTextContent(`لم تُوقف المجموعة: كان فيها موظفون في ${arMonth(unrun)}، وليس لها مسير لذلك الشهر، فلم يُصرف لهم منها.`);
+    expect(alert).toHaveTextContent(`لم تُوقف المجموعة: كان فيها موظفون في ${arMonth(unrun)}، وليس لها مسير لذلك الشهر.`);
     expect(alert).toHaveTextContent(`أنشئ مسير ${arMonth(unrun)} لهذه المجموعة، ثم أقفله أو تخطَّ شهره من صفحته، ثم أوقفها.`);
     expect(factory.active).toBe(true);
     await user.click(dialog.getByRole('button', { name: 'إبقاؤها مفعّلة' }));
@@ -291,8 +291,36 @@ describe('the pay groups screen (T-0250 S1)', () => {
     const first = await openGroup(api, factory.id);
     expect(await screen.findByText('ليس لهذه المجموعة مسير بعد، فيُعمل بالتغيير من أول مسير يُنشأ لها.')).toBeInTheDocument();
     first.unmount();
+    // An open run takes the salary calculation method when it is calculated again, so nothing is said of it (T-0286).
+    const open = await openGroup(api, defaultGroupOf(api.payroll, LIVE.id).id);
+    await screen.findByRole('heading', { name: 'طريقة احتساب الراتب' });
+    expect(screen.queryByText(/^آخر مسير لهذه المجموعة/)).toBeNull();
+    open.unmount();
+    for (const run of api.payroll.runs) if (run.month === api.thisMonth) run.status = 'REVIEWED';
     await openGroup(api, defaultGroupOf(api.payroll, LIVE.id).id);
     expect(await screen.findByText(`آخر مسير لهذه المجموعة هو مسير ${arMonth(api.thisMonth)}، ويبقى على ما أُنشئ به. يُعمل بالتغيير من مسير ${arMonth(shiftMonth(api.thisMonth, 1))}.`)).toBeInTheDocument();
+  });
+
+  it('the browser tab names the part that is open, then the group', async () => {
+    const api = setup();
+    const factory = factoryOf(api);
+    const first = await openGroup(api, factory.id);
+    await waitFor(() => expect(document.title).toMatch(new RegExp(`^البيانات - .*${FACTORY}`)));
+    first.unmount();
+    await openGroup(api, factory.id, 'people');
+    await waitFor(() => expect(document.title).toMatch(new RegExp(`^موظفي المسير - .*${FACTORY}`)));
+  });
+
+  it('the currency is read only, in the head of its card; whether the group is on comes last', async () => {
+    const api = setup(createSettingsHandlers());
+    await openGroup(api, factoryOf(api).id, undefined, grantedPermissions([...MANAGE, PERMISSION.settingsRead]));
+    const currency = (await screen.findByRole('heading', { name: 'عملة الدفع' })).closest('section')!;
+    expect(currency).toHaveTextContent('SAR');
+    expect(within(currency).queryByRole('button')).toBeNull();
+    await screen.findByRole('heading', { name: 'طريقة احتساب الراتب' });
+    const heads = screen.getAllByRole('heading', { level: 2 }).map((one) => one.textContent);
+    expect(heads.slice(0, 2)).toEqual(['معلومات مسير الرواتب', 'عملة الدفع']);
+    expect(heads.at(-1)).toBe('حالة المجموعة');
   });
 
   it('the calculation part leads to the pages that exist, and only to those this reader opens', async () => {
@@ -305,8 +333,8 @@ describe('the pay groups screen (T-0250 S1)', () => {
       ['الذهاب إلى الإعدادات السلف', '/admin/settings/pay-components?tab=loans'],
       ['الذهاب إلى الإعدادات الأجور المتغيرة', `/admin/settings/pay-components?tab=additions&group=${factory.id}`],
       ['الذهاب إلى الإعدادات الخصومات', `/admin/settings/pay-components?tab=deductions&group=${factory.id}`],
-      ['الذهاب إلى الإعدادات مخالصة الإجازة', '/admin/settings/eos?tab=leave'],
-      ['الذهاب إلى الإعدادات تسوية نهاية الخدمة', '/admin/settings/eos?tab=eos'],
+      ['الذهاب إلى الإعدادات مخالصة الإجازة', `/admin/settings/eos?tab=leave&group=${factory.id}`],
+      ['الذهاب إلى الإعدادات تسوية نهاية الخدمة', `/admin/settings/eos?tab=eos&group=${factory.id}`],
     ]);
   });
 });
@@ -526,10 +554,15 @@ describe('placing an employee in a pay group (T-0250 S1)', () => {
     const next = shiftMonth(api.thisMonth, 1);
     const { user } = await openGroup(api, defaultGroupOf(api.payroll, LIVE.id).id, 'people');
     const box = await screen.findByRole('checkbox', { name: new RegExp(person.employee_code) });
+    // The button stands in the line that says how many are shown or chosen, not in the head of the card.
+    const line = screen.getByRole('button', { name: 'نقل الموظف لمسير أخر' }).parentElement!.parentElement!;
+    expect(line).toHaveTextContent(/^عرض \d+ من \d+/);
+    expect(screen.getAllByText(/^عرض \d+ من \d+$/)).toHaveLength(1);
     await user.click(screen.getByRole('button', { name: 'نقل الموظف لمسير أخر' }));
     expect(screen.getByRole('alert')).toHaveTextContent('اختر موظفًا واحدًا على الأقل.');
     await user.click(box);
     expect(screen.queryByRole('alert')).toBeNull();
+    expect(line).toHaveTextContent(/^عدد المختارين: 1 من \d+/);
     await user.click(screen.getByRole('button', { name: 'نقل الموظف لمسير أخر' }));
     const dialog = within(await screen.findByRole('dialog'));
     const target = dialog.getByRole('combobox', { name: /المجموعة التي ستدفع لهم/ });

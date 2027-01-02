@@ -1110,6 +1110,79 @@ async fn what_he_owes_never_shortens_the_unpaid_old_salary() {
     w.db.drop_database().await;
 }
 
+/// T-0286, q1085-4: October has 31 days and its run divides by them. Ten sick days at 75 % cost 6 000 / 31 x 10 x 25 % = 483.87, and
+/// the five of them that stay are 241.94 in HR's list (250.00 by thirty). A typed day off is 6 000 / 31 = 193.55, a typed day added
+/// 6 000 / 30. The company's later choice does not reach the closed month.
+#[tokio::test]
+async fn a_closed_month_by_calendar_days_is_reviewed_and_corrected_by_them() {
+    let w = world().await;
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    leave::ensure_setup(&mut tx).await.unwrap();
+    sqlx::query(
+        "INSERT INTO payroll_calculation_settings (tenant_id, day_basis) VALUES ($1, 'CALENDAR_DAYS')",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    elsewhere(
+        &w,
+        "INSERT INTO leave_requests (tenant_id, employee_id, leave_type_id, leave_type_code, start_date, end_date, \
+         days, pay_breakdown, status, decided_at) \
+         SELECT $1, $2, t.id, t.code, d.first, d.last, d.last - d.first + 1, '[]', 'APPROVED', now() \
+         FROM leave_types t, (VALUES (DATE '2025-11-01', DATE '2025-11-30'), (DATE '2026-10-05', DATE '2026-10-14')) \
+           AS d (first, last) WHERE t.tenant_id = $1 AND t.code = 'sick'",
+    )
+    .await;
+    let october = locked(&w, "2026-10").await;
+    let paid = slip(&w, october).await;
+    assert_eq!(amount(&paid, "SICK_LEAVE_REDUCED"), Some(48_387));
+    assert_eq!(
+        (paid.work_days.day_divisor, paid.work_days.day_divisor_added),
+        (31, 30)
+    );
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query(
+        "UPDATE payroll_calculation_settings SET day_basis = 'DAYS_30' WHERE tenant_id = $1",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+
+    // A day of 10 October 2025 opens the sick year earlier: 5 to 9 October 2026 are still in it, the others open a new one.
+    elsewhere(
+        &w,
+        "INSERT INTO leave_requests (tenant_id, employee_id, leave_type_id, leave_type_code, start_date, end_date, \
+         days, pay_breakdown, status, decided_at) \
+         SELECT $1, $2, id, code, DATE '2025-10-10', DATE '2025-10-10', 1, '[]', 'APPROVED', now() \
+         FROM leave_types WHERE tenant_id = $1 AND code = 'sick'",
+    )
+    .await;
+    let list = payroll::sick_review::list(&w.module, &caller(&w.officer))
+        .await
+        .unwrap();
+    assert_eq!(list.items.len(), 1);
+    assert_eq!(
+        (
+            list.items[0].paid_deduction.halalas(),
+            list.items[0].right_deduction.halalas()
+        ),
+        (48_387, 24_194)
+    );
+    for (line, difference) in [
+        (days("UNPAID_LEAVE", 1), -19_355),
+        (days("WORK_DAYS_ADDED", 1), 20_000),
+    ] {
+        let draft = typed(PayslipCorrectionStart::Paid, line);
+        let shown = preview(&w, october, &draft).await.unwrap();
+        assert_eq!(shown.figures.net_difference.halalas(), difference);
+    }
+    w.db.drop_database().await;
+}
+
 /// T-0228: a locked payslip that took too much for sick leave is shown to HR until it is corrected. Nothing
 /// is paid by itself. The wrong month is made as it happens with imported history: an older sick leave
 /// entered after the lock moves the start of the sick year.

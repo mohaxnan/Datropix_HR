@@ -1,4 +1,4 @@
-import { ChevronDownIcon, EllipsisVerticalIcon, InfoIcon, PlusIcon, Trash2Icon } from 'lucide-react';
+import { EllipsisVerticalIcon, InfoIcon, PlusIcon, Trash2Icon } from 'lucide-react';
 import { Popover } from 'radix-ui';
 import { type KeyboardEvent, type PointerEvent, type ReactNode, type Ref, useEffect, useId, useRef, useState } from 'react';
 import { Link } from '@/app/router';
@@ -9,6 +9,7 @@ import { Switch } from '@/components/ui/switch';
 import { useApiClient } from '@/lib/api';
 import { useApiLoad } from '@/lib/apiResult';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
+import { ControlLookProvider } from '@/lib/themeScope';
 import { cn } from '@/lib/utils';
 import { approvalsApi } from '@/modules/approvals/approvalsApi';
 import { APPROVALS_PATHS } from '@/modules/approvals/paths';
@@ -37,8 +38,10 @@ import {
   managersOf,
   moved,
   refusedRows,
+  reviewerOf,
   sameApproval,
   sameManagers,
+  sameReviewer,
 } from './teamModel';
 import { useRowOrder } from './useRowOrder';
 import { type Editing, type SavedPart, useSavedPart } from './useSavedPart';
@@ -58,6 +61,13 @@ const MANAGERS: SavedPart<Team, ManagersDraft> = {
     payGroupsApi.setManagers(client, now.pay_group_id, { managers: rows.flatMap(({ id, role }) => (role ? [{ membership_id: id, role }] : [])), expected_version: now.version }),
 };
 
+const REVIEWER: SavedPart<Team, Person | null> = {
+  read: reviewerOf,
+  same: sameReviewer,
+  load: (client, now) => payGroupsApi.team(client, now.pay_group_id),
+  send: (client, now, person) => payGroupsApi.setReviewer(client, now.pay_group_id, { membership_id: person?.id || null, expected_version: now.version }),
+};
+
 /** The third part: who approves the runs of the group, one after the other, and who works on them with which role (T-0250 S3). */
 export function GroupTeam({ groupId }: { groupId: string }) {
   const client = useApiClient();
@@ -65,7 +75,7 @@ export function GroupTeam({ groupId }: { groupId: string }) {
   if (state.status === 'loading') return <LoadingState lines={8} />;
   if (state.status === 'failed') return <ApiFailureState failure={state.failure} onRetry={reload} />;
   const team = state.data;
-  const mayChange = team.may_change_approval || team.roles.some(({ may_assign: may }) => may);
+  const mayChange = team.may_change_approval || team.may_change_attendance_reviewer === true || team.roles.some(({ may_assign: may }) => may);
   return mayChange ? <EditTeam team={team} onTeam={setData} /> : <ReadTeam team={team} />;
 }
 
@@ -74,7 +84,8 @@ function EditTeam({ team, onTeam }: { team: Team; onTeam: (team: Team) => void }
   const members = useMembers(team.pay_group_id);
   const approval = useSavedPart(APPROVAL, team, onTeam);
   const managers = useSavedPart(MANAGERS, team, onTeam);
-  const guard = useLeaveGuard(approval.dirty || managers.dirty, PAYROLL_PATHS.payGroups);
+  const reviewer = useSavedPart(REVIEWER, team, onTeam);
+  const guard = useLeaveGuard(approval.dirty || managers.dirty || reviewer.dirty, PAYROLL_PATHS.payGroups);
   return (
     <div className="flex flex-col gap-7">
       {members.state.status === 'failed' ? (
@@ -89,6 +100,7 @@ function EditTeam({ team, onTeam }: { team: Team; onTeam: (team: Team) => void }
       ) : null}
       {team.may_change_approval ? <EditApproval editing={approval} members={members} /> : <ReadApproval team={team} />}
       {team.roles.some(({ may_assign: may }) => may) ? <EditManagers team={team} editing={managers} members={members} /> : <ReadManagers team={team} />}
+      {team.may_change_attendance_reviewer ? <EditReviewer editing={reviewer} members={members} /> : <ReadReviewer team={team} />}
       <LeaveQuestion guard={guard} />
     </div>
   );
@@ -134,7 +146,7 @@ function PersonLine({ person, children }: { person: Person; children?: ReactNode
   );
 }
 
-function NoAccess({ what }: { what: 'approver' | 'manager' | 'decide' }) {
+function NoAccess({ what }: { what: 'approver' | 'manager' | 'decide' | 'reviewer' }) {
   const { t } = usePayrollTranslation();
   return <span className="block text-xs text-warning-fg">{t(`paySettings.team.noAccess.${what}`)}</span>;
 }
@@ -450,9 +462,9 @@ function AboutRoles({ team }: { team: Team }) {
   const [open, setOpen] = useState(false);
   return (
     <>
-      <Button type="button" variant="link" className="px-0 text-foreground underline max-md:h-11" aria-haspopup="dialog" onClick={() => setOpen(true)}>
-        {t('paySettings.team.aboutRoles')}
+      <Button type="button" variant="outline" className="max-md:h-11" aria-haspopup="dialog" onClick={() => setOpen(true)}>
         <InfoIcon aria-hidden="true" />
+        {t('paySettings.team.aboutRoles')}
       </Button>
       {open ? <RolesDialog roles={team.roles} onClose={() => setOpen(false)} /> : null}
     </>
@@ -518,24 +530,26 @@ function EditManagers({ team, editing, members }: { team: Team; editing: Editing
                         <PersonLine person={row} />
                       )}
                     </div>
-                    <div className="relative min-w-0 sm:col-span-5">
-                      <Select
-                        className="h-11 appearance-none truncate border-border pe-9"
-                        aria-label={t('paySettings.team.roleOf', { name: labelOf(row, index) })}
-                        aria-invalid={problem === 'role' || undefined}
-                        aria-describedby={problem === 'role' ? errorId : undefined}
-                        disabled={saving}
-                        value={row.role}
-                        onChange={(event) => setRow(row.key, { role: event.target.value as GroupRole })}
-                      >
-                        {row.role ? null : <option value="">{t('paySettings.team.chooseRole')}</option>}
-                        {mine.map((role) => (
-                          <option key={role} value={role}>
-                            {roleName(role)}
-                          </option>
-                        ))}
-                      </Select>
-                      <ChevronDownIcon className="pointer-events-none absolute inset-y-0 end-3 my-auto size-4.5" aria-hidden="true" />
+                    <div className="min-w-0 sm:col-span-5">
+                      {/* Also where a group is created, outside the settings. */}
+                      <ControlLookProvider value="settings">
+                        <Select
+                          className="h-11 truncate"
+                          aria-label={t('paySettings.team.roleOf', { name: labelOf(row, index) })}
+                          aria-invalid={problem === 'role' || undefined}
+                          aria-describedby={problem === 'role' ? errorId : undefined}
+                          disabled={saving}
+                          value={row.role}
+                          onChange={(event) => setRow(row.key, { role: event.target.value as GroupRole })}
+                        >
+                          {row.role ? null : <option value="">{t('paySettings.team.chooseRole')}</option>}
+                          {mine.map((role) => (
+                            <option key={role} value={role}>
+                              {roleName(role)}
+                            </option>
+                          ))}
+                        </Select>
+                      </ControlLookProvider>
                     </div>
                   </div>
                   {row.active || problem ? null : <NoAccess what="manager" />}
@@ -565,6 +579,91 @@ function EditManagers({ team, editing, members }: { team: Team; editing: Editing
   );
 }
 
+/** One person, or nobody: he confirms the attendance sheets of this group beside whoever has the right (T-0288). */
+function EditReviewer({ editing, members }: { editing: Editing<Person | null>; members: Members }) {
+  const { t } = usePayrollTranslation();
+  const nameOf = usePersonName();
+  const errorId = useId();
+  const { value, saved, saving, change } = editing;
+  const [asked, setAsked] = useState(false);
+  const addRef = useRef<HTMLButtonElement>(null);
+  const mayPick = members.state.status !== 'failed' || members.state.failure.kind !== 'denied';
+  const refused = editing.note?.kind === 'refused' && editing.note.failure.details.some(({ field, code }) => field === 'membership_id' && code === 'NOT_FOUND');
+  return (
+    <SettingsCard id="pay-group-reviewer" title={t('paySettings.team.reviewer.title')} about={t('paySettings.team.reviewer.about')}>
+      <div className={listClasses}>
+        {value ? (
+          <div className={rowClasses}>
+            <div className="min-w-0 grow">
+              {mayPick ? (
+                <PersonSelect
+                  value={value}
+                  label={t('paySettings.team.reviewer.title')}
+                  members={members}
+                  taken={new Set([value.id])}
+                  disabled={saving}
+                  error={refused}
+                  errorId={errorId}
+                  startOpen={asked && !value.id}
+                  onChange={change}
+                />
+              ) : (
+                <PersonLine person={value} />
+              )}
+              {value.active || refused ? null : <NoAccess what="reviewer" />}
+              <RowError id={errorId} problem={refused ? 'gone' : undefined} />
+            </div>
+            <RemoveButton
+              quiet
+              name={value.id ? nameOf(value) : t('paySettings.team.reviewer.title')}
+              disabled={saving}
+              onRemove={() => {
+                change(null);
+                requestAnimationFrame(() => addRef.current?.focus());
+              }}
+            />
+          </div>
+        ) : mayPick ? (
+          <AddRow
+            buttonRef={addRef}
+            first
+            label={t('paySettings.team.reviewer.choose')}
+            full={null}
+            disabled={saving}
+            onAdd={() => {
+              setAsked(true);
+              change({ id: '', employee: null, active: true, canDecide: true });
+            }}
+          />
+        ) : (
+          <p className="px-3.5 py-3 text-sm text-muted-foreground">{t('paySettings.team.reviewer.none')}</p>
+        )}
+      </div>
+      <SaveLine editing={editing} refused={refused ? t('paySettings.team.rowsRefused') : undefined} onSave={() => void editing.save()} onDiscard={() => setAsked(false)} now={<p>{saved ? nameOf(saved) : t('paySettings.team.reviewer.none')}</p>} />
+    </SettingsCard>
+  );
+}
+
+/** Nothing where the server does not know of one. */
+function ReadReviewer({ team }: { team: Team }) {
+  const { t } = usePayrollTranslation();
+  if (team.attendance_reviewer === undefined) return null;
+  const person = reviewerOf(team);
+  return (
+    <SettingsCard id="pay-group-reviewer" title={t('paySettings.team.reviewer.title')} about={t('paySettings.team.reviewer.about')}>
+      {person ? (
+        <div className={listClasses}>
+          <div className={rowClasses}>
+            <PersonLine person={person}>{person.active ? null : <NoAccess what="reviewer" />}</PersonLine>
+          </div>
+        </div>
+      ) : (
+        <p className="rounded-card border border-border px-4 py-6 text-center text-sm text-muted-foreground">{t('paySettings.team.reviewer.none')}</p>
+      )}
+    </SettingsCard>
+  );
+}
+
 function ManagerLine({ row }: { row: ManagerRow }) {
   const roleName = useRoleName();
   return (
@@ -582,6 +681,7 @@ function ReadTeam({ team }: { team: Team }) {
     <div className="flex flex-col gap-7">
       <ReadApproval team={team} />
       <ReadManagers team={team} />
+      <ReadReviewer team={team} />
     </div>
   );
 }

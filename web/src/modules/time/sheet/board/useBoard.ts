@@ -14,7 +14,7 @@ export type BoardState =
  * The board's pages: the first one brings the counts and whether the sheet is confirmed. `refresh` reads the rows
  * again in place (as many as are shown) without going blank; new `deps` start over with the loading state.
  */
-export function useBoard(client: ApiClient, { entity, month }: SheetKey, query: BoardQuery, deps: DependencyList) {
+export function useBoard(client: ApiClient, { entity, month, group }: SheetKey, query: BoardQuery, deps: DependencyList) {
   const [state, setState] = useState<BoardState>({ status: 'loading' });
   const [more, setMore] = useState<{ busy: boolean; failure: ApiFailure | null }>({ busy: false, failure: null });
   const queryRef = useRef(query);
@@ -32,7 +32,7 @@ export function useBoard(client: ApiClient, { entity, month }: SheetKey, query: 
       const mine = run.current;
       if (!quiet) setState({ status: 'loading' });
       setMore({ busy: false, failure: null });
-      const outcome = await callApi(() => sheetApi.board(client, { entity, month }, { ...queryRef.current, limit }));
+      const outcome = await callApi(() => sheetApi.board(client, { entity, month, group }, { ...queryRef.current, limit }));
       if (mine !== run.current) return;
       if (!outcome.ok) {
         if (!quiet || stateRef.current.status !== 'ready') setState({ status: 'failed', failure: outcome.failure });
@@ -41,7 +41,7 @@ export function useBoard(client: ApiClient, { entity, month }: SheetKey, query: 
       const { items, page, ...board } = outcome.data;
       setState({ status: 'ready', board, rows: items, cursor: page.has_more ? (page.next_cursor ?? null) : null });
     },
-    [client, entity, month],
+    [client, entity, month, group],
   );
 
   useEffect(() => {
@@ -63,7 +63,7 @@ export function useBoard(client: ApiClient, { entity, month }: SheetKey, query: 
     if (now.status !== 'ready' || !now.cursor) return;
     const mine = run.current;
     setMore({ busy: true, failure: null });
-    const outcome = await callApi(() => sheetApi.board(client, { entity, month }, { ...queryRef.current, limit: SHEET_PAGE_SIZE, cursor: now.cursor ?? undefined }));
+    const outcome = await callApi(() => sheetApi.board(client, { entity, month, group }, { ...queryRef.current, limit: SHEET_PAGE_SIZE, cursor: now.cursor ?? undefined }));
     if (mine !== run.current) return;
     if (!outcome.ok) {
       setMore({ busy: false, failure: outcome.failure });
@@ -74,7 +74,7 @@ export function useBoard(client: ApiClient, { entity, month }: SheetKey, query: 
     setState((prev) =>
       prev.status === 'ready' ? { ...prev, rows: [...prev.rows, ...items], cursor: page.has_more ? (page.next_cursor ?? null) : null } : prev,
     );
-  }, [client, entity, month]);
+  }, [client, entity, month, group]);
 
   return { state, more, refresh, loadMore, reload: () => void read(SHEET_PAGE_SIZE, false) };
 }

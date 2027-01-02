@@ -10,15 +10,19 @@
 use std::collections::{BTreeSet, HashMap};
 
 use access::Caller;
-use chrono::{DateTime, NaiveDate, Utc};
-use kernel::{AppError, CivilDate};
+use attendance::sheet::{SheetKey, SheetOf};
+use chrono::{DateTime, Utc};
+use kernel::{AppError, CivilDate, Timestamp};
 use serde::Serialize;
 use tenancy::settings::SheetAttendanceSource;
 use uuid::Uuid;
 
 use crate::attendance_month::company_source;
 use crate::group_rights::{GroupRight, groups_with};
-use crate::month::{PayrollMonthStepCode, PayrollMonthStepState, steps_of, waiting_requests};
+use crate::month::{
+    PayrollMonthStep, PayrollMonthStepCode, PayrollMonthStepState, Turn, WhoCan, say_who, steps_of,
+    waiting_requests,
+};
 use crate::month_order::{PayrollUnclosedMonth, oldest_unclosed};
 use crate::pay_group_members::{NextMonths, knows_leavers};
 use crate::pay_group_settings::pay_date;
@@ -64,6 +68,36 @@ pub struct PayrollMonthGroup {
     /// sent.
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub pay_date: Option<CivilDate>,
+    /// The run of the month pays people without attendance because their sheet is not confirmed, and the sheet of the group still is not
+    /// (T-0288): what it says about them becomes differences once somebody confirms it. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub attendance_unconfirmed: bool,
+    /// The six steps of the month state for this group: its people, its run and where it takes attendance from (T-0280). The payroll
+    /// managers of the group are among those a step waits for, as far as their role goes. ATTENDANCE is DONE once the sheet its
+    /// people stand on is confirmed: its own (T-0288), else that of the legal entity. Empty for a skipped month and for a calculated trial run; a trial run has no SEND, APPROVE and
+    /// LOCK. Always sent.
+    #[serde(default)]
+    pub steps: Vec<PayrollMonthStep>,
+    /// `YYYY-MM`, oldest first: every month up to this one for which somebody is placed in the group and which it never ran (T-0280).
+    /// A skipped month counts as run, a trial run does not. Empty for a group without placed people. Always sent.
+    #[serde(default)]
+    pub unrun_months: Vec<String>,
+    /// How many salaries the last calculation found in order (T-0280). Null without a calculation (no run, DRAFT, SKIPPED) and once
+    /// the run is LOCKED. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub health: Option<PayrollMonthHealth>,
+}
+
+/// The salaries of a calculated run that are in order, as the check of the month judges them (`stopped_count` there): from the stored
+/// payslips, with the bank account and identity number on file now. What changed since the calculation is known only to the check.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct PayrollMonthHealth {
+    /// People with a payslip.
+    pub people_count: i64,
+    /// Of these: people with something that stops their salary or the sending of the run.
+    pub stopped_count: i64,
+    pub calculated_at: Timestamp,
 }
 
 /// Every active pay group in one month.
@@ -112,8 +146,21 @@ pub async fn overview(
             .filter_map(|request| group_of.get(&request.employee_id).copied()),
     );
 
-    let sheets: BTreeSet<(Uuid, NaiveDate)> =
-        defaults.keys().map(|entity| (*entity, from)).collect();
+    let mut sheets: BTreeSet<SheetKey> = defaults
+        .keys()
+        .map(|entity| SheetKey::of_entity(*entity, from))
+        .collect();
+    // The pay groups that count other days have a sheet of their own (T-0288).
+    let places = crate::sheet_places::of_month(&mut tx, from).await?;
+    let own: HashMap<Uuid, SheetKey> = places
+        .groups
+        .iter()
+        .map(|group| {
+            let of = group.of();
+            (group.group, SheetKey { of, month: from })
+        })
+        .collect();
+    sheets.extend(own.values().copied());
     let versions = attendance::sheet::versions_in_force(&mut tx, &sheets).await?;
     let in_force: Vec<Uuid> = versions.values().copied().collect();
     let confirmations = attendance::sheet::confirmations(&mut tx, &in_force).await?;
@@ -132,17 +179,24 @@ pub async fn overview(
     } else {
         Some(NextMonths::of(&mut tx, &group_ids, module.today()).await?)
     };
-    // A default group may have been made just now.
-    tx.commit().await?;
+    let mut unrun = crate::pay_groups::all_unrun_months(&mut tx, &group_ids, from).await?;
+    let shown: Vec<&PayrollRun> = runs.values().map(|(run, _)| run).collect();
+    let mut health = crate::month_health::of_runs(&mut tx, &shown).await?;
+    let all_sheets: Vec<SheetOf> = sheets.iter().map(|sheet| sheet.of).collect();
+    let mut who = WhoCan::of(module, &mut tx, &all_sheets).await?;
+    who.set_requests(&requests, |employee| group_of.get(&employee).copied());
 
-    let items = groups
+    let mut items: Vec<PayrollMonthGroup> = groups
         .into_iter()
         .filter(|group| group.active)
         .filter(|group| seen.as_ref().is_none_or(|seen| seen.contains(&group.id)))
         .map(|group| {
             let (run, left_out) = runs.remove(&group.id).unzip();
             let confirmed = versions
-                .get(&(group.legal_entity_id, from))
+                .get(
+                    own.get(&group.id)
+                        .unwrap_or(&SheetKey::of_entity(group.legal_entity_id, from)),
+                )
                 .and_then(|version| confirmations.get(version))
                 .map(|version| version.confirmed_at);
             // The run keeps the source it was opened with; the next one takes that of the group.
@@ -150,9 +204,16 @@ pub async fn overview(
                 Some(run) => run.attendance_source,
                 None => group.attendance_source,
             };
-            let sheet_required = chosen.unwrap_or(company) == SheetAttendanceSource::ConfirmedSheet;
+            let from_sheet = chosen.unwrap_or(company) == SheetAttendanceSource::ConfirmedSheet;
+            let without = run
+                .as_ref()
+                .is_some_and(|run| run.unconfirmed_accepted.is_some());
+            let sheet_required = from_sheet && !without;
             let requests_waiting = waiting.get(&group.id).copied().unwrap_or(0);
+            let steps = own_steps(run.as_ref(), sheet_required, confirmed, requests_waiting);
             PayrollMonthGroup {
+                unrun_months: unrun.remove(&group.id).unwrap_or_default(),
+                health: run.as_ref().and_then(|run| health.remove(&run.id)),
                 pay_group_id: group.id,
                 legal_entity_id: group.legal_entity_id,
                 name_ar: group.name_ar,
@@ -166,7 +227,11 @@ pub async fn overview(
                     .as_ref()
                     .filter(|run| is_calculated(run.status))
                     .and(left_out),
-                next_step: next_step(run.as_ref(), sheet_required, confirmed, requests_waiting),
+                next_step: steps
+                    .iter()
+                    .find(|step| step.state == PayrollMonthStepState::Now)
+                    .map(|step| step.step),
+                steps,
                 blocked_by: blocked.remove(&group.id),
                 pay_date: match &run {
                     Some(run) => run.pay_date,
@@ -175,10 +240,22 @@ pub async fn overview(
                         .and_then(|day| pay_date(from, day))
                         .map(CivilDate::from_naive),
                 },
+                attendance_unconfirmed: from_sheet && without && confirmed.is_none(),
                 run,
             }
         })
         .collect();
+    let turns = items.iter_mut().map(|item| Turn {
+        steps: &mut item.steps,
+        sheet: own
+            .get(&item.pay_group_id)
+            .map_or(SheetOf::from(item.legal_entity_id), |sheet| sheet.of),
+        pay_group_id: item.pay_group_id,
+        run: item.run.as_ref(),
+    });
+    say_who(module, &mut tx, caller, &who, turns).await?;
+    // A default group may have been made just now.
+    tx.commit().await?;
     Ok(PayrollMonthOverview {
         month: month.to_owned(),
         month_over: module.today() > to,
@@ -199,23 +276,25 @@ const fn is_calculated(status: RunStatus) -> bool {
     !matches!(status, RunStatus::Draft | RunStatus::Skipped)
 }
 
-/// The step of [`steps_of`] that is NOW, as the month state names it; none for a skipped month and for a trial run that
-/// is calculated: neither is ever sent.
-fn next_step(
+/// The steps of [`steps_of`], as the month state has them; none for a skipped month and for a trial run that is calculated:
+/// neither is ever sent.
+fn own_steps(
     run: Option<&PayrollRun>,
     sheet_required: bool,
     confirmed: Option<DateTime<Utc>>,
     requests_waiting: i64,
-) -> Option<PayrollMonthStepCode> {
+) -> Vec<PayrollMonthStep> {
     let is_over = |run: &PayrollRun| {
         run.status == RunStatus::Skipped
             || (run.is_trial && is_calculated(run.status) && !run.needs_recalculation)
     };
     if run.is_some_and(is_over) {
-        return None;
+        return Vec::new();
     }
-    steps_of(run, sheet_required, confirmed, requests_waiting)
-        .into_iter()
-        .find(|step| step.state == PayrollMonthStepState::Now)
-        .map(|step| step.step)
+    let mut steps = steps_of(run, sheet_required, confirmed, requests_waiting);
+    if run.is_some_and(|run| run.is_trial) {
+        use PayrollMonthStepCode::{Approve, Lock, Send};
+        steps.retain(|step| !matches!(step.step, Send | Approve | Lock));
+    }
+    steps
 }

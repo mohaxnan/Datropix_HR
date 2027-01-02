@@ -15,6 +15,7 @@ monthly attendance sheet with its daily issues board. Migrations 0019, 0033, 003
 | `corrections`, `decision` | a correction request and the worker job that applies the approval (also of a short absence and of an overtime request) |
 | `short_absence` | hours away inside a work day: ask, look ahead, take back (below) |
 | `overtime_request` | overtime asked for before or after the work (below) |
+| `trips` | the days of approved business trips (T-0270, migration 0173): no punch is asked for on them, as for an exempt employee; the trip itself belongs to payroll |
 | `outside` | punches outside every punch window: listed for HR, used for a day only after HR accepts them (below) |
 | `half_leave` | a half-day leave on a judged day: `day_leave` is the one question every reader of approved leave asks (below) |
 | `sheet` | the monthly sheet (below) |
@@ -259,6 +260,8 @@ same pattern and plan again, and a day that had no work plan, are left alone. No
   reason. The decision stays (`decided_at` orders the pricing); `expected_month` = the month the person saw (409 `STALE_VERSION`). Payroll
   answers through `PayrollLocks::difference_holder` whether a payslip holds it (409 `IN_RUN`, `ALREADY_PAID`) and holds every run of the
   legal entity from the earlier month on that is not locked. The database allows these two changes of an ADDED row and nothing else.
+- One that a sent settlement has (`PayrollLocks::in_settlement`, T-0290) is neither decided nor moved, and its sheet is not reopened: 409
+  IN_SETTLEMENT. The confirmed settlement writes the decision (`sheet::settle_in_settlement`): SETTLED_OUTSIDE, or IGNORED when HR left it out.
 - `difference` reads one by id with the reach of the list: 404 for an unknown id and for one out of reach.
 - Not a difference by themselves: a changed org unit or Ramadan date.
 - `reports::month_sheet` makes the PDF and the Excel file from `sheet::export_data`.
@@ -288,3 +291,12 @@ minutes of an approved short absence). The job looks for an end reminder from it
 minutes later, and only then reads the person's punches, accepted punches and approved absences (batched, never per
 person); nothing is sent at the plain end to a person whose end moved. Whether he "is in" is still read from the raw
 punches of the day's window, not from the judged day.
+
+## The sheet of a pay group (`sheet::places`, T-0288 S2, migration 0163)
+- A sheet is `SheetOf { entity, group }` and a month. Without `group` it is the sheet of the legal entity, as before. A pay group that counts other days than the calendar month has its own: the people it pays, each with his days.
+- **Who stands where is asked of payroll** (`PayrollLocks::sheet_places`) while a sheet is open; there is no second rule here. A confirmed version keeps it (`time_sheet_people`, `counted_from`), so a confirmed day never changes its sheet.
+- Every day of a person is on exactly one sheet: a day confirmed elsewhere is left out of an open one, and the database refuses a second confirmation of it (`time_sheets_one_sheet_a_day`).
+- **A whole sheet left out** (S2c, 0168, `left_out` of a confirmation): a version without effect, also when people punched. Nobody on it gets a difference later, his payslip says ATTENDANCE_LEFT_OUT and no day until which attendance was counted. `left_out_punches` says how many people and days with punches pay does not take: the run shows it and the approver reads it in the request (`attendance_left_out_people`, `attendance_left_out_days`). Differences of earlier months that were added to this sheet are still paid.
+- **A run sent before its sheet was confirmed** (S2d, 0172, `sheet/unpaid.rs`): payroll pays the people on it without attendance (`payroll::unconfirmed`). When the sheet takes force each of them is written in `time_sheet_unpaid_people`: the version keeps his days as HR confirmed them, pay never counts them in their own month, and every day that would have changed it opens a difference `PAID_BEFORE` against what the run paid: the full day, or the leave it counted (`AbsenceCalendar::leave_in_force` at the lock). A leave the run did not know is such a difference too. Such a sheet can be opened again although the run was sent, as long as none of these differences is settled.
+- **The named reviewer of a group** (S2b, 0168) is asked of payroll too (`PayrollLocks::reviewed_by`). `Reach::on(sheet)` is the only place that gives him everybody on that sheet; every read and write of a sheet or a difference goes through it. He decides the days of the sheet; correcting a punch needs its own permission as before (q1104-2). Another sheet, the one of the legal entity included, stays closed to him, and nobody decides his own days.
+- The sheet of a group can be confirmed from the day after its last day; the closing day of the company is not for it. A corrected day goes into the next open sheet of the group that pays him.

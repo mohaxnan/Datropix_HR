@@ -185,6 +185,11 @@ function EmployeeForm({ employee }: { employee: Employee | null }) {
                 {t('draft.openList')}
               </Link>
             </InlineMessage>
+          ) : failure.details.some(({ field, code }) => field === 'month' && code === 'PAYROLL_BUSY') ? (
+            // Another nationality or birth date changes his insurance, and a run that pays him is being worked on.
+            <InlineMessage tone="warning" role="alert">
+              {t('payrollDetails.refused.busy')}
+            </InlineMessage>
           ) : (
             <SaveFailureMessage failure={failure} />
           )

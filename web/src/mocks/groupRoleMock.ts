@@ -15,7 +15,7 @@ type Role = Schemas['GroupRole'];
 /** Of one run: method, what follows the run in the address, the right. */
 const OF_RUN: ReadonlyArray<readonly [method: string, rest: RegExp, right: Right]> = [
   ['GET', /^$/, 'VIEW'],
-  ['GET', /^\/(columns|comparison|entries|payslips|exclusions|attendance|sending-stops|mudad-check|summary|payments|outside-payments|carried-salaries|reopened-payslips)$/, 'VIEW'],
+  ['GET', /^\/(columns|comparison|entries|payslips|exclusions|attendance|sending-stops|mudad-check|summary|payments|outside-payments|carried-salaries|reopened-payslips|activity|added-people|late-joiners|raises-without-past-pay)$/, 'VIEW'],
   ['GET', /^\/payslips\/[^/]+(\/pdf)?$/, 'VIEW'],
   ['POST', /^\/(payslips\/pdf|table\/xlsx)$/, 'VIEW'],
   ['POST', /^\/(calculate|review|attendance\/remind)$/, 'PREPARE'],
@@ -25,6 +25,7 @@ const OF_RUN: ReadonlyArray<readonly [method: string, rest: RegExp, right: Right
   ['GET', /^\/entries-excel\/template$/, 'EDIT_AMOUNTS'],
   ['GET', /^\/entries-excel\/refused$/, 'EDIT_AMOUNTS'],
   ['POST', /^\/entries-excel(\/check|\/refused)?$/, 'EDIT_AMOUNTS'],
+  ['POST', /^\/late-joiners\/.+$/, 'EDIT_AMOUNTS'],
   ['POST', /^\/lock$/, 'LOCK'],
   ['GET', /^\/summary\/pdf$/, 'EXPORT'],
   ['POST', /^\/wps-file$/, 'EXPORT'],
@@ -92,7 +93,19 @@ export function asGroupManager(db: PayrollDb, manager: GroupManagerMock, behind:
         path === '/runs' ? groupIdOfRun(db, item as unknown as Schemas['PayrollRun']) : String(path === '/pay-groups' ? item.id : item.pay_group_id);
       return HttpResponse.json({ ...body, items: body.items.filter((item) => seen(groupOf(item))) });
     }
+    if (request.method === 'GET' && (path === '/insurance/people' || path === '/insurance/people/export')) {
+      if (![...manager.roles.values()].some((role) => ROLE_RIGHTS[role].includes(path.endsWith('export') ? 'EXPORT' : 'VIEW'))) return refuse(request);
+      const answer = await getResponse(behind(), request);
+      if (!answer?.ok || path.endsWith('export')) return answer;
+      const body = (await answer.json()) as Schemas['InsurancePersonPage'];
+      const items = body.items.filter((item) => seen(item.pay_group_id));
+      return HttpResponse.json({ ...body, items, total: items.length });
+    }
     if (path === '/entry-names') return [...manager.roles.values()].some((role) => ROLE_RIGHTS[role].includes('EDIT_AMOUNTS')) ? undefined : refuse(request);
+    if (path === '/calculation-settings/preview') {
+      const { pay_group_id: group } = (await request.clone().json()) as Schemas['CalculationPreviewInput'];
+      return has('VIEW', group ?? null) ? undefined : refuse(request);
+    }
     const history = /^\/payslips\/([^/]+)\/payment-history$/.exec(path);
     if (history) {
       const runId = [...db.payslips].find(([, slips]) => slips.some(({ id }) => id === history[1]))?.[0];
@@ -133,7 +146,7 @@ export function asGroupManager(db: PayrollDb, manager: GroupManagerMock, behind:
       const answer = await getResponse(behind(), request);
       if (!answer?.ok) return answer;
       const body = (await answer.json()) as Schemas['PayGroupPeople'];
-      return HttpResponse.json({ ...body, may_change_approval: false, roles: body.roles.map((role) => ({ ...role, may_assign: false })) });
+      return HttpResponse.json({ ...body, may_change_approval: false, may_change_attendance_reviewer: false, roles: body.roles.map((role) => ({ ...role, may_assign: false })) });
     }
     return undefined;
   }

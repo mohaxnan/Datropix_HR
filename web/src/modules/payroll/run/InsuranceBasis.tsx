@@ -4,6 +4,7 @@ import { PERMISSION } from '@/lib/permissions';
 import { PEOPLE_PATHS } from '@/modules/people/paths';
 import { useRecordRights } from '../groupRights';
 import type { Payslip } from '../payrollTypes';
+import { Sar } from '../payrollUi';
 import { usePayrollTranslation } from '../usePayrollTranslation';
 
 /** The sentences about his shares, as the calculation left them (T-0291): why one is missing or smaller, and what they rest on. */
@@ -15,6 +16,16 @@ export function insuranceWords({ facts: { gosi_basis: basis, gosi_reduction: red
   // Of somebody who is not Saudi only the registration can be missing.
   if (basis) words.push(basis === 'ASSUMED' && regime === 'NON_SAUDI' ? 'ASSUMED_OTHER' : basis);
   return words;
+}
+
+/** For a full month and before the limits: an explanation of the insured wage, not a part of a sum. Nothing when no commission counted. */
+export function WageCommission({ halalas }: { halalas: number | null | undefined }) {
+  const { t } = usePayrollTranslation();
+  return halalas ? (
+    <p className="text-sm text-muted-foreground">
+      {t('person.insurance.commission')} <Sar halalas={halalas} unit />
+    </p>
+  ) : null;
 }
 
 /** Nothing for a payslip calculated before it was kept. The facts themselves are in his file, for who may read it. */

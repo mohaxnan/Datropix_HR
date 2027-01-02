@@ -30,7 +30,10 @@ use sqlx::Row;
 use sqlx::postgres::PgRow;
 use uuid::Uuid;
 
+use crate::earlier_months;
+use crate::formula_rules::SettlementFormulaKind;
 use crate::rules::{EosLine, EosLineKind};
+use crate::settlement_differences;
 use crate::settlement_makers;
 use crate::settlement_remarks::{self, PartFiles};
 use crate::settlements::{self, Settlement, lock_draft, recalculate_in};
@@ -543,17 +546,14 @@ pub async fn offered(
     Ok(found)
 }
 
+/// By his legal entity of the last working day, as the list of exit cases.
 async fn pay_group_of(tx: &mut TenantTx, settlement: &Settlement) -> Result<Uuid, AppError> {
     let facts = people::directory::employee_facts(tx, settlement.employee_id)
         .await?
         .ok_or_else(AppError::internal)?;
-    for_settlement::pay_group_on(
-        tx,
-        settlement.employee_id,
-        facts.legal_entity_id,
-        settlement.last_working_day.as_naive(),
-    )
-    .await
+    let day = settlement.last_working_day.as_naive();
+    let entity = people::entities::entity_on(tx, &facts, day).await?;
+    for_settlement::pay_group_on(tx, settlement.employee_id, entity, day).await
 }
 
 // --- who may -------------------------------------------------------------------------------------
@@ -590,7 +590,10 @@ pub(crate) async fn draft_for(
     Ok(draft)
 }
 
-async fn recalculated(tx: &mut TenantTx, draft: &Settlement) -> Result<Settlement, AppError> {
+pub(crate) async fn recalculated(
+    tx: &mut TenantTx,
+    draft: &Settlement,
+) -> Result<Settlement, AppError> {
     let last_day = draft.last_working_day.as_naive();
     recalculate_in(tx, draft, draft.termination_type, last_day).await
 }
@@ -675,7 +678,7 @@ pub(crate) async fn record(
     Ok(())
 }
 
-fn entry_in(settlement: &Settlement, entry_id: Uuid) -> Option<&SettlementEntry> {
+pub(crate) fn entry_in(settlement: &Settlement, entry_id: Uuid) -> Option<&SettlementEntry> {
     settlement.entries.iter().find(|entry| entry.id == entry_id)
 }
 
@@ -810,7 +813,7 @@ pub async fn change_entry(
 }
 
 /// Needs `eos.settlement.manage`. 404 unknown settlement or entry; 409 NOT_DRAFT, STALE_VERSION; 400 `settlement_id`
-/// OWN_SETTLEMENT. Recalculates. Its files go with it. Audited without the note.
+/// OWN_SETTLEMENT. Recalculates. Its files go with it, and a month it paid is owed again. Audited without the note.
 pub async fn delete_entry(
     module: &Eos,
     caller: &Caller<'_>,
@@ -833,6 +836,7 @@ pub async fn delete_entry(
         .execute(&mut *tx)
         .await
         .map_err(query_failed("delete settlement entry"))?;
+    earlier_months::released(&mut tx, caller, meta, (id, Some(entry_id))).await?;
     let after = recalculated(&mut tx, &before).await?;
     record(
         &mut tx,
@@ -1047,7 +1051,8 @@ pub(crate) fn refuse_outdated(settlement: &Settlement) -> Result<(), AppError> {
     })
 }
 
-/// What the request of the approver says beside the net; each only when it is not 0.
+/// What the request of the approver says beside the net; each only when it is not 0. And what a formula of his pay group gave while the
+/// amount was raised to the rules, and how many could not be worked out (T-0290 S-B).
 pub(crate) fn facts_of(s: &Settlement) -> serde_json::Map<String, serde_json::Value> {
     let mut facts = serde_json::Map::new();
     let mut edited = |edit: Option<&SettlementEdit>, calculated: Money, names: [&str; 3]| {
@@ -1070,6 +1075,30 @@ pub(crate) fn facts_of(s: &Settlement) -> serde_json::Map<String, serde_json::Va
         s.leave_calculated,
         ["leave_below_calculated", "leave_calculated", "leave_edited"],
     );
+    let typed = s.contract_compensation.is_some();
+    let counted = s.formulas.iter().filter(|used| used.counts(typed));
+    let stopped = counted.clone().filter(|used| used.problem.is_some());
+    let stopped = stopped.count();
+    if stopped > 0 {
+        facts.insert("formulas_not_worked_out".to_owned(), json!(stopped));
+    }
+    for used in counted.filter(|used| used.raised) {
+        let names = match used.formula {
+            SettlementFormulaKind::Award | SettlementFormulaKind::ResignationAward => {
+                ["award_by_formula", "award_raised_to_rules"]
+            }
+            SettlementFormulaKind::LeaveBalance => ["leave_by_formula", "leave_raised_to_rules"],
+            SettlementFormulaKind::Art77 => {
+                ["compensation_by_formula", "compensation_raised_to_rules"]
+            }
+        };
+        // 0 too: a formula that gives nothing is the one to hear of.
+        facts.insert(names[0].to_owned(), json!(used.amount));
+        facts.insert(names[1].to_owned(), json!(used.by_rules));
+    }
+    for (name, value) in settlement_differences::facts_of(s) {
+        facts.insert(name.to_owned(), json!(value));
+    }
     for (name, sum) in [
         ("settlement_additions", s.additions_total),
         ("settlement_deductions", s.deductions_total),

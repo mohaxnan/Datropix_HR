@@ -1,3 +1,4 @@
+> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2027-01-02 (T-0291 S-B, PR #1091: the insurance list reads through `gosi::in_month` and `GosiTerms::contribution`, as the calculation does; traps: `PageInfo` fields are private, use `next_cursor()`; two sealed identity numbers in a test need two `_bidx` values)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2027-01-02 (T-0279 S3 server, PR #1030: guarantors and description only added to, settlements with files; traps: what he agreed to is read from the installments of schedule version 1, never worked out again from principal and count; a new column on `loans` also goes into the fingerprint of `eos/tests/loan_types`)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-29 (T-0279 S1 built, PR #951: loan months skip / undo / amount; traps: a company skip moves ONE installment (`loans::payroll::move_to_the_end`), runs are locked before loans through `PayrollMonths::hold_runs`, a trial run holds no installment; `tests/isolation` is its own cargo workspace and its static scan wants SQL as literal, concat! or CONST)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-28 (T-0250 group correctness, q852-1/-4/-5/-6)
@@ -38,6 +39,11 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2027-01-02 T-0280 S7 kinds of a pay change (#1108, migration 0171) and telling people of one (#1119). A raise can leave its closed months unpaid on purpose
+  (`contract_pay_changes.agreed_from`): it is stored from the first open day, so no closed month ever reads it. Traps: whether a month is paid after all is read from what the run
+  really pays (calculated after the change, or a standing correction), never from the change alone; differences are taken back last first; a skipped run pays nobody, so the
+  list for the approver moves to the next run; a notification gives no right, the paper opens with the reader's own.
+- **T-0286 (2027-01-02):** slice A = #1085, q1085-3 = #1094, slice B on `task/T-0286-day-basis-choices-server` (0164); what is next stands in the daily report `2027-01-02_claude-backend_T-0286-day-basis-b.md`.
 - T-0291 S-A2 (0161): insurance facts hold from a month. `employees_for_period` resolves them for its `from`, so every pay path is
   right without knowing it: never read `gosi_registered` or `gosi_case` of `employees` directly for a past month. The branch split is
   only shown, never calculated with. `sheet_dates()` of the api is `payroll::time_locks::RecordFollows`, so an employee update can answer
@@ -2288,6 +2294,8 @@
   closed month is a correction of that payslip (T-0203), so who made it, one run at a time, skipped and deleted runs and the final settlement came for free. (2) Every key of a tenant table needs an `FkProbe`
   in `tests/isolation/src/registry.rs`, also one added to an old table. (3) A `check` over what was shown must leave out ids and codes that are made at writing: a preview that rolls back makes others. (4) Money
   that moves to another line is a change for everything that compares lines by code (`changed_codes`): ask each reader. (5) Four slices on top of each other without a compiler cost three CI rounds for three one-line errors.
+- 2027-01-02 T-0286 slice A, the price of a day (branch `task/T-0286-day-basis-server`, no migration). Lessons: (1) before changing a calculation, save a grid of amounts with the old code and commit it alone, then compare. (2) One
+  divisor cannot serve both directions: what is taken off needs at least 30, what is paid at most 30 (`calc::DayPrice`). (3) Clippy of `-p payroll --all-targets` needs `-p files --all-features` beside it, or `Storage::in_memory` is missing.
 - 2027-01-02 T-0280 S3q pay items page (branch `task/T-0280-s3q-pay-items-server`, #1088, migration 0162). Lessons: (1) a new advisory lock has a place in the order of all locks, also of those a foreign key takes: a payslip waits for its
   person. Open runs first, housing last. (2) No helper function in SQL that `app_user` may execute (catalog guard): one trigger function, and the service runs the same SQL. (3) A mark the release before does not know is cleared wherever the
   state it belongs to changes. (4) `let q = match { .. => query.bind(tx.tenant()..) }` does not compile: bind a copied value.
@@ -2298,3 +2306,35 @@
 - 2027-01-02 T-0288 S1 cut-off day of a pay group (branch `task/T-0288-s1-cutoff-server`, migration 0154). Lessons: (1) "every day counted once" comes from how the days are worked out (the day after the last covered one),
   not from a check. (2) A ceiling on what attendance takes is set in every place that builds a month of calculation (`within_the_salary`: run, preview, leave lines). (3) "Nothing changes without it" = one stored payslip of everything
   (`whole_payslip_db.rs`), written by the code before. NEXT: S2 (own sheet of the group, 0163), S2b, S2c, S3.
+- 2027-01-02 T-0290 S-B formulas of a settlement (branches `task/T-0290-settlement-formulas-server`, migration 0166, and `…-formulas-pay`). Lessons: (1) a check of samples on saving proves nothing for the next
+  person: the floor belongs in the calculation, and the test needs a formula that passes the samples and fails him. (2) "Calculated" is no longer "legal" once a formula can give more: every text that said so had to change.
+- 2027-01-02 T-0288 S2 to S2d (#1096, #1103 to #1106). Lessons: (1) five stacked PRs were written before one compile; the first test run then showed 20 of 24 red. Take one short turn after each PR. (2) A module that reads through another one's port (`PayrollLocks`) needs the port set in its own constructor: `NoPayrollLocks` is silent. (3) Test people who punch on Friday and Saturday have overtime that must be decided; refuse it in the helper.
+- 2027-01-02 T-0293 late unpaid leave (branch `task/T-0293-late-unpaid-leave`). Lessons: (1) "nothing stored" meant "the leave module took it" in three places: the verdict, the price and the side it is against. Change all three together. (2) Every caller of `fact_changed` must pass `PayrollLocks`; the api built modules without them for punches. (3) Take the build lock only when the queue says so.
+- 2027-01-02 names in files (#1148). Lessons: (1) the screen and the server each keep the names of lines; a new word on the screen needs `SYSTEM_LABELS`, the constants for allowances and the notes of `run_table.rs`. (2) The name of a built-in request type is written once per company and never again.
+- 2027-01-02 T-0280 S7 (d) and the facts of a raise (#1086, #1093). Lessons: (1) a test set-up has to pass the legal stops of sending too (half the wage): fifteen days off by hand are refused. (2) After a locked run no trial can be
+  opened in that legal entity. (3) Payslip facts also go to the employee: what only HR may see is filled when it is read (`skip_deserializing`), never stored. NEXT: run permission_matrix, isolation and the contract comparison on #1093.
+- 2027-01-02 T-0291 S-B and S-E insurance list and commission in the contribution wage (#1091, #1116, migration 0169). Lessons: (1) `created_at > calculated_at` proves nothing: both are the start of their transaction. Mark the runs when
+  the version is stored, under a lock that the reader holds until its commit (`gosi::hold_rates`). (2) The side that stores never waits for that lock (409 PAYROLL_BUSY), so there is no deadlock with a run that is held. (3) A lock taken after a
+  SAVEPOINT is gone when that savepoint is rolled back: take it before. NEXT: CI.
+- 2027-01-02 T-0290 S-H2, places and two orders of the exit cases list (#1125, no migration). Lessons: (1) an order by something another
+  module knows: the API asks for the ids, then that module, and hands the numbers in; the crate keeps its layer. (2) A cursor of an order
+  by name is the person's place, looked up again on the next page. (3) `CivilDate::as_naive` takes `&self`: `option.map(CivilDate::as_naive)`
+  does not compile, a closure does. NEXT: its first CI run.
+- 2027-01-02 T-0295 the legal entity of the last working day (written, not compiled). Lessons: (1) `employees` knows only today's legal
+  entity: what was true of a past day is `people::entities::{entity_on, entities_on}`. (2) "The group of a day" is not "the group of the
+  month as a run reads it": `pay_groups::of_people_on` for a day, `groups_of_people` for runs. (3) Some columns of `employees` take no
+  INSERT from the app, only UPDATE: a test set-up writes them in two steps.
+- 2027-01-02 T-0286 B, T-0287, months slice of T-0280. Lessons: (1) a setting that reaches only open runs must also reach a sent run when it comes back (`calculation_settings::reach_returned_run`). (2) The lock for a change of settings comes
+  before the row of the run. (3) The Rust build lock has a written order: `~/dev/take-build-lock.sh <id>`; a script that waits for quiet minutes is passed by everybody. (4) A trigger condition that compares two
+  rows (`(a, b) IS DISTINCT FROM (c, d)`) fails the restore drill: write it as comparisons with OR. (5) A month stays locked once a later one was ever sent, also when that one came back. NEXT: the CI run of `task/T-0287-joined-batch-server`.
+- 2027-01-02 T-0270 S1 business trips, server (branch `task/T-0270-s1-trip-request-server`, migration 0173). Lessons: (1) a decide guard is also asked when a request is opened, so it must only read: what is frozen at an
+  approval is written in the decision job. (2) Anything that changes attendance days marks the calculated runs (`time_locks::mark_recalculation`), also when it pays nothing. (3) Before taking the build lock ask who is next: the lock
+  has no name on it. (4) A probe that selects its row from another tenant table inserts nothing without a tenant: offer a row with LEFT JOIN and ask for the code (42501), not for any error. (5) Kinds of one approvals module share the
+  decision job; the task record is read by kind. (6) A trial run needs a month of its own and must be deleted before the first lock. (7) Who asks as the only HR admin has his request with the owner: make the second one first.
+  NEXT: CI of #1128, the rule per allowance (`trip_amount::part`, one line each), 2b tickets (design accepted, no code yet), T-0177.
+- 2027-01-02 T-0290 attendance differences in the settlement (#1142, migration 0174) and the second server batch. Lessons: (1) a price of several changed days has a cut-off: never price a decided and an undecided difference together,
+  price the decided ones first. (2) A rule for one day ("not taken back") must be asked again for its share of the month: two days can cost something only together. (3) An answer that is stored about a day must be checked against the day
+  of today when it is written. (4) Join first, then one `cargo clippy --keep-going`: it lists every error of all branches in one round. (5) Without `--locked --workspace` from `backend` nothing is said about `tests/isolation`: it is a workspace of its own.
+  NEXT: the CI run of `task/T-0290-second-server-batch`, then q1142-8 and q1128-3.
+- utoipa leaves a field with `#[serde(skip_deserializing)]` out of the schema although the answer sends it. Use `serde(default, deserialize_with = …)` and `schema(required = true)`. Clippy does not see it; the contract job does.
+- The check of sending and locking a run calculates it again and compares (`inputs.rs`). So whatever a new calculation would leave out is refused by itself, if `for_run` leaves it out also for a sent run; only add the plain reason. Look there before writing a check of your own (q1150-1). A flag that says "a settlement has it" tells an employee that he leaves: never show it to himself.

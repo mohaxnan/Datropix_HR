@@ -5,9 +5,10 @@
 //! a reopening. ADD also holds the pay run of the month it goes to, so the run cannot be sent while
 //! the difference enters its sheet. The database refuses a sheet of another legal entity.
 
+use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
 
-use access::{Caller, Grants};
+use access::{AccessDenied, Caller, Grants};
 use audit::{Action, RequestMeta};
 use chrono::{DateTime, Months, NaiveDate, Utc};
 use db::TenantTx;
@@ -22,12 +23,15 @@ use super::switches::{self, SheetSwitches};
 use super::value::Effect;
 use super::write::{own_record, record};
 use super::{
-    DifferenceHolder, Person, Scope, SheetDayValue, SheetDifference, SheetDifferenceAction,
-    SheetDifferenceCause, SheetDifferenceCounts, SheetDifferenceInput, SheetDifferenceMoveInput,
-    SheetDifferencePage, SheetDifferenceStatus, covers, ensure_sheet, is_owner, last_day, month_of,
-    month_text, names_of, parse_month, people_from, read_grants, reconcile, refusal,
+    DifferenceHolder, GroupSheet, Person, Reach, Scope, SheetDayValue, SheetDifference,
+    SheetDifferenceAction, SheetDifferenceCause, SheetDifferenceCounts, SheetDifferenceInput,
+    SheetDifferenceMoveInput, SheetDifferencePage, SheetDifferenceStatus, SheetKey, SheetOf,
+    SheetPlaces, beyond_self, covers, days_in, ensure_sheet, is_owner, last_day, month_of,
+    month_text, names_of, parse_month, people_from, reconcile, refusal, stored_sheet,
 };
-use crate::{AbsenceCalendar, Attendance, LeaveMask, SHEET_MANAGE, invalid, query_failed};
+use crate::{
+    ATTENDANCE_READ, Attendance, LeaveMask, SHEET_MANAGE, SheetPorts, invalid, query_failed,
+};
 
 pub const DIFFERENCE_DECIDE: Action = Action::new("time.sheet_difference.decide");
 /// T-0231 slice 2: an ADDED difference went to another salary, or was settled outside payroll.
@@ -58,6 +62,7 @@ struct Stored {
     at: Option<DateTime<Utc>>,
     created: DateTime<Utc>,
     entity: Uuid,
+    group: Option<Uuid>,
     sheet: Uuid,
     month: NaiveDate,
     /// The policy of the confirmed sheet, with what his pay group stated then.
@@ -72,6 +77,14 @@ struct Stored {
 }
 
 impl Stored {
+    /// The confirmed sheet of its day.
+    fn of(&self) -> SheetOf {
+        SheetOf {
+            entity: self.entity,
+            group: self.group,
+        }
+    }
+
     fn paid(&self) -> Effect {
         self.before
             .as_ref()
@@ -80,18 +93,23 @@ impl Stored {
 
     /// He gets less than before. A leave costs what its type pays less, which the leave module knows: at the
     /// confirmation for the day as it was, now for the day as it is.
-    async fn against(
-        &self,
-        calendar: &dyn AbsenceCalendar,
-        tx: &mut TenantTx,
-    ) -> Result<bool, AppError> {
+    async fn against(&self, ports: SheetPorts<'_>, tx: &mut TenantTx) -> Result<bool, AppError> {
+        let calendar = ports.0;
         let (paid, now) = (self.paid(), self.after.effect(&self.policy));
-        // Without a day before, the leave on it was already deducted by the leave itself.
-        let was = self.before.as_ref().map_or(&now.leave, |_| &paid.leave);
+        // Without a day before, the leave on it was deducted by the leave itself when the run knew it (T-0293); not so where his run was
+        // sent without the sheet and did not know the leave (T-0288 S2d).
+        let was = if self.before.is_none()
+            && now.leave.is_some()
+            && self.cause != SheetDifferenceCause::PaidBefore
+        {
+            self.leave_taken(ports, tx, &now).await?
+        } else {
+            paid.leave.clone()
+        };
         let mut lost = (0, 0);
-        if *was != now.leave {
+        if was != now.leave {
             let (employee, date) = (self.employee, self.date);
-            if let Some(code) = was {
+            if let Some(code) = &was {
                 let at = Some(self.confirmed_at);
                 lost.0 = calendar.lost_share(tx, employee, date, code, at).await?;
             }
@@ -101,13 +119,41 @@ impl Stored {
         }
         Ok(now.against(&paid, lost))
     }
+
+    /// The leave that was taken for the day without this difference, by the run of his month or a correction of its payslip: today's while
+    /// that run was never locked, none when it was opened again since ([`super::LeaveTaken`]).
+    async fn leave_taken(
+        &self,
+        (calendar, locks): SheetPorts<'_>,
+        tx: &mut TenantTx,
+        now: &Effect,
+    ) -> Result<Option<String>, AppError> {
+        let him = [self.employee];
+        let taken = locks
+            .leave_taken(tx, self.of(), self.month, &him, false)
+            .await?;
+        let Some(taken) = taken.get(&self.employee) else {
+            return Ok(now.leave.clone());
+        };
+        let at = taken
+            .before(self.created, now.leave.as_deref())
+            .filter(|_| !taken.reopened);
+        let Some(at) = at else {
+            return Ok(None);
+        };
+        let taken = calendar
+            .leave_in_force(tx, &him, (self.date, self.date), at)
+            .await?;
+        let day = self.after.leave_alone(self.date, &taken);
+        Ok(day.and_then(|day| day.leave_type_code))
+    }
 }
 
 /// What [`to_stored`] reads.
 macro_rules! select_differences {
     () => {
         "SELECT d.id, d.employee_id, d.work_date, d.cause, d.status, d.day_before, d.day_after, d.reason, \
-         d.decided_by_membership_id, d.decided_at, d.created_at, s.legal_entity_id, s.id AS sheet_id, s.month, \
+         d.decided_by_membership_id, d.decided_at, d.created_at, s.legal_entity_id, s.pay_group_id, s.id AS sheet_id, s.month, \
          v.policy, v.switches->(d.employee_id::text) AS switches, v.confirmed_at, t.month AS added_to, \
          s.current_version_id IS NOT DISTINCT FROM d.version_id AS in_force, \
          s.review_pending AND s.current_version_id IS NOT DISTINCT FROM d.version_id AS in_review \
@@ -145,6 +191,7 @@ fn to_stored(row: &sqlx::postgres::PgRow) -> Result<Stored, AppError> {
         at: row.try_get("decided_at").map_err(read())?,
         created: row.try_get("created_at").map_err(read())?,
         entity: row.try_get("legal_entity_id").map_err(read())?,
+        group: row.try_get("pay_group_id").map_err(read())?,
         sheet: row.try_get("sheet_id").map_err(read())?,
         month: row.try_get("month").map_err(read())?,
         policy: own.unwrap_or_default().over(policy),
@@ -166,8 +213,8 @@ pub(super) async fn counts(
 ) -> Result<SheetDifferenceCounts, AppError> {
     let rows: Vec<(Uuid, i64, i64, i64)> = sqlx::query_as(
         "SELECT d.employee_id, COUNT(*) FILTER (WHERE d.status = 'PENDING' AND s.month < $3), \
-         COUNT(*) FILTER (WHERE d.status = 'PENDING' AND s.month = $3), \
-         COUNT(*) FILTER (WHERE d.status = 'ADDED' AND t.month = $3) FROM time_sheet_differences d \
+         COUNT(*) FILTER (WHERE d.status = 'PENDING' AND s.month = $3 AND s.pay_group_id IS NOT DISTINCT FROM $4), \
+         COUNT(*) FILTER (WHERE d.status = 'ADDED' AND t.month = $3 AND t.pay_group_id IS NOT DISTINCT FROM $4) FROM time_sheet_differences d \
          JOIN time_sheet_versions v ON v.tenant_id = d.tenant_id AND v.id = d.version_id \
          JOIN time_sheets s ON s.tenant_id = v.tenant_id AND s.id = v.sheet_id \
          LEFT JOIN time_sheets t ON t.tenant_id = d.tenant_id AND t.id = d.settled_sheet_id \
@@ -176,7 +223,8 @@ pub(super) async fn counts(
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(scope.entity)
-    .bind(scope.from)
+    .bind(scope.month)
+    .bind(scope.group)
     .fetch_all(&mut **tx)
     .await
     .map_err(query_failed("count attendance differences"))?;
@@ -188,7 +236,10 @@ pub(super) async fn counts(
             .get(&employee)
             .is_some_and(|person| covers(grants, caller, person))
         {
-            counts.earlier += earlier;
+            // What earlier months left is settled from the sheet he stands on now.
+            if scope.places.takes(employee) {
+                counts.earlier += earlier;
+            }
             counts.since_confirmed += since;
             counts.added += added;
         }
@@ -237,7 +288,7 @@ pub async fn differences(
         .database
         .begin_tenant(&caller.principal.tenant)
         .await?;
-    let grants = read_grants(&mut tx, caller).await?;
+    let reach = reading(module, &mut tx, caller).await?;
     let entity = filter.legal_entity_id;
     let known = tenancy::legal_entities::names(&mut tx).await?;
     if !known.iter().any(|(id, _, _)| *id == entity) {
@@ -262,7 +313,7 @@ pub async fn differences(
     rows.retain(|row| {
         people
             .get(&row.employee)
-            .is_some_and(|person| covers(&grants, caller, person))
+            .is_some_and(|person| covers(&reach.on(row.of()), caller, person))
     });
     let total = super::read::count(rows.len());
     if let Some(after) = after {
@@ -292,19 +343,36 @@ pub async fn difference(
         .database
         .begin_tenant(&caller.principal.tenant)
         .await?;
-    let grants = read_grants(&mut tx, caller).await?;
-    let (row, person) = in_reach(&mut tx, caller, &grants, id).await?;
+    let reach = reading(module, &mut tx, caller).await?;
+    let (row, person) = in_reach(&mut tx, caller, &reach, id).await?;
     let people = HashMap::from([(row.employee, person)]);
     let item = wires(module, &mut tx, caller, &[row], &people).await?.pop();
     tx.commit().await?;
     item.ok_or_else(AppError::internal)
 }
 
-/// The difference and its person, when `grants` cover him; otherwise 404, as for an unknown id.
+/// Reading beyond oneself, or as the reviewer of a sheet; 403 for anybody else.
+async fn reading(
+    module: &Attendance,
+    tx: &mut TenantTx,
+    caller: &Caller<'_>,
+) -> Result<Reach, AppError> {
+    let found = Reach::of(module, tx, caller, ATTENDANCE_READ).await?;
+    let reach = Reach {
+        grants: beyond_self(&found.grants),
+        reviews: found.reviews,
+    };
+    if reach.grants.is_empty() && reach.reviews.is_empty() {
+        return Err(AccessDenied.into());
+    }
+    Ok(reach)
+}
+
+/// The difference and its person, when `reach` covers him on the sheet of the day; otherwise 404, as for an unknown id.
 async fn in_reach(
     tx: &mut TenantTx,
     caller: &Caller<'_>,
-    grants: &Grants,
+    reach: &Reach,
     id: Uuid,
 ) -> Result<(Stored, Person), AppError> {
     let row = load(tx, id).await?.ok_or_else(AppError::not_found)?;
@@ -312,7 +380,7 @@ async fn in_reach(
         .await?
         .remove(&row.employee)
         .ok_or_else(AppError::internal)?;
-    if covers(grants, caller, &person) {
+    if covers(&reach.on(row.of()), caller, &person) {
         Ok((row, person))
     } else {
         Err(AppError::not_found())
@@ -338,11 +406,13 @@ pub(super) async fn of_sheet(
     let rows = sqlx::query(concat!(
         select_differences!(),
         "WHERE d.tenant_id = $1 AND s.legal_entity_id = $2 AND d.status <> 'VOID' \
-           AND (s.month = $3 OR t.month = $3) ORDER BY d.work_date, d.id"
+           AND ((s.month = $3 AND s.pay_group_id IS NOT DISTINCT FROM $4) \
+                OR (t.month = $3 AND t.pay_group_id IS NOT DISTINCT FROM $4)) ORDER BY d.work_date, d.id"
     ))
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(scope.entity)
-    .bind(scope.from)
+    .bind(scope.month)
+    .bind(scope.group)
     .fetch_all(&mut **tx)
     .await
     .map_err(query_failed("read the differences of a sheet"))?;
@@ -369,8 +439,7 @@ async fn wires(
     let users: Vec<Uuid> = rows.iter().filter_map(|row| row.by).collect();
     let names = names_of(tx, &users).await?;
     let mask = mask_of(module, tx, caller, rows).await?;
-    // The salary an ADD would use depends only on the month the difference is from.
-    let mut targets: HashMap<(Uuid, NaiveDate), Vec<NaiveDate>> = HashMap::new();
+    let mut targets = Targets::default();
     let mut items = Vec::with_capacity(rows.len());
     for row in rows {
         let Some(person) = people.get(&row.employee) else {
@@ -381,21 +450,16 @@ async fn wires(
             row.status,
             SheetDifferenceStatus::Pending | SheetDifferenceStatus::Added
         ) {
-            let key = (row.entity, row.month);
-            open = match targets.get(&key) {
-                Some(months) => months.clone(),
-                None => {
-                    let found = open_months(module, tx, row.entity, row.month).await?;
-                    targets.insert(key, found.clone());
-                    found
-                }
-            };
             // An ADDED one may go to another of them (T-0231 slice 2).
-            open.retain(|month| {
-                on_sheet(person, row.entity, *month) && Some(*month) != row.added_to
-            });
+            open = targets
+                .open_months(module, tx, row, person)
+                .await?
+                .into_iter()
+                .filter(|(month, sheet)| sheet.is_some() && Some(*month) != row.added_to)
+                .map(|(month, _)| month)
+                .collect();
         }
-        let against = row.against(module.calendar.as_ref(), tx).await?;
+        let against = row.against(module.ports(), tx).await?;
         items.push(wire(row, person, &names, &open, against, &mask));
     }
     Ok(items)
@@ -433,6 +497,7 @@ fn wire(
     SheetDifference {
         id: row.id,
         legal_entity_id: row.entity,
+        pay_group_id: row.group,
         month: month_text(row.month),
         work_date: CivilDate::from_naive(row.date),
         employee: person.name.clone(),
@@ -460,46 +525,94 @@ fn wire(
     }
 }
 
-/// The later months of the legal entity, at most the current one, whose sheet is open and whose pay run
-/// was not sent: the earliest first.
-async fn open_months(
-    module: &Attendance,
-    tx: &mut TenantTx,
-    entity: Uuid,
-    month: NaiveDate,
-) -> Result<Vec<NaiveDate>, AppError> {
-    let confirmed: Vec<NaiveDate> = sqlx::query_scalar(
-        "SELECT month FROM time_sheets WHERE tenant_id = $1 AND legal_entity_id = $2 AND month > $3 \
-         AND current_version_id IS NOT NULL",
-    )
-    .bind(tx.tenant().tenant_id.as_uuid())
-    .bind(entity)
-    .bind(month)
-    .fetch_all(&mut **tx)
-    .await
-    .map_err(query_failed("find later confirmed sheets"))?;
-    let today = module.today();
-    let mut open = Vec::new();
-    let mut next = month.checked_add_months(Months::new(1));
-    while let Some(candidate) = next.filter(|candidate| *candidate <= today) {
-        if !confirmed.contains(&candidate) {
-            let run = module
-                .payroll_locks
-                .run_state(tx, entity, candidate, false)
-                .await?;
-            if !run.closed() {
-                open.push(candidate);
-            }
-        }
-        next = candidate.checked_add_months(Months::new(1));
-    }
-    Ok(open)
+/// The later sheets that can still take a difference. What does not depend on the row is read once for a list.
+#[derive(Default)]
+struct Targets {
+    places: HashMap<NaiveDate, SheetPlaces>,
+    open: HashMap<SheetKey, bool>,
 }
 
-/// He is employed in `entity` on some day of `month`, so its sheet holds him.
-fn on_sheet(person: &Person, entity: Uuid, month: NaiveDate) -> bool {
-    (person.facts.active || person.facts.end_date.is_some())
-        && person.days_in(entity, month, last_day(month)).is_some()
+impl Targets {
+    /// The later months whose sheet is open and whose pay run was not sent, the earliest first, each with the sheet `person` stands on
+    /// in it, of the same legal entity as the difference (None: he stands on none). A month to come counts only when days of it
+    /// for his pay group have begun.
+    async fn open_months(
+        &mut self,
+        module: &Attendance,
+        tx: &mut TenantTx,
+        row: &Stored,
+        person: &Person,
+    ) -> Result<Vec<(NaiveDate, Option<SheetOf>)>, AppError> {
+        let today = module.today();
+        let soonest = today.checked_add_months(Months::new(1)).unwrap_or(today);
+        let mut open = Vec::new();
+        let mut next = row.month.checked_add_months(Months::new(1));
+        while let Some(month) = next.filter(|month| *month <= soonest) {
+            next = month.checked_add_months(Months::new(1));
+            let places = match self.places.entry(month) {
+                Entry::Occupied(known) => known.into_mut(),
+                Entry::Vacant(free) => {
+                    free.insert(module.payroll_locks.sheet_places(tx, month).await?)
+                }
+            };
+            let (sheet, begins) = sheet_in(places, person, row.entity, month);
+            if begins > today {
+                continue;
+            }
+            let key = SheetKey {
+                of: sheet.unwrap_or_else(|| row.entity.into()),
+                month,
+            };
+            let takes = match self.open.get(&key) {
+                Some(known) => *known,
+                None => {
+                    let takes = takes_differences(module, tx, key).await?;
+                    self.open.insert(key, takes);
+                    takes
+                }
+            };
+            if takes {
+                open.push((month, sheet));
+            }
+        }
+        Ok(open)
+    }
+}
+
+/// The sheet is open and its pay run was not sent.
+async fn takes_differences(
+    module: &Attendance,
+    tx: &mut TenantTx,
+    key: SheetKey,
+) -> Result<bool, AppError> {
+    let stored = stored_sheet(tx, key.of, key.month).await?;
+    if stored.is_some_and(|stored| stored.version.is_some()) {
+        return Ok(false);
+    }
+    let locks = &module.payroll_locks;
+    let run = locks.sheet_run_state(tx, key.of, key.month, false).await?;
+    Ok(!run.closed())
+}
+
+/// The sheet of `entity` he stands on in `month`, or of its pay group that pays him, and the first day that is judged on it.
+fn sheet_in(
+    places: &SheetPlaces,
+    person: &Person,
+    entity: Uuid,
+    month: NaiveDate,
+) -> (Option<SheetOf>, NaiveDate) {
+    let employee = person.facts.id;
+    let known = person.facts.active || person.facts.end_date.is_some();
+    let paid_by = |group: &&GroupSheet| group.people.contains_key(&employee);
+    if let Some(group) = places.groups.iter().find(paid_by) {
+        let here = known && group.entity == entity;
+        return (here.then(|| group.of()), group.from);
+    }
+    let range = (month, last_day(month));
+    let here = known
+        && !places.elsewhere.contains(&employee)
+        && days_in(&person.facts, &person.history, entity, range).is_some();
+    (here.then(|| entity.into()), month)
 }
 
 // --- settling -------------------------------------------------------------------------------------
@@ -517,6 +630,15 @@ fn in_review() -> AppError {
         "difference_id",
         "IN_REVIEW",
         "The attendance sheet of this day waits for its review. Settle the difference after the sheet is approved.",
+    )
+}
+
+/// T-0290: his final settlement was sent with it. Asked under the legal entity's lock, which the sending takes too.
+fn in_settlement() -> AppError {
+    conflict(
+        "difference_id",
+        "IN_SETTLEMENT",
+        "The final settlement of this employee was sent with this difference. Have the settlement returned to draft first.",
     )
 }
 
@@ -556,14 +678,14 @@ pub async fn decide_difference(
         .database
         .begin_tenant(&caller.principal.tenant)
         .await?;
-    let grants = caller.grants(&mut tx, SHEET_MANAGE).await?;
+    let reach = Reach::of(module, &mut tx, caller, SHEET_MANAGE).await?;
     let tenant = *tx.tenant().tenant_id.as_uuid();
     // Whoever may not settle it is refused before he holds up the legal entity (d415c-4).
-    let (found, _) = in_reach(&mut tx, caller, &grants, difference).await?;
+    let (found, _) = in_reach(&mut tx, caller, &reach, difference).await?;
     let entity = found.entity;
     reconcile::lock_entity(&mut tx, entity, true).await?;
     // Again, under the lock: it may have been settled or closed while this call waited.
-    let (mut row, person) = in_reach(&mut tx, caller, &grants, difference).await?;
+    let (mut row, person) = in_reach(&mut tx, caller, &reach, difference).await?;
     if person.own && !is_owner(&mut tx, caller).await? {
         return Err(own_record("difference_id"));
     }
@@ -584,6 +706,14 @@ pub async fn decide_difference(
     }
     if row.in_review {
         return Err(in_review());
+    }
+    let locks = module.payroll_locks.as_ref();
+    if !locks
+        .in_settlement(&mut tx, &[difference])
+        .await?
+        .is_empty()
+    {
+        return Err(in_settlement());
     }
     if !row.after.key_matches(&input.facts_key) {
         return Err(conflict(
@@ -613,16 +743,13 @@ pub async fn decide_difference(
         SheetDifferenceAction::SettleOutside => SheetDifferenceStatus::SettledOutside,
     };
     if input.action == SheetDifferenceAction::Add {
-        let minutes = accepted.unwrap_or(0);
-        row.after.overtime_accepted_minutes += minutes;
-        row.after.overtime_refused_minutes += row.after.overtime_waiting_minutes - minutes;
-        row.after.overtime_waiting_minutes = 0;
+        row.after.accept_overtime(accepted.unwrap_or(0));
     }
     // With the answer on the overtime in it.
-    let against = row.against(module.calendar.as_ref(), &mut tx).await?;
+    let against = row.against(module.ports(), &mut tx).await?;
     let mut target = None;
     if input.action == SheetDifferenceAction::Add {
-        let month = salary_month(
+        let SheetKey { of, month } = salary_month(
             module,
             &mut tx,
             &row,
@@ -632,7 +759,7 @@ pub async fn decide_difference(
         )
         .await?;
         row.added_to = Some(month);
-        target = Some(ensure_sheet(&mut tx, entity, month).await?);
+        target = Some(ensure_sheet(&mut tx, of, month).await?);
     }
     let by = caller.principal.membership_id;
     let after = serde_json::to_value(&row.after).map_err(|_| AppError::internal())?;
@@ -676,7 +803,7 @@ pub async fn decide_difference(
     Ok(wire(&row, &person, &names, &[], against, &mask))
 }
 
-/// The month whose salary takes the difference, its pay run held; or the reason why there is none.
+/// The sheet whose salary takes the difference, its pay run held; or the reason why there is none.
 /// `wanted` = the month HR chose, else the earliest open one.
 async fn salary_month(
     module: &Attendance,
@@ -685,7 +812,7 @@ async fn salary_month(
     person: &Person,
     against: bool,
     wanted: Option<NaiveDate>,
-) -> Result<NaiveDate, AppError> {
+) -> Result<SheetKey, AppError> {
     let recovery = tenancy::settings::sheet_policy(tx)
         .await?
         .difference_recovery;
@@ -710,15 +837,27 @@ async fn salary_month(
             "The salary of this month cannot take the difference any more.",
         )
     };
-    let open = open_months(module, tx, row.entity, row.month).await?;
-    let month = match wanted {
-        Some(wanted) => *open.iter().find(|m| **m == wanted).ok_or_else(not_open)?,
+    let open = Targets::default()
+        .open_months(module, tx, row, person)
+        .await?;
+    let (month, sheet) = match wanted {
+        Some(wanted) => *open
+            .iter()
+            .find(|(m, _)| *m == wanted)
+            .ok_or_else(not_open)?,
         None => *open.first().ok_or_else(no_open_sheet)?,
     };
+    let of = sheet.ok_or_else(|| {
+        conflict(
+            "action",
+            "NOT_ON_SHEET",
+            "This employee is not on the sheet of the next salary.",
+        )
+    });
     // Held from here on; it may have been sent since it was read.
     let run = module
         .payroll_locks
-        .run_state(tx, row.entity, month, true)
+        .sheet_run_state(tx, sheet.unwrap_or_else(|| row.entity.into()), month, true)
         .await
         .map_err(|mut error| {
             // PAYROLL_BUSY of the port names the month; here the caller chose an action.
@@ -730,14 +869,7 @@ async fn salary_month(
     if run.closed() {
         return Err(not_open());
     }
-    if !on_sheet(person, row.entity, month) {
-        return Err(conflict(
-            "action",
-            "NOT_ON_SHEET",
-            "This employee is not on the sheet of the next salary.",
-        ));
-    }
-    Ok(month)
+    Ok(SheetKey { of: of?, month })
 }
 
 // --- moving an added one (T-0231 slice 2) -----------------------------------------------------------
@@ -777,7 +909,7 @@ fn check_move(input: &SheetDifferenceMoveInput) -> Result<(Move<'_>, NaiveDate),
 /// Moves an ADDED difference to another salary, or marks it settled outside payroll (`time.sheet.manage` covering the
 /// person; nobody his own, the account owner may). The decision itself stays: who, when, the day, the accepted overtime.
 /// 404 for an unknown id and for one outside the caller's reach. 409 `difference_id` NOT_ADDED, ALREADY_PAID (a locked
-/// payslip settled it), IN_RUN (a payslip of a run that is not locked holds it: delete or calculate that run first);
+/// payslip settled it), IN_SETTLEMENT (his final settlement was sent with it), IN_RUN (a payslip of a run that is not locked holds it: delete or calculate that run first);
 /// 409 `expected_month` STALE_VERSION; 409 `salary_month` MONTH_NOT_OPEN, RECOVERY_OFF, NOT_ON_SHEET, PAYROLL_BUSY.
 /// One transaction under the lock of the legal entity, with every pay run of the legal entity from the earlier of both
 /// months on held. Audited without the reason; the employee is told when the run that takes it is locked, as before.
@@ -793,13 +925,13 @@ pub async fn move_difference(
         .database
         .begin_tenant(&caller.principal.tenant)
         .await?;
-    let grants = caller.grants(&mut tx, SHEET_MANAGE).await?;
+    let reach = Reach::of(module, &mut tx, caller, SHEET_MANAGE).await?;
     let tenant = *tx.tenant().tenant_id.as_uuid();
-    let (found, _) = in_reach(&mut tx, caller, &grants, difference).await?;
+    let (found, _) = in_reach(&mut tx, caller, &reach, difference).await?;
     let entity = found.entity;
     reconcile::lock_entity(&mut tx, entity, true).await?;
     // Again, under the lock: somebody may have moved it while this call waited.
-    let (row, person) = in_reach(&mut tx, caller, &grants, difference).await?;
+    let (row, person) = in_reach(&mut tx, caller, &reach, difference).await?;
     if person.own && !is_owner(&mut tx, caller).await? {
         return Err(own_record("difference_id"));
     }
@@ -848,11 +980,12 @@ pub async fn move_difference(
                 "A payroll run holds this difference. Delete or calculate that run first.",
             ));
         }
+        DifferenceHolder::InSettlement => return Err(in_settlement()),
     }
     let (status, target, to_month, reason) = match wanted {
         Move::To(month) => {
-            let against = row.against(module.calendar.as_ref(), &mut tx).await?;
-            let month = salary_month(module, &mut tx, &row, &person, against, Some(month))
+            let against = row.against(module.ports(), &mut tx).await?;
+            let found = salary_month(module, &mut tx, &row, &person, against, Some(month))
                 .await
                 .map_err(|mut error| {
                     // `action` is a field of the decision; here the person chose a month.
@@ -863,7 +996,8 @@ pub async fn move_difference(
                     }
                     error
                 })?;
-            let sheet = ensure_sheet(&mut tx, entity, month).await?;
+            let SheetKey { of, month } = found;
+            let sheet = ensure_sheet(&mut tx, of, month).await?;
             let reason = row.reason.clone();
             (
                 SheetDifferenceStatus::Added,

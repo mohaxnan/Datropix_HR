@@ -35,16 +35,17 @@ import { createEntryFileHandlers } from './entryFileHandlers';
 import { noteCount, runNotesHandlers } from './runNotesMock';
 import { type MonthMock, createPayrollMonthHandlers } from './payrollMonthHandlers';
 import type { OpenDifference } from '@/modules/payroll/waiting/waitingModel';
-import { type AttendanceMock, attendanceOf, attendanceRefusal, createAttendanceMock, markOutdated, paidTwice, runAttendanceHandlers, sheetMoved } from './runAttendanceMock';
+import { type AttendanceMock, acceptUnconfirmed, attendanceOf, attendanceRefusal, createAttendanceMock, markOutdated, paidTwice, runAttendanceHandlers, sheetMoved, unconfirmedFacts } from './runAttendanceMock';
 import { type MockEntryName, companyNameHandlers, legalWarnings } from './companyNameHandlers';
-import { type StoredCorrection, correctionLines, correctionsIn, createCorrectionHandlers } from './correctionHandlers';
+import { type StoredCorrection, correctionLines, correctionsByHand, correctionsIn, createCorrectionHandlers } from './correctionHandlers';
 import { type LawMock, createLawMock, lawHandlers, lockOverHalf, sendingStops } from './sendingStopsMock';
 import { type OutsideMock, createOutsideMock, outsidePaymentHandlers } from './outsidePaymentsMock';
 import { type MockPlace, paymentHandlers, paymentOfSlip, trackRun } from './paymentsMock';
+import { createLateJoinerHandlers, earlierMonthLines } from './lateJoinerHandlers';
 import { type ReopenMock, createReopenHandlers, createReopenMock } from './payrollReopenHandlers';
 import { createCalcSettingsHandlers, dayRulesOf } from './calcSettingsMock';
 import { writeDatesAtLock } from './payGroupPageMock';
-import { createPayGroupHandlers, defaultGroupOf, groupIdOfRun, payGroupsOf, refuseAfterUnrunMonth, runGroupFields, runPaysEmployee } from './payGroupsMock';
+import { createPayGroupHandlers, defaultGroupOf, groupIdOfRun, groupOfEmployee, payGroupsOf, refuseAfterUnrunMonth, runGroupFields, runPaysEmployee } from './payGroupsMock';
 import { createTrialHandlers } from './payrollTrialHandlers';
 import { type EntryHistoryMock, createEntryHistoryMock, entryHistoryHandlers, noteEntry, reasonProblem } from './payrollEntryHistoryMock';
 import { createPayrollExportHandlers, paidTo, peopleShares } from './payrollExportMock';
@@ -57,9 +58,12 @@ import { mask, storedDetails } from './payrollDetailsMock';
 import { type PayItemsMock, allowanceNamed, allowanceStopped, createPayItemsMock, hasAllowanceCode, hasOwnInstead, itemsNobodyHas, payItemHandlers, readyStopped } from './payItemHandlers';
 import { type TicketsMock, createTicketsMock, ticketPolicyHandlers } from './ticketPolicyHandlers';
 import { type HoursMock, createHoursMock, hourPolicyHandlers } from './hourPolicyHandlers';
+import { type InsurancePeopleMock, createInsurancePeopleMock, insurancePeopleHandlers } from './insurancePeopleMock';
 import { type TripsMock, createTripsMock, tripPeople, tripPolicyHandlers } from './tripPolicyHandlers';
+import { rowLoanTypes, withLoanTypes } from './loanColumns';
 import { listedName, matchKey, nameRefusal, printedName, takenBySystem } from './entryNames';
 import { asApiObject } from '@/modules/approvals/approvalsTypes';
+import type { SalaryChangeOfMonth } from '@/modules/payroll/run/changesInMonth';
 import { byHandSums } from '@/modules/payroll/overtimeHours';
 import { type ApprovalsDb, submitMockRequest } from './approvalsHandlers';
 import type { FilesDb } from './filesHandlers';
@@ -83,6 +87,12 @@ const GOSI_CAP = 4_500_000;
 export type HeldByRun = Partial<Record<'loan_installments' | 'loan_payouts' | 'penalties' | 'refunds' | 'corrections' | 'attendance_differences', number>>;
 
 export interface PayrollDb {
+  /** What became of the months of a raise whose past is not paid; put in by the test, else from the runs. */
+  unpaidMonths?: Schemas['RaiseWithoutPastMonth'][];
+  /** Who entered a change of the pay inside a month, for the one payslip; put in by the test. */
+  salaryRecords?: (employeeId: string, change: SalaryChangeOfMonth) => SalaryChangeOfMonth['recorded'];
+  /** Months whose runs were locked without somebody who had joined (T-0280 S7). */
+  lateJoiners?: Schemas['PayrollLateJoiner'][];
   /** Who was moved into the group of his run this month, and from which (T-0280 S5). */
   movedFrom?: Map<string, NonNullable<PayslipEmployee['moved_from_group']>>;
   /** Who is on annual leave in the month, in hundredths of a day (T-0280 S7). Shown apart only when the run's rules say so. */
@@ -104,6 +114,7 @@ export interface PayrollDb {
   tickets: TicketsMock;
   trips: TripsMock;
   hours: HoursMock;
+  insurance: InsurancePeopleMock;
   /** false: nobody has a punch in any month, so every payslip carries NO_ATTENDANCE_RECORDED (T-0182). */
   attendanceRecorded: boolean;
   /** Where the runs take attendance from, and what the sheet pays (T-0149). */
@@ -212,7 +223,7 @@ export function createPayrollDb({
   withRuns = true,
   files = null,
 }: { people?: PeopleDb; today?: string; withRuns?: boolean; files?: FilesDb | null } = {}): PayrollDb {
-  const db: PayrollDb = { files, people, components: [], runs: [], entries: [], entryKeys: new Map(), bulkKeys: new Map(), entryNames: [], payItems: createPayItemsMock(), tickets: createTicketsMock(), trips: createTripsMock(), hours: createHoursMock(), attendanceRecorded: true, fixes: [], attendance: createAttendanceMock(), payslips: new Map(), tracked: new Set(), places: new Map(), paymentKeys: new Map(), cashExempt: false, law: createLawMock(), carried: new Map(), unpaid: new Map(), today, seq: 0, history: createEntryHistoryMock(), reopen: createReopenMock(), outside: createOutsideMock(), annualLeave: new Map(people.employees.slice(2, 3).map(({ id }) => [id, 350])) };
+  const db: PayrollDb = { files, people, components: [], runs: [], entries: [], entryKeys: new Map(), bulkKeys: new Map(), entryNames: [], payItems: createPayItemsMock(), tickets: createTicketsMock(), trips: createTripsMock(), hours: createHoursMock(), insurance: createInsurancePeopleMock(), attendanceRecorded: true, fixes: [], attendance: createAttendanceMock(), payslips: new Map(), tracked: new Set(), places: new Map(), paymentKeys: new Map(), cashExempt: false, law: createLawMock(), carried: new Map(), unpaid: new Map(), today, seq: 0, history: createEntryHistoryMock(), reopen: createReopenMock(), outside: createOutsideMock(), annualLeave: new Map(people.employees.slice(2, 3).map(({ id }) => [id, 350])) };
   people.employees.forEach((employee, i) => {
     if (i % 2 === 0) {
       db.components.push({
@@ -378,7 +389,64 @@ function insuranceOf(db: PayrollDb, { id, nationality, birth_date }: PeopleDb['e
   return ofAge ? { gosi_basis, gosi_reduction: 'HAZARDS_ONLY' } : { gosi_basis: 'ASSUMED' };
 }
 
+/** The shares of a Saudi by branch: the annuities take what the rounding of the others leaves. */
+function branchesOf(wage: number, employee: number, employer: number): Schemas['PayslipInsuranceBranch'][] {
+  const [saned, hazards] = [round((wage * 75) / 10_000), round((wage * 200) / 10_000)];
+  return [
+    { branch: 'ANNUITIES', employee_share: employee - saned, employer_share: employer - saned - hazards },
+    { branch: 'SANED', employee_share: saned, employer_share: saned },
+    { branch: 'HAZARDS', employee_share: 0, employer_share: hazards },
+  ];
+}
+
+type WageStretch = Schemas['WageStretch'];
+/** The days before a salary change inside the month, on lines of their own (`salary_change_lines` in calc.rs). Basic salary, housing and the other allowances of the contract only. */
+function showChange(db: PayrollDb, lines: PayLine[], run: PayrollRun, stored: Parameters<typeof payOn>[1], now: ReturnType<typeof payOn>): WageStretch[] {
+  if (run.day_rules?.salary_change_in_month !== 'FROM_ITS_DAY') return [];
+  const length = Number(run.period_end.slice(8));
+  const pays = Array.from({ length }, (_, day) => payOn(db.people, stored, `${run.month}-${String(day + 1).padStart(2, '0')}`));
+  for (const [code, part] of [['BASIC', 'basic_salary'], ['HOUSING', 'housing_allowance'], ['OTHER', 'other_allowances']] as const) {
+    if (lines.some((line) => line.code === code && line.formula)) continue;
+    const moved = pays.map((pay) => pay[part] - now[part]).filter((one) => one !== 0);
+    const amount = Math.round(moved.reduce((sum, one) => sum + one, 0) / length);
+    if (amount !== 0) lines.push({ code: code === 'BASIC' ? 'SALARY_CHANGE_BASIC' : 'SALARY_CHANGE_ALLOWANCE', kind: 'EARNING', of_code: code, amount, quantity: moved.length, unit: 'DAYS', rate_bp: null });
+  }
+  // The days of each pay, in their order; nothing when it is the same all month.
+  const stretches: WageStretch[] = [];
+  for (const pay of pays) {
+    const monthly_wage = pay.basic_salary + pay.housing_allowance + pay.other_allowances;
+    const last = stretches.at(-1);
+    if (last && last.monthly_basic === pay.basic_salary && last.monthly_wage === monthly_wage) last.days++;
+    else stretches.push({ days: 1, monthly_basic: pay.basic_salary, monthly_wage, days_wage: monthly_wage });
+  }
+  return stretches.length > 1 ? stretches : [];
+}
+
+/** The changes themselves, oldest first; who entered them is in the one payslip only, and only where a salary change did. */
+function changesInMonth(db: PayrollDb, run: PayrollRun, stored: Parameters<typeof payOn>[1]): SalaryChangeOfMonth[] {
+  if (run.day_rules?.salary_change_in_month !== 'FROM_ITS_DAY') return [];
+  const day = (no: number) => `${run.month}-${String(no).padStart(2, '0')}`;
+  const sum = (pay: ReturnType<typeof payOn>) => pay.basic_salary + pay.housing_allowance + pay.other_allowances;
+  const changes: SalaryChangeOfMonth[] = [];
+  let since = 1;
+  for (let no = 2; no <= Number(run.period_end.slice(8)); no++) {
+    const [before, now] = [payOn(db.people, stored, day(no - 1)), payOn(db.people, stored, day(no))];
+    const items = ([['BASIC', 'basic_salary'], ['HOUSING', 'housing_allowance'], ['OTHER', 'other_allowances']] as const)
+      .filter(([, part]) => before[part] !== now[part])
+      .map(([code, part]) => ({ code, name_ar: null, name_en: null, before: before[part], now: now[part] }));
+    if (items.length === 0) continue;
+    changes.push({ effective_from: day(no), days: no - since, days_without_contract: 0, monthly_wage_before: sum(before), monthly_wage_now: sum(now), items, recorded: [] });
+    since = no;
+  }
+  return changes;
+}
+
 export function calculate(db: PayrollDb, run: PayrollRun) {
+  // An open run that was never locked takes the day basis and the part month of today (T-0286).
+  if (run.day_rules && run.pay_group_id && !run.locked_at) {
+    const { day_basis, proration, worked_days } = dayRulesOf(db, run.pay_group_id);
+    run.day_rules = { ...run.day_rules, day_basis, proration, worked_days };
+  }
   const slips: Payslip[] = [];
   const employees = paidIn(db, run);
   for (const employee of employees) {
@@ -403,6 +471,8 @@ export function calculate(db: PayrollDb, run: PayrollRun) {
     earn('OTHER', contract.other_allowances);
     for (const one of paid) if (one.code !== 'HOUSING') pay(one);
     showLeave(lines, run, db.annualLeave?.get(employee.id) ?? 0);
+    const stretches = showChange(db, lines, run, stored, contract);
+    const salaryChanges = changesInMonth(db, run, stored);
     const entries = db.entries.filter((entry) => entry.run_id === run.id && entry.employee_id === employee.id);
     let overtimeMinutes = 0;
     /** Of these, entered to be paid by hand. */
@@ -482,7 +552,9 @@ export function calculate(db: PayrollDb, run: PayrollRun) {
     for (const { month, by_hand } of attended.facts.differences) {
       if (by_hand) outside.push({ code: `ATTENDANCE_DIFFERENCE_${month.replace('-', '_')}`, name_ar: `فرق حضور ${month}`, name_en: `Attendance difference, ${month}`, amount: by_hand });
     }
-    if (sheetByHand && attended.minutes > 0) attended.facts.rates = { monthly_basic: contract.basic_salary, monthly_wage: monthly, overtime_by_hand: true, overtime_day: 'EIGHT_OR_CONTRACT', weekly_hours: 48, work_days_per_week: 6 };
+    outside.push(...correctionsByHand(db, run, employee.id));
+    const byHandToo = sheetByHand && attended.minutes > 0;
+    if (byHandToo || stretches.length > 0) attended.facts.rates = { monthly_basic: contract.basic_salary, monthly_wage: monthly, ...(byHandToo ? { overtime_by_hand: true } : {}), ...(stretches.length > 0 ? { stretches } : {}), overtime_day: 'EIGHT_OR_CONTRACT', weekly_hours: 48, work_days_per_week: 6 };
     lines.push(...attended.lines, ...correctionLines(db, run, employee.id));
     // The amounts of other modules, each with its record (T-0278 S3).
     const sources = [...(db.history.sources.get(employee.id) ?? []), ...(db.loans?.take(run, employee.id) ?? [])];
@@ -506,6 +578,7 @@ export function calculate(db: PayrollDb, run: PayrollRun) {
         unit: null,
         rate_bp: pays ? 1175 : 200,
       });
+    lines.push(...earlierMonthLines(db, employee.id));
     // A court-order hold keeps back its part after every other line (T-0244 S7).
     const holdLimited = withhold(db, run, employee.id, lines);
     // Last: no limit, share or hold counts a loan paid out with the run (T-0279 S5).
@@ -542,10 +615,10 @@ export function calculate(db: PayrollDb, run: PayrollRun) {
       deduction_amount: deductions,
       net_amount: gross - deductions,
       employer_contribution: employer,
-      ...(insured ? { social_insurance: { insurable_wage: gosiWage, employee_share: ownShare, employer_share: employer, total: ownShare + employer } } : {}),
+      ...(insured ? { social_insurance: { insurable_wage: gosiWage, employee_share: ownShare, employer_share: employer, total: ownShare + employer, ...(pays ? { branches: branchesOf(gosiWage, ownShare, employer) } : {}) } } : {}),
       ...heldAmountField(lines),
       lines,
-      facts: { absent_days: 0, late_minutes: 0, unpaid_leave_days: 0, overtime_minutes: overtimeMinutes, attendance_computed_to: null, words: 3, carried_forward: carried, attendance: attended.facts, ...insurance, ...(sources.length > 0 ? { sources } : {}), ...(stops.length > 0 ? { formula_stops: stops } : {}), ...(outside.length > 0 ? { outside_run: outside } : {}) },
+      facts: { absent_days: 0, late_minutes: 0, unpaid_leave_days: 0, overtime_minutes: overtimeMinutes, attendance_computed_to: null, words: 3, carried_forward: carried, attendance: attended.facts, ...insurance, ...(sources.length > 0 ? { sources } : {}), ...(stops.length > 0 ? { formula_stops: stops } : {}), ...(outside.length > 0 ? { outside_run: outside } : {}), ...(salaryChanges.length > 0 ? { salary_changes: salaryChanges } : {}) },
       work_days: {
         days_in_month: days,
         days_not_paid: notPaid,
@@ -636,6 +709,8 @@ export function sendRun(db: PayrollDb, run: PayrollRun, requester?: string): voi
   const entity = MOCK_LEGAL_ENTITIES.find((candidate) => candidate.id === run.legal_entity_id)!;
   const outside = (db.payslips.get(run.id) ?? []).map(outsideOf).filter((amount) => amount > 0);
   const over = (db.payslips.get(run.id) ?? []).map((slip) => byHandSums(slip.facts.outside_run).excess).filter((amount) => amount > 0);
+  // As `runs.rs` (T-0288 S2c): whom the run pays, fixed when it is sent.
+  const figures = runSummaryOf(db, run, db.payslips.get(run.id) ?? []);
   const request = approvals
     ? submitMockRequest(
         approvals,
@@ -651,6 +726,9 @@ export function sendRun(db: PayrollDb, run: PayrollRun, requester?: string): voi
             gross_total: run.gross_total,
             deduction_total: run.deduction_total,
             net_total: run.net_total,
+            left_out_people: figures.counts.left_out,
+            paid_net_total: figures.in_run?.net ?? 0,
+            ...unconfirmedFacts(db, run),
             ...(outside.length > 0 ? { outside_run_people: outside.length, outside_run_total: outside.reduce((sum, amount) => sum + amount, 0) } : {}),
             ...(over.length > 0 ? { outside_run_excess_people: over.length, outside_run_excess: over.reduce((sum, amount) => sum + amount, 0) } : {}),
           }),
@@ -707,7 +785,7 @@ function runColumns(db: PayrollDb, slips: readonly Payslip[]): RunColumn[] {
 function groupOf(db: PayrollDb, { code, kind }: Pick<RunColumn, 'code' | 'kind'>): RunColumnGroup {
   if (kind === 'DEDUCTION') return 'DEDUCTION';
   if (kind === 'EMPLOYER') return 'EMPLOYER';
-  return ['BASIC', 'HOUSING', 'OTHER', 'PAID_LEAVE_BASIC', 'PAID_LEAVE_ALLOWANCE'].includes(code) || db.components.some((component) => component.code === code) ? 'FIXED_PAY' : 'ADDITION';
+  return ['BASIC', 'HOUSING', 'OTHER', 'PAID_LEAVE_BASIC', 'PAID_LEAVE_ALLOWANCE', 'SALARY_CHANGE_BASIC', 'SALARY_CHANGE_ALLOWANCE'].includes(code) || db.components.some((component) => component.code === code) ? 'FIXED_PAY' : 'ADDITION';
 }
 
 /** The sums of the groups of one payslip, from its stored totals and its lines, as the server adds them. */
@@ -740,7 +818,7 @@ const outsideOf = (slip: Payslip) => byHandSums(slip.facts.outside_run).toPay;
 
 /** `GET …/columns` as a whole: the columns, the run's sums by group and each payslip's, by employee code. */
 export function runColumnsOf(db: PayrollDb, runId: string, slips: readonly Payslip[]) {
-  const rows = [...slips].sort((a, b) => a.employee_code.localeCompare(b.employee_code)).map((slip) => ({ employee_id: slip.employee_id, totals: groupTotals(db, slip), outside_run: outsideOf(slip), outside_run_excess: byHandSums(slip.facts.outside_run).excess, note_count: noteCount(db, runId, slip.employee_id) }));
+  const rows = [...slips].sort((a, b) => a.employee_code.localeCompare(b.employee_code)).map((slip) => ({ employee_id: slip.employee_id, totals: groupTotals(db, slip), outside_run: outsideOf(slip), outside_run_excess: byHandSums(slip.facts.outside_run).excess, note_count: noteCount(db, runId, slip.employee_id), loan_types: rowLoanTypes(slip) }));
   const totals = rows.reduce<Required<RunGroupTotals>>(
     (sum, { totals: row }) => ({
       fixed_pay: sum.fixed_pay + row.fixed_pay,
@@ -756,7 +834,7 @@ export function runColumnsOf(db: PayrollDb, runId: string, slips: readonly Paysl
     }),
     { fixed_pay: 0, allowances: 0, cost: 0, loan_payouts: 0, loan_installments: 0, additions: 0, gross: 0, deductions: 0, net: 0, employer: 0 },
   );
-  const columns = runColumns(db, slips);
+  const columns = withLoanTypes(runColumns(db, slips), slips);
   const outside = new Map<string, Required<Schemas['RunOutsideItem']>>();
   for (const slip of slips) {
     const his = slip.facts.outside_run ?? [];
@@ -1141,6 +1219,7 @@ export function createPayrollHandlers(db: PayrollDb): RequestHandler[] {
       return payGroupsOf(db).groups.some((group) => group.id === payGroupId);
     }),
     ...createCorrectionHandlers(db, calculate),
+    ...createLateJoinerHandlers(db),
     ...createEntryFileHandlers(db, { paidIn, addEntry }),
     ...createPayrollMonthHandlers(db),
     ...runAttendanceHandlers(db),
@@ -1304,20 +1383,21 @@ export function createPayrollHandlers(db: PayrollDb): RequestHandler[] {
       entriesChanged(run);
       return new HttpResponse(null, { status: 204 });
     }),
-    http.post('*/v1/payroll/runs/:runId/calculate', ({ params }) => {
+    http.post('*/v1/payroll/runs/:runId/calculate', ({ params, request: asked }) => {
       const run = findRun(String(params.runId));
       if (!run) return error(404, 'NOT_FOUND');
       // T-0185: a run still REVIEWED although its request was returned opens again by calculating.
       const request = db.approvals?.requests.find((candidate) => candidate.id === run.approval_request_id);
       if (!editable(run) && !(run.status === 'REVIEWED' && request?.status === 'RETURNED')) return notOpen();
-      calculate(db, run);
+      const others = acceptUnconfirmed(db, run, new URL(asked.url).searchParams.get('accept_unconfirmed'), () => calculate(db, run));
+      if (others) return error(409, 'CONFLICT', others);
       return HttpResponse.json(run);
     }),
     http.post('*/v1/payroll/runs/:runId/review', ({ params, request }) => {
       const run = findRun(String(params.runId));
       if (!run) return error(404, 'NOT_FOUND');
       if (run.status !== 'CALCULATED') return error(409, 'CONFLICT', [{ field: 'status', code: 'NOT_CALCULATED' }]);
-      const sheet = attendanceRefusal(db, run);
+      const sheet = attendanceRefusal(db, run, new URL(request.url).searchParams.get('accept_unconfirmed'));
       if (sheet) return error(409, 'CONFLICT', sheet);
       if (run.needs_recalculation) return error(409, 'CONFLICT', [{ field: 'run', code: 'ENTRIES_CHANGED' }]);
       const stopped = sendingStops(db, run);
@@ -1362,6 +1442,7 @@ export function createPayrollHandlers(db: PayrollDb): RequestHandler[] {
     ...ticketPolicyHandlers(db.tickets, () => db.people.employees),
     ...tripPolicyHandlers(db.trips, () => tripPeople(db.people)),
     ...hourPolicyHandlers(db.hours, () => tripPeople(db.people)),
+    ...insurancePeopleHandlers(db.people, db.insurance, { month: db.today.slice(0, 7), contractOf: (id) => contractOf(db, id), groupOf: (id) => groupOfEmployee(db, id, db.people.employees.find((one) => one.id === id)?.legal_entity_id ?? '', db.today.slice(0, 7)) }),
     http.get('*/v1/payroll/entry-names', ({ request }) => {
       const query = new URL(request.url).searchParams;
       const kind = query.get('kind');
@@ -1473,7 +1554,8 @@ export function createPayrollHandlers(db: PayrollDb): RequestHandler[] {
         if (name_ar) names.set(code, { code, name_ar, name_en: name_en ?? name_ar });
       }
       const run = findRun(String(params.runId))!;
-      return HttpResponse.json({ ...slip, component_names: [...names.values()], payment: paymentOfSlip(db, run, slip) });
+      const salary_changes = slip.facts.salary_changes?.map((change) => ({ ...change, recorded: db.salaryRecords?.(slip.employee_id, change) ?? [] }));
+      return HttpResponse.json({ ...slip, facts: { ...slip.facts, ...(salary_changes ? { salary_changes } : {}) }, component_names: [...names.values()], payment: paymentOfSlip(db, run, slip) });
     }),
     http.get('*/v1/payroll/runs/:runId/payslips/:employeeId/pdf', ({ params }) => {
       const slip = (db.payslips.get(String(params.runId)) ?? []).some((candidate) => candidate.employee_id === params.employeeId);

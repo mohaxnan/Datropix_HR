@@ -1,6 +1,7 @@
 //! The pure part of the differences (T-0149 part 2b, spec ux/15 §7): what a closed day is worth to
 //! payroll, whether a late fact changed that, and which earlier answers still hold. No database.
 
+use chrono::NaiveDate;
 use kernel::Timestamp;
 use tenancy::settings::{SheetDeductionRule, SheetPolicy};
 
@@ -8,9 +9,9 @@ use uuid::Uuid;
 
 use super::SheetDayValue;
 use super::days::SheetDay;
-use crate::LeaveMask;
 use crate::compute::DayStatus;
 use crate::overtime_request::{answer_holds, offered};
+use crate::{LeaveMask, LeaveSpan};
 
 /// A whole day's wage in basis points.
 const WHOLE_DAY: i32 = 10_000;
@@ -86,6 +87,44 @@ impl SheetDayValue {
         }
     }
 
+    /// A day of leave of type `code` and nothing else.
+    pub fn on_leave(code: &str) -> SheetDayValue {
+        SheetDayValue {
+            status: DayStatus::OnLeave,
+            leave_type_code: Some(code.to_owned()),
+            check_in: None,
+            check_out: None,
+            missing_punch: false,
+            missing_punch_not_worked: false,
+            deduction_exempt: false,
+            absence_excused: false,
+            minutes_waived: false,
+            late_minutes: 0,
+            early_leave_minutes: 0,
+            short_minutes: 0,
+            overtime_accepted_minutes: 0,
+            overtime_refused_minutes: 0,
+            overtime_waiting_minutes: 0,
+            excused_minutes: 0,
+            overtime_requested_minutes: None,
+        }
+    }
+
+    /// What a salary that took nothing of attendance took for this day: the leave of `leaves` (one person's) on it, None = it paid the day
+    /// in full. A holiday and a day outside the employment are no day of a leave (T-0288 S2d).
+    pub fn leave_alone(&self, date: NaiveDate, leaves: &[LeaveSpan]) -> Option<SheetDayValue> {
+        if matches!(self.status, DayStatus::Holiday | DayStatus::NotEmployed) {
+            return None;
+        }
+        let on = leaves
+            .iter()
+            .filter(|leave| leave.start <= date && date <= leave.end);
+        // Two halves of one date: the one the sheet names, when it names one.
+        let mut codes: Vec<&str> = on.map(|leave| leave.leave_type_code.as_str()).collect();
+        codes.sort_by_key(|code| self.leave_type_code.as_deref() != Some(*code));
+        codes.first().map(|code| SheetDayValue::on_leave(code))
+    }
+
     fn minutes(&self) -> [i64; 3] {
         [
             self.late_minutes,
@@ -134,17 +173,29 @@ impl SheetDayValue {
         }
     }
 
+    /// The answer on the overtime that waited: `minutes` of it are accepted and the rest is refused.
+    pub fn accept_overtime(&mut self, minutes: i64) {
+        self.overtime_accepted_minutes += minutes;
+        self.overtime_refused_minutes += self.overtime_waiting_minutes - minutes;
+        self.overtime_waiting_minutes = 0;
+    }
+
+    /// [`Self::key`] for a reader who may not learn the kind of a leave. [`Self::key_matches`] takes it back.
+    pub fn key_without_leave(&self) -> String {
+        SheetDayValue {
+            leave_type_code: self
+                .leave_type_code
+                .as_ref()
+                .map(|_| LeaveMask::PRIVATE.to_owned()),
+            ..self.clone()
+        }
+        .key()
+    }
+
     /// A key a client sent back is this value's: the real one, or the one a reader outside the circle of a
     /// private leave type got ([`Self::masked`]).
     pub fn key_matches(&self, key: &str) -> bool {
-        self.key() == key
-            || (self.leave_type_code.is_some()
-                && SheetDayValue {
-                    leave_type_code: Some(LeaveMask::PRIVATE.to_owned()),
-                    ..self.clone()
-                }
-                .key()
-                    == key)
+        self.key() == key || self.key_without_leave() == key
     }
 
     /// The waiting overtime HR is offered to accept: the smaller of the approved and the worked minutes (T-0207).

@@ -10,11 +10,11 @@
 //! - [`pay_facts`]: what the payroll summary, the bank file and the Mudad pre-check read of a person as yes / no and
 //!   kinds (destination, a complete account, the kind of employment, the GOSI wage): never a number.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use access::Principal;
 use audit::{Actor, AuditEvent, RequestMeta};
-use chrono::NaiveDate;
+use chrono::{DateTime, NaiveDate, Utc};
 use db::TenantTx;
 use kernel::AppError;
 use secrets::Keyring;
@@ -103,6 +103,49 @@ pub async fn employed_in_period(
     .fetch_all(&mut **tx)
     .await
     .map_err(query_failed("list who is employed in a period"))
+}
+
+/// (first day of the month, his legal entity today) of every month from that of `first` to that of `last` in which `employee_id` is
+/// employed, oldest first: the rule of [`employed_in_period`], for one person and several months (T-0280).
+pub async fn months_employed(
+    tx: &mut TenantTx,
+    employee_id: Uuid,
+    first: NaiveDate,
+    last: NaiveDate,
+) -> Result<Vec<(NaiveDate, Uuid)>, AppError> {
+    sqlx::query_as(
+        "SELECT g.month::date, e.legal_entity_id FROM employees e \
+         CROSS JOIN LATERAL generate_series(date_trunc('month', $3::date::timestamp), $4::date::timestamp, \
+                                            interval '1 month') AS g(month) \
+         WHERE e.tenant_id = $1 AND e.id = $2 AND e.legal_entity_id IS NOT NULL \
+           AND e.hire_date < (g.month + interval '1 month')::date AND (e.end_date IS NULL OR e.end_date >= g.month::date) \
+           AND (e.status = 'ACTIVE' OR e.end_date IS NOT NULL) ORDER BY g.month",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(employee_id)
+    .bind(first)
+    .bind(last)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("list the months of an employee"))
+}
+
+/// Who of `employees` was added to the company's people after `since` (T-0280).
+pub async fn recorded_since(
+    tx: &mut TenantTx,
+    employees: &[Uuid],
+    since: DateTime<Utc>,
+) -> Result<HashSet<Uuid>, AppError> {
+    let rows: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM employees WHERE tenant_id = $1 AND id = ANY($2) AND created_at > $3",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(employees)
+    .bind(since)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read who was added since"))?;
+    Ok(rows.into_iter().collect())
 }
 
 /// Every employee of `legal_entity_id` employed at some point in `from..=to` (only `employee_id`
@@ -456,6 +499,61 @@ pub async fn masked_details(
         let after = serde_json::json!({
             "columns": ["ID_NUMBER", "SALARY_ACCOUNT"], "row_count": out.len(), "payroll_run_id": run_id,
         });
+        audit::record(
+            tx,
+            &Actor::from_principal(principal),
+            meta,
+            AuditEvent {
+                action: LIST_COLUMNS_READ,
+                entity_type: "employee_list",
+                entity_id: None,
+                before: None,
+                after: Some(after),
+            },
+        )
+        .await?;
+    }
+    Ok(out)
+}
+
+/// The national id, else the iqama number, of each of `employees` masked as in [`masked_details`], for a payroll list that shows
+/// nothing else of their identity (T-0291). No account number is opened. Missing from the map: nobody recorded one, or the stored
+/// one cannot be opened. The caller has checked [`crate::EMPLOYEE_READ`]. Audited as there.
+pub async fn masked_id_numbers(
+    tx: &mut TenantTx,
+    keyring: Option<&Keyring>,
+    (principal, meta): (&Principal, &RequestMeta),
+    employees: &[Uuid],
+) -> Result<HashMap<Uuid, String>, AppError> {
+    type Sealed = Option<Vec<u8>>;
+    let rows: Vec<(Uuid, Sealed, Sealed)> = sqlx::query_as(
+        "SELECT id, national_id_enc, iqama_number_enc FROM employees WHERE tenant_id = $1 AND id = ANY($2) \
+           AND (national_id_enc IS NOT NULL OR iqama_number_enc IS NOT NULL)",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(employees)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read the identity numbers of a payroll list"))?;
+    let mut out = HashMap::new();
+    for (id, national, iqama) in rows {
+        let opened = match &national {
+            Some(sealed) => NATIONAL_ID.try_open(keyring, tx, id, Some(sealed)).await,
+            None => IQAMA.try_open(keyring, tx, id, iqama.as_deref()).await,
+        };
+        match opened {
+            Ok(Some(number)) => {
+                out.insert(id, crate::payroll_details::mask(&number));
+            }
+            Ok(None) => {}
+            Err(Unopened::Unreadable) => {
+                tracing::error!(employee_id = %id, "identity number left out of a payroll list");
+            }
+            Err(Unopened::Failed(error)) => return Err(error),
+        }
+    }
+    if !out.is_empty() {
+        let after = serde_json::json!({ "columns": ["ID_NUMBER"], "row_count": out.len() });
         audit::record(
             tx,
             &Actor::from_principal(principal),

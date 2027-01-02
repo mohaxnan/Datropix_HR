@@ -240,7 +240,13 @@ mod tests {
 
     // The hand lists before T-0234 slice 1. Kept until they are gone everywhere: the descriptors must
     // give the same answers.
-    const OLD_MONEY_TYPES: &[&str] = &["payroll_run", "loan", "loan_change", "eos_settlement"];
+    const OLD_MONEY_TYPES: &[&str] = &[
+        "payroll_run",
+        "business_trip",
+        "loan",
+        "loan_change",
+        "eos_settlement",
+    ];
     const OLD_MONEY_MODULES: &[&str] = &["payroll", "loans", "eos"];
     const OLD_OTHER_BUILTIN_TYPES: &[&str] = &[
         "leave",
@@ -264,12 +270,14 @@ mod tests {
                 "gross_total",
                 "deduction_total",
                 "net_total",
+                "paid_net_total",
                 "earlier_salary_total",
                 "above_half_total",
                 "outside_run_total",
                 "outside_run_excess",
             ],
         ),
+        ("business_trip", "payroll.run.read", true, &[]),
         (
             "eos_settlement",
             "eos.settlement.read",
@@ -284,6 +292,17 @@ mod tests {
                 "leave_edited",
                 "settlement_additions",
                 "settlement_deductions",
+                "attendance_to_pay",
+                "attendance_to_take",
+                "attendance_left_out_to_pay",
+                "attendance_left_out_to_take",
+                "award_by_formula",
+                "award_raised_to_rules",
+                "leave_by_formula",
+                "leave_raised_to_rules",
+                "compensation_by_formula",
+                "compensation_raised_to_rules",
+                "earlier_months_paid_less",
             ],
         ),
         (

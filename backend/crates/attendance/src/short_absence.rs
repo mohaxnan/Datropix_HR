@@ -49,7 +49,8 @@ use crate::sheet::{FactDays, SheetDifferenceCause, SheetShortAbsence, fact_chang
 use crate::zones::{LocationZones, may_be_on_work_date};
 use crate::{
     ATTENDANCE_READ, AbsenceCalendar, Attendance, CORRECTION_SUBMIT, MODULE, PayrollLocks,
-    SHEET_MANAGE, ensure_setup, field_error, invalid, query_failed, require_on_employee,
+    SHEET_MANAGE, SheetPorts, ensure_setup, field_error, invalid, query_failed,
+    require_on_employee,
 };
 
 /// The approvals request type of short absences.
@@ -740,8 +741,8 @@ async fn effect_of(
     let last = today.pred_opt().unwrap_or(today).min(month_end);
     let people = std::slice::from_ref(employee);
     // The minutes his pay group takes, as his sheet counts them.
-    let (entity, _) = crate::sheet::sheet_of_day(tx, employee, date).await?;
-    let rules = crate::sheet::policy_at(payroll, tx, (employee.id, entity), date, now).await?;
+    let (sheet, _) = crate::sheet::sheet_of_day(payroll, tx, employee, date).await?;
+    let rules = crate::sheet::policy_at(payroll, tx, (employee.id, sheet), now).await?;
     let as_it_is = compute_days_as_if(calendar, tx, people, (month, last), Some(now), None).await?;
     let as_it_is = as_it_is.get(&employee.id).map_or(&[][..], Vec::as_slice);
     let of_day = |days: &[ComputedDay]| {
@@ -890,11 +891,10 @@ pub async fn preview(
         }
         None => None,
     };
-    let (entity, confirmed) = crate::sheet::sheet_of_day(&mut tx, &employee, date).await?;
-    let month = date.with_day(1).unwrap_or(date);
-    let run = module
-        .payroll_locks
-        .run_state(&mut tx, entity, month, false)
+    let locks = module.payroll_locks.as_ref();
+    let (sheet, confirmed) = crate::sheet::sheet_of_day(locks, &mut tx, &employee, date).await?;
+    let run = locks
+        .sheet_run_state(&mut tx, sheet.of, sheet.month, false)
         .await?;
     tx.commit().await?;
     Ok(ShortAbsencePreview {
@@ -1226,7 +1226,7 @@ pub async fn withdraw(
     .await
     .map_err(query_failed("take short absence back"))?;
     // Boxed: it computes the days again, a large future inside this one.
-    Box::pin(reach_the_sheet(module.calendar.as_ref(), &mut tx, &absence)).await?;
+    Box::pin(reach_the_sheet(module.ports(), &mut tx, &absence)).await?;
     if let Some(request) = absence.approval_request_id {
         // Nobody has to finish what a task rule opened for it.
         let payload = json!({
@@ -1263,7 +1263,7 @@ pub async fn withdraw(
 
 /// On a confirmed day the change becomes a difference.
 async fn reach_the_sheet(
-    calendar: &dyn AbsenceCalendar,
+    ports: SheetPorts<'_>,
     tx: &mut TenantTx,
     absence: &ShortAbsence,
 ) -> Result<(), AppError> {
@@ -1273,7 +1273,7 @@ async fn reach_the_sheet(
         from: day,
         to: day,
     };
-    fact_changed(calendar, tx, &[fact], SheetDifferenceCause::ShortAbsence).await
+    fact_changed(ports, tx, &[fact], SheetDifferenceCause::ShortAbsence).await
 }
 
 // --- for the decision job and the sheet -----------------------------------------------------------
@@ -1337,7 +1337,7 @@ pub(crate) async fn decide(
     }
     if status == ShortAbsenceStatus::Approved {
         let absence = load(tx, id).await?.ok_or_else(AppError::internal)?;
-        reach_the_sheet(calendar, tx, &absence).await?;
+        reach_the_sheet((calendar, payroll), tx, &absence).await?;
     }
     let before = json!({ "status": ShortAbsenceStatus::Pending });
     let change = (Some(before), json!({ "status": status }));

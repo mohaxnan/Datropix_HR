@@ -18,6 +18,7 @@ use uuid::Uuid;
 use crate::common::query_failed;
 use crate::documents::{DocumentType, ExpiringDocument, to_expiring};
 use crate::employees::full_name;
+use crate::entities::EntityHistory;
 
 /// The most rows one list returns (the board shows the first ones; counts are exact).
 pub const MAX_ROWS: i64 = 1000;
@@ -395,7 +396,7 @@ pub async fn employee_refs(tx: &mut TenantTx, ids: &[Uuid]) -> Result<Vec<Employ
         .map_err(query_failed("read employee ref"))
 }
 
-/// Who is looked for. Everything set must hold.
+/// Who is looked for, and in which order. Everything set must hold.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct PeopleFilter<'a> {
     /// Part of the employee number or of the Arabic or English name.
@@ -406,9 +407,32 @@ pub struct PeopleFilter<'a> {
     pub work_location_id: Option<Uuid>,
     pub position_id: Option<Uuid>,
     pub nationality: Option<&'a str>,
+    pub business_unit_id: Option<Uuid>,
+    pub order: PeopleOrder,
 }
 
-/// Those of `among` (any status) whom the filter finds, by employee number. No permission check: the caller only uses the ids to
+/// The order of [`ids_among`]. Ties fall back to the employee number.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum PeopleOrder {
+    /// The employee number.
+    #[default]
+    Number,
+    /// The full Arabic name, as the employee list orders it.
+    NameAr,
+    NameEn,
+}
+
+impl PeopleOrder {
+    const fn code(self) -> &'static str {
+        match self {
+            PeopleOrder::Number => "NUMBER",
+            PeopleOrder::NameAr => "NAME_AR",
+            PeopleOrder::NameEn => "NAME_EN",
+        }
+    }
+}
+
+/// Those of `among` (any status) whom the filter finds, in its order. No permission check: the caller only uses the ids to
 /// filter and order rows the reader may already see.
 pub async fn ids_among(
     tx: &mut TenantTx,
@@ -430,7 +454,11 @@ pub async fn ids_among(
            AND ($6::uuid IS NULL OR e.work_location_id = $6) \
            AND ($7::uuid IS NULL OR e.position_id = $7) \
            AND ($8::text IS NULL OR e.nationality = $8) \
-         ORDER BY e.employee_code, e.id",
+           AND ($9::uuid IS NULL OR e.business_unit_id = $9) \
+         ORDER BY CASE $10::text \
+             WHEN 'NAME_AR' THEN concat_ws(' ', e.first_name_ar, e.second_name_ar, e.third_name_ar, e.family_name_ar) \
+             WHEN 'NAME_EN' THEN concat_ws(' ', e.first_name_en, e.second_name_en, e.third_name_en, e.family_name_en) \
+           END, e.employee_code, e.id",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(among)
@@ -440,9 +468,73 @@ pub async fn ids_among(
     .bind(filter.work_location_id)
     .bind(filter.position_id)
     .bind(filter.nationality)
+    .bind(filter.business_unit_id)
+    .bind(filter.order.code())
     .fetch_all(&mut **tx)
     .await
     .map_err(query_failed("filter employees"))
+}
+
+/// The legal entities of an employee over time, and his business unit now or when he left.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EmployeePlace {
+    pub legal_entities: EntityHistory,
+    pub business_unit: Option<PlaceUnit>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaceUnit {
+    pub id: Uuid,
+    pub name_ar: String,
+    pub name_en: String,
+}
+
+/// The place of each of `ids` (any status). No permission check, as [`ids_among`].
+pub async fn places_of(
+    tx: &mut TenantTx,
+    ids: &[Uuid],
+) -> Result<HashMap<Uuid, EmployeePlace>, AppError> {
+    let rows: Vec<(Uuid, Uuid)> = sqlx::query_as(
+        "SELECT id, legal_entity_id FROM employees WHERE tenant_id = $1 AND id = ANY($2)",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(ids)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read the legal entities of employees"))?;
+    let units: Vec<(Uuid, Uuid, String, String)> = sqlx::query_as(
+        "SELECT e.id, b.id, b.name_ar, b.name_en FROM employees e \
+         JOIN business_units b ON b.tenant_id = e.tenant_id AND b.id = e.business_unit_id \
+         WHERE e.tenant_id = $1 AND e.id = ANY($2)",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(ids)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read the business units of employees"))?;
+    let mut units: HashMap<Uuid, PlaceUnit> = units
+        .into_iter()
+        .map(|(person, id, name_ar, name_en)| {
+            let unit = PlaceUnit {
+                id,
+                name_ar,
+                name_en,
+            };
+            (person, unit)
+        })
+        .collect();
+    let histories = crate::entities::histories_of(tx, &rows).await?;
+    Ok(histories
+        .into_iter()
+        .map(|(person, legal_entities)| {
+            let business_unit = units.remove(&person);
+            let place = EmployeePlace {
+                legal_entities,
+                business_unit,
+            };
+            (person, place)
+        })
+        .collect())
 }
 
 /// The LIKE pattern of "contains `text`", its own wildcards taken literally.

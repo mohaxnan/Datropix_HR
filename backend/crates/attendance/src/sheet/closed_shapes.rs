@@ -53,7 +53,13 @@ pub struct SheetConfirmInput {
     #[serde(default)]
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub without_effect: bool,
-    /// 3-300 characters; only with `without_effect`.
+    /// Leave the whole sheet out of pay although people punched (T-0288): pay takes nothing from attendance for anybody on it, and a day
+    /// corrected later opens no difference. Needs `reason`. Opening the sheet again undoes it.
+    /// 403 `left_out` OWN_RECORD (and `without_effect`) for whoever stands on the sheet himself, except the account owner.
+    #[serde(default)]
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub left_out: bool,
+    /// 3-300 characters; only with `without_effect` or `left_out`.
     #[serde(default)]
     pub reason: Option<String>,
 }
@@ -118,6 +124,9 @@ pub struct SheetEvent {
     pub closed_through: Option<CivilDate>,
     /// Confirmed with no effect on pay.
     pub without_effect: bool,
+    /// Left out of pay as a whole although people punched; `without_effect` is true then too (T-0288). Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub left_out: bool,
     /// Why it was reopened, or confirmed without effect.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub reason: Option<String>,
@@ -176,7 +185,7 @@ pub struct SheetDayValue {
 }
 
 /// Why a closed day changed.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum SheetDifferenceCause {
@@ -194,10 +203,14 @@ pub enum SheetDifferenceCause {
     ShortAbsence,
     /// An overtime request was approved, or taken back (T-0207).
     OvertimeRequest,
+    /// A day of a person whose run was sent before the sheet was confirmed: nothing of it was in his salary (T-0288).
+    PaidBefore,
+    /// A business trip was approved, or cancelled (T-0270).
+    BusinessTrip,
 }
 
 impl SheetDifferenceCause {
-    pub const ALL: [SheetDifferenceCause; 9] = [
+    pub const ALL: [SheetDifferenceCause; 11] = [
         SheetDifferenceCause::Punch,
         SheetDifferenceCause::Correction,
         SheetDifferenceCause::Leave,
@@ -207,6 +220,8 @@ impl SheetDifferenceCause {
         SheetDifferenceCause::Employment,
         SheetDifferenceCause::ShortAbsence,
         SheetDifferenceCause::OvertimeRequest,
+        SheetDifferenceCause::PaidBefore,
+        SheetDifferenceCause::BusinessTrip,
     ];
 
     pub const fn db_value(self) -> &'static str {
@@ -220,6 +235,8 @@ impl SheetDifferenceCause {
             SheetDifferenceCause::Employment => "EMPLOYMENT",
             SheetDifferenceCause::ShortAbsence => "SHORT_ABSENCE",
             SheetDifferenceCause::OvertimeRequest => "OVERTIME_REQUEST",
+            SheetDifferenceCause::PaidBefore => "PAID_BEFORE",
+            SheetDifferenceCause::BusinessTrip => "BUSINESS_TRIP",
         }
     }
 
@@ -271,6 +288,9 @@ impl SheetDifferenceStatus {
 pub struct SheetDifference {
     pub id: Uuid,
     pub legal_entity_id: Uuid,
+    /// The pay group whose confirmed sheet has the day; null on the sheet of the legal entity. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub pay_group_id: Option<Uuid>,
     /// The month of the confirmed sheet (`YYYY-MM`).
     pub month: String,
     pub work_date: CivilDate,
@@ -379,6 +399,8 @@ pub enum DifferenceHolder {
     InRun,
     /// A payslip of a LOCKED run settles it: it was paid or taken.
     Paid,
+    /// His final settlement was sent and settles it, or leaves it out (T-0290).
+    InSettlement,
 }
 
 /// The caller's own month.

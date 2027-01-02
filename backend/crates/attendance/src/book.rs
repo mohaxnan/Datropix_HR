@@ -610,6 +610,16 @@ pub async fn load_book(tx: &mut TenantTx) -> Result<ShiftBook, AppError> {
             to,
         });
     }
+    // On the days of an approved business trip no punch is asked for (T-0270).
+    for (employee, from, to) in crate::trips::all(tx).await? {
+        book.rules.entry(employee).or_default().push(RuleSpan {
+            punch_exempt: true,
+            deduction_exempt: false,
+            ramadan_reduced: false,
+            from,
+            to: Some(to),
+        });
+    }
     Ok(book)
 }
 

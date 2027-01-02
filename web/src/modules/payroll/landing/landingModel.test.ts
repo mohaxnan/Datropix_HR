@@ -1,13 +1,13 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import type { PayGroup } from '../payGroups/payGroupsModel';
 import type { PayrollRun } from '../payrollTypes';
-import { GROUP_STATES, type StepPeople, alertOf, barOf, currentMonthOf, daysOf, daysToPay, employeesIn, employeesOf, filterRuns, hasState, isPutOff, mayBeLate, isWeekend, monthSteps, putOff, readGroupState, rowOf, rowsOf, startOf, statusOf, stepPeopleOf } from './landingModel';
+import { GROUP_STATES, NO_FILTER, type StepPeople, alertOf, barOf, currentMonthOf, daysOf, daysToPay, employeesIn, employeesOf, filterRuns, hasState, isPutOff, mayBeLate, storedHealth, isWeekend, monthSteps, monthStepsOf, monthsOver, nextStartOf, putOff, readGroupState, rowOf, rowsOf, startOf, statusOf, stepPeopleOf } from './landingModel';
 
 const TODAY = '2026-12-29';
 const group = (id: string, active = true) => ({ id, legal_entity_id: 'e', name_ar: id, name_en: null, is_default: false, active }) as PayGroup;
 const run = (month: string, over: Partial<PayrollRun> = {}) =>
   ({ id: `${over.pay_group_id ?? 'g'}-${month}`, month, status: 'LOCKED', is_trial: false, pay_group_id: 'g', period_start: `${month}-01`, period_end: `${month}-28`, calculated_at: 'x', ...over }) as PayrollRun;
-const row = (runs: PayrollRun[], month = '2026-12', unrun: string | null = null) => rowOf(group('g'), runs, month, unrun);
+const row = (runs: PayrollRun[], month = '2026-12', ...unrun: string[]) => rowOf(group('g'), runs, month, unrun);
 
 describe('may the month be started', () => {
   it('follows the order of the server: earlier months first, never before a later one, never a month to come', () => {
@@ -29,8 +29,10 @@ describe('may the month be started', () => {
   it('names the oldest month in the way, whether open or never run', () => {
     const open = [run('2026-10', { status: 'DRAFT' }), run('2026-11', { status: 'DRAFT' })];
     expect(alertOf(row(open), '2026-12')).toMatchObject({ kind: 'unfinished', run: { month: '2026-10' } });
-    expect(alertOf(row(open, '2026-12', '2026-09'), '2026-12')).toEqual({ kind: 'unrun', month: '2026-09', closed: true });
-    expect(alertOf(row([], '2026-12', '2026-11'), '2026-12')).toEqual({ kind: 'unrun', month: '2026-11', closed: false });
+    expect(alertOf(row(open, '2026-12', '2026-09'), '2026-12')).toEqual({ kind: 'unrun', month: '2026-09', closed: true, more: [] });
+    expect(alertOf(row([], '2026-12', '2026-11'), '2026-12')).toEqual({ kind: 'unrun', month: '2026-11', closed: false, more: [] });
+    // The later ones go with it.
+    expect(alertOf(row([], '2026-12', '2026-10', '2026-11'), '2026-12')).toMatchObject({ month: '2026-10', more: ['2026-11'] });
     // Only this month itself is unrun: that is what the start button is for.
     expect(alertOf(row([], '2026-12', '2026-12'), '2026-12')).toBeNull();
     expect(alertOf(row([...open, run('2026-12')]), '2026-12')).toBeNull();
@@ -38,7 +40,7 @@ describe('may the month be started', () => {
 });
 
 describe('how near the pay day is', () => {
-  const left = (runs: PayrollRun[], payDate: string | null, month = '2026-12', unrun: string | null = null, employees: number | null = null) => daysToPay(row(runs, month, unrun), payDate, month, TODAY, employees);
+  const left = (runs: PayrollRun[], payDate: string | null, month = '2026-12', unrun: string | null = null, employees: number | null = null) => daysToPay(row(runs, month, ...(unrun ? [unrun] : [])), payDate, month, TODAY, employees);
   const draft = [run('2026-12', { status: 'DRAFT' })];
 
   it('is said from three days before, on the day, and after it', () => {
@@ -61,7 +63,7 @@ describe('how near the pay day is', () => {
     expect(left([], '2026-11-27', '2026-11', '2026-11')).toBe(-32);
     expect(left([], '2026-12-27', '2026-12', null, 0)).toBeNull();
     expect(left([], '2026-12-27', '2026-12', null, 4)).toBe(-2);
-    expect(daysToPay(rowOf(group('g'), [], '2026-12', null, true), '2026-12-27', '2026-12', TODAY)).toBeNull();
+    expect(daysToPay(rowOf(group('g'), [], '2026-12', [], true), '2026-12-27', '2026-12', TODAY)).toBeNull();
   });
 });
 
@@ -100,12 +102,44 @@ it('the month to work on, the list of a group and the months that can be shown',
   const runs = [run('2026-10'), run('2026-11', { status: 'DRAFT' }), run('2026-12', { status: 'DRAFT' })];
   expect(currentMonthOf(runs, TODAY)).toBe('2026-11');
   expect(currentMonthOf([], TODAY)).toBe('2026-12');
-  expect(filterRuns(runs, 'all').map(({ month }) => month)).toEqual(['2026-12', '2026-11', '2026-10']);
-  expect(filterRuns(runs, 'finished').map(({ month }) => month)).toEqual(['2026-10']);
+  expect(filterRuns(runs, NO_FILTER).map(({ month }) => month)).toEqual(['2026-12', '2026-11', '2026-10']);
+  expect(filterRuns(runs, { ...NO_FILTER, state: 'confirmed' }).map(({ month }) => month)).toEqual(['2026-10']);
   // A skipped month was not confirmed.
-  expect(filterRuns([...runs, run('2026-09', { status: 'SKIPPED' })], 'open').map(({ month }) => month)).toEqual(['2026-12', '2026-11', '2026-09']);
+  expect(filterRuns([...runs, run('2026-09', { status: 'SKIPPED' })], { ...NO_FILTER, state: 'confirmed' }).map(({ month }) => month)).toEqual(['2026-10']);
+  expect(filterRuns([...runs, run('2026-09', { status: 'SKIPPED' })], { ...NO_FILTER, state: 'skipped' }).map(({ month }) => month)).toEqual(['2026-09']);
   expect(monthSteps('2026-12', runs, TODAY)).toEqual({ last: '2026-12', next: null, previous: '2026-11' });
   expect(monthSteps('2026-11', runs, TODAY).next).toBe('2026-12');
+});
+
+it('runs are filtered by month too, both ends included', () => {
+  const runs = ['2026-08', '2026-09', '2026-10', '2026-11'].map((month) => run(month));
+  const of = (from: string, to: string) => filterRuns(runs, { ...NO_FILTER, from, to }).map(({ month }) => month);
+  expect(of('2026-09', '2026-10')).toEqual(['2026-10', '2026-09']);
+  expect(of('2026-10', '')).toEqual(['2026-11', '2026-10']);
+  expect(of('2026-10', '2026-09')).toEqual([]);
+});
+
+it('the next month is offered once this one is finished, and no month further on', () => {
+  const next = (runs: PayrollRun[], month = '2026-12') => nextStartOf(row(runs, month), month, TODAY);
+  expect(next([run('2026-12')])).toBe('2027-01');
+  expect(next([run('2026-12', { status: 'SKIPPED' })])).toBe('2027-01');
+  expect(next([run('2026-12', { status: 'APPROVED' })])).toBeNull();
+  expect(next([])).toBeNull();
+  expect(next([run('2026-12'), run('2027-01', { status: 'DRAFT' })])).toBeNull();
+  expect(next([run('2026-11')], '2026-11')).toBeNull();
+});
+
+it('the months stand over their own days', () => {
+  expect(monthsOver(['2026-12-30', '2026-12-31', '2027-01-01'])).toEqual([{ month: '2026-12', start: 1, end: 3 }, { month: '2027-01', start: 3, end: 4 }]);
+});
+
+it('the steps of a month count only for the run they were said of', () => {
+  const steps = new Map([['g', { runId: 'g-2026-12', attendance: 'DONE' as const, collected: true }]]);
+  expect(monthStepsOf(row([run('2026-12')]), steps)?.collected).toBe(true);
+  expect(monthStepsOf(row([]), steps)).toBeNull();
+  expect(monthStepsOf(row([run('2026-12', { id: 'another' })]), steps)).toBeNull();
+  // Since T-0280 the server speaks of a trial run too.
+  expect(monthStepsOf(row([run('2026-12', { is_trial: true })]), steps)).not.toBeNull();
 });
 
 describe('"remind me later"', () => {
@@ -139,7 +173,7 @@ describe('the filter by state', () => {
   });
 
   it('a month that could not be read is not called late', () => {
-    expect(hasState(rowOf(group('g'), [], '2026-12', null, true), '2026-12', 'late')).toBe(false);
+    expect(hasState(rowOf(group('g'), [], '2026-12', [], true), '2026-12', 'late')).toBe(false);
   });
 
   it('is read from the address; an unknown one is none', () => {
@@ -150,11 +184,11 @@ describe('the filter by state', () => {
 });
 
 it('late or not is unsure only without a run, without an earlier open month, and where the answer is missing', () => {
-  expect(mayBeLate(row([]), '2026-12', ['e'])).toBe(true);
-  expect(mayBeLate(row([]), '2026-12', [])).toBe(false);
-  expect(mayBeLate(row([run('2026-12')]), '2026-12', ['e'])).toBe(false);
-  expect(mayBeLate(row([run('2026-11', { status: 'DRAFT' })]), '2026-12', ['e'])).toBe(false);
-  expect(mayBeLate(row([run('2027-01')]), '2026-12', ['e'])).toBe(true);
+  expect(mayBeLate(row([]), '2026-12', true)).toBe(true);
+  expect(mayBeLate(row([]), '2026-12', false)).toBe(false);
+  expect(mayBeLate(row([run('2026-12')]), '2026-12', true)).toBe(false);
+  expect(mayBeLate(row([run('2026-11', { status: 'DRAFT' })]), '2026-12', true)).toBe(false);
+  expect(mayBeLate(row([run('2027-01')]), '2026-12', true)).toBe(true);
 });
 
 it('the people of a group: the calculation, else the count of the month; a sum says what is not in it', () => {
@@ -182,7 +216,26 @@ it('the person of a step is named only for the run the server speaks of, and whe
   expect(stepPeopleOf(row([]), '2026-12', TODAY, of(null))).not.toBeNull();
   expect(stepPeopleOf(row([draft]), '2026-12', TODAY, of(draft.id))).not.toBeNull();
   expect(stepPeopleOf(row([draft]), '2026-12', TODAY, of('another'))).toBeNull();
-  expect(stepPeopleOf(row([{ ...draft, is_trial: true }]), '2026-12', TODAY, of(draft.id))).toBeNull();
+  expect(stepPeopleOf(row([{ ...draft, is_trial: true }]), '2026-12', TODAY, of(draft.id))).not.toBeNull();
   expect(stepPeopleOf(row([run('2026-11', { status: 'DRAFT' })]), '2026-12', TODAY, of(null))).toBeNull();
   expect(stepPeopleOf(row([]), '2026-12', TODAY, new Map())).toBeNull();
+});
+
+it('the salaries in order, over every group that is calculated: what is not in it is named, and a month behind counts (q1133-3)', () => {
+  const at = (day: string) => `2026-12-${day}T08:00:00Z`;
+  const one = (stopped: number, day: string) => ({ people_count: 10, stopped_count: stopped, calculated_at: at(day) });
+  const draft = (id: string) => [run('2026-12', { pay_group_id: id, status: 'CALCULATED' })];
+  const rows = [rowOf(group('a'), draft('a'), '2026-12'), rowOf(group('b'), draft('b'), '2026-12'), rowOf(group('c'), [], '2026-12', ['2026-12'])];
+  const people = new Map([['a', 10], ['b', 10], ['c', 3]]);
+  const health = new Map([['a', one(1, '20')], ['b', one(0, '12')], ['c', null]]);
+  expect(storedHealth(rows, health, people, '2026-12')).toEqual({ people: 20, stopped: 1, at: at('12'), missing: [group('c')], trial: [], closed: [], behind: 0 });
+  // A trial pays nobody, and a closed run is not counted any more: both are named, not counted (q1141-1, -3).
+  const trial = rowOf(group('b'), [run('2026-12', { pay_group_id: 'b', status: 'CALCULATED', is_trial: true })], '2026-12');
+  const locked = rowOf(group('c'), [run('2026-12', { pay_group_id: 'c' })], '2026-12');
+  expect(storedHealth([rows[0]!, trial, locked], health, people, '2026-12')).toMatchObject({ people: 10, stopped: 1, missing: [], trial: [group('b')], closed: [group('c')] });
+  expect(storedHealth([trial], health, people, '2026-12')).toBeNull();
+  // Nobody is paid by it, so it is not missing; the month of the page itself is not an earlier one.
+  expect(storedHealth(rows, health, new Map([['c', 0]]), '2026-12')?.missing).toEqual([]);
+  expect(storedHealth([...rows.slice(0, 2), rowOf(group('c'), [], '2026-12', ['2026-10', '2026-12'])], health, people, '2026-12')?.behind).toBe(1);
+  expect(storedHealth(rows, new Map([['a', null]]), people, '2026-12')).toBeNull();
 });

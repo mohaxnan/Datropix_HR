@@ -12,6 +12,8 @@
 //! payslip and makes a correction ([`crate::corrections`]); its figures are the ones that count, and
 //! the payslip then leaves the list.
 
+use std::collections::BTreeMap;
+
 use access::Caller;
 use chrono::{DateTime, NaiveDate, Utc};
 use kernel::{AppError, EmployeeRef, Money};
@@ -20,11 +22,14 @@ use leave::payroll::SickSpan;
 use serde::Serialize;
 use uuid::Uuid;
 
+use crate::attendance_difference::sick_days_given_back;
+use crate::attendance_month::{AttendanceRates, RaisedRates};
 use crate::calc::{
-    DAYS_PER_MONTH_BASIS, LineKind, LineUnit, PayLine, SICK_LEAVE_REDUCED, counted, mul_div,
+    DayBasis, DayPrice, LineKind, LineUnit, PayLine, SICK_LEAVE_REDUCED, WORK_DAYS_DEDUCTED,
+    counted, days_x100_of, mul_div,
 };
 use crate::corrections::{PayslipCorrectionWaitsFor, month_text, waits_for};
-use crate::item_base::{ItemBase, days_at_their_base};
+use crate::item_base::{ABSENCE, ItemBase, MISSING_PUNCH, UNPAID_LEAVE, days_at_their_base};
 use crate::payslips::PayslipFacts;
 use crate::work_days::Employment;
 use crate::{Payroll, RUN_READ, query_failed};
@@ -59,7 +64,7 @@ pub struct UnderpaidSickLeaveList {
 }
 
 /// (run, employee, month start and end, locked or corrected at, lines that stand, full wage of a correction,
-/// facts)
+/// facts, day basis of the run, what a later raise priced the month from)
 type Row = (
     Uuid,
     Uuid,
@@ -69,6 +74,8 @@ type Row = (
     serde_json::Value,
     Option<i64>,
     serde_json::Value,
+    String,
+    Option<serde_json::Value>,
 );
 
 /// The sick days of a payslip below full pay: days × share not paid, and the amount.
@@ -101,6 +108,7 @@ fn right_amount(
     right: &[PayTier],
     wage: Option<i64>,
     base: Option<&ItemBase>,
+    price: DayPrice,
 ) -> Option<i64> {
     if base.is_some_and(|base| base.problem.is_some()) {
         return None;
@@ -117,7 +125,7 @@ fn right_amount(
                 let amount = mul_div(
                     i128::from(wage),
                     i128::from(weight_of(tier)),
-                    DAYS_PER_MONTH_BASIS * i128::from(FULL_PAY_BP),
+                    i128::from(price.taken_off()) * i128::from(FULL_PAY_BP),
                 );
                 let Some(base) = base else { return amount };
                 let line = PayLine {
@@ -130,7 +138,7 @@ fn right_amount(
                         LineUnit::Days,
                     )
                 };
-                days_at_their_base(line, base).amount
+                days_at_their_base(line, base, price).amount
             })
             .sum(),
         None => mul_div(
@@ -140,6 +148,43 @@ fn right_amount(
         ),
     };
     (amount < paid.amount).then_some(amount)
+}
+
+/// [`right_amount`] in a month whose unpaid days have a limit together (q1085-5). One whose pay changed inside it lays its days without pay on the days of the lower pay
+/// first, so the day that goes is the last one laid, at the wage of its own days, and not at the average of them all.
+fn right_in_a_changed_month(
+    paid: Taken,
+    lines: &[PayLine],
+    right: &[PayTier],
+    rates: &AttendanceRates,
+    price: DayPrice,
+) -> Option<i64> {
+    let unknown = rates.bases.get(SICK_LEAVE_REDUCED);
+    if unknown.is_some_and(|base| base.problem.is_some()) {
+        return None;
+    }
+    let weight_of = |tier: &PayTier| i64::from(tier.days) * i64::from(FULL_PAY_BP - tier.pay_bp);
+    if right.iter().map(weight_of).sum::<i64>() >= paid.weight {
+        return None;
+    }
+    let (mut was, mut is) = (BTreeMap::new(), BTreeMap::new());
+    let mut beside_x100 = 0;
+    for line in lines {
+        match (line.code.as_str(), line.quantity, line.rate_bp) {
+            (SICK_LEAVE_REDUCED, Some(days), Some(share)) => {
+                *was.entry(share).or_default() += days;
+            }
+            (ABSENCE | MISSING_PUNCH | UNPAID_LEAVE | WORK_DAYS_DEDUCTED, _, _) => {
+                beside_x100 += days_x100_of(line).unwrap_or(0);
+            }
+            _ => {}
+        }
+    }
+    for tier in right.iter().filter(|tier| tier.pay_bp < FULL_PAY_BP) {
+        *is.entry(FULL_PAY_BP - tier.pay_bp).or_default() += i64::from(tier.days);
+    }
+    let back = sick_days_given_back(rates, price, beside_x100, was, is);
+    (back > 0).then(|| (paid.amount - back).max(0))
 }
 
 /// Needs `payroll.run.read`. Every locked payslip of the company that took more for sick leave than the sick
@@ -155,11 +200,15 @@ pub async fn list(
     caller.require(&mut tx, RUN_READ).await?;
     let rows: Vec<Row> = sqlx::query_as(
         "SELECT p.run_id, p.employee_id, r.period_start, r.period_end, COALESCE(c.created_at, r.locked_at), \
-         COALESCE(c.right_lines, p.lines), c.monthly_wage, p.facts \
+         COALESCE(c.right_lines, p.lines), c.monthly_wage, p.facts, r.day_basis, raised.attendance_rates \
          FROM payroll_payslips p JOIN payroll_runs r ON r.tenant_id = p.tenant_id AND r.id = p.run_id \
          LEFT JOIN LATERAL (SELECT k.right_lines, k.monthly_wage, k.created_at FROM payroll_payslip_corrections k \
              WHERE k.tenant_id = p.tenant_id AND k.run_id = p.run_id AND k.employee_id = p.employee_id \
                AND k.cancel_reason IS DISTINCT FROM 'MISTAKE' ORDER BY k.seq DESC LIMIT 1) c ON true \
+         LEFT JOIN LATERAL (SELECT k.attendance_rates FROM payroll_payslip_corrections k \
+             WHERE k.tenant_id = p.tenant_id AND k.run_id = p.run_id AND k.employee_id = p.employee_id \
+               AND k.attendance_rates IS NOT NULL AND k.cancel_reason IS DISTINCT FROM 'MISTAKE' \
+             ORDER BY k.seq DESC LIMIT 1) raised ON true \
          WHERE p.tenant_id = $1 AND r.status = 'LOCKED' AND p.lines @> $2 \
          ORDER BY r.period_start, p.employee_code, p.run_id",
     )
@@ -184,12 +233,17 @@ pub async fn list(
         .flat_map(|(_, facts)| versions_of(facts))
         .collect();
     let confirmed = attendance::sheet::versions_confirmed_at(&mut tx, &versions).await?;
+    // Paid without the sheet: the leave his run counted is the one of its lock (q1106-12).
+    let without = attendance::sheet::paid_without_of(&mut tx, &versions).await?;
 
     let mut paid = Vec::with_capacity(read.len());
     let mut spans = Vec::with_capacity(read.len());
-    for ((run_id, employee_id, from, to, closed_at, lines, wage, _), facts) in read {
+    for ((run_id, employee_id, from, to, closed_at, lines, wage, _, day_basis, raised), facts) in
+        read
+    {
         let confirmed_at = versions_of(&facts)
             .iter()
+            .filter(|version| !without.contains_key(&(**version, employee_id)))
             .filter_map(|version| confirmed.get(version).copied())
             .max();
         let lines: Vec<PayLine> =
@@ -201,6 +255,17 @@ pub async fn list(
         let window = window.map(|window| (window.from.as_naive(), window.to.as_naive()));
         // The base of that run (T-0280 S3d).
         let rates = facts.attendance.and_then(|used| used.rates);
+        let raised: Option<RaisedRates> = raised
+            .map(serde_json::from_value)
+            .transpose()
+            .map_err(|_| AppError::internal())?;
+        let changed = rates
+            .clone()
+            .map(|rates| match &raised {
+                Some(raised) => rates.at(raised),
+                None => rates,
+            })
+            .filter(|rates| !rates.stretches.is_empty() || rates.fixed_pay.is_some());
         let base = rates.and_then(|mut rates| rates.bases.remove(SICK_LEAVE_REDUCED));
         let employment = facts.employment;
         let first = employment.as_ref().map_or(from, |e| e.first_day.as_naive());
@@ -218,16 +283,26 @@ pub async fn list(
             closed_at: Some(confirmed_at.unwrap_or(closed_at)),
         });
         let wage = wage.or(employment.as_ref().map(Employment::wage_of_days));
-        paid.push((run_id, employee_id, from, taken(&lines), wage, base));
+        let price = DayPrice {
+            day_basis: DayBasis::from_db(&day_basis).ok_or_else(AppError::internal)?,
+            days_in_month: (to - from).num_days() + 1,
+        };
+        paid.push((run_id, employee_id, from, lines, wage, base, price, changed));
     }
     let tiers = leave::payroll::sick_reduced_in(&mut tx, &spans).await?;
     let found: Vec<(Uuid, Uuid, NaiveDate, i64, i64)> = paid
         .into_iter()
         .zip(&tiers)
-        .filter_map(|((run_id, employee_id, from, paid, wage, base), right)| {
-            let right = right_amount(paid, right, wage, base.as_ref())?;
-            Some((run_id, employee_id, from, paid.amount, right))
-        })
+        .filter_map(
+            |((run_id, employee_id, from, lines, wage, base, price, changed), right)| {
+                let paid = taken(&lines);
+                let right = match &changed {
+                    Some(rates) => right_in_a_changed_month(paid, &lines, right, rates, price)?,
+                    None => right_amount(paid, right, wage, base.as_ref(), price)?,
+                };
+                Some((run_id, employee_id, from, paid.amount, right))
+            },
+        )
         .collect();
 
     let mut people: Vec<Uuid> = found.iter().map(|row| row.1).collect();
@@ -264,12 +339,87 @@ pub async fn list(
     })
 }
 
+/// What the right tiers take, for [`crate::saved_amounts`].
+#[cfg(test)]
+pub(crate) fn saved_examples() -> Vec<String> {
+    let paid = Taken {
+        weight: 20 * i64::from(FULL_PAY_BP),
+        amount: 900_000,
+    };
+    let base = crate::saved_amounts::base_of(7_000);
+    let mut rows = Vec::new();
+    for (days, pay_bp) in [(3, 7_500), (11, 7_500), (7, 0)] {
+        let tiers = [PayTier { days, pay_bp }];
+        for (name, base) in [("full wage", None), ("base", Some(&base))] {
+            let right = right_amount(paid, &tiers, Some(1_001_489), base, DayPrice::default());
+            rows.push(format!("sick {name} {days} at {pay_bp} = {right:?}"));
+        }
+    }
+    rows
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn tier(days: i32, pay_bp: i32) -> PayTier {
         PayTier { days, pay_bp }
+    }
+
+    /// q1085-5: 15 days at 6 000, then 15 at 9 000. Sixteen sick days without pay took 15 x 200.00 + 300.00; the one that goes is given
+    /// back at 300.00, and not at their average of 206.25. With an absence beside them it is the same day, and the days that lose a
+    /// part are priced from the lower pay.
+    #[test]
+    fn a_sick_day_of_a_month_with_a_raise_goes_at_the_pay_of_its_own_days() {
+        use crate::calc::WageStretch;
+        let stretch = |days: i64, wage: i64| WageStretch {
+            days,
+            monthly_wage: wage,
+            days_wage: wage,
+            monthly_basic: wage,
+        };
+        let rates: AttendanceRates = serde_json::from_value(serde_json::json!({
+            "monthly_wage": 900_000, "days_wage": 618_750, "monthly_basic": 900_000, "weekly_hours": 48,
+            "work_days_per_week": 6, "overtime_day": "EIGHT_OR_CONTRACT",
+            "stretches": [stretch(15, 600_000), stretch(15, 900_000)],
+        }))
+        .unwrap();
+        let of_days = |code: &str, days: i64, amount: i64, rate_bp: Option<i32>| PayLine {
+            rate_bp,
+            ..counted(code, LineKind::Deduction, amount, days, LineUnit::Days)
+        };
+        let right = |lines: &[PayLine], tiers: &[PayTier]| {
+            right_in_a_changed_month(taken(lines), lines, tiers, &rates, DayPrice::default())
+        };
+        let sixteen = [of_days(SICK_LEAVE_REDUCED, 16, 330_000, Some(FULL_PAY_BP))];
+        assert_eq!(right(&sixteen, &[tier(15, 0)]), Some(300_000));
+        assert_eq!(right(&sixteen, &[tier(14, 0)]), Some(280_000));
+        assert_eq!(right(&sixteen, &[]), Some(0));
+        assert_eq!(right(&sixteen, &[tier(16, 0)]), None);
+        // Fifteen sick and one absent, all at the average: 16 x 206.25.
+        let beside = [
+            of_days(ABSENCE, 1, 20_625, None),
+            of_days(SICK_LEAVE_REDUCED, 15, 309_375, Some(FULL_PAY_BP)),
+        ];
+        assert_eq!(right(&beside, &[tier(14, 0)]), Some(279_375));
+        // q1100-1: a day and a half beside fourteen sick days take 15 x 200.00 + 150.00; with thirteen it is half a day less at
+        // 300.00 and half a day less at 200.00.
+        let half = PayLine {
+            quantity_x100: Some(150),
+            ..of_days(ABSENCE, 1, 30_484, None)
+        };
+        let beside = [
+            half,
+            of_days(SICK_LEAVE_REDUCED, 14, 284_516, Some(FULL_PAY_BP)),
+        ];
+        assert_eq!(right(&beside, &[tier(13, 0)]), Some(259_516));
+        let quarter = [of_days(
+            SICK_LEAVE_REDUCED,
+            10,
+            50_000,
+            Some(FULL_PAY_BP - 7_500),
+        )];
+        assert_eq!(right(&quarter, &[tier(4, 7_500)]), Some(20_000));
     }
 
     /// TC-SL-05 on a wage of 6,000.00: ten days at 75 % took 500.00.
@@ -280,24 +430,45 @@ mod tests {
             amount: 50_000,
         };
         let wage = Some(600_000);
-        assert_eq!(right_amount(paid, &[], wage, None), Some(0));
         assert_eq!(
-            right_amount(paid, &[tier(4, 7_500)], wage, None),
+            right_amount(paid, &[], wage, None, DayPrice::default()),
+            Some(0)
+        );
+        assert_eq!(
+            right_amount(paid, &[tier(4, 7_500)], wage, None, DayPrice::default()),
             Some(20_000)
         );
         // Without the wage: the same, from the payslip's own amount.
         assert_eq!(
-            right_amount(paid, &[tier(4, 7_500)], None, None),
+            right_amount(paid, &[tier(4, 7_500)], None, None, DayPrice::default()),
             Some(20_000)
         );
         // The same or more is no case for HR: nothing is taken back.
-        assert_eq!(right_amount(paid, &[tier(10, 7_500)], wage, None), None);
-        assert_eq!(right_amount(paid, &[tier(10, 0)], wage, None), None);
+        assert_eq!(
+            right_amount(paid, &[tier(10, 7_500)], wage, None, DayPrice::default()),
+            None
+        );
+        assert_eq!(
+            right_amount(paid, &[tier(10, 0)], wage, None, DayPrice::default()),
+            None
+        );
         // Typed by hand: no days on the line.
         let typed = Taken {
             weight: 0,
             amount: 0,
         };
-        assert_eq!(right_amount(typed, &[], wage, None), None);
+        assert_eq!(
+            right_amount(typed, &[], wage, None, DayPrice::default()),
+            None
+        );
+        // By the days of the calendar (T-0286): four days at a quarter are a day, 6 000 / 31, and never more than 6 000 / 30.
+        for (days_in_month, amount) in [(31, 19_355), (28, 20_000)] {
+            let price = DayPrice {
+                day_basis: DayBasis::CalendarDays,
+                days_in_month,
+            };
+            let right = right_amount(paid, &[tier(4, 7_500)], wage, None, price);
+            assert_eq!(right, Some(amount));
+        }
     }
 }

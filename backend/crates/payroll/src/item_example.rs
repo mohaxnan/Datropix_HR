@@ -150,6 +150,7 @@ impl AttendanceItemSample {
             days_before_joining: 0,
             paid_leave_x100: 0,
             earlier_pay: Vec::new(),
+            days_before: Vec::new(),
             basic: self.basic_salary.halalas(),
             housing: of(HOUSING),
             other: of(OTHER),

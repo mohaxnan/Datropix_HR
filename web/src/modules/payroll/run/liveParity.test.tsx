@@ -96,6 +96,21 @@ describe('the sign in the head of a column', () => {
     expect(basic({ ...rules, joiner_difference: 'OWN_LINES', proration: 'DAYS_BEFORE_JOINING' })).toContain('leaver.thirty');
     expect(basic(rules)).not.toContain('basic.ownColumn');
     expect(basic(undefined)).toEqual(['basic.full', 'basic.unpaidDays']);
+    // By parts (T-0287): what the count says, never the days of the calendar where it is another one.
+    const parts = (days: number | null, day_basis: NonNullable<PayrollRun['day_rules']>['day_basis'] = 'DAYS_30'): NonNullable<PayrollRun['day_rules']> =>
+      ({ ...rules, day_basis, proration: 'BY_PARTS', worked_days: { by: days ? 'FIXED' : 'CALENDAR', days } });
+    const said = (of: ReturnType<typeof parts>, own = false) => columnRule('EARNING:BASIC', own ? { ...of, joiner_difference: 'OWN_LINES' } : of, undefined, () => false).slice(1, -1);
+    expect(said(parts(null))).toEqual(['part.thirty', 'part.notLess']);
+    expect(said(parts(26))).toEqual(['part.thirty', 'part.atMost26', 'part.notLess']);
+    expect(said(parts(30))).toEqual(['part.daysOf30', 'part.notLess']);
+    expect(said(parts(30, 'CALENDAR_DAYS'))).toEqual(['part.daysOf30InMonth', 'part.notLess']);
+    expect(said(parts(24, 'CALENDAR_DAYS'))).toEqual(['part.calendar']);
+    expect(said(parts(24), true)).toEqual(['leaver.thirty', 'leaver.atMost24', 'part.notLess']);
+    expect(said(parts(30, 'CALENDAR_DAYS'), true)).toEqual(['leaver.calendar']);
+    expect(columnRule('EARNING:JOINER_DIFFERENCE_BASIC', parts(26))).toEqual(['joiner.basic', 'difference.lessPaid', 'part.thirty', 'part.atMost26', 'part.notLess']);
+    // A rule without a sentence is not told as another one.
+    expect(said(parts(null, 'DAYS_24'))).toEqual([]);
+
     expect(columnRule('EARNING:JOINER_DIFFERENCE_BASIC', rules)).toEqual(['joiner.basic', 'difference.calendar']);
     expect(columnRule('EARNING:JOINER_DIFFERENCE_ALLOWANCE', { ...rules, proration: 'DAYS_BEFORE_JOINING' })).toEqual(['joiner.allowances', 'difference.beforeJoining']);
     expect(columnRule('EARNING:HOUSING', rules)).toEqual([]);
@@ -111,6 +126,8 @@ describe('the sign in the head of a column', () => {
     expect(columnRule('EARNING:BASIC', { ...apart, joiner_difference: 'OWN_LINES' }, undefined, nobody).join()).not.toMatch(/Column/);
     expect(columnRule('basic', { ...apart, joiner_difference: 'OWN_LINES' }).join()).not.toMatch(/Column/);
     expect(columnRule('EARNING:PAID_LEAVE_BASIC', apart)).toEqual(['leave.basic', 'leave.thirty', 'leave.whole']);
+    // A day taken off is never divided by less than 30 (T-0286).
+    expect(columnRule('EARNING:PAID_LEAVE_BASIC', { ...apart, day_basis: 'DAYS_24' })).toEqual(['leave.basic', 'leave.thirty', 'leave.whole']);
     expect(columnRule('EARNING:PAID_LEAVE_ALLOWANCE', { ...apart, day_basis: 'CALENDAR_DAYS' })).toEqual(['leave.allowances', 'leave.calendar', 'leave.whole']);
   });
 });

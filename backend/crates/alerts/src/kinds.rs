@@ -128,6 +128,8 @@ pub enum NotificationKind {
     ShortAbsenceWithdrawn,
     /// HR took back an approved overtime request of yours (`due_date` = its day, T-0207).
     OvertimeRequestWithdrawn,
+    /// HR cancelled an approved business trip of yours (`due_date` = its first day, T-0270).
+    BusinessTripWithdrawn,
     /// A request of yours that waited was closed because the shift of its day was removed or replaced in the
     /// roster (T-0262 S3; `request_type_code` = `overtime_request` / `short_absence`, `due_date` = its day).
     RequestClosedShiftRemoved,
@@ -155,10 +157,16 @@ pub enum NotificationKind {
     /// Payroll waits for the monthly attendance sheet of `legal_entity_id` and `period` (T-0278): to whoever can
     /// confirm it, at most once per Saudi day. A sheet its approval chain reviews: APPROVAL_REMINDER instead.
     AttendanceSheetReminder,
+    /// The last days of a leaver wait for your confirmation before his settlement (T-0290): open the attendance sheet of the settlement
+    /// (`entity_id`). To whoever can confirm it, or to the one it was handed to.
+    SettlementSheetWaiting,
+    /// A colleague tells you that the pay of `employee` changes from `due_date` on (T-0280): never the amount, the reason or the paper,
+    /// which open with your own rights. `state` = OWN: it is your own pay. In-app only, once per change.
+    SalaryChanged,
 }
 
 impl NotificationKind {
-    pub const ALL: [NotificationKind; 62] = [
+    pub const ALL: [NotificationKind; 65] = [
         NotificationKind::ApprovalWaiting,
         NotificationKind::RequestApproved,
         NotificationKind::RequestRejected,
@@ -211,6 +219,7 @@ impl NotificationKind {
         NotificationKind::CustodyRequestClosed,
         NotificationKind::ShortAbsenceWithdrawn,
         NotificationKind::OvertimeRequestWithdrawn,
+        NotificationKind::BusinessTripWithdrawn,
         NotificationKind::RequestClosedShiftRemoved,
         NotificationKind::SalaryPaid,
         NotificationKind::SalaryReceiptReminder,
@@ -221,6 +230,8 @@ impl NotificationKind {
         NotificationKind::EmailDeliveryFailing,
         NotificationKind::PunchReminder,
         NotificationKind::AttendanceSheetReminder,
+        NotificationKind::SettlementSheetWaiting,
+        NotificationKind::SalaryChanged,
     ];
 
     pub const fn db_value(self) -> &'static str {
@@ -277,6 +288,7 @@ impl NotificationKind {
             NotificationKind::CustodyRequestClosed => "CUSTODY_REQUEST_CLOSED",
             NotificationKind::ShortAbsenceWithdrawn => "SHORT_ABSENCE_WITHDRAWN",
             NotificationKind::OvertimeRequestWithdrawn => "OVERTIME_REQUEST_WITHDRAWN",
+            NotificationKind::BusinessTripWithdrawn => "BUSINESS_TRIP_WITHDRAWN",
             NotificationKind::RequestClosedShiftRemoved => "REQUEST_CLOSED_SHIFT_REMOVED",
             NotificationKind::SalaryPaid => "SALARY_PAID",
             NotificationKind::SalaryReceiptReminder => "SALARY_RECEIPT_REMINDER",
@@ -287,6 +299,8 @@ impl NotificationKind {
             NotificationKind::EmailDeliveryFailing => "EMAIL_DELIVERY_FAILING",
             NotificationKind::PunchReminder => "PUNCH_REMINDER",
             NotificationKind::AttendanceSheetReminder => "ATTENDANCE_SHEET_REMINDER",
+            NotificationKind::SettlementSheetWaiting => "SETTLEMENT_SHEET_WAITING",
+            NotificationKind::SalaryChanged => "SALARY_CHANGED",
         }
     }
 
@@ -325,10 +339,12 @@ pub enum EntityType {
     CustodyDamageCase,
     /// The company's e-mail sending (`entity_id` = the company; the UI opens the e-mail log, T-0173).
     EmailSending,
+    /// An end-of-service settlement (T-0290).
+    Settlement,
 }
 
 impl EntityType {
-    pub const ALL: [EntityType; 16] = [
+    pub const ALL: [EntityType; 17] = [
         EntityType::ApprovalRequest,
         EntityType::HrLetter,
         EntityType::Payslip,
@@ -345,6 +361,7 @@ impl EntityType {
         EntityType::CustodyRequest,
         EntityType::CustodyDamageCase,
         EntityType::EmailSending,
+        EntityType::Settlement,
     ];
 
     pub const fn db_value(self) -> &'static str {
@@ -365,6 +382,7 @@ impl EntityType {
             EntityType::CustodyRequest => "CUSTODY_REQUEST",
             EntityType::CustodyDamageCase => "CUSTODY_DAMAGE_CASE",
             EntityType::EmailSending => "EMAIL_SENDING",
+            EntityType::Settlement => "SETTLEMENT",
         }
     }
 
@@ -394,7 +412,9 @@ pub struct NotificationParams {
     /// CUSTODY_REQUEST_WAITING / _CLOSED: the day wanted, CUSTODY_RETURN_*: the expected return;
     /// VIOLATION_RECORDED: the last day of the statement window; OBJECTION_*: the answer deadline;
     /// LEAVE_CANCELLED: the first day of the leave; APPROVAL_REMINDER: the time limit of the step;
-    /// SHORT_ABSENCE_WITHDRAWN: the day of the absence; OVERTIME_REQUEST_WITHDRAWN: the day of the overtime.
+    /// SHORT_ABSENCE_WITHDRAWN: the day of the absence; OVERTIME_REQUEST_WITHDRAWN: the day of the overtime;
+    /// SALARY_CHANGED: the first day of the new pay;
+    /// BUSINESS_TRIP_WITHDRAWN: the first day of the trip.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub due_date: Option<CivilDate>,
     /// Scan alerts: the lead-days threshold reached (0 = the date has come).
@@ -428,7 +448,7 @@ pub struct NotificationParams {
     pub given_to_employee_id: Option<Uuid>,
     /// EMAIL_DELIVERY_FAILING: AUTH_FAILED (sending is paused: the server refused the sign-in) or
     /// FAILING (recent mails failed; T-0173 E10). SALARY_SHEET_RECORDED, ATTENDANCE_DIFFERENCE_ADDED: ASK_HR = questions go
-    /// to HR, there is no payslip to open; left out = the payslip answers them.
+    /// to HR, there is no payslip to open; left out = the payslip answers them. SALARY_CHANGED: OWN = it is the reader's own pay.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub state: Option<String>,
 }

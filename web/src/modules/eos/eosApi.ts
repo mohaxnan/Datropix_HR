@@ -1,6 +1,9 @@
+import type { SettlementDifferenceInput } from './differences/differencesModel';
 import type { ApiClient } from '@datropix/api-client';
+import type { Act } from './attendance/attendanceModel';
 import type { ListQuery } from './list/settlementFilters';
-import type { EntryKind, RecalculateInput, SettlementAmountInput, SettlementCustodyInput, SettlementEntryInput, SettlementEntryUpdate, SettlementExitLinesInput, SettlementInput, SettlementPaymentInput, SettlementPaymentReversalInput, SettlementRemarkInput, SettlementRemarkUpdate } from './eosTypes';
+import type { GroupLeavePayInput, SettlementFormulaInput, SettlementFormulaPreviewInput, SettlementSettingsInput } from './settings/settingsModel';
+import type { EarlierMonthAnswerInput, EntryKind, RecalculateInput, SettlementAmountInput, SettlementCustodyInput, SettlementEntryInput, SettlementEntryUpdate, SettlementExitLinesInput, SettlementInput, SettlementPaymentInput, SettlementPaymentReversalInput, SettlementRemarkInput, SettlementRemarkUpdate } from './eosTypes';
 
 const one = (id: string) => ({ path: { settlement_id: id } });
 
@@ -39,6 +42,22 @@ export const eosApi = {
    * inbox). 409 `custody: CUSTODY_OUTSTANDING` while an item is neither charged nor waived.
    */
   submit: (client: ApiClient, id: string) => client.POST('/v1/eos/settlements/{settlement_id}/submit', { params: one(id) }),
+  /** The last days to review before it is sent. Also for who decides them and may not read the settlement. */
+  attendance: (client: ApiClient, id: string) => client.GET('/v1/eos/settlements/{settlement_id}/attendance-sheet', { params: one(id) }),
+  /** One step of that review; `daysKey` names the days that were shown. Every step answers how it stands now. */
+  reviewAttendance: (client: ApiClient, id: string, act: Act, daysKey: string) => {
+    const params = one(id);
+    switch (act.kind) {
+      case 'ask':
+        return client.POST('/v1/eos/settlements/{settlement_id}/attendance-sheet', { params });
+      case 'confirm':
+        return client.POST('/v1/eos/settlements/{settlement_id}/attendance-sheet/confirm', { params, body: { days_key: daysKey } });
+      case 'dismiss':
+        return client.POST('/v1/eos/settlements/{settlement_id}/attendance-sheet/dismiss', { params, body: { reason: act.reason } });
+      case 'handOver':
+        return client.POST('/v1/eos/settlements/{settlement_id}/attendance-sheet/hand-over', { params, body: { employee_id: act.to } });
+    }
+  },
   /** DRAFT → CANCELLED. */
   cancel: (client: ApiClient, id: string) => client.POST('/v1/eos/settlements/{settlement_id}/cancel', { params: one(id) }),
   /** Records that the net amount was paid outside the system. The same key with the same content is stored once. */
@@ -56,6 +75,12 @@ export const eosApi = {
     client.PUT('/v1/eos/settlements/{settlement_id}/entries/{entry_id}', { params: { path: { settlement_id: id, entry_id: entryId } }, body }),
   deleteEntry: (client: ApiClient, id: string, entryId: string, version: number) =>
     client.DELETE('/v1/eos/settlements/{settlement_id}/entries/{entry_id}', { params: { path: { settlement_id: id, entry_id: entryId }, query: { expected_version: version } } }),
+  /** How one month from before is settled; `replaces` names the answer it takes the place of. The same again by the same person changes nothing. */
+  answerMonth: (client: ApiClient, id: string, month: string, body: EarlierMonthAnswerInput) =>
+    client.PUT('/v1/eos/settlements/{settlement_id}/earlier-months/{month}', { params: { path: { settlement_id: id, month } }, body }),
+  /** Takes one changed attendance day into the draft or leaves it out. The same choice again changes nothing. */
+  chooseDifference: (client: ApiClient, id: string, differenceId: string, body: SettlementDifferenceInput) =>
+    client.PUT('/v1/eos/settlements/{settlement_id}/attendance-differences/{difference_id}', { params: { path: { settlement_id: id, difference_id: differenceId } }, body }),
   addRemark: (client: ApiClient, id: string, body: SettlementRemarkInput) => client.POST('/v1/eos/settlements/{settlement_id}/remarks', { params: one(id), body }),
   changeRemark: (client: ApiClient, id: string, remarkId: string, body: SettlementRemarkUpdate) =>
     client.PUT('/v1/eos/settlements/{settlement_id}/remarks/{remark_id}', { params: { path: { settlement_id: id, remark_id: remarkId } }, body }),
@@ -65,6 +90,18 @@ export const eosApi = {
   setAmount: (client: ApiClient, id: string, body: SettlementAmountInput) => client.PUT('/v1/eos/settlements/{settlement_id}/amounts', { params: one(id), body }),
   /** Who set which amount and why, the calculated one first. */
   amountHistory: (client: ApiClient, id: string) => client.GET('/v1/eos/settlements/{settlement_id}/amounts', { params: one(id) }),
+  /** What the company states about settlements, and what leave pay is counted on in each pay group. */
+  settings: (client: ApiClient) => client.GET('/v1/eos/settlement-settings'),
+  saveSettings: (client: ApiClient, body: SettlementSettingsInput) => client.PUT('/v1/eos/settlement-settings', { body }),
+  saveLeavePay: (client: ApiClient, payGroupId: string, body: GroupLeavePayInput) =>
+    client.PUT('/v1/eos/settlement-settings/groups/{pay_group_id}', { params: { path: { pay_group_id: payGroupId } }, body }),
+  /** The formulas each pay group states, every version, with the company's rules written as one. */
+  formulas: (client: ApiClient) => client.GET('/v1/eos/settlement-formulas'),
+  /** What a formula says and gives with the numbers of an example; nothing is saved. */
+  previewFormula: (client: ApiClient, body: SettlementFormulaPreviewInput) => client.POST('/v1/eos/settlement-formulas/preview', { body }),
+  /** A new version of one formula of a pay group, or (null) the company's rules again. Answers the group as it is now. */
+  saveFormula: (client: ApiClient, payGroupId: string, body: SettlementFormulaInput) =>
+    client.POST('/v1/eos/settlement-formulas/groups/{pay_group_id}', { params: { path: { pay_group_id: payGroupId } }, body }),
   /** The data of the printable settlement (employee, employer, draft flag). */
   document: (client: ApiClient, id: string) =>
     client.GET('/v1/eos/settlements/{settlement_id}/document', { params: one(id) }),

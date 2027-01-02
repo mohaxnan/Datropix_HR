@@ -14,10 +14,11 @@ use super::days::{Decidable, SheetDay};
 use super::{
     Person, Records, Scope, SheetCounts, SheetDecision, SheetDecisionCode, SheetEmployee,
     SheetEmployeePage, SheetEmployeeState, SheetExclusion, SheetItem, SheetItemGroup,
-    SheetItemPage, SheetItemSort, SheetItemState, SheetItemType, SheetOpinion, SheetOpinionCode,
-    SheetOvertime, SheetPendingLeave, SheetStatus, SheetSuspiciousDay, SheetTeamReview,
-    SheetTotals, StoredExclusion, TimeSheet, confirm, covers, covers_all, differences, mask_of,
-    month_of, month_text, names_of, open_scope, people_of, read_grants, records_of,
+    SheetItemPage, SheetItemSort, SheetItemState, SheetItemType, SheetOf, SheetOpinion,
+    SheetOpinionCode, SheetOvertime, SheetPayGroup, SheetPendingLeave, SheetStatus,
+    SheetSuspiciousDay, SheetTeamReview, SheetTotals, StoredExclusion, TimeSheet, confirm, covers,
+    covers_all, differences, mask_of, month_of, month_text, names_of, open_scope, people_of,
+    read_grants, records_of,
 };
 use crate::{Attendance, LeaveMask, PendingLeave, invalid, query_failed};
 
@@ -90,63 +91,74 @@ pub(super) fn pending_leave_on(
 /// The rows of one person, oldest day first; none when he is left out of the sheet.
 pub(super) fn lines_of<'a>(person: &'a Person, records: &'a Records) -> Vec<Line<'a>> {
     let employee = person.facts.id;
-    let mut lines = Vec::new();
     if records.exclusions.contains_key(&employee) {
-        return lines;
+        return Vec::new();
     }
-    for day in records.days.get(&employee).into_iter().flatten() {
-        for item in Decidable::ALL {
-            // An approved short absence that settled the day stays in the list, without minutes.
-            let excused = item == Decidable::Policy && day.excused_minutes > 0;
-            if !day.has(item) && !excused {
-                continue;
-            }
-            let item_type = match item {
-                Decidable::Absence if pending_leave_on(records, employee, day.date).is_some() => {
-                    SheetItemType::LeavePending
-                }
-                Decidable::Absence => SheetItemType::Absence,
-                Decidable::MissingPunch => SheetItemType::MissingPunch,
-                Decidable::Overtime => SheetItemType::Overtime,
-                Decidable::NoPattern => SheetItemType::NoPattern,
-                Decidable::Policy => SheetItemType::Policy,
-            };
-            // Nothing is deducted for an exempt day, so its absence and its missing punch ask nobody (T-0284). A leave that waits may
-            // still cost something.
-            let costs_nothing = day.deduction_exempt
-                && matches!(
-                    item_type,
-                    SheetItemType::Absence | SheetItemType::MissingPunch
-                );
-            let settled = costs_nothing
-                || item == Decidable::Policy
-                || (item == Decidable::Overtime && day.overtime_accepted_by_pattern);
-            let state = if records.decision(employee, day, item).is_some() {
-                SheetItemState::Decided
-            } else if settled || records.frozen {
-                SheetItemState::Settled
-            } else {
-                SheetItemState::Open
-            };
-            lines.push(Line {
+    let days = records.days.get(&employee).into_iter().flatten();
+    days.flat_map(|day| {
+        rows_of_day(employee, day, records).into_iter().map(
+            move |(item_type, state, day_changed)| Line {
                 person,
                 day,
                 item_type,
                 state,
-                day_changed: records.day_changed(employee, day, item),
-            });
+                day_changed,
+            },
+        )
+    })
+    .collect()
+}
+
+/// The rows of one day of `employee`: type, state, and whether the day changed since the answer.
+pub(super) fn rows_of_day(
+    employee: Uuid,
+    day: &SheetDay,
+    records: &Records,
+) -> Vec<(SheetItemType, SheetItemState, bool)> {
+    let mut rows = Vec::new();
+    for item in Decidable::ALL {
+        // An approved short absence that settled the day stays in the list, without minutes.
+        let excused = item == Decidable::Policy && day.excused_minutes > 0;
+        if !day.has(item) && !excused {
+            continue;
         }
-        if records.corrections.contains_key(&(employee, day.date)) {
-            lines.push(Line {
-                person,
-                day,
-                item_type: SheetItemType::CorrectionPending,
-                state: SheetItemState::Open,
-                day_changed: false,
-            });
-        }
+        let item_type = match item {
+            Decidable::Absence if pending_leave_on(records, employee, day.date).is_some() => {
+                SheetItemType::LeavePending
+            }
+            Decidable::Absence => SheetItemType::Absence,
+            Decidable::MissingPunch => SheetItemType::MissingPunch,
+            Decidable::Overtime => SheetItemType::Overtime,
+            Decidable::NoPattern => SheetItemType::NoPattern,
+            Decidable::Policy => SheetItemType::Policy,
+        };
+        // Nothing is deducted for an exempt day, so its absence and its missing punch ask nobody (T-0284). A leave that waits may
+        // still cost something.
+        let costs_nothing = day.deduction_exempt
+            && matches!(
+                item_type,
+                SheetItemType::Absence | SheetItemType::MissingPunch
+            );
+        let settled = costs_nothing
+            || item == Decidable::Policy
+            || (item == Decidable::Overtime && day.overtime_accepted_by_pattern);
+        let state = if records.decision(employee, day, item).is_some() {
+            SheetItemState::Decided
+        } else if settled || records.frozen {
+            SheetItemState::Settled
+        } else {
+            SheetItemState::Open
+        };
+        rows.push((item_type, state, records.day_changed(employee, day, item)));
     }
-    lines
+    if records.corrections.contains_key(&(employee, day.date)) {
+        rows.push((
+            SheetItemType::CorrectionPending,
+            SheetItemState::Open,
+            false,
+        ));
+    }
+    rows
 }
 
 /// The judged month of one person with the decisions applied.
@@ -278,16 +290,17 @@ fn suspicious_days(people: &[Person], records: &Records) -> Vec<SheetSuspiciousD
 pub async fn sheet(
     module: &Attendance,
     caller: &Caller<'_>,
-    entity: Uuid,
+    of: impl Into<SheetOf>,
     month: &str,
 ) -> Result<TimeSheet, AppError> {
+    let of = of.into();
     let range = month_of(month)?;
     let mut tx = module
         .database
         .begin_tenant(&caller.principal.tenant)
         .await?;
-    let grants = read_grants(&mut tx, caller).await?;
-    let scope = open_scope(module, &mut tx, entity, range).await?;
+    let grants = read_grants(module, &mut tx, caller, of).await?;
+    let scope = open_scope(module, &mut tx, of, range).await?;
     let mut people = people_of(&mut tx, caller, &scope, None).await?;
     let everyone = covers_all(&grants, caller, &people);
     people.retain(|person| covers(&grants, caller, person));
@@ -318,7 +331,7 @@ pub(super) async fn header(
     };
     let pay_run_state = module
         .payroll_locks
-        .run_state(tx, scope.entity, scope.from, false)
+        .sheet_run_state(tx, scope.of(), scope.month, false)
         .await?;
     let differences = differences::counts(tx, caller, grants, scope).await?;
 
@@ -331,9 +344,18 @@ pub(super) async fn header(
     let versions = scope.stored.map_or(0, |s| s.version_count);
     // A confirmed sheet keeps its policy, but a pay run asks the setting at each calculation (T-0149 part 4b).
     let chosen = tenancy::settings::sheet_policy(tx).await?.attendance_source;
+    let pay_group = match scope.group {
+        None => None,
+        Some(id) => {
+            let places = module.payroll_locks.sheet_places(tx, scope.month).await?;
+            let group = places.groups.iter().find(|group| group.group == id);
+            Some(SheetPayGroup::of(group.ok_or_else(AppError::internal)?))
+        }
+    };
     Ok(TimeSheet {
         legal_entity_id: scope.entity,
-        month: month_text(scope.from),
+        pay_group,
+        month: month_text(scope.month),
         from: CivilDate::from_naive(scope.from),
         to: CivilDate::from_naive(scope.to),
         computed_to: any_day.then(|| CivilDate::from_naive(scope.last)),
@@ -357,6 +379,7 @@ pub(super) async fn header(
         suspicious_days: suspicious_days(people, records),
         team_reviews,
         without_effect: confirmed.is_some_and(|version| version.without_effect),
+        left_out: confirmed.is_some_and(|version| version.left_out),
         facts_key: None,
         pay_run_state,
         differences,
@@ -452,18 +475,19 @@ pub(super) async fn searched(
 pub async fn employees(
     module: &Attendance,
     caller: &Caller<'_>,
-    entity: Uuid,
+    of: impl Into<SheetOf>,
     month: &str,
     filter: &PeopleFilter,
     page: &PageRequest,
 ) -> Result<SheetEmployeePage, AppError> {
+    let of = of.into();
     let range = month_of(month)?;
     let mut tx = module
         .database
         .begin_tenant(&caller.principal.tenant)
         .await?;
-    let grants = read_grants(&mut tx, caller).await?;
-    let scope = open_scope(module, &mut tx, entity, range).await?;
+    let grants = read_grants(module, &mut tx, caller, of).await?;
+    let scope = open_scope(module, &mut tx, of, range).await?;
     let only = searched(&mut tx, filter.q.as_deref()).await?;
     let mut people = in_reach(&mut tx, caller, &scope, &grants, only.as_ref()).await?;
     if let Some(unit) = filter.org_unit_id {
@@ -524,9 +548,14 @@ pub(super) fn employee_wire(
             .filter(|line| line.open())
             .count(),
     );
-    let (first, last) = person
-        .days_in(scope.entity, scope.from, scope.to)
-        .unwrap_or((scope.from, scope.to));
+    let (first, last) = match scope.group {
+        // His days there begin and end with what its run counts for him: only his own first and last day are said.
+        Some(_) => (
+            person.facts.hire_date,
+            person.facts.end_date.unwrap_or(scope.to),
+        ),
+        None => person.days_on(scope).unwrap_or((scope.from, scope.to)),
+    };
     SheetEmployee {
         employee: person.name.clone(),
         org_unit_id: person.facts.org_unit_id,
@@ -574,18 +603,19 @@ fn sort_key(sort: SheetItemSort, (kind, date, person): Place) -> (usize, i64, us
 pub async fn items(
     module: &Attendance,
     caller: &Caller<'_>,
-    entity: Uuid,
+    of: impl Into<SheetOf>,
     month: &str,
     filter: &ItemFilter,
     page: &PageRequest,
 ) -> Result<SheetItemPage, AppError> {
+    let of = of.into();
     let range = month_of(month)?;
     let mut tx = module
         .database
         .begin_tenant(&caller.principal.tenant)
         .await?;
-    let grants = read_grants(&mut tx, caller).await?;
-    let scope = open_scope(module, &mut tx, entity, range).await?;
+    let grants = read_grants(module, &mut tx, caller, of).await?;
+    let scope = open_scope(module, &mut tx, of, range).await?;
     let mut only = searched(&mut tx, filter.q.as_deref()).await?;
     if let Some(employee) = filter.employee_id {
         let matches = only.is_none_or(|ids| ids.contains(&employee));

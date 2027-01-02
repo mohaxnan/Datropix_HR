@@ -1,6 +1,7 @@
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { navigate, useLocationSearch } from '@/app/router';
 import type { PayItemKind } from '../../payrollTypes';
+import { useSettingsGroup } from '../settingsGroup';
 import { ItemFormPage } from './ItemFormPage';
 import { NEW_ITEM, itemHref } from './itemPaths';
 import { type ItemTasks, usePayItemTasks } from './ItemsCard';
@@ -25,12 +26,13 @@ export function useItemPage(kind: PayItemKind, group?: string): { tasks: ItemTas
 
   /** The code a new item got while its form is still open: the same form goes on under the address of the item. */
   const [given, setGiven] = useState<string | null>(null);
+  const { keep } = useSettingsGroup();
   const onCode = useCallback(
     (code: string | null) => {
       setGiven(code);
-      navigate(itemHref(kind, code ?? NEW_ITEM), { replace: true });
+      navigate(keep(itemHref(kind, code ?? NEW_ITEM)), { replace: true });
     },
-    [kind],
+    [kind, keep],
   );
   return { tasks, page: asked ? <ItemFormPage key={asked === given ? NEW_ITEM : asked} asked={asked} kind={kind} tasks={tasks} onCode={onCode} /> : null };
 }

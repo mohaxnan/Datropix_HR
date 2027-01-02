@@ -10,7 +10,7 @@ import { IssuesBoardPage } from './IssuesBoardPage';
 
 /** The daily issues board (T-0256 S2) over the mock sheet of last month: the whole month is shown first. */
 
-const KEY = { entity: ENTITY, month: MONTH };
+const KEY = { entity: ENTITY, month: MONTH, group: null };
 const VIEWER = grantedPermissions([PERMISSION.timeAttendanceRead, PERMISSION.employeeRead]);
 
 async function openBoard(setup: Setup, { permissions = HR, locale = 'en' }: { permissions?: Permissions; locale?: 'ar' | 'en' } = {}) {
@@ -322,7 +322,7 @@ describe('Arabic and the address', () => {
 
   it('keeps the days and the person in the address, and ignores days outside the month', () => {
     const query = readIssuesQuery(`?entity=${ENTITY}&month=${MONTH}&from=${DAYS[0]}&to=1999-01-01&employee=not-an-id`);
-    expect(query).toEqual({ entity: ENTITY, month: MONTH, from: DAYS[0], to: null, employee: null });
+    expect(query).toEqual({ entity: ENTITY, month: MONTH, group: null, from: DAYS[0], to: null, employee: null });
     expect(TIME_PATHS.issues({ entity: ENTITY, month: MONTH, from: DAYS[0], to: DAYS[0] })).toBe(
       `/time/issues?entity=${ENTITY}&month=${MONTH}&from=${DAYS[0]}&to=${DAYS[0]}`,
     );

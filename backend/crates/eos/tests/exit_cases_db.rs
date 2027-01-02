@@ -16,7 +16,7 @@ use db::testing::TestDb;
 use eos::Eos;
 use eos::exit_cases::{
     ExitCancelInput, ExitCancelReason, ExitCaseEventKind, ExitCaseInput, ExitCasePatch,
-    ExitCaseStatus, ExitConfirmInput,
+    ExitCaseStatus, ExitConfirmInput, ExitTaskProgress,
 };
 use eos::exit_list::{
     ExitCaseCounts, ExitCaseFilter, ExitCaseGroup, ExitCaseSort, ExitCaseSource, list,
@@ -1423,4 +1423,215 @@ async fn the_list_searches_filters_orders_and_counts_its_groups() {
     };
     let error = list(&w.eos, &hr, &long, &page).await.unwrap_err();
     assert_eq!(codes(&error), one("q", "TOO_LONG"));
+}
+
+/// Three cases: dues late since the 8th, not late before the 15th (he resigned), and a last day in January, paid by another group.
+#[tokio::test]
+async fn the_list_names_the_places_and_orders_by_name_and_progress() {
+    use ExitCaseSort::{NameAr, NameEn, Progress};
+    use SettlementOrder::{Asc, Desc};
+
+    let w = world().await;
+    let hr = caller(&w.hr);
+    let t = *w.tenant.tenant_id.as_uuid();
+    let (agreed, both) = (ExitLegalReason::MutualAgreement, ExitInitiatedBy::Both);
+    let (resigns, himself) = (ExitLegalReason::Resignation, ExitInitiatedBy::Employee);
+    let mut cases = Vec::new();
+    let mut people = Vec::new();
+    for (code, first_ar, first_en, reason, by, last) in [
+        ("EX-N1", "ج", "Alpha", agreed, both, day(2026, 12, 1)),
+        ("EX-N2", "ب", "Gamma", resigns, himself, day(2026, 12, 1)),
+        ("EX-N3", "ا", "Beta", agreed, both, day(2027, 1, 5)),
+    ] {
+        let person = employee(&w, code, "MALE", Some("INDEFINITE")).await;
+        let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+        sqlx::query("UPDATE employees SET first_name_ar = $2, first_name_en = $3 WHERE id = $1")
+            .bind(person)
+            .bind(first_ar)
+            .bind(first_en)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        let mut one = input(person, reason, by, day(2026, 12, 1), last);
+        if by == himself {
+            one.resignation_submitted_on = Some(day(2026, 12, 1));
+        }
+        let made = eos::exit_cases::create(&w.eos, &hr, &meta(), &one)
+            .await
+            .unwrap();
+        // Only the list says them.
+        assert_eq!(made.overdue, None);
+        assert_eq!((made.business_unit, made.pay_group), (None, None));
+        people.push(person);
+        cases.push(made.id);
+    }
+    let (late, resigned, january) = (cases[0], cases[1], cases[2]);
+
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let unit: Uuid = sqlx::query_scalar(
+        "INSERT INTO business_units (tenant_id, name_ar, name_en) VALUES ($1, 'وحدة', 'Synthetic Unit') RETURNING id",
+    )
+    .bind(t)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query("UPDATE employees SET business_unit_id = $2 WHERE id = $1")
+        .bind(people[0])
+        .bind(unit)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let group: Uuid = sqlx::query_scalar(
+        "INSERT INTO payroll_pay_groups (tenant_id, legal_entity_id, name_ar) VALUES ($1, $2, 'فرع تجريبي') RETURNING id",
+    )
+    .bind(t)
+    .bind(w.entity)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    // From January on: a last day in December is still of the default group.
+    for person in [people[1], people[2]] {
+        sqlx::query(
+            "INSERT INTO payroll_pay_group_members (tenant_id, employee_id, legal_entity_id, pay_group_id, from_month) \
+             VALUES ($1, $2, $3, $4, DATE '2027-01-01')",
+        )
+        .bind(t)
+        .bind(person)
+        .bind(w.entity)
+        .bind(group)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    }
+    tx.commit().await.unwrap();
+
+    let none = ExitCaseFilter::default;
+    let page = PageRequest::new(None, None).unwrap();
+    let all = list(&w.eos, &hr, &none(), &page).await.unwrap();
+    let of = |id: Uuid| all.items.iter().find(|case| case.id == id).unwrap();
+    assert_eq!(of(late).overdue, Some(true));
+    assert_eq!(of(resigned).overdue, Some(false));
+    assert_eq!(of(january).overdue, Some(false));
+    let named = of(late).business_unit.as_ref().unwrap();
+    assert_eq!(named.id, unit);
+    assert_eq!(named.name_en.as_deref(), Some("Synthetic Unit"));
+    assert_eq!(of(january).business_unit, None);
+    let paid_by = of(january).pay_group.as_ref().unwrap();
+    assert_eq!(
+        (paid_by.id, paid_by.name_ar.as_str()),
+        (group, "فرع تجريبي")
+    );
+    assert_eq!(paid_by.name_en, None);
+    let default = of(late).pay_group.as_ref().unwrap().id;
+    assert_ne!(default, group);
+    assert_eq!(of(resigned).pay_group.as_ref().unwrap().id, default);
+
+    // He moved to another legal entity after his last working day: the group of that day stays.
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let other: Uuid = sqlx::query_scalar(
+        "INSERT INTO legal_entities (tenant_id, name_ar, name_en) VALUES ($1, 'منشأة أخرى', 'Synthetic Two') RETURNING id",
+    )
+    .bind(t)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    // As `people::employees::update` writes a move.
+    sqlx::query(
+        "INSERT INTO employment_events (tenant_id, employee_id, event_type, effective_date, changes) \
+         VALUES ($1, $2, 'TRANSFER', DATE '2026-12-05', jsonb_build_array(jsonb_build_object('field', \
+         'legal_entity_id', 'before', $3::uuid, 'after', $4::uuid)))",
+    )
+    .bind(t)
+    .bind(people[0])
+    .bind(w.entity)
+    .bind(other)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query("UPDATE employees SET legal_entity_id = $2 WHERE id = $1")
+        .bind(people[0])
+        .bind(other)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let moved = list(&w.eos, &hr, &none(), &page).await.unwrap();
+    let moved = moved.items.iter().find(|case| case.id == late).unwrap();
+    assert_eq!(moved.pay_group.as_ref().unwrap().id, default);
+
+    let by_group = |id| ExitCaseFilter {
+        pay_group_id: Some(id),
+        ..none()
+    };
+    let by_unit = |id| ExitCaseFilter {
+        business_unit_id: Some(id),
+        ..none()
+    };
+    let late_or_not = |overdue| ExitCaseFilter {
+        overdue: Some(overdue),
+        ..none()
+    };
+    for (filter, mut expected) in [
+        (by_group(group), vec![january]),
+        (by_group(default), vec![late, resigned]),
+        (by_group(Uuid::now_v7()), vec![]),
+        (by_unit(unit), vec![late]),
+        (by_unit(Uuid::now_v7()), vec![]),
+        (late_or_not(true), vec![late]),
+        (late_or_not(false), vec![resigned, january]),
+    ] {
+        let found = list(&w.eos, &hr, &filter, &page).await.unwrap();
+        let waiting = usize::try_from(found.counts.waiting_to_start).unwrap();
+        assert_eq!(waiting, expected.len(), "{filter:?}");
+        let mut ids: Vec<Uuid> = found.items.iter().map(|case| case.id).collect();
+        let mut asked = eos::exit_list::ids(&w.eos, &hr, &filter).await.unwrap();
+        for list in [&mut ids, &mut asked, &mut expected] {
+            list.sort();
+        }
+        assert_eq!((&ids, &asked), (&expected, &expected), "{filter:?}");
+    }
+
+    // In pages of one, both ways. A case without tasks is the last of the progress order either way.
+    let progress = std::collections::HashMap::from([
+        (late, ExitTaskProgress { done: 2, total: 3 }),
+        (january, ExitTaskProgress { done: 1, total: 4 }),
+    ]);
+    for (sort, order, expected) in [
+        (NameAr, Asc, [january, resigned, late]),
+        (NameAr, Desc, [late, resigned, january]),
+        (NameEn, Asc, [late, january, resigned]),
+        (NameEn, Desc, [resigned, january, late]),
+        (Progress, Asc, [january, late, resigned]),
+        (Progress, Desc, [late, january, resigned]),
+    ] {
+        let filter = ExitCaseFilter {
+            sort,
+            order,
+            progress: progress.clone(),
+            ..none()
+        };
+        let mut seen = Vec::new();
+        let mut cursor = None;
+        loop {
+            let page = PageRequest::new(Some(1), cursor).unwrap();
+            let part = list(&w.eos, &hr, &filter, &page).await.unwrap();
+            assert_eq!(part.total, 3);
+            seen.extend(part.items.iter().map(|case| case.id));
+            cursor = part.page.next_cursor().map(str::to_owned);
+            if cursor.is_none() {
+                break;
+            }
+        }
+        assert_eq!(seen, expected, "{filter:?}");
+    }
+    // By name the place behind a cursor is looked up again: a case that is not there has none.
+    let lost = format!("1_{}", Uuid::now_v7().simple());
+    let lost = PageRequest::new(None, Some(lost)).unwrap();
+    let by_name = ExitCaseFilter {
+        sort: NameAr,
+        ..none()
+    };
+    let error = list(&w.eos, &hr, &by_name, &lost).await.unwrap_err();
+    assert_eq!(codes(&error), one("cursor", "INVALID_VALUE"));
 }

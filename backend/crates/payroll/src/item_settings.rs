@@ -49,6 +49,7 @@ use crate::pay_items::{
     self, PayItem, PayItemCalculation, PayItemKind, PayItemPatch, PayItemSource, SwitchLock,
 };
 use crate::runs::EntryKind;
+use crate::trip_switch::{self, Reach};
 use crate::{COMPONENT_MANAGE, Payroll, RUN_READ, conflict, field_error, invalid, query_failed};
 
 pub const ITEM_SETTING_UPDATED: Action = Action::new("payroll.pay_item_setting.update");
@@ -229,7 +230,7 @@ pub struct FormulaVariable {
     pub description_ar: Option<String>,
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub description_en: Option<String>,
-    /// The texts it can be compared with, by `=` only. Empty: it is a number.
+    /// The texts it can be compared with, by `=` only. Empty: it is a number, or for FIXED_TERM_CONTRACT a condition.
     pub texts: Vec<FormulaText>,
 }
 
@@ -545,6 +546,12 @@ pub async fn words(
     Ok(words_of(&OF_AN_ALLOWANCE, allowances, code, Limits::WHOLE))
 }
 
+/// `variables` alone in words: what a formula that belongs to no pay item may be made of (the formulas of a settlement, module
+/// `eos`).
+pub fn words_without_items(variables: &[Variable]) -> FormulaWords {
+    words_of(variables, Vec::new(), "", Limits::WHOLE)
+}
+
 /// `variables` and the allowances in use in words, without `own`.
 pub(crate) fn words_of(
     variables: &[Variable],
@@ -671,7 +678,7 @@ pub async fn check(
 }
 
 impl FormulaCheck {
-    pub(crate) fn of(problems: &[Problem], sentence: Sentence) -> Self {
+    pub fn of(problems: &[Problem], sentence: Sentence) -> Self {
         FormulaCheck {
             valid: problems.is_empty(),
             problems: problems.iter().map(|p| in_words(p, Vec::new())).collect(),
@@ -722,7 +729,7 @@ fn circle_in(
 /// `default_payment_way` NOT_ALLOWED; `formula` REQUIRED or NOT_ALLOWED; `formula` or `formula.<place of the part>` with a [`ProblemCode`], and for CIRCLE one `circle:<code>` for each
 /// item, and `pay_group:<id>` when the circle is in a group the company's setting reaches.
 /// 409: `code` CONTRACT_ITEM (not for housing) or NAME_JOINED; `expected_version` STALE_VERSION; `stopped` IN_OPEN_RUN, [`pay_items::IN_CONTRACTS`] (housing),
-/// [`pay_items::SWITCH_LOCKED`] or [`IN_FORMULA`].
+/// [`trip_switch::IN_OPEN_TRIPS`] (business trips), [`pay_items::SWITCH_LOCKED`] or [`IN_FORMULA`].
 /// Audited.
 pub async fn set(
     module: &Payroll,
@@ -796,6 +803,8 @@ pub async fn set(
     if switched && was.enabled && !switch.unwrap_or(item.stopped_at.is_none()) {
         pay_items::refuse_locked(was.switch_lock, "stopped")?;
         pay_items::refuse_in_open_run(&mut tx, &item, pay_group_id).await?;
+        let reach = pay_group_id.map_or(Reach::Company, Reach::Group);
+        trip_switch::refuse_in_open_trips(&mut tx, &item, reach, module.today()).await?;
     }
     let moved = own.calculation != input.calculation || own.formula != input.formula;
     if moved || switched || own.ways != ways {
@@ -817,7 +826,7 @@ pub async fn set(
 }
 
 /// `field`, or `field.<place of the part>`.
-pub(crate) fn as_detail(field: &str, problem: &Problem) -> FieldError {
+pub fn as_detail(field: &str, problem: &Problem) -> FieldError {
     let field = problem
         .at
         .map_or_else(|| field.to_owned(), |at| format!("{field}.{at}"));

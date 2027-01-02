@@ -99,6 +99,8 @@ Server, draft PR from `task/T-0285-hour-policies-server` on #1048. Migration 015
 - **Deploy note and step for the release list (q1060-6), T-0285 (0150).** 1. Replace every api and worker, 2. see that none of the release before runs, 3. only then may any company add an hour policy, and the web part of T-0285 is
   live by then (today's page explains the overtime hour from `day_rule`, which is false for somebody with a policy, q1060-1). The release before prices a run without policies. Nothing in the program enforces it.
 - Next: CI on the merged head; web part.
+- 2027-01-02 claude-web (branch `task/T-0285-hour-rate-and-exempt-words-web`, on the web of T-0286): the page says what the hour rate prices, and shows an example that follows the days of the chosen pay group; the names of the
+  button and the columns; on the exemption tab the number in the title, the counter of the chosen and the order of the columns. Web only, mock data.
 
 ## Related
 T-0280 S5, T-0251, ADR-0018

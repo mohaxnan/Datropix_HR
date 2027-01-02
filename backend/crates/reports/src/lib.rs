@@ -20,7 +20,8 @@
 //! ([`month_sheet`], T-0149), the list of the company's requests ([`all_requests`]) and one request on paper
 //! ([`request_print`], both T-0206) carry the permission and the audit event of their module. The download
 //! of the employee list ([`employee_list`], T-0210) carries the list's permission and the export's audit
-//! event. The list of settlements ([`settlement_list`], T-0290) has the filters and the order of its page. The printed summary of one person's file is [`person_summary`] (T-0210).
+//! event. The list of settlements ([`settlement_list`], T-0290) has the filters and the order of its page, and so has the list of employees and
+//! their social insurance ([`insurance_people`], T-0291). The printed summary of one person's file is [`person_summary`] (T-0210).
 
 pub mod all_requests;
 pub mod attendance;
@@ -30,6 +31,7 @@ pub mod employee_list;
 pub mod eos;
 pub mod handover;
 pub mod headcount;
+pub mod insurance_people;
 pub mod leave;
 pub mod loans;
 pub mod month_sheet;

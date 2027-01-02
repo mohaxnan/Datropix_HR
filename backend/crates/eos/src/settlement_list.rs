@@ -13,12 +13,13 @@ use sqlx::Row;
 use sqlx::postgres::{PgArguments, PgRow};
 use uuid::Uuid;
 
+use crate::settlement_sheets::{self, SettlementSheetState};
 use crate::settlements::{
     Settlement, SettlementPage, SettlementStatus, settlement_columns, to_settlement,
 };
 use crate::{
     Eos, SETTLEMENT_EXPORT, SETTLEMENT_READ, invalid, query_failed, settlement_amounts,
-    settlement_payments,
+    settlement_differences, settlement_payments,
 };
 
 pub const LIST_EXPORTED: Action = Action::new("eos.settlement.export");
@@ -60,7 +61,7 @@ pub enum SettlementOrder {
 }
 
 impl SettlementOrder {
-    const fn sign(self) -> i64 {
+    pub(crate) const fn sign(self) -> i64 {
         match self {
             SettlementOrder::Asc => 1,
             SettlementOrder::Desc => -1,
@@ -80,6 +81,8 @@ pub struct SettlementFilter {
     pub paid: Option<bool>,
     /// As [`is_overdue`].
     pub overdue: Option<bool>,
+    /// The state of the attendance sheet: any of them; empty = every state.
+    pub attendance_sheet: Vec<SettlementSheetState>,
     pub legal_entity_id: Option<Uuid>,
     /// The unit and every unit below it.
     pub org_unit_id: Option<Uuid>,
@@ -122,8 +125,10 @@ struct Search {
     paid: Option<bool>,
     overdue: Option<bool>,
     today: NaiveDate,
+    sheets: Option<Vec<&'static str>>,
 }
 
+/// The settlement `s` has a payment that was not undone.
 macro_rules! paid {
     () => {
         "EXISTS (SELECT 1 FROM eos_settlement_payments AS p WHERE p.tenant_id = s.tenant_id AND p.settlement_id = s.id \
@@ -131,8 +136,9 @@ macro_rules! paid {
              WHERE r.tenant_id = p.tenant_id AND r.payment_id = p.id))"
     };
 }
+pub(crate) use paid;
 
-/// $1 to $8 of every statement: [`Search::bound`].
+/// $1 to $9 of every statement: [`Search::bound`].
 macro_rules! found {
     () => {
         concat!(
@@ -145,7 +151,10 @@ macro_rules! found {
             ") AND ($7::boolean IS NULL OR $7 = (s.status <> 'CANCELLED' AND s.net_amount > 0 \
                 AND COALESCE((s.calculation #>> '{exit,due_by}')::date < $8::date, false) AND NOT ",
             paid!(),
-            "))"
+            ")) AND ($9::text[] IS NULL OR COALESCE((SELECT CASE WHEN a.state = 'PENDING' AND s.status NOT IN ('DRAFT', 'PENDING_APPROVAL') THEN 'NOT_ASKED' \
+                    ELSE a.state END FROM eos_settlement_sheets AS a \
+                  WHERE a.tenant_id = s.tenant_id AND a.settlement_id = s.id ORDER BY a.asked_at DESC, a.id DESC LIMIT 1), \
+                'NOT_ASKED') = ANY($9))"
         )
     };
 }
@@ -164,6 +173,7 @@ impl Search {
             .bind(self.paid)
             .bind(self.overdue)
             .bind(self.today)
+            .bind(self.sheets.as_deref())
     }
 
     async fn count(&self, tx: &mut TenantTx) -> Result<i64, AppError> {
@@ -187,13 +197,13 @@ impl Search {
             .bound(sqlx::query(concat!(
                 "SELECT ",
                 settlement_columns!(),
-                ", sort_key FROM (SELECT s.*, CASE $9::text \
+                ", sort_key FROM (SELECT s.*, CASE $10::text \
                      WHEN 'CREATED' THEN (extract(epoch FROM s.created_at) * 1000000)::bigint \
                      WHEN 'LAST_WORKING_DAY' THEN (s.last_working_day - DATE '1970-01-01')::bigint \
                      WHEN 'NET_AMOUNT' THEN s.net_amount ELSE who.place END AS sort_key",
                 found!(),
-                ") AS listed WHERE $11::bigint IS NULL OR (sort_key * $10::bigint, id) > ($11 * $10, $12::uuid) \
-                 ORDER BY sort_key * $10, id LIMIT $13"
+                ") AS listed WHERE $12::bigint IS NULL OR (sort_key * $11::bigint, id) > ($12 * $11, $13::uuid) \
+                 ORDER BY sort_key * $11, id LIMIT $14"
             )))
             .bind(filter.sort.key())
             .bind(filter.order.sign())
@@ -246,10 +256,16 @@ async fn open(
             work_location_id: filter.work_location_id,
             position_id: filter.position_id,
             nationality: filter.nationality.as_deref(),
+            ..PeopleFilter::default()
         },
     )
     .await?;
     let statuses: Vec<&'static str> = filter.status.iter().map(|one| one.db_value()).collect();
+    let sheets: Vec<&'static str> = filter
+        .attendance_sheet
+        .iter()
+        .map(|one| one.db_value())
+        .collect();
     Ok(Search {
         tenant,
         people,
@@ -259,6 +275,7 @@ async fn open(
         paid: filter.paid,
         overdue: filter.overdue,
         today: module.today(),
+        sheets: (!sheets.is_empty()).then_some(sheets),
     })
 }
 
@@ -330,6 +347,8 @@ pub async fn list(
     let mut items: Vec<Settlement> = rows.into_iter().map(|(item, _)| item).collect();
     settlement_payments::fill(&mut tx, &mut items).await?;
     settlement_amounts::fill(&mut tx, &mut items).await?;
+    settlement_differences::fill(&mut tx, &mut items).await?;
+    settlement_sheets::fill(&mut tx, &mut items).await?;
     tx.commit().await?;
     Ok(SettlementPage { items, page, total })
 }
@@ -357,6 +376,8 @@ pub async fn export_rows(
     let mut items: Vec<Settlement> = rows.into_iter().map(|(item, _)| item).collect();
     settlement_payments::fill(&mut tx, &mut items).await?;
     settlement_amounts::fill(&mut tx, &mut items).await?;
+    settlement_differences::fill(&mut tx, &mut items).await?;
+    settlement_sheets::fill(&mut tx, &mut items).await?;
     tx.commit().await?;
     Ok(items)
 }
@@ -388,6 +409,7 @@ pub async fn record_export(
                 "status": filter.status,
                 "paid": filter.paid,
                 "overdue": filter.overdue,
+                "attendance_sheet": filter.attendance_sheet,
                 "legal_entity_id": filter.legal_entity_id,
                 "org_unit_id": filter.org_unit_id,
                 "work_location_id": filter.work_location_id,

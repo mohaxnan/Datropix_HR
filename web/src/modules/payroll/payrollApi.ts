@@ -10,6 +10,7 @@ import type {
   EntryNameJoinInput,
   EntrySource,
   FormulaCheckInput,
+  InsurancePeopleQuery,
   PayComponent,
   PayComponentInput,
   AttendanceItem,
@@ -162,8 +163,11 @@ export const payrollApi = {
     client.GET('/v1/payroll/runs/{run_id}/deletion', { params: run(runId) }),
   /** Only a run that was never sent for approval. */
   deleteRun: (client: ApiClient, runId: string) => client.DELETE('/v1/payroll/runs/{run_id}', { params: run(runId) }),
-  calculate: (client: ApiClient, runId: string) =>
-    draft(client).POST<PayrollRun>('/v1/payroll/runs/{run_id}/calculate', { params: run(runId) }),
+  /** `acceptUnconfirmed`: the mark of exactly the people of open sheets who are paid without attendance (T-0288). Without it an earlier yes is taken back. */
+  calculate: (client: ApiClient, runId: string, acceptUnconfirmed?: string) =>
+    draft(client).POST<PayrollRun>('/v1/payroll/runs/{run_id}/calculate', {
+      params: { path: { run_id: runId }, query: acceptUnconfirmed ? { accept_unconfirmed: acceptUnconfirmed } : {} },
+    }),
   /** A LOCKED run back to CALCULATED, by `payroll.run.reopen` with a reason (T-0244 S2). */
   reopen: (client: ApiClient, runId: string, body: Schemas['PayrollRunReopenInput']) =>
     draft(client).POST<PayrollRun>('/v1/payroll/runs/{run_id}/reopen', { params: run(runId), body }),
@@ -192,9 +196,9 @@ export const payrollApi = {
    * mark (`repeats_check`) of the list of people that was on the screen and found right (T-0149, q529-3).
    * The synchronous form (200, the run): the queued form (202) is not used yet (T-0244 S4).
    */
-  review: (client: ApiClient, runId: string, acceptRepeats?: string) =>
+  review: (client: ApiClient, runId: string, { repeats, unconfirmed }: { repeats?: string; /** The mark the run was calculated with (T-0288). */ unconfirmed?: string } = {}) =>
     draft(client).POST<PayrollRun>('/v1/payroll/runs/{run_id}/review', {
-      params: { path: { run_id: runId }, query: acceptRepeats ? { accept_repeats: acceptRepeats } : {} },
+      params: { path: { run_id: runId }, query: { ...(repeats ? { accept_repeats: repeats } : {}), ...(unconfirmed ? { accept_unconfirmed: unconfirmed } : {}) } },
     }),
   /** Where the run takes attendance from, and what its sheet pays by itself (T-0149). */
   attendance: (client: ApiClient, runId: string) => client.GET('/v1/payroll/runs/{run_id}/attendance', { params: { path: { run_id: runId } } }),
@@ -285,6 +289,11 @@ export const payrollApi = {
     client.DELETE('/v1/payroll/hour-policies/{policy_id}', { params: { path: { policy_id: policyId }, query: { expected_version: expectedVersion } } }),
   /** Everybody active with the policy he was placed in, or with `policy_id` who was placed in that one. */
   hourPolicyEmployees: (client: ApiClient, query: HourPolicyEmployeeQuery) => client.GET('/v1/payroll/hour-policies/employees', { params: { query } }),
+  /** Who is paid, with what social insurance takes of him in the month his pay group runs next (T-0291 S-B). */
+  insurancePeople: (client: ApiClient, query: InsurancePeopleQuery) => client.GET('/v1/payroll/insurance/people', { params: { query } }),
+  /** Everybody who matches, as Excel. */
+  insurancePeopleXlsx: (client: ApiClient, query: Omit<InsurancePeopleQuery, 'limit' | 'cursor'>) =>
+    client.GET('/v1/payroll/insurance/people/export', { params: { query }, parseAs: 'blob' }),
   /** The business trip policies with their destinations and how many employees each has (T-0283). */
   tripPolicies: (client: ApiClient) => client.GET('/v1/payroll/trip-policies'),
   /** One of them, with the names of its employees. */
@@ -328,6 +337,14 @@ export const payrollApi = {
     draft(client).GET<Payslip>('/v1/payroll/runs/{run_id}/payslips/{employee_id}', {
       params: { path: { run_id: runId, employee_id: employeeId } },
     }),
+  /** The raises this run pays first whose closed months are not paid, for whoever approves it (T-0280 S7). */
+  unpaidRaises: (client: ApiClient, runId: string) => client.GET('/v1/payroll/runs/{run_id}/raises-without-past-pay', { params: { path: { run_id: runId } } }),
+  /** The months since joining that were locked without somebody, and what is decided about them (T-0280 S7). */
+  lateJoiners: (client: ApiClient, runId: string) => client.GET('/v1/payroll/runs/{run_id}/late-joiners', { params: { path: { run_id: runId } } }),
+  decideLateJoiner: (client: ApiClient, runId: string, employeeId: string, body: Schemas['LateJoinerDecisionInput']) =>
+    client.POST('/v1/payroll/runs/{run_id}/late-joiners/{employee_id}/decision', { params: ofPayslip(runId, employeeId), body }),
+  takeBackLateJoiner: (client: ApiClient, runId: string, employeeId: string, body: Schemas['LateJoinerTakeBackInput']) =>
+    client.POST('/v1/payroll/runs/{run_id}/late-joiners/{employee_id}/take-back', { params: ofPayslip(runId, employeeId), body }),
   /** The corrections of one locked payslip, the first one first (T-0203). */
   corrections: (client: ApiClient, runId: string, employeeId: string) =>
     client.GET('/v1/payroll/runs/{run_id}/payslips/{employee_id}/corrections', { params: ofPayslip(runId, employeeId) }),
@@ -346,6 +363,12 @@ export const payrollApi = {
   monthCheck: (client: ApiClient, query: { legal_entity_id: string; month: string }) =>
     client.GET('/v1/payroll/months/check', { params: { query } }),
   /** Every pay group that is on in one month, on one page (T-0278). */
+  /** What was done with a run, the newest first (T-0280). */
+  runActivity: (client: ApiClient, runId: string) => client.GET('/v1/payroll/runs/{run_id}/activity', { params: { path: { run_id: runId } } }),
+  /** Whom the next calculation of an open run pays and the last one did not (T-0280). */
+  runAddedPeople: (client: ApiClient, runId: string) => client.GET('/v1/payroll/runs/{run_id}/added-people', { params: { path: { run_id: runId } } }),
+  /** The pay group and the run of one employee in each month from `from` to `to` (T-0280). */
+  monthsOfEmployee: (client: ApiClient, query: { employee_id: string; from: string; to: string }) => client.GET('/v1/payroll/months/of-employee', { params: { query } }),
   monthOverview: (client: ApiClient, query: { month: string }) => client.GET('/v1/payroll/months/overview', { params: { query } }),
   monthState: (client: ApiClient, query: { legal_entity_id: string; month: string }) =>
     client.GET('/v1/payroll/months/state', { params: { query } }),

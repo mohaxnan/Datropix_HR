@@ -260,6 +260,7 @@ async fn confirm(w: &World) {
     let input = SheetConfirmInput {
         facts_key: read.facts_key.unwrap(),
         without_effect: true,
+        left_out: false,
         reason: Some(REASON.to_owned()),
     };
     sheet::confirm(&w.time, &owner, &meta(), w.entity, MONTH, &input)

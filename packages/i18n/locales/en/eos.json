@@ -49,7 +49,9 @@
   },
   "line": {
     "EOS_FIRST_PERIOD": "First five years",
-    "EOS_LATER_PERIOD": "After five years"
+    "EOS_LATER_PERIOD": "After five years",
+    "AWARD_BY_FORMULA": "Added by the formula of the pay group above the company's rules",
+    "LEAVE_BY_FORMULA": "Of the leave balance pay, added by the formula of the pay group above the company's rules"
   },
   "rate": {
     "half": "Half a month per year",
@@ -101,7 +103,12 @@
     "awardSet": "Award paid",
     "leaveCalculated": "Calculated leave balance pay ({{days}} days)",
     "leaveSet": "Leave balance pay that is paid",
-    "setByHand": "Difference set by hand"
+    "setByHand": "Difference set by hand",
+    "attendanceToPay": "Attendance differences in favour of the employee",
+    "attendanceToTake": "Attendance differences against the employee",
+    "outside": "Days not counted as attendance differences",
+    "outsideHint": "Days whose attendance changed in favour of the employee, or whose amount is not calculated. They are not counted here as attendance differences; their amount may have been paid in another way or be among the additions above.",
+    "outsideUnknown": "No amount calculated"
   },
   "col": {
     "tier": "Period",
@@ -124,8 +131,7 @@
     "NO_ANNUAL_LEAVE_TYPE": "There is no annual leave type, so no leave balance was paid out.",
     "CUSTODY_OUTSTANDING": "The employee has custody items not returned. Deduct their value from the settlement or write the reason for waiving them before sending for approval.",
     "CUSTODY_WAIVED": "Some unreturned custody items were waived with a written, audited reason.",
-    "ATTENDANCE_DIFFERENCES_OPEN": "Attendance differences of this employee are in no payroll run, and not in this net amount. Check them in the list of open differences before sending.",
-    "differencesAfterConfirmed": "When this settlement was last calculated, this employee had attendance differences that were in no payroll run. They are not in this net amount. The list of open differences shows what is still open.",
+    "ATTENDANCE_DIFFERENCES_OPEN": "Attendance differences of this employee are in no payroll run and not in this net amount.",
     "CUSTODY_CHANGED": "The unreturned custody changed after the settlement was sent, so it is back to draft. Review the custody section, then send it again.",
     "LOANS_CHANGED": "The loans changed after the settlement was sent, so it is back to draft. Review the calculation, then send it again.",
     "openDifferencesLink": "Show his open differences",
@@ -140,7 +146,14 @@
     "rulesCorrectedSent": "The version of the end-of-service rules used here was corrected after this settlement was calculated. Its amounts did not change. To take the correction, reject the settlement: then it is a draft and can be recalculated.",
     "EDIT_OUTDATED": "The calculated amount changed after another one was set by hand. The settlement cannot be sent until you save the amount again or go back to the calculated one.",
     "ENTRY_IN_OPEN_RUN": "An addition or deduction here also stands for this employee in a payroll run that is not locked yet, so it may be paid or deducted twice. Check the run and keep it in one place.",
-    "NO_FREE_APPROVER": "Everybody this settlement waits for had a hand in its amounts, so none of them can approve it. Somebody who may act for approvers hands the step to another person, or the account owner decides it."
+    "NO_FREE_APPROVER": "Everybody this settlement waits for had a hand in its amounts, so none of them can approve it. Somebody who may act for approvers hands the step to another person, or the account owner decides it.",
+    "GROUP_FORMULA_RAISED": "The formula of the pay group gives this employee less than the company's rules, so the calculated amount is what the rules give.",
+    "GROUP_FORMULA_STOPPED": "The formula of the pay group cannot be worked out for this employee, so the calculated amount is what the company's rules give.",
+    "PAID_WITHOUT_SHEET": "A payroll run with this employee was sent before the attendance sheet of its month was confirmed, and the sheet is still open. What it will show is not known yet, and this net has no amount for it:",
+    "differencesNow": "Attendance differences of this employee are in no payroll run, and not in this net amount.",
+    "differencesAfterConfirmed": "When this settlement was last calculated, attendance differences of this employee were in no payroll run, and they are not in this net amount. They may have been settled since: the list of open differences shows what is left, so check it before paying or deducting anything.",
+    "BUSINESS_TRIPS_UNPAID": "This employee has approved business trips that no payroll run has paid or will pay. This settlement does not count them by itself.",
+    "BUSINESS_TRIP_BY_HAND": "This settlement has an addition for business trips, and one of two things is true: a payroll run also carries a trip of this employee, or the addition is more than the trips that are not paid yet. Check that nothing is paid twice. A run that was never locked drops the trip when it is calculated again."
   },
   "custody": {
     "title": "Unreturned custody",
@@ -269,7 +282,8 @@
     "sendConfirm": "Yes, send for approval",
     "cancelPerson": "Cancelling does not change the employee's status.",
     "cancelExit": "This does not cancel the exit case and does not change the employee's status.",
-    "lastSalary": "The salary of the last month is not part of this settlement: it is calculated in the payroll run. The same last day to pay applies to it (Article 88), so make sure it is paid in time."
+    "lastSalary": "The salary of the last month is not part of this settlement: it is calculated in the payroll run. The same last day to pay applies to it (Article 88), so make sure it is paid in time.",
+    "unread": "The settlement couldn't be read again after the last change, so warnings may be missing on this page."
   },
   "terms": {
     "title": "Recalculate",
@@ -313,7 +327,8 @@
       "CONTRACT_AMOUNT": "The amount fixed in the contract, as typed here.",
       "15_DAYS_PER_YEAR": "15 days of wage for each year of service, over {{n}} days of service. Monthly wage:",
       "REMAINING_TERM": "The wage for the rest of the contract, {{n}} days. Monthly wage:",
-      "MINIMUM_2_MONTHS": "The minimum, two months of wage. Monthly wage:"
+      "MINIMUM_2_MONTHS": "The minimum, two months of wage. Monthly wage:",
+      "GROUP_FORMULA": "By the formula of the pay group. Monthly wage:"
     },
     "deducted": "Deducted from the dues",
     "notDeducted": "Not deducted from the dues",
@@ -417,7 +432,8 @@
       "save": "Undo the record",
       "keep": "Keep the record",
       "done": "The payment record was undone. This settlement now has no recorded payment.",
-      "doneOther": "The payment record was undone, but the saved reason is not the one you typed last. Check it in the undone records."
+      "doneOther": "The payment record was undone, but the saved reason is not the one you typed last. Check it in the undone records.",
+      "reopens": "If this payment completed the exit case, the case is opened again."
     },
     "reversed": {
       "title_one": "{{count}} undone payment record",
@@ -446,7 +462,10 @@
       "NOTHING_TO_PAY": "Nothing was saved: this settlement has no amount to pay to the employee.",
       "ALREADY_REVERSED": "What you typed was not saved: this payment record was already undone. Close this window and check the records.",
       "NO_SUCH_PAYMENT": "Nothing was saved: this payment record was not found. Close this window and check the records.",
-      "OTHER_OPEN_CASE": "Nothing was saved: undoing this record would open the exit case of this settlement again, and the employee has another open case. Cancel or finish that one first."
+      "OTHER_OPEN_CASE": "Nothing was saved: undoing this record would open the exit case of this settlement again, and the employee has another open case. Cancel or finish that one first.",
+      "EARLIER_MONTH_UNDECIDED": "Nothing was saved: an earlier month was not paid to the employee yet. Close this window and say how it was settled under \"Earlier months\".",
+      "EARLIER_MONTH_NOT_PAID": "Nothing was saved: an earlier month was not paid to the employee yet. Close this window and say how it was settled under \"Earlier months\".",
+      "EARLIER_MONTH_RUN_NOT_LOCKED": "Nothing was saved: the payroll run that pays an earlier month of the employee is not locked yet. Lock it first."
     },
     "error": {
       "FUTURE_DATE": "Record a payment after it was made, not before.",
@@ -719,7 +738,8 @@
       "completedOn": "This case was completed: {{date}}.",
       "completed": "This case is completed.",
       "closedByHand": "It was closed by hand: {{reason}}.",
-      "stillActive": "The case is completed, but the employee's file is still active: the system does not close the file or the access by itself yet. End the employment in the employee's file and close the access."
+      "stillActive": "The case is completed, but the employee's file is still active: the system does not close the file or the access by itself yet. End the employment in the employee's file and close the access.",
+      "closedOnly": "It was closed by hand."
     },
     "cancelReason": {
       "WITHDRAWN": "Reason: the employee withdrew the resignation.",
@@ -786,8 +806,7 @@
         "updated": "Last update"
       },
       "due": {
-        "late": "Late",
-        "check": "Check the payment"
+        "late": "Late"
       },
       "none": "None",
       "emptyText": "Every exit case shows here from the day it is opened.",
@@ -821,7 +840,8 @@
       "tasks": "Tasks: {{done}} of {{total}}",
       "owes": "The employee owes",
       "amountUnknown": "Not known",
-      "reading": "Loading"
+      "reading": "Loading",
+      "left": "Not done yet: {{stages}}"
     },
     "requests": {
       "title": "Resignation requests from employees",
@@ -863,7 +883,7 @@
       "opened": "Open the case",
       "confirmed": "Confirm the case",
       "settlement": "Settlement approval",
-      "payment": "Settle the dues",
+      "payment": "Close the dues",
       "fileClosed": "Close the employee's file",
       "title": "Progress",
       "done": "{{done}} of {{all}} done",
@@ -917,7 +937,7 @@
       "open": "Cancel the case",
       "title": "Cancel the exit of {{name}}?",
       "textDraft": "The draft is closed and stays on record with the reason.",
-      "textConfirmed": "The draft settlement is cancelled with it, and the open tasks of the exit plan end. The employee's file and system access do not change: if you closed them, restore them yourself.",
+      "textConfirmed": "The draft settlement is cancelled with it, and the open tasks of the exit plan end. The employee's file and system access do not change: if you closed them, restore them yourself. If an addition of that settlement was to pay an earlier month, that month is unpaid again.",
       "submit": "Cancel the case",
       "keep": "Go back",
       "reason": "Reason for cancelling",
@@ -968,7 +988,11 @@
       },
       "clear": "Clear the filters",
       "apply": "Apply",
-      "noSettlement": "No settlement yet"
+      "noSettlement": "No settlement yet",
+      "overdue": "Past the last day to pay, dues not settled",
+      "businessUnit": "Business unit",
+      "payGroup": "Pay group",
+      "payGroupHint": "The group that pays him in the month of the last working day."
     },
     "contract": {
       "FIXED": "Fixed term",
@@ -1004,7 +1028,8 @@
       "refused": {
         "SELF_EXIT_CASE": "Not closed: this is your own case, so somebody else closes it.",
         "NOTHING_OWED": "Not closed: this case completes by itself when its settlement is paid. Close this window to see how it stands now."
-      }
+      },
+      "others": "This case completes by itself when its settlement is paid. If it was paid and the case is still open, somebody who can see settlements closes it."
     }
   },
   "rulesBelowLaw": {
@@ -1120,7 +1145,8 @@
       "deleteHint": "It is deleted with its files, and the net is recalculated.",
       "added": "The item was added and the net recalculated.",
       "changed": "The item was saved and the net recalculated.",
-      "deleted": "The item was deleted and the net recalculated."
+      "deleted": "The item was deleted and the net recalculated.",
+      "tripHere": "While this item is in the settlement, no payroll run takes business trips that began up to the last working day. Enter the sum of all trips of the employee that are not paid yet, and check that no run has paid them."
     },
     "remarks": {
       "title": "Remarks",
@@ -1170,7 +1196,421 @@
       "NOTHING_TO_UNDO": "There is no edit: the calculated amount is the one that is paid. Close this window.",
       "KEY_REUSED": "What you sent the first time was saved, then somebody else changed it. Close this window and check the list.",
       "TOO_MANY": "Nothing was saved: the settlement has reached the limit. Delete an item first.",
-      "AMOUNT_CHANGED": "What you typed was not saved: somebody else changed this amount. Close this window and check it as it is now."
+      "AMOUNT_CHANGED": "What you typed was not saved: somebody else changed this amount. Close this window and check it as it is now.",
+      "CANCELLED": "Nothing was saved: this settlement was cancelled. Close this window.",
+      "ALREADY_PAID": "Nothing was saved: the payment of this settlement is recorded. Close this window.",
+      "NOT_OWED": "Nothing was saved: this month no longer waits for an answer here. Close this window and check the list.",
+      "CHANGED": "Nothing was saved: somebody else changed the decision about this month. Close this window and check how it stands now.",
+      "ANSWERED_MEANWHILE": "Your answer was not saved: somebody else answered this month meanwhile. Check that answer, then close this window. If it is not right, change it from the list.",
+      "DAY_CHANGED": "Your choice was not saved: this day changed meanwhile. Close this window, recalculate the settlement, then choose again.",
+      "NOT_HERE": "Your choice was not saved: this difference is no longer here, because a payroll run has it or it was settled. Close this window and recalculate the settlement.",
+      "IN_REVIEW": "Your choice was not saved: the sheet of that month is in review now. Close this window and choose once the sheet is approved.",
+      "NOT_TAKEN_BACK": "Your choice was not saved: the company is set not to take back attendance differences, so this one stays out. Close this window.",
+      "PAYROLL_BUSY": "Nothing was saved: a payroll run of this employee is being processed. Close this window and try again in a moment."
     }
+  },
+  "attendance": {
+    "title": "Attendance review",
+    "pageTitle": "Attendance of the last days: {{name}}",
+    "back": "Back to the settlement",
+    "open": "Open the attendance review",
+    "badge": {
+      "NOT_ASKED": "Attendance review not asked for",
+      "PENDING": "Attendance waiting for review",
+      "CONFIRMED": "Attendance reviewed",
+      "DISMISSED": "Attendance review rejected",
+      "CHANGED": "Attendance changed after the review"
+    },
+    "notAskedHint": "Settlements that need no review are found too.",
+    "warning": {
+      "ATTENDANCE_SHEET_MISSING": "The attendance of the last days of this employee is not reviewed yet.",
+      "ATTENDANCE_SHEET_CHANGED": "The last days or their attendance changed after the review.",
+      "NO_SHEET_REVIEWER": "Nobody can review these days. Open the attendance review and hand it to somebody."
+    },
+    "sending": {
+      "ATTENDANCE_SHEET_MISSING": "The settlement was not sent: your company sends none before the attendance of the last days is reviewed and confirmed.",
+      "ATTENDANCE_SHEET_CHANGED": "The settlement was not sent: the last days or their attendance changed after the review. Ask for the review again."
+    },
+    "about": "About this review",
+    "noPay": "These days are in no confirmed monthly sheet and in no locked payroll run. The review is for the settlement only: it confirms no day for pay.",
+    "employee": "Employee",
+    "lastDay": "Last working day",
+    "condition": "Before the settlement is sent",
+    "required": "These days must be confirmed first",
+    "notRequired": "The review is not a condition for sending",
+    "waitsFor": "Waiting for",
+    "and": ", ",
+    "notOver": "The days can be confirmed once the last working day ({{date}}) is over.",
+    "youAsked": "You asked for this review, so somebody else confirms or rejects it.",
+    "noReviewer": "Only the employee himself or whoever asked for it could review these days. Hand it to somebody else.",
+    "noReviewerAsk": "Only the employee himself or whoever asked for it could review these days. Somebody who manages settlements can hand it to another person.",
+    "noDays": "No days to review",
+    "noDaysText": "The last days are in a confirmed monthly sheet or a locked payroll run, or this pay does not depend on attendance.",
+    "col": {
+      "day": "Day",
+      "status": "Status",
+      "in": "In",
+      "out": "Out",
+      "late": "Late",
+      "early": "Left early",
+      "short": "Short hours",
+      "excused": "Approved short absence",
+      "overtime": "Overtime",
+      "notes": "In the monthly sheet"
+    },
+    "item": {
+      "OPEN": "not decided",
+      "DECIDED": "decided",
+      "SETTLED": "finished"
+    },
+    "history": "Review history",
+    "did": {
+      "ASKED": "Asked for by",
+      "CONFIRMED": "Confirmed by",
+      "DISMISSED": "Rejected by"
+    },
+    "because": "Reason: {{reason}}",
+    "confirmedDays": "Days confirmed: {{number}}, last working day {{date}}",
+    "handedTo": "Handed to {{name}}",
+    "noRecord": "a user without an employee record",
+    "ask": {
+      "open": "Ask for an attendance review",
+      "again": "Ask for the review again",
+      "title": "Ask for a review of the attendance of {{name}}?",
+      "text": "Whoever can confirm this attendance is notified. You cannot confirm what you asked for yourself, unless you are the account owner.",
+      "submit": "Ask for the review",
+      "done": "The attendance review was asked for."
+    },
+    "confirm": {
+      "open": "Confirm the days",
+      "title": "Confirm the last days of {{name}}?",
+      "text": "You confirm that you reviewed the days shown, for this settlement. This confirms no day for pay and changes no attendance.",
+      "submit": "Confirm",
+      "done": "The days were confirmed for this settlement."
+    },
+    "dismiss": {
+      "open": "Reject the review",
+      "title": "Reject the attendance review of {{name}}?",
+      "text": "Write what has to be put right. The review can be asked for again afterwards.",
+      "reason": "Reason",
+      "hint": "{{min}} to {{max}} characters. People who can see this review can read it.",
+      "length": "Write {{min}} to {{max}} characters.",
+      "submit": "Reject",
+      "done": "The review was rejected; the reason is kept in the history."
+    },
+    "handOver": {
+      "open": "Hand to somebody",
+      "title": "Hand over the attendance review of {{name}}",
+      "text": "The person you choose can confirm or reject these days and gets no other right. He is notified.",
+      "to": "To whom?",
+      "hint": "Somebody with a user who can see the attendance of this employee.",
+      "submit": "Hand over",
+      "done": "The review was handed over."
+    },
+    "refused": {
+      "OWN_SETTLEMENT": "Not done: this is your own settlement, so somebody else works on it.",
+      "NOT_DRAFT": "Not asked for: the settlement is no longer a draft.",
+      "NOT_OPEN": "Not done: this settlement is already decided.",
+      "SHEET_PENDING": "The review was asked for before and is waiting.",
+      "NOTHING_TO_REVIEW": "Not asked for: there are no days to review.",
+      "NOT_PENDING": "Not done: no review is waiting now. This is how it stands.",
+      "NOT_OVER": "Not confirmed: the last working day is not over yet.",
+      "DAYS_CHANGED": "Not confirmed: the attendance changed after you opened the page. Check the days as they are now, then confirm.",
+      "HAS_REVIEWER": "Not handed over: somebody can review it now.",
+      "PREPARED_THE_SHEET": "Not done: you asked for this review, so somebody else decides it."
+    },
+    "person": {
+      "NOT_FOUND": "This employee was not found.",
+      "IS_LEAVER": "This is the employee himself. Choose somebody else.",
+      "NO_USER": "This person has no user to sign in with. Choose somebody else.",
+      "CANNOT_READ": "This person cannot see the attendance of the employee. Choose somebody else.",
+      "PREPARED_THE_SHEET": "It is not handed to you or to whoever asked for it. Choose somebody else."
+    },
+    "denied": "You do not have the right for this step.",
+    "unknown": "The server's answer did not arrive, and we don't know whether the step was done. You can try again: it is never done twice.",
+    "notSaved": "The server's answer did not arrive, and when we checked, the step was not done. Try again.",
+    "moved": "The server's answer did not arrive, and the review has changed. This is how it stands now, so check it.",
+    "days": "Last days: {{number}}",
+    "askAgain": "Ask for the review again.",
+    "noDaysYet": "The last working day is not over yet. Days appear here as they pass.",
+    "reading": "The state of the review is being read again after the change…",
+    "unread": "The state of the review couldn't be read after the change, so this page can't show whether a day changed."
+  },
+  "months": {
+    "title": "Earlier months",
+    "hint": "The payroll runs of these months were locked without the employee after he joined. How each month was settled must be known before this settlement ends.",
+    "owed": "Not paid yet",
+    "answered": "Answered",
+    "state": {
+      "UNDECIDED": "This month was not paid to him, and nobody decided about it.",
+      "DECIDED_NOT_PAID": "It was decided that a payroll run pays it, and no run that pays it was sent yet. After he left, maybe no run will cover him.",
+      "RUN_NOT_LOCKED": "A run that was sent pays it, and that run is not locked yet. Lock it before the payment of the settlement is recorded."
+    },
+    "openRun": "Open the run",
+    "answer": "Say how it was settled",
+    "change": "Change the answer",
+    "how": {
+      "PAID_OUTSIDE": "Paid in another way, or nothing is owed",
+      "IN_SETTLEMENT": "To be paid by an addition of this settlement"
+    },
+    "shared": "for more than one month",
+    "runAmount": "A run was to pay:",
+    "because": "Reason: {{reason}}",
+    "fromCancelled": "This answer comes from a settlement that was cancelled, and still counts. Change it if it is no longer right.",
+    "paidLess": "The addition is below what was decided for the months it covers. The approver sees the difference in the request.",
+    "dialog": "How was {{month}} settled?",
+    "dialogText": "After this answer no payroll run pays this month. The system calculates no amount here. Whoever answers does not approve the settlement.",
+    "question": "Answer",
+    "pick": "Choose",
+    "sentHint": "The settlement was sent, so no amount can be added to it now.",
+    "addFirst": "This settlement has no addition. First add the amount under \"Additions and deductions\" on this page, then come back here.",
+    "entry": "Which addition pays it?",
+    "entryHint": "One addition can cover more than one month.",
+    "entryOption": "{{name}}: SAR {{amount}}",
+    "entryGone": "This addition is no longer available. Choose another one.",
+    "reasonHint": "{{min}} to {{max}} characters: how and when it was paid, or why nothing is owed. People who can see the settlement can read it.",
+    "reasonLength": "Write {{min}} to {{max}} characters.",
+    "done": "The answer was saved.",
+    "notSent": "The settlement was not sent: an earlier month was not paid to the employee and nobody decided about it. Say how it was settled, then send it.",
+    "goTo": "Go to the earlier months",
+    "opensAgain": "These months are then unpaid again: {{months}}.",
+    "and": ", ",
+    "stops": {
+      "UNDECIDED": {
+        "draft": "The settlement is not sent before it is known how the month was settled.",
+        "waiting": "The settlement is not approved before it is known how the month was settled.",
+        "approved": "The payment of the settlement is not recorded before it is known how the month was settled."
+      },
+      "DECIDED_NOT_PAID": {
+        "draft": "The settlement can be sent, but not approved or recorded as paid while this is open.",
+        "waiting": "The settlement is not approved while this is open.",
+        "approved": "The payment of the settlement is not recorded while this is open."
+      }
+    },
+    "paidHere": "Paid by an addition of this settlement",
+    "reading": "The months are being read again after the change…",
+    "unread": "The months couldn't be read after the change, so this page can't show what is still open.",
+    "approvedThenOpen": "The request of this settlement was approved, but the settlement was not confirmed and is a draft again. The employee now has an earlier month that is not paid, and that stops it. Say under \"Earlier months\" how it was settled, then send it again.",
+    "nowStands": "The answer that stands now:",
+    "maybeEntry": "The earlier months are being read again, or could not be read: if this addition pays one of them, that month is then unpaid again.",
+    "maybeCancel": "The earlier months are being read again, or could not be read: if an addition here pays one of them, that month is then unpaid again.",
+    "moved": {
+      "RUN_PAYS": "Your answer was not saved: meanwhile it was decided that a payroll run pays this month. Close this window, then answer again if that is not right.",
+      "TAKEN_BACK": "Your answer was not saved: the earlier answer for this month was taken back meanwhile, so no answer stands now. Close this window, then answer again.",
+      "NOT_OPEN": "Your answer was not saved: this month no longer waits for an answer. Close this window and check the list.",
+      "UNREAD": "Your answer was not saved: what was decided for this month changed meanwhile, and it could not be read. Close this window and reload the page.",
+      "amount": "The amount the run is to pay:"
+    }
+  },
+  "settings": {
+    "coming": "Coming soon",
+    "comingText": "It has no effect yet. It can be changed here once it has.",
+    "group": "Pay group",
+    "groupOff": "turned off",
+    "noGroups": "There are no pay groups yet.",
+    "readOnly": "These are the settings as they stand. Only somebody who may manage the end-of-service rules can change them.",
+    "save": "Save",
+    "saving": "Saving…",
+    "leave": "Something you typed here is not saved. If you leave, it is lost.",
+    "finalSheet": {
+      "title": "The final settlement needs an approved attendance sheet",
+      "about": "Every settlement needs an attendance sheet of its last days. It is asked for on the page of the settlement, and confirming it is a condition: the settlement is not sent for approval before that. No sheet is needed when there are no days to review."
+    },
+    "leaveSheet": {
+      "title": "The leave settlement needs an approved attendance sheet",
+      "about": "Every leave settlement needs an attendance sheet, and confirming it is a condition."
+    },
+    "least": {
+      "title": "Set the fewest leave days for asking for the pay in advance",
+      "about": "The fewest days for a request to settle annual leave. It has no effect on what is paid at the end of service.",
+      "days": "Fewest days",
+      "pick": "Choose the number of days",
+      "notYet": "Nothing is saved yet: choose the number of days and it is saved."
+    },
+    "said": {
+      "saved": "The change was saved.",
+      "stale": "Your change was not saved: another change was saved meanwhile. These are the settings now. Check them, then try again if you need to.",
+      "unknown": "The server's answer did not arrive, and the change is not saved so far. Try again.",
+      "refused": "The change was not saved. Reload the page and try again.",
+      "denied": "The change was not saved: you may not change these settings.",
+      "staleUnread": "Your change was not saved: another change was saved meanwhile. Reload the page to see the settings as they are now.",
+      "unknownUnread": "The server's answer did not arrive, and we don't know whether the change was saved. Reload the page to see what is saved."
+    },
+    "leavePay": {
+      "title": "What leave pay is counted on",
+      "about": "How leave pay is calculated.",
+      "basis": {
+        "FULL": "Full wage",
+        "BASIC_PLUS": "Basic salary + chosen allowances"
+      },
+      "allowances": "Allowances that count in leave pay",
+      "least": "Choose at least one allowance.",
+      "law": "An allowance you do not choose does not count in leave pay, and the law asks for the full wage.",
+      "below": "Leave pay in this group is below the full wage the law asks for, for whoever has: {{names}}.",
+      "noList": "You do not see the list of allowances: reading it needs access to payroll."
+    },
+    "formula": {
+      "section": "Formulas of the pay group",
+      "least": "The calculated amount is never below what the company's rules give: where a formula gives less, what the rules give is calculated. HR can still set another amount by hand in the settlement, with the reason. Whoever gets no award for the reason the employment ended gets none by a formula either.",
+      "when": "A settlement is calculated with the formula in force on the employee's last working day. A settlement already sent keeps its amounts.",
+      "notInEffect": "The formulas are saved here, and no settlement is calculated with them yet.",
+      "title": {
+        "AWARD": "How the end-of-service award is calculated",
+        "RESIGNATION_AWARD": "How the award on a resignation is calculated",
+        "LEAVE_BALANCE": "How the leave balance is calculated",
+        "ART_77": "Compensation under Article 77"
+      },
+      "about": {
+        "AWARD": "How the end-of-service award is calculated. A resignation has its own formula in the next card.",
+        "RESIGNATION_AWARD": "The award of somebody who resigned. A resignation under Article 87 is calculated with the formula before this one.",
+        "LEAVE_BALANCE": "How the leave balance is calculated.",
+        "ART_77": "How the compensation is calculated in the cases of Article 77. An amount set in the employee's contract comes before the formula."
+      },
+      "way": "Calculated with",
+      "ways": {
+        "RULES": "The company's rules",
+        "FORMULA": "A custom formula"
+      },
+      "label": "Formula",
+      "rulesAs": "The company's rules of today written as a formula:",
+      "from": "For a last working day from",
+      "fromHint": "What you save counts from this day until the next version starts.",
+      "until": "What you save counts only until {{date}}: a version saved before starts on that day.",
+      "unchecked": "The formula could not be checked now. The system checks it when you save.",
+      "asking": "Working out the example…",
+      "example": "Example: {{sample}}.",
+      "gives": "The formula gives",
+      "but": "and the company's rules give more, so this is calculated:",
+      "rulesPay": "What the company's rules give is calculated:",
+      "sample": {
+        "wage": "a monthly wage of SAR {{wage}} (basic salary {{basic}})",
+        "service": "{{days}} days of service",
+        "leave": "{{days}} days of leave left",
+        "fixed": "a fixed-term contract with {{days}} days left",
+        "open": "a contract without an end",
+        "and": ", "
+      },
+      "belowLaw": "This formula cannot be saved: it gives less than the legal minimum (Article {{article}} of the Labour Law).",
+      "cannot": "This formula cannot be saved: there are cases in which it cannot be worked out.",
+      "belowRules": "In some cases this formula gives less than the company's rules. It can be saved, and in those cases what the rules give is calculated.",
+      "case": "The case: {{sample}}.",
+      "instead": "It gives SAR {{amount}} instead of SAR {{least}}.",
+      "stop": {
+        "DIVIDED_BY_ZERO": "The formula divides by zero.",
+        "BELOW_ZERO": "The result is below zero.",
+        "ROOT_BELOW_ZERO": "The formula takes the root of a number below zero.",
+        "TOO_LARGE": "A number in the formula is too large to be worked out exactly.",
+        "ABOVE_MAXIMUM": "The result is above the maximum.",
+        "VALUE_MISSING": "A value the formula needs is not there.",
+        "USES_STOPPED_ITEM": "The formula uses an item that could not be worked out."
+      },
+      "refused": {
+        "BELOW_LEGAL_MINIMUM": "The formula was not saved: it gives less than the legal minimum in one of the cases the system checks.",
+        "CANNOT_BE_WORKED_OUT": "The formula was not saved: there are cases in which it cannot be worked out.",
+        "NOTHING_TO_END": "Nothing was saved: on that day this group is calculated with the company's rules anyway."
+      },
+      "saved": {
+        "RULES": "Saved: from {{date}} this group is calculated with the company's rules.",
+        "FORMULA": "The formula was saved. It counts for a last working day from {{date}}."
+      },
+      "stale": "What you typed was not saved: another version of this formula was saved meanwhile. What you typed is still here, and the saved version is in the list of versions. Check it, then save if you want to.",
+      "unknown": "The server's answer did not arrive, and what you typed is not saved so far. Save again: it is not saved twice.",
+      "versions_one": "1 version",
+      "versions_other": "{{count}} versions",
+      "version": "From {{date}}",
+      "inForce": "in force today",
+      "replaced": "a newer version starts on the same day",
+      "later": "not started yet",
+      "rulesAgain": "The company's rules",
+      "staleUnread": "What you typed was not saved: another version of this formula was saved meanwhile, and it could not be read. Reload the page to see it before you save.",
+      "replaces": "A saved version starts on {{date}} itself. If you save, yours takes its place. What counts for this day now:",
+      "standsThen": "What counts now for a last working day on {{date}}:",
+      "unknownUnread": "The server's answer did not arrive, and we don't know whether what you typed was saved. Save again: it is not saved twice."
+    },
+    "pickGroup": "Choose the group",
+    "groupGone": "The pay group in the link is not there. Choose a group to see its settings."
+  },
+  "formulasUsed": {
+    "title": "Formulas of the pay group in this settlement",
+    "hint": "Not printed with the settlement.",
+    "since": "In force since {{date}}",
+    "gave": "The formula gave:",
+    "byRules": "The company's rules give:",
+    "raised": "The formula gave less than the company's rules, so the calculated amount is what the rules give.",
+    "stopped": "The calculated amount is what the company's rules give."
+  },
+  "openAttendance": {
+    "toPay": "In favour of the employee:",
+    "toTake": "Against the employee:",
+    "noAmount": "Days without an amount, so in none of the amounts here: {{number}}.",
+    "byHand": "What no later payroll run of this employee takes is not paid or deducted by itself: HR settles it by hand.",
+    "days": "days from {{from}} to {{to}}",
+    "open": "Open the sheet",
+    "group": "sheet of a pay group",
+    "handToPay": "Overtime paid by hand, in favour of the employee:",
+    "handToTake": "Overtime paid by hand above what is right, against the employee:",
+    "nothingYet": "Days that changed: {{number}}. They have no amount now.",
+    "overtime": "If overtime of these days waits for a decision, it is in none of the amounts here.",
+    "inDraft": "Those that wait for an answer stand under \"Attendance differences\" on this page. Those that appeared after the last calculation come in when you recalculate.",
+    "overtimeWaiting": "Overtime of these days that waits for a decision, in none of the amounts here: {{time}}.",
+    "trips": "Trips: {{number}}. Together:",
+    "tripsDraft": "To pay them, add the business trip item with their sum under \"Additions and deductions\". From then on no payroll run takes these trips, unless the addition is deleted or the settlement is cancelled.",
+    "tripsOutside": "The amounts of this settlement no longer change, so HR settles the difference with the employee outside it. This note stays afterwards too, because the system does not see what is settled outside it.",
+    "tripsTyped": "Entered in this settlement for business trips:",
+    "tripsDraftOther": "This is not the sum of the trips. Correct the amount of the addition: while it is here, no payroll run takes these trips.",
+    "tripsPending": "Additions cannot change while the settlement waits for approval. If it is rejected or its request is withdrawn, it becomes a draft again and can be corrected.",
+    "tripsCancelled": "This settlement is cancelled and pays nothing. The trips can be added to a new settlement for the employee."
+  },
+  "differences": {
+    "title": "Attendance differences",
+    "hint": "Days of closed months that changed after the month was closed, and that no payroll run has. Those marked \"In the net\" are paid or deducted with this settlement.",
+    "sheetOf": "sheet of {{month}}",
+    "zero": "This day changes no amount.",
+    "handApart": "It is not in the net: HR settles it by hand.",
+    "accepted": "Overtime minutes accepted: {{number}}.",
+    "choose": "Choose",
+    "change": "Change the choice",
+    "done": "The choice was saved and the settlement calculated again.",
+    "goTo": "Go to the attendance differences",
+    "dialog": "Difference of {{date}}",
+    "dialogText": "The draft is calculated again after saving. Whoever chooses here does not approve the settlement.",
+    "question": "What happens with this difference?",
+    "how": {
+      "TAKE": "It goes into the settlement",
+      "LEAVE_OUT": "It is left out, with a reason"
+    },
+    "minutes": "Overtime minutes accepted",
+    "minutesHint": "This day has {{number}} minutes of overtime nobody decided about; {{offered}} are suggested. Write a number from 0 to {{number}}. Any other number than the suggested one needs a reason.",
+    "minutesRange": "Write a whole number from 0 to {{number}}.",
+    "reasonHint": "{{min}} to {{max}} characters. Whoever reads the settlement sees it.",
+    "reasonLength": "Write {{min}} to {{max}} characters.",
+    "state": {
+      "TAKEN": "In the net",
+      "LEFT_OUT": "Left out",
+      "OVERTIME_OPEN": "Overtime waits for an answer",
+      "CHANGED": "Changed after the choice",
+      "NOT_PRICED": "No amount calculated",
+      "NOT_TAKEN_BACK": "Not taken back",
+      "IN_REVIEW": "Its sheet is in review"
+    },
+    "why": {
+      "OVERTIME_OPEN": "This day has overtime that was neither accepted nor refused, so the difference is not in the net.",
+      "CHANGED": "The day changed after somebody chose, so the settlement is not sent before somebody chooses again.",
+      "NOT_PRICED": "The system cannot work out its amount, so it is not in the net. If it has one, add it under \"Additions and deductions\", then leave this difference out.",
+      "NOT_TAKEN_BACK": "It is against the employee, and the company is set not to take back attendance differences. It is not in the net.",
+      "IN_REVIEW": "The sheet of that month waits for approval, so the difference is not in the net and nothing can be chosen now. Recalculate the settlement once the sheet is approved."
+    },
+    "warning": {
+      "ATTENDANCE_CHOICE_OUTDATED": "A day changed after somebody chose what happens with its difference. Choose again before sending the settlement.",
+      "ATTENDANCE_DIFFERENCES_CHANGED": "The amount of one of these days changed before the final approval, so the settlement is a draft again. Recalculate and check the days, then send it again.",
+      "ATTENDANCE_OVERTIME_BY_HAND": "Some of these days have overtime of a month that paid it by hand. That part is not in the settlement: HR settles it by hand."
+    },
+    "notSent": {
+      "choose": "The settlement was not sent: a day changed after somebody chose what happens with its difference. Choose again, then send it.",
+      "ATTENDANCE_CHOICE_OUTDATED": "The settlement was not sent: a day changed after somebody chose what happens with its difference. Recalculate to see which day it is, then choose again.",
+      "ATTENDANCE_LINES_CHANGED": "The settlement was not sent: more is now deducted for attendance differences than at the last calculation. Recalculate, check the days, then send it.",
+      "PAYROLL_BUSY": "The settlement was not sent: a payroll run with these days is being processed. Wait a moment, then send it again."
+    },
+    "waiting": "Overtime nobody accepted: {{time}}."
   }
 }

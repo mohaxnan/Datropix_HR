@@ -46,6 +46,7 @@
     "loan_change": "The loan change request",
     "short_absence": "The short absence request",
     "overtime_request": "The overtime request",
+    "business_trip": "The business trip request",
     "custody_request": "custody request"
   },
   "payrollRun": {
@@ -139,6 +140,7 @@
     "LEAVE_CANCELLED": "HR cancelled your approved leave that starts on {{date}}. The reason is on your leave page.",
     "SHORT_ABSENCE_WITHDRAWN": "HR cancelled your approved short absence of {{date}}. The reason is on the request page.",
     "OVERTIME_REQUEST_WITHDRAWN": "HR cancelled your approved overtime request of {{date}}. The reason is on the request page.",
+    "BUSINESS_TRIP_WITHDRAWN": "Your approved business trip that starts on {{date}} was cancelled. The reason is on the request page.",
     "REQUEST_CLOSED_SHIFT_REMOVED": "{{type}} for {{name}} on {{date}} was closed without a decision, because the shift of that day was removed or changed in the roster. If it is still needed, send a new request.",
     "CUSTODY_DISPUTED": "{{name}} objects to an item handed over on {{date}}. Correct or cancel the hand-over.",
     "CUSTODY_REQUEST_WAITING": "A custody request of {{name}} waits for you. Wanted on {{date}}.",
@@ -171,7 +173,10 @@
     "EMAIL_DELIVERY_FAILING": "Some e-mails could not be sent. In-app notifications arrive as usual. Open the mail log to see why.",
     "EMAIL_DELIVERY_FAILING_AUTH": "E-mail sending is paused: the server refused the sign-in. Update the password in the e-mail settings.",
     "LOAN_FORGIVEN": "The company forgave what was left of your loan, and the loan is closed. Open it to see the amount and the reason.",
-    "LOAN_FORGIVEN_PART": "The company forgave a part of your loan. What a payroll run already held is still deducted from your salary. Open the loan to see the amounts and the reason."
+    "LOAN_FORGIVEN_PART": "The company forgave a part of your loan. What a payroll run already held is still deducted from your salary. Open the loan to see the amounts and the reason.",
+    "SALARY_CHANGED": "The pay of {{name}} changed from {{date}}.",
+    "SALARY_CHANGED_OWN": "Your pay changed from {{date}}. Ask HR for the details.",
+    "SETTLEMENT_SHEET_WAITING": "The attendance of the last days of an employee who is leaving is waiting for your review."
   },
   "settings": {
     "title": "Alert settings",

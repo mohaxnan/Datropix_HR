@@ -19,6 +19,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 
+use access::Caller;
 use audit::trail::{Mark, Moved};
 use chrono::{DateTime, NaiveDate, Utc};
 use db::TenantTx;
@@ -55,7 +56,7 @@ const NO_INPUT: [&str; 7] = [
 /// thought of counts and costs a second look, never a wrong payslip. Whoever makes the calculation
 /// read more takes its name out. The attendance sheet is missing on purpose: payroll will read it
 /// (T-0149 part 3).
-const NO_INPUT_ACTIONS: [&str; 59] = [
+const NO_INPUT_ACTIONS: [&str; 60] = [
     "discipline.violation.acknowledge",
     "discipline.violation.record",
     "discipline.violation.statement",
@@ -87,6 +88,7 @@ const NO_INPUT_ACTIONS: [&str; 59] = [
     "payroll.run.export_wps",
     "payroll.run.remind_attendance",
     "payroll.run.reopen_requested",
+    "payroll.trip.submit",
     "people.employee.identity_number.reveal",
     "people.employee.link_user",
     "people.employee.payroll_details.reveal",
@@ -119,6 +121,9 @@ const NO_INPUT_ACTIONS: [&str; 59] = [
 
 /// The instants whose punches belong to a day the run counts, per employee.
 type PunchSpans = HashMap<Uuid, (DateTime<Utc>, DateTime<Utc>)>;
+
+/// Somebody typed the item of what the run carries into his settlement after the calculation: paid there, so not here too.
+const SETTLED_BY_HAND: &str = "SETTLED_BY_HAND";
 
 /// What one audited change can do to the pay of a run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -249,10 +254,12 @@ async fn punch_spans(tx: &mut TenantTx, run: &PayrollRun) -> Result<PunchSpans, 
 
 /// Who would be paid differently by a calculation now, as `employee:<code>` details with the reason;
 /// empty = the stored payslips still hold. The caller holds the run's row lock; the run is not locked.
+/// Of `caller` himself it never says that a settlement pays him: he may know nothing of a draft.
 /// Nothing of the second calculation stays: no payslip, no held installment, no notification.
 pub(crate) async fn changed_since_calculation(
     module: &Payroll,
     tx: &mut TenantTx,
+    caller: &Caller<'_>,
     run: &PayrollRun,
 ) -> Result<Vec<FieldError>, AppError> {
     let stored = payslips_of(tx, run.id, None).await?;
@@ -266,6 +273,9 @@ pub(crate) async fn changed_since_calculation(
         )),
         ..Basis::of(run, &stored, counted_to)
     };
+    // Before the savepoint: undoing it would let go of a lock that was taken after it, and a rate version could pass the run that is
+    // sent or locked with this answer (q1116-1).
+    crate::gosi::hold_rates(tx).await?;
     sqlx::query("SAVEPOINT payroll_inputs")
         .execute(&mut **tx)
         .await
@@ -294,7 +304,21 @@ pub(crate) async fn changed_since_calculation(
         .execute(&mut **tx)
         .await
         .map_err(query_failed("close the input check"))?;
-    Ok(compare(&stored, &now))
+    let mut details = compare(&stored, &now);
+    if !details.is_empty() {
+        // The plain reason for what only another pay would be said of (q1150-1).
+        let settled =
+            crate::trip_pay::settled_meanwhile(tx, module.leavers.as_deref(), run).await?;
+        let member = caller.principal.membership_id;
+        let own = people::directory::employee_of_membership(tx, member).await?;
+        let said = |p: &&Payslip| settled.contains(&p.employee_id) && own != Some(p.employee_id);
+        for slip in stored.iter().filter(said) {
+            let field = format!("employee:{}", slip.employee_code);
+            details.retain(|one| one.field != field || one.code != "PAY_CHANGED");
+            details.push(field_error(field, SETTLED_BY_HAND));
+        }
+    }
+    Ok(details)
 }
 
 /// The last day whose attendance the stored payslips counted. None = not known (nobody had a punch
@@ -504,6 +528,7 @@ mod tests {
             days_before_joining: 0,
             paid_leave_x100: 0,
             earlier_pay: Vec::new(),
+            days_before: Vec::new(),
             basic: 1_000_000,
             housing: 250_000,
             other: 0,
@@ -530,6 +555,7 @@ mod tests {
                 employer_rate_bp: 1_175,
                 min_wage: 150_000,
                 max_wage: 4_500_000,
+                commission: 0,
             }),
             late_rule: LateRule::default(),
             overtime_day: Default::default(),
@@ -562,7 +588,14 @@ mod tests {
             deduction_amount: Money::from_halalas(body.deductions),
             net_amount: Money::from_halalas(body.net),
             employer_contribution: Money::from_halalas(body.employer),
-            work_days: work_days(30, days, true, &body.lines, Some(&employment)),
+            work_days: work_days(
+                30,
+                days,
+                true,
+                &body.lines,
+                Some(&employment),
+                Default::default(),
+            ),
             lines: body.lines,
             facts: PayslipFacts {
                 absent_days: month.absent_days,
@@ -582,10 +615,12 @@ mod tests {
                 component_names: Vec::new(),
                 formula_stops: Vec::new(),
                 insurable_wage: None,
+                insurable_commission: None,
                 gosi_basis: None,
                 gosi_reduction: None,
                 gosi_branches: Vec::new(),
                 outside_run: Vec::new(),
+                salary_changes: Vec::new(),
                 words: 1,
             },
             warnings: vec![],

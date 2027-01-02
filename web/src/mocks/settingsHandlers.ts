@@ -118,6 +118,15 @@ const WINDOW_KEYS = new Set(['leave.request_max_past_days', 'leave.request_max_f
  */
 const HALF_DAY_ATTENDANCE_READY: boolean = false;
 
+/** As `gosi::carry_commission` and `name_next_entered` read them; by regime, newest first. */
+function withCommission(rates: ReadonlyArray<Schemas['GosiRate']>): Array<Schemas['GosiRate']> {
+  return rates.map((rate) => {
+    const entered = rates.filter((one) => one.regime === rate.regime && !one.needs_verification);
+    const says = rate.needs_verification ? entered.find(({ effective_from }) => effective_from <= rate.effective_from) : rate;
+    return { ...rate, counts_commission: says?.counts_commission ?? false, next_entered_from: entered.findLast(({ effective_from }) => effective_from > rate.effective_from)?.effective_from ?? null };
+  });
+}
+
 /** Settings hub, setup checklist, company settings, GOSI rates and EOS rules (T-0146w). */
 export function createSettingsHandlers({ loans, payItems }: { /** Reads the loan policy of these settings. */ loans?: { advanceEnabled: boolean; entities: LoanEntitiesMock }; /** Told whether whole formulas of overtime can be written. */ payItems?: { wholeFormula: boolean } } = {}): RequestHandler[] {
   let eosRules: Schemas['EosRulesVersion'][] = [{ id: '00000000-0000-4000-8000-0000000000e0', effective_from: '2005-01-01', rules: EOS_RULES, below_law: [], above_law: [], used_by: { drafts: 2, sent: 1, confirmed: 0, paid: 3 }, needs_verification: true, created_at: '2026-01-01T00:00:00Z' }];
@@ -148,8 +157,20 @@ export function createSettingsHandlers({ loans, payItems }: { /** Reads the loan
     employer_rate_bp: employer,
     min_wage: 150000,
     max_wage: 4500000,
+    counts_commission: false,
     needs_verification: true,
+    next_entered_from: null,
     note: null,
+    // What the rates of a Saudi are made of; the other one was entered without a split.
+    ...(regime === 'NON_SAUDI'
+      ? {}
+      : {
+          branches: [
+            { branch: 'ANNUITIES' as const, employee_rate_bp: 900, employer_rate_bp: 900 },
+            { branch: 'SANED' as const, employee_rate_bp: 75, employer_rate_bp: 75 },
+            { branch: 'HAZARDS' as const, employee_rate_bp: 0, employer_rate_bp: 200 },
+          ],
+        }),
     created_at: '2026-01-01T00:00:00Z',
   }));
   return [
@@ -225,7 +246,7 @@ export function createSettingsHandlers({ loans, payItems }: { /** Reads the loan
         ],
       }),
     ),
-    http.get('*/v1/payroll/gosi-rates', () => HttpResponse.json({ items: gosiRates })),
+    http.get('*/v1/payroll/gosi-rates', () => HttpResponse.json({ items: withCommission(gosiRates) })),
     http.post('*/v1/payroll/gosi-rates', async ({ request }) => {
       const input = (await request.json()) as Schemas['GosiRateInput'];
       if (gosiRates.some(({ regime, effective_from }) => regime === input.regime && effective_from === input.effective_from)) {
@@ -234,9 +255,9 @@ export function createSettingsHandlers({ loans, payItems }: { /** Reads the loan
           { status: 409 },
         );
       }
-      const created: Schemas['GosiRate'] = { ...input, note: input.note ?? null, id: crypto.randomUUID(), needs_verification: false, created_at: new Date().toISOString() };
+      const created: Schemas['GosiRate'] = { ...input, counts_commission: input.counts_commission ?? withCommission(gosiRates).find(({ regime, effective_from }) => regime === input.regime && effective_from <= input.effective_from)?.counts_commission ?? false, next_entered_from: null, note: input.note ?? null, id: crypto.randomUUID(), needs_verification: false, created_at: new Date().toISOString() };
       gosiRates = [created, ...gosiRates].sort((a, b) => a.regime.localeCompare(b.regime) || b.effective_from.localeCompare(a.effective_from));
-      return HttpResponse.json(created, { status: 201 });
+      return HttpResponse.json(withCommission(gosiRates).find(({ id }) => id === created.id), { status: 201 });
     }),
     http.get('*/v1/eos/rules', () => HttpResponse.json({ items: eosRules })),
     http.post('*/v1/eos/rules', async ({ request }) => {

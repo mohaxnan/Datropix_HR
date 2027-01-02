@@ -28,7 +28,7 @@ vi.mock('@/modules/auth/session', async (original) => ({
 const READ = [PERMISSION.employeeRead, PERMISSION.payrollRunRead];
 const HR = grantedPermissions([...READ, PERMISSION.payrollRunManage, PERMISSION.payrollRunEditAmounts]);
 /** What stands in the ⋮ menu for every reader of a calculated run. */
-const OF_PAGE = ['الإضافات والخصومات والعمل الإضافي', 'اختيار موظفين', 'تفاصيل الحضور في المسير', 'فحص المسير قبل مُدد', 'ملاحظات المسير'];
+const OF_PAGE = ['الإضافات والخصومات والعمل الإضافي', 'اختيار موظفين', 'تفاصيل الحضور في المسير', 'فحص المسير قبل مُدد', 'ملاحظات المسير', 'عرض الموظفين المضافين حديثًا', 'سجل النشاط'];
 const SWITCH = { name: 'جدول الرواتب الجديد' };
 
 function setWidth(wide: boolean) {
@@ -237,7 +237,7 @@ describe('what the page says, and where (T-0278 S2)', () => {
     const said = await openSheetState(user);
     expect(await said.findByText('كشف الحضور ينتظر التأكيد')).toBeVisible();
     // Confirming calculates nothing by itself (attendance/src/sheet/confirm.rs): somebody calculates the run.
-    expect(said.getByText('بعد تأكيده أعد حساب المسير لتدخل أرقامه في الرواتب.')).toBeVisible();
+    expect(said.getByText('أكّده ثم أعد حساب المسير قبل إرساله، ليدخل الحضور في الرواتب.')).toBeVisible();
     expect(said.getAllByRole('link').map((link) => link.textContent)).toEqual(['عرض كشف الحضور']);
     expect(said.queryAllByRole('button')).toEqual([]);
   });

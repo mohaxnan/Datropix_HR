@@ -57,7 +57,8 @@ contract block in `contracts/openapi.yaml`).
   a reason; values and reason are in the audit log, of the number only whether there is one. `update_marking` tells payroll
   through the port `OpenPayRuns` when a fact changes that the shares follow from; people itself knows no payroll table.
   Registered and case hold from `gosi_applies_from` (0161, null = every open month); the facts of the other months are kept in
-  `gosi_earlier` (`src/insurance_dates.rs`) and read as `gosi_timeline`. Facts that begin later are kept or dropped only when the
+  `gosi_earlier` (`src/insurance_dates.rs`) and read as `gosi_timeline`. A payroll list reads the masked identity number alone through
+  `payroll::masked_id_numbers`. Facts that begin later are kept or dropped only when the
   save says so (409 LATER_FACTS). A save that reaches locked months names them (`gosi_locked_months`). Another nationality clears the case of every month, and the written reason with it.
 - `identity_numbers` (T-0116 q818-1): the national ID, iqama and passport numbers and every identity document number are MASKED
   (last 4) on every read: employee record, create / update answers, drafts, pre-hire review, the list and its file, the person
@@ -105,6 +106,9 @@ contract block in `contracts/openapi.yaml`).
 - `ended_allowances` of a row = the recurring allowances the change took away, each with the last day of its own (or null): given back
   from the same date, the allowance ends there again (`LaterPay::taken_away`, migration 0126, q970-14).
 - A history line names the later dates it moved as `later:<date>:<field>`.
+- **Telling people** (src/pay_change_notices.rs, T-0280 S7): `POST …/events/{event_id}/notify` with up to 50 employees, after the paper is added. The notice
+  SALARY_CHANGED is in the app only, once per person and change, without amount, reason or paper; the paper opens with the reader's own rights, and the
+  answer says who has them (`opens_paper`). Nobody tells of his own pay.
 - Nothing after the last day of the contract or of the person is paid or printed (letters, payroll): ending a contract before a
   recorded change needs no other step, and the history says CONTRACT_CHANGE (q970-1, q970-4).
 - The history shows recurring allowances (`allowance:<code>`) only with `payroll.run.read` (q970-5).

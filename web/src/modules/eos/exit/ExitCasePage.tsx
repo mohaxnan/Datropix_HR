@@ -1,12 +1,12 @@
 import { ArchiveIcon, CircleCheckIcon, CircleXIcon, FileXIcon, HistoryIcon, PencilIcon } from 'lucide-react';
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, useRef, useState } from 'react';
 import { Link, useLocationSearch } from '@/app/router';
 import { PageHeader } from '@/components/common/PageHeader';
 import { ApiFailureState, DeniedState, EmptyState, LoadingState } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { InlineMessage } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
-import { type ClientResult, type LoadState, useApiLoad } from '@/lib/apiResult';
+import { type ClientResult, type LoadState, callApi, useApiLoad } from '@/lib/apiResult';
 import { useDateFormatters, useTodayCivilDate } from '@/lib/date';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { Notice, usePick } from '@/modules/approvals/approvalsUi';
@@ -23,7 +23,7 @@ import { useEosTranslation } from '../useEosTranslation';
 import { CancelDialog, CloseDialog, ConfirmDialog } from './CaseDialogs';
 import { CaseHistory, CaseProgress } from './CaseParts';
 import { exitApi } from './exitApi';
-import { type ExitCase, MISSING_TO_CONFIRM, cancelBlock, closing, dueState, editBlock, isOpen, paymentOf, stagesOf } from './exitModel';
+import { type ExitCase, MISSING_TO_CONFIRM, cancelBlock, closing, dueState, editBlock, isOpen, outcomeOf, paymentOf, stagesOf } from './exitModel';
 import { ExitStatusBadge, Fact, FactCard } from './exitUi';
 
 /** `/eos/exits/<id>`: one exit case: why, when, the notice, what follows, its history, and confirming, changing or cancelling it. */
@@ -32,12 +32,21 @@ export function ExitCasePage({ id }: { id: string }) {
   const client = useApiClient();
   const mayRead = usePermissions().can(PERMISSION.eosExitRead);
   const load = useApiLoad(() => exitApi.get(client, id), [client, id]);
+  /** Of two quick steps only the reading after the newest counts. */
+  const turn = useRef(0);
   if (!mayRead) return <DeniedState />;
   if (load.state.status === 'loading') return <LoadingState lines={8} />;
   if (load.state.status === 'failed') {
     return load.state.failure.code === 'NOT_FOUND' ? <EmptyState icon={FileXIcon} title={t('exit.case.notFoundTitle')} description={t('exit.case.notFound')} /> : <ApiFailureState failure={load.state.failure} onRetry={load.reload} />;
   }
-  return <CaseView exitCase={load.state.data} onChange={load.setData} onReload={load.reload} />;
+  const before = load.state.data;
+  // The answer of a step leaves out the tasks, which a confirmation has just opened: they are read after it.
+  const change = (now: ExitCase) => {
+    const asked = ++turn.current;
+    load.setData({ ...now, tasks: now.tasks ?? before.tasks });
+    void callApi(() => exitApi.get(client, id)).then((fresh) => (asked === turn.current && fresh.ok && fresh.data.version >= now.version ? load.setData(fresh.data) : undefined));
+  };
+  return <CaseView exitCase={before} onChange={change} onReload={load.reload} />;
 }
 
 const NOTHING: ClientResult<null> = { data: null, response: new Response() };
@@ -89,6 +98,9 @@ function CaseView({ exitCase: c, onChange, onReload }: { exitCase: ExitCase; onC
   const warnings = c.warnings.filter((code) => code !== 'PAYMENT_OVERDUE' || (settlement.state.status !== 'loading' && dueState(c, paid) !== null));
   // It closes by itself when it is paid; where no payment will, somebody closes it.
   const closes = mayChange && known ? closing(c, paid) : null;
+  const outcome = outcomeOf(c, c.close_reason);
+  // Whether it was paid is on the settlement, which he may not see: no button, and why.
+  const closedByOthers = mayChange && !maySettlements && c.status === 'IN_PROGRESS' && c.settlement_status === 'CONFIRMED' && !c.employee_owes;
   const shown = { exitCase: c, name };
   const close = (unsure: boolean) => {
     setDialog(null);
@@ -151,17 +163,18 @@ function CaseView({ exitCase: c, onChange, onReload }: { exitCase: ExitCase; onC
       />
       {said ? <Notice text={said.text} tone={said.tone} /> : null}
       <div className="flex max-w-4xl flex-col gap-4">
-        {cancelled ? null : known ? <CaseProgress stages={stages} /> : <LoadingState lines={2} />}
+        {cancelled ? null : known ? <CaseProgress exitCase={c} stages={stages} /> : <LoadingState lines={2} />}
         {handles && own && open ? <InlineMessage tone="info">{t('exit.form.own')}</InlineMessage> : null}
         {c.status === 'DRAFT' ? <InlineMessage tone="info">{t('exit.case.draft')}</InlineMessage> : null}
         {c.status === 'COMPLETED' ? (
           <InlineMessage tone="success">
             <p>{c.completed_at ? t('exit.case.completedOn', { date: dates.instant(c.completed_at) }) : t('exit.case.completed')}</p>
-            {c.close_reason ? <p>{t('exit.case.closedByHand', { reason: t(`exit.close.reasons.${c.close_reason}`) })}</p> : null}
+            {c.close_reason ? <p>{outcome ? t('exit.case.closedByHand', { reason: t(`exit.close.reasons.${outcome}`) }) : t('exit.case.closedOnly')}</p> : null}
             {c.close_note ? <p className="whitespace-pre-line wrap-anywhere">{c.close_note}</p> : null}
           </InlineMessage>
         ) : null}
         {c.status === 'IN_PROGRESS' && active !== false ? <InlineMessage tone="info">{t('exit.case.inProgress')}</InlineMessage> : null}
+        {closedByOthers ? <InlineMessage tone="info">{t('exit.close.others')}</InlineMessage> : null}
         {/* Completing a case pays nobody and closes no file. */}
         {c.status === 'COMPLETED' && active ? <InlineMessage tone="warning">{t('exit.case.stillActive')}</InlineMessage> : null}
         {held.length > 0 ? (

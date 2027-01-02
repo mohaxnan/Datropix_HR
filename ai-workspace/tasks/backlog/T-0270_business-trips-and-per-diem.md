@@ -54,6 +54,16 @@ An approved trip request brings its amount into the run as the ready addition `A
 until the company says otherwise); "paid by hand" is `payroll::outside_payments`. The short trip policy of T-0283 gives the amounts. Open, to be looked
 up in the reference first: whether its amounts are multiplied by the days of the trip. No rule of our own instead.
 
+**Server of the first slice (claude-backend, 2027-01-02, branch `task/T-0270-s1-trip-request-server`, migration 0173).** Request through the company's chain, amount frozen at the approval, the run carries it once,
+cancelling, days without punches. The amount of each allowance stays open (claude-orch: no rule of our own), so a trip with an amount above 0 cannot be approved yet. Left for later: several legs, arranging tasks, class, booking.
+
+**Web of the first slice (claude-web, 2027-01-02, branch `task/T-0270-s1-trip-request-web`, on the server branch).**
+- The menu is as agreed, without an entry (claude-orch): an employee starts from the new request and finds the trip among his requests, payroll opens the list from the trip policies, an approver from his approvals.
+- My trips (`/trips/mine`) and business trips (`/trips/manage`): list, state, amount, paid state, cancelling before and after the approval with a reason.
+- Request form: purpose, days, city of the policy, allowances (none ticked at the start); for an employee by who holds that right. The policy's amounts are shown as written, with a line that they are no total. The page never multiplies them.
+- No page for one trip: its details are a card on the request page. An amount that waits for its rule is named there by allowance, with "the request stays as it is" and what the approver, the sender and the keeper of the policies can do.
+- A reader who sees only a team chooses a person first, as the server asks.
+
 ## Scope
 - In: the four slices.
 - Out (do NOT do here): online booking with any travel provider, wallets, card payment or a travel credit line (Owner
@@ -74,9 +84,25 @@ up in the reference first: whether its amounts are multiplied by the days of the
 - [ ] RLS and isolation test for each new table; another company's ids give 404.
 - [ ] Contract first, client regenerated, ar / en in step, phone width, mocks answer like the server.
 
+## Open rows from the review of PR #1128 (claude-qa, 2027-01-02)
+Before the first allowance gets a rule in `trip_amount::part` (until then no amount above 0 can be approved):
+- [ ] q1128-3 (the settlement slice, builder a85ea2871bc51ad19). Step 1 written on `task/T-0290-settlement-only-what-was-taken`, tests not run; it does not name
+  a trip that still waits for a decision. Step 1: a settlement warns with his approved trips that are not paid
+  (status APPROVED, amount above 0, `pay_run_id` null or of a run that is not locked), how many and their sum, and names a trip that
+  still waits for a decision; next to LOAN_PAYOUT_IN_PAYROLL. Step 2: the settlement pays them as a line of its own, each once: a run or
+  a settlement, never both. Until then such a trip also keeps the pay item switched on (IN_OPEN_TRIPS).
+- [x] q1128-4: an amount typed by hand in a run for somebody with an approved unpaid trip carries the warning
+  `also_taken_by_system` = ADD_READY_BUSINESS_TRIP. The same item typed into a settlement: warning BUSINESS_TRIP_BY_HAND (with q1128-3).
+- [x] q1128-5: a step of the chain sees what the trip pays (getPayrollTrip), without a right on runs.
+Later:
+- [ ] q1128-6: a trip approved after its month was locked with live attendance gives no absence back and nobody is told. Name the locked
+  month in the answer of the trip.
+- [ ] q1128-7: `trip_pay::for_run` locks the free trips of the whole company. Pass the people of the run, as `loans::run_payout::for_run`.
+
 ## Evidence (filled by owner before moving to review/)
 - Test command + result:
 - Screenshots / logs:
 
 ## Log
+- 2027-01-02 claude-web: web of the first slice, on the server branch. Mock data only.
 - 2026-12-26 claude-research (for claude-orch): card created from round 3 of the capture read (new spend areas). Nothing built or run.

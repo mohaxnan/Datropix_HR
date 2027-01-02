@@ -97,12 +97,18 @@ export function payslipColumns(payslip: Pick<Payslip, 'lines' | 'gross_amount' |
 /** The two total columns of the run table that open into one column per item (T-0180). */
 export type ItemGroup = 'allowances' | 'deductions';
 
-/** The basic pay: also its days of annual leave, and what a joiner is not paid of it, where the run shows them apart. Every other fixed item is an allowance. */
-const BASIC_PAY: ReadonlySet<string> = new Set(['BASIC', 'PAID_LEAVE_BASIC', 'JOINER_DIFFERENCE_BASIC']);
+/** The basic pay: also its days of annual leave, what a joiner is not paid of it, and what the days before a salary change move, where the run shows them apart. Every other fixed item is an allowance. */
+const BASIC_PAY: ReadonlySet<string> = new Set(['BASIC', 'PAID_LEAVE_BASIC', 'JOINER_DIFFERENCE_BASIC', 'SALARY_CHANGE_BASIC']);
 export const isBasicPay = ({ code, of_code }: Pick<PayLine, 'code'> & Partial<Pick<PayLine, 'of_code'>>): boolean => of_code === 'BASIC' || BASIC_PAY.has(code);
 
-/** The days of annual leave shown apart are still that pay (`changed_codes` in payslips.rs): a month of leave is no cut of it. */
-export const comparedCode = ({ code, of_code }: Pick<PayLine, 'code' | 'of_code'>): string => ((code === 'PAID_LEAVE_BASIC' || code === 'PAID_LEAVE_ALLOWANCE') && of_code) || code;
+/** Shown apart, the days of annual leave and those before a salary change are still that pay (`changed_codes` in payslips.rs): a month of leave is no cut of it. */
+const SAME_PAY: ReadonlySet<string> = new Set(['PAID_LEAVE_BASIC', 'PAID_LEAVE_ALLOWANCE', 'SALARY_CHANGE_BASIC', 'SALARY_CHANGE_ALLOWANCE']);
+export const comparedCode = ({ code, of_code }: Pick<PayLine, 'code' | 'of_code'>): string => (SAME_PAY.has(code) && of_code) || code;
+
+export const isSalaryChange = ({ code }: Pick<PayLine, 'code'>): boolean => code === 'SALARY_CHANGE_BASIC' || code === 'SALARY_CHANGE_ALLOWANCE';
+const isCounted = ({ code, kind, unit }: Pick<PayLine, 'code' | 'kind' | 'unit'>) => code === 'OVERTIME' || code === 'WORK_DAYS_ADDED' || (kind === 'DEDUCTION' && unit !== null);
+/** The pay changed inside the month, and one of these lines is of days or hours that are priced by it: then `changeNote` says how, as the PDF (`change_note` in payslip_pdf.rs). */
+export const pricedAfterChange = (all: readonly PayLine[], of: readonly PayLine[] = all): boolean => all.some(isSalaryChange) && of.some(isCounted);
 
 /** The total column a line is counted in, or null when the line has a column of its own. */
 export function itemGroupOf(line: Pick<PayLine, 'code' | 'kind'>): ItemGroup | null {
@@ -235,6 +241,8 @@ const MODULE_LINE_CODES = [
   'JOINER_DIFFERENCE_ALLOWANCE',
   'PAID_LEAVE_BASIC',
   'PAID_LEAVE_ALLOWANCE',
+  'SALARY_CHANGE_BASIC',
+  'SALARY_CHANGE_ALLOWANCE',
   'LOAN_INSTALLMENT',
   'SALARY_ADVANCE',
   'ADVANCE_RECOVERY',
@@ -245,6 +253,7 @@ const MODULE_LINE_CODES = [
   'CUSTODY_DAMAGE',
   'CORRECTION_ADDED',
   'CORRECTION_DEDUCTED',
+  'EARLIER_MONTH_PAY',
   'SALARY_HELD',
   'TRANSPORT',
 ] as const;
@@ -347,6 +356,7 @@ const SAID_CLOSED: ReadonlySet<string> = new Set([
   'MANUAL_DEDUCTIONS_OVER_HALF_WAGE',
   'ATTENDANCE_DIFFERENCE_NEEDS_CONSENT',
   'LOAN_PAYOUT_WAITS',
+  'JOINED_IN_CLOSED_MONTH',
   'FORMULA_STOPPED',
 ]);
 export const warningKey = (code: string, open: boolean): string => `${!open && SAID_CLOSED.has(code) ? 'warningClosed' : 'warning'}.${code}`;

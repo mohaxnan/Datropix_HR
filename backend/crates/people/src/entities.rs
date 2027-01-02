@@ -68,7 +68,19 @@ pub async fn entity_histories(
     tx: &mut TenantTx,
     people: &[EmployeeFacts],
 ) -> Result<HashMap<Uuid, EntityHistory>, AppError> {
-    let ids: Vec<Uuid> = people.iter().map(|person| person.id).collect();
+    let now: Vec<(Uuid, Uuid)> = people
+        .iter()
+        .map(|person| (person.id, person.legal_entity_id))
+        .collect();
+    histories_of(tx, &now).await
+}
+
+/// [`entity_histories`] of (employee, his legal entity of today).
+pub(crate) async fn histories_of(
+    tx: &mut TenantTx,
+    people: &[(Uuid, Uuid)],
+) -> Result<HashMap<Uuid, EntityHistory>, AppError> {
+    let ids: Vec<Uuid> = people.iter().map(|(person, _)| *person).collect();
     let rows: Vec<(Uuid, NaiveDate, Uuid)> = sqlx::query_as(
         "SELECT e.employee_id, e.effective_date, (change->>'before')::uuid FROM employment_events e \
          CROSS JOIN LATERAL jsonb_array_elements(e.changes) AS change \
@@ -87,11 +99,37 @@ pub async fn entity_histories(
     }
     Ok(people
         .iter()
-        .map(|person| {
-            let moves = moves.remove(&person.id).unwrap_or_default();
-            (person.id, EntityHistory::new(person.legal_entity_id, moves))
+        .map(|(person, today)| {
+            let moves = moves.remove(person).unwrap_or_default();
+            (*person, EntityHistory::new(*today, moves))
         })
         .collect())
+}
+
+/// The legal entity of each of `people` (employee, his legal entity of today) on `day`, by employee.
+pub async fn entities_on(
+    tx: &mut TenantTx,
+    people: &[(Uuid, Uuid)],
+    day: NaiveDate,
+) -> Result<HashMap<Uuid, Uuid>, AppError> {
+    let histories = histories_of(tx, people).await?;
+    Ok(histories
+        .into_iter()
+        .map(|(person, history)| (person, history.on(day)))
+        .collect())
+}
+
+/// [`entities_on`] of one.
+pub async fn entity_on(
+    tx: &mut TenantTx,
+    person: &EmployeeFacts,
+    day: NaiveDate,
+) -> Result<Uuid, AppError> {
+    let of = entities_on(tx, &[(person.id, person.legal_entity_id)], day).await?;
+    Ok(of
+        .get(&person.id)
+        .copied()
+        .unwrap_or(person.legal_entity_id))
 }
 
 #[cfg(test)]

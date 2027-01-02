@@ -5,6 +5,7 @@ import {
   BanknoteIcon,
   BellIcon,
   BellRingIcon,
+  BriefcaseIcon,
   CalendarCheckIcon,
   CalendarClockIcon,
   FileBadgeIcon,
@@ -47,6 +48,7 @@ const KIND_ICONS: Record<string, LucideIcon> = {
   CUSTODY_ASSIGNED: PackageIcon,
   VIOLATION_DECIDED: GavelIcon,
   BANK_ACCOUNT_CHANGED: BanknoteIcon,
+  SALARY_CHANGED: BanknoteIcon,
   DOCUMENT_EXPIRING: FileClockIcon,
   CONTRACT_ENDING: FileSignatureIcon,
   PROBATION_ENDING: UserCheckIcon,
@@ -65,12 +67,14 @@ const KIND_ICONS: Record<string, LucideIcon> = {
   ATTENDANCE_DIFFERENCE_ADDED: CalendarClockIcon,
   SHORT_ABSENCE_WITHDRAWN: CalendarClockIcon,
   OVERTIME_REQUEST_WITHDRAWN: CalendarClockIcon,
+  BUSINESS_TRIP_WITHDRAWN: BriefcaseIcon,
   REQUEST_CLOSED_SHIFT_REMOVED: CalendarClockIcon,
   LOAN_CONSENT_ASKED: HandCoinsIcon,
   LOAN_CONSENT_ANSWERED: HandCoinsIcon,
   EMAIL_DELIVERY_FAILING: MailWarningIcon,
   PUNCH_REMINDER: FingerprintIcon,
   ATTENDANCE_SHEET_REMINDER: BellRingIcon,
+  SETTLEMENT_SHEET_WAITING: CalendarClockIcon,
 };
 
 /** The kind's icon (a bell for a kind this build does not know). */

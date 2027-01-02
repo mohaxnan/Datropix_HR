@@ -180,7 +180,7 @@ async fn audited(w: &World, action: &str) -> i64 {
 }
 
 #[tokio::test]
-async fn the_settings_are_saved_and_every_answer_says_they_have_no_effect() {
+async fn the_settings_are_saved_and_every_answer_says_which_have_no_effect() {
     let w = world().await;
     let nothing = get(&w, &w.hr).await.unwrap();
     assert_eq!(
@@ -196,7 +196,6 @@ async fn the_settings_are_saved_and_every_answer_says_they_have_no_effect() {
     assert_eq!(
         nothing.not_in_effect,
         [
-            SettlementSettingName::FinalNeedsSheet,
             SettlementSettingName::LeaveNeedsSheet,
             SettlementSettingName::AdvanceMinDays,
             SettlementSettingName::LeavePayBasis,
@@ -208,7 +207,7 @@ async fn the_settings_are_saved_and_every_answer_says_they_have_no_effect() {
     }
     let saved = set(&w, &w.hr, Some(5), 0).await.unwrap();
     assert_eq!((saved.advance_min_days, saved.version), (Some(5), 1));
-    assert_eq!(saved.not_in_effect.len(), 4);
+    assert_eq!(saved.not_in_effect.len(), 3);
     // Saving what stands changes nothing; an older version is refused.
     assert_eq!(set(&w, &w.hr, Some(5), 1).await.unwrap().version, 1);
     let stale = set(&w, &w.hr, None, 0).await.unwrap_err();

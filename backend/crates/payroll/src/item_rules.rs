@@ -319,9 +319,9 @@ impl SpokenRules<'_> {
             };
             let mut values = shown(used, &self.names);
             let days = if rule.code == item_base::OVERTIME {
-                30
+                month.day_price().added()
             } else {
-                month.rules.day_divisor(month.days_in_period)
+                month.day_price().chosen()
             };
             // A whole formula says itself what it names ([`crate::calc`]).
             if own.is_none() {
@@ -845,6 +845,7 @@ mod tests {
             days_before_joining: before,
             paid_leave_x100: 0,
             earlier_pay: Vec::new(),
+            days_before: Vec::new(),
             basic: 733_337,
             housing: 183_334,
             other: 20_001,
@@ -905,6 +906,7 @@ mod tests {
             Proration::CalendarDays,
             Proration::DayBasis,
             Proration::DaysBeforeJoining,
+            Proration::ByParts,
         ];
         for (proration, days) in prorations
             .into_iter()
@@ -961,11 +963,13 @@ mod tests {
             employer_rate_bp: 1_175,
             min_wage: 150_000,
             max_wage: 4_500_000,
+            commission: 0,
         };
         for proration in [
             Proration::CalendarDays,
             Proration::DayBasis,
             Proration::DaysBeforeJoining,
+            Proration::ByParts,
         ] {
             for (days, before) in (28..=31).flat_map(|d| (0..d).map(move |b| (d, b))) {
                 let day_rules = DayRules {
@@ -1012,6 +1016,7 @@ mod tests {
             Proration::CalendarDays,
             Proration::DayBasis,
             Proration::DaysBeforeJoining,
+            Proration::ByParts,
         ] {
             for (days, before) in (28..=31).flat_map(|d| (0..d).map(move |b| (d, b))) {
                 let plain = month(
@@ -1049,6 +1054,7 @@ mod tests {
                 employer_rate_bp: 1_000,
                 min_wage: 150_000,
                 max_wage: 4_500_000,
+                commission: 0,
             }),
             absent_days: 3,
             recurring: vec![("TRANSPORT".into(), 60_000)],
@@ -1197,6 +1203,7 @@ mod tests {
             days_before_joining: 0,
             paid_leave_x100: 0,
             earlier_pay: Vec::new(),
+            days_before: Vec::new(),
             absent_days: 5,
             ..joined_on_the_21st()
         };
@@ -1235,6 +1242,7 @@ mod tests {
                     days_before_joining: 30 - employed,
                     paid_leave_x100: 0,
                     earlier_pay: Vec::new(),
+                    days_before: Vec::new(),
                     absent_days: employed,
                     ..joined_on_the_21st()
                 };

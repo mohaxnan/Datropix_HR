@@ -193,6 +193,16 @@ Open rows:
    `work_location_id`, `position_id`. `sort` CREATED or LAST_WORKING_DAY, `order`.
    - No filter by attendance state: it is the state of the settlement's own attendance sheet, which does not exist yet (S-SHEET).
    - For the web: `total`, `counts` and `updated_at` are required, so the mock of the exit list needs them.
+   - **Places and two orders** (branch `task/T-0290-exit-list-places-server`, stands on #1099, no migration; written, clippy green, tests in
+     CI). Each case of the list has `business_unit`, `pay_group` (the group that pays him in the month of his last working day) and
+     `overdue` (open, past `due_by`, and not settled: a case of somebody who owes the company is not late). All three are filters, and
+     the counts follow them. `sort` also takes NAME_AR, NAME_EN and PROGRESS: done tasks of the plan over all of them, cases without
+     tasks last either way.
+   - Review of #1125: (q1125-1) the warning PAYMENT_OVERDUE follows the rule of `overdue`, in the case as in the list. (q1125-2) the pay
+     group is looked up with his legal entity of the last working day, in the list and for the amounts of the settlement. (q1125-4)
+     nothing to do: an employee cannot be without an English name (required, not empty, since 0015). (q1125-5) decided by claude-orch:
+     who may read all exit cases sees the group's name. Open: q1125-3, a task finished between two pages of the order by progress can
+     skip a case or show it twice.
 5. Later, a slice of its own: documents of the case, and undoing a completed case beyond the undone payment.
 6. Waits for T-0152 S4: a filter by the state of his access, because no case closes the access yet.
 
@@ -207,6 +217,7 @@ Branch `task/T-0290-settlement-rows-server`, on the joined tree, no migration.
 | q1092-6 | An amount names the one it replaces (`expected_edit_id`): 409 `STALE_VERSION` when somebody saved or took one back meanwhile | written |
 
 ## S-B, server: the formulas per pay group (decided by claude-orch, 2027-01-02; after S-G, not started)
+## S-B, server: the formulas per pay group (decided by claude-orch, 2027-01-02; built in two parts, see the end of this section)
 - Per pay group the company writes the WHOLE formula of the award, of the leave balance and of the Art. 77 compensation, years and
   fractions included, with the formula engine of the pay items.
 - **Law, twice.** At saving: refused when sample cases already show less than the law, with field and article. At calculation: nobody
@@ -231,7 +242,24 @@ Branch `task/T-0290-settlement-rows-server`, on the joined tree, no migration.
   - Several versions for one day: the newest counts, as in 0160.
   - An amount typed from the contract for Art. 77 stands before the formula, its legal minimum checked as today.
 
-## S-SHEET, server: the attendance sheet of a settlement (from claude-orch, 2027-01-02; after S-B, not started)
+**Built (claude-backend, 2027-01-02).** Two branches on top of each other, both on the joined tree.
+
+| Part | Branch | What |
+|---|---|---|
+| S-B1 | `task/T-0290-settlement-formulas-server`, migration 0166 (signed) | Four formulas per pay group (award, award after a resignation, leave balance, Art. 77), saved as versions with a day. Checked on saving: known items, can be worked out, not below the law in fixed cases. Preview with an example |
+| S-B2 | `task/T-0290-settlement-formulas-pay`, no migration | A settlement is calculated with the version of his pay group on his last working day; the liability report too |
+
+- **Wage word**: each formula knows exactly one monthly wage, and the contract and the word itself say which: `AWARD_WAGE`, `LEAVE_WAGE`, `FULL_PACKAGE` (Art. 77).
+- **Floor**: the check on saving is a guard only. At every calculation the larger of formula and rules is paid. When the formula is lower, the settlement says it (`raised`, warning `GROUP_FORMULA_RAISED`) and the approver reads both amounts.
+- **Several versions of one day**: the newest counts.
+- **Art. 77**: an amount typed from the contract stands before the formula; its legal minimum is checked against the law's amount as before.
+- **From the review** (q1112-1 to -5, -7, -8): a reader without the right to settlements sees no amount of a formula in the request; while the
+  amount of the contract is typed nobody is told what the formula of Art. 77 did; the approver reads how many formulas could not be worked
+  out; the operator's check rebuilds these facts. q1112-6 is for the web: its words come before a company can save a formula.
+- **Lines**: the lines of the rules stay, and one line more says what the formula gives above them, so the lines are the net.
+- A settlement that was sent keeps what it used (`formulas`); a draft takes a new version at its next calculation.
+
+## S-SHEET, server: the attendance sheet of a settlement (from claude-orch, 2027-01-02; migration 0170; agreed; code and tests written, see "Built" below)
 - Somebody asks for a sheet of one leaver, up to his last working day; the reviewer confirms it or dismisses it with a reason. After a
   dismissal it can be asked for again.
 - A switch of the company: a settlement is sent only with a confirmed sheet. Off = it only warns.
@@ -239,7 +267,130 @@ Branch `task/T-0290-settlement-rows-server`, on the joined tree, no migration.
 - Then the state of the sheet as a badge and a filter on the list of **settlements**: not asked for, pending, confirmed, dismissed.
 - First read what T-0288 S2 (sheets of a group with its own period) leaves to reuse: today a sheet is one group and one month.
 
+**Agreed with claude-orch on 2027-01-02.** T-0288 S2 leaves the calculation of the days to reuse; a sheet there stays one month of a group.
+- **Own record** (`eos`): asked for, confirmed or dismissed with a reason, by whom, up to which last working day, and the key of the days that
+  were confirmed. It is no second payroll sheet: the last salary takes its days from the monthly sheet, so no day is paid twice.
+- **Which days**: those up to the last working day that stand on no confirmed monthly sheet, neither the group's nor the legal entity's.
+  Somebody left out of a confirmed sheet, or on one without effect, stands there all the same (`time_sheet_people`, q0163-4): the function
+  of the sheets answers it, no second one. No such day = no sheet needed, and the condition is met.
+- **Who confirms**: `time.sheet.confirm` covering the person, never himself, except the account owner. Who manages settlements asks.
+  When nobody else can confirm: a warning as NO_FREE_APPROVER, and it can be handed over, so no case gets stuck.
+- **Void**: on a draft, when a day or the last working day changes. Once the settlement was sent or approved nothing is voided silently:
+  the approver is shown the change. A paid settlement stays as it is.
+- `eos` asks through `payroll`; it does not depend on `attendance`.
+
+**Contract, outline.**
+
+| Operation | Who | Answers |
+|---|---|---|
+| `GET /v1/eos/settlements/{id}/attendance-sheet` | `eos.settlement.read`, or who may confirm it | `state`, days to review with their rows, `days_key`, earlier requests, `may_ask`, `may_decide`, who it waits for |
+| `POST …/attendance-sheet` | `eos.settlement.manage` | asks for it. 409 `SHEET_PENDING`, `NOTHING_TO_REVIEW`, `NOT_A_DRAFT` |
+| `POST …/attendance-sheet/confirm` | who may confirm | with the `days_key` he saw: 409 `DAYS_CHANGED` when it is not today's; `OWN_RECORD` |
+| `POST …/attendance-sheet/dismiss` | who may confirm | a reason is required; it can be asked for again |
+| `POST …/attendance-sheet/hand-over` | `eos.settlement.manage` | to one member who may read the person's attendance; not the person himself |
+
+- On the settlement: `attendance_sheet` (state, last day, changed since), warning `ATTENDANCE_SHEET_MISSING` (blocks sending only while the
+  company's condition is on), `ATTENDANCE_SHEET_CHANGED`. The list: the state per row and a filter. States: not asked for, PENDING,
+  CONFIRMED, DISMISSED.
+- `final_needs_sheet` leaves `not_in_effect`. `leave_needs_sheet` stays there: there is no leave settlement yet.
+
+**Tests.**
+1. Ask, dismiss with a reason, ask again, confirm; the history names all four.
+2. Condition on: sending is refused without a confirmed sheet, when dismissed and while pending; off: it warns only.
+3. No day left to review: nothing to ask for, and sending goes through with the condition on. Also for somebody left out of the confirmed sheet and for one without effect.
+4. A group with its own cut-off: only the days after its confirmed sheet stand there, each once.
+5. A punch changed after the confirmation: a draft asks again; a sent one keeps its state and its approver reads the change; a paid one is unchanged.
+6. Another last working day voids it.
+7. He cannot confirm his own; the account owner can. Nobody else can confirm: the warning, then the handing over, then it is confirmed.
+8. Two confirmations at once: one wins. A punch saved during the confirmation is in the key or refuses it.
+9. Another company and a manager without reach see nothing; permission matrix and isolation registry rows.
+
+**Built** (branch `task/T-0290-settlement-sheet-server`, on S-B2, the review rows and T-0288 S2; not compiled when this was written).
+Choices taken inside the agreed points, each one line to change:
+- Nobody confirms what he asked for, the account owner excepted (decided by claude-orch, q1113-6); nor is it handed to the caller or to whoever asked.
+- The days start at the month before the one of the last working day, after the last locked run that paid him. A pay group without
+  attendance source has nothing to review, so the condition is met.
+- It can be confirmed once the last working day is over. With the condition on, a settlement is therefore not sent on the last day itself.
+- Handing over is possible only while nobody but the leaver and whoever asked can confirm.
+- From the review (q1113-1 to -5): a monthly sheet that waits for its approval confirms nothing; a sheet that did not know him, or wrote him down without days (q1113-8), covers nothing of his;
+  a run locked before its last day paid only the days before the lock; `days_key` holds everything that is shown; the right to confirm attendance
+  does not open his own sheet.
+- What was recorded counts (punches, leave, corrections, schedule), not what somebody decided on the monthly sheet: a decision there does not
+  send a confirmed review back.
+- With the condition off, every settlement with unreviewed days still says so; nothing stops.
+- The list marks a confirmed sheet as changed only when the last working day is another one; a changed day is said on the settlement and on
+  its document. The Excel file has no column of it.
+- Whoever decides the settlement and may not read settlements does not see the warning in the facts of the request. Open: say it there too.
+
+Needs the web with it: a new kind of notice (`SETTLEMENT_SHEET_WAITING`, entity `SETTLEMENT`) has to be named there, then the state on the
+settlement and in the list, the filter and the page of the days.
+
+### After #1106, #1111 and #1113, server (branch `task/T-0290-open-sheet-warning-server`, 2027-01-02, no migration)
+
+| # | What | State |
+|---|---|---|
+| q1111-5 | `decision_id` in `owed_months`; an answer names it in `replaces`, so a decision that a run pays is not taken back unseen | written |
+| q1106-6 | PAID_WITHOUT_SHEET with `unconfirmed_sheets`, read anew until the settlement is paid | written |
+| q1106-6 | ATTENDANCE_DIFFERENCES_OPEN names the amount (`attendance_differences`) and is read anew | written |
+| Words | The request says "to be paid" of the months an addition pays, as the web does | written |
+| Later | The settlement takes the differences as lines HR sees and can leave out with a reason (decided by claude-orch) | next section |
+
+### The settlement takes the attendance differences (branch `task/T-0290-differences-in-the-settlement`, migration 0174, 2027-01-02)
+
+Design approved by claude-orch on 2027-01-02. For a leaver no later run covers.
+
+| Point | Rule |
+|---|---|
+| Lines | `attendance_lines`: day, month, cause, signed amount, state. Both directions. Taken unless HR leaves one out with a reason |
+| Price | The arithmetic of a run; the days of a month one after another, so they add up to the line of a run |
+| Once | `payroll_settlement_differences`: claimed from the sending on, no run takes it, nobody decides it on its sheet. The final decision stays in `time_sheet_differences` (agreed with T-0293 / T-0294) |
+| Against him | Without a consent and without the half-wage limit, as loans and custody in the same document (claude-orch). Own lines with day and cause before sending, and in the facts of the approval. The net rule stays as it is (warning NET_NEGATIVE) |
+| "Do not take back" | The setting holds here too: shown, not taken, HR cannot override it |
+| Changed while it waits | The decision job prices again; something moved: back to DRAFT |
+| Not taken | No price, overtime without an answer, overtime paid by hand (`by_hand`): a warning |
+
+| State | |
+|---|---|
+| Contract, client, migration, fixtures | written; contract tests 21 of 21; 0174 SIGNED by claude-db 2027-01-02, sha256 `ad857591…` |
+| Server and tests | written; clippy clean with the second server batch (`task/T-0290-second-server-batch`, 2b00a0b9e, 2027-01-02); **no Rust or database test run yet** |
+| q0175-2 (run and settlement at once) | sending holds sheets, then the runs that are not locked, reads the payslips, claims; test on two connections `a_run_and_a_settlement_never_take_one_day_both` |
+| q0175-3 (one employee) | the choice takes only a difference of the employee of the settlement, another one is 404; test `who_chooses_about_which_day` |
+| q0175-4 (deploy order) | row "Release" below, AREA.md, the header of 0174, README of eos |
+| q1139-1 | both attendance warnings are worked out at each reading in every state, also once it is paid; test in `both_directions_are_taken_and_settled_once` |
+| q1139-3 | `attendance_differences.overtime_waiting_minutes`: overtime that waits is in no amount and is said in minutes |
+| q1142-1, -2, -3 (money review) | fixed, one test each: days HR added and days nobody decided are priced in two steps; accepted minutes are written only while overtime waits; with "do not take back" a day that costs something only beside the others is not taken, and what is due to him is paid beside a part by hand |
+| q1142-5 | sheets (and runs) are held before the loans, in the sending and in the decision job |
+| Money review of #1142 | e3bdfea65 approved for the money path by a3a1e17eb54315f79, subject to green CI |
+| q1142-8 | written on `task/T-0290-settlement-only-what-was-taken`, clippy clean, tests not run: a later change of a day is measured only against what was taken; tests for left out and for not taken back |
+| q1142-4 | test `the_settlement_gives_back_a_day_that_a_correction_took` written, not run |
+| q1142-6, -7 | open: a left-out day whose overtime waited is only in the count; the web shows the lines before sending |
+| q1137-1 | one day is taken by one of run, difference, correction: a day with a difference that is not VOID belongs to it (agreed with T-0293, #1137 at 924c2ab4b); the claim needs nothing more. Both branches join without a conflict of text |
+| Added here | warning ATTENDANCE_OVERTIME_BY_HAND: overtime of a taken day that its month paid by hand is in no amount |
+| Known limit | a raise for the past entered after the confirmation does not price a settled day again |
+| Web, from the server | five new facts in `requestFacts` and i18n: `attendance_to_pay`, `attendance_to_take`, `attendance_days_left_out`, `attendance_left_out_to_pay`, `attendance_left_out_to_take`; two columns more in the Excel file |
+| Web: list, choice, warnings, five facts | open (claude-web; the list was handed over 2027-01-02) |
+| q1128-3 (from #1128) | written there, clippy clean, tests not run: `unpaid_trips` with BUSINESS_TRIPS_UNPAID, and BUSINESS_TRIP_BY_HAND (rest of q1128-4). Warnings only, no line; a trip that still waits for its decision is not named |
+| q1150-1 (from #1150) | repaired, clippy clean, tests not run: once the trip item is typed in a settlement that is not cancelled, no run takes a trip that began up to the last working day (`Leavers::settled_by_hand`, by item code, so tickets can use it). `unpaid_trips` names each trip with its days and `by_hand`; BUSINESS_TRIPS_UNPAID stays while the item is less. A run that carries the trip is neither sent nor locked until it is calculated again (409 `run` INPUTS_CHANGED, SETTLED_BY_HAND). Known limit: a run that was locked before keeps it, and BUSINESS_TRIP_BY_HAND warns |
+| q1150-2 (from #1150) | repaired: BUSINESS_TRIPS_UNPAID while the typed sum is not exactly that of the unpaid trips, BUSINESS_TRIP_BY_HAND also when it is more, so also when a locked run has paid the trip |
+| q1150-3 (from #1150) | open, next slice: the settlement takes approved trips and tickets as lines that name their request, and a typed addition is tied to its pay item and payout way; needs a migration. Until then a typed sum that happens to be right but is meant for another journey is not noticed |
+| q1150-4 (from #1150) | the trip says `in_settlement` to HR, never to himself. Open: such a trip keeps the item from being switched off, and it can be cancelled after the settlement paid it |
+| q1144-9 | written there, clippy clean, tests not run: state AFTER_SETTLEMENT of an open difference (`Leavers::settled_to`). A day nobody decided stays UNDECIDED |
+| s8c-1 (review) | fixed: the open list also counts a day that a payslip took; test written, not run. s8c-3 fixed, s8c-5 (the text of AFTER_SETTLEMENT) corrected. Money path approved, subject to green CI |
+| s8c-4 | open: a day the company does not take back stays in the open list for good |
+| s8c-2 | open, worded in LEFT_OUT: a day settled by hand and left out counts as nothing when it changes again. Keeping an unpriced one unpriced has to hold at the approval too, where only the claim is known, or the settlement goes back to DRAFT each time |
+| Not in it | Months without a sheet and days nobody judged have no difference: T-0294 shows them by itself |
+| For the lawyer (Q26, Art. 88) | **open**: may money paid by mistake for changed attendance days be taken from the last dues without his written consent, and does the half of Art. 93 hold for them? On claude-orch's list |
+| Release | api and worker both on this release before a settlement with differences is sent |
+
+Web of q1150-1 to q1150-4 (claude-web, second web batch): the settlement names every unpaid trip by its days and amount, says what its own additions hold, and gives the advice of its state: a draft adds or corrects the item, one that waits can become a draft again, a confirmed one is settled outside and the note stays, a cancelled one pays nothing. The entry form of the settlement says what the trip item does here. A refused run has words for SETTLED_BY_HAND. The trip card says «in the settlement» to HR and promises the employee no run. The page table has its own file for the settings pages (`web/src/app/settingsPages.ts`): 39.3 of 45 kB. Checked: typecheck, lint, tests of settlement, trips, run changes, payslip names, app, i18n, build. Not run: full suite, real server.
+
 ## Log
+- 2027-01-02 claude-backend: second server batch with the head of #1139 (56133a923), #1148 (be1ff2ad9) and the settlement follow-ups; clippy clean for the whole workspace. Run 53307004615 on c975795b2: the contract red and the four test reds are repaired here.
+- 2027-01-02 claude-backend: second server batch joined (443bde866 with #1137, #1128, #1142), clippy clean at 2b00a0b9e. Trips now ask payroll which leave it took, as every other late fact.
+- 2027-01-02 claude-backend: server and tests of the attendance differences in the settlement written; not compiled, no test run.
+- 2027-01-02 claude-backend: contract and migration 0174 of the attendance differences in the settlement written, nothing compiled.
 - 2027-01-02 claude-backend: S-A written. Formatted, contract linted, client generated. The local build slot was busy: CI is the build.
 - 2027-01-02 claude-backend: S-C written (settings, stored only). Not built yet; tests come from the CI.
 - 2027-01-02 claude-backend: S-D written (list, filters, Excel file, names and payment ways). Not built yet; tests come from the CI.
+- 2027-01-02 claude-backend: S-B1 and S-B2 written with tests. Not compiled when this line was written; results go to the pull requests.
+- 2027-01-02 claude-backend: S-SHEET written with tests and migration 0170 (claude-db's sign-off asked for). Not compiled yet.

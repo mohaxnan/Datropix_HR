@@ -7,7 +7,6 @@ import { useDateFormatters } from '@/lib/date';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { cn } from '@/lib/utils';
 import { usePick } from '@/modules/approvals/approvalsUi';
-import { TIME_PATHS } from '@/modules/time/paths';
 import { useMonthLabel } from '@/modules/time/timeUi';
 import { AttendanceSourceHelp } from './AttendanceSourceHelp';
 import { isOpenRun } from './entryMonth';
@@ -16,6 +15,7 @@ import type { PayrollRun, RunAttendance } from './payrollTypes';
 import { ByHandPart } from './OutsideRun';
 import { Sar, useLegalEntities } from './payrollUi';
 import type { LoadedRunAttendance } from './runAttendance';
+import { sheetLinks } from './sheetLinks';
 import { ConsentDate, WaitingDifferences } from './sending/WaitingDifferences';
 import { usePayrollTranslation } from './usePayrollTranslation';
 import { useRecordRights } from './groupRights';
@@ -55,17 +55,44 @@ export function Unread({ attendance: { state, refresh } }: { attendance: LoadedR
   );
 }
 
-/** Where the run takes attendance from, whether its sheet is confirmed and by whom, and the way to it (spec ux/15 §9). */
-export function AttendanceState({ run, attendance }: { run: PayrollRun; attendance: LoadedRunAttendance }) {
+/** What is known of each sheet of the run: who confirmed it, or left it out; and who agreed to pay without one that is open (T-0288). */
+export function SheetsSaid({ data: { sheets, attendance_accepted: accepted }, className }: { data: RunAttendance; className?: string }) {
   const { t } = usePayrollTranslation();
   const pick = usePick();
   const dates = useDateFormatters();
+  return (
+    <>
+      {sheets.map((sheet) =>
+        sheet.confirmed_at ? (
+          <p key={`${sheet.legal_entity_id}|${sheet.pay_group_id ?? ''}`} className={className}>
+            {t(sheet.confirmed_by ? 'runAttendance.confirmedBy' : 'runAttendance.confirmedAt', {
+              name: sheet.confirmed_by ? pick(sheet.confirmed_by.full_name_ar, sheet.confirmed_by.full_name_en) : '',
+              date: dates.instant(sheet.confirmed_at),
+              n: sheet.version_no ?? 1,
+            })}
+            {sheet.left_out ? ` ${t('runAttendance.leftOutSheet', { days: sheet.left_out.days_with_punches })}` : sheet.without_effect ? ` ${t('runAttendance.withoutEffect')}` : null}
+          </p>
+        ) : null,
+      )}
+      {accepted ? (
+        <>
+          <p className={className}>{t('withoutSheet.people', { count: accepted.people })}. {t(accepted.by ? 'withoutSheet.agreed' : 'withoutSheet.agreedAt', { name: accepted.by ? pick(accepted.by.full_name_ar, accepted.by.full_name_en) : '', date: dates.instant(accepted.at) })}</p>
+          <p className={className}>{t('withoutSheet.later')}</p>
+        </>
+      ) : null}
+    </>
+  );
+}
+
+/** Where the run takes attendance from, whether its sheet is confirmed and by whom, and the way to it (spec ux/15 §9). */
+export function AttendanceState({ run, attendance }: { run: PayrollRun; attendance: LoadedRunAttendance }) {
+  const { t } = usePayrollTranslation();
   const monthLabel = useMonthLabel();
   if (attendance.state.status !== 'ready') return <Unread attendance={attendance} />;
   const { source, state, sheets } = attendance.state.data;
   const { tone, icon: Icon } = LOOK[state];
   const sentence =
-    state === 'CHANGED' && source !== 'CONFIRMED_SHEET' ? 'SOURCE_CHANGED' : state === 'LIVE' && !isOpenRun(run) ? 'KEPT_LIVE' : state;
+    state === 'CHANGED' && source !== 'CONFIRMED_SHEET' ? 'SOURCE_CHANGED' : state === 'LIVE' && !isOpenRun(run) ? 'KEPT_LIVE' : state === 'OPEN' && !isOpenRun(run) ? 'OPEN_SENT' : state;
   return (
     <>
       <InlineMessage tone={tone} role="status">
@@ -73,18 +100,7 @@ export function AttendanceState({ run, attendance }: { run: PayrollRun; attendan
           <Icon className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
           <div className="flex min-w-0 flex-col items-start gap-1">
             <p className="font-medium">{t(`runAttendance.state.${sentence}`, { month: monthLabel(run.month) })}</p>
-            {sheets.map((sheet) =>
-              sheet.confirmed_at ? (
-                <p key={sheet.legal_entity_id}>
-                  {t(sheet.confirmed_by ? 'runAttendance.confirmedBy' : 'runAttendance.confirmedAt', {
-                    name: sheet.confirmed_by ? pick(sheet.confirmed_by.full_name_ar, sheet.confirmed_by.full_name_en) : '',
-                    date: dates.instant(sheet.confirmed_at),
-                    n: sheet.version_no ?? 1,
-                  })}
-                  {sheet.without_effect ? ` ${t('runAttendance.withoutEffect')}` : null}
-                </p>
-              ) : null,
-            )}
+            <SheetsSaid data={attendance.state.data} />
           </div>
         </div>
       </InlineMessage>
@@ -97,9 +113,10 @@ export function AttendanceState({ run, attendance }: { run: PayrollRun; attendan
 export function RunAttendanceDetails({ run, attendance, ...given }: { run: PayrollRun; attendance: LoadedRunAttendance } & ConsentProps) {
   const { t } = usePayrollTranslation();
   const monthLabel = useMonthLabel();
+  const dates = useDateFormatters();
   const mayReadSettings = usePermissions().can(PERMISSION.settingsRead);
   if (attendance.state.status !== 'ready') return <Unread attendance={attendance} />;
-  const { overtime, left_out: leftOut, differences, waiting_differences: waiting } = attendance.state.data;
+  const { overtime, left_out: leftOut, differences, waiting_differences: waiting, days_left_alone: leftAlone = [] } = attendance.state.data;
   const consent = { ...given, onStale: () => void attendance.refresh() };
   return (
     <>
@@ -137,6 +154,22 @@ export function RunAttendanceDetails({ run, attendance, ...given }: { run: Payro
           </ul>
         </Fold>
       ) : null}
+      {leftAlone.length > 0 ? (
+        // Open at once: who looks for these days in the payslip does not find them there (T-0293).
+        <Fold title={t('runAttendance.leftAlone.title', { count: leftAlone.length })} open>
+          <p className="mb-2 text-muted-foreground">{t('runAttendance.leftAlone.about')}</p>
+          <ul className="flex flex-col divide-y divide-border">
+            {leftAlone.map(({ employee, date, status }) => (
+              <li key={`${employee.id}|${date}`} className="flex flex-wrap justify-between gap-x-4 py-1.5">
+                <span>
+                  <Person employee={employee} /> <span className="text-muted-foreground">{dates.civil(date)}</span>
+                </span>
+                <span className={cn(status === 'PENDING' && 'font-medium text-warning-fg')}>{t(`runAttendance.leftAlone.status.${status}`, { defaultValue: '' })}</span>
+              </li>
+            ))}
+          </ul>
+        </Fold>
+      ) : null}
       <Fold title={t('runAttendance.help')}>
         <AttendanceSourceHelp />
         {mayReadSettings ? (
@@ -155,19 +188,19 @@ export function RunAttendanceDetails({ run, attendance, ...given }: { run: Payro
 export function SheetLinks({ run, attendance, openOnly, asButtons = false }: { run: PayrollRun; attendance: RunAttendance | null; openOnly: boolean; /** Where the link is the main thing to do. */ asButtons?: boolean }) {
   const { t } = usePayrollTranslation();
   const entities = useLegalEntities();
+  const pick = usePick();
   const mayOpen = useRecordRights().can(PERMISSION.timeAttendanceRead);
   if (!mayOpen) return openOnly ? <p>{t('runAttendance.who')}</p> : null;
-  const known = (attendance?.sheets ?? []).filter((sheet) => !openOnly || sheet.status === 'OPEN').map((sheet) => sheet.legal_entity_id);
-  const wanted = known.length > 0 ? known : [run.legal_entity_id];
+  const wanted = sheetLinks(run, (attendance?.sheets ?? []).filter((sheet) => !openOnly || sheet.status === 'OPEN'));
   return (
     <p className={cn('flex flex-wrap gap-x-4', asButtons && 'gap-y-2')}>
-      {wanted.map((entity) => (
+      {wanted.map(({ key, href, entity, group }) => (
         <Link
-          key={entity}
-          href={TIME_PATHS.sheet(entity, run.month)}
+          key={key}
+          href={href}
           className={asButtons ? buttonVariants({ className: 'grow max-md:h-11' }) : 'inline-flex min-h-11 items-center font-medium underline underline-offset-4 sm:min-h-0'}
         >
-          {wanted.length > 1 ? t('runAttendance.openSheetOf', { entity: entities.name(entity) }) : t('runAttendance.openSheet')}
+          {wanted.length > 1 ? t('runAttendance.openSheetOf', { entity: group && group === run.pay_group_id && run.pay_group ? pick(run.pay_group.name_ar, run.pay_group.name_en ?? '') : entities.name(entity) }) : t('runAttendance.openSheet')}
         </Link>
       ))}
     </p>

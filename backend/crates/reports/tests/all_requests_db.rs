@@ -21,7 +21,7 @@ use approvals::requests::{
     self, ActedAs, ApprovalRequest, Decision, DecisionInput, HistoryEvent, RequestStatus,
     SubmitInput,
 };
-use approvals::stand_in::{self, DecideForInput, HandOverInput};
+use approvals::stand_in::{self, ApproveNext, DecideForInput, HandOverInput};
 use audit::RequestMeta;
 use chrono::{TimeDelta, Utc};
 use db::testing::TestDb;
@@ -1009,10 +1009,6 @@ async fn nobody_decides_two_steps_by_taking_one_over() {
     let id = w.send(w.ali, "leave", json!({"days": 3})).await;
     let given = w.approve_for(w.admin, id).await.unwrap();
     assert_eq!(given.current_step, Some(2));
-    assert_eq!(
-        code_of(w.approve_for(w.owner, id).await),
-        "SEVERAL_APPROVERS"
-    );
     let input = DecisionInput {
         decision: Decision::Approve,
         activation: given.activation,
@@ -1027,6 +1023,73 @@ async fn nobody_decides_two_steps_by_taking_one_over() {
         .send(w.ali, "payroll_run", json!({"month": "2026-11"}))
         .await;
     assert_eq!(code_of(w.approve_for(w.admin, run).await), "NOT_ALLOWED");
+    w.db.drop_database().await;
+}
+
+/// q1109-2: of two people who both decided another step none is sent to the other, and the step still goes on.
+#[tokio::test]
+async fn two_who_decided_other_steps_are_not_sent_to_each_other() {
+    let w = World::new().await;
+    let steps = vec![
+        person_step(w.owner),
+        person_step(w.top),
+        role_step("hr_admin"),
+    ];
+    w.request_type("three_steps", "leave", steps).await;
+    let second = member_with_role(
+        w.db.migrator(),
+        w.db.app_user(),
+        w.tenant,
+        DefaultRole::HrAdmin,
+    )
+    .await;
+    let engine = w.engine();
+    let refusal = async |who: Principal, id: Uuid| {
+        let seen = requests::get(&engine, &caller(who), id).await.unwrap();
+        assert!(seen.can_decide);
+        assert_eq!(seen.can_approve, seen.request.approve_refusal.is_none());
+        seen.request
+            .approve_refusal
+            .map(|refused| (refused.code, refused.next))
+    };
+    let twice = |next| Some(("DECIDES_TWICE".to_owned(), next));
+
+    // Both can approve step 3: one of them does, and nobody takes it over.
+    let id = w.send(w.ali, "three_steps", json!({"days": 1})).await;
+    w.approve(w.owner, id).await;
+    w.approve(w.top, id).await;
+    assert_eq!(
+        code_of(w.approve_for(w.owner, id).await),
+        "SEVERAL_APPROVERS"
+    );
+
+    // One of them took step 1 over: the other one can approve step 3.
+    let id = w.send(w.ali, "three_steps", json!({"days": 2})).await;
+    w.approve_for(w.admin, id).await.unwrap();
+    w.approve(w.top, id).await;
+    assert_eq!(
+        refusal(w.admin, id).await,
+        twice(ApproveNext::AnotherApprover)
+    );
+    assert_eq!(refusal(second, id).await, None);
+    assert_eq!(
+        code_of(w.hand_over(second, id, w.basma).await),
+        "WAITS_FOR_YOU"
+    );
+    // q1109-5: that one is away, so it is decided in his place.
+    let done = w.approve_for(w.owner, id).await.unwrap();
+    assert_eq!(done.status, RequestStatus::Approved);
+
+    // The other one gave step 2 away: neither can, and both read that it has to be handed over.
+    let id = w.send(w.ali, "three_steps", json!({"days": 3})).await;
+    w.approve_for(w.admin, id).await.unwrap();
+    w.hand_over(second, id, w.basma).await.unwrap();
+    w.approve(w.basma, id).await;
+    for who in [w.admin, second] {
+        assert_eq!(refusal(who, id).await, twice(ApproveNext::HandOver));
+    }
+    let done = w.approve_for(w.owner, id).await.unwrap();
+    assert_eq!(done.status, RequestStatus::Approved);
     w.db.drop_database().await;
 }
 

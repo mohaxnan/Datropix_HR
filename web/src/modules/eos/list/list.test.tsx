@@ -208,7 +208,7 @@ describe('the list of settlements (T-0290 W5)', () => {
   it('who only reads is offered nothing else', async () => {
     const { open } = await world({ locale: 'ar', may: READ });
     open();
-    expect(await screen.findByText('3 تسويات')).toBeInTheDocument();
+    expect(await screen.findByText('3 مخالصات')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'تنزيل Excel' })).toBeNull();
     for (const name of ['إنهاء خدمة موظف', 'حساب جديد', 'حالات إنهاء الخدمة']) expect(screen.queryByRole('link', { name })).toBeNull();
   });

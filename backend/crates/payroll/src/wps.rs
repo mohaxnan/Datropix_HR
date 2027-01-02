@@ -733,7 +733,7 @@ mod tests {
 
     fn payslip(lines: Vec<PayLine>, net: i64) -> Payslip {
         Payslip {
-            work_days: crate::work_days::work_days(30, 30, true, &[], None),
+            work_days: crate::work_days::work_days(30, 30, true, &[], None, Default::default()),
             id: Uuid::nil(),
             run_id: Uuid::nil(),
             employee_id: Uuid::nil(),
@@ -764,10 +764,12 @@ mod tests {
                 component_names: Vec::new(),
                 formula_stops: Vec::new(),
                 insurable_wage: None,
+                insurable_commission: None,
                 gosi_basis: None,
                 gosi_reduction: None,
                 gosi_branches: Vec::new(),
                 outside_run: Vec::new(),
+                salary_changes: Vec::new(),
                 words: 1,
             },
             warnings: vec![],
@@ -791,6 +793,7 @@ mod tests {
             name_en: None,
             overtime: None,
             correction: None,
+            earlier_month: None,
             of_code: None,
             formula: None,
         }

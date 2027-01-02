@@ -12,10 +12,13 @@ import { type FactRow, readFacts } from '@/modules/approvals/requestFacts';
 import { useMonthLabel } from '@/modules/time/timeUi';
 import { PAYROLL_PATHS } from './paths';
 import { payrollApi } from './payrollApi';
+import { formatHours } from './payrollModel';
 import type { PayrollRun } from './payrollTypes';
+import type { PaidFigures } from './run/paidFigures';
 import { Sar, useLegalEntities } from './payrollUi';
 import { CarriedSalaries } from './payments/CarriedSalaries';
 import { AllowedByCourt } from './sending/AllowedByCourt';
+import { UnpaidRaisesOfRequest } from './unpaidRaises/UnpaidRaises';
 import { usePayrollTranslation } from './usePayrollTranslation';
 import { useGroupRights } from './groupRights';
 
@@ -38,6 +41,16 @@ export function submittedFacts(request: ApprovalRequest) {
     gross: value('gross_total', 'money')?.halalas ?? null,
     deductions: value('deduction_total', 'money')?.halalas ?? null,
     net: value('net_total', 'money')?.halalas ?? null,
+    // As sent; null in a request of before T-0288 S2c, whose net is of the whole run.
+    leftOut: value('left_out_people', 'count')?.n ?? null,
+    paidNet: value('paid_net_total', 'money')?.halalas ?? null,
+    /** Raises whose closed months are not paid on purpose (q1140-3). */
+    unpaidRaises: value('raises_without_past_count', 'count')?.n ?? null,
+    unconfirmedPeople: value('attendance_unconfirmed_people', 'count')?.n ?? null,
+    unconfirmedSheets: value('attendance_unconfirmed_sheets', 'count')?.n ?? null,
+    unconfirmedOvertime: value('attendance_unconfirmed_overtime_minutes', 'minutes')?.minutes ?? null,
+    sheetOutPeople: value('attendance_left_out_people', 'count')?.n ?? null,
+    sheetOutDays: value('attendance_left_out_days', 'count')?.n ?? null,
     aboveHalf: value('above_half_count', 'count')?.n ?? null,
     aboveHalfTotal: value('above_half_total', 'money')?.halalas ?? null,
     // Paid with this run and in none of its totals; only when there is something (T-0150 slice 3).
@@ -62,6 +75,22 @@ export const courtItems = (facts: Facts, t: T): Item[] => [
   ...(facts.aboveHalf ? [{ label: t('allowed.count'), value: count(facts.aboveHalf), strong: true }] : []),
   ...(facts.aboveHalfTotal ? [{ label: t('allowed.total'), value: <Sar halalas={facts.aboveHalfTotal} unit /> }] : []),
 ];
+
+/** Attendance that this run does not take into the pay: its sheet is not confirmed, or was left out. */
+export const attendanceItems = (facts: Facts, t: T): Item[] => [
+  ...(facts.unconfirmedPeople ? [{ label: t('approval.unconfirmedPeople'), value: count(facts.unconfirmedPeople), strong: true }] : []),
+  ...(facts.unconfirmedSheets ? [{ label: t('approval.unconfirmedSheets'), value: count(facts.unconfirmedSheets) }] : []),
+  ...(facts.unconfirmedOvertime ? [{ label: t('approval.unconfirmedOvertime'), value: <bdi dir="ltr">{formatHours(facts.unconfirmedOvertime)}</bdi> }] : []),
+  ...(facts.sheetOutPeople ? [{ label: t('approval.sheetOutPeople'), value: count(facts.sheetOutPeople), strong: true }] : []),
+  ...(facts.sheetOutDays ? [{ label: t('approval.sheetOutDays'), value: count(facts.sheetOutDays) }] : []),
+];
+
+/** Closed months of a raise that stay unpaid on purpose: also for who may not open the run. */
+export const raiseItems = (facts: Facts, t: T): Item[] => (facts.unpaidRaises ? [{ label: t('approval.unpaidRaises'), value: count(facts.unpaidRaises), strong: true }] : []);
+
+/** Whom the run pays, as the request says it; null = a request of before, which says it of the whole run only. */
+export const paidAsSent = ({ employees, leftOut, paidNet }: Pick<Facts, 'employees' | 'leftOut' | 'paidNet'>): Extract<PaidFigures, { state: 'known' }> | null =>
+  employees === null || leftOut === null ? null : { state: 'known', people: employees - leftOut, net: paidNet, leftOut };
 
 /** After the net and apart from it: the approver sees that more money goes out than the net. */
 export const besideNetItems = (facts: Facts, t: T): Item[] => [
@@ -182,6 +211,7 @@ function WithRun({ runId, request, facts, complete }: { runId: string; request: 
       {asSent ? <CourtNames runId={run.id} wanted={!!facts.aboveHalf} /> : null}
       {/* Who they are, for whoever may read the run: the request only counts them. */}
       {asSent && facts.earlierPeople ? <CarriedSalaries run={run} readOnly className="mt-4" /> : null}
+      {asSent ? <UnpaidRaisesOfRequest run={run} /> : null}
       {asSent && run.warning_count > 0 ? (
         <InlineMessage tone="warning" className="mt-4">
           {t('run.keptWarnings', { count: run.warning_count })}
@@ -226,24 +256,32 @@ function Figures({ facts, run, entity: fromRun }: { facts: Facts; run: FromRun |
   const month = facts.month ?? run?.month ?? null;
   const employees = facts.employees ?? run?.employee_count ?? null;
   const net = facts.net ?? run?.net_total ?? null;
+  const paid = paidAsSent(facts);
+  // The earnings and the deductions are known for the whole run only.
+  const about = paid ? (paid.leftOut > 0 && (gross !== null || deductions !== null) ? 'approval.wholeSums' : null) : net !== null ? 'approval.wholeNet' : null;
   const items: Item[] = [
     ...(entity ? [{ label: t('col.entity'), value: entity }] : []),
     ...(month ? [{ label: t('col.month'), value: monthLabel(month) }] : []),
-    ...(employees !== null ? [{ label: t('totals.employees'), value: <span className="tabular-nums">{employees}</span> }] : []),
+    ...(paid ? [{ label: t('runPage.paid.people'), value: count(paid.people) }, { label: t('runPage.paid.leftOut'), value: count(paid.leftOut), strong: paid.leftOut > 0 }] : employees !== null ? [{ label: t('totals.employees'), value: <span className="tabular-nums">{employees}</span> }] : []),
     ...(gross !== null ? [{ label: t('totals.gross'), value: <Sar halalas={gross} unit /> }] : []),
     ...(deductions !== null ? [{ label: t('totals.deductions'), value: <Sar halalas={deductions} unit /> }] : []),
     ...courtItems(facts, t),
-    ...(net !== null ? [{ label: t('totals.net'), value: <Sar halalas={net} unit />, strong: true }] : []),
+    ...(paid ? (paid.net === null ? [] : [{ label: t('totals.net'), value: <Sar halalas={paid.net} unit />, strong: true }]) : net !== null ? [{ label: t('approval.netWhole'), value: <Sar halalas={net} unit />, strong: true }] : []),
+    ...attendanceItems(facts, t),
+    ...raiseItems(facts, t),
     ...besideNetItems(facts, t),
   ];
   return (
-    <dl className="grid grid-cols-1 gap-x-8 gap-y-4 sm:grid-cols-2 lg:grid-cols-3">
-      {items.map(({ label, value, strong }) => (
-        <div key={label} className="flex flex-col gap-1">
-          <dt className="text-xs font-medium text-muted-foreground">{label}</dt>
-          <dd className={strong ? 'text-lg font-semibold' : 'text-sm'}>{value}</dd>
-        </div>
-      ))}
-    </dl>
+    <>
+      <dl className="grid grid-cols-1 gap-x-8 gap-y-4 sm:grid-cols-2 lg:grid-cols-3">
+        {items.map(({ label, value, strong }) => (
+          <div key={label} className="flex flex-col gap-1">
+            <dt className="text-xs font-medium text-muted-foreground">{label}</dt>
+            <dd className={strong ? 'text-lg font-semibold' : 'text-sm'}>{value}</dd>
+          </div>
+        ))}
+      </dl>
+      {about ? <p className="mt-4 text-sm text-muted-foreground">{t(about)}</p> : null}
+    </>
   );
 }

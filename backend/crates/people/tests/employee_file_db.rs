@@ -1227,6 +1227,145 @@ async fn paper_rights(
     answers
 }
 
+/// T-0280 S7: a raise is told to chosen people, once, in the app and without an amount; the notice gives nobody a right.
+async fn a_raise_is_told(
+    db: &TestDb,
+    company: &Company,
+    staff: Principal,
+    (employee, line): (Uuid, Uuid),
+    other_line: Uuid,
+) {
+    use people::pay_change_notices::{
+        PayChangeNotifyInput, PayChangeToldList, PayChangeToldState, notify,
+    };
+
+    let keyring = keyring();
+    let link = async |who: Uuid, user: Principal| {
+        let mut tx = db.app_user().begin_tenant(&company.tenant).await.unwrap();
+        sqlx::query("UPDATE employees SET membership_id = $2 WHERE id = $1")
+            .bind(who)
+            .bind(user.membership_id)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+    };
+    let role = |role| member_with_role(db.migrator(), db.app_user(), company.tenant, role);
+    let second = role(DefaultRole::HrAdmin).await;
+    let reader = company.employee(db, "N-1").await;
+    let nobody = company.employee(db, "N-2").await;
+    link(employee, staff).await;
+    link(reader, second).await;
+    let tell =
+        async |who: Principal, access: &dyn AccessControl, about: (Uuid, Uuid), ids: Vec<Uuid>| {
+            context!(ctx, db, keyring, who, access);
+            notify(
+                &ctx,
+                &meta(),
+                about,
+                &PayChangeNotifyInput { employee_ids: ids },
+            )
+            .await
+        };
+    let about = (employee, line);
+    let code = |answer: Result<PayChangeToldList, AppError>| {
+        let error = answer.unwrap_err();
+        (
+            error.code,
+            error.details.first().map(|one| one.code.clone()),
+        )
+    };
+    let hr = company.hr;
+    let too_many = vec![reader; 51];
+    for ids in [vec![], too_many] {
+        let refused = code(tell(hr, &ACCESS, about, ids).await);
+        assert_eq!(refused.1.as_deref(), Some("LENGTH"));
+    }
+    let unknown = code(tell(hr, &ACCESS, about, vec![reader, Uuid::now_v7()]).await);
+    assert_eq!(unknown.1.as_deref(), Some("NOT_FOUND"));
+    for about in [(employee, other_line), (reader, line)] {
+        let missing = code(tell(hr, &ACCESS, about, vec![reader]).await);
+        assert_eq!(missing.0, ErrorCode::NotFound);
+    }
+    for who in [
+        (staff, &ACCESS as &dyn AccessControl),
+        (hr, &WriteOnly as &dyn AccessControl),
+    ] {
+        let refused = code(tell(who.0, who.1, about, vec![reader]).await);
+        assert_eq!(refused.0, ErrorCode::Forbidden);
+    }
+    let own = code(tell(staff, &FileOnly, about, vec![reader]).await);
+    assert_eq!(own.1.as_deref(), Some("OWN_RECORD"));
+
+    let everybody = vec![nobody, employee, reader, reader];
+    let told = async || {
+        let list = tell(hr, &ACCESS, about, everybody.clone()).await.unwrap();
+        let items = list.items.into_iter();
+        items
+            .map(|one| (one.employee.id, one.state, one.opens_paper))
+            .collect::<Vec<_>>()
+    };
+    use PayChangeToldState::{NoUser, Told, ToldBefore};
+    assert_eq!(
+        told().await,
+        [
+            (employee, Told, false),
+            (reader, Told, true),
+            (nobody, NoUser, false)
+        ]
+    );
+    assert_eq!(
+        told().await,
+        [
+            (employee, ToldBefore, false),
+            (reader, ToldBefore, true),
+            (nobody, NoUser, false)
+        ]
+    );
+
+    // The day and nothing else, in the app only.
+    let mut tx = db.app_user().begin_tenant(&company.tenant).await.unwrap();
+    let rows: Vec<(Uuid, serde_json::Value, bool)> = sqlx::query_as(
+        "SELECT recipient_membership_id, params, in_app_only FROM notifications \
+         WHERE kind = 'SALARY_CHANGED' AND entity_type = 'EMPLOYEE' AND entity_id = $1 ORDER BY params ? 'state'",
+    )
+    .bind(employee)
+    .fetch_all(&mut *tx)
+    .await
+    .unwrap();
+    let day: NaiveDate =
+        sqlx::query_scalar("SELECT effective_date FROM employment_events WHERE id = $1")
+            .bind(line)
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+    let audited: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM audit_events WHERE action = 'people.pay_change.notify' AND entity_id = $1 \
+         AND jsonb_array_length(after_data->'told_employee_ids') = 2",
+    )
+    .bind(line)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    assert_eq!(audited, 1);
+    drop(tx);
+    assert_eq!(
+        rows,
+        [
+            (
+                second.membership_id,
+                serde_json::json!({"due_date": day}),
+                true
+            ),
+            (
+                staff.membership_id,
+                serde_json::json!({"due_date": day, "state": "OWN"}),
+                true
+            )
+        ]
+    );
+}
+
 /// T-0208: the paper of a move and of a raise has the rights of the employee file, is closed with a
 /// move that was cancelled, and is never put on one's own record.
 #[tokio::test]
@@ -1299,6 +1438,8 @@ async fn the_paper_of_a_decision_follows_the_employee_file() {
     let event_rights = |id| paper_rights(&db, &EventPapers, company.hr, &ACCESS, id);
     assert_eq!(event_rights(line).await, [yes; 4]);
     assert_eq!(event_rights(moved.id).await, [nothing; 4]);
+
+    a_raise_is_told(&db, &company, staff, (employee, line), moved.id).await;
 
     // The history shows the papers of both, and says where they are.
     for (owner_type, record) in [(CHANGE_PAPER, moved.id), (EVENT_PAPER, line)] {

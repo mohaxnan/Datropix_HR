@@ -164,7 +164,9 @@ fn registry(
     // Leave (T-0118): every approvals decision is applied to its leave request (idempotent job).
     registry.register_job(
         leave::decision::DECISION_JOB,
-        leave::decision::DecisionHandler,
+        leave::decision::DecisionHandler {
+            payroll_locks: Arc::new(payroll::time_locks::LockedMonths),
+        },
         JobOptions::default(),
     )?;
     // Attendance (T-0120): every approvals decision is applied to its correction (idempotent job); on a
@@ -188,6 +190,7 @@ fn registry(
         attendance::sheet::MonthEndHandler {
             calendar,
             clock: Arc::new(kernel::SystemClock),
+            payroll_locks: Arc::new(payroll::time_locks::LockedMonths),
         },
         JobOptions::default(),
     )?;
@@ -339,6 +342,7 @@ fn registry(
         people::employment_changes::ApplyHandler {
             follows: Arc::new(attendance::sheet::SheetDates {
                 calendar: Arc::new(leave::calendar::LeaveCalendar),
+                payroll_locks: Arc::new(payroll::time_locks::LockedMonths),
             }),
         },
         JobOptions::default(),
@@ -418,7 +422,7 @@ mod tests {
     /// its `BuiltinType` stores, and the decision job its handler is registered under.
     #[tokio::test]
     async fn every_kind_is_the_one_its_module_wires() {
-        let wired_kinds: [(BuiltinType, JobKind); 14] = [
+        let wired_kinds: [(BuiltinType, JobKind); 15] = [
             (leave::approval_type(), leave::decision::DECISION_JOB),
             (
                 attendance::approval_type(),
@@ -441,6 +445,10 @@ mod tests {
                 attendance::decision::DECISION_JOB,
             ),
             (payroll::approval_type(), payroll::decision::DECISION_JOB),
+            (
+                payroll::trips::approval_type(),
+                payroll::decision::DECISION_JOB,
+            ),
             (loans::approval_type(), loans::decision::DECISION_JOB),
             (loans::change_approval_type(), loans::decision::DECISION_JOB),
             (eos::approval_type(), eos::decision::DECISION_JOB),

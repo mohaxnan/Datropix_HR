@@ -2,7 +2,7 @@ import { InlineMessage } from '@/components/ui/field';
 import { shortRef } from '@/modules/approvals/approvalsForms';
 import type { ApprovalRequest, Decision } from '@/modules/approvals/approvalsTypes';
 import { DecisionDialog } from '@/modules/approvals/RequestDialogs';
-import { CourtNames, besideNetItems, courtItems, submittedFacts } from '../PayrollApprovalDetails';
+import { CourtNames, attendanceItems, besideNetItems, raiseItems, courtItems, paidAsSent, submittedFacts } from '../PayrollApprovalDetails';
 import { CarriedSalaries } from '../payments/CarriedSalaries';
 import type { PayrollRun } from '../payrollTypes';
 import { usePayrollTranslation } from '../usePayrollTranslation';
@@ -19,7 +19,7 @@ export function RunDecision({
   entityName,
   request,
   decision,
-  paid,
+  paid: paidNow,
   onPaidAgain,
   onClose,
   onStale,
@@ -29,6 +29,7 @@ export function RunDecision({
   entityName: string;
   request: ApprovalRequest;
   decision: Decision;
+  /** As the page knows it: for a request that does not say it itself. */
   paid: PaidFigures;
   onPaidAgain: () => void;
   onClose: () => void;
@@ -38,7 +39,8 @@ export function RunDecision({
 }) {
   const { t } = usePayrollTranslation();
   const facts = submittedFacts(request);
-  const figures = [...paidFacts(paid, t), ...courtItems(facts, t), ...besideNetItems(facts, t)];
+  const paid = paidAsSent(facts) ?? paidNow;
+  const figures = [...paidFacts(paid, t), ...attendanceItems(facts, t), ...raiseItems(facts, t), ...courtItems(facts, t), ...besideNetItems(facts, t)];
   const approves = decision === 'APPROVE';
   return (
     <DecisionDialog

@@ -32,9 +32,9 @@ use attendance::sheet::{
     SheetConfirmInput, SheetDecisionsInput, SheetDecisionsResult, SheetDifference,
     SheetDifferenceInput, SheetDifferenceMoveInput, SheetDifferencePage, SheetDifferenceStatus,
     SheetEmployeePage, SheetEmployeeState, SheetExclusion, SheetExclusionInput, SheetHistory,
-    SheetItemGroup, SheetItemPage, SheetItemSort, SheetItemState, SheetItemType, SheetOpinion,
-    SheetOpinionCode, SheetOpinionInput, SheetReadyChange, SheetReadyDays, SheetReadyInput,
-    SheetReopenInput, SheetTeamReviewResult, TimeSheet, TimeSheetList,
+    SheetItemGroup, SheetItemPage, SheetItemSort, SheetItemState, SheetItemType, SheetOf,
+    SheetOpinion, SheetOpinionCode, SheetOpinionInput, SheetReadyChange, SheetReadyDays,
+    SheetReadyInput, SheetReopenInput, SheetTeamReviewResult, TimeSheet, TimeSheetList,
 };
 use attendance::shifts::{
     AssignmentFilter, Shift, ShiftAssignment, ShiftAssignmentInput, ShiftAssignmentList,
@@ -360,7 +360,7 @@ pub async fn create_punch(
     ApiJson(input): ApiJson<PunchInput>,
 ) -> Result<(StatusCode, ApiJson<PunchRecord>), ApiError> {
     let caller = caller(&state, principal);
-    let created = attendance::punches::create(&module(&state), &caller, &meta, &input).await?;
+    let created = attendance::punches::create(&time_module(&state), &caller, &meta, &input).await?;
     Ok((StatusCode::CREATED, ApiJson(created)))
 }
 
@@ -389,7 +389,7 @@ pub async fn import_punches(
 ) -> Result<ApiJson<PunchImportResult>, ApiError> {
     let caller = caller(&state, principal);
     Ok(ApiJson(
-        attendance::punches::import(&module(&state), &caller, &meta, &input).await?,
+        attendance::punches::import(&time_module(&state), &caller, &meta, &input).await?,
     ))
 }
 
@@ -702,7 +702,8 @@ pub async fn withdraw_short_absence(
     let caller = caller(&state, principal);
     let id = path.short_absence_id;
     Ok(ApiJson(
-        attendance::short_absence::withdraw(&module(&state), &caller, &meta, id, &input).await?,
+        attendance::short_absence::withdraw(&time_module(&state), &caller, &meta, id, &input)
+            .await?,
     ))
 }
 
@@ -1363,7 +1364,24 @@ pub struct SheetExclusionPath {
 #[derive(Debug, Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
 #[serde(deny_unknown_fields)]
+pub struct SheetGroupQuery {
+    /// The sheet of this pay group of the legal entity: one that counts other days than the calendar month (T-0288). Left out = the
+    /// sheet of the legal entity. 404 when the group has no sheet of its own in the month.
+    pub pay_group_id: Option<Uuid>,
+}
+
+/// The sheet a route names: that of the legal entity, or of one pay group.
+fn sheet_of(entity: Uuid, group: Option<Uuid>) -> SheetOf {
+    SheetOf { entity, group }
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(deny_unknown_fields)]
 pub struct SheetEmployeeQuery {
+    /// The sheet of this pay group of the legal entity: one that counts other days than the calendar month (T-0288). Left out = the
+    /// sheet of the legal entity. 404 when the group has no sheet of its own in the month.
+    pub pay_group_id: Option<Uuid>,
     /// People of this org unit and the units below it.
     pub org_unit_id: Option<Uuid>,
     /// One state only.
@@ -1382,6 +1400,9 @@ pub struct SheetEmployeeQuery {
 #[into_params(parameter_in = Query)]
 #[serde(deny_unknown_fields)]
 pub struct SheetItemQuery {
+    /// The sheet of this pay group of the legal entity: one that counts other days than the calendar month (T-0288). Left out = the
+    /// sheet of the legal entity. 404 when the group has no sheet of its own in the month.
+    pub pay_group_id: Option<Uuid>,
     /// DECIDE (default) or POLICY. Ignored when `type` is given.
     #[param(inline)]
     pub group: Option<SheetItemGroup>,
@@ -1416,7 +1437,7 @@ pub struct SheetItemQuery {
     path = "/v1/time/sheets/{legal_entity_id}/{month}",
     tag = "time",
     operation_id = "getTimeSheet",
-    params(SheetPath),
+    params(SheetPath, SheetGroupQuery),
     responses(
         (status = 200, description = "The sheet.", body = TimeSheet),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
@@ -1426,13 +1447,14 @@ pub async fn get_time_sheet(
     State(state): State<AppState>,
     Authenticated(principal): Authenticated,
     ApiPath(path): ApiPath<SheetPath>,
+    ApiQuery(query): ApiQuery<SheetGroupQuery>,
 ) -> Result<ApiJson<TimeSheet>, ApiError> {
     let caller = caller(&state, principal);
     Ok(ApiJson(
         sheet::sheet(
             &time_module(&state),
             &caller,
-            path.legal_entity_id,
+            sheet_of(path.legal_entity_id, query.pay_group_id),
             &path.month,
         )
         .await?,
@@ -1467,7 +1489,7 @@ pub async fn list_time_sheet_employees(
         sheet::employees(
             &time_module(&state),
             &caller,
-            path.legal_entity_id,
+            sheet_of(path.legal_entity_id, query.pay_group_id),
             &path.month,
             &filter,
             &page,
@@ -1509,7 +1531,7 @@ pub async fn list_time_sheet_items(
         sheet::items(
             &time_module(&state),
             &caller,
-            path.legal_entity_id,
+            sheet_of(path.legal_entity_id, query.pay_group_id),
             &path.month,
             &filter,
             &page,
@@ -1523,7 +1545,7 @@ pub async fn list_time_sheet_items(
     path = "/v1/time/sheets/{legal_entity_id}/{month}/decisions",
     tag = "time",
     operation_id = "decideTimeSheetItems",
-    params(SheetPath),
+    params(SheetPath, SheetGroupQuery),
     request_body = SheetDecisionsInput,
     responses(
         (status = 200, description = "The result of each decision, in the order sent.", body = SheetDecisionsResult),
@@ -1535,6 +1557,7 @@ pub async fn decide_time_sheet_items(
     Authenticated(principal): Authenticated,
     Meta(meta): Meta,
     ApiPath(path): ApiPath<SheetPath>,
+    ApiQuery(query): ApiQuery<SheetGroupQuery>,
     ApiJson(input): ApiJson<SheetDecisionsInput>,
 ) -> Result<ApiJson<SheetDecisionsResult>, ApiError> {
     let caller = caller(&state, principal);
@@ -1543,7 +1566,7 @@ pub async fn decide_time_sheet_items(
             &time_module(&state),
             &caller,
             &meta,
-            path.legal_entity_id,
+            sheet_of(path.legal_entity_id, query.pay_group_id),
             &path.month,
             &input,
         )
@@ -1556,7 +1579,7 @@ pub async fn decide_time_sheet_items(
     path = "/v1/time/sheets/{legal_entity_id}/{month}/decisions/{decision_id}",
     tag = "time",
     operation_id = "undoTimeSheetDecision",
-    params(SheetDecisionPath),
+    params(SheetDecisionPath, SheetGroupQuery),
     responses(
         (status = 204, description = "Undone."),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
@@ -1567,13 +1590,14 @@ pub async fn undo_time_sheet_decision(
     Authenticated(principal): Authenticated,
     Meta(meta): Meta,
     ApiPath(path): ApiPath<SheetDecisionPath>,
+    ApiQuery(query): ApiQuery<SheetGroupQuery>,
 ) -> Result<StatusCode, ApiError> {
     let caller = caller(&state, principal);
     sheet::undo(
         &time_module(&state),
         &caller,
         &meta,
-        path.legal_entity_id,
+        sheet_of(path.legal_entity_id, query.pay_group_id),
         &path.month,
         path.decision_id,
     )
@@ -1586,7 +1610,7 @@ pub async fn undo_time_sheet_decision(
     path = "/v1/time/sheets/{legal_entity_id}/{month}/exclusions/{employee_id}",
     tag = "time",
     operation_id = "excludeFromTimeSheet",
-    params(SheetExclusionPath),
+    params(SheetExclusionPath, SheetGroupQuery),
     request_body = SheetExclusionInput,
     responses(
         (status = 200, description = "The exclusion in force.", body = SheetExclusion),
@@ -1598,6 +1622,7 @@ pub async fn exclude_from_time_sheet(
     Authenticated(principal): Authenticated,
     Meta(meta): Meta,
     ApiPath(path): ApiPath<SheetExclusionPath>,
+    ApiQuery(query): ApiQuery<SheetGroupQuery>,
     ApiJson(input): ApiJson<SheetExclusionInput>,
 ) -> Result<ApiJson<SheetExclusion>, ApiError> {
     let caller = caller(&state, principal);
@@ -1606,7 +1631,7 @@ pub async fn exclude_from_time_sheet(
             &time_module(&state),
             &caller,
             &meta,
-            path.legal_entity_id,
+            sheet_of(path.legal_entity_id, query.pay_group_id),
             &path.month,
             path.employee_id,
             &input,
@@ -1620,7 +1645,7 @@ pub async fn exclude_from_time_sheet(
     path = "/v1/time/sheets/{legal_entity_id}/{month}/exclusions/{employee_id}",
     tag = "time",
     operation_id = "includeInTimeSheet",
-    params(SheetExclusionPath),
+    params(SheetExclusionPath, SheetGroupQuery),
     responses(
         (status = 204, description = "Back on the sheet."),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
@@ -1631,13 +1656,14 @@ pub async fn include_in_time_sheet(
     Authenticated(principal): Authenticated,
     Meta(meta): Meta,
     ApiPath(path): ApiPath<SheetExclusionPath>,
+    ApiQuery(query): ApiQuery<SheetGroupQuery>,
 ) -> Result<StatusCode, ApiError> {
     let caller = caller(&state, principal);
     sheet::include(
         &time_module(&state),
         &caller,
         &meta,
-        path.legal_entity_id,
+        sheet_of(path.legal_entity_id, query.pay_group_id),
         &path.month,
         path.employee_id,
     )
@@ -1650,7 +1676,7 @@ pub async fn include_in_time_sheet(
     path = "/v1/time/sheets/{legal_entity_id}/{month}/opinions",
     tag = "time",
     operation_id = "giveTimeSheetOpinion",
-    params(SheetPath),
+    params(SheetPath, SheetGroupQuery),
     request_body = SheetOpinionInput,
     responses(
         (status = 200, description = "The answer as stored.", body = SheetOpinion),
@@ -1662,6 +1688,7 @@ pub async fn give_time_sheet_opinion(
     Authenticated(principal): Authenticated,
     Meta(meta): Meta,
     ApiPath(path): ApiPath<SheetPath>,
+    ApiQuery(query): ApiQuery<SheetGroupQuery>,
     ApiJson(input): ApiJson<SheetOpinionInput>,
 ) -> Result<ApiJson<SheetOpinion>, ApiError> {
     let caller = caller(&state, principal);
@@ -1670,7 +1697,7 @@ pub async fn give_time_sheet_opinion(
             &time_module(&state),
             &caller,
             &meta,
-            path.legal_entity_id,
+            sheet_of(path.legal_entity_id, query.pay_group_id),
             &path.month,
             &input,
         )
@@ -1683,7 +1710,7 @@ pub async fn give_time_sheet_opinion(
     path = "/v1/time/sheets/{legal_entity_id}/{month}/team-review",
     tag = "time",
     operation_id = "reviewTimeSheetTeam",
-    params(SheetPath),
+    params(SheetPath, SheetGroupQuery),
     responses(
         (status = 200, description = "What was recorded.", body = SheetTeamReviewResult),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
@@ -1694,6 +1721,7 @@ pub async fn review_time_sheet_team(
     Authenticated(principal): Authenticated,
     Meta(meta): Meta,
     ApiPath(path): ApiPath<SheetPath>,
+    ApiQuery(query): ApiQuery<SheetGroupQuery>,
 ) -> Result<ApiJson<SheetTeamReviewResult>, ApiError> {
     let caller = caller(&state, principal);
     Ok(ApiJson(
@@ -1701,7 +1729,7 @@ pub async fn review_time_sheet_team(
             &time_module(&state),
             &caller,
             &meta,
-            path.legal_entity_id,
+            sheet_of(path.legal_entity_id, query.pay_group_id),
             &path.month,
         )
         .await?,
@@ -1714,6 +1742,9 @@ pub async fn review_time_sheet_team(
 #[into_params(parameter_in = Query)]
 #[serde(deny_unknown_fields)]
 pub struct SheetBoardQuery {
+    /// The sheet of this pay group of the legal entity: one that counts other days than the calendar month (T-0288). Left out = the
+    /// sheet of the legal entity. 404 when the group has no sheet of its own in the month.
+    pub pay_group_id: Option<Uuid>,
     /// First day (`YYYY-MM-DD`) inside the month; default its first day.
     #[param(value_type = Option<String>, format = Date)]
     pub from: Option<CivilDate>,
@@ -1745,6 +1776,9 @@ pub struct SheetBoardQuery {
 #[into_params(parameter_in = Query)]
 #[serde(deny_unknown_fields)]
 pub struct SheetReadyQuery {
+    /// The sheet of this pay group of the legal entity: one that counts other days than the calendar month (T-0288). Left out = the
+    /// sheet of the legal entity. 404 when the group has no sheet of its own in the month.
+    pub pay_group_id: Option<Uuid>,
     /// First day (`YYYY-MM-DD`) inside the month.
     #[param(value_type = String, format = Date)]
     pub from: CivilDate,
@@ -1786,7 +1820,7 @@ pub async fn list_time_sheet_board(
         sheet::board(
             &time_module(&state),
             &caller,
-            path.legal_entity_id,
+            sheet_of(path.legal_entity_id, query.pay_group_id),
             &path.month,
             &filter,
             &page,
@@ -1800,7 +1834,7 @@ pub async fn list_time_sheet_board(
     path = "/v1/time/sheets/{legal_entity_id}/{month}/board/actions",
     tag = "time",
     operation_id = "actOnTimeSheetBoard",
-    params(SheetPath),
+    params(SheetPath, SheetGroupQuery),
     request_body = SheetBoardActionInput,
     responses(
         (status = 200, description = "The result of each issue, in the order sent; each done issue wrote or ended one decision of the month sheet (audited like it). Needs time.sheet.manage covering each person. 400 `rows` REQUIRED / TOO_MANY, `reason` REQUIRED / INVALID_LENGTH / NOT_ALLOWED, `rows[n].facts_key` REQUIRED; 409 `month` SHEET_CONFIRMED.", body = SheetBoardActionResult),
@@ -1812,6 +1846,7 @@ pub async fn act_on_time_sheet_board(
     Authenticated(principal): Authenticated,
     Meta(meta): Meta,
     ApiPath(path): ApiPath<SheetPath>,
+    ApiQuery(query): ApiQuery<SheetGroupQuery>,
     ApiJson(input): ApiJson<SheetBoardActionInput>,
 ) -> Result<ApiJson<SheetBoardActionResult>, ApiError> {
     let caller = caller(&state, principal);
@@ -1820,7 +1855,7 @@ pub async fn act_on_time_sheet_board(
             &time_module(&state),
             &caller,
             &meta,
-            path.legal_entity_id,
+            sheet_of(path.legal_entity_id, query.pay_group_id),
             &path.month,
             &input,
         )
@@ -1833,7 +1868,7 @@ pub async fn act_on_time_sheet_board(
     path = "/v1/time/sheets/{legal_entity_id}/{month}/ready-days",
     tag = "time",
     operation_id = "getTimeSheetReadyDays",
-    params(SheetPath),
+    params(SheetPath, SheetGroupQuery),
     responses(
         (status = 200, description = "The judged days of the sheet: which are ready for payroll and which still hold open rows (people in reach). Same access as getTimeSheet.", body = SheetReadyDays),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
@@ -1843,13 +1878,14 @@ pub async fn get_time_sheet_ready_days(
     State(state): State<AppState>,
     Authenticated(principal): Authenticated,
     ApiPath(path): ApiPath<SheetPath>,
+    ApiQuery(query): ApiQuery<SheetGroupQuery>,
 ) -> Result<ApiJson<SheetReadyDays>, ApiError> {
     let caller = caller(&state, principal);
     Ok(ApiJson(
         sheet::ready_days(
             &time_module(&state),
             &caller,
-            path.legal_entity_id,
+            sheet_of(path.legal_entity_id, query.pay_group_id),
             &path.month,
         )
         .await?,
@@ -1861,7 +1897,7 @@ pub async fn get_time_sheet_ready_days(
     path = "/v1/time/sheets/{legal_entity_id}/{month}/ready-days",
     tag = "time",
     operation_id = "markTimeSheetReadyDays",
-    params(SheetPath),
+    params(SheetPath, SheetGroupQuery),
     request_body = SheetReadyInput,
     responses(
         (status = 200, description = "The days without open rows are marked ready; days with open rows are skipped, days already marked stay. Needs time.sheet.manage covering everybody on the sheet (403 `employees` OUT_OF_REACH). 400 `from` / `to` OUT_OF_MONTH, `to` BEFORE_FROM; 409 `to` NOT_JUDGED (a day not over yet), 409 `month` SHEET_CONFIRMED. Audited.", body = SheetReadyChange),
@@ -1873,6 +1909,7 @@ pub async fn mark_time_sheet_ready_days(
     Authenticated(principal): Authenticated,
     Meta(meta): Meta,
     ApiPath(path): ApiPath<SheetPath>,
+    ApiQuery(query): ApiQuery<SheetGroupQuery>,
     ApiJson(input): ApiJson<SheetReadyInput>,
 ) -> Result<ApiJson<SheetReadyChange>, ApiError> {
     let caller = caller(&state, principal);
@@ -1881,7 +1918,7 @@ pub async fn mark_time_sheet_ready_days(
             &time_module(&state),
             &caller,
             &meta,
-            path.legal_entity_id,
+            sheet_of(path.legal_entity_id, query.pay_group_id),
             &path.month,
             &input,
         )
@@ -1913,7 +1950,7 @@ pub async fn clear_time_sheet_ready_days(
             &time_module(&state),
             &caller,
             &meta,
-            path.legal_entity_id,
+            sheet_of(path.legal_entity_id, query.pay_group_id),
             &path.month,
             &SheetReadyInput {
                 from: query.from,
@@ -1939,6 +1976,9 @@ pub struct SheetMonthQuery {
 #[into_params(parameter_in = Query)]
 #[serde(deny_unknown_fields)]
 pub struct SheetFileQuery {
+    /// The sheet of this pay group of the legal entity: one that counts other days than the calendar month (T-0288). Left out = the
+    /// sheet of the legal entity. 404 when the group has no sheet of its own in the month.
+    pub pay_group_id: Option<Uuid>,
     /// People of this org unit and the units below it.
     pub org_unit_id: Option<Uuid>,
     /// Employee code or name, 1–100 characters.
@@ -2009,7 +2049,7 @@ pub async fn list_time_sheets(
     path = "/v1/time/sheets/{legal_entity_id}/{month}/confirm",
     tag = "time",
     operation_id = "confirmTimeSheet",
-    params(SheetPath),
+    params(SheetPath, SheetGroupQuery),
     request_body = SheetConfirmInput,
     responses(
         (status = 200, description = "The confirmed version.", body = SheetChange),
@@ -2021,6 +2061,7 @@ pub async fn confirm_time_sheet(
     Authenticated(principal): Authenticated,
     Meta(meta): Meta,
     ApiPath(path): ApiPath<SheetPath>,
+    ApiQuery(query): ApiQuery<SheetGroupQuery>,
     ApiJson(input): ApiJson<SheetConfirmInput>,
 ) -> Result<ApiJson<SheetChange>, ApiError> {
     let caller = caller(&state, principal);
@@ -2029,7 +2070,7 @@ pub async fn confirm_time_sheet(
             &time_module(&state),
             &caller,
             &meta,
-            path.legal_entity_id,
+            sheet_of(path.legal_entity_id, query.pay_group_id),
             &path.month,
             &input,
         )
@@ -2042,7 +2083,7 @@ pub async fn confirm_time_sheet(
     path = "/v1/time/sheets/{legal_entity_id}/{month}/reopen",
     tag = "time",
     operation_id = "reopenTimeSheet",
-    params(SheetPath),
+    params(SheetPath, SheetGroupQuery),
     request_body = SheetReopenInput,
     responses(
         (status = 200, description = "The sheet is open again.", body = SheetChange),
@@ -2054,6 +2095,7 @@ pub async fn reopen_time_sheet(
     Authenticated(principal): Authenticated,
     Meta(meta): Meta,
     ApiPath(path): ApiPath<SheetPath>,
+    ApiQuery(query): ApiQuery<SheetGroupQuery>,
     ApiJson(input): ApiJson<SheetReopenInput>,
 ) -> Result<ApiJson<SheetChange>, ApiError> {
     let caller = caller(&state, principal);
@@ -2062,7 +2104,7 @@ pub async fn reopen_time_sheet(
             &time_module(&state),
             &caller,
             &meta,
-            path.legal_entity_id,
+            sheet_of(path.legal_entity_id, query.pay_group_id),
             &path.month,
             &input,
         )
@@ -2075,7 +2117,7 @@ pub async fn reopen_time_sheet(
     path = "/v1/time/sheets/{legal_entity_id}/{month}/history",
     tag = "time",
     operation_id = "getTimeSheetHistory",
-    params(SheetPath),
+    params(SheetPath, SheetGroupQuery),
     responses(
         (status = 200, description = "The history; empty before the first event.", body = SheetHistory),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
@@ -2085,13 +2127,14 @@ pub async fn get_time_sheet_history(
     State(state): State<AppState>,
     Authenticated(principal): Authenticated,
     ApiPath(path): ApiPath<SheetPath>,
+    ApiQuery(query): ApiQuery<SheetGroupQuery>,
 ) -> Result<ApiJson<SheetHistory>, ApiError> {
     let caller = caller(&state, principal);
     Ok(ApiJson(
         sheet::history(
             &time_module(&state),
             &caller,
-            path.legal_entity_id,
+            sheet_of(path.legal_entity_id, query.pay_group_id),
             &path.month,
         )
         .await?,
@@ -2121,7 +2164,7 @@ pub async fn download_time_sheet_pdf(
         &time_module(&state),
         &caller,
         &meta,
-        path.legal_entity_id,
+        sheet_of(path.legal_entity_id, query.pay_group_id),
         &path.month,
         &query.into(),
     )
@@ -2152,7 +2195,7 @@ pub async fn download_time_sheet_xlsx(
         &time_module(&state),
         &caller,
         &meta,
-        path.legal_entity_id,
+        sheet_of(path.legal_entity_id, query.pay_group_id),
         &path.month,
         &query.into(),
     )

@@ -14,11 +14,13 @@ import type { PayrollRun } from '../payrollTypes';
 import { usePayrollTranslation } from '../usePayrollTranslation';
 import { RenameGroupDialog, SwitchGroupDialog } from './GroupDialogs';
 import { AttendanceCard, PayDayRow, SharingCard } from './GroupSettingsCards';
-import { type GroupSettings, PAY_DAY, SHARING, SOURCE } from './groupSettingsModel';
+import { CutoffRow } from './CutoffRow';
+import { cutoffShown } from './cutoffModel';
+import { CUTOFF, type GroupSettings, PAY_DAY, SHARING, SOURCE } from './groupSettingsModel';
 import { payGroupsApi } from './payGroupsApi';
 import { usePaidInSar } from './usePaidInSar';
 import type { PayGroup } from './payGroupsModel';
-import { useGroupName } from './PayGroupUi';
+import { Riyal, useGroupName } from './PayGroupUi';
 import { LeaveQuestion } from './SaveLine';
 import { useSavedPart } from './useSavedPart';
 
@@ -31,7 +33,7 @@ interface DataProps {
   onChanged: (after: PayGroup, message: string) => void;
 }
 
-/** The first part: the names, the pay day and the state of the group, where attendance comes from, its payslips, and how a day's wage is calculated. */
+/** The first part: the names and days of the group, its currency, where attendance comes from, its payslips, how a day's wage is calculated, and whether it is on. */
 export function GroupData(props: DataProps) {
   const client = useApiClient();
   const groupId = props.group.id;
@@ -44,14 +46,20 @@ export function GroupData(props: DataProps) {
 
 function Settings({ settings, onSettings, ...props }: DataProps & { settings: GroupSettings; onSettings: (after: GroupSettings) => void }) {
   const payDay = useSavedPart(PAY_DAY, settings, onSettings);
+  const cutoff = useSavedPart(CUTOFF, settings, onSettings);
   const source = useSavedPart(SOURCE, settings, onSettings);
   const sharing = useSavedPart(SHARING, settings, onSettings);
-  const guard = useLeaveGuard(payDay.dirty || source.dirty || sharing.dirty, PAYROLL_PATHS.payGroups);
+  const guard = useLeaveGuard(payDay.dirty || cutoff.dirty || source.dirty || sharing.dirty, PAYROLL_PATHS.payGroups);
   return (
     <>
       <Cards
         {...props}
-        payDay={<PayDayRow settings={settings} editing={payDay} />}
+        payDay={
+          <>
+            {cutoffShown(settings) ? <CutoffRow settings={settings} editing={cutoff} onSettings={onSettings} /> : null}
+            <PayDayRow settings={settings} editing={payDay} />
+          </>
+        }
         below={
           <>
             <AttendanceCard settings={settings} editing={source} />
@@ -107,6 +115,10 @@ function Cards({ group, runs, entity, onOpen, onChanged, payDay, below }: DataPr
         {payDay}
       </SettingsCard>
 
+      <CurrencyCard />
+      {below}
+      <GroupCalcSettings groupId={group.id} latest={latest} />
+
       <SettingsCard
         id="pay-group-state"
         title={t('paySettings.data.state')}
@@ -133,10 +145,6 @@ function Cards({ group, runs, entity, onOpen, onChanged, payDay, below }: DataPr
         </div>
       </SettingsCard>
 
-      <CurrencyCard />
-      {below}
-      <GroupCalcSettings groupId={group.id} latest={latest} />
-
       {task === 'rename' ? (
         <RenameGroupDialog group={group} onClose={() => setTask(null)} onSaved={(after) => saved(after, t('groups.done.renamed', { name: groupName(after) }))} />
       ) : task === 'switch' ? (
@@ -151,8 +159,7 @@ function CurrencyCard() {
   const { t } = usePayrollTranslation();
   if (!usePaidInSar()) return null;
   return (
-    <SettingsCard id="pay-group-currency" title={t('paySettings.currency.title')}>
-      <FactStrips facts={[{ label: t('paySettings.currency.name'), value: t('paySettings.currency.SAR') }]} />
+    <SettingsCard id="pay-group-currency" title={t('paySettings.currency.title')} action={<Riyal />}>
       <p className="text-sm text-muted-foreground">{t('paySettings.currency.about')}</p>
     </SettingsCard>
   );

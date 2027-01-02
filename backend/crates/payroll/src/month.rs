@@ -19,6 +19,7 @@ use std::collections::{BTreeSet, HashMap};
 
 use access::Caller;
 use alerts::recipients::Holders;
+use attendance::sheet::SheetOf;
 use chrono::{DateTime, NaiveDate, Utc};
 use db::TenantTx;
 use kernel::{AppError, CivilDate, EmployeeRef, Timestamp};
@@ -31,6 +32,7 @@ use crate::attendance_month::{
     ATTENDANCE_LEFT_OUT, ATTENDANCE_NOT_CONFIRMED, ATTENDANCE_SOURCE_CHANGED, source_of_month,
 };
 use crate::deduction_limit::NEEDS_CONSENT;
+use crate::group_rights::{GroupRight, GroupRole, managers_with};
 use crate::open_differences::{self, OpenAttendanceDifference, OpenDifferenceSum};
 use crate::pay_groups::PayGroupUnrunMonth;
 use crate::payslips::{Payslip, payslips_of};
@@ -619,7 +621,6 @@ pub async fn state(
 ) -> Result<PayrollMonthState, AppError> {
     let (mut tx, (from, to)) = open(module, caller, legal_entity_id, month).await?;
     let run = run_of_month(&mut tx, legal_entity_id, from).await?;
-    let confirmed = attendance::sheet::confirmed_at(&mut tx, legal_entity_id, from).await?;
     let employees: Vec<Uuid> =
         people::payroll::employees_for_period(&mut tx, legal_entity_id, from, to, None)
             .await?
@@ -628,6 +629,8 @@ pub async fn state(
             .collect();
     let requests = waiting_requests(module, &mut tx, &employees, from, to).await?;
     let group = crate::pay_groups::default_group(&mut tx, legal_entity_id).await?;
+    let sheet = crate::sheet_places::sheet_of(&mut tx, (legal_entity_id, group), from).await?;
+    let confirmed = attendance::sheet::confirmed_at(&mut tx, sheet, from).await?;
     let sheet_required =
         source_of_month(&mut tx, group, from).await? == SheetAttendanceSource::ConfirmedSheet;
     let mut steps = steps_of(
@@ -637,78 +640,19 @@ pub async fn state(
         count(requests.len()),
     );
 
-    let mut approvals: Vec<Uuid> = requests
-        .iter()
-        .filter_map(|request| request.reason.approval_request_id)
-        .collect();
-    let run_request = run
-        .as_ref()
-        .filter(|run| run.status == RunStatus::Reviewed)
-        .and_then(|run| run.approval_request_id);
-    approvals.extend(run_request);
-    let deciders = approvals::requests::waiting_for(&mut tx, &approvals).await?;
-    let managers = Holders::of(&mut tx, RUN_MANAGE).await?.company_wide();
-    let mut members: Vec<BTreeSet<Uuid>> = Vec::with_capacity(steps.len());
-    for step in &steps {
-        let open = matches!(
-            step.state,
-            PayrollMonthStepState::Now | PayrollMonthStepState::Later
-        );
-        members.push(match step.step {
-            _ if !open => BTreeSet::new(),
-            PayrollMonthStepCode::Attendance => {
-                let members = attendance::sheet::may_confirm(&mut tx, legal_entity_id).await?;
-                members.into_iter().collect()
-            }
-            PayrollMonthStepCode::Requests => requests
-                .iter()
-                .filter_map(|request| deciders.get(&request.reason.approval_request_id?))
-                .flatten()
-                .copied()
-                .collect(),
-            PayrollMonthStepCode::Calculate | PayrollMonthStepCode::Send => {
-                managers.iter().copied().collect()
-            }
-            PayrollMonthStepCode::Approve => run_request
-                .and_then(|id| deciders.get(&id))
-                .into_iter()
-                .flatten()
-                .copied()
-                .collect(),
-            PayrollMonthStepCode::Lock => {
-                let holders = Holders::of(&mut tx, RUN_LOCK).await?;
-                holders.company_wide().into_iter().collect()
-            }
-        });
-    }
-    let everyone: Vec<Uuid> = members
-        .iter()
-        .flatten()
-        .copied()
-        .collect::<BTreeSet<_>>()
-        .into_iter()
-        .collect();
-    let names = module
-        .attendance
-        .approvals
-        .org
-        .names(&mut tx, &everyone)
-        .await?;
+    let mut who = WhoCan::of(module, &mut tx, &[sheet]).await?;
+    who.set_requests(&requests, |_| Some(group));
+    let turns = [Turn {
+        steps: &mut steps,
+        sheet,
+        pay_group_id: group,
+        run: run.as_ref(),
+    }];
+    say_who(module, &mut tx, caller, &who, turns).await?;
     let unrun_pay_group_months =
         crate::pay_groups::unrun_months(&mut tx, legal_entity_id, from).await?;
     tx.commit().await?;
 
-    for (step, members) in steps.iter_mut().zip(members) {
-        step.waits_for_count = count(members.len());
-        step.waits_for_you = members.contains(&caller.principal.membership_id);
-        step.waits_for = members
-            .iter()
-            .filter_map(|id| names.get(id).cloned())
-            .collect();
-        step.waits_for
-            .sort_by(|a, b| a.employee_code.cmp(&b.employee_code));
-        step.waits_for.truncate(MAX_NAMED);
-    }
     Ok(PayrollMonthState {
         legal_entity_id,
         month: month.to_owned(),
@@ -721,6 +665,158 @@ pub async fn state(
         steps,
         unrun_pay_group_months,
     })
+}
+
+/// The steps of one pay group's month, for [`say_who`] to name whom each waits for.
+pub(crate) struct Turn<'a> {
+    pub(crate) steps: &'a mut [PayrollMonthStep],
+    /// The attendance sheet its people stand on.
+    pub(crate) sheet: SheetOf,
+    pub(crate) pay_group_id: Uuid,
+    pub(crate) run: Option<&'a PayrollRun>,
+}
+
+/// Who can do the steps, read once however many pay groups there are.
+pub(crate) struct WhoCan {
+    /// Who can confirm each attendance sheet.
+    confirm: HashMap<SheetOf, Vec<Uuid>>,
+    /// Who calculates and sends, and who locks, the runs of the whole company.
+    prepare: Vec<Uuid>,
+    lock: Vec<Uuid>,
+    /// The payroll managers of each group.
+    managers: Vec<(Uuid, Uuid, GroupRole)>,
+    /// (pay group, approval request) of what waits.
+    requests: Vec<(Uuid, Uuid)>,
+}
+
+impl WhoCan {
+    pub(crate) async fn of(
+        module: &Payroll,
+        tx: &mut TenantTx,
+        sheets: &[SheetOf],
+    ) -> Result<Self, AppError> {
+        let time = &module.attendance;
+        Ok(WhoCan {
+            confirm: attendance::sheet::may_confirm_each(time, tx, sheets).await?,
+            prepare: Holders::of(tx, RUN_MANAGE).await?.company_wide(),
+            lock: Holders::of(tx, RUN_LOCK).await?.company_wide(),
+            managers: managers_with(tx, &[GroupRight::Prepare, GroupRight::Lock]).await?,
+            requests: Vec::new(),
+        })
+    }
+
+    /// The requests that wait, each in the group `group_of` its person.
+    pub(crate) fn set_requests(
+        &mut self,
+        requests: &[WaitingRequest],
+        group_of: impl Fn(Uuid) -> Option<Uuid>,
+    ) {
+        self.requests = requests
+            .iter()
+            .filter_map(|request| {
+                let id = request.reason.approval_request_id?;
+                Some((group_of(request.employee_id)?, id))
+            })
+            .collect();
+    }
+
+    /// Whom one open step waits for; `deciders` by approval request.
+    fn members(
+        &self,
+        step: PayrollMonthStepCode,
+        turn: &Turn<'_>,
+        deciders: &HashMap<Uuid, Vec<Uuid>>,
+    ) -> BTreeSet<Uuid> {
+        let with_managers = |company: &[Uuid], right: GroupRight| {
+            let of_group = self
+                .managers
+                .iter()
+                .filter(|(group, _, role)| *group == turn.pay_group_id && role.gives(right))
+                .map(|(_, member, _)| *member);
+            company.iter().copied().chain(of_group).collect()
+        };
+        match step {
+            PayrollMonthStepCode::Attendance => self
+                .confirm
+                .get(&turn.sheet)
+                .into_iter()
+                .flatten()
+                .copied()
+                .collect(),
+            PayrollMonthStepCode::Requests => self
+                .requests
+                .iter()
+                .filter(|(group, _)| *group == turn.pay_group_id)
+                .filter_map(|(_, request)| deciders.get(request))
+                .flatten()
+                .copied()
+                .collect(),
+            PayrollMonthStepCode::Calculate | PayrollMonthStepCode::Send => {
+                with_managers(&self.prepare, GroupRight::Prepare)
+            }
+            PayrollMonthStepCode::Approve => sent_request(turn.run)
+                .and_then(|id| deciders.get(&id))
+                .into_iter()
+                .flatten()
+                .copied()
+                .collect(),
+            PayrollMonthStepCode::Lock => with_managers(&self.lock, GroupRight::Lock),
+        }
+    }
+}
+
+/// The approval request a sent run waits for.
+fn sent_request(run: Option<&PayrollRun>) -> Option<Uuid> {
+    run.filter(|run| run.status == RunStatus::Reviewed)
+        .and_then(|run| run.approval_request_id)
+}
+
+/// Fills `waits_for` of every open step of `turns`. The number of statements does not grow with them.
+pub(crate) async fn say_who<'a>(
+    module: &Payroll,
+    tx: &mut TenantTx,
+    caller: &Caller<'_>,
+    who: &WhoCan,
+    turns: impl IntoIterator<Item = Turn<'a>>,
+) -> Result<(), AppError> {
+    let turns: Vec<Turn<'a>> = turns.into_iter().collect();
+    let asked: Vec<Uuid> = who
+        .requests
+        .iter()
+        .map(|(_, request)| *request)
+        .chain(turns.iter().filter_map(|turn| sent_request(turn.run)))
+        .collect();
+    let deciders = approvals::requests::waiting_for(tx, &asked).await?;
+    let members: Vec<Vec<BTreeSet<Uuid>>> = turns
+        .iter()
+        .map(|turn| {
+            let of_step = |step: &PayrollMonthStep| match step.state {
+                PayrollMonthStepState::Now | PayrollMonthStepState::Later => {
+                    who.members(step.step, turn, &deciders)
+                }
+                PayrollMonthStepState::Done | PayrollMonthStepState::Passed => BTreeSet::new(),
+            };
+            turn.steps.iter().map(of_step).collect()
+        })
+        .collect();
+    let everyone: BTreeSet<Uuid> = members.iter().flatten().flatten().copied().collect();
+    let everyone: Vec<Uuid> = everyone.into_iter().collect();
+    let org = &module.attendance.approvals.org;
+    let names = org.names(tx, &everyone).await?;
+    for (turn, members) in turns.into_iter().zip(members) {
+        for (step, members) in turn.steps.iter_mut().zip(members) {
+            step.waits_for_count = count(members.len());
+            step.waits_for_you = members.contains(&caller.principal.membership_id);
+            step.waits_for = members
+                .iter()
+                .filter_map(|id| names.get(id).cloned())
+                .collect();
+            step.waits_for
+                .sort_by(|a, b| a.employee_code.cmp(&b.employee_code));
+            step.waits_for.truncate(MAX_NAMED);
+        }
+    }
+    Ok(())
 }
 
 /// The six steps, without the people.
@@ -860,6 +956,7 @@ mod tests {
             payslips_shared_from: None,
             last_entry_file: None,
             attendance_source: None,
+            unconfirmed_accepted: None,
         }
     }
 

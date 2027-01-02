@@ -5,10 +5,14 @@ import { buttonVariants } from '@/components/ui/button';
 import { InlineMessage } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import { useApiLoad } from '@/lib/apiResult';
+import { usePermissions } from '@/lib/permissions';
 import { cn } from '@/lib/utils';
+import { TRIPS_PATHS } from '@/modules/trips/paths';
+import { mayOpenTrips } from '@/modules/trips/ways';
 import { payrollApi } from '../../payrollApi';
 import { usePayrollTranslation } from '../../usePayrollTranslation';
 import { SettingsCard } from '../SettingsHead';
+import { useSettingsGroup } from '../settingsGroup';
 import { TicketPolicyPage } from './TicketPolicyPage';
 import { TripPoliciesPage } from './TripPoliciesPage';
 
@@ -17,12 +21,22 @@ const TAB = '/admin/settings/pay-components?tab=expenses';
 /** The last tab of the pay components: benefits that are not part of a wage. `&policy=` opens one of its policies. */
 export function ExpensesTab() {
   const { t } = usePayrollTranslation();
+  const { keep } = useSettingsGroup();
+  const { can } = usePermissions();
+  const mayTrips = mayOpenTrips(can);
   const open = new URLSearchParams(useLocationSearch()).get('policy');
   if (open === 'ticket') return <TicketPolicyView />;
   if (open === 'trip')
     return (
       <div className="flex flex-col gap-6">
-        <BackLink />
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <BackLink />
+          {mayTrips ? (
+            <Link href={TRIPS_PATHS.manage} className={cn(buttonVariants({ variant: 'outline' }), 'max-md:h-11')}>
+              {t('paySettings.expenses.trip.trips')}
+            </Link>
+          ) : null}
+        </div>
         <TripPoliciesPage />
       </div>
     );
@@ -36,7 +50,7 @@ export function ExpensesTab() {
           about={t(`paySettings.expenses.${policy}.about`)}
           icon={policy === 'ticket' ? <PlaneIcon /> : <BriefcaseIcon />}
           action={
-            <Link href={`${TAB}&policy=${policy}`} className={cn(buttonVariants({ variant: 'outline' }), 'max-md:h-11')}>
+            <Link href={keep(`${TAB}&policy=${policy}`)} className={cn(buttonVariants({ variant: 'outline' }), 'max-md:h-11')}>
               {t('paySettings.expenses.show')}
               <span className="sr-only">: {t(`paySettings.expenses.${policy}.title`)}</span>
             </Link>
@@ -49,8 +63,9 @@ export function ExpensesTab() {
 
 function BackLink() {
   const { t } = usePayrollTranslation();
+  const { keep } = useSettingsGroup();
   return (
-    <Link href={TAB} className="inline-flex items-center self-start text-sm underline underline-offset-4 hover:no-underline max-md:min-h-11">
+    <Link href={keep(TAB)} className="inline-flex items-center self-start text-sm underline underline-offset-4 hover:no-underline max-md:min-h-11">
       {t('paySettings.expenses.back')}
     </Link>
   );

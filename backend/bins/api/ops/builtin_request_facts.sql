@@ -57,9 +57,54 @@ WITH record AS (
                'leave_edited', CASE WHEN calculation ? 'leave_calculated' THEN leave_encashment END,
                'leave_below_calculated',
                    NULLIF(greatest((calculation ->> 'leave_calculated')::bigint - leave_encashment, 0), 0),
+               -- T-0290 S-B: what a formula of the pay group gave where the rules pay more, and how many could not be worked out. The one of
+               -- Art. 77 pays nothing while the amount of the contract is typed.
+               'award_by_formula', (SELECT f -> 'amount' FROM jsonb_array_elements(coalesce(calculation -> 'formulas', '[]')) AS f
+                   WHERE (f ->> 'raised')::boolean AND f ->> 'formula' IN ('AWARD', 'RESIGNATION_AWARD') LIMIT 1),
+               'award_raised_to_rules', (SELECT f -> 'by_rules' FROM jsonb_array_elements(coalesce(calculation -> 'formulas', '[]')) AS f
+                   WHERE (f ->> 'raised')::boolean AND f ->> 'formula' IN ('AWARD', 'RESIGNATION_AWARD') LIMIT 1),
+               'leave_by_formula', (SELECT f -> 'amount' FROM jsonb_array_elements(coalesce(calculation -> 'formulas', '[]')) AS f
+                   WHERE (f ->> 'raised')::boolean AND f ->> 'formula' IN ('LEAVE_BALANCE') LIMIT 1),
+               'leave_raised_to_rules', (SELECT f -> 'by_rules' FROM jsonb_array_elements(coalesce(calculation -> 'formulas', '[]')) AS f
+                   WHERE (f ->> 'raised')::boolean AND f ->> 'formula' IN ('LEAVE_BALANCE') LIMIT 1),
+               'compensation_by_formula', (SELECT f -> 'amount' FROM jsonb_array_elements(coalesce(calculation -> 'formulas', '[]')) AS f
+                   WHERE (f ->> 'raised')::boolean AND f ->> 'formula' IN ('ART_77') AND contract_compensation IS NULL LIMIT 1),
+               'compensation_raised_to_rules', (SELECT f -> 'by_rules' FROM jsonb_array_elements(coalesce(calculation -> 'formulas', '[]')) AS f
+                   WHERE (f ->> 'raised')::boolean AND f ->> 'formula' IN ('ART_77') AND contract_compensation IS NULL LIMIT 1),
+               'formulas_not_worked_out', NULLIF((SELECT count(*) FROM jsonb_array_elements(coalesce(calculation -> 'formulas', '[]')) AS f
+                   WHERE f ->> 'problem' IS NOT NULL AND NOT (f ->> 'formula' = 'ART_77' AND contract_compensation IS NOT NULL)), 0),
                'settlement_additions', NULLIF(additions_total, 0),
-               'settlement_deductions', NULLIF(deductions_total, 0)))
-    FROM eos_settlements
+               'settlement_deductions', NULLIF(deductions_total, 0),
+               -- T-0290: the changed attendance days of closed months, and those HR left out.
+               'attendance_to_pay', NULLIF(attendance_to_pay, 0),
+               'attendance_to_take', NULLIF(attendance_to_take, 0),
+               'attendance_days_left_out', NULLIF(a.days, 0),
+               'attendance_left_out_to_pay', NULLIF(a.to_pay, 0),
+               'attendance_left_out_to_take', NULLIF(a.to_take, 0),
+               -- T-0280 S7: the months before, as they were answered when it was sent.
+               'earlier_months_paid_less', NULLIF(m.paid_less, 0),
+               'earlier_months_in_settlement', NULLIF(m.in_settlement, 0),
+               'earlier_months_paid_outside', NULLIF(m.paid_outside, 0)))
+    FROM eos_settlements AS s
+    CROSS JOIN LATERAL (
+        SELECT coalesce(sum(greatest(e.known - e.paid, 0)), 0)::bigint AS paid_less,
+               coalesce(sum(e.months) FILTER (WHERE e.paid IS NOT NULL), 0)::bigint AS in_settlement,
+               coalesce(sum(e.months) FILTER (WHERE e.paid IS NULL), 0)::bigint AS paid_outside
+        FROM (SELECT x.amount AS paid, count(*) AS months,
+                     sum((SELECT p.amount FROM payroll_late_joiners AS p
+                          WHERE p.tenant_id = j.tenant_id AND p.employee_id = j.employee_id AND p.month_start = j.month_start
+                            AND p.decision = 'PAY' ORDER BY p.decided_at DESC, p.id DESC LIMIT 1)) AS known
+              FROM payroll_late_joiners AS j
+              JOIN eos_settlements AS o ON o.tenant_id = j.tenant_id AND o.id = j.settlement_id
+              LEFT JOIN eos_settlement_entries AS x ON x.tenant_id = j.tenant_id AND x.id = j.settlement_entry_id
+              WHERE j.tenant_id = s.tenant_id AND j.employee_id = s.employee_id AND (o.id = s.id OR o.status = 'CANCELLED')
+                AND j.decided_at <= s.submitted_at AND (j.taken_back_at IS NULL OR j.taken_back_at > s.submitted_at)
+              GROUP BY j.settlement_entry_id, x.amount) AS e) AS m
+    CROSS JOIN LATERAL (
+        SELECT count(*)::bigint AS days,
+               coalesce(sum(greatest((l ->> 'amount')::bigint, 0)), 0)::bigint AS to_pay,
+               coalesce(sum(greatest(-(l ->> 'amount')::bigint, 0)), 0)::bigint AS to_take
+        FROM jsonb_array_elements(coalesce(s.calculation -> 'attendance', '[]')) AS l WHERE l ->> 'state' = 'LEFT_OUT') AS a
     UNION ALL
     SELECT 'payroll_run', id, approval_request_id,
            jsonb_build_object('month', to_char(period_start, 'YYYY-MM'), 'employee_count', employee_count,
@@ -86,6 +131,14 @@ WITH record AS (
            jsonb_strip_nulls(jsonb_build_object('work_date', work_date, 'minutes', minutes,
                                                 'worked_minutes', worked_minutes))
     FROM time_overtime_requests
+    UNION ALL
+    SELECT 'business_trip', t.id, t.approval_request_id,
+           jsonb_strip_nulls(jsonb_build_object(
+               'city', c.name, 'first_day', t.first_day, 'last_day', t.last_day, 'days', t.last_day - t.first_day + 1,
+               'allowances', nullif(concat_ws(',', CASE WHEN t.accommodation THEN 'ACCOMMODATION' END,
+                                              CASE WHEN t.transport THEN 'TRANSPORT' END, CASE WHEN t.food THEN 'FOOD' END), '')))
+    FROM payroll_trips t
+    JOIN payroll_trip_cities c ON c.tenant_id = t.tenant_id AND c.id = t.city_id
     UNION ALL
     SELECT 'letter', id, approval_request_id, jsonb_build_object('letter_type', letter_type, 'language', language)
     FROM hr_letters
@@ -123,12 +176,18 @@ WITH record AS (
 not_compared (type_code, fact_key) AS (
     VALUES ('loan', 'installment_share_bp'), ('loan', 'installment_share_band'), ('loan', 'warnings'),
            ('payroll_run', 'legal_entity_name_ar'), ('payroll_run', 'legal_entity_name_en'),
+           ('payroll_run', 'left_out_people'), ('payroll_run', 'paid_net_total'),
            ('payroll_run', 'above_half_count'), ('payroll_run', 'above_half_total'),
            ('payroll_run', 'earlier_salary_people'), ('payroll_run', 'earlier_salary_total'),
            ('payroll_run', 'outside_run_people'), ('payroll_run', 'outside_run_total'),
+           ('payroll_run', 'attendance_left_out_people'), ('payroll_run', 'attendance_left_out_days'),
+           ('payroll_run', 'attendance_unconfirmed_people'), ('payroll_run', 'attendance_unconfirmed_sheets'),
+           ('payroll_run', 'attendance_unconfirmed_overtime_minutes'), ('payroll_run', 'raises_without_past_count'),
            ('payroll_run', 'outside_run_excess_people'), ('payroll_run', 'outside_run_excess'),
            ('attendance_review', 'legal_entity_name_ar'), ('attendance_review', 'legal_entity_name_en'),
-           ('attendance_review', 'employee_count')
+           ('attendance_review', 'employee_count'), ('attendance_review', 'pay_group_name_ar'),
+           ('attendance_review', 'pay_group_name_en'), ('attendance_review', 'left_out'),
+           ('attendance_review', 'days_with_punches')
 ),
 builtin_request AS (
     SELECT r.id, r.entity_ref, r.facts, r.status, r.submitted_at, t.code AS type_code

@@ -21,6 +21,7 @@
 use std::collections::{HashMap, HashSet};
 
 use access::Caller;
+use attendance::sheet::SheetOf;
 use audit::{Action, Actor, AuditEvent, RequestMeta};
 use chrono::{Datelike, Months, NaiveDate};
 use db::TenantTx;
@@ -34,7 +35,7 @@ use uuid::Uuid;
 use crate::group_rights::{self, GroupRight};
 use crate::pay_group_settings::pay_date;
 use crate::runs::{PayrollRun, RunStatus};
-use crate::{Payroll, RUN_MANAGE, conflict, field_error, invalid, query_failed};
+use crate::{Payroll, RUN_MANAGE, conflict, field_error, invalid, query_failed, windows};
 
 pub const PAY_GROUP_CREATED: Action = Action::new("payroll.pay_group.create");
 pub const PAY_GROUP_UPDATED: Action = Action::new("payroll.pay_group.update");
@@ -464,12 +465,14 @@ pub async fn update(
     // never passes a placement or a run being made.
     let found = find(&mut tx, id).await?.ok_or_else(AppError::not_found)?;
     crate::month_order::hold_month_order(&mut tx, found.legal_entity_id).await?;
-    sqlx::query("SELECT id FROM payroll_pay_groups WHERE tenant_id = $1 AND id = $2 FOR UPDATE")
-        .bind(tx.tenant().tenant_id.as_uuid())
-        .bind(id)
-        .execute(&mut *tx)
-        .await
-        .map_err(query_failed("lock pay group"))?;
+    sqlx::query(
+        "SELECT id FROM payroll_pay_groups WHERE tenant_id = $1 AND id = $2 FOR NO KEY UPDATE",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(id)
+    .execute(&mut *tx)
+    .await
+    .map_err(query_failed("lock pay group"))?;
     let before = find(&mut tx, id).await?.ok_or_else(AppError::not_found)?;
     if let Some(name_ar) = &name_ar
         && name_taken(&mut tx, before.legal_entity_id, name_ar, Some(id)).await?
@@ -668,12 +671,49 @@ pub(crate) async fn unrun_months(
     Ok(unrun)
 }
 
+/// Every month up to the one starting `month_start` for which somebody is placed in the group and which has no live run of it (a
+/// skipped one counts as run), oldest first, by group: the rule of [`oldest_unrun_month`], in one statement for all of `groups`
+/// (T-0280, q1084-8).
+pub(crate) async fn all_unrun_months(
+    tx: &mut TenantTx,
+    groups: &[Uuid],
+    month_start: NaiveDate,
+) -> Result<HashMap<Uuid, Vec<String>>, AppError> {
+    let after = month_start
+        .checked_add_months(Months::new(1))
+        .ok_or_else(AppError::internal)?;
+    let rows: Vec<(Uuid, NaiveDate)> = sqlx::query_as(
+        "SELECT DISTINCT m.pay_group_id, g.month::date AS month FROM payroll_pay_group_members m \
+         CROSS JOIN LATERAL generate_series(m.from_month, \
+             LEAST(COALESCE((SELECT min(n.from_month) FROM payroll_pay_group_members n \
+                             WHERE n.tenant_id = m.tenant_id AND n.employee_id = m.employee_id \
+                               AND n.from_month > m.from_month), $3), $3) - interval '1 month', \
+             interval '1 month') AS g(month) \
+         WHERE m.tenant_id = $1 AND m.pay_group_id = ANY($2) AND m.from_month < $3 \
+           AND NOT EXISTS (SELECT 1 FROM payroll_runs r WHERE r.tenant_id = m.tenant_id \
+                           AND r.pay_group_id = m.pay_group_id AND r.period_start = g.month::date AND NOT r.is_trial) \
+         ORDER BY m.pay_group_id, month",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(groups)
+    .bind(after)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("find every unrun month of pay groups"))?;
+    let mut months: HashMap<Uuid, Vec<String>> = HashMap::new();
+    for (group, month) in rows {
+        months.entry(group).or_default().push(month_of(month));
+    }
+    Ok(months)
+}
+
 /// Places an employee in the group from a month on. Needs `payroll.run.manage`. 404 unknown group; 400 `from_month`
 /// INVALID_FORMAT, `employee_id` NOT_IN_LEGAL_ENTITY (not an employee of the group's legal entity employed in that
 /// month or later); 409 `pay_group_id` [`GROUP_OFF`], ALREADY_IN_GROUP; 409 `expected_pay_group_id`
 /// [`MOVED_MEANWHILE`]; 409 `from_month` [`MONTH_OPENED`] when a run
 /// of his old or new group covers that month, or a later one before his next move, and when the new group has a live
-/// run of a later month whatever his next move is ([`refuse_before_latest_run`]); detail `opened_month:<YYYY-MM>`.
+/// run of a later month whatever his next move is ([`refuse_before_latest_run`]); detail `opened_month:<YYYY-MM>`; 409 `from_month`
+/// [`windows::SHEET_CONFIRMED`] ([`refuse_confirmed_sheets`]).
 /// A row of the same month is replaced. Audited.
 pub async fn place(
     module: &Payroll,
@@ -770,6 +810,7 @@ pub async fn place(
         return Err(error);
     }
     refuse_before_latest_run(&mut tx, &group, from).await?;
+    refuse_confirmed_sheets(&mut tx, group.legal_entity_id, [old, group_id], from).await?;
     sqlx::query(
         "INSERT INTO payroll_pay_group_members (tenant_id, employee_id, legal_entity_id, pay_group_id, from_month) \
          VALUES ($1, $2, $3, $4, $5) ON CONFLICT (tenant_id, employee_id, from_month) \
@@ -846,6 +887,38 @@ async fn refuse_before_latest_run(
     Err(error)
 }
 
+/// 409 `from_month` [`windows::SHEET_CONFIRMED`] when one of `groups`, the old and the new one, has attendance sheets of its own and a
+/// sheet of it or of the legal entity is confirmed for `from` or later (q1096-1): a run reads the sheet of its own group only, so the
+/// days confirmed on the other one would reach no pay. No confirmation passes until the transaction ends.
+async fn refuse_confirmed_sheets(
+    tx: &mut TenantTx,
+    entity: Uuid,
+    groups: [Uuid; 2],
+    from: NaiveDate,
+) -> Result<(), AppError> {
+    let mut own = false;
+    for group in groups {
+        own |= windows::has_own_sheets(tx, group, from).await?;
+    }
+    if !own {
+        return Ok(());
+    }
+    for group in groups {
+        let of = SheetOf {
+            entity,
+            group: Some(group),
+        };
+        if attendance::sheet::confirmed_from(tx, of, from).await? {
+            return Err(conflict(
+                "An attendance sheet of that month or a later one is confirmed. Open it again first, or move him from a later month.",
+                "from_month",
+                windows::SHEET_CONFIRMED,
+            ));
+        }
+    }
+    Ok(())
+}
+
 fn group_off() -> AppError {
     conflict("This pay group is turned off.", "pay_group_id", GROUP_OFF)
 }
@@ -898,6 +971,24 @@ pub(crate) async fn employee_group_at(
     group_at(tx, employee_id, legal_entity_id, month, default).await
 }
 
+/// The group of each of `people` (employee, his legal entity on `day`) on `day`: the one that pays him in the month of that day. Who moved
+/// later in that month and is placed in a group of his next legal entity from that month on stays in the one he was in ([`Placed::OnDay`]).
+/// No permission check: for a module above that made its own. Missing default groups are made.
+pub async fn of_people_on(
+    tx: &mut TenantTx,
+    day: NaiveDate,
+    people: &[(Uuid, Uuid)],
+) -> Result<HashMap<Uuid, Uuid>, AppError> {
+    let defaults: HashMap<Uuid, Uuid> = all(tx, None)
+        .await?
+        .into_iter()
+        .filter(|group| group.is_default)
+        .map(|group| (group.legal_entity_id, group.id))
+        .collect();
+    let month = day.with_day(1).unwrap_or(day);
+    placed(tx, month, people, &defaults, Placed::OnDay).await
+}
+
 /// The group that pays each of `employees` in the month starting `month` for `legal_entity_id` (its default group made
 /// when missing): THE rule for "the employee's group in a run's month", for every reader that judges a month per pay
 /// group. In SQL the same rule is [`run_pays`].
@@ -938,15 +1029,44 @@ pub(crate) async fn groups_of_people(
     people: &[(Uuid, Uuid)],
     defaults: &HashMap<Uuid, Uuid>,
 ) -> Result<HashMap<Uuid, Uuid>, AppError> {
-    let employees: Vec<Uuid> = people.iter().map(|(employee, _)| *employee).collect();
+    placed(tx, month, people, defaults, Placed::InMonth).await
+}
+
+/// Which placements count for a month.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Placed {
+    /// The newest up to the month, as a run reads them (`run_pays` in SQL).
+    InMonth,
+    /// For one day, with the legal entity of that day: one of the month itself in another legal entity belongs to a move on another day
+    /// of it, so it says nothing of this day and the one before it counts. There is one placement a month: where he was placed twice from
+    /// the same month on, only the last is known.
+    ///
+    /// Who goes from A to B and back to A, with a placement in B from that same month on: on a day in A this is the group of A he had
+    /// before, while a run ([`Placed::InMonth`]) pays him in the default group of A.
+    OnDay,
+}
+
+pub(crate) async fn placed(
+    tx: &mut TenantTx,
+    month: NaiveDate,
+    people: &[(Uuid, Uuid)],
+    defaults: &HashMap<Uuid, Uuid>,
+    which: Placed,
+) -> Result<HashMap<Uuid, Uuid>, AppError> {
+    let (employees, entities): (Vec<Uuid>, Vec<Uuid>) = people.iter().copied().unzip();
     let rows: Vec<(Uuid, Uuid, Uuid)> = sqlx::query_as(
-        "SELECT DISTINCT ON (employee_id) employee_id, legal_entity_id, pay_group_id FROM payroll_pay_group_members \
-         WHERE tenant_id = $1 AND employee_id = ANY($2) AND from_month <= $3 \
-         ORDER BY employee_id, from_month DESC",
+        "SELECT DISTINCT ON (m.employee_id) m.employee_id, m.legal_entity_id, m.pay_group_id \
+         FROM payroll_pay_group_members m \
+         JOIN unnest($2::uuid[], $4::uuid[]) AS who (employee_id, legal_entity_id) ON who.employee_id = m.employee_id \
+         WHERE m.tenant_id = $1 AND m.from_month <= $3 \
+           AND ($5::boolean OR m.from_month < $3 OR m.legal_entity_id = who.legal_entity_id) \
+         ORDER BY m.employee_id, m.from_month DESC",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(employees)
     .bind(month)
+    .bind(entities)
+    .bind(which == Placed::InMonth)
     .fetch_all(&mut **tx)
     .await
     .map_err(query_failed("find the pay groups of employees"))?;

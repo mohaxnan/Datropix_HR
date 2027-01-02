@@ -26,6 +26,7 @@ use sqlx::Row;
 use sqlx::postgres::PgRow;
 use uuid::Uuid;
 
+use crate::earlier_months;
 use crate::exit_close::ExitCloseReason;
 use crate::exit_rules::{
     self, ExitArt87Case, ExitInitiatedBy, ExitLegalReason, ExitNoticeSide, ExitPerson, ExitTerms,
@@ -322,8 +323,29 @@ pub struct ExitCase {
     /// Absent when its exit opened no tasks, and in the answer of a change.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tasks: Option<ExitTaskProgress>,
+    /// Only in the list. The last day to pay (`due_by`) has passed, the case is open, and its dues are not settled: no confirmed
+    /// settlement that is paid, has nothing to pay, or by which the employee owes.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub overdue: Option<bool>,
+    /// Only in the list, and absent when he has none: his business unit now, or when he left.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub business_unit: Option<ExitCasePlace>,
+    /// Only in the list: the pay group that pays him in the month of his last working day.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pay_group: Option<ExitCasePlace>,
     /// The history, oldest first; empty in lists.
     pub events: Vec<ExitCaseEvent>,
+}
+
+/// A business unit or a pay group by name.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct ExitCasePlace {
+    pub id: Uuid,
+    pub name_ar: String,
+    /// null = no English name: show the Arabic one.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub name_en: Option<String>,
 }
 
 /// The tasks that were opened for an exit, as its plan stood then.
@@ -689,10 +711,12 @@ pub(crate) async fn view(
         warnings.push(crate::decision::LOAN_PAYOUT_IN_PAYROLL.to_owned());
     }
     let settlement = settlements::of_exit_case(tx, stored.id).await?;
+    if settlement.is_some_and(|s| s.nothing_to_pay()) {
+        // As `overdue` of the list: no payment of the company is late.
+        warnings.retain(|warning| warning != "PAYMENT_OVERDUE");
+    }
     let employee_owes = settlement.and_then(|s| s.owed_by_employee());
     if employee_owes.is_some() && stored.status.is_open() {
-        // The company owes him nothing, so no payment of it is late.
-        warnings.retain(|warning| warning != "PAYMENT_OVERDUE");
         warnings.push("EMPLOYEE_OWES".to_owned());
     }
     let (resignation_request_id, resignation_accepted_on) =
@@ -764,6 +788,9 @@ pub(crate) async fn view(
         created_at: Timestamp::from_datetime(stored.created_at),
         updated_at: Timestamp::from_datetime(changed.unwrap_or(stored.created_at)),
         tasks: None,
+        overdue: None,
+        business_unit: None,
+        pay_group: None,
         events,
     })
 }
@@ -1662,6 +1689,7 @@ pub async fn cancel(
         match settlement.status {
             SettlementStatus::Draft => {
                 settlements::cancel_draft_in(&mut tx, settlement_id).await?;
+                earlier_months::released(&mut tx, caller, meta, (settlement_id, None)).await?;
                 audit::record(
                     &mut tx,
                     &Actor::from_principal(&caller.principal),

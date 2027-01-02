@@ -172,7 +172,7 @@ pub(crate) async fn knows_leavers(
     Ok(holds(tx, caller, RUN_MANAGE).await? || holds(tx, caller, people::EMPLOYEE_READ).await?)
 }
 
-fn after(month: NaiveDate) -> NaiveDate {
+pub(crate) fn after(month: NaiveDate) -> NaiveDate {
     month.checked_add_months(Months::new(1)).unwrap_or(month)
 }
 
@@ -404,17 +404,16 @@ pub async fn list(
 
 /// The page of `items` after the one the cursor names. 400 `cursor` INVALID_VALUE when that one is no longer in the list:
 /// the reader begins again, instead of missing somebody.
-pub(crate) fn page_of<T>(
+pub(crate) fn page_of<T, K: std::fmt::Display>(
     mut items: Vec<T>,
     page: &PageRequest,
-    id: impl Fn(&T) -> Uuid,
+    id: impl Fn(&T) -> K,
 ) -> Result<(Vec<T>, PageInfo), AppError> {
     if let Some(cursor) = page.cursor.as_deref() {
         let bad = || invalid("cursor", "INVALID_VALUE");
-        let last = Uuid::try_parse(cursor).map_err(|_| bad())?;
         let at = items
             .iter()
-            .position(|item| id(item) == last)
+            .position(|item| id(item).to_string() == cursor)
             .ok_or_else(bad)?;
         items.drain(..=at);
     }
@@ -423,7 +422,7 @@ pub(crate) fn page_of<T>(
     items.truncate(limit);
     let page = match items.last() {
         Some(last) if more => {
-            PageInfo::more(id(last).simple().to_string()).map_err(|_| AppError::internal())?
+            PageInfo::more(id(last).to_string()).map_err(|_| AppError::internal())?
         }
         _ => PageInfo::last(),
     };

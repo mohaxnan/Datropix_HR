@@ -28,6 +28,7 @@ use serde_json::json;
 use sqlx::Row;
 use uuid::Uuid;
 
+use crate::earlier_months::{Step, refuse_owed};
 use crate::exit_close;
 use crate::settlements::{self, Settlement, SettlementStatus};
 use crate::{Eos, SETTLEMENT_MANAGE, conflict, field_error, invalid, query_failed};
@@ -253,7 +254,7 @@ fn key_reused() -> AppError {
 }
 
 /// The settlement, row-locked (404): two people paying or reversing the same one wait for each other.
-async fn lock(tx: &mut TenantTx, settlement_id: Uuid) -> Result<Settlement, AppError> {
+pub(crate) async fn lock(tx: &mut TenantTx, settlement_id: Uuid) -> Result<Settlement, AppError> {
     sqlx::query("SELECT id FROM eos_settlements WHERE tenant_id = $1 AND id = $2 FOR UPDATE")
         .bind(tx.tenant().tenant_id.as_uuid())
         .bind(settlement_id)
@@ -287,8 +288,8 @@ async fn refuse_own(
 /// 404 unknown; 400 bad fields (see [`SettlementPaymentInput`]), `settlement_id` OWN_SETTLEMENT
 /// (nobody records his own payment), `method` CASH_NOT_EXEMPT / NOT_OFFERED; 409 `status`
 /// NOT_CONFIRMED, `payment` ALREADY_PAID, `net_amount` NOTHING_TO_PAY (nothing is owed to the
-/// employee), `idempotency_key` KEY_REUSED. Audited (amount, date, method — never the reference,
-/// the reason or the note).
+/// employee), `owed_months.YYYY-MM` EARLIER_MONTH_UNDECIDED / EARLIER_MONTH_NOT_PAID, `idempotency_key` KEY_REUSED. Audited (amount,
+/// date, method — never the reference, the reason or the note).
 pub async fn record(
     module: &Eos,
     caller: &Caller<'_>,
@@ -338,6 +339,7 @@ pub async fn record(
         ));
     }
     check_method(&mut tx, fields.method).await?;
+    refuse_owed(&mut tx, settlement.employee_id, Step::Pay).await?;
     // After a reversal the payment names it: the database lets in one payment per reversal (0123).
     let stored: Option<Uuid> = sqlx::query_scalar(
         "INSERT INTO eos_settlement_payments (tenant_id, settlement_id, amount, paid_on, method, reference, \

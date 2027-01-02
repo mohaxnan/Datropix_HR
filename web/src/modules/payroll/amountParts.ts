@@ -1,7 +1,7 @@
 import { isAllowance } from './groupedTable';
 import { isBasicPay, itemGroupOf, itemKey, withName } from './payrollModel';
 import type { PayLine, Payslip, RunColumnGroup, RunTableColumn, TableColumnName } from './payrollTypes';
-import { type ColumnId, isItemColumn } from './tableView';
+import { type ColumnId, isItemColumn, loanTypeOf, wholeItem } from './tableView';
 
 // What an amount of the run's table is made of, and the table as the server writes it to a file (T-0201 slice 2).
 
@@ -81,8 +81,9 @@ const API_COLUMNS: Partial<Record<Exclude<ColumnId, `${string}:${string}`>, Tabl
 export const fileColumns = (shown: readonly ColumnId[]): RunTableColumn[] =>
   shown.flatMap((id): RunTableColumn[] => {
     if (!isItemColumn(id)) return API_COLUMNS[id] ? [{ column: API_COLUMNS[id] }] : [];
-    const at = id.indexOf(':');
-    return [{ column: 'ITEM', code: id.slice(at + 1), kind: id.slice(0, at) as 'EARNING' | 'DEDUCTION' }];
+    const [kind, code] = wholeItem(id).split(':') as ['EARNING' | 'DEDUCTION', string];
+    const type = loanTypeOf(id);
+    return [{ column: 'ITEM', code, kind, ...(type === 'rest' ? { loan_type_rest: true } : type ? { loan_type_id: type } : {}) }];
   });
 
 /** The columns on screen that the file cannot have. */

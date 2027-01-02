@@ -351,15 +351,25 @@ impl Words<'_> {
             }
             Kind::Day => day(value.as_str()?),
             Kind::Time => Some(ltr(value.as_str()?)),
+            Kind::Words => Some(value.as_str()?.to_owned()),
             Kind::Code => self.codes(key, value.as_str()?),
             Kind::LeaveType => {
                 let code = value.as_str()?;
                 let known = self.data.leave_types.iter().find(|one| one.code == code)?;
                 Some(self.pick(&known.name_ar, &known.name_en).to_owned())
             }
-            Kind::EntityName => {
+            Kind::YesNo => {
+                let yes = value.as_bool()?;
+                let words = if yes {
+                    ("نعم", "Yes")
+                } else {
+                    ("لا", "No")
+                };
+                Some(self.pick(words.0, words.1).to_owned())
+            }
+            Kind::Name(english) => {
                 let ar = value.as_str()?;
-                let en = facts.get("legal_entity_name_en").and_then(Value::as_str);
+                let en = facts.get(english).and_then(Value::as_str);
                 Some(self.pick(ar, en.unwrap_or(ar)).to_owned())
             }
         }

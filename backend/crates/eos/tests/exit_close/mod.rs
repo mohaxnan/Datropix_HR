@@ -64,6 +64,32 @@ async fn undo(w: &World, settlement: Uuid, payment: Uuid) -> Result<Settlement, 
     settlement_payments::reverse(&w.eos, &caller(&w.hr), &meta(), settlement, &input).await
 }
 
+/// The open cases whose dues are late three weeks after the last day.
+async fn overdue(w: &World) -> Vec<Uuid> {
+    let later = chrono::DateTime::parse_from_rfc3339("2027-01-10T09:00:00Z").unwrap();
+    let clock = std::sync::Arc::new(kernel::FakeClock::new(later.to_utc()));
+    let all = eos::exit_list::ExitCaseFilter::default();
+    let filter = eos::exit_list::ExitCaseFilter {
+        overdue: Some(true),
+        ..Default::default()
+    };
+    let eos = eos::Eos::new(w.db.app_user().clone(), clock);
+    let page = kernel::PageRequest::new(None, None).unwrap();
+    let found = eos::exit_list::list(&eos, &caller(&w.hr), &filter, &page)
+        .await
+        .unwrap();
+    assert!(found.items.iter().all(|case| case.overdue == Some(true)));
+    // The warning of a case follows the same rule.
+    let all = eos::exit_list::list(&eos, &caller(&w.hr), &all, &page)
+        .await
+        .unwrap();
+    for case in &all.items {
+        let warned = case.warnings.contains(&"PAYMENT_OVERDUE".to_owned());
+        assert_eq!(case.overdue, Some(warned));
+    }
+    found.items.iter().map(|case| case.id).collect()
+}
+
 fn kinds(case: &ExitCase) -> Vec<ExitCaseEventKind> {
     case.events.iter().map(|event| event.kind).collect()
 }
@@ -233,6 +259,7 @@ async fn a_case_of_somebody_who_owes_is_closed_by_hand() {
         .unwrap_err();
     refused(&error, ErrorCode::Conflict, "settlement", "NOTHING_OWED");
     assert_eq!(read(&w, case).await.employee_owes, None);
+    assert_eq!(overdue(&w).await, [case]);
 
     send_and_approve(&w, draft.id).await;
     let open = read(&w, case).await;
@@ -240,6 +267,8 @@ async fn a_case_of_somebody_who_owes_is_closed_by_hand() {
     assert_eq!(open.employee_owes, Some(Money::from_halalas(75_000)));
     assert!(open.warnings.contains(&"EMPLOYEE_OWES".to_owned()));
     assert!(!open.warnings.contains(&"PAYMENT_OVERDUE".to_owned()));
+    // He owes: the company is late with nothing.
+    assert!(overdue(&w).await.is_empty());
 
     for note in ["too short", &"x".repeat(501)] {
         let error = close(&w.eos, &hr, &meta(), case, &input(2, note))
@@ -301,6 +330,7 @@ async fn a_settled_case_that_stayed_open_is_closed_by_hand() {
         .await
         .unwrap_err();
     refused(&error, ErrorCode::Conflict, "settlement", "NOTHING_OWED");
+    assert_eq!(overdue(&w).await, [paid]);
     pay(&w, to_pay.id).await;
     let (_, even, nothing) = retiring(&w, "S809").await;
     let nothing = with_net(&w, &nothing, 0).await;
@@ -316,6 +346,8 @@ async fn a_settled_case_that_stayed_open_is_closed_by_hand() {
     .await
     .unwrap();
     tx.commit().await.unwrap();
+    // Open, and settled all the same.
+    assert!(overdue(&w).await.is_empty());
     for case in [paid, even] {
         let open = read(&w, case).await;
         assert_eq!(open.status, ExitCaseStatus::InProgress);

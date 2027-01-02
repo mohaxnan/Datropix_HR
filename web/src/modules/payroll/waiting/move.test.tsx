@@ -106,6 +106,7 @@ describe('the rules', () => {
     expect(mayMove({ state: 'IN_RUN', salary_month: '2026-10' })).toBe(false);
     expect(mayMove({ state: 'UNDECIDED', salary_month: null })).toBe(false);
     expect(moveRefusal([{ code: 'IN_RUN' }])).toBe('IN_RUN');
+    expect(moveRefusal([{ code: 'IN_SETTLEMENT' }])).toBe('IN_SETTLEMENT');
     expect(moveRefusal([{ code: 'SOMETHING_NEW' }])).toBeNull();
   });
 });
@@ -165,11 +166,24 @@ describe('moving an added difference', () => {
     expect(screen.queryByText(/حُسب قبل النقل/)).toBeNull();
   });
 
+  it('a day that came after his settlement was approved is left as it is unless it was really paid or taken by hand, and nothing says that the settlement takes it (q1144-9)', async () => {
+    const api = setup();
+    const a = api.staff[0]!;
+    api.db.openDifferences = [api.row(1, a, { state: 'AFTER_SETTLEMENT', left_on: '2026-10-31' })];
+    api.show();
+    const row = await rowOf(a.full_name_ar);
+    expect(row.getByText(/إن صرفته أو استرددته فعلًا يدويًا فسجّل أنه سُوّي خارج المسير، وإلا فاتركه كما هو/)).toBeInTheDocument();
+    expect(row.getByRole('button', { name: /^سُوّي خارج المسير/ })).toBeInTheDocument();
+    expect(row.queryByText(/من تلقاء نفسها/)).toBeNull();
+  });
+
   it('settled outside needs a reason of 3 to 300 characters; then it leaves the list', async () => {
     const api = setup();
     const a = api.staff[0]!;
     api.db.openDifferences = [api.row(1, a, { state: 'FINAL_SETTLEMENT', left_on: '2026-10-31' })];
     const { user } = api.show();
+    // His settlement takes it by itself: whoever enters it there by hand pays it twice (q1144-1).
+    expect((await rowOf(a.full_name_ar)).getByText(/تأخذه مخالصته النهائية من تلقاء نفسها، فلا تُدخله فيها يدويًا/)).toBeInTheDocument();
     await user.click((await rowOf(a.full_name_ar)).getByRole('button', { name: /^سُوّي خارج المسير/ }));
     const dialog = within(await screen.findByRole('dialog'));
     const reason = await dialog.findByRole('textbox', { name: /^السبب/ });

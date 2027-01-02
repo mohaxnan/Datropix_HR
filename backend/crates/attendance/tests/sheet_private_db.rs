@@ -65,7 +65,7 @@ async fn a_late_private_leave_on_a_confirmed_day_shows_as_leave_and_is_paid_as_i
     });
     let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
     sheet::fact_changed(
-        w.calendar.as_ref(),
+        w.module.ports(),
         &mut tx,
         &[FactDays {
             employee_id: w.staff_employee,

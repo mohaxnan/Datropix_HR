@@ -74,6 +74,7 @@ pub mod self_punch;
 pub mod sheet;
 pub mod shifts;
 pub mod short_absence;
+pub mod trips;
 pub(crate) mod zones;
 
 use std::collections::BTreeSet;
@@ -425,6 +426,18 @@ pub trait AbsenceCalendar: Send + Sync {
         to: NaiveDate,
     ) -> CalendarFuture<'a, Vec<LeaveSpan>>;
 
+    /// [`Self::approved_leave`] as it was in force at `at`: also what was taken back since, without what was approved since. Today's leave
+    /// unless the implementation knows the past.
+    fn leave_in_force<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        employees: &'a [Uuid],
+        (from, to): (NaiveDate, NaiveDate),
+        _at: chrono::DateTime<chrono::Utc>,
+    ) -> CalendarFuture<'a, Vec<LeaveSpan>> {
+        self.approved_leave(tx, employees, from, to)
+    }
+
     /// The leave requests of `employees` that wait for approval and overlap `from..=to` (none
     /// unless the implementation knows them).
     fn pending_leave<'a>(
@@ -500,6 +513,19 @@ pub trait PayrollLocks: Send + Sync {
         to: NaiveDate,
     ) -> CalendarFuture<'a, bool>;
 
+    /// A LOCKED payroll run that pays one of `employees`, who belong to `legal_entities`, covers a day of `from..=to` (T-0288). An
+    /// implementation that knows no pay groups answers for the legal entities.
+    fn locked_of<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        _employees: &'a [Uuid],
+        legal_entities: &'a [Uuid],
+        from: NaiveDate,
+        to: NaiveDate,
+    ) -> CalendarFuture<'a, bool> {
+        self.locked(tx, legal_entities, from, to)
+    }
+
     /// The pay run of `legal_entity` and the month that starts on `month`, the furthest one (T-0149).
     /// `hold` keeps the run from moving until the caller's transaction ends; 409 `PAYROLL_BUSY`
     /// (field `month`) while the run is being processed. None unless the implementation knows runs.
@@ -511,6 +537,74 @@ pub trait PayrollLocks: Send + Sync {
         _hold: bool,
     ) -> CalendarFuture<'a, sheet::SheetPayRunState> {
         Box::pin(async { Ok(sheet::SheetPayRunState::None) })
+    }
+
+    /// [`PayrollLocks::run_state`] of the runs that take their attendance from the sheet `of` (T-0288 S2): of a pay group the run of that
+    /// group, of a legal entity every run but those of groups with a sheet of their own.
+    fn sheet_run_state<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        of: sheet::SheetOf,
+        month: NaiveDate,
+        hold: bool,
+    ) -> CalendarFuture<'a, sheet::SheetPayRunState> {
+        self.run_state(tx, of.entity, month, hold)
+    }
+
+    /// Who was paid without the attendance of the sheet `of`: his run was sent before it was confirmed (T-0288 S2d). The runs that read
+    /// it are held until the transaction ends, so none is sent meanwhile; 409 `PAYROLL_BUSY` (field `month`) while one is being
+    /// processed. Nobody unless the implementation knows runs.
+    fn paid_without<'a>(
+        &'a self,
+        _tx: &'a mut TenantTx,
+        _of: sheet::SheetOf,
+        _month: NaiveDate,
+    ) -> CalendarFuture<'a, sheet::PaidWithout> {
+        Box::pin(async { Ok(sheet::PaidWithout::default()) })
+    }
+
+    /// When the leave of `employees` was taken for the month of the sheet `of` (T-0293): at the lock of their run, and again by a correction
+    /// of the payslip that took another leave. Whoever is missing was never paid for good. `hold` keeps the runs that read the sheet until the transaction ends, so none
+    /// is locked or corrected meanwhile; 409 `PAYROLL_BUSY` (field `month`) while one is being processed, or when one was after the
+    /// transaction began. Nobody unless the implementation knows runs.
+    fn leave_taken<'a>(
+        &'a self,
+        _tx: &'a mut TenantTx,
+        _of: sheet::SheetOf,
+        _month: NaiveDate,
+        _employees: &'a [Uuid],
+        _hold: bool,
+    ) -> CalendarFuture<'a, std::collections::HashMap<Uuid, sheet::LeaveTaken>> {
+        Box::pin(async { Ok(std::collections::HashMap::new()) })
+    }
+
+    /// The pay groups with a sheet of their own for the month that starts on `month`, and who stands where because of them (T-0288
+    /// S2). Empty unless the implementation knows pay groups: then everybody stands on the sheet of his legal entity.
+    fn sheet_places<'a>(
+        &'a self,
+        _tx: &'a mut TenantTx,
+        _month: NaiveDate,
+    ) -> CalendarFuture<'a, sheet::SheetPlaces> {
+        Box::pin(async { Ok(sheet::SheetPlaces::default()) })
+    }
+
+    /// The sheets of pay groups whose named reviewer is `member` (T-0288 S2b): he reads, decides and confirms them as if he had the
+    /// permissions for the people on them. None unless the implementation knows pay groups.
+    fn reviewed_by<'a>(
+        &'a self,
+        _tx: &'a mut TenantTx,
+        _member: Uuid,
+    ) -> CalendarFuture<'a, Vec<sheet::SheetOf>> {
+        Box::pin(async { Ok(Vec::new()) })
+    }
+
+    /// The named reviewer of the sheets of the pay group `group` (T-0288 S2b), while he is an active member.
+    fn reviewer_of<'a>(
+        &'a self,
+        _tx: &'a mut TenantTx,
+        _group: Uuid,
+    ) -> CalendarFuture<'a, Option<Uuid>> {
+        Box::pin(async { Ok(None) })
     }
 
     /// Where payroll takes the attendance of `employee` from in the month that starts on `month` (T-0280 S1). None unless
@@ -551,6 +645,17 @@ pub trait PayrollLocks: Send + Sync {
         Box::pin(async { Ok(sheet::DifferenceHolder::Free) })
     }
 
+    /// Those of `differences` that a final settlement has which was sent or confirmed (T-0290): until it is a draft again, nobody decides
+    /// them on their sheet and the sheet is not reopened. It claims them under the lock of their legal entity, which the caller holds. None
+    /// unless the implementation knows settlements.
+    fn in_settlement<'a>(
+        &'a self,
+        _tx: &'a mut TenantTx,
+        _differences: &'a [Uuid],
+    ) -> CalendarFuture<'a, Vec<Uuid>> {
+        Box::pin(async { Ok(Vec::new()) })
+    }
+
     /// The days `from..=to` (None = open) of `employee` are judged or deducted by another rule from now on: every calculated pay
     /// run of his with one of them has to be calculated again (T-0284). 409 `PAYROLL_BUSY` (field `month`) while one is being
     /// processed; the transaction stays usable then. A run that was sent is not touched.
@@ -564,6 +669,9 @@ pub trait PayrollLocks: Send + Sync {
         Box::pin(async { Ok(()) })
     }
 }
+
+/// What a confirmed sheet needs to judge a day again: the leave, and when payroll took it.
+pub type SheetPorts<'a> = (&'a dyn AbsenceCalendar, &'a dyn PayrollLocks);
 
 /// No payroll (tests, and a deployment without the payroll module).
 #[derive(Debug, Clone, Copy, Default)]
@@ -592,6 +700,11 @@ pub struct Attendance {
 }
 
 impl Attendance {
+    /// Leave and payroll, as the confirmed sheets ask them ([`sheet::fact_changed`]).
+    pub fn ports(&self) -> SheetPorts<'_> {
+        (self.calendar.as_ref(), self.payroll_locks.as_ref())
+    }
+
     pub fn new(
         database: Database,
         clock: Arc<dyn Clock>,

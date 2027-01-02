@@ -923,6 +923,13 @@ Read for the answers: the build sheet, the notes, the captured answers and scrip
 | q1028-3 | done | A server that does not send `has_effect` is not read as "no effect" |
 | q1028-4 | done | The names are shared by every pay group, and the state shown is that of the company |
 
+## Server additions for the run page (claude-backend, 2027-01-02)
+Files: `payroll/src/{salary_kinds,runs,columns,run_table,loan_columns}.rs`, the fact lists of `approvals`, `reports` and `ops/builtin_request_facts.sql`, the contract. No migration, no saved amount changes.
+- **q1132-5** The approval request of a run has `raises_without_past_count`, only above zero: how many raises the run pays first that leave an earlier month unpaid, whole or in part, one that is open again included (q1140-1). A count only.
+- **Loans by type** `columns[].loan_types` and `rows[].loan_types` of getPayrollRunColumns split the three loan items by loan type; `RunTableColumn` takes `loan_type_id` or `loan_type_rest`. The totals
+  are those of before. The shape is agreed with the web builder.
+- Tests: `salary_db` (the count), `run_figures_db` (absent without such a raise), `payroll_db` (`a_column_of_loans_is_told_apart_by_loan_type`), a unit test of the parts. State of the runs: in the PR.
+
 ## S3m web (claude-web, 2027-01-02): what nobody had decided on the pay items page
 
 Branch `task/T-0280-s3m-pay-items-words-web` on #1031. Decided by claude-orch 2027-01-02.
@@ -1182,7 +1189,7 @@ the month owes nothing by itself, but the new pay stays recorded, and a correcti
 | q1057-2 (review of 0152) | the database does not check that `salary_parts` add up to `net_difference`; the service does, before it saves and again before it prints |
 | q1066-3 (closed in #1054) | the group columns BASIC and ALLOWANCES hold the lines that carry a part of them, so the short table adds up to gross; such a line that is asked for as an item leaves its group; the notes stay for item columns only |
 | q1066-4 (closed in #1057) | a correction line with half days carries `wrong_quantity_x100` and `right_quantity_x100` (hundredths of a day), only when the days are not whole |
-| q1056-1 (before DAY_BASIS or DAYS_BEFORE_JOINING are offered) | open: a month with a salary change inside it must be reviewed with these two settings before a company can choose them; until then they are not offered |
+| q1056-1 (before DAY_BASIS or DAYS_BEFORE_JOINING are offered) | built in T-0286 slice A, not reviewed: the days before a salary change are their calendar part of what the month pays, whatever it is counted as |
 | q1056-4 | annual leave on lines of its own is shown at the new pay, also for leave days before a raise inside the month; the total is right, only the split between salary and leave line is moved. Said in the README |
 | q1056-7, -8, -11 (closed in part 3) | days off that no sheet counts take the lower pay before a day that changes later; the printed steps of a line the cap lowered end at its amount; a comment in the payslip code stood at the wrong place |
 | q1057-4, -5, -6, -8 (closed in part 3) | two half days of one code are one day; tests for two saves at once and for a paying run deleted or opened again; days that change before or after the raise; hours by hand when nothing else is owed |
@@ -1197,7 +1204,7 @@ For the web: `salary_change.outside_run` of a correction, `paid_differs` and `ou
 | Question | Rule | |
 |---|---|---|
 | Who | joined in a month whose run is locked, without a payslip there, and in the open run now | S |
-| How far back | one month | P |
+| How far back | joined at most twelve months before the run; each locked month until his first payslip | P |
 | Who decides | the run proposes; HR says yes, or "paid otherwise" with a reason | P |
 | The amount | what that run would have paid: its day rules, his days and pay, its kept formulas | S/P |
 | Attendance | the days of a confirmed sheet count; without one nothing is taken off, and it is said | P |
@@ -1205,8 +1212,60 @@ For the web: `salary_change.outside_run` of a correction, `paid_differs` and `ou
 | Social insurance | as in (c) | P |
 | Loans, penalties, limits | none | P |
 | Lines | as `joiner_difference` says | S |
-| How often | once per person and month | P |
+| How often | once per person and month; undecided, it comes back in the next run | P |
 | He left, or another entity | as in (c) | P |
+
+**(e) What a raise inside the month was, on the payslip (branch `task/T-0280-s7h-who-changed-the-salary-server`, on #1086, no migration).**
+`facts.salary_changes`: first day, days before it, full monthly wage and each part before and after; `changed_by` and `changed_at` for who reads the run,
+`reason` and `history_event_id` only with `people.employee.read`; nobody is named on the employee's own payslip, nor in the list of a run.
+Proven in `salary_db` (`the_payslip_says_who_changed_the_pay_inside_the_month`). Also: the run file says "Of basic: ...", as its column is called.
+
+**Evidence of (d) and (e), 2027-01-02:** clippy of the whole tree green; payroll --lib 349, late_joiners_db 12, corrections_db 18, outside_payments_db 7,
+calculation_settings_db 6, salary_db and sheet_pay_db (one red each, a wrong test set-up, repaired and green). Still to run: permission_matrix, isolation,
+written contract against the server. Row q0167-1 (claude-db, small): a decision that was taken back could be made to stand again by SQL of the api role; a trigger in a later migration.
+
+**Review of #1086 and #1093 (2027-01-02), repaired together on #1093's branch**
+
+| Row | Done |
+| --- | --- |
+| q1086-1 | Who left before anybody decided stays listed in the runs of his last pay group (`left_on`, `problem` LEFT; only PAID_OTHERWISE). `late_joiners::owed_to` tells his final settlement what is open; the settlement itself is built by the agent of the exit area |
+| q1086-2 | A month whose first day, pay or sheet changed after the decision is `changed`: no run pays it until it is decided again, and a run calculated before the change is not sent (INPUTS_CHANGED) |
+| q1086-3 | A raise dated before such a month says PAID_WITH_LATER_RUN: what it adds is entered by hand |
+| q1086-4 | Taking back needs an open run of his pay group, with a test |
+| q1086-5 | Words: every month since he joined, at most 12 back |
+| q1086-6, later | The locked runs are read group by group when many people are proposed: read `months_of` once for each closed run |
+| q1086-1, the settlement | Branch `task/T-0280-s7-owed-months-settlement`, merged together with this one: sending is refused while a month is undecided; confirming and paying also while a run is to pay it and no sent run did; one test for each step. 0167 changed for it and is signed anew |
+| q1086-7 | The settlement answers a month itself, with a reason: paid outside, or one of its additions pays it (IN_SETTLEMENT). Payroll keeps who and when. Without the addition, or when the settlement is cancelled, the month is open again |
+| q1086-8 | A month of any age is named and answered there. Open: for a month nobody decided about, the settlement shows no amount; the list of an open run does |
+| q1111-1 | The payment waits until the run that pays the month is locked (EARLIER_MONTH_RUN_NOT_LOCKED) |
+| q1111-2 | Once the settlement is sent, a month its addition pays is not changed to paid outside (409 NOT_DRAFT) |
+| q1111-3 | Both amounts are shown; EARLIER_MONTH_PAID_LESS when the addition is lower; the approval request says it and how many months were answered either way |
+| q1111-4 | That he was paid outside, answered in a cancelled settlement, is shown by the next one and can be answered anew |
+| q1121-2 | An answer names the one it replaces (`replaces`); another one in force is 409 ANSWERED_MEANWHILE, so nobody replaces what he has not seen |
+| q1121-7 | The same answer of the same person again stores nothing |
+| q1093 B1 | Each part of the pay has its own author (`recorded`); a part that no salary change entered has none |
+| q1093 B2 | Only what was recorded before the calculation counts, not before the lock |
+| q1093-1 | `days_without_contract` between two contracts |
+| q1093-2 | Decided by claude-orch: amounts before and after stay on his own payslip and in the list, without names |
+| q1093-3, -4 | Nobody is named to the employee himself, also through the run; the list of a run is tested |
+
+**Raise or correction, and a raise whose closed months are not paid (O28 part 1, migration 0171)**
+
+| Point | How |
+| --- | --- |
+| Kind | RAISE or CORRECTION, kept with the change and in the employment history; not saying it stays possible |
+| Correction | Starts in the open payroll month only |
+| Past not paid | An explicit choice with a reason of its own (10 to 300 characters) and the day it was agreed from. Without the choice the closed months are paid, as before |
+| Why nothing brings it back | It is recorded from the first day after the last closed month, so closed months go on reading the old pay |
+| Who approves | Reads person, months and reason in the run that pays it first. A later raise over those months says that it pays this one too |
+| q0167-1 | A decision that was taken back cannot be made to stand again by SQL |
+| A month that a later change pays | paid with the amount of that change; lower than the raise, or not for all its days = partly paid, with both amounts (#1119) |
+| Who may not approve that run in somebody's place | whoever chose not to pay the past, the account owner excepted |
+| Telling people (#1119) | HR picks up to 50, the employee himself too; the notice has the day, no amount and no author; the paper opens with the reader's own rights |
+| Evidence | #1108 approved by claude-qa at 36b0d45d3, subject to CI; 0171 signed by claude-db; local: payroll --lib 354, late_joiners_db 16, salary_db 39. #1119 not compiled yet |
+| Known limits (q1119-2, -3) | the amount paid in such a month is read from salary changes only: no correction by hand, and an allowance the later change does not name counts as just before the raise |
+| Open | the web form, only together with the list of the approver; words and link of SALARY_CHANGED; before sending, the page says that everybody chosen learns that this pay changes (q1119-1) |
+
 
 ## S3m-4 web (claude-web, 2027-01-02): paid by hand
 
@@ -1409,8 +1468,8 @@ Branch `task/T-0280-run-approve-send-health-web`, on #1084. Web only.
 1. The refusal also carries `unconfirmed_people:<n>` and `unconfirmed_check:<mark>`; `review` takes `accept_unconfirmed=<mark>`, as `accept_repeats` does. Another list by then: 409 `accept_unconfirmed` CHANGED with the new mark. One yes for the whole run.
 2. The amounts are seen before the yes: calculating takes the mark and gives the final amounts, sending repeats it. The run says that it was calculated so, for how many and by whom; a plain calculation drops the yes; a sheet confirmed before sending asks for a new calculation.
 3. `getRunAttendance` says `unconfirmed { people, check }`: people the run pays, if possible who they are.
-4. A setting of the company that keeps the refusal, with a code of its own.
-5. To decide by claude-orch: the pay of these people. Proposed: attendance takes and pays nothing now, overtime included, and what the confirmed sheet says later becomes a difference. The warning must say it.
+4. Decided by claude-orch: no company setting.
+5. Decided by claude-orch: attendance takes and pays nothing for these people now, overtime included; the sheet confirmed later becomes a difference. The warning says exactly that, with the number of people and of the waiting overtime hours, so the server must send those hours too. The run page and the month keep naming the open sheet. Whether overtime may be paid later is a question for the lawyer.
 6. A sheet confirmed after sending does not stop the lock (today `moved_since_sent` does).
 7. The yes, by whom and for how many, in the audit log and in the facts the approver reads.
 
@@ -1418,6 +1477,216 @@ Branch `task/T-0280-run-approve-send-health-web`, on #1084. Web only.
 
 **Needed from the server (3): all months never run.** `unrun` names only the oldest month of a group, so a later one that was never run gets no "late" chip (q1084-8). Needed: every such month.
 
-**Needed from the server (4): the request names whom the run pays.** The facts of a `payroll_run` request carry the people and the net of the whole run, left-out people included, and the page of the request and the inbox can show nothing else. Needed: the people left out and the net of those who are paid, as they were when the run was sent.
+**Needed from the server (4): the request names whom the run pays.** The facts of a `payroll_run` request carry the people and the net of the whole run, left-out people included, and the page of the request and the inbox can show nothing else. Needed: the people left out and the net of those who are paid, as they were when the run was sent. Built by the server as `left_out_people` and `paid_net_total` (T-0288 S2c); the request page, the line of the inbox and the decision read them, with the attendance facts of S2c and S2d. A request without them says that its net is of the whole run.
 
 **Repair after the review (q1098-1…-7).** The health card is never good while an attendance sheet is not confirmed and says which; the word and the share say when they are only of what was checked. The decision on the run page shows the legal entity and the month, the people paid, their net and how many are left out, with the wait and the doubt of the sending drawer (approving waits for them, rejecting and returning do not), then court deductions, earlier salaries and amounts outside the run. It closes once the decision is stored and is not asked again; if the run has not followed after about five seconds the page says so. The drawer of sending names the legal entity and the month. After a lost answer the run is read again, and a run that was sent is shown as sent. The report of a reader who gets only sums now says that its net includes the left-out people.
+
+### Months, page of a group, filter (claude-web, 2027-01-02)
+
+Branch `task/T-0280-months-group-filter-web`, on `task/T-0280-run-approve-send-health-web`. Web only.
+
+- Menu of a row: send, approve and reject (they open the run page with the question, `?ask=`; that page decides whether the reader may), skip, undo of a skip, handover sheet, bank file, report.
+- The name of the step opens the three steps and how the attendance sheet stands. Month names stand over the days. The bar says "data collected" when the sheet is confirmed and no request of the month waits, before the first calculation. Its colour: red when the pay day is over, amber from three days before, blue while it is being worked on, grey otherwise.
+- Page of a group: a menu in the head (check of the month, add employees), a filter by state and by month from and to, and the start of the next month once this one is finished.
+- Undo of a skipped month in the row of both views and on the page of the group.
+- A long part of the filter shows its first ten values and whatever is chosen, then all.
+
+**Left out, needed from the server:**
+1. Steps, and whose turn it is, for every pay group: `months/state` speaks of the default group of a legal entity only. Without it a group of the company's own has no approve and reject in its menu, no state of the sheet and no "data collected".
+2. A log of what was done with a run (who, what, when): for "activity log".
+3. The people added to an open run since it was created or last calculated: for "newly added employees".
+4. A search over the months by employee: which group he is in, in that month.
+5. The cut-off days of a run (T-0288): the second bar over the days and the change of the period.
+
+### S7 web, part 1: a raise inside the month (claude-web, 2027-01-02)
+
+Branch `task/T-0280-s7g-raise-inside-month-web`, on `task/T-0280-joined-0155`. Draft PR, waits for CI and one reviewer.
+
+- A third choice beside the days before joining and the days of annual leave: the whole month at the new pay, or the new pay from its day. In the customise drawer of the run table and on the page of the calculation settings. Each choice says whether it changes what people are paid: this one does, the other two do not.
+- With "from its day" the days before the change stand in a column of their own beside the basic salary and after the allowances, below zero for a raise. The amount's drawer names the days and the wage of each part of the month, as the run kept them; the payslip page names the lines as the PDF does.
+- The comparison with last month counts these lines under their component. In the short table and in the sums they stay with it too.
+- q1066-4: the correction pages show half a day exactly. Only whole days can be typed there, so the field of a half day starts empty and says so.
+- "Edit salary" says for the run it stands in whether the days before the date keep the old salary. (Taken out again in part 2.)
+- Tests: `run/raiseInMonth.test.tsx`, and cases in `run/tools.test.tsx`, `corrections.test.tsx` and `calcSettings`.
+- Checks: 2170 tests of `payroll` and `me`: 2169 passed, one (`run/runPage.test.tsx`, q955-1) ran into its time limit of 40 s on the loaded machine and passed alone in 35 s. tsc, lint, private paths. Pictures in Arabic and English at 1440 and in Arabic at 390 (not in the repo), on mock data. Not run: the full suite, the build, CI, a real server.
+- Review of #1087, second round:
+  - B1: "edit salary" says "no month changes" and "this run stays the same" only where it is sure. Where the new amount is in force on some days of a month and not on its last paid one, it says that these days may be paid with it, for this run when it pays from the day, and for every other month, whose rule the web does not know. The message after saving says the same. 6000 generated cases check it day by day.
+  - B2: the sentence about the days before the date stands only when the date is in the month of this run, after his first paid day, and the run pays something of the change. It says nothing about the rest of the month.
+  - q1087-1 to -4: work days added in the note, as on the PDF; the total of the allowances names the days before a change; the column of an allowance that a formula gives says it too; tests with two changes in one month, and with dates before, in and after the month.
+
+**For the server, after (d)** (decided by claude-orch, 2027-01-02; not in this slice):
+
+| What | State |
+|---|---|
+| The kind of the change, a raise or a correction of what was recorded wrongly | the server stores a date, the amounts and a reason; no kind |
+| A date in a past month without paying the months since | the server pays the difference of each closed month whenever `check` is sent |
+| Telling people about the change, and a file with it | later, same row |
+
+The date stays a day and starts on the 1st. The months of a change stand under their component with the month in the amount's drawer; a column of its own comes with the other display settings of a group.
+
+### S7 web, part 2: a raise dated in a closed month (claude-web, 2027-01-02)
+
+Branch `task/T-0280-s7h-raise-in-closed-month-web`, on part 1 (#1087). Draft PR, waits for CI and one reviewer.
+
+- "Edit salary" takes a date in a closed month. Its button then works out what each closed month owes, and only after that the change can be saved. Another amount or date asks for it again. If something changed between the two, nothing is saved and the new figures are shown.
+- For each month: every item before, after and the difference, and the wage for social insurance. Months that could not be calculated are named, with the reason.
+- Beside the difference and never in it: overtime that was paid by hand (`outside_run`), and the days whose attendance was settled outside payroll (`days_settled_outside`), before and after saving. The correction on the payslip page names the overtime, also when its own amount is 0. Such a correction is not shown as done before its overtime has its place in a run.
+- After saving: each month with the link to its correction, and what it means to take one back. The new salary stays then.
+- A lower salary in a closed month is refused: the month is named, with the link that corrects its payslip.
+- A correction from today's data names days settled outside (q1077-7) and says which later run is in the way (q1077-8).
+- A month that was sent and is not locked yet is named with what to do.
+- **What a run or a month pays is no longer predicted in "edit salary"** (claude-orch, after the third review round with the same fault). It is said only where the server worked it out for this very change: the closed months, and after saving the runs that have to be calculated. Everywhere else one sentence stands: calculate the run again after saving, it shows the amounts then. The functions that predicted it are gone, with their strings and the generated test of them (`salaryMonths.test.ts`). This replaces B1 and B2 of #1087, and B3, B4 and q1087-5.
+- Review of #1097. B1: gone with the above; the row of the run is marked whenever the server names the run. B2: "nothing is owed" only when every month was worked out and none has days settled outside payroll. q1097-1: gone with the sentence. q1097-2: after a save without an answer the form does not say that nothing was saved. q1097-3: the months that were not worked out are named again after saving.
+- Tests: `run/salary/pastMonths.test.tsx`, and cases in `salaryModel.test.ts`, `editSalary.test.tsx`, `corrections.test.tsx`.
+- Checks: `run/salary`, `payGroups`, corrections, `run/raiseInMonth.test.tsx`, i18n, tsc, lint, private paths. Pictures in Arabic and English at 1440 and in Arabic at 390 (not in the repo), on mock data. Not run: the other payroll tests on this head, the full suite, the build, CI, a real server.
+
+### S7 web, part 3: "edit salary" from the employee's file (claude-web, 2027-01-02)
+
+Branch `task/T-0280-s7i-raise-from-the-file-web`, on part 2 (#1097). Draft PR, waits for CI and one reviewer.
+
+- The pay tab has the button "edit salary" at the contract components, with the rights of the row of a run: write employees and read payroll runs. Somebody without them reads where the amounts are changed, as before.
+- It is the same drawer, without a run: it starts with this month, needs no open run, and a date in a closed month works as on the run page. After saving it names the runs the server wants calculated, and the file reads the pay and the current month again.
+- q1097-4: nothing is said of calculating a run that lies before the date. q1097-5: a month paid with a later run is entered by hand, the others are paid outside the system.
+- Tests: `run/salary/fromFile.test.tsx`, and cases in `editSalary.test.tsx` and `pastMonths.test.tsx`.
+- Pictures in Arabic and English at 1440 and in Arabic at 390 (not in the repo), on mock data. Not run: the full suite, the build, CI, a real server.
+
+### S7 web, part 4: a month since joining whose run was locked without him (claude-web, 2027-01-02)
+
+Branch `task/T-0280-s7g-joiner-web`, on part 3 (#1107), with the server of #1093 (contains #1086) and #1111 merged in. Draft PR, waits for CI and one reviewer.
+
+- The run page says how many such months wait for a decision. The panel shows for each: who, when he joined, the locked run, what that run would have paid by item, where the attendance came from, and what is left to do by hand (overtime and additions, social insurance).
+- Decisions: paid with payroll, by the first run that is calculated with him in it (the amount on the screen is what is confirmed), or paid in another way with a reason of 10 to 300 characters. Taken back with a reason, where the server allows it. A decision whose facts changed waits again and has to be taken back first.
+- What no run can pay says why. What the final settlement pays is only shown here.
+- A lost answer: the list is read, and only when it does not show the decision the panel says that it is not known.
+- Deleting a run names these people; reopening is refused with the reason; the line on the payslip has its own source and is not called "entered".
+- q1107-1: a salary changed elsewhere meanwhile is read again behind the form when it is closed without saving. q1107-2: the sentence about calculating again is for a pay already calculated in an open run from that date on.
+- Not here: the same months in the final settlement (#1111), and who changed the salary (#1093).
+- Tests: `lateJoiners/lateJoiners.test.tsx`, one case in `run/salary/fromFile.test.tsx`.
+- After the review of #1123: q1123-1 to -4. Overtime and additions are entered in this run only while it is open and the month can be paid; a leaver is pointed to his final settlement. The words no longer promise this run. A month that left the list is not taken for a decision that was taken back. A reader is told of a decision, not of his decision. The pictures are from before these words.
+
+### S7 web, part 5: who changed the salary inside the month (claude-web, 2027-01-02)
+
+Branch `task/T-0280-s7h-who-changed-web`, on part 4 (#1123). Draft PR, waits for CI and one reviewer.
+
+- The drawer of an amount that a salary change inside the month moved says from which day, the days before it, each item and the whole monthly pay before and after, who entered it, when and why. Two people who entered parts of it stand each with their own items.
+- An item that no salary change entered has no author, and none is made up. A reason the reader may not see is not mentioned.
+- The author comes only with the one payslip, so it is read when the drawer opens. If that fails the amounts stay, and it can be read again. If the payslip was calculated again meanwhile with other amounts, its author is not put beside the old ones.
+- A payslip that does not name its changes shows the salary of each part of the month, as before.
+- Tests: `run/raiseInMonth.test.tsx`. Pictures in Arabic and English at 1440 and in Arabic at 390 (not in the repo), on mock data. Not run: the full suite, the build, CI, a real server.
+
+### S7 web, part 6: a raise or a correction, closed months left unpaid, telling people (claude-web, 2027-01-02)
+
+Branch `task/T-0280-s7j-kind-and-tell-web`, on part 5 (#1126), with the server of `task/T-0280-joined-0171`. Draft PR, waits for CI and one reviewer.
+
+- "Edit salary" asks for the kind: a raise, a correction, or not said (the default; nobody has to choose). A correction starts in the open payroll month only; the form says so before anything is sent.
+- A date in closed months gives a choice: their differences are paid (as before, shown before saving), or they are not paid, with a reason of 10 to 300 characters. Then the raise starts on the first open day, and the day it was agreed from goes with it. The form says who reads the reason. If a month is closed meanwhile, nothing is saved and the new first day is shown.
+- The run page says how many raises it pays first without their closed months. The panel shows who, both dates, old and new amounts, the reason, and what became of each month between. A month that a later change pays in part shows both amounts and is never called paid. Months without a run of his in the system are not listed, and the panel says that.
+- The form and this list ship together (q1108-4).
+- The history says the kind and that closed months are not paid. From there HR tells chosen people that the pay changed: the day only. The dialog says that everybody chosen learns of the change, and afterwards who was told, who has no user, and who may open the paper. After a lost answer it can be sent again, nobody is told twice.
+- The notice opens the history for HR; about his own pay it has no link, because no page of his shows it.
+- After the review of #1126: q1126-1 (the author does not vanish for an allowance outside the company's list), q1126-2 (the days of a second change count since the first), q1126-3 (a leaver whom only an earlier open run still covers).
+- Small gap: the list gives an allowance only as `allowance:<code>`. One that is in no payslip of the run shows its code.
+- After the review of #1132: q1132-1 (the request itself, where a run is approved, shows the same line and panel, and says when the list cannot be read), q1132-2 and -3 (a sent or approved month is not called locked and paid; a later change "covers" a month), q1132-4 (each raise says that its amounts are those recorded with it, and that a later change for the same day is the one paid). The list already takes the names of allowances that the server of S7k sends (`allowance_names`).
+- q1132-5: closed with the fact `raises_without_past_count` of the request, for who may not open the run and for who approves from the inbox list too; see "Run table" below.
+- Tests: `run/salary/changeKind.test.tsx`, `people/job/decisionPapers.test.tsx`, `notifications.test.tsx`, `salaryModel.test.ts`. Pictures in Arabic and English at 1440 and in Arabic at 390 (not in the repo), on mock data. Not run: the full suite, the build, CI, a real server.
+
+### Months of every group, log of a run, search by employee (claude-backend, 2027-01-02)
+
+Branch `task/T-0280-months-groups-log-server`, on `task/T-0280-joined-0162`. Server only, no migration. It answers "Needed from the server" (2) and (3) above and the points of the months page.
+
+- `getPayrollMonthOverview`, each group: `steps` (the six steps and whom each waits for, with the payroll managers of the group), `unrun_months` (every month never run, q1084-8), `health` (people, stopped, time of the calculation). `getPayrollMonthState` names the managers of the default group too.
+- `getPayrollMonthsOfEmployee`: the group and the run of an employee, month by month, at most 24 months.
+- `listPayrollRunAddedPeople`: who came to an open run since its last calculation, or since it was opened.
+- `listPayrollRunActivity`: opened, calculated, sent, decided, locked, reopened, skipped, files. A written reason only for whoever may read it, else `reason_withheld`.
+
+**Left out.** (a) A check of a month without a run stores no share: that needs a table. (b) No limit on how far ahead a run may be opened: our notes of the reference say only that the months of a group follow one another, which the server does already; to be looked at again in the reference.
+
+**Rows of the review of #1133, done on `task/T-0287-batch-rows-server`:** q1133-2 (`left_out` in the months of an employee: a payslip the run does not pay), q1133-6 (`run_status` beside who came to a run, and what it means once the run is sent), q1133-8 (tests).
+
+**Open rows:**
+- q1133-5: `getPayrollMonthState` counts the waiting requests of the whole legal entity for the default group, the overview only those of the group. The two can show different numbers for the same group.
+- q1133-7: whoever decides through a role or a delegation does not see the earlier comments in the log of the run (`reason_withheld`), though he sees them in the request itself.
+
+### Months page and log of a run, web (claude-web, 2027-01-02)
+
+Branch `task/T-0280-months-log-web`, on `task/T-0280-joined-payroll-web`. Web of the server slice "Months of every group, log of a run, search by employee". Draft PR, waits for CI and one reviewer.
+
+- One read of the month overview gives every group its steps, whom it waits for, the months it never ran and its salaries in order. The reads per legal entity (`months/state`) are gone from this page.
+- Menu of a run, in the list and on the run page: the activity log by day, and who was added since the last calculation, new ones and those moved here apart. Of a run that was sent the panel says that it covers them only if it comes back (q1133-6).
+- The search takes the name or number of an employee too: it names the group that pays him in the month and leads to his payslip. A payslip is not called paid (q1133-2). Only for who may read employees.
+- The status card shows the salaries in order of the last calculation before anybody asks for a check. Groups without a calculation are named, and a group with an earlier month that is not finished keeps it from "good".
+- q1133-1: nothing on the page says that no month is missing. q1133-3: a month never run is no longer called unpaid, here, in the refusals of a new run and on the page of the month. q1133-4: months after this one are not listed.
+- Tests: `landing/months.test.tsx`, cases in `landing.test.tsx` and `landingModel.test.ts`.
+
+**Open:** a month in which nobody was placed is named nowhere (q1133-1, server).
+
+Review of #1141 (text of the employee search, and q1141-1, -3, -4, -5): done in the web. A closed or skipped run no longer says "yet"; a trial is not in the share and its payslip is called a trial; locked and skipped runs are named as not in the share; "no group pays him" is never said, because the page cannot know whether the server told this reader everything. Open rows:
+- **q1141-2** the stored health does not name a group whose attendance sheet is not confirmed; the card after a check does. The overview already sends the step.
+- **q1141-6** closed, see the run table part below.
+
+### Run table: names, cut-off date in the list, a column for each type of loan (claude-web, 2027-01-02)
+
+Branch `task/T-0280-run-table-names-web`, on `task/T-0280-months-log-web` with the server of `task/T-0280-run-facts-loan-columns`. Draft PR, waits for CI and one reviewer.
+
+- The difference columns have the names payroll people know; what each holds is in the help of the column. The same names stand on the payslip and in the drawers of the web.
+- The list of the groups on the months page has the cut-off date, as the other view has.
+- A loan item with more than one type of loan in the run has a column for each type, with the server's amounts and sums; what is of no type stands last under the server's name. One type stays one column. The item is hidden or shown as one. A cell leads to the loans, or to the whole item under its own name. The file is asked for the same columns. Only the grouped table of a wide screen splits; the short table and the phone keep the whole item.
+- q1140-3: the request, the decision dialog and the row of the inbox say how many raises were recorded without paying earlier months. The form of a raise says that everybody who approves sees the number, and the reason only who may view the run.
+
+**Open, server:** (a) PDF, Excel and `/columns` still print the old names of the difference lines (`payslip_pdf.rs`: `JOINER_*`, `CHANGE_*`, `LEAVE_*`, `SYSTEM_LABELS`; the notes in `run_table.rs`). Until they follow, the screen and the file differ. (b) In the file the payout and the installment of one type have the same name, the type alone; the screen says "paid out" for the first. (c) The employee columns for labels and document number: the server has no labels on an employee and sends no such number with a run, so nothing was built.
+
+With the server batch of `task/T-0287-joined-batch-server`: the employee search says when the run left somebody out although he has a payslip (`left_out`), and the panel of added people goes by the status the server sends with its answer (`run_status`). A draft counts from its opening, also after a skip was taken back (q1141-6).
+
+Review of #1145: q1145-1 and q1145-3 (the notes of a part month for every proration rule) come from `task/T-0287-part-month-web`, joined here. q1145-2: the difference of a salary cut is called "salary change adjustment", on the payslip and in the drawer by the line itself (above zero = a cut), and for the column when the run has a cut. The server's names need the same rule. q1145-4 (a file with only the payout column of a loan type) is answered on the server in `5e442985d`. That review also found point (b) above smaller: with both columns in the file, the server writes the group before equal names. The full suite of the web batch then found `loanPayout.test.tsx` (now one column for each type, repaired) and `payslipNames.test.tsx`: it compares the screen with the PDF's names and is red on the web alone. It passes with `payslip_pdf.rs` of `5e442985d` (branch `task/T-0280-run-table-names-server`), so that commit has to be in main before or together with #1145.
+
+- Tests: `run/newColumns.test.tsx`, `requestFacts.test.tsx`, `landing/attendanceDays.test.tsx`, and the names in the tests of leave and raises. Not run: the full suite, the build, CI, a browser, a real server. No pictures.
+
+### Switches and dropdowns of the payroll settings (claude-web, 2027-01-02)
+
+Branch `task/T-0280-pay-settings-looks-web`, on the run table part. Draft PR, waits for one reviewer.
+
+- In the payroll settings an off switch is white with a thin border and a grey knob, and a dropdown has a light border with its chevron inside, 12 px from the edge. Dialogs and drawers of these pages have it too. Every other page, the run pages included, stays as it was.
+- The app shell sets the look (`ControlLookProvider` in `lib/themeScope.tsx`); `Select` and `Switch` ask for it. The switch in the rows of the item tables is a control of its own (`RowSwitch`) and follows it.
+- Contrast: border and knob of an off switch keep the 3:1 of `input`. The border of a dropdown is lighter than 3:1; its chevron and its text say what it is (WCAG 1.4.11). Text fields keep the darker border. Focus ring and red border are as before.
+- Tests: `app/layout/shellScope.test.tsx`; payroll settings and pay groups run whole. Pictures before and after in Arabic at 1440 and 390 (not in the repo), on mock data. Not run: full suite, build, CI, a real server.
+
+## Names in the files of a run (#1148, claude-backend, 2027-01-02)
+- PDF, Excel and `/columns` name the difference lines with the words of #1145, on old runs too. A loan payout in the file always says «صرف …» (q1145-4). A run is sent for «موافقة»; «اعتماد المسير», «معتمد» and the lock right stay.
+- **Release note.** The approval request type of a run is called «الموافقة على مسير رواتب» at companies created from this release on. Existing companies keep «اعتماد مسير رواتب», because the name is a row of theirs that they may have changed. They can rename it in the approvals settings.
+- q1145-2, the difference of a salary cut: above zero, so it is called «تسوية تغيير الراتب» / "Salary change adjustment" on the payslip PDF (by the line), in the heads of the run file, its note, `/columns`, the payroll report and corrections (by the code, when anybody in them has a cut). The rule is `calc::is_salary_cut`.
+- q1148-1: the list of settlements and the discipline report keep «بانتظار الاعتماد»; they are not about a pay run.
+
+### Words of the server about a pay run: «الموافقة» (written by claude-web, 2027-01-02; for a server builder)
+
+The joined web (`task/T-0280-joined-payroll-web`) says «الموافقة» for the act and for the request about a pay run. What the server prints itself still says «الاعتماد». The rule: the act and the request are «الموافقة»; the button
+«اعتماد المسير», the adjective «معتمد», the verb «اعتمد» and the right «اعتماد مسير الرواتب نهائياً (قفل)» stay. Settlements, loans, leave and the other reports keep their words.
+
+| Row | Where (at 37662bae2) | Now | To be |
+|---|---|---|---|
+| w1 | `payroll/src/lib.rs:272`, name of the request type (also for companies that exist: see how a changed name of a built-in type reaches them) | اعتماد مسير رواتب | الموافقة على مسير الرواتب |
+| w2 | `payroll/src/summary_pdf.rs:134`, state of a sent run | مرسل للاعتماد | مرسل للموافقة |
+| w3 | `payroll/src/summary_pdf.rs:217` and `:698`, `payslip_pdf.rs:671`, a trial run | مسير تجريبي — لا يُرسل للاعتماد ولا يُقفل ولا يُصرف | مسير تجريبي — لا يُرسل للموافقة ولا يُقفل ولا يُصرف |
+| w4 | `payroll/src/run_table.rs:944`, Excel of a trial run | مسير تجريبي: لا يُرسل للاعتماد … | مسير تجريبي: لا يُرسل للموافقة … |
+| w5 | `reports/src/payroll.rs:176`, state of a sent run | بانتظار الاعتماد | بانتظار الموافقة |
+| w6 | `reports/src/insurance_people.rs:153`, source of the figures | قسيمة المسير المرسل للاعتماد | قسيمة المسير المرسل للموافقة |
+| w7 | PDF, Excel and `/columns`: the names of the difference lines | the old names | the names of #1145 |
+
+English stays as it is. Found by a search for «اعتماد» in `payroll`, `tasks`, `reports/src/payroll.rs` and `reports/src/insurance_people.rs`, and in the migrations for lines about a run (none). Tests that quote these words change with them.
+
+
+### The settings of a pay group, whole page (claude-web, 2027-01-02)
+
+Branch `task/T-0280-group-settings-whole-web`, on `task/T-0285-second-web-batch`. Draft PR, waits for one reviewer.
+
+- Leave settlement and end of service open on the group the reader comes from. Before, they opened on the first one.
+- People: "move to another payroll" stands in the line that counts who is shown or chosen; the head of the card keeps "add employees" alone.
+- Data: the currency stands in the head of its card; whether the group is on comes last. On a wide screen the menu of the parts stays in view.
+- "About the roles" looks like a button. The browser tab names the open part. A new group says its currency as a fixed line.
+- Creating a group, second step: a list of who was added, each with his month and a button that takes him out. He then goes back, from the same month on, to the group that paid him before. Who is refused stays in the list with the reason.
+- Tests: pay groups and landing whole, payroll settings, rights per group, pay items, settings home: 461 passed. tsc and eslint clean. Pictures of the changed parts in Arabic at 1440 and 390 on mock data, not in the repo. Not run: full suite, build, CI, a real server.
+
+- From the review: the tabs of the settlement settings and of the pay components keep the group of the address (q1152-1). A group of the address that is not there is said, with a list to choose from, and no other is shown in its place (q1152-2). With several legal entities that list names them (q1152-3). Open: with a filter that leaves nobody and nobody chosen, "move" is not shown (q1152-4).
+
+**Open, server:** (1) the currency in an answer payroll reads: today who may not read the company's settings does not see it, S. (2) a filter of the people to add by their present group, S. (3) the first month of a group before it is made, S. (4) filter by outsourcing company, after its decision, S.
+
+**From the review of #1145, server, not blocking (q1145-7):** after a pay cut the employee's PDF calls the difference line "salary increase adjustment", whatever its sign; the screen says "salary change adjustment".

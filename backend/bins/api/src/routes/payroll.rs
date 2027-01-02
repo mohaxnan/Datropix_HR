@@ -31,8 +31,8 @@ use payroll::run_operations::{self, RunAction};
 use payroll::run_people::{RunPeople, RunPeopleText};
 use payroll::run_table::RunTableInput;
 use payroll::runs::{
-    EntryKind, EntryScreen, PayrollRun, PayrollRunInput, PayrollRunPage, RunEntriesInput, RunEntry,
-    RunEntryDeletion, RunEntryInput, RunEntryList, RunEntryUpdate, RunFilter, RunStatus,
+    Accepts, EntryKind, EntryScreen, PayrollRun, PayrollRunInput, PayrollRunPage, RunEntriesInput,
+    RunEntry, RunEntryDeletion, RunEntryInput, RunEntryList, RunEntryUpdate, RunFilter, RunStatus,
 };
 use payroll::summary::RunSummary;
 use payroll::wps::{WageType, WpsFile, WpsFileInput};
@@ -91,6 +91,19 @@ pub struct PayrollReviewQuery {
     /// HR looked at who may be paid twice and both payments are right: the mark of that list, `repeats_check` of
     /// the 409 MAY_PAY_TWICE or of `GET …/attendance`. Without it such a run is refused.
     pub accept_repeats: Option<String>,
+    /// The people of sheets that are not confirmed are paid without attendance (T-0288): the mark the run was calculated with,
+    /// `attendance_accepted.check` of `GET …/attendance`. Without it, or with another one, such a run is refused.
+    pub accept_unconfirmed: Option<String>,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(deny_unknown_fields)]
+pub struct PayrollCalculateQuery {
+    /// Pays the people of sheets that are not confirmed without attendance, so that the run can be sent (T-0288): the mark of exactly
+    /// these people, `unconfirmed.check` of `GET …/attendance` or of the 409 ATTENDANCE_NOT_CONFIRMED. Without it the calculation is
+    /// the trial it always was, and an earlier yes is taken back.
+    pub accept_unconfirmed: Option<String>,
 }
 
 #[derive(Debug, Deserialize, IntoParams)]
@@ -321,7 +334,7 @@ pub async fn list_gosi_rates(
     operation_id = "createGosiRate",
     request_body = GosiRateInput,
     responses(
-        (status = 201, description = "The new rate version. Needs payroll.component.manage. 400 a value (OUT_OF_RANGE, TOO_LONG) or `branches` (REQUIRED, DUPLICATE, OUT_OF_RANGE, SUM_MISMATCH); 409 `effective_from` DUPLICATE.", body = GosiRate),
+        (status = 201, description = "The new rate version. Needs payroll.component.manage. 400 a value (OUT_OF_RANGE, TOO_LONG) or `branches` (REQUIRED, DUPLICATE, OUT_OF_RANGE, SUM_MISMATCH); 409 `effective_from` DUPLICATE, or LOCKED_MONTH when it changes whether the commission counts (`counts_commission`) in a month that is locked; 409 `month` PAYROLL_BUSY while a run is being calculated, checked or locked (try again). Calculated runs it reaches ask for a new calculation.", body = GosiRate),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]
@@ -667,11 +680,12 @@ pub async fn update_payroll_entry(
     operation_id = "calculatePayrollRun",
     params(
         PayrollRunPath,
+        PayrollCalculateQuery,
         ("Idempotency-Key" = Option<Uuid>, Header, description = "With `Prefer: respond-async`: a new uuid per click, reused only to repeat that same click. The same key again answers the same operation and never runs the action twice; with another run, other parameters or by another person: 422 `idempotency_key` IDEMPOTENCY_KEY_REUSED. Without `Prefer`: 400 `prefer` REQUIRED."),
         ("Prefer" = Option<String>, Header, description = "`respond-async` (with an `Idempotency-Key`): the action is queued and runs in the background as the caller, whose rights are checked again when it runs; the answer is 202 at once. Without it the action runs inside the request (to be removed once the web has moved, T-0244 S4).")
     ),
     responses(
-        (status = 200, description = "The run, CALCULATED, with fresh payslips and totals. Also reopens a REVIEWED run whose approval request is RETURNED; any other run that is not open: 409 `status` RUN_NOT_OPEN.", body = PayrollRun),
+        (status = 200, description = "The run, CALCULATED, with fresh payslips and totals. Also reopens a REVIEWED run whose approval request is RETURNED; any other run that is not open: 409 `status` RUN_NOT_OPEN. With `accept_unconfirmed` attendance takes and pays nothing for the people on sheets that are not confirmed; 409 `accept_unconfirmed` CHANGED when they are others than those of the mark, with the details `unconfirmed_people:<number>` and `unconfirmed_check:<mark>` of now (T-0288).", body = PayrollRun),
         (status = 202, description = "Queued (`Prefer: respond-async`): the operation, with `Retry-After` (seconds), `Location` (getAsyncOperation) and `Preference-Applied: respond-async`. Its result is what this endpoint would have answered: SUCCEEDED with the run's new status, or FAILED with the same error code and details. PAYROLL_BUSY is tried again by the worker, never answered. The right is checked before it is queued (403) and again when it runs.", body = crate::routes::operations::AsyncOperation),
         (status = 422, description = "`idempotency_key` IDEMPOTENCY_KEY_REUSED: the key started another request (another run, other parameters or another person). Nothing was queued.", body = ErrorResponse),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
@@ -682,10 +696,15 @@ pub async fn calculate_payroll_run(
     Authenticated(principal): Authenticated,
     Meta(meta): Meta,
     ApiPath(path): ApiPath<PayrollRunPath>,
+    ApiQuery(query): ApiQuery<PayrollCalculateQuery>,
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {
     let caller = caller(&state, principal);
     let module = module(&state);
+    let accepts = Accepts {
+        repeats: None,
+        unconfirmed: query.accept_unconfirmed.as_deref(),
+    };
     if let Some(key) = queued_key(&headers)? {
         return accepted(
             run_operations::start(
@@ -695,12 +714,19 @@ pub async fn calculate_payroll_run(
                 RunAction::Calculate,
                 path.run_id,
                 key,
-                None,
+                accepts,
             )
             .await,
         );
     }
-    let run = payroll::runs::calculate_run(&module, &caller, &meta, path.run_id).await?;
+    let run = payroll::runs::calculate_run_with(
+        &module,
+        &caller,
+        &meta,
+        path.run_id,
+        accepts.unconfirmed,
+    )
+    .await?;
     Ok(ApiJson(run).into_response())
 }
 
@@ -716,7 +742,7 @@ pub async fn calculate_payroll_run(
         ("Prefer" = Option<String>, Header, description = "`respond-async` (with an `Idempotency-Key`): the action is queued and runs in the background as the caller, whose rights are checked again when it runs; the answer is 202 at once. Without it the action runs inside the request (to be removed once the web has moved, T-0244 S4).")
     ),
     responses(
-        (status = 200, description = "The run, REVIEWED and waiting in its approval chain (approval_request_id). 409 `status` NOT_CALCULATED; 409 `run` ATTENDANCE_NOT_CONFIRMED while the attendance sheet of the month is open and ATTENDANCE_CHANGED when it was confirmed, or opened, after the calculation (calculate again); 409 `run` MAY_PAY_TWICE with `employee:<code>` details OVERTIME_TWICE or ADDED_DAYS_MAY_REPEAT: an entry by hand may pay what the attendance sheet pays too. The detail `repeats_check:<value>` is the mark of that list: `accept_repeats=<value>` sends the run when both are right; 409 `accept_repeats` CHANGED with the new list and mark when it is another list by then; 409 `run` ENTRIES_CHANGED when `needs_recalculation` is true (calculate it again first). 409 `run` SENDING_STOPPED with `employee:<code>` details DEDUCTIONS_OVER_HALF, CONSENT_MISSING or CONTRACT_ENDED: the law does not allow it as it is; names, amounts and what to do are in listPayrollSendingStops. 409 `run` INPUTS_CHANGED when the pay would be different now; the run is then marked `needs_recalculation`, and every changed person is one or more details `employee:<code>` with the reason: EMPLOYEE_ADDED, EMPLOYEE_REMOVED, EMPLOYMENT_DATES_CHANGED, WAGE_CHANGED, ATTENDANCE_CHANGED, LEAVE_CHANGED, LOAN_CHANGED, PENALTY_CHANGED, CUSTODY_DAMAGE_CHANGED, GOSI_CHANGED, PAY_CHANGED (another reason). 409 `run` PAYROLL_BUSY when data it depends on kept changing during the check: nothing was done, try again.", body = PayrollRun),
+        (status = 200, description = "The run, REVIEWED and waiting in its approval chain (approval_request_id). 409 `status` NOT_CALCULATED; 409 `run` ATTENDANCE_NOT_CONFIRMED while the attendance sheet of the month is open, with the details `unconfirmed_people:<number>` and `unconfirmed_check:<mark>` of the people on it: calculate the run with `accept_unconfirmed=<mark>` and repeat it here to send it without their attendance (T-0288); 409 `accept_unconfirmed` CHANGED with the same details when they are others by then; 409 `run` ATTENDANCE_CHANGED when it was confirmed, or opened, after the calculation (calculate again), or when the sheet of its pay group has other days than the run (`days:<from>/<to>`; `unpaid_month:<YYYY-MM>` names an earlier month whose sheet is confirmed and that has no run: pay or skip it first, T-0288); 409 `run` MAY_PAY_TWICE with `employee:<code>` details OVERTIME_TWICE or ADDED_DAYS_MAY_REPEAT: an entry by hand may pay what the attendance sheet pays too. The detail `repeats_check:<value>` is the mark of that list: `accept_repeats=<value>` sends the run when both are right; 409 `accept_repeats` CHANGED with the new list and mark when it is another list by then; 409 `run` ENTRIES_CHANGED when `needs_recalculation` is true (calculate it again first). 409 `run` SENDING_STOPPED with `employee:<code>` details DEDUCTIONS_OVER_HALF, CONSENT_MISSING or CONTRACT_ENDED: the law does not allow it as it is; names, amounts and what to do are in listPayrollSendingStops. 409 `run` INPUTS_CHANGED when the pay would be different now; the run is then marked `needs_recalculation`, and every changed person is one or more details `employee:<code>` with the reason: EMPLOYEE_ADDED, EMPLOYEE_REMOVED, EMPLOYMENT_DATES_CHANGED, WAGE_CHANGED, ATTENDANCE_CHANGED, LEAVE_CHANGED, LOAN_CHANGED, PENALTY_CHANGED, CUSTODY_DAMAGE_CHANGED, GOSI_CHANGED, SETTLED_BY_HAND (his settlement pays by hand what this run carries, for example a business trip: the next calculation takes it off; of the caller himself PAY_CHANGED is said instead), PAY_CHANGED (another reason). 409 `run` PAYROLL_BUSY when data it depends on kept changing during the check: nothing was done, try again.", body = PayrollRun),
         (status = 202, description = "Queued (`Prefer: respond-async`): the operation, with `Retry-After` (seconds), `Location` (getAsyncOperation) and `Preference-Applied: respond-async`. Its result is what this endpoint would have answered: SUCCEEDED with the run's new status, or FAILED with the same error code and details. PAYROLL_BUSY is tried again by the worker, never answered. The right is checked before it is queued (403) and again when it runs.", body = crate::routes::operations::AsyncOperation),
         (status = 422, description = "`idempotency_key` IDEMPOTENCY_KEY_REUSED: the key started another request (another run, other parameters or another person). Nothing was queued.", body = ErrorResponse),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
@@ -731,7 +757,10 @@ pub async fn review_payroll_run(
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {
     let caller = caller(&state, principal);
-    let accept_repeats = query.accept_repeats.as_deref();
+    let accepts = Accepts {
+        repeats: query.accept_repeats.as_deref(),
+        unconfirmed: query.accept_unconfirmed.as_deref(),
+    };
     let module = module(&state);
     if let Some(key) = queued_key(&headers)? {
         return accepted(
@@ -742,13 +771,12 @@ pub async fn review_payroll_run(
                 RunAction::Review,
                 path.run_id,
                 key,
-                accept_repeats,
+                accepts,
             )
             .await,
         );
     }
-    let run =
-        payroll::runs::review_with(&module, &caller, &meta, path.run_id, accept_repeats).await?;
+    let run = payroll::runs::review_with(&module, &caller, &meta, path.run_id, accepts).await?;
     Ok(ApiJson(run).into_response())
 }
 
@@ -787,7 +815,7 @@ pub async fn lock_payroll_run(
                 RunAction::Lock,
                 path.run_id,
                 key,
-                None,
+                Accepts::default(),
             )
             .await,
         );
@@ -808,7 +836,7 @@ pub async fn lock_payroll_run(
     ),
     request_body = PayrollRunReopenInput,
     responses(
-        (status = 200, description = "The run, CALCULATED again with `needs_recalculation` and one more `reopen_count` (T-0244 S2): calculate it, send it as a new approval request through the company's chain, then lock it again. Its payslips are not shown to the employees until then. Needs `payroll.run.reopen`, which no default role holds. 400 `reason` LENGTH (10-500 characters); 404 unknown run; 409 `expected_reopen_count` STALE_VERSION (read the run again); 409 `status` RUN_NOT_LOCKED; 409 `acknowledge_bank_file` BANK_FILE_EXPORTED (its bank file was exported after the last lock: send `acknowledge_bank_file: true` and say in the reason what happens to that file); 409 `run` RUN_HAS_PAYMENTS (a payment of it is recorded, or something was paid with it), RUN_PAID_BY_HAND (an amount outside it is recorded as paid by hand: take that record back first), RUN_HAS_CORRECTIONS (a payslip of it was corrected), LATER_RUN_SENT (a later run of the legal entity was sent for approval) or RUN_SETTLED_DEDUCTIONS (its lock deducted loan installments, penalties or custody charges for good): the run stays locked, correct a payslip instead. Every later open run asks for a new calculation. The payslips of the locked version are kept (listReopenedPayslips). Audited with the reason.", body = PayrollRun),
+        (status = 200, description = "The run, CALCULATED again with `needs_recalculation` and one more `reopen_count` (T-0244 S2): calculate it, send it as a new approval request through the company's chain, then lock it again. Its payslips are not shown to the employees until then. Needs `payroll.run.reopen`, which no default role holds. 400 `reason` LENGTH (10-500 characters); 404 unknown run; 409 `expected_reopen_count` STALE_VERSION (read the run again); 409 `status` RUN_NOT_LOCKED; 409 `acknowledge_bank_file` BANK_FILE_EXPORTED (its bank file was exported after the last lock: send `acknowledge_bank_file: true` and say in the reason what happens to that file); 409 `run` RUN_HAS_PAYMENTS (a payment of it is recorded, or something was paid with it), RUN_PAID_BY_HAND (an amount outside it is recorded as paid by hand: take that record back first), RUN_HAS_CORRECTIONS (a payslip of it was corrected), RUN_HAS_LATE_JOINERS (the pay of somebody who joined in its month and has no payslip in it was decided: take that decision back first), LATER_RUN_SENT (a later run of the legal entity was sent for approval) or RUN_SETTLED_DEDUCTIONS (its lock deducted loan installments, penalties or custody charges for good): the run stays locked, correct a payslip instead. Every later open run asks for a new calculation. The payslips of the locked version are kept (listReopenedPayslips). Audited with the reason.", body = PayrollRun),
         (status = 202, description = "Queued (`Prefer: respond-async`): the operation, with `Retry-After` (seconds), `Location` (getAsyncOperation) and `Preference-Applied: respond-async`. Its result is what this endpoint would have answered: SUCCEEDED with the run's new status (CALCULATED), or FAILED with the same error code and details (STALE_VERSION, RUN_NOT_LOCKED, RUN_HAS_PAYMENTS, ... ). The right and the reason are checked before it is queued and the right again when it runs.", body = crate::routes::operations::AsyncOperation),
         (status = 422, description = "`idempotency_key` IDEMPOTENCY_KEY_REUSED: the key started another request (another run, other terms or another person). Nothing was queued.", body = ErrorResponse),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)

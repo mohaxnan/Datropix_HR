@@ -12,9 +12,10 @@ import { monthOf } from '@/modules/leave/leaveModel';
 import { normalize } from '@/modules/settings/settingsSearch';
 import { useMonthLabel } from '@/modules/time/timeUi';
 import { useDeletedRun } from './DeleteRun';
+import { EmployeeMatches, useEmployeeMatches } from './landing/EmployeeMatches';
 import { GroupList } from './landing/GroupList';
-import { useGroupPeople, useLandingData, useStepPeople, useUnrunMonths } from './landing/landingData';
-import { GROUP_STATES, type GroupRow, type GroupState, employeesIn, hasState, mayBeLate, readGroupState, rowsOf } from './landing/landingModel';
+import { useGroupPeople, useLandingData } from './landing/landingData';
+import { GROUP_STATES, type GroupRow, type GroupState, employeesIn, hasState, mayBeLate, readGroupState, rowsOf, storedHealth, unrunUnread } from './landing/landingModel';
 import { EntitiesFailure, FormSwitch, GroupFilter, MonthSwitch, useRowName } from './landing/parts';
 import { Timeline } from './landing/Timeline';
 import { useGroupTasks } from './landing/useGroupTasks';
@@ -57,9 +58,8 @@ function Landing({ query: { entity, group, month: wanted, newMonth, view }, only
   const [typed, setTyped] = useState('');
   const month = wanted ?? newMonth ?? monthOf(today);
   const groups = (data?.groups ?? NO_GROUPS).filter((item) => (!entity || item.legal_entity_id === entity) && may('VIEW', item.id));
-  const unrun = useUnrunMonths(groups, month);
   const people = useGroupPeople(month);
-  const steps = useStepPeople(view === 'time' ? groups : NO_GROUPS, month, unrun.states);
+  const unread = (item: PayGroup) => unrunUnread(item, groups, people.unrun);
   const nameOf = useRowName(entities, data?.groups ?? NO_GROUPS);
   const tasks = useGroupTasks({
     data,
@@ -69,27 +69,27 @@ function Landing({ query: { entity, group, month: wanted, newMonth, view }, only
     onFirstDone: () => navigate(group ? PAYROLL_PATHS.groupRuns(group) : PAYROLL_PATHS.monthRuns({ entity, month: newMonth, view }), { replace: true }),
     onChanged: () => {
       reload();
-      unrun.reload();
       people.reload();
-      steps.reload();
     },
-    retryMonths: unrun.reload,
+    retryMonths: people.reload,
   });
 
-  const rows = data ? rowsOf(groups, data.runs, month, unrun.months, unrun.failed) : [];
+  const rows = data ? rowsOf(groups, data.runs, month, people.unrun, (item) => !people.loading && unread(item)) : [];
+  const found = useEmployeeMatches(typed, month);
   const words = normalize(typed);
   const rowName = (row: GroupRow) => nameOf(row.group);
   const named = words
     ? rows.filter(({ group: item }) => {
         const { name, beside } = nameOf(item);
+        if (found.matches.some((one) => one.month?.pay_group_id === item.id)) return true;
         return normalize(`${name} ${beside ?? ''} ${item.name_ar} ${item.name_en ?? ''}`).includes(words);
       })
     : rows;
-  const unsure = (row: GroupRow) => mayBeLate(row, month, unrun.unread);
+  const unsure = (row: GroupRow) => mayBeLate(row, month, unread(row.group));
   // Asked for the late ones, a group nobody can tell about yet is not "none": it is waited for, or shown as not known.
   const shown = only ? named.filter((row) => hasState(row, month, only) || (only === 'late' && unsure(row))) : named;
   const someUnsure = only === 'late' && shown.some(unsure);
-  const reading = state.status === 'loading' || entities.load.state.status === 'loading' || (someUnsure && unrun.loading);
+  const reading = state.status === 'loading' || entities.load.state.status === 'loading' || (someUnsure && people.loading) || (named.length === 0 && found.loading);
   const employees = employeesIn(shown, people.people);
   /** The month overview is not here, and some group has no other number. */
   const uncounted = people.people === null && employees.missing.length > 0;
@@ -118,7 +118,7 @@ function Landing({ query: { entity, group, month: wanted, newMonth, view }, only
       <EntitiesFailure entities={entities} />
       {tasks.lostGroup ? <InlineMessage tone="warning" role="alert" className="mb-3.5">{t('landing.lostGroup')}</InlineMessage> : null}
       {can(PERMISSION.payrollRunRead) && month <= monthOf(today) ? (
-        <MonthCard key={`${entity ?? ''}/${month}`} month={month} groups={data?.groups ?? null} entities={entities.list.filter(({ id }) => !entity || id === entity).map(({ id }) => ({ id, name: entities.name(id) }))} />
+        <MonthCard key={`${entity ?? ''}/${month}`} stored={storedHealth(rows, people.health, people.people, month)} nameOf={(item) => nameOf(item).name} month={month} groups={data?.groups ?? null} entities={entities.list.filter(({ id }) => !entity || id === entity).map(({ id }) => ({ id, name: entities.name(id) }))} />
       ) : null}
       {/* Money of earlier months, whatever month is shown and also while the card is folded. */}
       {can(PERMISSION.payrollRunRead) ? (
@@ -133,7 +133,7 @@ function Landing({ query: { entity, group, month: wanted, newMonth, view }, only
           {rows.length > 1 || typed ? (
             <span className="relative">
               <SearchIcon className="pointer-events-none absolute inset-y-0 start-3 my-auto size-4 text-muted-foreground" aria-hidden="true" />
-              <Input type="search" aria-label={t('landing.search')} placeholder={t('landing.search')} className="h-8.5 w-56 ps-9 max-md:h-11" value={typed} onChange={(event) => setTyped(event.target.value)} />
+              <Input type="search" aria-label={t(found.may ? 'landing.searchBoth' : 'landing.search')} placeholder={t(found.may ? 'landing.searchBoth' : 'landing.search')} className="h-8.5 w-56 ps-9 max-md:h-11" value={typed} onChange={(event) => setTyped(event.target.value)} />
             </span>
           ) : null}
           {data && rows.length > 0 ? (
@@ -155,16 +155,18 @@ function Landing({ query: { entity, group, month: wanted, newMonth, view }, only
           onChange={(next) => show({ view: next })}
         />
       </div>
+      <EmployeeMatches found={found} month={month} />
       {data && !reading && notes.length > 0 ? <p className="mb-3.5 text-xs text-muted-foreground">{notes.join(' ')}</p> : null}
       {someUnsure && !reading ? (
         <InlineMessage tone="warning" role="alert" className="mb-3.5 flex flex-wrap items-center justify-between gap-3">
           <p className="min-w-0 flex-1 basis-60">{t('landing.lateUnknown')}</p>
-          <Button type="button" variant="outline" className="max-md:h-11" onClick={unrun.reload}>
+          <Button type="button" variant="outline" className="max-md:h-11" onClick={people.reload}>
             {t('landing.retry')}
           </Button>
         </InlineMessage>
       ) : null}
-      {data && uncounted && people.failed ? (
+      {/* One failed read is said once. */}
+      {data && uncounted && people.failed && !someUnsure ? (
         <InlineMessage tone="warning" role="alert" className="mb-3.5 flex flex-wrap items-center justify-between gap-3">
           <p className="min-w-0 flex-1 basis-60">{t('landing.employeesFailed')}</p>
           <Button type="button" variant="outline" className="max-md:h-11" onClick={people.reload}>
@@ -194,12 +196,12 @@ function Landing({ query: { entity, group, month: wanted, newMonth, view }, only
         </div>
       ) : shown.length === 0 ? (
         <div role="status">
-          <EmptyState icon={BanknoteIcon} title={t(typed ? 'landing.empty.searchTitle' : 'landing.empty.title')} description={t(typed ? 'landing.empty.search' : 'landing.empty.text')} />
+          <EmptyState icon={BanknoteIcon} title={t(typed ? (found.may ? 'landing.empty.searchBothTitle' : 'landing.empty.searchTitle') : 'landing.empty.title')} description={t(typed ? 'landing.empty.search' : 'landing.empty.text')} />
         </div>
       ) : view === 'list' ? (
-        <GroupList rows={shown} month={month} today={today} nameOf={rowName} people={people.people} payDates={people.payDates} tasks={tasks} />
+        <GroupList rows={shown} month={month} today={today} nameOf={rowName} people={people.people} payDates={people.payDates} withoutSheet={people.withoutSheet} stepPeople={people.stepPeople} tasks={tasks} />
       ) : (
-        <Timeline rows={shown} month={month} today={today} nameOf={rowName} entityName={entities.name} stepPeople={steps.of} people={people.people} payDates={people.payDates} tasks={tasks} />
+        <Timeline rows={shown} month={month} today={today} nameOf={rowName} entityName={entities.name} stepPeople={people.stepPeople} steps={people.steps} people={people.people} payDates={people.payDates} withoutSheet={people.withoutSheet} tasks={tasks} />
       )}
       {tasks.dialogs}
     </>

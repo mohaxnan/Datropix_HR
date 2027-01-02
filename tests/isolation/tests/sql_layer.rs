@@ -328,9 +328,15 @@ async fn sql5_no_empty_unknown_or_garbage_context_fails_closed_and_the_db_layer_
                     .insert(&mut tx, table, a.id, user, a.owner_membership, a)
                     .await;
                 tx.rollback().await.ok();
-                assert!(
-                    written.is_err(),
+                let error = written.expect_err(&format!(
                     "{role} {name} context {label}: a write succeeded without a valid tenant"
+                ));
+                // The code, not only an error: NOT NULL or a foreign key would refuse some of these rows even without a policy, and
+                // RLS is checked before them. A garbage value fails the cast in the policy, unless the role may not write at all.
+                let code = failure(&error).code;
+                assert!(
+                    code == "42501" || (label == "garbage" && code == "22P02"),
+                    "{role} {name} context {label}: refused with {code}, not by the policy"
                 );
             }
         }
@@ -385,6 +391,7 @@ fn probe_value(tenant: &Tenant, target: FkTarget) -> String {
         FkTarget::File => tenant.file.to_string(),
         FkTarget::TimeSheet => tenant.time_sheet.to_string(),
         FkTarget::TimeSheetVersion => tenant.time_sheet_version.to_string(),
+        FkTarget::TimeSheetDifference => tenant.time_sheet_difference.to_string(),
         FkTarget::WorkLocation => tenant.work_location.to_string(),
         FkTarget::EmploymentChange => tenant.employment_change.to_string(),
         FkTarget::TimePolicy => tenant.time_policy.to_string(),
@@ -419,6 +426,7 @@ fn probe_value(tenant: &Tenant, target: FkTarget) -> String {
         FkTarget::TripPolicy => tenant.trip_policy.to_string(),
         FkTarget::HourPolicy => tenant.hour_policy.to_string(),
         FkTarget::TripCity => tenant.trip_city.to_string(),
+        FkTarget::Trip => tenant.trip.to_string(),
         FkTarget::ApprovalChain => tenant.approval_chain.to_string(),
         FkTarget::LetterKindCode => tenant.letter_kind_code.clone(),
         FkTarget::LetterTemplateVersion => tenant.letter_template_version.to_string(),

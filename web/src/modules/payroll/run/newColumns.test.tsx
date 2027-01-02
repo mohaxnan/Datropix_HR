@@ -6,6 +6,7 @@ import { PERMISSION, grantedPermissions } from '@/lib/permissions';
 import { createMockApiClient } from '@/mocks/mockApiClient';
 import { setDetails } from '@/mocks/payrollDetailsMock';
 import { type PayrollDb, calculate, createPayrollDb, createPayrollHandlers, runColumnsOf } from '@/mocks/payrollHandlers';
+import { mockLoanTypeId } from '@/mocks/loanColumns';
 import { createPeopleDb } from '@/mocks/peopleData';
 import { createPeopleHandlers } from '@/mocks/peopleHandlers';
 import { monthOf } from '@/modules/leave/leaveModel';
@@ -13,7 +14,8 @@ import { renderScreen } from '@/test/fakeApi';
 import { PayrollRunPage } from '../PayrollRunPage';
 import { formatSar } from '../payrollModel';
 import type { Payslip } from '../payrollTypes';
-import { DEFAULT_VIEW, loadView, saveView, viewKey } from '../tableView';
+import { fileColumns } from '../amountParts';
+import { type ColumnId, DEFAULT_VIEW, loadView, saveView, viewKey } from '../tableView';
 import { columnRule } from './columnRules';
 import { toggleColumns } from './runPageTestKit';
 
@@ -393,6 +395,78 @@ describe('the last day of service and the loans', () => {
     show();
     const page = await table();
     expect(page.getByRole('columnheader', { name: 'سلفة شخصية' })).toBeInTheDocument();
+  });
+
+  describe('more than one type of loan in the run (T-0280)', () => {
+    const CAR = { kind: 'LOAN', name_ar: 'سلفة سيارة', name_en: 'Car loan' } as const;
+    const HOME = { kind: 'LOAN', name_ar: 'سلفة سكن', name_en: 'Home loan' } as const;
+    const INSTALLMENT = 'DEDUCTION:LOAN_INSTALLMENT';
+    const car = `${INSTALLMENT}:${mockLoanTypeId('Car loan')}`;
+    const home = `${INSTALLMENT}:${mockLoanTypeId('Home loan')}`;
+    const rest = `${INSTALLMENT}:rest`;
+    const take = (slip: Payslip, ...parts: Array<[typeof CAR | typeof HOME | null, number]>) => {
+      slip.lines.push({ ...slip.lines[0]!, name_ar: null, name_en: null, code: 'LOAN_INSTALLMENT', kind: 'DEDUCTION', amount: parts.reduce((sum, [, amount]) => sum + amount, 0) });
+      slip.facts = { ...slip.facts, sources: parts.flatMap(([type, amount], index) => (type ? [{ code: 'LOAN_INSTALLMENT', record_kind: 'LOAN' as const, record_id: `l${index}`, amount, loan_type: type }] : [])) };
+    };
+    const lend = (all: Payslip[]) => {
+      take(all[0]!, [CAR, 10_000], [HOME, 20_000]);
+      take(all[1]!, [CAR, 5_000]);
+      take(all[2]!, [null, 3_000]);
+    };
+    const installments = () => columns().filter((id) => id.startsWith(INSTALLMENT));
+
+    it('each has a column with its own amounts and sum; what is of no type stands last, as the server names it', async () => {
+      const { slips, show } = setup(lend);
+      show();
+      const page = await table();
+      await waitFor(() => expect(installments()).toHaveLength(3));
+      expect(new Set(installments().slice(0, 2))).toEqual(new Set([car, home]));
+      expect(installments()[2]).toBe(rest);
+      expect(page.getByRole('columnheader', { name: 'سلفة سيارة' })).toBeInTheDocument();
+      expect(page.getByRole('columnheader', { name: /\(بلا نوع سلفة\)$/ })).toBeInTheDocument();
+      expect(cellOf(slips[0]!, car)).toHaveTextContent(formatSar(10_000));
+      expect(cellOf(slips[0]!, home)).toHaveTextContent(formatSar(20_000));
+      expect(cellOf(slips[1]!, home)).toHaveTextContent(/^0\.00/);
+      expect(cellOf(slips[2]!, rest)).toHaveTextContent(formatSar(3_000));
+      expect([car, home, rest].map((id) => footOf(id).textContent)).toEqual([15_000, 20_000, 3_000].map((halalas) => expect.stringContaining(formatSar(halalas))));
+    });
+
+    it('a cell of a type opens the whole item under its own name, and the item is hidden as one', async () => {
+      const { slips, show } = setup(lend);
+      const { user } = show();
+      await table();
+      await waitFor(() => expect(installments()).toHaveLength(3));
+      await user.click(within(cellOf(slips[0]!, home) as HTMLElement).getByRole('button'));
+      const drawer = await screen.findByRole('dialog', { name: /سلفة/ });
+      expect(drawer).toHaveTextContent(formatSar(30_000));
+      await user.keyboard('{Escape}');
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      await toggleColumns(user, 'سلفة');
+      await waitFor(() => expect(installments()).toEqual([]));
+    });
+
+    it('what is paid out of a type does not carry the name of what is taken back', async () => {
+      const { show } = setup((all) => {
+        lend(all);
+        const slip = all[3]!;
+        slip.lines.push({ ...slip.lines[0]!, name_ar: null, name_en: null, code: 'LOAN_PAYOUT', kind: 'EARNING', amount: 70_000 });
+        slip.facts = { ...slip.facts, sources: [CAR, HOME].map((type, index) => ({ code: 'LOAN_PAYOUT', record_kind: 'LOAN' as const, record_id: `p${index}`, amount: 35_000, loan_type: type })) };
+      });
+      show();
+      const page = await table();
+      await waitFor(() => expect(installments()).toHaveLength(3));
+      expect(page.getByRole('columnheader', { name: 'صرف سلفة سيارة' })).toBeInTheDocument();
+      expect(page.getByRole('columnheader', { name: 'سلفة سيارة' })).toBeInTheDocument();
+      expect(footOf(`EARNING:LOAN_PAYOUT:${mockLoanTypeId('Car loan')}`)).toHaveTextContent(formatSar(35_000));
+    });
+
+    it('the file is asked for the same columns', () => {
+      expect(fileColumns([car as ColumnId, rest as ColumnId, INSTALLMENT])).toEqual([
+        { column: 'ITEM', kind: 'DEDUCTION', code: 'LOAN_INSTALLMENT', loan_type_id: mockLoanTypeId('Car loan') },
+        { column: 'ITEM', kind: 'DEDUCTION', code: 'LOAN_INSTALLMENT', loan_type_rest: true },
+        { column: 'ITEM', kind: 'DEDUCTION', code: 'LOAN_INSTALLMENT' },
+      ]);
+    });
   });
 });
 

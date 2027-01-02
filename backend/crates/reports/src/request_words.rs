@@ -16,19 +16,28 @@ pub(crate) enum Kind {
     LeaveType,
     /// One of [`CODES`], or several joined by commas.
     Code,
-    /// The Arabic name; the English one is the fact beside it.
-    EntityName,
+    /// The Arabic name; the English one is this fact.
+    Name(&'static str),
+    /// true or false.
+    YesNo,
+    /// A name the company wrote, as it is.
+    Words,
 }
 
 /// (fact, Arabic, English, kind) in reading order.
 #[rustfmt::skip]
 pub(crate) const FACTS: &[(&str, &str, &str, Kind)] = &[
-    ("legal_entity_name_ar", "الكيان النظامي", "Legal entity", Kind::EntityName),
+    ("legal_entity_name_ar", "الكيان النظامي", "Legal entity", Kind::Name("legal_entity_name_en")),
+    ("pay_group_name_ar", "مجموعة الرواتب", "Pay group", Kind::Name("pay_group_name_en")),
     ("month", "الشهر", "Month", Kind::Months),
     ("employee_count", "عدد الموظفين", "Employees", Kind::Count),
+    ("left_out", "يُستبعد الكشف كله، فلا يحسب منه المسير شيئًا", "The whole sheet is left out: pay takes nothing of it", Kind::YesNo),
+    ("days_with_punches", "أيام فيها بصمات في الكشف", "Days with punches on the sheet", Kind::Count),
     ("gross_total", "إجمالي الاستحقاقات", "Total earnings", Kind::Money),
     ("deduction_total", "إجمالي الخصومات", "Total deductions", Kind::Money),
     ("net_total", "الصافي", "Net", Kind::Money),
+    ("left_out_people", "لا يصرف لهم هذا المسير", "Employees this run does not pay", Kind::Count),
+    ("paid_net_total", "صافي من يصرف لهم المسير", "Net of the employees it pays", Kind::Money),
     ("earlier_salary_people", "لهم رواتب أشهر سابقة تُصرف مع هذا الراتب", "Also paid: employees with an unpaid earlier salary", Kind::Count),
     ("earlier_salary_total", "مجموعها، وليس ضمن الصافي", "Their total, not part of the net", Kind::Money),
     ("above_half_count", "موظفون يُخصم منهم أكثر من نصف الأجر بحكم محكمة", "Employees deducted above half of the wage, by a court decision", Kind::Count),
@@ -37,10 +46,21 @@ pub(crate) const FACTS: &[(&str, &str, &str, Kind)] = &[
     ("outside_run_total", "مجموع الإضافات خارج المسير، وليس ضمن الصافي", "Total outside the run, not part of the net", Kind::Money),
     ("outside_run_excess_people", "سُجّل لهم يدويًا أكثر من المستحق", "Employees with more recorded by hand than is due", Kind::Count),
     ("outside_run_excess", "مجموع الزيادة المسجلة يدويًا، ولا يستردها هذا المسير", "Total recorded by hand above what is due, not taken back by this run", Kind::Money),
+    ("attendance_left_out_people", "موظفون سجّلوا حضورًا لا يحسبه هذا المسير", "Employees whose punches this run leaves out", Kind::Count),
+    ("attendance_left_out_days", "أيام فيها بصمات لا يحسبها هذا المسير", "Days with punches this run leaves out", Kind::Count),
+    ("attendance_unconfirmed_people", "موظفون يُصرف لهم بلا حضور لأن كشفهم لم يُعتمد", "Employees paid without attendance: sheet not confirmed", Kind::Count),
+    ("attendance_unconfirmed_sheets", "كشوف حضور لم تُعتمد حين صُرف بلا حضورها", "Attendance sheets not confirmed when it was paid without them", Kind::Count),
+    ("attendance_unconfirmed_overtime_minutes", "دقائق إضافي في هذه الكشوف لا يصرفها هذا المسير", "Overtime minutes on these sheets that this run does not pay", Kind::Count),
+    ("raises_without_past_count", "زيادات رواتب لا تُدفع عن أشهر سابقة", "Raises not paid for earlier months", Kind::Count),
     ("letter_type", "نوع الخطاب", "Letter type", Kind::Code),
     ("language", "لغة الخطاب", "Letter language", Kind::Code),
     ("leave_type_code", "نوع الإجازة", "Leave type", Kind::LeaveType),
+    // T-0270: a business trip, before the number of its days.
+    ("city", "المدينة", "City", Kind::Words),
+    ("first_day", "أول يوم", "First day", Kind::Day),
+    ("last_day", "آخر يوم", "Last day", Kind::Day),
     ("days", "عدد الأيام", "Days", Kind::Count),
+    ("allowances", "البدلات المطلوبة", "Allowances asked for", Kind::Code),
     ("work_date", "اليوم المطلوب تصحيحه", "Day to correct", Kind::Day),
     ("from_time", "من الساعة", "From", Kind::Time),
     ("to_time", "إلى الساعة", "To", Kind::Time),
@@ -76,8 +96,26 @@ pub(crate) const FACTS: &[(&str, &str, &str, Kind)] = &[
     ("award_edited", "مكافأة نهاية الخدمة بعد التعديل", "End-of-service award after the edit", Kind::Money),
     ("leave_calculated", "بدل رصيد الإجازات المحسوب", "Calculated pay of the leave balance", Kind::Money),
     ("leave_edited", "بدل رصيد الإجازات بعد التعديل", "Pay of the leave balance after the edit", Kind::Money),
+    // T-0290 S-B: a formula of the pay group gave less than the company's rules, so the rules pay.
+    ("award_by_formula", "مكافأة نهاية الخدمة بمعادلة مجموعة الرواتب", "End-of-service award by the formula of the pay group", Kind::Money),
+    ("award_raised_to_rules", "رُفعت المكافأة إلى ما تعطيه قواعد الشركة", "The award was raised to what the company's rules give", Kind::Money),
+    ("leave_by_formula", "بدل رصيد الإجازات بمعادلة مجموعة الرواتب", "Pay of the leave balance by the formula of the pay group", Kind::Money),
+    ("leave_raised_to_rules", "رُفع بدل رصيد الإجازات إلى ما تعطيه قواعد الشركة", "The pay of the leave balance was raised to what the company's rules give", Kind::Money),
+    ("compensation_by_formula", "تعويض المادة 77 بمعادلة مجموعة الرواتب", "Compensation of Art. 77 by the formula of the pay group", Kind::Money),
+    ("compensation_raised_to_rules", "رُفع التعويض إلى الحد النظامي", "The compensation was raised to the legal amount", Kind::Money),
+    ("formulas_not_worked_out", "عدد معادلات مجموعة الرواتب التي تعذر حسابها، فاحتُسب المبلغ بقواعد الشركة", "Formulas of the pay group that could not be worked out, paid by the company's rules", Kind::Count),
     ("settlement_additions", "إضافات على المخالصة", "Additions to the settlement", Kind::Money),
     ("settlement_deductions", "خصومات على المخالصة", "Deductions from the settlement", Kind::Money),
+    // T-0290: the changed attendance days of closed months.
+    ("attendance_to_pay", "فروق حضور أشهر سابقة تُصرف في التسوية", "Attendance differences of closed months paid in the settlement", Kind::Money),
+    ("attendance_to_take", "فروق حضور أشهر سابقة تُخصم في التسوية", "Attendance differences of closed months deducted in the settlement", Kind::Money),
+    ("attendance_days_left_out", "عدد أيام فروق الحضور التي استُبعدت من التسوية بسبب", "Attendance differences left out of the settlement with a reason", Kind::Count),
+    ("attendance_left_out_to_pay", "فروق حضور لصالح الموظف استُبعدت", "Attendance differences in his favour that were left out", Kind::Money),
+    ("attendance_left_out_to_take", "فروق حضور على الموظف استُبعدت", "Attendance differences against him that were left out", Kind::Money),
+    // T-0280 S7, q1111-3: the months before whose run was locked without him.
+    ("earlier_months_paid_less", "إضافات الأشهر السابقة أقل من المبلغ الذي تقرر صرفه بمقدار", "The additions for earlier months are below the amount decided for them by", Kind::Money),
+    ("earlier_months_in_settlement", "عدد الأشهر السابقة التي تُصرف بإضافة في المخالصة", "Earlier months to be paid by an addition of this settlement", Kind::Count),
+    ("earlier_months_paid_outside", "عدد الأشهر السابقة التي صُرفت بطريقة أخرى أو لا شيء مستحق فيها", "Earlier months paid in another way or with nothing owed", Kind::Count),
     ("net_amount", "صافي المستحقات", "Net due", Kind::Money),
     ("platform", "نظام الجوال", "Phone system", Kind::Code),
     // T-0257: the employee's own resignation.
@@ -131,8 +169,13 @@ pub(crate) fn label(
 
 /// Facts that only lead to the record, or stand beside another one.
 /// The label of a phone (T-0242 S3) is the app's own model text: shown in the request, not on paper.
-pub(crate) const NOT_PRINTED: &[&str] =
-    &["loan_id", "violation_code", "legal_entity_name_en", "label"];
+pub(crate) const NOT_PRINTED: &[&str] = &[
+    "loan_id",
+    "violation_code",
+    "legal_entity_name_en",
+    "pay_group_name_en",
+    "label",
+];
 
 /// (fact, code, Arabic, English).
 #[rustfmt::skip]
@@ -160,6 +203,9 @@ pub(crate) const CODES: &[(&str, &str, &str, &str)] = &[
     ("category", "TOOL", "عدة أو أداة", "Tool"),
     ("category", "UNIFORM", "زي العمل", "Uniform"),
     ("category", "OTHER", "أخرى", "Other"),
+    ("allowances", "ACCOMMODATION", "سكن", "Accommodation"),
+    ("allowances", "TRANSPORT", "مواصلات", "Transport"),
+    ("allowances", "FOOD", "طعام", "Food"),
     ("platform", "IOS", "آيفون", "iPhone"),
     ("platform", "ANDROID", "أندرويد", "Android"),
     ("effect", "FULL", "سداد كل المتبقي خارج مسيرات الرواتب المحسوبة", "Pays all that is left outside calculated payroll runs"),
@@ -246,8 +292,8 @@ mod tests {
     }
 
     /// The codes the paper has words for are the codes the designer offers for the same fact
-    /// (approvals `fact_catalog`, T-0236 slice 6). `warnings` holds several codes at once: a
-    /// condition only asks whether it is there.
+    /// (approvals `fact_catalog`, T-0236 slice 6). `warnings` and `allowances` hold several codes at once: a
+    /// condition only asks whether they are there.
     #[test]
     fn the_codes_with_words_are_the_choices_of_the_fact_catalogue() {
         use std::collections::{BTreeMap, BTreeSet};
@@ -258,7 +304,10 @@ mod tests {
             }
         }
         let mut worded: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
-        for (fact, code, _, _) in CODES.iter().filter(|(fact, ..)| *fact != "warnings") {
+        for (fact, code, _, _) in CODES
+            .iter()
+            .filter(|(fact, ..)| !["warnings", "allowances"].contains(fact))
+        {
             worded.entry(fact).or_default().insert(code);
         }
         assert_eq!(offered, worded);

@@ -14,7 +14,10 @@ export type AmountColumn = (typeof AMOUNT_COLUMNS)[number];
  */
 export const TOTAL_COLUMNS = ['fixedPay', 'additionTotal', 'gross', 'deductionTotal', 'employer', 'allowanceTotal', 'cost', 'insurableWage', 'insuranceTotal', 'outsideRun'] as const;
 export type TotalColumn = (typeof TOTAL_COLUMNS)[number];
-/** One item of the run as a column of its own: `itemKey` of its lines. */
+/**
+ * One item of the run as a column of its own: `itemKey` of its lines. A loan item of several types has a column for each
+ * type instead: the key and the id of the type, or `rest` for what is of none (T-0280).
+ */
 export type ItemColumn = `${'EARNING' | 'DEDUCTION'}:${string}`;
 /** The way to somebody's payslip or to the notes on him, as a column: nothing to sort by, and no amount. */
 export type LinkColumn = 'payslip' | 'notes';
@@ -75,7 +78,11 @@ export function changedChoices(view: TableView): number {
 /** The table shows an ID number or an account: only then are they read. */
 export const showsIdentity = (view: TableView): boolean => (view.layout === 'compact' ? view.columns : extraOf(view)).some(isIdentityFact);
 
-export const isItemColumn = (id: string): id is ItemColumn => /^(EARNING|DEDUCTION):\w{1,64}$/.test(id);
+export const isItemColumn = (id: string): id is ItemColumn => /^(EARNING|DEDUCTION):\w{1,64}(:([\da-f-]{36}|rest))?$/i.test(id);
+/** The whole item of a column that may be a part of it; any other column is itself. */
+export const wholeItem = (id: string): string => id.split(':', 2).join(':');
+/** The type of loan of a column: its id, `rest`, or undefined for a whole item. */
+export const loanTypeOf = (id: string): string | undefined => id.split(':')[2];
 export const isFactColumn = (id: string): id is RowFact => (ROW_FACTS as readonly string[]).includes(id);
 export const isTotalColumn = (id: string): id is TotalColumn => (TOTAL_COLUMNS as readonly string[]).includes(id);
 export const isColumn = (id: unknown): id is ColumnId =>
@@ -106,7 +113,7 @@ export function nextSort(sort: Sort | null, by: SortBy): Sort | null {
 export function withoutLostSort(view: TableView): TableView {
   const by = view.sort?.by;
   if (!by || by === 'employee') return view;
-  const lost = view.layout === 'compact' ? !view.columns.includes(by) : isItemColumn(by) ? view.hidden.includes(by) : isExtraColumn(by) && !extraOf(view).includes(by);
+  const lost = view.layout === 'compact' ? !view.columns.includes(by) : isItemColumn(by) ? view.hidden.some((id) => id === wholeItem(by)) : isExtraColumn(by) && !extraOf(view).includes(by);
   return lost ? { ...view, sort: null } : view;
 }
 

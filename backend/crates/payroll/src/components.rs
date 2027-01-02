@@ -26,7 +26,7 @@ use crate::{
 pub const COMPONENT_CREATED: Action = Action::new("payroll.component.create");
 pub const COMPONENT_DELETED: Action = Action::new("payroll.component.delete");
 /// Highest monthly amount of one component: 1 000 000 000 SAR.
-pub(crate) const MAX_AMOUNT: i64 = 100_000_000_000;
+pub const MAX_AMOUNT: i64 = 100_000_000_000;
 /// An allowance every company finds ready in its list (T-0280 S2). Its row is written when somebody has it, or when the
 /// company changes something about it. The names stand in the trigger function of 0134 too.
 pub(crate) struct ReadyAllowance {

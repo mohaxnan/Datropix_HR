@@ -5,6 +5,7 @@ import { useMonthLabel } from '@/modules/time/timeUi';
 import { RunExclusions, useRunExclusions } from '../holds/RunExclusions';
 import { NewRunDialog } from '../NewRunDialog';
 import { type PayGroup, hasGroupChoice, hasOwnGroups } from '../payGroups/payGroupsModel';
+import { windowOffered } from '../payGroups/cutoffModel';
 import { PAYROLL_PATHS } from '../paths';
 import type { PayrollRun } from '../payrollTypes';
 import type { useLegalEntities } from '../payrollUi';
@@ -13,12 +14,16 @@ import { RunToast, type Said } from '../run/RunToast';
 import { wasLocked } from '../trial/trialModel';
 import { usePayrollTranslation } from '../usePayrollTranslation';
 import type { LandingData } from './landingData';
+import { AddedPeople } from './AddedPeople';
+import { RunActivity } from './RunActivity';
 import { RunPeople } from './RunPeople';
 import { useGroupRights } from '../groupRights';
 import { RunPeopleOf } from '../run/RunPeopleOf';
 
 const PeoplePicker = lazy(() => import('../payGroups/PeoplePicker').then((module) => ({ default: module.PeoplePicker })));
+const MonthWindowDialog = lazy(() => import('../payGroups/WindowDialog').then((module) => ({ default: module.MonthWindowDialog })));
 const SkipRunDialog = lazy(() => import('../skip/SkipRunDialog').then((module) => ({ default: module.SkipRunDialog })));
+const UnskipDialog = lazy(() => import('../skip/SkippedRun').then((module) => ({ default: module.UnskipDialog })));
 const BankFileDialog = lazy(() => import('../bankFile/BankFileDialog').then((module) => ({ default: module.BankFileDialog })));
 
 export type GroupTask =
@@ -26,9 +31,11 @@ export type GroupTask =
   /** Asked for by a link: the group, and with several legal entities the entity too, may still be open. */
   | { what: 'startAny'; entity: string | null; group: string | null; month: string }
   | { what: 'place'; group: PayGroup }
+  /** The last attendance day of this month alone (T-0288). */
+  | { what: 'window'; group: PayGroup; month: string }
   /** `name`: of the group of the run. */
   | { what: 'people'; run: PayrollRun; name: string }
-  | { what: 'skip' | 'leftOut' | 'bankFile'; run: PayrollRun };
+  | { what: 'skip' | 'unskip' | 'leftOut' | 'bankFile' | 'activity' | 'added'; run: PayrollRun };
 
 export interface GroupTasks {
   open: (task: GroupTask) => void;
@@ -36,6 +43,8 @@ export interface GroupTasks {
   mayRun: (group: PayGroup) => boolean;
   /** Months skipped and people moved: with the right of the whole company only. */
   mayManage: (group: PayGroup) => boolean;
+  /** The last attendance day of the month may be changed: until its run is sent. */
+  mayWindow: (group: PayGroup, run: PayrollRun | null) => boolean;
   /** The link asks for a run of a group that is gone or off: nothing was opened. */
   lostGroup: boolean;
   /** Reads the months never run again. */
@@ -99,6 +108,7 @@ export function useGroupTasks({ data, entities, first = null, onFirstDone, onCha
     open: (next) => setTask(next),
     mayRun,
     mayManage: mayOfCompany,
+    mayWindow: (group, run) => group.active && may('CHANGE_SETTINGS', group.id) && windowOffered(run) && (!run || run.status === 'DRAFT' || run.status === 'CALCULATED'),
     lostGroup,
     retryMonths,
     mayTry: (group) => mayRun(group) && group.active && !lockedGroups.has(group.id) && !refusedTrial.includes(group.id),
@@ -141,6 +151,17 @@ export function useGroupTasks({ data, entities, first = null, onFirstDone, onCha
                 onChanged();
               }}
             />
+          ) : task?.what === 'window' ? (
+            <MonthWindowDialog
+              groupId={task.group.id}
+              month={task.month}
+              onClose={close}
+              onSaved={() => {
+                close();
+                say(t('landing.days.saved', { month: monthLabel(task.month) }));
+                onChanged();
+              }}
+            />
           ) : task?.what === 'skip' ? (
             <SkipRunDialog
               run={task.run}
@@ -155,6 +176,20 @@ export function useGroupTasks({ data, entities, first = null, onFirstDone, onCha
                 onChanged();
               }}
             />
+          ) : task?.what === 'unskip' ? (
+            <UnskipDialog
+              run={task.run}
+              onClose={close}
+              onUnskipped={() => {
+                close();
+                say(t('skip.undo.done'));
+                onChanged();
+              }}
+              onRefused={() => {
+                close();
+                onChanged();
+              }}
+            />
           ) : task?.what === 'bankFile' ? (
             <RunPeopleOf run={task.run}>
               <BankFileDialog run={task.run} onClose={close} />
@@ -162,6 +197,8 @@ export function useGroupTasks({ data, entities, first = null, onFirstDone, onCha
           ) : null}
         </Suspense>
         {task?.what === 'people' ? <RunPeople run={task.run} group={task.name} groupId={task.run.pay_group_id ?? null} settings={maySettings} onClose={close} /> : null}
+        {task?.what === 'activity' ? <RunActivity run={task.run} onClose={close} /> : null}
+        {task?.what === 'added' ? <AddedPeople run={task.run} onClose={close} /> : null}
         {task?.what === 'leftOut' ? <LeftOut run={task.run} onClose={close} /> : null}
       </>
     ),

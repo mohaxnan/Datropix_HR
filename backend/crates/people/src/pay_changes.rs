@@ -15,12 +15,13 @@
 //! The write is one piece of `payroll::salary`, which also moves the recurring allowances and the open runs: only that
 //! module calls [`hold`] and [`record`]. Nothing here checks a permission: the caller does.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 use access::{Caller, Principal};
-use chrono::NaiveDate;
+use chrono::{DateTime, NaiveDate, Utc};
 use db::TenantTx;
-use kernel::AppError;
+use kernel::{AppError, CivilDate};
+use serde::{Deserialize, Serialize};
 use sqlx::Row;
 use uuid::Uuid;
 
@@ -258,6 +259,67 @@ async fn no_contract(
         Some(_) => (CONTRACT_ENDED, "The person's contract has ended by then."),
     };
     Ok(conflict("effective_from", code, message))
+}
+
+/// Who recorded a salary change, when and why.
+#[derive(Clone, PartialEq, Eq)]
+pub struct RecordedChange {
+    pub membership_id: Uuid,
+    pub at: DateTime<Utc>,
+    pub reason: String,
+    /// Its line in the employment history.
+    pub history_event_id: Uuid,
+}
+
+/// Who entered each part of the pay for each of `days`, in the contract that pays `employee_id` then: by day and the name the
+/// employment history has for the part (`basic_salary`, `allowance:<code>`). The last one who entered THAT part for that day counts; a
+/// part nobody entered is missing, also when another was entered, and so is one that follows an earlier day. With `until` only
+/// what was recorded up to then. No permission check.
+pub async fn recorded_on(
+    tx: &mut TenantTx,
+    employee_id: Uuid,
+    days: &[NaiveDate],
+    until: Option<DateTime<Utc>>,
+) -> Result<HashMap<(NaiveDate, String), RecordedChange>, AppError> {
+    let rows: Vec<(NaiveDate, String, Uuid, DateTime<Utc>, String, Uuid)> = sqlx::query_as(
+        "SELECT DISTINCT ON (d.day, change->>'field') d.day, change->>'field', p.created_by_membership_id, p.created_at, p.reason, \
+           p.history_event_id \
+         FROM UNNEST($3::date[]) AS d (day) \
+         CROSS JOIN LATERAL (SELECT c.id FROM contracts c WHERE c.tenant_id = $1 AND c.employee_id = $2 \
+             AND c.start_date <= d.day AND (c.end_date IS NULL OR c.end_date >= d.day) \
+             ORDER BY c.start_date DESC, c.created_at DESC LIMIT 1) AS paying \
+         JOIN contract_pay_changes p ON p.tenant_id = $1 AND p.contract_id = paying.id AND p.effective_from = d.day \
+         JOIN employment_events e ON e.tenant_id = p.tenant_id AND e.id = p.history_event_id AND e.effective_date = d.day \
+         CROSS JOIN LATERAL jsonb_array_elements(e.changes) AS change \
+         WHERE ($4::timestamptz IS NULL OR p.created_at <= $4) AND change->>'field' IS NOT NULL \
+         ORDER BY d.day, change->>'field', p.change_no DESC",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(employee_id)
+    .bind(days)
+    .bind(until)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read who changed a salary"))?;
+    Ok(rows
+        .into_iter()
+        .map(
+            |(day, field, membership_id, at, reason, history_event_id)| {
+                let change = RecordedChange {
+                    membership_id,
+                    at,
+                    reason,
+                    history_event_id,
+                };
+                ((day, field), change)
+            },
+        )
+        .collect())
+}
+
+/// The name of a recurring allowance in [`recorded_on`].
+pub fn allowance_field(code: &str) -> String {
+    format!("{}{code}", events::ALLOWANCE_FIELD)
 }
 
 /// What is recorded to be paid after `day` instead of the pay of `contract`.
@@ -507,6 +569,173 @@ pub struct MovedPay {
     pub pay: PayAmounts,
 }
 
+/// What a salary change is, as HR says it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum SalaryChangeKind {
+    /// His pay changes from a day on.
+    Raise,
+    /// An amount was entered wrong.
+    Correction,
+}
+
+impl SalaryChangeKind {
+    const fn as_db(self) -> &'static str {
+        match self {
+            SalaryChangeKind::Raise => "RAISE",
+            SalaryChangeKind::Correction => "CORRECTION",
+        }
+    }
+
+    pub(crate) fn from_db(value: &str) -> Option<Self> {
+        [SalaryChangeKind::Raise, SalaryChangeKind::Correction]
+            .into_iter()
+            .find(|kind| kind.as_db() == value)
+    }
+}
+
+/// A raise that was agreed from an earlier day than it is paid from: the closed months between keep what they paid, for good
+/// (migration 0171).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(deny_unknown_fields)]
+pub struct PastNotPaid {
+    /// The day it was agreed from, before the first day it is paid.
+    pub agreed_from: CivilDate,
+    /// Why the months between are not paid, 10–300 characters after trimming.
+    /// Everybody who may read employees sees it in the history of the
+    /// employee, so a form says so next to the field.
+    pub reason: String,
+}
+
+/// A raise whose past is not paid, as it was recorded.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RaiseWithoutPast {
+    pub id: Uuid,
+    pub employee_id: Uuid,
+    /// The first day it is paid.
+    pub effective_from: NaiveDate,
+    pub past: PastNotPaid,
+    /// Why the pay changed.
+    pub reason: String,
+    /// Its line in the employment history, and what that says.
+    pub history_event_id: Uuid,
+    pub changes: Vec<FieldChange>,
+    pub recorded_by_membership_id: Uuid,
+    pub recorded_at: DateTime<Utc>,
+    /// The changes of the same contract that were recorded after it, oldest first.
+    pub later: Vec<RecordedAfter>,
+}
+
+/// A change that was recorded after another one of the same contract, with the whole pay of the contract from its day on.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct RecordedAfter {
+    pub effective_from: NaiveDate,
+    pub recorded_at: DateTime<Utc>,
+    /// Rows of one entry share it: the later ones were carried along ([`record`]).
+    pub history_event_id: Uuid,
+    /// What the entry changed, as the history says it.
+    pub changes: Vec<FieldChange>,
+    /// The rows of the entry, for what refers to one of them.
+    pub entry_ids: Vec<Uuid>,
+    basic_salary: i64,
+    housing_allowance: i64,
+    other_allowances: i64,
+}
+
+impl RecordedAfter {
+    /// The monthly amount of `field` (as [`FieldChange::field`] names it) from its day on; `None` = this change says nothing about it.
+    pub fn amount_of(&self, field: &str) -> Option<i64> {
+        match field {
+            BASIC_SALARY => Some(self.basic_salary),
+            HOUSING_ALLOWANCE => Some(self.housing_allowance),
+            OTHER_ALLOWANCES => Some(self.other_allowances),
+            _ => {
+                let change = self.changes.iter().find(|change| change.field == field)?;
+                Some(amount(change.after.as_deref()))
+            }
+        }
+    }
+}
+
+/// A monthly amount of a [`FieldChange`]; an allowance that is not paid is 0.
+fn amount(value: Option<&str>) -> i64 {
+    value.and_then(|value| value.parse().ok()).unwrap_or(0)
+}
+
+impl RaiseWithoutPast {
+    /// The amounts the raise changed: (field, monthly amount before, from its day on). Without the later dates it moved.
+    pub fn amounts(&self) -> impl Iterator<Item = (&str, i64, i64)> {
+        let own = self.changes.iter();
+        own.filter(|change| !change.field.starts_with(LATER_FIELD))
+            .map(|change| {
+                let (before, after) = (change.before.as_deref(), change.after.as_deref());
+                (change.field.as_str(), amount(before), amount(after))
+            })
+    }
+}
+
+/// The raises of `employees` whose past is not paid, by the first day they are paid; only those that are paid from `until` at the
+/// latest. No permission check.
+pub async fn raises_without_past(
+    tx: &mut TenantTx,
+    employees: &[Uuid],
+    until: Option<NaiveDate>,
+) -> Result<Vec<RaiseWithoutPast>, AppError> {
+    let rows = sqlx::query(
+        "SELECT p.id, c.employee_id, p.effective_from, p.agreed_from, p.past_unpaid_reason, p.reason, p.history_event_id, e.changes, \
+           p.created_by_membership_id, p.created_at, q.later \
+         FROM contract_pay_changes p \
+         JOIN contracts c ON c.tenant_id = p.tenant_id AND c.id = p.contract_id \
+         JOIN employment_events e ON e.tenant_id = p.tenant_id AND e.id = p.history_event_id \
+         CROSS JOIN LATERAL ( \
+           SELECT COALESCE(jsonb_agg(jsonb_build_object('effective_from', l.effective_from, 'recorded_at', l.created_at, \
+             'history_event_id', l.history_event_id, 'changes', le.changes, \
+             'entry_ids', (SELECT jsonb_agg(o.id) FROM contract_pay_changes o \
+                           WHERE o.tenant_id = l.tenant_id AND o.history_event_id = l.history_event_id), \
+             'basic_salary', l.basic_salary, 'housing_allowance', l.housing_allowance, \
+             'other_allowances', l.other_allowances) ORDER BY l.change_no), '[]') AS later \
+           FROM contract_pay_changes l \
+           JOIN employment_events le ON le.tenant_id = l.tenant_id AND le.id = l.history_event_id \
+           WHERE l.tenant_id = p.tenant_id AND l.contract_id = p.contract_id \
+             AND l.change_no > p.change_no AND l.history_event_id <> p.history_event_id) q \
+         WHERE p.tenant_id = $1 AND c.employee_id = ANY($2) AND p.agreed_from IS NOT NULL \
+           AND ($3::date IS NULL OR p.effective_from <= $3) \
+         ORDER BY p.effective_from, p.created_at, p.id",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(employees)
+    .bind(until)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read the raises whose past is not paid"))?;
+    let read = |row: &sqlx::postgres::PgRow| -> Result<RaiseWithoutPast, sqlx::Error> {
+        let changes: serde_json::Value = row.try_get("changes")?;
+        let later: sqlx::types::Json<Vec<RecordedAfter>> = row.try_get("later")?;
+        Ok(RaiseWithoutPast {
+            id: row.try_get("id")?,
+            employee_id: row.try_get("employee_id")?,
+            effective_from: row.try_get("effective_from")?,
+            past: PastNotPaid {
+                agreed_from: CivilDate::from_naive(row.try_get("agreed_from")?),
+                reason: row.try_get("past_unpaid_reason")?,
+            },
+            reason: row.try_get("reason")?,
+            history_event_id: row.try_get("history_event_id")?,
+            changes: serde_json::from_value(changes)
+                .map_err(|error| sqlx::Error::Decode(Box::new(error)))?,
+            recorded_by_membership_id: row.try_get("created_by_membership_id")?,
+            recorded_at: row.try_get("created_at")?,
+            later: later.0,
+        })
+    };
+    rows.iter()
+        .map(read)
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(query_failed("decode the raises whose past is not paid"))
+}
+
 /// One salary change to write.
 #[derive(Debug, Clone, Copy)]
 pub struct NewPay<'a> {
@@ -519,6 +748,9 @@ pub struct NewPay<'a> {
     pub allowances: &'a [(String, Option<i64>, Option<i64>)],
     /// Code → the last day of its own (`None` = open-ended) of each recurring allowance the change takes away.
     pub ended: &'a BTreeMap<String, Option<NaiveDate>>,
+    pub kind: Option<SalaryChangeKind>,
+    /// Checked by the caller; only with [`SalaryChangeKind::Raise`].
+    pub past: Option<&'a PastNotPaid>,
 }
 
 /// What [`record`] wrote.
@@ -569,14 +801,14 @@ pub async fn record(
         from: new.effective_from,
         pay: new.pay,
     };
-    let id = insert(tx, principal, new, own, line, new.ended).await?;
+    let id = insert(tx, principal, new, own, line, Some(new.ended)).await?;
     for change in &carried {
         let row = DatedPay {
             from: change.from,
             pay: change.pay,
         };
-        // A carried row takes no allowance away.
-        insert(tx, principal, new, row, line, &BTreeMap::new()).await?;
+        // A carried row takes no allowance away, and is no raise of its own.
+        insert(tx, principal, new, row, line, None).await?;
     }
     let paid = |moved: &MovedPay| new.contract.runs_on(moved.from);
     Ok(Recorded {
@@ -586,14 +818,14 @@ pub async fn record(
     })
 }
 
-/// One row, with the next number of the contract.
+/// One row, with the next number of the contract. `entered`: the allowances it takes away; `None` for a row that was carried.
 async fn insert(
     tx: &mut TenantTx,
     principal: &Principal,
     new: &NewPay<'_>,
     change: DatedPay,
     line: Uuid,
-    ended: &BTreeMap<String, Option<NaiveDate>>,
+    entered: Option<&BTreeMap<String, Option<NaiveDate>>>,
 ) -> Result<Uuid, AppError> {
     crate::housing_item::refuse_when_off(
         tx,
@@ -602,14 +834,18 @@ async fn insert(
         change.pay.housing_allowance,
     )
     .await?;
-    let ended = (!ended.is_empty())
-        .then(|| serde_json::to_value(ended))
+    let kind = entered.and(new.kind).map(SalaryChangeKind::as_db);
+    let past = entered.and(new.past);
+    let ended = entered
+        .filter(|ended| !ended.is_empty())
+        .map(serde_json::to_value)
         .transpose()
         .map_err(|_| AppError::internal())?;
     sqlx::query_scalar(
         "INSERT INTO contract_pay_changes (tenant_id, contract_id, change_no, effective_from, basic_salary, \
-           housing_allowance, other_allowances, reason, history_event_id, created_by_membership_id, ended_allowances) \
-         SELECT $1, $2, COALESCE(max(change_no), 0) + 1, $3, $4, $5, $6, $7, $8, $9, $10 \
+           housing_allowance, other_allowances, reason, history_event_id, created_by_membership_id, ended_allowances, kind, \
+           agreed_from, past_unpaid_reason) \
+         SELECT $1, $2, COALESCE(max(change_no), 0) + 1, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13 \
          FROM contract_pay_changes WHERE tenant_id = $1 AND contract_id = $2 RETURNING id",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
@@ -622,6 +858,9 @@ async fn insert(
     .bind(line)
     .bind(principal.membership_id)
     .bind(ended)
+    .bind(kind)
+    .bind(past.map(|past| past.agreed_from.as_naive()))
+    .bind(past.map(|past| past.reason.as_str()))
     .fetch_one(&mut **tx)
     .await
     .map_err(write_failed("record a salary change", &[]))

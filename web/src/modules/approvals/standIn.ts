@@ -16,6 +16,7 @@ export function reasonError(reason: string): string | null {
 const ABOUT_A_PERSON = ['OWN_REQUEST', 'DECIDES_TWICE', 'LATER_STEP', 'PREPARED_THE_RUN', 'PREPARED_THE_SETTLEMENT'] as const;
 const ABOUT_THE_GIVER = ['DECIDES_TWICE', 'LATER_STEP', 'PREPARED_THE_RUN', 'PREPARED_THE_SETTLEMENT'] as const;
 const ABOUT_THE_CHOICE = ['YOURSELF', 'SAME_PERSON', 'NOT_FOUND', 'CANNOT_DECIDE'] as const;
+const TRIP_WAITS = ['TRIP_AMOUNT_RULE_OPEN', 'NO_TRIP_POLICY', 'CITY_NOT_IN_POLICY'] as const;
 const ABOUT_THE_STEP = ['SEVERAL_APPROVERS', 'WAITS_FOR_YOU'] as const;
 
 export interface Refusal {
@@ -39,6 +40,10 @@ export function refusalOf(failure: ApiFailure, who: 'you' | 'them'): Refusal | n
     // a holiday edit counted the request again since it was sent).
     if (field === 'request_id' && code === 'INSUFFICIENT_BALANCE') return { key: 'approvals:decide.insufficientBalance', at: 'form' };
     if (field === 'request_id' && (code === 'STATEMENT_WINDOW_OPEN' || code === 'DECISION_TOO_LATE')) return { key: `approvals:cannotApprove.why.${code}`, at: 'form' };
+    // A month from before is still owed to the leaver (T-0280 S7): the settlement is not confirmed.
+    if (field.startsWith('owed_months.')) return { key: `approvals:cannotApprove.why.${code === 'EARLIER_MONTH_NOT_PAID' ? code : 'EARLIER_MONTH_UNDECIDED'}`, at: 'form' };
+    // T-0270: what the trip waits for; its own card says of which allowances, and who can do what.
+    if (field === 'trip' && TRIP_WAITS.some((known) => known === code)) return { key: `approvals:decide.trip.${code}`, at: 'form' };
     if (field === 'reason') return { key: 'approvals:away.refused.LENGTH', at: 'reason' };
     if (field === 'to_membership_id' && ABOUT_THE_CHOICE.some((known) => known === code)) return { key: `approvals:away.refused.${code}`, at: 'person' };
     if (field === 'member' && ABOUT_A_PERSON.some((known) => known === code)) {

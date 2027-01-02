@@ -13,7 +13,7 @@
 //! `reviewed_at` and `approval_request_id` are written when it is sent and never cleared; the trigger of
 //! migration 0058 checks the same again, with the approval request itself.
 //!
-//! What the run pays or takes of payslip corrections (T-0203) stands only in the lines of its payslips:
+//! What the run pays or takes of payslip corrections (T-0203) and of months since somebody joined stands only in the lines of its payslips:
 //! with them gone it is owed again, so [`take_apart`] reads whose it is before it deletes them.
 
 use std::collections::BTreeSet;
@@ -66,6 +66,10 @@ pub struct PayrollRunDeletion {
     /// Corrections of earlier payslips that the run pays or takes back, in full or in part: that amount is
     /// owed again.
     pub corrections: i64,
+    /// People for whom the run pays months since they joined, whose runs were locked without them: they are owed again
+    /// (T-0280 S7). Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub late_joiners: i64,
     /// Changed attendance days of earlier months that the run pays or takes. They wait again, and no other run takes
     /// one whose salary month is this one: make the run again, or it stays in the list of open differences (T-0231).
     #[cfg_attr(feature = "openapi", schema(required = false))]
@@ -136,7 +140,7 @@ pub async fn delete(
                 "loan_installments_released": done.loan_installments, "loan_payouts_released": done.loan_payouts,
                 "disciplinary_penalties_released": done.penalties,
                 "refunds_released": done.refunds, "custody_charges_released": done.custody_charges,
-                "corrections_released": done.corrections,
+                "corrections_released": done.corrections, "late_joiners_released": done.late_joiners,
                 "attendance_differences_released": done.attendance_differences,
                 "later_run_ids": later,
             })),
@@ -215,17 +219,22 @@ async fn take_apart(
     let tenant = *tx.tenant().tenant_id.as_uuid();
     let installments = loans::payroll::release_run(tx, run.id).await?;
     let payouts = loans::run_payout::release(tx, run.id).await?;
+    let trips = crate::trip_pay::release(tx, run.id).await?;
     let held = discipline::payroll::release_run(tx, run.id).await?;
     let charges = custody::payroll::release_run(tx, run.id).await?;
     let corrected = crate::corrections::held_by_run(tx, run.id).await?;
+    let late = crate::late_joiners::paid_by_run(tx, run.id).await?;
+    let late: BTreeSet<Uuid> = late.into_iter().map(|(employee, _)| employee).collect();
     let differences = crate::attendance_difference::held_by_run(tx, run.id).await?;
     let freed: BTreeSet<Uuid> = installments
         .iter()
         .chain(&payouts)
+        .chain(&trips)
         .chain(&held.penalties)
         .chain(&held.refunds)
         .chain(&charges)
         .chain(&corrected)
+        .chain(&late)
         .copied()
         .collect();
     let entries: Vec<Uuid> = sqlx::query_scalar(
@@ -277,6 +286,7 @@ async fn take_apart(
         refunds: count(held.refunds.len()),
         custody_charges: count(charges.len()),
         corrections: count(corrected.len()),
+        late_joiners: count(late.len()),
         attendance_differences: differences,
         later_runs,
     })
