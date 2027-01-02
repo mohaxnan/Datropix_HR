@@ -9,7 +9,7 @@ use std::sync::Arc;
 use access::testing::{member_with_role, tenant_with_roles};
 use access::{DefaultRole, Principal};
 use group_world::{
-    REGISTRY, World, caller, forbidden, group, locked, member, meta, refused, world,
+    REGISTRY, World, approve, caller, forbidden, group, locked, member, meta, refused, world,
 };
 use kernel::{AppError, ErrorCode, PageRequest};
 use payroll::gosi::{GosiBasis, GosiReduction, GosiRegime};
@@ -475,6 +475,160 @@ async fn after_the_lock_the_list_speaks_of_the_next_month() {
     w.db.drop_database().await;
 }
 
+async fn place(w: &World, group: Uuid, person: Uuid, from_month: &str) {
+    let input = PayGroupMemberInput {
+        employee_id: person,
+        from_month: from_month.into(),
+        expected_pay_group_id: None,
+    };
+    payroll::pay_groups::place(&w.module, &caller(&w.hr), &meta(), group, &input)
+        .await
+        .unwrap();
+}
+
+/// Somebody who sees the runs of `group` and nothing else.
+async fn viewer_of(w: &World, group: Uuid) -> Principal {
+    let viewer = member(w, DefaultRole::Employee).await;
+    let input = PayGroupManagersInput {
+        managers: vec![PayGroupManagerInput {
+            membership_id: viewer.membership_id,
+            role: GroupRole::RunViewer,
+        }],
+        expected_version: 1,
+    };
+    set_managers(&w.module, &caller(&w.owner), &meta(), group, &input)
+        .await
+        .unwrap();
+    viewer
+}
+
+fn places(rows: &[InsurancePerson]) -> Vec<(&str, Uuid, &str)> {
+    rows.iter()
+        .map(|row| {
+            let code = row.employee.employee_code.as_str();
+            (code, row.pay_group_id, row.month.as_str())
+        })
+        .collect()
+}
+
+/// q1091-1: who moves to another group after the next run of his own is in the next run of both, so he has a row in each, and whoever
+/// sees one group sees him there.
+#[tokio::test]
+async fn who_is_in_two_next_runs_has_two_rows() {
+    let w = world().await;
+    let (main, other) = (w.default_group().await, group(&w, "أ").await);
+    let january = w.open(main, JANUARY).await;
+    locked(&w, january).await;
+    // The other group never ran: it starts with the month of today, April.
+    place(&w, other, w.people[0], "2027-04").await;
+    let april = "2027-04";
+    let rows = everybody(&w).await;
+    let expected = [
+        ("E1", main, FEBRUARY),
+        ("E1", other, april),
+        ("E2", main, FEBRUARY),
+        ("E3", main, FEBRUARY),
+    ];
+    assert_eq!(places(&rows), expected);
+
+    // One row a page: the cursor tells the two rows of one person apart.
+    let (mut cursor, mut seen) = (None, Vec::new());
+    loop {
+        let page = PageRequest::new(Some(1), cursor).unwrap();
+        let (by, all) = (caller(&w.hr), InsuranceFilter::default());
+        let found = insurance_people::list(&w.module, &by, &meta(), &all, &page)
+            .await
+            .unwrap();
+        assert_eq!(found.total, 4);
+        seen.extend(found.items);
+        cursor = found.page.next_cursor().map(str::to_owned);
+        if cursor.is_none() {
+            break;
+        }
+    }
+    assert_eq!(seen, rows);
+
+    for (group, expected) in [(main, [0, 2, 3].as_slice()), (other, [1].as_slice())] {
+        let viewer = viewer_of(&w, group).await;
+        let found = ask(&w, &viewer, &InsuranceFilter::default()).await.unwrap();
+        let of: Vec<_> = places(&rows)
+            .into_iter()
+            .enumerate()
+            .filter(|(at, _)| expected.contains(at))
+            .map(|(_, place)| place)
+            .collect();
+        assert_eq!(places(&found.items), of);
+    }
+    w.db.drop_database().await;
+}
+
+/// q1091-2: who is in no next run stands with the first month his new group still owes him, for who knows who moves; not for somebody
+/// who sees only the runs of that group.
+#[tokio::test]
+async fn who_is_in_no_next_run_stands_with_the_first_month_owed() {
+    let w = world().await;
+    let (main, other) = (w.default_group().await, group(&w, "أ").await);
+    place(&w, other, w.people[2], JANUARY).await;
+    place(&w, other, w.people[1], FEBRUARY).await;
+    w.open(other, JANUARY).await;
+    for month in [JANUARY, FEBRUARY, "2027-03"] {
+        let run = w.open(main, month).await;
+        locked(&w, run).await;
+    }
+    // The main group runs April next and paid him January; the other one runs January next and has him from February.
+    let rows = everybody(&w).await;
+    assert_eq!(
+        places(&rows),
+        [
+            ("E1", main, "2027-04"),
+            ("E2", other, FEBRUARY),
+            ("E3", other, JANUARY)
+        ]
+    );
+    let viewer = viewer_of(&w, other).await;
+    let found = ask(&w, &viewer, &InsuranceFilter::default()).await.unwrap();
+    assert_eq!(places(&found.items), [("E3", other, JANUARY)]);
+    w.db.drop_database().await;
+}
+
+/// q1091-3: a run that was sent or approved takes what its payslips say, whatever is recorded afterwards.
+#[tokio::test]
+async fn a_sent_run_takes_what_its_payslips_say() {
+    let w = world().await;
+    let run = w.open(w.default_group().await, JANUARY).await;
+    w.calculate(run).await;
+    let before = everybody(&w).await;
+    assert!(before.iter().all(|row| !row.from_payslip));
+    payroll::runs::review(&w.module, &caller(&w.hr), &meta(), run)
+        .await
+        .unwrap();
+    let free = Facts {
+        registered: Some(false),
+        ..Facts::default()
+    };
+    record(&w, w.people[0], free).await;
+    let sent = everybody(&w).await;
+    let (old, new) = (row(&before, "E1"), row(&sent, "E1"));
+    assert!(new.from_payslip && old.employee_share.is_some());
+    assert_eq!((new.registered, new.gosi_rate_id), (Some(false), None));
+    let figures = |row: &InsurancePerson| {
+        (
+            (row.regime, row.basis, row.reduction),
+            (
+                row.employee_rate_bp,
+                row.employer_rate_bp,
+                row.total_rate_bp,
+            ),
+            row.branches.clone(),
+            (row.insurable_wage, row.employee_share, row.employer_share),
+        )
+    };
+    assert_eq!(figures(new), figures(old));
+    approve(&w, run).await;
+    assert_eq!(everybody(&w).await, sent);
+    w.db.drop_database().await;
+}
+
 async fn sealed(w: &World, keyring: &Keyring, person: Uuid, number: &str) {
     let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
     let field = FieldRef {
@@ -527,7 +681,14 @@ async fn who_reads_and_exports_the_list() {
         .await
         .unwrap();
 
+    let born = Facts {
+        born: Some("1980-05-01"),
+        ..Facts::default()
+    };
+    record(&w, w.people[1], born).await;
+
     let rows = everybody(&w).await;
+    assert_eq!(row(&rows, "E2").age, Some(46));
     let groups: Vec<Uuid> = rows.iter().map(|row| row.pay_group_id).collect();
     assert_eq!(groups, [main, other_group, main]);
     let numbers: Vec<Option<&str>> = rows.iter().map(|row| row.id_number.as_deref()).collect();
@@ -565,7 +726,7 @@ async fn who_reads_and_exports_the_list() {
     for who in [&viewer, &admin] {
         let page = ask(&w, who, &all).await.unwrap();
         assert_eq!((codes(&page.items), page.total), (vec!["E2"], 1));
-        assert_eq!(page.items[0].id_number, None);
+        assert_eq!((&page.items[0].id_number, page.items[0].age), (&None, None));
         // Nor does the search or a filter say that somebody else exists.
         let named = InsuranceFilter {
             q: Some("E1".into()),

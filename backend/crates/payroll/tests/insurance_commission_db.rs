@@ -4,12 +4,12 @@
 
 mod group_world;
 
-use group_world::{World, caller, locked, meta, refused, world};
+use group_world::{World, approve, caller, locked, meta, refused, world};
 use kernel::{AppError, CivilDate, ErrorCode, Money, PageRequest};
 use payroll::gosi::{self, GosiRate, GosiRateInput, GosiRegime};
 use payroll::insurance_people::{self, InsuranceFilter, InsuranceIssue, InsurancePerson};
 use payroll::payslips::Payslip;
-use payroll::runs::{EntryKind, RunEntryInput};
+use payroll::runs::{EntryKind, RunEntryInput, RunStatus};
 use uuid::Uuid;
 
 const JANUARY: &str = "2027-01";
@@ -347,6 +347,23 @@ async fn a_new_rate_version_asks_for_a_calculation() {
     w.db.drop_database().await;
 }
 
+/// Until a transaction of this database waits for an advisory lock.
+async fn somebody_waits(w: &World) {
+    let sql = "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted \
+               AND database = (SELECT oid FROM pg_database WHERE datname = current_database())";
+    for _ in 0..600 {
+        let waiting: i64 = sqlx::query_scalar(sql)
+            .fetch_one(w.db.migrator())
+            .await
+            .unwrap();
+        if waiting > 0 {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    panic!("nobody waited for the lock");
+}
+
 /// q0173-1: a version never falls between the reading of a calculation and its commit. While something holds the rates, or works on a
 /// run the version reaches, it is refused and nothing is stored; and a calculation waits while a version is being stored.
 #[tokio::test]
@@ -395,18 +412,79 @@ async fn a_version_and_a_calculation_never_pass_each_other() {
     .await
     .unwrap();
     let release = async {
-        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
-        let sql = "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted \
-                   AND database = (SELECT oid FROM pg_database WHERE datname = current_database())";
-        let waiting: i64 = sqlx::query_scalar(sql)
-            .fetch_one(&mut *storing)
-            .await
-            .unwrap();
+        somebody_waits(&w).await;
         storing.rollback().await.unwrap();
-        waiting
     };
-    let (calculated, waiting) = tokio::join!(w.calculate(run), release);
-    assert_eq!(waiting, 1, "the calculation waits for the version");
+    let (calculated, ()) = tokio::join!(w.calculate(run), release);
     assert!(!calculated.needs_recalculation);
+    w.db.drop_database().await;
+}
+
+/// q1116-1: the locking of a run holds the rates until its commit, not only while it checks the pay. The lock is stopped between the two
+/// by a trigger of this test, and a version that would count the commission in the month being locked is refused.
+#[tokio::test]
+async fn no_version_passes_a_run_that_is_being_locked() {
+    let w = world().await;
+    let run = w.open(w.default_group().await, JANUARY).await;
+    w.calculate(run).await;
+    let me = caller(&w.hr);
+    payroll::runs::review(&w.module, &me, &meta(), run)
+        .await
+        .unwrap();
+    approve(&w, run).await;
+    sqlx::raw_sql(
+        "CREATE FUNCTION test_stop_at_lock() RETURNS trigger LANGUAGE plpgsql AS \
+         $$ BEGIN PERFORM pg_advisory_xact_lock(1116); RETURN NEW; END $$; \
+         CREATE TRIGGER test_stop_at_lock BEFORE UPDATE ON payroll_runs \
+         FOR EACH ROW WHEN (NEW.status = 'LOCKED') EXECUTE FUNCTION test_stop_at_lock();",
+    )
+    .execute(w.db.migrator())
+    .await
+    .unwrap();
+    let mut gate = w.db.migrator().begin().await.unwrap();
+    sqlx::query("SELECT pg_advisory_xact_lock(1116)")
+        .execute(&mut *gate)
+        .await
+        .unwrap();
+    let request = meta();
+    let locking = payroll::runs::lock(&w.module, &me, &request, run);
+    let entering = async {
+        somebody_waits(&w).await;
+        let answer = enter(&w, &version(1, 1, Some(true))).await;
+        gate.rollback().await.unwrap();
+        answer
+    };
+    let (locked_run, answer) = tokio::join!(locking, entering);
+    assert_eq!(locked_run.unwrap().status, RunStatus::Locked);
+    assert_eq!(answer.unwrap_err().details[0].code, "PAYROLL_BUSY");
+    refused(
+        enter(&w, &version(1, 1, Some(true))).await,
+        ErrorCode::Conflict,
+        "effective_from",
+        "LOCKED_MONTH",
+    );
+    w.db.drop_database().await;
+}
+
+/// q1116-4: the rate of a non-Saudi stands in for a Saudi pensioner whose own version has no split, so a new one reaches his run too;
+/// with a split it does not.
+#[tokio::test]
+async fn a_rate_of_foreigners_reaches_the_pensioner_it_stands_in_for() {
+    let w = world().await;
+    hire(&w, "E4", "2020-01-01", Some(true), true).await;
+    let run = w.open(w.default_group().await, JANUARY).await;
+    w.calculate(run).await;
+    let foreigners = |day| GosiRateInput {
+        regime: GosiRegime::NonSaudi,
+        ..version(1, day, None)
+    };
+    enter(&w, &foreigners(1)).await.unwrap();
+    assert!(!w.run(run).await.needs_recalculation, "his own split holds");
+
+    let own = enter(&w, &version(1, 1, None)).await.unwrap();
+    assert_eq!(own.next_entered_from, None);
+    w.calculate(run).await;
+    enter(&w, &foreigners(2)).await.unwrap();
+    assert!(w.run(run).await.needs_recalculation);
     w.db.drop_database().await;
 }

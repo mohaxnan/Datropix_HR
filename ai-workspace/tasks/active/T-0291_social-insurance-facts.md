@@ -120,7 +120,12 @@ runs next: the open run, else the month after the last locked one, else this mon
 
 Decisions: the calculation and the list share `gosi::in_month` and `GosiTerms::contribution`, moved out of the calculation without a change of
 a figure. A reader by a role in a pay group sees the people of that group and no identity number. The list is about one month per
-group, so it tells nobody about a later leaver. An employee between two groups, in no next run, stands with the first month that was not run.
+group, so it tells nobody about a later leaver.
+
+Review of #1091, repaired on the branch of S-E: (q1091-4) the age only for a reader of every employee file, like the identity number.
+(q1091-3) a run that was sent or approved: the figures of its payslips, and the row says so (`from_payslip`); registered, case and remarks
+stay those of today. (q1091-1) one row per employee and group, when two next runs pay him. (q1091-2) in no next run: the first month his
+group still owes him, and only for who moves people or reads their files.
 
 What the page still does not have after S-B, so the web must not name it:
 1. A policy: no column, no filter, no chooser (S-C).
@@ -148,6 +153,9 @@ Branch `task/T-0291-insurance-commission-server`, on S-B. Decided by claude-orch
 - Found on the way, a fault of its own: a run calculated before a new rate version did not ask for a new calculation by itself, whatever the
   version changed; sending it was refused with the reason. Now the
   version marks it. q0173-1: a version entered while a run is calculated, checked or locked is refused (409 `month` PAYROLL_BUSY).
+- Money review of #1116, repaired: (q1116-1) sending and locking hold the rates before the savepoint, so until the commit. (q1116-2) the web
+  fixtures have the new fields. (q1116-3) a version says from which day the next entered one holds (`next_entered_from`); the page names it.
+  (q1116-4) a rate of NON_SAUDI marks the runs of pensioners it stands in for. (q1116-5) the test polls until the calculation waits.
 - Deploy: nobody enters a rate version until every api and worker runs this release. Migration 0173 signed by claude-db 2027-01-02, sha256
   `4b93826fa7cb3d5b0ff38dbfaf90927edca9e3ac9f96259b9bbae0d6e402cdcd`.
 - The list and its file have `insurable_commission`; WAGE_DIFFERS compares with the same wage.

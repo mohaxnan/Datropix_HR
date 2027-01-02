@@ -811,13 +811,16 @@ RECALCULATED. Every file of an operation is removed `KEPT_DAYS` (7) after it was
   changes what counts reaches no locked month (409 LOCKED_MONTH); other versions are taken from any day, as the page says.
 - A new rate version marks the calculated runs it holds for `needs_recalculation` (`gosi::mark_runs`). Whatever calculates, checks or locks a
   run holds the rates of the company (`gosi::hold_rates`, a shared lock until commit); entering a version takes them alone and never
-  waits: 409 PAYROLL_BUSY. So no version falls between the reading of a calculation and its commit, or beside a lock.
+  waits: 409 PAYROLL_BUSY. A caller that calculates inside a savepoint takes them before it (`inputs::changed_since_calculation`): undoing
+  a savepoint lets go of the locks taken in it. A rate of NON_SAUDI also marks the runs of pensioners it stands in for. So no version falls between the reading of a calculation and its commit, or beside a lock.
 - The list of the employees and their social insurance (`insurance_people.rs`, T-0291 S-B, `GET /v1/payroll/insurance/people` and
   `/export`): what the next run of each employee's pay group will take. It has no rule of its own: the law, the rates and the doubts are
   `gosi::in_month`, the amounts `GosiTerms::contribution`, both also used by the calculation; `insurance_people_db.rs` compares every row
   with the payslip. A change of the insurance goes into those two, never into the list. Read: `payroll.run.read`, or a role in the pay
-  group for its people; file: `payroll.run.export`, or a role that exports. The masked identity number only with `people.employee.read`
-  for the whole company, audited as `people.personal.list_view`; the file as `payroll.insurance.export_people`, without the searched text.
+  group for its people; file: `payroll.run.export`, or a role that exports. One row per employee and group: who moves can be in the next
+  run of both. In neither, he stands with the first month his group still owes him, only for who `knows_leavers`. A sent or approved run
+  takes what its payslips say: `from_payslip`, and the remarks stay those of today's record. The age and the masked identity number only with `people.employee.read`
+  for the whole company, the number audited as `people.personal.list_view`; the file as `payroll.insurance.export_people`, without the searched text.
 
 ## Boundaries
 People data only through `people::payroll` (contracts, bank details) and `people::directory`; attendance through

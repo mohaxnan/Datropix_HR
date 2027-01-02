@@ -16332,6 +16332,8 @@ export interface components {
             min_wage: components["schemas"]["Money"];
             /** @description True for the seeded defaults: check them against GOSI before production use. */
             needs_verification: boolean;
+            /** @description From this day another version of the regime holds that was entered here, with its own word on the commission (`counts_commission`), also one entered before the company could say it; null = none after this one. */
+            next_entered_from: components["schemas"]["CivilDate"] | null;
             note: string | null;
             regime: components["schemas"]["GosiRegime"];
         };
@@ -17149,11 +17151,11 @@ export interface components {
          * @enum {string}
          */
         InsuranceIssue: "REGISTRATION_ASSUMED" | "REGIME_ASSUMED" | "PENSION_AGE" | "PENSIONER_USUAL_SHARES" | "GCC_UNVERIFIED" | "NO_BIRTH_DATE" | "WAGE_DIFFERS" | "NO_CONTRACT" | "NO_RATE";
-        /** @description One employee and his social insurance in the month his pay group runs next. */
+        /** @description One employee and his social insurance in the month his pay group runs next. Who changes group can have two rows: one in the next run of each. */
         InsurancePerson: {
             /**
              * Format: int32
-             * @description Whole years on the last day of `month`; null without a birth date.
+             * @description Whole years on the last day of `month`; null without a birth date, and for a reader without people.employee.read for the whole company.
              */
             age: number | null;
             basis: components["schemas"]["GosiBasis"];
@@ -17176,9 +17178,11 @@ export interface components {
             employer_rate_bp: number | null;
             /** @description What the run will count for the employer (halalas); null as `insurable_wage`. */
             employer_share: components["schemas"]["Money"] | null;
+            /** @description The run of `month` was sent or approved: the law, the basis, the rates, the wage and the shares are those of its payslip, whatever was recorded since. `registered`, `case` and `issues` are always of today's record. */
+            from_payslip: boolean;
             /**
              * Format: uuid
-             * @description The rate version the shares come from; null when nothing is taken.
+             * @description The rate version the shares come from; null when nothing is taken, and with `from_payslip`, which does not name it.
              */
             gosi_rate_id: string | null;
             /** @description National ID, else iqama, masked to its last 4. Null when none is recorded, when it cannot be read, and for a reader without people.employee.read for the whole company. */
@@ -17190,7 +17194,7 @@ export interface components {
             issues: components["schemas"]["InsuranceIssue"][];
             /** Format: uuid */
             legal_entity_id: string;
-            /** @description `YYYY-MM`: the month the row is about, the next run of that group. */
+            /** @description `YYYY-MM`: the month the row is about, the next run of that group; for who is in no next run the first month that group still owes him. */
             month: string;
             /** @description ISO 3166-1 alpha-3. */
             nationality: string;
@@ -17217,7 +17221,7 @@ export interface components {
             page: components["schemas"]["PageInfo"];
             /**
              * Format: int64
-             * @description How many match, on all pages.
+             * @description How many rows match, on all pages.
              */
             total: number;
         };

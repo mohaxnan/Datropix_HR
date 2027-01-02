@@ -266,6 +266,9 @@ pub(crate) async fn changed_since_calculation(
         )),
         ..Basis::of(run, &stored, counted_to)
     };
+    // Before the savepoint: undoing it would let go of a lock that was taken after it, and a rate version could pass the run that is
+    // sent or locked with this answer (q1116-1).
+    crate::gosi::hold_rates(tx).await?;
     sqlx::query("SAVEPOINT payroll_inputs")
         .execute(&mut **tx)
         .await

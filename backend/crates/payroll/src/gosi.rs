@@ -35,6 +35,8 @@
 //!   (an early pension), or without a birth date, what is due is an open question for counsel: the usual shares go on, and the
 //!   payslip says ASSUMED.
 
+use std::collections::BTreeSet;
+
 use access::Caller;
 use audit::{Action, Actor, AuditEvent, RequestMeta};
 use chrono::{DateTime, Months, NaiveDate, Utc};
@@ -561,6 +563,10 @@ pub struct GosiRate {
     pub counts_commission: bool,
     /// True for the seeded defaults: check them against GOSI before production use.
     pub needs_verification: bool,
+    /// From this day another version of the regime holds that was entered here, with its own word on the commission (`counts_commission`),
+    /// also one entered before the company could say it; null = none after this one.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub next_entered_from: Option<CivilDate>,
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub note: Option<String>,
     pub created_at: Timestamp,
@@ -655,6 +661,16 @@ fn carry_commission(rates: &mut [GosiRate]) {
     }
 }
 
+fn name_next_entered(rates: &mut [GosiRate]) {
+    let next: Vec<Option<NaiveDate>> = rates
+        .iter()
+        .map(|rate| next_entered(rates, rate.regime, rate.effective_from.as_naive()))
+        .collect();
+    for (rate, next) in rates.iter_mut().zip(next) {
+        rate.next_entered_from = next.map(CivilDate::from_naive);
+    }
+}
+
 /// The day from which another version entered by a person says after `from` whether the commission counts.
 fn next_entered(rates: &[GosiRate], regime: GosiRegime, from: NaiveDate) -> Option<NaiveDate> {
     rates
@@ -722,21 +738,22 @@ async fn change_rates(tx: &mut TenantTx) -> Result<(), AppError> {
 }
 
 /// Marks the calculated runs, trial runs too, with a payslip of `regime` in whose month a version from `from` holds until `next`, the day
-/// another entered version begins. Called under [`change_rates`], so no calculation is between its reading and its commit. 409 PAYROLL_BUSY
+/// another entered version begins. A version of NON_SAUDI also reaches the Saudi pensioners whose own version has no split, as in
+/// [`of_person`]. Called under [`change_rates`], so no calculation is between its reading and its commit. 409 PAYROLL_BUSY
 /// when somebody else works on one of them.
 async fn mark_runs(
     tx: &mut TenantTx,
+    versions: &[GosiRate],
     regime: GosiRegime,
-    from: NaiveDate,
-    next: Option<NaiveDate>,
+    (from, next): (NaiveDate, Option<NaiveDate>),
 ) -> Result<(), AppError> {
     let tenant = *tx.tenant().tenant_id.as_uuid();
-    let reached: Vec<Uuid> = sqlx::query_scalar(
-        "SELECT r.id FROM payroll_runs r \
+    let found: Vec<(Uuid, NaiveDate, String)> = sqlx::query_as(
+        "SELECT DISTINCT r.id, r.period_end, p.gosi_regime FROM payroll_runs r \
+         JOIN payroll_payslips p ON p.tenant_id = r.tenant_id AND p.run_id = r.id \
          WHERE r.tenant_id = $1 AND r.status = 'CALCULATED' AND NOT r.needs_recalculation \
-           AND r.period_end >= $2 AND ($3::date IS NULL OR r.period_end < $3) \
-           AND EXISTS (SELECT 1 FROM payroll_payslips p \
-                       WHERE p.tenant_id = r.tenant_id AND p.run_id = r.id AND p.gosi_regime = $4)",
+           AND r.period_end >= $2 AND ($3::date IS NULL OR r.period_end < $3) AND p.gosi_regime IS NOT NULL \
+           AND (p.gosi_regime = $4 OR ($4 = 'NON_SAUDI' AND p.facts->>'gosi_reduction' = 'HAZARDS_ONLY'))",
     )
     .bind(tenant)
     .bind(from)
@@ -745,6 +762,15 @@ async fn mark_runs(
     .fetch_all(&mut **tx)
     .await
     .map_err(query_failed("find the runs a gosi rate reaches"))?;
+    let reached: BTreeSet<Uuid> = found
+        .into_iter()
+        .filter(|(_, end, own)| {
+            GosiRegime::from_db(own)
+                .is_some_and(|own| own == regime || hazards_of(versions, own, *end).is_none())
+        })
+        .map(|(run, ..)| run)
+        .collect();
+    let reached: Vec<Uuid> = reached.into_iter().collect();
     let held: Vec<Uuid> = sqlx::query_scalar(
         "SELECT id FROM payroll_runs WHERE tenant_id = $1 AND id = ANY($2) ORDER BY id FOR UPDATE SKIP LOCKED",
     )
@@ -853,7 +879,7 @@ pub async fn create(
             "DUPLICATE",
         ));
     };
-    mark_runs(&mut tx, input.regime, from, next).await?;
+    mark_runs(&mut tx, &versions, input.regime, (from, next)).await?;
     audit::record(
         &mut tx,
         &Actor::from_principal(&caller.principal),
@@ -924,6 +950,7 @@ pub(crate) async fn load_all(tx: &mut TenantTx) -> Result<Vec<GosiRate>, AppErro
                 max_wage: Money::from_halalas(row.try_get("max_wage")?),
                 counts_commission: row.try_get("counts_commission")?,
                 needs_verification,
+                next_entered_from: None,
                 note: row.try_get("note")?,
                 created_at: Timestamp::from_datetime(created),
             })
@@ -931,6 +958,7 @@ pub(crate) async fn load_all(tx: &mut TenantTx) -> Result<Vec<GosiRate>, AppErro
         .collect::<Result<Vec<_>, sqlx::Error>>()
         .map(|mut rates| {
             carry_commission(&mut rates);
+            name_next_entered(&mut rates);
             rates
         })
         .map_err(query_failed("decode gosi rate"))
@@ -978,6 +1006,7 @@ mod tests {
                     max_wage: Money::from_halalas(*max),
                     counts_commission: false,
                     needs_verification: true,
+                    next_entered_from: None,
                     note: None,
                     created_at: Timestamp::from_datetime(DateTime::<Utc>::UNIX_EPOCH),
                 },
@@ -1350,6 +1379,7 @@ mod tests {
             (rate.regime.db_value(), std::cmp::Reverse(day))
         });
         carry_commission(&mut rates);
+        name_next_entered(&mut rates);
         let counts = |regime, y, m| {
             let version = version_on(&rates, regime, date(y, m, 28)).unwrap();
             version.counts_commission
@@ -1369,6 +1399,14 @@ mod tests {
             next_entered(&rates, new, date(2027, 2, 1)),
             Some(date(2028, 9, 1))
         );
+        let named = |regime, y, m| {
+            let version = version_on(&rates, regime, date(y, m, 28)).unwrap();
+            version.next_entered_from.map(CivilDate::as_naive)
+        };
+        assert_eq!(named(new, 2027, 1), Some(date(2027, 2, 1)));
+        assert_eq!(named(new, 2027, 2), Some(date(2028, 9, 1)));
+        assert_eq!(named(new, 2028, 9), None);
+        assert_eq!(named(GosiRegime::NonSaudi, 2027, 1), None);
     }
 
     #[test]

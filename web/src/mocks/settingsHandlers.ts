@@ -148,7 +148,9 @@ export function createSettingsHandlers({ loans, payItems }: { /** Reads the loan
     employer_rate_bp: employer,
     min_wage: 150000,
     max_wage: 4500000,
+    counts_commission: false,
     needs_verification: true,
+    next_entered_from: null,
     note: null,
     created_at: '2026-01-01T00:00:00Z',
   }));
@@ -234,7 +236,7 @@ export function createSettingsHandlers({ loans, payItems }: { /** Reads the loan
           { status: 409 },
         );
       }
-      const created: Schemas['GosiRate'] = { ...input, note: input.note ?? null, id: crypto.randomUUID(), needs_verification: false, created_at: new Date().toISOString() };
+      const created: Schemas['GosiRate'] = { ...input, counts_commission: input.counts_commission ?? false, next_entered_from: null, note: input.note ?? null, id: crypto.randomUUID(), needs_verification: false, created_at: new Date().toISOString() };
       gosiRates = [created, ...gosiRates].sort((a, b) => a.regime.localeCompare(b.regime) || b.effective_from.localeCompare(a.effective_from));
       return HttpResponse.json(created, { status: 201 });
     }),

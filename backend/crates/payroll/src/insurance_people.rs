@@ -6,15 +6,17 @@
 //!   ([`people::payroll::employees_for_period`]), the law, the rates and the doubts from [`crate::gosi::in_month`], the amounts from
 //!   [`crate::calc::GosiTerms::contribution`]. No rule of the insurance stands here.
 //! - **Who reads it.** `payroll.run.read` for the company, or a role in a pay group for the people that group pays; the file
-//!   needs `payroll.run.export`, or a role that exports. The masked identity number only for a reader of every employee file
-//!   (`people.employee.read`), as on the payslip, and audited.
+//!   needs `payroll.run.export`, or a role that exports. The age and the masked identity number only for a reader of every employee file
+//!   (`people.employee.read`), as on the payslip; the number is audited. A month after the next run of a group only for who knows who
+//!   moves ([`knows_leavers`]).
+//! - **A run that was sent or approved** takes what its payslips say, so their figures stand here and not those of today's record.
 //! - An employee who starts after that month is not in it, as he is not in that run.
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use access::Caller;
 use audit::{Action, Actor, AuditEvent, RequestMeta};
-use chrono::{Months, NaiveDate};
+use chrono::NaiveDate;
 use db::TenantTx;
 use kernel::{AppError, EmployeeRef, Money, PageInfo, PageRequest};
 use people::payroll::PayrollEmployee;
@@ -28,12 +30,13 @@ use crate::gosi::{
 };
 use crate::group_rights::{GroupRight, groups_with, holds};
 use crate::open_payments::{matches, needle};
-use crate::pay_group_members::{NextMonths, page_of};
-use crate::{Payroll, ensure_setup, invalid};
+use crate::pay_group_members::{NextMonths, after, knows_leavers, page_of};
+use crate::payslips::{Payslip, payslips_of};
+use crate::{Payroll, ensure_setup, invalid, query_failed};
 
 pub const PEOPLE_EXPORTED: Action = Action::new("payroll.insurance.export_people");
 
-/// Employees in one file.
+/// Rows in one file.
 pub const MAX_ROWS: usize = 20_000;
 
 /// Whose citizen an employee is, as social insurance tells people apart.
@@ -59,7 +62,8 @@ impl NationalityGroup {
     }
 }
 
-/// What somebody should look at. The first five say why `basis` is ASSUMED.
+/// What somebody should look at in the record of today. The first five say why `basis` is ASSUMED, unless it is that of a payslip
+/// (`from_payslip`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
@@ -109,7 +113,8 @@ pub struct InsuranceFilter {
     pub issue: Option<InsuranceIssue>,
 }
 
-/// One employee and his social insurance in the month his pay group runs next.
+/// One employee and his social insurance in the month his pay group runs next. Who changes group can have two rows: one in the next run
+/// of each.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct InsurancePerson {
@@ -117,8 +122,12 @@ pub struct InsurancePerson {
     pub legal_entity_id: Uuid,
     /// The group that pays him in `month`.
     pub pay_group_id: Uuid,
-    /// `YYYY-MM`: the month the row is about, the next run of that group.
+    /// `YYYY-MM`: the month the row is about, the next run of that group; for who is in no next run the first month that group still
+    /// owes him.
     pub month: String,
+    /// The run of `month` was sent or approved: the law, the basis, the rates, the wage and the shares are those of its payslip, whatever
+    /// was recorded since. `registered`, `case` and `issues` are always of today's record.
+    pub from_payslip: bool,
     /// ISO 3166-1 alpha-3.
     pub nationality: String,
     pub nationality_group: NationalityGroup,
@@ -126,7 +135,8 @@ pub struct InsurancePerson {
     /// without people.employee.read for the whole company.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub id_number: Option<String>,
-    /// Whole years on the last day of `month`; null without a birth date.
+    /// Whole years on the last day of `month`; null without a birth date, and for a reader without people.employee.read for the whole
+    /// company.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub age: Option<i32>,
     pub regime: GosiRegime,
@@ -140,7 +150,7 @@ pub struct InsurancePerson {
     /// What of the usual shares is left out; null = nothing.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub reduction: Option<GosiReduction>,
-    /// The rate version the shares come from; null when nothing is taken.
+    /// The rate version the shares come from; null when nothing is taken, and with `from_payslip`, which does not name it.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub gosi_rate_id: Option<Uuid>,
     /// Basis points; 0 = no share. The three rates are null when nothing can be said: no contract in `month`, or no rate version.
@@ -170,7 +180,7 @@ pub struct InsurancePerson {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct InsurancePersonPage {
-    /// How many match, on all pages.
+    /// How many rows match, on all pages.
     pub total: i64,
     /// By employee number.
     pub items: Vec<InsurancePerson>,
@@ -186,15 +196,36 @@ struct Listed {
     commission: i64,
 }
 
-/// Everybody the next runs pay, in one legal entity or all of them, each once; only `seen` groups when given.
-///
-/// Who changes group between two open months can be in the next run of both, and then the later month counts; or in neither,
-/// and then it is the first month in which his group of that month has not been run.
+/// The days of the month that starts on `from`.
+fn days_of(from: NaiveDate) -> Result<(NaiveDate, NaiveDate), AppError> {
+    let to = after(from).pred_opt().ok_or_else(AppError::internal)?;
+    Ok((from, to))
+}
+
+/// Everybody employed in `month`, with his fixed monthly commission as the run of that month reads it.
+async fn employed(
+    tx: &mut TenantTx,
+    entity: Uuid,
+    (from, to): (NaiveDate, NaiveDate),
+) -> Result<Vec<(PayrollEmployee, i64)>, AppError> {
+    let people = people::payroll::employees_for_period(tx, entity, from, to, None).await?;
+    let last_days = crate::components::last_paid_days(&people, to);
+    let recurring = crate::components::recurring_on(tx, &last_days).await?;
+    let with_commission = people.into_iter().map(|person| {
+        let commission = gosi::commission_in(recurring.get(&person.id));
+        (person, commission)
+    });
+    Ok(with_commission.collect())
+}
+
+/// Everybody the next runs pay, in one legal entity or all of them; only `seen` groups when given. Who changes group between two next
+/// runs can be in both, and then has a row in each. He can also be in neither: then, for a reader who `knows_moves`, the first month in
+/// which his group of that month still has to run.
 async fn listed(
     module: &Payroll,
     tx: &mut TenantTx,
     legal_entity_id: Option<Uuid>,
-    seen: Option<&[Uuid]>,
+    (seen, knows_moves): (Option<&[Uuid]>, bool),
 ) -> Result<Vec<Listed>, AppError> {
     let mut groups = crate::pay_groups::all(tx, legal_entity_id).await?;
     // No run can be opened for a group that is turned off.
@@ -202,48 +233,136 @@ async fn listed(
     let ids: Vec<Uuid> = groups.iter().map(|group| group.id).collect();
     let next = NextMonths::of(tx, &ids, module.today()).await?;
     let running: HashSet<Uuid> = ids.into_iter().collect();
-    let months: BTreeSet<(Uuid, NaiveDate)> = groups
-        .iter()
-        .map(|group| (group.legal_entity_id, next.month(group.id)))
-        .collect();
-    let mut in_run: HashMap<Uuid, Listed> = HashMap::new();
-    let mut between: HashMap<Uuid, Listed> = HashMap::new();
-    for (entity, from) in months {
-        let to = from
-            .checked_add_months(Months::new(1))
-            .and_then(|day| day.pred_opt())
-            .ok_or_else(AppError::internal)?;
-        let people = people::payroll::employees_for_period(tx, entity, from, to, None).await?;
-        let ids: Vec<Uuid> = people.iter().map(|person| person.id).collect();
-        let places = crate::pay_groups::employee_groups_at(tx, entity, from, &ids).await?;
-        let last_days = crate::components::last_paid_days(&people, to);
-        let recurring = crate::components::recurring_on(tx, &last_days).await?;
-        for person in people {
-            let Some(group) = places.get(&person.id).filter(|id| running.contains(*id)) else {
-                continue;
-            };
-            let (id, runs) = (person.id, next.month(*group));
-            let one = Listed {
-                commission: gosi::commission_in(recurring.get(&id)),
-                person,
-                group: *group,
-                month: (from, to),
-            };
-            if runs == from {
-                in_run.insert(id, one);
-            } else if runs < from {
-                between.entry(id).or_insert(one);
+    let mut months: BTreeMap<Uuid, BTreeSet<NaiveDate>> = BTreeMap::new();
+    for group in &groups {
+        let of = months.entry(group.legal_entity_id).or_default();
+        of.insert(next.month(group.id));
+    }
+    let mut all = Vec::new();
+    for (entity, months) in months {
+        // The first and last day of whom no next run pays so far.
+        let mut unpaid: HashMap<Uuid, (NaiveDate, Option<NaiveDate>)> = HashMap::new();
+        let mut paid: HashSet<Uuid> = HashSet::new();
+        for from in &months {
+            let month = days_of(*from)?;
+            let people = employed(tx, entity, month).await?;
+            let ids: Vec<Uuid> = people.iter().map(|(person, _)| person.id).collect();
+            let places = crate::pay_groups::employee_groups_at(tx, entity, *from, &ids).await?;
+            for (person, commission) in people {
+                let group = places.get(&person.id).filter(|id| running.contains(*id));
+                match group.filter(|group| next.month(**group) == *from) {
+                    Some(group) => {
+                        paid.insert(person.id);
+                        all.push(Listed {
+                            person,
+                            group: *group,
+                            month,
+                            commission,
+                        });
+                    }
+                    None => {
+                        unpaid.insert(person.id, (person.hire_date, person.end_date));
+                    }
+                }
             }
         }
+        unpaid.retain(|id, _| !paid.contains(id));
+        if !knows_moves {
+            continue;
+        }
+        let (Some(first), Some(last)) = (months.first(), months.last()) else {
+            continue;
+        };
+        let mut from = *first;
+        while from <= *last && !unpaid.is_empty() {
+            let month = days_of(from)?;
+            let ids: Vec<Uuid> = unpaid
+                .iter()
+                .filter(|(_, (hired, end))| {
+                    *hired <= month.1 && end.is_none_or(|end| end >= month.0)
+                })
+                .map(|(id, _)| *id)
+                .collect();
+            let mut places = crate::pay_groups::employee_groups_at(tx, entity, from, &ids).await?;
+            places.retain(|_, group| running.contains(group) && next.month(*group) < from);
+            if !places.is_empty() {
+                for (person, commission) in employed(tx, entity, month).await? {
+                    let Some(group) = places.get(&person.id) else {
+                        continue;
+                    };
+                    unpaid.remove(&person.id);
+                    all.push(Listed {
+                        person,
+                        group: *group,
+                        month,
+                        commission,
+                    });
+                }
+            }
+            from = after(from);
+        }
     }
-    between.retain(|id, _| !in_run.contains_key(id));
-    let mut all: Vec<Listed> = in_run
-        .into_values()
-        .chain(between.into_values())
-        .filter(|one| seen.is_none_or(|seen| seen.contains(&one.group)))
-        .collect();
-    all.sort_by_cached_key(|one| (one.person.employee_code.clone(), one.person.id));
+    all.retain(|one| seen.is_none_or(|seen| seen.contains(&one.group)));
+    all.sort_by_cached_key(|one| (one.person.employee_code.clone(), one.person.id, one.month));
     Ok(all)
+}
+
+/// The payslips of the next runs that were sent or approved, by group and employee: what such a run takes stands in them, whatever
+/// was recorded since. A run whose pay changes meanwhile is refused at the lock and calculated again.
+async fn sent_payslips(
+    tx: &mut TenantTx,
+    people: &[Listed],
+) -> Result<HashMap<(Uuid, Uuid), Payslip>, AppError> {
+    let months: BTreeSet<(Uuid, NaiveDate)> =
+        people.iter().map(|one| (one.group, one.month.0)).collect();
+    let (groups, starts): (Vec<Uuid>, Vec<NaiveDate>) = months.into_iter().unzip();
+    let runs: Vec<(Uuid, Uuid)> = sqlx::query_as(
+        "SELECT r.pay_group_id, r.id FROM payroll_runs r \
+         JOIN unnest($2::uuid[], $3::date[]) AS n(pay_group_id, period_start) \
+           ON n.pay_group_id = r.pay_group_id AND n.period_start = r.period_start \
+         WHERE r.tenant_id = $1 AND NOT r.is_trial AND r.status IN ('REVIEWED', 'APPROVED')",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(groups)
+    .bind(starts)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("find the sent runs of an insurance list"))?;
+    let mut out = HashMap::new();
+    for (group, run) in runs {
+        for payslip in payslips_of(tx, run, None).await? {
+            out.insert((group, payslip.employee_id), payslip);
+        }
+    }
+    Ok(out)
+}
+
+/// Puts what the payslip of a sent run says in place of what today's record gives. What the record says and the remarks stay.
+fn as_sent(row: &mut InsurancePerson, payslip: &Payslip) {
+    let facts = &payslip.facts;
+    let taken = payslip.social_insurance.as_ref();
+    let rate = |code: &str| {
+        let mut lines = payslip.lines.iter().filter(|line| line.code == code);
+        lines.next().and_then(|line| line.rate_bp).unwrap_or(0)
+    };
+    let not_registered = facts.gosi_reduction == Some(GosiReduction::NotRegistered);
+    let rates_bp = match taken {
+        Some(_) => Some((rate("GOSI_EMPLOYEE"), rate("GOSI_EMPLOYER"))),
+        None => not_registered.then_some((0, 0)),
+    };
+    row.from_payslip = true;
+    row.regime = payslip.gosi_regime.unwrap_or(row.regime);
+    row.basis = facts.gosi_basis.unwrap_or(row.basis);
+    row.reduction = facts.gosi_reduction;
+    row.gosi_rate_id = None;
+    row.employee_rate_bp = rates_bp.map(|(employee, _)| employee);
+    row.employer_rate_bp = rates_bp.map(|(_, employer)| employer);
+    row.total_rate_bp = rates_bp.map(|(employee, employer)| employee + employer);
+    row.branches.clone_from(&facts.gosi_branches);
+    row.insurable_wage = taken.and_then(|taken| taken.insurable_wage);
+    row.insurable_commission = facts.insurable_commission.map(Money::from_halalas);
+    row.employee_share = taken.map(|taken| taken.employee_share);
+    row.employer_share = taken.map(|taken| taken.employer_share);
 }
 
 /// `registered_wage` = the wage HR copied from the record at GOSI, when there is one.
@@ -312,6 +431,7 @@ fn row_of(
         legal_entity_id: person.legal_entity_id,
         pay_group_id: one.group,
         month: from.format("%Y-%m").to_string(),
+        from_payslip: false,
         id_number: None,
         age: person
             .birth_date
@@ -362,12 +482,12 @@ impl InsuranceFilter {
     }
 }
 
-/// The rows that match, without identity numbers. 404 for a legal entity the company does not have; 400 `q` TOO_LONG.
+/// The rows that match, without identity numbers; `of` as in [`listed`]. 404 for a legal entity the company does not have; 400 `q` TOO_LONG.
 async fn rows(
     module: &Payroll,
     tx: &mut TenantTx,
     filter: &InsuranceFilter,
-    seen: Option<&[Uuid]>,
+    of: (Option<&[Uuid]>, bool),
 ) -> Result<Vec<InsurancePerson>, AppError> {
     let wanted = needle(filter.q.as_deref())?;
     if let Some(id) = filter.legal_entity_id {
@@ -378,9 +498,11 @@ async fn rows(
     }
     ensure_setup(tx).await?;
     let rates = gosi::load_all(tx).await?;
-    let people = listed(module, tx, filter.legal_entity_id, seen).await?;
-    let ids: Vec<Uuid> = people.iter().map(|one| one.person.id).collect();
-    let mut names: HashMap<Uuid, EmployeeRef> = people::insights::employee_refs(tx, &ids)
+    let people = listed(module, tx, filter.legal_entity_id, of).await?;
+    let sent = sent_payslips(tx, &people).await?;
+    let ids: BTreeSet<Uuid> = people.iter().map(|one| one.person.id).collect();
+    let ids: Vec<Uuid> = ids.into_iter().collect();
+    let names: HashMap<Uuid, EmployeeRef> = people::insights::employee_refs(tx, &ids)
         .await?
         .into_iter()
         .map(|name| (name.id, name))
@@ -389,7 +511,7 @@ async fn rows(
     Ok(people
         .into_iter()
         .filter_map(|one| {
-            let name = names.remove(&one.person.id)?;
+            let name = names.get(&one.person.id)?.clone();
             let texts = [
                 name.employee_code.as_str(),
                 &name.full_name_ar,
@@ -401,32 +523,41 @@ async fn rows(
             let recorded = wages
                 .get(&one.person.id)
                 .and_then(|facts| facts.gosi_registered_wage);
-            Some(row_of(&rates, one, name, recorded))
+            let payslip = sent.get(&(one.group, one.person.id));
+            let mut row = row_of(&rates, one, name, recorded);
+            if let Some(payslip) = payslip {
+                as_sent(&mut row, payslip);
+            }
+            Some(row)
         })
         .filter(|row| filter.has(row))
         .collect())
 }
 
-/// Adds the masked identity numbers for a reader of every employee file. Audited.
-async fn add_id_numbers(
+/// What only a reader of every employee file gets: the masked identity numbers, audited, and the age, which everybody else loses here.
+async fn personal_columns(
     module: &Payroll,
     tx: &mut TenantTx,
     caller: &Caller<'_>,
     meta: &RequestMeta,
     rows: &mut [InsurancePerson],
 ) -> Result<(), AppError> {
+    if !holds(tx, caller, people::EMPLOYEE_READ).await? {
+        for row in rows {
+            row.age = None;
+        }
+        return Ok(());
+    }
     // Without a keyring nothing can be opened.
     let Some(keyring) = module.keyring.as_deref() else {
         return Ok(());
     };
-    if !holds(tx, caller, people::EMPLOYEE_READ).await? {
-        return Ok(());
-    }
-    let ids: Vec<Uuid> = rows.iter().map(|row| row.employee.id).collect();
+    let ids: BTreeSet<Uuid> = rows.iter().map(|row| row.employee.id).collect();
+    let ids: Vec<Uuid> = ids.into_iter().collect();
     let reader = (&caller.principal, meta);
-    let mut numbers = people::payroll::masked_id_numbers(tx, Some(keyring), reader, &ids).await?;
+    let numbers = people::payroll::masked_id_numbers(tx, Some(keyring), reader, &ids).await?;
     for row in rows {
-        row.id_number = numbers.remove(&row.employee.id);
+        row.id_number = numbers.get(&row.employee.id).cloned();
     }
     Ok(())
 }
@@ -445,10 +576,13 @@ pub async fn list(
         .begin_tenant(&caller.principal.tenant)
         .await?;
     let seen = groups_with(&mut tx, caller, GroupRight::View).await?;
-    let found = rows(module, &mut tx, filter, seen.as_deref()).await?;
+    let moves = knows_leavers(&mut tx, caller).await?;
+    let found = rows(module, &mut tx, filter, (seen.as_deref(), moves)).await?;
     let total = i64::try_from(found.len()).unwrap_or(i64::MAX);
-    let (mut items, page) = page_of(found, page, |row| row.employee.id)?;
-    add_id_numbers(module, &mut tx, caller, meta, &mut items).await?;
+    let (mut items, page) = page_of(found, page, |row| {
+        format!("{}{}", row.employee.id.simple(), row.pay_group_id.simple())
+    })?;
+    personal_columns(module, &mut tx, caller, meta, &mut items).await?;
     tx.commit().await?;
     Ok(InsurancePersonPage { total, items, page })
 }
@@ -481,11 +615,12 @@ pub async fn export_rows(
         }
         (read, export) => read.or(export),
     };
-    let mut rows = rows(module, &mut tx, filter, seen.as_deref()).await?;
+    let moves = knows_leavers(&mut tx, caller).await?;
+    let mut rows = rows(module, &mut tx, filter, (seen.as_deref(), moves)).await?;
     if rows.len() > MAX_ROWS {
         return Err(invalid("legal_entity_id", "TOO_MANY_ROWS"));
     }
-    add_id_numbers(module, &mut tx, caller, meta, &mut rows).await?;
+    personal_columns(module, &mut tx, caller, meta, &mut rows).await?;
     let legal_entities = tenancy::legal_entities::names(&mut tx)
         .await?
         .into_iter()

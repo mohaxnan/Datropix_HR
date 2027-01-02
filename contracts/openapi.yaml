@@ -45923,12 +45923,13 @@ components:
         - NO_RATE
     InsurancePerson:
       type: object
-      description: One employee and his social insurance in the month his pay group runs next.
+      description: "One employee and his social insurance in the month his pay group runs next. Who changes group can have two rows: one in the next run of each."
       required:
         - employee
         - legal_entity_id
         - pay_group_id
         - month
+        - from_payslip
         - nationality
         - nationality_group
         - id_number
@@ -45960,7 +45961,10 @@ components:
           description: "The group that pays him in `month`."
         month:
           type: string
-          description: "`YYYY-MM`: the month the row is about, the next run of that group."
+          description: "`YYYY-MM`: the month the row is about, the next run of that group; for who is in no next run the first month that group still owes him."
+        from_payslip:
+          type: boolean
+          description: "The run of `month` was sent or approved: the law, the basis, the rates, the wage and the shares are those of its payslip, whatever was recorded since. `registered`, `case` and `issues` are always of today's record."
         nationality:
           type: string
           description: "ISO 3166-1 alpha-3."
@@ -45976,7 +45980,7 @@ components:
             - integer
             - "null"
           format: int32
-          description: "Whole years on the last day of `month`; null without a birth date."
+          description: "Whole years on the last day of `month`; null without a birth date, and for a reader without people.employee.read for the whole company."
         regime:
           $ref: "#/components/schemas/GosiRegime"
         basis:
@@ -46001,7 +46005,7 @@ components:
             - string
             - "null"
           format: uuid
-          description: "The rate version the shares come from; null when nothing is taken."
+          description: "The rate version the shares come from; null when nothing is taken, and with `from_payslip`, which does not name it."
         employee_rate_bp:
           type:
             - integer
@@ -46059,7 +46063,7 @@ components:
         total:
           type: integer
           format: int64
-          description: How many match, on all pages.
+          description: How many rows match, on all pages.
         items:
           type: array
           items:
@@ -46110,6 +46114,7 @@ components:
         - max_wage
         - counts_commission
         - needs_verification
+        - next_entered_from
         - note
         - created_at
       properties:
@@ -46149,6 +46154,11 @@ components:
         needs_verification:
           type: boolean
           description: "True for the seeded defaults: check them against GOSI before production use."
+        next_entered_from:
+          oneOf:
+            - $ref: "#/components/schemas/CivilDate"
+            - type: "null"
+          description: "From this day another version of the regime holds that was entered here, with its own word on the commission (`counts_commission`), also one entered before the company could say it; null = none after this one."
         note:
           type:
             - string
