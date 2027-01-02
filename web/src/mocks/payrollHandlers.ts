@@ -61,6 +61,7 @@ import { type HoursMock, createHoursMock, hourPolicyHandlers } from './hourPolic
 import { type TripsMock, createTripsMock, tripPeople, tripPolicyHandlers } from './tripPolicyHandlers';
 import { listedName, matchKey, nameRefusal, printedName, takenBySystem } from './entryNames';
 import { asApiObject } from '@/modules/approvals/approvalsTypes';
+import type { SalaryChangeOfMonth } from '@/modules/payroll/run/changesInMonth';
 import { byHandSums } from '@/modules/payroll/overtimeHours';
 import { type ApprovalsDb, submitMockRequest } from './approvalsHandlers';
 import type { FilesDb } from './filesHandlers';
@@ -84,6 +85,8 @@ const GOSI_CAP = 4_500_000;
 export type HeldByRun = Partial<Record<'loan_installments' | 'loan_payouts' | 'penalties' | 'refunds' | 'corrections' | 'attendance_differences', number>>;
 
 export interface PayrollDb {
+  /** Who entered a change of the pay inside a month, for the one payslip; put in by the test. */
+  salaryRecords?: (employeeId: string, change: SalaryChangeOfMonth) => SalaryChangeOfMonth['recorded'];
   /** Months whose runs were locked without somebody who had joined (T-0280 S7). */
   lateJoiners?: Schemas['PayrollLateJoiner'][];
   /** Who was moved into the group of his run this month, and from which (T-0280 S5). */
@@ -404,6 +407,25 @@ function showChange(db: PayrollDb, lines: PayLine[], run: PayrollRun, stored: Pa
   return stretches.length > 1 ? stretches : [];
 }
 
+/** The changes themselves, oldest first; who entered them is in the one payslip only, and only where a salary change did. */
+function changesInMonth(db: PayrollDb, run: PayrollRun, stored: Parameters<typeof payOn>[1]): SalaryChangeOfMonth[] {
+  if (run.day_rules?.salary_change_in_month !== 'FROM_ITS_DAY') return [];
+  const day = (no: number) => `${run.month}-${String(no).padStart(2, '0')}`;
+  const sum = (pay: ReturnType<typeof payOn>) => pay.basic_salary + pay.housing_allowance + pay.other_allowances;
+  const changes: SalaryChangeOfMonth[] = [];
+  let since = 1;
+  for (let no = 2; no <= Number(run.period_end.slice(8)); no++) {
+    const [before, now] = [payOn(db.people, stored, day(no - 1)), payOn(db.people, stored, day(no))];
+    const items = ([['BASIC', 'basic_salary'], ['HOUSING', 'housing_allowance'], ['OTHER', 'other_allowances']] as const)
+      .filter(([, part]) => before[part] !== now[part])
+      .map(([code, part]) => ({ code, name_ar: null, name_en: null, before: before[part], now: now[part] }));
+    if (items.length === 0) continue;
+    changes.push({ effective_from: day(no), days: no - since, days_without_contract: 0, monthly_wage_before: sum(before), monthly_wage_now: sum(now), items, recorded: [] });
+    since = no;
+  }
+  return changes;
+}
+
 export function calculate(db: PayrollDb, run: PayrollRun) {
   const slips: Payslip[] = [];
   const employees = paidIn(db, run);
@@ -430,6 +452,7 @@ export function calculate(db: PayrollDb, run: PayrollRun) {
     for (const one of paid) if (one.code !== 'HOUSING') pay(one);
     showLeave(lines, run, db.annualLeave?.get(employee.id) ?? 0);
     const stretches = showChange(db, lines, run, stored, contract);
+    const salaryChanges = changesInMonth(db, run, stored);
     const entries = db.entries.filter((entry) => entry.run_id === run.id && entry.employee_id === employee.id);
     let overtimeMinutes = 0;
     /** Of these, entered to be paid by hand. */
@@ -575,7 +598,7 @@ export function calculate(db: PayrollDb, run: PayrollRun) {
       ...(insured ? { social_insurance: { insurable_wage: gosiWage, employee_share: ownShare, employer_share: employer, total: ownShare + employer } } : {}),
       ...heldAmountField(lines),
       lines,
-      facts: { absent_days: 0, late_minutes: 0, unpaid_leave_days: 0, overtime_minutes: overtimeMinutes, attendance_computed_to: null, words: 2, carried_forward: carried, attendance: attended.facts, ...insurance, ...(sources.length > 0 ? { sources } : {}), ...(stops.length > 0 ? { formula_stops: stops } : {}), ...(outside.length > 0 ? { outside_run: outside } : {}) },
+      facts: { absent_days: 0, late_minutes: 0, unpaid_leave_days: 0, overtime_minutes: overtimeMinutes, attendance_computed_to: null, words: 2, carried_forward: carried, attendance: attended.facts, ...insurance, ...(sources.length > 0 ? { sources } : {}), ...(stops.length > 0 ? { formula_stops: stops } : {}), ...(outside.length > 0 ? { outside_run: outside } : {}), ...(salaryChanges.length > 0 ? { salary_changes: salaryChanges } : {}) },
       work_days: {
         days_in_month: days,
         days_not_paid: notPaid,
@@ -1504,7 +1527,8 @@ export function createPayrollHandlers(db: PayrollDb): RequestHandler[] {
         if (name_ar) names.set(code, { code, name_ar, name_en: name_en ?? name_ar });
       }
       const run = findRun(String(params.runId))!;
-      return HttpResponse.json({ ...slip, component_names: [...names.values()], payment: paymentOfSlip(db, run, slip) });
+      const salary_changes = slip.facts.salary_changes?.map((change) => ({ ...change, recorded: db.salaryRecords?.(slip.employee_id, change) ?? [] }));
+      return HttpResponse.json({ ...slip, facts: { ...slip.facts, ...(salary_changes ? { salary_changes } : {}) }, component_names: [...names.values()], payment: paymentOfSlip(db, run, slip) });
     }),
     http.get('*/v1/payroll/runs/:runId/payslips/:employeeId/pdf', ({ params }) => {
       const slip = (db.payslips.get(String(params.runId)) ?? []).some((candidate) => candidate.employee_id === params.employeeId);

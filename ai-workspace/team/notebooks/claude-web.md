@@ -2406,6 +2406,7 @@
 - 2027-01-02: a raise in a closed month (`task/T-0280-s7h-raise-in-closed-month-web`). `run/salary/pastModel.ts` and `PastMonths.tsx` show what the server worked out, never a sum of the web. `check` covers the figures, not the reason. A file that was edited while the mock server runs is a second module for `import()` in a picture script: start the server again before pictures that change the state of a mock.
 - 2027-01-02, lesson of three review rounds (#1087, #1097): the web never says what a run or a month will pay, unless the server worked it out for that very change. Every copy of a pay rule in a sentence was false for some setting. One neutral sentence (`editSalary.recalculate`) is enough.
 - 2027-01-02: a payslip line with a name is taken for an entered one (`lineSource.ts`) unless its code is asked first: a new server line that carries its name needs a row there.
+- 2027-01-02: who entered a salary change (`salary_changes[].recorded`) is empty in every list of payslips: read the one payslip. Two files that differ only in upper and lower case are one file on the Mac.
 - 2027-01-02: `isUnsure` after a save: read the list before saying anything (`lateJoiners/LateJoiners.tsx`, `arrived`).
 - 2027-01-02: "edit salary" without a run (`run: null`) is opened from the pay tab. After a save the drawer is another component: a test must look for the new dialog, not in the old one.
 

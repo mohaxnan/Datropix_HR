@@ -6037,5 +6037,12 @@
     },
     "unsure": "The server did not answer, so we do not know whether the decision was saved. Try again: it is not saved twice.",
     "unknown": "The server did not answer, so the decision may have been saved. The list shows what is recorded now."
+  },
+  "salaryChanges": {
+    "title": "Changes of the salary in this month",
+    "from": "From {{date}}",
+    "daysBefore": "Days before this change: {{days}}",
+    "noContract": "Days without a contract before it: {{days}}. They are not in the days above.",
+    "entered": "Entered: {{names}}"
   }
 }

@@ -1462,3 +1462,13 @@ Branch `task/T-0280-s7g-joiner-web`, on part 3 (#1107), with the server of #1093
 - Not here: the same months in the final settlement (#1111), and who changed the salary (#1093).
 - Tests: `lateJoiners/lateJoiners.test.tsx`, one case in `run/salary/fromFile.test.tsx`.
 - Pictures in Arabic and English at 1440 and in Arabic at 390 (not in the repo), on mock data. Not run: the full suite, the build, CI, a real server.
+
+### S7 web, part 5: who changed the salary inside the month (claude-web, 2027-01-02)
+
+Branch `task/T-0280-s7h-who-changed-web`, on part 4 (#1123). Draft PR, waits for CI and one reviewer.
+
+- The drawer of an amount that a salary change inside the month moved says from which day, the days before it, each item and the whole monthly pay before and after, who entered it, when and why. Two people who entered parts of it stand each with their own items.
+- An item that no salary change entered has no author, and none is made up. A reason the reader may not see is not mentioned.
+- The author comes only with the one payslip, so it is read when the drawer opens. If that fails the amounts stay, and it can be read again. If the payslip was calculated again meanwhile with other amounts, its author is not put beside the old ones.
+- A payslip that does not name its changes shows the salary of each part of the month, as before.
+- Tests: `run/raiseInMonth.test.tsx`. Pictures in Arabic and English at 1440 and in Arabic at 390 (not in the repo), on mock data. Not run: the full suite, the build, CI, a real server.
