@@ -6394,6 +6394,11 @@
     }
   },
   "beforeChange": "Retroactive salary increase adjustment: {{name}}",
+  "beforeCut": "Salary change adjustment: {{name}}",
+  "cutLine": {
+    "SALARY_CHANGE_BASIC": "Salary change adjustment",
+    "SALARY_CHANGE_ALLOWANCE": "Salary change adjustment: allowances"
+  },
   "changeNote": "The salary changed inside the month: days and minutes taken off are taken from the days of the lower pay first, overtime is paid at the days that give the most for an hour, and work days added are paid at the higher pay.",
   "lateJoiners": {
     "title": "Months since joining that were not paid",
