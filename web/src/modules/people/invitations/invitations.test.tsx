@@ -233,6 +233,56 @@ describe('sending', () => {
     expect(screen.getByText(new RegExp(`لم يصل جواب عن ${all - 100}`))).toBeInTheDocument();
   });
 
+  // The server did the work, and its answer was lost on the way.
+  const LOST = { 'no answer': () => HttpResponse.error(), 'a 500 without a body': () => new HttpResponse(null, { status: 500 }) };
+  it.each(Object.entries(LOST))('the only call of a sending got %s: nobody is said to be left without one, and the list is read again', async (_, lost) => {
+    const server = { arrived: () => {} };
+    const { user, db, asked } = await open({ extra: [http.post('*/v1/people/invitations/send', () => (server.arrived(), lost()))] });
+    server.arrived = () => {
+      const email = db.people.file.contacts.get(db.people.employees[19]!.id)!.work_email!;
+      const like = db.users.invites.find((one) => !one.revoked_at)!;
+      const now = Date.now();
+      db.users.invites.unshift({ ...like, id: 'lost-answer', email, created_at: new Date(now).toISOString(), expires_at: new Date(now + 48 * 3_600_000).toISOString() });
+    };
+    await user.click(within(rowOf(19)).getByRole('button', { name: /^إرسال دعوة/ }));
+    const dialog = within(await screen.findByRole('dialog'));
+    await dialog.findByRole('checkbox', { name: 'موظف' });
+    const reads = asked.filter(({ path }) => path === '/counts').length;
+    await user.click(dialog.getByRole('button', { name: /^إرسال الدعوات/ }));
+    expect(await screen.findByText(/لم يصل جواب عن شخص واحد/)).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.queryByText(/لم تُرسل أي دعوة/)).not.toBeInTheDocument();
+    await waitFor(() => expect(rowOf(19)).toHaveTextContent('بانتظار القبول'));
+    expect(asked.filter(({ path }) => path === '/counts').length).toBeGreaterThan(reads);
+  });
+
+  it.each(Object.entries(LOST))('the only call of a resend or a cancel got %s: said, and read again', async (_, lost) => {
+    const { user, asked } = await open({ extra: [http.post('*/v1/people/invitations/resend', lost), http.post('*/v1/people/invitations/cancel', lost)] });
+    const reads = () => asked.filter(({ path, body }) => path === '' && !body).length;
+    let before = reads();
+    await user.click(within(rowOf(13)).getByRole('button', { name: /^إعادة الإرسال/ }));
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'إعادة إرسال الدعوة' }));
+    await screen.findByText(/لم يصل جواب عن شخص واحد/);
+    await waitFor(() => expect(reads()).toBeGreaterThan(before));
+    await user.click(screen.getByRole('button', { name: 'إخفاء الرسالة' }));
+    await screen.findByRole('table');
+    before = reads();
+    await user.click(within(rowOf(9)).getByRole('button', { name: /^إجراءات دعوة/ }));
+    await user.click(await screen.findByRole('menuitem', { name: 'إلغاء الدعوة' }));
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'إلغاء الدعوة' }));
+    await screen.findByText(/لم يصل جواب عن شخص واحد/);
+    await waitFor(() => expect(reads()).toBeGreaterThan(before));
+  });
+
+  it('a refusal of the whole call stays in the dialog', async () => {
+    const { user } = await open({ extra: [http.post('*/v1/people/invitations/resend', () => new HttpResponse(null, { status: 403 }))] });
+    await user.click(within(rowOf(13)).getByRole('button', { name: /^إعادة الإرسال/ }));
+    const dialog = within(await screen.findByRole('dialog'));
+    await user.click(dialog.getByRole('button', { name: 'إعادة إرسال الدعوة' }));
+    expect(await dialog.findByRole('alert')).toBeInTheDocument();
+    expect(screen.queryByText(/لم يصل جواب/)).not.toBeInTheDocument();
+  });
+
   it('names who was left out and why', async () => {
     const { user, db } = await open();
     await user.click(within(rowOf(15)).getByRole('checkbox'));

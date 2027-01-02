@@ -4,7 +4,7 @@ import type { ApiFailure } from '@/lib/apiResult';
 import { FormDialog } from '../FormDialog';
 import { useBilingual } from '../peopleUi';
 import { usePeopleTranslation } from '../usePeopleTranslation';
-import { type BulkOutcome, runBulk } from './invitationsApi';
+import { type BulkOutcome, refusalOf, runBulk } from './invitationsApi';
 import type { InvitationRow } from './invitationsModel';
 import { ServiceDown, useRowName } from './invitationUi';
 
@@ -32,7 +32,9 @@ export function ActionDialog({
     setFailure(null);
     const outcome = await runBulk(client, { kind }, rows.map((row) => row.id));
     setSaving(false);
-    if (outcome.failure && outcome.results.length === 0) setFailure(outcome.failure);
+    // Nothing was done for sure: the dialog stays, with what went wrong.
+    const refusal = refusalOf(outcome);
+    if (refusal) setFailure(refusal);
     else onDone(outcome);
     return false;
   }

@@ -79,7 +79,8 @@ export function OutcomeMessage({ done, onDismiss, ref }: { done: Done; onDismiss
   return (
     <div ref={ref} tabIndex={-1} className={cn('mb-4 rounded-input', focusRingClasses)}>
       <InlineMessage tone={whole ? 'success' : 'warning'} role="status" className="flex flex-col items-start gap-2">
-        <p className="font-medium">{t(`invitations.${done.kind === 'send' ? 'sent' : done.kind}.done`, { count: worked })}</p>
+        {/* Without any answer nobody knows how many it was done for, so no number is said. */}
+        {results.length > 0 ? <p className="font-medium">{t(`invitations.${done.kind === 'send' ? 'sent' : done.kind}.done`, { count: worked })}</p> : null}
         {left.length > 0 ? (
           <ul className="flex max-h-60 list-disc flex-col gap-1 overflow-y-auto ps-5">
             {left.map((result) => (

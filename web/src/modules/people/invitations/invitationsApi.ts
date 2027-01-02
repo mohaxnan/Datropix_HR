@@ -1,5 +1,5 @@
 import type { ApiClient } from '@datropix/api-client';
-import { type ApiFailure, type ClientResult, callApi } from '@/lib/apiResult';
+import { type ApiFailure, type ClientResult, callApi, isUnsure } from '@/lib/apiResult';
 import { type InvitationFilters, type InvitationResult, type InvitationRow, MAX_BULK, matchesSearch } from './invitationsModel';
 
 export const PAGE_SIZE = 50;
@@ -99,6 +99,16 @@ export interface BulkOutcome {
   failure: ApiFailure | null;
   /** Rows without an answer. */
   unanswered: number;
+}
+
+/**
+ * Why nothing was done at all, for the dialog to say. Null once something was answered, and when no answer came to the
+ * first call either: people may have got their mail then, so the page says it and reads the list again. The server
+ * answers `SERVICE_UNAVAILABLE` before the first person only, so that one is sure.
+ */
+export function refusalOf({ results, failure }: BulkOutcome): ApiFailure | null {
+  if (!failure || results.length > 0) return null;
+  return failure.code === 'SERVICE_UNAVAILABLE' || !isUnsure(failure) ? failure : null;
 }
 
 /** Runs an action over any number of rows, as many calls as the server's limit asks for. Stops at the first that fails. */

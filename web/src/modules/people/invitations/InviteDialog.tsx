@@ -13,7 +13,7 @@ import { PEOPLE_PATHS } from '../paths';
 import { useBilingual } from '../peopleUi';
 import { usePeopleLookups } from '../usePeopleLookups';
 import { usePeopleTranslation } from '../usePeopleTranslation';
-import { type BulkOutcome, invitationsApi, runBulk } from './invitationsApi';
+import { type BulkOutcome, invitationsApi, refusalOf, runBulk } from './invitationsApi';
 import { BASIC_ROLE, type InvitationRights, type InvitationRow, canSend, unitsBelow } from './invitationsModel';
 import { ServiceDown, useRowName } from './invitationUi';
 import { useInviteRoles } from './useInviteRoles';
@@ -167,8 +167,9 @@ export function InviteDialog({
     setFailure(null);
     const outcome = await runBulk(client, { kind: 'send', roleCodes: [...roleCodes].sort() }, ready.map((row) => row.id));
     setSaving(false);
-    // Nothing was answered: the dialog stays, with what went wrong. Sending again leaves out who got one meanwhile.
-    if (outcome.failure && outcome.results.length === 0) setFailure(outcome.failure);
+    // Nothing was done for sure: the dialog stays, with what went wrong.
+    const refusal = refusalOf(outcome);
+    if (refusal) setFailure(refusal);
     else onDone(outcome, ready);
     return false;
   }
