@@ -54,6 +54,14 @@ use crate::runs::{
 use crate::salary_preview::{SalaryDifferenceItem, parts_of};
 use crate::{Payroll, conflict, field_error, invalid, query_failed};
 
+/// The columns of [`Stored`].
+macro_rules! stored_columns {
+    () => {
+        "id, run_id, employee_id, month_start, joined_on, decision, amount, items, employed_days, attendance, insurable_wage, \
+         reason, decided_by_membership_id, decided_at, decided_in_month, settlement_id, settlement_entry_id"
+    };
+}
+
 pub const LATE_JOINER_DECIDED: Action = Action::new("payroll.late_joiner.decide");
 pub const LATE_JOINER_TAKEN_BACK: Action = Action::new("payroll.late_joiner.take_back");
 
@@ -1079,13 +1087,14 @@ pub(crate) async fn owed_for_run(
     month_start: NaiveDate,
     made_until: Option<Timestamp>,
 ) -> Result<LateJoinersOwed, AppError> {
-    let rows: Vec<Stored> = sqlx::query_as(
-        "SELECT id, run_id, employee_id, month_start, joined_on, decision, amount, items, employed_days, attendance, insurable_wage, \
-                reason, decided_by_membership_id, decided_at, decided_in_month, settlement_id FROM payroll_late_joiners \
+    let rows: Vec<Stored> = sqlx::query_as(concat!(
+        "SELECT ",
+        stored_columns!(),
+        " FROM payroll_late_joiners \
          WHERE tenant_id = $1 AND employee_id = ANY($2) AND decision = 'PAY' AND taken_back_at IS NULL \
            AND month_start < $3 AND ($4::timestamptz IS NULL OR decided_at <= $4) \
-         ORDER BY month_start, id FOR UPDATE",
-    )
+         ORDER BY month_start, id FOR UPDATE"
+    ))
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(employees)
     .bind(month_start)
@@ -1243,13 +1252,13 @@ async fn standing(
     months: (NaiveDate, NaiveDate),
     employees: &[Uuid],
 ) -> Result<Vec<Stored>, AppError> {
-    sqlx::query_as(
-        "SELECT id, run_id, employee_id, month_start, joined_on, decision, amount, items, employed_days, attendance, insurable_wage, \
-                reason, decided_by_membership_id, decided_at, decided_in_month, settlement_id, settlement_entry_id \
-         FROM payroll_late_joiners \
+    sqlx::query_as(concat!(
+        "SELECT ",
+        stored_columns!(),
+        " FROM payroll_late_joiners \
          WHERE tenant_id = $1 AND month_start >= $2 AND month_start < $3 AND employee_id = ANY($4) AND taken_back_at IS NULL \
-         ORDER BY month_start",
-    )
+         ORDER BY month_start"
+    ))
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(months.0)
     .bind(months.1)
