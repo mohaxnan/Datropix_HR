@@ -23,7 +23,7 @@ The screen said that the whole lateness and the whole-day excuse are saved witho
 - Not checked: phone app texts (punch place, linked phone), because the release is not in the code.
 
 ## Open
-- A whole-day choice in the short-absence request form, with its texts ("A whole day is a leave").
+- Done in T-0237 (`task/T-0237-whole-day-excuse-web`): the whole-day choice in the request form and the review rows q1194-1 to q1194-4.
 
 ## Evidence
 Checks: in the PR.
