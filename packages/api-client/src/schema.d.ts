@@ -18330,8 +18330,7 @@ export interface components {
         };
         /** @description A day that was paid another way than is right today. */
         LateUnpaidLeaveDay: {
-            /** Format: date */
-            date: string;
+            date: components["schemas"]["CivilDate"];
             /**
              * Format: int64
              * @description What is right today.
@@ -18352,8 +18351,7 @@ export interface components {
         };
         /** @description Why HR left a row, who and when. */
         LateUnpaidLeaveLeft: {
-            /** Format: date-time */
-            at: string;
+            at: components["schemas"]["Timestamp"];
             /** @description Null when he is no employee. */
             by: components["schemas"]["EmployeeRef"] | null;
             reason: string;

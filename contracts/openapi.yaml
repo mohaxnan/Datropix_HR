@@ -55537,8 +55537,7 @@ components:
       required: [ date, taken_x100, right_x100 ]
       properties:
         date:
-          type: string
-          format: date
+          $ref: "#/components/schemas/CivilDate"
         taken_x100:
           type: integer
           format: int64
@@ -55560,8 +55559,7 @@ components:
             - type: "null"
           description: "Null when he is no employee."
         at:
-          type: string
-          format: date-time
+          $ref: "#/components/schemas/Timestamp"
     LateUnpaidLeave:
       type: object
       description: "A locked payslip that took another unpaid leave than is right today, on days no attendance sheet settles."
