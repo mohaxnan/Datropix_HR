@@ -25,6 +25,8 @@ export interface StoredGroup {
   rules: Rules;
   people: Named[];
   manager_employee_id: string | null;
+  /** Unset = none. */
+  extra_manager_ids?: string[];
   version: number;
 }
 
@@ -66,6 +68,7 @@ export function createGroupsDb(people: Pick<PeopleDb, 'employees' | 'orgUnits'>,
       },
       people: [{ employee_id: fourth.id, mode: 'EXCLUDE' }],
       manager_employee_id: first.id,
+      extra_manager_ids: [second.id],
       version: 1,
     });
     db.groups.push({
@@ -106,6 +109,15 @@ export function membersOf(people: PeopleDb, definition: { kind: Kind; rules?: Ru
     }
     return chain;
   };
+  const above = (managerId: string | null) => {
+    const chain: string[] = [];
+    let current = managerId;
+    while (current && !chain.includes(current)) {
+      chain.push(current);
+      current = people.employees.find((employee) => employee.id === current)?.manager_id ?? null;
+    }
+    return chain;
+  };
   const named = new Map((definition.people ?? []).map((person) => [person.employee_id, person.mode]));
   const rules = definition.kind === 'STATIC' ? { include: [], exclude: [] } : (definition.rules ?? {});
   const result: Array<{ employee: (typeof people.employees)[number]; why: Why }> = [];
@@ -125,6 +137,12 @@ export function membersOf(people: PeopleDb, definition: { kind: Kind; rules?: Ru
           return ids.includes(employee.position_id ?? '');
         case 'MANAGER':
           return ids.includes(employee.manager_id ?? '');
+        case 'UNDER_EMPLOYEE':
+          return above(employee.manager_id).some((id) => ids.includes(id));
+        case 'CUSTOM_FIELD': {
+          const value = people.customFields.values.get(employee.id)?.get(condition.field_id ?? '')?.value;
+          return (value?.option_ids ?? []).some((choice) => (condition.values ?? []).includes(choice));
+        }
         case 'CONTRACT_TYPE':
           return !!contract && (condition.values ?? []).includes(contract.contract_type);
         case 'SERVICE_MONTHS': {
@@ -168,6 +186,14 @@ function problemsOf(people: PeopleDb, input: Schemas['GroupInput'] | Schemas['Gr
       if (!manager) problems.push({ field: 'manager_employee_id', code: 'NOT_FOUND' });
       else if (manager.status !== 'ACTIVE') problems.push({ field: 'manager_employee_id', code: 'INACTIVE' });
     }
+    const extras = named.extra_manager_ids ?? [];
+    if (extras.length > 10) problems.push({ field: 'extra_manager_ids', code: 'TOO_MANY' });
+    if (extras.length > 0 && !named.manager_employee_id) problems.push({ field: 'manager_employee_id', code: 'REQUIRED' });
+    extras.forEach((id, i) => {
+      const extra = people.employees.find((employee) => employee.id === id);
+      const code = !extra ? 'NOT_FOUND' : extra.status !== 'ACTIVE' ? 'INACTIVE' : id === named.manager_employee_id || extras.indexOf(id) < i ? 'DUPLICATE' : null;
+      if (code) problems.push({ field: `extra_manager_ids[${i}]`, code });
+    });
   }
   const rules = input.rules ?? {};
   const known: Record<string, (id: string) => boolean> = {
@@ -176,6 +202,7 @@ function problemsOf(people: PeopleDb, input: Schemas['GroupInput'] | Schemas['Gr
     WORK_LOCATION: (id) => people.job.locations.some((place) => place.id === id),
     POSITION: (id) => people.positions.some((position) => position.id === id),
     MANAGER: (id) => people.employees.some((employee) => employee.id === id),
+    UNDER_EMPLOYEE: (id) => people.employees.some((employee) => employee.id === id),
   };
   for (const side of ['include', 'exclude'] as const) {
     const sets = rules[side] ?? [];
@@ -189,6 +216,14 @@ function problemsOf(people: PeopleDb, input: Schemas['GroupInput'] | Schemas['Gr
         if (check) {
           if (ids.length === 0 || ids.length > MAX_IDS) problems.push({ field: `${path}.ids`, code: 'INVALID_VALUE' });
           else if (!ids.every(check)) problems.push({ field: `${path}.ids`, code: 'NOT_FOUND' });
+        }
+        if (condition.field === 'CUSTOM_FIELD') {
+          const field = people.customFields.fields.find((one) => one.id === condition.field_id && !one.archived);
+          const values = condition.values ?? [];
+          if (!condition.field_id) problems.push({ field: `${path}.field_id`, code: 'REQUIRED' });
+          else if (!field) problems.push({ field: `${path}.field_id`, code: 'NOT_FOUND' });
+          if (values.length === 0 || values.length > 100) problems.push({ field: `${path}.values`, code: 'INVALID_VALUE' });
+          else if (field && !values.every((value) => field.options.some((option) => option.id === value))) problems.push({ field: `${path}.values`, code: 'NOT_FOUND' });
         }
         if (condition.field === 'CONTRACT_TYPE') {
           const values = condition.values ?? [];
@@ -246,7 +281,7 @@ export function createGroupsHandlers(people: PeopleDb): RequestHandler[] {
     description: group.description,
     kind: group.kind,
     manager: employee(group.manager_employee_id),
-    extra_managers: [],
+    extra_managers: (group.extra_manager_ids ?? []).flatMap((id) => employee(id) ?? []).sort((a, b) => a.employee_code.localeCompare(b.employee_code)),
     member_count: count(group),
     version: group.version,
   });
@@ -283,6 +318,8 @@ export function createGroupsHandlers(people: PeopleDb): RequestHandler[] {
     rules: input.kind === 'STATIC' ? { include: [], exclude: [] } : { include: input.rules?.include ?? [], exclude: input.rules?.exclude ?? [] },
     people: (input.people ?? []).map(({ employee_id, mode }) => ({ employee_id, mode })),
     manager_employee_id: input.manager_employee_id ?? null,
+    // Like the server: left out = none.
+    extra_manager_ids: input.extra_manager_ids ?? [],
   });
   const stale = (group: StoredGroup, url: string) => Number(new URL(url).searchParams.get('expected_version')) !== group.version;
 

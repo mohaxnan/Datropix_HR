@@ -66,7 +66,8 @@
     "SHEET_CONFIRMED": "This change covers a day of a confirmed attendance sheet, so its schedule cannot change. If the pay run of that month was not sent, reopen its sheet first. If it was sent, the sheet stays closed: leave the confirmed days out of this change, and correct a wrong day by a punch, a correction or a leave. It then appears as a difference for a later salary.",
     "PAYROLL_BUSY": "The pay run of these days is being calculated now. Nothing was saved. Try again shortly.",
     "EXEMPTION_TWICE": "The employee has another exemption on some of these days. \"Exempt from punching\" and \"Exempt from attendance deductions\" never apply on the same day: end the first one or change the dates.",
-    "OWN_RECORD": "You can't add, change or end an exemption of your own. Ask another administrator."
+    "OWN_RECORD": "You can't add, change or end an exemption of your own. Ask another administrator.",
+    "ONE_PERIOD_ONLY": "A flexible start needs one period on every day, in the usual and in the Ramadan hours."
   },
   "patterns": {
     "title": "Work patterns",
@@ -119,7 +120,11 @@
       "summary": "Hours",
       "people": "Employees today",
       "state": "Status",
-      "actions": "Actions"
+      "actions": "Actions",
+      "duration": "Length",
+      "flexible": "Flexible",
+      "checkIn": "Check-in window",
+      "checkOut": "Check-out window"
     },
     "summary": {
       "openDaily": "{{hours}} a day · {{days}}",
@@ -145,7 +150,8 @@
       "title": "Make this the default pattern?",
       "text": "\"{{name}}\" will apply to every employee without a schedule, starting tomorrow.",
       "do": "Make default",
-      "done": "\"{{name}}\" is the default pattern from tomorrow."
+      "done": "\"{{name}}\" is the default pattern from tomorrow.",
+      "checkInEnd": "This pattern has no latest check-in time. 240 minutes will be saved for it, so a check-in later than that after the start will not count."
     },
     "deactivate": {
       "title": "Turn the pattern off?",
@@ -267,7 +273,10 @@
       "in_before_help": "An earlier punch is flagged \"outside the window\".",
       "in_after": "…until … after start (minutes)",
       "in_after_help": "After it the period counts as missed unless corrected.",
-      "out_after": "Check-out accepted until … after end (minutes)"
+      "out_after": "Check-out accepted until … after end (minutes)",
+      "in_after_empty": "Left empty, 240 minutes are saved.",
+      "out_before": "Check-out accepted from … before end (minutes)",
+      "out_before_help": "Optional. A punch between the two windows is kept and flagged for HR, and is not counted until they accept it. Empty = no limit."
     },
     "missing_out": {
       "label": "A day without a check-out",
@@ -324,6 +333,28 @@
       "note": "Up to 300 characters.",
       "summary": "Check the marked fields before saving.",
       "fromTomorrow": "Choose tomorrow or a later date."
+    },
+    "cell": {
+      "none": "None",
+      "nextDay": "Next day",
+      "dayBefore": "(day before)",
+      "hoursFromTo": "{{from}} to {{to}}",
+      "aWeek": "a week",
+      "rest": "plus a {{n}} min break",
+      "from": "From {{time}}",
+      "until": "Until {{time}}",
+      "noStart": "No earliest time",
+      "noEnd": "No latest time",
+      "beforeStart": "{{n}} min before the start",
+      "afterStart": "Until {{n}} min after the start",
+      "beforeEnd": "{{n}} min before the end",
+      "afterEnd": "Until {{n}} min after the end",
+      "afterEndCut": "Until {{n}} min after the end, and no more than {{hours}} hours after the start"
+    },
+    "flexible": {
+      "label": "Flexible start (minutes)",
+      "help": "How many minutes the start may move later without being late. The end moves by as much as the check-in did, so the hours of the day stay the same. 0 = fixed start.",
+      "onePeriod": "Only for a pattern with one period on every day. This one has a day with more, so leave it 0."
     }
   },
   "roster": {

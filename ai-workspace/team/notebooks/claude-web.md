@@ -2476,3 +2476,8 @@
 - 2027-01-02: page of a pay group. `SettingsHead part=` names the open part in the browser tab for a page with its own menu. Links from a group carry `&group=`. The currency shows only with a right on the company settings: tests need `createSettingsHandlers()` and `settingsRead`.
 - 2027-01-02: settlement cards (`FormulaCard.tsx`). `seen` holds what the card was opened on: an unchanged card follows a newer state, a changed one keeps what was typed. The rules of the company are shown as a formula but are not an own one until saved.
 - 2027-01-02: invitations page (T-0264 S4 web). A text made only of other strings needs its key in `allowedLatin` of `packages/i18n/test/i18n.test.ts`. The mock has one `users` db: `seedInvitations` takes the user away from a few demo employees, so "never signed in" counts differ in the demo.
+## 2027-01-02: saves that lose values (branch `task/T-0255-shift-group-editors`)
+- A PUT replaces the record: whatever the GET returned and the form does not show must be sent back as read. Write the round trip as a test (`toInput(values(record))` against the record) whenever the contract gains a field.
+- `toDraftData`, `toDocumentInput` and `toDependant` take the stored record; a date nobody touched goes back as stored, never recomputed from Hijri.
+- The mock of work patterns (`storedPattern`) gives a field that was left out its default, like the server: a lost field shows in the mock too.
+- The flexible start closes both punch windows later and never opens the check-out window later (`punchWindows`). With several periods a day no single clock time holds.

@@ -216,13 +216,87 @@ describe('Work patterns list', () => {
     const office = within(list).getByRole('listitem', { name: 'الدوام المكتبي (مثال)' });
     expect(within(office).getByText('الافتراضي')).toBeInTheDocument();
     expect(within(office).getByText('124 موظفاً')).toBeInTheDocument();
-    expect(within(office).getByText('أحد، إثنين، ثلاثاء، أربعاء، خميس 8:00 ص – 5:00 م')).toBeInTheDocument();
+    expect(within(office).getByText('8:00 ص – 5:00 م')).toBeInTheDocument();
+    expect(within(office).getByText('أحد، إثنين، ثلاثاء، أربعاء، خميس')).toBeInTheDocument();
     const split = within(list).getByRole('listitem', { name: 'دوام الفترتين (مثال)' });
-    expect(within(split).getByText(/9:00 ص – 1:00 م \+ 5:00 م – 10:00 م/)).toBeInTheDocument();
+    expect(within(split).getByText('9:00 ص – 1:00 م')).toBeInTheDocument();
+    expect(within(split).getByText('5:00 م – 10:00 م')).toBeInTheDocument();
     expect(within(split).getByText('تحذير واحد')).toBeInTheDocument();
     const flex = within(list).getByRole('listitem', { name: 'ساعات مرنة (مثال)' });
     expect(within(flex).getByText('مفتوح')).toBeInTheDocument();
     expect(within(flex).getByText('8 ساعات يومياً · أحد، إثنين، ثلاثاء، أربعاء، خميس')).toBeInTheDocument();
+  });
+
+  it('shows how long a day is, the flexible start and when each punch counts', async () => {
+    const night = pattern({
+      id: SPLIT_ID,
+      name_en: 'Night (sample)',
+      periods: [7, 1].map((weekday) => ({ weekday, seq: 1, start_time: '18:00', end_time: '02:00', ends_next_day: true, unpaid_break_minutes: 30 })),
+      work_days: [7, 1],
+      flexible_start_minutes: 15,
+      check_in_opens_before: 120,
+      check_in_closes_after: 120,
+      check_out_opens_before: 120,
+      check_out_closes_after: 120,
+    });
+    const { client } = fakeApi({ 'GET /v1/time/patterns': () => jsonResponse(200, { items: [night, SPLIT, FLEX] }) });
+    renderScreen(<PatternsPage />, { client, permissions: grantedPermissions(ALL), locale: 'en' });
+    const row = within(await screen.findByRole('listitem', { name: 'Night (sample)' }));
+    for (const text of ['6:00 PM – 2:00 AM', 'Next day', '7.5 hours', 'plus a 30 min break', '15 min', 'From 4:00 PM', 'Until 8:15 PM', 'From 12:00 AM (next day)', 'Until 4:15 AM (next day)']) {
+      expect(row.getByText(text)).toBeInTheDocument();
+    }
+    // Two periods a day: no single clock time is right, so the minutes are said.
+    const split = within(screen.getByRole('listitem', { name: 'Split day (sample)' }));
+    expect(split.getByText('60 min before the start')).toBeInTheDocument();
+    expect(split.getByText('No earliest time')).toBeInTheDocument();
+  });
+
+  it('counts the flexible start in the minutes too, when the days differ', async () => {
+    const differing = pattern({
+      periods: [
+        { weekday: 7, seq: 1, start_time: '08:00', end_time: '16:00', ends_next_day: false, unpaid_break_minutes: 0 },
+        { weekday: 1, seq: 1, start_time: '09:00', end_time: '15:00', ends_next_day: false, unpaid_break_minutes: 0 },
+      ],
+      work_days: [7, 1],
+      flexible_start_minutes: 60,
+      check_in_closes_after: 240,
+      check_out_closes_after: 240,
+    });
+    // 8 hours, 60 and 690 minutes after: past the 20 hours the server counts from the start.
+    const long = { ...differing, id: SPLIT_ID, name_en: 'Long (sample)', check_out_closes_after: 690 };
+    const { client } = fakeApi({ 'GET /v1/time/patterns': () => jsonResponse(200, { items: [differing, long] }) });
+    renderScreen(<PatternsPage />, { client, permissions: grantedPermissions(ALL), locale: 'en' });
+    const row = within(await screen.findByRole('listitem', { name: 'Office day (sample)' }));
+    expect(row.getByText('Until 300 min after the start')).toBeInTheDocument();
+    expect(row.getByText('Until 300 min after the end')).toBeInTheDocument();
+    const cut = within(screen.getByRole('listitem', { name: 'Long (sample)' }));
+    expect(cut.getByText('Until 750 min after the end, and no more than 20 hours after the start')).toBeInTheDocument();
+  });
+
+  it.each([
+    [null, true],
+    [180, false],
+  ])('before making a pattern with the check-in end %s the default, says 240 minutes will be saved: %s', async (check_in_closes_after, said) => {
+    const { client } = fakeApi({ 'GET /v1/time/patterns': () => jsonResponse(200, { items: [pattern({ check_in_closes_after })] }) });
+    const { user } = renderScreen(<PatternsPage />, { client, permissions: grantedPermissions(ALL), locale: 'en' });
+    await user.click(within(await screen.findByRole('listitem', { name: 'Office day (sample)' })).getByRole('button'));
+    await user.click(await screen.findByRole('menuitem', { name: /default/i }));
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(dialog.queryAllByText(/240 minutes will be saved/)).toHaveLength(said ? 1 : 0);
+  });
+
+  it('making a pattern the default keeps its flexible start and its check-out opening', async () => {
+    const flexible = pattern({ flexible_start_minutes: 90, check_out_opens_before: 45 });
+    const { client, requests } = fakeApi({
+      'GET /v1/time/patterns': () => jsonResponse(200, { items: [flexible] }),
+      [`PUT /v1/time/patterns/${OFFICE_ID}`]: () => jsonResponse(200, flexible),
+    });
+    const { user } = renderScreen(<PatternsPage />, { client, permissions: grantedPermissions(ALL), locale: 'en' });
+    await user.click(within(await screen.findByRole('listitem', { name: 'Office day (sample)' })).getByRole('button'));
+    await user.click(await screen.findByRole('menuitem', { name: /default/i }));
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Make default' }));
+    await waitFor(() => expect(requests.some((request) => request.method === 'PUT')).toBe(true));
+    expect(requests.find((request) => request.method === 'PUT')!.body).toMatchObject({ is_default: true, flexible_start_minutes: 90, check_out_opens_before: 45 });
   });
 
   it('explains why a pattern in use cannot be turned off and links to its roster', async () => {
@@ -325,6 +399,32 @@ describe('Pattern editor', () => {
     await screen.findByText('حُفظ النمط.');
     const put = requests.find((request) => request.method === 'PUT')!;
     expect(put.body).toMatchObject({ apply_from: TOMORROW, late_grace_minutes: 10 });
+  });
+
+  it('reads, checks and sends the flexible start and the check-out opening', async () => {
+    window.history.replaceState(null, '', `/admin/time/patterns/${OFFICE_ID}`);
+    const flexible = pattern({ flexible_start_minutes: 90, check_out_opens_before: 45 });
+    const { client, requests } = fakeApi({
+      [`GET /v1/time/patterns/${OFFICE_ID}`]: () => jsonResponse(200, flexible),
+      [`PUT /v1/time/patterns/${OFFICE_ID}`]: () => jsonResponse(200, flexible),
+    });
+    const { user } = renderScreen(<PatternEditorRoutePage />, { client, permissions: grantedPermissions(ALL), locale: 'en' });
+    const start = await screen.findByLabelText(/^Flexible start/);
+    const opens = screen.getByLabelText(/^Check-out accepted from/);
+    expect(start).toHaveValue(90);
+    expect(opens).toHaveValue(45);
+    await user.clear(start);
+    await user.type(start, '400');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(screen.getByText('The value must be between 0 and 360.')).toBeInTheDocument();
+    await user.clear(start);
+    await user.type(start, '30');
+    await user.clear(opens);
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(requests.some((request) => request.method === 'PUT')).toBe(true));
+    const { body } = requests.find((request) => request.method === 'PUT')!;
+    expect(body).toMatchObject({ flexible_start_minutes: 30 });
+    expect(body).not.toHaveProperty('check_out_opens_before');
   });
 
   it('gives an OPEN pattern hours, mode and days, and no grace section', async () => {

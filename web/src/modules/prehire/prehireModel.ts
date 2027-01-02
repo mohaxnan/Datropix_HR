@@ -237,7 +237,8 @@ export function formServerErrors(details: ApiFailure['details'], papers: readonl
 
 export interface SpaceValues {
   text: Record<TextCode, string>;
-  birth: { value: string; calendar: Calendar };
+  /** `stored`: the date as it was read, until it is typed anew. */
+  birth: { value: string; calendar: Calendar; stored?: PrehireData['birth_date'] };
   national_address: NationalAddressValues;
   home_country_address: HomeCountryValues;
   emergency_contacts: NonNullable<PrehireData['emergency_contacts']>;
@@ -250,7 +251,7 @@ export function spaceValues(data: PrehireData): SpaceValues {
   const hijri = birth?.calendar_source === 'HIJRI';
   return {
     text: Object.fromEntries(TEXT_CODES.map((code) => [code, data[code] ?? ''])) as Record<TextCode, string>,
-    birth: { value: (hijri ? birth?.hijri : birth?.gregorian) ?? '', calendar: hijri ? 'HIJRI' : 'GREGORIAN' },
+    birth: { value: (hijri ? birth?.hijri : birth?.gregorian) ?? '', calendar: hijri ? 'HIJRI' : 'GREGORIAN', ...(birth ? { stored: birth } : {}) },
     national_address: nationalAddressValues(data.national_address ?? null),
     home_country_address: homeCountryValues(data.home_country_address ?? null),
     emergency_contacts: data.emergency_contacts ?? [],
@@ -283,7 +284,7 @@ export function toPrehireData(values: SpaceValues, codes: readonly string[]): Pr
   const data: Record<string, unknown> = {};
   for (const code of codes) {
     if ((TEXT_CODES as readonly string[]).includes(code)) data[code] = textValue(code as TextCode, values.text[code as TextCode]);
-    else if (code === 'birth_date') data[code] = toRecordedDate(values.birth.value, values.birth.calendar);
+    else if (code === 'birth_date') data[code] = values.birth.stored ?? toRecordedDate(values.birth.value, values.birth.calendar);
     else if (code === 'national_address') data[code] = toNationalAddress(values.national_address);
     else if (code === 'home_country_address') data[code] = toHomeCountry(values.home_country_address);
     else if ((LIST_CODES as readonly string[]).includes(code)) {

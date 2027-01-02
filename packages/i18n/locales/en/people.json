@@ -1408,7 +1408,8 @@
       "text": "A colleague may have finished them, so they are an employee now, or deleted them, or 30 days passed since the last save.",
       "typed": "What you typed is still here. Look for them among the employees first, so they are not entered twice.",
       "employees": "Look among the employees (new page)",
-      "again": "Save as a new person"
+      "again": "Save as a new person",
+      "number": "This number was shown only in part and cannot be saved for a new person. Type it in full or leave it empty, then save."
     },
     "leave": {
       "title": "This page has unsaved entries",
@@ -1617,7 +1618,6 @@
     "reload": "Reload the group",
     "reloadList": "Reload the list",
     "nobody": "Holds nobody today",
-    "memberCount": "Members today: {{n}}",
     "managerIs": "Group manager: {{name}}",
     "noManager": "No manager",
     "noManagerOption": "No manager",
@@ -1640,9 +1640,10 @@
       "nameAr": "Arabic name",
       "nameEn": "English name",
       "description": "Description (optional)",
-      "manager": "Group manager (optional)",
-      "managerHint": "Someone to turn to about the group. This does not make him approve its requests; the approval path decides who approves.",
-      "kind": "How members are chosen"
+      "manager": "Main manager (optional)",
+      "managerHint": "Whom to turn to about the group: one main manager, and up to ten more beside him. This does not make them approve its requests; the approval path decides who approves.",
+      "kind": "How members are chosen",
+      "descriptionCount": "{{n}} of {{max}} characters"
     },
     "sets": {
       "or": "or",
@@ -1677,14 +1678,18 @@
         "MANAGER": "Direct manager",
         "CONTRACT_TYPE": "Contract type",
         "SERVICE_MONTHS": "Length of service",
-        "PROBATION": "Probation"
+        "PROBATION": "Probation",
+        "UNDER_EMPLOYEE": "Everyone under a manager",
+        "CUSTOM_FIELD": "A company field"
       },
       "pick": {
         "LEGAL_ENTITY": "Belongs to one of the entities",
         "ORG_UNIT": "Works in one of the units",
         "WORK_LOCATION": "Works at one of the places",
         "POSITION": "Holds one of the positions",
-        "MANAGER": "Reports directly to one of these people"
+        "MANAGER": "Reports directly to one of these people",
+        "UNDER_EMPLOYEE": "One of these people is above him in the reporting line, at any level",
+        "CUSTOM_FIELD": "Its value is one of these"
       },
       "unitHint": "A unit includes every unit below it.",
       "contractLegend": "Type of his latest contract",
@@ -1699,7 +1704,11 @@
       "probation": {
         "true": "Still in probation",
         "false": "Probation ended, or none"
-      }
+      },
+      "companyField": "The field",
+      "unknownField": "A field you cannot see, or an archived one",
+      "noChoiceFields": "The company has no field with choices. Add one under employee fields first.",
+      "fieldsLoading": "Loading the company fields…"
     },
     "people": {
       "members": "Members",
@@ -1735,7 +1744,9 @@
       "appliesNow": "A change you save applies there at once.",
       "kind": {
         "REQUEST_TYPE_AUDIENCE": "Who can submit the request",
-        "APPROVAL_PATH_CONDITION": "A condition of an approval path"
+        "APPROVAL_PATH_CONDITION": "A condition on the approval path of",
+        "LEAVE_TYPE_AUDIENCE": "Who can take the leave type",
+        "TIME_POLICY_TARGET": "Who the attendance policy covers"
       }
     },
     "delete": {
@@ -1769,7 +1780,51 @@
       "rulesInStatic": "A list of names takes no rules.",
       "notFound": "It no longer exists. Remove it and choose from the list.",
       "notAllowed": "This value is not accepted here.",
-      "invalid": "The value is not valid."
+      "invalid": "The value is not valid.",
+      "mainManagerFirst": "Choose the main manager, or remove the other managers.",
+      "extraManagerInactive": "A marked manager has left. Remove him.",
+      "tooManyManagers": "At most ten managers beside the main one.",
+      "pickField": "Choose the field.",
+      "pickChoice": "Choose at least one value.",
+      "choiceGone": "One of the values is no longer in the field. Remove it."
+    },
+    "managers": {
+      "title": "Group managers",
+      "add": "Add another manager",
+      "mainFirst": "Choose the main manager first."
+    },
+    "list": {
+      "search": "Search by group or manager",
+      "order": "Sort by",
+      "orderBy": {
+        "NAME": "Name",
+        "MOST_MEMBERS": "Most members",
+        "FEWEST_MEMBERS": "Fewest members"
+      },
+      "noneTitle": "No results",
+      "none": "No group has this name or this manager.",
+      "countHidden": "You cannot see the count",
+      "separator": ", ",
+      "actionsOf": "Actions for {{name}}",
+      "showUses": "Show where it is used",
+      "usesLoading": "Looking…",
+      "usesFailed": "Could not be read.",
+      "usesRetry": "Try again",
+      "unused": "Not used",
+      "usesOf": "Where {{name}} is used",
+      "useKind": {
+        "REQUEST_TYPE_AUDIENCE": "Request types",
+        "APPROVAL_PATH_CONDITION": "Approval paths",
+        "LEAVE_TYPE_AUDIENCE": "Leave types",
+        "TIME_POLICY_TARGET": "Attendance policies"
+      },
+      "count": "Results: {{shown}} of {{total}}",
+      "moreManagers_one": "and {{count}} more manager",
+      "moreManagers_other": "and {{count}} more managers",
+      "employees": "Employees ({{n}})",
+      "addMember": "Add member",
+      "details": "View details",
+      "uses": "Used in:"
     }
   },
   "structure": {
