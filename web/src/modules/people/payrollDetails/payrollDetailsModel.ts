@@ -32,6 +32,7 @@ export type DetailsField =
   | 'gosi_number'
   | 'gosi_registered_on'
   | 'gosi_case'
+  | 'gosi_applies_from'
   | 'gosi_change_reason';
 
 /** The account fields each destination has; the server refuses the others (NOT_FOR_DESTINATION). */
@@ -49,6 +50,15 @@ export type PriorPeriods = 'DERIVE' | 'YES' | 'NO';
 export type Registered = 'UNKNOWN' | 'YES' | 'NO';
 export const REGISTERED: readonly Registered[] = ['UNKNOWN', 'YES', 'NO'];
 export const GOSI_CASES = ['ACTIVE', 'PENSIONER'] as const satisfies readonly Schemas['GosiCase'][];
+
+/** As it is recorded, from the beginning, or from a month that is typed. */
+export type FactsFrom = 'RECORDED' | 'BEGINNING' | 'MONTH';
+export type DatedFacts = Schemas['GosiDatedFacts'];
+
+/** The value is an error shown at the day the facts hold from, however it was typed. */
+export const errorFieldOf = (field: ValueField): DetailsField => (field === 'gosi_from' || field === 'gosi_from_month' ? 'gosi_applies_from' : field);
+/** Another answer to one of these may leave other later facts in the way. */
+export const DATED_VALUES: readonly ValueField[] = ['gosi_registered', 'gosi_case', 'gosi_from', 'gosi_from_month'];
 
 /** The two parts of the details, each with its own form; the server keeps them as one record. */
 export type DetailsPart = 'destination' | 'insurance';
@@ -76,14 +86,29 @@ export interface DetailsValues {
   gosi_registered_on: string;
   /** '' = not recorded. */
   gosi_case: '' | Schemas['GosiCase'];
+  /** From when the registration and the case hold. */
+  gosi_from: FactsFrom;
+  /** `YYYY-MM`, with MONTH. */
+  gosi_from_month: string;
+  /** What becomes of facts that begin later; null until the server asked. */
+  gosi_later_facts: Schemas['GosiLaterFacts'] | null;
   gosi_change_reason: string;
 }
 export type DetailsErrors = Partial<Record<DetailsField, string>>;
 /** The fields the form types into (the whole wage is worked out from the parts, never typed). */
-export type ValueField = Exclude<DetailsField, 'gosi_registered_wage'>;
+export type ValueField = Exclude<DetailsField, 'gosi_registered_wage' | 'gosi_applies_from'> | 'gosi_from' | 'gosi_from_month';
 
 export const registeredOf = (value: boolean | null | undefined): Registered => (value == null ? 'UNKNOWN' : value ? 'YES' : 'NO');
 export const priorOf = (value: boolean | null): PriorPeriods => (value === null ? 'DERIVE' : value ? 'YES' : 'NO');
+
+/** Whether he is registered and his case, month by month; what is read without it holds from the beginning. */
+export function timelineOf({ gosi_timeline: timeline, gosi_registered, gosi_case, gosi_applies_from }: PayrollDetails): readonly DatedFacts[] {
+  if (timeline) return timeline;
+  return gosi_registered == null && gosi_case == null ? [] : [{ applies_from: gosi_applies_from ?? null, gosi_registered: gosi_registered ?? null, gosi_case: gosi_case ?? null, holds_today: true }];
+}
+
+/** What the month of today is counted with; the facts of the details themselves are the latest recorded, which may lie ahead. */
+export const heldToday = (details: PayrollDetails): Pick<DatedFacts, 'gosi_registered' | 'gosi_case'> => timelineOf(details).find(({ holds_today }) => holds_today) ?? { gosi_registered: null, gosi_case: null };
 
 /** The two sealed numbers: the read gives them masked only; an empty field keeps the one on file (a missing key). */
 export type SealedField = 'payroll_card_number' | 'foreign_account';
@@ -144,6 +169,9 @@ export function detailsValues(details: PayrollDetails): DetailsValues {
     clear_gosi_number: false,
     gosi_registered_on: details.gosi_registered_on ?? '',
     gosi_case: details.gosi_case ?? '',
+    gosi_from: timelineOf(details).length > 0 ? 'RECORDED' : 'BEGINNING',
+    gosi_from_month: '',
+    gosi_later_facts: null,
     gosi_change_reason: '',
   };
 }
@@ -171,9 +199,13 @@ export const asksCase = (values: DetailsValues, details: PayrollDetails, saudi: 
  * What of his insurance facts the form changes (T-0291). A fact that is not shown, or not touched, is left out: the server
  * keeps it, and judges only what is new. The number and the date are asked only of who is registered.
  */
-export function insuranceChange(values: DetailsValues, details: PayrollDetails): Pick<PayrollDetailsInput, 'gosi_registered' | 'gosi_number' | 'gosi_registered_on' | 'gosi_case'> {
-  const change: ReturnType<typeof insuranceChange> = {};
-  if (values.gosi_registered !== registeredOf(details.gosi_registered)) change.gosi_registered = values.gosi_registered === 'UNKNOWN' ? null : values.gosi_registered === 'YES';
+export function insuranceChange(values: DetailsValues, details: PayrollDetails): Pick<PayrollDetailsInput, 'gosi_registered' | 'gosi_number' | 'gosi_registered_on' | 'gosi_case' | 'gosi_applies_from'> {
+  const change: ReturnType<typeof insuranceChange> = changedFacts(values, details);
+  const from = factsFrom(values);
+  const recorded = details.gosi_applies_from ?? null;
+  const other = 'gosi_registered' in change || 'gosi_case' in change;
+  // Without a date the server would take other facts for those of the day that is recorded: it wants it said again.
+  if (from !== undefined && (other ? from !== null || recorded !== null : timelineOf(details).length > 0 && from !== recorded)) change.gosi_applies_from = from;
   if (values.gosi_registered === 'YES') {
     const number = compact(values.gosi_number);
     if (number) change.gosi_number = number;
@@ -181,9 +213,27 @@ export function insuranceChange(values: DetailsValues, details: PayrollDetails):
     const on = toLatinDigits(values.gosi_registered_on.trim()) || null;
     if (on !== (details.gosi_registered_on ?? null)) change.gosi_registered_on = on;
   }
+  return change;
+}
+
+const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
+const typedMonth = (values: DetailsValues) => toLatinDigits(values.gosi_from_month.trim());
+/** The first day the facts of the form hold from: null = from the beginning, undefined = not said. */
+function factsFrom(values: DetailsValues): string | null | undefined {
+  if (values.gosi_from === 'BEGINNING') return null;
+  return values.gosi_from === 'MONTH' && MONTH.test(typedMonth(values)) ? `${typedMonth(values)}-01` : undefined;
+}
+
+function changedFacts(values: DetailsValues, details: PayrollDetails): Pick<PayrollDetailsInput, 'gosi_registered' | 'gosi_case'> {
+  const change: ReturnType<typeof changedFacts> = {};
+  if (values.gosi_registered !== registeredOf(details.gosi_registered)) change.gosi_registered = values.gosi_registered === 'UNKNOWN' ? null : values.gosi_registered === 'YES';
   if (values.gosi_registered !== 'NO' && values.gosi_case !== (details.gosi_case ?? '')) change.gosi_case = values.gosi_case || null;
   return change;
 }
+/** The registration or the case is another one than the latest recorded. */
+export const changesFacts = (values: DetailsValues, details: PayrollDetails): boolean => Object.keys(changedFacts(values, details)).length > 0;
+/** From when it holds is asked with every change of them, and can be corrected once something is recorded. */
+export const asksFrom = (values: DetailsValues, details: PayrollDetails): boolean => changesFacts(values, details) || timelineOf(details).length > 0;
 
 const priorChanged = (values: DetailsValues, details: PayrollDetails) => values.gosi_prior_periods !== priorOf(details.gosi_prior_periods);
 /** The server asks for the reason of these changes. */
@@ -191,7 +241,7 @@ export const needsReason = (values: DetailsValues, details: PayrollDetails): boo
 /** The shares follow these facts; the number and the date change no amount. */
 export const changesShares = (values: DetailsValues, details: PayrollDetails): boolean => {
   const change = insuranceChange(values, details);
-  return priorChanged(values, details) || 'gosi_registered' in change || 'gosi_case' in change;
+  return priorChanged(values, details) || 'gosi_registered' in change || 'gosi_case' in change || 'gosi_applies_from' in change;
 };
 
 function insuranceErrors(values: DetailsValues, details: PayrollDetails): DetailsErrors {
@@ -202,6 +252,7 @@ function insuranceErrors(values: DetailsValues, details: PayrollDetails): Detail
     if (!isCivilDate(change.gosi_registered_on)) errors.gosi_registered_on = 'people:form.error.date';
     else if (change.gosi_registered_on > todayCivilDate()) errors.gosi_registered_on = 'people:payrollDetails.error.IN_FUTURE';
   }
+  if (values.gosi_from === 'MONTH' ? !MONTH.test(typedMonth(values)) : values.gosi_from === 'RECORDED' && changesFacts(values, details)) errors.gosi_applies_from = 'people:payrollDetails.error.fromMonth';
   if (needsReason(values, details)) {
     const reason = values.gosi_change_reason.trim();
     if (!reason) errors.gosi_change_reason = 'people:payrollDetails.error.reason';
@@ -274,6 +325,7 @@ export function toDetailsInput(values: DetailsValues, details: PayrollDetails): 
     gosi_registered_wage_on: on || null,
   };
   Object.assign(input, insuranceChange(values, details));
+  if (values.gosi_later_facts && changesShares(values, details)) input.gosi_later_facts = values.gosi_later_facts;
   if (needsReason(values, details)) input.gosi_change_reason = values.gosi_change_reason.trim();
   if (parts.total !== null) delete input.gosi_registered_wage;
   for (const field of SEALED_FIELDS) {
@@ -301,6 +353,8 @@ const maskOf = (value: string) => (value.length > 4 ? '*'.repeat(value.length - 
 
 type Facts = Record<string, string | null>;
 
+const datedText = (timeline: readonly DatedFacts[]) => JSON.stringify(timeline.map(({ applies_from, gosi_registered, gosi_case }) => [applies_from ?? null, gosi_registered ?? null, gosi_case ?? null]));
+
 /** What is on file, each fact so that two readings can be compared. */
 function factsOf(details: PayrollDetails): Facts {
   const basic = details.gosi_registered_basic;
@@ -310,11 +364,10 @@ function factsOf(details: PayrollDetails): Facts {
     foreign_account: details.foreign_account_masked,
     foreign_bank_bic: details.foreign_bank_bic,
     foreign_bank_name: details.foreign_bank_name,
-    gosi_registered: registeredOf(details.gosi_registered),
+    gosi_dated: datedText(timelineOf(details)),
     gosi_prior_periods: priorOf(details.gosi_prior_periods),
     gosi_number: details.gosi_number_masked ?? null,
     gosi_registered_on: details.gosi_registered_on ?? null,
-    gosi_case: details.gosi_case ?? null,
     gosi_registered_wage: wageFact(details.gosi_registered_wage, basic === null ? null : [basic, details.gosi_registered_housing, details.gosi_registered_commission], details.gosi_registered_wage_on),
   };
 }
@@ -324,11 +377,24 @@ const wageTyped = (values: DetailsValues) => {
   return wageFact(values.legacy_total, total === null ? null : [basic, housing, commission], toLatinDigits(values.gosi_registered_wage_on.trim()) || null);
 };
 
+const changesDated = (values: DetailsValues, opened: PayrollDetails) => changesFacts(values, opened) || 'gosi_applies_from' in insuranceChange(values, opened);
+
+/** The dated facts that are asked for are recorded from their day; with later ones kept they are not the latest. */
+function holdsAsked(values: DetailsValues, opened: PayrollDetails, now: PayrollDetails): boolean {
+  if (!changesDated(values, opened)) return false;
+  const { gosi_registered = opened.gosi_registered ?? null, gosi_case = opened.gosi_case ?? null, gosi_applies_from: from = null } = insuranceChange(values, opened);
+  const timeline = timelineOf(now);
+  // Nothing recorded from a day on is no entry when nothing else is.
+  if (gosi_registered === null && gosi_case === null && from === null) return timeline.every(({ applies_from }) => applies_from !== null);
+  const at = timeline.findIndex((one) => (one.applies_from ?? null) === from && (one.gosi_registered ?? null) === gosi_registered && (one.gosi_case ?? null) === gosi_case);
+  return at >= 0 && (values.gosi_later_facts !== 'DROP' || at === timeline.length - 1);
+}
+
 /**
  * What the form asks for, fact by fact. The fact the whole part hangs on (the destination, the registration) is always in it:
  * everything else was typed for that one. `typed` = a new number, which its mask alone does not tell from the one before.
  */
-function askedFor(values: DetailsValues, opened: PayrollDetails, part: DetailsPart): { asked: Facts; typed: readonly string[] } {
+function askedFor(values: DetailsValues, opened: PayrollDetails, now: PayrollDetails, part: DetailsPart): { asked: Facts; typed: readonly string[] } {
   const was = factsOf(opened);
   const asked: Facts = {};
   const typed: string[] = [];
@@ -352,14 +418,14 @@ function askedFor(values: DetailsValues, opened: PayrollDetails, part: DetailsPa
     ask('foreign_bank_bic', (abroad && compact(values.foreign_bank_bic)) || null);
     ask('foreign_bank_name', (abroad && values.foreign_bank_name.trim()) || null);
   } else {
-    asked.gosi_registered = values.gosi_registered;
+    // As it stands after a save: with what was asked for when that is recorded, or as it was when nothing of it is asked for.
+    asked.gosi_dated = holdsAsked(values, opened, now) ? datedText(timelineOf(now)) : was.gosi_dated!;
     ask('gosi_prior_periods', values.gosi_prior_periods);
     ask('gosi_registered_wage', wageTyped(values));
     if (values.gosi_registered === 'YES') {
       number('gosi_number', values.clear_gosi_number);
       ask('gosi_registered_on', toLatinDigits(values.gosi_registered_on.trim()) || null);
     }
-    if (values.gosi_registered !== 'NO') ask('gosi_case', values.gosi_case || null);
   }
   return { asked, typed };
 }
@@ -368,14 +434,15 @@ function askedFor(values: DetailsValues, opened: PayrollDetails, part: DetailsPa
 export function isOvertaken(values: DetailsValues, opened: PayrollDetails, now: PayrollDetails, part: DetailsPart): boolean {
   const was = factsOf(opened);
   const is = factsOf(now);
-  return Object.entries(askedFor(values, opened, part).asked).some(([field, value]) => is[field] !== was[field] && is[field] !== value);
+  return Object.entries(askedFor(values, opened, now, part).asked).some(([field, value]) => is[field] !== was[field] && is[field] !== value);
 }
 
 /** After a lost answer: everything that was asked for is on file. A number that looks like the one before proves nothing by itself. */
 export function isOnFile(values: DetailsValues, opened: PayrollDetails, now: PayrollDetails, part: DetailsPart): boolean {
   const was = factsOf(opened);
   const is = factsOf(now);
-  const { asked, typed } = askedFor(values, opened, part);
+  const { asked, typed } = askedFor(values, opened, now, part);
+  if (part === 'insurance' && changesDated(values, opened) && !holdsAsked(values, opened, now)) return false;
   const reason = part === 'insurance' && needsReason(values, opened) ? values.gosi_change_reason.trim() : null;
   if (reason !== null && now.gosi_change_reason !== reason) return false;
   const proven = reason !== null && opened.gosi_change_reason !== reason;
@@ -407,6 +474,7 @@ export const FIELDS_OF: Record<DetailsPart, readonly DetailsField[]> = {
     'gosi_number',
     'gosi_registered_on',
     'gosi_case',
+    'gosi_applies_from',
     'gosi_change_reason',
   ],
 };
@@ -424,6 +492,9 @@ const SERVER_CODES: Record<string, string> = {
   WITHOUT_REGISTRATION: 'people:payrollDetails.error.WITHOUT_REGISTRATION',
   IN_FUTURE: 'people:payrollDetails.error.IN_FUTURE',
   NOT_SAUDI: 'people:payrollDetails.error.NOT_SAUDI',
+  NOT_MONTH_START: 'people:payrollDetails.error.fromMonth',
+  REQUIRED: 'people:payrollDetails.error.fromMonth',
+  TOO_MANY: 'people:payrollDetails.error.fromTooMany',
 };
 
 /** The words for a format refusal of each field (the server says only INVALID_FORMAT). */
@@ -450,6 +521,12 @@ export function detailsServerErrors(details: ReadonlyArray<{ field: string; code
   return errors;
 }
 
+/** The first days of the facts the server found after the day of the new ones, and wants to be told what becomes of; null = it asked nothing. */
+export function laterFacts(details: ReadonlyArray<{ field: string; code: string }>): string[] | null {
+  if (!details.some(({ field, code }) => field === 'gosi_later_facts' && code === 'LATER_FACTS')) return null;
+  return details.flatMap(({ field }) => (field.startsWith('gosi_timeline:') ? [field.slice('gosi_timeline:'.length)] : []));
+}
+
 /** What the account of the chosen destination still lacks, as the payroll reads it (`MISSING_ACCOUNT` / `NO_IBAN`). */
 export function accountGap(details: PayrollDetails): 'noIban' | 'missingAccount' | 'cash' | null {
   if (details.salary_destination === 'CASH') return 'cash';
@@ -458,4 +535,7 @@ export function accountGap(details: PayrollDetails): 'noIban' | 'missingAccount'
 }
 
 /** His insurance is counted on something nobody recorded: that he is registered, or which law a Saudi is under. */
-export const isAssumed = (details: PayrollDetails, saudi: boolean): boolean => details.gosi_registered !== false && (details.gosi_registered == null || (saudi && details.gosi_prior_periods === null));
+export const isAssumed = (details: PayrollDetails, saudi: boolean): boolean => {
+  const { gosi_registered: registered } = heldToday(details);
+  return registered !== false && (registered === null || (saudi && details.gosi_prior_periods === null));
+};
