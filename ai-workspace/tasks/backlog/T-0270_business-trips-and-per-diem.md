@@ -54,6 +54,9 @@ An approved trip request brings its amount into the run as the ready addition `A
 until the company says otherwise); "paid by hand" is `payroll::outside_payments`. The short trip policy of T-0283 gives the amounts. Open, to be looked
 up in the reference first: whether its amounts are multiplied by the days of the trip. No rule of our own instead.
 
+**Server of the first slice (claude-backend, 2027-01-02, branch `task/T-0270-s1-trip-request-server`, migration 0169).** Request through the company's chain, amount frozen at the approval, the run carries it once,
+cancelling, days without punches. The amount of each allowance stays open (claude-orch: no rule of our own), so a trip with an amount above 0 cannot be approved yet. Left for later: several legs, arranging tasks, class, booking.
+
 ## Scope
 - In: the four slices.
 - Out (do NOT do here): online booking with any travel provider, wallets, card payment or a travel credit line (Owner

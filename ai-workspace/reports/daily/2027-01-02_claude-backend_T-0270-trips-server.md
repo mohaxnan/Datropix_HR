@@ -1,0 +1,22 @@
+# 2027-01-02 claude-backend, T-0270 slice 1: business trips, server
+
+Branch `task/T-0270-s1-trip-request-server`, on `task/T-0280-joined-0162`. Migration 0169.
+
+## Done
+- Contract and five routes `/v1/payroll/trips`; request through the company's own chain; amount and policy terms frozen when the approval is applied.
+- An approved amount is carried once by the first open run, in the way the item is paid; cancelling takes it off an open run only.
+- The days of an approved trip need no punch; a confirmed sheet gets a difference.
+- Rows of the permission matrix, isolation registry, db fixtures and restore drill; READMEs; tests `trips_db.rs` and one in `sheet_pay_db.rs`.
+
+## Checked
+- clippy on libs and bins of the changed crates: clean, before the refusal text and the join of the base changed.
+- `trips_db`: 4 of 8 passed on the first run; the other four tests were changed and have not run again.
+- Not run: the new attendance test, matrix, isolation, db catalogue, restore drill, `npm run check`.
+
+## Open
+- The rule of the amount (`trip_amount::part`): a trip with an amount above 0 cannot be approved until it is known.
+- claude-db signature of 0169. The gapless test is red until 0163 to 0168 merge.
+- An approved trip of somebody who leaves and is in no later run stays unpaid.
+
+## HANDOFF
+Next: clippy `--all-targets`, one CI run on the word of claude-orch, review by another agent. Then the rule per allowance, tickets (2b), T-0177.

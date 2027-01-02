@@ -173,8 +173,10 @@ impl Refusal {
             TripProblem::TripAmountRuleOpen => {
                 let open: Vec<&str> = self.open.iter().map(|one| one.words()).collect();
                 format!(
-                    "It is not settled yet how the amount for {} follows from the days of a trip, so this trip cannot be approved \
-                     with an amount. The request can stay as it is meanwhile; it can be approved as soon as the rule is known.",
+                    "The rule for the amount of {} over the days of a trip is not set yet, so this trip cannot be approved with an \
+                     amount. The request can stay as it is meanwhile, and nobody has to do anything: it can be approved as soon as \
+                     the rule is set. An approver can still refuse it or send it back, and who asked for it can cancel it and ask \
+                     again without these allowances; such a trip can be approved today.",
                     open.join(", ")
                 )
             }

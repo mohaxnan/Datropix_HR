@@ -2298,3 +2298,6 @@
 - 2027-01-02 T-0288 S1 cut-off day of a pay group (branch `task/T-0288-s1-cutoff-server`, migration 0154). Lessons: (1) "every day counted once" comes from how the days are worked out (the day after the last covered one),
   not from a check. (2) A ceiling on what attendance takes is set in every place that builds a month of calculation (`within_the_salary`: run, preview, leave lines). (3) "Nothing changes without it" = one stored payslip of everything
   (`whole_payslip_db.rs`), written by the code before. NEXT: S2 (own sheet of the group, 0163), S2b, S2c, S3.
+- 2027-01-02 T-0270 S1 business trips, server (branch `task/T-0270-s1-trip-request-server`, migration 0169). Lessons: (1) a decide guard is also asked when a request is opened, so it must only read: what is frozen at an
+  approval is written in the decision job. (2) Anything that changes attendance days marks the calculated runs (`time_locks::mark_recalculation`), also when it pays nothing. (3) Before taking the build lock ask who is next: the lock
+  has no name on it. NEXT: the rule per allowance (`trip_amount::part`, one line each), then 2b tickets, then T-0177.
