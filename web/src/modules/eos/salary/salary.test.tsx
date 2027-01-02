@@ -192,7 +192,7 @@ describe('the last salary in the settlement (T-0290 S-F1)', () => {
   it('its run closed without him: both ways out are said, and left out it says what still pays it (q1138-14)', async () => {
     const closed = salaryMonth('2026-02', { problem: 'RUN_CLOSED', counts: false, amount: 0, lines: [] });
     const first = world([closed]).show();
-    expect((await card()).getByText(/^There are two ways out: HR reopens that run.*add the salary by hand/)).toBeInTheDocument();
+    expect((await card()).getByText(/^There are two ways out: HR returns or reopens that run.*add the salary by hand/)).toBeInTheDocument();
     const dialog = await open(first.user, /^Leave it out/);
     expect(dialog.getByText(/^This settlement does not calculate it, and its run was sent or locked without the employee/)).toBeInTheDocument();
     first.unmount();
