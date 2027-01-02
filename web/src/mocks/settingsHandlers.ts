@@ -1,4 +1,5 @@
 import type { Schemas } from '@datropix/api-client';
+import { belowLaw } from '@/modules/settings/eosRulesModel';
 import { http, HttpResponse, type RequestHandler } from 'msw';
 import type { LoanEntitiesMock } from './loanEntityHandlers';
 import { PUNCH_REMINDER_KEYS } from '@/modules/settings/settingsModel';
@@ -142,6 +143,7 @@ const HALF_DAY_ATTENDANCE_READY: boolean = false;
 
 /** Settings hub, setup checklist, company settings, GOSI rates and EOS rules (T-0146w). */
 export function createSettingsHandlers({ loans, payItems }: { /** Reads the loan policy of these settings. */ loans?: { advanceEnabled: boolean; entities: LoanEntitiesMock }; /** Told whether whole formulas of overtime can be written. */ payItems?: { wholeFormula: boolean } } = {}): RequestHandler[] {
+  let eosRules: Schemas['EosRulesVersion'][] = [{ id: '00000000-0000-4000-8000-0000000000e0', effective_from: '2005-01-01', rules: EOS_RULES, below_law: [], needs_verification: true, created_at: '2026-01-01T00:00:00Z' }];
   let settings = defaults();
   const tellOthers = () => {
     const value = (key: string) => settings.find((s) => s.key === key)?.value;
@@ -259,18 +261,16 @@ export function createSettingsHandlers({ loans, payItems }: { /** Reads the loan
       gosiRates = [created, ...gosiRates].sort((a, b) => a.regime.localeCompare(b.regime) || b.effective_from.localeCompare(a.effective_from));
       return HttpResponse.json(created, { status: 201 });
     }),
-    http.get('*/v1/eos/rules', () =>
-      HttpResponse.json({
-        items: [
-          {
-            id: '00000000-0000-4000-8000-0000000000e0',
-            effective_from: '2005-01-01',
-            rules: EOS_RULES,
-            needs_verification: true,
-            created_at: '2026-01-01T00:00:00Z',
-          },
-        ],
-      }),
-    ),
+    http.get('*/v1/eos/rules', () => HttpResponse.json({ items: eosRules })),
+    http.post('*/v1/eos/rules', async ({ request }) => {
+      const input = (await request.json()) as Schemas['EosRulesInput'];
+      const refuse = (status: number, code: string, details: Array<{ field: string; code: string }>) => HttpResponse.json({ error: { code, message: 'mock', request_id: 'mock', details } }, { status });
+      const below = belowLaw(input.rules);
+      if (below.length > 0) return refuse(400, 'VALIDATION_FAILED', below.map((field) => ({ field: `rules.${field}`, code: 'BELOW_LEGAL_MINIMUM' })));
+      if (eosRules.some((one) => one.effective_from === input.effective_from)) return refuse(409, 'CONFLICT', [{ field: 'effective_from', code: 'DUPLICATE' }]);
+      const created: Schemas['EosRulesVersion'] = { ...input, id: crypto.randomUUID(), below_law: [], needs_verification: false, created_at: new Date().toISOString() };
+      eosRules = [...eosRules, created].sort((a, b) => a.effective_from.localeCompare(b.effective_from));
+      return HttpResponse.json(created, { status: 201 });
+    }),
   ];
 }

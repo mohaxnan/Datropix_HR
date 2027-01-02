@@ -4,6 +4,7 @@ import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { correctedRules } from './eosModel';
 import type { Settlement } from './eosTypes';
 import { useEosTranslation } from './useEosTranslation';
+import { useRuleValueName } from './useRuleValueName';
 
 /**
  * The warning RULES_BELOW_LAW: which values of the rules version are below the legal minimum, and what has to happen before
@@ -14,10 +15,7 @@ export function RulesBelowLaw({ settlement: s }: { settlement: Settlement }) {
   const dates = useDateFormatters();
   const { can } = usePermissions();
   const days = { from: dates.civil(s.rules_effective_from), last: dates.civil(s.last_working_day) };
-  const name = (field: string) => {
-    const [value = '', type] = field.split('.');
-    return type ? t('rulesBelowLaw.award', { type: t(`type.${type}`, { defaultValue: type }) }) : t(`rulesBelowLaw.field.${value}`, { defaultValue: t('rulesBelowLaw.other') });
-  };
+  const name = useRuleValueName();
   return (
     <>
       <p>{t('rulesBelowLaw.title', days)}</p>

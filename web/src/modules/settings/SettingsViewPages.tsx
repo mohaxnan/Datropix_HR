@@ -10,6 +10,8 @@ import { useDateFormatters, useTodayCivilDate } from '@/lib/date';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { useAdminTranslation } from '@/lib/useAdminTranslation';
 import { formatSar } from '@/modules/payroll/payrollModel';
+import { useRuleValueName } from '@/modules/eos/useRuleValueName';
+import { EosRuleDialog } from './EosRuleDialog';
 import { GosiRateDialog } from './GosiRateDialog';
 import { type SectionDef, rememberRecent } from './settingsSections';
 import { SectionHeader, SectionLinks } from './settingsUi';
@@ -148,7 +150,7 @@ export function GosiRatesPage({ def, framed = false }: ViewProps) {
 
 /**
  * `/admin/settings/eos` — end-of-service rules by version (`GET /v1/eos/rules`), newest first; the version
- * in force today is marked. View only in this card (adding a version is a follow-up, card T-0146w).
+ * in force today is marked. Whoever has `eos.rule.manage` adds a version (T-0290); none is ever changed.
  */
 export function EosRulesPage({
   def,
@@ -161,9 +163,14 @@ export function EosRulesPage({
   const { t } = useAdminTranslation();
   const client = useApiClient();
   const dates = useDateFormatters();
-  const { state, reload } = useApiLoad(() => client.GET('/v1/eos/rules'), [client]);
+  const { can } = usePermissions();
+  const valueName = useRuleValueName();
+  const mayAdd = can(PERMISSION.eosRuleManage);
+  const [adding, setAdding] = useState(false);
+  const [added, setAdded] = useState<string | null>(null);
+  const { state, reload, setData } = useApiLoad(() => client.GET('/v1/eos/rules'), [client]);
   useEffect(() => rememberRecent(def.section), [def.section]);
-  const today = new Date().toISOString().slice(0, 10);
+  const today = useTodayCivilDate();
 
   const versions: EosRulesVersion[] = state.status === 'ready' ? [...state.data.items].reverse() : [];
   const inForce = versions.find((version) => version.effective_from <= today)?.id;
@@ -173,13 +180,52 @@ export function EosRulesPage({
   return (
     <>
       {framed ? null : <SectionHeader def={def} />}
-      <h2 className="mb-2 text-lg font-semibold">{t(part === 'leave' ? 'hub.eos.leave_title' : 'hub.eos.title')}</h2>
-      <p className="mb-4 text-sm text-muted-foreground">{t(part === 'leave' ? 'hub.eos.leave_intro' : 'hub.eos.intro')}</p>
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0">
+          <h2 className="mb-2 text-lg font-semibold">{t(part === 'leave' ? 'hub.eos.leave_title' : 'hub.eos.title')}</h2>
+          <p className="text-sm text-muted-foreground">{t(part === 'leave' ? 'hub.eos.leave_intro' : 'hub.eos.intro')}</p>
+        </div>
+        {state.status === 'ready' && mayAdd ? (
+          <Button
+            type="button"
+            variant="outline"
+            className="max-md:h-11"
+            onClick={() => {
+              setAdded(null);
+              setAdding(true);
+            }}
+          >
+            <PlusIcon aria-hidden="true" />
+            {t('hub.eos.add.open')}
+          </Button>
+        ) : null}
+      </div>
+      <div role="status" aria-live="polite">
+        {added ? (
+          <InlineMessage tone="success" className="mb-4">
+            {added}
+          </InlineMessage>
+        ) : null}
+      </div>
+      {adding && state.status === 'ready' ? (
+        <EosRuleDialog
+          versions={state.data.items}
+          today={today}
+          onClose={() => setAdding(false)}
+          onFresh={(items) => setData({ items })}
+          onSaved={(items, saved) => {
+            setAdding(false);
+            setAdded(t('hub.eos.add.saved', { date: dates.civil(saved.effective_from) }));
+            if (items) setData({ items });
+            else reload();
+          }}
+        />
+      ) : null}
       {state.status === 'loading' ? <LoadingState lines={6} /> : null}
       {state.status === 'failed' ? <ApiFailureState failure={state.failure} onRetry={reload} headingLevel={3} /> : null}
       {state.status === 'ready' && versions.length === 0 ? <EmptyState headingLevel={3} title={t('hub.eos.empty')} /> : null}
       <ul className="flex flex-col gap-4">
-        {versions.map(({ id, effective_from, rules, needs_verification }) => (
+        {versions.map(({ id, effective_from, rules, needs_verification, below_law }) => (
           <li key={id} className="flex flex-col gap-3 rounded-card border border-border bg-card p-4">
             <div className="flex flex-wrap items-center gap-2">
               <h3 className="font-semibold">{t('hub.eos.version', { date: dates.civil(effective_from) })}</h3>
@@ -190,6 +236,16 @@ export function EosRulesPage({
               ) : null}
               {needs_verification ? <VerifyBadge label={t('hub.eos.verify')} /> : null}
             </div>
+            {below_law?.length ? (
+              <InlineMessage tone="warning">
+                <p>{t('hub.eos.below')}</p>
+                <ul className="list-disc ps-5">
+                  {below_law.map(({ field, article }) => (
+                    <li key={field}>{t('hub.eos.below_item', { value: valueName(field), article })}</li>
+                  ))}
+                </ul>
+              </InlineMessage>
+            ) : null}
             <dl className="flex flex-col gap-1 text-sm">
               {part === 'leave' ? null : (
                 <>
@@ -228,7 +284,7 @@ export function EosRulesPage({
                   <ul className="list-inside list-disc">
                     {rules.resignation_tiers.map((tier) => (
                       <li key={`${tier.min_years}-${tier.exceeding ? 'x' : 'i'}`}>
-                        {t(tier.exceeding ? 'hub.eos.tier_exceeding' : 'hub.eos.tier', {
+                        {t(`${tier.exceeding ? 'hub.eos.tier_exceeding' : 'hub.eos.tier'}${tier.numerator === 0 ? '_none' : tier.numerator === tier.denominator ? '_whole' : ''}`, {
                           years: tier.min_years,
                           share: share(tier.numerator, tier.denominator),
                         })}
@@ -252,7 +308,7 @@ export function EosRulesPage({
           </li>
         ))}
       </ul>
-      <InlineMessage className="mt-4">{t('hub.eos.edit_later')}</InlineMessage>
+      {mayAdd ? null : <InlineMessage className="mt-4">{t('hub.eos.who')}</InlineMessage>}
       {framed ? null : <SectionLinks def={def} />}
     </>
   );

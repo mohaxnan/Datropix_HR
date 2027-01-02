@@ -23,6 +23,7 @@ HR finishes a leaver's path on the screen: records that the settlement was paid,
 ## Files / areas locked
 - web/src/modules/eos/**, web/src/mocks/{eosHandlers,exitCasesMock,exitPlansMock,approvalsHandlers,mockApiClient}.ts, packages/i18n/locales/{ar,en}/{eos,people}.json
 - one line each for W6/W7: the route table, permission names, the employee's file, the contract reviews page, the exit plans page
+- web/src/modules/settings/{SettingsViewPages,EosRuleDialog}.tsx, eosRulesModel.ts, web/src/mocks/settingsHandlers.ts, packages/i18n/locales/{ar,en}/admin.json (rules version)
 - web/AREA.md, this card
 
 ## Acceptance criteria
@@ -34,11 +35,14 @@ HR finishes a leaver's path on the screen: records that the settlement was paid,
 - [x] W6: the case shows notice, missing days, last day to pay and warnings, and a draft is confirmed after saying what that does and does not do
 - [x] W6: nobody opens or confirms his own case; who may not read cases sees no trace of one
 - [x] W7: list of exit cases with counts and late ones, the case's stages and history, changing and cancelling it, resignation requests (read only)
+- [x] Rules: whoever has `eos.rule.manage` adds a version of the end-of-service rules; the legal minimum stands beside each value, a refusal at its field, and the form says which settlements the version counts for
 
 ## Evidence (filled by owner before moving to review/)
 W4: `tsc` and `eslint` clean; vitest `src/modules/eos`, `src/modules/approvals`, `src/mocks` and packages/i18n green. The full web suite runs in CI. Seen in a browser with mock data, Arabic and English at 1440 and Arabic at 390, no sideways scrolling. Not run on a real server.
 W6: `tsc` and `eslint` clean; vitest `src/modules/{eos,people,tasks,loans}`, `src/mocks`, `src/app` and packages/i18n green. Seen in a browser with mock data, Arabic and English at 1440 and Arabic at 390, no sideways scrolling. Not run on a real server.
 W7 (layout, q1074-1 to q1074-4, words for RULES_BELOW_LAW): `tsc` and `eslint` clean; vitest `src/modules/{eos,people,tasks,loans}`, `src/mocks`, `src/app` (983) and packages/i18n (32) green. Seen in a browser with mock data, Arabic and English at 1440 and Arabic at 390, no sideways scrolling. Not run: full web suite, production build, a real server.
+
+Rules version: `tsc` and `eslint` clean; vitest `src/modules/settings`, `src/modules/payroll/paySettings`, `src/modules/eos`, packages/i18n. Seen in a browser with mock data in both languages and on a phone. Not run: full web suite, production build, a real server.
 
 ## Log
 - 2027-01-02 claude-web: W4 built. Decisions: cheque is not offered (the server refuses it); cash is offered with the condition beside it, because the settlement does not say whether the company is exempt; who recorded a payment is not shown, the server gives only a membership id (gap for the server: names of the recorder and of who undid it). Sending a settlement now asks first. The page says that the last salary is not part of the settlement: take the sentence out with the slice that puts it in.
@@ -46,3 +50,4 @@ W7 (layout, q1074-1 to q1074-4, words for RULES_BELOW_LAW): `tsc` and `eslint` c
 - 2027-01-02 claude-web: W7 built, with the review rows q1070-1 to q1070-6. Decisions: no menu entry, because the menu order is an agreed one; the list is reached from the settlements page. A late payment is shown as late only when it is known that none is recorded; without the right to settlements it says to check. Gaps for the server: no name of who changed a case in its history, no list of late cases or counts, and a case never reaches COMPLETED, so paid leavers stay among the open ones.
 - 2027-01-02 claude-web: W7 laid out again: five counts that can be ticked together, search, filters behind a button, progress, settlement amount; the case page with its checklist, what it is about, and the history in a side panel. Left out because the server does not have them: last update, documents, who changed what by name. COMPLETED shows 0 until the server closes cases. q1074-1: after a lost answer a moved case says it may be the earlier save. q1074-2: a confirmed settlement comes first; with the settlement waiting for approval after the last day, changing and cancelling each have their own reason, because taking the request back would not make cancelling possible. q1074-3: all cases are read in one list ordered by the day they were opened, so a change of status between two pages loses none. q1074-4: `ExitCasesLink`.
 - 2027-01-02 claude-web: words for RULES_BELOW_LAW: a value of the rules version is below the legal minimum, with its article, never that this settlement pays less. A version that starts on the last working day itself cannot be replaced in the system today; the page says so. The form that adds a version comes next.
+- 2027-01-02 claude-web: the form for a version of the end-of-service rules. Until a value is typed it shows the version of the chosen day; a value of that version below the legal minimum starts at the minimum and is named. The parts of the wage and the award for ten of the thirteen reasons are not offered as a choice, because the law leaves none. A correcting version for a day that is taken comes with the server's 0166.
