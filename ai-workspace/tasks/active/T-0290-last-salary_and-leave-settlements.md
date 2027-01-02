@@ -99,3 +99,4 @@ company sees nothing · lock of a run and sending at the same moment on two conn
   and takes the requests itself. Until one of the two is done, a trip or a ticket in the month must not be paid here.
 - 2027-01-02: two rows of the web review. q1163-3: days after the last one in a run that is only sent have a state of their own (SENT_RUN_TOO_LONG,
   SALARY_SENT_RUN_TOO_LONG). q1163-4: the approval request counts the skipped months nobody decided about (`salary_months_skipped`). One test each.
+- 2027-01-02: clippy with `-D warnings` clean at 8addce396 for the whole workspace and for `tests/isolation`. No test has run yet; CI is next.
