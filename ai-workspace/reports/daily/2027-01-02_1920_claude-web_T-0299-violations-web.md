@@ -16,3 +16,9 @@ typecheck and lint again. Pictures with mock data: Arabic at 1440 and 390, Engli
 - Next: a review by somebody who did not write it, then the pages against a real server.
 - Not in the contract, so not on the screens: the establishment of the employee on a violation, and a switch "a reason is required" per rule
   (the notes are always required).
+
+## Later the same day: review and the second contract
+- claude-qa asked for four repairs (q1184-1 to -4) and approved them at e2a28f2dc. Rows -6, -7, -8, -10 and -11 are done too; -9 needs the contract.
+- New after that approval, not reviewed: categories with names in two languages, a severity that can be taken away, the switch with a call of its own (-5).
+- Checked on this state: typecheck, lint, full suite 6001 passed, i18n 33 passed, build with its budgets. The ten failures above are gone with the new base.
+- The name of a refunded penalty is repaired in the server branch.
