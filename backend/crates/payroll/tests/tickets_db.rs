@@ -1036,12 +1036,12 @@ async fn a_reader_without_the_right_on_runs_sees_no_payment() {
         ("payroll.ticket.read", "ASSIGNED"),
         ("payroll.ticket.request_on_behalf", "ASSIGNED"),
     ];
-    own_role(&w, "TICKET_READER", &rights).await;
+    own_role(&w, "ticket_reader", &rights).await;
     let reader = access::testing::member(
         w.db.migrator(),
         w.db.app_user(),
         w.tenant,
-        &[("TICKET_READER", access::DataScope::All)],
+        &[("ticket_reader", access::DataScope::All)],
     )
     .await;
     let full = read(&w, ticket).await;
@@ -1081,8 +1081,8 @@ async fn the_rights_on_trips_become_the_same_rights_on_tickets() {
         ("payroll.trip.manage", "ASSIGNED"),
         ("payroll.run.read", "ASSIGNED"),
     ];
-    let with = own_role(&w, "TRIPS_OF_MY_TEAM", &some).await;
-    let without = own_role(&w, "NO_TRIPS", &some[2..]).await;
+    let with = own_role(&w, "trips_of_my_team", &some).await;
+    let without = own_role(&w, "no_trips", &some[2..]).await;
     db::migrations::MIGRATOR.run(w.db.migrator()).await.unwrap();
 
     let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();

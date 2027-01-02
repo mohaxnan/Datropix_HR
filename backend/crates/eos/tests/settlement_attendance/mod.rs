@@ -1120,8 +1120,11 @@ async fn a_day_that_was_not_taken_back_is_not_given_back() {
     confirm(&w, &draft).await;
     changed(&w, &later, 8, overtime(0)).await;
     assert_eq!(open_beside(&w, draft.id).await, (1, 0, 0));
+    // Two of one day stand in the order of their ids.
+    let mut both = listed(&w, &later).await;
+    both.sort_by_key(|one| one.2);
     assert_eq!(
-        listed(&w, &later).await,
+        both,
         [
             (on_the_8th, OpenDifferenceState::AfterSettlement, Some(-DAY)),
             (on_the_8th, OpenDifferenceState::Undecided, Some(0)),
@@ -1369,7 +1372,11 @@ async fn approved_tickets_that_no_run_pays_are_named() {
     let named = |by_hand| Some((2, (150_000, by_hand), vec![2025, 2026]));
     types_a_trip(&w, draft.id, 150_000).await;
     assert_eq!(tickets_of(draft.id).await, (named(0), true, false));
-    assert_eq!(trips_of(&w, draft.id).await, (None, false, false));
+    assert_eq!(
+        trips_of(&w, draft.id).await,
+        (None, false, true),
+        "the trip item is more than his trips"
+    );
     types(&w, draft.id, item, 90_000).await;
     assert_eq!(tickets_of(draft.id).await, (named(90_000), true, false));
     types(&w, draft.id, item, 60_000).await;
