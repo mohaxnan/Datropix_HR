@@ -11423,7 +11423,12 @@ export interface components {
             notify_membership_ids?: string[];
             /** @description Up to 10 role codes; their members company-wide are told on approval. */
             notify_role_codes?: string[];
+            /**
+             * @description Default true. The person a request is about is told of the approval when somebody else sent it;
+             *     who sent his own is told as the requester.
+             */
             notify_subject_on_approve?: boolean;
+            /** @description Default true. The same for a refusal. */
             notify_subject_on_reject?: boolean;
         };
         Alert: {
@@ -12443,7 +12448,7 @@ export interface components {
             code: string;
             description_ar: string | null;
             description_en: string | null;
-            /** @description The published fields (for a built-in type: its extra fields only). */
+            /** @description The published fields (none for a built-in type). */
             fields: components["schemas"]["FormField"][];
             /** Format: int32 */
             form_version: number | null;
@@ -26745,10 +26750,10 @@ export interface components {
             enabled: boolean;
             /**
              * Format: int32
-             * @description Fields of the published form (0 without one).
+             * @description Fields of the published form (0 without one, and for a built-in type).
              */
             fields_count: number;
-            /** @description An unpublished form draft exists (the designer's "unpublished changes" bar). */
+            /** @description An unpublished form draft exists (the designer's "unpublished changes" bar). Always false for a built-in type. */
             has_draft_form: boolean;
             /** Format: uuid */
             id: string;
@@ -35637,7 +35642,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The form fields of that version. */
+            /** @description The form fields of that version. Of a built-in type: fields stored on it earlier, which are kept but not in use. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -35672,7 +35677,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The saved draft (errors name `fields[i].…`; removing a field a chain condition uses → 409). */
+            /** @description The saved draft (errors name `fields[i].…`; removing a field a chain condition uses → 409). 400 `fields` NOT_ALLOWED for a built-in type: its module asks what it needs. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -35703,7 +35708,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The unpublished draft is discarded; the published version stays. */
+            /** @description The unpublished draft is discarded; the published version stays. 400 `fields` NOT_ALLOWED for a built-in type: what is stored there is kept. */
             204: {
                 headers: {
                     [name: string]: unknown;

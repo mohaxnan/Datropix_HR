@@ -486,7 +486,7 @@ pub async fn list_available_request_types(
     operation_id = "getRequestForm",
     params(RequestTypePath, FormQuery),
     responses(
-        (status = 200, description = "The form fields of that version.", body = RequestForm),
+        (status = 200, description = "The form fields of that version. Of a built-in type: fields stored on it earlier, which are kept but not in use.", body = RequestForm),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]
@@ -514,7 +514,7 @@ pub async fn get_request_form(
     params(RequestTypePath),
     request_body = RequestFormInput,
     responses(
-        (status = 200, description = "The saved draft (errors name `fields[i].…`; removing a field a chain condition uses → 409).", body = RequestForm),
+        (status = 200, description = "The saved draft (errors name `fields[i].…`; removing a field a chain condition uses → 409). 400 `fields` NOT_ALLOWED for a built-in type: its module asks what it needs.", body = RequestForm),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]
@@ -541,7 +541,7 @@ pub async fn update_request_form(
     operation_id = "discardRequestFormDraft",
     params(RequestTypePath),
     responses(
-        (status = 204, description = "The unpublished draft is discarded; the published version stays."),
+        (status = 204, description = "The unpublished draft is discarded; the published version stays. 400 `fields` NOT_ALLOWED for a built-in type: what is stored there is kept."),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]

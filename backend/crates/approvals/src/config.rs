@@ -157,11 +157,13 @@ impl SubmitLimit {
 
 /// Who is told after the final decision (the requester always is). In-app notices carry the type
 /// and the request only, never answers.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(deny_unknown_fields)]
 pub struct AfterApproval {
-    #[serde(default)]
+    /// Default true. The person a request is about is told of the approval when somebody else sent it;
+    /// who sent his own is told as the requester.
+    #[serde(default = "told")]
     pub notify_subject_on_approve: bool,
     /// The subject's direct manager.
     #[serde(default)]
@@ -172,8 +174,26 @@ pub struct AfterApproval {
     /// Up to 20 specific people (memberships), told on approval.
     #[serde(default)]
     pub notify_membership_ids: Vec<Uuid>,
-    #[serde(default)]
+    /// Default true. The same for a refusal.
+    #[serde(default = "told")]
     pub notify_subject_on_reject: bool,
+}
+
+/// The person a request is about is told unless the company says no.
+fn told() -> bool {
+    true
+}
+
+impl Default for AfterApproval {
+    fn default() -> Self {
+        Self {
+            notify_subject_on_approve: told(),
+            notify_manager_on_approve: false,
+            notify_role_codes: Vec::new(),
+            notify_membership_ids: Vec::new(),
+            notify_subject_on_reject: told(),
+        }
+    }
 }
 
 /// A new request type. Without `code` (the designer): the server generates `c_` + 8 characters
@@ -270,7 +290,7 @@ pub struct RequestType {
     /// The form version employees fill; null = never published (or a type without a form).
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub published_form_version: Option<i32>,
-    /// An unpublished form draft exists (the designer's "unpublished changes" bar).
+    /// An unpublished form draft exists (the designer's "unpublished changes" bar). Always false for a built-in type.
     pub has_draft_form: bool,
     pub audience: Audience,
     pub submit_limit: SubmitLimit,
@@ -278,7 +298,7 @@ pub struct RequestType {
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub reference_prefix: Option<String>,
     pub after_approval: AfterApproval,
-    /// Fields of the published form (0 without one).
+    /// Fields of the published form (0 without one, and for a built-in type).
     pub fields_count: i32,
     /// Active chains.
     pub chains_count: i32,
@@ -2081,13 +2101,17 @@ pub(crate) fn to_type(row: &sqlx::postgres::PgRow) -> Result<RequestType, sqlx::
     let audience: Option<Value> = row.try_get("audience")?;
     let submit_limit: Value = row.try_get("submit_limit")?;
     let after_approval: Option<Value> = row.try_get("after_approval")?;
+    let code: String = row.try_get("code")?;
+    let module: Option<String> = row.try_get("module")?;
+    // Fields stored on a built-in type are kept, but not in use (T-0236).
+    let takes_fields = !crate::requests::facts_come_from_record(&code, module.as_deref());
     let fields_count: i32 = row.try_get("fields_count")?;
     Ok(RequestType {
         id: row.try_get("id")?,
-        code: row.try_get("code")?,
+        code,
         name_ar: row.try_get("name_ar")?,
         name_en: row.try_get("name_en")?,
-        module: row.try_get("module")?,
+        module,
         enabled: row.try_get("enabled")?,
         submit_mode: SubmitMode::from_db(&submit_mode),
         created_at: Timestamp::from(created_at),
@@ -2101,7 +2125,7 @@ pub(crate) fn to_type(row: &sqlx::postgres::PgRow) -> Result<RequestType, sqlx::
             TypeLifecycle::Published
         },
         published_form_version: row.try_get("published_form_version")?,
-        has_draft_form: row.try_get("has_draft_form")?,
+        has_draft_form: takes_fields && row.try_get("has_draft_form")?,
         audience: audience
             .map(serde_json::from_value)
             .transpose()
@@ -2115,7 +2139,7 @@ pub(crate) fn to_type(row: &sqlx::postgres::PgRow) -> Result<RequestType, sqlx::
             .transpose()
             .map_err(decode)?
             .unwrap_or_default(),
-        fields_count,
+        fields_count: if takes_fields { fields_count } else { 0 },
         chains_count: row.try_get("chains_count")?,
         // Filled by `designer::fill_publishable` before a type leaves the crate.
         publishable: false,

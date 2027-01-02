@@ -8963,7 +8963,7 @@ paths:
             type: "string"
       responses:
         "200":
-          description: "The form fields of that version."
+          description: "The form fields of that version. Of a built-in type: fields stored on it earlier, which are kept but not in use."
           content:
             application/json:
               schema:
@@ -8993,7 +8993,7 @@ paths:
         required: true
       responses:
         "200":
-          description: "The saved draft (errors name `fields[i].…`; removing a field a chain condition uses → 409)."
+          description: "The saved draft (errors name `fields[i].…`; removing a field a chain condition uses → 409). 400 `fields` NOT_ALLOWED for a built-in type: its module asks what it needs."
           content:
             application/json:
               schema:
@@ -9017,7 +9017,7 @@ paths:
             format: "uuid"
       responses:
         "204":
-          description: "The unpublished draft is discarded; the published version stays."
+          description: "The unpublished draft is discarded; the published version stays. 400 `fields` NOT_ALLOWED for a built-in type: what is stored there is kept."
         default:
           description: "Any error, in the standard error format."
           content:
@@ -38649,7 +38649,7 @@ components:
           description: "The form version employees fill; null = never published (or a type without a form)."
         has_draft_form:
           type: "boolean"
-          description: "An unpublished form draft exists (the designer's \"unpublished changes\" bar)."
+          description: "An unpublished form draft exists (the designer's \"unpublished changes\" bar). Always false for a built-in type."
         audience:
           $ref: "#/components/schemas/Audience"
         submit_limit:
@@ -38665,7 +38665,7 @@ components:
         fields_count:
           type: "integer"
           format: "int32"
-          description: "Fields of the published form (0 without one)."
+          description: "Fields of the published form (0 without one, and for a built-in type)."
         chains_count:
           type: "integer"
           format: "int32"
@@ -38931,6 +38931,9 @@ components:
       properties:
         notify_subject_on_approve:
           type: "boolean"
+          description: |-
+            Default true. The person a request is about is told of the approval when somebody else sent it;
+            who sent his own is told as the requester.
         notify_manager_on_approve:
           type: "boolean"
           description: "The subject's direct manager."
@@ -38947,6 +38950,7 @@ components:
           description: "Up to 20 specific people (memberships), told on approval."
         notify_subject_on_reject:
           type: "boolean"
+          description: "Default true. The same for a refusal."
       additionalProperties: false
     Audience:
       type: "object"
@@ -39065,7 +39069,7 @@ components:
           type: "array"
           items:
             $ref: "#/components/schemas/FormField"
-          description: "The published fields (for a built-in type: its extra fields only)."
+          description: "The published fields (none for a built-in type)."
         limit_reached:
           type: "boolean"
           description: "The submit limit refuses a new request now."

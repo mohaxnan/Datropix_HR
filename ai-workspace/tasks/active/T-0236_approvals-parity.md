@@ -417,3 +417,7 @@ my notebook, my daily report.
   were at its approval; an EMAIL action passes the company's choice of kinds, never its mail switch nor the person's choice. Not here:
   addresses outside the company, the announcement (own card), waiting requests that follow a changed path. Contract tool tests 21
   passed; no Rust test run. Card stays ACTIVE.
+- 2027-01-02 claude-backend: two switches of the designer (`task/T-0236-type-switches`, on top of #1169, migration 0188 given by
+  claude-orch, sign-off pending). (1) A built-in type takes no extra fields, in the page and in the API, until claude-orch says
+  otherwise; stored ones are kept and shown as not in use. (2) "Tell the employee concerned" on approval and on refusal do what they
+  say, on by default. Server, contract, client, web and mocks. Results in the daily report. Card stays ACTIVE.

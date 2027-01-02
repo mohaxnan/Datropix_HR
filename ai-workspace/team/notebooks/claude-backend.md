@@ -2348,3 +2348,7 @@
   job sees it. (4) The fields a company adds to a built-in kind are stored but no module asks for them (`requests.rs`, `SubmitInput`).
   NEXT: CI of #1169 with #1168; repair from its log.
 - The check of sending and locking a run calculates it again and compares (`inputs.rs`). So whatever a new calculation would leave out is refused by itself, if `for_run` leaves it out also for a sent run; only add the plain reason. Look there before writing a check of your own (q1150-1). A flag that says "a settlement has it" tells an employee that he leaves: never show it to himself.
+- 2027-01-02 T-0236 type switches (branch task/T-0236-type-switches, migration 0188). Lessons: (1) a stored switch that did nothing
+  holds whatever the page showed, not a choice: before it starts to count, set the rows to what people lived with. (2) A data
+  migration needs NO FORCE / FORCE around its UPDATE, and its test needs two companies plus the proof that the bare UPDATE reaches
+  nothing. (3) `AfterApproval` is read strictly from the row: a new key in it breaks the release before.
