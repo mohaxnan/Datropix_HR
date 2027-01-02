@@ -1414,10 +1414,10 @@ pub(crate) async fn gate(
             // was not expected, and the day would be taken by a payslip that does not say so (q1103-1, q1103-3).
             // Nor while the sheet of the month before is confirmed without a run and ends earlier: the days between stand on no sheet.
             let month = run.period_start.as_naive();
-            let early = begins_early(tx, run, *version).await?
-                || crate::windows::unpaid_gap(tx, run.pay_group_id, month, from).await?;
-            if first > from || last != to || early {
-                return Err(other_days(tx, run, (from, to), early).await?);
+            let early = begins_early(tx, run, *version).await?;
+            let gap = crate::windows::unpaid_gap(tx, run.pay_group_id, month, from).await?;
+            if first > from || last != to || early || gap {
+                return Err(other_days(tx, run, (from, to), (early, gap)).await?);
             }
         }
     }
@@ -1452,7 +1452,7 @@ async fn begins_early(
 }
 
 /// 409 `run` [`ATTENDANCE_CHANGED`] for a sheet with other days than `run`, with `days:<from>/<to>` of the run. When the sheet begins too
-/// `early`, or days before it stand on none, and an earlier month of the pay group has a confirmed sheet and no run,
+/// `early`, or days before it stand on none (`gap`), and an earlier month of the pay group has a confirmed sheet and no run,
 /// `unpaid_month:<YYYY-MM>` names the first one: paying it is the way that loses no day (q1103-4). One before the latest run of the group is
 /// not named: no run can be opened for it any more (q1103-7). With another last day only, confirming the sheet again is enough, and no month
 /// is named (q1106-15).
@@ -1460,7 +1460,7 @@ async fn other_days(
     tx: &mut TenantTx,
     run: &PayrollRun,
     (from, to): Span,
-    early: bool,
+    (early, gap): (bool, bool),
 ) -> Result<AppError, AppError> {
     let month = run.period_start.as_naive();
     let confirmed = attendance::sheet::months_confirmed(tx, run.pay_group_id, month).await?;
@@ -1475,8 +1475,11 @@ async fn other_days(
     .map_err(query_failed("read the latest earlier run of a pay group"))?;
     let unpaid = confirmed
         .iter()
-        .find(|month| early && latest.is_none_or(|latest| **month > latest));
-    let message = if unpaid.is_some() {
+        .find(|month| (early || gap) && latest.is_none_or(|latest| **month > latest));
+    let message = if gap && unpaid.is_some() {
+        // Confirmed again, the sheet of that month goes to its last day (q1106-17).
+        "The attendance sheet of an earlier month of this pay group is confirmed only up to its cut-off day, that month has no payroll run, and the days after it are on no sheet. Open the sheet of that earlier month again and confirm it; or delete this run, pay or skip the earlier month, then open this month again."
+    } else if unpaid.is_some() {
         "The attendance sheet of an earlier month of this pay group is confirmed, and that month has no payroll run. Delete this run, pay or skip the earlier month, then open this month again. Only when this run cannot be deleted any more: open the attendance sheet of this month again and confirm it, then calculate the run again."
     } else {
         "The attendance sheet of this pay group was confirmed with other days than this run counts. Open it again and confirm it, calculate the run again, then send it."
