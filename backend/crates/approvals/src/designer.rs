@@ -25,7 +25,6 @@ use crate::config::{
 use crate::engine::{self, Parties};
 use crate::fact_catalog::ConditionFactCatalogue;
 use crate::form::{self, FieldType, FormChange, FormField, KeyBook};
-use crate::requests::facts_come_from_record;
 use crate::{
     Approvals, REQUEST_SUBMIT, REQUEST_SUBMIT_ON_BEHALF, TYPE_MANAGE, field_error, query_failed,
     saudi_date,
