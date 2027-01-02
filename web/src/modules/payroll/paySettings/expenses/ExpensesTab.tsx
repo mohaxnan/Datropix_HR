@@ -2,7 +2,6 @@ import { BriefcaseIcon, PlaneIcon } from 'lucide-react';
 import { Link, useLocationSearch } from '@/app/router';
 import { ApiFailureState, LoadingSpinner } from '@/components/states';
 import { buttonVariants } from '@/components/ui/button';
-import { InlineMessage } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import { useApiLoad } from '@/lib/apiResult';
 import { cn } from '@/lib/utils';
@@ -57,7 +56,6 @@ function BackLink() {
 }
 
 function TicketPolicyView() {
-  const { t } = usePayrollTranslation();
   const client = useApiClient();
   const { state, reload, setData } = useApiLoad(() => payrollApi.ticketPolicy(client), [client]);
   return (
@@ -68,10 +66,7 @@ function TicketPolicyView() {
       ) : state.status === 'failed' ? (
         <ApiFailureState failure={state.failure} onRetry={reload} />
       ) : (
-        <>
-          <InlineMessage>{t('paySettings.expenses.ticket.later')}</InlineMessage>
-          <TicketPolicyPage policy={state.data} onPolicy={setData} />
-        </>
+        <TicketPolicyPage policy={state.data} onPolicy={setData} />
       )}
     </div>
   );

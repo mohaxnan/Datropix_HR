@@ -5489,7 +5489,7 @@
         "title": "Flight ticket",
         "about": "A travel ticket every year or by the contract, with its cost set for each nationality.",
         "settings": "Ticket settings",
-        "later": "This policy is only saved for now; paying tickets in the run comes later.",
+        "later": "Paying tickets by the contract comes later: this choice is only saved for now, and nothing is paid by it.",
         "family": "Include family members",
         "members": "Most family members",
         "membersHint": "From 1 to {{max}}, besides the employee.",
