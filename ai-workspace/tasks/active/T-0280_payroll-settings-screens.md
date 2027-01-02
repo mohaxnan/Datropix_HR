@@ -578,6 +578,7 @@ Checks on 2027-01-02 (Mac) at 9db7a1ead, after the rows of the review and the me
 | q1035-5 | «حسم جزائي» can be renamed to «خصم جزائي» |
 | q1035-6 | The deploy note above |
 | q1035-7 | Tests: `absence_and_insurance_by_hand_stay_apart_from_the_ones_of_the_system` (limit, GOSI column and total, correction) in payroll_db, `a_file_with_absence_and_an_own_penalty` in entry_import_db |
+| q1035-8 | The company's own deduction with the name of the ready penalty, with either word, answers `also_taken_by_system` too. Branch `task/T-0280-s3l-own-penalty-warning`, not built yet |
 | s3l-1, later | The ready names «بدل هاتف» and «بدل تعليم» (claude-orch's decision) go with the next migration that touches ready allowance names: new names in `READY_ALLOWANCES` and in the function of 0134, rows that have exactly the old ready names take the new ones. The old ones are still found: the comparison drops the article |
 | s3l-2 | Checked with #1023: offer, typed name, file and `pay_group_setting` read the group's row first and the company's switch second. The calculation pays every entry of the run and reads no switch of an entered item: nothing that stands in an open run can be switched off where the switch reaches it. Test: `the_group_wins_over_the_company_both_ways`, now with the list and a ready deduction |
 

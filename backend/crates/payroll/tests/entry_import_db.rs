@@ -617,6 +617,10 @@ async fn a_file_with_absence_and_an_own_penalty() {
     assert!(absence.new_name && !penalty.new_name);
     assert_eq!(absence.also_taken_by_system.as_deref(), Some("ABSENCE"));
     assert_eq!(penalty.name_ar, OWN);
+    assert_eq!(
+        penalty.also_taken_by_system.as_deref(),
+        Some("DISCIPLINARY_DEDUCTION")
+    );
     save(&w, &upload, &shown.check.unwrap()).await.unwrap();
     let stored = entries(&w).await;
     assert_eq!(stored.len(), 2);
