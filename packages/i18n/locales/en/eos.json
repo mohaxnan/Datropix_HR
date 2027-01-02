@@ -269,7 +269,8 @@
     "sendConfirm": "Yes, send for approval",
     "cancelPerson": "Cancelling does not change the employee's status.",
     "cancelExit": "This does not cancel the exit case and does not change the employee's status.",
-    "lastSalary": "The salary of the last month is not part of this settlement: it is calculated in the payroll run. The same last day to pay applies to it (Article 88), so make sure it is paid in time."
+    "lastSalary": "The salary of the last month is not part of this settlement: it is calculated in the payroll run. The same last day to pay applies to it (Article 88), so make sure it is paid in time.",
+    "unread": "The settlement couldn't be read again after the last change, so warnings may be missing on this page."
   },
   "terms": {
     "title": "Recalculate",
@@ -920,7 +921,7 @@
       "open": "Cancel the case",
       "title": "Cancel the exit of {{name}}?",
       "textDraft": "The draft is closed and stays on record with the reason.",
-      "textConfirmed": "The draft settlement is cancelled with it, and the open tasks of the exit plan end. The employee's file and system access do not change: if you closed them, restore them yourself.",
+      "textConfirmed": "The draft settlement is cancelled with it, and the open tasks of the exit plan end. The employee's file and system access do not change: if you closed them, restore them yourself. If an addition of that settlement was to pay an earlier month, that month is unpaid again.",
       "submit": "Cancel the case",
       "keep": "Go back",
       "reason": "Reason for cancelling",
@@ -1184,10 +1185,10 @@
     "title": "Earlier months",
     "hint": "The payroll runs of these months were locked without the employee after he joined. How each month was settled must be known before this settlement ends.",
     "owed": "Not paid yet",
-    "answered": "Settled",
+    "answered": "Answered",
     "state": {
-      "UNDECIDED": "This month was not paid to him, and nobody decided about it. The settlement is not sent before you say how it was settled.",
-      "DECIDED_NOT_PAID": "It was decided that a payroll run pays it, and no run that pays it was sent yet. The settlement can be sent, but not approved or recorded as paid while this is open. After he left, maybe no run will cover him.",
+      "UNDECIDED": "This month was not paid to him, and nobody decided about it.",
+      "DECIDED_NOT_PAID": "It was decided that a payroll run pays it, and no run that pays it was sent yet. After he left, maybe no run will cover him.",
       "RUN_NOT_LOCKED": "A run that was sent pays it, and that run is not locked yet. Lock it before the payment of the settlement is recorded."
     },
     "openRun": "Open the run",
@@ -1195,7 +1196,7 @@
     "change": "Change the answer",
     "how": {
       "PAID_OUTSIDE": "Paid in another way, or nothing is owed",
-      "IN_SETTLEMENT": "Paid by an addition of this settlement"
+      "IN_SETTLEMENT": "To be paid by an addition of this settlement"
     },
     "shared": "for more than one month",
     "runAmount": "A run was to pay:",
@@ -1218,6 +1219,22 @@
     "notSent": "The settlement was not sent: an earlier month was not paid to the employee and nobody decided about it. Say how it was settled, then send it.",
     "goTo": "Go to the earlier months",
     "opensAgain": "These months are then unpaid again: {{months}}.",
-    "and": ", "
+    "and": ", ",
+    "stops": {
+      "UNDECIDED": {
+        "draft": "The settlement is not sent before it is known how the month was settled.",
+        "waiting": "The settlement is not approved before it is known how the month was settled.",
+        "approved": "The payment of the settlement is not recorded before it is known how the month was settled."
+      },
+      "DECIDED_NOT_PAID": {
+        "draft": "The settlement can be sent, but not approved or recorded as paid while this is open.",
+        "waiting": "The settlement is not approved while this is open.",
+        "approved": "The payment of the settlement is not recorded while this is open."
+      }
+    },
+    "paidHere": "Paid by an addition of this settlement",
+    "reading": "The months are being read again after the change…",
+    "unread": "The months couldn't be read after the change, so this page can't show what is still open.",
+    "approvedThenOpen": "The request of this settlement was approved, but the settlement was not confirmed and is a draft again, because an earlier month of the employee was not paid. Say under \"Earlier months\" how it was settled, then send it again."
   }
 }

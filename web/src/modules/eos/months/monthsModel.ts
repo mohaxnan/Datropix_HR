@@ -22,6 +22,15 @@ export const paidBy = (s: Settlement, entryId?: string): string[] => answeredOf(
 export const stands = (now: Settlement, month: string, sent: EarlierMonthAnswerInput): boolean =>
   answeredOf(now).some((one) => one.month === month && !one.from_cancelled && one.answer === sent.answer && one.entry_id === (sent.entry_id ?? null) && one.reason === sent.reason);
 
+/** What also sends an approved settlement back to a draft: with one of them it is not known that a month did. */
+const OTHER_REASONS: readonly string[] = ['LOANS_CHANGED', 'LOAN_PAYOUT_IN_PAYROLL', 'CUSTODY_CHANGED', 'WAGE_CHANGED'];
+/** A draft whose approval did not confirm it, because a month had become open meanwhile. A run that is not locked stops only the payment. */
+export const stoppedByMonth = (s: Settlement): boolean =>
+  s.status === 'DRAFT' && owedOf(s).some(({ state }) => state !== 'RUN_NOT_LOCKED') && !s.warnings.some((code) => OTHER_REASONS.includes(code));
+
+/** What an open month stops, by where the settlement stands. */
+export const stageOf = (s: Settlement): 'draft' | 'waiting' | 'approved' => (s.status === 'DRAFT' ? 'draft' : s.status === 'PENDING_APPROVAL' ? 'waiting' : 'approved');
+
 export type MonthStop = 'EARLIER_MONTH_UNDECIDED' | 'EARLIER_MONTH_NOT_PAID' | 'EARLIER_MONTH_RUN_NOT_LOCKED';
 const STOPS: readonly MonthStop[] = ['EARLIER_MONTH_UNDECIDED', 'EARLIER_MONTH_NOT_PAID', 'EARLIER_MONTH_RUN_NOT_LOCKED'];
 /** Why a month stops sending, approving or paying; what can be answered here comes first. */

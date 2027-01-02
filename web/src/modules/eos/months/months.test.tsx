@@ -75,7 +75,7 @@ describe('the months a leaver is still owed from before (T-0280 S7)', () => {
     expect(await screen.findByText('The settlement was sent for approval.')).toBeInTheDocument();
     // Sent: the addition way is closed, paid outside is still possible.
     const late = await open(user, 'Say how it was settled February 2026');
-    expect(late.queryByRole('option', { name: 'Paid by an addition of this settlement' })).toBeNull();
+    expect(late.queryByRole('option', { name: 'To be paid by an addition of this settlement' })).toBeNull();
   });
 
   it('an addition pays it: it comes first, a lower one is said, and deleting it opens the month again', async () => {
@@ -124,6 +124,52 @@ describe('the months a leaver is still owed from before (T-0280 S7)', () => {
     await user.type(again.getByLabelText(/Reason/), ', on the 3rd');
     await user.click(again.getByRole('button', { name: 'Save' }));
     expect(await again.findByText(/somebody else changed the decision about this month/)).toBeInTheDocument();
+  });
+
+  it('another change of the draft keeps the months: they are read again after it, and said to be unknown when that fails (q1121-1)', async () => {
+    const w = world([owedMonth('2026-01')]);
+    let broken = false;
+    w.extra.push(http.get('*/v1/eos/settlements/:id', () => (broken ? HttpResponse.error() : undefined)));
+    const { user } = w.show();
+    await card();
+    const recalculate = async () => {
+      await user.click(screen.getByRole('button', { name: 'Recalculate' }));
+      await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Recalculate' }));
+    };
+    await recalculate();
+    expect(await screen.findByText("Recalculated with today's data.")).toBeInTheDocument();
+    expect(await within(await card()).findByRole('button', { name: 'Say how it was settled January 2026' })).toBeInTheDocument();
+    broken = true;
+    await recalculate();
+    expect(await screen.findByText(/couldn't be read again after the last change/)).toBeInTheDocument();
+    expect(await card()).toHaveTextContent("this page can't show what is still open");
+    broken = false;
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await within(await card()).findByRole('button', { name: 'Say how it was settled January 2026' })).toBeInTheDocument();
+    expect(screen.queryByText(/couldn't be read again/)).toBeNull();
+  });
+
+  it('says what an open month stops by where the settlement stands, and why an approved one is a draft again (q1121-4, -5)', async () => {
+    const w = world([owedMonth('2026-01')]);
+    w.extra.push(http.get('*/v1/approvals/requests/:id', ({ params }) => HttpResponse.json({ request: { id: params.id, status: 'APPROVED' }, steps: [], history: [{ event: 'APPROVE', comment: null, occurred_at: '2026-04-02T07:00:00Z', actor: null }] })));
+    w.settlement.approval_request_id = 'b1000000-0000-4000-8000-000000000001';
+    const first = w.show();
+    expect(await card()).toHaveTextContent('The settlement is not sent before it is known how the month was settled.');
+    expect(await screen.findByText(/was approved, but the settlement was not confirmed and is a draft again, because an earlier month/)).toBeInTheDocument();
+    first.unmount();
+    // Another reason stands there too: then it is not known that the month did it.
+    w.settlement.warnings = [...w.settlement.warnings, 'LOANS_CHANGED'];
+    const second = w.show();
+    await card();
+    await waitFor(() => expect(screen.queryByText(/is a draft again, because/)).toBeNull());
+    second.unmount();
+    w.settlement.status = 'PENDING_APPROVAL';
+    const third = w.show();
+    expect(await card()).toHaveTextContent('The settlement is not approved before it is known');
+    third.unmount();
+    w.settlement.status = 'CONFIRMED';
+    w.show();
+    expect(await card()).toHaveTextContent('The payment of the settlement is not recorded before it is known');
   });
 
   it('a run that is not locked yet is not answered, and it stops the payment', async () => {

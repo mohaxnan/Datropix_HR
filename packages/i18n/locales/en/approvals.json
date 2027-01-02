@@ -1201,7 +1201,7 @@
       "settlement_additions": "Additions put in by hand",
       "settlement_deductions": "Deductions put in by hand",
       "earlier_months_paid_less": "The additions for earlier months are below the amount decided for them by",
-      "earlier_months_in_settlement": "Earlier months paid by this settlement",
+      "earlier_months_in_settlement": "Earlier months to be paid by an addition of this settlement",
       "earlier_months_paid_outside": "Earlier months paid in another way or with nothing owed"
     },
     "record": {

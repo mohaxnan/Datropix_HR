@@ -15,7 +15,7 @@ import { eosApi } from '../eosApi';
 import type { AnsweredEarlierMonth, EarlierMonthAnswerInput, Settlement } from '../eosTypes';
 import { Money } from '../eosUi';
 import { useEosTranslation } from '../useEosTranslation';
-import { MONTH_REASON_MAX, MONTH_REASON_MIN, additionsOf, answeredOf, mayAnswerAgain, owedOf, stands } from './monthsModel';
+import { MONTH_REASON_MAX, MONTH_REASON_MIN, additionsOf, answeredOf, mayAnswerAgain, owedOf, stageOf, stands } from './monthsModel';
 
 /**
  * Months from before that no run has paid, and how each is settled: paid outside, or by an addition of this settlement. Without
@@ -23,6 +23,7 @@ import { MONTH_REASON_MAX, MONTH_REASON_MIN, additionsOf, answeredOf, mayAnswerA
  */
 export function EarlierMonthsSection({
   settlement: s,
+  rest,
   mayChange,
   headingRef,
   onOpen,
@@ -31,6 +32,8 @@ export function EarlierMonthsSection({
   onReload,
 }: {
   settlement: Settlement;
+  /** After a change the months are read anew: until then the lists are empty, and that says nothing. */
+  rest: 'known' | 'reading' | 'unread';
   /** He manages settlements and this is not his own. */
   mayChange: boolean;
   headingRef: RefObject<HTMLHeadingElement | null>;
@@ -45,7 +48,11 @@ export function EarlierMonthsSection({
   const mayRun = usePermissions().can(PERMISSION.payrollRunRead);
   const [asked, setAsked] = useState<string | null>(null);
   const [owed, answered] = [owedOf(s), answeredOf(s)];
-  if (owed.length === 0 && answered.length === 0 && asked === null) return null;
+  const none = owed.length === 0 && answered.length === 0;
+  const [stood, setStood] = useState(!none);
+  if (rest === 'known' && stood === none) setStood(!none);
+  const unknown = none && rest !== 'known' && stood;
+  if (none && asked === null && !unknown) return null;
   const ask = (one: string) => {
     onOpen();
     setAsked(one);
@@ -62,6 +69,7 @@ export function EarlierMonthsSection({
         {t('months.title')}
       </h2>
       <p className="text-muted-foreground">{t('months.hint')}</p>
+      {unknown ? <p role="status">{t(rest === 'reading' ? 'months.reading' : 'months.unread')}</p> : null}
       {s.warnings.includes('EARLIER_MONTH_PAID_LESS') ? <InlineMessage tone="warning">{t('months.paidLess')}</InlineMessage> : null}
       {owed.length > 0 ? (
         <section aria-label={t('months.owed')}>
@@ -73,7 +81,7 @@ export function EarlierMonthsSection({
                   {month(one.month)}
                   {one.amount !== null ? <Money halalas={one.amount} unit /> : null}
                 </p>
-                <p>{t(`months.state.${one.state}`)}</p>
+                <p>{t(`months.state.${one.state}`)}{one.state === 'RUN_NOT_LOCKED' ? null : ` ${t(`months.stops.${one.state}.${stageOf(s)}`)}`}</p>
                 {one.run_id && mayRun ? (
                   <Link href={PAYROLL_PATHS.run(one.run_id)} className="inline-flex items-center self-start text-primary underline-offset-4 hover:underline max-sm:min-h-11">
                     {t('months.openRun')} <span className="sr-only">{month(one.month)}</span>
@@ -95,7 +103,7 @@ export function EarlierMonthsSection({
                 <li key={one.month} className="flex flex-col gap-1 py-2">
                   <p className="font-medium">{month(one.month)}</p>
                   <p>
-                    {t(`months.how.${one.answer}`)}
+                    {t(s.payment && one.entry_id ? 'months.paidHere' : `months.how.${one.answer}`)}
                     {one.entry_id ? (
                       <>
                         {': '}
