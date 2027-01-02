@@ -618,6 +618,9 @@ pub struct EmployeeMonth {
     pub minutes: AttendanceMinutes,
     /// The day rules of the run (T-0251 S1).
     pub rules: DayRules,
+    /// His days are not those of the month (T-0288): what absence, leave and lateness take together is held to the salary of the
+    /// month, and [`Calculated::not_taken`] has the rest.
+    pub within_the_salary: bool,
 }
 
 /// What some days of a month pay before the pay changed in it (T-0280 S7).
@@ -760,6 +763,8 @@ pub struct Calculated {
     pub employer: i64,
     /// The wage both GOSI shares are counted on, within its bounds and for the days employed; `None` without GOSI terms.
     pub insurable_wage: Option<i64>,
+    /// What absence, leave and lateness would have taken above the salary of the month; 0 unless `within_the_salary`.
+    pub not_taken: i64,
     /// NET_NEGATIVE when the deductions exceed the gross pay, then those of `day_warnings`.
     pub warnings: Vec<&'static str>,
 }
@@ -1171,7 +1176,7 @@ impl EmployeeMonth {
     }
 
     /// The fixed components by code, as they are entered or, with a formula, what it gives in a full month.
-    fn components(&self) -> impl Iterator<Item = (&str, i64)> {
+    pub(crate) fn components(&self) -> impl Iterator<Item = (&str, i64)> {
         let fixed = [
             ("BASIC", self.basic),
             (HOUSING, self.housing),
@@ -1931,6 +1936,22 @@ impl EmployeeMonth {
     }
 }
 
+/// Lowers the lines of pay not earned, the last one first, until they take no more than `salary`; what was taken off them.
+fn hold_to(lines: &mut [PayLine], salary: i64) -> i64 {
+    let not_earned = |line: &&mut PayLine| {
+        line.kind == LineKind::Deduction && NOT_EARNED.contains(&line.code.as_str())
+    };
+    let all: i64 = lines.iter_mut().filter(not_earned).map(|l| l.amount).sum();
+    let over = (all - salary.max(0)).max(0);
+    let mut left = over;
+    for line in lines.iter_mut().rev().filter(not_earned) {
+        let less = left.min(line.amount);
+        line.amount -= less;
+        left -= less;
+    }
+    over
+}
+
 /// The unpaid days of a month never take more together than `fixed`, what its fixed components pay (ADR-0018: 31 days at a
 /// thirtieth). What is above comes off the largest line that is no deduction by hand. Less stays less: a month of 28 days keeps
 /// the same rest as one without a change of pay.
@@ -1947,7 +1968,14 @@ fn at_most_all_of(fixed: i64, lines: &mut [PayLine]) {
         .filter(|line| of_days(line))
         .max_by_key(|line| (line.code != WORK_DAYS_DEDUCTED, line.amount));
     if let Some(line) = largest {
-        line.amount = (line.amount - (taken - fixed).max(0)).max(0);
+        let amount = (line.amount - (taken - fixed).max(0)).max(0);
+        if amount < line.amount {
+            line.amount = amount;
+            // The printed steps end at what is taken.
+            if let Some(rule) = &mut line.formula {
+                rule.lowered_to = Some(amount);
+            }
+        }
     }
 }
 
@@ -2075,6 +2103,12 @@ pub(crate) fn calculate_up_to(input: &EmployeeMonth, fixed_pay: Option<i64>) -> 
             _ => line,
         })
         .collect();
+    let not_taken = if input.within_the_salary {
+        // Holds what the next one holds, and says what it left out.
+        hold_to(&mut lines, fixed)
+    } else {
+        0
+    };
     if input.days_off_are_limited() {
         at_most_all_of(fixed_pay.unwrap_or(fixed), &mut lines);
     }
@@ -2124,6 +2158,7 @@ pub(crate) fn calculate_up_to(input: &EmployeeMonth, fixed_pay: Option<i64>) -> 
         net,
         employer,
         insurable_wage,
+        not_taken,
         warnings,
     }
 }
@@ -2168,6 +2203,7 @@ pub(crate) fn joiner_lines(joiner_difference: JoinerDifference) -> Vec<PayLine> 
             joiner_difference,
             ..DayRules::default()
         },
+        within_the_salary: false,
     })
     .lines
 }
@@ -2212,6 +2248,7 @@ pub(crate) fn leave_lines(paid_leave_difference: PaidLeaveDifference) -> Vec<Pay
             paid_leave_difference,
             ..DayRules::default()
         },
+        within_the_salary: false,
     })
     .lines
 }
@@ -2255,7 +2292,37 @@ mod tests {
             overtime_premium_bp: LEGAL_OVERTIME_PREMIUM_BP,
             minutes: AttendanceMinutes::default(),
             rules: DayRules::default(),
+            within_the_salary: false,
         }
+    }
+
+    /// T-0288: 34 days of a window in a month of 31, and a fine HR entered. The last lines give way first; the fine is no pay not earned.
+    #[test]
+    fn a_window_takes_at_most_the_salary_of_the_month() {
+        let amount = |result: &Calculated, code: &str| {
+            let line = result.lines.iter().find(|line| line.code == code);
+            line.map(|line| line.amount)
+        };
+        let mut input = EmployeeMonth {
+            absent_days: 20,
+            unpaid_leave_days: 14,
+            deductions: vec![("TRAFFIC_FINE".to_owned(), 10_000)],
+            ..month()
+        };
+        // The calendar month: as it always was, and nothing is held back.
+        let free = calculate(&input);
+        assert_eq!((free.deductions, free.not_taken), (1_483_334, 0));
+        input.within_the_salary = true;
+        let held = calculate(&input);
+        assert_eq!(amount(&held, "ABSENCE"), Some(866_667));
+        assert_eq!(amount(&held, "UNPAID_LEAVE"), Some(433_333));
+        assert_eq!(amount(&held, "TRAFFIC_FINE"), Some(10_000));
+        assert_eq!((held.not_taken, held.net), (173_334, -10_000));
+        // Within the salary nothing changes.
+        input.unpaid_leave_days = 3;
+        let fits = calculate(&input);
+        input.within_the_salary = false;
+        assert_eq!(fits, calculate(&input));
     }
 
     /// T-0149: at the minute wage, as late minutes, and not earned: outside the half of Art. 93.
@@ -4018,7 +4085,7 @@ mod tests {
             lowered_to: None,
         };
         // Transport is a tenth of the basic wage; absence is priced from the basic wage alone.
-        let at = |basic: i64| {
+        let priced = |basic: i64, of_days: i64| {
             let mut month = EmployeeMonth {
                 basic,
                 housing: 0,
@@ -4037,7 +4104,7 @@ mod tests {
             month.bases.insert(
                 ABSENCE.to_owned(),
                 ItemBase {
-                    monthly: Exact::from_halalas(basic),
+                    monthly: Exact::from_halalas(of_days),
                     rule: rule(),
                     problem: None,
                     own: None,
@@ -4045,6 +4112,7 @@ mod tests {
             );
             month
         };
+        let at = |basic: i64| priced(basic, basic);
         let mut input = at(900_000);
         input.set_earlier_pay(vec![EarlierPay::of(&at(600_000), 10)]);
         input.absent_days = 1;
@@ -4053,6 +4121,27 @@ mod tests {
         assert_eq!((line.amount, line.component()), (-10_000, "TRANSPORT"));
         assert_eq!(amount_of(&result, SALARY_CHANGE_BASIC), -100_000);
         assert_eq!(amount_of(&result, ABSENCE), 20_000);
+        assert_eq!(steps_end_at(&result), None, "nothing was lowered");
+
+        // A month of 31 days without a paid one: the cap takes the line down, and the printed steps end there too (q1056-8).
+        let whole = |basic: i64| EmployeeMonth {
+            days_in_period: 31,
+            employed_days: 31,
+            absent_days: 31,
+            ..priced(basic, basic + basic / 10)
+        };
+        let mut input = whole(900_000);
+        input.set_earlier_pay(vec![EarlierPay::of(&whole(900_000), 10)]);
+        let result = calculate(&input);
+        let amount = amount_of(&result, ABSENCE);
+        assert_eq!(result.net, 0);
+        assert_eq!(steps_end_at(&result), Some(amount));
+    }
+
+    /// Where the printed steps of the absence end when they give more than the line.
+    fn steps_end_at(result: &Calculated) -> Option<i64> {
+        let rule = line_of(result, ABSENCE).formula.as_ref();
+        rule.unwrap().lowered_to
     }
 
     /// An allowance that ended has only the line of its days; two changes are one line.

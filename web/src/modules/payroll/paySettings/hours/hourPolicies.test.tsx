@@ -5,6 +5,8 @@ import { grantedPermissions } from '@/lib/permissions';
 import { type HoursMock, createHoursMock, hourPolicyHandlers } from '@/mocks/hourPolicyHandlers';
 import { createMockApiClient } from '@/mocks/mockApiClient';
 import type { TripMockPerson } from '@/mocks/tripPolicyHandlers';
+// Loaded with the file: the page loads it late, and the wait of the first test would pay for that.
+import '@/modules/payroll/paySettings/PaySections';
 import { SettingsRoutePage } from '@/modules/settings/SettingsRoutePage';
 import { renderScreen } from '@/test/fakeApi';
 

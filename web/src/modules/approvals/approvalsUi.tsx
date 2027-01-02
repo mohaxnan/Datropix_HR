@@ -374,10 +374,10 @@ export function LoadMore({
 }
 
 /** A table in a focusable, labelled scroll region (narrow screens scroll the table, not the page). */
-export function TableRegion({ label, children }: { label: string; children: ReactNode }) {
+export function TableRegion({ label, className, children }: { label: string; className?: string; children: ReactNode }) {
   return (
     <div
-      className="overflow-x-auto rounded-card border border-border outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+      className={cn('overflow-x-auto rounded-card border border-border outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background', className)}
       role="region"
       aria-label={label}
       tabIndex={0}

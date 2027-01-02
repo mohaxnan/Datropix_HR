@@ -68,6 +68,7 @@ pub(crate) fn person(days: i64, before: i64, employed: i64) -> EmployeeMonth {
         overtime_premium_bp: crate::calc::LEGAL_OVERTIME_PREMIUM_BP,
         minutes: AttendanceMinutes::default(),
         rules: Default::default(),
+        within_the_salary: false,
     }
 }
 

@@ -343,6 +343,18 @@ export function shownWarnings(s: Pick<Settlement, 'status' | 'warnings' | 'notic
   return s.warnings.filter((code) => CLOSED_FACTS.includes(code) || (s.status === 'CONFIRMED' && LEFT_TO_DO.includes(code)) || (code === 'NOTICE_AND_COMPENSATION_BOTH' && s.notice_and_compensation_confirmed));
 }
 
+/** A value of the rules version is below the legal minimum (409 `rules`, T-0290): it is not sent under that version. */
+export const isRulesBelowLaw = (failure: Refusal): boolean => failure.details.some((detail) => detail.code === 'RULES_BELOW_LAW');
+
+/**
+ * From which day a corrected version would have to start. `stuck`: the version starts on the last working day itself. Two
+ * versions never start on the same day, and an earlier one does not count for that day.
+ */
+export function correctedRules(s: Pick<Settlement, 'rules_effective_from' | 'last_working_day'>): 'between' | 'before' | 'stuck' {
+  if (s.rules_effective_from === s.last_working_day) return 'stuck';
+  return s.rules_effective_from < s.last_working_day ? 'between' : 'before';
+}
+
 /** The last wage is not known (409 `wage`, T-0280 S4a): no contract covers the last working day, or a formula stopped. */
 export function wageRefusal(failure: Refusal): 'NO_CONTRACT' | 'FORMULA_STOPPED' | null {
   const code = failure.details.find((detail) => detail.field === 'wage')?.code;

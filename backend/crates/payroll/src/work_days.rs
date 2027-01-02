@@ -318,6 +318,7 @@ mod tests {
             overtime_premium_bp: crate::calc::LEGAL_OVERTIME_PREMIUM_BP,
             minutes: Default::default(),
             rules: Default::default(),
+            within_the_salary: false,
         }
     }
 

@@ -6,6 +6,8 @@ import { createMockApiClient } from '@/mocks/mockApiClient';
 import { addPayGroup, payGroupsOf } from '@/mocks/payGroupsMock';
 import { createPayrollDb, createPayrollHandlers } from '@/mocks/payrollHandlers';
 import { MOCK_LEGAL_ENTITIES, createPeopleDb } from '@/mocks/peopleData';
+// Loaded with the file: the page loads it late, and the wait of the first test would pay for that.
+import '@/modules/payroll/paySettings/PaySections';
 import { SettingsRoutePage } from '@/modules/settings/SettingsRoutePage';
 import { setting } from '@/test/adminFixtures';
 import { renderScreen } from '@/test/fakeApi';
@@ -64,16 +66,31 @@ async function toBasic(user: User) {
 afterEach(() => window.history.replaceState(null, '', '/'));
 
 describe('the list for the company and a pay group', () => {
+  it('the whole rule of a missing punch is there for everybody: in the list without the form, and in the form without the way to the settings (q1081-3)', async () => {
+    const rule = /^يُخصم اليوم الذي فيه دخول بلا خروج أو العكس/;
+    const reader = open(setup(), '', { codes: ['payroll.run.read'] });
+    await listed();
+    expect(row('MISSING_PUNCH').getAllByText(rule).length).toBeGreaterThan(0);
+    reader.unmount();
+    const writer = open(setup(), '', { codes: ['payroll.run.read', 'payroll.component.manage'] });
+    await listed();
+    expect(row('MISSING_PUNCH').queryByText(rule)).toBeNull();
+    await writer.user.click(row('MISSING_PUNCH').getByRole('link', { name: /^تعديل/ }));
+    expect(await screen.findByText(rule)).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'إعدادات الحضور' })).toBeNull();
+  });
+
   it('says what is in force for the group, and which of it is its own', async () => {
     const api = setup();
     await put(api, 'LATE', { expected_version: 0, base: [BASIC], enabled: false }, api.shops.id);
     const { user } = open(api);
     await listed();
-    expect(plain(row('LATE').getAllByText(/÷/)[0]!.textContent)).toContain('كامل الراتب');
+    // The formula stands on the form, which the pencil opens.
+    expect(row('LATE').getAllByText('معادلة مخصصة').length).toBeGreaterThan(0);
+    expect(row('LATE').queryByText(/÷/)).toBeNull();
     expect(row('LATE').getByText('نشطة')).toBeInTheDocument();
     await user.selectOptions(await picker(), 'الفروع');
-    await waitFor(() => expect(document.querySelector('[data-item="LATE"]')?.textContent).toContain('الراتب الأساسي'));
-    expect(row('LATE').getByText('غير نشط')).toBeInTheDocument();
+    await waitFor(() => expect(row('LATE').getByText('غير نشط')).toBeInTheDocument());
     expect(row('LATE').getAllByText('إعداد خاص بهذه المجموعة').length).toBeGreaterThan(0);
     expect(row('LATE').getAllByText('التفعيل خاص بهذه المجموعة').length).toBeGreaterThan(0);
     expect(row('ABSENCE').queryByText('إعداد خاص بهذه المجموعة')).toBeNull();
@@ -134,14 +151,15 @@ describe('the list for the company and a pay group', () => {
     expect(api.writes.at(-1)?.body).toEqual({ expected_version: 1, base: [BASIC], enabled: true });
   });
 
-  it('has no picker in a company without groups of its own, and no form for who only reads', async () => {
+  it('offers the company alone where there are no groups of its own; who only reads has no form and sees the formula', async () => {
     const api = setup();
     api.shops.is_default = true;
     open(api, '', { codes: ['payroll.run.read'] });
     await listed();
     expect(screen.getByText('ما في هذه الصفحة يسري على كل مجموعات الرواتب.')).toBeInTheDocument();
-    expect(screen.queryByRole('combobox', { name: 'مجموعة الرواتب' })).toBeNull();
+    expect(within(await picker()).getAllByRole('option').map(({ textContent }) => textContent)).toEqual(['الشركة كلها']);
     expect(row('UNPAID_LEAVE').queryByRole('link')).toBeNull();
+    expect(plain(row('UNPAID_LEAVE').getAllByText(/÷/)[0]!.textContent)).toContain('كامل الراتب');
     expect(row('ABSENCE').queryByRole('switch')).toBeNull();
   });
 
@@ -202,7 +220,7 @@ describe('overtime, on the tab of the additions', () => {
     const api = setup();
     await put(api, 'OVERTIME', { expected_version: 0, base: [BASIC] }, api.shops.id);
     const { user } = openAdditions(api);
-    await waitFor(() => expect(plain(row('OVERTIME').getByRole('link', { name: /^تعديل/ }).closest('tr')?.textContent)).toContain('(كامل الراتب)'));
+    await waitFor(() => expect(row('OVERTIME').getByRole('link', { name: /^تعديل/ })).toBeInTheDocument());
     expect(row('OVERTIME').getByRole('switch')).toBeDisabled();
     await user.selectOptions(await picker(), api.shops.id);
     await waitFor(() => expect(row('OVERTIME').getAllByText('إعداد خاص بهذه المجموعة').length).toBeGreaterThan(0));
@@ -326,7 +344,6 @@ describe('the form of one', () => {
     await screen.findByText(/^حُفظ «إجازة بدون راتب»/);
     expect(address()).toBe(LIST);
     expect(api.writes).toEqual([{ path: 'UNPAID_LEAVE', group: null, body: { expected_version: 0, base: [BASIC] } }]);
-    await waitFor(() => expect(document.querySelector('[data-item="UNPAID_LEAVE"]')?.textContent).toContain('الراتب الأساسي'));
   });
 
   it('a group follows the company until it has a base of its own, and can go back to it', async () => {

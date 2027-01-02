@@ -111,6 +111,8 @@ fn notes(correction: &PayslipCorrection, language: PayslipLanguage) -> Vec<Strin
     let mut notes: Vec<String> = correction
         .settlements
         .iter()
+        // A run that only names hours paid by hand has nothing of the difference.
+        .filter(|part| part.amount.halalas() != 0)
         .map(|part| {
             let month = month_name(&part.month, language);
             let amount = format_money(part.amount.halalas());
@@ -145,6 +147,15 @@ fn notes(correction: &PayslipCorrection, language: PayslipLanguage) -> Vec<Strin
         }
     };
     notes.extend(rest.map(str::to_owned));
+    let by_hand = correction.salary_change.and_then(|one| one.outside_run);
+    if let Some(hours) = by_hand {
+        let amount = signed(hours.difference.halalas());
+        notes.push(if ar {
+            format!("فرق ساعات العمل الإضافي المصروفة يدويًا: {amount} ريال. ليس في المبالغ أعلاه ولا يُصرف في المسير.")
+        } else {
+            format!("Overtime that was paid by hand: SAR {amount} of difference. It is in no amount above, and no run pays it.")
+        });
+    }
     if correction.cancel_reason == Some(PayslipCorrectionCancelReason::FinalSettlement) {
         notes.push(if ar {
             "انتهت خدمة الموظف، وسُوّي المتبقي من الفرق في المخالصة النهائية.".to_owned()

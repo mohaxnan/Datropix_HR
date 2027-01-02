@@ -4,6 +4,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { grantedPermissions } from '@/lib/permissions';
 import { createMockApiClient } from '@/mocks/mockApiClient';
 import { type TripMockPerson, type TripsMock, createTripsMock, tripPolicyHandlers } from '@/mocks/tripPolicyHandlers';
+// Loaded with the file: the page loads it late, and the wait of the first test would pay for that.
+import '@/modules/payroll/paySettings/PaySections';
 import { SettingsRoutePage } from '@/modules/settings/SettingsRoutePage';
 import { renderScreen } from '@/test/fakeApi';
 import { type PlaceDraft, type TripDraft, checkDraft, mayAddPlace, newPlace, readAmount, readDays, rebased, sameDraft, totalOf } from './tripPolicy';

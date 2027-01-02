@@ -1,4 +1,5 @@
 import type { Schemas } from '@datropix/api-client';
+import { todayCivilDate } from '@datropix/date-utils';
 import { http, HttpResponse, type RequestHandler } from 'msw';
 import { ibanChecksumOk } from '@/modules/people/employeeForm';
 import { errorBody } from './employeeFileHandlers';
@@ -22,12 +23,20 @@ export interface StoredPayrollDetails {
   gosi_registered_commission: number | null;
   gosi_registered_wage: number | null;
   gosi_registered_wage_on: string | null;
+  /** The facts at the social insurance (T-0291); null = not recorded. */
+  gosi_registered: boolean | null;
+  gosi_number: string | null;
+  gosi_registered_on: string | null;
+  gosi_case: Schemas['GosiCase'] | null;
+  gosi_change_reason: string | null;
 }
 
 export interface PayrollDetailsMock {
   byEmployee: Map<string, StoredPayrollDetails>;
   /** The company recorded its exemption from paying wages through a bank (`payroll.cash_exemption_*`, Art. 90). */
   cashExempt: boolean;
+  /** A run that pays him is being worked on: 409 PAYROLL_BUSY for a change that the shares follow. */
+  payrollBusy: boolean;
 }
 
 const MOCKS = new WeakMap<PeopleDb, PayrollDetailsMock>();
@@ -36,7 +45,7 @@ const MOCKS = new WeakMap<PeopleDb, PayrollDetailsMock>();
 export function payrollDetailsMock(db: PeopleDb): PayrollDetailsMock {
   let mock = MOCKS.get(db);
   if (!mock) {
-    mock = { byEmployee: new Map(), cashExempt: false };
+    mock = { byEmployee: new Map(), cashExempt: false, payrollBusy: false };
     MOCKS.set(db, mock);
   }
   return mock;
@@ -54,6 +63,11 @@ const DEFAULTS: StoredPayrollDetails = {
   gosi_registered_commission: null,
   gosi_registered_wage: null,
   gosi_registered_wage_on: null,
+  gosi_registered: null,
+  gosi_number: null,
+  gosi_registered_on: null,
+  gosi_case: null,
+  gosi_change_reason: null,
 };
 
 /** The stored details of an employee; a new employee starts with the column defaults (bank account in the Kingdom). */
@@ -88,13 +102,14 @@ export function mask(value: string): string {
 }
 
 function view(db: PeopleDb, employeeId: string): Details {
-  const { payroll_card_number, foreign_account, ...stored } = storedDetails(db, employeeId);
+  const { payroll_card_number, foreign_account, gosi_number, ...stored } = storedDetails(db, employeeId);
   const employee = db.employees.find((one) => one.id === employeeId);
   return {
     employee_id: employeeId,
     ...stored,
     payroll_card_number_masked: payroll_card_number === null ? null : mask(payroll_card_number),
     foreign_account_masked: foreign_account === null ? null : mask(foreign_account),
+    gosi_number_masked: gosi_number === null ? null : mask(gosi_number),
     iban_masked: employee?.iban ? mask(employee.iban) : null,
     has_iban: Boolean(employee?.iban),
     account_complete: accountComplete(db, employeeId),
@@ -152,6 +167,34 @@ function refusals(input: Input): Array<{ field: string; code: string }> {
   return found;
 }
 
+/** `insurance_change` of the server (T-0291): what is left out stays, only what is new is judged, and a change needs its reason. */
+function insuranceChange(input: Input, before: StoredPayrollDetails, saudi: boolean) {
+  const refused: Array<{ field: string; code: string }> = [];
+  const number = typeof input.gosi_number === 'string' ? compact(input.gosi_number) : input.gosi_number;
+  const echoed = before.gosi_number !== null && number === mask(before.gosi_number);
+  const after = {
+    gosi_registered: input.gosi_registered === undefined ? before.gosi_registered : input.gosi_registered,
+    gosi_number: number === undefined || echoed ? before.gosi_number : number,
+    gosi_registered_on: input.gosi_registered_on === undefined ? before.gosi_registered_on : input.gosi_registered_on,
+    gosi_case: input.gosi_case === undefined ? before.gosi_case : input.gosi_case,
+    gosi_change_reason: before.gosi_change_reason,
+  };
+  const isNew = (field: 'gosi_number' | 'gosi_registered_on' | 'gosi_case') => after[field] !== null && after[field] !== before[field];
+  if (isNew('gosi_number') && !/^[0-9]{1,15}$/.test(after.gosi_number!)) refused.push({ field: 'gosi_number', code: 'INVALID_FORMAT' });
+  for (const field of ['gosi_number', 'gosi_registered_on'] as const) if (after.gosi_registered !== true && isNew(field)) refused.push({ field, code: 'WITHOUT_REGISTRATION' });
+  if (isNew('gosi_registered_on') && after.gosi_registered_on! > todayCivilDate()) refused.push({ field: 'gosi_registered_on', code: 'IN_FUTURE' });
+  if (isNew('gosi_case') && !saudi) refused.push({ field: 'gosi_case', code: 'NOT_SAUDI' });
+  const prior = (input.gosi_prior_periods ?? null) !== before.gosi_prior_periods;
+  const facts = (['gosi_registered', 'gosi_number', 'gosi_registered_on', 'gosi_case'] as const).filter((field) => after[field] !== before[field]);
+  if (prior || facts.length > 0) {
+    const reason = input.gosi_change_reason?.trim();
+    if (!reason) refused.push({ field: 'gosi_change_reason', code: 'REQUIRED' });
+    else if (reason.length > 500) refused.push({ field: 'gosi_change_reason', code: 'TOO_LONG' });
+    else after.gosi_change_reason = reason;
+  }
+  return { after, refused, shares: prior || facts.includes('gosi_registered') || facts.includes('gosi_case') };
+}
+
 /** `GET/PUT /v1/people/employees/{id}/payroll-details` (T-0244 S8, `people::payroll_details`). */
 export function createPayrollDetailsHandlers(db: PeopleDb): RequestHandler[] {
   const known = (id: unknown) => db.employees.some((employee) => employee.id === id);
@@ -169,7 +212,7 @@ export function createPayrollDetailsHandlers(db: PeopleDb): RequestHandler[] {
       const stored = storedDetails(db, id);
       const employee = db.employees.find((one) => one.id === id);
       const value =
-        field === 'IBAN' ? (employee?.iban ?? null) : field === 'PAYROLL_CARD_NUMBER' ? stored.payroll_card_number : stored.foreign_account;
+        field === 'IBAN' ? (employee?.iban ?? null) : field === 'PAYROLL_CARD_NUMBER' ? stored.payroll_card_number : field === 'GOSI_NUMBER' ? stored.gosi_number : stored.foreign_account;
       const body: Schemas['PayrollNumberRevealed'] = { employee_id: id, field, value };
       return HttpResponse.json(body, noStore);
     }),
@@ -185,11 +228,13 @@ export function createPayrollDetailsHandlers(db: PeopleDb): RequestHandler[] {
       delete input.foreign_account;
       if (card !== undefined) input.payroll_card_number = card;
       if (foreign !== undefined) input.foreign_account = foreign;
-      const refused = refusals(input);
+      const insurance = insuranceChange(input, before, db.employees.find((one) => one.id === id)?.nationality === 'SAU');
+      const refused = [...refusals(input), ...insurance.refused];
       if (refused.length > 0) return errorBody(400, 'VALIDATION_FAILED', refused);
       if (input.salary_destination === 'CASH' && before.salary_destination !== 'CASH' && !payrollDetailsMock(db).cashExempt) {
         return errorBody(409, 'CONFLICT', [{ field: 'salary_destination', code: 'CASH_NOT_EXEMPT' }]);
       }
+      if (payrollDetailsMock(db).payrollBusy && insurance.shares) return errorBody(409, 'CONFLICT', [{ field: 'month', code: 'PAYROLL_BUSY' }]);
       const text = (value: string | null | undefined) => (value ? compact(value) : null);
       const sealed = (field: 'payroll_card_number' | 'foreign_account', own: Destination) =>
         field in input ? text(input[field]) : input.salary_destination === own ? before[field] : null;
@@ -208,6 +253,7 @@ export function createPayrollDetailsHandlers(db: PeopleDb): RequestHandler[] {
         gosi_registered_commission: commission,
         gosi_registered_wage: basic !== null && housing !== null ? basic + housing + (commission ?? 0) : (input.gosi_registered_wage ?? null),
         gosi_registered_wage_on: input.gosi_registered_wage_on ?? null,
+        ...insurance.after,
       });
       return HttpResponse.json(view(db, id), noStore);
     }),
