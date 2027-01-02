@@ -12618,6 +12618,8 @@ export interface components {
             /** Format: uuid */
             id: string;
             name: string;
+            /** @description Everybody the steps name (`membership_id`, `reassign_to_membership_id`), each person once (T-0236). */
+            people: components["schemas"]["ChainPerson"][];
             /** Format: int32 */
             priority: number;
             /** Format: uuid */
@@ -12649,6 +12651,15 @@ export interface components {
         ChainPage: {
             items: components["schemas"]["Chain"][];
             page: components["schemas"]["PageInfo"];
+        };
+        /** @description A person the steps of a path name. */
+        ChainPerson: {
+            /** @description False: he is no active user of the company any more, so he can take no step. */
+            active: boolean;
+            /** Format: uuid */
+            membership_id: string;
+            /** @description Null for a user without an employee record. */
+            person: null | components["schemas"]["EmployeeRef"];
         };
         /** @description Another amount for one month; the last open installment takes the difference. */
         ChangeLoanMonthAmountInput: {
@@ -14189,7 +14200,7 @@ export interface components {
             /** Format: uuid */
             assignee_membership_id: string | null;
             assignee_role_code: string | null;
-            /** @description `no_actor` (missing manager, inactive person …), `no_department_head` (nobody heads the unit or a unit above it) or `self_actor`: the step goes to HR admin. `skipped`: the step is passed over. `auto_approved` / `auto_rejected`: the system decides the step (T-0236; after a rejection no further step is listed); `auto_held`: the system may not approve it (money type), so HR admin decides. */
+            /** @description `no_actor` (missing manager, empty role, nobody of the head kind asked for …), `chosen_person_left` (the person named in the step is no active user any more), `no_department_head` (nobody heads the unit or a unit above it) or `self_actor`: the step goes to HR admin. `skipped`: the step is passed over. `auto_approved` / `auto_rejected`: the system decides the step (T-0236; after a rejection no further step is listed); `auto_held`: the system may not approve it (money type), so HR admin decides. */
             fallback_reason: string | null;
             /** Format: int32 */
             manager_level: number | null;
@@ -17607,7 +17618,11 @@ export interface components {
             /** Format: uuid */
             id: string;
             occurred_at: components["schemas"]["Timestamp"];
-            /** @description Whose delegate acted (T-0140); null when nobody. */
+            /**
+             * @description Whose delegate acted (T-0140); null when nobody. On a row of the system (`acted_as` SYSTEM): the person the
+             *     path chose for the step, who could not take it; `reason` says why: chosen_person_left (no active user of the
+             *     company any more) or self_actor (a party of the request) (T-0236).
+             */
             on_behalf_of: null | components["schemas"]["EmployeeRef"];
             /** Format: uuid */
             on_behalf_of_membership_id: string | null;
@@ -21357,7 +21372,7 @@ export interface components {
          */
         ObjectionStatus: "SUBMITTED" | "ACCEPTED" | "AMENDED" | "REJECTED" | "WITHDRAWN";
         /**
-         * @description What happens when a step stays undecided for `sla_days`. A skip passes the owning module's rules like a person's approval; refused → HR admin (`auto_held`). REASSIGN = the step's `reassign_to_membership_id` takes it (a party, someone who left or the holder himself → ESCALATE).
+         * @description What happens when a step stays undecided for `sla_days`. AUTO_SKIP and AUTO_APPROVE pass the step; silence never approves a request: on the last step both are refused on save (`NOT_ON_LAST_STEP` on `steps[i].on_timeout`), and on every step of a path that carries money or that a person must approve (its type, or its form has an AMOUNT field) `NOT_ALLOWED_FOR_MONEY`; a path stored before the rule escalates (T-0160, T-0236). A skip passes the owning module's rules like a person's approval; refused → HR admin (`auto_held`). REASSIGN = the step's `reassign_to_membership_id` takes it, allowed on every step of every path; a party or someone who left → ESCALATE, and the history row names him in `on_behalf_of` with `reason` self_actor or chosen_person_left; the holder himself → ESCALATE.
          * @enum {string}
          */
         OnTimeout: "ESCALATE" | "AUTO_SKIP" | "DELEGATE" | "AUTO_APPROVE" | "REASSIGN";
@@ -31047,10 +31062,10 @@ export interface components {
             text: string;
         };
         /**
-         * @description Who decides a step. DEPARTMENT_HEAD = the head of the employee's org unit, else of the nearest unit above with one (T-0171). MAIN_DEPARTMENT_HEAD = only the head of the top unit of the employee's tree; BRANCH_MANAGER = only the manager of his work location (T-0236; history reason `no_actor` when nobody). A head kind never answers with the requester or the person the request is about: then nobody, and the step's `if_no_actor` applies. AUTO_APPROVE / AUTO_REJECT (T-0236): the system decides the moment the step becomes active (approve = the path goes on, after the last step the request is approved; reject = the request ends rejected). They name nobody, have `sla_days` 0 and no `if_no_actor`. A money type (payroll, loans, end of service) refuses AUTO_APPROVE (`NOT_ALLOWED_FOR_MONEY`); a rule of the owning module that refuses the approval now hands the step to HR admin (history reason `auto_held`).
+         * @description Who decides a step. DEPARTMENT_HEAD = the head of the employee's org unit, else of the nearest unit above with one (T-0171). MAIN_DEPARTMENT_HEAD = only the head of the top unit of the employee's tree; BRANCH_MANAGER = only the manager of his work location; AREA_MANAGER = only the manager of the area of his work location; BUSINESS_UNIT_MANAGER = only the manager of his business unit; GROUP_MANAGER = the main manager of an employee group he is a member of today, of several groups the oldest one whose manager can approve (T-0236; history reason `no_actor` when nobody). A head kind never answers with the requester or the person the request is about: then nobody, and the step's `if_no_actor` applies. AUTO_APPROVE / AUTO_REJECT (T-0236): the system decides the moment the step becomes active (approve = the path goes on, after the last step the request is approved; reject = the request ends rejected). They name nobody, have `sla_days` 0 and no `if_no_actor`. A money type (payroll, loans, end of service) refuses AUTO_APPROVE (`NOT_ALLOWED_FOR_MONEY`); a rule of the owning module that refuses the approval now hands the step to HR admin (history reason `auto_held`).
          * @enum {string}
          */
-        StepActor: "PERSON" | "ROLE" | "DIRECT_MANAGER" | "DEPARTMENT_HEAD" | "MAIN_DEPARTMENT_HEAD" | "BRANCH_MANAGER" | "AUTO_APPROVE" | "AUTO_REJECT";
+        StepActor: "PERSON" | "ROLE" | "DIRECT_MANAGER" | "DEPARTMENT_HEAD" | "MAIN_DEPARTMENT_HEAD" | "BRANCH_MANAGER" | "AREA_MANAGER" | "BUSINESS_UNIT_MANAGER" | "GROUP_MANAGER" | "AUTO_APPROVE" | "AUTO_REJECT";
         /** @description One step of a chain (stored as JSON in the chain and copied into each request at submit). */
         StepSpec: {
             actor: components["schemas"]["StepActor"];
