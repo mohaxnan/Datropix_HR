@@ -16,7 +16,7 @@ use eos::last_salary::{
     CHANGED, IN_SENT_RUN, NOT_CALCULATED, PAID_TOO_LONG, RUN_CLOSED, SENT_RUN_TOO_LONG, decide,
 };
 use eos::open_attendance::{TICKETS_UNPAID, TRIP_BY_HAND, TRIPS_UNPAID};
-use eos::open_leaves::{LEAVE_WAITING, SettlementSubmitInput};
+use eos::open_leaves::{BALANCE_CHANGED, LEAVE_WAITING, SettlementSubmitInput};
 use eos::rules::TerminationType;
 use eos::settlement_amounts::{self, SettlementEntryUpdate};
 use eos::settlement_requests::{
@@ -1349,6 +1349,59 @@ async fn an_approved_leave_is_applied_before_the_settlement_is_sent() {
     write(&w, applied, leave).await;
     let sent = submit(&w, s.id).await.unwrap();
     assert!(sent.open_leaves.is_empty());
+    w.db.drop_database().await;
+}
+
+const REFUSED_IN_CHAIN: &str = "UPDATE approval_requests SET status = 'REJECTED', current_step = NULL, \
+     assignee_role_code = NULL, decided_at = now() WHERE tenant_id = $1 AND id = $2";
+const REFUSED: &str = "UPDATE leave_requests SET status = 'REJECTED', decided_at = now() WHERE tenant_id = $1 AND id = $2";
+
+/// HR went on with a waiting leave. Refused before the settlement is approved, its days are owed again and the settlement comes
+/// back, whether or not the refusal was applied yet; still waiting, nothing moved and it is confirmed (q1190-7).
+#[tokio::test]
+async fn a_refused_leave_brings_the_settlement_back() {
+    let w = world().await;
+    let hr = caller(&w.hr);
+    for (one, refused_in_chain, applied) in [
+        (w.people[0], true, true),
+        (w.people[1], true, false),
+        (w.people[2], false, false),
+    ] {
+        let (leave, request) = waiting_leave(&w, one, day(3, 1), day(3, 2)).await;
+        let s = draft(&w, one, day(2, 20)).await;
+        let seen = SettlementSubmitInput {
+            seen_open_leaves: vec![leave],
+        };
+        let sent = settlements::submit_with(&w.eos, &hr, &meta(), s.id, &seen)
+            .await
+            .unwrap();
+        assert!(!says(&sent, BALANCE_CHANGED));
+        if refused_in_chain {
+            write(&w, REFUSED_IN_CHAIN, request).await;
+        }
+        if applied {
+            write(&w, REFUSED, leave).await;
+            assert!(says(&read(&w, s.id).await, BALANCE_CHANGED));
+        }
+        answer(&w, sent.approval_request_id.unwrap(), Decision::Approve).await;
+        let after = read(&w, s.id).await;
+        if !refused_in_chain {
+            assert_eq!(after.status, SettlementStatus::Confirmed);
+            assert!(!says(&after, BALANCE_CHANGED));
+            continue;
+        }
+        assert_eq!(after.status, SettlementStatus::Draft);
+        assert!(says(&after, BALANCE_CHANGED), "{:?}", after.warnings);
+        if !applied {
+            write(&w, REFUSED, leave).await;
+        }
+        let fresh = again(&w, s.id).await;
+        assert!(!says(&fresh, BALANCE_CHANGED));
+        assert_eq!(fresh.leave_days_x100 - s.leave_days_x100, 200);
+        let sent = submit(&w, s.id).await.unwrap();
+        answer(&w, sent.approval_request_id.unwrap(), Decision::Approve).await;
+        assert_eq!(read(&w, s.id).await.status, SettlementStatus::Confirmed);
+    }
     w.db.drop_database().await;
 }
 

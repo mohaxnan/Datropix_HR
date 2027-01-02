@@ -6,6 +6,9 @@
 //! - one that still waits for an answer is named ([`Settlement::open_leaves`]). HR decides it first, or goes on and says so by
 //!   naming it ([`SettlementSubmitInput::seen_open_leaves`], else 409 [`UNSEEN`]). The audit keeps who went on and with which.
 //!
+//! At the approval the leave balance is read again: refused since, such a leave gives its days back, and the settlement goes back to
+//! DRAFT with [`BALANCE_CHANGED`] instead of leaving them unpaid (q1190-7).
+//!
 //! Locks: the sending has the settlement's row and then tries [`crate::leavers`]' lock of the person alone. Leave tries the same lock shared, after
 //! its own row, and then the settlement's row. Nobody waits for it, so it is in no deadlock.
 
@@ -20,6 +23,9 @@ use crate::settlements::{Settlement, SettlementStatus};
 
 /// Warning: [`Settlement::open_leaves`] is not empty.
 pub const LEAVE_WAITING: &str = "LEAVE_WAITING";
+/// Warning: the annual leave balance of the last working day is not the one the settlement pays. Recalculate; its approval sends it back to
+/// DRAFT with this.
+pub const BALANCE_CHANGED: &str = "LEAVE_BALANCE_CHANGED";
 /// 409 `open_leaves` at the sending: one is decided and not applied yet.
 pub const NOT_APPLIED: &str = "LEAVE_NOT_APPLIED";
 /// 409 `open_leaves` at the sending: one waits for an answer that the sender did not name.
@@ -85,8 +91,34 @@ async fn of(tx: &mut TenantTx, s: &Settlement) -> Result<Vec<SettlementOpenLeave
         .collect())
 }
 
-/// Fills `open_leaves` of a settlement that is read on its own and says [`LEAVE_WAITING`].
+/// Is the balance another one than `s` pays?
+async fn balance_differs(tx: &mut TenantTx, s: &Settlement) -> Result<bool, AppError> {
+    let last_day = s.last_working_day.as_naive();
+    let now = leave::payroll::annual_days(tx, s.employee_id, last_day).await?;
+    Ok(match s.leave_days_exact {
+        Some(paid) => now.map_or(0, |days| days.exact).max(0) != paid,
+        // From before the exact days were kept, or without annual leave.
+        None => now.map_or(0, |days| days.x100).max(0) != s.leave_days_x100,
+    })
+}
+
+/// At the approval of `s`: the balance moved since the sending, or is about to. A leave that holds days and was refused gives them
+/// back as soon as its job has run.
+pub(crate) async fn balance_moved(tx: &mut TenantTx, s: &Settlement) -> Result<bool, AppError> {
+    let open = of(tx, s).await?;
+    Ok(open.iter().any(|one| one.decided && one.held_x100 > 0) || balance_differs(tx, s).await?)
+}
+
+/// Fills `open_leaves` of a settlement that is read on its own and says [`LEAVE_WAITING`], and [`BALANCE_CHANGED`] until it is
+/// confirmed.
 pub(crate) async fn say(tx: &mut TenantTx, s: &mut Settlement) -> Result<(), AppError> {
+    let open = matches!(
+        s.status,
+        SettlementStatus::Draft | SettlementStatus::PendingApproval
+    );
+    if open && !s.warnings.iter().any(|w| w == BALANCE_CHANGED) && balance_differs(tx, s).await? {
+        s.warnings.push(BALANCE_CHANGED.to_owned());
+    }
     s.open_leaves = of(tx, s).await?;
     if !s.open_leaves.is_empty() {
         s.warnings.push(LEAVE_WAITING.to_owned());
