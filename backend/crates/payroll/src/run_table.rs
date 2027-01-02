@@ -773,9 +773,6 @@ fn change_note(shown: &[&Payslip], columns: &[RunTableColumn], ar: bool) -> Opti
     part_is_missing(shown, columns, is_salary_change).then(|| text.to_owned())
 }
 
-/// Somebody has a line `is_part` of a component that has a column here, and that line has none.
-||||||| a321a4feb
-/// Somebody has a line `is_part` of a component that has a column here, and that line has none.
 /// Somebody has a line `is_part` of a component whose ITEM is a column here, and that line has none.
 fn part_is_missing(
     shown: &[&Payslip],
