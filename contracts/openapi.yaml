@@ -52324,7 +52324,7 @@ components:
           type:
             - string
             - "null"
-          description: "`YYYY-MM` of the first installment in the schedule as it is now (`first_month` is the one requested). An early payment is no month. Null without a schedule. Always sent."
+          description: "`YYYY-MM` of the first installment in the schedule as it is now (`first_month` is the one requested). An early payment is no month. Of a loan forgiven before a month took anything: the first month of the schedule that held last. Null without a schedule. Always sent."
         last_deduction_month:
           type:
             - string

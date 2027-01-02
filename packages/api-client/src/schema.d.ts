@@ -18231,7 +18231,7 @@ export interface components {
              * @description Signed papers that can be opened or are still being checked (`/v1/files`, owner type `loan_paper`). Opened by the employee and by whoever may request, pay out or change loans for him; 403 for others who see the loan. Added while the loan is PENDING or ACTIVE (409 `loan_id` LOAN_CLOSED afterwards); removed with `loans.loan.manage` only, never on one's own loan.
              */
             file_count?: number;
-            /** @description `YYYY-MM` of the first installment in the schedule as it is now (`first_month` is the one requested). An early payment is no month. Null without a schedule. Always sent. */
+            /** @description `YYYY-MM` of the first installment in the schedule as it is now (`first_month` is the one requested). An early payment is no month. Of a loan forgiven before a month took anything: the first month of the schedule that held last. Null without a schedule. Always sent. */
             first_deduction_month?: string | null;
             /** @description `YYYY-MM` of the first installment. */
             first_month: string;

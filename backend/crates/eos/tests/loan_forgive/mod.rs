@@ -603,3 +603,41 @@ async fn the_right_for_another_entity_forgives_nothing_here() {
     assert_eq!(done.forgiven_amount.halalas(), 300_000);
     w.db.drop_database().await;
 }
+
+/// No month took anything: the page still says when the deduction was to begin.
+#[tokio::test]
+async fn a_forgiven_loan_says_when_its_last_schedule_began() {
+    let w = world().await;
+    // One whole installment is paid early: April or May is settled, all the rest is forgiven.
+    for amount in [100_000, 130_000] {
+        let loan = march_loan(&w).await;
+        let pays = payment(&loan, amount, None);
+        loans::lifecycle::settle(&w.loans, &caller(&w.hr), &meta(), loan.id, Some(&pays))
+            .await
+            .unwrap();
+        let paid = loan_of(&w, loan.id).await;
+        forgive(&w, &w.owner, loan.id, &rest_of(&paid))
+            .await
+            .unwrap();
+        let after = loan_of(&w, loan.id).await;
+        assert_eq!(after.stage, LoanStage::Forgiven);
+        assert_eq!(after.first_deduction_month.as_deref(), Some("2027-03"));
+    }
+    // March was skipped first: the schedule that was forgiven began in April.
+    let loan = march_loan(&w).await;
+    let skip = loans::month_changes::SkipLoanMonthInput {
+        installment_seq: loan.installments.iter().map(|i| i.seq).min().unwrap(),
+        reason: None,
+        schedule_version: loan.schedule_version,
+    };
+    let skipped =
+        loans::month_changes::skip_month(&w.loans, &caller(&w.hr), &meta(), loan.id, &skip)
+            .await
+            .unwrap();
+    forgive(&w, &w.owner, loan.id, &rest_of(&skipped))
+        .await
+        .unwrap();
+    let after = loan_of(&w, loan.id).await;
+    assert_eq!(after.first_deduction_month.as_deref(), Some("2027-04"));
+    w.db.drop_database().await;
+}
