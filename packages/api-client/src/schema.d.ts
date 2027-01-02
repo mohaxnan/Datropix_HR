@@ -24661,7 +24661,7 @@ export interface components {
             agreed_amount: components["schemas"]["Money"] | null;
             /** @description `YYYY-MM`. */
             month: string;
-            /** @description The same amounts as he is paid them in that month, a whole month; the lowest when they moved inside it. As `agreed_amount`. */
+            /** @description The same amounts as he is paid them in that month, a whole month; the lowest when they moved inside it. As `agreed_amount`. Read from salary changes only: a correction of that month by hand is not in it, and an allowance the later change does not name counts as it was just before this raise. */
             paid_amount: components["schemas"]["Money"] | null;
             state: components["schemas"]["RaiseMonthState"];
         };

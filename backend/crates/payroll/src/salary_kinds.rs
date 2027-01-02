@@ -181,6 +181,8 @@ pub struct RaiseWithoutPastMonth {
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub agreed_amount: Option<Money>,
     /// The same amounts as he is paid them in that month, a whole month; the lowest when they moved inside it. As `agreed_amount`.
+    /// Read from salary changes only: a correction of that month by hand is not in it (q1119-2), and an allowance the later change does
+    /// not name counts as it was just before this raise (q1119-3).
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub paid_amount: Option<Money>,
 }
