@@ -2978,22 +2978,16 @@ async fn review_once(
     }
     // Additions to pay by hand outside the run are in none of the totals above (T-0280, q1017-5): the approver is told, also of
     // those of people the run leaves out. What was recorded too much is taken off nothing, so it is told apart (s3m4-1).
-    let outside: Vec<OutsideSum> = payslips
+    let (due, excess): (Vec<i64>, Vec<i64>) = payslips
         .iter()
         .map(|slip| OutsideSum::of(&slip.facts.outside_run))
-        .collect();
-    let told: [(&str, &str, fn(&OutsideSum) -> i64); 2] = [
-        ("outside_run_people", "outside_run_total", |sum| sum.due),
-        ("outside_run_excess_people", "outside_run_excess", |sum| {
-            sum.excess
-        }),
-    ];
-    for (people, total, of) in told {
-        let amounts: Vec<i64> = outside
-            .iter()
-            .map(of)
-            .filter(|amount| *amount > 0)
-            .collect();
+        .map(|sum| (sum.due, sum.excess))
+        .unzip();
+    for (people, total, mut amounts) in [
+        ("outside_run_people", "outside_run_total", due),
+        ("outside_run_excess_people", "outside_run_excess", excess),
+    ] {
+        amounts.retain(|amount| *amount > 0);
         if !amounts.is_empty() {
             facts[people] = json!(amounts.len());
             facts[total] = json!(amounts.iter().sum::<i64>());
