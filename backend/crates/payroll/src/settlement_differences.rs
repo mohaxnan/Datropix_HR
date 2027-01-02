@@ -4,7 +4,8 @@
 //! - **Which**: his open differences that no payslip holds, once no later run covers him ([`corrections::waits_for`]). Before that the
 //!   next run takes them.
 //! - **How much**: the arithmetic of a run ([`attendance_difference::priced`]). The days of one month are priced one after another, so they
-//!   add up to the one line of a run. What its month paid as overtime by hand is said beside it and is in no sum.
+//!   add up to the one line of a run: first those HR had added to a salary, then those nobody decided, for these are measured against all that
+//!   was settled (a run never has both). What its month paid as overtime by hand is said beside it and is in no sum.
 //! - **Both directions.** Against him without a consent and without the limit of half a wage, as the loans and the custody of the same
 //!   settlement. Not when the company does not take back differences: HR cannot override that.
 //! - **Once**: `payroll_settlement_differences` keeps what HR chose, and from the sending on the claim. Claimed means: no run takes it, nobody
@@ -386,8 +387,7 @@ impl Day {
 
     /// With its price alone (amount, by hand), or None: it cannot be priced.
     fn state(&self, worth: Option<(i64, i64)>, take_back: bool) -> SettlementDifferenceState {
-        let against = worth.is_some_and(|(amount, by_hand)| amount < 0 || by_hand < 0);
-        if against && !take_back {
+        if !take_back && worth.is_some_and(against) {
             SettlementDifferenceState::NotTakenBack
         } else if self.outdated() {
             SettlementDifferenceState::Changed
@@ -399,6 +399,11 @@ impl Day {
             SettlementDifferenceState::Taken
         }
     }
+}
+
+/// Is (amount, by hand) against him? With something in `amount` for him it is paid, and the part by hand is a warning.
+fn against((amount, by_hand): (i64, i64)) -> bool {
+    amount < 0 || (amount == 0 && by_hand < 0)
 }
 
 /// sha256 of each of `texts`, as the table keeps it.
@@ -520,19 +525,21 @@ async fn price(
         line.set(worth);
         lines.push(line);
     }
-    // Those that are taken, by month and in the order a run reads them: what each adds to the ones before it.
-    let mut months: BTreeMap<(NaiveDate, Uuid), Vec<usize>> = BTreeMap::new();
+    // Those that are taken, by month and in the order a run reads them: what each adds to the ones before it. Never an added one together with
+    // one nobody decided: what was settled between the two would be in neither price (q1142-1).
+    let mut months: BTreeMap<(NaiveDate, Uuid, bool), Vec<usize>> = BTreeMap::new();
     for (place, day) in days.iter().enumerate() {
         if lines[place].state == SettlementDifferenceState::Taken {
-            let month = (day.open.month, day.open.version);
+            let undecided = day.open.added_at.is_none();
+            let month = (day.open.month, day.open.version, undecided);
             months.entry(month).or_default().push(place);
         }
     }
-    for (month, mut places) in months {
+    for ((month, version, _), mut places) in months {
+        let month = (month, version);
         places.sort_by_key(|place| {
             let open = &days[*place].open;
-            let undecided = open.added_at.is_none();
-            (undecided, open.added_at, open.created_at, open.id)
+            (open.added_at, open.created_at, open.id)
         });
         let mut ids = Vec::with_capacity(places.len());
         let mut before = (0, 0);
@@ -545,7 +552,14 @@ async fn price(
                 lines[place].set(None);
                 continue;
             };
-            lines[place].set(Some((now.0 - before.0, now.1 - before.1)));
+            let adds = (now.0 - before.0, now.1 - before.1);
+            lines[place].set(Some(adds));
+            if !take_back && against(adds) {
+                // Beside the others it goes over what the month allows; alone it does not (q1142-3).
+                ids.pop();
+                lines[place].state = SettlementDifferenceState::NotTakenBack;
+                continue;
+            }
             before = now;
         }
     }
@@ -622,9 +636,8 @@ pub async fn choose(
     difference: Uuid,
     input: &SettlementDifferenceInput,
 ) -> Result<bool, AppError> {
-    let mut days = days_of(tx, employee, Some(settlement)).await?;
-    days.retain(|day| day.open.id == difference);
-    let Some(day) = days.first() else {
+    let days = days_of(tx, employee, Some(settlement)).await?;
+    let Some(day) = days.iter().find(|day| day.open.id == difference) else {
         if !attendance::sheet::is_difference_of(tx, difference, employee).await? {
             return Err(AppError::not_found());
         }
@@ -650,8 +663,9 @@ pub async fn choose(
     }
     // With overtime to answer, the answer decides the direction.
     if day.waiting() == 0 {
-        let line = price(tx, employee, &days).await?.pop();
-        if line.is_some_and(|line| line.state == SettlementDifferenceState::NotTakenBack) {
+        let lines = price(tx, employee, &days).await?;
+        let mut of_it = lines.iter().filter(|line| line.difference_id == difference);
+        if of_it.any(|line| line.state == SettlementDifferenceState::NotTakenBack) {
             return Err(conflict(
                 "Your company does not take back attendance differences, so the settlement never has this one.",
                 "difference_id",
@@ -853,6 +867,20 @@ mod tests {
         ];
         assert_eq!(sums(&lines), (20_000, 5_001));
         assert_eq!(sums(&[]), (0, 0));
+    }
+
+    #[test]
+    fn what_is_due_to_him_is_paid_beside_a_part_by_hand_against_him() {
+        for (worth, expected) in [
+            ((-1, 0), true),
+            ((-1, 500), true),
+            ((0, -1), true),
+            ((700, -500), false),
+            ((0, 0), false),
+            ((0, 500), false),
+        ] {
+            assert_eq!(against(worth), expected, "{worth:?}");
+        }
     }
 
     #[test]
