@@ -1,4 +1,5 @@
 import { readUnits } from '@/lib/numbers';
+import { formatSettingValue } from '@/modules/settings/SettingControl';
 import { type SettingChange, type SettingView, sameValue } from '@/modules/settings/settingsModel';
 import { sarInputValue } from '../../payrollModel';
 
@@ -19,6 +20,9 @@ export type LoanField = (typeof LOAN_FIELDS)[number];
 export type LoanKey = LoanField['key'];
 /** Read by the server for loans that exist already too (`loans::lifecycle`, `loans::consent`): the texts say when. */
 export const REACHES_RUNNING: readonly LoanKey[] = ['loans.max_installments', 'loans.max_installment_pct', 'loans.max_postpones_per_year'];
+
+/** A choice of a list. The label of the first one says that it counts monthly wages, so a number alone is enough. */
+export const wageOption = (t: Parameters<typeof formatSettingValue>[0], key: string, value: string | number) => (typeof value === 'number' && value > 0 ? String(value) : formatSettingValue(t, key, value));
 
 /** While it is off, no type that follows the rule of an advance is offered; the table of the types turns it on again. */
 export const ADVANCE_KEY = 'loans.advance_enabled';

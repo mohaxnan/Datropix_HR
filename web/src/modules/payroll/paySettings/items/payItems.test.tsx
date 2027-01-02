@@ -170,8 +170,8 @@ describe('the loan policy', () => {
     expect(save(0)).toBeDisabled();
     await user.click(save());
     expect(await screen.findByText(/حُفظت سياسة السلف/)).toBeInTheDocument();
-    await user.selectOptions(screen.getByRole('combobox', { name: 'أقصى عدد رواتب شهرية للسلفة' }), 'راتب شهرين');
-    const several = screen.getByRole('checkbox', { name: 'السماح بأكثر من سلفة مفتوحة للموظف في الوقت نفسه (لا يؤثر على حد السلفة)' });
+    await user.selectOptions(screen.getByRole('combobox', { name: 'أقصى عدد رواتب شهرية للسلفة' }), '2');
+    const several = screen.getByRole('checkbox', { name: 'إتاحة أكثر من سلفة نشطة للموظف في الوقت نفسه (لا يؤثر على حد السلفة)' });
     expect(several).toBeChecked();
     await user.click(several);
     await user.click(save(0));
@@ -340,14 +340,14 @@ describe('what attendance takes', () => {
     // Only where it can be changed (q1011-2).
     expect(row('MISSING_PUNCH').getAllByText('معادلة مخصصة').length).toBeGreaterThan(0);
     expect(row('DISCIPLINARY_DEDUCTION').queryByText('معادلة مخصصة')).toBeNull();
-    expect(screen.getByText('خصومات تلقائية وفقًا للحضور.')).toBeInTheDocument();
-    expect(screen.getByText('خصومات فردية أو مخصصة تُدخل يدويًا.')).toBeInTheDocument();
+    expect(screen.getByText('خصومات تلقائية وفقًا للحضور')).toBeInTheDocument();
+    expect(screen.getByText('خصومات فردية أو مخصصة مدخلة يدويًا')).toBeInTheDocument();
   });
 
   it('turns the missing punch on with the wage of the day, for the days settled as not worked', async () => {
     const { api, user } = open(`${PAGE}?tab=deductions`, ADMIN);
     await table();
-    expect(row('MISSING_PUNCH').getAllByText(/ثم قُرر في كشف الحضور أن الموظف لم يعمل فيه/).length).toBeGreaterThan(0);
+    expect(row('MISSING_PUNCH').getAllByText(/وقُرر في كشف الحضور أن الموظف لم يعمل فيه/).length).toBeGreaterThan(0);
     await user.click(row('MISSING_PUNCH').getByRole('switch'));
     const dialog = within(await screen.findByRole('dialog'));
     expect(dialog.getByText(/قُرر في كشف الحضور المؤكد أن الموظف لم يعمل يومها/)).toBeInTheDocument();
@@ -447,10 +447,10 @@ describe('the variable additions', () => {
     await screen.findByText('اسم C1');
     expect(row('OVERTIME').getByRole('link', { name: 'سياسة العمل الإضافي' })).toHaveAttribute('href', '/admin/time/policies');
     expect(row('OVERTIME').getByRole('switch')).toBeDisabled();
-    expect(screen.getByText('مرتبطة بحضور الموظف أو عدد ساعات العمل.')).toBeInTheDocument();
-    expect(screen.getByText('بناءً على الأداء أو المبيعات أو المناسبات الخاصة.')).toBeInTheDocument();
+    expect(screen.getByText('مرتبطة بحضور الموظف أو عدد ساعات العمل')).toBeInTheDocument();
+    expect(screen.getByText('بناءً على الأداء أو المبيعات أو المناسبات الخاصة')).toBeInTheDocument();
     expect(row('OVERTIME').getAllByText(/من سياسة العمل الإضافي للموظف، و50٪ على الأقل/).length).toBeGreaterThan(0);
-    expect(row('OVERTIME').getAllByText(/إن كان المسير يأخذ الحضور من الكشف المؤكد فالساعات المعتمدة تدخل من نفسها\. وفي غير ذلك تُكتب الساعات في المسير يدويًا/).length).toBeGreaterThan(0);
+    expect(row('OVERTIME').getAllByText(/تعويض عن العمل بعد ساعات الدوام/).length).toBeGreaterThan(0);
   });
 
   it('are in English too', async () => {
