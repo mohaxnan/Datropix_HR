@@ -110,7 +110,8 @@ export function AmountDrawer({
   /** Nothing of this item in this month. */
   const none = sourceless && !withheld && carried.length === 0 && outside.length === 0;
   const mayTrail = usePermissions().can(PERMISSION.payrollRunRead);
-  const outdated = byHand && (entries.some(isNew) || outside.some(isNew) || gone || (entries.length === 0 && !unread && !sourceless && run.needs_recalculation));
+  // An amount newly entered outside changes nothing here, unless the line is what was moved out of the run.
+  const outdated = byHand && (entries.some(isNew) || (lines.length > 0 && outside.some(isNew)) || gone || (entries.length === 0 && !unread && !sourceless && run.needs_recalculation));
   const quantity = lines.length === 1 ? lines[0]! : null;
   // The column stands for every type of loan; his own has its name.
   const title = quantity?.code === 'LOAN_PAYOUT' ? lineLabel(quantity) : label;

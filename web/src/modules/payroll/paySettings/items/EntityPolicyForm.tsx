@@ -1,6 +1,6 @@
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from 'react';
 import { useLocationSearch } from '@/app/router';
-import { ApiFailureState, LoadingState, SaveFailureMessage } from '@/components/states';
+import { ApiFailureState, LoadingSpinner, SaveFailureMessage } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { Field, InlineMessage, Select } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
@@ -36,7 +36,7 @@ interface Props {
 export function EntityPolicyForm(props: Props) {
   const client = useApiClient();
   const { state, reload, setData } = useApiLoad(() => loansApi.policyOfEntity(client, props.entity.id), [client, props.entity.id]);
-  if (state.status === 'loading') return <LoadingState lines={3} />;
+  if (state.status === 'loading') return <LoadingSpinner />;
   if (state.status === 'failed') return <ApiFailureState failure={state.failure} onRetry={reload} headingLevel={3} />;
   return <Form {...props} policy={state.data} onPolicy={setData} />;
 }
@@ -191,7 +191,7 @@ function Form({ entity, policy, onPolicy, onTyped, onBusy, onSaved }: Props & { 
   return (
     <form ref={form} noValidate onSubmit={(event) => void save(event)} className="flex flex-col gap-4">
       <InlineMessage>{origin}</InlineMessage>
-      <div className="grid gap-x-6 gap-y-4 md:grid-cols-2">
+      <div className="grid gap-x-6 gap-y-4 md:grid-cols-2 xl:grid-cols-3">
         {select(
           'max_wage_multiple',
           wages,
@@ -207,7 +207,7 @@ function Form({ entity, policy, onPolicy, onTyped, onBusy, onSaved }: Props & { 
           (value) => choose({ wage_basis: value as LoanScopePolicy['wage_basis'] }),
           <span className="block">{t(`paySettings.loans.wageAbout.${basis}`)}</span>,
         )}
-        <div data-setting={keyOf('one_active')} className="flex flex-col gap-1 md:col-span-2">
+        <div data-setting={keyOf('one_active')} className="flex flex-col gap-1 max-xl:md:col-span-2 xl:pt-8">
           <CheckboxField
             name={keyOf('one_active')}
             label={label('one_active')}

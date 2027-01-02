@@ -850,6 +850,38 @@ Read for the answers: the build sheet, the notes, the captured answers and scrip
 | q1028-3 | done | A server that does not send `has_effect` is not read as "no effect" |
 | q1028-4 | done | The names are shared by every pay group, and the state shown is that of the company |
 
+## S3m web (claude-web, 2027-01-02): what nobody had decided on the pay items page
+
+Branch `task/T-0280-s3m-pay-items-words-web` on #1031. Decided by claude-orch 2027-01-02.
+
+| Row | What | State |
+|---|---|---|
+| 1 | An own deduction may be called absence or social insurance; the form and the entry in the run warn that the system may take this already | built; needs the server of S3l (#1035) |
+| 2 | The insurance rates have a page and a menu entry of their own (`/admin/settings/social-insurance`); `?tab=insurance` leads there, and so does the setup step that asks for the rates | built |
+| 3 | The overtime table has no state column | built |
+| 4 | One Arabic name for the full wage, «كامل الراتب»; titles of the loan type form and of the trip form | built; the full wage of the server comes with S3l, the two allowance names with its next migration (s3l-1) |
+| 5 | "-" only for an allowance without a description; order of the rows by English name from Z to A, ready and own together; the three values of the loan policy in one line on a wide screen | built |
+| 6 | The browser tab is named "tab - page" (`usePageTitle`), on every page with the head of the payroll settings | built |
+| q1031-7 | "If one of these changes in his attendance of this month" in both texts | built |
+| q1036-1 | «تحويل الرواتب» stays as it is | decided, nothing to do |
+| q1036-2 | The preview of the entries file warns at a row the system may take by itself as well (`also_taken_by_system`); not at a refused row | built |
+| q1036-3 | "Recently opened" has the insurance page under its own name | built |
+| q1036-4 | The setup step is called "GOSI rates" / «نسب التأمينات» | built |
+| q1036-5 | A late answer about one pay group stood under another one. `useApiLoad` now drops what is given to a `setData` of earlier inputs, so every screen that uses it is covered (loan types of a legal entity, group settings and team too); the question about a switch closes when its group is no longer shown. Tested with a late save and a late second reading; both tests fail without the guard | built |
+| q1036-7 | The ready penalty warns in the entry dialog also when the names cannot be read | built |
+| q1036-8 | The warning stands in the list of deductions too, beside every description | built |
+| q1036-9 | Pictures 18 (company, off) and 19 (group, on) of "Phone bill" | done |
+| loading | A turning sign with «جار التحميل» while a tab or a form of the page loads (`LoadingSpinner`). "The company" stays in the group picker and the subtitle of the loans card stays ours until a loan can be forgiven by hand | built; both others decided |
+| s3m-1 | On the contract of S3l (#1035): the company's own description of an attendance item (read only for a pay group) and of OTHER; the state per pay group comes with the list, in one request, and the whole setting is read again only when a switch is changed; the switch of the company names the pay group of each run; the two ready deductions, and the warning of the penalty one in its form, the entry and the file | built |
+| s3m-2 | Forgiving a loan by hand | server and web, own slice |
+| s3m-3 | Paying tickets and trips in the run | server and web, own slices |
+
+Approved at f6e203676; after it: the merges of 65dc5f9dc and of main (5846ffe29, then 6f15e3810), the contract and the generated client of #1035 (706708754, its server code is not in this branch), and rows q1036-2 to -4, loading and s3m-1.
+
+Checks (2027-01-02, on 849df5a0e): whole web suite 4977 passed, i18n 32 passed, tsc, lint, build with budget and private-paths clean. Mock only, no real server.
+
+Merge order: together with #1035. `payrollModel.test.ts` compares the ready types of the page with those of `entry_names.rs`. Its version on main expects 8 of them, so #1035 alone fails it; the version here passes before and after #1035. This branch first and #1035 directly after it keeps both green; until #1035 is there the server refuses the new names and descriptions.
+
 ### S3k web: the switch of entered additions and deductions per pay group, and the check of the whole page (claude-web, 2027-01-02)
 
 | # | What | State |
@@ -924,3 +956,11 @@ Merge order: after #1028 and #1023.
 - 2027-01-02 claude-web: S5 web part 3, review of #1037 answered: B1 and q1037-1 to -6, each with a test (q1037-6 also with pictures of the move and of a lost answer, not in the repo). Run after it: `payroll/run` and `payroll/payGroups` (28 files, 624 passed), tsc, lint, build. Not run after it: the full web suite, CI, a real server. Waits for the re-check.
 - 2027-01-02 claude-web: S5 web part 3 (#1037), main 5846ffe29 merged in. Full web suite 275 files, 4961 passed; tsc, lint, build. Not run: CI, a real server.
 - 2027-01-02 claude-backend: S6b, the settings of a pay group compared option by option; filters by business unit and registered wage, and the reason why somebody cannot be moved. No change of pay. Draft PR on top of #1035; q1035-8 is in it.
+- 2027-01-02 claude-web: S5 web part 4 built, branch `task/T-0280-s5-run-table-web-4`, on main (after #1037). Draft PR, waits for one reviewer.
+  - Notes on a person of the run (W12): column with the number or a plus, drawer with add, change, delete and previous / next, a button in his own drawer (a phone has no column). Read only in a closed run; those on the reader himself are never shown to him.
+  - Files: the table as PDF with the same people and columns as the Excel file, all notes as Excel and PDF; too large, too many and busy are said in words.
+  - Filter of the table by bank, asked for with `with_bank` only for who may read the people; no number is asked for. "No known bank" is a choice.
+  - The figures' own filter, apart from the one of the table and not remembered: whom the figures are of always stands beside it, the sums are the server's, a failed answer never shows the whole run in its place. The server has no filter by bank for the figures, so none is offered there.
+  - From the review of #1037: q1037-7 (a new amount outside the run is not said to change this amount) and q1037-8 (what is paid outside stands in the payslip drawer), each with a test.
+  - Checks: full web suite 276 files, 4984 passed, on main 6f15e3810; tsc, lint, build, private paths. Not run: CI, a real server.
+  - The test of the move that failed once in CI waits for the last request of the form now; with each answer held back in turn the form still comes complete.

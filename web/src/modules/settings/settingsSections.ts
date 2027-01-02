@@ -173,7 +173,7 @@ export const SECTIONS: readonly SectionDef[] = [
     groups: [],
     changeCode: 'payroll.component.manage',
     readCodes: ['payroll.run.read', 'payroll.component.manage'],
-    links: [{ id: 'gosi_rates', href: `${S}/pay-components?tab=insurance` }],
+    links: [{ id: 'gosi_rates', href: `${S}/social-insurance` }],
   },
   {
     // The company's rules for loans (T-0154), in the loans tab of the pay components (T-0280 S2).
@@ -205,7 +205,7 @@ export const SECTIONS: readonly SectionDef[] = [
     changeCode: 'payroll.component.manage',
     readCodes: ['platform.settings.read', 'payroll.component.manage', 'payroll.run.read'],
     links: [
-      { id: 'gosi_rates', href: `${S}/pay-components?tab=insurance` },
+      { id: 'gosi_rates', href: `${S}/social-insurance` },
       { id: 'eos_rules', href: `${S}/eos` },
       { id: 'entry_names', href: '/payroll/names', needs: 'payroll.run.manage' },
       // How the wage of a day and a part month are calculated, per company and per pay group (T-0251 S1).
@@ -449,17 +449,22 @@ export const AFFECTS: Readonly<Record<string, string>> = {
 const RECENT_KEY = 'datropix.settings.recent';
 const RECENT_MAX = 5;
 
-export function readRecent(): HubCard[] {
+/** Pages without a card of their own that stand there too, for who may read `of`. */
+export const RECENT_PAGES = { SOCIAL_INSURANCE: { of: 'PAY_COMPONENTS', href: `${S}/social-insurance` } } as const satisfies Record<string, { of: HubCard; href: string }>;
+export type RecentPage = keyof typeof RECENT_PAGES;
+export const isRecentPage = (key: unknown): key is RecentPage => typeof key === 'string' && Object.hasOwn(RECENT_PAGES, key);
+
+export function readRecent(): Array<HubCard | RecentPage> {
   try {
     const raw = window.localStorage.getItem(RECENT_KEY);
     const parsed: unknown = raw ? JSON.parse(raw) : [];
-    return Array.isArray(parsed) ? parsed.filter((item): item is HubCard => BY_SECTION.has(item)) : [];
+    return Array.isArray(parsed) ? parsed.filter((item): item is HubCard | RecentPage => BY_SECTION.has(item) || isRecentPage(item)) : [];
   } catch {
     return [];
   }
 }
 
-export function rememberRecent(section: HubCard): void {
+export function rememberRecent(section: HubCard | RecentPage): void {
   try {
     const next = [section, ...readRecent().filter((item) => item !== section)].slice(0, RECENT_MAX);
     window.localStorage.setItem(RECENT_KEY, JSON.stringify(next));

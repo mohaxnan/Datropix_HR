@@ -282,7 +282,7 @@
       "nameLong": "The name is too long. Use at most 60 characters.",
       "nameSymbols": "Write a name with a letter or a digit, not only symbols.",
       "nameStopped": "Your company stopped this name. Write another name, or turn it on again in “Pay components” in the settings.",
-      "nameReserved": "This is the name of an item the system calculates itself, like absence, lateness, loan installments and insurance. Write another name.",
+      "nameReserved": "This is the name of an item the system calculates itself, like lateness and loan installments. Write another name.",
       "nameGone": "This name is no longer saved. Save again to store it as a new name.",
       "way": "This item can no longer be paid this way. Check the way shown here, then save."
     },
@@ -347,6 +347,8 @@
     "TRAFFIC_FINE": "Traffic fine",
     "PHONE_BILL": "Phone bill",
     "PRIOR_OVERPAYMENT": "Overpaid in an earlier month",
+    "DED_READY_PENALTY": "Penalty deduction",
+    "DED_READY_ADJUSTMENT": "Manual adjustment",
     "OTHER_DEDUCTION": "Other deduction",
     "ADD_READY_SPECIAL_ALLOWANCE": "Special allowance",
     "ADD_READY_SALES_INCENTIVE": "Sales incentive",
@@ -909,7 +911,12 @@
       "DEDUCTION": "Deductions"
     },
     "link": "Change or stop your company's names",
-    "linkNew": "(opens in a new window)"
+    "linkNew": "(opens in a new window)",
+    "twice": {
+      "ABSENCE": "The system may deduct absence by itself. If you enter it under this item too, the employee could be charged twice.",
+      "GOSI_EMPLOYEE": "The system may deduct social insurance by itself. If you enter it under this item too, the employee could be charged twice.",
+      "DISCIPLINARY_DEDUCTION": "The system may deduct the penalty of a recorded violation by itself. If you enter it under this item too, the employee could be charged twice."
+    }
   },
   "carried": {
     "title": "Amounts carried to next month",
@@ -1719,7 +1726,8 @@
       "deductions": "Items of deductions"
     },
     "missing_one": "1 column you chose isn't shown because this run doesn't have that item. It returns when a run has it.",
-    "missing_other": "{{count}} columns you chose aren't shown because this run doesn't have those items. They return when a run has them."
+    "missing_other": "{{count}} columns you chose aren't shown because this run doesn't have those items. They return when a run has them.",
+    "noBank": "No known bank"
   },
   "wide": {
     "layout": {
@@ -3240,7 +3248,14 @@
       "noBefore": "There is no earlier locked run to compare with.",
       "unknownBefore": "This amount is not known for the {{month}} run.",
       "showMore": "Show more ({{n}})",
-      "showLess": "Show less"
+      "showLess": "Show less",
+      "filter": "Filter summary",
+      "filterTitle": "Whose figures are these?",
+      "filterAbout": "Only the figures of the summary change, not the table under them.",
+      "filterClear": "Figures of the whole run",
+      "filterFailed": "The figures of these people could not be loaded.",
+      "filtered": "Figures of {{n}} of the {{all}} people in the run.",
+      "withLeftOutPart": "These figures include those of them who are left out and not paid: {{n}}."
     },
     "table": {
       "title": "Salary details of all employees",
@@ -3290,7 +3305,8 @@
       "cost": "Cost",
       "payslip": "Payslips",
       "phone": "Phone allowance",
-      "loan": "Loan"
+      "loan": "Loan",
+      "notes": "Notes"
     },
     "payslipOpen": "View",
     "foot": {
@@ -3816,6 +3832,40 @@
     "page": "Full payslip with the calculation",
     "withheld": "The server did not send the items of this payslip, so only the totals stand here."
   },
+  "notes": {
+    "title": "Notes",
+    "about": "For the payroll team only, about this run alone. The employee never sees them, and they change no amount.",
+    "add": "Add a note",
+    "none": "No notes in this run.",
+    "noneClosed": "No notes in this run. Notes can only be added while the run is open, by who may edit its amounts.",
+    "list": "Notes, newest first",
+    "someone": "A user without an employee record",
+    "edited": "Edited by {{name}}, {{at}}",
+    "edit": "Edit",
+    "delete": "Delete",
+    "own": "Notes about you are not shown to you.",
+    "added": "Note added.",
+    "changed": "Change saved.",
+    "deleted": "Note deleted.",
+    "addTitle": "Add a note",
+    "editTitle": "Edit the note",
+    "text": "Note",
+    "hint": "Do not write health details or other sensitive personal details.",
+    "save": "Save",
+    "deleteTitle": "Delete the note?",
+    "deleteText": "It is deleted for good and cannot be restored.",
+    "count_one": "1 note",
+    "count_other": "{{count}} notes",
+    "err": {
+      "required": "Write the note.",
+      "tooLong": "The note is longer than {{max}} characters: it has {{n}}.",
+      "invalid": "The text has characters that are not accepted. Remove them, then save.",
+      "closed": "Nothing was saved: the run is no longer open.",
+      "stale": "Nothing was saved: somebody else changed this note after you opened it. Close to see its text now.",
+      "tooMany": "Not added: there are 100 notes on this person in this run, which is the limit.",
+      "gone": "Nothing was saved: this note was deleted, or the employee is no longer in the run."
+    }
+  },
   "tools": {
     "cancel": "Cancel",
     "more": "More table options",
@@ -3871,7 +3921,17 @@
       "report": "Report for print or PDF",
       "doneWhole": "The file is of the whole run, not only of those shown.",
       "doneShown": "The file is of those shown only, not of the whole run.",
-      "ofWhole": "(whole run)"
+      "ofWhole": "(whole run)",
+      "pdfAll": "PDF file of the whole run ({{n}})",
+      "pdfShown": "PDF file of those shown only ({{n}})",
+      "notes": "Export the notes",
+      "notes_xlsx": "Excel file of the notes",
+      "notes_pdf": "PDF file of the notes",
+      "notesAbout": "All notes of this run, except those about you.",
+      "notesDone": "The notes file was downloaded.",
+      "tooManyToPrint": "No file was made: there are more people and columns than one PDF holds. Hide columns, show fewer people, or download the Excel file, which holds them.",
+      "busy": "Another file of the company is being prepared now, so yours was not made. Wait a moment, then ask for it again.",
+      "tooManyNotes": "No file was made: there are more notes than it holds. An Excel file holds more than a PDF."
     },
     "upload": {
       "title": "Upload additions and deductions: {{month}}",
@@ -4108,6 +4168,7 @@
       "groups": "Pay group settings",
       "components": "Pay components",
       "eos": "Leave settlement and end of service",
+      "insurance": "Social insurance",
       "attendancePolicies": "Attendance-linked pay policies",
       "words": {
         "quick": "all settings, hub",
@@ -4119,9 +4180,10 @@
         "leave": "balance, holidays, carry over, leaves, vacation, holiday, annual, sick",
         "payroll": "salary, wage, payroll, pay",
         "groups": "group members, day wage, 30 days, part month, calculation, rename, groups, salary",
-        "components": "additions, deductions, insurance, GOSI, variable pay, component, addition, deduction, allowance, bonus, pay components and GOSI, other expenses, ticket, tickets, flight, travel",
+        "components": "additions, deductions, variable pay, component, addition, deduction, allowance, bonus, pay components and GOSI, other expenses, ticket, tickets, flight, travel",
         "eos": "settlement, article 84, article 85, final pay, EOS, gratuity, leave pay, vacation",
-        "attendancePolicies": "overtime, day hours, hour rate, cash payment, receipt, over time, hour, policy"
+        "attendancePolicies": "overtime, day hours, hour rate, cash payment, receipt, over time, hour, policy",
+        "insurance": "insurance, GOSI, rates, contributions, employee share, employer share"
       },
       "more": "Other results"
     },
@@ -4563,7 +4625,8 @@
         "send": "Submit",
         "saveChanges": "Save changes",
         "differsForm": "“{{name}}” is in the list now, but not as you wrote it here: {{fields}}. Press “Save changes” to save what you wrote.",
-        "descriptionReady": "Left empty, our ready description is shown: {{text}}"
+        "descriptionReady": "Left empty, our ready description is shown: {{text}}",
+        "descriptionRefused": "This description cannot be saved. Remove unusual characters from it and try again."
       },
       "switch": {
         "offAllowance": "It is no longer offered, and not accepted for one more employee.",
@@ -4717,7 +4780,8 @@
         "notHere": "The pay group in the link is not there or is no longer active. Shown now is what holds for the company.",
         "groupsLoading": "Loading the pay groups…",
         "badBase": "The change was not saved, because the stored formula of this deduction is no longer accepted. Correct it in its form, then try again.",
-        "openForm": "Open the form of “{{name}}”"
+        "openForm": "Open the form of “{{name}}”",
+        "fixedDescription": "The description is not changed here, because it is the same for every pay group. Change it in the setting of the company."
       },
       "pay": {
         "title": "Payment way",
@@ -4761,7 +4825,6 @@
         "follow": "Follow the company",
         "followTitle": "Let “{{name}}” follow the company?",
         "free": "Delete its entries in these runs or send the runs for approval, then check again. If nothing of it is left in them, the change is saved.",
-        "failed": "The state of some items in this group could not be read.",
         "unread": "Could not be read",
         "gone": "The item or the pay group is not there any more, so nothing was saved.",
         "onDone": "“{{name}}” is on for the pay group “{{group}}”.",
@@ -4789,7 +4852,7 @@
           "en": "e.g. Personal loan, Urgent loan"
         },
         "payout": {
-          "title": "How it is paid out",
+          "title": "Salary transfer",
           "question": "How does the money of this loan reach the employee?",
           "way": {
             "IN_RUN": "In the payroll run",
@@ -4825,7 +4888,7 @@
           "notSaved": "“{{name}}” was turned on, but the company setting “Salary advance” was not saved. This type cannot be asked for until the setting is on. Try again.",
           "unknown": "“{{name}}” was turned on, but no answer came for the company setting “Salary advance”, so we do not know whether it was saved. Try again: saving twice does no harm."
         },
-        "details": "Loan details",
+        "details": "Financial support details",
         "back": "Back to the loans",
         "leave": "If you leave now, what you changed in this type is lost.",
         "stillSaving": "Wait until the save is done. Then the list opens; if it fails, what you typed is still here.",
@@ -5037,8 +5100,7 @@
         "deleted": "The policy is deleted: {{name}}.",
         "saved": "The policy is saved: {{name}}.",
         "placesOf": "Destinations of the policy: {{name}}",
-        "addTitle": "Add a business trip policy",
-        "editTitle": "Edit a business trip policy",
+        "formTitle": "Business trip policy",
         "name": "Policy name",
         "nameTaken": "There is a policy with this name.",
         "basis": "How the stay is counted",
@@ -5402,7 +5464,7 @@
     },
     "base": {
       "title": "Formulas that give no amount for this employee",
-      "later": "This month has none of them, so the pay is not affected. Correct the formula in “Pay components” and calculate the run again before it is locked. If his attendance of this month changes after that and the formula was not corrected in time, the change is not priced, and you settle it by hand.",
+      "later": "This month has none of them, so the pay is not affected. Correct the formula in “Pay components” and calculate the run again before it is locked. If one of these changes in his attendance of this month after that and the formula was not corrected in time, the change is not priced, and you settle it by hand.",
       "reason": {
         "DIVIDED_BY_ZERO": "The formula divides by zero.",
         "BELOW_ZERO": "The result of the formula is below zero.",
@@ -5412,7 +5474,7 @@
         "VALUE_MISSING": "A value the formula needs is not there for him.",
         "USES_STOPPED_ITEM": "The formula uses an item that could not be worked out for him."
       },
-      "locked": "If his attendance of this month changes, the change is not priced, and you settle it by hand."
+      "locked": "If one of these changes in his attendance of this month, the change is not priced, and you settle it by hand."
     }
   },
   "oldLine": {
