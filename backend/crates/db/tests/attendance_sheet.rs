@@ -217,16 +217,29 @@ async fn one_sheet_per_entity_and_month_pointing_at_its_own_version() {
         CHECK_VIOLATION,
     )
     .await;
+    // No sheet is confirmed by a version of March. In April the trigger says it first since 0163: the same days would stand on two
+    // sheets of months that follow each other. In June no day can, and the foreign key says it.
     run(&mut tx, APRIL, &a).await;
-    // The April sheet cannot be confirmed by a March version.
-    assert_refused(
+    run(
         &mut tx,
-        "UPDATE time_sheets SET current_version_id = (SELECT id FROM time_sheet_versions) \
-         WHERE tenant_id = $1 AND month = DATE '2026-04-01'",
+        "INSERT INTO time_sheets (tenant_id, legal_entity_id, month) SELECT $1, id, DATE '2026-06-01' FROM legal_entities",
         &a,
-        FK_VIOLATION,
     )
     .await;
+    for (sql, state) in [
+        (
+            "UPDATE time_sheets SET current_version_id = (SELECT id FROM time_sheet_versions) \
+             WHERE tenant_id = $1 AND month = DATE '2026-04-01'",
+            CHECK_VIOLATION,
+        ),
+        (
+            "UPDATE time_sheets SET current_version_id = (SELECT id FROM time_sheet_versions) \
+             WHERE tenant_id = $1 AND month = DATE '2026-06-01'",
+            FK_VIOLATION,
+        ),
+    ] {
+        assert_refused(&mut tx, sql, &a, state).await;
+    }
     tx.rollback().await.unwrap();
     db.drop_database().await;
 }

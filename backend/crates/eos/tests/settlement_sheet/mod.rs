@@ -251,7 +251,9 @@ async fn it_is_asked_for_dismissed_asked_for_again_and_confirmed() {
 
     let asked = ask(&w, id).await.unwrap();
     assert_eq!(asked.state, Pending);
-    assert!(!asked.may_ask && asked.may_decide && !asked.no_reviewer && !asked.may_hand_over);
+    // Whoever asked prepared it: the owner decides (q1113-6).
+    assert!(!asked.may_ask && !asked.may_decide && !asked.no_reviewer && !asked.may_hand_over);
+    assert!(read(&w, &w.owner, id).await.unwrap().may_decide);
     refused(
         &ask(&w, id).await.unwrap_err(),
         ErrorCode::Conflict,
@@ -478,13 +480,15 @@ async fn days_of_a_confirmed_monthly_sheet_need_no_review() {
     submit(&w, none).await.unwrap();
 }
 
-/// q1113-1: a monthly sheet that waits for its approval is not confirmed yet, as for pay. Approved it is, rejected it is open again.
+/// q1113-1: a monthly sheet that waits for its approval is not confirmed yet, as for pay. Approved it is, opened it is no more.
 #[tokio::test]
 async fn a_monthly_sheet_under_review_confirms_nothing() {
     let w = world().await;
     need_sheet(&w, true, 0).await;
     let worker = employee(&w, "S932", "INDEFINITE").await;
     let id = settle(&w, worker, TerminationType::ContractEnd).await.id;
+    let beside = employee(&w, "S939", "INDEFINITE").await;
+    let beside = settle(&w, beside, TerminationType::ContractEnd).await.id;
     let all = every_day(day(2026, 11, 1), day(2026, 12, 10));
     assert_eq!(dates(&read(&w, &w.hr, id).await.unwrap()), all);
     // Any request will do: only whether it still waits counts here.
@@ -509,18 +513,23 @@ async fn a_monthly_sheet_under_review_confirms_nothing() {
         "attendance_sheet",
         MISSING,
     );
-    // Rejected: no version is in force.
-    let set = async |sql: &'static str| run(&w, sql, first).await;
-    set("UPDATE time_sheets SET current_version_id = NULL, review_pending = false WHERE tenant_id = $1 AND id = $2").await;
-    assert_eq!(dates(&read(&w, &w.hr, id).await.unwrap()), dates(&shown));
     // Approved.
-    set(
-        "UPDATE time_sheets s SET current_version_id = (SELECT v.id FROM time_sheet_versions v WHERE v.sheet_id = s.id) \
-         WHERE s.tenant_id = $1 AND s.id = $2",
-    )
-    .await;
+    let set = async |sql: &'static str| run(&w, sql, first).await;
+    set("UPDATE time_sheets SET review_pending = false WHERE tenant_id = $1 AND id = $2").await;
     assert!(read(&w, &w.hr, id).await.unwrap().satisfied);
     submit(&w, id).await.unwrap();
+    // Rejected or opened again: no version is in force.
+    set("UPDATE time_sheets SET current_version_id = NULL WHERE tenant_id = $1 AND id = $2").await;
+    assert_eq!(
+        dates(&read(&w, &w.hr, beside).await.unwrap()),
+        dates(&shown)
+    );
+    refused(
+        &submit(&w, beside).await.unwrap_err(),
+        ErrorCode::Conflict,
+        "attendance_sheet",
+        MISSING,
+    );
 }
 
 /// q1113-2: a sheet that was confirmed before he was entered looked at nothing of his.
@@ -607,7 +616,8 @@ async fn days_paid_before_they_had_been_are_reviewed() {
     );
 }
 
-/// A pay group that counts from the 26th to the 25th: his days stand on two of its sheets, each of them here once.
+/// A pay group that counts to the 25th: his days stand on two of its sheets, each of them here once. It had no run yet, so December
+/// begins on the first and the last five days of November stand on no sheet: they are reviewed here all the same.
 #[tokio::test]
 async fn a_pay_group_with_a_cut_off_day_loses_no_day() {
     let w = world().await;
