@@ -16,6 +16,7 @@ import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { FilterTabs, Ltr, usePersonLabel, usePick } from '@/modules/approvals/approvalsUi';
 import { NotFoundPage } from '@/modules/home/NotFoundPage';
 import { PEOPLE_PATHS } from '@/modules/people/paths';
+import { PAYROLL_PATHS } from '@/modules/payroll/paths';
 import { formatSar } from '@/modules/payroll/payrollModel';
 import { useEmployeeDirectory } from '@/modules/time/timeUi';
 import { AnswerObjectionDialog, CancelViolationDialog } from './CaseDialogs';
@@ -23,7 +24,8 @@ import { type Stage, caseStage, decisionDueOn, exemptedMoney, moneyState } from 
 import { CaseStepper, CaseTimeline, Countdown, MoneyChip, OverdueChip, StageBadge } from './caseUi';
 import { disciplineApi } from './disciplineApi';
 import { isDismissal, takesMoney } from './disciplineModel';
-import { type Objection, VIOLATION_FILES, type Violation, type ViolationLogDetail, type ViolationTimeline } from './disciplineTypes';
+import { type Objection, VIOLATION_FILES, type Violation, type ViolationExemption, type ViolationLogDetail, type ViolationTimeline } from './disciplineTypes';
+import { ExemptDialog } from './ExemptDialog';
 import { Money, SeverityBadge, WarningsList, useCategoryName, useOccurrenceLabel, usePenaltyLabel, useTypeName } from './disciplineUi';
 import { type LogFilters, logEntryHref, logHref, logQuery, readLogFilters } from './logModel';
 import { DISCIPLINE_PATHS, readViolationPath } from './paths';
@@ -197,9 +199,9 @@ function CaseView({
     () => (objectionId ? disciplineApi.getObjection(client, objectionId) : Promise.resolve({ data: null, response: new Response(null, { status: 200 }) })),
     [client, objectionId],
   );
-  const [dialog, setDialog] = useState<'answer' | 'cancel' | null>(null);
+  const [dialog, setDialog] = useState<'answer' | 'cancel' | 'exempt' | null>(null);
   const [showNotes, setShowNotes] = useState(false);
-  const [notice, setNotice] = useState<{ tone: 'success' | 'danger'; text: string } | null>(null);
+  const [notice, setNotice] = useState<{ tone: 'success' | 'danger'; text: string; runId?: string | null } | null>(null);
 
   const stage = caseStage(v, today);
   const obj: Objection | null = objection.state.status === 'ready' ? objection.state.data : null;
@@ -307,7 +309,14 @@ function CaseView({
       <div className="flex flex-col gap-4 print:hidden">
         {/* Phone width: the actions button sticks to the bottom (spec 09 §3 mobile); wider: under the title. */}
         <div className="sticky bottom-0 z-10 order-last -mx-4 border-t border-border bg-background p-3 sm:static sm:order-none sm:mx-0 sm:border-0 sm:bg-transparent sm:p-0">
-          {actionMenu}
+          <div className="flex flex-wrap gap-2">
+            {detail?.can_exempt ? (
+              <Button type="button" variant="outline" className="w-full sm:w-auto" onClick={() => setDialog('exempt')}>
+                {t('exempt.action')}
+              </Button>
+            ) : null}
+            {actionMenu}
+          </div>
         </div>
         {isNew ? (
           <InlineMessage tone="success" role="status">
@@ -316,7 +325,12 @@ function CaseView({
         ) : null}
         {notice ? (
           <InlineMessage tone={notice.tone} role={notice.tone === 'danger' ? 'alert' : 'status'}>
-            {notice.text}
+            {notice.text}{' '}
+            {notice.runId && can(PERMISSION.payrollRunRead) ? (
+              <Link href={PAYROLL_PATHS.run(notice.runId)} className="font-medium underline underline-offset-4">
+                {t('exempt.openRun')}
+              </Link>
+            ) : null}
           </InlineMessage>
         ) : null}
         {log.state.status === 'failed' ? (
@@ -348,6 +362,7 @@ function CaseView({
           onChange={setTab}
         />
         <div hidden={tab !== 'case'} className="flex flex-col gap-4">
+        {detail?.exemption ? <ExemptionSection exemption={detail.exemption} /> : null}
         <div className="grid gap-4 md:grid-cols-2">
           <Section id="penalty" title={t('case.penaltyMoney')}>
             <Facts rows={moneyRows} />
@@ -444,6 +459,23 @@ function CaseView({
           }}
         />
       ) : null}
+      {dialog === 'exempt' && detail ? (
+        <ExemptDialog
+          violation={violation}
+          employeeName={employeeName}
+          takenAmount={detail.exempt_taken_amount}
+          onClose={() => setDialog(null)}
+          onDone={(done) => {
+            setDialog(null);
+            if ('refusal' in done) setNotice({ tone: 'danger', text: t(done.refusal) });
+            else {
+              const runId = done.exemption.run_to_recalculate_id;
+              setNotice({ tone: 'success', text: t(runId ? 'exempt.doneRun' : 'exempt.done'), runId });
+            }
+            onChanged();
+          }}
+        />
+      ) : null}
       {dialog === 'cancel' && v.approval_request_id ? (
         <CancelViolationDialog
           requestId={v.approval_request_id}
@@ -466,6 +498,28 @@ function clockLine(stage: Stage, v: Violation, decisionDue: string | null, objec
   if (stage === 'S3' && v.objection_deadline) return { key: 'case.objectionDue', date: v.objection_deadline };
   if (stage === 'S4' && objection) return { key: 'case.answerDue', date: objection.answer_due_on };
   return null;
+}
+
+/** Who exempted him, when and why, and what became of the money. */
+function ExemptionSection({ exemption }: { exemption: ViolationExemption }) {
+  const { t } = useDisciplineTranslation();
+  const dates = useDateFormatters();
+  const person = usePersonLabel();
+  const rows: Array<[string, ReactNode]> = [
+    [t('exempt.at'), dates.instant(exemption.exempted_at)],
+    [t('exempt.by'), exemption.exempted_by ? person(exemption.exempted_by) : t('exempt.byUnknown')],
+  ];
+  if (exemption.reason) rows.push([t('exempt.reason'), exemption.reason]);
+  if (exemption.given_up_amount > 0) rows.push([t('exempt.givenUp'), <Money key="g" halalas={exemption.given_up_amount} unit />]);
+  if (exemption.taken_amount > 0) rows.push([t('exempt.taken'), <Money key="t" halalas={exemption.taken_amount} unit />]);
+  if (exemption.taken_money) rows.push([t('exempt.takenChoice'), t(`exempt.takenMoney.${exemption.taken_money}`)]);
+  if (exemption.refund_due > 0) rows.push([t('exempt.refundDue'), <Money key="d" halalas={exemption.refund_due} unit />]);
+  if (exemption.refunded_amount > 0) rows.push([t('exempt.refunded'), <Money key="r" halalas={exemption.refunded_amount} unit />]);
+  return (
+    <Section id="exemption" title={t('exempt.section')}>
+      <Facts rows={rows} />
+    </Section>
+  );
 }
 
 function MoneyNotes({ money, refund }: { money: string; refund: number }) {

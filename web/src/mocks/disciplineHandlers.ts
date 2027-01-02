@@ -391,6 +391,7 @@ export function exemptMock(db: DisciplineDb, v: Violation, input: ViolationExemp
     run_to_recalculate_id: v.deduction_status === 'IN_PAYROLL' ? v.payroll_run_id : null,
   };
   db.exemptions.set(v.id, exemption);
+  v.exempted_at = exemption.exempted_at;
   if (given_up > 0) v.deduction_status = 'CANCELLED';
   addEvent(db, v.id, event('EXEMPTED', exemption.exempted_at, null, reason));
   return exemption;

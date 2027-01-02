@@ -503,5 +503,54 @@
     "reducedAmount": "Reduced after the objection",
     "takenBefore": "SAR {{amount}} was deducted before that",
     "file": "Attachments: {{n}}"
+  },
+  "exempt": {
+    "action": "Exempt from the penalty",
+    "title": "Exempt {{name}} from the penalty",
+    "hint": "The violation stays in the log as “exempted”. An exemption can't be undone.",
+    "submit": "Exempt",
+    "notTaken": "Nothing was deducted from the salary yet, and nothing will be.",
+    "inRun": "The amount is in a calculated payroll that was not paid yet. The exemption takes it out, and the payroll has to be calculated again.",
+    "question": "SAR {{amount}} was deducted from the salary. What should happen to it?",
+    "choice": {
+      "KEEP": "It stays deducted",
+      "REFUND": "Pay it back to the employee"
+    },
+    "choiceHint": {
+      "KEEP": "Nothing of it is paid back.",
+      "REFUND": "SAR {{amount}} is added to the next payroll."
+    },
+    "rest": "The rest of the penalty (SAR {{amount}}) was not deducted yet, and won't be.",
+    "reason": "Reason for the exemption",
+    "reasonHint": "{{min}} to {{max}} characters. The employee doesn't see it.",
+    "done": "The employee was exempted from the penalty.",
+    "doneRun": "The employee was exempted from the penalty. The payroll that held the amount has to be calculated again.",
+    "openRun": "Open the payroll",
+    "section": "Exemption",
+    "at": "Exempted on",
+    "by": "Exempted by",
+    "byUnknown": "Unknown",
+    "givenUp": "Not deducted, and won't be",
+    "taken": "Deducted before the exemption",
+    "takenMoney": {
+      "KEEP": "It stays deducted",
+      "REFUND": "Paid back to the employee"
+    },
+    "takenChoice": "Decision about it",
+    "refundDue": "To be paid back in a coming payroll",
+    "refunded": "Paid back",
+    "err": {
+      "choose": "Choose what happens to the deducted amount.",
+      "reason": "Write the reason in {{min}} to {{max}} characters.",
+      "own": "You can't exempt yourself from a penalty.",
+      "notApproved": "Only an approved penalty can be exempted. One that was not approved is rejected, or its case cancelled.",
+      "already": "The employee was already exempted from this penalty.",
+      "objection": "There is an open objection to this penalty. Answer the objection first.",
+      "inRun": "The amount is in a payroll that was sent for approval. Take that payroll back first, then exempt the employee.",
+      "busy": "The payroll that holds the amount is being calculated. Try again in a moment.",
+      "takenNow": "The deducted amount changed while this window was open. Choose what happens to it.",
+      "takenNoMore": "Nothing of this penalty is deducted any more. Check, then confirm the exemption.",
+      "changed": "This violation changed meanwhile and can no longer be exempted."
+    }
   }
 }
