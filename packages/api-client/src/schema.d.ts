@@ -5241,6 +5241,11 @@ export interface paths {
          *     more detail for each (field `formula_of:<code of that item>`, code = COMPANY or the id of the pay group). 409 `stopped`
          *     SWITCH_LOCKED for an item nothing fills yet (`switch_lock`).
          *
+         *     Business trips (ADDITION, ADD_READY_BUSINESS_TRIP): off, no new trip can be asked for. Also refused while a trip the switch
+         *     reaches waits for its decision, or is approved with an amount no run carries yet: 409 `stopped` IN_OPEN_TRIPS (deletePayItem:
+         *     `code` IN_OPEN_TRIPS), with one more detail (field `trip_count`, code = how many). A run that carries a trip is named as
+         *     IN_OPEN_RUN.
+         *
          *     HOUSING stands in the contracts: it is switched off only while nobody has it there, today or from a later day on. Else 409
          *     `stopped` IN_CONTRACTS with one more detail, field `employee_count`, code = the number of people. While it is off, a
          *     contract or a salary change with a housing amount above 0 is 409 `housing_allowance` ITEM_OFF.
@@ -5347,7 +5352,8 @@ export interface paths {
          *     `calculation` NOT_OFFERED; `formula` REQUIRED or NOT_ALLOWED. 400 `formula` or `formula.<place of the part, from 0>`
          *     with a code of FormulaProblemCode; for CIRCLE also `circle:<code>` for each item of it, and `pay_group:<id>` when it
          *     would arise in a pay group that follows the company. 409 `code` CONTRACT_ITEM (BASIC and OTHER) or NAME_JOINED,
-         *     `expected_version` STALE_VERSION, `stopped` IN_OPEN_RUN, IN_FORMULA, IN_CONTRACTS or SWITCH_LOCKED (see updatePayItem).
+         *     `expected_version` STALE_VERSION, `stopped` IN_OPEN_RUN, IN_OPEN_TRIPS, IN_FORMULA, IN_CONTRACTS or SWITCH_LOCKED (see
+         *     updatePayItem).
          *     Audited.
          */
         put: operations["setPayItemSetting"];
@@ -6655,6 +6661,99 @@ export interface paths {
             cookie?: never;
         };
         get: operations["listTripPolicyCandidates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payroll/trips": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Business trips (T-0270), latest first day first.
+         * @description Needs `payroll.trip.read`: on the employee when filtered, company-wide for the whole company, otherwise the caller's own.
+         */
+        get: operations["listPayrollTrips"];
+        put?: never;
+        /**
+         * Ask for a business trip.
+         * @description For yourself: `payroll.trip.request`; for another employee: `payroll.trip.request_on_behalf` covering him. Built-in request type
+         *     `business_trip`; who decides is the approval chain of the company.
+         *     400 `employee_id` NOT_LINKED; `last_day` BEFORE_FIRST_DAY / TOO_LONG (more than 366 days); `first_day` OUT_OF_RANGE (more than 366
+         *     days from today); `purpose` INVALID_LENGTH. 409 `employee_id` TRIPS_STOPPED (business trips are switched off in the pay items for
+         *     the company or his pay group) / NO_TRIP_POLICY (no trip policy has him); `city_id`
+         *     CITY_NOT_IN_POLICY; `first_day` TRIP_OVERLAPS (another trip of his that waits or is approved has one of the days) /
+         *     NOT_EMPLOYED (he is not employed on every day).
+         */
+        post: operations["submitPayrollTrip"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payroll/trips/{trip_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description `payroll.trip.read` covering the employee, or the caller is a step of the approval chain of the trip (he needs no right for it). 404 for an unknown id. */
+        get: operations["getPayrollTrip"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payroll/trips/{trip_id}/withdrawal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cancel an approved trip.
+         * @description Your own, before its first day: `payroll.trip.request`. Anybody else's, at any time: `payroll.trip.manage` covering him. Its amount
+         *     comes off an open run, which then asks for a new calculation, and its days need attendance again; on a confirmed sheet that is a
+         *     difference. Sent again: the same answer. He is told when somebody else did it. A trip that waits is cancelled in its approval
+         *     request.
+         *     403 `trip_id` OWN_RECORD for your own from its first day on; 409 `status` NOT_APPROVED, IN_PAYROLL (a run that was sent, approved
+         *     or locked carries the amount), BANK_FILE_EXPORTED (the run was reopened after its bank file was exported); 400 `reason`
+         *     INVALID_LENGTH.
+         */
+        post: operations["withdrawPayrollTrip"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payroll/trips/form": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What a new trip of one employee can be, by the trip policy he has today.
+         * @description The rights of `submitPayrollTrip`. 400 `employee_id` NOT_LINKED.
+         */
+        get: operations["getPayrollTripForm"];
         put?: never;
         post?: never;
         delete?: never;
@@ -20935,10 +21034,10 @@ export interface components {
          */
         NotificationEntityType: "APPROVAL_REQUEST" | "HR_LETTER" | "PAYSLIP" | "CUSTODY_ASSIGNMENT" | "VIOLATION" | "EMPLOYEE" | "IDENTITY_DOCUMENT" | "CONTRACT" | "SCHEDULE" | "TASK" | "LOAN" | "ATTENDANCE_SHEET" | "LEAVE_REQUEST" | "CUSTODY_REQUEST" | "CUSTODY_DAMAGE_CASE" | "EMAIL_SENDING" | "SETTLEMENT";
         /**
-         * @description What happened. Events: APPROVAL_WAITING (a request waits for your decision), REQUEST_APPROVED / REQUEST_REJECTED (your request, or a request about you), LETTER_READY, PAYSLIP_AVAILABLE (the payroll run was locked), CUSTODY_ASSIGNED, VIOLATION_DECIDED, BANK_ACCOUNT_CHANGED (an employee's IBAN changed; the value is never sent). Daily scan: DOCUMENT_EXPIRING, CONTRACT_ENDING, PROBATION_ENDING (at the company's lead days, and 0 = the date has come), CUSTODY_UNACKNOWLEDGED, APPROVAL_PENDING_LONG. Discipline (T-0142): VIOLATION_RECORDED (to the employee: a charge was recorded, `due_date` = last day of his statement window), OBJECTION_SUBMITTED (to the deciders, `due_date` = answer deadline), OBJECTION_DECIDED (to the employee, `decision` = ACCEPTED / AMENDED / REJECTED), OBJECTION_UNANSWERED (daily scan, to the deciders and the employee, `due_date` = the passed answer deadline). Loans (T-0154, to the employee, `period` = YYYY-MM): LOAN_DISBURSED, LOAN_SHIFTED (the schedule moved; `period` = new first month), LOAN_CARRIED (an instalment waits for a later month, or the company skipped its payroll month), LOAN_COMPLETED, LOAN_CHANGE_DECIDED (`decision` = APPLIED / APPROVED / NOT_APPLIED / REJECTED), LOAN_CONSENT_ASKED (his loans would take more of his wage than the limit: he says whether he agrees, T-0228). LOAN_CONSENT_ANSWERED goes to whoever requested the loan for him (`decision` = AGREED / REFUSED). Attendance sheet (T-0149, to the employee, `period` = the attendance month): ATTENDANCE_OPEN_DAYS (the month ended and days of his still need something; daily scan), ATTENDANCE_CONFIRMED, ATTENDANCE_DIFFERENCE_ADDED (a difference of his is in a salary: the pay run that takes it was locked). Leave (T-0221, to the employee): LEAVE_CANCELLED (HR took back an approved leave of his, `due_date` = its first day). Approvals (T-0206): APPROVAL_REMINDER (a request still waits for your decision: somebody reminded you, or the time limit is near; `due_date` = the limit or null, `pending_days` = days since it was sent), APPROVAL_STEP_TAKEN (a step that waited for you was given to somebody else or decided in your place; `decision` = HANDED_OVER / APPROVED / REJECTED / RETURNED, with `actor` and `given_to`). Custody (T-0154): CUSTODY_DISPUTED (to the custody officers: an employee reported a problem with a hand-over), CUSTODY_REQUEST_WAITING (to the custody officers: a request waits for the hand-over or the collection, `due_date` = the day wanted), CUSTODY_RETURN_DUE (to the employee: an item he holds is expected back on `due_date`), CUSTODY_RETURN_OVERDUE (daily scan, to the custody officers), CUSTODY_REQUEST_CLOSED (to the employee: HR closed his approved request; the reason stands on it), CUSTODY_CHARGED (to the employee; his time to object starts when he opens the case), CUSTODY_CHARGE_OBJECTED (to who may answer it), CUSTODY_CHARGE_DECIDED (to the employee, `decision` = ACCEPTED / REDUCED / REJECTED / WAIVED). Attendance (T-0207, to the employee): SHORT_ABSENCE_WITHDRAWN (HR took back an approved short absence of his, `due_date` = its day), OVERTIME_REQUEST_WITHDRAWN (the same of an overtime request), REQUEST_CLOSED_SHIFT_REMOVED (T-0262 S3, to the requester and the employee: a request that waited was closed because the shift of its day was removed or replaced in the roster; `request_type_code` = overtime_request / short_absence, `due_date` = its day). Salary payment (T-0150, `period` = the salary month): SALARY_PAID (to the employee: recorded as paid, did it arrive?), SALARY_RECEIPT_REMINDER (daily scan, once, to the employee who has not answered), SALARY_NOT_RECEIVED (to HR: an employee says that nothing arrived), SALARY_SHEET_RECORDED (to the employee: HR recorded that he signed for it; he can say that nothing arrived), SALARY_RECORD_UNDONE (to the employee: the record was withdrawn), SALARY_CARRY_FAILED (to who can record payments: an unpaid salary could not go with the next one, because the employee is not in that run; it is due in its own month again). E-mail (T-0173 E10): EMAIL_DELIVERY_FAILING (to who holds `alerts.email.manage` company-wide, at most once per `state` and Saudi day, in-app only: the company's notice e-mails are not getting out; `state` = AUTH_FAILED (sending is paused: the server refused the sign-in) or FAILING (since the last sent mail and within 24 hours: one mail failed at the server, or 5 failed for any reason); `entity_type` EMAIL_SENDING, `entity_id` = the company). Punch reminders (T-0265): PUNCH_REMINDER (to an employee who checks in himself, on a work day of his published schedule with fixed hours, never on leave, a holiday or a rest day; in-app only; `due_date` = the work day, `state` = BEFORE_START (the shift starts soon and he has no punch yet), BEFORE_LATE (the late grace ends soon and he has no punch yet), BEFORE_END (the shift ends soon and he is in) or AFTER_END (the shift ended and he has not checked out); once per employee, day and state; `entity_type` EMPLOYEE, `entity_id` = his own employee id; the minutes are the company settings `time.punch_reminder.*`). Attendance sheet (T-0278): ATTENDANCE_SHEET_REMINDER (to whoever can confirm the monthly attendance sheet of a legal entity: payroll waits for it; at most once per Saudi day; `entity_type` ATTENDANCE_SHEET, `period` = the month, `legal_entity` = whose sheet). SETTLEMENT_SHEET_WAITING (to whoever can confirm the last days of a leaver before his settlement, or to the one it was handed to: `entity_type` SETTLEMENT, `entity_id` = the settlement; open its attendance sheet, T-0290). Salary change (T-0280): SALARY_CHANGED (to whom a colleague chose to tell: the pay of `employee` changes from `due_date` on; `state` = OWN to the employee himself; in-app only, once per change, never an amount; `entity_type` EMPLOYEE).
+         * @description What happened. Events: APPROVAL_WAITING (a request waits for your decision), REQUEST_APPROVED / REQUEST_REJECTED (your request, or a request about you), LETTER_READY, PAYSLIP_AVAILABLE (the payroll run was locked), CUSTODY_ASSIGNED, VIOLATION_DECIDED, BANK_ACCOUNT_CHANGED (an employee's IBAN changed; the value is never sent). Daily scan: DOCUMENT_EXPIRING, CONTRACT_ENDING, PROBATION_ENDING (at the company's lead days, and 0 = the date has come), CUSTODY_UNACKNOWLEDGED, APPROVAL_PENDING_LONG. Discipline (T-0142): VIOLATION_RECORDED (to the employee: a charge was recorded, `due_date` = last day of his statement window), OBJECTION_SUBMITTED (to the deciders, `due_date` = answer deadline), OBJECTION_DECIDED (to the employee, `decision` = ACCEPTED / AMENDED / REJECTED), OBJECTION_UNANSWERED (daily scan, to the deciders and the employee, `due_date` = the passed answer deadline). Loans (T-0154, to the employee, `period` = YYYY-MM): LOAN_DISBURSED, LOAN_SHIFTED (the schedule moved; `period` = new first month), LOAN_CARRIED (an instalment waits for a later month, or the company skipped its payroll month), LOAN_COMPLETED, LOAN_CHANGE_DECIDED (`decision` = APPLIED / APPROVED / NOT_APPLIED / REJECTED), LOAN_CONSENT_ASKED (his loans would take more of his wage than the limit: he says whether he agrees, T-0228). LOAN_CONSENT_ANSWERED goes to whoever requested the loan for him (`decision` = AGREED / REFUSED). Attendance sheet (T-0149, to the employee, `period` = the attendance month): ATTENDANCE_OPEN_DAYS (the month ended and days of his still need something; daily scan), ATTENDANCE_CONFIRMED, ATTENDANCE_DIFFERENCE_ADDED (a difference of his is in a salary: the pay run that takes it was locked). Leave (T-0221, to the employee): LEAVE_CANCELLED (HR took back an approved leave of his, `due_date` = its first day). Approvals (T-0206): APPROVAL_REMINDER (a request still waits for your decision: somebody reminded you, or the time limit is near; `due_date` = the limit or null, `pending_days` = days since it was sent), APPROVAL_STEP_TAKEN (a step that waited for you was given to somebody else or decided in your place; `decision` = HANDED_OVER / APPROVED / REJECTED / RETURNED, with `actor` and `given_to`). Custody (T-0154): CUSTODY_DISPUTED (to the custody officers: an employee reported a problem with a hand-over), CUSTODY_REQUEST_WAITING (to the custody officers: a request waits for the hand-over or the collection, `due_date` = the day wanted), CUSTODY_RETURN_DUE (to the employee: an item he holds is expected back on `due_date`), CUSTODY_RETURN_OVERDUE (daily scan, to the custody officers), CUSTODY_REQUEST_CLOSED (to the employee: HR closed his approved request; the reason stands on it), CUSTODY_CHARGED (to the employee; his time to object starts when he opens the case), CUSTODY_CHARGE_OBJECTED (to who may answer it), CUSTODY_CHARGE_DECIDED (to the employee, `decision` = ACCEPTED / REDUCED / REJECTED / WAIVED). Attendance (T-0207, to the employee): SHORT_ABSENCE_WITHDRAWN (HR took back an approved short absence of his, `due_date` = its day), OVERTIME_REQUEST_WITHDRAWN (the same of an overtime request), REQUEST_CLOSED_SHIFT_REMOVED (T-0262 S3, to the requester and the employee: a request that waited was closed because the shift of its day was removed or replaced in the roster; `request_type_code` = overtime_request / short_absence, `due_date` = its day). Business trips (T-0270, to the employee): BUSINESS_TRIP_WITHDRAWN (somebody cancelled an approved trip of his, `due_date` = its first day). Salary payment (T-0150, `period` = the salary month): SALARY_PAID (to the employee: recorded as paid, did it arrive?), SALARY_RECEIPT_REMINDER (daily scan, once, to the employee who has not answered), SALARY_NOT_RECEIVED (to HR: an employee says that nothing arrived), SALARY_SHEET_RECORDED (to the employee: HR recorded that he signed for it; he can say that nothing arrived), SALARY_RECORD_UNDONE (to the employee: the record was withdrawn), SALARY_CARRY_FAILED (to who can record payments: an unpaid salary could not go with the next one, because the employee is not in that run; it is due in its own month again). E-mail (T-0173 E10): EMAIL_DELIVERY_FAILING (to who holds `alerts.email.manage` company-wide, at most once per `state` and Saudi day, in-app only: the company's notice e-mails are not getting out; `state` = AUTH_FAILED (sending is paused: the server refused the sign-in) or FAILING (since the last sent mail and within 24 hours: one mail failed at the server, or 5 failed for any reason); `entity_type` EMAIL_SENDING, `entity_id` = the company). Punch reminders (T-0265): PUNCH_REMINDER (to an employee who checks in himself, on a work day of his published schedule with fixed hours, never on leave, a holiday or a rest day; in-app only; `due_date` = the work day, `state` = BEFORE_START (the shift starts soon and he has no punch yet), BEFORE_LATE (the late grace ends soon and he has no punch yet), BEFORE_END (the shift ends soon and he is in) or AFTER_END (the shift ended and he has not checked out); once per employee, day and state; `entity_type` EMPLOYEE, `entity_id` = his own employee id; the minutes are the company settings `time.punch_reminder.*`). Attendance sheet (T-0278): ATTENDANCE_SHEET_REMINDER (to whoever can confirm the monthly attendance sheet of a legal entity: payroll waits for it; at most once per Saudi day; `entity_type` ATTENDANCE_SHEET, `period` = the month, `legal_entity` = whose sheet). SETTLEMENT_SHEET_WAITING (to whoever can confirm the last days of a leaver before his settlement, or to the one it was handed to: `entity_type` SETTLEMENT, `entity_id` = the settlement; open its attendance sheet, T-0290). Salary change (T-0280): SALARY_CHANGED (to whom a colleague chose to tell: the pay of `employee` changes from `due_date` on; `state` = OWN to the employee himself; in-app only, once per change, never an amount; `entity_type` EMPLOYEE).
          * @enum {string}
          */
-        NotificationKind: "APPROVAL_WAITING" | "REQUEST_APPROVED" | "REQUEST_REJECTED" | "LETTER_READY" | "PAYSLIP_AVAILABLE" | "CUSTODY_ASSIGNED" | "VIOLATION_DECIDED" | "BANK_ACCOUNT_CHANGED" | "DOCUMENT_EXPIRING" | "CONTRACT_ENDING" | "PROBATION_ENDING" | "CUSTODY_UNACKNOWLEDGED" | "APPROVAL_PENDING_LONG" | "VIOLATION_RECORDED" | "OBJECTION_SUBMITTED" | "OBJECTION_DECIDED" | "OBJECTION_UNANSWERED" | "SCHEDULE_PUBLISHED" | "TASK_ASSIGNED" | "TASK_DUE_SOON" | "TASK_DUE_TODAY" | "TASK_OVERDUE" | "TASK_ESCALATED" | "TASK_REMINDER" | "TASK_MENTION" | "TASK_DONE" | "TASK_REASSIGNED" | "TASK_CANCELLED" | "LOAN_DISBURSED" | "LOAN_SHIFTED" | "LOAN_CARRIED" | "LOAN_COMPLETED" | "LOAN_FORGIVEN" | "LOAN_CHANGE_DECIDED" | "LOAN_CONSENT_ASKED" | "LOAN_CONSENT_ANSWERED" | "ATTENDANCE_OPEN_DAYS" | "ATTENDANCE_CONFIRMED" | "ATTENDANCE_DIFFERENCE_ADDED" | "LEAVE_CANCELLED" | "APPROVAL_REMINDER" | "APPROVAL_STEP_TAKEN" | "CUSTODY_DISPUTED" | "CUSTODY_REQUEST_WAITING" | "CUSTODY_RETURN_DUE" | "CUSTODY_RETURN_OVERDUE" | "CUSTODY_CHARGED" | "CUSTODY_CHARGE_OBJECTED" | "CUSTODY_CHARGE_DECIDED" | "CUSTODY_REQUEST_CLOSED" | "SHORT_ABSENCE_WITHDRAWN" | "OVERTIME_REQUEST_WITHDRAWN" | "REQUEST_CLOSED_SHIFT_REMOVED" | "SALARY_PAID" | "SALARY_RECEIPT_REMINDER" | "SALARY_NOT_RECEIVED" | "SALARY_SHEET_RECORDED" | "SALARY_RECORD_UNDONE" | "SALARY_CARRY_FAILED" | "EMAIL_DELIVERY_FAILING" | "PUNCH_REMINDER" | "ATTENDANCE_SHEET_REMINDER" | "SETTLEMENT_SHEET_WAITING" | "SALARY_CHANGED";
+        NotificationKind: "APPROVAL_WAITING" | "REQUEST_APPROVED" | "REQUEST_REJECTED" | "LETTER_READY" | "PAYSLIP_AVAILABLE" | "CUSTODY_ASSIGNED" | "VIOLATION_DECIDED" | "BANK_ACCOUNT_CHANGED" | "DOCUMENT_EXPIRING" | "CONTRACT_ENDING" | "PROBATION_ENDING" | "CUSTODY_UNACKNOWLEDGED" | "APPROVAL_PENDING_LONG" | "VIOLATION_RECORDED" | "OBJECTION_SUBMITTED" | "OBJECTION_DECIDED" | "OBJECTION_UNANSWERED" | "SCHEDULE_PUBLISHED" | "TASK_ASSIGNED" | "TASK_DUE_SOON" | "TASK_DUE_TODAY" | "TASK_OVERDUE" | "TASK_ESCALATED" | "TASK_REMINDER" | "TASK_MENTION" | "TASK_DONE" | "TASK_REASSIGNED" | "TASK_CANCELLED" | "LOAN_DISBURSED" | "LOAN_SHIFTED" | "LOAN_CARRIED" | "LOAN_COMPLETED" | "LOAN_FORGIVEN" | "LOAN_CHANGE_DECIDED" | "LOAN_CONSENT_ASKED" | "LOAN_CONSENT_ANSWERED" | "ATTENDANCE_OPEN_DAYS" | "ATTENDANCE_CONFIRMED" | "ATTENDANCE_DIFFERENCE_ADDED" | "LEAVE_CANCELLED" | "APPROVAL_REMINDER" | "APPROVAL_STEP_TAKEN" | "CUSTODY_DISPUTED" | "CUSTODY_REQUEST_WAITING" | "CUSTODY_RETURN_DUE" | "CUSTODY_RETURN_OVERDUE" | "CUSTODY_CHARGED" | "CUSTODY_CHARGE_OBJECTED" | "CUSTODY_CHARGE_DECIDED" | "CUSTODY_REQUEST_CLOSED" | "SHORT_ABSENCE_WITHDRAWN" | "OVERTIME_REQUEST_WITHDRAWN" | "REQUEST_CLOSED_SHIFT_REMOVED" | "BUSINESS_TRIP_WITHDRAWN" | "SALARY_PAID" | "SALARY_RECEIPT_REMINDER" | "SALARY_NOT_RECEIVED" | "SALARY_SHEET_RECORDED" | "SALARY_RECORD_UNDONE" | "SALARY_CARRY_FAILED" | "EMAIL_DELIVERY_FAILING" | "PUNCH_REMINDER" | "ATTENDANCE_SHEET_REMINDER" | "SETTLEMENT_SHEET_WAITING" | "SALARY_CHANGED";
         /** @description The legal entity a notification is about, read live (T-0191). */
         NotificationLegalEntity: {
             /** Format: uuid */
@@ -23920,6 +24019,160 @@ export interface components {
             /** @description The free name. Not sent for a listed type. */
             name_ar?: string | null;
             name_en?: string | null;
+        };
+        /** @description A business trip of one employee to one city (T-0270). */
+        PayrollTrip: {
+            allowances: components["schemas"]["PayrollTripAllowances"];
+            /** @description While it waits: what it pays if it is approved now, null while `problem` says why not. Frozen at the approval. */
+            amount: components["schemas"]["Money"] | null;
+            /** @description false: `terms`, `amount` and `payment` are null because the caller is neither the employee nor a step of its approval chain nor holds `payroll.run.read` on him. A list shows a step nothing more than his rights; getPayrollTrip does. */
+            amounts_shown: boolean;
+            /**
+             * Format: uuid
+             * @description The approvals request (decide / cancel / history at `/v1/approvals/requests/{id}`).
+             */
+            approval_request_id: string | null;
+            /**
+             * Format: int32
+             * @description From the first day to the last, both counted. For reading only: no amount is worked out from it here.
+             */
+            calendar_days: number;
+            city: components["schemas"]["TripCity"];
+            created_at: components["schemas"]["Timestamp"];
+            decided_at: components["schemas"]["Timestamp"] | null;
+            employee: components["schemas"]["EmployeeRef"];
+            first_day: components["schemas"]["CivilDate"];
+            /** Format: uuid */
+            id: string;
+            last_day: components["schemas"]["CivilDate"];
+            /** @description APPROVED and the caller has the right to cancel it today. The run that carries its amount can still refuse it. */
+            may_withdraw: boolean;
+            /** @description With `problem` TRIP_AMOUNT_RULE_OPEN of a waiting trip the allowances that stop the approval; otherwise empty. */
+            open_allowances: components["schemas"]["PayrollTripAllowance"][];
+            /** @description Null while no run carries it: an approved trip with an amount above 0 enters the next calculation of an open run of its first month or a later one. */
+            payment: components["schemas"]["PayrollTripPayment"] | null;
+            /** @description PENDING: why it cannot be approved now. APPROVED or WITHDRAWN: his policy changed at the moment of the approval, so there is no amount and nothing is paid. Null: nothing stops it. */
+            problem: components["schemas"]["PayrollTripProblem"] | null;
+            purpose: string;
+            /** @description Null: a user without an employee file. */
+            requested_by: components["schemas"]["EmployeeRef"] | null;
+            /** Format: uuid */
+            requested_by_membership_id: string;
+            status: components["schemas"]["PayrollTripStatus"];
+            /** @description Null also while the trip waits and `problem` is NO_TRIP_POLICY or CITY_NOT_IN_POLICY, and for a trip that was never approved. */
+            terms: components["schemas"]["PayrollTripTerms"] | null;
+            /** @description WITHDRAWN only. */
+            withdrawal: components["schemas"]["PayrollTripWithdrawal"] | null;
+        };
+        /**
+         * @description One allowance of a trip policy.
+         * @enum {string}
+         */
+        PayrollTripAllowance: "ACCOMMODATION" | "TRANSPORT" | "FOOD";
+        /** @description Which allowances of the policy the trip has. */
+        PayrollTripAllowances: {
+            accommodation: boolean;
+            food: boolean;
+            transport: boolean;
+        };
+        /** @description A city a trip can go to. */
+        PayrollTripChoice: {
+            city: components["schemas"]["TripCity"];
+            /** @description What the policy pays there; null for a caller who may not see it. */
+            destination: components["schemas"]["TripDestination"] | null;
+        };
+        /** @description What a new trip of one employee can be. */
+        PayrollTripForm: {
+            /** @description The cities of his policy, in the order of the policy. */
+            destinations: components["schemas"]["PayrollTripChoice"][];
+            employee: components["schemas"]["EmployeeRef"];
+            /** @description The allowances whose amount for several days is not settled yet: a trip that has one of them, where the policy pays more than 0 for it, can be asked for but not approved (TRIP_AMOUNT_RULE_OPEN). */
+            open_allowances: components["schemas"]["PayrollTripAllowance"][];
+            /** @description Null: no trip policy has him, so no trip can be asked for (409 NO_TRIP_POLICY). */
+            policy: components["schemas"]["TripPolicyRef"] | null;
+            /** @description Of the policy. */
+            stay_basis: components["schemas"]["TripStayBasis"] | null;
+            /**
+             * @description Business trips are switched off in the pay items, for the company or his pay group of this month: no trip can be asked for
+             *     (409 TRIPS_STOPPED).
+             */
+            stopped: boolean;
+        };
+        /** @description A new business trip. */
+        PayrollTripInput: {
+            allowances: components["schemas"]["PayrollTripAllowances"];
+            /**
+             * Format: uuid
+             * @description A city of his trip policy.
+             */
+            city_id: string;
+            /**
+             * Format: uuid
+             * @description Omit for yourself (your user must be linked to an employee).
+             */
+            employee_id?: string | null;
+            first_day: components["schemas"]["CivilDate"];
+            /** @description May be the first day. */
+            last_day: components["schemas"]["CivilDate"];
+            /** @description 3–300 characters. */
+            purpose: string;
+        };
+        /** @description A page of business trips. */
+        PayrollTripPage: {
+            items: components["schemas"]["PayrollTrip"][];
+            /** @description The caller may ask for a trip of his own. */
+            may_request: boolean;
+            /** @description The caller may ask for a trip of somebody else; of whom, the server checks. */
+            may_request_for_others: boolean;
+            page: components["schemas"]["PageInfo"];
+            /**
+             * Format: int64
+             * @description How many match, on all pages.
+             */
+            total: number;
+        };
+        /** @description The run that carries the amount of the trip. */
+        PayrollTripPayment: {
+            /** @description `YYYY-MM`. */
+            month: string;
+            /** Format: uuid */
+            run_id: string;
+            /** @description As the business trip item said when the run was calculated. */
+            way: components["schemas"]["EntryPaymentWay"];
+        };
+        /**
+         * @description Why the last approval of a waiting trip is refused now (409 on the decision, field `trip`, with this code).
+         *     NO_TRIP_POLICY: no trip policy has him any more. CITY_NOT_IN_POLICY: his policy no longer has the city.
+         *     TRIP_AMOUNT_RULE_OPEN: how the amount of a chosen allowance follows from the days of the trip is not settled yet
+         *     (`open_allowances` says of which; the 409 names each one in a field `allowance`), so nobody is paid a guessed amount. An allowance
+         *     for which the policy pays 0 stops nothing.
+         * @enum {string}
+         */
+        PayrollTripProblem: "NO_TRIP_POLICY" | "CITY_NOT_IN_POLICY" | "TRIP_AMOUNT_RULE_OPEN";
+        /**
+         * @description PENDING = in approval; CANCELLED = cancelled before it was decided; WITHDRAWN = approved, then cancelled.
+         * @enum {string}
+         */
+        PayrollTripStatus: "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED" | "WITHDRAWN";
+        /** @description What the trip policy says of the city: as it is today while the trip waits, as it was from the approval on. */
+        PayrollTripTerms: {
+            destination: components["schemas"]["TripDestination"];
+            policy: components["schemas"]["TripPolicyRef"];
+            stay_basis: components["schemas"]["TripStayBasis"];
+        };
+        /** @description Who cancelled an approved trip, when and why. */
+        PayrollTripWithdrawal: {
+            at: components["schemas"]["Timestamp"];
+            /** @description Null: a user without an employee file. */
+            by: components["schemas"]["EmployeeRef"] | null;
+            /** Format: uuid */
+            by_membership_id: string;
+            reason: string;
+        };
+        /** @description Cancel an approved trip. */
+        PayrollTripWithdrawInput: {
+            /** @description 3–300 characters; the employee can read it. */
+            reason: string;
         };
         /** @description The oldest earlier month of a pay group that is neither LOCKED nor SKIPPED: a new run waits for it. */
         PayrollUnclosedMonth: {
@@ -27068,7 +27321,8 @@ export interface components {
         RunEntry: {
             /**
              * @description A deduction that the system may also take by itself: the code of that line, ABSENCE, GOSI_EMPLOYEE or DISCIPLINARY_DEDUCTION
-             *     (T-0280). A warning: when it does, both are taken, each on its own line. Not sent for any other entry.
+             *     (T-0280). A warning: when it does, both are taken, each on its own line. ADD_READY_BUSINESS_TRIP on an addition of that
+             *     code: an approved trip of his is not paid yet and comes into a run by itself. Not sent for any other entry.
              */
             also_taken_by_system?: string | null;
             amount: components["schemas"]["Money"] | null;
@@ -29669,10 +29923,10 @@ export interface components {
         /** @enum {string} */
         SheetDifferenceAction: "ADD" | "IGNORE" | "SETTLE_OUTSIDE";
         /**
-         * @description Why a closed day changed.
+         * @description PUNCH, CORRECTION, LEAVE, HOLIDAY = a late fact; AFTER_CLOSE = a day (or a week that ended) after the closing day; EXCLUSION = a day of a person who was left out of the sheet; EMPLOYMENT = his hire date or the end of his service changed, so a day is now outside his service (`after.status` NOT_EMPLOYED) or inside it; SHORT_ABSENCE = a short absence was approved or taken back (T-0207); OVERTIME_REQUEST = the same of an overtime request (T-0207); BUSINESS_TRIP = a business trip of his was approved or cancelled (T-0270); PAID_BEFORE = a day of a person whose run was sent before the sheet was confirmed: nothing of it was in his salary (T-0288).
          * @enum {string}
          */
-        SheetDifferenceCause: "PUNCH" | "CORRECTION" | "LEAVE" | "HOLIDAY" | "AFTER_CLOSE" | "EXCLUSION" | "EMPLOYMENT" | "SHORT_ABSENCE" | "OVERTIME_REQUEST" | "PAID_BEFORE";
+        SheetDifferenceCause: "PUNCH" | "CORRECTION" | "LEAVE" | "HOLIDAY" | "AFTER_CLOSE" | "EXCLUSION" | "EMPLOYMENT" | "SHORT_ABSENCE" | "OVERTIME_REQUEST" | "BUSINESS_TRIP" | "PAID_BEFORE";
         /** @description Differences about people in reach. */
         SheetDifferenceCounts: {
             /**
@@ -31814,7 +32068,7 @@ export interface components {
             name_ar: string;
             name_en: string;
         };
-        /** @description A business trip policy (T-0283). Stored only: nothing pays from it yet. */
+        /** @description A business trip policy (T-0283). An approved business trip takes its amounts from it (T-0270). */
         TripPolicy: {
             /** @description In the order they were saved. */
             destinations: components["schemas"]["TripDestination"][];
@@ -48146,7 +48400,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The business trip policies of the company with their destinations and the number of their employees; getTripPolicy has their names (T-0283). Stored only: nothing pays from them yet. Needs payroll.run.read. */
+            /** @description The business trip policies of the company with their destinations and the number of their employees; getTripPolicy has their names (T-0283). An approved business trip takes its amounts from them (T-0270). Needs payroll.run.read. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -48330,6 +48584,176 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TripCandidatePage"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listPayrollTrips: {
+        parameters: {
+            query?: {
+                /** @description `page.next_cursor` of the previous page; omit for the first page. */
+                cursor?: string;
+                /** @description One employee (scope-checked). Omit: the whole company with a company-wide `payroll.trip.read`, otherwise your own. */
+                employee_id?: string;
+                /** @description Page size, 1–200 (default 50). */
+                limit?: number;
+                /** @description Part of the employee's name or number, at most 100 characters. */
+                q?: string;
+                status?: "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED" | "WITHDRAWN";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of business trips. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayrollTripPage"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    submitPayrollTrip: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PayrollTripInput"];
+            };
+        };
+        responses: {
+            /** @description The trip, PENDING in its approval chain. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayrollTrip"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getPayrollTrip: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                trip_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The trip. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayrollTrip"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    withdrawPayrollTrip: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                trip_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PayrollTripWithdrawInput"];
+            };
+        };
+        responses: {
+            /** @description The trip, WITHDRAWN. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayrollTrip"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getPayrollTripForm: {
+        parameters: {
+            query?: {
+                /** @description Omit for yourself. */
+                employee_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description His trip policy with its cities and amounts, or null when none has him. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayrollTripForm"];
                 };
             };
             /** @description Any error, in the standard error format. */

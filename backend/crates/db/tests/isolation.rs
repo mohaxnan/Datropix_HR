@@ -19,9 +19,11 @@ const FK_VIOLATION: &str = "23503";
 /// the named key; the same row for tenant B is still refused by RLS (42501) first.
 /// `eos_settlement_payments` (0118): one first payment per settlement, only for a CONFIRMED settlement.
 /// `eos_settlement_payment_reversals` (0123): the seeded payment is reversed once.
+/// `time_trip_days` (0173): one row per trip; only the worker may insert, so the api role is refused before any row is looked at.
 const OWN_INSERT_REFUSED: &[(&str, &str)] = &[
     ("eos_settlement_payments", "23505"),
     ("eos_settlement_payment_reversals", "23505"),
+    ("time_trip_days", "23505"),
 ];
 
 async fn count_rows(conn: &mut PgConnection, table: &str) -> (i64, i64) {
@@ -127,12 +129,10 @@ async fn assert_cannot_write_into_another_tenant(role_db: &Database, a: &Tenant,
         )
         .await;
         let own_refusal = OWN_INSERT_REFUSED.iter().find(|(table, _)| *table == name);
-        let expected_own = if let Some((_, sqlstate)) = own_refusal {
-            Err((*sqlstate).to_owned())
-        } else if can_insert {
-            Ok(1)
-        } else {
-            Err(RLS_VIOLATION.to_owned())
+        let expected_own = match own_refusal {
+            _ if !can_insert => Err(RLS_VIOLATION.to_owned()),
+            Some((_, sqlstate)) => Err((*sqlstate).to_owned()),
+            None => Ok(1),
         };
         assert_eq!(own, expected_own, "{name}: insert for the own tenant");
         let insert = attempt(&mut tx, table.insert.to_owned(), binds).await;

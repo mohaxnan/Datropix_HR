@@ -698,6 +698,19 @@ pub const TENANT_TABLES: &[TenantTable] = &[
                  INSERT INTO payroll_trip_policy_employees (tenant_id, policy_id, employee_id) \
                  SELECT p.tenant_id, p.id, e.id FROM p, e",
     },
+    // T-0270 (0173): a trip, and the days of the seed trip, which has its one row already (see OWN_INSERT_REFUSED).
+    TenantTable {
+        name: "payroll_trips",
+        insert: "INSERT INTO payroll_trips (tenant_id, employee_id, city_id, first_day, last_day, purpose, accommodation, \
+                 transport, food, requested_by_membership_id) SELECT $1, e.id, c.id, DATE '2030-01-01', DATE '2030-01-03', \
+                 left('qa ' || $2::text, 300), true, false, true, $3 FROM employees e, payroll_trip_cities c LIMIT 1",
+    },
+    TenantTable {
+        name: "time_trip_days",
+        insert: "INSERT INTO time_trip_days (tenant_id, employee_id, trip_id, first_day, last_day) \
+                 SELECT $1, t.employee_id, t.id, t.first_day, t.last_day FROM payroll_trips t \
+                 WHERE $2::uuid IS NOT NULL AND $3::uuid IS NOT NULL LIMIT 1",
+    },
     // T-0288 (0154): a month of its own for each row, as a group has one window a month.
     TenantTable {
         name: "payroll_pay_group_windows",
@@ -1961,6 +1974,14 @@ pub async fn insert_platform_rows(pool: &PgPool, tenant: Uuid, user: Uuid, membe
          WHERE p.tenant_id = $1 AND c.tenant_id = $1",
         "INSERT INTO payroll_trip_policy_employees (tenant_id, policy_id, employee_id) \
          SELECT $1, p.id, e.id FROM payroll_trip_policies p, employees e WHERE p.tenant_id = $1 AND e.tenant_id = $1 LIMIT 1",
+        // T-0270: a trip of that employee, and its days.
+        "INSERT INTO payroll_trips (tenant_id, employee_id, city_id, first_day, last_day, purpose, accommodation, transport, \
+         food, requested_by_membership_id) \
+         SELECT $1, e.id, c.id, DATE '2030-02-01', DATE '2030-02-01', 'Synthetic trip', true, true, true, $3 \
+         FROM (SELECT id FROM employees WHERE tenant_id = $1 LIMIT 1) e, payroll_trip_cities c \
+         WHERE c.tenant_id = $1",
+        "INSERT INTO time_trip_days (tenant_id, employee_id, trip_id, first_day, last_day) \
+         SELECT tenant_id, employee_id, id, first_day, last_day FROM payroll_trips WHERE tenant_id = $1 LIMIT 1",
         // T-0288: one month of the default pay group ends earlier.
         "INSERT INTO payroll_pay_group_windows (tenant_id, pay_group_id, month, ends_on) \
          SELECT $1, id, DATE '2030-01-01', DATE '2030-01-20' FROM payroll_pay_groups WHERE tenant_id = $1 AND is_default LIMIT 1",

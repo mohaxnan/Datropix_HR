@@ -704,7 +704,9 @@ async fn worked_out(
     closed: &ClosedMonth,
 ) -> Result<WorkedOut, AppError> {
     let run = &closed.run;
-    let entries = entries_of(tx, run.id).await?;
+    let mut entries = entries_of(tx, run.id).await?;
+    let employee = closed.payslip.employee_id;
+    entries.extend(crate::trip_pay::carried_by(tx, run.id, employee).await?);
     let to = Some(run.period_end.as_naive());
     let basis = Basis::of(run, std::slice::from_ref(&closed.payslip), to);
     let only = Some(closed.payslip.employee_id);

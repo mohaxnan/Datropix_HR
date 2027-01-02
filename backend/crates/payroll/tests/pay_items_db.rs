@@ -1026,35 +1026,41 @@ async fn a_ready_item_nobody_used_leaves_the_list_and_comes_back() {
     w.db.drop_database().await;
 }
 
-/// T-0280 S3q: nothing fills the expense claim and the business trip yet: on, they stay on; off, they can be switched on.
+/// T-0280 S3q: nothing fills the expense claim yet: on, it stays on; off, it can be switched on. Business trips are paid since T-0270 and
+/// are switched like any other item.
 #[tokio::test]
 async fn an_item_nothing_fills_yet_is_locked_while_it_is_on() {
     let w = world().await;
     let (conflict, by) = (ErrorCode::Conflict, caller(&w.hr));
     let a = group(&w, "مجموعة أ").await;
     let not_filled = Some(pay_items::SwitchLock::NotFilled);
-    for code in ["ADD_READY_EXPENSE_CLAIM", "ADD_READY_BUSINESS_TRIP"] {
-        let item = read(&w, Addition, code).await;
-        assert_eq!(item.switch_lock, not_filled);
-        let answer = change(&w, &item, off(true)).await;
+    let code = "ADD_READY_EXPENSE_CLAIM";
+    let item = read(&w, Addition, code).await;
+    assert_eq!(item.switch_lock, not_filled);
+    let answer = change(&w, &item, off(true)).await;
+    refused(answer, conflict, "stopped", "SWITCH_LOCKED");
+    refused(delete(&w, &item).await, conflict, "code", "SWITCH_LOCKED");
+    for scope in [None, Some(a)] {
+        let now = item_settings::get(&w.module, &by, Addition, code, scope)
+            .await
+            .unwrap();
+        assert!(now.enabled && !now.may_switch);
+        assert_eq!(now.switch_lock, not_filled);
+        let input = PayItemSettingInput {
+            expected_version: now.version,
+            enabled: Some(Some(false)),
+            ..Default::default()
+        };
+        let answer = set(&w, (Addition, code), scope, &input).await;
         refused(answer, conflict, "stopped", "SWITCH_LOCKED");
-        refused(delete(&w, &item).await, conflict, "code", "SWITCH_LOCKED");
-        for scope in [None, Some(a)] {
-            let now = item_settings::get(&w.module, &by, Addition, code, scope)
-                .await
-                .unwrap();
-            assert!(now.enabled && !now.may_switch);
-            assert_eq!(now.switch_lock, not_filled);
-            let input = PayItemSettingInput {
-                expected_version: now.version,
-                enabled: Some(Some(false)),
-                ..Default::default()
-            };
-            let answer = set(&w, (Addition, code), scope, &input).await;
-            refused(answer, conflict, "stopped", "SWITCH_LOCKED");
-        }
     }
-    assert_eq!(read(&w, Addition, "BONUS").await.switch_lock, None);
+    for free in ["BONUS", "ADD_READY_BUSINESS_TRIP"] {
+        assert_eq!(read(&w, Addition, free).await.switch_lock, None);
+    }
+    let trips = read(&w, Addition, "ADD_READY_BUSINESS_TRIP").await;
+    let trips = change(&w, &trips, off(true)).await.unwrap();
+    assert!(trips.stopped_at.is_some());
+    change(&w, &trips, off(false)).await.unwrap();
     // Switched off before the lock was there.
     let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
     sqlx::query(

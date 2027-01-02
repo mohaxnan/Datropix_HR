@@ -73,6 +73,8 @@ struct Payload {
 #[derive(Debug, Deserialize)]
 struct RequestEvent {
     request_id: Uuid,
+    #[serde(default)]
+    request_type_code: Option<String>,
     module: Option<String>,
     entity_ref: Option<Uuid>,
 }
@@ -149,7 +151,8 @@ pub async fn apply(job: &JobContext, now: DateTime<Utc>) -> Result<Applied, JobF
             let mut applied = cancel_source(&mut tx, Some(event.request_id), None, now)
                 .await
                 .map_err(failed)?;
-            if let Some(link) = module_record(event.module.as_deref(), event.entity_ref) {
+            let code = event.request_type_code.as_deref();
+            if let Some(link) = request_record(code, event.module.as_deref(), event.entity_ref) {
                 applied.cancelled += cancel_source(&mut tx, None, Some(link), now)
                     .await
                     .map_err(failed)?
@@ -206,6 +209,19 @@ pub async fn apply(job: &JobContext, now: DateTime<Utc>) -> Result<Applied, JobF
     };
     tx.commit().await?;
     Ok(applied)
+}
+
+/// The record a request is about: the record type of its built-in kind, which may have none (a business trip is no payroll run,
+/// q1128-2); of a type that is not built in, the one of its module.
+fn request_record(
+    code: Option<&str>,
+    module: Option<&str>,
+    entity: Option<Uuid>,
+) -> Option<TaskRecordLink> {
+    match code.and_then(approvals::kinds::kind) {
+        Some(kind) if kind.record_type.is_none() => None,
+        _ => module_record(module, entity),
+    }
 }
 
 /// The record a module's request is about (leave request, loan, letter, …): the record type of the
@@ -1017,6 +1033,11 @@ mod tests {
             })
         );
         assert_eq!(module_record(Some("time"), Some(id)), None);
+        // Two kinds of payroll: only the run is a record of tasks.
+        let of = |code| request_record(Some(code), Some("payroll"), Some(id));
+        let run = of("payroll_run").unwrap();
+        assert_eq!(run.record_type, TaskRecordType::PayrollRun);
+        assert_eq!(of("business_trip"), None);
         assert_eq!(module_record(Some("loans"), None), None);
         assert!(jobs::is_valid_name(APPLY_JOB.as_str()));
         assert!(jobs::is_valid_name(RECORD_STATE_CHANGED.as_str()));
