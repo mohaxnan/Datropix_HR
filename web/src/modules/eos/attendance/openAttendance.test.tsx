@@ -61,6 +61,22 @@ describe('what attendance still holds about a leaver (#1127)', () => {
     expect(screen.queryByText(/vertime of these days/)).toBeNull();
   });
 
+  it('trips no run pays: how many and how much, and an addition only while it is a draft', async () => {
+    const patch = { warnings: ['BUSINESS_TRIPS_UNPAID', 'BUSINESS_TRIP_BY_HAND'], unpaid_trips: { count: 2, amount: 90_000 } };
+    const draft = show({ ...patch, status: 'DRAFT' });
+    expect(await screen.findByText(/Trips: 2\. Together:/)).toHaveTextContent('900.00');
+    expect(screen.getByText(/add their amount here or pay them outside/)).toHaveTextContent('This note stays after you add it.');
+    expect(screen.getByText(/Check that the trip is not paid twice/)).toBeInTheDocument();
+    draft.unmount();
+    const confirmed = show(patch);
+    expect(await screen.findByText(/HR pays them outside this settlement, unless an addition here already holds them/)).toBeInTheDocument();
+    expect(screen.queryByText(/add their amount here/)).toBeNull();
+    confirmed.unmount();
+    show({ ...patch, status: 'CANCELLED' });
+    expect(await screen.findByText(/Trips: 2/)).toBeInTheDocument();
+    expect(screen.queryByText(/Check that the trip is not paid twice/)).toBeNull();
+  });
+
   it('overtime paid by hand is said although the two sums are 0 (q1127-4)', async () => {
     show({ warnings: ['ATTENDANCE_DIFFERENCES_OPEN'], attendance_differences: { count: 2, to_pay: 0, to_take: 0, by_hand_to_pay: 25_000, by_hand_to_take: -4_000, without_amount: 0 } });
     expect(await screen.findByText('Overtime paid by hand, in favour of the employee:')).toHaveTextContent('250.00');

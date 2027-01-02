@@ -65,3 +65,19 @@ export function OpenSheets({ settlement: s }: { settlement: Settlement }) {
     </ul>
   );
 }
+
+/** Approved trips that no run pays, and who pays them then. */
+export function UnpaidTrips({ settlement: s }: { settlement: Settlement }) {
+  const { t } = useEosTranslation();
+  const trips = s.unpaid_trips;
+  return (
+    <span className="block">
+      {trips ? (
+        <span className="block">
+          {t('openAttendance.trips', { number: trips.count })} <Money halalas={trips.amount} unit />
+        </span>
+      ) : null}
+      <span className="block">{t(s.status === 'DRAFT' ? 'openAttendance.tripsDraft' : 'openAttendance.tripsOutside')}</span>
+    </span>
+  );
+}
