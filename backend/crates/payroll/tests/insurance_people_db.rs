@@ -489,7 +489,7 @@ async fn sealed(w: &World, keyring: &Keyring, person: Uuid, number: &str) {
     sqlx::query("UPDATE employees SET national_id_enc = $2, national_id_bidx = $3 WHERE id = $1")
         .bind(person)
         .bind(sealed)
-        .bind(vec![7u8; 32])
+        .bind([person.as_bytes().as_slice(); 2].concat())
         .execute(&mut *tx)
         .await
         .unwrap();
