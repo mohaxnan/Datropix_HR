@@ -1,5 +1,6 @@
 //! T-0280 S3o: overtime that was entered is paid in the run or by hand outside it. That of the attendance sheets is in
 //! `sheet_pay_db.rs`. Synthetic data only.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
 
 mod group_world;
 
