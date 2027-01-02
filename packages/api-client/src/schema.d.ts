@@ -640,6 +640,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/approvals/chains/{chain_id}/tasks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** @description Needs `tasks.rule.manage`. Gives an approval path all its tasks at once, in order; an empty list = none. Counts for the requests approved from now on, also those that wait on this path already. All tasks of a path open together at the approval, once per request, and end with the request when it is taken back. 400 `task_ids` TOO_MANY (20), `task_ids[i]` DUPLICATE or NOT_FOUND. 409 `version` STATE_CHANGED when somebody else changed the tasks of this path. 404 unknown path. Audited. */
+        put: operations["setChainTasks"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/approvals/delegations": {
         parameters: {
             query?: never;
@@ -779,6 +796,23 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["previewRequestAudience"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/approvals/request-types/{request_type_id}/chain-tasks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Needs `tasks.rule.manage`. Every approval path of a request type with the tasks it opens after the approval, in the order of `listApprovalChains`. They open beside the tasks the rules of the type open (`listTaskRules`). A path that belongs to a pay group is not listed and has no tasks of its own. 404 unknown type. */
+        get: operations["listChainTasks"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1025,6 +1059,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/approvals/requests/{request_id}/tasks-after-approval": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description For whoever may open the request (`getRequest`: the same 403 and 404). The tasks that open once the request is approved, and for whom: those of its type, then those of its approval path. A forecast on the data of today: what is changed before the approval counts. `waiting` false with no items when the request does not wait for approval; once it is approved its tasks are read from the task pages. */
+        get: operations["getTasksAfterApproval"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/approvals/requests/dry-run": {
         parameters: {
             query?: never;
@@ -1204,6 +1255,59 @@ export interface paths {
          *     Audited (`identity.session.switch`) in the target company.
          */
         post: operations["switchCompany"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/company-tasks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Needs `tasks.rule.manage`. Every task of the company, those that are off included: by module in the order of the codes, then by Arabic name. The first read gives the company a few ready tasks as examples (`ready_made`), done by the HR admins: it changes, switches off or removes them like its own, and a removed one does not come back. */
+        get: operations["listCompanyTasks"];
+        put?: never;
+        /** @description Needs `tasks.rule.manage`. A new task, on from the start. 400 every problem: `name_ar` / `name_en` (3–200 characters) REQUIRED, TOO_SHORT, TOO_LONG, UNKNOWN_PLACEHOLDER (only `{employee}`, `{record_number}` and `{date}` may stand in braces; `{employee}` becomes the name of whom the request is about); `details` TOO_LONG (4000); `due_days` OUT_OF_RANGE (0–365, 3 when left out); `assignee.kind` NOT_ALLOWED (only PERSON or ROLE); `assignee.membership_id` / `assignee.role_id` REQUIRED, NOT_FOUND, NOT_ALLOWED (the id of the other kind); `assignee.membership_id` HAS_LEFT (his last working day has passed). Audited. */
+        post: operations["createCompanyTask"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/company-tasks/{task_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** @description Needs `tasks.rule.manage`. The new content of a task, the checks as on create; an assignee who has left meanwhile may stay as he is. Counts for every approval path that opens the task, for the tasks opened from now on: a task that is open keeps its words and who does it. `version` is required (400 `version` REQUIRED); 409 `version` STATE_CHANGED when it is stale. 404 unknown or removed. Audited. */
+        put: operations["updateCompanyTask"];
+        post?: never;
+        /** @description Needs `tasks.rule.manage`. Takes a task off the list for good; the tasks it opened stay. 409 `task` IN_USE while an approval path opens it, also a draft path (`used_by` names them): take it off the path first, or switch the task off. 409 `version` STATE_CHANGED when `version` is stale; 404 unknown or removed. Audited. */
+        delete: operations["removeCompanyTask"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/company-tasks/{task_id}/active": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Needs `tasks.rule.manage`. Switches a task off or on. Off: it stays on its approval paths and opens nothing until it is on again; the tasks it opened stay. 409 `version` STATE_CHANGED; 404 unknown or removed. Audited. */
+        post: operations["setCompanyTaskActive"];
         delete?: never;
         options?: never;
         head?: never;
@@ -12541,6 +12645,34 @@ export interface components {
             items: components["schemas"]["Chain"][];
             page: components["schemas"]["PageInfo"];
         };
+        /** @description An approval path with the tasks it opens after the approval. */
+        ChainTasks: {
+            /** @description The path is in use (not a draft). */
+            chain_active: boolean;
+            /** Format: uuid */
+            chain_id: string;
+            chain_name: string;
+            /** @description In the order they were given; one that is off opens nothing. */
+            tasks: components["schemas"]["CompanyTask"][];
+            /**
+             * Format: int32
+             * @description Of the tasks of this path, not of the path. 0 = nobody ever gave it tasks.
+             */
+            version: number;
+        };
+        /** @description All tasks of a path, in order; empty = none. */
+        ChainTasksInput: {
+            task_ids: string[];
+            /**
+             * Format: int32
+             * @description The `version` the person saw (0 for a path that never had tasks).
+             */
+            version: number;
+        };
+        ChainTasksList: {
+            /** @description Every path of the type, in the order the paths are tried. */
+            items: components["schemas"]["ChainTasks"][];
+        };
         /** @description Another amount for one month; the last open installment takes the difference. */
         ChangeLoanMonthAmountInput: {
             /** @description At least 1 halala (0 is a skip) and not above the open balance. */
@@ -12681,6 +12813,70 @@ export interface components {
         };
         CompanySettingsUpdate: {
             changes: components["schemas"]["SettingChange"][];
+        };
+        /** @description One named task of the company. */
+        CompanyTask: {
+            /** @description Off: it stays on its paths and opens nothing. */
+            active: boolean;
+            assignee: components["schemas"]["TaskDoer"];
+            /** @description What to do; whoever gets the task reads it. */
+            details: string | null;
+            /**
+             * Format: int32
+             * @description Due so many days after the approval.
+             */
+            due_days: number;
+            /** Format: uuid */
+            id: string;
+            module: components["schemas"]["CompanyTaskModule"];
+            /** @description Also the title of the tasks it opens. */
+            name_ar: string;
+            name_en: string;
+            /** @description One of the examples the company started with. */
+            ready_made: boolean;
+            updated_at: components["schemas"]["Timestamp"];
+            /** @description The approval paths that open it. */
+            used_by: components["schemas"]["CompanyTaskUse"][];
+            /** Format: int32 */
+            version: number;
+        };
+        CompanyTaskActiveInput: {
+            active: boolean;
+            /** Format: int32 */
+            version: number;
+        };
+        /** @description A new task, or the new content of one (`version` is required then). `assignee.kind` is PERSON or ROLE. */
+        CompanyTaskInput: {
+            assignee: components["schemas"]["TaskAssigneeSpec"];
+            details?: string | null;
+            /** Format: int32 */
+            due_days?: number | null;
+            module: components["schemas"]["CompanyTaskModule"];
+            name_ar: string;
+            name_en: string;
+            /** Format: int32 */
+            version?: number | null;
+        };
+        CompanyTaskList: {
+            /** @description By module, in the order of its codes, then by name. */
+            items: components["schemas"]["CompanyTask"][];
+        };
+        /**
+         * @description The group a task of the company is listed under. GENERAL = none of the others.
+         * @enum {string}
+         */
+        CompanyTaskModule: "GENERAL" | "LEAVE" | "ATTENDANCE" | "PAYROLL" | "LOANS" | "EXPENSES" | "TRIPS" | "TICKETS" | "VISAS" | "LETTERS" | "CUSTODY" | "DISCIPLINE" | "INSURANCE" | "OFFBOARDING";
+        /** @description An approval path that opens the task. */
+        CompanyTaskUse: {
+            /** @description The path is in use (not a draft). */
+            chain_active: boolean;
+            /** Format: uuid */
+            chain_id: string;
+            chain_name: string;
+            /** Format: uuid */
+            request_type_id: string;
+            request_type_name_ar: string;
+            request_type_name_en: string;
         };
         /** @enum {string} */
         ComparisonChange: "NEW" | "REMOVED" | "CHANGED" | "SAME";
@@ -31310,6 +31506,17 @@ export interface components {
         TaskCommentUpdateInput: {
             body: string;
         };
+        /** @description Who does a task, and what happens when he is not there. A named person who has left (his access is off, or his last working day has passed) gets no task: it opens in the pool of `stand_in`, the HR admins, or the owners when no HR admin is active. The log of the rules then says ASSIGNEE_FALLBACK. A role that nobody active holds keeps its task in the pool (`missing` true, `stand_in` null). */
+        TaskDoer: {
+            kind: components["schemas"]["TaskAssigneeKind"];
+            /** @description Nobody would do it today. */
+            missing: boolean;
+            /** @description The person, when he is known now. Null for a role and for LAST_APPROVER. */
+            person: components["schemas"]["TaskMember"] | null;
+            role: components["schemas"]["TaskRoleRef"] | null;
+            /** @description The role whose members get the task instead. */
+            stand_in: components["schemas"]["TaskRoleRef"] | null;
+        };
         /** @description Closing a task by hand. `result` = the answers by field key, as `result_fields` of the task asks (the answer shapes of FormField); omit it when the task asks for nothing. `reason` is accepted for older clients, not used. */
         TaskDoneInput: {
             reason?: string | null;
@@ -32377,6 +32584,35 @@ export interface components {
          * @enum {string}
          */
         UnpricedAttendance: "EARLY_LEAVE" | "SHORT_HOURS" | "MISSING_PUNCH" | "OVERTIME";
+        /** @description One task that comes after the approval. */
+        UpcomingTask: {
+            /** @description It opens when an earlier task of this list is done, not with the approval. */
+            after_another: boolean;
+            /** @description Whether it opens depends on the answer of that task. */
+            conditional: boolean;
+            doer: components["schemas"]["TaskDoer"];
+            /**
+             * Format: int32
+             * @description Due so many days after it opens.
+             */
+            due_days: number;
+            origin: components["schemas"]["UpcomingTaskOrigin"];
+            title_ar: string;
+            /** @description The same as `title_ar` for a rule of the type, whose tasks have one title. */
+            title_en: string;
+            /** @description The translated title of a ready rule, as on a task; show it instead when it is set. */
+            title_key: string | null;
+        };
+        /**
+         * @description TYPE = a rule of the request type; CHAIN = the approval path of this request.
+         * @enum {string}
+         */
+        UpcomingTaskOrigin: "TYPE" | "CHAIN";
+        UpcomingTasks: {
+            items: components["schemas"]["UpcomingTask"][];
+            /** @description The request waits for approval. False: `items` is empty. */
+            waiting: boolean;
+        };
         /**
          * @description Whether the employee is linked to a user of the system. A user exists only after the person
          *     signed in once (an invite is accepted after a sign-in), so NONE = never signed in.
@@ -34309,6 +34545,41 @@ export interface operations {
             };
         };
     };
+    setChainTasks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                chain_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChainTasksInput"];
+            };
+        };
+        responses: {
+            /** @description The path with its new tasks. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChainTasks"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     listDelegations: {
         parameters: {
             query?: {
@@ -34726,6 +34997,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AudiencePreview"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listChainTasks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                request_type_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Every approval path of the type with its tasks. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChainTasksList"];
                 };
             };
             /** @description Any error, in the standard error format. */
@@ -35370,6 +35672,37 @@ export interface operations {
             };
         };
     };
+    getTasksAfterApproval: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What the approval will open, and for whom. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UpcomingTasks"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     dryRunRequest: {
         parameters: {
             query?: never;
@@ -35624,6 +35957,170 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AuthResult"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listCompanyTasks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Every task of the company. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CompanyTaskList"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createCompanyTask: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CompanyTaskInput"];
+            };
+        };
+        responses: {
+            /** @description The new task. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CompanyTask"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    updateCompanyTask: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CompanyTaskInput"];
+            };
+        };
+        responses: {
+            /** @description The changed task. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CompanyTask"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    removeCompanyTask: {
+        parameters: {
+            query: {
+                /** @description The `version` the person saw. */
+                version: number;
+            };
+            header?: never;
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    setCompanyTaskActive: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CompanyTaskActiveInput"];
+            };
+        };
+        responses: {
+            /** @description The task, on or off. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CompanyTask"];
                 };
             };
             /** @description Any error, in the standard error format. */

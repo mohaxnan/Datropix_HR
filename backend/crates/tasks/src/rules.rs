@@ -18,6 +18,7 @@ use sqlx::Row;
 use sqlx::postgres::PgRow;
 use uuid::Uuid;
 
+use crate::chain_tasks::CHAIN_EVENT;
 use crate::exit_plans::EXIT_EVENT;
 use crate::model::{
     TaskAssigneeKind, TaskAssigneeSpec, TaskDueKind, TaskDueSpec, TaskEventDef, TaskProofMode,
@@ -273,6 +274,34 @@ const SEED_RULES: [SeedRule; 3] = [
     ),
 ];
 
+/// A line that opens with the event: a title, who does it and in how many days; nothing else asked.
+pub(crate) fn simple_line(
+    title: String,
+    details: Option<String>,
+    assignee: TaskAssigneeSpec,
+    due_days: i32,
+) -> TaskRuleLine {
+    TaskRuleLine {
+        template_id: None,
+        title: Some(title),
+        details,
+        checklist: Vec::new(),
+        priority: None,
+        assignee,
+        due: TaskDueSpec {
+            kind: TaskDueKind::AfterEvent,
+            days: due_days,
+        },
+        blocks_settlement: false,
+        termination_reasons: Vec::new(),
+        contract_types: Vec::new(),
+        after: None,
+        condition: None,
+        result_fields: Vec::new(),
+        result_to: Vec::new(),
+    }
+}
+
 /// Inserts the seeded rules of this company that are missing (idempotent; a missing role skips
 /// its rule). Escalation goes to the HR admin role.
 pub(crate) async fn ensure_seeded(tx: &mut TenantTx) -> Result<(), AppError> {
@@ -286,29 +315,16 @@ pub(crate) async fn ensure_seeded(tx: &mut TenantTx) -> Result<(), AppError> {
         let Some(def) = event_def(event_code) else {
             continue;
         };
-        let line = TaskRuleLine {
-            template_id: None,
-            title: Some(title.to_owned()),
-            details: None,
-            checklist: Vec::new(),
-            priority: None,
-            assignee: TaskAssigneeSpec {
+        let line = simple_line(
+            title.to_owned(),
+            None,
+            TaskAssigneeSpec {
                 kind: TaskAssigneeKind::Role,
                 membership_id: None,
                 role_id: Some(role.id),
             },
-            due: TaskDueSpec {
-                kind: TaskDueKind::AfterEvent,
-                days: def.default_due_days,
-            },
-            blocks_settlement: false,
-            termination_reasons: Vec::new(),
-            contract_types: Vec::new(),
-            after: None,
-            condition: None,
-            result_fields: Vec::new(),
-            result_to: Vec::new(),
-        };
+            def.default_due_days,
+        );
         sqlx::query(
             "INSERT INTO task_rules (tenant_id, seed_code, event_code, name_ar, name_en, lines, escalation_role_id, enabled) \
              VALUES ($1, $2, $3, $4, $5, $6, $7, $8) ON CONFLICT (tenant_id, seed_code) DO NOTHING",
@@ -429,6 +445,27 @@ pub(crate) async fn enabled_rules(
         .map_err(query_failed("decode task rule"))
 }
 
+/// The rule of approval path `chain_id`, without lines: [`crate::chain_tasks`] knows its tasks.
+pub(crate) async fn of_chain(
+    tx: &mut TenantTx,
+    chain_id: Uuid,
+) -> Result<Option<RuleRow>, AppError> {
+    let row = sqlx::query(concat!(
+        "SELECT ",
+        rule_columns!(),
+        " FROM task_rules WHERE tenant_id = $1 AND chain_id = $2"
+    ))
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(chain_id)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(query_failed("read the rule of a path"))?;
+    row.as_ref()
+        .map(to_rule)
+        .transpose()
+        .map_err(query_failed("decode task rule"))
+}
+
 pub(crate) async fn load(tx: &mut TenantTx, id: Uuid) -> Result<Option<RuleRow>, AppError> {
     let row = sqlx::query(concat!(
         "SELECT ",
@@ -476,7 +513,7 @@ pub async fn list(
     let rows = sqlx::query(concat!(
         "SELECT ",
         rule_columns!(),
-        " FROM task_rules WHERE tenant_id = $1 AND event_code <> $2 ORDER BY created_at, id"
+        " FROM task_rules WHERE tenant_id = $1 AND event_code <> $2 AND chain_id IS NULL ORDER BY created_at, id"
     ))
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(EXIT_EVENT)
@@ -839,7 +876,10 @@ pub async fn update(
         .begin_tenant(&caller.principal.tenant)
         .await?;
     caller.require(&mut tx, RULE_MANAGE).await?;
-    let current = load(&mut tx, id).await?.ok_or_else(AppError::not_found)?;
+    let current = load(&mut tx, id)
+        .await?
+        .filter(|rule| rule.event_code != CHAIN_EVENT)
+        .ok_or_else(AppError::not_found)?;
     refuse_exit_event(&current.event_code)?;
     if input.event_code != current.event_code {
         return Err(invalid("event_code", "IMMUTABLE"));
