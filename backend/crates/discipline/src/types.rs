@@ -580,6 +580,7 @@ pub async fn delete(
 }
 
 /// Keeps the rule `code` from being deleted until the caller's transaction ends: for whoever writes a record that names it.
+/// New code that records a violation or a report goes through [`crate::violations::active_rule`], which calls this first.
 pub(crate) async fn keep(tx: &mut TenantTx, code: &str) -> Result<(), AppError> {
     sqlx::query(
         "SELECT 1 FROM discipline_violation_types WHERE tenant_id = $1 AND code = $2 FOR KEY SHARE",
