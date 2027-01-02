@@ -597,7 +597,8 @@ async fn open_runs(
 
 /// The open runs that were never locked and have another day basis or part month than is in force now: a calculated one
 /// has to be calculated again, which takes them ([`crate::runs::months_of`]); one that was not calculated has them at once.
-async fn reach_open_runs(tx: &mut TenantTx) -> Result<(), AppError> {
+/// `only`: of this run alone.
+async fn reach_open_runs(tx: &mut TenantTx, only: Option<Uuid>) -> Result<(), AppError> {
     sqlx::query(
         "UPDATE payroll_runs r SET \
            day_basis = CASE WHEN r.status = 'DRAFT' THEN now.day_basis ELSE r.day_basis END, \
@@ -609,22 +610,29 @@ async fn reach_open_runs(tx: &mut TenantTx) -> Result<(), AppError> {
                FROM payroll_runs o \
                LEFT JOIN payroll_calculation_settings g ON g.tenant_id = o.tenant_id AND g.pay_group_id = o.pay_group_id \
                LEFT JOIN payroll_calculation_settings c ON c.tenant_id = o.tenant_id AND c.pay_group_id IS NULL \
-               WHERE o.tenant_id = $1 AND o.status IN ('DRAFT', 'CALCULATED')) AS now \
+               WHERE o.tenant_id = $1 AND o.status IN ('DRAFT', 'CALCULATED') AND ($4::uuid IS NULL OR o.id = $4)) AS now \
          WHERE r.tenant_id = $1 AND r.id = now.id AND r.status IN ('DRAFT', 'CALCULATED') AND r.reopen_count = 0 \
            AND (r.day_basis, r.proration, r.worked_days) IS DISTINCT FROM (now.day_basis, now.proration, now.worked_days)",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(DayBasis::default().as_db())
     .bind(Proration::default().as_db())
+    .bind(only)
     .execute(&mut **tx)
     .await
     .map_err(query_failed("mark the open runs of calculation settings"))?;
     Ok(())
 }
 
+/// A sent run that came back is open again: a day basis or part month that was changed while it was sent reaches it now (q1100-2).
+/// [`one_change_at_a_time`] comes before the row of the run is held, so that no change falls between the two.
+pub(crate) async fn reach_returned_run(tx: &mut TenantTx, run_id: Uuid) -> Result<(), AppError> {
+    reach_open_runs(tx, Some(run_id)).await
+}
+
 /// The changes of one company wait for each other, whatever scope they are of: what a group states and what it follows are checked
 /// together ([`refuse_pairs`]), and two changes at once would not see each other (q0165-1).
-async fn one_change_at_a_time(tx: &mut TenantTx) -> Result<(), AppError> {
+pub(crate) async fn one_change_at_a_time(tx: &mut TenantTx) -> Result<(), AppError> {
     sqlx::query(
         "SELECT pg_advisory_xact_lock(hashtextextended('payroll.calculation_settings:' || $1::text, 0))",
     )
@@ -800,7 +808,7 @@ pub async fn set(
         .map_err(query_failed("write calculation settings"))?;
         let id = id.ok_or_else(stale)?;
         refuse_pairs(&mut tx).await?;
-        reach_open_runs(&mut tx).await?;
+        reach_open_runs(&mut tx, None).await?;
         audit::record(
             &mut tx,
             &Actor::from_principal(&caller.principal),

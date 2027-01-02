@@ -642,7 +642,74 @@ async fn a_change_of_the_day_basis_reaches_the_runs_that_were_never_sent() {
     let sent = run(february.id).await;
     assert!(!sent.needs_recalculation);
     assert_eq!(sent.day_rules.day_basis, DayBasis::Days26);
+
+    // q1100-2: it comes back. The change made while it was sent reaches it now.
+    approvals::requests::cancel(
+        &w.module.attendance.approvals,
+        &caller(&w.hr),
+        &meta(),
+        sent.approval_request_id.unwrap(),
+        &approvals::requests::CancelInput { comment: None },
+    )
+    .await
+    .unwrap();
+    decisions_applied(&w).await;
+    let back = run(february.id).await;
+    assert_eq!(back.status, RunStatus::Calculated);
+    assert!(back.needs_recalculation);
+    assert_eq!(back.day_rules.day_basis, DayBasis::Days26);
+    let error = payroll::runs::review(&w.module, &caller(&w.hr), &meta(), february.id).await;
+    assert_eq!(error.unwrap_err().code, ErrorCode::Conflict);
+    let again = calculate(&w, february.id).await;
+    assert!(!again.needs_recalculation);
+    assert_eq!(again.day_rules.day_basis, DayBasis::CalendarDays);
+
+    // January was locked with the built-in rules. Opened again it keeps them, whatever the company chose since.
+    let owner = member_with_role(
+        w.db.migrator(),
+        w.db.app_user(),
+        w.tenant,
+        DefaultRole::Owner,
+    )
+    .await;
+    let input = payroll::reopen::PayrollRunReopenInput {
+        reason: "Synthetic reopen reason".into(),
+        expected_reopen_count: 0,
+        acknowledge_bank_file: false,
+    };
+    payroll::reopen::reopen(&w.module, &caller(&owner), &meta(), january.id, &input)
+        .await
+        .unwrap();
+    assert_eq!(calculate(&w, january.id).await.day_rules, BUILT_IN);
+    change(DayBasis::Days24, None).await.unwrap();
+    let opened = run(january.id).await;
+    assert!(!opened.needs_recalculation);
+    assert_eq!(opened.day_rules, BUILT_IN);
     w.db.drop_database().await;
+}
+
+/// The job that follows a decided request, as the worker runs it, until the queue is empty.
+async fn decisions_applied(w: &World) {
+    let job = payroll::decision::DECISION_JOB;
+    let mut registry = jobs::Registry::new();
+    registry
+        .register_job(
+            job.clone(),
+            payroll::decision::DecisionHandler,
+            jobs::JobOptions::default(),
+        )
+        .unwrap();
+    registry
+        .subscribe(approvals::REQUEST_CANCELLED, job, jobs::Retry::UpTo(3))
+        .unwrap();
+    let config = jobs::WorkerConfig::new("calculation-settings-test");
+    let worker = jobs::Worker::new(w.db.app_worker().clone(), registry, config).unwrap();
+    for _ in 0..20 {
+        if worker.run_once().await.unwrap() == 0 {
+            return;
+        }
+    }
+    panic!("the queue did not drain");
 }
 
 /// T-0287: the worked days follow the proration of their scope into the run, and are raised to the calendar; a day basis of 24 or 26

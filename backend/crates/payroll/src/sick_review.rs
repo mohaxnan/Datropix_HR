@@ -26,7 +26,7 @@ use crate::attendance_difference::sick_days_given_back;
 use crate::attendance_month::{AttendanceRates, RaisedRates};
 use crate::calc::{
     DayBasis, DayPrice, LineKind, LineUnit, PayLine, SICK_LEAVE_REDUCED, WORK_DAYS_DEDUCTED,
-    counted, mul_div,
+    counted, days_x100_of, mul_div,
 };
 use crate::corrections::{PayslipCorrectionWaitsFor, month_text, waits_for};
 use crate::item_base::{ABSENCE, ItemBase, MISSING_PUNCH, UNPAID_LEAVE, days_at_their_base};
@@ -168,14 +168,14 @@ fn right_in_a_changed_month(
         return None;
     }
     let (mut was, mut is) = (BTreeMap::new(), BTreeMap::new());
-    let mut beside = 0;
+    let mut beside_x100 = 0;
     for line in lines {
         match (line.code.as_str(), line.quantity, line.rate_bp) {
             (SICK_LEAVE_REDUCED, Some(days), Some(share)) => {
                 *was.entry(share).or_default() += days;
             }
-            (ABSENCE | MISSING_PUNCH | UNPAID_LEAVE | WORK_DAYS_DEDUCTED, Some(days), _) => {
-                beside += days;
+            (ABSENCE | MISSING_PUNCH | UNPAID_LEAVE | WORK_DAYS_DEDUCTED, _, _) => {
+                beside_x100 += days_x100_of(line).unwrap_or(0);
             }
             _ => {}
         }
@@ -183,7 +183,7 @@ fn right_in_a_changed_month(
     for tier in right.iter().filter(|tier| tier.pay_bp < FULL_PAY_BP) {
         *is.entry(FULL_PAY_BP - tier.pay_bp).or_default() += i64::from(tier.days);
     }
-    let back = sick_days_given_back(rates, price, beside, was, is);
+    let back = sick_days_given_back(rates, price, beside_x100, was, is);
     (back > 0).then(|| (paid.amount - back).max(0))
 }
 
@@ -399,6 +399,17 @@ mod tests {
             of_days(SICK_LEAVE_REDUCED, 15, 309_375, Some(FULL_PAY_BP)),
         ];
         assert_eq!(right(&beside, &[tier(14, 0)]), Some(279_375));
+        // q1100-1: a day and a half beside fourteen sick days take 15 x 200.00 + 150.00; with thirteen it is half a day less at
+        // 300.00 and half a day less at 200.00.
+        let half = PayLine {
+            quantity_x100: Some(150),
+            ..of_days(ABSENCE, 1, 30_484, None)
+        };
+        let beside = [
+            half,
+            of_days(SICK_LEAVE_REDUCED, 14, 284_516, Some(FULL_PAY_BP)),
+        ];
+        assert_eq!(right(&beside, &[tier(13, 0)]), Some(259_516));
         let quarter = [of_days(
             SICK_LEAVE_REDUCED,
             10,

@@ -1836,6 +1836,22 @@ async fn build(
             if (absent, on_leave) != (month.absent_x100(), month.unpaid_leave_x100()) {
                 month.set_days_x100(absent, on_leave);
             }
+            // q1100-3: so do the other two codes.
+            if let Some(days) = counted(MISSING_PUNCH) {
+                month.not_worked_days = days / calc::DAY_X100;
+            }
+            if by_hand.contains(SICK_LEAVE_REDUCED) && !typed.contains_key(SICK_LEAVE_REDUCED) {
+                month.sick_reduced = base
+                    .iter()
+                    .filter(|line| line.code == SICK_LEAVE_REDUCED)
+                    .filter_map(|line| {
+                        Some(calc::SickReduction {
+                            days: line.quantity?,
+                            deducted_bp: line.rate_bp?,
+                        })
+                    })
+                    .collect();
+            }
             stands.retain(|code| !UNPAID_DAYS.contains(&code.as_str()));
         }
         if month.overtime_problem(month.overtime_minutes).is_some() {

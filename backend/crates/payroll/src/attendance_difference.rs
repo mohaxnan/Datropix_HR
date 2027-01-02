@@ -32,8 +32,9 @@ use crate::attendance_month::{
     AttendanceRates, RaisedRates, deducted_minutes, late_rule_of, within_the_day,
 };
 use crate::calc::{
-    DayBasis, DayPrice, DayRules, EARLY_LEAVE, EmployeeMonth, LateRule, PayLine, SHORT_HOURS,
-    SICK_LEAVE_REDUCED, SickReduction, WHOLE_DAY_BP, WORK_DAYS_DEDUCTED, calculate_up_to,
+    DAY_X100, DayBasis, DayPrice, DayRules, EARLY_LEAVE, EmployeeMonth, LateRule, PayLine,
+    SHORT_HOURS, SICK_LEAVE_REDUCED, SickReduction, WHOLE_DAY_BP, WORK_DAYS_DEDUCTED,
+    calculate_up_to,
 };
 use crate::entry_ways::OutsideRunAmount;
 use crate::item_base::{ABSENCE, LATE, MISSING_PUNCH, OVERTIME, UNPAID_LEAVE};
@@ -651,21 +652,24 @@ impl Taken {
 }
 
 /// What his sick days took more as `was` than as `is` (days by the share of the wage they lose) in a month priced from `rates`, beside
-/// `beside` other days without pay: in a month whose pay changed inside it each day at the pay of its own days (q1085-5).
+/// `beside_x100` hundredths of other days without pay: in a month whose pay changed inside it each day at the pay of its own days (q1085-5).
 pub(crate) fn sick_days_given_back(
     rates: &AttendanceRates,
     price: DayPrice,
-    beside: i64,
+    beside_x100: i64,
     was: BTreeMap<i32, i64>,
     is: BTreeMap<i32, i64>,
 ) -> i64 {
     let pays = |sick: BTreeMap<i32, i64>| {
         let taken = Taken {
             sick,
-            beside,
+            beside: beside_x100 / DAY_X100,
             ..Taken::default()
         };
-        calculate_up_to(&taken.days_of(rates, price), rates.fixed_pay).net
+        let mut month = taken.days_of(rates, price);
+        // What is left of a half-day leave (q1100-1).
+        month.set_days_x100(0, beside_x100 % DAY_X100);
+        calculate_up_to(&month, rates.fixed_pay).net
     };
     pays(is) - pays(was)
 }
