@@ -419,6 +419,7 @@ fn probe_value(tenant: &Tenant, target: FkTarget) -> String {
         FkTarget::TripPolicy => tenant.trip_policy.to_string(),
         FkTarget::HourPolicy => tenant.hour_policy.to_string(),
         FkTarget::TripCity => tenant.trip_city.to_string(),
+        FkTarget::Trip => tenant.trip.to_string(),
         FkTarget::ApprovalChain => tenant.approval_chain.to_string(),
         FkTarget::LetterKindCode => tenant.letter_kind_code.clone(),
         FkTarget::LetterTemplateVersion => tenant.letter_template_version.to_string(),

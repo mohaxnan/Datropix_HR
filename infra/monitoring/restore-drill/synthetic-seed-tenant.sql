@@ -447,6 +447,16 @@ FROM payroll_trip_policies p JOIN payroll_trip_cities c ON c.tenant_id = p.tenan
 INSERT INTO payroll_trip_policy_employees (tenant_id, policy_id, employee_id)
 SELECT p.tenant_id, p.id, e.id
 FROM payroll_trip_policies p JOIN employees e ON e.tenant_id = p.tenant_id WHERE p.tenant_id = :'tenant'::uuid;
+-- T-0270 (migration 0169): an approved business trip of every employee, with its days.
+INSERT INTO payroll_trips (tenant_id, employee_id, city_id, first_day, last_day, purpose, accommodation, transport, food,
+                           requested_by_membership_id)
+SELECT e.tenant_id, e.id, c.id, DATE '2026-03-10', DATE '2026-03-12', 'Synthetic trip', true, true, false,
+       (SELECT id FROM user_memberships WHERE tenant_id = e.tenant_id ORDER BY id LIMIT 1)
+FROM employees e JOIN payroll_trip_cities c ON c.tenant_id = e.tenant_id WHERE e.tenant_id = :'tenant'::uuid;
+UPDATE payroll_trips SET status = 'APPROVED', decided_at = now(), terms = '{"synthetic": true}'::jsonb, amount = 70000
+WHERE tenant_id = :'tenant'::uuid;
+INSERT INTO time_trip_days (tenant_id, employee_id, trip_id, first_day, last_day)
+SELECT tenant_id, employee_id, id, first_day, last_day FROM payroll_trips WHERE tenant_id = :'tenant'::uuid;
 -- T-0285 (migration 0150): an hour policy with every employee.
 INSERT INTO payroll_hour_policies (tenant_id, name_ar, name_en, name_ar_key, name_en_key, hours, is_default)
 VALUES (:'tenant'::uuid, 'دوام تجريبي', 'Synthetic hours', 'دوام تجريبي', 'synthetic hours', 8, true);

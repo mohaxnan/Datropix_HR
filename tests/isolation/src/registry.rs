@@ -1032,6 +1032,27 @@ pub const TENANT_TABLES: &[TenantTable] = &[
              SELECT t.tenant_id, t.id, e.id FROM t, e"
         ),
     },
+    // T-0270 (0169): a trip, and the days of one of the fixture's trips that has none yet.
+    TenantTable {
+        name: "public.payroll_trips",
+        insert: with_params!(
+            employee_cte!(),
+            ", c AS (INSERT INTO payroll_trip_cities (tenant_id, name, name_key) \
+                    SELECT tenant_id, left(marker, 100), 'qa trip ' || tag FROM p RETURNING id) \
+             INSERT INTO payroll_trips (tenant_id, employee_id, city_id, first_day, last_day, purpose, accommodation, transport, \
+                    food, requested_by_membership_id) \
+             SELECT e.tenant_id, e.id, c.id, DATE '2026-02-01', DATE '2026-02-02', left(p.marker, 300), true, true, true, m.id \
+             FROM e, c, p, LATERAL (SELECT id FROM user_memberships WHERE tenant_id = p.tenant_id LIMIT 1) m"
+        ),
+    },
+    TenantTable {
+        name: "public.time_trip_days",
+        insert: with_params!(
+            "INSERT INTO time_trip_days (tenant_id, employee_id, trip_id, first_day, last_day) \
+             SELECT p.tenant_id, t.employee_id, t.id, t.first_day, t.last_day FROM p, payroll_trips t \
+             WHERE NOT EXISTS (SELECT 1 FROM time_trip_days d WHERE d.trip_id = t.id) ORDER BY t.id LIMIT 1"
+        ),
+    },
     TenantTable {
         name: "public.payroll_hour_policies",
         insert: with_params!(
@@ -2100,6 +2121,8 @@ pub enum FkTarget {
     TripPolicy,
     HourPolicy,
     TripCity,
+    /// A business trip of B (T-0270).
+    Trip,
     /// A type of loan of B, of the kind LOAN (T-0279 S4).
     LoanType,
     /// A letter template of B (T-0123).
@@ -3189,6 +3212,62 @@ pub const FK_PROBES: &[FkProbe] = &[
         statement: "INSERT INTO payroll_trip_policy_employees (tenant_id, policy_id, employee_id) \
                     SELECT $2, t.id, $1::uuid FROM payroll_trip_policies t WHERE t.tenant_id = $2 \
                     AND $3::uuid IS NOT NULL ORDER BY t.id LIMIT 1",
+    },
+    // T-0270 (0169): a trip of B's employee, to B's city, asked for by B's member; its approval request, who cancelled it and the
+    // run that carries it (the fixture has an approved trip with an amount); the days of B's employee and of B's trip.
+    FkProbe {
+        constraint: "public.payroll_trips.payroll_trips_employee_fk",
+        target: FkTarget::Employee,
+        statement: "INSERT INTO payroll_trips (tenant_id, employee_id, city_id, first_day, last_day, purpose, accommodation, \
+                    transport, food, requested_by_membership_id) SELECT $2, $1::uuid, t.city_id, t.first_day, t.last_day, 'probe', \
+                    true, true, true, t.requested_by_membership_id FROM payroll_trips t WHERE t.tenant_id = $2 LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.payroll_trips.payroll_trips_city_fk",
+        target: FkTarget::TripCity,
+        statement: "INSERT INTO payroll_trips (tenant_id, employee_id, city_id, first_day, last_day, purpose, accommodation, \
+                    transport, food, requested_by_membership_id) SELECT $2, t.employee_id, $1::uuid, t.first_day, t.last_day, \
+                    'probe', true, true, true, t.requested_by_membership_id FROM payroll_trips t WHERE t.tenant_id = $2 LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.payroll_trips.payroll_trips_requested_by_fk",
+        target: FkTarget::Membership,
+        statement: "INSERT INTO payroll_trips (tenant_id, employee_id, city_id, first_day, last_day, purpose, accommodation, \
+                    transport, food, requested_by_membership_id) SELECT $2, t.employee_id, t.city_id, t.first_day, t.last_day, \
+                    'probe', true, true, true, $1::uuid FROM payroll_trips t WHERE t.tenant_id = $2 LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.payroll_trips.payroll_trips_approval_fk",
+        target: FkTarget::ApprovalRequest,
+        statement: "UPDATE payroll_trips SET approval_request_id = $1::uuid WHERE tenant_id = $2 \
+                    AND id = (SELECT id FROM payroll_trips WHERE tenant_id = $2 AND approval_request_id IS NULL ORDER BY id LIMIT 1)",
+    },
+    FkProbe {
+        constraint: "public.payroll_trips.payroll_trips_withdrawn_by_fk",
+        target: FkTarget::Membership,
+        statement: "UPDATE payroll_trips SET status = 'WITHDRAWN', withdrawn_at = now(), \
+                    withdrawn_by_membership_id = $1::uuid, withdraw_reason = 'Synthetic reason' WHERE tenant_id = $2 \
+                    AND id = (SELECT id FROM payroll_trips WHERE tenant_id = $2 AND status = 'APPROVED' ORDER BY id LIMIT 1)",
+    },
+    FkProbe {
+        constraint: "public.payroll_trips.payroll_trips_run_fk",
+        target: FkTarget::PayrollRun,
+        statement: "UPDATE payroll_trips SET pay_run_id = $1::uuid, pay_way = 'IN_RUN' WHERE tenant_id = $2 \
+                    AND id = (SELECT id FROM payroll_trips WHERE tenant_id = $2 AND status = 'APPROVED' ORDER BY id LIMIT 1)",
+    },
+    FkProbe {
+        constraint: "public.time_trip_days.time_trip_days_employee_fk",
+        target: FkTarget::Employee,
+        statement: "INSERT INTO time_trip_days (tenant_id, employee_id, trip_id, first_day, last_day) \
+                    SELECT $2, $1::uuid, t.id, t.first_day, t.last_day FROM payroll_trips t WHERE t.tenant_id = $2 \
+                    AND NOT EXISTS (SELECT 1 FROM time_trip_days d WHERE d.trip_id = t.id) ORDER BY t.id LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.time_trip_days.time_trip_days_trip_fk",
+        target: FkTarget::Trip,
+        statement: "INSERT INTO time_trip_days (tenant_id, employee_id, trip_id, first_day, last_day) \
+                    SELECT $2, e.id, $1::uuid, DATE '2026-02-01', DATE '2026-02-01' FROM employees e WHERE e.tenant_id = $2 \
+                    ORDER BY e.id LIMIT 1",
     },
     // T-0285: B's hour policy, and B's employee. The employee next to B's policy is one without a policy.
     FkProbe {

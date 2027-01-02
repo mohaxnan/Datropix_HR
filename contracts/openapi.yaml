@@ -13447,7 +13447,7 @@ paths:
       operationId: listTripPolicies
       responses:
         "200":
-          description: "The business trip policies of the company with their destinations and the number of their employees; getTripPolicy has their names (T-0283). Stored only: nothing pays from them yet. Needs payroll.run.read."
+          description: "The business trip policies of the company with their destinations and the number of their employees; getTripPolicy has their names (T-0283). An approved business trip takes its amounts from them (T-0270). Needs payroll.run.read."
           content:
             application/json:
               schema:
@@ -43147,7 +43147,8 @@ components:
         Why the last approval of a waiting trip is refused now (409 on the decision, field `trip`, with this code).
         NO_TRIP_POLICY: no trip policy has him any more. CITY_NOT_IN_POLICY: his policy no longer has the city.
         TRIP_AMOUNT_RULE_OPEN: how the amount of a chosen allowance follows from the days of the trip is not settled yet
-        (`open_allowances` says of which), so nobody is paid a guessed amount. An allowance for which the policy pays 0 stops nothing.
+        (`open_allowances` says of which; the 409 names each one in a field `allowance`), so nobody is paid a guessed amount. An allowance
+        for which the policy pays 0 stops nothing.
       enum: [NO_TRIP_POLICY, CITY_NOT_IN_POLICY, TRIP_AMOUNT_RULE_OPEN]
     PayrollTripAllowance:
       type: string
@@ -43237,10 +43238,10 @@ components:
           oneOf:
             - $ref: "#/components/schemas/PayrollTripProblem"
             - type: "null"
-          description: "PENDING only: why it cannot be approved now. Null: nothing stops it."
+          description: "PENDING: why it cannot be approved now. APPROVED or WITHDRAWN: his policy changed at the moment of the approval, so there is no amount and nothing is paid. Null: nothing stops it."
         open_allowances:
           type: array
-          description: "With `problem` TRIP_AMOUNT_RULE_OPEN the allowances that stop the approval; otherwise empty."
+          description: "With `problem` TRIP_AMOUNT_RULE_OPEN of a waiting trip the allowances that stop the approval; otherwise empty."
           items:
             $ref: "#/components/schemas/PayrollTripAllowance"
         amounts_shown:
@@ -43762,7 +43763,7 @@ components:
           description: "false: he left the company. He stays here until he is taken out."
     TripPolicy:
       type: object
-      description: "A business trip policy (T-0283). Stored only: nothing pays from it yet."
+      description: "A business trip policy (T-0283). An approved business trip takes its amounts from it (T-0270)."
       required:
         - id
         - name

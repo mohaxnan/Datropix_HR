@@ -22952,11 +22952,11 @@ export interface components {
             last_day: components["schemas"]["CivilDate"];
             /** @description APPROVED and the caller has the right to cancel it today. The run that carries its amount can still refuse it. */
             may_withdraw: boolean;
-            /** @description With `problem` TRIP_AMOUNT_RULE_OPEN the allowances that stop the approval; otherwise empty. */
+            /** @description With `problem` TRIP_AMOUNT_RULE_OPEN of a waiting trip the allowances that stop the approval; otherwise empty. */
             open_allowances: components["schemas"]["PayrollTripAllowance"][];
             /** @description Null while no run carries it: an approved trip with an amount above 0 enters the next calculation of an open run of its first month or a later one. */
             payment: components["schemas"]["PayrollTripPayment"] | null;
-            /** @description PENDING only: why it cannot be approved now. Null: nothing stops it. */
+            /** @description PENDING: why it cannot be approved now. APPROVED or WITHDRAWN: his policy changed at the moment of the approval, so there is no amount and nothing is paid. Null: nothing stops it. */
             problem: components["schemas"]["PayrollTripProblem"] | null;
             purpose: string;
             /** @description Null: a user without an employee file. */
@@ -23044,7 +23044,8 @@ export interface components {
          * @description Why the last approval of a waiting trip is refused now (409 on the decision, field `trip`, with this code).
          *     NO_TRIP_POLICY: no trip policy has him any more. CITY_NOT_IN_POLICY: his policy no longer has the city.
          *     TRIP_AMOUNT_RULE_OPEN: how the amount of a chosen allowance follows from the days of the trip is not settled yet
-         *     (`open_allowances` says of which), so nobody is paid a guessed amount. An allowance for which the policy pays 0 stops nothing.
+         *     (`open_allowances` says of which; the 409 names each one in a field `allowance`), so nobody is paid a guessed amount. An allowance
+         *     for which the policy pays 0 stops nothing.
          * @enum {string}
          */
         PayrollTripProblem: "NO_TRIP_POLICY" | "CITY_NOT_IN_POLICY" | "TRIP_AMOUNT_RULE_OPEN";
@@ -30361,7 +30362,7 @@ export interface components {
             name_ar: string;
             name_en: string;
         };
-        /** @description A business trip policy (T-0283). Stored only: nothing pays from it yet. */
+        /** @description A business trip policy (T-0283). An approved business trip takes its amounts from it (T-0270). */
         TripPolicy: {
             /** @description In the order they were saved. */
             destinations: components["schemas"]["TripDestination"][];
@@ -45946,7 +45947,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The business trip policies of the company with their destinations and the number of their employees; getTripPolicy has their names (T-0283). Stored only: nothing pays from them yet. Needs payroll.run.read. */
+            /** @description The business trip policies of the company with their destinations and the number of their employees; getTripPolicy has their names (T-0283). An approved business trip takes its amounts from them (T-0270). Needs payroll.run.read. */
             200: {
                 headers: {
                     [name: string]: unknown;

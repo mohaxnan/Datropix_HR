@@ -12,6 +12,7 @@ fn all_builtin_types() -> Vec<BuiltinType> {
         // T-0154: postpone / reschedule / early settlement of a loan.
         loans::change_approval_type(),
         payroll::approval_type(),
+        payroll::trips::approval_type(),
         eos::approval_type(),
         letters::approval_type(),
         attendance::approval_type(),
