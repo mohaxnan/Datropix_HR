@@ -87,6 +87,8 @@ pub struct Tenant {
     /// T-0149: the confirmed February sheet of this tenant and its version (attendance month FK probes).
     pub time_sheet: Uuid,
     pub time_sheet_version: Uuid,
+    /// T-0290 (0175): a changed day of that sheet.
+    pub time_sheet_difference: Uuid,
     /// T-0200: a work location and a waiting employment change of this tenant (employee file FK probes).
     pub work_location: Uuid,
     pub employment_change: Uuid,
@@ -628,6 +630,7 @@ async fn seed_tenant(pool: &PgPool, label: &str) -> Tenant {
         file: Uuid::nil(),
         time_sheet: Uuid::nil(),
         time_sheet_version: Uuid::nil(),
+        time_sheet_difference: Uuid::nil(),
         work_location: Uuid::nil(),
         employment_change: Uuid::nil(),
         time_policy: Uuid::nil(),
@@ -892,6 +895,17 @@ async fn seed_tenant(pool: &PgPool, label: &str) -> Tenant {
         .execute(&mut *tx)
         .await
         .expect("confirm the attendance sheet");
+    tenant.time_sheet_difference = sqlx::query_scalar(
+        "INSERT INTO time_sheet_differences (tenant_id, version_id, employee_id, work_date, cause, day_after) \
+         SELECT $1, $2, id, DATE '2026-02-25', 'PUNCH', jsonb_build_object('marker', $3::text) FROM employees \
+         WHERE tenant_id = $1 ORDER BY id LIMIT 1 RETURNING id",
+    )
+    .bind(id)
+    .bind(tenant.time_sheet_version)
+    .bind(&tenant.marker)
+    .fetch_one(&mut *tx)
+    .await
+    .expect("a changed attendance day");
     // T-0237: an attendance policy covering the tenant's employee.
     tenant.time_policy = sqlx::query_scalar(
         "INSERT INTO time_policies (tenant_id, kind, name, position, applies_to_all, rules) \

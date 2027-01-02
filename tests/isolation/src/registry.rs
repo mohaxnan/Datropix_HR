@@ -1504,6 +1504,25 @@ pub const TENANT_TABLES: &[TenantTable] = &[
              SELECT s.tenant_id, s.id, p.membership_id FROM s, p"
         ),
     },
+    // T-0290 (0175): what a DRAFT settlement does with a changed attendance day of the same person.
+    TenantTable {
+        name: "public.payroll_settlement_differences",
+        insert: with_params!(
+            employee_cte!(),
+            ", s AS (INSERT INTO eos_settlements (tenant_id, employee_id, termination_type, last_working_day, service_days, \
+               wage_base, award_amount, leave_encashment, loan_deduction, net_amount, calculation) \
+               SELECT tenant_id, id, 'RESIGNATION', DATE '2026-12-31', 365, 100, 0, 0, 0, 0, '{}' FROM e \
+               RETURNING tenant_id, id), \
+             d AS (INSERT INTO time_sheet_differences (tenant_id, version_id, employee_id, work_date, cause, day_after) \
+               SELECT e.tenant_id, \
+                      (SELECT current_version_id FROM time_sheets WHERE current_version_id IS NOT NULL LIMIT 1), \
+                      e.id, DATE '2026-02-02', 'PUNCH', '{}' FROM e RETURNING id) \
+             INSERT INTO payroll_settlement_differences (tenant_id, settlement_id, difference_id, employee_id, choice, reason, \
+                    facts_digest, chosen_by_membership_id) \
+             SELECT s.tenant_id, s.id, d.id, e.id, 'LEAVE_OUT', 'Synthetic ' || left(p.marker, 250), repeat('0', 64), p.membership_id \
+             FROM s, d, e, p"
+        ),
+    },
     // T-0152 S2 (0118): the payment of a CONFIRMED settlement that has none yet. An INSERT fixture cannot confirm a
     // settlement: it takes one of the fixture tenant's (`Tenant::eos_settlement` and its siblings). Without one (no
     // or another tenant context) `f` is all null and the row is still written: the refusal is then RLS.
@@ -2217,6 +2236,8 @@ pub enum FkTarget {
     /// T-0149: an attendance sheet of B and its confirmed version.
     TimeSheet,
     TimeSheetVersion,
+    /// T-0290 (0175): a changed day of it.
+    TimeSheetDifference,
     /// T-0200: a work location of B and a waiting employment change of B's employee.
     WorkLocation,
     EmploymentChange,
@@ -4446,6 +4467,35 @@ pub const FK_PROBES: &[FkProbe] = &[
         statement: "UPDATE eos_settlement_sheets SET state = 'DISMISSED', decided_at = now(), reason = 'Synthetic', \
                     decided_by_membership_id = $1::uuid WHERE tenant_id = $2 \
                     AND id = (SELECT id FROM eos_settlement_sheets WHERE tenant_id = $2 AND state = 'PENDING' ORDER BY id LIMIT 1)",
+    },
+    // T-0290 (0175): a settlement, a changed day, a person and a chooser of the same company.
+    FkProbe {
+        constraint: "public.payroll_settlement_differences.payroll_settlement_differences_settlement_fk",
+        target: FkTarget::EosSettlement,
+        statement: "INSERT INTO payroll_settlement_differences (tenant_id, settlement_id, difference_id, employee_id, choice, facts_digest, chosen_by_membership_id) \
+                    SELECT $2, $1::uuid, d.id, d.employee_id, 'TAKE', repeat('0', 64), $3 FROM time_sheet_differences d \
+                    WHERE d.tenant_id = $2 AND NOT EXISTS (SELECT 1 FROM payroll_settlement_differences w WHERE w.tenant_id = d.tenant_id AND w.difference_id = d.id) ORDER BY d.id LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.payroll_settlement_differences.payroll_settlement_differences_difference_fk",
+        target: FkTarget::TimeSheetDifference,
+        statement: "INSERT INTO payroll_settlement_differences (tenant_id, settlement_id, difference_id, employee_id, choice, facts_digest, chosen_by_membership_id) \
+                    SELECT $2, s.id, $1::uuid, s.employee_id, 'TAKE', repeat('0', 64), $3 FROM eos_settlements s \
+                    WHERE s.tenant_id = $2 AND s.status = 'DRAFT' ORDER BY s.id LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.payroll_settlement_differences.payroll_settlement_differences_employee_fk",
+        target: FkTarget::Employee,
+        statement: "INSERT INTO payroll_settlement_differences (tenant_id, settlement_id, difference_id, employee_id, choice, facts_digest, chosen_by_membership_id) \
+                    SELECT $2, s.id, d.id, $1::uuid, 'TAKE', repeat('0', 64), $3 FROM time_sheet_differences d JOIN eos_settlements s ON s.tenant_id = d.tenant_id AND s.status = 'DRAFT' \
+                    WHERE d.tenant_id = $2 AND NOT EXISTS (SELECT 1 FROM payroll_settlement_differences w WHERE w.tenant_id = d.tenant_id AND w.difference_id = d.id) ORDER BY d.id, s.id LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.payroll_settlement_differences.payroll_settlement_differences_chosen_by_fk",
+        target: FkTarget::Membership,
+        statement: "INSERT INTO payroll_settlement_differences (tenant_id, settlement_id, difference_id, employee_id, choice, facts_digest, chosen_by_membership_id) \
+                    SELECT $2, s.id, d.id, d.employee_id, 'TAKE', repeat('0', 64), $1::uuid FROM time_sheet_differences d JOIN eos_settlements s ON s.tenant_id = d.tenant_id AND s.status = 'DRAFT' \
+                    WHERE d.tenant_id = $2 AND NOT EXISTS (SELECT 1 FROM payroll_settlement_differences w WHERE w.tenant_id = d.tenant_id AND w.difference_id = d.id) ORDER BY d.id, s.id LIMIT 1",
     },
     // T-0290 (0160): a correction belongs to a version and a writer of the same company.
     FkProbe {
