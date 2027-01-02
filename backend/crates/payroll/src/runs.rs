@@ -2342,7 +2342,7 @@ pub(crate) async fn months_of(
             first_day: CivilDate::from_naive(first),
             last_day: CivilDate::from_naive(last),
             monthly_wage: month.as_ref().map_or(0, EmployeeMonth::monthly_wage),
-            days_wage: month.as_ref().and_then(|month| month.days_wage),
+            days_wage: month.as_ref().and_then(EmployeeMonth::kept_days_wage),
             days_of_thirty: month.as_ref().and_then(EmployeeMonth::days_of_thirty),
         });
         let entered = Entered {

@@ -105,8 +105,10 @@ deleted one, with its events oldest first: time, who (his employee record; null 
   month and stores nothing. A LOCKED month of his legal entity is worked out at the pay before and at the
   new pay, from the days and minutes of its payslip (after its corrections), with the day rules and formulas its run kept. Typed amounts,
   loans, penalties and social insurance are not in it; the insurable wage is named before and now. SKIPPED, NO_RUN, NOT_PAID and
-  OTHER_LEGAL_ENTITY months are named, not worked out. The change is written and rolled back, so nobody can be shown another rule
-  than the one that pays.
+  OTHER_LEGAL_ENTITY months are named, not worked out. Overtime that was paid by hand follows the wage too: `outside_run` of its month says
+  before, now and the difference, in no sum, and HR pays it by hand, for no run does. "Before" is the pay that is recorded today; a month
+  that was paid with other amounts has `paid_differs`, and that gap is a matter of a correction, not of the raise. The change is written and
+  rolled back, so nobody can be shown another rule than the one that pays.
 - **Saved with the `check` of that preview** (migration 0152): worked out again with the runs held, and refused (409 `check` CHANGED) when
   anything comes out another way. Each closed month gets a correction of its payslip (section on corrections) that names the change: the next
   run pays it on lines of its own, `CORRECTION_ADDED` with `correction.salary_part` (basic salary, each allowance, DAYS_AND_HOURS), "other earnings" in the bank
@@ -114,7 +116,8 @@ deleted one, with its events oldest first: time, who (his employee record; null 
   minutes off cost comes off these lines, so none is below zero. A later correction of the month starts from the new pay and never
   moves its social insurance: the new insurable wage is reported by hand. Like every correction it keeps its month locked (the
   refusal to reopen names the change) and can be taken back, audited, until a run that has it is sent. Taken back, the same change never pays that month again (the unique key keeps the row, q1057-1): the way
-  out is a correction of the payslip from the data of today, which finds the new pay. Without `check`: 409 `MONTH_CLOSED`, as before.
+  out is a correction of the payslip from the data of today, which finds the new pay. Overtime paid by hand is in no correction: the answer names it again (`outside_run`) and HR pays it by hand.
+  Without `check`: 409 `MONTH_CLOSED`, as before.
 - `expected_version` belongs to one date: read the salary again when the date changes.
 - Rights: `people.employee.write` + `payroll.run.read`, and `payroll.component.manage` when an allowance changes, company-wide. Never
   one's own (409 `OWN_RECORD`).
@@ -604,9 +607,17 @@ difference, the reason. Spec and reasons: card T-0203, slice 1.
 - A change is any day on which another pay starts: a salary change, another contract, a recurring allowance that starts or ends. Several in
   one month are several stretches of days on the same lines. The first stretch starts on the day he joined.
 - An item by formula is worked out with the pay of each stretch.
-- Absence, leave, sick days and minutes have no stretch: after a raise they are priced from the average wage of the days of the month, after a
-  cut from the new wage, so a day taken off costs no more than the days are paid on average. Overtime and days added are paid at the pay of
-  his last day, and social insurance is counted on it, as before.
+- **Days taken off come from the lower pay first.** A run knows how many days are unpaid, not on which pay they fell. Absence, unpaid leave, missing
+  punches, sick days without pay and days taken off by hand are counted together and laid on the days of the lowest wage first, then on the next;
+  each costs the average of that, so together they never cost more than those days were paid. Minutes and sick days paid in part use the
+  lowest wage, an item with a base of its own the lowest base. All of them together never take more than the fixed pay of the month (31 days);
+  a month of 28 days keeps the same rest as one without a change, because a day costs at most a thirtieth (ADR-0018). The payslip says so in a note.
+- **Overtime is paid at the days that give the most for an hour**, by hand too: the hour may be from any of them, and the law of its day is the least.
+  `overtime` on the line holds the wages that were used. A formula reads the pay of his last day and has the law of every day as its floor.
+- `facts.attendance.rates.stretches` keeps the days and their pay, so a day that changes later is priced as the month priced it. A correction
+  that starts from what was paid cannot type days of such a month (409 WAGE_UNKNOWN): the month calculated again can.
+- Two contracts with days between them: the days of the first keep its pay; those without a contract are paid at the pay of the last day.
+- Days added, and the wage of social insurance, stay at the pay of his last day.
 - Readers of lines: `PayLine::component()`, as for the days before joining.
 
 ## One column per item (src/columns.rs, T-0180)

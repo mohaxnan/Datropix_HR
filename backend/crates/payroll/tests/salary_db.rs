@@ -17,9 +17,12 @@ use chrono::{Days, NaiveDate, TimeZone, Utc};
 use db::testing::TestDb;
 use kernel::{AppError, CivilDate, ErrorCode, FakeClock, Money, TenantContext};
 use payroll::Payroll;
+use payroll::attendance_items::{self, AttendanceItemInput};
 use payroll::calc::SalaryChangeInMonth;
 use payroll::calculation_settings::{self, CalculationSettingsInput};
 use payroll::components::PayComponentInput;
+use payroll::entry_ways::EntryPaymentWay;
+use payroll::item_settings::PaymentWay;
 use payroll::month_order::PayrollRunSkipInput;
 use payroll::runs::{EntryKind, PayrollRunInput, RunEntryInput, RunStatus};
 use payroll::salary::{
@@ -1956,6 +1959,9 @@ async fn a_raise_in_closed_months_shows_what_each_of_them_owes() {
     );
     assert_eq!(owed.total.halalas(), 233_500);
     for month in &owed.months {
+        assert!(month.outside_run.is_none() && !month.paid_differs);
+    }
+    for month in &owed.months {
         assert_eq!(
             month.insurable_wage_before.map(Money::halalas),
             Some(750_000)
@@ -2078,6 +2084,88 @@ async fn a_raise_in_a_closed_month_is_refused_or_names_what_it_leaves_out() {
         ErrorCode::Conflict,
         &[("effective_from", "LAST_MONTH_CLOSED")],
     );
+    w.db.drop_database().await;
+}
+
+/// Hours that were paid by hand are named beside the sum, and a month that was paid by another pay than today's says so.
+#[tokio::test]
+async fn overtime_by_hand_and_pay_of_another_day_are_named() {
+    let w = world().await;
+    let by = caller(&w.hr);
+    let items = attendance_items::list(&w.module, &by, None).await.unwrap();
+    let overtime = items.items.iter().find(|i| i.code == "OVERTIME").unwrap();
+    let way = AttendanceItemInput {
+        expected_version: overtime.version,
+        payment_way: Some(Some(PaymentWay::OutsideRun)),
+        ..AttendanceItemInput::default()
+    };
+    attendance_items::set(&w.module, &by, &meta(), "OVERTIME", None, &way)
+        .await
+        .unwrap();
+    let january = w.run("2027-01").await;
+    w.entry(
+        january,
+        RunEntryInput {
+            overtime_minutes: Some(120),
+            payment_way: Some(EntryPaymentWay::OutsideRun),
+            ..entry(EntryKind::Overtime)
+        },
+    )
+    .await;
+    w.calculate(january).await;
+    w.move_to(january, RunStatus::Locked).await;
+    let first = day(2027, 1, 1);
+
+    let owed = w.owed(first, 720_000).await.unwrap();
+    let month = &owed.months[0];
+    let by_hand = month.outside_run.unwrap();
+    assert_eq!(
+        (
+            by_hand.minutes,
+            by_hand.before.halalas(),
+            by_hand.now.halalas(),
+            by_hand.difference.halalas()
+        ),
+        (120, 8_750, 10_250, 1_500)
+    );
+    assert_eq!(month.items.len(), 1, "only the basic salary");
+    assert_eq!(month.difference.halalas(), 120_000);
+    assert_eq!(owed.total.halalas(), 120_000);
+    assert!(!month.paid_differs);
+
+    // Recorded another way than with a salary change: no raise, but the month was paid by less.
+    w.execute(
+        "UPDATE contracts SET basic_salary = 700000 WHERE employee_id = $1 AND $2::date IS NOT NULL",
+        w.person,
+        first,
+    )
+    .await;
+    let owed = w.owed(first, 720_000).await.unwrap();
+    assert!(owed.months[0].paid_differs);
+    assert_eq!(owed.months[0].items[0].before.halalas(), 700_000);
+    assert_eq!(owed.total.halalas(), 20_000);
+
+    // Saved, the answer names the hours again: neither the correction nor a run pays them.
+    let mut input = w.form(first).await;
+    input.basic_salary = Money::from_halalas(720_000);
+    let shown = w.preview_as(&w.hr, w.person, &input).await.unwrap();
+    input.check = Some(shown.check.clone());
+    let saved = w.change(&input).await.unwrap();
+    assert_eq!(saved.differences.len(), 1);
+    assert_eq!(saved.differences[0].difference.halalas(), 20_000);
+    assert!(saved.differences[0].outside_run.is_some());
+    assert_eq!(
+        saved.differences[0].outside_run,
+        shown.months[0].outside_run
+    );
+    let february = w.calculated("2027-02").await;
+    let paid: i64 = w
+        .differences_in(february)
+        .await
+        .iter()
+        .map(|one| one.1)
+        .sum();
+    assert_eq!(paid, 20_000);
     w.db.drop_database().await;
 }
 
@@ -2214,6 +2302,7 @@ async fn a_raise_in_closed_months_is_paid_once_by_the_next_run() {
     assert!(w.differences_in(april).await.is_empty());
     let again = w.owed(day(2027, 2, 1), 720_100).await.unwrap();
     assert_eq!(again.total.halalas(), 200, "February and March, 1.00 each");
+    assert!(again.months.iter().all(|month| !month.paid_differs));
     w.db.drop_database().await;
 }
 

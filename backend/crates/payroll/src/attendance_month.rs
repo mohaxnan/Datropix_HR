@@ -32,7 +32,7 @@ use uuid::Uuid;
 use crate::attendance_difference::{self, DueDifferences, PaidDifference, WaitingDifference};
 use crate::calc::{
     AttendanceMinutes, DAY_X100, DEDUCTED_DAYS_MAY_REPEAT, EmployeeMonth, LateRule,
-    SICK_LEAVE_REDUCED, WORK_DAYS_ADDED, day_minutes,
+    SICK_LEAVE_REDUCED, WORK_DAYS_ADDED, WageStretch, day_minutes,
 };
 use crate::item_base::{ItemBase, LATE, UNPAID_LEAVE};
 use crate::item_switches::Switches;
@@ -145,8 +145,9 @@ pub struct PayslipSheet {
 pub struct AttendanceRates {
     /// Halalas.
     pub monthly_wage: i64,
-    /// Halalas: the monthly wage a day or a minute taken off this month is priced from. Only in a month worked in part in which the
-    /// formula of an allowance pays less for a day than in a full month (T-0280); otherwise it is `monthly_wage`.
+    /// Halalas: the monthly wage a day or a minute taken off this month is priced from, when it is not `monthly_wage`: in a month worked in
+    /// part in which the formula of an allowance pays less for a day than in a full month (T-0280), and in a month whose pay
+    /// changed inside it, where the days taken off are laid on the days of the lower pay first and this is their average.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub days_wage: Option<i64>,
     /// Halalas.
@@ -166,6 +167,10 @@ pub struct AttendanceRates {
     /// (T-0280). Of a sheet that kept what his pay group stated, that. Not sent when it states nothing.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub switches: BTreeMap<String, bool>,
+    /// The days of the month with the pay in force on them, in their order, when the run paid a change of pay from its day (T-0280
+    /// S7). A day that changes later is taken from the lower pay first, as the month itself did. Not sent without one.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub stretches: Vec<WageStretch>,
     /// The overtime of his attendance sheet was paid by hand (T-0280): a later change of it is too. Not sent when it was not.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub overtime_by_hand: bool,
@@ -789,7 +794,7 @@ impl RunMonth {
             not_priced,
             rates: month.map(|month| AttendanceRates {
                 monthly_wage: month.monthly_wage(),
-                days_wage: month.days_wage,
+                days_wage: month.kept_days_wage(),
                 monthly_basic: month.basic,
                 weekly_hours: month.weekly_hours,
                 work_days_per_week: month.work_days_per_week,
@@ -797,6 +802,7 @@ impl RunMonth {
                 overtime_premium_bp: month.overtime_premium_bp,
                 bases: month.bases.clone(),
                 switches: found.switches.as_ref().unwrap_or(&self.switches).0.clone(),
+                stretches: month.wage_stretches(),
                 overtime_by_hand: entered.sheet_by_hand,
             }),
             differences: if month.is_some() { due } else { Vec::new() },

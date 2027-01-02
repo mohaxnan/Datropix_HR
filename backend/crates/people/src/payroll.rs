@@ -163,7 +163,7 @@ pub async fn employees_for_period(
 }
 
 /// The days inside each `(employee, first, last)`, after its first, on which another contract or a salary change starts to be in
-/// force.
+/// force, and those after the last day of a contract.
 pub async fn pay_starts(
     tx: &mut TenantTx,
     spans: &[(Uuid, NaiveDate, NaiveDate)],
@@ -175,7 +175,8 @@ pub async fn pay_starts(
         "SELECT s.employee_id, d.day \
          FROM UNNEST($2::uuid[], $3::date[], $4::date[]) AS s (employee_id, first, last) \
          JOIN contracts c ON c.tenant_id = $1 AND c.employee_id = s.employee_id \
-         CROSS JOIN LATERAL (SELECT c.start_date AS day UNION SELECT p.effective_from FROM contract_pay_changes p \
+         CROSS JOIN LATERAL (SELECT c.start_date AS day UNION SELECT c.end_date + 1 UNION \
+                             SELECT p.effective_from FROM contract_pay_changes p \
                              WHERE p.tenant_id = c.tenant_id AND p.contract_id = c.id) AS d \
          WHERE d.day > s.first AND d.day <= s.last",
     )

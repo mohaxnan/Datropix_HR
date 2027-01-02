@@ -17,7 +17,9 @@ use sqlx::Row;
 use uuid::Uuid;
 
 use crate::attendance_month::PayslipAttendance;
-use crate::calc::{DaysX100, GosiTerms, LineKind, PayLine, is_paid_leave, mul_div};
+use crate::calc::{
+    DaysX100, GosiTerms, LineKind, PayLine, is_paid_leave, is_salary_change, mul_div,
+};
 use crate::deduction_limit::PayslipDeductionLimit;
 use crate::entry_ways::OutsideRunAmount;
 use crate::gosi::{GosiRegime, terms_on};
@@ -1519,7 +1521,7 @@ pub struct ComparisonItem {
     pub current_gross: Option<Money>,
     /// The line codes whose amount differs, sorted. A name that was joined into another one counts as that
     /// one, also in a month that still carries it. PAID_LEAVE_BASIC and PAID_LEAVE_ALLOWANCE count as the component they are a
-    /// part of: leave shown apart changes nothing (T-0280 S7).
+    /// part of: leave shown apart changes nothing (T-0280 S7). SALARY_CHANGE_BASIC and SALARY_CHANGE_ALLOWANCE too.
     pub changed_codes: Vec<String>,
 }
 
@@ -1685,7 +1687,8 @@ fn changed_codes(old: Option<&Payslip>, new: Option<&Payslip>) -> Vec<String> {
         let mut map = HashMap::new();
         for line in p.map_or(&[][..], |p| p.lines.as_slice()) {
             // The days of annual leave shown apart are still that pay (T-0280 S7): a month of leave is no cut of it.
-            let code = if is_paid_leave(&line.code) {
+            // The days before a salary change belong to it in the same way.
+            let code = if is_paid_leave(&line.code) || is_salary_change(&line.code) {
                 line.component()
             } else {
                 &line.code

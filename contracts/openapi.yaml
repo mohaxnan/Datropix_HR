@@ -13913,7 +13913,7 @@ paths:
       responses:
         "200":
           description: >-
-            What a salary change would owe for months that are closed. Nothing is stored. Each month that a LOCKED run of his legal entity paid him in, from `effective_from` on, is worked out at the pay before and at the new pay, from the days and minutes its payslip counted; amounts that somebody typed, loans and penalties do not move, and social insurance is not in the sum. A change that starts in a LOCKED or SKIPPED month is saved with the `check` of this answer. Needs what the change needs, and refuses what it refuses, except that `reason` is not read; also 409 `effective_from` MONTH_CLOSED only for a month that is REVIEWED or APPROVED, TOO_MANY_CLOSED_MONTHS (more than 12), LAST_MONTH_CLOSED (he left, and his last month is closed), FORMULA_STOPPED or NOT_IN_RUN (with `closed_month:<YYYY-MM>`), and 409 `salary` LOWERED_IN_CLOSED_MONTH (with `closed_month:<YYYY-MM>` for each month that would be paid less).
+            What a salary change would owe for months that are closed. Nothing is stored. Each month that a LOCKED run of his legal entity paid him in, from `effective_from` on, is worked out at the pay before and at the new pay, from the days and minutes its payslip counted; amounts that somebody typed, loans, penalties and the differences of other months do not move, and social insurance is not in the sum. Before is the pay that is recorded today, not what was paid; a month where the two differ has `paid_differs`. Overtime that was paid by hand is in `outside_run` of its month and in no sum, and HR pays it by hand. A change that starts in a LOCKED or SKIPPED month is saved with the `check` of this answer. Needs what the change needs, and refuses what it refuses, except that `reason` is not read; also 409 `effective_from` MONTH_CLOSED only for a month that is REVIEWED or APPROVED, TOO_MANY_CLOSED_MONTHS (more than 12), LAST_MONTH_CLOSED (he left, and his last month is closed), FORMULA_STOPPED or NOT_IN_RUN (with `closed_month:<YYYY-MM>`), and 409 `salary` LOWERED_IN_CLOSED_MONTH (with `closed_month:<YYYY-MM>` for each month that would be paid less).
           content:
             application/json:
               schema:
@@ -25685,7 +25685,8 @@ components:
         WHOLE_MONTH = the whole month is paid by what is in force on his last paid day of it (the built-in value);
         FROM_ITS_DAY = the days before the change are paid at the pay of those days. Each fixed component then shows the new pay,
         and lines of their own (SALARY_CHANGE_BASIC, SALARY_CHANGE_ALLOWANCE) carry the difference, below zero for a raise and above
-        zero for a cut. It changes what is paid.
+        zero for a cut. Days and minutes taken off are taken from the days of the lower pay first, and overtime is paid at the days that
+        give the most for an hour. It changes what is paid.
       enum:
         - WHOLE_MONTH
         - FROM_ITS_DAY
@@ -41639,7 +41640,7 @@ components:
           description: |-
             The line codes whose amount differs, sorted. A name that was joined into another one counts as that one, also
             in a month that still carries it. PAID_LEAVE_BASIC and PAID_LEAVE_ALLOWANCE count as the component they are a part
-            of, so leave shown apart changes nothing (T-0280 S7).
+            of, so leave shown apart changes nothing (T-0280 S7). SALARY_CHANGE_BASIC and SALARY_CHANGE_ALLOWANCE too.
         current_gross:
           oneOf:
             - $ref: "#/components/schemas/Money"
@@ -44050,11 +44051,11 @@ components:
         monthly_basic:
           type: integer
           format: int64
-          description: The basic wage of a full month.
+          description: The basic wage of a full month, of the same days as `monthly_wage`.
         monthly_wage:
           type: integer
           format: int64
-          description: Every fixed component of a full month; with `formula` on the line, what its base gives for a full month (T-0280).
+          description: Every fixed component of a full month; with `formula` on the line, what its base gives for a full month (T-0280). In a month whose pay changed inside it, of the days that give the most for an hour.
         premium_bp:
           type: integer
           format: int32
@@ -44456,6 +44457,10 @@ components:
           type: string
           pattern: '^\d{4}-\d{2}$'
           description: "`YYYY-MM`."
+        outside_run:
+          $ref: "#/components/schemas/OutsideRunDifference"
+          description: >-
+            His overtime of that month that was paid by hand, as the preview showed it. The correction does not pay it and no run does, HR pays it by hand. Not sent otherwise.
         run_id:
           type: string
           format: uuid
@@ -44531,9 +44536,42 @@ components:
           type: string
           pattern: '^\d{4}-\d{2}$'
           description: "`YYYY-MM`."
+        outside_run:
+          $ref: "#/components/schemas/OutsideRunDifference"
+          description: >-
+            His overtime of that month that was paid by hand, when the new pay moves it. It is not in `difference` and in no total. Not sent otherwise.
+        paid_differs:
+          type: boolean
+          description: >-
+            True when the month was paid with other amounts than the pay that is recorded today gives. The raise does not settle that gap, a correction of the payslip does. Always sent.
         run_id:
           type: string
           format: uuid
+    OutsideRunDifference:
+      type: object
+      description: >-
+        Overtime of a closed month that was paid by hand, and follows the new pay too. No payroll run pays this, HR does, by hand.
+      required:
+        - minutes
+        - before
+        - now
+        - difference
+      properties:
+        before:
+          $ref: "#/components/schemas/Money"
+          description: >-
+            At the pay that is recorded before the change.
+        difference:
+          $ref: "#/components/schemas/Money"
+          description: >-
+            What is still to be paid by hand; below zero when these hours are worth less now.
+        minutes:
+          type: integer
+          format: int64
+        now:
+          $ref: "#/components/schemas/Money"
+          description: >-
+            At the new pay.
     SalaryDifferenceItem:
       type: object
       description: >-
@@ -44550,7 +44588,7 @@ components:
         before:
           $ref: "#/components/schemas/Money"
           description: >-
-            At the pay before the change.
+            At the pay that is recorded before the change. `paid_differs` of the month says when that is not what was paid.
         code:
           type: string
           description: >-
@@ -45910,9 +45948,10 @@ components:
           type: [integer, "null"]
           format: int64
           description: >-
-            Halalas: the monthly wage a day or a minute taken off this month is priced from, when it is less than `monthly_wage`: in a
-            month worked in part in which the formula of an allowance pays less for a day than in a full month (T-0280).
-            Not sent otherwise.
+            Halalas: the monthly wage a day or a minute taken off this month is priced from, when it is not `monthly_wage`: in a
+            month worked in part in which the formula of an allowance pays less for a day than in a full month (T-0280), and in a
+            month whose pay changed inside it, where the days taken off are laid on the days of the lower pay first and this is their
+            average. Not sent otherwise.
     DaysOfThirty:
       type: object
       description: "A month worked in part counted as 30 days (T-0278 S7); the three add up to 30."
@@ -47056,6 +47095,30 @@ components:
         version_no:
           type: [integer, "null"]
           format: int32
+    WageStretch:
+      type: object
+      description: Days of a month in their order with the pay that was in force on them (T-0280 S7).
+      required:
+        - days
+        - monthly_wage
+        - days_wage
+        - monthly_basic
+      properties:
+        days:
+          type: integer
+          format: int64
+        monthly_wage:
+          type: integer
+          format: int64
+          description: Halalas, the full monthly wage then.
+        days_wage:
+          type: integer
+          format: int64
+          description: Halalas, the monthly wage a day or a minute taken off then is priced from.
+        monthly_basic:
+          type: integer
+          format: int64
+          description: Halalas.
     AttendanceRates:
       type: object
       description: The wages of a full month and the length of the day, as the calculation used them.
@@ -47074,9 +47137,17 @@ components:
           type: [integer, "null"]
           format: int64
           description: >-
-            Halalas: the monthly wage a day or a minute taken off this month is priced from, when it is less than `monthly_wage`: in a
-            month worked in part in which the formula of an allowance pays less for a day than in a full month (T-0280).
-            Not sent otherwise.
+            Halalas: the monthly wage a day or a minute taken off this month is priced from, when it is not `monthly_wage`: in a
+            month worked in part in which the formula of an allowance pays less for a day than in a full month (T-0280), and in a
+            month whose pay changed inside it, where the days taken off are laid on the days of the lower pay first and this is their
+            average. Not sent otherwise.
+        stretches:
+          type: array
+          description: >-
+            The days of the month with the pay in force on them, in their order, when the run paid a change of pay from its day
+            (T-0280 S7). A day that changes later is taken from the lower pay first, as the month itself did. Not sent without one.
+          items:
+            $ref: "#/components/schemas/WageStretch"
         monthly_basic:
           type: integer
           format: int64
