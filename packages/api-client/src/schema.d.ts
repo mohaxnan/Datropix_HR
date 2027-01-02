@@ -24820,9 +24820,8 @@ export interface components {
             /**
              * @description You may also approve it. False while `can_decide` is true: you may still reject it or send it back, and
              *     `request.approve_refusal` says why you cannot approve it and how it goes on (q1092-3).
-             * @default false
              */
-            can_approve: boolean;
+            can_approve?: boolean;
             /**
              * @description You may cancel it now (`cancelRequest`): you sent it and its type lets you, or
              *     `approvals.request.cancel_any` covers the subject; the owning module agrees (T-0236).
