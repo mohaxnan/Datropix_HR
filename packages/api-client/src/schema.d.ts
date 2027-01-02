@@ -40927,7 +40927,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description What the change would do once approved: days, balance and the pay runs with a changed day. Nothing is written. The same rights and refusals as sending it. */
+            /** @description What the change would do once approved: days, balance and the pay runs with a changed day. Nothing is written. The same rights and refusals as sending it, except that `reason` is not looked at. */
             200: {
                 headers: {
                     [name: string]: unknown;
