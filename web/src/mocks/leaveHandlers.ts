@@ -322,7 +322,6 @@ export function createLeaveDb({
     approvals.chains.push({
       id: uuid('20000000', 99),
       request_type_id: typeId,
-      people: [],
       name: 'المدير ثم الموارد البشرية',
       priority: 100,
       condition: null,
