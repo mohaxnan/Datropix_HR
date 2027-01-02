@@ -20,4 +20,5 @@ ALTER TABLE payroll_runs
         CONSTRAINT payroll_runs_sheet_overtime_way CHECK (sheet_overtime_way IN ('IN_RUN', 'OUTSIDE_RUN'));
 COMMENT ON COLUMN payroll_runs.sheet_overtime_way IS
     'How the overtime of the attendance sheets was paid at the last calculation (T-0280).';
-GRANT UPDATE (sheet_overtime_way) ON payroll_runs TO app_user;
+-- The worker calculates too (a calculation asked with an Idempotency-Key runs there).
+GRANT UPDATE (sheet_overtime_way) ON payroll_runs TO app_user, app_worker;
