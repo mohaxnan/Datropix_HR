@@ -5,6 +5,7 @@ import { TableRegion } from '@/modules/approvals/approvalsUi';
 import { useMonthLabel } from '@/modules/time/timeUi';
 import { PAYROLL_PATHS } from '../paths';
 import { usePayrollTranslation } from '../usePayrollTranslation';
+import { CutoffChip } from './AttendanceDays';
 import { GroupMenu } from './GroupMenu';
 import { type GroupRow, type StepPeople, alertOf, employeesOf, isOldCount, startOf, statusOf, stepPeopleOf } from './landingModel';
 import { MonthAlert, PayDate, PayDayChip, RunFacts, StartButton, StatusChips, UnskipButton } from './parts';
@@ -57,6 +58,7 @@ function ListRow({ row, name, beside, month, today, employees, payDate, decides,
             <StatusChips run={run} later={row.later} />
             <PayDayChip row={row} payDate={payDate} month={month} today={today} employees={employees} />
           </span>
+          <CutoffChip run={run} group={group} name={name} tasks={tasks} />
           {run ? <RunFacts run={run} withoutSheet={withoutSheet} className="mt-1" /> : null}
         </td>
         <td className={`${bodyCell} tabular-nums`}>

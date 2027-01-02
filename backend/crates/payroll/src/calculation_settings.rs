@@ -87,12 +87,17 @@ const PRORATIONS: [Proration; 4] = [
     Proration::ByParts,
 ];
 
+/// Not BY_PARTS with a day of 24 or 26 days ([`PAIR_NOT_OFFERED`]).
+fn pair_is_offered(proration: Proration, day_basis: DayBasis) -> bool {
+    proration != Proration::ByParts || !matches!(day_basis, DayBasis::Days24 | DayBasis::Days26)
+}
+
 /// What a proration means for the pay, so that a screen can say it beside the choice (T-0278 S7).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct ProrationChoice {
     pub proration: Proration,
-    /// It can be chosen today (`offered_prorations`).
+    /// It can be chosen today with the `day_basis` of this answer: one of `offered_prorations`, and BY_PARTS not with 24 or 26 days.
     pub offered: bool,
     /// The lengths of month (28 to 31 days) in which somebody who JOINS inside the month can be paid less than by the days
     /// of the calendar; empty = never. With the `day_basis` of this answer.
@@ -137,7 +142,8 @@ impl ProrationChoice {
         let (paid_days, of_days) = paid_share(rules, MONTH, JOINED - 1, MONTH - JOINED + 1);
         ProrationChoice {
             proration,
-            offered: OFFERED_PRORATIONS.contains(&proration),
+            offered: OFFERED_PRORATIONS.contains(&proration)
+                && pair_is_offered(proration, day_basis),
             joiner_paid_less_in: months_in_which(&|month, before| {
                 less(month, before, month - before)
             }),
@@ -909,9 +915,7 @@ pub async fn preview(
         worked_days: input.worked_days,
         ..CalculationSettingsInput::default()
     })?;
-    if input.proration == Proration::ByParts
-        && matches!(input.day_basis, DayBasis::Days24 | DayBasis::Days26)
-    {
+    if !pair_is_offered(input.proration, input.day_basis) {
         return Err(invalid("proration", PAIR_NOT_OFFERED));
     }
     if !(1..=100_000_000).contains(&input.monthly_wage) {
@@ -1113,6 +1117,20 @@ mod tests {
         // By the days of the month a day is the same day.
         let calendar = answer(None, CALENDAR, CALENDAR).proration_choices;
         assert!(calendar[1].joiner_paid_less_in.is_empty());
+        // q1134-2: BY_PARTS is refused beside 24 and 26 days, so it is not offered there; what the company may choose alone stays.
+        for (day_basis, by_parts) in [
+            (DayBasis::CalendarDays, true),
+            (DayBasis::Days24, false),
+            (DayBasis::Days26, false),
+        ] {
+            let stated = Stated {
+                day_basis: Some(day_basis),
+                ..Stated::default()
+            };
+            let offered = answer(None, stated, stated).proration_choices;
+            let offered: Vec<bool> = offered.iter().map(|choice| choice.offered).collect();
+            assert_eq!(offered, [true, false, false, by_parts], "{day_basis:?}");
+        }
     }
 
     /// T-0287: the worked days come from the scope that states the proration, and are only stated with BY_PARTS.

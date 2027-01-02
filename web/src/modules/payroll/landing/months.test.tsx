@@ -115,6 +115,14 @@ describe('who was added to a run', () => {
     expect(panel.getByText(FACTORY)).toBeInTheDocument();
   });
 
+  it('a draft counts from its opening, also after a skip was taken back (q1141-6)', async () => {
+    const api = setup();
+    api.run.status = 'DRAFT';
+    expect(api.run.calculated_at).not.toBeNull();
+    const { user } = show(api);
+    expect(await (await choose(user, ITEM)).findByText(/^أُضيفوا بعد إنشاء المسير/)).toBeInTheDocument();
+  });
+
   it('of a run that was sent the next calculation is not promised (q1133-6); of a locked one nobody is asked', async () => {
     const api = setup();
     api.run.status = 'REVIEWED';
@@ -164,6 +172,14 @@ describe('search by employee', () => {
     const line = await findHim(api);
     expect(line).toHaveTextContent(text);
     if (status !== 'CALCULATED') expect(line).not.toHaveTextContent(/بعد/);
+  });
+
+  it('a payslip is not a payment: who was left out of the run is said to be', async () => {
+    const api = setup();
+    api.db.month!.leftOut = new Set([api.mine[0]!.id]);
+    const line = await findHim(api);
+    expect(within(line).getByRole('link', { name: 'قسيمته' })).toBeInTheDocument();
+    expect(line).toHaveTextContent(/استبعده المسير، فلا يصرف له/);
   });
 
   it('a payslip of a trial run is called so (q1141-4); without a group it is not said that nobody pays him (q1141-5)', async () => {

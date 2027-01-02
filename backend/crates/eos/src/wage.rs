@@ -120,7 +120,8 @@ impl LastWage {
     }
 }
 
-/// The last wage on `on` of everybody of the legal entity, or of `only` one. Who has no contract on that day is left out.
+/// The last wage on `on` of everybody who is now of the legal entity, or of `only` one. Who has no contract on that day is left out.
+/// The formulas are those of the group he was in on `on`, of his legal entity of that day: a move since changes no wage.
 pub(crate) async fn last_wages(
     tx: &mut TenantTx,
     legal_entity_id: Uuid,

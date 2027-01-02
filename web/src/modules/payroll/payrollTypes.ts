@@ -202,6 +202,7 @@ export type FormulaCheckInput = Schemas['FormulaCheckInput'];
 /** The items of a run with their printed names, one per code and kind (T-0180). */
 export type RunColumn = Schemas['RunColumn'];
 export type RunColumns = Schemas['RunColumns'];
+export type RunRowTotals = Schemas['RunRowTotals'];
 /** A note of the payroll team on one person in one run (T-0280 S5). */
 export type RunNote = Schemas['PayrollRunNote'];
 export type RunEntryFile = Schemas['RunEntryFile'];

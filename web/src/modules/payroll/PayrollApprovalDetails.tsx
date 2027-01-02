@@ -44,6 +44,8 @@ export function submittedFacts(request: ApprovalRequest) {
     // As sent; null in a request of before T-0288 S2c, whose net is of the whole run.
     leftOut: value('left_out_people', 'count')?.n ?? null,
     paidNet: value('paid_net_total', 'money')?.halalas ?? null,
+    /** Raises whose closed months are not paid on purpose (q1140-3). */
+    unpaidRaises: value('raises_without_past_count', 'count')?.n ?? null,
     unconfirmedPeople: value('attendance_unconfirmed_people', 'count')?.n ?? null,
     unconfirmedSheets: value('attendance_unconfirmed_sheets', 'count')?.n ?? null,
     unconfirmedOvertime: value('attendance_unconfirmed_overtime_minutes', 'minutes')?.minutes ?? null,
@@ -82,6 +84,9 @@ export const attendanceItems = (facts: Facts, t: T): Item[] => [
   ...(facts.sheetOutPeople ? [{ label: t('approval.sheetOutPeople'), value: count(facts.sheetOutPeople), strong: true }] : []),
   ...(facts.sheetOutDays ? [{ label: t('approval.sheetOutDays'), value: count(facts.sheetOutDays) }] : []),
 ];
+
+/** Closed months of a raise that stay unpaid on purpose: also for who may not open the run. */
+export const raiseItems = (facts: Facts, t: T): Item[] => (facts.unpaidRaises ? [{ label: t('approval.unpaidRaises'), value: count(facts.unpaidRaises), strong: true }] : []);
 
 /** Whom the run pays, as the request says it; null = a request of before, which says it of the whole run only. */
 export const paidAsSent = ({ employees, leftOut, paidNet }: Pick<Facts, 'employees' | 'leftOut' | 'paidNet'>): Extract<PaidFigures, { state: 'known' }> | null =>
@@ -263,6 +268,7 @@ function Figures({ facts, run, entity: fromRun }: { facts: Facts; run: FromRun |
     ...courtItems(facts, t),
     ...(paid ? (paid.net === null ? [] : [{ label: t('totals.net'), value: <Sar halalas={paid.net} unit />, strong: true }]) : net !== null ? [{ label: t('approval.netWhole'), value: <Sar halalas={net} unit />, strong: true }] : []),
     ...attendanceItems(facts, t),
+    ...raiseItems(facts, t),
     ...besideNetItems(facts, t),
   ];
   return (

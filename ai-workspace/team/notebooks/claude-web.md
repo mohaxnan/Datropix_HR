@@ -2454,3 +2454,4 @@
 - 2027-01-02: hour rate example (`hours/HourExample.tsx`, T-0285). The days of an hour come from `day_basis_choices[].day_cost.by_month` of the group: `taken_off` for what is deducted, `added` for overtime; never work them out. The
   salary calculation method of a group is on the first part of its page (`PAYROLL_PATHS.payGroup(id)`), not on `calc`.
 - 2027-01-02: months page (`task/T-0280-months-log-web`). What the server says of the groups of a month comes from `useGroupPeople` (`landing/landingData.ts`), one read. An empty `unrun_months` is not "no month missing", a payslip is not a payment, and a placed person may have left: never call a month unpaid.
+- 2027-01-02: run table (`task/T-0280-run-table-names-web`). A column may be a part of an item: `DEDUCTION:LOAN_INSTALLMENT:<type id|rest>`; use `wholeItem(id)` of `tableView.ts` wherever the lines of a payslip are meant. Parts exist only in the grouped table.

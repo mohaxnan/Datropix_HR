@@ -27,6 +27,8 @@ export interface MonthMock {
   activity?: Map<string, Schemas['PayrollRunActivityItem'][]>;
   /** Who came to a run, in place of whom its last calculation does not have. */
   added?: Map<string, Schemas['PayrollRunAddedPerson'][]>;
+  /** Who has a payslip although the run pays him nothing. */
+  leftOut?: ReadonlySet<string>;
   /** A payroll step of the month is running: 409 PAYROLL_BUSY. */
   busy?: boolean;
 }
@@ -281,6 +283,7 @@ function monthsOfEmployee(db: PayrollDb, query: URLSearchParams) {
       run_id: run?.id ?? null,
       run_status: run?.status ?? null,
       is_trial: !!run?.is_trial,
+      left_out: !!db.month?.leftOut?.has(employee.id),
       has_payslip: !!run && (db.payslips.get(run.id) ?? []).some((slip) => slip.employee_id === employee.id),
     });
   }
@@ -315,7 +318,7 @@ export function createPayrollMonthHandlers(db: PayrollDb): RequestHandler[] {
   };
   return [
     http.get('*/v1/payroll/runs/:run/activity', ({ params }) => ofRun(params.run, (run) => ({ items: activityOf(db, run) }))),
-    http.get('*/v1/payroll/runs/:run/added-people', ({ params }) => ofRun(params.run, (run) => ({ since: run.calculated_at ?? run.created_at, items: addedTo(db, run) }))),
+    http.get('*/v1/payroll/runs/:run/added-people', ({ params }) => ofRun(params.run, (run) => ({ run_status: run.status, since: run.status === 'DRAFT' ? run.created_at : (run.calculated_at ?? run.created_at), items: addedTo(db, run) }))),
     http.get('*/v1/payroll/months/of-employee', ({ request }) => monthsOfEmployee(db, new URL(request.url).searchParams)),
     http.get('*/v1/payroll/months/check', ({ request }) => (db.month?.busy ? refuse(409, 'CONFLICT', 'month', 'PAYROLL_BUSY') : read(request.url, check))),
     http.get('*/v1/payroll/months/overview', ({ request }) => {

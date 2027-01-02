@@ -362,7 +362,7 @@ describe('a payroll run waiting for approval (T-0184)', () => {
     expect(card.getByText('صافي المسير كله').nextElementSibling).toHaveTextContent('282,288.51');
     expect(card.getByText(/^عدد الموظفين والمبالغ للمسير كله/)).toBeInTheDocument();
     before.unmount();
-    Object.assign(request, { facts: { ...request.facts, gross_total: 30_000_000, left_out_people: 1, paid_net_total: 20_000_000, attendance_left_out_people: 3, attendance_left_out_days: 12 } });
+    Object.assign(request, { facts: { ...request.facts, gross_total: 30_000_000, left_out_people: 1, paid_net_total: 20_000_000, attendance_left_out_people: 3, attendance_left_out_days: 12, raises_without_past_count: 2 } });
     show();
     card = within(await screen.findByRole('region', { name: 'المسير المطلوب الموافقة عليه' }));
     const valueOf = (label: string) => card.getByText(label, { selector: 'dt' }).nextElementSibling;
@@ -370,6 +370,7 @@ describe('a payroll run waiting for approval (T-0184)', () => {
     expect(valueOf('المستبعدون')).toHaveTextContent(/^1$/);
     expect(valueOf('صافي الرواتب')).toHaveTextContent('200,000.00');
     expect(valueOf('أيام فيها بصمات لا يحسبها هذا المسير')).toHaveTextContent('12');
+    expect(valueOf('زيادات سُجّلت دون صرفها عن أشهر سابقة')).toHaveTextContent(/^2$/);
     expect(card.queryByText('282,288.51')).toBeNull();
     expect(card.getByText(/^إجمالي الاستحقاقات والخصومات للمسير كله/)).toBeInTheDocument();
   });
@@ -381,6 +382,9 @@ describe('a payroll run waiting for approval (T-0184)', () => {
     expect(line({ net_total: 9, paid_net_total: 9, left_out_people: 0 })).toEqual(['paid_net_total']);
     // The amounts are kept from this reader.
     expect(line({ left_out_people: 2 })).toEqual(['left_out_people']);
+    // Raises whose closed months are not paid: in the row of the inbox too, where the run can be approved (q1140-3).
+    expect(line({ net_total: 9, raises_without_past_count: 2 })).toEqual(['raises_without_past_count', 'net_total']);
+    expect(line({ net_total: 9, raises_without_past_count: 0 })).toEqual(['net_total']);
   });
 
   it('without the right to the run: month, employees and net from the request, no link', async () => {

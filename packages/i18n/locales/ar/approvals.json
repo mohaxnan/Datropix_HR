@@ -1251,7 +1251,8 @@
       "settlement_deductions": "خصومات أُدخلت يدويًا",
       "earlier_months_paid_less": "إضافات الأشهر السابقة أقل من المبلغ الذي تقرر صرفه بمقدار",
       "earlier_months_in_settlement": "عدد الأشهر السابقة التي تُصرف بإضافة في المخالصة",
-      "earlier_months_paid_outside": "عدد الأشهر السابقة التي صُرفت بطريقة أخرى أو لا شيء مستحق فيها"
+      "earlier_months_paid_outside": "عدد الأشهر السابقة التي صُرفت بطريقة أخرى أو لا شيء مستحق فيها",
+      "raises_without_past_count": "زيادات سُجّلت دون صرفها عن أشهر سابقة"
     },
     "record": {
       "note": "ملاحظة الطلب",

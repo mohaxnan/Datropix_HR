@@ -448,6 +448,7 @@ pub const BUILTIN_FACTS: &[(&str, &[FactDef])] = &[
             fact("attendance_unconfirmed_people", Number),
             fact("attendance_unconfirmed_sheets", Number),
             fact("attendance_unconfirmed_overtime_minutes", Number),
+            fact("raises_without_past_count", Number),
         ],
     ),
     (
