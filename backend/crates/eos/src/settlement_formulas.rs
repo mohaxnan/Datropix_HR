@@ -572,7 +572,7 @@ pub async fn preview(
     ensure_setup(&mut tx).await?;
     let on = input
         .effective_from
-        .map_or_else(|| module.today(), CivilDate::as_naive);
+        .map_or_else(|| module.today(), |day| day.as_naive());
     let InForce { rules, .. } = rules_on(&mut tx, on).await?;
     tx.commit().await?;
     // A list that is too long is not read out.
