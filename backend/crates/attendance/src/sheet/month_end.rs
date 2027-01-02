@@ -22,9 +22,9 @@ use uuid::Uuid;
 
 use super::days::{Decidable, SheetDay};
 use super::{
-    Records, ensure_sheet, last_day, members_of, month_text, reconcile, records_with, scope_of,
+    Records, SheetOf, ensure_sheet, members_of, month_text, reconcile, records_with, scope_of,
 };
-use crate::AbsenceCalendar;
+use crate::{AbsenceCalendar, PayrollLocks};
 
 pub const MONTH_END_JOB: JobKind = JobKind::from_static("time.sheet.month_end");
 pub const SCHEDULE: ScheduleName = ScheduleName::from_static("time.sheet_month_end");
@@ -62,6 +62,7 @@ pub(super) async fn ensure_schedule(tx: &mut TenantTx, now: DateTime<Utc>) -> Re
 pub struct MonthEndHandler {
     pub calendar: Arc<dyn AbsenceCalendar>,
     pub clock: Arc<dyn Clock>,
+    pub payroll_locks: Arc<dyn PayrollLocks>,
 }
 
 impl JobHandler for MonthEndHandler {
@@ -77,7 +78,8 @@ impl JobHandler for MonthEndHandler {
                 // Its own transaction (d415-7): only this legal entity waits while it is judged, and
                 // what is done stays done when another one fails.
                 let mut tx = job.begin().await?;
-                match run(self.calendar.as_ref(), &mut tx, entity, now).await {
+                let ports = (self.calendar.as_ref(), self.payroll_locks.as_ref());
+                match run(ports, &mut tx, entity, now).await {
                     Ok(one) => {
                         tx.commit().await?;
                         ran.differences += one.differences;
@@ -112,7 +114,7 @@ pub async fn entities(tx: &mut TenantTx) -> Result<Vec<Uuid>, AppError> {
 
 /// One run for one legal entity at `now`. Run again, it does nothing twice.
 pub async fn run(
-    calendar: &dyn AbsenceCalendar,
+    (calendar, locks): (&dyn AbsenceCalendar, &dyn PayrollLocks),
     tx: &mut TenantTx,
     entity: Uuid,
     now: DateTime<Utc>,
@@ -122,16 +124,31 @@ pub async fn run(
         differences: judge_later_days(calendar, tx, entity, None, today).await?,
         ..Ran::default()
     };
-    if today.day() > ANNOUNCE_UNTIL {
-        return Ok(ran);
-    }
-    let Some(month) = today
-        .with_day(1)
-        .and_then(|first| first.checked_sub_months(Months::new(1)))
-    else {
+    let Some(this) = today.with_day(1) else {
         return Ok(ran);
     };
-    ran.notices = announce(calendar, tx, entity, month, now).await?;
+    let Some(last) = this.checked_sub_months(Months::new(1)) else {
+        return Ok(ran);
+    };
+    let mut over = Vec::new();
+    if today.day() <= ANNOUNCE_UNTIL {
+        over.push((SheetOf::from(entity), last));
+    }
+    // The sheets of pay groups whose last day was in these days (T-0288 S2).
+    for month in [last, this] {
+        let places = locks.sheet_places(tx, month).await?;
+        let groups = places.groups.iter().filter(|one| one.entity == entity);
+        over.extend(
+            groups
+                .filter(|one| {
+                    (1..=i64::from(ANNOUNCE_UNTIL)).contains(&(today - one.to).num_days())
+                })
+                .map(|one| (one.of(), month)),
+        );
+    }
+    for (sheet, month) in over {
+        ran.notices += announce((calendar, locks), tx, sheet, month, now).await?;
+    }
     Ok(ran)
 }
 
@@ -154,17 +171,18 @@ pub(super) async fn judge_later_days(
 /// Tells everybody whose own days of `month` still need something, while the sheet is open. Nobody
 /// when the month has no punch at all: the company does not punch, or the device file is missing.
 async fn announce(
-    calendar: &dyn AbsenceCalendar,
+    (calendar, locks): (&dyn AbsenceCalendar, &dyn PayrollLocks),
     tx: &mut TenantTx,
-    entity: Uuid,
+    of: SheetOf,
     month: NaiveDate,
     now: DateTime<Utc>,
 ) -> Result<u64, AppError> {
-    let scope = scope_of(tx, entity, (month, last_day(month)), now).await?;
-    if scope.version().is_some() {
+    let scope = scope_of(locks, tx, of, month, now).await?;
+    let Some(scope) = scope.filter(|scope| scope.version().is_none()) else {
         return Ok(0);
-    }
-    let people = members_of(tx, entity, (scope.from, scope.to)).await?;
+    };
+    let sheet = (scope.key(), &scope.places);
+    let people = members_of(tx, sheet, (scope.from, scope.to)).await?;
     let records = records_with(calendar, tx, &scope, &people).await?;
     if !records.days.values().flatten().any(SheetDay::has_punch) {
         return Ok(0);
@@ -177,7 +195,7 @@ async fn announce(
     if members.is_empty() {
         return Ok(0);
     }
-    let sheet = ensure_sheet(tx, entity, month).await?;
+    let sheet = ensure_sheet(tx, of, month).await?;
     let notice = alerts::Notice::new(
         alerts::NotificationKind::AttendanceOpenDays,
         alerts::EntityType::AttendanceSheet,

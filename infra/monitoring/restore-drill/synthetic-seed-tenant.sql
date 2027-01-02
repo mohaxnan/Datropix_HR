@@ -577,6 +577,10 @@ FROM eos_settlements AS s WHERE s.tenant_id = :'tenant'::uuid;
 INSERT INTO eos_settlement_remarks (tenant_id, settlement_id, body, idempotency_key, created_by_membership_id)
 SELECT s.tenant_id, s.id, left('Synthetic', 300), gen_random_uuid(), (SELECT m.id FROM user_memberships AS m WHERE m.tenant_id = s.tenant_id ORDER BY m.id LIMIT 1)
 FROM eos_settlements AS s WHERE s.tenant_id = :'tenant'::uuid;
+-- T-0290 S-SHEET (migration 0170): a waiting request to review the last days of each leaver.
+INSERT INTO eos_settlement_sheets (tenant_id, settlement_id, asked_by_membership_id)
+SELECT s.tenant_id, s.id, (SELECT m.id FROM user_memberships AS m WHERE m.tenant_id = s.tenant_id ORDER BY m.id LIMIT 1)
+FROM eos_settlements AS s WHERE s.tenant_id = :'tenant'::uuid;
 -- T-0152 S2 (migration 0118): each settlement confirmed (the way the approval decision moves it) and its one payment.
 UPDATE eos_settlements SET status = 'PENDING_APPROVAL' WHERE tenant_id = :'tenant'::uuid;
 UPDATE eos_settlements SET status = 'CONFIRMED', confirmed_at = now() WHERE tenant_id = :'tenant'::uuid;
@@ -783,6 +787,10 @@ SELECT s.tenant_id, s.id, 1, DATE '2026-03-31', '{"time.sheet_close_day": "MONTH
 FROM time_sheets AS s WHERE s.tenant_id = :'tenant'::uuid;
 INSERT INTO time_sheet_days (tenant_id, version_id, employee_id, work_date, status, absence_excused)
 SELECT v.tenant_id, v.id, e.id, DATE '2026-03-05', 'ABSENT', true
+FROM time_sheet_versions AS v JOIN employees AS e ON e.tenant_id = v.tenant_id WHERE v.tenant_id = :'tenant'::uuid;
+-- T-0288 S2 (migration 0163): where a person stands on the confirmed sheet.
+INSERT INTO time_sheet_people (tenant_id, version_id, employee_id, first_day, last_day)
+SELECT v.tenant_id, v.id, e.id, DATE '2026-03-02', DATE '2026-03-31'
 FROM time_sheet_versions AS v JOIN employees AS e ON e.tenant_id = v.tenant_id WHERE v.tenant_id = :'tenant'::uuid;
 UPDATE time_sheets SET current_version_id = (SELECT v.id FROM time_sheet_versions AS v WHERE v.sheet_id = time_sheets.id)
 WHERE tenant_id = :'tenant'::uuid;

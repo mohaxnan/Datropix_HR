@@ -898,6 +898,15 @@ pub const TENANT_TABLES: &[TenantTable] = &[
              SELECT s.tenant_id, s.id, DATE '2026-02-02', p.membership_id FROM s, p"
         ),
     },
+    // T-0288 S2 (0163): the days of a person on a version that is not confirmed yet.
+    TenantTable {
+        name: "public.time_sheet_people",
+        insert: with_params!(
+            sheet_version_cte!(),
+            " INSERT INTO time_sheet_people (tenant_id, version_id, employee_id, first_day, last_day) \
+             SELECT v.tenant_id, v.id, e.id, DATE '2026-02-02', DATE '2026-02-28' FROM v, e"
+        ),
+    },
     TenantTable {
         name: "public.time_sheet_versions",
         insert: with_params!(
@@ -1436,6 +1445,19 @@ pub const TENANT_TABLES: &[TenantTable] = &[
                RETURNING tenant_id, id) \
              INSERT INTO eos_settlement_remarks (tenant_id, settlement_id, body, idempotency_key, created_by_membership_id) \
              SELECT s.tenant_id, s.id, left(p.marker, 300), gen_random_uuid(), p.membership_id FROM s, p"
+        ),
+    },
+    // T-0290 S-SHEET (0170): a waiting request on a DRAFT settlement. The FkProbes change this row.
+    TenantTable {
+        name: "public.eos_settlement_sheets",
+        insert: with_params!(
+            employee_cte!(),
+            ", s AS (INSERT INTO eos_settlements (tenant_id, employee_id, termination_type, last_working_day, service_days, \
+               wage_base, award_amount, leave_encashment, loan_deduction, net_amount, calculation) \
+               SELECT tenant_id, id, 'RESIGNATION', DATE '2026-12-31', 365, 100, 0, 0, 0, 0, '{}' FROM e \
+               RETURNING tenant_id, id) \
+             INSERT INTO eos_settlement_sheets (tenant_id, settlement_id, asked_by_membership_id) \
+             SELECT s.tenant_id, s.id, p.membership_id FROM s, p"
         ),
     },
     // T-0152 S2 (0118): the payment of a CONFIRMED settlement that has none yet. An INSERT fixture cannot confirm a
@@ -2849,6 +2871,31 @@ pub const FK_PROBES: &[FkProbe] = &[
         statement: "INSERT INTO time_sheets (tenant_id, legal_entity_id, month) \
              VALUES ($2, $1::uuid, DATE '2031-01-01')",
     },
+    // T-0288 S2 (0163): the sheet of a pay group, and who stands on a confirmed sheet.
+    FkProbe {
+        constraint: "public.time_sheets.time_sheets_pay_group_fk",
+        target: FkTarget::PayGroup,
+        statement: "INSERT INTO time_sheets (tenant_id, legal_entity_id, month, pay_group_id) \
+             SELECT $2, id, DATE '2031-01-01', $1::uuid FROM legal_entities WHERE tenant_id = $2 ORDER BY id LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.time_sheet_people.time_sheet_people_version_fk",
+        target: FkTarget::TimeSheetVersion,
+        statement: concat!(
+            sheet_probe_cte!(),
+            "INSERT INTO time_sheet_people (tenant_id, version_id, employee_id) SELECT $2, $1::uuid, e.id FROM e"
+        ),
+    },
+    FkProbe {
+        constraint: "public.time_sheet_people.time_sheet_people_employee_fk",
+        target: FkTarget::Employee,
+        statement: concat!(
+            sheet_probe_cte!(),
+            ", v AS (INSERT INTO time_sheet_versions (tenant_id, sheet_id, version_no, closed_through, policy, confirmed_by_membership_id) \
+             SELECT $2, s.id, 1, DATE '2031-01-31', '{}', $3 FROM s RETURNING id) ",
+            "INSERT INTO time_sheet_people (tenant_id, version_id, employee_id) SELECT $2, v.id, $1::uuid FROM v"
+        ),
+    },
     FkProbe {
         constraint: "public.time_sheets.time_sheets_current_version_fk",
         target: FkTarget::TimeSheetVersion,
@@ -4259,6 +4306,33 @@ pub const FK_PROBES: &[FkProbe] = &[
         statement: "INSERT INTO eos_settlement_remarks (tenant_id, settlement_id, body, idempotency_key, created_by_membership_id) \
                     SELECT $2, s.id, left('Synthetic', 300), gen_random_uuid(), $1::uuid FROM eos_settlements s \
                     WHERE s.tenant_id = $2 AND s.status = 'DRAFT' ORDER BY s.id LIMIT 1",
+    },
+    // T-0290 S-SHEET (0170): a request belongs to a settlement of the same company, and so does everybody it names.
+    FkProbe {
+        constraint: "public.eos_settlement_sheets.eos_settlement_sheets_settlement_fk",
+        target: FkTarget::EosSettlement,
+        statement: "INSERT INTO eos_settlement_sheets (tenant_id, settlement_id, asked_by_membership_id) SELECT $2, $1::uuid, $3",
+    },
+    FkProbe {
+        constraint: "public.eos_settlement_sheets.eos_settlement_sheets_asked_by_fk",
+        target: FkTarget::Membership,
+        statement: "INSERT INTO eos_settlement_sheets (tenant_id, settlement_id, asked_by_membership_id) \
+                    SELECT $2, s.id, $1::uuid FROM eos_settlements s WHERE s.tenant_id = $2 AND s.status = 'DRAFT' \
+                    AND NOT EXISTS (SELECT 1 FROM eos_settlement_sheets w WHERE w.tenant_id = s.tenant_id AND w.settlement_id = s.id) \
+                    ORDER BY s.id LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.eos_settlement_sheets.eos_settlement_sheets_handed_to_fk",
+        target: FkTarget::Membership,
+        statement: "UPDATE eos_settlement_sheets SET handed_to_membership_id = $1::uuid WHERE tenant_id = $2 \
+                    AND id = (SELECT id FROM eos_settlement_sheets WHERE tenant_id = $2 AND state = 'PENDING' ORDER BY id LIMIT 1)",
+    },
+    FkProbe {
+        constraint: "public.eos_settlement_sheets.eos_settlement_sheets_decided_by_fk",
+        target: FkTarget::Membership,
+        statement: "UPDATE eos_settlement_sheets SET state = 'DISMISSED', decided_at = now(), reason = 'Synthetic', \
+                    decided_by_membership_id = $1::uuid WHERE tenant_id = $2 \
+                    AND id = (SELECT id FROM eos_settlement_sheets WHERE tenant_id = $2 AND state = 'PENDING' ORDER BY id LIMIT 1)",
     },
     // T-0290 (0160): a correction belongs to a version and a writer of the same company.
     FkProbe {

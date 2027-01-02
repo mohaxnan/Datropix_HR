@@ -110,7 +110,7 @@ A run that is reopened keeps its windows. A day that changes inside a covered wi
     opening again, chain, decisions and exclusions as today, each group by itself, the page names who still has to confirm which sheet, and the run says which days are missing; (5) a change of a confirmed day is a difference and goes into the
     next open sheet of the group that pays him; (6) 409 for a change of the cut-off or a day by hand while that sheet is confirmed; days already confirmed stay where they are. Tests: a move inside the window, a joiner, a leaver,
     a cut-off set or removed between two months.
-  - **S2b** a named reviewer per group, one person who can be changed. He confirms besides those who hold the right.
+  - **S2b** (migration 0168) a named reviewer per group, one person who can be changed. He confirms besides those who hold the right.
   - **S2c** a whole sheet can be left out: the run then takes nothing from attendance, and says so, to its approver too.
   - Later, once it is known what it does to an open run: changing the cut-off while a run is open, with no day twice or lost.
   - **S1b** (claude-orch, 2027-01-02, from the reading of #1082; its own PR, right after S2 compiles and before S3; until it is merged the contract says the setting is not for use):
@@ -134,6 +134,17 @@ A run that is reopened keeps its windows. A day that changes inside a covered wi
 - When the old group of somebody who moved has not opened its month yet, the new one begins after the day on which that run will end. If it ends on another day after all, the check at sending and lock says INPUTS_CHANGED.
 - **Deploy note for the release list (0154).** 1. Replace every api and worker, 2. see that none of the release before runs, 3. only then may a group have a cut-off day. The release before calculates the calendar month, and nothing in the program stops it.
 - Web, after S3: words for ATTENDANCE_DAYS_NOT_COUNTED and ATTENDANCE_OVER_SALARY, the window on the run and the payslip, the setting, the preview, one month by hand.
+
+**S2 server (migration 0163, branch `task/T-0288-s2-sheet-windows-server` on S1).** Built as the seven points say. In words:
+- All routes of a sheet take `pay_group_id`; left out = the sheet of the legal entity. The list shows both kinds with their days. The run names its sheet, the days of it and who can confirm it; the refusal at sending has `days:<from>/<to>`.
+- SHEET_IS_MONTHLY is gone: every source can have a cut-off day. In its place 409 SHEET_CONFIRMED while the sheet of the group or the one of its legal entity is confirmed for a month without a run.
+- A group has its own sheet for every month whose days are not the calendar month, also for the long month after the cut-off day was taken away.
+- Somebody recorded after the sheet of his group was confirmed stands on the sheet of the legal entity for that month: no day is lost, and the group's confirmed sheet does not change.
+- Somebody who comes from such a group into one without brings the days nobody counted: they stand on the sheet of his legal entity, and its first day is then before the month.
+- Nobody has to act for the closing day of a group's sheet: the company's closing day is not for it.
+- Somebody left out of a confirmed sheet, or on one without effect, stands there with his days all the same (`time_sheet_people`, q0163-4): no second sheet takes them. Limit: sheets confirmed before 0163 have no such rows; that matters only for somebody left out there who moves into a group with a cut-off before the month has a run.
+- **Deploy note (0163).** (1) The release with S1 on every api and worker; an older one fails on every sheet after this file, also on those that exist. (2) The migration. (3) The release with S2 on every api and worker. No pay group gets a cut-off day before (3) is done.
+- Web, after S3: the list with the groups' sheets, `pay_group_id` in every call of the sheet page, who confirms which sheet on the run page, words for SHEET_CONFIRMED on the cut-off day.
 
 ## Related
 T-0250 S2, T-0280 (section "What the cut-off day needs")

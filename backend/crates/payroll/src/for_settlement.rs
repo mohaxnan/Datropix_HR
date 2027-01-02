@@ -1,10 +1,17 @@
 //! What the end-of-service settlement (`eos`) asks payroll when somebody adds to it by hand (T-0290 S-G): the items a run of his
-//! pay group would take, and whether an open run has one of them for him too. No permission check: `eos` makes its own.
+//! pay group would take, and whether an open run has one of them for him too; and which days of his attendance nobody reviewed yet
+//! (S-SHEET). No permission check: `eos` makes its own.
 
-use chrono::{Datelike, NaiveDate};
+use attendance::AbsenceCalendar;
+use chrono::{DateTime, Datelike, NaiveDate, Utc};
 use db::TenantTx;
 use kernel::AppError;
+use tenancy::settings::SheetAttendanceSource;
 use uuid::Uuid;
+
+pub use attendance::sheet::{
+    LeaverDay, LeaverDayItem, LeaverDays, holders_over, may_confirm_days_of, may_read_days_of,
+};
 
 use crate::entry_names::{self, EntryItem, EntryNameList};
 use crate::entry_switches::EntrySwitches;
@@ -124,4 +131,53 @@ pub async fn in_open_runs(
     .fetch_one(&mut **tx)
     .await
     .map_err(query_failed("find the items of a settlement in open runs"))
+}
+
+/// The days of his attendance up to `last_day` that are not reviewed yet: on no confirmed monthly sheet and paid by no locked run, from
+/// the month before the one of `last_day` on. A run locked before its last day paid days that had not been yet: from the day of the
+/// lock on they are here (q1113-3). Older open months belong to their own sheets. None when his pay group takes nothing from
+/// attendance. `hold` as [`attendance::sheet::unreviewed_days`].
+pub async fn unreviewed_days(
+    tx: &mut TenantTx,
+    calendar: &dyn AbsenceCalendar,
+    (employee_id, last_day): (Uuid, NaiveDate),
+    now: DateTime<Utc>,
+    hold: bool,
+) -> Result<LeaverDays, AppError> {
+    let person = people::directory::employee_facts(tx, employee_id)
+        .await?
+        .ok_or_else(AppError::internal)?;
+    let month = last_day.with_day(1).ok_or_else(AppError::internal)?;
+    let group = pay_group_on(tx, employee_id, person.legal_entity_id, last_day).await?;
+    if crate::attendance_month::source_of_month(tx, group, month).await?
+        == SheetAttendanceSource::None
+    {
+        return Ok(LeaverDays {
+            days: Vec::new(),
+            over: true,
+        });
+    }
+    let paid: Option<NaiveDate> = sqlx::query_scalar(
+        "SELECT max(LEAST(COALESCE(r.window_to, r.period_end), (r.locked_at AT TIME ZONE 'Asia/Riyadh')::date - 1)) FROM payroll_payslips p \
+         JOIN payroll_runs r ON r.tenant_id = p.tenant_id AND r.id = p.run_id \
+         WHERE p.tenant_id = $1 AND p.employee_id = $2 AND r.status = 'LOCKED' AND NOT r.is_trial",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(employee_id)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(query_failed("read up to which day a leaver is paid"))?;
+    let from = person
+        .hire_date
+        .max(crate::windows::before(month))
+        .max(paid.map_or(NaiveDate::MIN, crate::windows::next_day));
+    attendance::sheet::unreviewed_days(
+        (calendar, &crate::time_locks::LockedMonths),
+        tx,
+        &person,
+        (from, last_day),
+        now,
+        hold,
+    )
+    .await
 }

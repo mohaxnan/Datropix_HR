@@ -155,10 +155,13 @@ pub enum NotificationKind {
     /// Payroll waits for the monthly attendance sheet of `legal_entity_id` and `period` (T-0278): to whoever can
     /// confirm it, at most once per Saudi day. A sheet its approval chain reviews: APPROVAL_REMINDER instead.
     AttendanceSheetReminder,
+    /// The last days of a leaver wait for your confirmation before his settlement (T-0290): open the attendance sheet of the settlement
+    /// (`entity_id`). To whoever can confirm it, or to the one it was handed to.
+    SettlementSheetWaiting,
 }
 
 impl NotificationKind {
-    pub const ALL: [NotificationKind; 62] = [
+    pub const ALL: [NotificationKind; 63] = [
         NotificationKind::ApprovalWaiting,
         NotificationKind::RequestApproved,
         NotificationKind::RequestRejected,
@@ -221,6 +224,7 @@ impl NotificationKind {
         NotificationKind::EmailDeliveryFailing,
         NotificationKind::PunchReminder,
         NotificationKind::AttendanceSheetReminder,
+        NotificationKind::SettlementSheetWaiting,
     ];
 
     pub const fn db_value(self) -> &'static str {
@@ -287,6 +291,7 @@ impl NotificationKind {
             NotificationKind::EmailDeliveryFailing => "EMAIL_DELIVERY_FAILING",
             NotificationKind::PunchReminder => "PUNCH_REMINDER",
             NotificationKind::AttendanceSheetReminder => "ATTENDANCE_SHEET_REMINDER",
+            NotificationKind::SettlementSheetWaiting => "SETTLEMENT_SHEET_WAITING",
         }
     }
 
@@ -325,10 +330,12 @@ pub enum EntityType {
     CustodyDamageCase,
     /// The company's e-mail sending (`entity_id` = the company; the UI opens the e-mail log, T-0173).
     EmailSending,
+    /// An end-of-service settlement (T-0290).
+    Settlement,
 }
 
 impl EntityType {
-    pub const ALL: [EntityType; 16] = [
+    pub const ALL: [EntityType; 17] = [
         EntityType::ApprovalRequest,
         EntityType::HrLetter,
         EntityType::Payslip,
@@ -345,6 +352,7 @@ impl EntityType {
         EntityType::CustodyRequest,
         EntityType::CustodyDamageCase,
         EntityType::EmailSending,
+        EntityType::Settlement,
     ];
 
     pub const fn db_value(self) -> &'static str {
@@ -365,6 +373,7 @@ impl EntityType {
             EntityType::CustodyRequest => "CUSTODY_REQUEST",
             EntityType::CustodyDamageCase => "CUSTODY_DAMAGE_CASE",
             EntityType::EmailSending => "EMAIL_SENDING",
+            EntityType::Settlement => "SETTLEMENT",
         }
     }
 

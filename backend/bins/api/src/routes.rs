@@ -901,6 +901,14 @@ fn benefit_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
             eos::get_eos_settlement_amount_history,
             eos::set_eos_settlement_amount
         ))
+        // T-0290 S-SHEET: the last days of a leaver, reviewed.
+        .routes(routes!(
+            eos::get_eos_settlement_attendance,
+            eos::ask_eos_settlement_attendance
+        ))
+        .routes(routes!(eos::confirm_eos_settlement_attendance))
+        .routes(routes!(eos::dismiss_eos_settlement_attendance))
+        .routes(routes!(eos::hand_over_eos_settlement_attendance))
         .routes(routes!(eos::add_eos_settlement_remark))
         .routes(routes!(
             eos::change_eos_settlement_remark,

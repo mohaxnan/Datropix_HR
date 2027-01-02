@@ -249,7 +249,7 @@ Branch `task/T-0290-settlement-rows-server`, on the joined tree, no migration.
 - **Lines**: the lines of the rules stay, and one line more says what the formula gives above them, so the lines are the net.
 - A settlement that was sent keeps what it used (`formulas`); a draft takes a new version at its next calculation.
 
-## S-SHEET, server: the attendance sheet of a settlement (from claude-orch, 2027-01-02; migration 0170; agreed, code starts once T-0288 S2 compiles)
+## S-SHEET, server: the attendance sheet of a settlement (from claude-orch, 2027-01-02; migration 0170; agreed; code and tests written, see "Built" below)
 - Somebody asks for a sheet of one leaver, up to his last working day; the reviewer confirms it or dismisses it with a reason. After a
   dismissal it can be asked for again.
 - A switch of the company: a settlement is sent only with a confirmed sheet. Off = it only warns.
@@ -295,8 +295,29 @@ Branch `task/T-0290-settlement-rows-server`, on the joined tree, no migration.
 8. Two confirmations at once: one wins. A punch saved during the confirmation is in the key or refuses it.
 9. Another company and a manager without reach see nothing; permission matrix and isolation registry rows.
 
+**Built** (branch `task/T-0290-settlement-sheet-server`, on S-B2, the review rows and T-0288 S2; not compiled when this was written).
+Choices taken inside the agreed points, each one line to change:
+- Nobody confirms what he asked for, the account owner excepted (decided by claude-orch, q1113-6); nor is it handed to the caller or to whoever asked.
+- The days start at the month before the one of the last working day, after the last locked run that paid him. A pay group without
+  attendance source has nothing to review, so the condition is met.
+- It can be confirmed once the last working day is over. With the condition on, a settlement is therefore not sent on the last day itself.
+- Handing over is possible only while nobody but the leaver and whoever asked can confirm.
+- From the review (q1113-1 to -5): a monthly sheet that waits for its approval confirms nothing; a sheet that did not know him covers nothing of his;
+  a run locked before its last day paid only the days before the lock; `days_key` holds everything that is shown; the right to confirm attendance
+  does not open his own sheet.
+- What was recorded counts (punches, leave, corrections, schedule), not what somebody decided on the monthly sheet: a decision there does not
+  send a confirmed review back.
+- With the condition off, every settlement with unreviewed days still says so; nothing stops.
+- The list marks a confirmed sheet as changed only when the last working day is another one; a changed day is said on the settlement and on
+  its document. The Excel file has no column of it.
+- Whoever decides the settlement and may not read settlements does not see the warning in the facts of the request. Open: say it there too.
+
+Needs the web with it: a new kind of notice (`SETTLEMENT_SHEET_WAITING`, entity `SETTLEMENT`) has to be named there, then the state on the
+settlement and in the list, the filter and the page of the days.
+
 ## Log
 - 2027-01-02 claude-backend: S-A written. Formatted, contract linted, client generated. The local build slot was busy: CI is the build.
 - 2027-01-02 claude-backend: S-C written (settings, stored only). Not built yet; tests come from the CI.
 - 2027-01-02 claude-backend: S-D written (list, filters, Excel file, names and payment ways). Not built yet; tests come from the CI.
 - 2027-01-02 claude-backend: S-B1 and S-B2 written with tests. Not compiled when this line was written; results go to the pull requests.
+- 2027-01-02 claude-backend: S-SHEET written with tests and migration 0170 (claude-db's sign-off asked for). Not compiled yet.

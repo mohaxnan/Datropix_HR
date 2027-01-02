@@ -28,6 +28,10 @@ use eos::settlement_list::{SettlementFilter, SettlementOrder, SettlementSort, pa
 use eos::settlement_payments::{SettlementPaymentInput, SettlementPaymentReversalInput};
 use eos::settlement_remarks::{SettlementRemarkInput, SettlementRemarkUpdate};
 use eos::settlement_settings::{GroupLeavePayInput, SettlementSettings, SettlementSettingsInput};
+use eos::settlement_sheets::{
+    SettlementAttendance, SettlementSheetConfirmInput, SettlementSheetDismissInput,
+    SettlementSheetHandOverInput, parse_states,
+};
 use eos::settlements::{
     EosRulesInput, EosRulesList, EosRulesVersion, RecalculateInput, Settlement,
     SettlementCustodyInput, SettlementDocument, SettlementExitLinesInput, SettlementInput,
@@ -77,6 +81,9 @@ pub struct SettlementQuery {
     pub paid: Option<bool>,
     /// True: the dues were to be paid before today (`due_by`, Art. 88), something is owed and no payment is recorded. False: all others.
     pub overdue: Option<bool>,
+    /// The state of the attendance sheet: one or more of NOT_ASKED, PENDING, CONFIRMED, DISMISSED, separated by commas (400
+    /// `attendance_sheet` INVALID_VALUE). Omitted = every state.
+    pub attendance_sheet: Option<String>,
     pub legal_entity_id: Option<Uuid>,
     /// The unit and every unit below it.
     pub org_unit_id: Option<Uuid>,
@@ -118,6 +125,9 @@ pub struct SettlementFileQuery {
     pub paid: Option<bool>,
     /// True: the dues were to be paid before today (`due_by`, Art. 88), something is owed and no payment is recorded. False: all others.
     pub overdue: Option<bool>,
+    /// The state of the attendance sheet: one or more of NOT_ASKED, PENDING, CONFIRMED, DISMISSED, separated by commas (400
+    /// `attendance_sheet` INVALID_VALUE). Omitted = every state.
+    pub attendance_sheet: Option<String>,
     pub legal_entity_id: Option<Uuid>,
     /// The unit and every unit below it.
     pub org_unit_id: Option<Uuid>,
@@ -148,6 +158,7 @@ macro_rules! settlement_filter {
             q: $query.q,
             paid: $query.paid,
             overdue: $query.overdue,
+            attendance_sheet: parse_states($query.attendance_sheet.as_deref())?,
             legal_entity_id: $query.legal_entity_id,
             org_unit_id: $query.org_unit_id,
             work_location_id: $query.work_location_id,
@@ -231,7 +242,7 @@ pub async fn get_settlement_settings(
     operation_id = "setSettlementSettings",
     request_body = SettlementSettingsInput,
     responses(
-        (status = 200, description = "Saved; everything as it is now. Needs `eos.rule.manage`. No settlement changes by it: see `not_in_effect`.", body = SettlementSettings),
+        (status = 200, description = "Saved; everything as it is now. Needs `eos.rule.manage`. From now on a settlement is sent only with a confirmed attendance sheet when `final_needs_sheet` is set; one that was sent goes on.", body = SettlementSettings),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]
@@ -747,6 +758,149 @@ pub async fn set_eos_settlement_amount(
     let caller = caller(&state, principal);
     Ok(ApiJson(
         eos::settlement_amounts::set_amount(
+            &module(&state),
+            &caller,
+            &meta,
+            path.settlement_id,
+            &input,
+        )
+        .await?,
+    ))
+}
+
+// --- the attendance sheet of a settlement (T-0290 S-SHEET) ------------------------------------------
+
+#[utoipa::path(
+    get,
+    path = "/v1/eos/settlements/{settlement_id}/attendance-sheet",
+    tag = "eos",
+    operation_id = "getEosSettlementAttendance",
+    params(SettlementPath),
+    responses(
+        (status = 200, description = "The review of his last days: which days, who can confirm them, every request. Needs `eos.settlement.read`, or, once it was asked for, the right to decide it; no amount is in it. 404 unknown.", body = SettlementAttendance),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn get_eos_settlement_attendance(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiPath(path): ApiPath<SettlementPath>,
+) -> Result<ApiJson<SettlementAttendance>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        eos::settlement_sheets::get(&module(&state), &caller, path.settlement_id).await?,
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/eos/settlements/{settlement_id}/attendance-sheet",
+    tag = "eos",
+    operation_id = "askEosSettlementAttendance",
+    params(SettlementPath),
+    responses(
+        (status = 200, description = "Asked for; whoever can confirm it is told. Needs `eos.settlement.manage`. 400 `settlement_id` OWN_SETTLEMENT (the account owner excepted); 404 unknown; 409 `status` NOT_DRAFT, `state` SHEET_PENDING (it waits already), NOTHING_TO_REVIEW (no day is left to review, or the days of today are confirmed).", body = SettlementAttendance),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn ask_eos_settlement_attendance(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<SettlementPath>,
+) -> Result<ApiJson<SettlementAttendance>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        eos::settlement_sheets::ask(&module(&state), &caller, &meta, path.settlement_id).await?,
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/eos/settlements/{settlement_id}/attendance-sheet/confirm",
+    tag = "eos",
+    operation_id = "confirmEosSettlementAttendance",
+    params(SettlementPath),
+    request_body = SettlementSheetConfirmInput,
+    responses(
+        (status = 200, description = "The days are confirmed for this settlement; no day is confirmed for pay by it. Needs `time.sheet.confirm` covering the leaver, or that the sheet was handed to the caller; never for his own (400 `settlement_id` OWN_SETTLEMENT) and not by whoever asked for it (409 `member` PREPARED_THE_SHEET), the account owner excepted. 404 unknown; 409 `status` NOT_OPEN (the settlement is decided), `state` NOT_PENDING, `days` NOT_OVER (the last working day is not over), `days_key` DAYS_CHANGED.", body = SettlementAttendance),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn confirm_eos_settlement_attendance(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<SettlementPath>,
+    ApiJson(input): ApiJson<SettlementSheetConfirmInput>,
+) -> Result<ApiJson<SettlementAttendance>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        eos::settlement_sheets::confirm(
+            &module(&state),
+            &caller,
+            &meta,
+            path.settlement_id,
+            &input,
+        )
+        .await?,
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/eos/settlements/{settlement_id}/attendance-sheet/dismiss",
+    tag = "eos",
+    operation_id = "dismissEosSettlementAttendance",
+    params(SettlementPath),
+    request_body = SettlementSheetDismissInput,
+    responses(
+        (status = 200, description = "Dismissed with the reason; it can be asked for again. Needs `time.sheet.confirm` covering the leaver, or that the sheet was handed to the caller; never for his own (400 `settlement_id` OWN_SETTLEMENT) and not by whoever asked for it (409 `member` PREPARED_THE_SHEET), the account owner excepted. 400 `reason` LENGTH; 404 unknown; 409 `status` NOT_OPEN, `state` NOT_PENDING.", body = SettlementAttendance),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn dismiss_eos_settlement_attendance(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<SettlementPath>,
+    ApiJson(input): ApiJson<SettlementSheetDismissInput>,
+) -> Result<ApiJson<SettlementAttendance>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        eos::settlement_sheets::dismiss(
+            &module(&state),
+            &caller,
+            &meta,
+            path.settlement_id,
+            &input,
+        )
+        .await?,
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/eos/settlements/{settlement_id}/attendance-sheet/hand-over",
+    tag = "eos",
+    operation_id = "handOverEosSettlementAttendance",
+    params(SettlementPath),
+    request_body = SettlementSheetHandOverInput,
+    responses(
+        (status = 200, description = "The person may decide this one and is told. Needs `eos.settlement.manage`, and only while nobody but the leaver and whoever asked can confirm it (`no_reviewer`; 409 `state` HAS_REVIEWER). 400 `settlement_id` OWN_SETTLEMENT (the account owner excepted), `employee_id` NOT_FOUND, IS_LEAVER, NO_USER, CANNOT_READ (he may not read the attendance of the leaver), PREPARED_THE_SHEET (the caller, or whoever asked for it; the account owner excepted); 404 unknown; 409 `status` NOT_OPEN, `state` NOT_PENDING.", body = SettlementAttendance),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn hand_over_eos_settlement_attendance(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<SettlementPath>,
+    ApiJson(input): ApiJson<SettlementSheetHandOverInput>,
+) -> Result<ApiJson<SettlementAttendance>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        eos::settlement_sheets::hand_over(
             &module(&state),
             &caller,
             &meta,

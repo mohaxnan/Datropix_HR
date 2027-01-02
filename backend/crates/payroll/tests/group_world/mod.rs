@@ -1,6 +1,8 @@
 //! A company with one legal entity and three paid employees, for the tests of the pay group page. Synthetic data only.
 #![allow(dead_code)]
 
+pub mod windows;
+
 use std::sync::Arc;
 
 use access::testing::{member_with_role, tenant_with_roles};

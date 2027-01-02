@@ -29,22 +29,54 @@ pub struct TimeSheetListItem {
     pub legal_entity_id: Uuid,
     pub name_ar: String,
     pub name_en: String,
+    /// Set on the sheet of a pay group; null on the sheet of the legal entity. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub pay_group: Option<SheetPayGroup>,
     /// `YYYY-MM`.
     pub month: String,
+    /// The days the sheet judges. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub from: CivilDate,
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub to: CivilDate,
     pub status: SheetStatus,
     /// People of this sheet in the caller's reach.
     pub employees: i64,
 }
 
-/// The attendance sheet of one legal entity and month, for the people in the caller's reach.
+/// A pay group that counts other days than the calendar month (T-0288): the people it pays stand on a sheet of their own with these days.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct SheetPayGroup {
+    pub id: Uuid,
+    pub name_ar: String,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub name_en: Option<String>,
+}
+
+impl SheetPayGroup {
+    pub(super) fn of(group: &super::GroupSheet) -> Self {
+        SheetPayGroup {
+            id: group.group,
+            name_ar: group.name_ar.clone(),
+            name_en: group.name_en.clone(),
+        }
+    }
+}
+
+/// The attendance sheet of one legal entity or of one of its pay groups for a month, for the people in the caller's reach.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct TimeSheet {
     pub legal_entity_id: Uuid,
+    /// Set on the sheet of a pay group; null on the sheet of the legal entity. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub pay_group: Option<SheetPayGroup>,
     /// `YYYY-MM`.
     pub month: String,
+    /// The first day it judges: of a pay group it can be a day of the month before.
     pub from: CivilDate,
-    /// Last day of the month.
+    /// The last day of the month; of a pay group the last day it counts.
     pub to: CivilDate,
     /// The last judged day (at most yesterday and `closes_on`); null when no day is over.
     #[cfg_attr(feature = "openapi", schema(required = true))]

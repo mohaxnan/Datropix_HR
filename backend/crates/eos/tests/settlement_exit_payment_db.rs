@@ -8,6 +8,7 @@
 mod exit_close;
 mod last_wage;
 mod settlement_by_hand;
+mod settlement_sheet;
 
 use std::sync::Arc;
 
@@ -37,6 +38,7 @@ const REGISTRY: Registry = Registry::new(&[
     access::PERMISSIONS,
     tenancy::PERMISSIONS,
     approvals::PERMISSIONS,
+    attendance::PERMISSIONS,
     people::PERMISSIONS,
     leave::PERMISSIONS,
     loans::PERMISSIONS,
@@ -1561,8 +1563,12 @@ async fn the_exit_lines_are_held_to_the_amounts_hr_saw() {
         save(seen(&typed, Some(5_000_000))).await.unwrap_err(),
         &["seen_notice_pay"],
     );
-    // Only the warning of the read says that the wage is another one now (T-0280 S4a).
+    // Only the warnings of the read say that the wage is another one now (T-0280 S4a), and that nobody reviewed his last days.
     let mut stored = settlements::get(&w.eos, &hr, draft.id).await.unwrap();
+    assert_eq!(
+        stored.warnings.pop().as_deref(),
+        Some("ATTENDANCE_SHEET_MISSING")
+    );
     assert_eq!(stored.warnings.pop().as_deref(), Some("WAGE_CHANGED"));
     assert_eq!(stored, typed);
     let blind = save(said(false, true, Some(5_000_000))).await.unwrap();
