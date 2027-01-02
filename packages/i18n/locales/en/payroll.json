@@ -5979,6 +5979,7 @@
     },
     "byHand": "Overtime and other additions of that month are not in the amount. Enter them in this run.",
     "byHandSettlement": "Overtime and other additions of that month are not in the amount. Enter them in the final settlement.",
+    "byHandNowhere": "Overtime and other additions of that month are not in the amount.",
     "insurance": "No GOSI share is taken here for that month. Report it to GOSI yourself. The wage it is counted on:",
     "problem": {
       "OTHER_LEGAL_ENTITY": "The locked run is of another legal entity, which owes this month. This run does not pay it.",
@@ -5995,6 +5996,7 @@
     "paidHere": "It is on the payslip of this run.",
     "paidThere": "It is on the payslip of another run",
     "notYetPaid": "It is on no payslip yet. The first run that is calculated with this employee in it takes it.",
+    "leftUnpaid": "It is on no payslip, and the employee left before the month of this run. The final settlement pays it.",
     "by": "{{name}}, {{at}}",
     "changed": "The joining date, the pay or the attendance sheet changed after the decision, so no run pays it. Take the decision back, then decide again.",
     "pay": "Pay it with payroll",
