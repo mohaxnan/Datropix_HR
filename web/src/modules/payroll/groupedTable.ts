@@ -1,3 +1,4 @@
+import { byHandSums } from './overtimeHours';
 import { type RunItem, itemKey, runItems } from './payrollModel';
 import type { PayLine, Payslip, RunColumn, RunColumns, RunGroupTotals } from './payrollTypes';
 import type { RowFact } from './runSelectionModel';
@@ -168,7 +169,7 @@ export function totalAmount(
   groups: RunGroupTotals | undefined,
 ): number | undefined {
   if (id === 'insurableWage') return payslip.social_insurance?.insurable_wage ?? undefined;
-  if (id === 'outsideRun') return (payslip.facts?.outside_run ?? []).reduce((sum, { amount }) => sum + amount, 0);
+  if (id === 'outsideRun') return byHandSums(payslip.facts?.outside_run).toPay;
   if (id === 'insuranceTotal') return payslip.social_insurance?.total ?? 0;
   if (groups) return groupTotal(id, groups, payslip.lines);
   if (id === 'gross') return payslip.gross_amount;

@@ -2395,3 +2395,13 @@
 - 2027-01-02: run page part 5 (`task/T-0280-s5-run-page-rest-web`). Something that opens the next dialog from a drawer waits until the drawer has given the focus back (an effect with a timeout after closing), or the focus is lost later. `HttpResponse.error()` in the mock client is INTERNAL, not NETWORK: a lost answer is `isUnsure` of `correctionModel`, never one code. An upload in the mock keeps its refused rows per set of handlers, the counts on the run.
 - 2027-01-02: S7a (`task/T-0280-s7a-joiner-choice-web`). A setting that the server replaces as a whole must be sent back with every field it has, also one the page does not show. After a lost answer keep the id that was found and look for every text that was sent, not only the last one.
 - 2027-01-02: group's people (`task/T-0280-s6b-group-people-web`). The choices of the filter are read when the panel opens for the first time. In the mock `payGroupsOf(db).filesAllowed = false` with `manageAllowed = false` plays the reader who is not told who leaves.
+
+## 2027-01-02 — T-0280 S3m-4: paid by hand (branch `task/T-0280-s3m4-paid-by-hand-web`)
+- `payroll/outsidePayments/`: page, dialogs, `ByHandBadge` / `ByHandLine` / `PersonByHand` for other screens. What may be recorded comes from `allowed_actions` of the server, never from the right alone.
+- The employee's own payslip gets no paid state. Do not invent one.
+- A new right of a pay group needs: `payGroupRoles.tsx`, `permissions.tsx`, `rolesModel.ts`, both languages in roles.json and payroll.json, and the mocks.
+- `payrollModel.test.ts` reads the names out of the Rust source: a new ready item changes its count.
+- `waysFailed` is asked before the way: an entry that keeps its way has one even when the ways could not be read.
+- Amounts by hand: `byHandSums` (`overtimeHours.ts`) gives what is to be paid and the excess; never add them with their signs.
+- A choice in a list is kept with the state it was made for (`stateOfItem`), or a list read again turns it into another action.
+- Tests that fail only when the machine is loaded (load above 60) pass with `--maxWorkers=3`; run them again alone before looking for a fault.

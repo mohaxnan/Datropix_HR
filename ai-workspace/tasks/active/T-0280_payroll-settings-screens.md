@@ -1078,6 +1078,31 @@ Not in this slice, on purpose:
 
 Checks: see the daily report `2027-01-02_claude-backend_T-0280-s3m3-paid-by-hand-server.md`.
 
+## S3m-4 web (claude-web, 2027-01-02): paid by hand
+
+Branch `task/T-0280-s3m4-paid-by-hand-web`, approved at 0df9febd2 and taken into `task/T-0280-joined-0148`; the rows of the review on `task/T-0280-s3m4-rows-web`, on the contract of #1069.
+
+| # | What | State |
+|---|---|---|
+| s3m-4 | Page "amounts paid by hand" of a locked run: who is due what, what was paid, on which day, by whom; one or several recorded at once with the day and an optional reference; taken back with a reason. A lost answer is looked up, not sent again | built |
+| s3m-4 | The state stands in the run, the person, the payslip on screen for HR and the page of payments too; with a link where the run is locked | built |
+| s3m-4 | Right `payroll.run.pay_outside` in roles and in a pay group, names of the two ready additions, refusal RUN_PAID_BY_HAND at reopening with a link | built |
+| q1047-4 | The way is said before saving: form, typed name, preview of a file | done |
+| q1047-5 | The printed payslip is the server's; the employee's own view shows no paid state, because the server does not send it to him | done |
+| q1047-7 | An amount below zero is "nothing to pay": no button, in no total. It is said that the system does not deduct it by itself | done |
+| q1063-1 | The drawer says it too when the ways cannot be read; an entry that keeps its own way says which (it said only where it goes) | done |
+| q1063-2 to -4 | Words: both are counted; the sheet; the minimum that counts | done |
+| q1063-5 | Nothing is said of the net while the ways are on their way, so an empty form says nothing of it | done |
+| s3m4-1 | What is to be paid by hand counts the amounts above zero alone, one amount per person and code; the excess stands beside it: run, report, person, payslip, table, approval (two new facts) | done, needs #1069 |
+| s3m4-2 | Refused as already paid or changed, and the list could not be read after it: that is said, nothing is offered, and closing reads the page anew | done |
+| s3m4-3 | A chosen amount whose allowed action changed is out of the choice; taking back holds only the records that were chosen | done |
+| s3m4-4 | Sent again and not recorded as paid in the answer: the number is said, not "payment recorded" | done |
+| s3m4-5 | Two comments joined | done |
+
+- No record proves that the earlier month was paid, so the text of a negative amount says "worked out to pay by hand", not "paid".
+- Checks (2027-01-02): 0df9febd2: whole web suite 5228 passed and 1 failed (a test of the old order, corrected in 78b8588e6). With the rows: whole web suite 5234 passed (287 files), i18n 32 passed, tsc, lint, build with budget and private-paths clean.
+- Pictures (ar 1440 and 390, en 1440): `2027-01-02_paid-by-hand` in the evidence folder.
+
 ## Log
 - 2027-01-02 claude-backend: S5 run table server written with tests (draft PR); see its section for what was run.
 - 2026-12-29 claude-orch: card created after the Owner approved the settings design. Nothing built.

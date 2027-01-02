@@ -147,6 +147,7 @@ const columnsOf = (summary: RunSummaryData): RunColumns => ({
   items_nobody_has: [],
   outside_run: summary.outside_run_items,
   outside_run_total: summary.outside_run ?? undefined,
+  outside_run_excess: summary.outside_run_excess ?? undefined,
   outside_run_left_out: summary.outside_run_left_out ?? undefined,
 });
 
@@ -271,7 +272,7 @@ function Figures({
       )}
       {showsCost ? <p className="mt-3 text-sm text-muted-foreground">{part ? t('runPage.figures.costOfPart', { n: cost.people }) : t('runPage.figures.costOf', { count: cost.people })}</p> : null}
       {showsCost ? <LoansApart loans={cost.loans} className="mt-1" /> : null}
-      <OutsideApart total={read ? read.outside_run_total : summary?.outside_run} items={read ? read.outside_run : summary?.outside_run_items} leftOut={read ? read.outside_run_left_out : summary?.outside_run_left_out} className="mt-1">
+      <OutsideApart total={read ? read.outside_run_total : summary?.outside_run} excess={read ? read.outside_run_excess : summary?.outside_run_excess} items={read ? read.outside_run : summary?.outside_run_items} leftOut={read ? read.outside_run_left_out : summary?.outside_run_left_out} className="mt-1">
         {run.status === 'LOCKED' ? (
           <Link href={PAYROLL_PATHS.outsidePayments(run.id)} className="text-primary underline-offset-4 hover:underline max-md:py-3">
             {t('byHand.open')}

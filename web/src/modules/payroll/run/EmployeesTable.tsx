@@ -17,7 +17,8 @@ import { useCarryReason } from '../CarriedForward';
 import { type Band, extraOffered, groupTotal, groupedColumns, groupedItems, isAllowance, isOfPayslip, isPayInfo, isWithheld, rowGroupTotals, runGroupTotals, totalAmount } from '../groupedTable';
 import { isOpenRun } from '../entryMonth';
 import { isOutside } from '../EntryWayField';
-import { isOutsideOvertime, overtimeMinutes } from '../overtimeHours';
+import { ByHandExcess } from '../OutsideRun';
+import { byHandSums, isOutsideOvertime, overtimeMinutes } from '../overtimeHours';
 import { moneyWarnings } from '../MoneyWarnings';
 import { PAYROLL_PATHS } from '../paths';
 import { payrollApi } from '../payrollApi';
@@ -756,6 +757,7 @@ export function EmployeesTable({
     return (
       <span className={cn('inline-flex items-center gap-1.5', !only && 'flex-col items-end')}>
         <AmountButton quiet={grouped} halalas={amount} about={[labelOf('outsideRun'), name].join(t('common.comma'))} onOpen={() => (payslip.facts.outside_run?.some(isOutsideOvertime) ? setPanel({ id, name }) : show('ADDITION'))} />
+        {only ? null : <ByHandExcess halalas={byHandSums(payslip.facts.outside_run).excess} short />}
         {OUTSIDE_KINDS.map((kind) => (
           <EntryMarks key={kind} only="changes" changes={outside} employeeId={id} name={name} kind={kind} onShow={show} editable={month.editable} />
         ))}
