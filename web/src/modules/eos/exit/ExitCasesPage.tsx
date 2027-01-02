@@ -1,7 +1,8 @@
-import { AlarmClockIcon, AlertTriangleIcon, BanknoteIcon, CheckIcon, EyeIcon, FilterIcon, LoaderIcon, type LucideIcon, PlusIcon, SearchIcon, UserRoundMinusIcon, XIcon } from 'lucide-react';
+import { AlarmClockIcon, AlertTriangleIcon, BanknoteIcon, Building2Icon, CheckIcon, EyeIcon, FilterIcon, LoaderIcon, type LucideIcon, PlusIcon, SearchIcon, UserRoundMinusIcon, WalletIcon, XIcon } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { Schemas } from '@datropix/api-client';
 import { daysBetween, instantToCivilDate } from '@datropix/date-utils';
+import { currentLocale } from '@/app/i18n';
 import { Link } from '@/app/router';
 import { PageHeader } from '@/components/common/PageHeader';
 import { ApiFailureState, DeniedState, EmptyState, LoadingState } from '@/components/states';
@@ -21,11 +22,11 @@ import { useEmployeeDirectory } from '@/modules/time/timeUi';
 import { Money, SettlementStatusBadge, TwoDates, moneyClasses, tdClasses, thClasses } from '../eosUi';
 import { EOS_PATHS } from '../paths';
 import { useEosTranslation } from '../useEosTranslation';
-import { CASE_GROUPS, type CaseFilters, type CaseGroup, type CaseOrder, DEFAULT_ORDER, NO_FILTERS, paidOf, panelCount, queryOf, settlementOf, withoutPanel } from './caseFilters';
+import { CASE_GROUPS, type CaseFilters, type CaseGroup, type CaseOrder, type CaseSort, DEFAULT_ORDER, NO_FILTERS, paidOf, panelCount, queryOf, settlementOf, sortedBy, withoutPanel } from './caseFilters';
 import { CaseFiltersPanel } from './CaseFiltersPanel';
 import { exitApi } from './exitApi';
 import { useCaseMoney } from './exitLists';
-import { type ExitCase, dueState, isOpen, percentOf, stagesOf, unknownOf } from './exitModel';
+import { type ExitCase, type Stage, isOpen, progressOf, stagesOf, unknownOf } from './exitModel';
 import { ExitStatusBadge, ProgressBar } from './exitUi';
 import { ResignationRequests } from './ResignationRequests';
 
@@ -90,7 +91,8 @@ export function ExitCasesPage() {
 type Tagged = Schemas['ExitCasePage'] & { /** The filters these counts are under. */ asked: string };
 
 function Cases() {
-  const { t } = useEosTranslation();
+  const { t, i18n } = useEosTranslation();
+  const language = currentLocale(i18n) === 'en' ? 'en' : 'ar';
   const client = useApiClient();
   const today = useTodayCivilDate();
   const maySettlements = usePermissions().can(PERMISSION.eosRead);
@@ -102,7 +104,7 @@ function Cases() {
   const [typed, setTyped] = useState('');
   const [order, setOrder] = useState<CaseOrder>(DEFAULT_ORDER);
   const [panel, setPanel] = useState(false);
-  const { rest, group } = queryOf(filters, order);
+  const { rest, group } = queryOf(filters, order, language);
   const asked = JSON.stringify(rest);
   const list = usePaged<ExitCase, Tagged>(
     async (cursor) => {
@@ -164,7 +166,7 @@ function Cases() {
         <LoadingState lines={8} />
       ) : items.length > 0 ? (
         <>
-          <CasesTable items={items} money={money} directory={directory} entities={entities} today={today} order={order} onSort={() => setOrder((now) => ({ ...now, descending: !now.descending }))} amounts={maySettlements && money.all !== null} />
+          <CasesTable items={items} money={money} directory={directory} entities={entities} today={today} order={order} onSort={(sort) => setOrder((now) => sortedBy(now, sort))} amounts={maySettlements && money.all !== null} />
           <LoadMore hasMore={list.hasMore} loading={list.loadingMore} failure={list.moreFailure} onClick={() => void list.loadMore()} />
         </>
       ) : filtered ? (
@@ -235,8 +237,11 @@ function Cards({ counts, groups, onChange }: { counts: Schemas['ExitCaseCounts']
   );
 }
 
+/** The columns the server can sort by. */
+const SORTS = { employee: 'NAME', lastDay: 'LAST_WORKING_DAY', progress: 'PROGRESS' } as const satisfies Record<string, CaseSort>;
+
 /** `directory`: the one the page waited for. Its own would still be loading at first, and the progress wrong. */
-function CasesTable({ items, money, directory, entities, today, order, onSort, amounts }: { items: readonly ExitCase[]; money: ReturnType<typeof useCaseMoney>; directory: ReturnType<typeof useEmployeeDirectory>; entities: readonly LegalEntity[]; today: string; order: CaseOrder; onSort: () => void; amounts: boolean }) {
+function CasesTable({ items, money, directory, entities, today, order, onSort, amounts }: { items: readonly ExitCase[]; money: ReturnType<typeof useCaseMoney>; directory: ReturnType<typeof useEmployeeDirectory>; entities: readonly LegalEntity[]; today: string; order: CaseOrder; onSort: (sort: CaseSort) => void; amounts: boolean }) {
   const { t } = useEosTranslation();
   const pick = usePick();
   const caption = t('exit.list.caption');
@@ -248,8 +253,8 @@ function CasesTable({ items, money, directory, entities, today, order, onSort, a
         <thead className="bg-muted text-muted-foreground">
           <tr>
             {columns.map((key) =>
-              key === 'lastDay' ? (
-                <SortHeader key={key} label={t('exit.list.col.lastDay')} code="LAST_WORKING_DAY" order={order} onSort={onSort} className="align-bottom" />
+              key in SORTS ? (
+                <SortHeader key={key} label={t(`exit.list.col.${key}`)} code={SORTS[key as keyof typeof SORTS]} order={order} onSort={onSort} className="align-bottom" />
               ) : (
               <th key={key} scope="col" className={cn('align-bottom', key === 'amount' ? cn(moneyClasses, 'align-bottom font-medium whitespace-normal') : thClasses)}>
                 {key === 'details' ? <span className="sr-only">{t('exit.list.col.details')}</span> : t(`exit.list.col.${key}`)}
@@ -266,10 +271,7 @@ function CasesTable({ items, money, directory, entities, today, order, onSort, a
             // More cases are shown than settlements are read: what is not known yet is not called unknown.
             const reading = money.loading && !!c.settlement_id && !settlement;
             const paid = paidOf(c, money.all);
-            const due = reading ? null : dueState(c, paid);
             const stages = stagesOf(c, paid, employee ? employee.status === 'ACTIVE' : undefined);
-            const percent = percentOf(stages);
-            const unknown = unknownOf(stages);
             const entity = entities.find(({ id }) => id === employee?.legal_entity_id);
             return (
               <tr key={c.id} className="border-t border-border">
@@ -282,6 +284,17 @@ function CasesTable({ items, money, directory, entities, today, order, onSort, a
                       <bdi dir="ltr" className="font-mono">{employee.employee_code}</bdi>
                     </span>
                   ) : null}
+                  {([['businessUnit', c.business_unit, Building2Icon], ['payGroup', c.pay_group, WalletIcon]] as const).map(([key, place, Icon]) =>
+                    place ? (
+                      <span key={key} title={t(`exit.filter.${key}`)} className="flex max-w-36 items-start gap-1 text-xs font-normal whitespace-normal text-muted-foreground">
+                        <Icon aria-hidden="true" className="mt-0.5 size-3 shrink-0" />
+                        <span>
+                          <span className="sr-only">{t(`exit.filter.${key}`)}: </span>
+                          {pick(place.name_ar, place.name_en ?? '')}
+                        </span>
+                      </span>
+                    ) : null,
+                  )}
                 </th>
                 {entities.length > 1 ? <td className={cn(tdClasses, 'min-w-24')}>{entity ? pick(entity.name_ar, entity.name_en) : <NoneYet />}</td> : null}
                 <td className={tdClasses}>
@@ -294,22 +307,16 @@ function CasesTable({ items, money, directory, entities, today, order, onSort, a
                 </td>
                 <td className={cn(tdClasses, 'whitespace-nowrap')}>
                   {c.status === 'CANCELLED' ? <NoneYet /> : <TwoDates day={c.due_by} />}
-                  {due ? (
+                  {c.overdue ? (
                     <span className="mt-1 block">
-                      <Badge tone={due === 'late' ? 'danger' : 'warning'} icon={AlertTriangleIcon}>
-                        {t(`exit.list.due.${due}`)}
+                      <Badge tone="danger" icon={AlertTriangleIcon}>
+                        {t('exit.list.due.late')}
                       </Badge>
                     </span>
                   ) : null}
                 </td>
                 <td className={tdClasses}>
-                  {c.status === 'CANCELLED' ? <NoneYet /> : reading ? <Reading /> : (
-                    <>
-                      <ProgressBar percent={percent} label={`${percent}%`} />
-                      {c.tasks && c.tasks.total > 0 ? <span className="mt-1 block text-xs text-muted-foreground">{t('exit.list.tasks', { done: c.tasks.done, total: c.tasks.total })}</span> : null}
-                      {unknown.length > 0 ? <span className="mt-1 block text-xs text-muted-foreground">{t('exit.list.notKnown', { stages: unknown.map(({ key }) => t(`exit.path.${key}`)).join(' · ') })}</span> : null}
-                    </>
-                  )}
+                  {c.status === 'CANCELLED' ? <NoneYet /> : reading ? <Reading /> : <Progress exitCase={c} stages={stages} />}
                 </td>
                 <td className={tdClasses}>{settlement?.payment ? <Badge tone="success" icon={BanknoteIcon}>{t('list.payment.PAID')}</Badge> : c.settlement_status ? <SettlementStatusBadge status={c.settlement_status} /> : <NoneYet />}
                   {c.status === 'IN_PROGRESS' && c.employee_owes ? (
@@ -335,6 +342,34 @@ function CasesTable({ items, money, directory, entities, today, order, onSort, a
         </tbody>
       </table>
     </TableRegion>
+  );
+}
+
+/**
+ * The bar, and under it what it counts. Every task may be done and the dues not closed or the file still open, so what is left
+ * of these two is named.
+ */
+function Progress({ exitCase: c, stages }: { exitCase: ExitCase; stages: readonly Stage[] }) {
+  const { t } = useEosTranslation();
+  const { percent, tasks } = progressOf(c, stages);
+  const names = (some: readonly Stage[]) => some.map(({ key }) => t(`exit.path.${key}`)).join(' · ');
+  const last = tasks ? stages.filter(({ key }) => key === 'payment' || key === 'fileClosed') : [];
+  const left = last.filter(({ done }) => done === false);
+  const unknown = unknownOf(tasks ? last : stages);
+  const lines = [
+    tasks ? t('exit.list.tasks', { done: tasks.done, total: tasks.total }) : t('exit.path.done', { done: stages.filter(({ done }) => done).length, all: stages.length }),
+    ...(left.length > 0 ? [t('exit.list.left', { stages: names(left) })] : []),
+    ...(unknown.length > 0 ? [t('exit.list.notKnown', { stages: names(unknown) })] : []),
+  ];
+  return (
+    <>
+      <ProgressBar percent={percent} label={`${percent}%`} />
+      {lines.map((line) => (
+        <span key={line} className="mt-1 block text-xs text-muted-foreground">
+          {line}
+        </span>
+      ))}
+    </>
   );
 }
 

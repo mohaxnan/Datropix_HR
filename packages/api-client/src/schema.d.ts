@@ -24198,12 +24198,14 @@ export interface components {
             first_day: components["schemas"]["CivilDate"];
             /** Format: uuid */
             id: string;
+            /** @description A settlement of his that is not cancelled has the item of business trips, so no payroll run takes this trip while `payment` is null: it is paid there. Said only to who holds `payroll.run.read` on him and is not he himself: a settlement can be prepared before he knows. Otherwise false. */
+            in_settlement: boolean;
             last_day: components["schemas"]["CivilDate"];
             /** @description APPROVED and the caller has the right to cancel it today. The run that carries its amount can still refuse it. */
             may_withdraw: boolean;
             /** @description With `problem` TRIP_AMOUNT_RULE_OPEN of a waiting trip the allowances that stop the approval; otherwise empty. */
             open_allowances: components["schemas"]["PayrollTripAllowance"][];
-            /** @description Null while no run carries it: an approved trip with an amount above 0 enters the next calculation of an open run of its first month or a later one. */
+            /** @description Null while no run carries it: an approved trip with an amount above 0 enters the next calculation of an open run of its first month or a later one, unless a settlement pays it (`in_settlement`). */
             payment: components["schemas"]["PayrollTripPayment"] | null;
             /** @description PENDING: why it cannot be approved now. APPROVED or WITHDRAWN: his policy changed at the moment of the approval, so there is no amount and nothing is paid. Null: nothing stops it. */
             problem: components["schemas"]["PayrollTripProblem"] | null;
@@ -29001,7 +29003,7 @@ export interface components {
             termination_type: components["schemas"]["TerminationType"];
             /** @description Monthly sheets that are still open although a run was sent without them (warning PAID_WITHOUT_SHEET), oldest first. What they will say about him is not known yet. Filled where `attendance_differences` is. Always sent. */
             unconfirmed_sheets?: components["schemas"]["UnconfirmedSheet"][];
-            /** @description Approved business trips of his that no payroll run has or will have, how many and their sum (warning BUSINESS_TRIPS_UNPAID). They are in no amount of this settlement: pay them with an addition or outside it. Null when there is none. Filled where `attendance_differences` is. Always sent. */
+            /** @description Approved business trips of his that no payroll run has or will have, each with its days, and their sum. They are in no amount of this settlement by themselves: add the item of business trips (ADD_READY_BUSINESS_TRIP) to it. From then on no run takes a trip that began up to the last working day, until the addition is deleted or the settlement cancelled. Warning BUSINESS_TRIPS_UNPAID while the additions with that item are not exactly the sum of the trips. Null when there is none. Filled where `attendance_differences` is. Always sent. */
             unpaid_trips?: components["schemas"]["SettlementUnpaidTrips"] | null;
             /**
              * @description Monthly wage the award is based on: the rules' `wage_components` of the last contract and every recurring
@@ -29019,9 +29021,12 @@ export interface components {
              *     to the last working day, then recalculate; one that starts on that very day is corrected), RULES_CORRECTED (the version
              *     used was corrected after the calculation: a draft takes the correction at its next calculation; one already sent keeps its
              *     amounts, and to take the correction its approval is rejected or withdrawn: it is a draft then, to be calculated again; said by the settlement and its document until it is confirmed, not in the list), NET_NEGATIVE, LOANS_IN_PAYROLL, RULES_NEED_VERIFICATION, NO_ANNUAL_LEAVE_TYPE,
-             *     BUSINESS_TRIPS_UNPAID (`unpaid_trips`: approved trips that no run pays any more; not in `net_amount`, it stops nothing; not in
-             *     the list), BUSINESS_TRIP_BY_HAND (an addition of this settlement is the item of business trips while an approved trip of his is
-             *     not paid, by nobody yet or by a run that is not locked: see that he is not paid twice; it stops nothing; not in the list),
+             *     BUSINESS_TRIPS_UNPAID (`unpaid_trips`: approved trips that no run pays any more, and the additions with that item are not exactly
+             *     their sum; it stops nothing; not in the list), BUSINESS_TRIP_BY_HAND (an addition of this settlement is the item of business trips
+             *     while a run that is not locked, or was locked after it was added, carries a trip of his, or those additions are more than his
+             *     unpaid trips: see that he is not paid twice. A run that was
+             *     never locked can be neither sent nor locked with it, 409 `run` INPUTS_CHANGED with SETTLED_BY_HAND, and lets it go when it is
+             *     calculated again; one that was locked before keeps it. It stops nothing here; not in the list),
              *     CUSTODY_OUTSTANDING (blocks sending), CUSTODY_WAIVED, LOANS_CHANGED, CUSTODY_CHANGED,
              *     ATTENDANCE_DIFFERENCES_OPEN (`attendance_differences`: changed attendance days that neither a run nor this settlement has; they
              *     are not in `net_amount`; it stops nothing; read on its own or as a document, this is the state of now, also after the payment),
@@ -29788,15 +29793,27 @@ export interface components {
         SettlementSheetState: "NOT_ASKED" | "PENDING" | "CONFIRMED" | "DISMISSED";
         /** @enum {string} */
         SettlementStatus: "DRAFT" | "PENDING_APPROVAL" | "CONFIRMED" | "CANCELLED";
+        /** @description One approved business trip that no payroll run pays any more. */
+        SettlementUnpaidTrip: {
+            amount: components["schemas"]["Money"];
+            first_day: components["schemas"]["CivilDate"];
+            last_day: components["schemas"]["CivilDate"];
+            /** Format: uuid */
+            trip_id: string;
+        };
         /** @description Approved business trips that no payroll run pays any more. */
         SettlementUnpaidTrips: {
             /** @description Their sum. */
             amount: components["schemas"]["Money"];
+            /** @description Sum of the additions of this settlement that are the item of business trips. Another sum than `amount`: BUSINESS_TRIPS_UNPAID; more: BUSINESS_TRIP_BY_HAND too. 0 = none. */
+            by_hand: components["schemas"]["Money"];
             /**
              * Format: int64
              * @description 1 or more.
              */
             count: number;
+            /** @description Each of them, by its first day. Nothing says which ones `by_hand` is for. */
+            trips: components["schemas"]["SettlementUnpaidTrip"][];
         };
         /** @description One part of the monthly wage on the last working day, as calculated. */
         SettlementWagePart: {
@@ -45269,7 +45286,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The group after the change. The named member reads, decides and confirms the attendance sheets of this group only, beside whoever has the permissions, from the next request on and only for a month in which the group has a sheet of its own (`cutoff_day`); null = nobody is named. listTimeSheets shows him the sheets he reviews. His own days stay with somebody else. Needs platform.role.assign, and to hold for the whole company time.attendance.read, time.sheet.review, time.sheet.manage and time.sheet.confirm (403). 409 `expected_version` STALE_VERSION; 400 `membership_id` NOT_FOUND (not an active member). 404 unknown group. Audited. */
+            /** @description The group after the change. The named member reads, decides and confirms the attendance sheets of this group only, beside whoever has the permissions, from the next request on and only for a month in which the group has a sheet of its own (`cutoff_day`); null = nobody is named. listTimeSheets shows him the sheets he reviews. His own days stay with somebody else. Needs platform.role.assign, payroll.run.read for the group (the answer shows its people), and to hold for the whole company time.attendance.read, time.sheet.review, time.sheet.manage and time.sheet.confirm (403). 409 `expected_version` STALE_VERSION; 400 `membership_id` NOT_FOUND (not an active member). 404 unknown group. Audited. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -48232,7 +48249,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The run, REVIEWED and waiting in its approval chain (approval_request_id). 409 `status` NOT_CALCULATED; 409 `run` ATTENDANCE_NOT_CONFIRMED while the attendance sheet of the month is open, with the details `unconfirmed_people:<number>` and `unconfirmed_check:<mark>` of the people on it: calculate the run with `accept_unconfirmed=<mark>` and repeat it here to send it without their attendance (T-0288); 409 `accept_unconfirmed` CHANGED with the same details when they are others by then; 409 `run` ATTENDANCE_CHANGED when it was confirmed, or opened, after the calculation (calculate again), or when the sheet of its pay group has other days than the run (`days:<from>/<to>`; `unpaid_month:<YYYY-MM>` names an earlier month whose sheet is confirmed and that has no run: pay or skip it first, T-0288); 409 `run` MAY_PAY_TWICE with `employee:<code>` details OVERTIME_TWICE or ADDED_DAYS_MAY_REPEAT: an entry by hand may pay what the attendance sheet pays too. The detail `repeats_check:<value>` is the mark of that list: `accept_repeats=<value>` sends the run when both are right; 409 `accept_repeats` CHANGED with the new list and mark when it is another list by then; 409 `run` ENTRIES_CHANGED when `needs_recalculation` is true (calculate it again first). 409 `run` SENDING_STOPPED with `employee:<code>` details DEDUCTIONS_OVER_HALF, CONSENT_MISSING or CONTRACT_ENDED: the law does not allow it as it is; names, amounts and what to do are in listPayrollSendingStops. 409 `run` INPUTS_CHANGED when the pay would be different now; the run is then marked `needs_recalculation`, and every changed person is one or more details `employee:<code>` with the reason: EMPLOYEE_ADDED, EMPLOYEE_REMOVED, EMPLOYMENT_DATES_CHANGED, WAGE_CHANGED, ATTENDANCE_CHANGED, LEAVE_CHANGED, LOAN_CHANGED, PENALTY_CHANGED, CUSTODY_DAMAGE_CHANGED, GOSI_CHANGED, PAY_CHANGED (another reason). 409 `run` PAYROLL_BUSY when data it depends on kept changing during the check: nothing was done, try again. */
+            /** @description The run, REVIEWED and waiting in its approval chain (approval_request_id). 409 `status` NOT_CALCULATED; 409 `run` ATTENDANCE_NOT_CONFIRMED while the attendance sheet of the month is open, with the details `unconfirmed_people:<number>` and `unconfirmed_check:<mark>` of the people on it: calculate the run with `accept_unconfirmed=<mark>` and repeat it here to send it without their attendance (T-0288); 409 `accept_unconfirmed` CHANGED with the same details when they are others by then; 409 `run` ATTENDANCE_CHANGED when it was confirmed, or opened, after the calculation (calculate again), or when the sheet of its pay group has other days than the run (`days:<from>/<to>`; `unpaid_month:<YYYY-MM>` names an earlier month whose sheet is confirmed and that has no run: pay or skip it first, T-0288); 409 `run` MAY_PAY_TWICE with `employee:<code>` details OVERTIME_TWICE or ADDED_DAYS_MAY_REPEAT: an entry by hand may pay what the attendance sheet pays too. The detail `repeats_check:<value>` is the mark of that list: `accept_repeats=<value>` sends the run when both are right; 409 `accept_repeats` CHANGED with the new list and mark when it is another list by then; 409 `run` ENTRIES_CHANGED when `needs_recalculation` is true (calculate it again first). 409 `run` SENDING_STOPPED with `employee:<code>` details DEDUCTIONS_OVER_HALF, CONSENT_MISSING or CONTRACT_ENDED: the law does not allow it as it is; names, amounts and what to do are in listPayrollSendingStops. 409 `run` INPUTS_CHANGED when the pay would be different now; the run is then marked `needs_recalculation`, and every changed person is one or more details `employee:<code>` with the reason: EMPLOYEE_ADDED, EMPLOYEE_REMOVED, EMPLOYMENT_DATES_CHANGED, WAGE_CHANGED, ATTENDANCE_CHANGED, LEAVE_CHANGED, LOAN_CHANGED, PENALTY_CHANGED, CUSTODY_DAMAGE_CHANGED, GOSI_CHANGED, SETTLED_BY_HAND (his settlement pays by hand what this run carries, for example a business trip: the next calculation takes it off), PAY_CHANGED (another reason). 409 `run` PAYROLL_BUSY when data it depends on kept changing during the check: nothing was done, try again. */
             200: {
                 headers: {
                     [name: string]: unknown;

@@ -14,9 +14,11 @@ import { sarInputValue } from '@/modules/payroll/payrollModel';
 import type { EntryName } from '@/modules/payroll/payrollTypes';
 import { usePayrollTranslation } from '@/modules/payroll/usePayrollTranslation';
 import { textareaClasses } from '@/modules/time/scheduleUi';
+import { useMonthLabel } from '@/modules/time/timeUi';
 import { eosApi } from '../eosApi';
 import type { EntryKind, Settlement, SettlementEntry } from '../eosTypes';
 import { Money } from '../eosUi';
+import { paidBy } from '../months/monthsModel';
 import { useEosTranslation } from '../useEosTranslation';
 import { type DraftDialogProps, type DraftSectionProps, FilesButton, FilesDialog, MadeBy, SaveNotes, Section, useFilesAfterSave } from './DraftParts';
 import { type EntryValues, FILES_OF, MOST, NOTE_MAX, added, checkEntry, entriesOf, isEntry } from './adjustModel';
@@ -27,7 +29,7 @@ const KINDS: readonly EntryKind[] = ['ADDITION', 'DEDUCTION'];
 type Open = { what: 'add'; kind: EntryKind } | { what: 'edit' | 'delete' | 'files'; entry: SettlementEntry };
 
 /** The additions and deductions HR typed into the settlement. They are paid or taken with it, and with no payroll run. */
-export function EntriesSection({ settlement: s, editable, onOpen, onChange, onDone, onReload }: DraftSectionProps) {
+export function EntriesSection({ settlement: s, rest, editable, onOpen, onChange, onDone, onReload }: DraftSectionProps) {
   const { t } = useEosTranslation();
   const client = useApiClient();
   const pick = usePick();
@@ -110,7 +112,7 @@ export function EntriesSection({ settlement: s, editable, onOpen, onChange, onDo
       {editable && full ? <p className="text-sm text-muted-foreground">{t('adjust.entries.full', { n: MOST })}</p> : null}
       {open?.what === 'add' ? <AddEntryDialog {...dialog} kind={open.kind} onDone={done('adjust.entries.added')} /> : null}
       {open?.what === 'edit' ? <EditEntryDialog {...dialog} entry={open.entry} name={nameOf(open.entry)} onDone={done('adjust.entries.changed')} /> : null}
-      {open?.what === 'delete' ? <DeleteEntryDialog {...dialog} entry={open.entry} name={nameOf(open.entry)} onDone={done('adjust.entries.deleted')} /> : null}
+      {open?.what === 'delete' ? <DeleteEntryDialog {...dialog} rest={rest} entry={open.entry} name={nameOf(open.entry)} onDone={done('adjust.entries.deleted')} /> : null}
       {open?.what === 'files' ? (
         <FilesDialog
           kind="entry"
@@ -268,16 +270,21 @@ function EditEntryDialog({ settlement, entry, name, onRead, onDone, onClose }: D
   );
 }
 
-function DeleteEntryDialog({ settlement, entry, name, onRead, onDone, onClose }: DraftDialogProps & { entry: SettlementEntry; name: string }) {
+function DeleteEntryDialog({ settlement, rest, entry, name, onRead, onDone, onClose }: DraftDialogProps & Pick<DraftSectionProps, 'rest'> & { entry: SettlementEntry; name: string }) {
   const { t } = useEosTranslation();
   const client = useApiClient();
   const { saving, refused, failure, unsure, save } = useDraftSave({ settlement, fields: [] as const, onRead, onDone });
+  const month = useMonthLabel();
+  const months = paidBy(settlement, entry.id);
+  const unknown = months.length === 0 && entry.kind === 'ADDITION' && rest !== undefined && rest !== 'known';
   return (
     <FormDialog
       title={t('adjust.entries.deleteTitle', { name })}
       description={
         <>
           <Money halalas={entry.amount} unit />. {t('adjust.entries.deleteHint')}
+          {months.length > 0 ? ` ${t('months.opensAgain', { months: months.map(month).join(t('months.and')) })}` : null}
+          {unknown ? ` ${t('months.maybeEntry')}` : null}
         </>
       }
       saving={saving}

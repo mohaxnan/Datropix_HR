@@ -1,4 +1,4 @@
-import type { ApiClient } from '@datropix/api-client';
+import type { ApiClient, Schemas } from '@datropix/api-client';
 import type {
   ContractInput,
   DeactivateInput,
@@ -17,6 +17,9 @@ function compact<T extends object>(query: T): T {
 }
 
 export const PEOPLE_PAGE_SIZE = 25;
+
+/** What came of telling one person of a salary change. */
+export type PayChangeTold = Schemas['PayChangeTold'];
 
 export type FileUpdateExportQuery = Omit<EmployeeListQuery, 'limit' | 'cursor' | 'columns' | 'sort' | 'descending' | 'custom_columns'> & {
   columns: string;
@@ -74,6 +77,9 @@ export const peopleApi = {
     client.GET('/v1/people/employees/{employee_id}/documents', { params: { path: { employee_id: id } } }),
   listContracts: (client: ApiClient, id: string) =>
     client.GET('/v1/people/employees/{employee_id}/contracts', { params: { path: { employee_id: id } } }),
+  /** Tells chosen people of a salary change: `eventId` = its line in the history (T-0280 S7). */
+  tellPayChange: (client: ApiClient, employeeId: string, eventId: string, employeeIds: readonly string[]) =>
+    client.POST('/v1/people/employees/{employee_id}/events/{event_id}/notify', { params: { path: { employee_id: employeeId, event_id: eventId } }, body: { employee_ids: [...employeeIds] } }),
   listEvents: (client: ApiClient, id: string) =>
     client.GET('/v1/people/employees/{employee_id}/events', { params: { path: { employee_id: id } } }),
   createDocument: (client: ApiClient, id: string, body: IdentityDocumentInput) =>

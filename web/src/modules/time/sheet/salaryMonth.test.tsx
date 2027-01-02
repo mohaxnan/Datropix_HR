@@ -18,7 +18,7 @@ const inWords = (month: string) =>
 /** Last month's sheet is confirmed and employee 1 was absent on a confirmed day; "today" is next month, so two salaries may take it. */
 async function twoOpenMonths(): Promise<Setup> {
   const setup = setUp();
-  const key = { entity: ENTITY, month: MONTH };
+  const key = { entity: ENTITY, month: MONTH, group: null };
   const sheet = await sheetApi.get(setup.client, key);
   await sheetApi.confirm(setup.client, key, { facts_key: sheet.data!.facts_key! });
   setup.drop(1, DAYS[2]!);

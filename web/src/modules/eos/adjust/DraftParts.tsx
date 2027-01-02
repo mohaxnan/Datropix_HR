@@ -13,6 +13,8 @@ import { FILES_OF } from './adjustModel';
 /** What the sections of a draft share: the settlement, whether it can be changed here, and where its changes go. */
 export interface DraftSectionProps {
   settlement: Settlement;
+  /** After a change what is worked out at reading is not known until it was read again. */
+  rest?: 'known' | 'reading' | 'unread';
   editable: boolean;
   /** A dialog opens: what was said about the last one is over. */
   onOpen: () => void;

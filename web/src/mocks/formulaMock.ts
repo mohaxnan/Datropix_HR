@@ -56,7 +56,7 @@ export const VARIABLES: Variable[] = [
   { key: 'HOURS_IN_DAY', name_ar: 'ساعات اليوم', name_en: 'Hours of a day', description_ar: null, description_en: null, texts: [] },
 ];
 /** What stands in the formulas of attendance only: the base of a day or an hour, and the fixed part around it. */
-const variable = (key: Variable['key'], name_ar: string, name_en: string): Variable => ({ key, name_ar, name_en, description_ar: null, description_en: null, texts: [] });
+export const variable = (key: Variable['key'], name_ar: string, name_en: string): Variable => ({ key, name_ar, name_en, description_ar: null, description_en: null, texts: [] });
 export const FULL_WAGE = variable('FULL_PACKAGE', 'كامل الراتب', 'Full wage');
 const OF_ATTENDANCE = [FULL_WAGE, variable('RATE', 'معدل الساعة', 'Rate of the hour'), variable('DAYS', 'عدد الأيام', 'Number of days'), variable('HOURS', 'عدد الساعات', 'Number of hours'), variable('VALUE', 'القيمة', 'Value'), variable('MULTIPLIER', 'المضاعف', 'Multiplier')];
 const named = (key: string) => [...VARIABLES, ...OF_ATTENDANCE].find((one) => one.key === key)!;
@@ -140,7 +140,7 @@ interface Paid {
   formula?: PayLine['formula'];
 }
 type Stop = NonNullable<Payslip['facts']['formula_stops']>[number];
-const STOPPED = {
+export const STOPPED = {
   DIVIDED_BY_ZERO: ['المعادلة تقسم على صفر لهذا الموظف.', 'The formula divides by zero for this employee.'],
   BELOW_ZERO: ['نتيجة المعادلة أقل من صفر لهذا الموظف.', 'The result of the formula is below zero for this employee.'],
   USES_STOPPED_ITEM: ['المعادلة تستخدم بندًا توقف حسابه لهذا الموظف.', 'The formula uses a pay item that could not be worked out for this employee.'],
@@ -297,14 +297,14 @@ export function overtimeByFormula(db: PayrollDb, parts: readonly FormulaPart[], 
   return { amount: Math.max(result, least), formula: { sentence: sentence(db, 'OVERTIME', parts, nameOf), values, ...(result < least ? { raised_to: least } : {}) } };
 }
 
-export function sentence(_db: PayrollDb, own: string, parts: readonly FormulaPart[], nameOf: (code: string) => { name_ar: string; name_en: string }) {
+export function sentence(_db: PayrollDb | null, own: string, parts: readonly FormulaPart[], nameOf: (code: string) => { name_ar: string; name_en: string }, more: readonly Variable[] = []) {
   const text = (language: 'name_ar' | 'name_en') =>
     parts.reduce((before, part, at) => {
       const word =
         part.type === 'OPERATOR' ? (SIGNS[part.name] ?? part.name)
         : part.type === 'OPEN' ? '('
         : part.type === 'CLOSE' ? ')'
-        : part.type === 'VARIABLE' ? ([...VARIABLES, ...OF_ATTENDANCE].find(({ key }) => key === part.key)?.[language] ?? part.key)
+        : part.type === 'VARIABLE' ? ([...more, ...VARIABLES, ...OF_ATTENDANCE].find(({ key }) => key === part.key)?.[language] ?? part.key)
         : part.type === 'ITEM' ? (part.code === own ? VARIABLES[0]![language] : nameOf(part.code)[language])
         : part.type === 'FUNCTION' ? (part.name === 'IF' && language === 'name_ar' ? 'إذا' : part.name)
         : part.type === 'BOOLEAN' ? (part.value ? { name_ar: 'صحيح', name_en: 'TRUE' } : { name_ar: 'خطأ', name_en: 'FALSE' })[language]

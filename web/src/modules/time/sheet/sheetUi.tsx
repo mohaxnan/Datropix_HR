@@ -7,10 +7,20 @@ import { Badge, usePick } from '@/modules/approvals/approvalsUi';
 import { isoWeekday, saudiTimeOf } from '../timeModel';
 import { useDuration } from '../timeUi';
 import { useTimeTranslation } from '../useTimeTranslation';
+import type { EntityRow } from './sheetEntities';
 import { SHEET_MAX, SHEET_PAGE_SIZE } from './sheetApi';
 import { type ActionRights, hasMinutes } from './sheetModel';
 import type { SheetDayValue, SheetEmployee, SheetItem, SheetKey, TimeSheet } from './sheetTypes';
 import { useSheetTranslation } from './useSheetTranslation';
+
+/** "Pay group · legal entity" for the sheet of a pay group, else the legal entity. */
+export function useSheetName() {
+  const pick = usePick();
+  return ({ name_ar, name_en, group }: Pick<EntityRow, 'name_ar' | 'name_en' | 'group'>) => {
+    const entity = pick(name_ar, name_en);
+    return group ? `${pick(group.name_ar, group.name_en ?? '')} · ${entity}` : entity;
+  };
+}
 
 // --- shared state of the page --------------------------------------------------------------------
 

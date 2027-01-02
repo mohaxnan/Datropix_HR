@@ -78,6 +78,8 @@ export interface PeopleDb {
   documents: Map<string, IdentityDocument[]>;
   contracts: Map<string, Contract[]>;
   events: Map<string, EmploymentEvent[]>;
+  /** `<event>:<employee>` of everybody who was told of a salary change. */
+  told?: Set<string>;
   /** Copies of MOCK_ORG_UNITS / MOCK_POSITIONS (the mock's create/update change these, not the constants). */
   orgUnits: OrgUnit[];
   positions: Position[];

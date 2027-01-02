@@ -5,7 +5,7 @@ import { ApiFailureState, EmptyState, LoadingState } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { InlineMessage } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
-import { type ApiFailure, callApi, useApiLoad } from '@/lib/apiResult';
+import { type ApiFailure, callApi, isUnsure, useApiLoad } from '@/lib/apiResult';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { useIsWide } from '@/lib/useIsWide';
 import { TableRegion, usePick } from '@/modules/approvals/approvalsUi';
@@ -19,6 +19,7 @@ import { entryRefusalOf, isOpenRun } from './entryMonth';
 import { RunExclusions } from './holds/RunExclusions';
 import { type LateChanges, lateDifferences, lateNow } from './lateChanges';
 import { LateChangesPanel } from './LateChangesPanel';
+import { LateJoiners, LateJoinersLine, useLateJoiners } from './lateJoiners/LateJoiners';
 import { LegalHint, LegalHintsProvider } from './LegalHints';
 import { usePayGroups, useRunOwner } from './payGroups/PayGroupUi';
 import { otherGroups } from './payGroups/payGroupsModel';
@@ -50,7 +51,7 @@ import { RunToast, type Said } from './run/RunToast';
 import { SideDrawer } from './run/SideDrawer';
 import { forgetShown } from './run/tableAddress';
 import { RunAttendanceDetails, SheetOvertime } from './RunAttendanceBlock';
-import { useRunAttendance } from './runAttendance';
+import { unconfirmedMoved, useRunAttendance } from './runAttendance';
 import { isOutside } from './EntryWayField';
 import { byUsualHour } from './OvertimeExplanation';
 import { OutsideMark } from './OutsideRun';
@@ -63,6 +64,7 @@ import { showsIdentity } from './tableView';
 import { HalfMoves, HalfMovesLine, useHalfMoves } from './sending/HalfMoves';
 import { SendingStops, SendingStopsLine, useSendingStops } from './sending/SendingStops';
 import { isTrial } from './trial/trialModel';
+import { UnpaidRaises, UnpaidRaisesLine, useUnpaidRaises } from './unpaidRaises/UnpaidRaises';
 import { UnreadMessages } from './unread';
 import { usePayrollTranslation } from './usePayrollTranslation';
 import { useRecordRights, useRunRights, WhileInView } from './groupRights';
@@ -89,7 +91,7 @@ const MudadCheckPanel = lazy(() => import('./bankFile/MudadCheck').then((module)
 
 /** The table per employee, or every entry of the month in one list. */
 type Tab = 'employees' | 'entries';
-type Panel = { kind: 'leftOut' | 'notes' | 'stops' | 'halves' | 'late' | 'returned' | 'mudad' } | { kind: 'attendance'; returnTo?: RefObject<HTMLElement | null> };
+type Panel = { kind: 'leftOut' | 'notes' | 'stops' | 'halves' | 'late' | 'returned' | 'mudad' | 'lateJoiners' | 'unpaidRaises' } | { kind: 'attendance'; returnTo?: RefObject<HTMLElement | null> };
 
 const NOBODY: ReadonlySet<string> = new Set();
 
@@ -157,11 +159,14 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
   const returned = runReturnOf(run, request);
   const attendance = useRunAttendance(run);
   const stops = useSendingStops(run);
+  const lateJoiners = useLateJoiners(run);
+  const unpaidRaises = useUnpaidRaises(run);
   // One answer for the figures and the table (T-0278 S2): they always belong to the same calculation.
   const tableView = useTableView();
   const readsPeople = useRecordRights().can(PERMISSION.employeeRead);
   const wide = useIsWide();
   const data = useRunData(run, wide && readsPeople && showsIdentity(tableView.view), readsPeople);
+  const columnLabel = useLineLabel(data.columns.status === 'ready' ? (data.columns.data?.columns ?? []) : []);
   const { exclusions } = data;
   const people = data.payslips.status === 'ready' ? data.payslips.data.people : undefined;
   const notes = payNotesOf(data.payslips);
@@ -209,24 +214,30 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
   /** Entries changed, or the run closed meanwhile: its status and recalculation flag come from the server. */
   async function reread(message: string | null) {
     if (message) say(message);
+    // A raise saved from here is in the list before the run is calculated again.
+    unpaidRaises.reload();
     const fresh = await callApi(() => payrollApi.getRun(client, run.id));
     if (fresh.ok) onRun(fresh.data);
     // After a change the old recalculation flag must not stay on screen; after a refusal the open form must.
     else if (message) onReload();
   }
 
-  async function calculate() {
+  /** `accepted` = the mark of the people who are paid without attendance. 'changed' = they are others by now: asked again, no failure. */
+  async function calculate(accepted?: string): Promise<'done' | 'changed' | 'failed'> {
     setCalculating(true);
     setCalculateFailure(null);
     // After a refusal HR sees who changed and by how much: the payslips before and after.
     const before = refused ? await readPayslips(client, run.id) : null;
-    const outcome = await callApi(() => payrollApi.calculate(client, run.id));
+    const outcome = await callApi(() => payrollApi.calculate(client, run.id, accepted));
     const after = before?.ok && outcome.ok ? await readPayslips(client, run.id) : null;
+    // The answer was lost: it may have been calculated all the same (q1131-1).
+    if (!outcome.ok && isUnsure(outcome.failure)) await reread(null);
     setCalculating(false);
     if (!outcome.ok) {
+      if (unconfirmedMoved(outcome.failure)) return 'changed';
       setCalculateFailure(outcome.failure);
       if (entryRefusalOf(outcome.failure.details) === 'closed') void reread(null);
-      return;
+      return 'failed';
     }
     setLate(
       refused && {
@@ -239,6 +250,7 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
     onRun(outcome.data);
     say(t('run.done.calculated'));
     void refreshEntries();
+    return 'done';
   }
 
   function saved(entry: RunEntry, now: PayrollRun) {
@@ -444,6 +456,8 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
           <>
             {noReport === 'denied' || (noReport === 'notYet' && !run.calculated_at) ? <RunLine tone="info">{t(`tools.report.${noReport}`)}</RunLine> : null}
             <HalfMovesLine halves={halves} onOpen={() => setPanel({ kind: 'halves' })} />
+            <UnpaidRaisesLine raises={unpaidRaises} onOpen={() => setPanel({ kind: 'unpaidRaises' })} />
+            <LateJoinersLine late={lateJoiners} onOpen={() => setPanel({ kind: 'lateJoiners' })} />
             <SendingStopsLine stops={stops} run={run} onOpen={() => setPanel({ kind: 'stops' })} />
           </>
         }
@@ -470,7 +484,7 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
         calculateHere={!refused}
         outdated={outdated}
         calculateFailure={bar ? null : calculateFailure}
-        onCalculate={() => void calculate()}
+        onCalculate={calculate}
         onChanged={(next, message) => {
           onRun(next);
           if (message) say(message);
@@ -591,6 +605,16 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
           <HalfMoves halves={halves} run={run} onEdited={edited} onDeleted={removed} onStale={readAgain} />
         </RunDrawer>
       ) : null}
+      {panel?.kind === 'unpaidRaises' ? (
+        <RunDrawer title={t('unpaidRaises.title')} onClose={() => setPanel(null)}>
+          <UnpaidRaises raises={unpaidRaises} labelOf={columnLabel} />
+        </RunDrawer>
+      ) : null}
+      {panel?.kind === 'lateJoiners' ? (
+        <RunDrawer title={t('lateJoiners.title')} onClose={() => setPanel(null)}>
+          <LateJoiners run={run} late={lateJoiners} editable={editable} onChanged={readAgain} />
+        </RunDrawer>
+      ) : null}
       {panel?.kind === 'late' && late ? (
         <RunDrawer title={t(late.step === 'compared' ? 'late.comparedTitle' : late.at === 'lock' ? 'lock.refusedTitle' : 'send.refusedTitle')} onClose={() => setPanel(null)}>
           <LateChangesPanel late={late} run={run} mayManage={mayPrepare} />
@@ -635,8 +659,8 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
               setEditingSalary(null);
               if (unsure) void reread(null);
             }}
-            onSaved={(message, inRun) => {
-              if (inRun) setNewSalaries((prev) => ({ after: run.calculated_at, ids: new Set([...(prev.after === run.calculated_at ? prev.ids : []), editingSalary.id]) }));
+            onSaved={(message, newSalary) => {
+              if (newSalary) setNewSalaries((prev) => ({ after: run.calculated_at, ids: new Set([...(prev.after === run.calculated_at ? prev.ids : []), editingSalary.id]) }));
               setEditingSalary(null);
               void reread(message);
             }}

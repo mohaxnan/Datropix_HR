@@ -198,9 +198,11 @@ describe('policy and links', () => {
   });
 
   it('keeps only a valid entity and month of the address', () => {
-    expect(readSheetQuery(`?entity=${ID}&month=2026-11`)).toEqual({ entity: ID, month: '2026-11' });
-    expect(readSheetQuery('?entity=1&month=2026-13')).toEqual({ entity: null, month: null });
+    expect(readSheetQuery(`?entity=${ID}&month=2026-11`)).toEqual({ entity: ID, group: null, month: '2026-11' });
+    expect(readSheetQuery(`?entity=${ID}&group=${ID}&month=2026-11`).group).toBe(ID);
+    expect(readSheetQuery('?entity=1&month=2026-13')).toEqual({ entity: null, group: null, month: null });
     expect(TIME_PATHS.sheet(ID, '2026-11')).toBe(`/time/sheet?entity=${ID}&month=2026-11`);
+    expect(TIME_PATHS.sheet(ID, '2026-11', ID)).toBe(`/time/sheet?entity=${ID}&group=${ID}&month=2026-11`);
     expect(TIME_PATHS.sheet()).toBe('/time/sheet');
   });
 
