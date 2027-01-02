@@ -208,7 +208,7 @@ function MyLoans({ employeeId }: { employeeId: string }) {
         </>
       )}
       {requesting ? (
-        <RequestLoanDialog onBehalf={false} ownId={employeeId} onClose={() => setRequesting(false)} onCreated={(loan) => navigate(LOANS_PATHS.loan(loan.id))} />
+        <RequestLoanDialog onBehalf={false} ownId={employeeId} onDoubt={list.reload} onClose={() => setRequesting(false)} onCreated={(loan) => navigate(LOANS_PATHS.loan(loan.id))} />
       ) : null}
     </>
   );
@@ -251,6 +251,7 @@ export function LoansPage() {
           <RequestLoanDialog
             onBehalf
             employee={employee}
+            onDoubt={list.reload}
             onClose={clear}
             onCreated={(loan) => {
               clear();
@@ -282,7 +283,7 @@ export function LoansPage() {
         </>
       )}
       {requesting ? (
-        <RequestLoanDialog onBehalf onClose={() => setRequesting(false)} onCreated={(loan) => navigate(LOANS_PATHS.loan(loan.id))} />
+        <RequestLoanDialog onBehalf onDoubt={list.reload} onClose={() => setRequesting(false)} onCreated={(loan) => navigate(LOANS_PATHS.loan(loan.id))} />
       ) : null}
     </>
   );

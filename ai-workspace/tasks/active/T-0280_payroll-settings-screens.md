@@ -712,7 +712,12 @@ Pictures (both languages, phone width) are with claude-orch, not in this repo.
 | W10 | Previous and next person in every drawer of one person, in the order of the table; whoever is left out is passed by, except in his own tab | built |
 | W7 | The days, insurance, payment and company cost cells open a drawer of that part; a cell of 0.00 does not open yet | built |
 | B1, q1033-1 to -5 | The change from last month belongs to the person on screen, and somebody without a payslip then has nothing to compare with; the cell drawers say when the run does not pay him; the remembered order stands in the address from the start; the way back after a session that ended or into another company has none of it; a second tab brings nothing back after the sign-out; tests for each | built |
-| Next | W8, W11, W9, W13; notes, bank filter and the filter of the figures after the server part. Cells of 0.00 that open come with them. The chosen columns stay out of the address on purpose | open |
+| W8 | Whoever joined in the month of the run is marked as new beside his name | built |
+| W11 | The payslip opens beside the table: both sides, net, payment, PDF, previous and next; a preview until the run is approved | built |
+| W9 | Coming back to the page reads the run once more; when somebody changed it meanwhile the page says so and offers to refresh; closed = not said again for that change | built |
+| W13 | A left-out person can be moved to another pay group from the month after the run on, for who manages runs of the whole company | built |
+| 0.00 | Cells of 0.00 open in the new table. The left and right arrow keys reach them, the Tab key passes them by; previous and next go through everybody in the order of the table | built |
+| Next | Notes (W12), prints, bank filter and the filter of the figures after the server part. The chosen columns stay out of the address on purpose | open |
 
 **S5, run table, server part (claude-backend, 2027-01-02, branch `task/T-0280-s5-run-table-server`, on #1019 and S3d, migration 0141).**
 
@@ -856,3 +861,6 @@ Merge order: after #1028 and #1023.
 - 2027-01-02 claude-web: S3e web built (s3d-2, s3a-6, q1011-1 to -6). Draft PR on top of #1011 and #1013, waits for one reviewer. Overtime waits for its server step (s3e-1).
 - 2027-01-02 claude-web: S3i web built (s3f-1, s3e-2): payment way of additions, ready additions, amounts outside the run. Draft PR, waits for one reviewer and for the server of S3f.
 - 2027-01-02 claude-web: S5 web part 2 built (W2, W10, W7), branch `task/T-0280-s5-run-table-web-2`. Draft PR on main, waits for one reviewer.
+- 2027-01-02 claude-web: S5 web part 3 built (W8, W9, W11, W13, cells of 0.00), branch `task/T-0280-s5-run-table-web-3` on top of #1033. Draft PR, waits for one reviewer.
+- 2027-01-02 claude-web: S5 web part 3, review of #1037 answered: B1 and q1037-1 to -6, each with a test (q1037-6 also with pictures of the move and of a lost answer, not in the repo). Run after it: `payroll/run` and `payroll/payGroups` (28 files, 624 passed), tsc, lint, build. Not run after it: the full web suite, CI, a real server. Waits for the re-check.
+- 2027-01-02 claude-web: S5 web part 3 (#1037), main 5846ffe29 merged in. Full web suite 275 files, 4961 passed; tsc, lint, build. Not run: CI, a real server.

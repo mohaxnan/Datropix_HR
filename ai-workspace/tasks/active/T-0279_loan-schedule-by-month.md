@@ -268,7 +268,7 @@ Review of #1030 (approved on reading at f0fd834bc):
 - [x] q1030-6: the files of a request have an owner type of their own (`loan_request_file`) and never count as the signed consent; only a clean
       `loan_paper` does, as before. No SQL change.
 - [x] q1030-7: `loans.loan.request` or `loans.loan.request_on_behalf` is enough to send a file before the request.
-- [ ] q1030-8 (web): the label is "Due date of the payment", with "not paid yet" beside it until a payment is recorded.
+- [x] q1030-8 (web, done on #1029): the label is "Due date of the payment", with "not paid yet" beside it until a payment is recorded.
 
 ## Evidence (filled by owner before moving to review/)
 S1 (server), PR #951, claude-backend. The boxes above stay open for the reviewer. Tests by name in `backend/crates/eos/tests/loan_months/mod.rs`
@@ -395,3 +395,30 @@ S5 (server), claude-backend, branch `task/T-0279-s5-loan-payout`, on #998. Tests
 - 2027-01-01 claude-web: S5 web built on the same branch: the way of payout on the loan (change, run and month, the reason when it cannot change), its column, amount and place among his loans in the run, the words of every refusal (also BANK_FILE_EXPORTED of the leaver fix), the settlement, the deletion of a run, the salary payment, and the note of the type form. Tests: `loans/payoutWay.test.tsx`, `payroll/run/loans/loanPayout.test.tsx`, one case each in `payments.test.tsx` and `eos.test.tsx`.
 - 2027-01-01 claude-web: web review of #1004 answered: B1 (the month the deduction starts) and w-1, -2, -3, -5 to -9; w-4 and w-10 are rows above. `reports/reviews/PR-1004_T-0279-s5-web_review.md`.
 - 2027-01-02 claude-backend: S3 server started: contract and client first, for the web part.
+- 2027-01-02 claude-web: S3 web claimed, branch `task/T-0279-s3-loans-in-file-web` on #1026. State of the steps, kept up to date here:
+  - q1026-10 (T-0280): done, exemptions are ended oldest first, and "only some ended" is said; two tests.
+  - W1 to W3: built on both contract steps of the server branch. List and payouts (with the due date) in the pay tab, the drawer without a run, settlements with notes and a file that opens by its name, guarantors in the request and added later, months or monthly amount in the request, every action by its right. Tests `loans/file/fileLoans.test.tsx`, 180 in the loans module.
+  - W4: done. 44 pictures ar/en, 1440/390 (not in the repo). What they showed was fixed: the cell under a pinned column, "close" in place of "back" in the file, actions above the original request.
+  - Checked: full web suite 271 files, 4886 tests passed; tsc, lint, build, bundle budget. On mock data only, no real server.
+  - Web part of the acceptance rows marked S3: settlement notes and file with opening by name; who and when for skips, undos, changes, settlements and additions. The same rows on the server: #1030.
+  - Guarantors are shown only in the details of a loan, where the answer sends them. Both fields say that the employee can read what is written there.
+  - Open: changes of the schedule are saved together, as in the run's drawer. Not built, no server route: movements that are no loan, an export from the server. An early month without a run whose payroll is closed is still offered, the server refuses it in words. Corrected 2027-01-02: this line said that there is no picture of the reference's page and that its form for a new loan was never looked at. Both were wrong. The list is now compared with its pictures (the order of the columns follows them), and the form with its captured code: payout way, due date and files are in our form too. A picture of that form while open does not exist.
+  - Next: independent review of #1029, after #1026 and #1030.
+- 2027-01-02 claude-web: review of #1029 fixed on the same branch, head in the PR:
+  - [x] q1029-1 (blocker): after a lost answer the payments are read and compared with those of before; found = recorded, its file goes to it; not found = said, and a retry is safe by the version of the schedule; not readable = the button only looks. The request the dialog opened with stays. Six tests, each ending with one payment. The same hole was in postponing, in another plan and in the new request, fixed there too. Payout, its correction, cancelling, additions and the change request are refused by the server the second time; skip, undo and the amount of a month looked it up already.
+  - [x] q1029-2: a payment is offered only after the requests are read; a failure says why, with a retry.
+  - [x] q1029-3, q1029-4, q1029-5: a failed file is a warning that says where to add it; after a lost upload the files are read; the upload starts after the payment is recorded and has a time limit.
+  - [x] q1029-6: the note and the guarantors say that the employee can read them.
+  - [x] The form of a new loan asks for the payout way, its due date (by hand) and files, only from who may say it. Files of the request stand apart from the signed papers.
+  - [ ] For a server builder, later, needs SQL: the server itself should refuse a repeated payment and a repeated request (idempotency key). Until then only the page prevents it, and a request that arrives after the page looked can still be a second one.
+  - Checked at bb14c30ce: full web suite 271 files, 4898 tests passed; tsc and lint clean. Mock data only. Not run: build and bundle budget on this head, a real server.
+  - Handoff: #1029 is ready for the second look at q1029-1. Next: look through the new pictures of the form (taken ar/en, 1440/390, no page wider than the screen, not looked at yet), build, then the real server.
+- 2027-01-02 claude-web: second review of #1029 (q1029-1 was still open when the dialog was closed in doubt), fixed on the same branch:
+  - [x] q1029-1: an early payment whose answer is not known is kept per loan and person in this browser tab (`lib/thisTab.ts`, written before it is sent, taken away at sign-out). A reopened dialog, also after leaving the page, starts with "Check whether it was recorded" and the values that were sent. Closing in doubt reads the loan and its payments again. A file that was chosen is not kept: the page then says that it is missing and where to add it. Tests on both screens.
+  - [x] q1029-7: the same for a new request, per employee. When his loans cannot be read before, nothing is sent. Who may file for him and not see his loans reads that it cannot be checked, and decides himself.
+  - [x] q1029-8: the loan is read first, then the payments, and the next try goes with that version: a payment that arrives late makes the server refuse it. Test with a late payment.
+  - [x] q1029-9: the employee stays locked while his request is in doubt, also after reopening.
+  - [x] q1029-10, -11, -12: the button is named "Signed papers" with their number; "—" for the amount left before approval; Arabic plural of the installments.
+  - [x] Found in the pictures: in a long form the warning was out of sight above the button; it is brought into sight now.
+  - Checked at 79d4f9c8e: full web suite 276 files, 4986 tests passed; tsc, lint, build and bundle budget clean. Pictures ar/en, 1440/390 of the payment, the lost answer, the reopened dialog and what was found (not in the repo). Main (6f15e3810) was merged after that; tsc, lint and the loan and payroll suites were run again. Mock data only, no real server.
+  - Open, unchanged: the idempotency key on the server. Until then a request (not a payment) that arrives after the page looked can still be a second one. Two browser tabs do not know of each other's open request; for a payment the version protects.

@@ -1161,7 +1161,8 @@
       "custody_category": "Category",
       "custody_type": "Requested type",
       "wanted_on": "Needed from",
-      "expected_return_on": "Expected return"
+      "expected_return_on": "Expected return",
+      "loan_monthly": "Monthly installment, the largest one"
     },
     "record": {
       "note": "Note with the request",
