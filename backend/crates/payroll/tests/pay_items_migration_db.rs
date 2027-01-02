@@ -172,7 +172,7 @@ async fn fingerprint(w: &World) -> Vec<(String, String)> {
         (
             "runs",
             // Without the columns 0131, 0135 and 0149 add.
-            "SELECT COALESCE(string_agg((to_jsonb(t) - 'item_rules' - 'item_switches' - 'paid_leave_difference')::text, '|' ORDER BY id), '') FROM payroll_runs t",
+            "SELECT COALESCE(string_agg((to_jsonb(t) - 'item_rules' - 'item_switches' - 'paid_leave_difference' - 'salary_change_in_month')::text, '|' ORDER BY id), '') FROM payroll_runs t",
         ),
         (
             "payslips",

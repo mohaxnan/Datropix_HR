@@ -16,7 +16,7 @@ use uuid::Uuid;
 
 use crate::calc::{
     JOINER_DIFFERENCE_ALLOWANCE, JOINER_DIFFERENCE_BASIC, LineKind, LineUnit, OvertimeBasis,
-    PAID_LEAVE_ALLOWANCE, PAID_LEAVE_BASIC, PayLine,
+    PAID_LEAVE_ALLOWANCE, PAID_LEAVE_BASIC, PayLine, SALARY_CHANGE_ALLOWANCE, SALARY_CHANGE_BASIC,
 };
 use crate::entry_ways::OutsideRunAmount;
 use crate::payments::PayslipEarlierSalary;
@@ -138,6 +138,14 @@ fn line_name(line: &PayLine, header: &PayslipHeader, language: PayslipLanguage) 
                 PayslipLanguage::En => format!("{JOINER_EN}: {of}"),
             }
         }
+        // The days before a salary change, of which allowance (T-0280 S7).
+        (None, _, _) if line.code == SALARY_CHANGE_ALLOWANCE => {
+            let of = label_of(line.component(), header, language);
+            match language {
+                PayslipLanguage::Ar => format!("{CHANGE_AR}: {of}"),
+                PayslipLanguage::En => format!("{CHANGE_EN}: {of}"),
+            }
+        }
         // The days of annual leave, of which allowance (T-0280 S7).
         (None, _, _) if line.code == PAID_LEAVE_ALLOWANCE => {
             let of = label_of(line.component(), header, language);
@@ -154,6 +162,8 @@ fn line_name(line: &PayLine, header: &PayslipHeader, language: PayslipLanguage) 
 const JOINER_AR: &str = "فرق الأيام قبل المباشرة";
 const JOINER_EN: &str = "Days before joining";
 /// The same of the lines of the days of annual leave.
+const CHANGE_AR: &str = "فرق الأيام قبل تغيير الراتب";
+const CHANGE_EN: &str = "Days before the salary change";
 const LEAVE_AR: &str = "الإجازة السنوية";
 const LEAVE_EN: &str = "Annual leave";
 
@@ -296,6 +306,17 @@ pub(crate) const SYSTEM_LABELS: &[(&str, &str, &str)] = &[
         JOINER_DIFFERENCE_ALLOWANCE,
         "فرق الأيام قبل المباشرة: البدلات",
         "Days before joining: allowances",
+    ),
+    // What the days before a salary change inside the month move, when the run pays a change from its day (T-0280 S7).
+    (
+        SALARY_CHANGE_BASIC,
+        "فرق الأيام قبل تغيير الراتب: الراتب الأساسي",
+        "Days before the salary change: basic salary",
+    ),
+    (
+        SALARY_CHANGE_ALLOWANCE,
+        "فرق الأيام قبل تغيير الراتب: البدلات",
+        "Days before the salary change: allowances",
     ),
     ("OVERTIME", "العمل الإضافي", "Overtime"),
     // Days HR adds or takes off by hand (T-0198d).

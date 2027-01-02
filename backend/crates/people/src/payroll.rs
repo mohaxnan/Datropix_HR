@@ -162,6 +162,69 @@ pub async fn employees_for_period(
         .map_err(query_failed("decode payroll employee"))
 }
 
+/// The days inside each `(employee, first, last)`, after its first, on which another contract or a salary change starts to be in
+/// force.
+pub async fn pay_starts(
+    tx: &mut TenantTx,
+    spans: &[(Uuid, NaiveDate, NaiveDate)],
+) -> Result<Vec<(Uuid, NaiveDate)>, AppError> {
+    let ids: Vec<Uuid> = spans.iter().map(|(id, ..)| *id).collect();
+    let firsts: Vec<NaiveDate> = spans.iter().map(|(_, first, _)| *first).collect();
+    let lasts: Vec<NaiveDate> = spans.iter().map(|(.., last)| *last).collect();
+    sqlx::query_as(
+        "SELECT s.employee_id, d.day \
+         FROM UNNEST($2::uuid[], $3::date[], $4::date[]) AS s (employee_id, first, last) \
+         JOIN contracts c ON c.tenant_id = $1 AND c.employee_id = s.employee_id \
+         CROSS JOIN LATERAL (SELECT c.start_date AS day UNION SELECT p.effective_from FROM contract_pay_changes p \
+                             WHERE p.tenant_id = c.tenant_id AND p.contract_id = c.id) AS d \
+         WHERE d.day > s.first AND d.day <= s.last",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(&ids)
+    .bind(&firsts)
+    .bind(&lasts)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read when the pay changes in a period"))
+}
+
+/// The contract pay in force on a day, for `(employee, day)` pairs with one day for each person; nobody without a contract on
+/// that day. The contract of [`employees_for_period`] for a period of that one day.
+pub async fn pay_on(
+    tx: &mut TenantTx,
+    days: &[(Uuid, NaiveDate)],
+) -> Result<HashMap<Uuid, PayAmounts>, AppError> {
+    let ids: Vec<Uuid> = days.iter().map(|(id, _)| *id).collect();
+    let dates: Vec<NaiveDate> = days.iter().map(|(_, day)| *day).collect();
+    let rows: Vec<(Uuid, i64, i64, i64)> = sqlx::query_as(concat!(
+        "SELECT d.employee_id, ",
+        pay_columns!("c", "pay"),
+        " FROM UNNEST($2::uuid[], $3::date[]) AS d (employee_id, day) \
+         JOIN LATERAL (SELECT id, basic_salary, housing_allowance, other_allowances FROM contracts \
+             WHERE tenant_id = $1 AND employee_id = d.employee_id AND start_date <= d.day \
+               AND (end_date IS NULL OR end_date >= d.day) \
+             ORDER BY start_date DESC, created_at DESC LIMIT 1) c ON true ",
+        join_pay_on!("$1", "c.id", "d.day", "pay"),
+    ))
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(&ids)
+    .bind(&dates)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read the contract pay of a day"))?;
+    Ok(rows
+        .into_iter()
+        .map(|(id, basic_salary, housing_allowance, other_allowances)| {
+            let pay = PayAmounts {
+                basic_salary,
+                housing_allowance,
+                other_allowances,
+            };
+            (id, pay)
+        })
+        .collect())
+}
+
 /// Where one employee's salary goes, decrypted (personal data: never log, never store in clear).
 #[derive(Clone, PartialEq, Eq)]
 pub enum PayAccount {

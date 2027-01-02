@@ -28,8 +28,9 @@ use uuid::Uuid;
 
 use crate::attendance_month::{self, Basis, Entered, RunMonth};
 use crate::calc::{
-    self, Calculated, EmployeeMonth, LineKind, PaidLeaveDifference, PayLine, SickReduction,
-    calculate, deduction_budget, manual_deductions, monthly_penalty_cap,
+    self, Calculated, EarlierPay, EmployeeMonth, LineKind, PaidLeaveDifference, PayLine,
+    SalaryChangeInMonth, SickReduction, calculate, deduction_budget, manual_deductions,
+    monthly_penalty_cap,
 };
 use crate::company_names::{self, EntryLegalWarning};
 use crate::deduction_limit::{self, Consents, PayslipDeductionLimit, hold_differences};
@@ -108,7 +109,8 @@ macro_rules! run_columns {
          gross_total, deduction_total, net_total, employer_contribution_total, warning_count, \
          needs_recalculation, calculated_at, \
          reviewed_at, approved_at, locked_at, created_at, reopen_count, reopened_at, wps_exported_at, is_trial, pay_group_id, \
-         day_basis, proration, joiner_difference, paid_leave_difference, attendance_source, pay_date, payslips_shared_from"
+         day_basis, proration, joiner_difference, paid_leave_difference, salary_change_in_month, attendance_source, \
+         pay_date, payslips_shared_from"
     };
 }
 
@@ -816,6 +818,7 @@ fn to_run(row: &sqlx::postgres::PgRow) -> Result<PayrollRun, sqlx::Error> {
     let proration: String = row.try_get("proration")?;
     let joiner_difference: String = row.try_get("joiner_difference")?;
     let paid_leave_difference: String = row.try_get("paid_leave_difference")?;
+    let salary_change_in_month: String = row.try_get("salary_change_in_month")?;
     let attendance_source: Option<String> = row.try_get("attendance_source")?;
     let pay_date: Option<NaiveDate> = row.try_get("pay_date")?;
     let start: NaiveDate = row.try_get("period_start")?;
@@ -871,6 +874,10 @@ fn to_run(row: &sqlx::postgres::PgRow) -> Result<PayrollRun, sqlx::Error> {
                 &paid_leave_difference,
             )
             .ok_or_else(|| sqlx::Error::Decode("unknown paid leave difference".into()))?,
+            salary_change_in_month: crate::calc::SalaryChangeInMonth::from_db(
+                &salary_change_in_month,
+            )
+            .ok_or_else(|| sqlx::Error::Decode("unknown salary change in a month".into()))?,
         },
         pay_date: pay_date.map(CivilDate::from_naive),
         payslips_shared_from: row.try_get("payslips_shared_from")?,
@@ -2135,6 +2142,13 @@ pub(crate) async fn months_of(
         .await?;
     let last_days = crate::components::last_paid_days(&employees, to);
     let recurring = crate::components::recurring_on(tx, &last_days).await?;
+    // The pay of the days before a change inside the month, where the run pays a change from its day (T-0280 S7).
+    let mut earlier = match run.day_rules.salary_change_in_month {
+        SalaryChangeInMonth::WholeMonth => HashMap::new(),
+        SalaryChangeInMonth::FromItsDay => {
+            crate::earlier_pay::stretches(tx, &employees, from, to).await?
+        }
+    };
     let rules = crate::item_rules::of_run(tx, run.id, run.pay_group_id, kept).await?;
     let item_names = crate::item_rules::names_of(&crate::components::current_names(tx).await?);
     let spoken_rules = rules.in_words(item_names);
@@ -2228,6 +2242,7 @@ pub(crate) async fn months_of(
             employed_days,
             days_before_joining,
             paid_leave_x100: paid_leave.get(&employee.id).copied().unwrap_or(0),
+            earlier_pay: Vec::new(),
             basic: contract.basic_salary,
             housing: contract.housing_allowance,
             other: contract.other_allowances,
@@ -2275,7 +2290,25 @@ pub(crate) async fn months_of(
             rules: run.day_rules,
         });
         if let Some(month) = &mut month {
+            let entered = month.clone();
             facts.formula_stops = spoken_rules.apply(month);
+            let mut before = Vec::new();
+            for stretch in earlier.remove(&employee.id).unwrap_or_default() {
+                let mut then = EmployeeMonth {
+                    basic: stretch.pay.basic_salary,
+                    housing: stretch.pay.housing_allowance,
+                    other: stretch.pay.other_allowances,
+                    recurring: stretch.recurring,
+                    ..entered.clone()
+                };
+                for stop in spoken_rules.apply(&mut then) {
+                    if !facts.formula_stops.contains(&stop) {
+                        facts.formula_stops.push(stop);
+                    }
+                }
+                before.push(EarlierPay::of(&then, stretch.days));
+            }
+            month.set_earlier_pay(before);
         }
         facts.employment = Some(Employment {
             first_day: CivilDate::from_naive(first),

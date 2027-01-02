@@ -90,7 +90,7 @@ deleted one, with its events oldest first: time, who (his employee record; null 
 - One transaction: a row of `contract_pay_changes` (`people::pay_changes`), a SALARY_CHANGE line in the employment history, the
   allowances (the old row ends the day before, a new one starts), the runs marked stale, one audit event `payroll.salary.change`.
 - **No day splitting.** A month is paid whole by what is in force on the person's last paid day of it, as for a new contract. A
-  change on the 15th therefore pays the whole month by the new pay.
+  change on the 15th therefore pays the whole month by the new pay. Unless the run says FROM_ITS_DAY ("A salary change inside the month").
 - An allowance stops where the contract's pay stops: both are read on the last day of the person, his contract or the month,
   whichever comes first (q970-10).
 - An allowance with a last day of its own keeps it: with a new amount, and when it is taken away and given back from the same date
@@ -567,6 +567,19 @@ difference, the reason. Spec and reasons: card T-0203, slice 1.
   keeps its split, and drops days that were taken back since.
 - Readers of lines: as for the days before joining, `PayLine::component()`; `calc::is_part_of_component` is true for both.
 
+## A salary change inside the month (src/earlier_pay.rs, src/calc.rs, T-0280 S7)
+- `day_rules.salary_change_in_month`, company and pay group, kept by the run. `WHOLE_MONTH` (built in): the whole month is paid by what is
+  in force on his last paid day. `FROM_ITS_DAY`: that pay stays on the fixed lines, and the days before the change are put right on lines of
+  their own: `SALARY_CHANGE_BASIC` and one `SALARY_CHANGE_ALLOWANCE` per allowance (`of_code`), pay of those days less the new pay for them,
+  by the same share of the month as a joiner's days. Below zero for a raise, above zero for a cut; an allowance that ended has only this line.
+- A change is any day on which another pay starts: a salary change, another contract, a recurring allowance that starts or ends. Several in
+  one month are several stretches of days on the same lines. The first stretch starts on the day he joined.
+- An item by formula is worked out with the pay of each stretch.
+- Absence, leave, sick days and minutes have no stretch: after a raise they are priced from the average wage of the days of the month, after a
+  cut from the new wage, so a day taken off costs no more than the days are paid on average. Overtime and days added are paid at the pay of
+  his last day, and social insurance is counted on it, as before.
+- Readers of lines: `PayLine::component()`, as for the days before joining.
+
 ## One column per item (src/columns.rs, T-0180)
 `GET /v1/payroll/runs/{id}/columns` (`payroll.run.read`): every code + kind on the stored payslips with its printed name, sum and
 number of payslips. EARNING / DEDUCTION / EMPLOYER add up exactly to the run's totals.
@@ -762,6 +775,8 @@ numbers and is never logged (the audit row holds counts only).
   `proration_choices[]` of the answer says for each value in which months it pays less than the days of the calendar.
 - Fourth setting (T-0280 S7, migration 0149): `paid_leave_difference`, the days of annual leave on lines of their own (section "The days of
   annual leave"). It changes no net either.
+- Fifth setting (T-0280 S7, migration 0151): `salary_change_in_month`, what the days before a salary change inside the month are paid
+  (section "A salary change inside the month"). It changes what is paid.
 - `PUT` replaces every value of the scope: a client sends all the values that were stated, else the missing one is inherited again.
 - Scopes: the company default (`pay_group_id` NULL) and one pay group, one row each in `payroll_calculation_settings`. A
   value not stated is inherited: group -> company -> built in. `GET` / `PUT /v1/payroll/calculation-settings` and

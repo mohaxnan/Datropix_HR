@@ -17,8 +17,8 @@ use uuid::Uuid;
 
 use crate::Payroll;
 use crate::calc::{
-    JOINER_DIFFERENCE_BASIC, LineKind, LineUnit, PAID_LEAVE_BASIC, PayLine, is_joiner_difference,
-    is_part_of_component,
+    JOINER_DIFFERENCE_BASIC, LineKind, LineUnit, PAID_LEAVE_BASIC, PayLine, SALARY_CHANGE_BASIC,
+    is_joiner_difference, is_part_of_component, is_salary_change,
 };
 use crate::entry_names::{is_remembered, is_reserved_code};
 use crate::exclusions::PayrollExclusionReason;
@@ -67,7 +67,8 @@ pub struct RunColumn {
     pub name_ar: String,
     /// As `name_ar`, in English (the Arabic name when there is no English one).
     pub name_en: String,
-    /// The sum over the run; below zero for JOINER_DIFFERENCE_BASIC and JOINER_DIFFERENCE_ALLOWANCE.
+    /// The sum over the run; below zero for JOINER_DIFFERENCE_BASIC and JOINER_DIFFERENCE_ALLOWANCE, and it can be for
+    /// SALARY_CHANGE_BASIC and SALARY_CHANGE_ALLOWANCE.
     pub amount: Money,
     /// Payslips with this item.
     pub employee_count: i64,
@@ -89,7 +90,7 @@ pub struct RunGroupTotals {
     pub net: Money,
     /// The employer's share: the payslip's `employer_contribution`.
     pub employer: Money,
-    /// `fixed_pay` without the basic wage (BASIC, PAID_LEAVE_BASIC, JOINER_DIFFERENCE_BASIC): the total allowances (T-0278 S10). Always sent.
+    /// `fixed_pay` without the basic wage (BASIC, PAID_LEAVE_BASIC, JOINER_DIFFERENCE_BASIC, SALARY_CHANGE_BASIC): the total allowances (T-0278 S10). Always sent.
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub allowances: Money,
     /// What the month costs the company (T-0278 S10, T-0280 s3w-12): earnings + additions without `loan_payouts` − deductions
@@ -109,7 +110,12 @@ pub struct RunGroupTotals {
 }
 
 /// The fixed pay that is no allowance.
-const BASIC_CODES: [&str; 3] = ["BASIC", PAID_LEAVE_BASIC, JOINER_DIFFERENCE_BASIC];
+const BASIC_CODES: [&str; 4] = [
+    "BASIC",
+    PAID_LEAVE_BASIC,
+    JOINER_DIFFERENCE_BASIC,
+    SALARY_CHANGE_BASIC,
+];
 
 impl RunGroupTotals {
     /// The cost, see [`RunGroupTotals::cost`]. The one place it is calculated.
@@ -570,6 +576,7 @@ fn columns_of(payslips: &[Payslip], groups: &Groups) -> Vec<RunColumn> {
             c.group,
             is_part_of_component(&c.code),
             is_joiner_difference(&c.code),
+            is_salary_change(&c.code),
             system(&c.code),
         )
     });

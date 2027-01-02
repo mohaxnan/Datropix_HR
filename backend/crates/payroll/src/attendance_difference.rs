@@ -359,6 +359,7 @@ impl Taken {
             employed_days: 30,
             days_before_joining: 0,
             paid_leave_x100: 0,
+            earlier_pay: Vec::new(),
             basic: rates.monthly_basic,
             housing: 0,
             other: rates.monthly_wage - rates.monthly_basic,

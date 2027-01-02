@@ -17,6 +17,8 @@ use chrono::{Days, NaiveDate, TimeZone, Utc};
 use db::testing::TestDb;
 use kernel::{AppError, CivilDate, ErrorCode, FakeClock, Money, TenantContext};
 use payroll::Payroll;
+use payroll::calc::SalaryChangeInMonth;
+use payroll::calculation_settings::{self, CalculationSettingsInput};
 use payroll::components::PayComponentInput;
 use payroll::month_order::PayrollRunSkipInput;
 use payroll::runs::{EntryKind, PayrollRunInput, RunEntryInput, RunStatus};
@@ -2049,5 +2051,75 @@ async fn a_skipped_month_is_named_and_left_to_the_company() {
     assert_eq!(owed.not_calculated.len(), 1);
     assert_eq!(owed.not_calculated[0].month, "2027-02");
     assert_eq!(owed.not_calculated[0].reason, NotCalculatedReason::Skipped);
+    w.db.drop_database().await;
+}
+
+/// T-0280 S7: a company that pays a change from its day; a run that was open before keeps the whole month.
+#[tokio::test]
+async fn a_raise_inside_the_month_is_paid_from_its_day_where_the_run_says_so() {
+    let w = world().await;
+    let january = w.calculated("2027-01").await;
+    w.move_to(january, RunStatus::Locked).await;
+    let february = w.run("2027-02").await;
+    let before = calculation_settings::get(&w.module, &caller(&w.hr), None)
+        .await
+        .unwrap();
+    assert_eq!(
+        before.salary_change_in_month,
+        SalaryChangeInMonth::WholeMonth
+    );
+    assert!(before.salary_change_in_month_inherited);
+    let input = CalculationSettingsInput {
+        salary_change_in_month: Some(SalaryChangeInMonth::FromItsDay),
+        ..CalculationSettingsInput::default()
+    };
+    let now = calculation_settings::set(&w.module, &caller(&w.hr), &meta(), None, &input)
+        .await
+        .unwrap();
+    assert_eq!(now.salary_change_in_month, SalaryChangeInMonth::FromItsDay);
+
+    w.new_basic(day(2027, 2, 15), 660_000).await;
+    w.calculate(february).await;
+    assert_eq!(
+        w.earnings(february).await,
+        expected(&[("BASIC", 660_000), ("HOUSING", HOUSING)])
+    );
+    w.move_to(february, RunStatus::Locked).await;
+
+    // March: a raise and a new allowance from the 16th.
+    let march = w.run("2027-03").await;
+    let mut input = w.form(day(2027, 3, 16)).await;
+    input.basic_salary = Money::from_halalas(720_000);
+    input.allowances.push(SalaryAllowanceInput {
+        name_ar: Some("بدل جوال".to_owned()),
+        amount: Money::from_halalas(31_000),
+        ..SalaryAllowanceInput::default()
+    });
+    w.change(&input).await.unwrap();
+    w.calculate(march).await;
+    let slip: serde_json::Value = serde_json::from_str(&w.payslip(march).await).unwrap();
+    let lines: Vec<(&str, i64, Option<i64>)> = slip["lines"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|line| line["of_code"].is_string())
+        .map(|line| {
+            (
+                line["code"].as_str().unwrap(),
+                line["amount"].as_i64().unwrap(),
+                line["quantity"].as_i64(),
+            )
+        })
+        .collect();
+    // Fifteen of thirty-one days: 600.00 and 310.00 less for each month.
+    assert_eq!(
+        lines,
+        vec![
+            ("SALARY_CHANGE_BASIC", -29_032, Some(15)),
+            ("SALARY_CHANGE_ALLOWANCE", -15_000, Some(15)),
+        ]
+    );
+    let gross = 720_000 + HOUSING + 31_000 - 29_032 - 15_000;
+    assert_eq!(slip["gross_amount"].as_i64(), Some(gross));
     w.db.drop_database().await;
 }

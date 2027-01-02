@@ -23,7 +23,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use uuid::Uuid;
 
-use crate::calc::{LineKind, PayLine, is_joiner_difference, is_paid_leave, is_part_of_component};
+use crate::calc::{
+    LineKind, PayLine, is_joiner_difference, is_paid_leave, is_part_of_component, is_salary_change,
+};
 use crate::columns::{Groups, RunColumnGroup, outside_run_of};
 use crate::group_rights::{GroupRight, on_run};
 use crate::payslip_pdf::{PayslipLanguage, PayslipPdf, month_name};
@@ -314,6 +316,7 @@ async fn prepare(
             let mut notes = notes(&run, &entity, shown.len(), payslips.len(), language);
             notes.extend(joiner_note(&shown, &input.columns, ar));
             notes.extend(leave_note(&shown, &input.columns, ar));
+            notes.extend(change_note(&shown, &input.columns, ar));
             notes.extend(outside_note(&shown, ar));
             notes
         },
@@ -727,6 +730,16 @@ fn leave_note(shown: &[&Payslip], columns: &[RunTableColumn], ar: bool) -> Optio
         "Basic pay and allowances are without the paid days of annual leave here; their column is not in this file."
     };
     part_is_missing(shown, columns, is_paid_leave).then(|| text.to_owned())
+}
+
+/// The same of the days before a salary change inside the month (T-0280 S7).
+fn change_note(shown: &[&Payslip], columns: &[RunTableColumn], ar: bool) -> Option<String> {
+    let text = if ar {
+        "الراتب الأساسي والبدلات هنا بعد تغيير الراتب خلال الشهر، ولا يظهر في هذا الملف عمود فرق الأيام قبل التغيير."
+    } else {
+        "Basic pay and allowances are after the salary change inside the month here; the column with the days before it is not in this file."
+    };
+    part_is_missing(shown, columns, is_salary_change).then(|| text.to_owned())
 }
 
 /// Somebody has a line `is_part` of a component that has a column here, and that line has none.

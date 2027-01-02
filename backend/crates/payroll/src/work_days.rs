@@ -12,7 +12,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::calc::{
     DAY_X100, DAYS_PER_MONTH_BASIS, DaysOfThirty, LineKind, LineUnit, PayLine, SICK_LEAVE_REDUCED,
-    WHOLE_DAY_BP, WORK_DAYS_ADDED, WORK_DAYS_DEDUCTED, is_joiner_difference, mul_div,
+    WHOLE_DAY_BP, WORK_DAYS_ADDED, WORK_DAYS_DEDUCTED, is_joiner_difference, is_salary_change,
+    mul_div,
 };
 use crate::item_base::MISSING_PUNCH;
 
@@ -201,6 +202,8 @@ fn outside(
             l.kind == LineKind::Earning
                 && l.unit == Some(LineUnit::Days)
                 && l.code != WORK_DAYS_ADDED
+                // The days before a salary change are paid days (T-0280 S7).
+                && !is_salary_change(&l.code)
         })
         .map(|l| l.amount)
         .sum();
@@ -281,6 +284,7 @@ mod tests {
             employed_days,
             days_before_joining: 0,
             paid_leave_x100: 0,
+            earlier_pay: Vec::new(),
             basic: 1_000_000,
             housing: 250_000,
             other: 50_000,
