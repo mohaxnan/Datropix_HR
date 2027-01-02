@@ -189,6 +189,28 @@ describe('the last salary in the settlement (T-0290 S-F1)', () => {
     expect(dialog.getByRole('button', { name: 'Save' })).toBeDisabled();
   });
 
+  it('its run closed without him: both ways out are said, and left out it says what still pays it (q1138-14)', async () => {
+    const closed = salaryMonth('2026-02', { problem: 'RUN_CLOSED', counts: false, amount: 0, lines: [] });
+    const first = world([closed]).show();
+    expect((await card()).getByText(/^There are two ways out: HR reopens that run.*add the salary by hand/)).toBeInTheDocument();
+    const dialog = await open(first.user, /^Leave it out/);
+    expect(dialog.getByText(/^This settlement does not calculate it, and its run was sent or locked without the employee/)).toBeInTheDocument();
+    first.unmount();
+    world([{ ...closed, decision: 'LEAVE_OUT', reason: REASON }]).show();
+    expect((await card()).getByText(/^This settlement does not calculate it, and its run was sent or locked without the employee/)).toBeInTheDocument();
+    expect((await card()).queryByText(/^There are two ways out/)).toBeNull();
+  });
+
+  it.each(['PENDING_APPROVAL', 'CONFIRMED'] as const)('a run that closed after it was sent is said while it is %s, and before it is paid (q1138-13, -15)', async (status) => {
+    const w = world([salaryMonth('2026-02')]);
+    Object.assign(w.settlement, { status, warnings: ['SALARY_RUN_CLOSED'] });
+    const { user } = w.show();
+    expect((await card()).getByText(/was sent or locked after this settlement was sent, so the month was not calculated again/)).toBeInTheDocument();
+    if (status !== 'CONFIRMED') return;
+    await user.click(await screen.findByRole('button', { name: 'Record payment' }));
+    expect(within(await screen.findByRole('dialog')).getByText(/Before you pay, check whether the salary, leave or attendance of that month changed since/)).toBeInTheDocument();
+  });
+
   it('what is paid by hand, kept back and exported to the bank is said beside the amount', async () => {
     const w = world([salaryMonth('2026-03', { outside_amount: 12_000, kept_back: 7_000, bank_file_exported: true, attendance: 'NOT_REVIEWED', attendance_to: null })]);
     w.show();

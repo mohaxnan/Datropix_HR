@@ -16,7 +16,7 @@ import { eosApi } from '../eosApi';
 import { Money } from '../eosUi';
 import { useEosTranslation } from '../useEosTranslation';
 import { useSalaryLines } from './SalaryLines';
-import { SALARY_REASON_MAX, SALARY_REASON_MIN, type SalaryDecision, type SalaryMonth, type SalaryStand, checkDecision, decisionsFor, inSentRun, isStuck, salaryOf, standOf, stands } from './salaryModel';
+import { SALARY_REASON_MAX, SALARY_REASON_MIN, type SalaryDecision, type SalaryMonth, type SalaryStand, checkDecision, decisionsFor, inSentRun, isStuck, ranMeanwhile, salaryOf, standOf, stands, whyLeftOut } from './salaryModel';
 
 const LOOKS: Record<SalaryStand, { tone: 'success' | 'danger' | 'muted' | 'warning' | 'info'; icon: LucideIcon }> = {
   HERE: { tone: 'success', icon: CircleCheckIcon },
@@ -43,12 +43,13 @@ export function SalarySection({ settlement: s, editable, headingRef, onOpen, onC
       <p className="text-muted-foreground">{t('salary.hint')}</p>
       {draft && s.warnings.includes('SALARY_CHANGED') ? <InlineMessage tone="warning">{t('salary.changed')}</InlineMessage> : null}
       {draft && isStuck(s) ? <InlineMessage tone="warning">{t('salary.stuck')}</InlineMessage> : null}
+      {ranMeanwhile(s) ? <InlineMessage tone="warning">{t('salary.runClosed')}</InlineMessage> : null}
       {months.length === 0 ? <p>{t(draft ? 'salary.noneDraft' : 'salary.none')}</p> : null}
       {months.length > 0 ? (
         <ul className="divide-y divide-border">
           {months.map((one) => (
             <li key={`${one.month}-${one.state}-${one.run_id ?? ''}`} className="flex flex-col gap-1 py-2">
-              <MonthText one={one} />
+              <MonthText one={one} draft={draft} />
               {editable && decisionsFor(one).length > 0 ? (
                 <Button
                   type="button"
@@ -87,7 +88,7 @@ export function SalarySection({ settlement: s, editable, headingRef, onOpen, onC
   );
 }
 
-function MonthText({ one }: { one: SalaryMonth }) {
+function MonthText({ one, draft }: { one: SalaryMonth; draft: boolean }) {
   const { t } = useEosTranslation();
   const month = useMonthLabel();
   const dates = useDateFormatters();
@@ -115,7 +116,8 @@ function MonthText({ one }: { one: SalaryMonth }) {
         </p>
       ) : null}
       {one.problem ? <p className={stand === 'STUCK' ? 'text-danger-fg' : undefined}>{t(`salary.problem.${one.problem}`)}</p> : null}
-      {stand === 'HERE' || stand === 'STUCK' ? null : <p>{t(`salary.why.${stand}`)}</p>}
+      {stand === 'HERE' || stand === 'STUCK' ? null : <p>{t(stand === 'LEFT_OUT' ? whyLeftOut(one) : `salary.why.${stand}`)}</p>}
+      {draft && stand === 'STUCK' && one.problem === 'RUN_CLOSED' ? <p>{t('salary.runClosedWays')}</p> : null}
       {stand === 'SENT_TOO_LONG' && inSentRun(one) ? <p>{t('salary.sentBefore')}</p> : null}
       {one.reason ? <p className="wrap-anywhere whitespace-pre-line">{t('months.because', { reason: one.reason })}</p> : null}
       {counted ? (
@@ -222,7 +224,7 @@ function DecisionDialog({ settlement: s, one, onRead, onDone, onClose }: DraftDi
         {decision === 'PAY' && one.problem ? <InlineMessage tone="warning">{t(`salary.problem.${one.problem}`)} {t('salary.stuck')}</InlineMessage> : null}
         {decision === 'LEAVE_OUT' ? (
           <>
-            <InlineMessage tone="info">{t('salary.why.LEFT_OUT')}</InlineMessage>
+            <InlineMessage tone="info">{t(whyLeftOut(one))}</InlineMessage>
             <Field label={t('adjust.reason')} hint={t('differences.reasonHint', { min: SALARY_REASON_MIN, max: SALARY_REASON_MAX })} required error={said('reason', 'salary.reasonLength')}>
               {(control) => <textarea {...control} name="reason" rows={3} className={textareaClasses} value={reason} onChange={(event) => setReason(event.target.value)} />}
             </Field>

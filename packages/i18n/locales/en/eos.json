@@ -1757,6 +1757,10 @@
     "keptBackHere": "They stay open, and no later run takes them.",
     "bankFile": "The run of this month was locked before and its bank file was exported, then the run was reopened. Make sure the bank did not pay the employee, so that nothing is paid twice.",
     "days": "Days from {{from}} to {{to}}",
-    "sentBefore": "It also pays the days of this month up to the last working day, so this settlement does not pay them while that run is sent."
+    "sentBefore": "It also pays the days of this month up to the last working day, so this settlement does not pay them while that run is sent.",
+    "runClosed": "The payroll run of one of these months was sent or locked after this settlement was sent, so the month was not calculated again. Check whether the salary, leave or attendance of that month changed since. This stops nothing.",
+    "runClosedPay": "The payroll run of a salary month in this settlement was sent or locked after the settlement was sent, so the month was not calculated again. Before you pay, check whether the salary, leave or attendance of that month changed since.",
+    "runClosedWays": "There are two ways out: HR reopens that run and then recalculates the settlement, or you leave the month out with a reason and add the salary by hand under \"Additions and deductions\".",
+    "leftOutClosed": "This settlement does not calculate it, and its run was sent or locked without the employee. The salary is paid only if it is added by hand under \"Additions and deductions\", or if the run is reopened to include the employee."
   }
 }

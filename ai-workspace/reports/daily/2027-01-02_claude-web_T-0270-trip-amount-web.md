@@ -9,8 +9,11 @@ server batch with #1163 joined.
 settlement says that HR pays it by hand; what an amount typed by hand may pay already is not ticked from the start; additions of a request
 are not offered for an earlier month; four texts are exact now.
 
-**Checked:** typecheck, and 619 of 625 tests of the touched folders. The other 6 were wrong tests, repaired afterwards (CI or the next local run
-confirms them). Lint before the repairs. Same keys in Arabic and English, private paths. Mock data only.
+**Money review, q1138-13 to q1138-15:** the salary card and the payment window say that a run closed after the settlement was sent
+(`SALARY_RUN_CLOSED`); a month whose run closed without the employee names both ways out.
+
+**Checked:** typecheck, lint of trips, eos and the expense policies, and all 388 tests of these folders, on the batch with main joined.
+The tests of tickets, approvals and the payroll model passed on the head before. Same keys in Arabic and English, private paths. Mock data only.
 
 **Not run (disk full):** build, pictures, a real server.
 

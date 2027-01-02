@@ -12,7 +12,7 @@ export type SalaryDecision = Schemas['SettlementSalaryDecision'];
 export const SALARY_REASON_MIN = 10;
 export const SALARY_REASON_MAX = 300;
 /** Each is said on the card of the salary: about one month, or above them. */
-export const SALARY_WARNINGS: readonly string[] = ['SALARY_IN_SENT_RUN', 'SALARY_NOT_CALCULATED', 'SALARY_PAID_TOO_LONG', 'SALARY_SENT_RUN_TOO_LONG', 'SALARY_CHANGED', 'SALARY_PART_BY_HAND', 'SALARY_DEDUCTIONS_LEFT', 'SALARY_BANK_FILE_EXPORTED'];
+export const SALARY_WARNINGS: readonly string[] = ['SALARY_IN_SENT_RUN', 'SALARY_NOT_CALCULATED', 'SALARY_PAID_TOO_LONG', 'SALARY_SENT_RUN_TOO_LONG', 'SALARY_CHANGED', 'SALARY_PART_BY_HAND', 'SALARY_DEDUCTIONS_LEFT', 'SALARY_BANK_FILE_EXPORTED', 'SALARY_RUN_CLOSED'];
 
 export const salaryOf = (s: Settlement): SalaryMonth[] => s.salary_months ?? [];
 
@@ -30,6 +30,10 @@ export function standOf({ state, decision, counts }: SalaryMonth): SalaryStand {
   if (counts) return 'HERE';
   return state === 'SKIPPED' && decision === null ? 'SKIPPED' : 'STUCK';
 }
+/** The run of a month closed after the settlement was sent: what was calculated then may be out of date. Nothing of it matters once it is cancelled. */
+export const ranMeanwhile = (s: Pick<Settlement, 'status' | 'warnings'>): boolean => s.status !== 'CANCELLED' && s.warnings.includes('SALARY_RUN_CLOSED');
+/** What becomes of a month that is left out: no run can take it any more when its run closed without him. */
+export const whyLeftOut = ({ problem }: Pick<SalaryMonth, 'problem'>) => (problem === 'RUN_CLOSED' ? 'salary.leftOutClosed' : 'salary.why.LEFT_OUT');
 export const isStuck = (s: Settlement) => salaryOf(s).some((one) => standOf(one) === 'STUCK');
 
 /** A month that cannot be calculated can only be left out; what a run pays or paid is not decided here. */
