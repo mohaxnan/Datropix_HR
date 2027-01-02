@@ -3,6 +3,7 @@ import { Attachments, UNSENT_OWNER_TYPE, type UnsentFiles, noUnsentFiles, unsent
 import { Field, InlineMessage, Input, Select } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import { type ApiFailure, callApi, isUnsure, useApiLoad } from '@/lib/apiResult';
+import { randomId } from '@/lib/randomId';
 import { useKeptInTab } from '@/lib/thisTab';
 import { Button } from '@/components/ui/button';
 import { useTodayCivilDate } from '@/lib/date';
@@ -31,7 +32,7 @@ import {
 } from './loansModel';
 import { Choice, InSight } from './ChangeFields';
 import { Money, useMonthLabel } from './loansUi';
-import { type RequestAttempt, type RequestDoubt, type SentRequest, loansOf, lookForRequest } from './lostAnswer';
+import { type RequestAttempt, type RequestDoubt, type SentRequest, isKeyReused, loansOf, lookForRequest } from './lostAnswer';
 import { RequestPayout } from './RequestPayout';
 import { ConsentQuestion } from './LoanConsent';
 import type { EligibilityCheck, Loan, LoanPayoutChoice, LoanPreview } from './loanTypes';
@@ -110,7 +111,8 @@ export function RequestLoanDialog({
   onClose: () => void;
   /** It is closed without knowing whether the request is there: the list is read again. */
   onDoubt?: () => void;
-  onCreated: (loan: Loan) => void;
+  /** `changed`: the one that is there was sent first, and not as it was changed after. */
+  onCreated: (loan: Loan, changed?: boolean) => void;
 }) {
   const { t } = useLoansTranslation();
   const client = useApiClient();
@@ -124,6 +126,8 @@ export function RequestLoanDialog({
   const kept = useKeptInTab<Attempts>(onBehalf ? 'loan-requests' : 'my-loan-requests');
   /** By employee; the latest stands last. */
   const [attempts, setAttempts] = useState<Attempts>(() => kept.read() ?? {});
+  /** Those an earlier dialog left open. */
+  const [left] = useState(attempts);
   const [typed, setTyped] = useState<LoanFormValues>(() => {
     const whose = employee?.id ?? (onBehalf ? (Object.keys(attempts).at(-1) ?? '') : '');
     const last = attempts[onBehalf ? whose : (ownId ?? '')]?.sent.at(-1);
@@ -248,7 +252,7 @@ export function RequestLoanDialog({
       }
     }
     const consent = !onBehalf && needed.consent_required && agreedTo === key ? { consent: true } : {};
-    let open = waits;
+    let open: RequestAttempt | undefined = waits;
     if (!open) {
       // Without them a lost answer could never be looked up, so nothing is sent.
       const now = await loansOf(client, borrower);
@@ -257,14 +261,14 @@ export function RequestLoanDialog({
         setFailure(now.failure);
         return false;
       }
-      open = { before: now.loans?.map(({ id }) => id) ?? null, sent: [] };
+      open = { key: randomId(), before: now.loans?.map(({ id }) => id) ?? null, sent: [] };
     }
     const mine: SentRequest = { principal: body.principal, first_month: body.first_month, loan_type_id: body.loan_type_id, installment_count: body.installment_count, monthly_amount: body.monthly_amount };
     const withMine = { ...open, sent: [...open.sent, mine] };
     // Before it is sent: the page may be left before the answer comes. In this dialog nothing is in doubt yet.
     setFound({ of, kind: null });
     remember(of, withMine);
-    const outcome = await callApi(() => loansApi.request(client, { ...body, ...consent, ...(ids.length > 0 ? { file_ids: ids } : {}) }));
+    const outcome = await callApi(() => loansApi.request(client, { ...body, ...consent, idempotency_key: open.key, ...(ids.length > 0 ? { file_ids: ids } : {}) }));
     if (outcome.ok) {
       setSaving(false);
       remember(of, null);
@@ -272,7 +276,20 @@ export function RequestLoanDialog({
       return false;
     }
     const unsure = isUnsure(outcome.failure);
+    const reused = isKeyReused(outcome.failure);
     if (!unsure) remember(of, open);
+    if (reused) {
+      // The first one is stored: it is shown, and this one is not sent under another key.
+      const seen = await lookForRequest(client, borrower, open);
+      if (seen.kind === 'saved') ended(of, { kind: 'saved', data: { ...seen.data, repeated: true }, changed: true });
+      else if (seen.kind === 'unknown') ended(of, seen);
+      else {
+        setSaving(false);
+        remember(of, null);
+        setFound({ of, kind: seen.kind === 'cannotRead' ? 'takenUnseen' : 'taken' });
+      }
+      return false;
+    }
     if (unsure || open.sent.length > 0) {
       // It may be there already: sent once more there would be two requests (q1029-1).
       const seen = await lookForRequest(client, borrower, unsure ? withMine : open);
@@ -289,7 +306,7 @@ export function RequestLoanDialog({
     setSaving(false);
     if (seen.kind === 'saved') {
       remember(of, null);
-      onCreated(seen.data);
+      onCreated(seen.data, seen.changed);
     } else setFound({ of, kind: seen.kind });
   }
 
@@ -338,7 +355,7 @@ export function RequestLoanDialog({
       }}
       onSubmit={submit}
       submitLabel={t(doubt === 'unknown' ? 'request.lost.look' : 'request.submit')}
-      submitDisabled={doubt !== 'unknown' && (types.state.status !== 'ready' || offered.length === 0)}
+      submitDisabled={doubt === 'taken' || doubt === 'takenUnseen' || (doubt !== 'unknown' && (types.state.status !== 'ready' || offered.length === 0))}
     >
       {onBehalf ? (
         <Field label={t('request.employee')} required error={err('employee_id')}>
@@ -496,6 +513,7 @@ export function RequestLoanDialog({
           </ul>
         </InlineMessage>
       ) : null}
+      {waits && left[borrower ?? ''] ? <InlineMessage tone="info">{t('request.lost.notKept')}</InlineMessage> : null}
       {doubt ? (
         <InSight busy={saving}>{t(`request.lost.${doubt === 'moved' ? 'notSaved' : doubt}`)}</InSight>
       ) : null}

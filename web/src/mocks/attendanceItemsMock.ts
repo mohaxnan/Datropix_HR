@@ -1,18 +1,21 @@
 import { http, HttpResponse, type RequestHandler } from 'msw';
-import { type FormulaPart, type FormulaWords, type Vocabulary, problemsOf, sameParts } from '@/modules/payroll/formula/formulaModel';
+import { type FormulaPart, type FormulaWords, type Vocabulary, frameAround, problemsOf, sameParts } from '@/modules/payroll/formula/formulaModel';
 import type { AttendanceItem, AttendanceItemInput, PayItem } from '@/modules/payroll/payrollTypes';
-import { FULL_WAGE, VARIABLES, refused, sentence } from './formulaMock';
+import { FULL_WAGE, OVERTIME_WORDS, VARIABLES, refused, sentence } from './formulaMock';
 import { payGroupsOf } from './payGroupsMock';
 import type { PayrollDb } from './payrollHandlers';
 
 /**
  * What attendance, leave and violations work out (T-0280 S3d, S3h, backend `attendance_items.rs`): what each is priced from and its
- * switch, for the company and each pay group. The run of the mock does not use them. Synthetic data only.
+ * switch, for the company and each pay group. Of overtime the whole formula too (S3n). The run of the mock uses those of overtime alone.
+ * Synthetic data only.
  */
 
 interface Stated {
   version: number;
   base: FormulaPart[] | null;
+  /** In place of a base: overtime alone. */
+  formula?: FormulaPart[] | null;
   enabled: boolean | null;
   /** Of the company alone. */
   description?: string | null;
@@ -33,6 +36,7 @@ const NAMES: Record<string, [string, string]> = {
 };
 const SETTINGS: Record<string, string> = { LATE: 'payroll.late_deduction', EARLY_LEAVE: 'payroll.early_leave_deduction', SHORT_HOURS: 'payroll.short_hours_deduction', MISSING_PUNCH: 'payroll.missing_punch_deduction' };
 
+const samePartsOrNone = (a: FormulaPart[] | null | undefined, b: FormulaPart[] | null) => (a && b ? sameParts(a, b) : !a && !b);
 const variable = (key: string): FormulaPart => ({ type: 'VARIABLE', key });
 const open: FormulaPart = { type: 'OPEN' };
 const close: FormulaPart = { type: 'CLOSE' };
@@ -57,6 +61,12 @@ function whole(code: string, base: readonly FormulaPart[]): FormulaPart[] {
   return [open, ...day, by, variable('HOURS_IN_DAY'), close, times, variable('HOURS')];
 }
 
+/** The whole formula of overtime a run of this group uses; null: a base, which the run of the mock does not use. */
+export function overtimeFormula({ attendance }: PayrollDb['payItems'], group: string): FormulaPart[] | null {
+  const scopes = attendance.get('OVERTIME');
+  return [scopes?.get(group), scopes?.get('')].find((one) => one?.formula ?? one?.base)?.formula ?? null;
+}
+
 export function attendanceItemHandlers(db: PayrollDb, allowances: () => PayItem[]): RequestHandler[] {
   const { attendance, minutes } = db.payItems;
   const nameOf = (code: string) => {
@@ -69,15 +79,18 @@ export function attendanceItemHandlers(db: PayrollDb, allowances: () => PayItem[
     max_parts: 60,
     max_depth: 10,
   });
+  const wholeWords = (): FormulaWords => ({ ...words(), variables: OVERTIME_WORDS, max_parts: 400, max_depth: 12 });
   const view = (code: string, group: string): AttendanceItem => {
     const company = attendance.get(code)?.get('');
     const own = attendance.get(code)?.get(group);
-    const base = own?.base ?? company?.base ?? builtIn(code);
+    const stated = own?.base || own?.formula ? own : company;
+    const ownFormula = stated?.formula ?? null;
+    const base = ownFormula ? [] : (stated?.base ?? builtIn(code));
     const maySwitch = !LOCKED.includes(code) && (group !== '' || code === 'ABSENCE');
     const groups = payGroupsOf(db);
     const source = groups.settings.get(group)?.attendance_source ?? groups.companySource;
     const fromSheet = code === 'EARLY_LEAVE' || code === 'SHORT_HOURS' || code === 'MISSING_PUNCH';
-    const formula = whole(code, base);
+    const formula = ownFormula ?? whole(code, base);
     return {
       code,
       kind: code === 'OVERTIME' ? 'ADDITION' : 'DEDUCTION',
@@ -87,7 +100,9 @@ export function attendanceItemHandlers(db: PayrollDb, allowances: () => PayItem[
       pay_group_id: group || null,
       version: own?.version ?? 0,
       base,
-      base_inherited: !own?.base,
+      base_inherited: !own?.base && !own?.formula,
+      whole_formula: ownFormula !== null,
+      may_write_formula: code === 'OVERTIME' && db.payItems.wholeFormula,
       enabled: own?.enabled ?? company?.enabled ?? (code in SETTINGS ? minutes.get(code) === true : true),
       enabled_inherited: own?.enabled == null,
       may_switch: maySwitch,
@@ -97,16 +112,16 @@ export function attendanceItemHandlers(db: PayrollDb, allowances: () => PayItem[
       formula: { parts: formula, sentence: sentence(db, code, formula, nameOf) },
     };
   };
-  const problems = (base: readonly FormulaPart[]) => {
-    const known: Vocabulary = { words: words(), own: null, items: new Map(allowances().map(({ code }) => [code, nameOf(code)])) };
-    return problemsOf(base, known);
+  const problems = (parts: readonly FormulaPart[], ofWhole: boolean) => {
+    const known: Vocabulary = { words: ofWhole ? wholeWords() : words(), own: null, items: new Map(allowances().map(({ code }) => [code, nameOf(code)])) };
+    return problemsOf(parts, known);
   };
   const groupOf = (request: Request) => new URL(request.url).searchParams.get('pay_group_id') ?? '';
   const isGroup = (id: string) => id === '' || payGroupsOf(db).groups.some((group) => group.id === id);
   return [
     http.get('*/v1/payroll/attendance-items', ({ request }) => {
       const group = groupOf(request);
-      return isGroup(group) ? HttpResponse.json({ items: Object.keys(NAMES).map((code) => view(code, group)), base_words: words() }) : refused(404);
+      return isGroup(group) ? HttpResponse.json({ items: Object.keys(NAMES).map((code) => view(code, group)), base_words: words(), formula_words: db.payItems.wholeFormula ? wholeWords() : null }) : refused(404);
     }),
     http.put('*/v1/payroll/attendance-items/:code', async ({ params, request }) => {
       const code = String(params.code);
@@ -118,16 +133,27 @@ export function attendanceItemHandlers(db: PayrollDb, allowances: () => PayItem[
       if (input.enabled != null && !now.may_switch) return refused(400, { field: 'enabled', code: 'NOT_OFFERED' });
       if (input.description != null && group) return refused(400, { field: 'description', code: 'NOT_OFFERED' });
       if (input.description && [...input.description.trim()].length > 500) return refused(400, { field: 'description', code: 'TOO_LONG' });
-      const base = (input.base as FormulaPart[] | null | undefined) ?? null;
-      const found = base ? problems(base) : [];
-      if (found.length > 0) return refused(400, ...found.map(({ code: problem, at }) => ({ field: at === null ? 'base' : `base.${at}`, code: problem })));
+      let base = (input.base as FormulaPart[] | null | undefined) ?? null;
+      let formula = (input.formula as FormulaPart[] | null | undefined) ?? null;
+      if (base && formula) return refused(400, { field: 'formula', code: 'NOT_ALLOWED' });
+      const standing = attendance.get(code)?.get(group)?.formula;
+      if (standing && input.formula === undefined) return refused(400, { field: 'formula', code: 'REQUIRED' });
+      if (formula && !now.may_write_formula && !(standing && sameParts(standing, formula))) return refused(400, { field: 'formula', code: 'NOT_OFFERED' });
+      const field = formula ? 'formula' : 'base';
+      const written = formula ?? base;
+      const found = written ? problems(written, formula !== null) : [];
+      if (found.length > 0) return refused(400, ...found.map(({ code: problem, at }) => ({ field: at === null ? field : `${field}.${at}`, code: problem })));
+      // The frame around a base is kept as that base.
+      const around = formula && frameAround(whole(code, []), []);
+      const inside = formula && around ? formula.slice(around.before.length, formula.length - around.after.length) : null;
+      if (formula && inside && sameParts(whole(code, inside), formula) && problems(inside, false).length === 0) [base, formula] = [inside, null];
       const scopes = attendance.get(code) ?? new Map<string, Stated>();
       const before = scopes.get(group);
       const enabled = input.enabled ?? null;
       const description = input.description == null ? (before?.description ?? null) : input.description.trim() || null;
-      const same = (before?.enabled ?? null) === enabled && (before?.base && base ? sameParts(before.base, base) : (before?.base ?? null) === base);
+      const same = (before?.enabled ?? null) === enabled && samePartsOrNone(before?.base, base) && samePartsOrNone(before?.formula, formula);
       if (!same || description !== (before?.description ?? null)) {
-        scopes.set(group, { version: now.version + 1, base, enabled, description });
+        scopes.set(group, { version: now.version + 1, base, formula, enabled, description });
         attendance.set(code, scopes);
         if (!same && code !== 'DISCIPLINARY_DEDUCTION') for (const run of db.runs) if (run.status === 'CALCULATED' && (!group || run.pay_group_id === group)) run.needs_recalculation = true;
       }
@@ -136,9 +162,11 @@ export function attendanceItemHandlers(db: PayrollDb, allowances: () => PayItem[
     http.post('*/v1/payroll/attendance-items/:code/base-check', async ({ params, request }) => {
       const code = String(params.code);
       if (!(code in NAMES)) return refused(404);
-      const { base } = (await request.json()) as { base: FormulaPart[] };
-      const found = problems(base);
-      return HttpResponse.json({ valid: found.length === 0, problems: found.map((one) => ({ ...one, items: [], text_ar: one.code, text_en: one.code })), sentence: sentence(db, code, whole(code, base), nameOf) });
+      const { base, formula } = (await request.json()) as { base?: FormulaPart[]; formula?: FormulaPart[] };
+      if (formula && (code !== 'OVERTIME' || !db.payItems.wholeFormula)) return refused(400, { field: 'formula', code: 'NOT_OFFERED' });
+      if (!formula && !base) return refused(400, { field: 'base', code: 'REQUIRED' });
+      const found = problems(formula ?? base!, formula !== undefined);
+      return HttpResponse.json({ valid: found.length === 0, problems: found.map((one) => ({ ...one, items: [], text_ar: one.code, text_en: one.code })), sentence: sentence(db, code, formula ?? whole(code, base!), nameOf) });
     }),
   ];
 }

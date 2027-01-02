@@ -30,6 +30,9 @@ pub struct LoanRow {
     pub installment_count: i32,
     /// Deducted by payroll or settled.
     pub repaid: Money,
+    /// Forgiven by the company (T-0279 S4) while a payroll run still deducts the rest; not in `repaid`. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub forgiven: Money,
     /// 0 while the loan is not paid out.
     pub outstanding: Money,
     /// Approved but not paid out yet: the amount to pay out. Left out for a paid-out loan.
@@ -123,6 +126,7 @@ async fn build(opened: &mut Opened, filter: &ReportFilter) -> Result<LoansReport
                 principal: Money::from_halalas(p.principal),
                 installment_count: p.installment_count,
                 repaid: Money::from_halalas(p.repaid),
+                forgiven: Money::from_halalas(p.forgiven),
                 outstanding: Money::from_halalas(p.outstanding),
                 awaiting_payout: p.awaiting_payout.map(Money::from_halalas),
                 open_installments: p.open_installments,
@@ -195,6 +199,7 @@ fn sheets(report: &LoansReport) -> Vec<Sheet> {
                 Cell::Int(i64::from(item.open_installments)),
                 Cell::opt_text(item.next_due_month.as_deref()),
                 Cell::Money(item.awaiting_payout.map_or(0, Money::halalas)),
+                Cell::Money(item.forgiven.halalas()),
             ]);
             row
         })
@@ -227,6 +232,7 @@ fn sheets(report: &LoansReport) -> Vec<Sheet> {
                 column("الأقساط المتبقية", 10.0),
                 column("القسط القادم", 10.0),
                 column("بانتظار الصرف", 14.0),
+                column("معفى عنه", 14.0),
             ],
             rows,
         },

@@ -111,6 +111,8 @@ export const PERMISSION = {
   loansManage: 'loans.loan.manage',
   /** Record the payout of an approved loan (T-0154). */
   loansDisburse: 'loans.loan.disburse',
+  /** Forgive what is left of a loan (T-0279 S4). No ready role but the company owner holds it. */
+  loansForgive: 'loans.loan.forgive',
   // Custody + discipline (T-0124 contract, migration 0022 catalog).
   custodyAssetRead: 'custody.asset.read',
   custodyAssetManage: 'custody.asset.manage',

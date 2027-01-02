@@ -38,7 +38,9 @@ use crate::routes::health::{HealthResponse, HealthStatus};
         kernel::PageInfo,
         // T-0238: the conditions of `custom_filters` (sent as JSON text in a query parameter).
         people::custom_fields::CustomFieldCondition,
-        people::custom_fields::CustomFieldTest
+        people::custom_fields::CustomFieldTest,
+        // T-0284: used only as a query parameter of the list of employee rules.
+        attendance::rules::RuleKind
     )),
     tags(
         (name = "ops", description = "Operational endpoints (health, API description)."),

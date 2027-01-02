@@ -60,6 +60,14 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks());
 
 describe("the employee's panel", () => {
+  it('says nothing of the price of an hour before the first calculation (q1046-5)', async () => {
+    const api = setup();
+    await api.add({ kind: 'OVERTIME', code: undefined, amount: undefined, overtime_minutes: 120, note: 'جرد' });
+    const { panel } = await api.open();
+    expect(await panel.findByText(/جرد/)).toBeInTheDocument();
+    expect(screen.queryByText(/قيمة ساعة العمل الإضافي/)).toBeNull();
+  });
+
   it('shows the net and every item with its source and note, and gives the focus back', async () => {
     const api = setup();
     await api.add();

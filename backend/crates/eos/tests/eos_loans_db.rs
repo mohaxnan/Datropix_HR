@@ -334,6 +334,7 @@ fn loan_input(employee: Option<Uuid>, kind: LoanKind, principal: i64, count: i32
         payout_way: None,
         payout_due_on: None,
         file_ids: Vec::new(),
+        idempotency_key: None,
     }
 }
 

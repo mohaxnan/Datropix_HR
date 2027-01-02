@@ -334,6 +334,8 @@ export interface Day {
   /** What an approved overtime request asks for; null = none (T-0207 slice 2). */
   requested: number | null;
   noPattern: boolean;
+  /** Exempt from attendance deductions (T-0284). */
+  exempt: boolean;
 }
 
 /** The proposal: the smaller of the worked and the approved minutes, all of them without a request. */
@@ -383,6 +385,7 @@ export function dayOf(db: SheetDb, employee: Employee, date: string): Day {
     overtime: !noPattern && day.status === 'PRESENT' && complete && beyond >= OVERTIME_FROM ? beyond : 0,
     requested: approvedOvertime(db.time, employee.id, date),
     noPattern,
+    exempt: Boolean(day.deduction_exempt),
   };
 }
 
@@ -435,6 +438,7 @@ function itemsOf(db: SheetDb, scope: Scope, employee: Employee): SheetItem[] {
       short_absences: db.time.short.rows
         .filter((row) => row.employee_id === employee.id && row.work_date === day.date && (row.status === 'PENDING' || row.status === 'APPROVED'))
         .map(({ id, approval_request_id, starts_at, ends_at, status }) => ({ id, approval_request_id, starts_at, ends_at, status })),
+      deduction_exempt: day.exempt,
       overtime_requests: db.time.overtime.rows
         .filter((row) => row.employee_id === employee.id && row.work_date === day.date && ['PENDING', 'APPROVED', 'REJECTED'].includes(row.status))
         .map(({ id, approval_request_id, minutes, status }) => ({ id, approval_request_id, minutes, status })),
@@ -451,15 +455,17 @@ function itemsOf(db: SheetDb, scope: Scope, employee: Employee): SheetItem[] {
       const stored = decisionOf(db, scope, employee.id, day.date, type);
       const inForce = stored?.facts === facts ? stored : undefined;
       const policy = type === 'POLICY';
+      // What costs nothing waits for nobody; a leave that waits stays open.
+      const free = day.exempt && ((type === 'ABSENCE' && !leaveType) || type === 'MISSING_PUNCH');
       const waived = policy && inForce !== undefined;
       rows.push({
         ...base,
         type: type === 'ABSENCE' && leaveType ? 'LEAVE_PENDING' : type,
         group: policy ? 'POLICY' : 'DECIDE',
-        state: inForce ? 'DECIDED' : policy ? 'SETTLED' : 'OPEN',
-        must_decide: type === 'ABSENCE' || type === 'OVERTIME',
+        state: inForce ? 'DECIDED' : policy || free ? 'SETTLED' : 'OPEN',
+        must_decide: (type === 'ABSENCE' && !day.exempt) || type === 'OVERTIME',
         facts_key: facts,
-        deducted_minutes: policy && !waived && db.policy.late_deduction === 'MINUTE_RATE' ? day.late : 0,
+        deducted_minutes: policy && !waived && !day.exempt && db.policy.late_deduction === 'MINUTE_RATE' ? day.late : 0,
         overtime:
           type === 'OVERTIME'
             ? {
@@ -523,9 +529,10 @@ function personOf(db: SheetDb, scope: Scope, employee: Employee): SheetEmployee 
   const totals: SheetTotals = {
     scheduled_days: 0, present_days: 0, absent_days: 0, excused_days: 0, leave_days: 0, late_minutes: 0, early_leave_minutes: 0,
     short_minutes: 0, waived_minutes: 0, excused_minutes: 0, missing_punch_days: 0, overtime_accepted_minutes: 0, overtime_refused_minutes: 0,
-    overtime_waiting_minutes: 0,
+    overtime_waiting_minutes: 0, deduction_exempt_days: 0,
   };
   for (const day of days) {
+    if (day.exempt) totals.deduction_exempt_days! += 1;
     if (day.scheduled) totals.scheduled_days += 1;
     if (day.status === 'PRESENT') totals.present_days += 1;
     if (day.status === 'ON_LEAVE') totals.leave_days += 1;
@@ -685,6 +692,7 @@ function valueOf(db: SheetDb, scope: Scope, employee: Employee, day: Day): Sheet
     overtime_refused_minutes: overtime ? day.overtime - accepted : 0,
     overtime_waiting_minutes: overtime ? 0 : day.overtime,
     overtime_requested_minutes: day.overtime > 0 ? day.requested : null,
+    deduction_exempt: day.exempt,
   };
 }
 
@@ -730,8 +738,8 @@ export function confirmSheet(db: SheetDb, scope: Scope, withoutEffect: boolean, 
 }
 
 const deducted = (value: SheetDayValue | null) =>
-  !value || value.minutes_waived ? 0 : value.late_minutes + value.early_leave_minutes + value.short_minutes;
-const isAbsent = (value: SheetDayValue | null) => value?.status === 'ABSENT' && !value.absence_excused;
+  !value || value.minutes_waived || value.deduction_exempt ? 0 : value.late_minutes + value.early_leave_minutes + value.short_minutes;
+const isAbsent = (value: SheetDayValue | null) => value?.status === 'ABSENT' && !value.absence_excused && !value.deduction_exempt;
 const hasEffect = (value: SheetDayValue) =>
   isAbsent(value) || deducted(value) > 0 || value.overtime_accepted_minutes + value.overtime_waiting_minutes > 0;
 
@@ -953,6 +961,7 @@ function myMonth(db: SheetDb, month: string): MyAttendanceMonth {
         early_leave_minutes: item.early_leave_minutes,
         short_minutes: item.short_minutes,
         excused_minutes: item.excused_minutes,
+        deduction_exempt: item.deduction_exempt,
         overtime_minutes: item.overtime?.minutes ?? 0,
         decision: item.decision?.decision ?? null,
         accepted_minutes: item.decision?.accepted_minutes ?? null,

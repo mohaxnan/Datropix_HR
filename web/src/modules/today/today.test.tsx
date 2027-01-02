@@ -124,6 +124,34 @@ describe('Today board', () => {
     expect(bell.items.filter((item) => !item.read)).toHaveLength(unreadBefore - 1);
   });
 
+  it('a row marked read while the board is refreshed ends as read (q1036-10)', async () => {
+    const { client, bell } = mockApi();
+    let release = () => {};
+    const held = new Promise<void>((done) => (release = done));
+    let posted = false;
+    client.use({
+      async onRequest({ request }) {
+        if (request.method !== 'POST') return;
+        posted = true;
+        await held;
+      },
+    });
+    const { user } = renderScreen(<TodayPage />, { client, locale: 'en' });
+    const alerts = card('alerts');
+    const marks = () => within(alerts).getAllByRole('button', { name: /^Mark as read: / });
+    await within(alerts).findAllByRole('button', { name: /^Mark as read: / });
+    const before = marks().length;
+    await user.click(marks()[0]!);
+    await waitFor(() => expect(posted).toBe(true));
+
+    await user.click(screen.getByRole('button', { name: 'Refresh all' }));
+    await waitFor(() => expect(marks()).toHaveLength(before));
+    const unread = bell.items.filter((item) => !item.read).length;
+    release();
+    await waitFor(() => expect(bell.items.filter((item) => !item.read)).toHaveLength(unread - 1));
+    await waitFor(() => expect(marks()).toHaveLength(before - 1));
+  });
+
   it('keeps the row when marking read fails and says why', async () => {
     const { client } = mockApi();
     client.use({

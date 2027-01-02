@@ -81,6 +81,7 @@ mod custody_damage;
 pub mod decision;
 pub mod deduction_limit;
 pub mod demo;
+pub mod entry_file_record;
 pub mod entry_files;
 pub mod entry_history;
 pub mod entry_import;

@@ -38,12 +38,21 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2027-01-02 T-0280 overtime editor (#1039), overtime in the run or by hand (#1042, migration 0146, on top of #1039) and the rest of the run page (#1044, migration 0147, from main): written, NOT compiled,
+  they wait for the build slot. Traps: overtime of a month is priced over ALL its hours, by hand = all − what the run pays (`EmployeeMonth::overtime_by_hand`); the sheets' overtime has no entry, so its way is kept in
+  `payroll_runs.sheet_overtime_way`; every `PayrollRun { .. }` literal in unit tests needs a new field, also in `reports/src/handover.rs`; a new tenant table goes into `tests/isolation/src/registry.rs`,
+  `db/tests/common/mod.rs` (twice) and the restore-drill seed.
 - 2027-01-01 T-0280 S3a formulas and item settings (branch `task/T-0280-s3a-formula-engine`, migration 0131). Engine `payroll/src/formula` (no database), settings
   `item_settings.rs`, what a run uses `item_rules.rs`. Traps: the amounts of `EmployeeMonth::recurring` are the full-month result once a formula ran, what is paid
   is in `by_formula`; a sent or ever-locked run reads `payroll_runs.item_rules`, never the settings; every enum value of the contract is UPPER_SNAKE (lint);
   the scratchpad folder is shared by parallel agents, so logs go in a subfolder; look at `df` before each cargo run.
   Days and minutes are priced from `EmployeeMonth::wage_of_days`, never from `monthly_wage`; a variable is offered only when a run has a real value for it; a code
   of an allowance is random and only the server gives it (tests that need a fixed code insert the item by SQL).
+- 2027-01-02 T-0279 first build of S3: a statement through `db.migrator()` sees no tenant rows (FORCE RLS): use `owner_tenant_tx`. Killing a shell does not
+  stop its cargo; a disk guard must stop cargo by name of its own run. New optional keys: `loans::repeat` (look after rights, before validation).
+- 2027-01-02 T-0279 S4 forgiving (branch `task/T-0279-s4-forgive-loan-server`, migration 0145, not compiled): `loans::forgive`. A new installment
+  status touches every `match` on it, the stage SQL (`stage_sql!`), the reports and the statement; what closes a loan asks the installments, not the caller
+  (`complete_if_done`).
 - 2027-01-02 T-0280 S5 lesson: a setting with two levels that writes the company's value through a shared helper must ask first which level it is for;
   only the test found that a group's switch moved the company's. A matrix row needs a record that exists (2xx), a 404 fails it.
 - 2027-01-02 T-0279 S3 payout in the request: what a request states about the payout follows the rights of the later change (`start_of`), so a
@@ -2251,3 +2260,7 @@
 - 2027-01-02 A test Postgres on a tmpfs of 3 GB fills up in a long payroll run and then every later test fails with "recovery mode": give it 5 GB, `max_wal_size=256MB` and `wal_level=minimal`.
 - 2027-01-02 A matrix row that changes or deletes a record needs a real one in the fixture (`PayrollIds`), and DELETE names the version the PATCH before it left: a 404 is red for who may. When
   a new route enters the matrix, run `permission_matrix` locally once; the suites of the crates do not see it.
+- 2027-01-02 T-0284 exemption from deductions (#1032, migration 0143). Lessons: (1) a new field of the contract that is optional breaks a web function that sums "every field of": run `npx tsc -p tsconfig.json` of the web after each contract change and
+  read its own exit code, not that of `tail`. (2) A helper for sqlx takes `sql: &'static str`. (3) Before a new refusal, look what the lock does: it calculates again and refuses with INPUTS_CHANGED.
+- 2027-01-02 T-0280 S3l gaps of the pay items (#1035, no migration), S6b settings of a pay group (branch `task/T-0280-s6b-group-settings-server`, no migration). Lessons: (1) a plan card can be wrong about today: the hours of a day
+  come from the contract, not from one company number (s6b-4). (2) A list that says "not possible" says why in the same answer. NEXT: rows s6b-1 to s6b-4.

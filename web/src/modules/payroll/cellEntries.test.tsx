@@ -106,7 +106,8 @@ describe('taking a wrong entry back from the table', () => {
     const list = within(await screen.findByRole('dialog', { name: `This month's overtime hours: ${api.nameEn}` }));
     expect(list.getAllByRole('listitem')).toHaveLength(1);
     expect(list.getByText('2:00 h')).toBeInTheDocument();
-    expect(list.getByText(/full hourly wage plus a share of the hourly basic salary\. The share comes from the employee's overtime policy and is never below 50%/)).toBeInTheDocument();
+    // Nobody here knows yet whether the company has a formula of its own (q1046-5).
+    expect(list.queryByText(/full hourly wage/)).toBeNull();
     await user.click(list.getByRole('button', { name: 'Close' }));
     await user.click(screen.getByRole('button', { name: 'Recalculate' }));
     // How the value came about: behind the amount, the hours and what one of them was worth.
@@ -116,6 +117,17 @@ describe('taking a wrong entry back from the table', () => {
     const parts = await screen.findByRole('dialog');
     expect(parts).toHaveTextContent('2:00');
     if (line.overtime) expect(parts).toHaveTextContent(formatSar(line.overtime.hour_amount));
+  });
+
+  it('more hours after a calculation by the usual formula: what an hour is worth is said', async () => {
+    const api = setup();
+    await api.add({ kind: 'OVERTIME', code: 'OVERTIME', amount: undefined, overtime_minutes: 120 });
+    await api.calculate();
+    await api.add({ kind: 'OVERTIME', code: 'OVERTIME', amount: undefined, overtime_minutes: 60 });
+    const { user } = api.show(HR, 'en');
+    await user.click(await screen.findByRole('button', { name: /not calculated yet edit or delete/ }));
+    const list = within(await screen.findByRole('dialog', { name: `This month's overtime hours: ${api.nameEn}` }));
+    expect(list.getByText(/full hourly wage plus a share of the hourly basic salary\. The share comes from the employee's overtime policy and is never below 50%/)).toBeInTheDocument();
   });
 
   it('the run was closed meanwhile: nothing is deleted and the words say why', async () => {

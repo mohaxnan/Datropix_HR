@@ -27,6 +27,7 @@ use crate::additions::{LoanAddition, MAX_TEXT};
 use crate::consent::{self, LoanConsentCheck, LoanConsentState};
 use crate::month_changes::{fill_for_reader, fill_skipped};
 use crate::policy::{self, CheckOutcome, EligibilityCode, LoanPreview};
+use crate::repeat;
 use crate::schedule::{Planned, month_start, plan, plan_by_amount};
 use crate::types::{self, LoanPayoutWay, LoanTypeRef};
 use crate::{
@@ -59,6 +60,8 @@ macro_rules! stage_sql {
             "disbursed_on IS NULL THEN 'AWAITING_PAYOUT' WHEN ",
             $p,
             "status = 'ACTIVE' THEN 'REPAYING' WHEN ",
+            $p,
+            "completed_via = 'FORGIVEN' THEN 'FORGIVEN' WHEN ",
             $p,
             "status = 'COMPLETED' THEN 'REPAID' ELSE ",
             $p,
@@ -176,6 +179,8 @@ pub enum LoanStage {
     AwaitingPayout,
     Repaying,
     Repaid,
+    /// Closed, and a part or all of it was forgiven ([`Loan::forgiven`], T-0279 S4): never REPAID.
+    Forgiven,
     Rejected,
     Cancelled,
 }
@@ -187,16 +192,23 @@ impl LoanStage {
             LoanStage::AwaitingPayout => "AWAITING_PAYOUT",
             LoanStage::Repaying => "REPAYING",
             LoanStage::Repaid => "REPAID",
+            LoanStage::Forgiven => "FORGIVEN",
             LoanStage::Rejected => "REJECTED",
             LoanStage::Cancelled => "CANCELLED",
         }
     }
 
-    pub fn of(status: LoanStatus, payout_required: bool, disbursed: bool) -> Self {
+    pub fn of(
+        status: LoanStatus,
+        via: Option<CompletedVia>,
+        payout_required: bool,
+        disbursed: bool,
+    ) -> Self {
         match status {
             LoanStatus::Pending => LoanStage::AwaitingApproval,
             LoanStatus::Active if payout_required && !disbursed => LoanStage::AwaitingPayout,
             LoanStatus::Active => LoanStage::Repaying,
+            LoanStatus::Completed if via == Some(CompletedVia::Forgiven) => LoanStage::Forgiven,
             LoanStatus::Completed => LoanStage::Repaid,
             LoanStatus::Rejected => LoanStage::Rejected,
             LoanStatus::Cancelled => LoanStage::Cancelled,
@@ -215,6 +227,8 @@ pub enum CompletedVia {
     EarlySettlement,
     /// The end-of-service settlement deducted the rest.
     Eos,
+    /// A part or all of it was forgiven, whatever closed what was left (T-0279 S4).
+    Forgiven,
 }
 
 impl CompletedVia {
@@ -223,6 +237,7 @@ impl CompletedVia {
             CompletedVia::Payroll => "PAYROLL",
             CompletedVia::EarlySettlement => "EARLY_SETTLEMENT",
             CompletedVia::Eos => "EOS",
+            CompletedVia::Forgiven => "FORGIVEN",
         }
     }
 
@@ -231,6 +246,7 @@ impl CompletedVia {
             "PAYROLL" => Some(CompletedVia::Payroll),
             "EARLY_SETTLEMENT" => Some(CompletedVia::EarlySettlement),
             "EOS" => Some(CompletedVia::Eos),
+            "FORGIVEN" => Some(CompletedVia::Forgiven),
             _ => None,
         }
     }
@@ -246,6 +262,8 @@ pub enum InstallmentStatus {
     Deducted,
     /// Settled early or by the end-of-service settlement.
     Settled,
+    /// Forgiven by the company: no longer owed, never paid (T-0279 S4).
+    Forgiven,
     /// The loan was rejected or cancelled, or the installment was rescheduled.
     Cancelled,
 }
@@ -256,6 +274,7 @@ impl InstallmentStatus {
             "SCHEDULED" => Some(InstallmentStatus::Scheduled),
             "DEDUCTED" => Some(InstallmentStatus::Deducted),
             "SETTLED" => Some(InstallmentStatus::Settled),
+            "FORGIVEN" => Some(InstallmentStatus::Forgiven),
             "CANCELLED" => Some(InstallmentStatus::Cancelled),
             _ => None,
         }
@@ -276,6 +295,7 @@ pub enum InstallmentState {
     Postponed,
     SettledEarly,
     SettledEos,
+    Forgiven,
     Cancelled,
     /// Replaced by a new schedule version.
     Rescheduled,
@@ -469,6 +489,13 @@ pub struct Loan {
     pub approval_request_id: Option<Uuid>,
     /// Deducted by payroll or settled.
     pub repaid: Money,
+    /// Forgiven by the company (T-0279 S4): no longer owed and never paid, so not in `repaid`. 0 when nothing was. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub forgiven: Money,
+    /// What is still owed although the rest was forgiven: a payroll run held it then, and deducts it, or gives it back open when it
+    /// is returned or deleted; then it can be forgiven too. 0 once the loan is closed. Null when nothing was forgiven. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub open_after_forgiving: Option<Money>,
     /// Still to be repaid: paid-out ACTIVE loans only, 0 otherwise.
     pub outstanding: Money,
     /// Approved but not paid out yet (stage AWAITING_PAYOUT): the amount to pay out, not owed yet.
@@ -554,6 +581,11 @@ pub struct Loan {
     pub skipped_months: Vec<LoanSkippedMonth>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_month_change: Option<LoanMonthChange>,
+    /// Only in the answer to a request: true when its `idempotency_key` was used before, so this is the loan stored then, as it is
+    /// now, and nothing was written. Left out otherwise.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub repeated: bool,
     /// Pre-0036 loans need no payment record (internal).
     #[serde(skip)]
     pub payout_required: bool,
@@ -578,7 +610,7 @@ impl Loan {
 }
 
 /// The installments that say what the schedule is: the open ones, else the ones it was repaid with, else (never paid out) all it
-/// had. Never the money of an early payment.
+/// had. Never the money of an early payment, and a forgiven month only when nothing was repaid.
 fn schedule_rows(installments: &[LoanInstallment], open: bool) -> Vec<&LoanInstallment> {
     fn rows(
         installments: &[LoanInstallment],
@@ -592,6 +624,15 @@ fn schedule_rows(installments: &[LoanInstallment], open: bool) -> Vec<&LoanInsta
     });
     if open && !scheduled.is_empty() {
         return scheduled;
+    }
+    let taken = rows(installments, |status| {
+        !matches!(
+            status,
+            InstallmentStatus::Cancelled | InstallmentStatus::Forgiven
+        )
+    });
+    if !taken.is_empty() {
+        return taken;
     }
     let standing = rows(installments, |status| {
         status != InstallmentStatus::Cancelled
@@ -668,6 +709,11 @@ pub struct LoanInput {
     /// type `loan_request_file` and never count as the signed consent.
     #[serde(default)]
     pub file_ids: Vec<Uuid>,
+    /// A UUID made once per opened form and sent again with every retry: the request is stored once, and a repeat by the same
+    /// person answers with the loan as it is now. With other content: 409 `idempotency_key` KEY_REUSED. Without it every
+    /// request is a new one. The preview ignores it.
+    #[serde(default)]
+    pub idempotency_key: Option<Uuid>,
 }
 
 /// The list filter.
@@ -691,6 +737,9 @@ pub struct LoanSummary {
     pub count: i64,
     pub principal_total: Money,
     pub repaid_total: Money,
+    /// Forgiven by the company (T-0279 S4), not part of `repaid_total`. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub forgiven_total: Money,
     pub outstanding_total: Money,
     /// Open installments due in the current month.
     pub this_month_total: Money,
@@ -717,6 +766,11 @@ pub struct EarlySettlement {
     /// The recorded payment (null without a body).
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub payment_id: Option<Uuid>,
+    /// True when the `idempotency_key` was used before, so this is the payment stored then and nothing was written. Left out
+    /// otherwise.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub repeated: bool,
 }
 
 /// `YYYY-MM` → the first day of that month.
@@ -740,15 +794,19 @@ pub(crate) fn format_month(date: NaiveDate) -> String {
 /// (T-0154): amount limits → 400 `principal` BELOW_MIN / ABOVE_MAX, instalments → 400
 /// `installment_count` ABOVE_MAX, any other FAIL line → 409 NOT_ELIGIBLE with one detail per line
 /// (field `eligibility`). The payout as [`crate::run_payout::start_of`] says, with `payout_due_on` REQUIRED when the request states
-/// OUTSIDE; its files as [`crate::paper::take`] says. Audited (no note text in the audit row).
+/// OUTSIDE; its files as [`crate::paper::take`] says. With an `idempotency_key` a repeat answers with the stored loan ([`repeat`]). Audited (no note text in the
+/// audit row).
 pub async fn request(
     module: &Loans,
     caller: &Caller<'_>,
     meta: &RequestMeta,
     input: &LoanInput,
 ) -> Result<Loan, AppError> {
-    let (first_month, planned) = check_input(input, module.today())?;
-    let count = i32::try_from(planned.len()).map_err(|_| AppError::internal())?;
+    let checked = match check_input(input, module.today()) {
+        Err(error) if input.idempotency_key.is_none() => return Err(error),
+        // A repeat is answered also when its first month has passed since.
+        checked => checked,
+    };
     let text = |text: &Option<String>| -> Option<String> {
         let text = text.as_deref().map(str::trim);
         text.filter(|text| !text.is_empty()).map(str::to_owned)
@@ -758,6 +816,29 @@ pub async fn request(
         .begin_tenant(&caller.principal.tenant)
         .await?;
     let employee = resolve_employee(&mut tx, caller, input.employee_id).await?;
+    let keyed = repeat::of_request(input, employee.id);
+    if let Some(keyed) = &keyed {
+        lock_employee(&mut tx, employee.id).await?;
+        let by = caller.principal.membership_id;
+        if let Some(stored) = repeat::earlier_request(&mut tx, keyed, by).await? {
+            let mut loan = load(&mut tx, stored)
+                .await?
+                .ok_or_else(AppError::internal)?;
+            loan.repeated = true;
+            fill_for_reader(module, &mut tx, caller, std::slice::from_mut(&mut loan)).await?;
+            consent::fill(
+                &mut tx,
+                caller,
+                std::slice::from_mut(&mut loan),
+                module.today(),
+            )
+            .await?;
+            tx.commit().await?;
+            return Ok(loan);
+        }
+    }
+    let (first_month, planned) = checked?;
+    let count = i32::try_from(planned.len()).map_err(|_| AppError::internal())?;
     if !employee.active {
         return Err(invalid("employee_id", "INACTIVE"));
     }
@@ -788,8 +869,9 @@ pub async fn request(
             .then(|| module.now());
     let id: Uuid = sqlx::query_scalar(
         "INSERT INTO loans (tenant_id, employee_id, kind, principal, installment_count, first_month, \
-         requested_by_membership_id, note, consent_at, loan_type_id, payout_way, guarantor_names) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING id",
+         requested_by_membership_id, note, consent_at, loan_type_id, payout_way, guarantor_names, idempotency_key, \
+         request_hash) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, sha256(convert_to($14, 'UTF8'))) RETURNING id",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(employee.id)
@@ -803,9 +885,11 @@ pub async fn request(
     .bind(loan_type)
     .bind(payout_way)
     .bind(text(&input.guarantor_names))
+    .bind(keyed.as_ref().map(|keyed| keyed.key))
+    .bind(keyed.as_ref().map(|keyed| keyed.content.as_str()))
     .fetch_one(&mut *tx)
     .await
-    .map_err(query_failed("insert loan"))?;
+    .map_err(repeat::insert_failed("insert loan"))?;
     if let Some(day) = start.due_on {
         sqlx::query("UPDATE loans SET payout_due_on = $3 WHERE tenant_id = $1 AND id = $2")
             .bind(tx.tenant().tenant_id.as_uuid())
@@ -1230,9 +1314,10 @@ pub async fn summary(
         i64,
         bool,
         Option<NaiveDate>,
+        i64,
     );
     // Per loan: id, employee, stage, principal, repaid, outstanding, due this month, carried,
-    // the last open month.
+    // the last open month, forgiven.
     let rows: Vec<Row> = sqlx::query_as(concat!(
         "SELECT l.id, l.employee_id, ",
         stage_sql!("l."),
@@ -1244,7 +1329,8 @@ pub async fn summary(
            COALESCE(bool_or(i.status = 'SCHEDULED' AND i.payroll_run_id IS NULL AND l.status = 'ACTIVE' \
                AND NOT (l.payout_required AND l.disbursed_on IS NULL) \
                AND i.due_month < date_trunc('month', now() AT TIME ZONE 'Asia/Riyadh')::date), false), \
-           MAX(i.due_month) FILTER (WHERE i.status = 'SCHEDULED' AND l.status = 'ACTIVE') \
+           MAX(i.due_month) FILTER (WHERE i.status = 'SCHEDULED' AND l.status = 'ACTIVE'), \
+           COALESCE(SUM(i.amount) FILTER (WHERE i.status = 'FORGIVEN'), 0)::bigint \
          FROM loans l LEFT JOIN loan_installments i ON i.tenant_id = l.tenant_id AND i.loan_id = l.id \
          WHERE l.tenant_id = $1 AND ($2::uuid IS NULL OR l.employee_id = $2) AND ($3::text IS NULL OR l.status = $3) \
            AND ($4::text IS NULL OR ",
@@ -1271,6 +1357,7 @@ pub async fn summary(
         count: 0,
         principal_total: Money::ZERO,
         repaid_total: Money::ZERO,
+        forgiven_total: Money::ZERO,
         outstanding_total: Money::ZERO,
         this_month_total: Money::ZERO,
         awaiting_payout: 0,
@@ -1279,11 +1366,12 @@ pub async fn summary(
         ends_after_exit: 0,
     };
     let (mut principal, mut repaid, mut outstanding, mut this_month) = (0_i64, 0_i64, 0_i64, 0_i64);
-    let mut to_pay_out = 0_i64;
-    for (_, employee, stage, p, r, o, m, carried, last_open) in rows {
+    let (mut to_pay_out, mut forgiven) = (0_i64, 0_i64);
+    for (_, employee, stage, p, r, o, m, carried, last_open, f) in rows {
         out.count += 1;
         principal += p;
         repaid += r;
+        forgiven += f;
         if stage == LoanStage::AwaitingPayout.db_value() {
             // Nothing is owed or deducted before the payment (T-0193).
             out.awaiting_payout += 1;
@@ -1302,6 +1390,7 @@ pub async fn summary(
     }
     out.principal_total = Money::from_halalas(principal);
     out.repaid_total = Money::from_halalas(repaid);
+    out.forgiven_total = Money::from_halalas(forgiven);
     out.outstanding_total = Money::from_halalas(outstanding);
     out.this_month_total = Money::from_halalas(this_month);
     out.awaiting_payout_total = (out.awaiting_payout > 0).then(|| Money::from_halalas(to_pay_out));
@@ -1488,6 +1577,7 @@ fn state_of(row: &InstallmentRow, stage: LoanStage, current_month: NaiveDate) ->
         InstallmentStatus::Deducted => InstallmentState::Deducted,
         InstallmentStatus::Settled if row.eos => InstallmentState::SettledEos,
         InstallmentStatus::Settled => InstallmentState::SettledEarly,
+        InstallmentStatus::Forgiven => InstallmentState::Forgiven,
         InstallmentStatus::Cancelled if row.rescheduled => InstallmentState::Rescheduled,
         InstallmentStatus::Cancelled => InstallmentState::Cancelled,
     }
@@ -1500,6 +1590,7 @@ fn to_loan(row: &sqlx::postgres::PgRow, rows: Vec<InstallmentRow>) -> Result<Loa
     let status =
         LoanStatus::from_db(&status).ok_or_else(|| sqlx::Error::Decode("unknown status".into()))?;
     let via: Option<String> = row.try_get("completed_via")?;
+    let via = via.as_deref().and_then(CompletedVia::from_db);
     let first: NaiveDate = row.try_get("first_month")?;
     let current_month: NaiveDate = row.try_get("current_month")?;
     let at = |column: &str| -> Result<Option<Timestamp>, sqlx::Error> {
@@ -1512,7 +1603,7 @@ fn to_loan(row: &sqlx::postgres::PgRow, rows: Vec<InstallmentRow>) -> Result<Loa
     let due_on: Option<NaiveDate> = row.try_get("payout_due_on")?;
     let due_on = due_on.filter(|_| way == LoanPayoutWay::Outside.db_value());
     let disbursed_on: Option<NaiveDate> = row.try_get("disbursed_on")?;
-    let stage = LoanStage::of(status, payout_required, disbursed_on.is_some());
+    let stage = LoanStage::of(status, via, payout_required, disbursed_on.is_some());
     let disbursement = match disbursed_on {
         Some(paid_on) => {
             let method: String = row.try_get("disbursement_method")?;
@@ -1554,6 +1645,7 @@ fn to_loan(row: &sqlx::postgres::PgRow, rows: Vec<InstallmentRow>) -> Result<Loa
             InstallmentStatus::Deducted | InstallmentStatus::Settled
         )
     });
+    let forgiven = sum(&|i| i.status == InstallmentStatus::Forgiven);
     let active = status == LoanStatus::Active;
     let open = if active {
         sum(&|i| i.status == InstallmentStatus::Scheduled)
@@ -1589,9 +1681,11 @@ fn to_loan(row: &sqlx::postgres::PgRow, rows: Vec<InstallmentRow>) -> Result<Loa
         installment_count: row.try_get("installment_count")?,
         first_month: format_month(first),
         status,
-        completed_via: via.as_deref().and_then(CompletedVia::from_db),
+        completed_via: via,
         approval_request_id: row.try_get("approval_request_id")?,
         repaid: Money::from_halalas(repaid),
+        forgiven: Money::from_halalas(forgiven),
+        open_after_forgiving: (forgiven > 0).then(|| Money::from_halalas(outstanding)),
         outstanding: Money::from_halalas(outstanding),
         awaiting_payout_amount: awaiting_payout.then(|| Money::from_halalas(open)),
         note: row.try_get("note")?,
@@ -1608,6 +1702,7 @@ fn to_loan(row: &sqlx::postgres::PgRow, rows: Vec<InstallmentRow>) -> Result<Loa
         disbursement,
         skipped_months: Vec::new(),
         last_month_change: None,
+        repeated: false,
         payout_way: LoanPayoutWay::from_db(&way)
             .ok_or_else(|| sqlx::Error::Decode("unknown payout way".into()))?,
         payout_ways: Vec::new(),
@@ -1678,18 +1773,20 @@ pub(crate) async fn settle_free_installments(
     Ok(settled.unwrap_or(0))
 }
 
-/// Marks the ACTIVE loans among `loans` without any SCHEDULED installment COMPLETED, notifies their
-/// employees (LOAN_COMPLETED) and publishes `loan.completed`.
+/// Marks the ACTIVE loans among `loans` without any SCHEDULED installment COMPLETED (by `via`, or FORGIVEN when a part of it was
+/// forgiven before), notifies their employees (LOAN_COMPLETED, LOAN_FORGIVEN) and publishes `loan.completed`.
 pub(crate) async fn complete_if_done(
     tx: &mut TenantTx,
     loans: &[Uuid],
     via: CompletedVia,
 ) -> Result<(), AppError> {
-    let done: Vec<(Uuid, Uuid)> = sqlx::query_as(
-        "UPDATE loans l SET status = 'COMPLETED', completed_via = $3, completed_at = now() \
+    let done: Vec<(Uuid, Uuid, bool)> = sqlx::query_as(
+        "UPDATE loans l SET status = 'COMPLETED', completed_at = now(), completed_via = CASE WHEN EXISTS ( \
+             SELECT 1 FROM loan_installments f WHERE f.tenant_id = l.tenant_id AND f.loan_id = l.id \
+               AND f.status = 'FORGIVEN') THEN 'FORGIVEN' ELSE $3 END \
          WHERE l.tenant_id = $1 AND l.id = ANY($2) AND l.status = 'ACTIVE' AND NOT EXISTS ( \
              SELECT 1 FROM loan_installments i WHERE i.tenant_id = l.tenant_id AND i.loan_id = l.id \
-               AND i.status = 'SCHEDULED') RETURNING l.id, l.employee_id",
+               AND i.status = 'SCHEDULED') RETURNING l.id, l.employee_id, l.completed_via = 'FORGIVEN'",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(loans)
@@ -1747,6 +1844,7 @@ mod tests {
             payout_way: None,
             payout_due_on: None,
             file_ids: Vec::new(),
+            idempotency_key: None,
         }
     }
 
@@ -1829,13 +1927,17 @@ mod tests {
     fn stages_follow_status_and_payment() {
         use LoanStage as S;
         use LoanStatus as L;
-        assert_eq!(S::of(L::Pending, true, false), S::AwaitingApproval);
-        assert_eq!(S::of(L::Active, true, false), S::AwaitingPayout);
-        assert_eq!(S::of(L::Active, true, true), S::Repaying);
+        assert_eq!(S::of(L::Pending, None, true, false), S::AwaitingApproval);
+        assert_eq!(S::of(L::Active, None, true, false), S::AwaitingPayout);
+        assert_eq!(S::of(L::Active, None, true, true), S::Repaying);
         // A loan from before 0036 needs no payment record: it is repaying as before.
-        assert_eq!(S::of(L::Active, false, false), S::Repaying);
-        assert_eq!(S::of(L::Completed, true, true), S::Repaid);
-        assert_eq!(S::of(L::Cancelled, true, false), S::Cancelled);
+        assert_eq!(S::of(L::Active, None, false, false), S::Repaying);
+        assert_eq!(S::of(L::Completed, None, true, true), S::Repaid);
+        let forgiven = Some(CompletedVia::Forgiven);
+        assert_eq!(S::of(L::Completed, forgiven, true, true), S::Forgiven);
+        let payroll = Some(CompletedVia::Payroll);
+        assert_eq!(S::of(L::Completed, payroll, true, true), S::Repaid);
+        assert_eq!(S::of(L::Cancelled, None, true, false), S::Cancelled);
     }
 
     #[test]

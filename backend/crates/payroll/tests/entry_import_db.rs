@@ -617,6 +617,10 @@ async fn a_file_with_absence_and_an_own_penalty() {
     assert!(absence.new_name && !penalty.new_name);
     assert_eq!(absence.also_taken_by_system.as_deref(), Some("ABSENCE"));
     assert_eq!(penalty.name_ar, OWN);
+    assert_eq!(
+        penalty.also_taken_by_system.as_deref(),
+        Some("DISCIPLINARY_DEDUCTION")
+    );
     save(&w, &upload, &shown.check.unwrap()).await.unwrap();
     let stored = entries(&w).await;
     assert_eq!(stored.len(), 2);
@@ -842,10 +846,15 @@ async fn a_closed_run_takes_no_file() {
     assert_eq!(save(&w, &upload, &token).await.unwrap().saved, 0);
     let run = payroll::runs::get(&w.module, &hr, w.run).await.unwrap();
     assert!(!run.needs_recalculation);
+    let refusals = kept(&w, w.run).await;
+    assert_eq!(refusals.items.len(), 1);
 
     payroll::runs::review(&w.module, &hr, &meta(), w.run)
         .await
         .unwrap();
+    // Nobody corrects a row of a run that was sent; when and how many stays on the run.
+    let closed_rows = kept(&w, w.run).await;
+    assert_eq!((closed_rows.at, closed_rows.items.len()), (refusals.at, 0));
     let closed = (ErrorCode::Conflict, "status:RUN_NOT_OPEN".to_owned());
     let errors = [
         template(&w, &w.hr).await.unwrap_err(),
@@ -895,5 +904,150 @@ async fn another_right_or_company_gets_nothing() {
         }
     }
     assert!(entries(&w).await.is_empty());
+    w.db.drop_database().await;
+}
+
+async fn kept(w: &World, run: Uuid) -> payroll::entry_file_record::EntryFileRefusals {
+    payroll::entry_file_record::refusals(&w.module, &caller(&w.hr), run)
+        .await
+        .unwrap()
+}
+
+/// T-0280 S5: the run tells of its last file; the refused rows are kept without amounts and names, and only as long as somebody can
+/// correct them.
+#[tokio::test]
+async fn the_run_tells_of_its_last_file_and_keeps_why_rows_were_refused() {
+    let w = world().await;
+    let hr = caller(&w.hr);
+    let run = async || payroll::runs::get(&w.module, &hr, w.run).await.unwrap();
+    assert_eq!(run().await.last_entry_file, None);
+    let none = kept(&w, w.run).await;
+    assert!(none.at.is_none() && none.items.is_empty());
+
+    let first = file(&[
+        ["E001", "إضافة", "مكافأة", "500", "", NOTE],
+        ["9999", "إضافة", "مكافأة", "777.77", "", NOTE],
+        ["Somebody Synthetic", "إضافة", "مكافأة", "500", "", ""],
+        ["E002", "إضافة", "مكافأة", "nothing", "", ""],
+    ]);
+    let shown = check(&w, &first).await;
+    assert_eq!(run().await.last_entry_file, None, "a check writes nothing");
+    save(&w, &first, shown.check.as_deref().unwrap())
+        .await
+        .unwrap();
+    let told = run().await.last_entry_file.unwrap();
+    assert_eq!((told.saved, told.already_saved, told.refused), (1, 0, 3));
+    assert_eq!(told.by, None, "this user has no employee record");
+    let refusals = kept(&w, w.run).await;
+    assert_eq!(refusals.at, Some(told.at));
+    let rows: Vec<(i64, Option<&str>)> = refusals
+        .items
+        .iter()
+        .map(|row| (row.row, row.employee_code.as_deref()))
+        .collect();
+    assert_eq!(rows, [(3, Some("9999")), (4, None), (5, Some("E002"))]);
+    for (row, kept) in shown
+        .rows
+        .iter()
+        .filter(|row| row.status == Refused)
+        .zip(&refusals.items)
+    {
+        assert_eq!(row.problems, kept.problems);
+    }
+    let held = async |text: &'static str| {
+        let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+        let found: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM payroll_run_entry_files f WHERE position($1 IN to_jsonb(f)::text) > 0",
+        )
+        .bind(text)
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+        tx.rollback().await.unwrap();
+        found
+    };
+    assert_eq!(held("9999").await, 1);
+    for text in ["777", "nothing", "Somebody", NOTE, "مكافأة"] {
+        assert_eq!(held(text).await, 0, "{text}");
+    }
+
+    // Sent again it saves nothing and changes nothing; the next file takes its place.
+    let again = shown.check.unwrap();
+    assert_eq!(save(&w, &first, &again).await.unwrap().saved, 0);
+    assert_eq!(run().await.last_entry_file, Some(told));
+    let second = file(&[
+        ["E002", "إضافة", "مكافأة", "500", "", ""],
+        ["8888", "إضافة", "مكافأة", "500", "", ""],
+    ]);
+    let token = check(&w, &second).await.check.unwrap();
+    save(&w, &second, &token).await.unwrap();
+    let told = run().await.last_entry_file.unwrap();
+    assert_eq!((told.saved, told.refused), (1, 1));
+    let refusals = kept(&w, w.run).await;
+    assert_eq!(refusals.items.len(), 1);
+    assert_eq!(refusals.items[0].employee_code.as_deref(), Some("8888"));
+
+    // 30 days later the rows are emptied. The job of the first file leaves those of the second.
+    let mut registry = jobs::Registry::new();
+    registry
+        .register_job(
+            payroll::entry_file_record::EXPIRE_JOB,
+            payroll::entry_file_record::ExpireHandler,
+            jobs::JobOptions::default(),
+        )
+        .unwrap();
+    let config = jobs::WorkerConfig::new("entry-file-rows");
+    let worker = jobs::Worker::new(w.db.app_worker().clone(), registry, config).unwrap();
+    assert_eq!(worker.run_once().await.unwrap(), 0, "not before its day");
+    let admin = w.db.admin_pool().await;
+    let days: f64 = sqlx::query_scalar(
+        "SELECT (extract(epoch FROM max(run_at) - now()) / 86400)::float8 FROM job_claims \
+         WHERE kind = 'payroll.run.refused_rows_expire'",
+    )
+    .fetch_one(&admin)
+    .await
+    .unwrap();
+    assert!((29.9..=30.0).contains(&days), "{days}");
+    let next_is_due = async || {
+        let moved = sqlx::query(
+            "UPDATE job_claims SET run_at = now() - interval '1 second' WHERE job_id = (SELECT job_id FROM job_claims \
+             WHERE kind = 'payroll.run.refused_rows_expire' AND status = 'queued' ORDER BY run_at LIMIT 1)",
+        )
+        .execute(&admin)
+        .await
+        .unwrap();
+        assert_eq!(moved.rows_affected(), 1);
+        assert_eq!(worker.run_once().await.unwrap(), 1);
+    };
+    next_is_due().await;
+    assert_eq!(kept(&w, w.run).await, refusals);
+    next_is_due().await;
+    let emptied = kept(&w, w.run).await;
+    assert!(emptied.items.is_empty());
+    assert_eq!(emptied.at, Some(told.at));
+    assert_eq!(run().await.last_entry_file, Some(told), "the counts stay");
+    admin.close().await;
+
+    // Who may not upload does not read them, and another company finds no run.
+    let (migrator, app) = (w.db.migrator(), w.db.app_user());
+    let officer = member_with_role(migrator, app, w.tenant, DefaultRole::HrOfficer).await;
+    let other = tenant_with_roles(migrator, app, &REGISTRY).await;
+    let stranger = member_with_role(migrator, app, other, DefaultRole::Owner).await;
+    for (who, expected) in [
+        (officer, ErrorCode::Forbidden),
+        (stranger, ErrorCode::NotFound),
+    ] {
+        let answer = payroll::entry_file_record::refusals(&w.module, &caller(&who), w.run).await;
+        assert_eq!(answer.unwrap_err().code, expected);
+    }
+
+    // Deleting the run deletes the record.
+    payroll::run_delete::delete(&w.module, &hr, &meta(), w.run)
+        .await
+        .unwrap();
+    assert_eq!(
+        number(&w, "SELECT count(*) FROM payroll_run_entry_files").await,
+        0
+    );
     w.db.drop_database().await;
 }

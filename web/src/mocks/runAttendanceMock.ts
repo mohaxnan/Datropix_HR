@@ -26,6 +26,8 @@ export interface AttendanceMock {
   /** Accepted overtime minutes, by employee id. */
   overtime: Map<string, number>;
   leftOut: Set<string>;
+  /** What was found on days exempt from attendance deductions, by employee id (T-0284). */
+  exempt: Map<string, NonNullable<PayslipAttendance['exempt']>>;
   /** Differences of earlier months added to the month that is calculated, by employee id. */
   differences: Map<string, { month: string; amount: number }[]>;
   /** The last locked run took attendance from another place. */
@@ -43,6 +45,7 @@ export const createAttendanceMock = (over: Partial<AttendanceMock> = {}): Attend
   sheet: () => null,
   overtime: new Map(),
   leftOut: new Set(),
+  exempt: new Map(),
   differences: new Map(),
   sourceBefore: null,
   waitsFor: [],
@@ -77,6 +80,7 @@ export function attendanceOf(db: PayrollDb, run: PayrollRun, employeeId: string,
     overtime_minutes: minutes,
     overtime_waiting_minutes: 0,
     not_priced: [],
+    ...(fromSheet && !left && db.attendance.exempt.has(employeeId) ? { exempt: db.attendance.exempt.get(employeeId)! } : {}),
     differences: due.map(({ month, amount }) => ({ month, amount, sheet_id: SHEET_ID, difference_ids: [SHEET_ID], consent_on: consentOf({ month, amount }) ?? null })),
     waiting: waits.map(({ month, amount }) => ({ difference: { month, amount, sheet_id: SHEET_ID, difference_ids: [SHEET_ID] }, reason: 'CONSENT_MISSING' as const })),
   };

@@ -45,6 +45,14 @@ Loans and salary advances of employees.
   the request; the first two only from who may change them later, never for oneself. `LoanPreview.payout` says who may and which ways. No
   payment date there: a payment is recorded after the approval. Its files have the owner type `loan_request_file`: an invoice is no consent,
   only a clean `loan_paper` is (q1030-6).
+- **Sent twice, stored once** (T-0279, `repeat`, migration 0144): a request and an early payment take an optional `idempotency_key`, one UUID per
+  opened form. The same key, content and person: the stored loan or payment as it is now, nothing written. Otherwise 409 KEY_REUSED. Rights are
+  checked first. `schedule_version` is no content: a form that read the new plan is still the same payment.
+- **Forgiven** (T-0279 S4, `forgive`, migration 0145, `POST …/forgive`): what is left is no longer owed and was never paid. Own right
+  `loans.loan.forgive` (no ready role, only the company owner), never one's own loan, always a reason, always the whole rest. A calculated run lets its
+  installment go; one that was sent, approved or locked, or whose bank file went out, keeps and deducts it. Installment FORGIVEN, `Loan.forgiven`
+  beside `repaid`; a loan closed with any forgiven part is stage and `completed_via` FORGIVEN, whatever closed the last of it
+  (`complete_if_done`), so its PDF is a statement and the notice is LOAN_FORGIVEN, not LOAN_COMPLETED. Nothing forgives by itself; no undo.
 - **Types** (T-0279 S4, `types`, table `loan_types`): the company's own, each following one `LoanKind` for good. Every rule in the
   code asks for the kind, never for the name or the id. Every loan has its type (`loan_type_id`, NOT NULL); a loan written without
   one gets the ready type of its kind from a trigger. A new loan starts with the default

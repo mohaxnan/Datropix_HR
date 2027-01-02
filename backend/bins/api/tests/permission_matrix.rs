@@ -1985,6 +1985,26 @@ fn roster_cases(fixture: &Fixture) -> Vec<Case> {
             ADMINS,
         ),
         case(
+            "POST",
+            "/v1/time/employee-rules/batch",
+            "/v1/time/employee-rules/batch".into(),
+            Some(json!({
+                "employee_ids": [employee],
+                "rule": {
+                    "punch_exempt": false, "deduction_exempt": true, "ramadan_reduced": false,
+                    "effective_from": "2029-07-01", "effective_to": "2029-07-31", "reason_code": "ARRANGEMENT"
+                }
+            })),
+            ADMINS,
+        ),
+        case(
+            "POST",
+            "/v1/time/employee-rules/end",
+            "/v1/time/employee-rules/end".into(),
+            Some(json!({ "rule_ids": [rule], "effective_to": "2030-12-31" })),
+            ADMINS,
+        ),
+        case(
             "PUT",
             "/v1/time/employee-rules/{rule_id}",
             format!("/v1/time/employee-rules/{rule}"),
@@ -2439,6 +2459,13 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
             "GET",
             "/v1/payroll/runs/{run_id}/entries-excel/template",
             format!("/v1/payroll/runs/{draft}/entries-excel/template"),
+            None,
+            ADMINS,
+        ),
+        case(
+            "GET",
+            "/v1/payroll/runs/{run_id}/entries-excel/refused",
+            format!("/v1/payroll/runs/{draft}/entries-excel/refused"),
             None,
             ADMINS,
         ),
@@ -3517,6 +3544,14 @@ fn eos_loans_cases(fixture: &Fixture) -> Vec<Case> {
             format!("/v1/loans/{months_loan}/skipped-months"),
             Some(json!({"installment_seq": 5, "schedule_version": 3})),
             ADMINS,
+        ),
+        // T-0279 S4: no ready role but the company owner's.
+        case(
+            "POST",
+            "/v1/loans/{loan_id}/forgive",
+            format!("/v1/loans/{months_loan}/forgive"),
+            Some(json!({"reason": "Synthetic forgiving reason", "schedule_version": 4})),
+            OWNER,
         ),
         case(
             "POST",
@@ -6589,6 +6624,7 @@ async fn time_ids(
         &attendance::rules::EmployeeRuleInput {
             employee_id,
             punch_exempt: true,
+            deduction_exempt: false,
             ramadan_reduced: false,
             effective_from: date(2030, 6, 1),
             effective_to: None,
