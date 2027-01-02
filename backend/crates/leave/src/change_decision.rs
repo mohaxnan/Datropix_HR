@@ -217,7 +217,7 @@ async fn rules_hold(
     };
     let except = Some((change_id, held));
     changes::check(tx, &employee, request, &leave_type, &outcome, except).await?;
-    changes::pay_runs_of(leave, tx, &employee, &leave_type, &outcome).await?;
+    changes::pay_runs_of(leave, tx, &employee, &leave_type, &outcome, true).await?;
     Ok(())
 }
 

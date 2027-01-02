@@ -43,6 +43,7 @@ pub mod formula_rules;
 pub mod last_salary;
 pub mod leavers;
 pub mod open_attendance;
+pub mod open_leaves;
 pub mod reporting;
 pub mod resignation_decision;
 pub mod resignations;

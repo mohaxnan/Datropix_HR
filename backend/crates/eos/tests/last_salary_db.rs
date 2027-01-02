@@ -16,6 +16,7 @@ use eos::last_salary::{
     CHANGED, IN_SENT_RUN, NOT_CALCULATED, PAID_TOO_LONG, RUN_CLOSED, SENT_RUN_TOO_LONG, decide,
 };
 use eos::open_attendance::{TICKETS_UNPAID, TRIP_BY_HAND, TRIPS_UNPAID};
+use eos::open_leaves::{LEAVE_WAITING, SettlementSubmitInput};
 use eos::rules::TerminationType;
 use eos::settlement_amounts::{self, SettlementEntryUpdate};
 use eos::settlement_requests::{
@@ -1234,6 +1235,148 @@ async fn a_leave_that_was_settled_is_not_taken_back() {
             "SETTLED",
         );
     }
+    w.db.drop_database().await;
+}
+
+/// His next annual leave request, waiting in an approval. Returns (leave, approval request).
+async fn waiting_leave(w: &World, employee: Uuid, from: NaiveDate, to: NaiveDate) -> (Uuid, Uuid) {
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let made = sqlx::query_as(
+        "WITH t AS (INSERT INTO approval_request_types (tenant_id, code, name_ar, name_en) \
+                    VALUES ($1, 'synthetic_' || left(md5(random()::text), 12), 'نوع', 'type') RETURNING tenant_id, id), \
+              a AS (INSERT INTO approval_requests (tenant_id, request_type_id, requester_membership_id, subject_ref, \
+                    chain_id, chain_version, steps, current_step, assignee_role_code) \
+                    SELECT tenant_id, id, $5, $2, gen_random_uuid(), 1, '[]', 1, 'owner' FROM t RETURNING id) \
+         INSERT INTO leave_requests (tenant_id, employee_id, leave_type_id, leave_type_code, start_date, end_date, \
+           days, pay_breakdown, approval_request_id) \
+         SELECT $1, $2, l.id, l.code, $3, $4, $4 - $3 + 1, '[]', a.id FROM a, \
+           (SELECT id, code FROM leave_types WHERE tenant_id = $1 AND code = 'annual' ORDER BY effective_from DESC LIMIT 1) AS l \
+         RETURNING id, approval_request_id",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(employee)
+    .bind(from)
+    .bind(to)
+    .bind(w.hr.membership_id)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    made
+}
+
+async fn write(w: &World, statement: &'static str, id: Uuid) {
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let done = sqlx::query(statement)
+        .bind(w.tenant.tenant_id.as_uuid())
+        .bind(id)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    assert_eq!(done.rows_affected(), 1);
+    tx.commit().await.unwrap();
+}
+
+const APPROVED_IN_CHAIN: &str = "UPDATE approval_requests SET status = 'APPROVED', current_step = NULL, \
+     assignee_role_code = NULL, decided_at = now() WHERE tenant_id = $1 AND id = $2";
+
+/// A leave that waits is named with the days the balance lacks, and the settlement is sent only by who names it (q1190-5).
+#[tokio::test]
+async fn a_waiting_leave_is_named_before_the_settlement_is_sent() {
+    let w = world().await;
+    let (one, hr) = (w.people[0], caller(&w.hr));
+    let free = draft(&w, one, day(2, 20)).await;
+    assert!(free.open_leaves.is_empty() && !says(&free, LEAVE_WAITING));
+    // After his last day: the paid balance has less all the same.
+    let (leave, request) = waiting_leave(&w, one, day(3, 1), day(3, 2)).await;
+    let s = again(&w, free.id).await;
+    let named = &s.open_leaves[0];
+    assert_eq!(s.open_leaves.len(), 1);
+    assert_eq!((named.id, named.leave_request_id), (leave, leave));
+    assert_eq!(named.approval_request_id, Some(request));
+    assert_eq!((named.days_x100, named.held_x100), (200, 200));
+    assert!(!named.decided && named.change.is_none());
+    assert!(says(&s, LEAVE_WAITING) && says(&read(&w, s.id).await, LEAVE_WAITING));
+    assert_eq!(free.leave_days_x100 - s.leave_days_x100, 200);
+
+    let send = async |seen: Vec<Uuid>| {
+        let input = SettlementSubmitInput {
+            seen_open_leaves: seen,
+        };
+        settlements::submit_with(&w.eos, &hr, &meta(), s.id, &input).await
+    };
+    for seen in [Vec::new(), vec![request]] {
+        refused(
+            send(seen).await,
+            ErrorCode::Conflict,
+            "open_leaves",
+            "OPEN_LEAVES_UNSEEN",
+        );
+    }
+    let sent = send(vec![leave]).await.unwrap();
+    assert_eq!(sent.status, SettlementStatus::PendingApproval);
+    assert_eq!(sent.open_leaves, s.open_leaves);
+    let kept = number(
+        &w,
+        "SELECT count(*) FROM audit_events WHERE entity_id = $1 \
+         AND action = 'eos.settlement.submit' AND jsonb_array_length(after_data -> 'open_leaves') = 1",
+        s.id,
+    )
+    .await;
+    assert_eq!(kept, 1);
+    w.db.drop_database().await;
+}
+
+/// Approved and not applied yet: the settlement waits for it, whatever its sender saw (q1190-6).
+#[tokio::test]
+async fn an_approved_leave_is_applied_before_the_settlement_is_sent() {
+    let w = world().await;
+    let (one, hr) = (w.people[0], caller(&w.hr));
+    let s = draft(&w, one, day(2, 20)).await;
+    let (leave, request) = waiting_leave(&w, one, day(3, 1), day(3, 2)).await;
+    write(&w, APPROVED_IN_CHAIN, request).await;
+    assert!(read(&w, s.id).await.open_leaves[0].decided);
+    let seen = SettlementSubmitInput {
+        seen_open_leaves: vec![leave],
+    };
+    refused(
+        settlements::submit_with(&w.eos, &hr, &meta(), s.id, &seen).await,
+        ErrorCode::Conflict,
+        "open_leaves",
+        "LEAVE_NOT_APPLIED",
+    );
+    let applied = "UPDATE leave_requests SET status = 'APPROVED', decided_at = now() WHERE tenant_id = $1 AND id = $2";
+    write(&w, applied, leave).await;
+    let sent = submit(&w, s.id).await.unwrap();
+    assert!(sent.open_leaves.is_empty());
+    w.db.drop_database().await;
+}
+
+/// A leave that is being sent holds the person before there is a settlement, so none is sent in the same instant (q1190-3).
+#[tokio::test]
+async fn a_leave_and_a_settlement_never_pass_each_other() {
+    let w = world().await;
+    let one = w.people[0];
+    let mut of_leave = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    {
+        use leave::cancel::Settlements;
+        let none = eos::leavers::KnownLeavers
+            .sent_to(&mut of_leave, one, true)
+            .await
+            .unwrap();
+        assert_eq!(none, None);
+    }
+    let s = draft(&w, one, day(2, 20)).await;
+    refused(
+        submit(&w, s.id).await,
+        ErrorCode::Conflict,
+        "month",
+        "PAYROLL_BUSY",
+    );
+    // Another person's leave is not held.
+    assert_eq!(told_to_leave(&w, w.people[1], true).await, Ok(None));
+    of_leave.rollback().await.unwrap();
+    submit(&w, s.id).await.unwrap();
     w.db.drop_database().await;
 }
 

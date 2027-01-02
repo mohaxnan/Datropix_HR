@@ -19,6 +19,7 @@ use eos::exit_cases::{
 };
 use eos::exit_close::ExitCloseInput;
 use eos::exit_list::{self, ExitCaseFilter, ExitCasePage, ExitCaseSort, ExitCaseSource};
+use eos::open_leaves::SettlementSubmitInput;
 use eos::settlement_amounts::{
     SettlementAmountHistory, SettlementAmountInput, SettlementEntryInput, SettlementEntryUpdate,
 };
@@ -51,7 +52,7 @@ use uuid::Uuid;
 
 use crate::auth::{Authenticated, Meta};
 use crate::error::{ApiError, ErrorResponse};
-use crate::extract::{ApiJson, ApiPath, ApiQuery};
+use crate::extract::{ApiJson, ApiPath, ApiQuery, OptionalApiJson};
 use crate::routes::AppState;
 use crate::routes::reports::{XlsxWorkbook, xlsx_attachment};
 
@@ -1195,8 +1196,9 @@ pub async fn reverse_eos_settlement_payment(
     tag = "eos",
     operation_id = "submitEosSettlement",
     params(SettlementPath),
+    request_body = Option<SettlementSubmitInput>,
     responses(
-        (status = 200, description = "The settlement, recalculated and PENDING_APPROVAL (a person confirms it in the approvals inbox). Nothing is sent and nothing of the recalculation is stored when it is refused: 409 `custody` CUSTODY_OUTSTANDING; `wage` NO_CONTRACT (no contract covers his last working day) or FORMULA_STOPPED (a formula of his pay cannot be worked out for him); `rules` RULES_BELOW_LAW (a value in the rules version of his last working day is below the legal minimum: the values, their articles and what to do in the message; when that version starts on the last working day itself it is corrected for that day, T-0290); `exit_lines` CONFIRMATION_OUTDATED (an amount HR confirmed on the exit lines changed since, or an earlier change took the notice deduction back and HR has not answered, warning NOTICE_CONFIRMATION_TAKEN_BACK: recalculate, read the new amounts, set the exit lines again); `exit_lines` NOTICE_AND_COMPENSATION_BOTH (both lines, not confirmed); `award` / `leave` EDIT_OUTDATED (set by hand for another calculated amount); `salary_months` SALARY_NOT_CALCULATED (a month of the last salary has a `problem` and is not left out) or SALARY_CHANGED (one is not worth what the draft says: recalculate and read it); `month` PAYROLL_BUSY (a payroll run is being worked on: try again); NOT_DRAFT. 400 `settlement_id` OWN_SETTLEMENT: nobody sends his own, the account owner excepted.", body = Settlement),
+        (status = 200, description = "The settlement, recalculated and PENDING_APPROVAL (a person confirms it in the approvals inbox). Nothing is sent and nothing of the recalculation is stored when it is refused: 409 `custody` CUSTODY_OUTSTANDING; `wage` NO_CONTRACT (no contract covers his last working day) or FORMULA_STOPPED (a formula of his pay cannot be worked out for him); `rules` RULES_BELOW_LAW (a value in the rules version of his last working day is below the legal minimum: the values, their articles and what to do in the message; when that version starts on the last working day itself it is corrected for that day, T-0290); `exit_lines` CONFIRMATION_OUTDATED (an amount HR confirmed on the exit lines changed since, or an earlier change took the notice deduction back and HR has not answered, warning NOTICE_CONFIRMATION_TAKEN_BACK: recalculate, read the new amounts, set the exit lines again); `exit_lines` NOTICE_AND_COMPENSATION_BOTH (both lines, not confirmed); `award` / `leave` EDIT_OUTDATED (set by hand for another calculated amount); `salary_months` SALARY_NOT_CALCULATED (a month of the last salary has a `problem` and is not left out) or SALARY_CHANGED (one is not worth what the draft says: recalculate and read it); `open_leaves` LEAVE_NOT_APPLIED (a leave was decided and is being applied: try again in a moment) or OPEN_LEAVES_UNSEEN (one waits for an answer and is not in `seen_open_leaves`: read the settlement, decide it or send its `id`); `month` PAYROLL_BUSY (a payroll run or a leave of his is being worked on: try again); NOT_DRAFT. 400 `settlement_id` OWN_SETTLEMENT: nobody sends his own, the account owner excepted.", body = Settlement),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]
@@ -1205,10 +1207,18 @@ pub async fn submit_eos_settlement(
     Authenticated(principal): Authenticated,
     Meta(meta): Meta,
     ApiPath(path): ApiPath<SettlementPath>,
+    OptionalApiJson(input): OptionalApiJson<SettlementSubmitInput>,
 ) -> Result<ApiJson<Settlement>, ApiError> {
     let caller = caller(&state, principal);
     Ok(ApiJson(
-        eos::settlements::submit(&module(&state), &caller, &meta, path.settlement_id).await?,
+        eos::settlements::submit_with(
+            &module(&state),
+            &caller,
+            &meta,
+            path.settlement_id,
+            &input.unwrap_or_default(),
+        )
+        .await?,
     ))
 }
 
