@@ -1,4 +1,4 @@
-//! The salary table of a run as an Excel workbook (card T-0201): the people and the columns on the
+//! The salary table of a run as an Excel workbook (card T-0201) or a PDF (T-0280 S5): the people and the columns on the
 //! screen, in their order, with the total of those people.
 //!
 //! The browser names people and columns, nothing else. Everything written comes from the database: the
@@ -8,12 +8,14 @@
 //! screen without saying so.
 //!
 //! Money stays integer halalas until the cell and is written as a number; every text goes through
-//! `write_string`, so a name that starts with `=` stays a name.
+//! `write_string`, so a name that starts with `=` stays a name. The PDF shows the same cells, as many columns beside the
+//! employee as fit on a page ([`crate::print_table`]).
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use access::Caller;
 use audit::{Action, Actor, AuditEvent, RequestMeta};
+use chrono::NaiveDate;
 use kernel::{AppError, EmployeeRef, Timestamp};
 use people::payroll::PayrollRowFacts;
 use rust_xlsxwriter::{Format, FormatAlign, Workbook, Worksheet, XlsxError};
@@ -24,8 +26,9 @@ use uuid::Uuid;
 use crate::calc::{LineKind, PayLine, is_joiner_difference};
 use crate::columns::{Groups, RunColumnGroup, outside_run_of};
 use crate::group_rights::{GroupRight, on_run};
-use crate::payslip_pdf::{PayslipLanguage, month_name};
-use crate::payslips::{Payslip, free_names, payslips_of, previous_run_id};
+use crate::payslip_pdf::{PayslipLanguage, PayslipPdf, month_name};
+use crate::payslips::{Payslip, free_names, payslips_of, previous_run_id, words_of};
+use crate::print_table::{Column, Printed, figure};
 use crate::reporting::printed_names;
 use crate::runs::{PayrollRun, RunStatus, load};
 use crate::{Payroll, conflict, field_error, invalid};
@@ -36,6 +39,10 @@ pub const TABLE_DOWNLOADED: Action = Action::new("payroll.run.download_table");
 pub const MAX_PEOPLE: usize = 2_000;
 /// Most columns beside the employee.
 pub const MAX_COLUMNS: usize = 200;
+/// Most cells of one PDF, with the employee repeated beside each part of the columns: the workbook takes more.
+const MAX_PRINTED_CELLS: usize = 40_000;
+/// Most employees one audit row names: an audit value takes 65,536 bytes (migration 0010), and the columns are in the first one.
+const AUDITED_PEOPLE: usize = 500;
 
 /// A column of the salary table. The employee (number and name) always comes first and is not named.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -150,7 +157,7 @@ struct Source<'a> {
     groups: &'a Groups,
 }
 
-/// Needs `payroll.run.read` (company-wide), as the table itself. 404 unknown run; 409 `status`
+/// Needs `payroll.run.read` (company-wide) or a role in the run's pay group, as the table itself. 404 unknown run; 409 `status`
 /// NOT_CALCULATED; else see [`RunTableInput`]. Audited with the employees' ids, once the file is made.
 pub async fn xlsx(
     module: &Payroll,
@@ -159,6 +166,61 @@ pub async fn xlsx(
     run_id: Uuid,
     input: &RunTableInput,
 ) -> Result<RunTableFile, AppError> {
+    let (run, table) = prepare(module, caller, run_id, input).await?;
+    // The library error text names no cell value.
+    let bytes = tokio::task::spawn_blocking(move || build(&table).map_err(|e| e.to_string()))
+        .await
+        .map_err(|_| AppError::internal())?
+        .map_err(|error| {
+            tracing::error!(error = %error, "salary table rendering failed");
+            AppError::internal()
+        })?;
+    record(module, caller, meta, run.id, input, "XLSX").await?;
+    Ok(RunTableFile {
+        file_name: format!("payroll-{}-{}.xlsx", run.month, input.employee_ids.len()),
+        bytes,
+    })
+}
+
+/// The same table as a PDF on A4 landscape (T-0280 S5). Rights, errors and audit as [`xlsx`]; also 400 `columns`
+/// TOO_MANY_TO_PRINT when people and columns are more than one file takes (the workbook takes them), and 429 `employee_ids`
+/// BUSY while another file of the company is being made.
+pub async fn pdf(
+    module: &Payroll,
+    caller: &Caller<'_>,
+    meta: &RequestMeta,
+    run_id: Uuid,
+    input: &RunTableInput,
+) -> Result<PayslipPdf, AppError> {
+    let (run, table) = prepare(module, caller, run_id, input).await?;
+    let printed = printed(table, &run, module.today());
+    if printed.cells() > MAX_PRINTED_CELLS {
+        return Err(too_many_to_print());
+    }
+    let place = crate::payslip_pdf::place(caller.principal.tenant.tenant_id.as_uuid())?;
+    let bytes = printed.render(place, too_many_to_print).await?;
+    record(module, caller, meta, run.id, input, "PDF").await?;
+    Ok(PayslipPdf {
+        file_name: format!("payroll-{}-{}.pdf", run.month, input.employee_ids.len()),
+        bytes,
+    })
+}
+
+fn too_many_to_print() -> AppError {
+    let mut error = invalid("columns", "TOO_MANY_TO_PRINT");
+    error.message =
+        "The table is too large for one PDF. Take fewer columns or people, or the Excel file."
+            .to_owned();
+    error
+}
+
+/// The run and everything its table shows, for who may see it.
+async fn prepare(
+    module: &Payroll,
+    caller: &Caller<'_>,
+    run_id: Uuid,
+    input: &RunTableInput,
+) -> Result<(PayrollRun, Table), AppError> {
     let language = input.language.unwrap_or_default();
     let ar = language == PayslipLanguage::Ar;
     let mut tx = module
@@ -201,11 +263,12 @@ pub async fn xlsx(
         .filter_map(|column| column.code.clone())
         .collect();
     let codes: Vec<String> = codes.into_iter().collect();
-    let items: BTreeMap<String, String> = printed_names(&mut tx, &codes, &free_names(&payslips))
-        .await?
-        .into_iter()
-        .map(|name| (name.code, if ar { name.name_ar } else { name.name_en }))
-        .collect();
+    let items: BTreeMap<String, String> =
+        printed_names(&mut tx, &codes, &free_names(&payslips), words_of(&payslips))
+            .await?
+            .into_iter()
+            .map(|name| (name.code, if ar { name.name_ar } else { name.name_en }))
+            .collect();
     let names = module
         .attendance
         .approvals
@@ -260,40 +323,47 @@ pub async fn xlsx(
             .map(|slip| row(slip, &input.columns, &source))
             .collect(),
     };
-    // The library error text names no cell value.
-    let bytes = tokio::task::spawn_blocking(move || build(&table).map_err(|e| e.to_string()))
-        .await
-        .map_err(|_| AppError::internal())?
-        .map_err(|error| {
-            tracing::error!(error = %error, "salary table rendering failed");
-            AppError::internal()
-        })?;
+    Ok((run, table))
+}
 
+/// Who took which table, with the ids of its people in as many rows as they need.
+async fn record(
+    module: &Payroll,
+    caller: &Caller<'_>,
+    meta: &RequestMeta,
+    run_id: Uuid,
+    input: &RunTableInput,
+    format: &str,
+) -> Result<(), AppError> {
     let mut tx = module
         .database()
         .begin_tenant(&caller.principal.tenant)
         .await?;
-    audit::record(
-        &mut tx,
-        &Actor::from_principal(&caller.principal),
-        meta,
-        AuditEvent {
-            action: TABLE_DOWNLOADED,
-            entity_type: "payroll_run",
-            entity_id: Some(run.id),
-            before: None,
-            after: Some(json!({
-                "language": language, "employee_count": input.employee_ids.len(),
-                "employee_ids": input.employee_ids, "columns": input.columns,
-            })),
-        },
-    )
-    .await?;
+    for (index, ids) in input.employee_ids.chunks(AUDITED_PEOPLE).enumerate() {
+        let after = if index == 0 {
+            json!({
+                "format": format, "language": input.language.unwrap_or_default(),
+                "employee_count": input.employee_ids.len(), "employee_ids": ids, "columns": input.columns,
+            })
+        } else {
+            json!({ "part": index + 1, "employee_ids": ids })
+        };
+        audit::record(
+            &mut tx,
+            &Actor::from_principal(&caller.principal),
+            meta,
+            AuditEvent {
+                action: TABLE_DOWNLOADED,
+                entity_type: "payroll_run",
+                entity_id: Some(run_id),
+                before: None,
+                after: Some(after),
+            },
+        )
+        .await?;
+    }
     tx.commit().await?;
-    Ok(RunTableFile {
-        file_name: format!("payroll-{}-{}.xlsx", run.month, input.employee_ids.len()),
-        bytes,
-    })
+    Ok(())
 }
 
 /// The payslips of the people asked for, in the order asked for.
@@ -733,6 +803,89 @@ fn notes(
         ));
     }
     notes
+}
+
+// --- the PDF ----------------------------------------------------------------------------------------
+
+/// The table as it is printed: the same notes, bands, columns, rows and total as the workbook.
+fn printed(table: Table, run: &PayrollRun, today: NaiveDate) -> Printed {
+    let ar = table.ar;
+    let pick = |ar_text: &str, en_text: &str| {
+        let text = if ar { ar_text } else { en_text };
+        text.to_owned()
+    };
+    let mark = if run.is_trial {
+        pick("مسير تجريبي", "TRIAL RUN")
+    } else if matches!(run.status, RunStatus::Approved | RunStatus::Locked) {
+        String::new()
+    } else {
+        pick(
+            "مسودة: المسير لم يُعتمد بعد",
+            "DRAFT: the run is not approved yet",
+        )
+    };
+    let is_figure = |cell: &Cell| matches!(cell, Cell::Money(_) | Cell::Int(_));
+    let band_of: Vec<usize> = table
+        .bands
+        .iter()
+        .enumerate()
+        .flat_map(|(index, (_, span))| std::iter::repeat_n(index, *span))
+        .collect();
+    let columns = table
+        .headers
+        .into_iter()
+        .enumerate()
+        .map(|(index, (head, width))| Column {
+            head,
+            band: band_of.get(index).copied().unwrap_or_default(),
+            // The widths of the workbook are in characters.
+            width: match index {
+                0 => 200,
+                1 => 420,
+                _ => (width * 15.0).clamp(210.0, 360.0) as u32,
+            },
+            figures: table
+                .rows
+                .iter()
+                .chain([&table.total])
+                .any(|row| row.get(index).is_some_and(is_figure)),
+        })
+        .collect();
+    let text = |cells: Vec<Cell>| -> Vec<String> {
+        cells
+            .into_iter()
+            .map(|cell| match cell {
+                Cell::Text(text) => text,
+                Cell::Money(halalas) => figure(&documents::format_money(halalas)),
+                Cell::Int(value) => figure(&value.to_string()),
+                Cell::Empty => String::new(),
+            })
+            .collect()
+    };
+    let mut notes = table.notes;
+    let subject = if notes.is_empty() {
+        String::new()
+    } else {
+        notes.remove(0)
+    };
+    Printed {
+        ar,
+        title: pick("جدول الرواتب", "Payroll table"),
+        subject,
+        mark,
+        notes,
+        bands: table.bands.into_iter().map(|(name, _)| name).collect(),
+        columns,
+        rows: table.rows.into_iter().map(text).collect(),
+        total: text(table.total),
+        repeated: 2,
+        long_rows: false,
+        foot: format!(
+            "{} {}",
+            pick("أُصدر في", "Made on"),
+            figure(&documents::format_date(today))
+        ),
+    }
 }
 
 // --- the workbook -----------------------------------------------------------------------------------

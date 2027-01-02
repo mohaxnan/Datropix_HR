@@ -2385,6 +2385,37 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
             None,
             HR,
         ),
+        // T-0280 S5: notes are read as the run and written as its amounts. The note does not exist, so nothing changes (404).
+        case(
+            "GET",
+            "/v1/payroll/runs/{run_id}/employees/{employee_id}/notes",
+            format!("/v1/payroll/runs/{draft}/employees/{employee}/notes"),
+            None,
+            HR,
+        ),
+        case(
+            "POST",
+            "/v1/payroll/runs/{run_id}/employees/{employee_id}/notes",
+            format!("/v1/payroll/runs/{draft}/employees/{employee}/notes"),
+            Some(json!({"text": "Synthetic note"})),
+            ADMINS,
+        ),
+        case(
+            "PATCH",
+            "/v1/payroll/runs/{run_id}/employees/{employee_id}/notes/{note_id}",
+            format!("/v1/payroll/runs/{draft}/employees/{employee}/notes/{employee}"),
+            Some(json!({"expected_version": 1, "text": "Synthetic note"})),
+            ADMINS,
+        ),
+        case(
+            "DELETE",
+            "/v1/payroll/runs/{run_id}/employees/{employee_id}/notes/{note_id}",
+            format!(
+                "/v1/payroll/runs/{draft}/employees/{employee}/notes/{employee}?expected_version=1"
+            ),
+            None,
+            ADMINS,
+        ),
         case(
             "POST",
             "/v1/payroll/runs/{run_id}/entries",
@@ -2471,6 +2502,30 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
                 "calculated_at": calculated_at, "employee_ids": [employee],
                 "columns": [{"column": "NET"}, {"column": "DIFFERENCE"}],
             })),
+            HR,
+        ),
+        // T-0280 S5: as a PDF, and the notes of the run as files, with the right of the table too.
+        case(
+            "POST",
+            "/v1/payroll/runs/{run_id}/table/pdf",
+            format!("/v1/payroll/runs/{calculated}/table/pdf"),
+            Some(json!({
+                "calculated_at": calculated_at, "employee_ids": [employee], "columns": [{"column": "NET"}],
+            })),
+            HR,
+        ),
+        case(
+            "GET",
+            "/v1/payroll/runs/{run_id}/notes/xlsx",
+            format!("/v1/payroll/runs/{calculated}/notes/xlsx"),
+            None,
+            HR,
+        ),
+        case(
+            "GET",
+            "/v1/payroll/runs/{run_id}/notes/pdf",
+            format!("/v1/payroll/runs/{calculated}/notes/pdf?language=EN"),
+            None,
             HR,
         ),
         case(

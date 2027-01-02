@@ -495,7 +495,7 @@ async fn an_addition_outside_the_run_is_no_difference_of_the_month() {
     let october = calculated(&w, "2026-10").await;
     let before = slip(&w, october).await;
     let outside = PayItemSettingInput {
-        enabled: Some(true),
+        enabled: Some(Some(true)),
         payment_way: Some(PaymentWay::OutsideRun),
         ..Default::default()
     };

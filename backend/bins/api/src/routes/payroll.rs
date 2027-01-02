@@ -27,6 +27,7 @@ use payroll::name_join::{EntryNameJoinInput, EntryNameJoinPreview, EntryNamesJoi
 use payroll::payslips::{Payslip, PayslipListing, PayslipPage, PayslipsPdfInput, RunComparison};
 use payroll::reopen::{PayrollRunReopenInput, ReopenedPayslipPage};
 use payroll::run_operations::{self, RunAction};
+use payroll::run_people::{RunPeople, RunPeopleText};
 use payroll::run_table::RunTableInput;
 use payroll::runs::{
     EntryKind, EntryScreen, PayrollRun, PayrollRunInput, PayrollRunPage, RunEntriesInput, RunEntry,
@@ -46,7 +47,7 @@ use crate::routes::files::{FileContent, receive};
 use crate::routes::operations::{accepted, queued_key};
 use crate::routes::reports::{XlsxWorkbook, xlsx_attachment};
 
-fn caller(state: &AppState, principal: access::Principal) -> Caller<'_> {
+pub(crate) fn caller(state: &AppState, principal: access::Principal) -> Caller<'_> {
     Caller {
         principal,
         access: state.access.as_ref(),
@@ -151,6 +152,8 @@ pub struct PayslipQuery {
     pub cursor: Option<String>,
     /// true: also `identity` of each person, masked, for a reader who may see it. Such a read is recorded in the audit log.
     pub with_identity: Option<bool>,
+    /// true: also `bank` of each person, for a reader who may see it. No number is sent.
+    pub with_bank: Option<bool>,
     /// Only this person of the run.
     pub employee_id: Option<Uuid>,
 }
@@ -188,7 +191,7 @@ pub struct EntryNameQuery {
     pub kind: EntryKind,
     /// The letters typed so far (at most 60 characters); spelling variants find the same names. Omit for all.
     pub q: Option<String>,
-    /// The pay group of the run: `payment_way` of each name is then the one of this group. Omit for the company's.
+    /// The pay group of the run: the names in use and the `payment_way` of each are then those of this group. Omit for the company's.
     pub pay_group_id: Option<Uuid>,
 }
 
@@ -1132,6 +1135,7 @@ pub async fn list_payslips(
     let page = PageRequest::new(query.limit, query.cursor)?;
     let listing = PayslipListing {
         with_identity: query.with_identity.unwrap_or(false),
+        with_bank: query.with_bank.unwrap_or(false),
         employee_id: query.employee_id,
     };
     let caller = caller(&state, principal);
@@ -1257,6 +1261,30 @@ pub async fn create_payroll_run_table(
 }
 
 #[utoipa::path(
+    post,
+    path = "/v1/payroll/runs/{run_id}/table/pdf",
+    tag = "payroll",
+    operation_id = "createPayrollRunTablePdf",
+    params(PayrollRunPath),
+    request_body = RunTableInput,
+    responses(
+        (status = 200, description = "The same table as a PDF (T-0280 S5; A4 landscape, Arabic right to left, attachment, not cached).", content_type = "application/pdf", body = crate::routes::letters::PdfDocument),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn create_payroll_run_table_pdf(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<PayrollRunPath>,
+    ApiJson(input): ApiJson<RunTableInput>,
+) -> Result<axum::response::Response, ApiError> {
+    let caller = caller(&state, principal);
+    let pdf = payroll::run_table::pdf(&module(&state), &caller, &meta, path.run_id, &input).await?;
+    crate::routes::me::pdf_response(pdf)
+}
+
+#[utoipa::path(
     get,
     path = "/v1/payroll/runs/{run_id}/columns",
     tag = "payroll",
@@ -1300,12 +1328,31 @@ pub async fn get_payroll_comparison(
     ))
 }
 
+/// Of whom the figures are (T-0280 S5). All filters have to hold, each for one of its values.
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(deny_unknown_fields)]
+pub struct RunSummaryQuery {
+    /// Ids of departments, comma-separated, at most 100; NONE = nobody set one.
+    pub department_id: Option<String>,
+    /// Ids of work locations, as `department_id`.
+    pub location_id: Option<String>,
+    /// Ids of job titles, as `department_id`.
+    pub job_title_id: Option<String>,
+    /// ISO 3166-1 alpha-3, comma-separated; NON_SAUDI = every recorded one but SAU, NONE = not recorded.
+    pub nationality: Option<String>,
+    /// BANK_TRANSFER, NO_BANK_ACCOUNT or CASH, comma-separated.
+    pub payment: Option<String>,
+    /// FULL_TIME or PART_TIME, comma-separated, as in the payslips; without a contract he is in none.
+    pub employment_kind: Option<String>,
+}
+
 #[utoipa::path(
     get,
     path = "/v1/payroll/runs/{run_id}/summary",
     tag = "payroll",
     operation_id = "getPayrollRunSummary",
-    params(PayrollRunPath),
+    params(PayrollRunPath, RunSummaryQuery),
     responses(
         (status = 200, description = "The summary of a calculated run, read from its stored payslips (T-0244): the totals by group, one line per item, the people and net per payment method, the people in and left out, and the latest LOCKED run of the same legal entity before this month with the change. Integer halalas. Needs payroll.run.read, or to be a party to the run's approval request (its requester, whoever acted on it, whoever it waits for now): then `breakdown_withheld` is true and only the totals and counts are sent (`by_item` and `by_payment_method` empty, `previous` and `change` null). 403 otherwise; 404 unknown run; 409 `status` NOT_CALCULATED for a DRAFT run.", body = RunSummary),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
@@ -1315,10 +1362,19 @@ pub async fn get_payroll_run_summary(
     State(state): State<AppState>,
     Authenticated(principal): Authenticated,
     ApiPath(path): ApiPath<PayrollRunPath>,
+    ApiQuery(query): ApiQuery<RunSummaryQuery>,
 ) -> Result<ApiJson<RunSummary>, ApiError> {
+    let people = RunPeople::read(&RunPeopleText {
+        department_id: query.department_id,
+        location_id: query.location_id,
+        job_title_id: query.job_title_id,
+        nationality: query.nationality,
+        payment: query.payment,
+        employment_kind: query.employment_kind,
+    })?;
     let caller = caller(&state, principal);
     Ok(ApiJson(
-        payroll::summary::summary(&module(&state), &caller, path.run_id).await?,
+        payroll::summary::summary(&module(&state), &caller, path.run_id, &people).await?,
     ))
 }
 

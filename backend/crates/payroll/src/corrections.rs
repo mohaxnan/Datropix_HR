@@ -40,9 +40,10 @@ use crate::calc::{
 use crate::correction_pdf;
 use crate::entry_names::{is_remembered, is_reserved_code, listed};
 use crate::item_base::{ABSENCE, BASE_ITEMS, ItemBase, LATE, UNPAID_LEAVE, days_at_their_base};
-use crate::payslip_pdf::{PayslipLanguage, PayslipPdf, month_name};
+use crate::payslip_pdf::{PayslipLanguage, PayslipPdf, month_name, name_then};
 use crate::payslips::{
-    CarriedLine, CarryReason, PayComponentName, Payslip, free_names_of_lines, payslips_of,
+    CarriedLine, CarryReason, PRINTED_WORDS, PayComponentName, Payslip, free_names_of_lines,
+    payslips_of,
 };
 use crate::runs::{
     self, EntryKind, PayrollRun, RunStatus, entries_of, free_names_of, lock_later_open,
@@ -1004,11 +1005,14 @@ async fn names_of(
     let codes: BTreeSet<String> = lines.iter().map(|l| l.code.clone()).collect();
     let codes: Vec<String> = codes.into_iter().collect();
     let free = free_names_of_lines(lines.iter());
-    Ok(crate::reporting::printed_names(tx, &codes, &free)
-        .await?
-        .into_iter()
-        .map(|name| (name.code, (name.name_ar, name.name_en)))
-        .collect())
+    // By today's words: [`with_payslip_names`] puts those of each payslip in.
+    Ok(
+        crate::reporting::printed_names(tx, &codes, &free, PRINTED_WORDS)
+            .await?
+            .into_iter()
+            .map(|name| (name.code, (name.name_ar, name.name_en)))
+            .collect(),
+    )
 }
 
 /// `names_of` the lines of a correction with the names of its payslip (T-0280 S2): those frozen on it win, and an allowance
@@ -1018,7 +1022,13 @@ fn with_payslip_names(
     list: &HashMap<String, PayComponentName>,
     on_payslip: &PayslipNames,
 ) -> HashMap<String, (String, String)> {
-    let mut names = names.clone();
+    let mut names: HashMap<String, (String, String)> = names
+        .iter()
+        .map(|(code, today)| {
+            let then = name_then(code, on_payslip.words, today.clone());
+            (code.clone(), then)
+        })
+        .collect();
     let added = list
         .values()
         .filter(|name| !on_payslip.codes.contains(&name.code));
@@ -1029,11 +1039,21 @@ fn with_payslip_names(
     names
 }
 
-/// The codes on the lines of a payslip, and the allowance names frozen on it.
-#[derive(Default)]
+/// The codes on the lines of a payslip, the allowance names frozen on it, and the words it is printed with.
 struct PayslipNames {
     codes: Vec<String>,
     frozen: Vec<PayComponentName>,
+    words: u8,
+}
+
+impl Default for PayslipNames {
+    fn default() -> Self {
+        PayslipNames {
+            codes: Vec::new(),
+            frozen: Vec::new(),
+            words: PRINTED_WORDS,
+        }
+    }
 }
 
 /// [`PayslipNames`] of the corrected payslips, by run and employee.
@@ -1048,10 +1068,12 @@ async fn payslip_names(
         Uuid,
         Vec<String>,
         sqlx::types::Json<Vec<PayComponentName>>,
+        i16,
     );
     let rows: Vec<Row> = sqlx::query_as(
         "SELECT p.run_id, p.employee_id, ARRAY(SELECT line ->> 'code' FROM jsonb_array_elements(p.lines) AS line), \
-                COALESCE(p.facts -> 'component_names', '[]'::jsonb) \
+                COALESCE(p.facts -> 'component_names', '[]'::jsonb), \
+                COALESCE((p.facts ->> 'words')::smallint, 0::smallint) \
          FROM payroll_payslips p \
          WHERE p.tenant_id = $1 \
            AND (p.run_id, p.employee_id) IN (SELECT * FROM UNNEST($2::uuid[], $3::uuid[]))",
@@ -1064,9 +1086,13 @@ async fn payslip_names(
     .map_err(query_failed("read the names on corrected payslips"))?;
     Ok(rows
         .into_iter()
-        .map(|(run, employee, codes, frozen)| {
-            let frozen = frozen.0;
-            ((run, employee), PayslipNames { codes, frozen })
+        .map(|(run, employee, codes, frozen, words)| {
+            let names = PayslipNames {
+                codes,
+                frozen: frozen.0,
+                words: u8::try_from(words).unwrap_or(PRINTED_WORDS),
+            };
+            ((run, employee), names)
         })
         .collect())
 }
@@ -1253,6 +1279,7 @@ async fn build(
     let on_payslip = PayslipNames {
         codes: payslip.lines.iter().map(|l| l.code.clone()).collect(),
         frozen: payslip.facts.component_names.clone(),
+        words: payslip.facts.words,
     };
     let list = crate::components::current_names(tx).await?;
     let names = with_payslip_names(&names, &list, &on_payslip);
