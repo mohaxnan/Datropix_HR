@@ -399,7 +399,10 @@ async fn charge(w: &World, employee: Uuid, amount: i64) -> Uuid {
 
 /// A loan of three instalments of 500.00 from February on, paid out long ago.
 async fn loan(w: &World, employee: Uuid) -> Uuid {
-    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    // As the owner of the tables: the app never writes `payout_required`.
+    let mut tx = db::testing::owner_tenant_tx(w.db.migrator(), &w.tenant)
+        .await
+        .unwrap();
     let id: Uuid = sqlx::query_scalar(
         "INSERT INTO loans (tenant_id, employee_id, kind, principal, installment_count, first_month, payout_required) \
          VALUES ($1, $2, 'LOAN', 150000, 3, DATE '2027-02-01', false) RETURNING id",
