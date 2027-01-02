@@ -483,3 +483,58 @@ describe('a request for somebody chosen in the form, whose answer is lost (q1029
     expect(db.loans).toHaveLength(count + 1);
   });
 });
+
+describe('one key for one request, for who may not see the loans (q1040-1)', () => {
+  it.each([
+    ['the same again is stored once, and its page says that it was there', '1200', null],
+    ['something else under it is not sent', '1300', /^The first request was recorded with what was in it then/],
+  ])('%s', async (_what, second, said) => {
+    let lost = true;
+    const keys: unknown[] = [];
+    const denied = () => HttpResponse.json({ error: { code: 'FORBIDDEN', details: [] } }, { status: 403 });
+    const { client, db } = mockApi(
+      [
+        http.get('*/v1/loans', denied),
+        http.post('*/v1/loans', async ({ request }) => {
+          keys.push(((await request.clone().json()) as Record<string, unknown>).idempotency_key);
+          return undefined;
+        }),
+      ],
+      { ...HR, lost: (request) => lost && posts('/v1/loans')(request) },
+    );
+    const { user } = renderScreen(<LoansPage />, { client, permissions: ALL, locale: 'en' });
+    const count = db.loans.length;
+    await user.click(await screen.findByRole('button', { name: 'Loan for an employee' }));
+    const form = within(await screen.findByRole('dialog'));
+    const who = await form.findByLabelText<HTMLSelectElement>(/^Employee/);
+    await waitFor(() => expect(who.options.length).toBeGreaterThan(2));
+    await user.selectOptions(who, [...who.options].map(({ value }) => value).find((value) => value !== '' && value !== db.meEmployeeId)!);
+    await waitFor(() => expect(form.getByRole('combobox', { name: /type/i })).toBeEnabled());
+    const amount = form.getByLabelText(/Amount in SAR/);
+    await user.type(amount, '1200');
+    await user.type(form.getByLabelText(/Number of monthly installments/), '12');
+    await waitFor(async () => {
+      const due = form.queryByLabelText(/^Payout due|due date/i);
+      if (due && !(due as HTMLInputElement).value) await user.type(due, db.today);
+      if (db.loans.length === count) await user.click(form.getByRole('button', { name: 'Send request' }));
+      expect(form.getByText(/You can send it again: it is recorded once/)).toBeInTheDocument();
+    }, { timeout: 8_000 });
+    lost = false;
+    await user.clear(amount);
+    await user.type(amount, second);
+    await waitFor(async () => {
+      const send = form.queryByRole('button', { name: 'Send request' });
+      // Its plan may be shown first.
+      if (send && keys.length === 1) await user.click(send);
+      expect(keys).toHaveLength(2);
+    }, { timeout: 8_000 });
+    if (said) {
+      expect(await form.findByText(said)).toBeInTheDocument();
+      expect(form.getByRole('button', { name: 'Send request' })).toBeDisabled();
+    } else {
+      await waitFor(() => expect(window.location.pathname + window.location.search).toBe(`${LOANS_PATHS.loan(db.loans.at(-1)!.id)}?repeated=1`));
+    }
+    expect(db.loans).toHaveLength(count + 1);
+    expect(new Set(keys).size).toBe(1);
+  }, 20_000);
+});

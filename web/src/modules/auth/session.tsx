@@ -2,6 +2,7 @@ import type { ApiClient, Schemas } from '@datropix/api-client';
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useApiClient } from '@/lib/api';
 import { type ApiFailure, callApi } from '@/lib/apiResult';
+import { forgetThisTab } from '@/lib/thisTab';
 
 export type SessionView = Schemas['SessionView'];
 export type MembershipView = Schemas['MembershipView'];
@@ -54,6 +55,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const apply = useCallback((next: SessionState) => {
     version.current += 1;
     csrfToken.current = next.status === 'signed-in' ? next.session.csrf_token : null;
+    // What another person or company left in this tab is not for who is signed in now (q1029-13).
+    if (next.status === 'signed-in') forgetThisTab(next.session.membership_id);
     setState(next);
   }, []);
 

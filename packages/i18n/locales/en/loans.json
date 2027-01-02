@@ -147,8 +147,11 @@
       "notSaved": "The server did not answer, and we checked that the request was not sent. You can send it again.",
       "unknown": "The server did not answer, and we do not know whether the request was sent. Look at the employee's loans before a new request: nothing is sent from here until we know.",
       "look": "Check whether it was sent",
-      "cannotRead": "The server did not answer, and you may not see this employee's loans, so we cannot check whether the request was sent. Ask whoever manages the loans before you send again: there could be two requests."
-    }
+      "cannotRead": "The server did not answer, and you may not see this employee's loans, so we cannot check whether the request was sent. You can send it again: it is recorded once.",
+      "taken": "The first request was recorded with what was in it then, and this one was not sent. Look at the employee's loans before a new request.",
+      "notKept": "The note, the guarantors and the files of that request are not kept here. If you send it again, enter them again."
+    },
+    "already": "This request was already recorded the first time. You see it as it is now."
   },
   "detail": {
     "title": "{{kind}} — {{name}}",
@@ -202,7 +205,9 @@
     "attaching": "Uploading the file…",
     "recorded": "The payment is recorded. Its file is being uploaded.",
     "unreadAll": "The employee's requests and payments could not be read, so an early payment cannot be recorded now. There may be an approved request that the payment must close.",
-    "readAll": "Read them again"
+    "readAll": "Read them again",
+    "notKept": "The note and the file of that payment are not kept here. If you record it again, enter them again.",
+    "already": "This payment was already recorded the first time: {{amount}} SAR. {{remaining}} SAR of the loan is left."
   },
   "conflict": {
     "PAYROLL_BUSY": "Another change is being saved right now, so this change was not saved. Wait a moment, then try again.",
@@ -886,6 +891,7 @@
     "notSaved": "The server did not answer, and we checked that nothing was recorded. You can try again.",
     "moved": "The server did not answer, and the schedule of the loan changed after you sent. Close this window and read the schedule before you try again.",
     "unknown": "The server did not answer, and we do not know whether what you sent was recorded. Nothing is sent again until we know.",
-    "look": "Check whether it was recorded"
+    "look": "Check whether it was recorded",
+    "taken": "What you sent first was recorded, and this was not sent. Close this window and read the loan before anything else."
   }
 }

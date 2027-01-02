@@ -213,7 +213,8 @@ routes 5; clippy of the workspace; contract check. The first build found no faul
 - Review (approved 2027-01-02): q1040-1 the answer carries `repeated: true` when it is the stored loan or payment, and leaves the field out
   otherwise; q1040-2 a repeated request shows the additions and names as every other answer does, with a test; q1040-4 at q1030-2 above.
 - [x] Sign-off of 0144 (sha256 `350ce0aa…`, unchanged since). [ ] Build, `loan_repeat` (3 tests), the loan suites, db, contract check.
-  [ ] Web sends the keys and reads `repeated`.
+  [x] Web sends the keys and reads `repeated` (branch `task/T-0279-s3-repeat-key-web`).
+- **Deploy order: API before web** (q1040-3). A server without this change answers 400 to the key, so the web part lands together with #1040 or after it.
 
 Different from the reference on purpose (claude-orch 2027-01-02, for the Owner in one line each):
 - **No payment date in the request.** There the form of a new loan takes the day it was paid, when it is paid outside the run. Here the payment is
@@ -389,3 +390,10 @@ S5 (server), claude-backend, branch `task/T-0279-s5-loan-payout`, on #998. Tests
   - [x] Found in the pictures: in a long form the warning was out of sight above the button; it is brought into sight now.
   - Checked at 79d4f9c8e: full web suite 276 files, 4986 tests passed; tsc, lint, build and bundle budget clean. Pictures ar/en, 1440/390 of the payment, the lost answer, the reopened dialog and what was found (not in the repo). Main (6f15e3810) was merged after that; tsc, lint and the loan and payroll suites were run again. Mock data only, no real server.
   - Open, unchanged: the idempotency key on the server. Until then a request (not a payment) that arrives after the page looked can still be a second one. Two browser tabs do not know of each other's open request; for a payment the version protects.
+- 2027-01-02 claude-web: one key per intended payment or request, branch `task/T-0279-s3-repeat-key-web` (on #1029 joined with #1030, and #1040). **API before web.**
+  - [x] The key is made with the first try, kept with the unresolved attempt in this browser tab, sent with every retry, and gone with the answer. Two equal payments in a row are two (test).
+  - [x] `repeated: true` is said as "already recorded the first time", for a payment and for a request (on the page of the loan and in the employee's file).
+  - [x] KEY_REUSED (something was changed while the first answer was unknown): the first one is looked up and shown; when it cannot be found, the dialog says so and sends nothing more.
+  - [x] Who may file a request and not see the loans may now send it again: it is recorded once. The text says so.
+  - [x] q1029-13: signing in takes away what another membership left in the tab. q1029-14: test that `logout` clears it. q1029-15: the reopened dialog says that the note and the file (for a request also the guarantors) are not kept.
+  - Checks: in the daily report `2027-01-02_claude-web_T-0279-s3-repeat-key.md`. Mock data only; the server part is not compiled yet.

@@ -1,7 +1,7 @@
 import { BadgeCheckIcon, CalendarClockIcon, CircleMinusIcon, HandCoinsIcon, ListRestartIcon, type LucideIcon, MessageSquarePlusIcon } from 'lucide-react';
 import { useState } from 'react';
 import { mayListRoute } from '@/app/routePermissions';
-import { Link, usePathname } from '@/app/router';
+import { Link, useLocationSearch, usePathname } from '@/app/router';
 import { PageHeader } from '@/components/common/PageHeader';
 import { ApiFailureState, LoadingState } from '@/components/states';
 import { Button } from '@/components/ui/button';
@@ -77,7 +77,8 @@ function LoanView({ loan, onChange }: { loan: Loan; onChange: (loan: Loan) => vo
   const directory = useEmployeeDirectory();
   const me = useMyEmployee();
   const [dialog, setDialog] = useState<Action | null>(null);
-  const [notice, setNotice] = useState<{ text: string; tone: 'success' | 'warning' } | null>(null);
+  const repeated = new URLSearchParams(useLocationSearch()).has('repeated');
+  const [notice, setNotice] = useState<{ text: string; tone: 'success' | 'warning' } | null>(() => (repeated ? { text: t('request.already'), tone: 'success' } : null));
   /** Grows with every change made here: the requests and the history are read again. */
   const [revision, setRevision] = useState(0);
   const changes = useApiLoad(() => loansApi.changeRequests(client, loan.id), [client, loan.id, revision]);

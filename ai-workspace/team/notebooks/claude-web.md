@@ -9,6 +9,8 @@
   Outside my zone → issue in reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2027-01-02, T-0279 S3, key slice: `randomId` (`lib/randomId.ts`) is the one maker of keys. The key lives in the attempt that `useKeptInTab` keeps; a definite refusal keeps it, an answer ends it.
+  `forgetThisTab(membership)` runs at every sign-in. `useLoanSave` handles KEY_REUSED for every dialog that gives it a `look`.
 - 2027-01-02, T-0279 S3, second review: what must outlive a dialog, a page and a reload goes through `useKeptInTab` (`lib/thisTab.ts`): write it BEFORE sending, drop it when the server answered. Look up in this order: the record with its version first,
   then its rows, and retry with that version. A warning above a long form is out of sight for who presses at the bottom: `InSight`. Mock mode has no service worker: to lose an answer in Playwright, route `mockApiClient.ts`.
 - 2027-01-02, T-0279 S3, PR #1029: loans in the employee's file (`loans/file/`), the drawer of the run opened without a run (`run: null`, `inFile`). Lessons: a file of a settlement is uploaded after the

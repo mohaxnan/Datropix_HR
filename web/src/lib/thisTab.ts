@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import { useOptionalSession } from '@/modules/auth/session';
 
 // What must outlive a dialog, a page and a reload in this browser tab, and nothing longer: a send whose answer never came.
-// Each key names the membership (one person in one company); signing out takes everything away. Where the browser keeps
+// Each key names the membership (one person in one company); signing out takes everything away, and signing in what is of another. Where the browser keeps
 // nothing, it lasts until the page is loaded anew.
 
 const PREFIX = 'datropix.this-tab.';
@@ -37,10 +37,12 @@ function drop(key: string): void {
   }
 }
 
-export function forgetThisTab(): void {
-  unkept.clear();
+/** `except`: the membership that is signed in now, whose own stays (q1029-13). */
+export function forgetThisTab(except?: string): void {
+  const goes = (key: string) => key.startsWith(PREFIX) && (except === undefined || !key.endsWith(`.${except}`));
+  for (const key of [...unkept.keys()]) if (goes(key)) unkept.delete(key);
   try {
-    for (const key of Object.keys(window.sessionStorage)) if (key.startsWith(PREFIX)) window.sessionStorage.removeItem(key);
+    for (const key of Object.keys(window.sessionStorage)) if (goes(key)) window.sessionStorage.removeItem(key);
   } catch {
     // Nothing was kept.
   }
