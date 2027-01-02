@@ -141,10 +141,11 @@ Branch `task/T-0153-settled-words-web`, draft PR #1192 on the fourth batch. Text
 
 ### Leaves that are still open in a final settlement, web (claude-web, 2027-01-02)
 
-Branch `task/T-0153-open-leave-web`, on the fourth batch (`2030621cb`) with `task/T-0153-settlement-and-open-leave` at `4f0baa2c1`. They ship together.
+Branch `task/T-0153-open-leave-web`, on the fourth batch (`2030621cb`) with `task/T-0153-settlement-and-open-leave` at `8cdb1269c`. They ship together.
 
-- The settlement names each open leave or change of one: dates, days, and the days of the annual balance it holds back. The type is not said. The link to the request stands for who may read requests.
-- One that holds the balance has to be decided first: said on the page and in the window of sending, which then has no way on. Any other is confirmed by name (`seen_open_leaves`).
-- Every refusal of `open_leaves` has its words. One that came meanwhile is read and shown before it can be confirmed.
-- `LEAVE_BALANCE_CHANGED`: a draft is recalculated; for one that waits, the page says that an approval sends it back.
-- Tests: 303 of the settlements and the payroll words, tsc, eslint of the touched folders; mocks only. Not run: full suite, build, pictures, CI, a real server.
+- The settlement names each open leave or change of one with dates and days. The type is not said. The link to the request stands for who may read requests.
+- Every one of them has to be decided (or withdrawn) and applied first, whatever its type: the page says so and has no button to send. There is no way to go on.
+- `OPEN_LEAVES_WAITING` and `LEAVE_NOT_APPLIED` have their words; one that came meanwhile is read and shown.
+- A settlement that waits for approval: these can only be refused, unless it is returned first; an approval with one open sends it back to draft.
+- `LEAVE_BALANCE_CHANGED`: a draft is not sent before it is recalculated, so HR sees the new net amount first; for one that waits, the page says that an approval sends it back.
+- Tests: 305 of the settlements and the payroll words, tsc, eslint of the touched folders; mocks only. Not run: full suite, build, pictures, CI, a real server.

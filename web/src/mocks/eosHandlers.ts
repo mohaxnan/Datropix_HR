@@ -39,7 +39,7 @@ import { leaves, onUnpaidPayslip } from './loansRules';
 import { MOCK_ME } from './approvalsHandlers';
 import { type FilesDb, fileCounts } from './filesHandlers';
 import { ENTRY_TYPES } from '@/modules/payroll/payrollModel';
-import { type OpenLeave, holdsBalance } from '@/modules/eos/leaves/openLeavesModel';
+import type { OpenLeave } from '@/modules/eos/leaves/openLeavesModel';
 import { type MockMonths, answerMonth, monthsOf, monthsStop, releaseMonths } from './earlierMonthsMock';
 import { printedName } from './entryNames';
 import { type MockSheet, createSettlementSheetHandlers, sheetOf, sheetStops, sheetWarnings } from './settlementSheetMock';
@@ -166,6 +166,8 @@ export function decideSettlement(db: EosDb, id: string, outcome: 'APPROVED' | 'R
   const changed = now.length !== frozen.length || now.some((item) => !frozen.includes(item));
   if (outcome === 'APPROVED' && changed) Object.assign(settlement, toDraft, { warnings: [...settlement.warnings, 'CUSTODY_CHANGED'] });
   else if (outcome === 'APPROVED' && wageChanged(db, settlement)) Object.assign(settlement, toDraft, { warnings: [...settlement.warnings, 'WAGE_CHANGED'] });
+  // The open leave itself is named at reading.
+  else if (outcome === 'APPROVED' && db.openLeaves?.get(id)?.length) Object.assign(settlement, toDraft);
   else if (outcome === 'APPROVED' && db.leaveMoved?.has(id)) Object.assign(settlement, toDraft, { warnings: [...settlement.warnings, 'LEAVE_BALANCE_CHANGED'] });
   else if (outcome === 'APPROVED') Object.assign(settlement, { status: 'CONFIRMED', confirmed_at: T0 });
   else Object.assign(settlement, toDraft);
@@ -667,10 +669,8 @@ export function createEosHandlers(db: EosDb): RequestHandler[] {
       Object.assign(settlement, compute(db, settlement, settlement.id), { calculated_at: new Date().toISOString() });
       return HttpResponse.json(asAnswered(db, settlement));
     }),
-    http.post('*/v1/eos/settlements/:id/submit', async ({ params, request }) => {
+    http.post('*/v1/eos/settlements/:id/submit', ({ params }) => {
       const settlement = find(String(params.id));
-      const text = await request.text();
-      const seen = text ? ((JSON.parse(text) as { seen_open_leaves?: string[] } | null)?.seen_open_leaves ?? []) : [];
       if (!settlement) return error(404, 'NOT_FOUND');
       if (settlement.status !== 'DRAFT') return notDraft();
       if (own(settlement)) return refuseOwn();
@@ -702,8 +702,7 @@ export function createEosHandlers(db: EosDb): RequestHandler[] {
       if (owed.length > 0) return error(409, 'CONFLICT', owed);
       const open = db.openLeaves?.get(settlement.id) ?? [];
       if (open.some(({ decided }) => decided)) return conflict('open_leaves', 'LEAVE_NOT_APPLIED');
-      if (holdsBalance(open)) return conflict('open_leaves', 'OPEN_LEAVES_HOLD_BALANCE');
-      if (open.some(({ id }) => !seen.includes(id))) return conflict('open_leaves', 'OPEN_LEAVES_UNSEEN');
+      if (open.length > 0) return conflict('open_leaves', 'OPEN_LEAVES_WAITING');
       const sheet = sheetStops(db, settlement);
       if (sheet) return conflict('attendance_sheet', sheet);
       db.frozen.set(settlement.id, outstandingCustody(db, settlement.employee_id).map((item) => item.id));

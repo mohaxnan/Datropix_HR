@@ -43,7 +43,7 @@ export function standsNow(s: Settlement, month: string, replaced: string | null)
 }
 
 /** What also sends an approved settlement back to a draft: with one of them it is not known that a month did. */
-const OTHER_REASONS: readonly string[] = ['LOANS_CHANGED', 'LOAN_PAYOUT_IN_PAYROLL', 'CUSTODY_CHANGED', 'WAGE_CHANGED', 'LEAVE_BALANCE_CHANGED', 'ATTENDANCE_DIFFERENCES_CHANGED', 'SALARY_CHANGED'];
+const OTHER_REASONS: readonly string[] = ['LOANS_CHANGED', 'LOAN_PAYOUT_IN_PAYROLL', 'CUSTODY_CHANGED', 'WAGE_CHANGED', 'LEAVE_BALANCE_CHANGED', 'LEAVE_WAITING', 'ATTENDANCE_DIFFERENCES_CHANGED', 'SALARY_CHANGED'];
 /** A draft whose approval did not confirm it, because a month had become open meanwhile. A run that is not locked stops only the payment. */
 export const stoppedByMonth = (s: Settlement): boolean =>
   s.status === 'DRAFT' && owedOf(s).some(({ state }) => state !== 'RUN_NOT_LOCKED') && !s.warnings.some((code) => OTHER_REASONS.includes(code));

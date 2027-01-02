@@ -1795,27 +1795,18 @@
     "days": "Days: {{n}}",
     "adds": "Days it adds: {{n}}",
     "takes": "Days it takes off the leave: {{n}}",
-    "held": "Days of the annual leave balance that are not in the balance of this settlement now: {{n}}. They are neither taken nor lost; what becomes of them is known once this is decided.",
-    "notHeld": "The annual leave balance in this settlement is not lower because of it.",
     "decided": "It is decided and is being applied now; the result does not show here yet.",
     "open": "Open the request",
     "next": {
-      "HOLDS": "The settlement is not sent before whatever makes the leave balance lower here is decided, approved or refused. Then recalculate and send it.",
-      "DRAFT": "The settlement can be sent before it is decided, but after that it can only be refused. If it should be approved, have that done before you send.",
-      "SENT": "The settlement was sent, so it can only be refused now."
-    },
-    "send": {
-      "title": "Leaves that are still open",
-      "hint": "This employee has the following, and it is not final yet. If you send the settlement now, it can only be refused afterwards.",
-      "late": "The settlement was not sent: a leave is still open that you had not been shown. Check the list before you choose.",
-      "confirm": "Send with these open",
-      "close": "Back to the settlement"
+      "SENT": "The settlement was sent, so these can only be refused now.",
+      "APPLYING": "The decision is being applied now, and the settlement is not sent before that is done. Wait a moment, then recalculate, and it can be sent.",
+      "WAITING": "The settlement was sent, so these can only be refused now, unless the settlement is returned first. If it is approved while one is open, it goes back to draft and is not confirmed.",
+      "FIRST": "These have to be decided or withdrawn first; otherwise the settlement could pay a wrong amount. Then recalculate, and it can be sent."
     },
     "notSent": {
-      "OPEN_LEAVES_HOLD_BALANCE": "The settlement was not sent: its leave balance is lower because of a leave that is still open. That has to be decided first.",
       "LEAVE_NOT_APPLIED": "The settlement was not sent: a leave of the employee was decided a moment ago and is being applied. Wait a moment, recalculate, check the leave balance, then send it.",
-      "gone": "The settlement was not sent: the employee had an open leave, and it is not open any more. Recalculate, check the leave balance, then send it.",
-      "unread": "The settlement was not sent: the employee has an open leave, and it could not be read. Reload the page to see it, then send the settlement again."
+      "recalculate": "The settlement was not sent: the leave balance changed since the last calculation. Recalculate, check the new net amount, then send it.",
+      "OPEN_LEAVES_WAITING": "The settlement was not sent: the employee has a leave, or a change of an approved leave, that is not decided yet. That has to be decided or withdrawn first."
     }
   }
 }

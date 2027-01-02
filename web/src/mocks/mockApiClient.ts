@@ -269,8 +269,8 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
   // 0181: an approved trip and tickets no run pays; HR takes them into the settlement.
   const trips = [{ trip_id: '9a000000-0000-4000-8000-000000000001', first_day: addDays(people.today, -12), last_day: addDays(people.today, -10), amount: 171_000 }];
   const tickets = [{ ticket_request_id: '9a000000-0000-4000-8000-000000000002', year: Number(people.today.slice(0, 4)), amount: 240_000 }];
-  // T-0153: a leave nobody decided yet holds days of his balance back.
-  eos.openLeaves = new Map([[unlawful.id, [{ id: '9a000000-0000-4000-8000-000000000003', leave_request_id: '9a000000-0000-4000-8000-000000000003', start_date: addDays(people.today, -3), end_date: people.today, days_x100: 400, held_x100: 400, decided: false }]]]);
+  // T-0153: a leave nobody decided yet: the settlement is not sent before.
+  eos.openLeaves = new Map([[unlawful.id, [{ id: '9a000000-0000-4000-8000-000000000003', leave_request_id: '9a000000-0000-4000-8000-000000000003', start_date: addDays(people.today, -3), end_date: people.today, days_x100: 400, held_x100: 400, moves_x100: -400, decided: false }]]]);
   eos.unpaid = new Map([[unlawful.id, { trips, tickets }]]);
   Object.assign(unlawful, { unpaid_trips: { count: 1, amount: 171_000, by_hand: 0, trips }, unpaid_tickets: { count: 1, amount: 240_000, by_hand: 0, tickets }, warnings: [...unlawful.warnings, 'BUSINESS_TRIPS_UNPAID', 'FLIGHT_TICKETS_UNPAID'] });
   // T-0290 W4: one that is confirmed and not paid two days after the last day to pay, and one that was rejected.
