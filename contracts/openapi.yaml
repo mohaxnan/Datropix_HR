@@ -53713,8 +53713,9 @@ components:
             recalculate. Once sent only an amount entered in the contract or the allowances counts, not a formula changed since;
             its approval then sends it back to DRAFT; said by the settlement and its document, not in the list),
             EDIT_OUTDATED (an amount set by hand was made for another calculated amount: blocks sending until an amount is saved again),
-            ENTRY_IN_OPEN_RUN (the same addition or deduction also stands for him in a payroll run that is not locked: he would get or
-            lose it twice).
+            ENTRY_IN_OPEN_RUN (the same addition or deduction also stands for him in a payroll run that is not locked, as an entry or as a
+            monthly amount of his: he would get or lose it twice. Worked out anew when the settlement or its document is read, until it is
+            confirmed; in the list as of its calculation).
     SettlementAmountChange:
       type: object
       description: "One row of the history of an amount."

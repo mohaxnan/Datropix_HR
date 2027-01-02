@@ -42,6 +42,7 @@ pub mod resignations;
 pub mod rules;
 pub mod settlement_amounts;
 pub mod settlement_list;
+pub mod settlement_makers;
 pub mod settlement_payments;
 pub mod settlement_remarks;
 pub mod settlement_settings;
@@ -147,7 +148,9 @@ impl Eos {
     pub fn new(database: Database, clock: Arc<dyn Clock>) -> Self {
         Eos {
             approvals: Approvals::new(database.clone(), Arc::new(PeopleDirectory), clock.clone())
-                .with_decide_guard(resignations::decide_guard(clock)),
+                .with_decide_guard(resignations::decide_guard(clock))
+                .with_decide_guard(Arc::new(settlement_makers::MakersGuard))
+                .with_stand_in_guard(Arc::new(settlement_makers::MakersGuard)),
             database,
         }
     }

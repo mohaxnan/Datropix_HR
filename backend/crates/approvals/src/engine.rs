@@ -417,6 +417,7 @@ pub(crate) async fn module_allows(
         entity_ref: of.entity_ref,
         decision,
         last_step: last,
+        decider: None,
     };
     match engine.check_decide(tx, attempt).await {
         Ok(()) => Ok(true),

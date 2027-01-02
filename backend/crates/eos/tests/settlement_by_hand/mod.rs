@@ -1,10 +1,15 @@
 //! T-0290 S-G (migration 0160): additions, deductions, edited amounts, remarks and files of a draft settlement.
 
+use approvals::requests::{Decision, DecisionInput};
+use approvals::stand_in::{DecideForInput, HandOverInput, decide_for, hand_over};
 use eos::settlement_amounts::{
     self as amounts, SettlementAmountInput, SettlementAmountPart, SettlementEntryInput,
     SettlementEntryUpdate,
 };
-use eos::settlement_remarks::{self as remarks, PartFiles, SettlementRemarkInput};
+use eos::settlement_remarks::{
+    self as remarks, PartFiles, SettlementRemarkInput, SettlementRemarkUpdate,
+};
+use eos::settlements::SettlementCustodyInput;
 use files::{FileAction, FileOwner};
 use payroll::runs::EntryKind;
 
@@ -523,7 +528,51 @@ async fn nobody_handles_his_own_settlement_but_the_owner() {
         idempotency_key: Uuid::now_v7(),
     };
     let none = RecalculateInput::default();
+    // What the owner put there, he may neither change nor take away.
+    let theirs = amounts::add_entry(&w.eos, &owner, &meta(), his.id, &bonus)
+        .await
+        .unwrap();
+    let said_of_him = remarks::add(&w.eos, &owner, &meta(), his.id, &remark)
+        .await
+        .unwrap();
+    let on_entry = (his.id, theirs.entries[0].id);
+    let on_remark = (his.id, said_of_him.remarks[0].id);
+    let other_amount = SettlementEntryUpdate {
+        amount: sar(2_000),
+        note: None,
+        expected_version: 1,
+    };
+    let other_text = SettlementRemarkUpdate {
+        body: "synthetic too".to_owned(),
+        expected_version: 1,
+    };
+    let custody = SettlementCustodyInput {
+        charges: Vec::new(),
+        override_reason: Some("synthetic waiver of nothing".to_owned()),
+    };
+    for (files, id) in [
+        (PartFiles::Entry, on_entry.1),
+        (PartFiles::Remark, on_remark.1),
+    ] {
+        let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+        files
+            .authorize(&mut tx, &hr, id, FileAction::Open)
+            .await
+            .unwrap();
+        let error = files.authorize(&mut tx, &hr, id, FileAction::Attach).await;
+        refused(
+            &error.unwrap_err(),
+            ErrorCode::ValidationFailed,
+            "settlement_id",
+            "OWN_SETTLEMENT",
+        );
+    }
     for error in [
+        amounts::change_entry(&w.eos, &hr, &meta(), on_entry, &other_amount).await,
+        amounts::delete_entry(&w.eos, &hr, &meta(), on_entry, 1).await,
+        remarks::change(&w.eos, &hr, &meta(), on_remark, &other_text).await,
+        remarks::delete(&w.eos, &hr, &meta(), on_remark, 1).await,
+        settlements::resolve_custody_of(&w.eos, &hr, &meta(), his.id, &custody).await,
         amounts::add_entry(&w.eos, &hr, &meta(), his.id, &bonus).await,
         amounts::set_amount(&w.eos, &hr, &meta(), his.id, &more).await,
         remarks::add(&w.eos, &hr, &meta(), his.id, &remark).await,
@@ -618,4 +667,183 @@ async fn remarks_and_files_follow_the_settlement() {
         .await
         .unwrap_err();
     refused(&error, ErrorCode::Conflict, "status", "NOT_DRAFT");
+}
+
+/// q1076-2: whoever set an amount, or added, changed or deleted an entry, approves the settlement neither as the approver of the path
+/// nor in somebody's place, and the step is not given to him. Another one does, and the account owner whatever he did.
+#[tokio::test]
+async fn whoever_touched_the_amounts_does_not_approve_them() {
+    let w = world().await;
+    let hr = caller(&w.hr);
+    let admin = || {
+        member_with_role(
+            w.db.migrator(),
+            w.db.app_user(),
+            w.tenant,
+            DefaultRole::HrAdmin,
+        )
+    };
+    let (edited, added, deleted, other) =
+        (admin().await, admin().await, admin().await, admin().await);
+    let worker = employee(&w, "S707", "INDEFINITE").await;
+    let draft = settle(&w, worker, TerminationType::ContractEnd).await;
+    let more = |by: i64| {
+        let calculated = draft.award_calculated;
+        set(
+            SettlementAmountPart::Award,
+            Some(calculated.halalas() + by),
+            calculated,
+        )
+    };
+    amounts::set_amount(&w.eos, &caller(&edited), &meta(), draft.id, &more(100))
+        .await
+        .unwrap();
+    // Somebody else's amount stands now: who set the first one had a hand in it all the same.
+    amounts::set_amount(&w.eos, &caller(&w.owner), &meta(), draft.id, &more(200))
+        .await
+        .unwrap();
+    let bonus = entry(&w, draft.id, EntryKind::Addition, 1_000).await;
+    let with = amounts::add_entry(&w.eos, &caller(&added), &meta(), draft.id, &bonus)
+        .await
+        .unwrap();
+    let id = with.entries[0].id;
+    amounts::delete_entry(&w.eos, &caller(&deleted), &meta(), (draft.id, id), 1)
+        .await
+        .unwrap();
+    let request = settlements::submit(&w.eos, &hr, &meta(), draft.id)
+        .await
+        .unwrap()
+        .approval_request_id
+        .unwrap();
+    let engine = &w.eos.approvals;
+    let activation = || async {
+        let seen = approvals::requests::get(engine, &caller(&w.owner), request).await;
+        seen.unwrap().request.activation
+    };
+    let prepared = |error: AppError| {
+        refused(
+            &error,
+            ErrorCode::Conflict,
+            "member",
+            "PREPARED_THE_SETTLEMENT",
+        );
+    };
+    let reason = "synthetic: the owner is travelling";
+    // In the owner's place, and the step given to him.
+    for maker in [&edited, &added, &deleted] {
+        let input = DecideForInput {
+            decision: Decision::Approve,
+            activation: activation().await,
+            reason: reason.to_owned(),
+        };
+        let error = decide_for(engine, &caller(maker), &meta(), request, &input).await;
+        prepared(error.unwrap_err());
+        let input = HandOverInput {
+            to_membership_id: maker.membership_id,
+            activation: activation().await,
+            reason: reason.to_owned(),
+        };
+        let error = hand_over(engine, &caller(&other), &meta(), request, &input).await;
+        prepared(error.unwrap_err());
+    }
+    // The account owner set an amount too, and is still the approver when there is nobody else.
+    let approve = |activation| DecisionInput {
+        decision: Decision::Approve,
+        activation,
+        comment: None,
+    };
+    let input = approve(activation().await);
+    approvals::requests::decide(engine, &caller(&w.owner), &meta(), request, &input)
+        .await
+        .unwrap();
+
+    // The company lets its HR admins approve: the one who set the amount is not the one who approves it.
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let moved = sqlx::query(
+        "UPDATE approval_chains SET steps = replace(steps::text, '\"owner\"', '\"hr_admin\"')::jsonb, version = version + 1 \
+         WHERE request_type_id = (SELECT request_type_id FROM approval_requests WHERE id = $1) \
+           AND steps::text LIKE '%\"owner\"%'",
+    )
+    .bind(request)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    assert_eq!(moved.rows_affected(), 1);
+    tx.commit().await.unwrap();
+    let worker = employee(&w, "S708", "INDEFINITE").await;
+    let second = settle(&w, worker, TerminationType::ContractEnd).await;
+    let more = set(
+        SettlementAmountPart::Award,
+        Some(second.award_calculated.halalas() + 1),
+        second.award_calculated,
+    );
+    amounts::set_amount(&w.eos, &caller(&edited), &meta(), second.id, &more)
+        .await
+        .unwrap();
+    let request = settlements::submit(&w.eos, &hr, &meta(), second.id)
+        .await
+        .unwrap()
+        .approval_request_id
+        .unwrap();
+    let seen = approvals::requests::get(engine, &caller(&other), request)
+        .await
+        .unwrap();
+    let input = approve(seen.request.activation);
+    let error = approvals::requests::decide(engine, &caller(&edited), &meta(), request, &input)
+        .await
+        .unwrap_err();
+    prepared(error);
+    approvals::requests::decide(engine, &caller(&other), &meta(), request, &input)
+        .await
+        .unwrap();
+}
+
+/// q1076-3: an addition that is also a monthly amount of his stands twice while the run of a month he worked in is open. It is said
+/// when the settlement is read, whenever the run was made or locked.
+#[tokio::test]
+async fn an_addition_that_is_also_paid_monthly_is_said_while_a_run_is_open() {
+    let w = world().await;
+    let hr = caller(&w.hr);
+    let worker = employee(&w, "S709", "INDEFINITE").await;
+    let draft = settle(&w, worker, TerminationType::ContractEnd).await;
+    let bonus = entry(&w, draft.id, EntryKind::Addition, 1_000).await;
+    let with = amounts::add_entry(&w.eos, &hr, &meta(), draft.id, &bonus)
+        .await
+        .unwrap();
+    assert!(!warned(&with, "ENTRY_IN_OPEN_RUN"));
+    let t = *w.tenant.tenant_id.as_uuid();
+    let said = || async {
+        let read = settlements::get(&w.eos, &hr, draft.id).await.unwrap();
+        warned(&read, "ENTRY_IN_OPEN_RUN")
+    };
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query(
+        "INSERT INTO payroll_pay_components (tenant_id, employee_id, code, name_ar, name_en, amount, effective_from) \
+         VALUES ($1, $2, $3, 'بدل تجريبي', 'Synthetic', 5000, DATE '2026-01-01')",
+    )
+    .bind(t)
+    .bind(worker)
+    .bind(&bonus.code)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    assert!(!said().await, "no run is open");
+    // January: he has left by then.
+    for (month, expected) in [("2027-01-01", false), ("2026-12-01", true)] {
+        let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+        sqlx::query(
+            "INSERT INTO payroll_runs (tenant_id, legal_entity_id, period_start, period_end, created_by_membership_id) \
+             SELECT $1, $2, m.d, (m.d + interval '1 month - 1 day')::date, $4 FROM (SELECT $3::date AS d) m",
+        )
+        .bind(t)
+        .bind(w.entity)
+        .bind(month)
+        .bind(w.hr.membership_id)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+        assert_eq!(said().await, expected, "{month}");
+    }
 }

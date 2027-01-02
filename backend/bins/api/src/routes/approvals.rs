@@ -68,6 +68,7 @@ pub(crate) fn engine(state: &AppState) -> Approvals {
         .into_iter()
         .fold(engine, Approvals::with_decide_guard)
         .with_stand_in_guard(Arc::new(payroll::stand_in::PreparersGuard))
+        .with_stand_in_guard(Arc::new(eos::settlement_makers::MakersGuard))
         .with_taken_back(Arc::new(::leave::cancel::TakenBackLeaves))
         .with_taken_back(Arc::new(::attendance::short_absence::TakenBackAbsences))
         .with_taken_back(Arc::new(::attendance::overtime_request::TakenBackOvertime))
@@ -78,6 +79,7 @@ fn decide_guards() -> Vec<Arc<dyn approvals::DecideGuard>> {
     vec![
         discipline::decide_guard(Arc::new(SystemClock)),
         loans::decide_guard(Arc::new(SystemClock)),
+        Arc::new(eos::settlement_makers::MakersGuard),
         ::leave::approval_check::decide_guard(),
         ::eos::resignations::decide_guard(Arc::new(SystemClock)),
     ]

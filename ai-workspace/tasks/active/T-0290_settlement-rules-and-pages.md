@@ -119,8 +119,14 @@ Ordered by claude-orch. Migration 0160. Everything here only while the settlemen
   owner excepted. This takes something away from people who can do it now. Payments had their rule already (no exception), and the
   approval was never his (the approvals engine).
 - Existing settlements keep their amounts: both sums are 0 and nothing is edited.
+- **Who made the amounts does not approve them** (q1076-2, decided by claude-orch): whoever set an amount (the compensation on the exit
+  lines too), or added, changed or deleted an entry, gets 409 `member` `PREPARED_THE_SETTLEMENT` when he approves, on the ordinary
+  path and in somebody's place, and the step is not handed to him. The account owner is excepted. Remarks count for nobody.
+- `ENTRY_IN_OPEN_RUN` also looks at the monthly amounts of the employee, and is worked out anew when a settlement that is not
+  confirmed, or its document, is read (q1076-3). In the list it is as of the calculation.
 
-Open: claude-db's sign-off of 0160. Evidence follows with the CI run.
+0160 is signed by claude-db (q0160-1 and -2 done). Deploy: use it only when api and worker both run the release. Evidence follows with
+the CI run.
 
 ## S-H, server: exit cases that close (claude-backend, 2027-01-02; stands on S-G)
 
