@@ -537,7 +537,7 @@ describe('how differences are shown, for the whole pay group (T-0280 S7)', () =>
     await user.click((await joinerIn(drawer)).getByRole('radio', { name: 'في عمود مستقل' }));
     await user.click(drawer.getByRole('button', { name: 'حفظ التغييرات' }));
     expect(await screen.findByText('حُفظت طريقة عرض الفروق للمجموعة، وتسري على المسيرات التي تُنشأ من الآن.')).toBeVisible();
-    expect(store.saved).toEqual([{ pay_group_id: group, input: { day_basis: 'DAYS_30', proration: null, joiner_difference: 'OWN_LINES', paid_leave_difference: null } }]);
+    expect(store.saved).toEqual([{ pay_group_id: group, input: { day_basis: 'DAYS_30', proration: null, joiner_difference: 'OWN_LINES', paid_leave_difference: null, expected_version: 0 } }]);
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 

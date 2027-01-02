@@ -111,6 +111,8 @@ describe('the sign in the head of a column', () => {
     expect(columnRule('EARNING:BASIC', { ...apart, joiner_difference: 'OWN_LINES' }, undefined, nobody).join()).not.toMatch(/Column/);
     expect(columnRule('basic', { ...apart, joiner_difference: 'OWN_LINES' }).join()).not.toMatch(/Column/);
     expect(columnRule('EARNING:PAID_LEAVE_BASIC', apart)).toEqual(['leave.basic', 'leave.thirty', 'leave.whole']);
+    // A day taken off is never divided by less than 30 (T-0286).
+    expect(columnRule('EARNING:PAID_LEAVE_BASIC', { ...apart, day_basis: 'DAYS_24' })).toEqual(['leave.basic', 'leave.thirty', 'leave.whole']);
     expect(columnRule('EARNING:PAID_LEAVE_ALLOWANCE', { ...apart, day_basis: 'CALENDAR_DAYS' })).toEqual(['leave.allowances', 'leave.calendar', 'leave.whole']);
   });
 });

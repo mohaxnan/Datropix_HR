@@ -1,11 +1,12 @@
 import type { Schemas } from '@datropix/api-client';
 import { http, HttpResponse, type RequestHandler } from 'msw';
+import { payGroupsOf } from './payGroupsMock';
 import type { PayrollDb } from './payrollHandlers';
 
 /**
  * Payroll calculation settings as `backend/crates/payroll/src/calculation_settings.rs` (T-0251 S1): the company
  * default and one scope per pay group; a value not stated is inherited (group -> company -> built in). Only the
- * offered values are taken (400 NOT_OFFERED on the field); today the server offers the built-in ones only, and both ways to show the days before joining and those of annual leave. A save
+ * offered values are taken (400 NOT_OFFERED on the field); today the server offers four day bases, the built-in part month, and both ways to show the days before joining and those of annual leave. A save
  * replaces everything the scope stated.
  */
 
@@ -34,6 +35,8 @@ export interface CalcSettingsMock {
   readAllowed: boolean;
   /** false = the caller does not hold `payroll.component.manage` (403 on a change). */
   changeAllowed: boolean;
+  /** How often each scope was changed, by its group ('' = the company). */
+  versions: Map<string, number>;
   /** Every body a change was asked with, the latest last. */
   saved: Array<{ pay_group_id: string | null; input: Input }>;
 }
@@ -46,12 +49,13 @@ export function calcSettingsOf(db: PayrollDb): CalcSettingsMock {
     store = {
       company: { ...NOTHING },
       groups: new Map(),
-      offeredDayBases: [BUILT_IN.day_basis],
+      offeredDayBases: ['DAYS_30', 'CALENDAR_DAYS', 'DAYS_24', 'DAYS_26'],
       offeredProrations: [BUILT_IN.proration],
       offeredJoinerDifferences: ['IN_PAY', 'OWN_LINES'],
       offeredPaidLeaveDifferences: ['IN_PAY', 'OWN_LINES'],
       readAllowed: true,
       changeAllowed: true,
+      versions: new Map(),
       saved: [],
     };
     stores.set(db, store);
@@ -59,7 +63,42 @@ export function calcSettingsOf(db: PayrollDb): CalcSettingsMock {
   return store;
 }
 
-function answer(store: CalcSettingsMock, payGroupId: string | null): Settings {
+/** As `DayBasisChoice::of`: what the wage is divided by, and the limit of 1 / 30. */
+function choiceOf(day_basis: DayBasis): Schemas['DayBasisChoice'] {
+  const fixed = { DAYS_30: 30, DAYS_24: 24, DAYS_26: 26, CALENDAR_DAYS: null }[day_basis];
+  const by_month = [28, 29, 30, 31].map((days_in_month) => {
+    const chosen = fixed ?? days_in_month;
+    return { days_in_month, chosen, taken_off: Math.max(chosen, 30), added: Math.min(chosen, 30) };
+  });
+  const months = by_month.filter(({ chosen }) => chosen < 30).map(({ days_in_month }) => days_in_month);
+  return { day_basis, day_cost: { deducted_above_thirtieth: months.length > 0, months, by_month } };
+}
+
+/** The open runs that were never locked, of the group or of every one. */
+function openRunsOf(db: PayrollDb, store: CalcSettingsMock, payGroupId: string | null): Schemas['OpenRunOfSettings'][] {
+  const groups = payGroupsOf(db).groups;
+  return db.runs
+    .filter((run) => (run.status === 'DRAFT' || run.status === 'CALCULATED') && !run.locked_at && run.pay_group_id && (!payGroupId || run.pay_group_id === payGroupId))
+    .sort((a, b) => b.month.localeCompare(a.month))
+    .map((run) => {
+      const group = groups.find(({ id }) => id === run.pay_group_id);
+      const own = payGroupId ? undefined : store.groups.get(run.pay_group_id!);
+      return {
+        run_id: run.id,
+        month: run.month,
+        pay_group_id: run.pay_group_id!,
+        pay_group_name_ar: group?.name_ar ?? '',
+        pay_group_name_en: group?.name_en ?? null,
+        status: run.status,
+        is_trial: run.is_trial ?? false,
+        follows_day_basis: !own?.day_basis,
+        follows_proration: !own?.proration,
+      };
+    });
+}
+
+function answer(db: PayrollDb, payGroupId: string | null): Settings {
+  const store = calcSettingsOf(db);
   const own = payGroupId ? (store.groups.get(payGroupId) ?? NOTHING) : store.company;
   return {
     pay_group_id: payGroupId,
@@ -74,13 +113,16 @@ function answer(store: CalcSettingsMock, payGroupId: string | null): Settings {
     offered_paid_leave_differences: [...store.offeredPaidLeaveDifferences],
     offered_joiner_differences: [...store.offeredJoinerDifferences],
     offered_day_bases: [...store.offeredDayBases],
+    day_basis_choices: store.offeredDayBases.map(choiceOf),
+    open_runs: openRunsOf(db, store, payGroupId),
+    version: store.versions.get(payGroupId ?? '') ?? 0,
     offered_prorations: [...store.offeredProrations],
   };
 }
 
 /** The day rules a run of the group takes when it is opened. */
 export function dayRulesOf(db: PayrollDb, payGroupId: string): Schemas['DayRules'] {
-  const { day_basis, proration, joiner_difference, paid_leave_difference } = answer(calcSettingsOf(db), payGroupId);
+  const { day_basis, proration, joiner_difference, paid_leave_difference } = answer(db, payGroupId);
   return { day_basis, proration, joiner_difference, paid_leave_difference };
 }
 
@@ -95,7 +137,7 @@ export function createCalcSettingsHandlers(db: PayrollDb, known: (payGroupId: st
   const read = (payGroupId: string | null) => {
     if (!store.readAllowed) return error(403, 'FORBIDDEN');
     if (payGroupId && !known(payGroupId)) return error(404, 'NOT_FOUND');
-    return HttpResponse.json(answer(store, payGroupId));
+    return HttpResponse.json(answer(db, payGroupId));
   };
 
   const change = async (request: Request, payGroupId: string | null) => {
@@ -108,10 +150,22 @@ export function createCalcSettingsHandlers(db: PayrollDb, known: (payGroupId: st
     if (stated.paid_leave_difference && !store.offeredPaidLeaveDifferences.includes(stated.paid_leave_difference)) return error(400, 'VALIDATION_FAILED', [{ field: 'paid_leave_difference', code: 'NOT_OFFERED' }]);
     if (!store.changeAllowed) return error(403, 'FORBIDDEN');
     if (payGroupId && !known(payGroupId)) return error(404, 'NOT_FOUND');
+    const scope = payGroupId ?? '';
+    const version = store.versions.get(scope) ?? 0;
+    if (input.expected_version != null && input.expected_version !== version) return error(409, 'CONFLICT', [{ field: 'expected_version', code: 'STALE_VERSION' }]);
+    store.versions.set(scope, version + 1);
     store.saved.push({ pay_group_id: payGroupId, input });
     if (payGroupId) store.groups.set(payGroupId, stated);
     else store.company = stated;
-    return HttpResponse.json(answer(store, payGroupId));
+    // One not calculated yet has the new rules at once; a calculated one takes them when it is calculated again.
+    for (const { run_id } of openRunsOf(db, store, payGroupId)) {
+      const run = db.runs.find(({ id }) => id === run_id)!;
+      const { day_basis, proration } = dayRulesOf(db, run.pay_group_id!);
+      if (run.day_rules?.day_basis === day_basis && run.day_rules.proration === proration) continue;
+      if (run.status === 'DRAFT') run.day_rules = { ...run.day_rules!, day_basis, proration };
+      else run.needs_recalculation = true;
+    }
+    return HttpResponse.json(answer(db, payGroupId));
   };
 
   return [

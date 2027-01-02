@@ -378,6 +378,11 @@ function insuranceOf(db: PayrollDb, { id, nationality, birth_date }: PeopleDb['e
 }
 
 export function calculate(db: PayrollDb, run: PayrollRun) {
+  // An open run that was never locked takes the day basis and the part month of today (T-0286).
+  if (run.day_rules && run.pay_group_id && !run.locked_at) {
+    const { day_basis, proration } = dayRulesOf(db, run.pay_group_id);
+    run.day_rules = { ...run.day_rules, day_basis, proration };
+  }
   const slips: Payslip[] = [];
   const employees = paidIn(db, run);
   for (const employee of employees) {

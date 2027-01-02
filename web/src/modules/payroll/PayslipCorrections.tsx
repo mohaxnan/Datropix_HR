@@ -12,7 +12,7 @@ import { FormDialog, Notice, usePick } from '@/modules/approvals/approvalsUi';
 import { saveBlob } from '@/modules/letters/lettersModel';
 import { usePdfLanguage } from '@/modules/me/meUi';
 import { useMonthLabel } from '@/modules/time/timeUi';
-import { isChangedLine, mayCorrect, refusalOf, waysToClose } from './correctionModel';
+import { isChangedLine, mayCorrect, refusalOf, runInTheWay, waysToClose } from './correctionModel';
 import { CorrectionBadge, DifferenceSentence, Quantity } from './correctionUi';
 import { PAYROLL_PATHS } from './paths';
 import { payrollApi } from './payrollApi';
@@ -269,7 +269,9 @@ function CloseDialog({
   const client = useApiClient();
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<ApiFailure | null>(null);
+  const monthLabel = useMonthLabel();
   const refused = refusalOf(failure);
+  const inTheWay = runInTheWay(failure);
   const texts = reason === 'MISTAKE' ? 'fix.mistake' : 'fix.settle';
 
   async function submit() {
@@ -300,7 +302,7 @@ function CloseDialog({
     >
       {refused ? (
         <InlineMessage tone="warning" role="alert">
-          {t(`fix.refused.${refused}`)}
+          {t(`fix.refused.${refused}`, { month: inTheWay ? monthLabel(inTheWay.month) : '', status: inTheWay ? t(`editSalary.closed.${inTheWay.status}`, { defaultValue: '' }) : '' })}
         </InlineMessage>
       ) : null}
     </FormDialog>

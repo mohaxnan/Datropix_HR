@@ -20,13 +20,30 @@ export const calcSettingsApi = {
       : client.PUT('/v1/payroll/calculation-settings', { body }),
 };
 
-/** `unread` = the read before the save failed, so nothing was sent and nothing is saved. */
-export type ChangeOutcome = { ok: true; data: CalculationSettings } | { ok: false; failure: ApiFailure; unread: boolean };
+/**
+ * `unread` = the read before the save failed, so nothing was sent and nothing is saved. `now` = somebody changed the settings
+ * meanwhile: nothing is saved, and these hold now.
+ */
+export type ChangeOutcome = { ok: true; data: CalculationSettings } | { ok: false; failure: ApiFailure; unread: boolean; now?: CalculationSettings };
+
+const isStale = (failure: ApiFailure) => failure.details.some(({ field, code }) => field === 'expected_version' && code === 'STALE_VERSION');
+
+/** Saves `change` over the settings `now`; the server refuses it when they changed since. */
+export async function saveChange(client: ApiClient, payGroupId: string | null, now: CalculationSettings, change: Partial<Stated>): Promise<ChangeOutcome> {
+  const saved = await callApi(() => calcSettingsApi.save(client, payGroupId, inputOf(now, change)));
+  if (saved.ok) return { ok: true, data: saved.data };
+  if (!isStale(saved.failure)) return { ok: false, failure: saved.failure, unread: false };
+  const again = await callApi(() => calcSettingsApi.read(client, payGroupId));
+  return again.ok ? { ok: false, failure: saved.failure, unread: false, now: again.data } : { ok: false, failure: again.failure, unread: true };
+}
+
+const ROUNDS = 3;
 
 /** Saves only what was touched: what is in force now is read first, so what somebody else changed meanwhile stays. */
 export async function changeSettings(client: ApiClient, payGroupId: string | null, change: Partial<Stated>): Promise<ChangeOutcome> {
-  const now = await callApi(() => calcSettingsApi.read(client, payGroupId));
-  if (!now.ok) return { ok: false, failure: now.failure, unread: true };
-  const saved = await callApi(() => calcSettingsApi.save(client, payGroupId, inputOf(now.data, change)));
-  return saved.ok ? { ok: true, data: saved.data } : { ok: false, failure: saved.failure, unread: false };
+  const read = await callApi(() => calcSettingsApi.read(client, payGroupId));
+  if (!read.ok) return { ok: false, failure: read.failure, unread: true };
+  let outcome = await saveChange(client, payGroupId, read.data, change);
+  for (let round = 1; round < ROUNDS && !outcome.ok && outcome.now; round += 1) outcome = await saveChange(client, payGroupId, outcome.now, change);
+  return outcome;
 }
