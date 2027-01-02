@@ -374,7 +374,7 @@ async fn closing_the_case_of_an_owner_never_leaves_the_company_without_one() {
 async fn the_migration_closes_the_cases_that_were_settled() {
     let db = TestDb::create_empty().await;
     db::migrations::MIGRATOR
-        .run_to(160, db.migrator())
+        .run_to(158, db.migrator())
         .await
         .unwrap();
     let tenant = tenant_with_roles(db.migrator(), db.app_user(), &REGISTRY).await;

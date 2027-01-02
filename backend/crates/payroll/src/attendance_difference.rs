@@ -113,7 +113,7 @@ pub(crate) fn outside_run(differences: &[PaidDifference]) -> Vec<OutsideRunAmoun
         .map(|difference| OutsideRunAmount {
             code: line_code(&difference.month),
             name_ar: format!(
-                "فرق العمل الإضافي {}",
+                "فرق الوقت الإضافي {}",
                 month_name(&difference.month, PayslipLanguage::Ar)
             ),
             name_en: format!(

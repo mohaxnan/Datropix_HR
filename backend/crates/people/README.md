@@ -84,6 +84,13 @@ contract block in `contracts/openapi.yaml`).
 - `drafts` (T-0210, migration 0053): half-entered people, sealed as one JSON, deleted 30 days after the last save. Never read that table elsewhere.
   A new field of `EmployeeInput` also belongs in `EmployeeDraftData`.
 
+## Housing switched off (`housing_item`, T-0280 S3q, migration 0162)
+- The company may switch housing off in the pay items (`payroll::pay_items`) while nobody has it in a contract that counts: it did not end, and the person did
+  not leave. Planned changes count. From then on every write of a housing amount is refused, 409 `housing_allowance: ITEM_OFF`: `contracts::insert_with`,
+  `contracts::update`, the insert of `pay_changes`. A new writer of a contract asks `refuse_when_off` too; a trigger of 0162 asks the same again.
+- Lock `housing_item:<tenant>`: shared for who writes housing, alone for who switches it. A contract is written with its person held, so the switch takes the
+  open payroll runs first and this lock last. Nobody takes a run or the allowance codes after it.
+
 ## The pay of a contract on a day (`pay_changes`, T-0278 S0, migration 0125)
 - `contracts` holds the pay of the contract's FIRST day. A change from a date is a row of `contract_pay_changes` (insert-only, with
   its reason). The pay on a day = the latest row that started by then; on the same date the later row (`change_no`) wins.

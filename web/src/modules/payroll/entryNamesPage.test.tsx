@@ -126,7 +126,7 @@ describe("the page of the company's names", () => {
     const save = screen.getByRole('button', { name: 'احفظ الاسم' });
     await user.clear(nameField());
     await user.click(save);
-    expect(await screen.findByText('هذا الحقل مطلوب.')).toBeInTheDocument();
+    expect(await screen.findByText('الحقل مطلوب')).toBeInTheDocument();
     await user.type(nameField(), 'تأخير');
     await user.click(save);
     expect(await screen.findByText(/هذا اسم بند يحسبه النظام بنفسه/)).toBeInTheDocument();

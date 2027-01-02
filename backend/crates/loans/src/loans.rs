@@ -517,7 +517,8 @@ pub struct Loan {
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub monthly_amount: Option<Money>,
     /// `YYYY-MM` of the first installment in the schedule as it is now (`first_month` is the one requested). An early payment is no
-    /// month. Null without a schedule. Always sent.
+    /// month. Of a loan forgiven before a month took anything: the first month of the schedule that held last. Null without a
+    /// schedule. Always sent.
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub first_deduction_month: Option<String>,
     /// `YYYY-MM` of the last one. Null without a schedule. Always sent.
@@ -642,6 +643,49 @@ fn schedule_rows(installments: &[LoanInstallment], open: bool) -> Vec<&LoanInsta
     } else {
         standing
     }
+}
+
+/// See [`Loan::first_deduction_month`]. What was forgiven is the schedule only together with the months an early payment took away:
+/// the ones it settled, and the ones it cancelled for its new plan (they are closed in its transaction). A skip or a new
+/// plan after the payment began another schedule, which has none of them.
+fn first_deduction_month(rows: &[InstallmentRow]) -> Option<String> {
+    use InstallmentStatus as Is;
+    fn first<'a>(rows: impl Iterator<Item = &'a LoanInstallment>) -> Option<String> {
+        rows.map(|i| i.due_month.clone()).min()
+    }
+    let took = |r: &InstallmentRow| match r.installment.status {
+        Is::Scheduled | Is::Deducted => true,
+        Is::Settled => !r.by_payment,
+        Is::Cancelled | Is::Forgiven => false,
+    };
+    let forgiven = |r: &InstallmentRow| r.installment.status == Is::Forgiven;
+    if rows.iter().any(took) || !rows.iter().any(forgiven) {
+        let installments: Vec<LoanInstallment> =
+            rows.iter().map(|r| r.installment.clone()).collect();
+        return first(schedule_rows(&installments, false).into_iter());
+    }
+    let paid_at = |at: Option<Timestamp>| {
+        rows.iter()
+            .any(|r| r.installment.early_payment && r.installment.closed_at == at)
+    };
+    let cancelled = |r: &&InstallmentRow| r.installment.status == Is::Cancelled;
+    let changed = rows
+        .iter()
+        .filter(cancelled)
+        .map(|r| r.installment.closed_at)
+        .filter(|at| !paid_at(*at))
+        .max()
+        .flatten();
+    let held = rows.iter().filter(|r| {
+        let at = r.installment.closed_at;
+        match r.installment.status {
+            Is::Forgiven => true,
+            Is::Settled => !r.installment.early_payment && at > changed,
+            Is::Cancelled => paid_at(at) && at > changed,
+            Is::Scheduled | Is::Deducted => false,
+        }
+    });
+    first(held.map(|r| &r.installment))
 }
 
 /// See [`Loan::monthly_amount`].
@@ -1503,6 +1547,8 @@ async fn show_corrections(tx: &mut TenantTx, loans: &mut [Loan]) -> Result<(), A
 struct InstallmentRow {
     installment: LoanInstallment,
     eos: bool,
+    /// An early payment settled it, as it stood or as the row of its money.
+    by_payment: bool,
     rescheduled: bool,
     postponed: bool,
     due: NaiveDate,
@@ -1517,6 +1563,7 @@ async fn installments_of(
     let rows = sqlx::query(
         "SELECT loan_id, seq, due_month, amount, status, payroll_run_id, closed_at, schedule_version, \
                 postponed_from_month, added_by_skip_id, cancel_reason, eos_settlement_id IS NOT NULL AS by_eos, \
+                payment_id IS NOT NULL AS by_payment, \
                 (payment_id IS NOT NULL AND created_at = closed_at) AS early_payment \
          FROM loan_installments WHERE tenant_id = $1 AND loan_id = ANY($2) ORDER BY loan_id, due_month, seq",
     )
@@ -1552,6 +1599,7 @@ async fn installments_of(
                         early_payment: row.try_get("early_payment")?,
                     },
                     eos: row.try_get("by_eos")?,
+                    by_payment: row.try_get("by_payment")?,
                     rescheduled: cancel.as_deref() == Some("RESCHEDULED"),
                     postponed: postponed.is_some(),
                     due,
@@ -1692,7 +1740,7 @@ fn to_loan(row: &sqlx::postgres::PgRow, rows: Vec<InstallmentRow>) -> Result<Loa
         guarantor_names: row.try_get("guarantor_names")?,
         additions: Vec::new(),
         monthly_amount: monthly_amount(&installments),
-        first_deduction_month: months.iter().min().cloned(),
+        first_deduction_month: first_deduction_month(&rows),
         last_deduction_month: months.iter().max().cloned(),
         installments,
         decided_at: at("decided_at")?,
@@ -1915,6 +1963,120 @@ mod tests {
         );
         wanted.monthly_amount = None;
         assert_eq!(code(&wanted), ("installment_count".into(), "ONE_OF".into()));
+    }
+
+    /// Month of 2027, status, settled by a payment, the early payment's own row, and the minute it was closed.
+    fn row_of(
+        (month, status, by_payment, early_payment, closed): (
+            u32,
+            InstallmentStatus,
+            bool,
+            bool,
+            u32,
+        ),
+    ) -> InstallmentRow {
+        let at = NaiveDate::from_ymd_opt(2027, 1, 20)
+            .and_then(|day| day.and_hms_opt(9, closed, 0))
+            .unwrap()
+            .and_utc();
+        InstallmentRow {
+            installment: LoanInstallment {
+                seq: 1,
+                due_month: format!("2027-{month:02}"),
+                amount: Money::from_halalas(10_000),
+                status,
+                payroll_run_id: None,
+                closed_at: (closed > 0).then(|| Timestamp::from_datetime(at)),
+                state: InstallmentState::Scheduled,
+                schedule_version: 1,
+                postponed_from_month: None,
+                added_by_skip_id: None,
+                early_payment,
+            },
+            eos: false,
+            by_payment,
+            rescheduled: status == InstallmentStatus::Cancelled,
+            postponed: false,
+            due: NaiveDate::from_ymd_opt(2027, month, 1).unwrap(),
+        }
+    }
+
+    #[test]
+    fn the_first_month_of_a_loan_that_was_forgiven() {
+        use InstallmentStatus::{Cancelled, Deducted, Forgiven, Scheduled, Settled};
+        let first = |rows: &[(u32, InstallmentStatus, bool, bool, u32)]| {
+            let rows: Vec<InstallmentRow> = rows.iter().copied().map(row_of).collect();
+            first_deduction_month(&rows).unwrap()
+        };
+        let (free, paid) = (false, true);
+        let kept = |month, status, at| (month, status, free, false, at);
+        // The payment settled April as it stood, the rest was forgiven.
+        let whole = [
+            kept(2, Forgiven, 2),
+            kept(3, Forgiven, 2),
+            (4, Settled, paid, false, 1),
+        ];
+        assert_eq!(first(&whole), "2027-02");
+        // It wrote a new plan that begins later than the months it replaced.
+        let replanned = [
+            kept(2, Cancelled, 1),
+            kept(3, Cancelled, 1),
+            (3, Settled, paid, true, 1),
+            kept(3, Forgiven, 2),
+        ];
+        assert_eq!(first(&replanned), "2027-02");
+        // A second payment replaced the plan of the first one.
+        let twice = [
+            kept(2, Cancelled, 1),
+            (3, Settled, paid, true, 1),
+            kept(3, Cancelled, 2),
+            (4, Settled, paid, true, 2),
+            kept(4, Forgiven, 3),
+        ];
+        assert_eq!(first(&twice), "2027-02");
+        // February was skipped, without and after a payment.
+        let skipped = [
+            kept(2, Cancelled, 1),
+            kept(3, Forgiven, 2),
+            kept(4, Forgiven, 2),
+        ];
+        assert_eq!(first(&skipped), "2027-03");
+        let paid_then_skipped = [
+            kept(2, Cancelled, 1),
+            (2, Settled, paid, true, 1),
+            kept(2, Cancelled, 2),
+            kept(3, Forgiven, 3),
+        ];
+        assert_eq!(first(&paid_then_skipped), "2027-03");
+        // Moved to May, without and after a payment that had settled April.
+        let moved = [
+            kept(2, Cancelled, 1),
+            kept(3, Cancelled, 1),
+            kept(5, Forgiven, 2),
+        ];
+        assert_eq!(first(&moved), "2027-05");
+        let paid_then_moved = [
+            (4, Settled, paid, false, 1),
+            kept(2, Cancelled, 2),
+            kept(5, Forgiven, 3),
+        ];
+        assert_eq!(first(&paid_then_moved), "2027-05");
+        // A month took something, or is still open: as before.
+        let open = [kept(2, Forgiven, 1), kept(3, Scheduled, 0)];
+        assert_eq!(first(&open), "2027-03");
+        let deducted = [kept(3, Deducted, 1), kept(4, Forgiven, 2)];
+        assert_eq!(first(&deducted), "2027-03");
+        let repaying = [
+            kept(2, Cancelled, 1),
+            kept(3, Deducted, 2),
+            kept(4, Scheduled, 0),
+        ];
+        assert_eq!(first(&repaying), "2027-03");
+        // Nothing was forgiven: repaid by the payroll, or by one payment.
+        let repaid = [kept(2, Deducted, 1), kept(3, Deducted, 2)];
+        assert_eq!(first(&repaid), "2027-02");
+        let at_once = [(2, Settled, paid, false, 1), (3, Settled, paid, false, 1)];
+        assert_eq!(first(&at_once), "2027-02");
     }
 
     #[test]

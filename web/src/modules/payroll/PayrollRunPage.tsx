@@ -457,8 +457,9 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
         onPayslipsAgain={data.reloadPayslips}
         stops={stops}
         run={run}
-        returned={returned}
         entityName={entityName}
+        returned={returned}
+        request={request}
         late={late}
         onLateDetails={() => setPanel({ kind: 'late' })}
         onReturnDetails={() => setPanel({ kind: 'returned' })}

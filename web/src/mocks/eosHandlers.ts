@@ -25,7 +25,9 @@ import {
   type SettlementWagePart,
 } from '@/modules/eos/eosTypes';
 import type { CustodyDb } from './custodyHandlers';
-import { MOCK_LEGAL_ENTITIES } from './peopleData';
+import { MOCK_LEGAL_ENTITIES, type PeopleDb } from './peopleData';
+import { matching } from './peopleHandlers';
+import { loanActor } from './loanMonths';
 import { type LoansDb, createLoansDb, outstandingFor } from './loansHandlers';
 import { leaves, onUnpaidPayslip } from './loansRules';
 import { MOCK_ME } from './approvalsHandlers';
@@ -189,11 +191,49 @@ function wageChanged(db: EosDb, settlement: Settlement): boolean {
   return key(settlement.wage_parts) !== key(now);
 }
 
+/** A person as the server names him. */
+function personRef(people: PeopleDb, id: string): Settlement['employee'] {
+  const one = people.employees.find((employee) => employee.id === id);
+  return one && { id: one.id, employee_code: one.employee_code, full_name_ar: one.full_name_ar, full_name_en: one.full_name_en };
+}
+
+/** The parts both the list and one settlement carry: whose it is, and the ways it may be paid in. */
+const common = (db: EosDb, settlement: Settlement): Settlement => ({ ...settlement, employee: personRef(db.loans.people, settlement.employee_id), payment_methods: db.cashExempt ? ['BANK_TRANSFER', 'CASH'] : ['BANK_TRANSFER'] });
+
+const SETTLEMENTS_PER_PAGE = 50;
+const PEOPLE_FILTERS = ['q', 'legal_entity_id', 'org_unit_id', 'position_id', 'work_location_id', 'nationality'];
+
+/** What the list and its file find, in the order asked for (`settlement_list`), or the refusal. */
+function searched(db: EosDb, query: URLSearchParams): Settlement[] | Response {
+  const [from, to] = [query.get('last_day_from'), query.get('last_day_to')];
+  if (from && to && to < from) return error(400, 'VALIDATION_FAILED', [{ field: 'last_day_to', code: 'BEFORE_FROM' }]);
+  const asked = new URLSearchParams([...query].filter(([key]) => PEOPLE_FILTERS.includes(key)));
+  const people = matching(db.loans.people, asked).map(({ id }) => id);
+  const statuses = query.get('status')?.split(',');
+  const overdue = (s: Settlement) => s.status !== 'CANCELLED' && s.net_amount > 0 && !s.payment && !!s.due_by && s.due_by < db.loans.today;
+  const is = (key: string, value: boolean) => !query.get(key) || query.get(key) === String(value);
+  const sort = query.get('sort') ?? 'CREATED';
+  const sign = query.get('order') === 'ASC' ? 1 : -1;
+  const key = (s: Settlement) => (sort === 'NET_AMOUNT' ? s.net_amount : sort === 'LAST_WORKING_DAY' ? Date.parse(s.last_working_day) : sort === 'EMPLOYEE' ? people.indexOf(s.employee_id) : db.settlements.indexOf(s));
+  return db.settlements
+    .filter(
+      (s) =>
+        people.includes(s.employee_id) &&
+        (!statuses || statuses.includes(s.status)) &&
+        (!query.get('employee_id') || query.get('employee_id') === s.employee_id) &&
+        (!from || s.last_working_day >= from) &&
+        (!to || s.last_working_day <= to) &&
+        is('paid', !!s.payment) &&
+        is('overdue', overdue(s)),
+    )
+    .sort((a, b) => sign * (key(a) - key(b)));
+}
+
 /** One settlement as it is read: with WAGE_CHANGED while it is not confirmed. The list does not say it. */
 function asRead(db: EosDb, settlement: Settlement): Settlement {
   const open = settlement.status === 'DRAFT' || settlement.status === 'PENDING_APPROVAL';
   const read = {
-    ...settlement,
+    ...common(db, settlement),
     entries: settlement.entries?.map((entry) => ({ ...entry, ...fileCounts(db.files ?? undefined, 'eos_settlement_entry', entry.id) })),
     remarks: settlement.remarks?.map((remark) => ({ ...remark, ...fileCounts(db.files ?? undefined, 'eos_settlement_remark', remark.id) })),
   };
@@ -431,12 +471,18 @@ export function createEosHandlers(db: EosDb): RequestHandler[] {
   return [
     http.get('*/v1/eos/settlements', ({ request }) => {
       const query = new URL(request.url).searchParams;
-      const status = query.get('status');
-      const employee = query.get('employee_id');
-      const items = [...db.settlements]
-        .reverse()
-        .filter((settlement) => (!status || settlement.status === status) && (!employee || settlement.employee_id === employee));
-      return HttpResponse.json({ items, page: { has_more: false, next_cursor: null } });
+      const found = searched(db, query);
+      if (found instanceof Response) return found;
+      const size = Number(query.get('limit') ?? SETTLEMENTS_PER_PAGE);
+      const start = Number(query.get('cursor') ?? 0);
+      const more = start + size < found.length;
+      return HttpResponse.json({ items: found.slice(start, start + size).map((one) => common(db, one)), total: found.length, page: { has_more: more, next_cursor: more ? String(start + size) : null } });
+    }),
+    // Plain text instead of a workbook: the numbers of the people in the order of the list.
+    http.get('*/v1/eos/settlements/xlsx', ({ request }) => {
+      const found = searched(db, new URL(request.url).searchParams);
+      if (found instanceof Response) return found;
+      return new HttpResponse(new Blob([found.map((one) => common(db, one).employee?.employee_code).join('\n')], { type: 'text/plain' }));
     }),
     http.post('*/v1/eos/settlements', async ({ request }) => {
       const input = (await request.json()) as SettlementInput;
@@ -447,7 +493,7 @@ export function createEosHandlers(db: EosDb): RequestHandler[] {
           return error(409, 'CONFLICT', [{ field: 'employee_id', code: 'OPEN_SETTLEMENT' }]);
         }
         const settlement = stored(db, input, calculated);
-        return HttpResponse.json(settlement, { status: 201 });
+        return HttpResponse.json(asRead(db, settlement), { status: 201 });
       });
     }),
     http.get('*/v1/eos/settlements/:id/document', ({ params }) => {
@@ -492,7 +538,7 @@ export function createEosHandlers(db: EosDb): RequestHandler[] {
         };
         Object.assign(settlement, terms, compute(db, terms, settlement.id), { calculated_at: new Date().toISOString() });
         db.outdatedConfirmation.delete(settlement.id);
-        return HttpResponse.json(settlement);
+        return HttpResponse.json(asRead(db, settlement));
       });
     }),
     http.put('*/v1/eos/settlements/:id/custody', async ({ params, request }) => {
@@ -519,7 +565,7 @@ export function createEosHandlers(db: EosDb): RequestHandler[] {
       if (stale.length > 0) return error(409, 'CONFLICT', stale);
       db.resolutions.set(settlement.id, { charges, reason });
       Object.assign(settlement, compute(db, settlement, settlement.id), { calculated_at: new Date().toISOString() });
-      return HttpResponse.json(settlement);
+      return HttpResponse.json(asRead(db, settlement));
     }),
     http.put('*/v1/eos/settlements/:id/exit-lines', async ({ params, request }) => {
       const settlement = find(String(params.id));
@@ -531,6 +577,13 @@ export function createEosHandlers(db: EosDb): RequestHandler[] {
       if (own(settlement)) return refuseOwn();
       if (typed !== null && settlement.termination_type !== 'ART_77_UNLAWFUL') return error(400, 'VALIDATION_FAILED', [{ field: 'contract_compensation', code: 'NOT_FOR_TYPE' }]);
       const before = db.exitSaid.get(settlement.id);
+      const today = compute(db, settlement, settlement.id);
+      const changed = [
+        { field: 'seen_notice_owed', seen: input.seen_notice_owed, now: today.exit?.notice_owed_calculated ?? 0 },
+        { field: 'seen_notice_pay', seen: input.seen_notice_pay, now: today.notice_pay },
+        { field: 'seen_compensation', seen: input.seen_compensation, now: today.compensation },
+      ].filter(({ seen, now }) => seen != null && seen !== now);
+      if (changed.length > 0) return error(409, 'CONFLICT', changed.map(({ field }) => ({ field, code: 'AMOUNTS_CHANGED' })));
       // The confirmations are given for the amounts of this answer.
       db.exitSaid.set(settlement.id, { input, owed: 0, pay: 0, compensation: 0 });
       const fresh = compute(db, settlement, settlement.id);
@@ -545,7 +598,7 @@ export function createEosHandlers(db: EosDb): RequestHandler[] {
       }
       db.exitSaid.set(settlement.id, { input, owed, pay: fresh.notice_pay, compensation: fresh.compensation });
       Object.assign(settlement, compute(db, settlement, settlement.id), { calculated_at: new Date().toISOString() });
-      return HttpResponse.json(settlement);
+      return HttpResponse.json(asRead(db, settlement));
     }),
     http.post('*/v1/eos/settlements/:id/submit', ({ params }) => {
       const settlement = find(String(params.id));
@@ -575,7 +628,7 @@ export function createEosHandlers(db: EosDb): RequestHandler[] {
       db.frozen.set(settlement.id, outstandingCustody(db, settlement.employee_id).map((item) => item.id));
       settlement.warnings = settlement.warnings.filter((code) => code !== 'LOAN_PAYOUT_IN_PAYROLL');
       Object.assign(settlement, { status: 'PENDING_APPROVAL', submitted_at: new Date().toISOString(), approval_request_id: uuid('b1000000', ++db.seq) });
-      return HttpResponse.json(settlement);
+      return HttpResponse.json(asRead(db, settlement));
     }),
     http.post('*/v1/eos/settlements/:id/payment', async ({ params, request }) => {
       const settlement = find(String(params.id));
@@ -593,7 +646,7 @@ export function createEosHandlers(db: EosDb): RequestHandler[] {
       const known = db.paymentKeys.get(key);
       if (known) {
         const live = settlement.payment?.id === known.record && known.content === content;
-        return live ? HttpResponse.json(settlement) : error(409, 'CONFLICT', [{ field: 'idempotency_key', code: 'KEY_REUSED' }]);
+        return live ? HttpResponse.json(asRead(db, settlement)) : error(409, 'CONFLICT', [{ field: 'idempotency_key', code: 'KEY_REUSED' }]);
       }
       if (db.me === settlement.employee_id) return error(400, 'VALIDATION_FAILED', [{ field: 'settlement_id', code: 'OWN_SETTLEMENT' }]);
       if (settlement.status !== 'CONFIRMED') return error(409, 'CONFLICT', [{ field: 'status', code: 'NOT_CONFIRMED' }]);
@@ -611,11 +664,12 @@ export function createEosHandlers(db: EosDb): RequestHandler[] {
         method_reason: why,
         payee_note: input.payee_note?.trim() || null,
         recorded_by_membership_id: MOCK_ME,
+        recorded_by: loanActor(db.loans),
         recorded_at: new Date().toISOString(),
       };
       if (input.paid_on < settlement.last_working_day) settlement.warnings = [...settlement.warnings, 'PAID_BEFORE_LAST_DAY'];
       db.paymentKeys.set(key, { record: id, content });
-      return HttpResponse.json(settlement);
+      return HttpResponse.json(asRead(db, settlement));
     }),
     http.post('*/v1/eos/settlements/:id/payment/reversal', async ({ params, request }) => {
       const settlement = find(String(params.id));
@@ -625,18 +679,18 @@ export function createEosHandlers(db: EosDb): RequestHandler[] {
       if (!settlement) return error(404, 'NOT_FOUND');
       const content = JSON.stringify([input.payment_id, reason]);
       const known = db.paymentKeys.get(input.idempotency_key);
-      if (known) return known.content === content ? HttpResponse.json(settlement) : error(409, 'CONFLICT', [{ field: 'idempotency_key', code: 'KEY_REUSED' }]);
+      if (known) return known.content === content ? HttpResponse.json(asRead(db, settlement)) : error(409, 'CONFLICT', [{ field: 'idempotency_key', code: 'KEY_REUSED' }]);
       if (db.me === settlement.employee_id) return error(400, 'VALIDATION_FAILED', [{ field: 'settlement_id', code: 'OWN_SETTLEMENT' }]);
       const reversals = settlement.payment_reversals ?? [];
       if (reversals.some(({ payment }) => payment.id === input.payment_id)) return error(409, 'CONFLICT', [{ field: 'payment_id', code: 'ALREADY_REVERSED' }]);
       const payment = settlement.payment;
       if (payment?.id !== input.payment_id) return error(400, 'VALIDATION_FAILED', [{ field: 'payment_id', code: 'NOT_FOUND' }]);
       const id = uuid('b4000000', ++db.seq);
-      settlement.payment_reversals = [...reversals, { id, payment: payment!, reason, reversed_by_membership_id: MOCK_ME, reversed_at: new Date().toISOString() }];
+      settlement.payment_reversals = [...reversals, { id, payment: payment!, reason, reversed_by_membership_id: MOCK_ME, reversed_by: loanActor(db.loans), reversed_at: new Date().toISOString() }];
       settlement.payment = null;
       settlement.warnings = settlement.warnings.filter((code) => code !== 'PAID_BEFORE_LAST_DAY');
       db.paymentKeys.set(input.idempotency_key, { record: id, content });
-      return HttpResponse.json(settlement);
+      return HttpResponse.json(asRead(db, settlement));
     }),
     http.get('*/v1/eos/settlements/:id/items', ({ params, request }) => {
       if (!find(String(params.id))) return error(404, 'NOT_FOUND');
@@ -752,7 +806,7 @@ export function createEosHandlers(db: EosDb): RequestHandler[] {
       if (settlement.status !== 'DRAFT') return notDraft();
       if (own(settlement)) return refuseOwn();
       settlement.status = 'CANCELLED';
-      return HttpResponse.json(settlement);
+      return HttpResponse.json(asRead(db, settlement));
     }),
   ];
 }

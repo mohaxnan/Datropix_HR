@@ -133,6 +133,8 @@ const CONTRACT_REFUSALS: Readonly<Record<string, string>> = {
   PART_TIME_FIXED_ONLY: 'people:contractForm.error.partTimeFixed',
   // A salary change from a date is recorded for it (T-0278): the contract keeps its amounts.
   PAY_CHANGED_FROM_DATE: 'people:contractForm.error.payDated',
+  // The company switched housing off in the pay items (T-0280 S3q).
+  ITEM_OFF: 'people:contractForm.error.housingOff',
 };
 
 /** Server `details` → contract field errors. */

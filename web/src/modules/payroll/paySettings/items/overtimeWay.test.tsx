@@ -58,7 +58,7 @@ describe('how overtime is paid', () => {
     await user.click(pay.getByRole('checkbox', { name: /^داخل مسير الرواتب/ }));
     expect(pay.getByText(/^ساعات كشف الحضور تأخذ الطريقة الافتراضية/)).toBeInTheDocument();
     await user.click(press('حفظ التغييرات'));
-    await screen.findByText(/^حُفظ «العمل الإضافي»/);
+    await screen.findByText(/^حُفظ «وقت إضافي»/);
     expect(api.writes).toEqual([expect.objectContaining({ payment_way: 'OUTSIDE_RUN', default_payment_way: 'OUTSIDE_RUN', base: null, formula: null })]);
   });
 
@@ -69,7 +69,7 @@ describe('how overtime is paid', () => {
     await card();
     await user.type(screen.getByRole('textbox', { name: /^الوصف/ }), 'ساعات الفروع');
     await user.click(press('حفظ التغييرات'));
-    await screen.findByText(/^حُفظ «العمل الإضافي»/);
+    await screen.findByText(/^حُفظ «وقت إضافي»/);
     expect(api.writes[0]).not.toHaveProperty('payment_way');
     expect(api.db.payItems.attendance.get('OVERTIME')!.get('')!.ways).toEqual({ ways: ['IN_RUN', 'OUTSIDE_RUN'], default: 'OUTSIDE_RUN' });
   });
@@ -83,7 +83,7 @@ describe('how overtime is paid', () => {
     await user.selectOptions(pay.getByRole('combobox', { name: 'طريقة الدفع لهذه المجموعة' }), 'خاصة بهذه المجموعة');
     await user.click(pay.getByRole('checkbox', { name: /^داخل مسير الرواتب/ }));
     await user.click(press('حفظ التغييرات'));
-    await screen.findByText(/^حُفظ «العمل الإضافي»/);
+    await screen.findByText(/^حُفظ «وقت إضافي»/);
     expect(api.writes[0]).toMatchObject({ payment_way: 'BOTH', default_payment_way: 'OUTSIDE_RUN' });
   });
 
@@ -95,7 +95,7 @@ describe('how overtime is paid', () => {
     await user.selectOptions(pay.getByRole('combobox', { name: 'طريقة الدفع لهذه المجموعة' }), 'AS_COMPANY');
     expect(pay.getByText('طريقة الشركة: داخل مسير الرواتب.')).toBeInTheDocument();
     await user.click(press('حفظ التغييرات'));
-    await screen.findByText(/^حُفظ «العمل الإضافي»/);
+    await screen.findByText(/^حُفظ «وقت إضافي»/);
     expect(api.writes[0]).toHaveProperty('payment_way', null);
   });
 

@@ -644,6 +644,7 @@ fn payroll_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
             payroll_pay_items::update_pay_item,
             payroll_pay_items::delete_pay_item
         ))
+        .routes(routes!(payroll_pay_items::restore_pay_item))
         .routes(routes!(
             payroll_ticket_policy::get_ticket_policy,
             payroll_ticket_policy::set_ticket_policy

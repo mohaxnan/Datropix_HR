@@ -48,7 +48,7 @@ function setup(extra?: (db: PayrollDb) => RequestHandler[]) {
   const people = createPeopleDb({ count: 5 });
   const db = createPayrollDb({ people });
   const run = db.runs.find((one) => one.month === monthOf(todayCivilDate()))!;
-  db.entryNames.push(ownName('NAME_A', 'ADDITION', 'حافز المبيعات'), ownName('NAME_B', 'DEDUCTION', 'حافز المبيعات'), ownName('NAME_C', 'DEDUCTION', 'اسم موقوف', true));
+  db.entryNames.push(ownName('NAME_A', 'ADDITION', 'حوافز المبيعات'), ownName('NAME_B', 'DEDUCTION', 'حوافز المبيعات'), ownName('NAME_C', 'DEDUCTION', 'اسم موقوف', true));
   calculate(db, run);
   window.history.replaceState(null, '', `/payroll/runs/${run.id}`);
   const client = createMockApiClient([...(extra?.(db) ?? []), ...createPeopleHandlers(people), ...createPayrollHandlers(db)]);
@@ -70,7 +70,7 @@ function groups() {
     }),
   );
 }
-const ready = () => waitFor(() => expect(within(screen.getByRole('table', TABLE)).getAllByRole('columnheader', { name: 'حافز المبيعات' }).length).toBeGreaterThan(0));
+const ready = () => waitFor(() => expect(within(screen.getByRole('table', TABLE)).getAllByRole('columnheader', { name: 'حوافز المبيعات' }).length).toBeGreaterThan(0));
 const columnOf = (head: string) => within(within(screen.getByRole('table', TABLE)).getAllByRole('row')[1]!).getAllByRole('columnheader').findIndex((one) => headText(one) === head);
 
 describe('every item is a column', () => {
@@ -80,8 +80,8 @@ describe('every item is a column', () => {
     await ready();
     const all = groups();
     expect(Object.keys(all)).toEqual(['بيانات الموظف', 'الراتب', 'البدلات', 'الإضافات', 'الخصومات', 'السلف', 'التأمينات', 'معلومات الدفع', 'أخرى', 'ملخص الرواتب']);
-    expect(all['الإضافات']).toEqual(expect.arrayContaining(['عمولة', 'مكافأة', 'حافز المبيعات', 'العمل الإضافي', 'إجمالي الإضافات']));
-    expect(all['الخصومات']).toEqual(expect.arrayContaining(['خصم الغياب', 'خصم التأخير', 'خصم الخروج المبكر', 'خصم نقص الساعات', 'خصم الإجازة المرضية', 'حافز المبيعات (2)', 'مخالفة مرورية', 'فاتورة هاتف']));
+    expect(all['الإضافات']).toEqual(expect.arrayContaining(['عمولة', 'مكافأة', 'حوافز المبيعات', 'وقت إضافي', 'إجمالي الإضافات']));
+    expect(all['الخصومات']).toEqual(expect.arrayContaining(['غياب', 'تأخير', 'خروج مبكر', 'خصم نقص الساعات', 'خصومات الإجازات المرضية', 'حوافز المبيعات (2)', 'مخالفة مرورية', 'فاتورة هاتف']));
     expect(all['السلف']!.length).toBeGreaterThan(0);
     // The words of the screen: no «حسم» among our own.
     expect(Object.values(all).flat().filter((head) => /حسم/.test(head))).toEqual([]);
@@ -100,13 +100,13 @@ describe('every item is a column', () => {
     expect(all['الراتب والبدلات']!.at(-1)).toBe('إجمالي الراتب');
     expect(all['الإضافات']!.at(-1)).toBe('إجمالي الإضافات');
     expect(all['الخصومات']!.at(-1)).toBe('إجمالي الخصومات');
-    expect(all['الخصومات']).toEqual(expect.arrayContaining(['خصم الغياب', 'حافز المبيعات (2)']));
+    expect(all['الخصومات']).toEqual(expect.arrayContaining(['غياب', 'حوافز المبيعات (2)']));
     expect(Object.values(all).flat().at(-1)).toBe('صافي الراتب');
     // Added is green, taken is red, in the head and in every row.
     const [, heads, row] = within(screen.getByRole('table', TABLE)).getAllByRole('row');
     for (const line of [heads!, row!]) {
       expect(line.children[columnOf('عمولة')]).toHaveClass('bg-success-bg');
-      expect(line.children[columnOf('خصم الغياب')]).toHaveClass('bg-danger-bg');
+      expect(line.children[columnOf('غياب')]).toHaveClass('bg-danger-bg');
     }
   });
 
@@ -265,7 +265,7 @@ describe('working in the columns', () => {
     await waitFor(() => expect(columnOf('عمولة')).toBeGreaterThan(0));
     expect(document.querySelector('[data-add]')).toBeNull();
     // The server lists the company's items for every reader of the run.
-    expect(columnOf('حافز المبيعات')).toBeGreaterThan(0);
+    expect(columnOf('حوافز المبيعات')).toBeGreaterThan(0);
     first.unmount();
 
     api.run.status = 'APPROVED';
@@ -317,7 +317,7 @@ describe('working in the columns', () => {
     await page.user.click(box);
     await saveView(page.user);
     expect(columnOf('عمولة')).toBe(-1);
-    expect(columnOf('حافز المبيعات')).toBe(-1);
+    expect(columnOf('حوافز المبيعات')).toBe(-1);
     expect(columnOf('الراتب الأساسي')).toBeGreaterThan(0);
     expect(columnOf('إجمالي الإضافات')).toBeGreaterThan(0);
     expect(Object.values(groups()).flat().length).toBeLessThan(before);

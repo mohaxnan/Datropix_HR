@@ -68,7 +68,7 @@
       "overtime_minutes": 0,
       "short_minutes": 0,
       "unpaid_leave_days": 0,
-      "words": 2
+      "words": 3
     },
     "gosi_regime": "SAUDI_NEW",
     "gross_amount": 541935,
@@ -237,7 +237,7 @@
         }
       ],
       "unpaid_leave_days": 2,
-      "words": 2
+      "words": 3
     },
     "gosi_regime": "SAUDI_LEGACY",
     "gross_amount": 506250,
@@ -419,7 +419,7 @@
         }
       ],
       "unpaid_leave_days": 0,
-      "words": 2
+      "words": 3
     },
     "gosi_regime": "SAUDI_LEGACY",
     "gross_amount": 450000,
