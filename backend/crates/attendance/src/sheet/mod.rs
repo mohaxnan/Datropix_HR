@@ -40,6 +40,7 @@ mod dates;
 mod days;
 mod differences;
 mod export;
+mod leaver;
 mod list;
 mod me;
 mod month_end;
@@ -77,6 +78,10 @@ pub use differences::{
     DIFFERENCE_MOVE, DifferenceFilter, decide_difference, difference, differences, move_difference,
 };
 pub use export::{SheetExport, export_data, record_export};
+pub use leaver::{
+    LeaverDay, LeaverDayItem, LeaverDays, holders_over, may_confirm_days_of, may_read_days_of,
+    unreviewed_days,
+};
 pub use list::{
     confirmed_at, confirmed_days, first_days, last_confirmed_of, months_confirmed, sheets,
     versions_confirmed_at,
@@ -105,7 +110,7 @@ pub use switches::{SheetSwitches, SwitchesOf};
 pub use unpaid::{PaidPerson, PaidWithout, paid_without_of, run_locked};
 pub use waiting::{
     SheetForPay, SheetReminder, SheetsWaitFor, confirmed_from, days_of, for_pay, may_confirm,
-    remind, waits_for,
+    may_confirm_each, remind, waits_for,
 };
 pub(crate) use write::own_record;
 pub use write::{decide, exclude, include, opinion, team_review, undo};

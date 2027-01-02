@@ -1388,6 +1388,11 @@ jobs:
       - name: Guard script tests (CI job scope)
         run: node --test .github/scripts/ci-scope.test.mjs
 
+      # T-0292: the bench of perf.yml stays within the api's own request limits. Here and not in perf.yml, so that a pull
+      # request that changes only the limit (backend/bins/api/src/routes/letters.rs) meets the test too.
+      - name: Bench script test (limit equals the api's constant)
+        run: node --test .github/scripts/api-bench.test.mjs
+
       # T-0044 (dependency confusion, claude-security issue 2026-12-08_2300): every @datropix/* entry in every
       # tracked package-lock.json must be a workspace link to a folder of this repo, never a registry tarball.
       - name: Every @datropix/* package is a local workspace link

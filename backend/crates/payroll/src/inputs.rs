@@ -55,7 +55,7 @@ const NO_INPUT: [&str; 7] = [
 /// thought of counts and costs a second look, never a wrong payslip. Whoever makes the calculation
 /// read more takes its name out. The attendance sheet is missing on purpose: payroll will read it
 /// (T-0149 part 3).
-const NO_INPUT_ACTIONS: [&str; 58] = [
+const NO_INPUT_ACTIONS: [&str; 59] = [
     "discipline.violation.acknowledge",
     "discipline.violation.record",
     "discipline.violation.statement",
@@ -77,6 +77,7 @@ const NO_INPUT_ACTIONS: [&str; 58] = [
     "payroll.pay_group.update_settings",
     "payroll.pay_item.create",
     "payroll.pay_item.delete",
+    "payroll.pay_item.restore",
     "payroll.pay_item.update",
     "payroll.payslip.download",
     "payroll.payslip.download_many",
@@ -265,6 +266,9 @@ pub(crate) async fn changed_since_calculation(
         )),
         ..Basis::of(run, &stored, counted_to)
     };
+    // Before the savepoint: undoing it would let go of a lock that was taken after it, and a rate version could pass the run that is
+    // sent or locked with this answer (q1116-1).
+    crate::gosi::hold_rates(tx).await?;
     sqlx::query("SAVEPOINT payroll_inputs")
         .execute(&mut **tx)
         .await
@@ -530,6 +534,7 @@ mod tests {
                 employer_rate_bp: 1_175,
                 min_wage: 150_000,
                 max_wage: 4_500_000,
+                commission: 0,
             }),
             late_rule: LateRule::default(),
             overtime_day: Default::default(),
@@ -562,7 +567,14 @@ mod tests {
             deduction_amount: Money::from_halalas(body.deductions),
             net_amount: Money::from_halalas(body.net),
             employer_contribution: Money::from_halalas(body.employer),
-            work_days: work_days(30, days, true, &body.lines, Some(&employment)),
+            work_days: work_days(
+                30,
+                days,
+                true,
+                &body.lines,
+                Some(&employment),
+                Default::default(),
+            ),
             lines: body.lines,
             facts: PayslipFacts {
                 absent_days: month.absent_days,
@@ -582,9 +594,12 @@ mod tests {
                 component_names: Vec::new(),
                 formula_stops: Vec::new(),
                 insurable_wage: None,
+                insurable_commission: None,
                 gosi_basis: None,
                 gosi_reduction: None,
+                gosi_branches: Vec::new(),
                 outside_run: Vec::new(),
+                salary_changes: Vec::new(),
                 words: 1,
             },
             warnings: vec![],

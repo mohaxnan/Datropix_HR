@@ -28,6 +28,7 @@ pub mod chain;
 pub mod condition;
 pub mod config;
 mod cursor;
+pub mod decisions;
 pub mod delegations;
 pub mod designer;
 mod engine;
@@ -183,6 +184,8 @@ pub struct DecideAttempt<'a> {
     pub decision: requests::Decision,
     /// No step of the path comes after this one: an approval here approves the request (T-0228).
     pub last_step: bool,
+    /// Who decides (also when it is for somebody else); `None` = the system.
+    pub decider: Option<Uuid>,
 }
 
 /// What a [`DecideGuard`] sees of a request sent again: codes and ids only.
@@ -203,6 +206,12 @@ pub type GuardFuture<'a> = Pin<Box<dyn Future<Output = Result<(), AppError>> + S
 /// refuses the decision with that error.
 pub trait DecideGuard: Send + Sync {
     fn check<'a>(&'a self, tx: &'a mut TenantTx, attempt: DecideAttempt<'a>) -> GuardFuture<'a>;
+
+    /// Does it refuse some people and not others (q1092-3)? Then the list of what waits for somebody asks it for each request and says
+    /// its refusal there. The others are asked when one request is opened. `check` must only read.
+    fn judges_people(&self) -> bool {
+        false
+    }
 
     /// The same for a RETURNED request its requester sends again (s938-3): `Err` refuses it. Default: allowed.
     fn check_resubmit<'a>(
@@ -247,7 +256,7 @@ pub trait TakenBack: Send + Sync {
 }
 
 /// Types whose steps nobody takes over on an engine without their module's [`StandInGuard`].
-const NEED_STAND_IN_GUARD: &[&str] = &["payroll_run"];
+const NEED_STAND_IN_GUARD: &[&str] = &["payroll_run", "eos_settlement"];
 
 /// The engine: database, org directory, clock and the owning modules' cancel and decide guards.
 /// Cheap to clone.
@@ -348,10 +357,7 @@ impl Approvals {
         tx: &mut TenantTx,
         attempt: DecideAttempt<'_>,
     ) -> Result<(), AppError> {
-        for guard in &self.decide_guards {
-            guard.check(tx, attempt).await?;
-        }
-        Ok(())
+        ask_decide_guards(&self.decide_guards, tx, attempt).await
     }
 
     /// Runs every cancel guard; the first refusal wins.
@@ -364,6 +370,18 @@ impl Approvals {
     pub(crate) fn now(&self) -> DateTime<Utc> {
         self.clock.now()
     }
+}
+
+/// Asks every one of `guards`; the first refusal wins.
+pub(crate) async fn ask_decide_guards(
+    guards: &[Arc<dyn DecideGuard>],
+    tx: &mut TenantTx,
+    attempt: DecideAttempt<'_>,
+) -> Result<(), AppError> {
+    for guard in guards {
+        guard.check(tx, attempt).await?;
+    }
+    Ok(())
 }
 
 /// The civil date in Saudi Arabia at `instant`.

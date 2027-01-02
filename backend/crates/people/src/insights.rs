@@ -395,6 +395,136 @@ pub async fn employee_refs(tx: &mut TenantTx, ids: &[Uuid]) -> Result<Vec<Employ
         .map_err(query_failed("read employee ref"))
 }
 
+/// Who is looked for, and in which order. Everything set must hold.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct PeopleFilter<'a> {
+    /// Part of the employee number or of the Arabic or English name.
+    pub q: Option<&'a str>,
+    pub legal_entity_id: Option<Uuid>,
+    /// The unit and every unit below it.
+    pub org_unit_id: Option<Uuid>,
+    pub work_location_id: Option<Uuid>,
+    pub position_id: Option<Uuid>,
+    pub nationality: Option<&'a str>,
+    pub business_unit_id: Option<Uuid>,
+    pub order: PeopleOrder,
+}
+
+/// The order of [`ids_among`]. Ties fall back to the employee number.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum PeopleOrder {
+    /// The employee number.
+    #[default]
+    Number,
+    /// The full Arabic name, as the employee list orders it.
+    NameAr,
+    NameEn,
+}
+
+impl PeopleOrder {
+    const fn code(self) -> &'static str {
+        match self {
+            PeopleOrder::Number => "NUMBER",
+            PeopleOrder::NameAr => "NAME_AR",
+            PeopleOrder::NameEn => "NAME_EN",
+        }
+    }
+}
+
+/// Those of `among` (any status) whom the filter finds, in its order. No permission check: the caller only uses the ids to
+/// filter and order rows the reader may already see.
+pub async fn ids_among(
+    tx: &mut TenantTx,
+    among: &[Uuid],
+    filter: &PeopleFilter<'_>,
+) -> Result<Vec<Uuid>, AppError> {
+    sqlx::query_scalar(
+        "SELECT e.id FROM employees e WHERE e.tenant_id = $1 AND e.id = ANY($2) \
+           AND ($3::text IS NULL OR e.employee_code ILIKE $3 \
+             OR concat_ws(' ', e.first_name_ar, e.second_name_ar, e.third_name_ar, e.family_name_ar) ILIKE $3 \
+             OR concat_ws(' ', e.first_name_en, e.second_name_en, e.third_name_en, e.family_name_en) ILIKE $3) \
+           AND ($4::uuid IS NULL OR e.legal_entity_id = $4) \
+           AND ($5::uuid IS NULL OR e.org_unit_id IN ( \
+             WITH RECURSIVE sub (id) AS ( \
+               SELECT id FROM org_units WHERE tenant_id = $1 AND id = $5 \
+               UNION ALL \
+               SELECT o.id FROM org_units o JOIN sub ON o.parent_id = sub.id WHERE o.tenant_id = $1) \
+             SELECT id FROM sub)) \
+           AND ($6::uuid IS NULL OR e.work_location_id = $6) \
+           AND ($7::uuid IS NULL OR e.position_id = $7) \
+           AND ($8::text IS NULL OR e.nationality = $8) \
+           AND ($9::uuid IS NULL OR e.business_unit_id = $9) \
+         ORDER BY CASE $10::text \
+             WHEN 'NAME_AR' THEN concat_ws(' ', e.first_name_ar, e.second_name_ar, e.third_name_ar, e.family_name_ar) \
+             WHEN 'NAME_EN' THEN concat_ws(' ', e.first_name_en, e.second_name_en, e.third_name_en, e.family_name_en) \
+           END, e.employee_code, e.id",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(among)
+    .bind(filter.q.map(contains))
+    .bind(filter.legal_entity_id)
+    .bind(filter.org_unit_id)
+    .bind(filter.work_location_id)
+    .bind(filter.position_id)
+    .bind(filter.nationality)
+    .bind(filter.business_unit_id)
+    .bind(filter.order.code())
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("filter employees"))
+}
+
+/// Where an employee is now, or was when he left.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EmployeePlace {
+    pub legal_entity_id: Uuid,
+    pub business_unit_id: Option<Uuid>,
+    pub business_unit_name_ar: Option<String>,
+    pub business_unit_name_en: Option<String>,
+}
+
+/// The place of each of `ids` (any status). No permission check, as [`ids_among`].
+pub async fn places_of(
+    tx: &mut TenantTx,
+    ids: &[Uuid],
+) -> Result<HashMap<Uuid, EmployeePlace>, AppError> {
+    let rows = sqlx::query(
+        "SELECT e.id, e.legal_entity_id, e.business_unit_id, b.name_ar AS business_unit_name_ar, \
+                b.name_en AS business_unit_name_en \
+         FROM employees e LEFT JOIN business_units b ON b.tenant_id = e.tenant_id AND b.id = e.business_unit_id \
+         WHERE e.tenant_id = $1 AND e.id = ANY($2)",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(ids)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read the places of employees"))?;
+    rows.iter()
+        .map(|row| {
+            let place = EmployeePlace {
+                legal_entity_id: row.try_get("legal_entity_id")?,
+                business_unit_id: row.try_get("business_unit_id")?,
+                business_unit_name_ar: row.try_get("business_unit_name_ar")?,
+                business_unit_name_en: row.try_get("business_unit_name_en")?,
+            };
+            Ok((row.try_get("id")?, place))
+        })
+        .collect::<Result<_, sqlx::Error>>()
+        .map_err(query_failed("read the place of an employee"))
+}
+
+/// The LIKE pattern of "contains `text`", its own wildcards taken literally.
+fn contains(text: &str) -> String {
+    let escaped: String = text
+        .chars()
+        .flat_map(|c| match c {
+            '%' | '_' | '\\' => vec!['\\', c],
+            other => vec![other],
+        })
+        .collect();
+    format!("%{escaped}%")
+}
+
 /// The ids of employees (any status) whose code or any Arabic / English name part contains `text`
 /// (case-insensitive), at most `limit` (card T-0148: the tasks search by the employee concerned).
 /// No permission check: the caller only uses the ids to filter rows the reader may already see.
@@ -403,13 +533,6 @@ pub async fn ids_matching_name(
     text: &str,
     limit: i64,
 ) -> Result<Vec<Uuid>, AppError> {
-    let escaped: String = text
-        .chars()
-        .flat_map(|c| match c {
-            '%' | '_' | '\\' => vec!['\\', c],
-            other => vec![other],
-        })
-        .collect();
     sqlx::query_scalar(
         "SELECT id FROM employees WHERE tenant_id = $1 AND ( \
            employee_code ILIKE $2 \
@@ -418,7 +541,7 @@ pub async fn ids_matching_name(
          ORDER BY employee_code LIMIT $3",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
-    .bind(format!("%{escaped}%"))
+    .bind(contains(text))
     .bind(limit)
     .fetch_all(&mut **tx)
     .await

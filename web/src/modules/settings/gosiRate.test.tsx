@@ -17,7 +17,9 @@ const rate = (more: Partial<Schemas['GosiRate']> = {}): Schemas['GosiRate'] => (
   employer_rate_bp: 1175,
   min_wage: 150_000,
   max_wage: 4_500_000,
+  counts_commission: false,
   needs_verification: true,
+  next_entered_from: null,
   note: null,
   created_at: '2026-01-01T00:00:00Z',
   ...more,
@@ -37,11 +39,11 @@ function open(answer: 'ok' | 'lost' | 'lostSaved' | 'duplicate' | 'arrivedLate' 
       if (answer === 'duplicate') return errorResponse(409, 'CONFLICT', [{ field: 'effective_from', code: 'DUPLICATE' }]);
       if (answer === 'arrivedLate' && sent.length > 1) {
         // The first one was saved after the reader had looked for it.
-        items = [rate({ ...(sent[0] as Schemas['GosiRateInput']), id: 'late' }), ...items];
+        items = [rate({ ...(sent[0] as Schemas['GosiRateInput']), counts_commission: false, id: 'late' }), ...items];
         return errorResponse(409, 'CONFLICT', [{ field: 'effective_from', code: 'DUPLICATE' }]);
       }
       if (answer === 'lost' || answer === 'arrivedLate') return errorResponse(503, 'SERVICE_UNAVAILABLE');
-      const created = rate({ ...(body as Schemas['GosiRateInput']), id: 'new', needs_verification: false });
+      const created = rate({ ...(body as Schemas['GosiRateInput']), counts_commission: false, id: 'new', needs_verification: false });
       items = [created, ...items];
       return answer === 'ok' ? jsonResponse(201, created) : errorResponse(503, 'SERVICE_UNAVAILABLE');
     },

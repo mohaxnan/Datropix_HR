@@ -14,6 +14,14 @@ export type GroupState = NonNullable<PayItem['pay_group_setting']>;
 export type GroupSwitch = boolean | null;
 export const switchOf = ({ enabled, enabled_inherited }: GroupState): GroupSwitch => (enabled_inherited ? null : enabled);
 
+/** The ready additions no page fills yet: one that is on stays on (server: `payroll::pay_items::NOT_FILLED`). */
+const NOT_FILLED: readonly string[] = ['ADD_READY_EXPENSE_CLAIM', 'ADD_READY_BUSINESS_TRIP'];
+/**
+ * Why the pay group cannot turn it off, or null. It goes by how the item stands there: the `switch_lock` of the list is that of the
+ * company, which may have it off while the group has it on, or the other way round.
+ */
+export const groupLockOf = ({ kind, code }: Pick<PayItem, 'kind' | 'code'>, state: GroupState) => (state.enabled && kind === 'ADDITION' && NOT_FILLED.includes(code) ? ('NOT_FILLED' as const) : null);
+
 export type SwitchOutcome =
   | { kind: 'saved'; setting: PayItemSetting }
   /** Somebody else was faster; `setting` is how it stands now. Nothing was saved. */

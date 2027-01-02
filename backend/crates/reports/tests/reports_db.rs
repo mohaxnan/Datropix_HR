@@ -1385,6 +1385,84 @@ async fn the_payroll_report_names_its_components() {
     }
 }
 
+/// T-0291 S-B: the file of the employees and their social insurance has the rows of the list with the same filter, and says who took it.
+#[tokio::test]
+async fn the_insurance_list_downloads_its_rows_and_is_audited() {
+    use payroll::insurance_people::{self, InsuranceFilter, NationalityGroup};
+    let db = TestDb::create().await;
+    let c = company(&db).await;
+    let payroll = Payroll::new(
+        db.app_user().clone(),
+        Arc::new(SystemClock),
+        Arc::new(attendance::NoAbsences),
+        None,
+    );
+    let (hr, meta) = (caller(&c.hr), meta());
+    let all = InsuranceFilter::default();
+    let page = kernel::PageRequest::new(None, None).unwrap();
+    let list = insurance_people::list(&payroll, &hr, &meta, &all, &page)
+        .await
+        .unwrap();
+    let file = reports::insurance_people::export(&payroll, &hr, &meta, &all)
+        .await
+        .unwrap();
+    assert_eq!(file.row_count, list.items.len());
+    let values = |col| -> Vec<String> {
+        let rows = column_values(&file, 1, col).into_iter();
+        rows.skip(1).map(|(_, value)| value).collect()
+    };
+    assert_eq!(values('A'), ["FORMER", "MGR", "STAFF"]);
+    assert_eq!(values('F'), ["2026-11", "2026-11", "2026-11"]);
+    assert_eq!(values('G'), ["السعودية", "السعودية", "مصر"]);
+    // The case is a word about Saudis only.
+    assert_eq!(values('J'), ["غير محددة في ملفه", "غير محددة في ملفه"]);
+    // FORMER has no contract, so no wage and no share; the employer alone pays for a foreigner.
+    assert_eq!(values('N'), ["12500", "12500"]);
+    assert_eq!(values('S'), ["1218.75", "0"]);
+    assert_eq!(values('T'), ["1468.75", "250"]);
+    let text = workbook_text(&file);
+    assert!(text.contains("بلا عقد") && text.contains("منشأة تجريبية"));
+    assert!(text.contains("نظام التأمينات الاجتماعية القديم") && text.contains("المشكلات"));
+    assert!(text.contains("بيانات الموظف اليوم") && !text.contains("قسيمة المسير"));
+    for code in ["SAUDI_LEGACY", "NO_CONTRACT", "ASSUMED"] {
+        assert!(!text.contains(code), "{code} is a raw code");
+    }
+
+    let foreigners = InsuranceFilter {
+        nationality_group: Some(NationalityGroup::Other),
+        q: Some("STAFF".into()),
+        ..InsuranceFilter::default()
+    };
+    let file = reports::insurance_people::export(&payroll, &hr, &meta, &foreigners)
+        .await
+        .unwrap();
+    assert_eq!(file.row_count, 1);
+    let refused =
+        reports::insurance_people::export(&payroll, &caller(&c.manager), &meta, &all).await;
+    assert_eq!(refused.unwrap_err().code, ErrorCode::Forbidden);
+
+    let mut tx = db.app_user().begin_tenant(&c.tenant).await.unwrap();
+    let audited: Vec<serde_json::Value> = sqlx::query_scalar(
+        "SELECT after_data FROM audit_events WHERE tenant_id = $1 AND action = $2 ORDER BY occurred_at",
+    )
+    .bind(c.tenant.tenant_id.as_uuid())
+    .bind(insurance_people::PEOPLE_EXPORTED.code())
+    .fetch_all(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let told: Vec<_> = audited
+        .iter()
+        .map(|event| (event["row_count"].as_i64(), event["searched"].as_bool()))
+        .collect();
+    assert_eq!(told, [(Some(3), Some(false)), (Some(1), Some(true))]);
+    assert!(
+        !audited[1].to_string().contains("STAFF"),
+        "the searched text stays out"
+    );
+    db.drop_database().await;
+}
+
 /// T-0210: the download of the employee list holds exactly the people and the columns of the screen.
 #[tokio::test]
 async fn the_employee_list_downloads_the_filtered_people_and_the_chosen_columns() {

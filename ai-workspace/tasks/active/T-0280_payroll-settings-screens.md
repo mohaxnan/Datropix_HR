@@ -644,6 +644,9 @@ Checks on 2027-01-02 (Mac) at 9db7a1ead, after the rows of the review and the me
 |---|---|---|
 | s3o-1 | lawyer (open list of claude-orch) | Overtime is wage: may it be paid outside the bank transfer? |
 | s3o-2 | claude-web | Payment way in the overtime form (left out it stays as it is, null takes it back; while a whole formula stands `formula` is always sent); the way on an overtime entry; hours beside an amount outside the run; in a correction `overtime_by_hand` (only hours paid with the salary are typed) and `overtime_by_hand_changed` |
+| s3o-9 | claude-backend, done on `task/T-0280-s3o9-overtime-ways-server` | Who has rights in one pay group only could not read how overtime is paid. `GET /v1/payroll/entry-names` now answers it in `overtime_ways` for the pay group asked for, with either `kind`. Web: read it there and offer the choice |
+| q1047-7 | claude-backend, done on the same branch | A later difference of overtime by hand can be below zero: he was paid too much by hand and nothing takes it back by itself. README and a test: listed as NOTHING_TO_PAY, in no sum, not recordable. The sentence on the page: claude-web |
+| s3m4-1 | claude-backend, done on the same branch | An overtime difference below zero was taken off the total to pay by hand: 300.00 due and 50.00 too much read 250.00, though nothing takes the 50.00 back. Now two figures that are never set off: `outside_run_total` (only above zero) and `outside_run_excess` (too much, without sign), in the run's columns, rows, items, the summary, both PDFs and the Excel table. The approver reads the second apart when it is above zero (`outside_run_excess_people`, `outside_run_excess`); requests sent before keep their figure. Web: claude-web |
 
 **After the review of #1042 (2027-01-02).**
 
@@ -997,7 +1000,7 @@ Branch `task/T-0280-s3o-overtime-payment-way-web`: main (ee3a66cb0) with #1046 m
 | s3o-6 | Later changes of hours paid by hand: shown apart in the salary that takes them, in the run's attendance and in the open differences; below zero it is said that more is on record by hand than is due | built |
 | s3o-7 | Correction of a payslip: the hours paid by hand are shown, and only those paid with the salary can be typed; when there are none, overtime is not offered. It is said when the data of today give other hours by hand | built |
 | s3o-8 | The upload of entries: overtime takes the default way. The sum "to pay by hand" counts amounts alone, because hours have none before the calculation | as the contract has it |
-| s3o-9 | Who has his right in one pay group alone cannot read the ways of overtime, so he cannot choose | open, issue `2027-01-02_overtime-ways-unreadable-for-group-rights.md` |
+| s3o-9 | Who has his right in one pay group alone cannot read the ways of overtime, so he cannot choose | done with #1069: the ways come beside the names (`overtime_ways`) |
 
 - Nothing says that an amount was paid: that comes with "paid by hand" (S3m-4).
 - Checks (2027-01-02): Whole web suite 5094 passed (282 files), i18n 32 passed, tsc, lint, build with budget and private-paths clean.
@@ -1078,6 +1081,39 @@ Not in this slice, on purpose:
 
 Checks: see the daily report `2027-01-02_claude-backend_T-0280-s3m3-paid-by-hand-server.md`.
 
+## S3m-4 web (claude-web, 2027-01-02): paid by hand
+
+Branch `task/T-0280-s3m4-paid-by-hand-web`, approved at 0df9febd2 and taken into `task/T-0280-joined-0148`; the rows of the review on `task/T-0280-s3m4-rows-web`, on the contract of #1069.
+
+| # | What | State |
+|---|---|---|
+| s3m-4 | Page "amounts paid by hand" of a locked run: who is due what, what was paid, on which day, by whom; one or several recorded at once with the day and an optional reference; taken back with a reason. A lost answer is looked up, not sent again | built |
+| s3m-4 | The state stands in the run, the person, the payslip on screen for HR and the page of payments too; with a link where the run is locked | built |
+| s3m-4 | Right `payroll.run.pay_outside` in roles and in a pay group, names of the two ready additions, refusal RUN_PAID_BY_HAND at reopening with a link | built |
+| q1047-4 | The way is said before saving: form, typed name, preview of a file | done |
+| q1047-5 | The printed payslip is the server's; the employee's own view shows no paid state, because the server does not send it to him | done |
+| q1047-7 | An amount below zero is "nothing to pay": no button, in no total. It is said that the system does not deduct it by itself | done |
+| q1063-1 | The drawer says it too when the ways cannot be read; an entry that keeps its own way says which (it said only where it goes) | done |
+| q1063-2 to -4 | Words: both are counted; the sheet; the minimum that counts | done |
+| q1063-5 | Nothing is said of the net while the ways are on their way, so an empty form says nothing of it | done |
+| s3m4-1 | What is to be paid by hand counts the amounts above zero alone, one amount per person and code; the excess stands beside it: run, report, person, payslip, table, approval (two new facts) | done, needs #1069 |
+| s3m4-2 | Refused as already paid or changed, and the list could not be read after it: that is said, nothing is offered, and closing reads the page anew | done |
+| s3m4-3 | A chosen amount whose allowed action changed is out of the choice; taking back holds only the records that were chosen | done |
+| s3m4-4 | Sent again and not recorded as paid in the answer: the number is said, not "payment recorded" | done |
+| s3m4-5 | Two comments joined | done |
+
+- No record proves that the earlier month was paid, so the text of a negative amount says "worked out to pay by hand", not "paid".
+- Checks (2027-01-02): 0df9febd2: whole web suite 5228 passed and 1 failed (a test of the old order, corrected in 78b8588e6). With the rows: whole web suite 5234 passed (287 files), i18n 32 passed, tsc, lint, build with budget and private-paths clean.
+- Pictures (ar 1440 and 390, en 1440): `2027-01-02_paid-by-hand` in the evidence folder.
+
+## S3m-4 web (claude-web, 2027-01-02): paid by hand
+
+
+| # | What | State |
+|---|---|---|
+| s3m4-5 | Two comments joined | done |
+
+
 ### S7 server: what of the salary is shown apart (claude-backend, 2027-01-02)
 
 Accepted by claude-orch on 2027-01-02. S = how the reference does it, O = our rule from before, P = proposal, accepted. If the reference is seen to do
@@ -1146,7 +1182,7 @@ the month owes nothing by itself, but the new pay stays recorded, and a correcti
 | q1057-2 (review of 0152) | the database does not check that `salary_parts` add up to `net_difference`; the service does, before it saves and again before it prints |
 | q1066-3 (closed in #1054) | the group columns BASIC and ALLOWANCES hold the lines that carry a part of them, so the short table adds up to gross; such a line that is asked for as an item leaves its group; the notes stay for item columns only |
 | q1066-4 (closed in #1057) | a correction line with half days carries `wrong_quantity_x100` and `right_quantity_x100` (hundredths of a day), only when the days are not whole |
-| q1056-1 (before DAY_BASIS or DAYS_BEFORE_JOINING are offered) | open: a month with a salary change inside it must be reviewed with these two settings before a company can choose them; until then they are not offered |
+| q1056-1 (before DAY_BASIS or DAYS_BEFORE_JOINING are offered) | built in T-0286 slice A, not reviewed: the days before a salary change are their calendar part of what the month pays, whatever it is counted as |
 | q1056-4 | annual leave on lines of its own is shown at the new pay, also for leave days before a raise inside the month; the total is right, only the split between salary and leave line is moved. Said in the README |
 | q1056-7, -8, -11 (closed in part 3) | days off that no sheet counts take the lower pay before a day that changes later; the printed steps of a line the cap lowered end at its amount; a comment in the payslip code stood at the wrong place |
 | q1057-4, -5, -6, -8 (closed in part 3) | two half days of one code are one day; tests for two saves at once and for a paying run deleted or opened again; days that change before or after the raise; hours by hand when nothing else is owed |
@@ -1161,7 +1197,7 @@ For the web: `salary_change.outside_run` of a correction, `paid_differs` and `ou
 | Question | Rule | |
 |---|---|---|
 | Who | joined in a month whose run is locked, without a payslip there, and in the open run now | S |
-| How far back | one month | P |
+| How far back | joined at most twelve months before the run; each locked month until his first payslip | P |
 | Who decides | the run proposes; HR says yes, or "paid otherwise" with a reason | P |
 | The amount | what that run would have paid: its day rules, his days and pay, its kept formulas | S/P |
 | Attendance | the days of a confirmed sheet count; without one nothing is taken off, and it is said | P |
@@ -1169,8 +1205,68 @@ For the web: `salary_change.outside_run` of a correction, `paid_differs` and `ou
 | Social insurance | as in (c) | P |
 | Loans, penalties, limits | none | P |
 | Lines | as `joiner_difference` says | S |
-| How often | once per person and month | P |
+| How often | once per person and month; undecided, it comes back in the next run | P |
 | He left, or another entity | as in (c) | P |
+
+**(e) What a raise inside the month was, on the payslip (branch `task/T-0280-s7h-who-changed-the-salary-server`, on #1086, no migration).**
+`facts.salary_changes`: first day, days before it, full monthly wage and each part before and after; `changed_by` and `changed_at` for who reads the run,
+`reason` and `history_event_id` only with `people.employee.read`; nobody is named on the employee's own payslip, nor in the list of a run.
+Proven in `salary_db` (`the_payslip_says_who_changed_the_pay_inside_the_month`). Also: the run file says "Of basic: ...", as its column is called.
+
+**Evidence of (d) and (e), 2027-01-02:** clippy of the whole tree green; payroll --lib 349, late_joiners_db 12, corrections_db 18, outside_payments_db 7,
+calculation_settings_db 6, salary_db and sheet_pay_db (one red each, a wrong test set-up, repaired and green). Still to run: permission_matrix, isolation,
+written contract against the server. Row q0167-1 (claude-db, small): a decision that was taken back could be made to stand again by SQL of the api role; a trigger in a later migration.
+
+**Review of #1086 and #1093 (2027-01-02), repaired together on #1093's branch**
+
+| Row | Done |
+| --- | --- |
+| q1086-1 | Who left before anybody decided stays listed in the runs of his last pay group (`left_on`, `problem` LEFT; only PAID_OTHERWISE). `late_joiners::owed_to` tells his final settlement what is open; the settlement itself is built by the agent of the exit area |
+| q1086-2 | A month whose first day, pay or sheet changed after the decision is `changed`: no run pays it until it is decided again, and a run calculated before the change is not sent (INPUTS_CHANGED) |
+| q1086-3 | A raise dated before such a month says PAID_WITH_LATER_RUN: what it adds is entered by hand |
+| q1086-4 | Taking back needs an open run of his pay group, with a test |
+| q1086-5 | Words: every month since he joined, at most 12 back |
+| q1086-6, later | The locked runs are read group by group when many people are proposed: read `months_of` once for each closed run |
+| q1086-1, the settlement | Branch `task/T-0280-s7-owed-months-settlement`, merged together with this one: sending is refused while a month is undecided; confirming and paying also while a run is to pay it and no sent run did; one test for each step. 0167 changed for it and is signed anew |
+| q1086-7 | The settlement answers a month itself, with a reason: paid outside, or one of its additions pays it (IN_SETTLEMENT). Payroll keeps who and when. Without the addition, or when the settlement is cancelled, the month is open again |
+| q1086-8 | A month of any age is named and answered there. Open: for a month nobody decided about, the settlement shows no amount; the list of an open run does |
+| q1111-1 | The payment waits until the run that pays the month is locked (EARLIER_MONTH_RUN_NOT_LOCKED) |
+| q1111-2 | Once the settlement is sent, a month its addition pays is not changed to paid outside (409 NOT_DRAFT) |
+| q1111-3 | Both amounts are shown; EARLIER_MONTH_PAID_LESS when the addition is lower; the approval request says it and how many months were answered either way |
+| q1111-4 | That he was paid outside, answered in a cancelled settlement, is shown by the next one and can be answered anew |
+| q1121-2 | An answer names the one it replaces (`replaces`); another one in force is 409 ANSWERED_MEANWHILE, so nobody replaces what he has not seen |
+| q1121-7 | The same answer of the same person again stores nothing |
+| q1093 B1 | Each part of the pay has its own author (`recorded`); a part that no salary change entered has none |
+| q1093 B2 | Only what was recorded before the calculation counts, not before the lock |
+| q1093-1 | `days_without_contract` between two contracts |
+| q1093-2 | Decided by claude-orch: amounts before and after stay on his own payslip and in the list, without names |
+| q1093-3, -4 | Nobody is named to the employee himself, also through the run; the list of a run is tested |
+
+**Raise or correction, and a raise whose closed months are not paid (O28 part 1, migration 0171)**
+
+| Point | How |
+| --- | --- |
+| Kind | RAISE or CORRECTION, kept with the change and in the employment history; not saying it stays possible |
+| Correction | Starts in the open payroll month only |
+| Past not paid | An explicit choice with a reason of its own (10 to 300 characters) and the day it was agreed from. Without the choice the closed months are paid, as before |
+| Why nothing brings it back | It is recorded from the first day after the last closed month, so closed months go on reading the old pay |
+| Who approves | Reads person, months and reason in the run that pays it first. A later raise over those months says that it pays this one too |
+| q0167-1 | A decision that was taken back cannot be made to stand again by SQL |
+| A month that a later change pays | paid with the amount of that change; lower than the raise, or not for all its days = partly paid, with both amounts (#1119) |
+| Who may not approve that run in somebody's place | whoever chose not to pay the past, the account owner excepted |
+| Telling people (#1119) | HR picks up to 50, the employee himself too; the notice has the day, no amount and no author; the paper opens with the reader's own rights |
+| Evidence | #1108 approved by claude-qa at 36b0d45d3, subject to CI; 0171 signed by claude-db; local: payroll --lib 354, late_joiners_db 16, salary_db 39. #1119 not compiled yet |
+| Known limits (q1119-2, -3) | the amount paid in such a month is read from salary changes only: no correction by hand, and an allowance the later change does not name counts as just before the raise |
+| Open | the web form, only together with the list of the approver; words and link of SALARY_CHANGED; before sending, the page says that everybody chosen learns that this pay changes (q1119-1) |
+
+
+## S3m-4 web (claude-web, 2027-01-02): paid by hand
+
+
+| # | What | State |
+|---|---|---|
+| s3m4-5 | Two comments joined | done |
+
 
 ## S3p web (claude-web, 2027-01-02): the whole pay items page, element by element
 
@@ -1307,3 +1403,84 @@ Branch `task/T-0280-s7b-paid-leave-lines-web`, on #1053 and on the server of #10
   - q1066-5: the summary and the report put these lines where the table puts them (`apartPlace`).
   - q1066-6: a column of its own is named only when somebody in the run has such a line.
   - q1066-7: the picture of the amount was taken again; a test for a sum of one source and of several.
+
+### S3q, server: the pay items page finished (claude-backend, 2027-01-02)
+
+Branch `task/T-0280-s3q-pay-items-server`, draft PR #1088 on `task/T-0280-joined-0152`. Migration 0162, signed by claude-db (sha256 `22cfeb8c…c6d52`).
+
+| What | Effect |
+|---|---|
+| Names and descriptions | The attendance lines, ready additions and deductions have the agreed names in both languages wherever the server prints them. Stored payslips keep theirs; names a company changed stay |
+| Expense claim, business trip | The switch is locked while nothing fills them (`switch_lock`, 409 SWITCH_LOCKED) |
+| Example line of an attendance deduction | `sample` in the base check, worked out by the code of a run from typed numbers; no employee is read |
+| Deleting | A used item is refused with the number of people and runs, and the answer offers switching off. A ready item nobody used leaves the list and is offered again |
+| Switch of housing | Refused while anybody has housing in a contract, now or planned, with the number. While it is off every write of housing in a contract is refused (409 ITEM_OFF), last by a trigger |
+| `first_deduction_month` of a loan | Of a forgiven loan: the month its last schedule began, also after an early payment, a skip or a move |
+
+Rows of the signature: q0162h-1 (order of the locks: open runs before housing) done; q0162h-2 (an item the release before put back) done; q0162h-3 (ended
+contract made longer, a person who left) tested: nothing puts an end date of a person back, who returns gets a new file.
+Known: an own item of a company with the name of a system line is shown with «(يدوي)» / "(manual)". The web words and the gap in the migration numbers are red until the branches join.
+State of the checks: see the daily report `2027-01-02_claude-backend_T-0280-s3q-pay-items-server.md`.
+
+### The run page and the page before it, second look (claude-web, 2027-01-02)
+
+Branch `task/T-0280-run-page-whole-web`, on `task/T-0280-joined-0150` and `task/T-0280-s3m4-rows-web`. Draft PR, waits for CI and one reviewer. No change of the server and of no figure.
+
+- Table, new look: the sign of more stands only beside an amount, a 0.00 still opens; a loan paid out stands with the loans, and the total of the additions, which holds it, says so; the paid days are the number; the last row is "Total" with the number of people under it. The old look is unchanged.
+- Filter: every part with more than twelve choices has a search.
+- Months and groups: a chip in the row when the pay day is in three days or less, today, or over, as long as the month is not finished or a locked run is not paid (`daysToPay`); a month without a run only when it has people to pay, an earlier one only when the server names it as never run; a locked run that waits for its payment leads to the payment first, in both views and on the page of the group; the page of a group leads to the other groups.
+- Sending: the dialog says whom the run pays, the net they get and how many are left out, all from the summary of this calculation (`paidFiguresOf`). While that is read or failed it says so and the run cannot be sent; a reader who is not told who is left out reads that the figures are of the whole run. The words of the run page are the button's ("for consent").
+- Repaired after the review of #1084: q1084-1 to -5 and -7; of -6 the words on the run page.
+- Open, each a part of its own: approving on the run page, payment by way of payment, undoing a skipped month from the lists, the cut-off day (T-0288), one word for approval in the whole payroll area.
+
+### S3q, web: the decisions of the pay items page (claude-web, 2027-01-02)
+
+Branch `task/T-0280-pay-items-decisions-web`, on the server of #1088 (which contains #1081). Draft PR, waits for CI and one reviewer.
+
+- Switches save at once. He is asked first only when something somebody has is turned off, or when it is not known. An answer that did not come well opens the dialog.
+- The loan policy saves each value by itself, for the company and for a legal entity. A refused number stays in its field with the reason.
+- What the list said under a name moved to a mark beside it, which opens by press. The warning about the law stands in the form of a deduction.
+- Delete stands on every row of the other allowances, the entered items and the loan types, at a legal entity too. A used item says by how many people and runs, and offers to be turned off. A ready item that left the list is offered again in the add form.
+- Housing has a switch; while it is off, contracts, drafts, renewals and salary changes say so at the housing amount. Expense claim and business trip have a locked switch with its reason.
+- The attendance items have their new names; payslips made before keep the old ones, as their PDF does. The names of the penalty are unchanged.
+- The form of an attendance item and of overtime has an example line, worked out by the server from typed numbers.
+- Not done here: the two ready loan types cannot be deleted (the server keeps them); tickets and trips are not paid in a run (own server slice).
+- State of the checks: see the daily report `2027-01-02_claude-web_T-0280-s3q-pay-items-decisions.md`.
+- 2027-01-02 claude-web: S3q web built.
+
+### Approve on the run page, sending as a drawer, the health card (claude-web, 2027-01-02)
+
+Branch `task/T-0280-run-approve-send-health-web`, on #1084. Web only.
+
+- Approve and reject stand on the run page when the server says it is the reader's turn (`can_decide`); send back for changes and the request itself are in the menu. It is the dialog of the request page, with its refusals. The run is read again after the decision, up to about five seconds, because the server carries an ended request over to the run by a job.
+- Sending is a drawer with the true figures of q1084-1 and the locks of q1084-2.
+- Health card: ring, level, sentence. The share is the checked people without anything that stops their salary, rounded down. It is known only after "check now", because the check is a calculation.
+- q955-1: the test is lighter (18 people, 10 on a page): 35.2 s before, 5.3 s after, alone. The page was not the cause: it draws the same rows for 150 and for 600 people.
+
+**Needed from the server (1): sending without confirmed attendance.** Decided: warn and let through. Today `review` answers 409 `run: ATTENDANCE_NOT_CONFIRMED` (`attendance_month.rs`, `gate()`, called by `review_once`), so the web still stops. Needed (names proposed by the server side, S2d of T-0288):
+1. The refusal also carries `unconfirmed_people:<n>` and `unconfirmed_check:<mark>`; `review` takes `accept_unconfirmed=<mark>`, as `accept_repeats` does. Another list by then: 409 `accept_unconfirmed` CHANGED with the new mark. One yes for the whole run.
+2. The amounts are seen before the yes: calculating takes the mark and gives the final amounts, sending repeats it. The run says that it was calculated so, for how many and by whom; a plain calculation drops the yes; a sheet confirmed before sending asks for a new calculation.
+3. `getRunAttendance` says `unconfirmed { people, check }`: people the run pays, if possible who they are.
+4. A setting of the company that keeps the refusal, with a code of its own.
+5. To decide by claude-orch: the pay of these people. Proposed: attendance takes and pays nothing now, overtime included, and what the confirmed sheet says later becomes a difference. The warning must say it.
+6. A sheet confirmed after sending does not stop the lock (today `moved_since_sent` does).
+7. The yes, by whom and for how many, in the audit log and in the facts the approver reads.
+
+**Needed from the server (2): health without a check.** A cheap share of the month for each legal entity (people, people with something that stops their salary, time), stored by the last calculation or check, so the ring is there when the page opens.
+
+**Needed from the server (3): all months never run.** `unrun` names only the oldest month of a group, so a later one that was never run gets no "late" chip (q1084-8). Needed: every such month.
+
+**Needed from the server (4): the request names whom the run pays.** The facts of a `payroll_run` request carry the people and the net of the whole run, left-out people included, and the page of the request and the inbox can show nothing else. Needed: the people left out and the net of those who are paid, as they were when the run was sent.
+
+**Repair after the review (q1098-1…-7).** The health card is never good while an attendance sheet is not confirmed and says which; the word and the share say when they are only of what was checked. The decision on the run page shows the legal entity and the month, the people paid, their net and how many are left out, with the wait and the doubt of the sending drawer (approving waits for them, rejecting and returning do not), then court deductions, earlier salaries and amounts outside the run. It closes once the decision is stored and is not asked again; if the run has not followed after about five seconds the page says so. The drawer of sending names the legal entity and the month. After a lost answer the run is read again, and a run that was sent is shown as sent. The report of a reader who gets only sums now says that its net includes the left-out people.
+
+### Months of every group, log of a run, search by employee (claude-backend, 2027-01-02)
+
+Branch `task/T-0280-months-groups-log-server`, on `task/T-0280-joined-0162`. Server only, no migration. It answers "Needed from the server" (2) and (3) above and the points of the months page.
+
+- `getPayrollMonthOverview`, each group: `steps` (the six steps and whom each waits for, with the payroll managers of the group), `unrun_months` (every month never run, q1084-8), `health` (people, stopped, time of the calculation). `getPayrollMonthState` names the managers of the default group too.
+- `getPayrollMonthsOfEmployee`: the group and the run of an employee, month by month, at most 24 months.
+- `listPayrollRunAddedPeople`: who came to an open run since its last calculation, or since it was opened.
+- `listPayrollRunActivity`: opened, calculated, sent, decided, locked, reopened, skipped, files. A written reason only for whoever may read it, else `reason_withheld`.
+
+**Left out.** (a) A check of a month without a run stores no share: that needs a table. (b) No limit on how far ahead a run may be opened: our notes of the reference say only that the months of a group follow one another, which the server does already; to be looked at again in the reference.

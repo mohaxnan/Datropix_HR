@@ -19,6 +19,7 @@ use uuid::Uuid;
 use crate::common::{Check, conflict, query_failed, today, write_failed};
 use crate::employees::ensure_exists;
 use crate::events::{self, EmploymentEventType, FieldChange, change};
+use crate::housing_item;
 use crate::{Ctx, EMPLOYEE_READ, EMPLOYEE_WRITE};
 
 pub const CONTRACT_CREATE: Action = Action::new("people.contract.create");
@@ -351,6 +352,13 @@ pub(crate) async fn insert_with(
     renewal: Option<Renewal>,
 ) -> Result<Contract, AppError> {
     let kind = input.employment_kind.unwrap_or_default();
+    housing_item::refuse_when_off(
+        tx,
+        employee_id,
+        input.end_date.map(|date| date.as_naive()),
+        input.housing_allowance.halalas(),
+    )
+    .await?;
     let row = sqlx::query(concat!(
         "INSERT INTO contracts (tenant_id, employee_id, contract_type, start_date, end_date, probation_end_date, \
            weekly_hours, basic_salary, housing_allowance, other_allowances, renewed_from_contract_id, renewal_no, \
@@ -432,6 +440,16 @@ pub async fn update(
     let work_days = input
         .work_days_per_week
         .unwrap_or(before.work_days_per_week);
+    let end = input.end_date.map(|date| date.as_naive());
+    // A later end brings the salary changes up to it into force.
+    let planned = match before.end_date.map(|date| date.as_naive()) {
+        Some(old) if end.is_none_or(|end| end > old) => {
+            housing_item::planned_housing(&mut tx, id, old, end).await?
+        }
+        _ => 0,
+    };
+    let housing = input.housing_allowance.halalas().max(planned);
+    housing_item::refuse_when_off(&mut tx, employee_id, end, housing).await?;
     let row = sqlx::query(concat!(
         "UPDATE contracts SET contract_type = $3, start_date = $4, end_date = $5, probation_end_date = $6, \
            weekly_hours = $7, basic_salary = CASE WHEN $14 THEN basic_salary ELSE $8 END, \

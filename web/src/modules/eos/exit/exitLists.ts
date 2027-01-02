@@ -1,40 +1,40 @@
+import { useState } from 'react';
 import type { ApiClient } from '@datropix/api-client';
-import type { ClientResult } from '@/lib/apiResult';
+import { useApiClient } from '@/lib/api';
+import { type ClientResult, useApiLoad } from '@/lib/apiResult';
 import { eosApi } from '../eosApi';
 import type { Settlement } from '../eosTypes';
-import { exitApi } from './exitApi';
+import type { Settlements } from './caseFilters';
 import type { ExitCase } from './exitModel';
 
-type Page<T> = { items: T[]; page: { has_more: boolean; next_cursor?: string | null } };
-/** More pages than this are not read at once; the page then says that it does not show all. */
+/** More pages than this are not read at once; what is missing is then said to be not known. */
 const MAX_PAGES = 25;
+const NONE: ClientResult<null> = { data: null, response: new Response() };
 
-/** Every page of a list, one after the other. The first failure is the answer: half a list is never counted as the whole. */
-async function allPages<T>(load: (cursor?: string) => Promise<ClientResult<Page<T>>>): Promise<ClientResult<{ items: T[]; truncated: boolean }>> {
-  const items: T[] = [];
+/** The settlements whose last working day is in the range, by id. The first failure is the answer. */
+async function loadSettlements(client: ApiClient, last_day_from: string, last_day_to: string): Promise<ClientResult<Map<string, Settlement>>> {
+  const found = new Map<string, Settlement>();
   let cursor: string | undefined;
   for (let read = 1; ; read += 1) {
-    const result = await load(cursor);
-    if (!result.response.ok || !result.data) return { error: result.error, response: result.response };
-    items.push(...result.data.items);
-    cursor = result.data.page.has_more ? (result.data.page.next_cursor ?? undefined) : undefined;
-    if (!cursor || read === MAX_PAGES) return { data: { items, truncated: !!cursor }, response: result.response };
+    const { data, error, response } = await eosApi.list(client, { limit: 200, last_day_from, last_day_to, cursor });
+    if (!response.ok || !data) return { error, response };
+    for (const one of data.items) found.set(one.id, one);
+    cursor = data.page.has_more ? (data.page.next_cursor ?? undefined) : undefined;
+    if (!cursor || read === MAX_PAGES) return { data: found, response };
   }
 }
 
 /**
- * Every case, the nearest last working day first. Asked for without a status: the order of the server is the day a case was
- * opened, so one that is confirmed between two pages is still read exactly once.
+ * Amounts and payments of the cases shown: they stand in the settlements alone. A settlement has the last working day of its
+ * case, so only those of these days are read. What was read before stays while more is read.
  */
-export async function loadCases(client: ApiClient): Promise<ClientResult<{ items: ExitCase[]; truncated: boolean }>> {
-  const all = await allPages((cursor) => exitApi.list(client, { limit: 200, ...(cursor ? { cursor } : {}) }));
-  if (!all.data) return all;
-  const items = [...all.data.items].sort((a, b) => a.last_working_day.localeCompare(b.last_working_day) || a.created_at.localeCompare(b.created_at));
-  return { data: { items, truncated: all.data.truncated }, response: all.response };
-}
-
-/** The settlements by id: amount and payment stand there alone. What is missing from it is not known. */
-export async function loadSettlements(client: ApiClient): Promise<ClientResult<Map<string, Settlement>>> {
-  const all = await allPages((cursor) => eosApi.list(client, { limit: 200, cursor }));
-  return all.data ? { data: new Map(all.data.items.map((one) => [one.id, one])), response: all.response } : { error: all.error, response: all.response };
+export function useCaseMoney(cases: readonly ExitCase[], may: boolean): { all: Settlements; loading: boolean; failed: boolean; reload: () => void } {
+  const client = useApiClient();
+  const days = may ? cases.filter((c) => c.settlement_id).map((c) => c.last_working_day).sort() : [];
+  const [from, to] = [days[0] ?? '', days.at(-1) ?? ''];
+  const load = useApiLoad(() => (from ? loadSettlements(client, from, to) : Promise.resolve(NONE)), [client, from, to]);
+  const read = load.state.status === 'ready' ? load.state.data : null;
+  const [kept, setKept] = useState<Settlements>(null);
+  if (read && read !== kept) setKept(read);
+  return { all: read ?? kept, loading: load.state.status === 'loading', failed: load.state.status === 'failed', reload: load.reload };
 }

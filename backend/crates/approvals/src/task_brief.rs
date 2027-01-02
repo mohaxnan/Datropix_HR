@@ -82,6 +82,7 @@ pub async fn of(tx: &mut TenantTx, id: Uuid) -> Result<Option<RequestBrief>, App
             form_fields,
             facts_withheld: false,
             can_decide: false,
+            can_approve: false,
             last_reminded_at: None,
             can_remind: false,
             can_act_for: false,

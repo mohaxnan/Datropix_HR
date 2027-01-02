@@ -104,18 +104,34 @@ pub async fn may_confirm(
     tx: &mut TenantTx,
     of: SheetOf,
 ) -> Result<Vec<Uuid>, AppError> {
-    let entity = Subject {
-        membership_id: None,
-        legal_entity_id: Some(of.entity),
-        org_units: Vec::new(),
-        managers: Vec::new(),
-    };
-    let mut members = Holders::of(tx, SHEET_CONFIRM).await?.covering(&entity);
-    if let Some(group) = of.group {
-        let named = module.payroll_locks.reviewer_of(tx, group).await?;
-        members.extend(named.filter(|one| !members.contains(one)));
+    let mut of_each = may_confirm_each(module, tx, &[of]).await?;
+    Ok(of_each.remove(&of).unwrap_or_default())
+}
+
+/// [`may_confirm`] of several sheets. The rights are read once (T-0280), the named reviewer once for each pay group with a sheet
+/// of its own.
+pub async fn may_confirm_each(
+    module: &Attendance,
+    tx: &mut TenantTx,
+    sheets: &[SheetOf],
+) -> Result<HashMap<SheetOf, Vec<Uuid>>, AppError> {
+    let holders = Holders::of(tx, SHEET_CONFIRM).await?;
+    let mut found = HashMap::with_capacity(sheets.len());
+    for of in sheets {
+        let entity = Subject {
+            membership_id: None,
+            legal_entity_id: Some(of.entity),
+            org_units: Vec::new(),
+            managers: Vec::new(),
+        };
+        let mut members = holders.covering(&entity);
+        if let Some(group) = of.group {
+            let named = module.payroll_locks.reviewer_of(tx, group).await?;
+            members.extend(named.filter(|one| !members.contains(one)));
+        }
+        found.insert(*of, members);
     }
-    Ok(members)
+    Ok(found)
 }
 
 /// Whom a sheet waits for.

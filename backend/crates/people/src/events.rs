@@ -10,6 +10,7 @@ use sqlx::Row;
 use uuid::Uuid;
 
 use crate::common::query_failed;
+use crate::pay_changes::{PastNotPaid, SalaryChangeKind};
 use crate::{Ctx, EMPLOYEE_READ, papers};
 
 /// Field of a changed recurring allowance in a SALARY_CHANGE line: this and the code of the allowance.
@@ -83,6 +84,13 @@ pub struct EmploymentEvent {
     pub changes: Vec<FieldChange>,
     /// Why, when the line comes from a dated employment change or a salary change from a date; null otherwise.
     pub reason: Option<String>,
+    /// Of a salary change: a raise, or the correction of an amount that was entered wrong. Left out when nobody said.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub salary_change_kind: Option<SalaryChangeKind>,
+    /// Of a raise that was agreed from an earlier day than `effective_date` and whose months between are not paid. Left out
+    /// otherwise.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub past_not_paid: Option<PastNotPaid>,
     /// The dated employment change the line comes from. Left out when there is none.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub employment_change_id: Option<Uuid>,
@@ -119,10 +127,13 @@ pub async fn list(ctx: &Ctx<'_>, employee_id: Uuid) -> Result<EmploymentEventLis
     };
     crate::employees::ensure_exists(&mut tx, employee_id).await?;
     let rows = sqlx::query(
-        "SELECT id, employee_id, event_type, effective_date, changes, reason, employment_change_id, \
-           created_at \
-         FROM employment_events \
-         WHERE tenant_id = $1 AND employee_id = $2 ORDER BY created_at DESC, id DESC",
+        "SELECT e.id, e.employee_id, e.event_type, e.effective_date, e.changes, e.reason, e.employment_change_id, e.created_at, \
+           p.kind, p.agreed_from, p.past_unpaid_reason \
+         FROM employment_events e \
+         LEFT JOIN LATERAL (SELECT c.kind, c.agreed_from, c.past_unpaid_reason FROM contract_pay_changes c \
+             WHERE c.tenant_id = e.tenant_id AND c.history_event_id = e.id AND c.effective_from = e.effective_date \
+             ORDER BY c.change_no LIMIT 1) p ON true \
+         WHERE e.tenant_id = $1 AND e.employee_id = $2 ORDER BY e.created_at DESC, e.id DESC",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(employee_id)
@@ -263,6 +274,13 @@ fn to_event(row: &sqlx::postgres::PgRow) -> Result<EmploymentEvent, sqlx::Error>
     let effective_date: NaiveDate = row.try_get("effective_date")?;
     let changes: serde_json::Value = row.try_get("changes")?;
     let created_at: DateTime<Utc> = row.try_get("created_at")?;
+    let kind: Option<String> = row.try_get("kind")?;
+    let agreed_from: Option<NaiveDate> = row.try_get("agreed_from")?;
+    let not_paid: Option<String> = row.try_get("past_unpaid_reason")?;
+    let past_not_paid = agreed_from.zip(not_paid).map(|(day, reason)| PastNotPaid {
+        agreed_from: CivilDate::from_naive(day),
+        reason,
+    });
     Ok(EmploymentEvent {
         id: row.try_get("id")?,
         employee_id: row.try_get("employee_id")?,
@@ -272,6 +290,13 @@ fn to_event(row: &sqlx::postgres::PgRow) -> Result<EmploymentEvent, sqlx::Error>
         changes: serde_json::from_value(changes)
             .map_err(|error| sqlx::Error::Decode(Box::new(error)))?,
         reason: row.try_get("reason")?,
+        salary_change_kind: kind
+            .map(|kind| {
+                SalaryChangeKind::from_db(&kind)
+                    .ok_or_else(|| sqlx::Error::Decode("unknown kind of a salary change".into()))
+            })
+            .transpose()?,
+        past_not_paid,
         employment_change_id: row.try_get("employment_change_id")?,
         file_count: 0,
         unusable_file_count: 0,

@@ -68,6 +68,7 @@ pub(crate) fn engine(state: &AppState) -> Approvals {
         .into_iter()
         .fold(engine, Approvals::with_decide_guard)
         .with_stand_in_guard(Arc::new(payroll::stand_in::PreparersGuard))
+        .with_stand_in_guard(Arc::new(eos::settlement_makers::MakersGuard))
         .with_taken_back(Arc::new(::leave::cancel::TakenBackLeaves))
         .with_taken_back(Arc::new(::attendance::short_absence::TakenBackAbsences))
         .with_taken_back(Arc::new(::attendance::overtime_request::TakenBackOvertime))
@@ -78,6 +79,8 @@ fn decide_guards() -> Vec<Arc<dyn approvals::DecideGuard>> {
     vec![
         discipline::decide_guard(Arc::new(SystemClock)),
         loans::decide_guard(Arc::new(SystemClock)),
+        Arc::new(eos::settlement_makers::MakersGuard),
+        Arc::new(eos::earlier_months::EarlierMonthsGuard),
         ::leave::approval_check::decide_guard(),
         ::eos::resignations::decide_guard(Arc::new(SystemClock)),
     ]
@@ -927,7 +930,7 @@ pub async fn remind_request(
     params(RequestPath),
     request_body = HandOverInput,
     responses(
-        (status = 200, description = "The step now waits for the person you named, with a new time limit; he is told. Needs `approvals.request.act_for`; 404 for an unknown request and for one out of your reach; 403 `member` OWN_REQUEST for a request you sent or that is about you. 400 `reason` LENGTH (10 to 500 characters; everybody who may open the request reads it); `to_membership_id` YOURSELF, SAME_PERSON, NOT_FOUND, CANNOT_DECIDE (he holds no role). 409 `member` OWN_REQUEST (he sent it or it is about him). 409 `member` DECIDES_TWICE (approved another step of this round or gave it away), LATER_STEP (a later step waits for that person alone), PREPARED_THE_RUN (prepared or calculated the payroll run); `assignee` SEVERAL_APPROVERS (the step waits for a role and another person in it can decide), WAITS_FOR_YOU; without a field: no longer waiting, or changed since you opened it. The absent approver is told (APPROVAL_STEP_TAKEN). Giving a step away counts like deciding it: the same three codes under the field `caller` are about you. Audited with both people and the reason.", body = ApprovalRequest),
+        (status = 200, description = "The step now waits for the person you named, with a new time limit; he is told. Needs `approvals.request.act_for`; 404 for an unknown request and for one out of your reach; 403 `member` OWN_REQUEST for a request you sent or that is about you. 400 `reason` LENGTH (10 to 500 characters; everybody who may open the request reads it); `to_membership_id` YOURSELF, SAME_PERSON, NOT_FOUND, CANNOT_DECIDE (he holds no role). 409 `member` OWN_REQUEST (he sent it or it is about him). 409 `member` DECIDES_TWICE (approved another step of this round or gave it away), LATER_STEP (a later step waits for that person alone), PREPARED_THE_RUN (prepared or calculated the payroll run), PREPARED_THE_SETTLEMENT (set an amount of the settlement or changed its additions and deductions; the account owner may); `assignee` SEVERAL_APPROVERS (the step waits for a role and more than one person in it can approve it; not when a rule of the request lets none of them approve it), WAITS_FOR_YOU; without a field: no longer waiting, or changed since you opened it. The absent approver is told (APPROVAL_STEP_TAKEN). Giving a step away counts like deciding it: the same three codes under the field `caller` are about you. Audited with both people and the reason.", body = ApprovalRequest),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]
@@ -957,7 +960,7 @@ pub async fn hand_over_request_step(
     params(RequestPath),
     request_body = DecideForInput,
     responses(
-        (status = 200, description = "The request after your decision in the approver's place; both names stand in its history. Needs `approvals.request.act_for`; 404 for an unknown request and for one out of your reach; 403 `member` OWN_REQUEST for a request you sent or that is about you. 400 `reason` LENGTH (10 to 500 characters; everybody who may open the request reads it). 409 `member` DECIDES_TWICE (you approved another step of this round or gave it away), LATER_STEP (a later step waits for that person alone), PREPARED_THE_RUN (prepared or calculated the payroll run); `assignee` SEVERAL_APPROVERS (the step waits for a role and another person in it can decide), WAITS_FOR_YOU; without a field: no longer waiting, or changed since you opened it. The absent approver is told (APPROVAL_STEP_TAKEN). Audited with both people and the reason.", body = ApprovalRequest),
+        (status = 200, description = "The request after your decision in the approver's place; both names stand in its history. Needs `approvals.request.act_for`; 404 for an unknown request and for one out of your reach; 403 `member` OWN_REQUEST for a request you sent or that is about you. 400 `reason` LENGTH (10 to 500 characters; everybody who may open the request reads it). 409 `member` DECIDES_TWICE (you approved another step of this round or gave it away), LATER_STEP (a later step waits for that person alone), PREPARED_THE_RUN (prepared or calculated the payroll run), PREPARED_THE_SETTLEMENT (set an amount of the settlement or changed its additions and deductions; the account owner may); `assignee` SEVERAL_APPROVERS (the step waits for a role and more than one person in it can approve it; not when a rule of the request lets none of them approve it), WAITS_FOR_YOU; without a field: no longer waiting, or changed since you opened it. The absent approver is told (APPROVAL_STEP_TAKEN). Audited with both people and the reason.", body = ApprovalRequest),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]
@@ -1016,7 +1019,7 @@ pub async fn download_request_pdf(
     params(RequestPath),
     request_body = DecisionInput,
     responses(
-        (status = 200, description = "The request after the decision. After a step of the request was given away or decided in somebody's place: 409 `member` DECIDES_TWICE (you approved another step of this round or gave it away) or PREPARED_THE_RUN (you prepared or calculated the payroll run). The last approval of a leave request whose days the balance no longer covers (a holiday edit counted it again): 409 `request_id` INSUFFICIENT_BALANCE.", body = ApprovalRequest),
+        (status = 200, description = "The request after the decision. After a step of the request was given away or decided in somebody's place: 409 `member` DECIDES_TWICE (you approved another step of this round or gave it away) or PREPARED_THE_RUN (you prepared or calculated the payroll run). On an end-of-service settlement, always: PREPARED_THE_SETTLEMENT (you set an amount of it or changed its additions and deductions; the account owner may). The last approval of a leave request whose days the balance no longer covers (a holiday edit counted it again): 409 `request_id` INSUFFICIENT_BALANCE.", body = ApprovalRequest),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]

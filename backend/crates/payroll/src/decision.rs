@@ -8,10 +8,12 @@
 //! while the job decides). Events of other modules are ignored.
 
 use jobs::{BoxFuture, JobContext, JobFailure, JobHandler, JobKind};
+use kernel::AppError;
 use serde::Deserialize;
 use uuid::Uuid;
 
 use crate::MODULE;
+use crate::calculation_settings::{one_change_at_a_time, reach_returned_run};
 use crate::runs::RunStatus;
 
 /// The job every approvals decision event is fanned out to.
@@ -62,6 +64,10 @@ pub async fn apply(job: &JobContext) -> Result<Applied, JobFailure> {
     };
     let mut tx = job.begin().await?;
     let tenant = *tx.tenant().tenant_id.as_uuid();
+    let refused = |_: AppError| JobFailure::retry("day basis of a returned run failed");
+    if next == RunStatus::Calculated {
+        one_change_at_a_time(&mut tx).await.map_err(refused)?;
+    }
     let current: Option<(String, bool)> = sqlx::query_as(
         "SELECT status, needs_recalculation FROM payroll_runs WHERE tenant_id = $1 AND id = $2 AND approval_request_id = $3 \
          FOR UPDATE",
@@ -96,6 +102,9 @@ pub async fn apply(job: &JobContext) -> Result<Applied, JobFailure> {
     .execute(&mut *tx)
     .await
     .map_err(failed)?;
+    if next == RunStatus::Calculated {
+        reach_returned_run(&mut tx, run_id).await.map_err(refused)?;
+    }
     tx.commit().await?;
     tracing::info!(run_id = %run_id, status = next.db_value(), "payroll run decided");
     Ok(Applied::Moved(next))

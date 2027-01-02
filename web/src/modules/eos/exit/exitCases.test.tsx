@@ -12,12 +12,12 @@ import { createMockApiClient } from '@/mocks/mockApiClient';
 import { createPeopleDb } from '@/mocks/peopleData';
 import { createPeopleHandlers } from '@/mocks/peopleHandlers';
 import { createTaskRulesDb } from '@/mocks/taskRulesMock';
-import { createTasksDb } from '@/mocks/tasksHandlers';
+import { addOpenedTask, createTasksDb } from '@/mocks/tasksHandlers';
 import { renderScreen } from '@/test/fakeApi';
 import { exitApi } from './exitApi';
 import { ExitCasesPage } from './ExitCasesPage';
 import { ExitCasesLink } from './ExitCasesLink';
-import { type ExitCase, type ExitCaseInput, type ExitCasePatch, leavesThisWeek } from './exitModel';
+import { type ExitCase, type ExitCaseInput, type ExitCasePatch } from './exitModel';
 import { ExitRoutePage } from './ExitRoutePage';
 
 vi.setConfig({ testTimeout: 20_000 });
@@ -53,7 +53,14 @@ function world() {
     const client = createMockApiClient([...extra, http.get('*/v1/leave/me', () => HttpResponse.json({ employee_id: db.me, requestable_types: [] })), ...handlers]);
     return renderScreen(path === '/eos/exits' ? <ExitCasesPage /> : <ExitRoutePage />, { client, permissions: grantedPermissions(permissions), locale });
   };
-  return { db, people, staff, server, extra, open, late, settlementOf, show };
+  /** A confirmed case whose settlement is approved, with this much to pay. */
+  const settled = (n: number, net: number) => {
+    const one = open(n);
+    confirmMockExitCase(db, one);
+    Object.assign(settlementOf(one), { status: 'CONFIRMED', net_amount: net });
+    return one;
+  };
+  return { db, people, staff, server, extra, open, late, settled, settlementOf, show };
 }
 type User = ReturnType<typeof renderScreen>['user'];
 const press = (user: User, name: string | RegExp) => user.click(screen.getByRole('button', { name }));
@@ -87,89 +94,110 @@ describe('the list of exit cases (T-0290 W7)', () => {
     expect(rows()).toHaveLength(3);
   });
 
-  it('this week runs from Sunday to Saturday and takes only open cases', () => {
-    const on = (last_working_day: string, status = 'DRAFT') => leavesThisWeek({ last_working_day, status } as ExitCase, '2027-01-05');
-    expect([on('2027-01-02'), on('2027-01-03'), on('2027-01-09'), on('2027-01-10'), on('2027-01-05', 'CANCELLED')]).toEqual([false, true, true, false, false]);
-  });
-
-  it('finds by name or number, and the filters behind the button apply together', async () => {
+  it('search and filters are asked of the server, and the counts stand under them; the ticked groups never change the counts', async () => {
     const w = world();
     w.open(0);
     const late = w.late(1);
+    const asked: URLSearchParams[] = [];
+    w.extra.push(http.get('*/v1/eos/exit-cases', ({ request }) => void asked.push(new URL(request.url).searchParams)));
     const { user } = w.show('/eos/exits');
-    const search = await screen.findByRole('searchbox', { name: 'Search by employee name or number' });
-    await user.type(search, w.staff[1]!.employee_code);
-    expect(rows()).toHaveLength(1);
-    expect(screen.getByText('Cases shown: 1 of 2')).toHaveAttribute('role', 'status');
-    await user.clear(search);
+    expect(await screen.findByText('2 cases')).toHaveAttribute('role', 'status');
+    expect(Object.fromEntries(asked.at(-1)!)).toEqual({ limit: '50', sort: 'LAST_WORKING_DAY', order: 'ASC' });
+    await user.type(screen.getByRole('searchbox', { name: 'Search by employee name or number' }), w.staff[1]!.employee_code);
+    expect(await screen.findByText('1 case')).toBeInTheDocument();
+    expect(await card('Waiting to be confirmed 0')).toBeInTheDocument();
+    await user.click(await card('In progress 1'));
+    await user.click(await card('Cancelled 0'));
+    await waitFor(() => expect(asked.at(-1)!.get('group')).toBe('UNDER_WAY,CANCELLED'));
+    expect(await card('In progress 1')).toBeChecked();
     await press(user, 'Filters');
     const panel = within(await screen.findByRole('dialog'));
-    await user.click(panel.getByRole('checkbox', { name: 'The last day to pay has passed' }));
     await user.selectOptions(panel.getByLabelText('Settlement status'), 'DRAFT');
+    await user.selectOptions(panel.getByLabelText('Where the case came from'), 'HR');
     await user.click(panel.getByRole('button', { name: 'Apply' }));
-    expect(rows()).toHaveLength(1);
-    expect(within(rows()[0]!).getAllByRole('link')[0]).toHaveAttribute('href', `/eos/exits/${late.id}`);
+    await waitFor(() => expect(Object.fromEntries(asked.at(-1)!)).toMatchObject({ q: w.staff[1]!.employee_code, settlement: 'DRAFT', source: 'HR', group: 'UNDER_WAY,CANCELLED' }));
+    await waitFor(() => expect(within(rows()[0]!).getAllByRole('link')[0]).toHaveAttribute('href', `/eos/exits/${late.id}`));
     expect(screen.getByRole('button', { name: 'Filters (2)' })).toBeInTheDocument();
     await press(user, 'Clear the filters');
-    expect(rows()).toHaveLength(2);
+    await waitFor(() => expect(asked.at(-1)!.has('settlement')).toBe(false));
+    expect(asked.at(-1)!.get('q')).toBe(w.staff[1]!.employee_code);
   });
 
-  it('paid is not late; whether it is paid, and the amount, are not claimed where they cannot be seen', async () => {
+  it('turns round by the last working day; a case that moved between two pages stands there once', async () => {
+    const w = world();
+    const near = w.open(0);
+    const far = w.open(1, { last_working_day: addDays(TODAY, 40) });
+    let broken = true;
+    w.extra.push(
+      http.get('*/v1/eos/exit-cases', async ({ request }) => {
+        const query = new URL(request.url).searchParams;
+        if (query.get('order') !== 'ASC') return undefined;
+        if (query.get('cursor') && broken) return HttpResponse.error();
+        const whole = (await exitApi.list(w.server, { sort: 'LAST_WORKING_DAY', order: 'ASC' })).data!;
+        return HttpResponse.json(query.get('cursor') ? { ...whole } : { ...whole, items: whole.items.slice(0, 1), page: { has_more: true, next_cursor: '1' } });
+      }),
+    );
+    const { user } = w.show('/eos/exits');
+    await user.click(await screen.findByRole('button', { name: /show more/i }));
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    expect(rows()).toHaveLength(1);
+    broken = false;
+    await user.click(screen.getByRole('button', { name: /show more|try again/i }));
+    await waitFor(() => expect(rows()).toHaveLength(2));
+    await user.click(screen.getByRole('button', { name: 'Sort by Last working day' }));
+    await waitFor(() => expect(within(rows()[0]!).getAllByRole('link')[0]).toHaveAttribute('href', `/eos/exits/${far.id}`));
+    expect(within(rows()[1]!).getAllByRole('link')[0]).toHaveAttribute('href', `/eos/exits/${near.id}`);
+  });
+
+  it('a list that cannot be read shows no row, no count, and a way to try again', async () => {
+    const w = world();
+    w.extra.push(http.get('*/v1/eos/exit-cases', () => HttpResponse.error()));
+    w.show('/eos/exits');
+    expect(await screen.findByRole('button', { name: /try again/i })).toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: 'Completed' })).toBeInTheDocument();
+    expect(screen.queryByRole('table')).toBeNull();
+  });
+
+  it('paid, it is completed and not late; without the settlements nothing is claimed about payment and amount', async () => {
     const w = world();
     const one = w.late(0);
-    Object.assign(w.settlementOf(one), { status: 'CONFIRMED', payment });
+    Object.assign(w.settlementOf(one), { status: 'CONFIRMED', payment: null });
     const first = w.show('/eos/exits');
-    await card('In progress 1');
-    expect(screen.queryByText('Late')).toBeNull();
+    expect(await screen.findByText('Late')).toBeInTheDocument();
     expect(screen.getByRole('columnheader', { name: /Settlement amount/ })).toBeInTheDocument();
-    expect(rows()[0]).toHaveTextContent('80%');
-    expect(screen.queryByText(/Not known/)).toBeNull();
     first.unmount();
     const second = w.show('/eos/exits', { permissions: BASE });
     expect(await screen.findByText('Check the payment')).toBeInTheDocument();
-    expect(screen.queryByText('Late')).toBeNull();
     expect(screen.queryByRole('columnheader', { name: /Settlement amount/ })).toBeNull();
     // The payment stays a stage, and is said to be unknown (q1074-5).
     expect(rows()[0]).toHaveTextContent('60%');
-    expect(rows()[0]).toHaveTextContent('Not known: Record the payment');
-    w.staff[0]!.status = 'INACTIVE' as never;
+    expect(rows()[0]).toHaveTextContent('Not known: Settle the dues');
     second.unmount();
-    // All the rest is done and the settlements cannot be read: still not 100%.
     let broken = true;
     w.extra.push(http.get('*/v1/eos/settlements', () => (broken ? HttpResponse.error() : undefined)));
     const third = w.show('/eos/exits');
     expect(await screen.findByText(/amounts and payments could not be loaded/)).toBeInTheDocument();
-    expect(rows()[0]).toHaveTextContent('80%');
-    expect(rows()[0]).toHaveTextContent('Not known: Record the payment');
+    expect(await screen.findByText(/Not known: Settle the dues/)).toBeInTheDocument();
     broken = false;
     third.unmount();
-    Object.assign(w.settlementOf(one), { payment: null });
-    w.show('/eos/exits');
-    expect(await screen.findByText('Late')).toBeInTheDocument();
+    Object.assign(w.settlementOf(one), { payment });
+    w.show('/eos/exits', { permissions: BASE });
+    await card('Completed 1');
+    await waitFor(() => expect(rows()[0]).toHaveTextContent('80%'));
+    expect(screen.queryByText(/Not known|Late|Check the payment/)).toBeNull();
   });
 
-  it('a case confirmed between two pages is still there, once (q1074-3); no half list when a page fails', async () => {
+  it('shows the last update, the tasks of the plan, and who owes the company', async () => {
     const w = world();
-    const cases = [w.open(0), w.open(1)];
-    let broken = false;
-    w.extra.push(
-      http.get('*/v1/eos/exit-cases', async ({ request }) => {
-        const at = Number(new URL(request.url).searchParams.get('cursor') ?? 0);
-        if (at === 1 && broken) return HttpResponse.error();
-        const status = new URL(request.url).searchParams.get('status') as 'DRAFT' | null;
-        const whole = (await exitApi.list(w.server, status ? { status } : {})).data!;
-        if (at === 0) for (const one of cases) if (one.status === 'DRAFT') confirmMockExitCase(w.db, one);
-        return HttpResponse.json({ items: whole.items.slice(at, at + 1), page: { has_more: at === 0, next_cursor: at === 0 ? '1' : null } });
-      }),
-    );
-    const first = w.show('/eos/exits');
-    await card('In progress 1');
-    expect(rows()).toHaveLength(2);
-    first.unmount();
-    broken = true;
+    const one = w.settled(0, -250_000);
+    for (const title of ['Laptop', 'Keys']) addOpenedTask(w.db.tasks, { title, requestId: one.id, settlementId: one.settlement_id!, subject: null, byRole: false, dueDays: 1, rule: { id: 'r', name_ar: 'خطة', name_en: 'Plan' } });
+    w.db.tasks.tasks[0]!.state = 'DONE';
+    const total = w.db.tasks.tasks.filter(({ record }) => record?.id === one.settlement_id).length;
     w.show('/eos/exits');
-    expect(await screen.findByRole('button', { name: /try again/i })).toBeInTheDocument();
-    expect(screen.queryByRole('checkbox')).toBeNull();
+    expect(await screen.findByText(`Tasks: 1 of ${total}`)).toBeInTheDocument();
+    expect(screen.getByText('The employee owes')).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: 'Last update' })).toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: 'In progress 1' })).toBeInTheDocument();
   });
 
   it('without the rights: no page, no button to open a case, no way to the plans', async () => {
@@ -449,13 +477,14 @@ describe('what the case page adds (T-0290 W7)', () => {
     Object.assign(w.settlementOf(one), { payment });
     const second = w.show(`/eos/exits/${one.id}`);
     const stages = await screen.findByRole('list', { name: 'Stages of the exit' });
-    await waitFor(() => expect(within(stages).getByText('Record the payment').parentElement).toHaveTextContent('(done)'));
+    await waitFor(() => expect(within(stages).getByText('Settle the dues').parentElement).toHaveTextContent('(done)'));
     expect(screen.queryByText(/The last day to pay the dues/)).toBeNull();
     second.unmount();
     // Without the right to settlements the payment is a stage that is not known, and the file is closed: never 100%.
+    Object.assign(w.settlementOf(one), { payment: null });
     w.staff[0]!.status = 'INACTIVE' as never;
     const third = w.show(`/eos/exits/${one.id}`, { permissions: BASE });
-    expect(within(await screen.findByRole('list', { name: 'Stages of the exit' })).getByText('Record the payment').parentElement).toHaveTextContent('(not known)');
+    expect(within(await screen.findByRole('list', { name: 'Stages of the exit' })).getByText('Settle the dues').parentElement).toHaveTextContent('(not known)');
     expect(screen.getByText('80% · 4 of 5 done · Not known: 1')).toBeInTheDocument();
     third.unmount();
     // The same when the settlement cannot be read.
@@ -473,5 +502,119 @@ describe('what the case page adds (T-0290 W7)', () => {
     w.show(`/eos/exits/${one.id}`);
     expect(await screen.findByText('A master degree')).toBeInTheDocument();
     expect(screen.getByText('Study')).toBeInTheDocument();
+  });
+});
+
+describe('how an exit case ends (T-0290 S-H2)', () => {
+  const begin = async (w: ReturnType<typeof world>, one: ExitCase) => {
+    const shown = w.show(`/eos/exits/${one.id}`);
+    await shown.user.click(await screen.findByRole('button', { name: 'Close the case' }));
+    return { ...shown, dialog: within(await screen.findByRole('dialog')) };
+  };
+
+  it('completed by its payment: says so, that the file is still active, and who did what', async () => {
+    const w = world();
+    const one = w.settled(0, 100_000);
+    w.settlementOf(one).payment = payment;
+    const { user } = w.show(`/eos/exits/${one.id}`);
+    expect(await screen.findByText(/^This case was completed:/)).toBeInTheDocument();
+    expect(await screen.findByText(/employee's file is still active/)).toBeInTheDocument();
+    for (const name of ['Close the case', 'Cancel the case', 'Confirm the case']) expect(screen.queryByRole('button', { name })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'History' }));
+    const history = await screen.findByRole('dialog', { name: 'History' });
+    expect(history).toHaveTextContent(/Completed/);
+  });
+
+  it('the history names who did it, the system, and a user without a record', async () => {
+    const w = world();
+    const one = w.open(0);
+    const event = one.events[0]!;
+    one.events = [
+      { ...event, actor: { id: 'e', employee_code: 'EMP-77', full_name_ar: 'سارة', full_name_en: 'Sara' } },
+      { ...event, id: 'e2', kind: 'REOPENED', actor: null },
+      { ...event, id: 'e3', kind: 'COMPLETED', actor: null, actor_membership_id: null, changes: { close_reason: { from: null, to: 'WAIVED' } } as never },
+    ];
+    const { user } = w.show(`/eos/exits/${one.id}`);
+    await user.click(await screen.findByRole('button', { name: 'History' }));
+    const items = within(await screen.findByRole('dialog', { name: 'History' })).getAllByRole('listitem').map((item) => item.textContent);
+    expect(items[2]).toMatch(/Opened.*Sara EMP-77/);
+    expect(items[1]).toMatch(/payment record was undone.*a user without an employee record/);
+    expect(items[0]).toMatch(/Completed.*the system.*The company waived it/);
+  });
+
+  it('the employee owes: closed by hand with the outcome and details', async () => {
+    const w = world();
+    const one = w.settled(0, -250_000);
+    const { user, dialog } = await begin(w, one);
+    expect(dialog.getByText(/2,500/)).toBeInTheDocument();
+    await user.click(dialog.getByRole('button', { name: 'Close the case' }));
+    expect(await dialog.findAllByText('This field is required.')).toHaveLength(2);
+    await user.selectOptions(dialog.getByLabelText(/What became of the amount/), 'RECEIVED');
+    await user.type(dialog.getByLabelText(/Details/), 'Too short');
+    await user.click(dialog.getByRole('button', { name: 'Close the case' }));
+    expect(await dialog.findByText('Write 10 to 500 characters.')).toBeInTheDocument();
+    await user.type(dialog.getByLabelText(/Details/), ', now by transfer');
+    await user.click(dialog.getByRole('button', { name: 'Close the case' }));
+    expect(await screen.findByText('The case was closed.')).toBeInTheDocument();
+    expect(screen.getByText('It was closed by hand: The company received it.')).toBeInTheDocument();
+    expect(screen.getByText('Too short, now by transfer')).toBeInTheDocument();
+    expect(one).toMatchObject({ status: 'COMPLETED', close_reason: 'RECEIVED' });
+  });
+
+  it('a lost answer is looked up, and closing twice is not possible', async () => {
+    const w = world();
+    const one = w.settled(0, -250_000);
+    let arrives = false;
+    w.extra.push(
+      http.post('*/v1/eos/exit-cases/:id/close', async ({ request }) => {
+        if (arrives) await exitApi.close(w.server, one.id, (await request.json()) as Parameters<typeof exitApi.close>[2]);
+        return HttpResponse.error();
+      }),
+    );
+    const { user, dialog } = await begin(w, one);
+    await user.selectOptions(dialog.getByLabelText(/What became of the amount/), 'WAIVED');
+    await user.type(dialog.getByLabelText(/Details/), 'Waived by the manager');
+    await user.click(dialog.getByRole('button', { name: 'Close the case' }));
+    expect(await dialog.findByText(/the case was not closed\. Try again/)).toBeInTheDocument();
+    arrives = true;
+    await user.click(dialog.getByRole('button', { name: 'Close the case' }));
+    expect(await screen.findByText('The case was closed.')).toBeInTheDocument();
+    expect(one.events.filter(({ kind }) => kind === 'COMPLETED')).toHaveLength(1);
+  });
+
+  it('nothing is owed any more: refused, and closing the window shows how it stands', async () => {
+    const w = world();
+    const one = w.settled(0, -250_000);
+    const { user, dialog } = await begin(w, one);
+    w.settlementOf(one).net_amount = 50_000;
+    await user.selectOptions(dialog.getByLabelText(/What became of the amount/), 'OTHER');
+    await user.type(dialog.getByLabelText(/Details/), 'Agreed with him');
+    await user.click(dialog.getByRole('button', { name: 'Close the case' }));
+    expect(await dialog.findByText(/completes by itself when its settlement is paid/)).toBeInTheDocument();
+    await user.click(dialog.getByRole('button', { name: 'Go back' }));
+    await screen.findByRole('list', { name: 'Stages of the exit' });
+    expect(screen.queryByRole('button', { name: 'Close the case' })).toBeNull();
+  });
+
+  it('settled but left open: closed with details alone; not his own case, nor without the right', async () => {
+    const w = world();
+    w.db.closesItself = false;
+    const one = w.settled(0, 0);
+    const { user, dialog } = await begin(w, one);
+    expect(dialog.queryByLabelText(/What became of the amount/)).toBeNull();
+    await user.type(dialog.getByLabelText(/Details/), 'Left open by mistake');
+    await user.click(dialog.getByRole('button', { name: 'Close the case' }));
+    expect(await screen.findByText('The case was closed.')).toBeInTheDocument();
+    expect(one.close_reason).toBe('OTHER');
+    const two = w.settled(1, -100);
+    for (const permissions of [[P.employeeRead, P.eosRead, P.eosExitRead], FULL]) {
+      if (permissions === FULL) w.db.me = w.staff[1]!.id;
+      document.body.innerHTML = '';
+      const shown = w.show(`/eos/exits/${two.id}`, { permissions });
+      await screen.findByRole('list', { name: 'Stages of the exit' });
+      expect(screen.getByText(/After the settlement the employee owes the company/)).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Close the case' })).toBeNull();
+      shown.unmount();
+    }
   });
 });

@@ -45,6 +45,7 @@ function detail(steps: StepSpec[], history: HistoryEntry[], request: Partial<Req
     form_version: null,
     answers: null,
     form_fields: [],
+    can_approve: false,
   };
 }
 

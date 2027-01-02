@@ -324,8 +324,8 @@ pub async fn list(
 }
 
 /// The groups of every legal entity (or of one) in the order of [`PayGroupList`], also those turned off; a missing
-/// default group is made.
-pub(crate) async fn all(
+/// default group is made. No permission check: for a module above that made its own.
+pub async fn all(
     tx: &mut TenantTx,
     legal_entity_id: Option<Uuid>,
 ) -> Result<Vec<PayGroup>, AppError> {
@@ -671,6 +671,42 @@ pub(crate) async fn unrun_months(
     Ok(unrun)
 }
 
+/// Every month up to the one starting `month_start` for which somebody is placed in the group and which has no live run of it (a
+/// skipped one counts as run), oldest first, by group: the rule of [`oldest_unrun_month`], in one statement for all of `groups`
+/// (T-0280, q1084-8).
+pub(crate) async fn all_unrun_months(
+    tx: &mut TenantTx,
+    groups: &[Uuid],
+    month_start: NaiveDate,
+) -> Result<HashMap<Uuid, Vec<String>>, AppError> {
+    let after = month_start
+        .checked_add_months(Months::new(1))
+        .ok_or_else(AppError::internal)?;
+    let rows: Vec<(Uuid, NaiveDate)> = sqlx::query_as(
+        "SELECT DISTINCT m.pay_group_id, g.month::date AS month FROM payroll_pay_group_members m \
+         CROSS JOIN LATERAL generate_series(m.from_month, \
+             LEAST(COALESCE((SELECT min(n.from_month) FROM payroll_pay_group_members n \
+                             WHERE n.tenant_id = m.tenant_id AND n.employee_id = m.employee_id \
+                               AND n.from_month > m.from_month), $3), $3) - interval '1 month', \
+             interval '1 month') AS g(month) \
+         WHERE m.tenant_id = $1 AND m.pay_group_id = ANY($2) AND m.from_month < $3 \
+           AND NOT EXISTS (SELECT 1 FROM payroll_runs r WHERE r.tenant_id = m.tenant_id \
+                           AND r.pay_group_id = m.pay_group_id AND r.period_start = g.month::date AND NOT r.is_trial) \
+         ORDER BY m.pay_group_id, month",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(groups)
+    .bind(after)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("find every unrun month of pay groups"))?;
+    let mut months: HashMap<Uuid, Vec<String>> = HashMap::new();
+    for (group, month) in rows {
+        months.entry(group).or_default().push(month_of(month));
+    }
+    Ok(months)
+}
+
 /// Places an employee in the group from a month on. Needs `payroll.run.manage`. 404 unknown group; 400 `from_month`
 /// INVALID_FORMAT, `employee_id` NOT_IN_LEGAL_ENTITY (not an employee of the group's legal entity employed in that
 /// month or later); 409 `pay_group_id` [`GROUP_OFF`], ALREADY_IN_GROUP; 409 `expected_pay_group_id`
@@ -933,6 +969,22 @@ pub(crate) async fn employee_group_at(
 ) -> Result<Uuid, AppError> {
     let default = default_group(tx, legal_entity_id).await?;
     group_at(tx, employee_id, legal_entity_id, month, default).await
+}
+
+/// The group of each of `people` (employee, his legal entity) on `day`: the one that pays him in the month of that day. No permission
+/// check: for a module above that made its own. Missing default groups are made.
+pub async fn of_people_on(
+    tx: &mut TenantTx,
+    day: NaiveDate,
+    people: &[(Uuid, Uuid)],
+) -> Result<HashMap<Uuid, Uuid>, AppError> {
+    let defaults: HashMap<Uuid, Uuid> = all(tx, None)
+        .await?
+        .into_iter()
+        .filter(|group| group.is_default)
+        .map(|group| (group.legal_entity_id, group.id))
+        .collect();
+    groups_of_people(tx, day.with_day(1).unwrap_or(day), people, &defaults).await
 }
 
 /// The group that pays each of `employees` in the month starting `month` for `legal_entity_id` (its default group made

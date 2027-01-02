@@ -319,9 +319,9 @@ impl SpokenRules<'_> {
             };
             let mut values = shown(used, &self.names);
             let days = if rule.code == item_base::OVERTIME {
-                30
+                month.day_price().added()
             } else {
-                month.rules.day_divisor(month.days_in_period)
+                month.day_price().chosen()
             };
             // A whole formula says itself what it names ([`crate::calc`]).
             if own.is_none() {
@@ -962,6 +962,7 @@ mod tests {
             employer_rate_bp: 1_175,
             min_wage: 150_000,
             max_wage: 4_500_000,
+            commission: 0,
         };
         for proration in [
             Proration::CalendarDays,
@@ -1050,6 +1051,7 @@ mod tests {
                 employer_rate_bp: 1_000,
                 min_wage: 150_000,
                 max_wage: 4_500_000,
+                commission: 0,
             }),
             absent_days: 3,
             recurring: vec![("TRANSPORT".into(), 60_000)],

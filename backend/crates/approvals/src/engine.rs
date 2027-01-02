@@ -399,16 +399,27 @@ async fn system_may_decide(
     if decision == Decision::Reject && crate::money::person_rejects(of.type_code) {
         return Ok(false);
     }
-    module_allows(engine, tx, of, decision, last).await
+    module_allows(engine, tx, of, (decision, None), last).await
 }
 
-/// Do the owning module's [`crate::DecideGuard`]s let the system take `decision` now, as they would
-/// let a person? Refused → `Ok(false)`; a guard that fails (a server error) → `Err` (s567-1).
+/// Do the owning module's [`crate::DecideGuard`]s let `decider` (`None`: the system) take `decision`
+/// now? Refused → `Ok(false)`; a guard that fails (a server error) → `Err` (s567-1).
 pub(crate) async fn module_allows(
     engine: &Approvals,
     tx: &mut TenantTx,
     of: PathOf<'_>,
-    decision: Decision,
+    decision: (Decision, Option<Uuid>),
+    last: bool,
+) -> Result<bool, AppError> {
+    guards_allow(&engine.decide_guards, tx, of, decision, last).await
+}
+
+/// [`module_allows`] with the guards alone, for the daily scan, which has no engine.
+pub(crate) async fn guards_allow(
+    guards: &[std::sync::Arc<dyn crate::DecideGuard>],
+    tx: &mut TenantTx,
+    of: PathOf<'_>,
+    (decision, decider): (Decision, Option<Uuid>),
     last: bool,
 ) -> Result<bool, AppError> {
     let attempt = crate::DecideAttempt {
@@ -417,8 +428,9 @@ pub(crate) async fn module_allows(
         entity_ref: of.entity_ref,
         decision,
         last_step: last,
+        decider,
     };
-    match engine.check_decide(tx, attempt).await {
+    match crate::ask_decide_guards(guards, tx, attempt).await {
         Ok(()) => Ok(true),
         Err(error) if error.is_server_error() => Err(error),
         Err(_) => Ok(false),

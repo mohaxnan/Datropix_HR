@@ -19,12 +19,18 @@ End-of-service settlements per Saudi Labour Law, as DATA-driven rules.
   - Art. 111 leave encashment: unused ANNUAL balance on the last working day × (BASIC + HOUSING + OTHER) / 30
     (configurable `leave_wage_components`, `leave_days_per_month`).
   - **A new version may give more than the law, never less** (T-0290, `EosRules::below_legal_minimum`): 400 BELOW_LEGAL_MINIMUM
-    at each value, its article in the message. The company's award is compared with the law's after any length of service, its
+    at each value, its article in the message. The company's award is compared with the law's (a year of 365 days) after any number of days, its
     resignation parts on every day where one of the two changes. A version saved before the check is never changed: it stays in
     force, `GET /v1/eos/rules` names what is below (`below_law`), and settlements keep the version they were calculated with.
     A draft under such a version says RULES_BELOW_LAW (`rules_below_law`: value and article) and is not sent (409 `rules`) until a
     lawful version starts later than that one and on or before the last working day. When that version starts on the last working
-    day itself, no new version can help (two never start on one day): the message says so, and the draft stays.
+    day itself, that version is corrected for its own day (two never start on one day). One calculated before
+    the check says it when it is read, until it is confirmed; the liability report names the same values (`below_law`).
+  - **A version is corrected for its own day** (T-0290, `rule_versions`, table `eos_rule_corrections`, migration 0160): `POST /v1/eos/rules` with
+    `replaces_id` and a reason. The newest correction of the day is in force; the version and earlier corrections stay readable, and
+    `used_by` counts the settlements calculated with each. A draft takes the correction at its next calculation. One already sent, confirmed
+    or paid keeps its version (`rules_version_id`) and its amounts; until it is confirmed it says RULES_CORRECTED. To take the correction
+    its approval is rejected or withdrawn: it is a draft then (a request that is only returned stays sent). `above_law` names what in a version gives more than the law.
 - **Settlement** (`/v1/eos/settlements`): DRAFT (calculated: award, leave encashment, outstanding loans
   deducted) → recalculate → submit (recalculated, then approvals type `eos_settlement`, default chain OWNER)
   → the decision job: APPROVED = CONFIRMED + loans settled by EOS; rejected / cancelled → DRAFT. A DRAFT can
@@ -49,6 +55,10 @@ Data comes only through `people::payroll` (contract), `leave::payroll::annual_av
   Confirm, and the cancel of a confirmed case, publish `record.state_changed` for the settlement (`EXIT_CONFIRMED` /
   `EXIT_CANCELLED` + `cancelled`, `source_ref` = the case, `employee_id` = the leaver) in the same transaction: the tasks
   module opens the exit plan that fits the leaver and ends its open tasks on a cancel (T-0258). This crate knows no plan.
+- `exit_list` (`GET /v1/eos/exit-cases`): search, filters, counts and order. Only the list says `business_unit`, `pay_group` (the
+  group of the month of his last working day, `payroll::for_settlement::pay_groups_on`) and `overdue` (open, past
+  `exit_rules::due_by`, no confirmed settlement that is paid, has nothing to pay, or by which he owes). Order by progress: the API
+  asks `exit_list::ids`, then the tasks module, and hands the numbers in, so this crate still knows no task.
 - Later slices: notice / Art. 77 lines and the payment record (S2), clearance gate (S3), access and handover on the
   last day (S4), leaver sheet (S5).
 
@@ -71,6 +81,68 @@ Data comes only through `people::payroll` (contract), `leave::payroll::annual_av
   OPEN_CASE). Idempotent: the row is locked and leaves PENDING with the case.
 - Not yet: the screen, a request sent by HR for somebody else, papers, a company list of reasons, telling HR that a
   case was opened.
+
+## Months still owed from before (T-0280 S7, q1086-1, -7, -8; payroll's migration 0167)
+
+- `earlier_months`: a leaver who joined in a month whose payroll run was locked without him is named by `owed_months` of his settlement
+  (`payroll::late_joiners::owed_to`), however long ago. Sending is refused while nobody decided about one (409 EARLIER_MONTH_UNDECIDED);
+  confirming (`EarlierMonthsGuard` at the last step, and the decision job again) and paying also while a run is to pay it and none did
+  (EARLIER_MONTH_NOT_PAID). Paying also while the run that pays it is sent but not locked (EARLIER_MONTH_RUN_NOT_LOCKED). A settlement
+  already paid asks nothing.
+- The way out: `PUT …/earlier-months/{month}` with a reason: PAID_OUTSIDE until it is paid, or IN_SETTLEMENT with an addition of the draft.
+  Payroll keeps it. Deleting the addition or cancelling the settlement (the exit case too) opens the month again in the same transaction.
+  Once it was sent, a month its addition pays stays so. What a cancelled settlement said was paid outside is shown by the next one, which
+  can answer anew. An answer names what it replaces (`replaces`: an answer, or the decision that a run pays the month); when something
+  else stands it is refused (409 ANSWERED_MEANWHILE), and the same answer of the same person again stores nothing.
+- An addition lower than what runs were to pay for its months: EARLIER_MONTH_PAID_LESS, with both amounts in `answered_months`, and a fact
+  in the approval request beside the number of months answered either way. `payroll_late_joiners.amount` of IN_SETTLEMENT is the whole
+  addition when it was answered: never add it up or show it as the pay of the month, read the addition (q0167-3).
+- Whoever answers had a hand in the settlement: he does not approve it.
+
+## Attendance that no run settles any more (T-0288 S2d, `open_attendance`)
+
+- Read anew with the settlement until it is paid, and it stops nothing. A monthly sheet that is open although his run was sent without it:
+  PAID_WITHOUT_SHEET with `unconfirmed_sheets`, without an amount, for nobody knows yet what it says. Changed days that no run has:
+  ATTENDANCE_DIFFERENCES_OPEN with what they are worth (`attendance_differences`).
+- Nobody pays or takes them by himself: HR settles them by hand. That the settlement takes them as lines is a row of its own.
+
+## What the company states about settlements (T-0290 S-C, migration 0156)
+
+- `settlement_settings` (`GET/PUT /v1/eos/settlement-settings`, `PUT …/groups/{pay_group_id}`; read `eos.settlement.read`,
+  change `eos.rule.manage`, audited, `expected_version`): two switches (a confirmed attendance sheet is a condition of the
+  final / the leave settlement), the least days of leave for leave pay in advance, and per pay group what leave pay is
+  counted on.
+- The condition of the final settlement is in force (next section). The others are **stored only**: `not_in_effect` in every answer says
+  which. The slice that gives a setting its effect takes it out of `NOT_IN_EFFECT`.
+- The least days never decide what is paid at the end of service: unused leave is owed whatever its length (Art. 111;
+  `tests/settlement_settings_db.rs` proves it with the largest minimum).
+- Leave pay is counted on the full wage unless a group states otherwise (Art. 109). The basic salary alone is refused. A
+  choice that leaves out an allowance somebody has is saved and marked (`below_full_wage`, `left_out[].held`) until a lawyer answered whether it
+  may be paid. Allowances are named by item code: HOUSING and OTHER of the contract have no row of their own.
+
+## The attendance sheet of a settlement (T-0290 S-SHEET, migration 0170)
+
+- `settlement_sheets` (`…/settlements/{id}/attendance-sheet`, table `eos_settlement_sheets`): HR asks for the last days of a leaver to be
+  reviewed; whoever confirms attendance confirms them or dismisses the request with a reason, then it can be asked for again. It is a record of
+  the settlement: the last salary takes its days from the monthly sheet.
+- The days come from `payroll::for_settlement::unreviewed_days`: up to the last working day, those no confirmed monthly sheet has (of the
+  group or of the legal entity) and no locked run paid. None = nothing to review. A sheet that waits for its approval is not confirmed, one
+  that did not know him covers nothing of his, and a run locked before its last day paid only the days before the lock.
+- Warnings ATTENDANCE_SHEET_MISSING and ATTENDANCE_SHEET_CHANGED; with the company's condition on, each refuses sending (409). After that a
+  changed day takes nothing back: the settlement says it until it is paid.
+- Nobody confirms his own days or a request he made himself (PREPARED_THE_SHEET), the account owner excepted. When nobody else can (NO_SHEET_REVIEWER), the request is handed to one member who
+  may read the leaver's attendance.
+
+## The list and its file (T-0290 S-D, migration 0157)
+
+- `settlement_list` (`GET /v1/eos/settlements`, `eos.settlement.read`): search, filters, order, `total`. Who matches comes from
+  `people::insights::ids_among`, in the order of the employee numbers; the rest is one statement. A cursor is the sort key and
+  the id of the last row, so it belongs to the same filters and order.
+- `GET /v1/eos/settlements/xlsx` (`reports::settlement_list`, `eos.settlement.export` beside the right to read): the same rows,
+  at most 5000, audited.
+- Overdue (`is_overdue`, and the same rule in SQL): past `due_by`, something owed, no live payment, not cancelled. Without an
+  exit case there is no `due_by`, so never overdue.
+- Every settlement names its employee, who recorded and took back payments, and `payment_methods`, the ways it may be paid in.
 
 ## Settlement exit lines and the payment record (T-0152 slice 2, migration 0118)
 

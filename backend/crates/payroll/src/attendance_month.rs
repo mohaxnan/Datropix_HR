@@ -184,7 +184,7 @@ pub struct AttendanceRates {
     /// S7). A day that changes later is taken from the lower pay first, as the month itself did. Not sent without one.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub stretches: Vec<WageStretch>,
-    /// With `stretches`: days without pay that the attendance sheet does not count, taken off by hand or sick without pay. They took
+    /// Where `fixed_pay` is sent: days without pay that the attendance sheet does not count, taken off by hand or sick without pay. They took
     /// the lower pay first too, so a day that changes later is priced beside them. Not sent when there are none.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub days_beside: i64,
@@ -192,6 +192,10 @@ pub struct AttendanceRates {
     /// off, and priced when it changes later, by it. Not sent when there are none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub before_month: Vec<PayBefore>,
+    /// Halalas: what the fixed components of the month paid, the most its days without pay took together (q1094-1). So days that are given
+    /// back later give back what they took. Sent when the run had that limit: with `stretches`, or with a day basis or a part month that somebody chose; a payslip from before this field has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fixed_pay: Option<i64>,
     /// The overtime of his attendance sheet was paid by hand (T-0280): a later change of it is too. Not sent when it was not.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub overtime_by_hand: bool,
@@ -214,6 +218,9 @@ pub(crate) struct RaisedRates {
     pub days_beside: i64,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub before_month: Vec<PayBefore>,
+    /// As in [`AttendanceRates`]: what the fixed components of the month pay now.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fixed_pay: Option<i64>,
     /// The differences of this month that salaries had settled before the raise. The correction pays what they are worth more
     /// now, so a run that prices them again keeps the pay from before it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -231,6 +238,7 @@ impl RaisedRates {
             stretches: month.wage_stretches(),
             days_beside: month.unpaid_beside_the_sheet(),
             before_month: month.pay_before(),
+            fixed_pay: month.kept_fixed_pay(),
             settled: Vec::new(),
         }
     }
@@ -242,6 +250,11 @@ impl RaisedRates {
 }
 
 impl AttendanceRates {
+    /// The days without pay of this month have a limit or a lower pay together, so what one of them costs depends on the others.
+    pub(crate) fn days_count_together(&self) -> bool {
+        self.fixed_pay.is_some() || !self.stretches.is_empty()
+    }
+
     /// The same month at the pay of `raise`.
     pub(crate) fn at(self, raise: &RaisedRates) -> Self {
         AttendanceRates {
@@ -252,8 +265,27 @@ impl AttendanceRates {
             stretches: raise.stretches.clone(),
             days_beside: raise.days_beside,
             before_month: raise.before_month.clone(),
+            fixed_pay: raise.fixed_pay,
             ..self
         }
+    }
+
+    /// A day or an hour costs the same with both. What a formula says in words is not compared: an allowance that got another name
+    /// moves no price (q1077-12).
+    pub(crate) fn prices_as(&self, other: &AttendanceRates) -> bool {
+        let without_bases = |rates: &AttendanceRates| AttendanceRates {
+            bases: BTreeMap::new(),
+            ..rates.clone()
+        };
+        let same_base = |one: &ItemBase, other: &ItemBase| {
+            (&one.monthly, &one.problem, &one.own) == (&other.monthly, &other.problem, &other.own)
+        };
+        self.bases.len() == other.bases.len()
+            && self.bases.iter().all(|(code, base)| {
+                let other = other.bases.get(code);
+                other.is_some_and(|other| same_base(base, other))
+            })
+            && without_bases(self) == without_bases(other)
     }
 }
 
@@ -1011,6 +1043,7 @@ impl RunMonth {
                 stretches: month.wage_stretches(),
                 days_beside: month.unpaid_beside_the_sheet(),
                 before_month: month.pay_before(),
+                fixed_pay: month.kept_fixed_pay(),
                 overtime_by_hand: entered.sheet_by_hand,
             }),
             differences: if month.is_some() { due } else { Vec::new() },

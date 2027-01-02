@@ -1,6 +1,5 @@
 import { ArrowDownIcon, ArrowUpDownIcon, ArrowUpIcon, LockIcon } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import type { ListOrder, SortCode } from '../listModel';
 import { thClasses } from '../peopleUi';
 import { usePeopleTranslation } from '../usePeopleTranslation';
 
@@ -8,8 +7,9 @@ import { usePeopleTranslation } from '../usePeopleTranslation';
  * A column header that sorts (W1 §5): a button inside the `<th>`; `aria-sort` only on the sorted column.
  * `code` null = a plain header (this column cannot sort). `locked` = a protected column (D5): a lock, heard as text.
  */
-export function SortHeader({
+export function SortHeader<S extends string>({
   label,
+  sortLabel,
   code,
   order,
   onSort,
@@ -17,10 +17,12 @@ export function SortHeader({
   className,
 }: {
   label: string;
-  code: SortCode | null;
+  /** What the button says when the column sorts by something other than its heading. */
+  sortLabel?: string;
+  code: S | null;
   locked?: boolean;
-  order: ListOrder;
-  onSort: (code: SortCode) => void;
+  order: { sort: S; descending: boolean };
+  onSort: (code: S) => void;
   className?: string;
 }) {
   const { t } = usePeopleTranslation();
@@ -45,7 +47,8 @@ export function SortHeader({
     <th scope="col" aria-sort={sorted ? (order.descending ? 'descending' : 'ascending') : undefined} className={cn(thClasses, 'py-1.5', className)}>
       <button
         type="button"
-        aria-label={t('list.sort.by', { column: label })}
+        aria-label={sortLabel ?? t('list.sort.by', { column: label })}
+        title={sortLabel}
         onClick={() => onSort(code)}
         className="-mx-2 inline-flex min-h-11 items-center gap-1 rounded-input px-2 text-start font-medium outline-none hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring md:min-h-9"
       >

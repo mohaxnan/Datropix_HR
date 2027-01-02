@@ -42,6 +42,8 @@ pub(crate) const FACTS: &[(&str, &str, &str, Kind)] = &[
     ("above_half_total", "مجموع الزيادة على النصف", "Total above the half", Kind::Money),
     ("outside_run_people", "لهم إضافات تُصرف يدويًا خارج المسير", "Employees with additions to pay by hand outside the run", Kind::Count),
     ("outside_run_total", "مجموع الإضافات خارج المسير، وليس ضمن الصافي", "Total outside the run, not part of the net", Kind::Money),
+    ("outside_run_excess_people", "سُجّل لهم يدويًا أكثر من المستحق", "Employees with more recorded by hand than is due", Kind::Count),
+    ("outside_run_excess", "مجموع الزيادة المسجلة يدويًا، ولا يستردها هذا المسير", "Total recorded by hand above what is due, not taken back by this run", Kind::Money),
     ("attendance_left_out_people", "موظفون سجّلوا حضورًا لا يحسبه هذا المسير", "Employees whose punches this run leaves out", Kind::Count),
     ("attendance_left_out_days", "أيام فيها بصمات لا يحسبها هذا المسير", "Days with punches this run leaves out", Kind::Count),
     ("attendance_unconfirmed_people", "موظفون يُصرف لهم بلا حضور لأن كشفهم لم يُعتمد", "Employees paid without attendance: sheet not confirmed", Kind::Count),
@@ -77,8 +79,29 @@ pub(crate) const FACTS: &[(&str, &str, &str, Kind)] = &[
     ("occurrence", "التكرار", "Occurrence", Kind::Count),
     ("penalty_kind", "الجزاء", "Penalty", Kind::Code),
     ("deduction_amount", "مبلغ الخصم", "Deduction", Kind::Money),
+    // T-0290 S-G: amounts somebody set by hand on a settlement. The first two before everything else of it, and never as the legal amount.
+    ("award_below_calculated", "مكافأة نهاية الخدمة أقل من المبلغ المحسوب بمقدار", "The end-of-service award is below the calculated amount by", Kind::Money),
+    ("leave_below_calculated", "بدل رصيد الإجازات أقل من المبلغ المحسوب بمقدار", "The pay of the leave balance is below the calculated amount by", Kind::Money),
     ("termination_type", "سبب انتهاء الخدمة", "Reason for leaving", Kind::Code),
     ("service_days", "مدة الخدمة بالأيام", "Service in days", Kind::Count),
+    ("award_calculated", "مكافأة نهاية الخدمة المحسوبة", "Calculated end-of-service award", Kind::Money),
+    ("award_edited", "مكافأة نهاية الخدمة بعد التعديل", "End-of-service award after the edit", Kind::Money),
+    ("leave_calculated", "بدل رصيد الإجازات المحسوب", "Calculated pay of the leave balance", Kind::Money),
+    ("leave_edited", "بدل رصيد الإجازات بعد التعديل", "Pay of the leave balance after the edit", Kind::Money),
+    // T-0290 S-B: a formula of the pay group gave less than the company's rules, so the rules pay.
+    ("award_by_formula", "مكافأة نهاية الخدمة بمعادلة مجموعة الرواتب", "End-of-service award by the formula of the pay group", Kind::Money),
+    ("award_raised_to_rules", "رُفعت المكافأة إلى ما تعطيه قواعد الشركة", "The award was raised to what the company's rules give", Kind::Money),
+    ("leave_by_formula", "بدل رصيد الإجازات بمعادلة مجموعة الرواتب", "Pay of the leave balance by the formula of the pay group", Kind::Money),
+    ("leave_raised_to_rules", "رُفع بدل رصيد الإجازات إلى ما تعطيه قواعد الشركة", "The pay of the leave balance was raised to what the company's rules give", Kind::Money),
+    ("compensation_by_formula", "تعويض المادة 77 بمعادلة مجموعة الرواتب", "Compensation of Art. 77 by the formula of the pay group", Kind::Money),
+    ("compensation_raised_to_rules", "رُفع التعويض إلى الحد النظامي", "The compensation was raised to the legal amount", Kind::Money),
+    ("formulas_not_worked_out", "عدد معادلات مجموعة الرواتب التي تعذر حسابها، فاحتُسب المبلغ بقواعد الشركة", "Formulas of the pay group that could not be worked out, paid by the company's rules", Kind::Count),
+    ("settlement_additions", "إضافات على المخالصة", "Additions to the settlement", Kind::Money),
+    ("settlement_deductions", "خصومات على المخالصة", "Deductions from the settlement", Kind::Money),
+    // T-0280 S7, q1111-3: the months before whose run was locked without him.
+    ("earlier_months_paid_less", "إضافات الأشهر السابقة أقل من المبلغ الذي تقرر صرفه بمقدار", "The additions for earlier months are below the amount decided for them by", Kind::Money),
+    ("earlier_months_in_settlement", "عدد الأشهر السابقة التي تُصرف بإضافة في التسوية", "Earlier months to be paid by an addition of this settlement", Kind::Count),
+    ("earlier_months_paid_outside", "عدد الأشهر السابقة التي صُرفت بطريقة أخرى أو لا شيء مستحق فيها", "Earlier months paid in another way or with nothing owed", Kind::Count),
     ("net_amount", "صافي المستحقات", "Net due", Kind::Money),
     ("platform", "نظام الجوال", "Phone system", Kind::Code),
     // T-0257: the employee's own resignation.
@@ -203,6 +226,14 @@ pub(crate) const CODES: &[(&str, &str, &str, &str)] = &[
     ("termination_type", "MUTUAL_AGREEMENT", "إنهاء باتفاق الطرفين", "Ended by mutual agreement"),
     ("termination_type", "CLOSURE", "إغلاق المنشأة أو إنهاء النشاط", "Closure or end of the activity"),
 ];
+
+/// The Arabic word of a code of `fact`; the code itself when it has none.
+pub(crate) fn code_ar(fact: &str, code: &'static str) -> &'static str {
+    CODES
+        .iter()
+        .find(|(of, one, _, _)| *of == fact && *one == code)
+        .map_or(code, |(_, _, ar, _)| ar)
+}
 
 #[cfg(test)]
 mod tests {

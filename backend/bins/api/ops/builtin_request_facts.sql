@@ -45,9 +45,55 @@ WITH record AS (
     FROM loan_change_requests
     UNION ALL
     SELECT 'eos_settlement', id, approval_request_id,
-           jsonb_build_object('termination_type', termination_type, 'service_days', service_days,
-                              'net_amount', net_amount)
-    FROM eos_settlements
+           -- T-0290 S-G: what somebody set by hand, each only when there is one. `calculation` holds the calculated amount only
+           -- beside another one.
+           jsonb_strip_nulls(jsonb_build_object(
+               'termination_type', termination_type, 'service_days', service_days, 'net_amount', net_amount,
+               'award_calculated', calculation -> 'award_calculated',
+               'award_edited', CASE WHEN calculation ? 'award_calculated' THEN award_amount END,
+               'award_below_calculated',
+                   NULLIF(greatest((calculation ->> 'award_calculated')::bigint - award_amount, 0), 0),
+               'leave_calculated', calculation -> 'leave_calculated',
+               'leave_edited', CASE WHEN calculation ? 'leave_calculated' THEN leave_encashment END,
+               'leave_below_calculated',
+                   NULLIF(greatest((calculation ->> 'leave_calculated')::bigint - leave_encashment, 0), 0),
+               -- T-0290 S-B: what a formula of the pay group gave where the rules pay more, and how many could not be worked out. The one of
+               -- Art. 77 pays nothing while the amount of the contract is typed.
+               'award_by_formula', (SELECT f -> 'amount' FROM jsonb_array_elements(coalesce(calculation -> 'formulas', '[]')) AS f
+                   WHERE (f ->> 'raised')::boolean AND f ->> 'formula' IN ('AWARD', 'RESIGNATION_AWARD') LIMIT 1),
+               'award_raised_to_rules', (SELECT f -> 'by_rules' FROM jsonb_array_elements(coalesce(calculation -> 'formulas', '[]')) AS f
+                   WHERE (f ->> 'raised')::boolean AND f ->> 'formula' IN ('AWARD', 'RESIGNATION_AWARD') LIMIT 1),
+               'leave_by_formula', (SELECT f -> 'amount' FROM jsonb_array_elements(coalesce(calculation -> 'formulas', '[]')) AS f
+                   WHERE (f ->> 'raised')::boolean AND f ->> 'formula' IN ('LEAVE_BALANCE') LIMIT 1),
+               'leave_raised_to_rules', (SELECT f -> 'by_rules' FROM jsonb_array_elements(coalesce(calculation -> 'formulas', '[]')) AS f
+                   WHERE (f ->> 'raised')::boolean AND f ->> 'formula' IN ('LEAVE_BALANCE') LIMIT 1),
+               'compensation_by_formula', (SELECT f -> 'amount' FROM jsonb_array_elements(coalesce(calculation -> 'formulas', '[]')) AS f
+                   WHERE (f ->> 'raised')::boolean AND f ->> 'formula' IN ('ART_77') AND contract_compensation IS NULL LIMIT 1),
+               'compensation_raised_to_rules', (SELECT f -> 'by_rules' FROM jsonb_array_elements(coalesce(calculation -> 'formulas', '[]')) AS f
+                   WHERE (f ->> 'raised')::boolean AND f ->> 'formula' IN ('ART_77') AND contract_compensation IS NULL LIMIT 1),
+               'formulas_not_worked_out', NULLIF((SELECT count(*) FROM jsonb_array_elements(coalesce(calculation -> 'formulas', '[]')) AS f
+                   WHERE f ->> 'problem' IS NOT NULL AND NOT (f ->> 'formula' = 'ART_77' AND contract_compensation IS NOT NULL)), 0),
+               'settlement_additions', NULLIF(additions_total, 0),
+               'settlement_deductions', NULLIF(deductions_total, 0),
+               -- T-0280 S7: the months before, as they were answered when it was sent.
+               'earlier_months_paid_less', NULLIF(m.paid_less, 0),
+               'earlier_months_in_settlement', NULLIF(m.in_settlement, 0),
+               'earlier_months_paid_outside', NULLIF(m.paid_outside, 0)))
+    FROM eos_settlements AS s
+    CROSS JOIN LATERAL (
+        SELECT coalesce(sum(greatest(e.known - e.paid, 0)), 0)::bigint AS paid_less,
+               coalesce(sum(e.months) FILTER (WHERE e.paid IS NOT NULL), 0)::bigint AS in_settlement,
+               coalesce(sum(e.months) FILTER (WHERE e.paid IS NULL), 0)::bigint AS paid_outside
+        FROM (SELECT x.amount AS paid, count(*) AS months,
+                     sum((SELECT p.amount FROM payroll_late_joiners AS p
+                          WHERE p.tenant_id = j.tenant_id AND p.employee_id = j.employee_id AND p.month_start = j.month_start
+                            AND p.decision = 'PAY' ORDER BY p.decided_at DESC, p.id DESC LIMIT 1)) AS known
+              FROM payroll_late_joiners AS j
+              JOIN eos_settlements AS o ON o.tenant_id = j.tenant_id AND o.id = j.settlement_id
+              LEFT JOIN eos_settlement_entries AS x ON x.tenant_id = j.tenant_id AND x.id = j.settlement_entry_id
+              WHERE j.tenant_id = s.tenant_id AND j.employee_id = s.employee_id AND (o.id = s.id OR o.status = 'CANCELLED')
+                AND j.decided_at <= s.submitted_at AND (j.taken_back_at IS NULL OR j.taken_back_at > s.submitted_at)
+              GROUP BY j.settlement_entry_id, x.amount) AS e) AS m
     UNION ALL
     SELECT 'payroll_run', id, approval_request_id,
            jsonb_build_object('month', to_char(period_start, 'YYYY-MM'), 'employee_count', employee_count,

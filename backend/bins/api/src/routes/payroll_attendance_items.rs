@@ -3,9 +3,9 @@
 
 use axum::extract::State;
 use payroll::attendance_items::{
-    self, AttendanceItem, AttendanceItemCheckInput, AttendanceItemInput, AttendanceItemList,
+    self, AttendanceItem, AttendanceItemCheck, AttendanceItemCheckInput, AttendanceItemInput,
+    AttendanceItemList,
 };
-use payroll::item_settings::FormulaCheck;
 use serde::Deserialize;
 use utoipa::IntoParams;
 use uuid::Uuid;
@@ -103,7 +103,7 @@ pub async fn set_attendance_item(
     params(AttendanceItemPath),
     request_body = AttendanceItemCheckInput,
     responses(
-        (status = 200, description = "Every problem of the base, or of a whole formula of overtime, each with its place, and the whole formula in words. Nothing is saved.", body = FormulaCheck),
+        (status = 200, description = "Every problem of the base, or of a whole formula of overtime, each with its place, and the whole formula in words; with `sample` also what the line would be for these amounts. Nothing is saved.", body = AttendanceItemCheck),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]
@@ -112,7 +112,7 @@ pub async fn check_attendance_item_base(
     Authenticated(principal): Authenticated,
     ApiPath(path): ApiPath<AttendanceItemPath>,
     ApiJson(input): ApiJson<AttendanceItemCheckInput>,
-) -> Result<ApiJson<FormulaCheck>, ApiError> {
+) -> Result<ApiJson<AttendanceItemCheck>, ApiError> {
     let caller = caller(&state, principal);
     Ok(ApiJson(
         attendance_items::check(&module(&state), &caller, &path.code, &input).await?,

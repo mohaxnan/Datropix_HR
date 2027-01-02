@@ -257,7 +257,7 @@ impl FileOwner for PayslipFiles {
 }
 
 /// Today in Saudi Arabia. The files module asks its owners without a clock.
-async fn today(tx: &mut TenantTx) -> Result<NaiveDate, AppError> {
+pub(crate) async fn today(tx: &mut TenantTx) -> Result<NaiveDate, AppError> {
     sqlx::query_scalar("SELECT (now() AT TIME ZONE 'Asia/Riyadh')::date")
         .fetch_one(&mut **tx)
         .await

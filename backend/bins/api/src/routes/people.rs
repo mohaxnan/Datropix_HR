@@ -29,6 +29,7 @@ use people::identity_numbers::{
     DocumentNumberRevealed, IdentityNumberRevealInput, IdentityNumberRevealed,
 };
 use people::org_units::{OrgUnit, OrgUnitInput, OrgUnitList};
+use people::pay_change_notices::{PayChangeNotifyInput, PayChangeToldList};
 use people::payroll_details::{
     PayrollDetails, PayrollDetailsInput, PayrollNumberRevealInput, PayrollNumberRevealed,
 };
@@ -58,11 +59,13 @@ pub(super) fn ctx<'a>(state: &'a AppState, caller: &'a Caller<'a>) -> people::Ct
 }
 
 /// Confirmed attendance sheets follow the dates of service (T-0149) and the time zone of a
-/// person's days (T-0249 S2, q709-3).
-pub(super) fn sheet_dates() -> attendance::sheet::SheetDates {
-    attendance::sheet::SheetDates {
-        calendar: Arc::new(leave::calendar::LeaveCalendar),
-        payroll_locks: Arc::new(payroll::time_locks::LockedMonths),
+/// person's days (T-0249 S2, q709-3); open payroll runs follow his nationality and birth date (T-0291).
+pub(super) fn sheet_dates() -> payroll::time_locks::RecordFollows {
+    payroll::time_locks::RecordFollows {
+        dates: attendance::sheet::SheetDates {
+            calendar: Arc::new(leave::calendar::LeaveCalendar),
+            payroll_locks: Arc::new(payroll::time_locks::LockedMonths),
+        },
     }
 }
 
@@ -233,6 +236,13 @@ pub struct EmployeePath {
 
 #[derive(Debug, Deserialize, IntoParams)]
 #[into_params(parameter_in = Path)]
+pub struct EmploymentEventPath {
+    pub employee_id: Uuid,
+    pub event_id: Uuid,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Path)]
 pub struct DocumentPath {
     pub employee_id: Uuid,
     pub document_id: Uuid,
@@ -358,7 +368,7 @@ pub async fn get_employee(
     params(EmployeePath),
     request_body = EmployeeInput,
     responses(
-        (status = 200, description = "The updated employee.", body = Employee),
+        (status = 200, description = "The updated employee. Another nationality, or another birth date of a Saudi, marks the calculated payroll runs that pay him (T-0291): 409 `month` PAYROLL_BUSY while one of them is being worked on.", body = Employee),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]
@@ -457,6 +467,32 @@ pub async fn list_employment_events(
     let caller = caller(&state, principal);
     Ok(ApiJson(
         people::events::list(&ctx(&state, &caller), path.employee_id).await?,
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/people/employees/{employee_id}/events/{event_id}/notify",
+    tag = "people",
+    operation_id = "notifySalaryChange",
+    params(EmploymentEventPath),
+    request_body = PayChangeNotifyInput,
+    responses(
+        (status = 200, description = "What came of telling each of them, by employee code.", body = PayChangeToldList),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn notify_salary_change(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<EmploymentEventPath>,
+    ApiJson(input): ApiJson<PayChangeNotifyInput>,
+) -> Result<ApiJson<PayChangeToldList>, ApiError> {
+    let caller = caller(&state, principal);
+    let line = (path.employee_id, path.event_id);
+    Ok(ApiJson(
+        people::pay_change_notices::notify(&ctx(&state, &caller), &meta, line, &input).await?,
     ))
 }
 
@@ -649,7 +685,7 @@ pub async fn create_contract(
     params(ContractPath),
     request_body = ContractInput,
     responses(
-        (status = 200, description = "The updated contract. 409 `basic_salary`, `housing_allowance` or `other_allowances` PAY_CHANGED_FROM_DATE when the pay changes from a date (`pay_is_dated`) and another amount is sent; the amounts sent back unchanged keep it.", body = Contract),
+        (status = 200, description = "The updated contract. 409 `basic_salary`, `housing_allowance` or `other_allowances` PAY_CHANGED_FROM_DATE when the pay changes from a date (`pay_is_dated`) and another amount is sent; the amounts sent back unchanged keep it. 409 `housing_allowance` ITEM_OFF for a housing amount while the company switched housing off.", body = Contract),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]
@@ -705,7 +741,7 @@ pub async fn get_employee_payroll_details(
     params(EmployeePath),
     request_body = PayrollDetailsInput,
     responses(
-        (status = 200, description = "The replaced payroll details (numbers masked). Needs people.employee.write. An omitted card number or foreign account is kept while the destination stays its own; null clears it. 400 for a field of another destination (NOT_FOR_DESTINATION), a wrong number, GOSI parts without their pair (BOTH_OR_NONE), a commission without them (WITHOUT_BASIC) or a total that is not their sum (TOTAL_MISMATCH); 409 `salary_destination` CASH_NOT_EXEMPT while the company has not recorded its exemption from paying through a bank. The facts at GOSI (T-0291) stay when they are left out; a change of one, or of `gosi_prior_periods`, needs `gosi_change_reason` (REQUIRED), calculates nothing and marks the calculated open runs that pay him `needs_recalculation`; 409 `month` PAYROLL_BUSY while one of his open runs is being worked on; a locked run never changes. Audited with the changed field names, and for the facts at GOSI their values and the reason, never the number; a change of where the money goes tells the employee and HR (BANK_ACCOUNT_CHANGED).", body = PayrollDetails),
+        (status = 200, description = "The replaced payroll details (numbers masked). Needs people.employee.write. An omitted card number or foreign account is kept while the destination stays its own; null clears it. 400 for a field of another destination (NOT_FOR_DESTINATION), a wrong number, GOSI parts without their pair (BOTH_OR_NONE), a commission without them (WITHOUT_BASIC) or a total that is not their sum (TOTAL_MISMATCH); 409 `salary_destination` CASH_NOT_EXEMPT while the company has not recorded its exemption from paying through a bank. The facts at GOSI (T-0291) stay when they are left out; a change of one, or of `gosi_prior_periods`, needs `gosi_change_reason` (REQUIRED), calculates nothing and marks the calculated open runs that pay him for a month it reaches (`gosi_applies_from`) `needs_recalculation`; a run already sent or approved is not marked: its lock is refused (409 `run` INPUTS_CHANGED) until it is calculated again; 409 `month` PAYROLL_BUSY while one of those runs is being worked on; a locked run never changes. His number at GOSI is masked here as in the read; 400 `gosi_applies_from` NOT_MONTH_START, REQUIRED or TOO_MANY; 409 `gosi_later_facts` LATER_FACTS when facts that begin later are recorded and the save does not say what becomes of them. Audited with the changed field names, and for the facts at GOSI their values and the reason, never the number; a change of where the money goes tells the employee and HR (BANK_ACCOUNT_CHANGED).", body = PayrollDetails),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]
@@ -737,7 +773,7 @@ pub async fn update_employee_payroll_details(
     params(EmployeePath),
     request_body = PayrollNumberRevealInput,
     responses(
-        (status = 200, description = "One whole account number of the employee (IBAN, payroll card number or foreign account; value null when none is recorded). Needs people.payroll_details.reveal and people.employee.read, both company-wide; 404 unknown employee. Every call is audited (people.employee.payroll_details.reveal: who, whom, which field, never the number). Never cached (Cache-Control: no-store).", body = PayrollNumberRevealed),
+        (status = 200, description = "One whole account number of the employee (IBAN, payroll card number, foreign account or his number at GOSI; value null when none is recorded). Needs people.payroll_details.reveal and people.employee.read, both company-wide; 404 unknown employee. Every call is audited (people.employee.payroll_details.reveal: who, whom, which field, never the number). Never cached (Cache-Control: no-store).", body = PayrollNumberRevealed),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]

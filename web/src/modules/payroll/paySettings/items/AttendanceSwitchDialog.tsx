@@ -7,9 +7,10 @@ import type { AttendanceItem } from '../../payrollTypes';
 import { usePayrollTranslation } from '../../usePayrollTranslation';
 import { changeAttendanceItem, statedOf } from './attendanceItemChanges';
 import { Alert, useTrouble } from './itemTrouble';
+import { useAtOnce } from './useAtOnce';
 
-/** Asks before a deduction is turned on or off for one pay group, or absence for the company. What it is priced from stays. */
-export function AttendanceSwitchDialog({ item: opened, name, effects, formHref, onClose, onSaved, onGone }: { item: AttendanceItem; name: string; effects: readonly string[]; /** The form of the deduction, where its base is written. */ formHref: string; onClose: () => void; onSaved: (item: AttendanceItem) => void; /** The pay group is not there any more. */ onGone: () => void }) {
+/** Turns a deduction on or off for one pay group, or absence for the company. What it is priced from stays. */
+export function AttendanceSwitchDialog({ item: opened, atOnce, name, effects, formHref, onClose, onSaved, onGone }: { item: AttendanceItem; /** Without the question. */ atOnce: boolean; name: string; effects: readonly string[]; /** The form of the deduction, where its base is written. */ formHref: string; onClose: () => void; onSaved: (item: AttendanceItem) => void; /** The pay group is not there any more. */ onGone: () => void }) {
   const { t } = usePayrollTranslation();
   const client = useApiClient();
   const [item, setItem] = useState(opened);
@@ -37,6 +38,9 @@ export function AttendanceSwitchDialog({ item: opened, name, effects, formHref, 
     else trouble.lost(outcome.kind);
     return false;
   }
+
+  const hidden = useAtOnce(atOnce, submit);
+  if (hidden) return null;
 
   return (
     <FormDialog

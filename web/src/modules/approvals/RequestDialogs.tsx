@@ -1,5 +1,5 @@
 import { PlusIcon, Trash2Icon } from 'lucide-react';
-import { useId, useState } from 'react';
+import { type ReactNode, useId, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Field, Input, InlineMessage } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
@@ -135,16 +135,22 @@ export function DecisionDialog({
   request,
   decision,
   label,
+  about,
+  waits = false,
   onClose,
   onStale,
   onDecided,
 }: {
   request: ApprovalRequest;
   decision: Decision;
+  /** What he decides on, where the page knows it better than the one line of the request. */
+  about?: ReactNode;
+  /** That is not known yet: nothing can be confirmed. */
+  waits?: boolean;
   /** "#1A2B3C4D" — for the title. */
   label: string;
   onClose: () => void;
-  /** Reads the present state, after a refusal that says the request has moved on. */
+  /** Reads the present state, after a refusal: the request has moved on, or what its page offers no longer holds. */
   onStale: () => void;
   onDecided: (request: ApprovalRequest) => void;
 }) {
@@ -155,6 +161,8 @@ export function DecisionDialog({
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<ApiFailure | null>(null);
   const [refusal, setRefusal] = useState<Refusal | null>(null);
+  /** It stays so when a later try fails for another reason. */
+  const [wasRefused, setWasRefused] = useState(false);
   const required = decision !== 'APPROVE';
   const key = decision === 'APPROVE' ? 'approve' : decision === 'REJECT' ? 'reject' : 'return';
   const confirmKey = decision === 'APPROVE' ? 'confirmApprove' : decision === 'REJECT' ? 'confirmReject' : 'confirmReturn';
@@ -180,6 +188,7 @@ export function DecisionDialog({
     }
     // Somebody who was given the step may still not decide it (T-0206): that is no "changed meanwhile".
     const known = outcome.failure.code === 'CONFLICT' ? refusalOf(outcome.failure, 'you') : null;
+    setWasRefused((before) => before || outcome.failure.code === 'CONFLICT' || movedOn(outcome.failure));
     if (known && !known.stale) setRefusal(known);
     else if (outcome.failure.code === 'CONFLICT') setRefusal({ key: 'approvals:detail.conflict', at: 'form', stale: true });
     else if (movedOn(outcome.failure)) setRefusal({ key: 'approvals:detail.moved', at: 'form', stale: true });
@@ -194,8 +203,9 @@ export function DecisionDialog({
       saving={saving}
       failure={failure}
       hasErrors={!!error}
-      onClose={refusal?.stale ? onStale : onClose}
+      onClose={wasRefused ? onStale : onClose}
       hideSubmit={refusal?.stale}
+      submitDisabled={waits}
       onSubmit={submit}
       submitLabel={t(`decide.${confirmKey}`)}
       submitVariant={decision === 'REJECT' ? 'destructive' : 'default'}
@@ -208,7 +218,7 @@ export function DecisionDialog({
         </InlineMessage>
       ) : null}
       <SentForLine request={request} className="text-sm font-medium" />
-      <RequestFactsLine request={request} className="text-sm font-medium" />
+      {about ?? <RequestFactsLine request={request} className="text-sm font-medium" />}
       <CommentField
         label={required ? t('decide.commentRequired') : t('decide.commentOptional')}
         hint={required ? t('decide.commentRequiredHint') : undefined}
