@@ -614,7 +614,7 @@ cost per nationality (`payroll_ticket_costs`).
   family member gets the full cost of the employee's nationality (`Today::terms`), up to the policy's number and to how many of his file are kept for travel tickets. The company pays the amount; it books nothing.
 - **What stops a payment** is one `TicketProblem`. By contract, without a policy or with too many family members the request is refused. Without a cost it is accepted and only the last approval is refused
   (409 `ticket` NO_TICKET_COST): somebody with `payroll.component.manage` enters the cost first.
-- **Frozen in the decision job, paid once, cancelled, switched** as a business trip: `trip_pay::KINDS` and `trip_switch` serve both. Codes `TICKETS_STOPPED`, `IN_OPEN_TICKETS`. The first open run that ends in its year or later.
+- **Frozen at the approval, paid once, cancelled, switched** as a business trip: `trip_pay::KINDS` and `trip_switch` serve both. Codes `TICKETS_STOPPED`, `IN_OPEN_TICKETS`. The first open run that ends in its year or later.
 - The facts for conditions hold no amount. Somebody who leaves: his final settlement names the ticket and its ticket item pays it, as for a
   trip; what he asks for after the last working day of that settlement is paid by a run again (`trip_pay::TICKETS`).
 
@@ -632,17 +632,21 @@ cost per nationality (`payroll_ticket_costs`).
 
 ## The business trip policies (src/trip_policies.rs, T-0283, migration 0136)
 `/v1/payroll/trip-policies` and `/v1/payroll/trip-cities` (read `payroll.run.read`, change and list of candidates `payroll.component.manage`).
-- An approved trip takes its amounts from here (next section). PER_DAY / PER_NIGHT says how days of stay will be counted; no total changes by it.
+- An approved trip takes its amounts from here (next section). PER_DAY / PER_NIGHT says how the stay is counted; `total` of a destination is for one day.
 - A policy is saved whole, with destinations and employees under one version (409 STALE_VERSION). `total` of a destination = its three amounts added.
 - One trip policy per employee: 409 IN_OTHER_POLICY at `employee_ids[n]`; `GET …/candidates` names the other policy. Only active employees can be added;
   whoever leaves stays until he is taken out.
 - One change of policies and cities per company at a time (advisory lock). Cities are added and listed, not renamed or deleted.
 
-## Business trips (src/trips.rs, src/trip_amount.rs, src/trip_pay.rs, T-0270, migration 0173)
+## Business trips (src/trips.rs, src/trip_amount.rs, src/trip_pay.rs, src/agreed.rs, T-0270, migrations 0173 and 0180)
 `/v1/payroll/trips` (`payroll.trip.read`, `.request`, `.request_on_behalf`, `.manage`). Who decides is the chain of the built-in type `business_trip`; a step of it opens the trip without a right on it.
-- **The rule of the amount is open.** `trip_amount::part` has one line per allowance and each answers `None` until it is known how the amount follows from the days. The last approval of a trip with such an
-  amount above 0 is refused (409 `trip` TRIP_AMOUNT_RULE_OPEN, one `allowance` per open one). An answer changes one line there and its test.
-- **Frozen in the decision job**, not in the decide guard: a guard is also asked when a request is only opened, so it must only read. A policy that changed in between leaves `amount_problem` and nothing is paid.
+- **The amount** (`trip_amount::working`): the policy's amount for one day × the days of the trip; accommodation by the night has one less. The travel days of the city are a limit (0 = none). Nothing is
+  rounded. `working` shows the parts. It is a proposal: `PUT …/{id}/amount` (`.manage` and `payroll.run.read`) types another one with a note, or says that it was paid outside payroll: then no run takes it.
+- **No trip waits for a policy.** Without one, or for a city it does not have, the trip has no amount (`problem`) and is approved all the same. HR types the amount before, or once after, the approval; after
+  it only somebody who neither asked nor decided (PARTY_TO_THE_TRIP), the account owner excepted. `needs_amount=true` lists these trips.
+- **Four eyes.** Whoever changed the amount, also back again, does not give the last approval (CHANGED_THE_AMOUNT), the account owner excepted. Nobody sets the amount of his own trip.
+- **The approver approves the amount he saw** (src/agreed.rs, q1151-2), for trips and tickets: the decision carries `seen_amount`; another amount by now is 409 AMOUNT_CHANGED. A missing one means he saw none.
+  What he saw is stored in `agreed` in the same transaction (`approvals::LastApproval`) and the decision job copies it. An approval by the system has no `agreed`: the job works the amount out.
 - **Paid once.** `pay_run_id` is the one run that carries a trip. `trip_pay::for_run` offers the trips to a calculation, `hold` keeps those on a payslip and frees the rest, `release` frees them when the run is
   deleted or its month skipped. First open run that does not end before the trip begins. The database refuses a change once the run was sent.
 - **Cancelling** takes it off an open run (`needs_recalculation`); 409 IN_PAYROLL in a sent, approved or locked one.
