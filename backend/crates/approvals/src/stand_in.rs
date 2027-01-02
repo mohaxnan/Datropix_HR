@@ -271,7 +271,7 @@ async fn open(
             "This request changed since you opened it. Reload it.",
         ));
     }
-    let mut for_him = true;
+    let for_him;
     let approver = match assignee {
         Assignee::Member(member) => {
             for_him = !free_to_approve(engine, tx, &request, &[*member])
