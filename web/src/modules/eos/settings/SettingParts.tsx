@@ -2,6 +2,7 @@ import { type ReactNode, useId } from 'react';
 import { InlineMessage, Select } from '@/components/ui/field';
 import { Switch } from '@/components/ui/switch';
 import { usePick } from '@/modules/approvals/approvalsUi';
+import { useLegalEntities } from '@/modules/payroll/payrollUi';
 import { useEosTranslation } from '../useEosTranslation';
 
 /** What became of the last change, where it was made. */
@@ -47,29 +48,40 @@ export function SwitchCard({ title, about, checked, coming, disabled, said, onCh
 
 interface NamedGroup {
   pay_group_id: string;
+  legal_entity_id: string;
   name_ar: string;
   name_en: string | null;
   active: boolean;
 }
 
-/** The pay group the cards under it are for. */
+/** The pay group the cards under it are for; '' = the one of the address is not there, which is said. With several legal entities each group names its own: their main groups are called the same. */
 export function GroupSelect({ groups, value, disabled, onChange }: { groups: readonly NamedGroup[]; value: string; disabled: boolean; onChange: (id: string) => void }) {
   const { t } = useEosTranslation();
   const pick = usePick();
   const id = useId();
+  const entities = useLegalEntities();
+  const several = new Set(groups.map(({ legal_entity_id }) => legal_entity_id)).size > 1;
+  const entityOf = (group: NamedGroup) => (several && entities.list.some((one) => one.id === group.legal_entity_id) ? ` — ${entities.name(group.legal_entity_id)}` : '');
   return (
     <div className="flex max-w-sm flex-col gap-1.5">
       <label htmlFor={id} className="text-sm font-medium">
         {t('settings.group')}
       </label>
       <Select id={id} className="max-md:h-11" value={value} disabled={disabled} onChange={({ target }) => onChange(target.value)}>
+        {value ? null : <option value="">{t('settings.pickGroup')}</option>}
         {groups.map((group) => (
           <option key={group.pay_group_id} value={group.pay_group_id}>
             {pick(group.name_ar, group.name_en ?? '')}
+            {entityOf(group)}
             {group.active ? '' : ` (${t('settings.groupOff')})`}
           </option>
         ))}
       </Select>
+      {value ? null : (
+        <InlineMessage tone="warning" role="status">
+          {t('settings.groupGone')}
+        </InlineMessage>
+      )}
     </div>
   );
 }

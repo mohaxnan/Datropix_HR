@@ -32,6 +32,8 @@ interface Leaving {
 }
 
 const NOBODY: readonly Exemption[] = [];
+/** How many people: one can have two exemptions. */
+const peopleIn = (some: readonly Exemption[]) => new Set(some.map(({ rule }) => rule.employee_id)).size;
 
 /**
  * Who is exempt, now or from a later day: from attendance deductions alone (T-0284), or from punching, with no judged days
@@ -81,6 +83,10 @@ export function ExemptTab({ head }: { head: ReactNode }) {
   const held = new Set(all.filter(({ rule }) => rule.ramadan_reduced).map(({ rule }) => rule.employee_id));
   const free = shown.filter(({ rule }) => !held.has(rule.employee_id));
   // People are chosen, not exemptions: two over the same days go together.
+  const everybody = peopleIn(all);
+  // The list also has those who are not exempt yet: the title counts those of today.
+  const exemptNow = peopleIn(all.filter(({ rule }) => rule.effective_from <= today));
+  const later = everybody - exemptNow;
   const picked = [...chosen].filter((id) => all.some(({ rule }) => rule.employee_id === id));
 
   function leavingOf(id: string): Leaving {
@@ -127,7 +133,7 @@ export function ExemptTab({ head }: { head: ReactNode }) {
         </div>
         <SettingsCard
           id="exempt-people"
-          title={t('paySettings.exempt.title')}
+          title={state.status === 'ready' ? t('paySettings.exempt.titleOf', { n: exemptNow }) : t('paySettings.exempt.title')}
           about={t('paySettings.exempt.about')}
           action={
             mayManage && state.status === 'ready' ? (
@@ -138,6 +144,7 @@ export function ExemptTab({ head }: { head: ReactNode }) {
             ) : null
           }
         >
+          {later > 0 ? <p className="text-sm text-muted-foreground">{t('paySettings.exempt.later', { n: later })}</p> : null}
           <dl className="grid gap-3 text-sm md:grid-cols-2">
             {EXEMPTION_KINDS.map((one) => (
               <div key={one} className="rounded-input bg-muted px-3.5 py-3">
@@ -183,9 +190,12 @@ export function ExemptTab({ head }: { head: ReactNode }) {
                   {t('paySettings.exempt.noneChosen')}
                 </InlineMessage>
               ) : null}
-              <p role="status" className="text-sm text-muted-foreground">
-                {shown.length === 0 ? t('paySettings.exempt.noMatch') : t('paySettings.people.shownOf', { n: shown.length, total: all.length })}
-              </p>
+              <div className="flex flex-wrap gap-x-6 gap-y-1 text-sm text-muted-foreground">
+                {mayManage ? <p role="status">{t('paySettings.people.chosenOf', { n: picked.length, total: everybody })}</p> : null}
+                <p role="status" className="empty:hidden">
+                  {shown.length === 0 ? t('paySettings.exempt.noMatch') : shown.length < all.length ? t('paySettings.people.shownOf', { n: peopleIn(shown), total: everybody }) : null}
+                </p>
+              </div>
               {shown.length > 0 ? (
                 <TableRegion label={t('paySettings.exempt.title')}>
                   <table className="w-full text-sm">
@@ -197,7 +207,7 @@ export function ExemptTab({ head }: { head: ReactNode }) {
                             <input type="checkbox" className="block size-4 accent-primary" aria-label={t('paySettings.people.chooseAll')} disabled={free.length === 0} checked={free.length > 0 && free.every(({ rule }) => chosen.has(rule.employee_id))} onChange={(event) => choose(free, event.target.checked)} />
                           </th>
                         ) : null}
-                        {(['people.name', 'exempt.kind', 'exempt.job', 'exempt.unit', 'exempt.location', 'exempt.area'] as const).map((key) => (
+                        {(['people.name', 'exempt.unit', 'exempt.area', 'exempt.location', 'exempt.kind', 'exempt.job'] as const).map((key) => (
                           <th key={key} scope="col" className={headClasses}>{t(`paySettings.${key}`)}</th>
                         ))}
                         {mayManage ? (
@@ -219,11 +229,11 @@ export function ExemptTab({ head }: { head: ReactNode }) {
                               </td>
                             ) : null}
                             <PersonCell name={nameOf(one)} code={person?.employee_code ?? '—'} about={noteOf(one)} note={isHeld && mayManage ? t('paySettings.exempt.both') : null} noteId={`exempt-${rule.id}`} />
+                            <td className={cellClasses}>{unitOf(one) || '—'}</td>
+                            <td className={cellClasses}>{pick(person?.area_name_ar ?? '', person?.area_name_en ?? '') || '—'}</td>
+                            <td className={cellClasses}>{placeOf(one) || '—'}</td>
                             <td className={cn(cellClasses, 'min-w-36')}>{kindOf(one.kind)}</td>
                             <td className={cellClasses}>{jobOf(one) || '—'}</td>
-                            <td className={cellClasses}>{unitOf(one) || '—'}</td>
-                            <td className={cellClasses}>{placeOf(one) || '—'}</td>
-                            <td className={cellClasses}>{pick(person?.area_name_ar ?? '', person?.area_name_en ?? '') || '—'}</td>
                             {mayManage ? (
                               <td className="pe-2 text-end">
                                 {isHeld ? null : (

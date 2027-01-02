@@ -30,9 +30,9 @@
       "laterMonth": "a later month",
       "earlierMonth": "an earlier month",
       "notClosed": "not locked",
-      "memberMonthUnrun": "The run was not created: the main group of this legal entity has employees in {{month}} and no run for that month, so they were not paid for it. Create the run of {{month}} first, then lock it or skip its month from its page; after that create the run of the month you chose.",
-      "memberMonthUnrunNoMonth": "The run was not created: the main group of this legal entity has employees in an earlier month and no run for that month, so they were not paid for it. Create the run of that month first, then lock it or skip its month from its page; after that create the run of the month you chose.",
-      "memberMonthLaterRun": "The run was not created: the main group of this legal entity has employees in {{month}} and no run for that month, so they were not paid for it. It also has a run of a later month, so the run of {{month}} cannot be created now. If the later run was never sent for approval, delete it, then create the run of {{month}} first. If it was sent or locked, put the employees who were placed in the group for that month back in their previous group, starting from {{month}} itself; the group's next runs can then be created. That move is accepted only while their previous group has no run of {{month}} or of a later month; otherwise it is refused."
+      "memberMonthUnrun": "The run was not created: the main group of this legal entity has employees in {{month}} and no run for that month. Create the run of {{month}} first, then lock it or skip its month from its page; after that create the run of the month you chose.",
+      "memberMonthUnrunNoMonth": "The run was not created: the main group of this legal entity has employees in an earlier month and no run for that month. Create the run of that month first, then lock it or skip its month from its page; after that create the run of the month you chose.",
+      "memberMonthLaterRun": "The run was not created: the main group of this legal entity has employees in {{month}} and no run for that month. It also has a run of a later month, so the run of {{month}} cannot be created now. If the later run was never sent for approval, delete it, then create the run of {{month}} first. If it was sent or locked, put the employees who were placed in the group for that month back in their previous group, starting from {{month}} itself; the group's next runs can then be created. That move is accepted only while their previous group has no run of {{month}} or of a later month; otherwise it is refused."
     }
   },
   "col": {
@@ -143,6 +143,7 @@
       "PENALTY_CHANGED": "a penalty, or an objection to it, changed",
       "CUSTODY_DAMAGE_CHANGED": "an amount for a damaged or lost custody item, or an objection to it, changed",
       "GOSI_CHANGED": "GOSI contribution changed",
+      "SETTLED_BY_HAND": "the run holds an amount that the settlement of this employee pays, such as a business trip; calculating again takes it off",
       "PAY_CHANGED": "something else that affects pay changed, such as a company setting",
       "none": "net changed with the recalculation"
     },
@@ -186,7 +187,8 @@
     "unconfirmedSheets": "Attendance sheets not confirmed",
     "sheetOutPeople": "Employees with punches this run does not count, because their sheet was left out",
     "sheetOutDays": "Days with punches this run does not count",
-    "unconfirmedOvertime": "Overtime on their sheets that is not paid now"
+    "unconfirmedOvertime": "Overtime on their sheets that is not paid now",
+    "unpaidRaises": "Raises recorded without paying earlier months"
   },
   "totals": {
     "label": "Run totals",
@@ -323,13 +325,13 @@
     "duplicate": "This value is already used.",
     "invalid": "This value isn't valid."
   },
-  "beforeJoining": "Days before joining: {{name}}",
-  "onLeave": "Annual leave: {{name}}",
+  "beforeJoining": "New joiner proration: {{name}}",
+  "onLeave": "Overlapping leave allowances: {{name}}",
   "line": {
-    "JOINER_DIFFERENCE_BASIC": "Days before joining: basic salary",
-    "JOINER_DIFFERENCE_ALLOWANCE": "Days before joining: allowances",
-    "PAID_LEAVE_BASIC": "Annual leave: basic salary",
-    "PAID_LEAVE_ALLOWANCE": "Annual leave: allowances",
+    "JOINER_DIFFERENCE_BASIC": "New joiner proration",
+    "JOINER_DIFFERENCE_ALLOWANCE": "New joiner proration: allowances",
+    "PAID_LEAVE_BASIC": "Leave salary adjustment",
+    "PAID_LEAVE_ALLOWANCE": "Overlapping leave allowances",
     "WORK_DAYS_ADDED": "Work days added",
     "WORK_DAYS_DEDUCTED": "Work days deducted",
     "CORRECTION_ADDED": "Correction of an earlier payslip",
@@ -381,9 +383,9 @@
     "ADD_READY_TRIP_EXPENSES": "Business trip expenses",
     "ADD_READY_BUSINESS_TRIP": "Business trip",
     "ADD_READY_EXPENSE_CLAIM": "Expense claim",
-    "SALARY_CHANGE_BASIC": "Days before the salary change: basic salary",
-    "SALARY_CHANGE_ALLOWANCE": "Days before the salary change: allowances",
-    "EARLIER_MONTH_PAY": "Pay of an earlier month"
+    "SALARY_CHANGE_BASIC": "Retroactive salary increase adjustment",
+    "SALARY_CHANGE_ALLOWANCE": "Retroactive salary increase adjustment: allowances",
+    "EARLIER_MONTH_PAY": "New joiner back pay"
   },
   "pay": {
     "contractTitle": "Contract components",
@@ -959,7 +961,8 @@
     "twice": {
       "ABSENCE": "The system may deduct absence by itself. If you enter it under this item too, the employee could be charged twice.",
       "GOSI_EMPLOYEE": "The system may deduct social insurance by itself. If you enter it under this item too, the employee could be charged twice.",
-      "DISCIPLINARY_DEDUCTION": "The system may deduct the penalty of a recorded violation by itself. If you enter it under this item too, the employee could be charged twice."
+      "DISCIPLINARY_DEDUCTION": "The system may deduct the penalty of a recorded violation by itself. If you enter it under this item too, the employee could be charged twice.",
+      "ADD_READY_BUSINESS_TRIP": "The employee has an approved business trip that is not paid yet, and its amount comes into a run by itself. If this amount is for that trip, they could be paid twice."
     }
   },
   "carried": {
@@ -2062,7 +2065,18 @@
     "hint": "Overtime accepted on the attendance sheet is counted by itself. Enter only what is not on the sheet.",
     "warnOne": "This employee has overtime accepted on the attendance sheet ({{h}}), and it is counted by itself. What you enter here is counted on top of it.",
     "warnMany": "These employees have overtime accepted on the attendance sheet, and it is counted by itself: {{names}}. What you enter here is counted on top of it.",
-    "leftOutSheet": "The attendance sheet was left out of pay, and its punches do not count. Days with punches: {{days}}."
+    "leftOutSheet": "The attendance sheet was left out of pay, and its punches do not count. Days with punches: {{days}}.",
+    "leftAlone": {
+      "title_one": "1 day whose leave changed after the run was locked",
+      "title_other": "{{count}} days whose leave changed after the run was locked",
+      "about": "This run counts each of these days as it was before the change. The change itself has an attendance difference, and what was decided about it stands beside the day, so nothing is deducted or paid twice.",
+      "status": {
+        "PENDING": "The difference is not decided yet",
+        "ADDED": "The difference goes to a later salary",
+        "IGNORED": "The difference was left: nothing is deducted or paid for it",
+        "SETTLED_OUTSIDE": "Settled outside payroll"
+      }
+    }
   },
   "twice": {
     "title": "The run was not sent: something may be paid twice",
@@ -2265,7 +2279,8 @@
       "PASSED": "The salary of {{month}} was sent or locked without it: the next run takes it once that one is locked",
       "CONSENT_MISSING": "Against the employee, waiting for his written consent: record its date in the run of {{runMonth}}",
       "OVER_LIMIT": "Against the employee, and it did not fit the deduction limit in {{runMonth}}: the next run tries again",
-      "FINAL_SETTLEMENT": "He left and no run covers him: settle it in his final settlement",
+      "FINAL_SETTLEMENT": "He left and no run covers him: his final settlement takes it by itself, so do not enter it there by hand",
+      "AFTER_SETTLEMENT": "He left and his settlement was approved without this day. If you really paid it or took it back by hand, record it as settled outside payroll; if not, leave it as it is",
       "IN_RUN": "Calculated in the run of {{runMonth}}; settled once it is locked",
       "NOT_PRICED": "Cannot be priced automatically: settle it by hand",
       "other": "Waits for a step this version of the screen does not know"
@@ -2278,6 +2293,7 @@
       "CONSENT_MISSING": "Waiting for consent",
       "OVER_LIMIT": "Above the deduction limit",
       "FINAL_SETTLEMENT": "Left: final settlement",
+      "AFTER_SETTLEMENT": "Left: after his settlement",
       "IN_RUN": "Calculated in a run",
       "NOT_PRICED": "Not priced automatically"
     },
@@ -2285,7 +2301,7 @@
       "sheet": "Open the attendance sheet",
       "newRun": "Create the run of {{month}}",
       "run": "Open the run",
-      "settlement": "Open the settlement calculator"
+      "settlement": "Open the final settlements"
     },
     "diff": {
       "title": "Attendance differences waiting",
@@ -2621,6 +2637,7 @@
     "refused": {
       "STALE_VERSION": "Somebody moved it meanwhile, so it was read again and nothing was saved. Check what is shown now, then try again.",
       "SAME_MONTH": "The difference is already recorded for that month. It was read again: choose another month.",
+      "IN_SETTLEMENT": "This difference is in a final settlement that was sent. Have the settlement returned to draft first.",
       "NOT_ADDED": "This difference is no longer recorded for a salary, so nothing was saved.",
       "IN_RUN": "Calculated in the run of {{runMonth}}, which is not locked: delete that run or calculate it again first, then move it.",
       "ALREADY_PAID": "A locked salary already paid or took it, so it is not moved or settled again.",
@@ -3106,8 +3123,8 @@
       "keep": "Keep it on"
     },
     "refused": {
-      "GROUP_HAS_UNRUN_MONTHS": "The group was not turned off: it had employees in {{month}} but has no run for that month, so they were not paid by it. Create this group's run of {{month}}, then lock it or skip its month from its page, then turn it off.",
-      "unrunNoMonth": "The group was not turned off: it had employees in an earlier month but has no run for that month, so they were not paid by it. Create this group's run of that month, then lock it or skip its month from its page, then turn it off.",
+      "GROUP_HAS_UNRUN_MONTHS": "The group was not turned off: it had employees in {{month}} but has no run for that month. Create this group's run of {{month}}, then lock it or skip its month from its page, then turn it off.",
+      "unrunNoMonth": "The group was not turned off: it had employees in an earlier month but has no run for that month. Create this group's run of that month, then lock it or skip its month from its page, then turn it off.",
       "HAS_MEMBERS": "The group was not turned off: it still pays employees this month or in a coming month. Move them to another group, the main one included. Anyone you moved from a coming month is still paid by this group until that month begins, so it cannot be turned off before then.",
       "OPEN_RUN": "The group was not turned off: one of its runs is not locked yet. Lock it, or skip its month or delete it if it was never sent for approval. If it is a trial run, delete it.",
       "DEFAULT_GROUP": "The main group is never turned off: it pays everybody not moved to another group."
@@ -3137,9 +3154,9 @@
       "earlier": "This group already has a run of {{month}}. A new run must be for a later month.",
       "previous": "The run of {{month}} of this group is not locked yet (status: {{status}}). Finish and lock it before creating a later run. If no wage was due that month, or its wages were paid outside this system, its month can be skipped from its page.",
       "previousSent": "The run of {{month}} of this group is not locked yet (status: {{status}}). Finish its approval and lock it before creating a later run.",
-      "memberMonthUnrun": "The run was not created: this group has employees in {{month}} and no run for that month, so they were not paid for it. Create the run of {{month}} first, then lock it or skip its month from its page; after that create the run of the month you chose.",
-      "memberMonthUnrunNoMonth": "The run was not created: this group has employees in an earlier month and no run for that month, so they were not paid for it. Create the run of that month first, then lock it or skip its month from its page; after that create the run of the month you chose.",
-      "memberMonthLaterRun": "The run was not created: this group has employees in {{month}} and no run for that month, so they were not paid for it. It also has a run of a later month, so the run of {{month}} cannot be created now. If the later run was never sent for approval, delete it, then create the run of {{month}} first. If it was sent or locked, put the employees who were placed in the group for that month back in their previous group, starting from {{month}} itself; the group's next runs can then be created. That move is accepted only while their previous group has no run of {{month}} or of a later month; otherwise it is refused.",
+      "memberMonthUnrun": "The run was not created: this group has employees in {{month}} and no run for that month. Create the run of {{month}} first, then lock it or skip its month from its page; after that create the run of the month you chose.",
+      "memberMonthUnrunNoMonth": "The run was not created: this group has employees in an earlier month and no run for that month. Create the run of that month first, then lock it or skip its month from its page; after that create the run of the month you chose.",
+      "memberMonthLaterRun": "The run was not created: this group has employees in {{month}} and no run for that month. It also has a run of a later month, so the run of {{month}} cannot be created now. If the later run was never sent for approval, delete it, then create the run of {{month}} first. If it was sent or locked, put the employees who were placed in the group for that month back in their previous group, starting from {{month}} itself; the group's next runs can then be created. That move is accepted only while their previous group has no run of {{month}} or of a later month; otherwise it is refused.",
       "pickUnrunMonth": "Choose {{month}}"
     },
     "nobody": {
@@ -3150,7 +3167,7 @@
     "unrun": {
       "title_one": "1 pay group has a month with no run",
       "title_other": "{{count}} pay groups have a month with no run",
-      "about": "Each group below has employees in the month shown and no run for that month, so no run pays them for it. The steps and the check on this page are about the run of the main group only.",
+      "about": "Each group below has employees in the month shown and no run for that month. The steps and the check on this page are about the run of the main group only.",
       "oldest": "Oldest month with no run: {{month}}",
       "create": "Create the run of {{month}}",
       "laterRun": "The group has a run of a later month, so the run of {{month}} cannot be created now. If the later run was never sent for approval, delete it, then create the run of {{month}} first. If it was sent or locked, put the employees who were placed in the group for that month back in their previous group, starting from {{month}} itself; the group's next runs can then be created. That move is accepted only while their previous group has no run of {{month}} or of a later month; otherwise it is refused.",
@@ -3167,7 +3184,7 @@
     "effect": {
       "title": "When does a change apply?",
       "next": "It applies to the runs created after you save.",
-      "open": "An open run that was never locked takes the new salary calculation method: at once if it is not calculated yet, and when it is calculated again if it is. For the other settings here it keeps what it was created with. Months that were sent or locked do not change."
+      "open": "An open run that was never locked takes the new “Salary calculation method” and “Pay of a part month”: at once if it is not calculated yet, and when it is calculated again if it is. For the other settings here it keeps what it was created with. Months that were sent or locked do not change."
     },
     "readOnly": "View only. Changing these settings needs the “Manage fixed pay components and insurance rates” permission.",
     "denied": "Nothing was saved: you do not hold the “Manage fixed pay components and insurance rates” permission.",
@@ -3226,12 +3243,27 @@
       "not": "It does not concern days of absence or unpaid leave: those are taken off by the rate of a day.",
       "value": {
         "CALENDAR_DAYS": "By the share of the days of the month",
-        "DAY_BASIS": "By the wage of a day"
+        "DAY_BASIS": "By the wage of a day",
+        "BY_PARTS": "Wage of a day × days of service by the calendar",
+        "BY_PARTS_24": "Wage of a day × days of service, at most 24 days",
+        "BY_PARTS_26": "Wage of a day × days of service, at most 26 days",
+        "BY_PARTS_30": "Wage of a day × days of service out of 30 days"
       },
       "valueAbout": {
         "CALENDAR_DAYS": "The salary is paid in the proportion of the days employed in the month to the days of the month. Example: 16 days in a month of 31 days = 16 parts of 31 of the salary.",
-        "DAY_BASIS": "Each day employed in the month is paid the wage of a day by the salary calculation method, never more than the full salary in total. Example with a basis of 30 days: 16 days = 16 parts of 30 of the salary in any month."
-      }
+        "DAY_BASIS": "Each day employed in the month is paid the wage of a day by the salary calculation method, never more than the full salary in total. Example with a basis of 30 days: 16 days = 16 parts of 30 of the salary in any month.",
+        "BY_PARTS": "Each day of service in the month is paid the wage of a day by the salary calculation method.",
+        "BY_PARTS_24": "Each day of service in the month is paid the wage of a day by the salary calculation method, for at most 24 days.",
+        "BY_PARTS_26": "Each day of service in the month is paid the wage of a day by the salary calculation method, for at most 26 days.",
+        "BY_PARTS_30": "The wage of a day by the salary calculation method is paid. For somebody who starts during the month: for 30 days less the days before the start date, at least one day. For somebody who leaves during it: for the days of service, at most 30. Where both happen in the same month, the smaller number counts."
+      },
+      "days": "Days of service",
+      "byCalendar": "By the calendar",
+      "fixed": "Always {{n}} days",
+      "atMost": "At most {{n}} days",
+      "limits": "Never more than the full salary is paid, and never less than the share of the days of service in the days of the month.",
+      "noneWorked": "Somebody whose days of service in the part month were all absence or unpaid leave has all of the salary and monthly allowances of that month taken off, even where that is more than the wage of those days.",
+      "leave": "This choice does not yet cover what is paid for days of leave."
     },
     "joiner_difference": {
       "title": "Days before joining",
@@ -3266,7 +3298,7 @@
       "whyKept": "This run keeps the values it was created with; the new setting does not reach it.",
       "whyKeptOthers": "For the other differences it keeps the values it was created with.",
       "open": "Payroll calculation settings",
-      "whyFollows": "The run takes the current salary calculation method when it is calculated again."
+      "whyFollows": "When it is calculated again, the run takes the current value of: {{settings}}."
     },
     "unread": "Nothing was saved: the settings in force now couldn't be read before saving. Press save again.",
     "cost": {
@@ -3305,6 +3337,25 @@
         "WHOLE_MONTH": "The whole month is paid at the salary in force on its last paid day, whether it went up or down.",
         "FROM_ITS_DAY": "The days before the change are paid at the earlier salary. The basic salary and each allowance show the new amount, and the difference of those days stands in a column beside them: below zero after a raise, above zero after a cut."
       }
+    },
+    "pair": {
+      "notNow": "Not available while the salary is divided by 24 or 26 days. To choose it, change the “Salary calculation method” first.",
+      "apart": "“Wage of a day × days of service” is not available while the salary is divided by 24 or 26 days. Change one of the two before you save.",
+      "refused": "Nothing was saved: “Wage of a day × days of service” is not available while the salary is divided by 24 or 26 days. Change one of the two, then save.",
+      "ofGroup": "The two can also meet in a pay group that has its own value for one of them and follows the company for the other. Check the settings of the pay groups."
+    },
+    "partExample": {
+      "caption": "Example: an employee with a full salary of {{amount}} SAR who was not there all month",
+      "monthOf": "Month of {{n}} days",
+      "who": "Case",
+      "days": "Days of service in the month",
+      "paid": "Paid",
+      "joined": "Started on day {{day}}",
+      "left": "Last day is day {{day}}",
+      "raised": "Raised to the share of the days of the month",
+      "raisedWhy": "In the cases marked, this choice alone gives less than the share of the days of service in the days of the month, so the run pays that share.",
+      "failed": "The example could not be shown. You can choose and save without it.",
+      "again": "Try again"
     }
   },
   "runPage": {
@@ -3471,7 +3522,8 @@
       "phone": "Phone allowance",
       "loan": "Loan",
       "notes": "Notes",
-      "additionHolds": "with loans paid out"
+      "additionHolds": "with loans paid out",
+      "paidOut": "{{name}} paid out"
     },
     "payslipOpen": "View",
     "foot": {
@@ -3610,10 +3662,11 @@
     "warnings_other": "{{count}} employees have warnings",
     "alert": {
       "unfinished": "Close the {{open}} payroll run before starting {{month}}.",
-      "unrun": "The group has employees in {{open}} without a run for that month, so its run comes first.",
+      "unrun": "The group has no run for {{open}}. Create it or skip it first.",
       "all": "Show all",
       "skip": "Skip",
-      "unknown": "It could not be checked whether an earlier month of the group is open, so {{month}} cannot be started now."
+      "unknown": "It could not be checked whether an earlier month of the group is open, so {{month}} cannot be started now.",
+      "unrunMore": "Also without a run: {{months}}."
     },
     "month": {
       "previous": "Previous month",
@@ -3668,7 +3721,8 @@
       "searchTitle": "No group has this name",
       "search": "Try another name or clear the search.",
       "stateTitle": "No groups in this state",
-      "state": "No group of this month has the chosen status."
+      "state": "No group of this month has the chosen status.",
+      "searchBothTitle": "No group or employee has this name"
     },
     "health": {
       "title": "Payroll status",
@@ -3690,7 +3744,14 @@
         "fair": "Fair",
         "poor": "Needs review"
       },
-      "ofPart": "{{text}} (only what was checked)"
+      "ofPart": "{{text}} (only what was checked)",
+      "ofCalculated": "{{text}} (only what was calculated)",
+      "notCalculated": "Not calculated yet: {{names}}.",
+      "stored": "From the last calculation: {{time}}. What changed since shows in a check.",
+      "behind_one": "{{count}} group has an earlier month that is not finished.",
+      "behind_other": "{{count}} groups have an earlier month that is not finished.",
+      "trial": "Only a trial calculation, not in the share: {{names}}.",
+      "closed": "Run locked or skipped, not in the share: {{names}}."
     },
     "group": {
       "title": "Payroll of {{group}}",
@@ -3738,7 +3799,11 @@
       "choices": "Payment and attendance",
       "choicesText": "Optional. You can change them later in the settings of the group.",
       "choicesLost": "The group was created, but we could not confirm that the pay day and the attendance choice were saved. Check them in the",
-      "choicesLink": "settings of the group"
+      "choicesLink": "settings of the group",
+      "added": "Who was added",
+      "from": "From {{month}} on",
+      "remove": "Remove {{name}}",
+      "until": "until {{last}}, then the group “{{group}}” pays"
     },
     "calculation": "Show the calculation",
     "payment": "Show the payment",
@@ -3806,6 +3871,19 @@
       "change": "Change the cut-off date",
       "sheet": "View the attendance sheet",
       "saved": "The attendance period of {{month}} was saved"
+    },
+    "searchBoth": "Search by group or employee",
+    "matches": {
+      "title": "Employees found",
+      "nobody": "No pay group shows for this employee in {{month}}",
+      "payslip": "Payslip",
+      "notYet": "No payslip in the run yet",
+      "more": "There are more. Write the whole name or the employee number.",
+      "failed": "We could not search the employees. The results below are for groups only.",
+      "trialPayslip": "Payslip in the trial run",
+      "notIn": "Not in this run, which is locked",
+      "skipped": "The run of this month was skipped",
+      "leftOut": "Left out of the run, which does not pay him"
     }
   },
   "reason": {
@@ -3995,7 +4073,7 @@
       "SKIP": "Do not pay their differences",
       "about": {
         "PAY": "The difference of each month is worked out and shown before you save.",
-        "SKIP": "The raise is paid from {{date}}, and what was paid before stays as it is. An approver of the run sees this with the reason only if they may open the run."
+        "SKIP": "The raise is paid from {{date}}, and what was paid before stays as it is. Everyone who approves the run sees how many such raises it has; the reason is shown to who can view the run."
       },
       "reason": "Why are they not paid?",
       "reasonHint": "Everybody who may read employees sees it in the employment history, and so does everybody who may open the run. 10 to 300 characters.",
@@ -5013,6 +5091,7 @@
         "keepsAllowance": "Whoever has it now or from a later date (employees: {{n}}) keeps it and is paid it, until you end it in the pay details.",
         "nobody": "No employee has it now.",
         "offName": "It is no longer offered when you add an entry in a run, and not accepted there or in an Excel file. It stays available when you correct an earlier payslip.",
+        "offTrips": "No new business trip can be asked for while it is off.",
         "keepsName": "The entries recorded with it so far ({{n}}) keep their amounts.",
         "again": "You can turn it on again at any time.",
         "onAllowance": "It is offered again, and accepted for any employee.",
@@ -5028,6 +5107,8 @@
       },
       "refused": {
         "inOpenRun": "It cannot be turned off now, because it has amounts in runs that were not sent yet:",
+        "inOpenTrips": "It cannot be turned off or deleted now, because business trips wait for their decision or were approved with an amount that is in no run yet. Trips: {{n}}.",
+        "openTrips": "Open the trips of the employees",
         "used": "This item is not deleted, because it was used in a run, a salary or a payslip, or another name was joined into it. Turn it off instead.",
         "ready": "Every company has this item, so it is not deleted. Turn it off instead.",
         "contract": "This item is part of the employee's contract and is changed there, not here.",
@@ -5527,7 +5608,8 @@
       "trip": {
         "title": "Business trip",
         "about": "What a trip policy sets: accommodation, transport and food, by city.",
-        "later": "These policies are only saved for now; paying trips in the run comes later.",
+        "later": "The city of every trip an employee asks for comes from these policies. The rule for the amount over the days of a trip is not set yet, so a trip with an amount above 0 does not get its final approval until it is.",
+        "trips": "Trips of the employees",
         "policies": "Business trip policies",
         "add": "Add a new policy",
         "none": "There are no business trip policies yet.",
@@ -5630,7 +5712,9 @@
     },
     "exempt": {
       "title": "Exempt employees",
-      "about": "Whose salary is not reduced because of attendance. There are two kinds of exemption:",
+      "titleOf": "Exempt employees ({{n}})",
+      "later": "The number in the title is of those exempt today. Exempt from a later day, and also in the list: {{n}}.",
+      "about": "Whoever you add here is left out of every attendance deduction in the payroll run: absence, lateness, early leave, short hours and a missing punch. There are two kinds of exemption:",
       "kind": "Kind of exemption",
       "allKinds": "All kinds",
       "kindAbout": {
@@ -5639,7 +5723,7 @@
       },
       "more": "Change dates, reasons and reduced Ramadan hours in",
       "moreLink": "Special cases",
-      "add": "Add employees",
+      "add": "Add an employee",
       "remove": "Remove from exemption",
       "removeOne": "Remove {{name}} from exemption",
       "empty": "Nobody is exempt yet",
@@ -5701,14 +5785,14 @@
     },
     "hours": {
       "title": "Hour rate policies",
-      "about": "How many hours a day has when an hour of work is priced, and for whom.",
-      "add": "Add a policy",
-      "addTitle": "Add an hour rate policy",
+      "about": "A policy says how many hours a work day has, and for whom. This hour rate prices overtime, and what is taken off for lateness, early leave and short hours.",
+      "add": "Add a new hour rate",
+      "addTitle": "Add a new hour rate",
       "editTitle": "Edit the hour rate policy",
-      "name": "Policy",
+      "name": "Name",
       "nameAr": "Name in Arabic",
       "nameEn": "Name in English",
-      "hours": "Hours a day",
+      "hours": "Working hours",
       "hoursHint": "3 to 12. Each number belongs to one policy.",
       "choose": "Choose",
       "usedBy": "{{n}} (in the policy “{{policy}}”)",
@@ -5765,6 +5849,23 @@
         "all": "All employees",
         "own": "Who is in this policy",
         "other": "In the policy “{{policy}}”, hours a day: {{n}}. If you choose him he leaves it."
+      },
+      "example": {
+        "title": "Example: an employee with a full wage of SAR {{amount}} and {{hours}} working hours",
+        "group": "Pay group",
+        "rule": "The rate of an hour = the full wage ÷ the days of the month as calculated ÷ the working hours.",
+        "basis": "Salary calculation method: {{basis}}.",
+        "change": "Calculation settings of the group",
+        "sum": "{{wage}} ÷ {{days}} ÷ {{hours}} = SAR {{amount}}",
+        "rates": "The rate of an hour in the example",
+        "month": "Days of the month",
+        "takenOff": "An hour taken off",
+        "added": "An overtime hour",
+        "onTop": "For overtime this is the base of the hour; what is paid on top of it is added.",
+        "limits": "Whatever the hours of the policy, the run keeps to two limits:",
+        "reading": "Reading the salary calculation method…",
+        "failed": "The salary calculation method could not be read, so there is no example of an hour rate.",
+        "again": "Read it again"
       }
     },
     "insuranceAbout": "The rates taken from the employee and those the company pays, and from which date they hold.",
@@ -5988,7 +6089,12 @@
     "part": {
       "calendar": "For somebody who starts or leaves during the month: the monthly amount × the days employed in the month ÷ the days of the month.",
       "thirty": "For somebody who starts or leaves during the month: the monthly amount × the days employed in the month ÷ 30, and never more than the monthly amount.",
-      "beforeJoining": "Somebody who starts during the month loses one thirtieth of the monthly amount for each day before the start date. For somebody who leaves during the month: the monthly amount × the days employed in the month ÷ 30. With both in one month the smaller amount counts. In every case at least one day is paid."
+      "beforeJoining": "Somebody who starts during the month loses one thirtieth of the monthly amount for each day before the start date. For somebody who leaves during the month: the monthly amount × the days employed in the month ÷ 30. With both in one month the smaller amount counts. In every case at least one day is paid.",
+      "daysOf30": "For somebody who starts during the month: the monthly amount × (30 − the days before the start date) ÷ 30, and at least one day is paid. For somebody who leaves during the month: the monthly amount × the days employed in the month ÷ 30. With both in one month the smaller amount counts.",
+      "daysOf30InMonth": "For somebody who starts during the month: the monthly amount × (30 − the days before the start date) ÷ the days of the month, and never more than the monthly amount. For somebody who leaves during the month: the monthly amount × the days employed in the month ÷ the days of the month. With both in one month the smaller amount counts.",
+      "atMost24": "No more than 24 days are counted.",
+      "atMost26": "No more than 26 days are counted.",
+      "notLess": "Never less is paid than the share of the days employed in the days of the month."
     },
     "joiner": {
       "basic": "What is not paid of the basic salary for the days before the start date. It is below zero and lowers the gross pay.",
@@ -6008,12 +6114,15 @@
     },
     "leaver": {
       "calendar": "For somebody who leaves during the month: the monthly amount × the days from the first of the month to the last day of service ÷ the days of the month.",
-      "thirty": "For somebody who leaves during the month: the monthly amount × the days from the first of the month to the last day of service ÷ 30, and never more than the monthly amount."
+      "thirty": "For somebody who leaves during the month: the monthly amount × the days from the first of the month to the last day of service ÷ 30, and never more than the monthly amount.",
+      "atMost24": "No more than 24 days are counted.",
+      "atMost26": "No more than 26 days are counted."
     },
     "difference": {
       "calendar": "The monthly amount × the days before the start date ÷ the days of the month.",
       "thirty": "The amount shown in its own column, less the monthly amount × the days employed in the month ÷ 30.",
-      "beforeJoining": "One thirtieth of the monthly amount for each day before the start date; at least one day stays paid."
+      "beforeJoining": "One thirtieth of the monthly amount for each day before the start date; at least one day stays paid.",
+      "lessPaid": "The amount shown in its own column, less what is paid of it for the month."
     },
     "cost": {
       "sum": "Salary, allowances and additions, less deductions, plus the company’s share of social insurance.",
@@ -6054,9 +6163,10 @@
       "basic": "The difference of the basic salary for the days before it changed in the month. It is below zero after a raise and above zero after a cut, and counts in the gross pay.",
       "allowances": "The difference of the monthly allowances for the days before they changed in the month. It is below zero after a raise and above zero after a cut, and counts in the gross pay.",
       "calendar": "(The earlier monthly amount − the new one) × the days before the change ÷ the days of the month.",
-      "thirty": "(The earlier monthly amount − the new one) × the days before the change ÷ 30.",
-      "formula": "For an allowance worked out by a formula: the difference between what the formula gives for those days with each of the two salaries."
-    }
+      "formula": "For an allowance worked out by a formula: the difference between what the formula gives for those days with each of the two salaries.",
+      "share": "(The earlier monthly amount − the new one) × the days before the change ÷ the days employed in the month. For a month worked in part, in proportion to what is paid of it."
+    },
+    "earlierMonth": "Pay of a month in which the employee had joined but whose run was locked before they were entered. It is paid with this run and is no part of the salary of this month."
   },
   "formula": {
     "label": "Formula",
@@ -6368,7 +6478,12 @@
       "list": "Nothing was saved, and the list could not be read again. Reload the page before you record anything else."
     }
   },
-  "beforeChange": "Days before the salary change: {{name}}",
+  "beforeChange": "Retroactive salary increase adjustment: {{name}}",
+  "beforeCut": "Salary change adjustment: {{name}}",
+  "cutLine": {
+    "SALARY_CHANGE_BASIC": "Salary change adjustment",
+    "SALARY_CHANGE_ALLOWANCE": "Salary change adjustment: allowances"
+  },
   "changeNote": "The salary changed inside the month: days and minutes taken off are taken from the days of the lower pay first, overtime is paid at the days that give the most for an hour, and work days added are paid at the higher pay.",
   "lateJoiners": {
     "title": "Months since joining that were not paid",
@@ -6508,5 +6623,55 @@
     "agreed": "{{name}} agreed on {{date}} to pay without a confirmed sheet.",
     "agreedAt": "It was agreed on {{date}} to pay without a confirmed sheet.",
     "chip": "Attendance sheet still not confirmed"
+  },
+  "runLog": {
+    "title": "Activity log",
+    "about": "What was done with the {{month}} run, by whom and when. Changes of amounts are in the history of each item.",
+    "none": "No activity is recorded for this run.",
+    "act": {
+      "CREATED": "The run was created",
+      "CALCULATED": "The run was calculated",
+      "OUT_OF_DATE": "Not sent: something in the pay changed after the calculation, so it had to be calculated again",
+      "SENT": "Sent for approval",
+      "APPROVED": "Step {{step}} was approved",
+      "REJECTED": "Rejected at step {{step}}",
+      "RETURNED": "Returned for changes at step {{step}}",
+      "SEND_CANCELLED": "The approval request was taken back",
+      "LOCKED": "The run was locked",
+      "REOPENED": "The run was opened again",
+      "REOPENED_BY_CHANGE": "Not locked: something changed after it was sent, so it went back to the calculation",
+      "SKIPPED": "The month was skipped",
+      "UNSKIPPED": "The skip was taken back",
+      "BANK_FILE": "The bank file was made",
+      "SUMMARY_FILE": "The report of the run was made",
+      "other": "Something else was done with the run"
+    },
+    "by": {
+      "USER": "A user without an employee record",
+      "SYSTEM": "The system",
+      "PLATFORM": "A platform administrator"
+    },
+    "people_one": "{{count}} employee",
+    "people_other": "{{count}} employees",
+    "withheld": "A reason or comment was written. You may not read it."
+  },
+  "addedPeople": {
+    "open": "View newly added employees",
+    "title": "Newly added employees",
+    "sinceCalculated": "The next calculation pays them, and the last one did not have them: {{at}}.",
+    "sinceOpened": "Added after the run was created: {{at}}. It is not calculated yet.",
+    "none": "Nobody was added.",
+    "tab": {
+      "new": "New ({{n}})",
+      "moved": "Moved ({{n}})"
+    },
+    "empty": {
+      "new": "No new employees.",
+      "moved": "Nobody was moved to this group."
+    },
+    "hired": "Joining date",
+    "from": "From group",
+    "otherGroup": "Another group",
+    "sinceSent": "The run was sent for approval. It covers them only if it comes back and is calculated again. The last calculation did not have them: {{at}}."
   }
 }

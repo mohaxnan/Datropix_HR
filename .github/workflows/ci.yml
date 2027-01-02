@@ -438,12 +438,13 @@ jobs:
       contents: read
       packages: read # pull the Postgres service image from the GHCR copy (T-0275)
     # Measured 9m39s-14m59s (warm and cold, CI.md "Time budget"); the floor is the slowest single tests, which vary
-    # with the runner. 35 keeps the slowest run seen under 50 %.
-    timeout-minutes: 35
+    # with the runner. 2027-01-02: shard 3 of 3 was cut off at 35 minutes with every test so far green (8 minutes of
+    # build, one permission test alone 16 minutes), so four shards and 45 minutes.
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4]
     services:
       # Same service as the rust job (one per shard: shards never share a server). Credentials are CI-only.
       postgres:

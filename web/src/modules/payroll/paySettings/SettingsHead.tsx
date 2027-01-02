@@ -23,6 +23,7 @@ export function SettingsHead({
   actions,
   tabs = [],
   tab,
+  part,
 }: {
   title: string;
   about?: ReactNode;
@@ -36,9 +37,11 @@ export function SettingsHead({
   tabs?: readonly HeadTab[];
   /** The key of the tab that is open. */
   tab?: string;
+  /** What is open of a page with a menu of its own beside its parts; it is named in the browser tab only. */
+  part?: string;
 }) {
   const { t } = usePayrollTranslation();
-  usePageTitle(tabs.find(({ key }) => key === tab)?.label, title, above?.title);
+  usePageTitle(tabs.find(({ key }) => key === tab)?.label ?? part, title, above?.title);
   const strip = useCurrentInView<HTMLElement>(tab);
   return (
     <header className={cn('-mx-4 mb-6 border-b border-border bg-card px-4 md:-mx-8 md:-mt-5 md:px-8', pinned && 'md:sticky md:top-0 md:z-10')}>

@@ -80,7 +80,7 @@ export function AttendanceItemPage(props: Props) {
   return (
     <>
       <FormHead kind={kind} title={title} />
-      <BackLink kind={kind} href={groupItemsHref(kind, group)} />
+      <BackLink kind={kind} />
       {!mayChange ? (
         <DeniedState />
       ) : list.state.status === 'loading' || waits ? (
@@ -305,7 +305,7 @@ function AttendanceForm({ code, group, groups, onSaid, title, opened, company, o
         }
       />
       <LeaveQuestion guard={guard} text={t(`paySettings.items.form.leave.${kind}`)} onLeave={() => undefined} wait={saving ? t(`paySettings.items.form.stillSaving.${kind}`) : undefined} />
-      <BackLink kind={kind} href={home} />
+      <BackLink kind={kind} />
       <form ref={formRef} id={FORM_ID} noValidate tabIndex={-1} aria-label={title} onSubmit={(event) => void submit(event)} className="mx-auto flex max-w-175 flex-col gap-6 outline-none max-md:pb-20">
         {asked && (tooLong || refusedText || (problems.length > 0 && (baseChanged || said?.problems.length))) ? (
           <InlineMessage tone="danger" role="alert">

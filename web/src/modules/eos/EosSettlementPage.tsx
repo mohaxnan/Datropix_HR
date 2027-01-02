@@ -37,6 +37,8 @@ import { PaymentBadge, PaymentSection } from './payment/PaymentSection';
 import { SentBack } from './SentBack';
 import { AttendanceCard } from './attendance/AttendanceCard';
 import { sheetRefusal } from './attendance/attendanceModel';
+import { DifferencesSection } from './differences/DifferencesSection';
+import { differenceStop, linesOf } from './differences/differencesModel';
 import { EarlierMonthsSection } from './months/EarlierMonthsSection';
 import { additionsOf, monthStop, paidBy, stoppedByMonth } from './months/monthsModel';
 import { EosBreakdown, SettlementStatusBadge, useServiceText } from './eosUi';
@@ -115,6 +117,8 @@ function SettlementView({
   const [editBlocked, setEditBlocked] = useState(false);
   const [sheetBlocked, setSheetBlocked] = useState<ReturnType<typeof sheetRefusal>>(null);
   const [monthBlocked, setMonthBlocked] = useState(false);
+  const [differencesBlocked, setDifferencesBlocked] = useState<ReturnType<typeof differenceStop>>(null);
+  const differencesHeading = useRef<HTMLHeadingElement | null>(null);
   const monthsHeading = useRef<HTMLHeadingElement | null>(null);
   const [wageBlocked, setWageBlocked] = useState<ReturnType<typeof wageRefusal>>(null);
   const custodyHeading = useRef<HTMLHeadingElement | null>(null);
@@ -178,6 +182,7 @@ function SettlementView({
     setWageBlocked(null);
     setSheetBlocked(null);
     setMonthBlocked(false);
+    setDifferencesBlocked(null);
     setEditBlocked(false);
     const outcome = await callApi(() => eosApi.submit(client, s.id));
     if (outcome.ok) {
@@ -218,6 +223,11 @@ function SettlementView({
       setEditBlocked(true);
       return;
     }
+    const differences = differenceStop(outcome.failure);
+    if (differences) {
+      setDifferencesBlocked(differences);
+      return;
+    }
     if (isRulesBelowLaw(outcome.failure)) {
       setRulesBlocked(true);
       return;
@@ -246,6 +256,7 @@ function SettlementView({
     setExitNotice(null);
     setWageBlocked(null);
     setEditBlocked(false);
+    setDifferencesBlocked(null);
     setConfirmationOutdated(false);
   }
 
@@ -262,6 +273,7 @@ function SettlementView({
       onChanged(next);
       setFailure(null);
       setEditBlocked(false);
+      setDifferencesBlocked(null);
       setNotice(said);
     },
     onReload,
@@ -358,6 +370,17 @@ function SettlementView({
             </button>
           </InlineMessage>
         ) : null}
+        {differencesBlocked ? (
+          <InlineMessage tone="danger" role="alert">
+            {/* The refusal stored nothing: which day it is stands on the card only once the draft is calculated again. */}
+            <p>{t(`differences.notSent.${differencesBlocked === 'ATTENDANCE_CHOICE_OUTDATED' && linesOf(s).some(({ state }) => state === 'CHANGED') ? 'choose' : differencesBlocked}`)}</p>
+            {linesOf(s).length > 0 && differencesBlocked !== 'PAYROLL_BUSY' ? (
+              <button type="button" className="mt-1 inline-flex min-h-11 items-center underline underline-offset-4" onClick={() => jumpTo(differencesHeading)}>
+                {t('differences.goTo')}
+              </button>
+            ) : null}
+          </InlineMessage>
+        ) : null}
         {loanBlocked ? (
           <InlineMessage tone="danger" role="alert">
             {t('warning.LOAN_PAYOUT_IN_PAYROLL')}
@@ -430,6 +453,7 @@ function SettlementView({
           onDone={byHand.onDone}
           onReload={onReload}
         />
+        {s.status !== 'CANCELLED' ? <DifferencesSection {...byHand} headingRef={differencesHeading} /> : null}
         {/* The exit lines (T-0152 S2): notice debt, notice pay, Art. 77 compensation, confirmed by HR. */}
         {s.status !== 'CANCELLED' && exitLinesOf(s).shown ? (
           <EosExitLinesSection

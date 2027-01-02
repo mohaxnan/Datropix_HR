@@ -98,6 +98,33 @@ describe('where the run takes attendance from', () => {
     expect(await region.findByText('+200.00', { exact: false })).toBeInTheDocument();
   });
 
+  it('a run opened again names the days of leave that a difference holds: who, which day, what was decided (T-0293)', async () => {
+    const api = await setup({ calculated: false });
+    api.confirm();
+    await api.calculate();
+    const ref = ({ id, employee_code, full_name_ar, full_name_en }: typeof api.first) => ({ id, employee_code, full_name_ar, full_name_en });
+    api.db.attendance.daysLeftAlone = [
+      { employee: ref(api.first), date: '2026-11-03', status: 'PENDING' },
+      { employee: ref(api.second), date: '2026-11-04', status: 'ADDED' },
+    ];
+    const { user } = api.show();
+    const region = await openAttendance(user);
+    expect(await region.findByText('2 days whose leave changed after the run was locked')).toBeInTheDocument();
+    expect(region.getByText(/counts each of these days as it was before the change/)).toBeInTheDocument();
+    const row = (name: string) => region.getByText(new RegExp(`^${name}`)).closest('li')!;
+    expect(row(api.first.full_name_en)).toHaveTextContent(/3 November 2026|November 3, 2026|3 Nov 2026|Nov 3, 2026/);
+    expect(row(api.first.full_name_en)).toHaveTextContent('The difference is not decided yet');
+    expect(row(api.second.full_name_en)).toHaveTextContent('The difference goes to a later salary');
+  });
+
+  it('an empty list, or a server that does not know it, says nothing of left days', async () => {
+    const api = await setup();
+    const { user } = api.show();
+    const region = await openAttendance(user);
+    await region.findByText('Overtime from the sheet for 1 employee');
+    expect(region.queryByText(/whose leave changed/)).toBeNull();
+  });
+
   it.each([
     ['LIVE', /uses attendance as it is at calculation time/],
     ['NONE', /attendance does not affect pay: no absence/],

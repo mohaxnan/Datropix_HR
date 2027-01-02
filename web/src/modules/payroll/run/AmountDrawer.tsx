@@ -17,7 +17,7 @@ import { outsideOvertime } from '../overtimeHours';
 import { LineFormula, StoppedNote } from '../formula/LineFormula';
 import { PRIOR_OVERPAYMENT, carriedOf, formatHours, formatSar, isSalaryChange, itemKey, pricedAfterChange } from '../payrollModel';
 import type { PayLine, Payslip, RunEntry } from '../payrollTypes';
-import { CorrectedNote, Sar, entryText, quantityText } from '../payrollUi';
+import { CorrectedNote, Sar, type NamedLine, entryText, quantityText } from '../payrollUi';
 import { usePayrollTranslation } from '../usePayrollTranslation';
 import { useDateFormatters } from '@/lib/date';
 import { EntryTrail } from './EntryTrail';
@@ -65,7 +65,7 @@ export function AmountDrawer({
   /** The item's key, as the columns of the table have it. */
   item: string;
   label: string;
-  lineLabel: (line: Pick<PayLine, 'code' | 'name_ar' | 'name_en'>) => string;
+  lineLabel: (line: NamedLine) => string;
   changes: UncalculatedChanges;
   /** The people before and after him in the table; null = at its end. */
   before: string | null;
@@ -124,8 +124,8 @@ export function AmountDrawer({
   // All the allowances of his are for the same days.
   const sameDays = isPartOfComponent(line.code) && new Set(lines.map((one) => one.quantity_x100 ?? (one.quantity ?? 0) * 100)).size === 1;
   const quantity = lines.length === 1 || sameDays ? lines[0]! : null;
-  // The column stands for every type of loan; his own has its name.
-  const title = quantity?.code === 'LOAN_PAYOUT' ? lineLabel(quantity) : label;
+  // The column stands for every type of loan; his own has its name. So has a cut of his pay beside the raises of others.
+  const title = quantity?.code === 'LOAN_PAYOUT' ? lineLabel(quantity) : isSalaryChange(line) && lines.length > 0 ? lineLabel({ code: line.code, amount }) : label;
   /** His pay changed inside the month, and this item is of it: from when, from how much, and who entered it (T-0280 S7). */
   const salaryChanges = changesBehind(payslip.facts, lines);
   const facts: Fact[] = [

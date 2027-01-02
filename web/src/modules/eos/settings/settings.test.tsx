@@ -15,6 +15,8 @@ import { eosApi } from '../eosApi';
 import type { Settlement } from '../eosTypes';
 import { FinalSettlementTab } from './FinalSettlementTab';
 import { LeaveSettlementTab } from './LeaveSettlementTab';
+import { EosSettingsPage } from '@/modules/payroll/paySettings/PaySections';
+import { sectionDef } from '@/modules/settings/settingsSections';
 
 // The settlement settings (T-0290 W2, W3): switches saved at once, formulas by version, what leave pay is counted on.
 
@@ -87,6 +89,45 @@ describe('the switches', () => {
     await waitFor(() => expect(screen.getByRole('switch', { name })).toBeEnabled());
     await user.click(screen.getByRole('switch', { name }));
     await waitFor(() => expect(db.settings).toMatchObject({ advance_min_days: null, version: 2 }));
+  });
+});
+
+describe('the pay group of the address', () => {
+  const at = (address: string, page: React.ReactElement, { groups = GROUPS, extra = [] }: { groups?: typeof GROUPS; extra?: RequestHandler[] } = {}) => {
+    window.history.replaceState(null, '', address);
+    const db = createSettlementSettingsDb({ groups: () => groups });
+    return { db, ...renderScreen(page, { client: createMockApiClient([...extra, ITEMS, ...createSettlementSettingsHandlers(db)]), permissions: grantedPermissions([PERMISSION.eosRead, PERMISSION.eosRuleManage, PERMISSION.payrollRunRead, PERMISSION.companyRead]) }) };
+  };
+  const picker = () => screen.findByLabelText('مجموعة الرواتب');
+
+  it('stays when the other tab is opened, there and back (q1152-1)', async () => {
+    const { user } = at(`/admin/settings/eos?tab=leave&group=${B}`, <EosSettingsPage def={sectionDef('EOS')!} />);
+    expect(await picker()).toHaveValue(B);
+    await user.click(screen.getByRole('link', { name: 'تسوية نهاية الخدمة' }));
+    await screen.findByRole('region', { name: AWARD });
+    expect(await picker()).toHaveValue(B);
+    await user.click(screen.getByRole('link', { name: 'مخالصة الإجازة' }));
+    await screen.findByRole('radio', { name: 'الراتب الأساسي + بدلات مختارة' });
+    expect(await picker()).toHaveValue(B);
+  });
+
+  it.each(['eos', 'leave'] as const)('%s: one that is not there is said, and no other is shown in its place (q1152-2)', async (tab) => {
+    const { user } = at(`/admin/settings/eos?tab=${tab}&group=33333333-3333-4333-8333-333333333333`, tab === 'eos' ? <FinalSettlementTab /> : <LeaveSettlementTab />);
+    expect(await picker()).toHaveValue('');
+    expect(screen.getByText('مجموعة الرواتب التي في الرابط غير موجودة. اختر مجموعة لترى إعداداتها.')).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: AWARD })).toBeNull();
+    expect(screen.queryByRole('radio')).toBeNull();
+    await user.selectOptions(await picker(), B);
+    await waitFor(() => expect(screen.queryByText(/مجموعة الرواتب التي في الرابط غير موجودة/)).toBeNull());
+    expect(await picker()).toHaveValue(B);
+  });
+
+  it('with several legal entities each group names its own (q1152-3)', async () => {
+    const same = [GROUPS[0]!, { ...GROUPS[1]!, name_ar: GROUPS[0]!.name_ar, legal_entity_id: B }];
+    const entities = http.get('*/v1/tenancy/legal-entities', () => HttpResponse.json({ items: [[A, 'شركة ألف'], [B, 'شركة باء']].map(([id, name_ar]) => ({ id, name_ar, name_en: '' })), page: { has_more: false, next_cursor: null } }));
+    at('/admin/settings/eos?tab=eos', <FinalSettlementTab />, { groups: same, extra: [entities] });
+    const select = await picker();
+    await waitFor(() => expect(within(select).getAllByRole('option').map((one) => one.textContent)).toEqual(['المجموعة الأولى — شركة ألف', 'المجموعة الأولى — شركة باء']));
   });
 });
 
