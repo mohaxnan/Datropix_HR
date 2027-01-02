@@ -76,6 +76,7 @@ fn module(state: &AppState) -> Attendance {
         Arc::new(SystemClock),
         Arc::new(leave::calendar::LeaveCalendar),
     )
+    .with_payroll_locks(Arc::new(payroll::time_locks::LockedMonths))
 }
 
 /// What the device gate found; a phone request it did not see is treated as an unbound phone (fail closed).

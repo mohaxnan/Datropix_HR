@@ -44,8 +44,8 @@ use crate::roster_requests::{OpenRequest, RosterRequestKind};
 use crate::sheet::{FactDays, SheetDifferenceCause, SheetOvertimeRequest, fact_changed};
 use crate::short_absence::MAX_DAYS_AHEAD;
 use crate::{
-    ATTENDANCE_READ, AbsenceCalendar, Attendance, CORRECTION_SUBMIT, MODULE, SHEET_MANAGE,
-    ensure_setup, field_error, invalid, query_failed, require_on_employee,
+    ATTENDANCE_READ, Attendance, CORRECTION_SUBMIT, MODULE, SHEET_MANAGE, SheetPorts, ensure_setup,
+    field_error, invalid, query_failed, require_on_employee,
 };
 
 /// The approvals request type of overtime requests.
@@ -977,7 +977,7 @@ pub async fn withdraw(
     .await
     .map_err(query_failed("take overtime request back"))?;
     // Boxed: it computes the days again, a large future inside this one.
-    Box::pin(reach_the_sheet(module.calendar.as_ref(), &mut tx, &request)).await?;
+    Box::pin(reach_the_sheet(module.ports(), &mut tx, &request)).await?;
     if let Some(approval) = request.approval_request_id {
         // Nobody has to finish what a task rule opened for it.
         let payload = json!({
@@ -1014,7 +1014,7 @@ pub async fn withdraw(
 
 /// On a confirmed day the change becomes a difference.
 async fn reach_the_sheet(
-    calendar: &dyn AbsenceCalendar,
+    ports: SheetPorts<'_>,
     tx: &mut TenantTx,
     request: &OvertimeRequest,
 ) -> Result<(), AppError> {
@@ -1024,7 +1024,7 @@ async fn reach_the_sheet(
         from: day,
         to: day,
     };
-    fact_changed(calendar, tx, &[fact], SheetDifferenceCause::OvertimeRequest).await
+    fact_changed(ports, tx, &[fact], SheetDifferenceCause::OvertimeRequest).await
 }
 
 // --- for the decision job and the sheet -----------------------------------------------------------
@@ -1032,7 +1032,7 @@ async fn reach_the_sheet(
 /// Applies the decision of `approval` (job [`crate::decision`]). False: no waiting overtime request of this
 /// approval, so an event that comes twice does nothing.
 pub(crate) async fn decide(
-    calendar: &dyn AbsenceCalendar,
+    ports: SheetPorts<'_>,
     tx: &mut TenantTx,
     (id, approval): (Uuid, Uuid),
     status: OvertimeRequestStatus,
@@ -1053,7 +1053,7 @@ pub(crate) async fn decide(
     }
     if status == OvertimeRequestStatus::Approved {
         let request = load(tx, id).await?.ok_or_else(AppError::internal)?;
-        reach_the_sheet(calendar, tx, &request).await?;
+        reach_the_sheet(ports, tx, &request).await?;
     }
     let before = json!({ "status": OvertimeRequestStatus::Pending });
     let change = (Some(before), json!({ "status": status }));

@@ -52,6 +52,7 @@ mod reconcile;
 mod review;
 mod shapes;
 mod switches;
+mod taken;
 mod unpaid;
 mod value;
 mod waiting;
@@ -107,6 +108,7 @@ pub use review::{
 pub use shapes::*;
 pub(crate) use switches::policy_at;
 pub use switches::{SheetSwitches, SwitchesOf};
+pub use taken::{AnsweredDay, LeaveTaken, answered_days};
 pub use unpaid::{PaidPerson, PaidWithout, paid_without_of, run_locked};
 pub use waiting::{
     SheetForPay, SheetReminder, SheetsWaitFor, confirmed_from, days_of, for_pay, may_confirm,

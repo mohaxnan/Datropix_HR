@@ -239,7 +239,9 @@ async fn drain(w: &World) {
     registry
         .register_job(
             leave::decision::DECISION_JOB,
-            leave::decision::DecisionHandler,
+            leave::decision::DecisionHandler {
+                payroll_locks: Arc::new(attendance::NoPayrollLocks),
+            },
             jobs::JobOptions::default(),
         )
         .unwrap();
@@ -450,6 +452,18 @@ async fn approve(w: &World, request: &LeaveRequest) -> LeaveRequest {
 
 /// Payroll without a run (the real port is tested in payroll).
 struct NoRuns;
+
+impl attendance::PayrollLocks for NoRuns {
+    fn locked<'a>(
+        &'a self,
+        _tx: &'a mut db::TenantTx,
+        _legal_entities: &'a [Uuid],
+        _from: chrono::NaiveDate,
+        _to: chrono::NaiveDate,
+    ) -> attendance::CalendarFuture<'a, bool> {
+        Box::pin(async { Ok(false) })
+    }
+}
 
 impl PayRuns for NoRuns {
     fn with_days_of<'a>(

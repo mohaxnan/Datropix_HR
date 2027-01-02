@@ -25,7 +25,7 @@ use crate::devices::binding::{self, BindingDecision};
 use crate::overtime_request::{self, OvertimeRequestStatus};
 use crate::sheet::{FactDays, SheetDifferenceCause, fact_changed};
 use crate::short_absence::{self, ShortAbsenceStatus};
-use crate::{AbsenceCalendar, MODULE, NoPayrollLocks, PayrollLocks};
+use crate::{AbsenceCalendar, MODULE, NoPayrollLocks, PayrollLocks, SheetPorts};
 
 /// The job every approvals decision event is fanned out to.
 pub const DECISION_JOB: JobKind = JobKind::from_static("time.correction.decided");
@@ -139,12 +139,17 @@ pub(crate) async fn apply_with(
             from: date,
             to: date,
         };
-        fact_changed(calendar, &mut tx, &[fact], SheetDifferenceCause::Correction)
-            .await
-            .map_err(|error| {
-                tracing::error!(code = ?error.code, "a correction did not reach its confirmed sheet");
-                JobFailure::retry("a correction did not reach its confirmed sheet")
-            })?;
+        fact_changed(
+            (calendar, payroll),
+            &mut tx,
+            &[fact],
+            SheetDifferenceCause::Correction,
+        )
+        .await
+        .map_err(|error| {
+            tracing::error!(code = ?error.code, "a correction did not reach its confirmed sheet");
+            JobFailure::retry("a correction did not reach its confirmed sheet")
+        })?;
     }
     audit::record_decision(
         &mut tx,
@@ -189,7 +194,7 @@ async fn absence_decided(
             JobFailure::retry("a short absence was not decided")
         })?;
     if !decided {
-        return overtime_decided(ports.0, tx, ids, overtime).await;
+        return overtime_decided(ports, tx, ids, overtime).await;
     }
     tx.commit().await?;
     tracing::info!(short_absence_id = %ids.0, status = status.db_value(), "short absence decided");
@@ -197,12 +202,12 @@ async fn absence_decided(
 }
 
 async fn overtime_decided(
-    calendar: &dyn AbsenceCalendar,
+    ports: SheetPorts<'_>,
     mut tx: db::TenantTx,
     ids: (Uuid, Uuid),
     status: OvertimeRequestStatus,
 ) -> Result<Applied, JobFailure> {
-    let decided = overtime_request::decide(calendar, &mut tx, ids, status)
+    let decided = overtime_request::decide(ports, &mut tx, ids, status)
         .await
         .map_err(|error| {
             tracing::error!(code = ?error.code, "an overtime request was not decided");

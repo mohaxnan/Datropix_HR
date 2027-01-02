@@ -164,7 +164,9 @@ fn registry(
     // Leave (T-0118): every approvals decision is applied to its leave request (idempotent job).
     registry.register_job(
         leave::decision::DECISION_JOB,
-        leave::decision::DecisionHandler,
+        leave::decision::DecisionHandler {
+            payroll_locks: Arc::new(payroll::time_locks::LockedMonths),
+        },
         JobOptions::default(),
     )?;
     // Attendance (T-0120): every approvals decision is applied to its correction (idempotent job); on a
@@ -340,6 +342,7 @@ fn registry(
         people::employment_changes::ApplyHandler {
             follows: Arc::new(attendance::sheet::SheetDates {
                 calendar: Arc::new(leave::calendar::LeaveCalendar),
+                payroll_locks: Arc::new(payroll::time_locks::LockedMonths),
             }),
         },
         JobOptions::default(),

@@ -10,6 +10,9 @@
 //! never deducts twice (the row is locked while the job decides). Events of other modules, and
 //! events whose request is not a leave request of this tenant, are ignored.
 
+use std::sync::Arc;
+
+use attendance::PayrollLocks;
 use attendance::sheet::{FactDays, SheetDifferenceCause, fact_changed};
 use chrono::NaiveDate;
 use db::TenantTx;
@@ -50,17 +53,20 @@ pub enum Applied {
 }
 
 /// The [`DECISION_JOB`] handler (registered and subscribed in `bins/worker`).
-#[derive(Debug, Clone, Copy, Default)]
-pub struct DecisionHandler;
+#[derive(Clone)]
+pub struct DecisionHandler {
+    /// When the run of a month was locked: a leave approved after that is a difference on its confirmed sheet (T-0293).
+    pub payroll_locks: Arc<dyn PayrollLocks>,
+}
 
 impl JobHandler for DecisionHandler {
     fn run<'a>(&'a self, job: &'a JobContext) -> BoxFuture<'a, Result<(), JobFailure>> {
-        Box::pin(async move { apply(job).await.map(|_| ()) })
+        Box::pin(async move { apply(self.payroll_locks.as_ref(), job).await.map(|_| ()) })
     }
 }
 
 /// Applies one decision event (see the module docs).
-pub async fn apply(job: &JobContext) -> Result<Applied, JobFailure> {
+pub async fn apply(locks: &dyn PayrollLocks, job: &JobContext) -> Result<Applied, JobFailure> {
     let payload: Payload = job.payload_as()?;
     let status = match payload.event_type.as_str() {
         "request.approved" => LeaveStatus::Approved,
@@ -74,7 +80,7 @@ pub async fn apply(job: &JobContext) -> Result<Applied, JobFailure> {
         return Ok(Applied::Ignored);
     };
     let mut tx = job.begin().await?;
-    let applied = apply_in(&mut tx, payload.event.request_id, leave_id, status).await?;
+    let applied = apply_in(locks, &mut tx, payload.event.request_id, leave_id, status).await?;
     if applied == Applied::Ignored {
         return Ok(applied);
     }
@@ -86,6 +92,7 @@ pub async fn apply(job: &JobContext) -> Result<Applied, JobFailure> {
 /// [`apply`] in the caller's transaction (the job's, or a test's as the worker role): the decision `status` of the
 /// approval request `approval_request_id` on the leave request `leave_id`. Nothing is written when it is ignored.
 pub async fn apply_in(
+    locks: &dyn PayrollLocks,
     tx: &mut TenantTx,
     approval_request_id: Uuid,
     leave_id: Uuid,
@@ -160,12 +167,17 @@ pub async fn apply_in(
             from,
             to,
         };
-        fact_changed(&LeaveCalendar, tx, &[fact], SheetDifferenceCause::Leave)
-            .await
-            .map_err(|error| {
-                tracing::error!(code = ?error.code, "a leave did not reach its confirmed sheet");
-                JobFailure::retry("a leave did not reach its confirmed sheet")
-            })?;
+        fact_changed(
+            (&LeaveCalendar, locks),
+            tx,
+            &[fact],
+            SheetDifferenceCause::Leave,
+        )
+        .await
+        .map_err(|error| {
+            tracing::error!(code = ?error.code, "a leave did not reach its confirmed sheet");
+            JobFailure::retry("a leave did not reach its confirmed sheet")
+        })?;
     }
     audit::record_decision(
         tx,

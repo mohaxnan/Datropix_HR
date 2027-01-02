@@ -22,7 +22,6 @@ use serde_json::json;
 use sqlx::Row;
 use uuid::Uuid;
 
-use crate::calendar::LeaveCalendar;
 use crate::requests::LeaveStatus;
 use crate::{LEAVE_MANAGE, LEAVE_READ, Leave, conflict, ensure_setup, field_error, query_failed};
 
@@ -303,7 +302,16 @@ pub async fn create(
         return Err(duplicate());
     };
     let created = to_holiday(&row)?;
-    changed(&mut tx, caller, meta, created.id, None, Some(&created)).await?;
+    changed(
+        leave,
+        &mut tx,
+        caller,
+        meta,
+        created.id,
+        None,
+        Some(&created),
+    )
+    .await?;
     record(
         &mut tx,
         caller,
@@ -372,7 +380,16 @@ pub async fn update(
     .await
     .map_err(write_failed("update holiday"))?;
     let after = to_holiday(&row)?;
-    let effects = changed(&mut tx, caller, meta, id, Some(&before), Some(&after)).await?;
+    let effects = changed(
+        leave,
+        &mut tx,
+        caller,
+        meta,
+        id,
+        Some(&before),
+        Some(&after),
+    )
+    .await?;
     record(
         &mut tx,
         caller,
@@ -416,7 +433,7 @@ pub async fn delete(
     .map_err(query_failed("delete holiday"))?
     .ok_or_else(AppError::not_found)?;
     let deleted = to_holiday(&row)?;
-    changed(&mut tx, caller, meta, id, Some(&deleted), None).await?;
+    changed(leave, &mut tx, caller, meta, id, Some(&deleted), None).await?;
     record(
         &mut tx,
         caller,
@@ -766,6 +783,7 @@ fn write_failed(what: &'static str) -> impl FnOnce(sqlx::Error) -> AppError {
 /// After a write: the days of the confirmed holiday before and after the change are judged again (attendance,
 /// T-0149) and the leave requests on them counted again.
 async fn changed(
+    leave: &Leave,
     tx: &mut TenantTx,
     caller: &Caller<'_>,
     meta: &RequestMeta,
@@ -782,7 +800,7 @@ async fn changed(
     );
     for (from, to) in &spans {
         // A confirmed day that this changes becomes a difference (T-0149).
-        attendance::sheet::holiday_changed(&LeaveCalendar, tx, *from, *to).await?;
+        attendance::sheet::holiday_changed(leave.sheet_ports(), tx, *from, *to).await?;
     }
     crate::recount::after_holiday_change(tx, caller, meta, holiday_id, &spans).await
 }

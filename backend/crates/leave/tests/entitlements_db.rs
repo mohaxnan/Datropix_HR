@@ -71,6 +71,18 @@ fn field_codes(error: &AppError) -> Vec<(String, String)> {
 /// Payroll with every month up to the day given LOCKED (one run from the first day asked); none without a day.
 struct LockedThrough(Option<NaiveDate>);
 
+impl attendance::PayrollLocks for LockedThrough {
+    fn locked<'a>(
+        &'a self,
+        _tx: &'a mut db::TenantTx,
+        _legal_entities: &'a [Uuid],
+        _from: NaiveDate,
+        _to: NaiveDate,
+    ) -> attendance::CalendarFuture<'a, bool> {
+        Box::pin(async { Ok(false) })
+    }
+}
+
 impl PayRuns for LockedThrough {
     fn with_days_of<'a>(
         &'a self,

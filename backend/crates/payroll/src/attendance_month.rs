@@ -18,7 +18,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use attendance::compute::{AttendanceTotals, DayStatus};
 use attendance::report::JudgedDay;
 use attendance::sheet::{PayDays, PayMonth, PaySheet, SheetDayValue, SheetKey, SheetOf};
-use chrono::{DateTime, NaiveDate, Utc};
+use chrono::{DateTime, Duration, NaiveDate, Utc};
 use db::TenantTx;
 use kernel::{AppError, Timestamp};
 use leave::law::PayTier;
@@ -697,6 +697,10 @@ pub(crate) async fn read(
                     leave_as_locked(module, tx, people, at, |id| of.get(&id).copied()).await?;
                 }
             }
+            if run.status == RunStatus::Locked || run.reopen_count > 0 {
+                leave_before_differences(tx, run.id, &sheets, &mut month, (windows, before))
+                    .await?;
+            }
         }
     }
     if let Reading::From(source) = reading {
@@ -907,6 +911,59 @@ async fn leave_as_locked(
                 leave: on.map(|leave| leave.leave_type_code.clone()),
                 confirmed_at: at,
             });
+        }
+    }
+    Ok(())
+}
+
+/// A day with a difference that the sheet has no confirmed value for counts, in a run that was locked once, the leave its difference is
+/// measured against: a correction from the data of today or a run that was opened again takes nothing that a difference takes, that HR left
+/// or that was settled outside payroll (T-0293, q1137-1).
+async fn leave_before_differences(
+    tx: &mut TenantTx,
+    run: Uuid,
+    sheets: &PayMonth,
+    month: &mut RunMonth,
+    (windows, before): (&PeopleWindows, &[DaysOf]),
+) -> Result<(), AppError> {
+    let ids: Vec<Uuid> = month.people.keys().copied().collect();
+    let taken = crate::unconfirmed::leave_taken_in(tx, run, &ids).await?;
+    for version in sheets.sheets.iter().filter_map(|sheet| sheet.version) {
+        for day in attendance::sheet::answered_days(tx, version.id, &ids).await? {
+            let (first, last) = windows.of(day.employee);
+            let Some(found) = month.people.get_mut(&day.employee) else {
+                continue;
+            };
+            let his = taken.get(&day.employee);
+            // Of who was paid without his sheet, the lock says it for every day ([`leave_as_locked`]) until the run is opened again.
+            let by_lock = found.paid_without && his.is_none_or(|taken| !taken.reopened);
+            if by_lock || day.date < first || last < day.date {
+                continue;
+            }
+            let leave = crate::unconfirmed::leave_before(tx, &day, his).await?;
+            let just_before = day.opened_at - Duration::microseconds(1);
+            let moment = his.and_then(|taken| taken.until(just_before, leave.as_deref()));
+            let counted = ConfirmedDay {
+                date: day.date,
+                status: match leave {
+                    Some(_) => DayStatus::OnLeave,
+                    None => DayStatus::Present,
+                },
+                leave,
+                confirmed_at: moment.unwrap_or(just_before),
+            };
+            let replace = |found: &mut Attended| {
+                found.confirmed.retain(|one| one.date != counted.date);
+                found.confirmed.push(counted.clone());
+            };
+            replace(found);
+            for (people, of) in month.before.iter_mut().zip(before) {
+                let days = of.get(&day.employee);
+                let alone = days.is_some_and(|(from, to)| (from..=to).contains(&&day.date));
+                if let Some(found) = people.get_mut(&day.employee).filter(|_| alone) {
+                    replace(found);
+                }
+            }
         }
     }
     Ok(())

@@ -64,6 +64,7 @@ pub(super) fn sheet_dates() -> payroll::time_locks::RecordFollows {
     payroll::time_locks::RecordFollows {
         dates: attendance::sheet::SheetDates {
             calendar: Arc::new(leave::calendar::LeaveCalendar),
+            payroll_locks: Arc::new(payroll::time_locks::LockedMonths),
         },
     }
 }
