@@ -739,10 +739,8 @@ pub async fn set(
     caller.require(&mut tx, COMPONENT_MANAGE).await?;
     known_group(&mut tx, pay_group_id).await?;
     hold_allowance_codes(&mut tx).await?;
-    if kind == PayItemKind::Allowance && code == HOUSING {
-        people::housing_item::hold(&mut tx).await?;
-    }
     lock_open_runs(&mut tx).await?;
+    pay_items::hold_housing(&mut tx, kind, code).await?;
     let item = pay_items::item(module, &mut tx, kind, code).await?;
     if item.source == PayItemSource::Contract && !has_formula(&item) {
         return Err(contract_item());

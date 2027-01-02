@@ -402,6 +402,7 @@ async fn what_cannot_be_a_base_is_refused_and_an_allowance_in_it_stays() {
         let input = AttendanceItemCheckInput {
             base: Some(parts),
             formula: None,
+            sample: None,
         };
         let checked = attendance_items::check(&w.module, &who, UNPAID_LEAVE, &input)
             .await
@@ -630,7 +631,11 @@ async fn the_whole_formula_of_overtime_waits_for_the_setting_and_changes_no_pay_
     };
     assert_eq!(words().await, None);
     let check = async |code: &str, base, formula| {
-        let input = AttendanceItemCheckInput { base, formula };
+        let input = AttendanceItemCheckInput {
+            base,
+            formula,
+            sample: None,
+        };
         attendance_items::check(&w.module, &who, code, &input).await
     };
     let own = || Some(own_formula());

@@ -387,7 +387,9 @@ way HOUSING is worked out is set here (next section).
   has another name: 409 `code: CODE_HAS_OTHER_NAME`. A new allowance gets a random code (`PAY_` + 64 bits, `components::fresh_code`), or the reserved one
   when it has the name of a ready allowance; never one made from its name, so the code of a deleted item does not come back. A sent code that no allowance
   has: 400 `code: UNKNOWN_CODE`. Codes from older releases stay. A correction names an allowance the payslip does not have as the list does.
-- **Delete** only what nobody ever used (`ITEM_USED`; the database refuses it too). Ready items are switched off, not deleted (`READY_ITEM`), and keep both
+- **Delete** only what nobody ever used (409 `ITEM_USED`, with one detail per kind of use whose code is the number of people or runs; the database refuses it
+  too). A ready item nobody used leaves the list (`removed_at`, and `stopped_at` with it, 0162), stands in `removed_items` of the list and comes back with
+  `POST …/pay-items/{kind}/{code}/restore`. A ready item keeps both
   names (400 `name_ar: NOT_ALLOWED`; the same names may be sent). A name that a company gave a ready allowance before that rule stays.
 - **Seven are ready** (`components::READY_ALLOWANCES`). The first use stores the ready names, not the spelling that was sent. The codes `PAY_READY_…` can stand for
   nothing a company has. A company with the same allowance of its own, by name or by an older code (FOOD, PHONE), keeps that one and does not see the ready one.
@@ -396,6 +398,11 @@ way HOUSING is worked out is set here (next section).
 - **Housing** takes a description of the company (`payroll_item_settings.description`), and its `version` is the one of its setting. Nothing else of it changes here.
 - **What was printed stays:** `PayslipFacts::words` below 2 prints the names BASIC, HOUSING and TRANSPORT had before (`payslip_pdf::OLD_NAMES`).
 - A new deduction needs its `legal_basis` here. A name typed in a run is remembered as before, without one.
+- **Locked switch** (`switch_lock`): EXPENSE_CLAIM and BUSINESS_TRIP stay on while nothing fills them; switching off is refused.
+- **The switch of HOUSING** is refused while a contract that runs, or a planned change of one, has housing, with the number of people. While it is off, every
+  write of housing into a contract is refused with ITEM_OFF (`people::housing_item`, and the triggers of 0162). Both sides take the lock `housing_item:<tenant>`.
+- **The example line** of a deduction of attendance (`item_example.rs`): `base-check` with a `sample` works the line out with the code of a run from the numbers
+  typed. It reads no employee and saves nothing.
 - `calculation`: FIXED_AMOUNT, or FORMULA for an allowance the company works out by one (next section).
 - An allowance that the formula of another item names is neither deleted nor switched off (409 `IN_FORMULA`, and a trigger, 23503).
 - `expected_version`: 409 STALE_VERSION. A ready item nobody changed has version 0 and no row.

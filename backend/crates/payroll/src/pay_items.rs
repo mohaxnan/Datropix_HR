@@ -726,6 +726,7 @@ async fn take_off_the_list(
     caller: &Caller<'_>,
     item: &PayItem,
 ) -> Result<Uuid, AppError> {
+    let tenant = *tx.tenant().tenant_id.as_uuid();
     let query = match item.kind.entry() {
         None => sqlx::query_scalar(
             "INSERT INTO payroll_allowances AS a (tenant_id, code, name_ar, name_en, stopped_at, removed_at, \
@@ -733,7 +734,7 @@ async fn take_off_the_list(
              ON CONFLICT (tenant_id, code) DO UPDATE SET stopped_at = COALESCE(a.stopped_at, now()), removed_at = now() \
              RETURNING id",
         )
-        .bind(tx.tenant().tenant_id.as_uuid())
+        .bind(tenant)
         .bind(&item.code)
         .bind(&item.name_ar)
         .bind(&item.name_en),
@@ -743,7 +744,7 @@ async fn take_off_the_list(
              ON CONFLICT (tenant_id, kind, code) DO UPDATE SET stopped_at = COALESCE(t.stopped_at, now()), removed_at = now() \
              RETURNING id",
         )
-        .bind(tx.tenant().tenant_id.as_uuid())
+        .bind(tenant)
         .bind(&item.code)
         .bind(kind.db_value()),
     };
@@ -814,10 +815,8 @@ async fn hold(
     expected_version: i32,
 ) -> Result<PayItem, AppError> {
     hold_allowance_codes(tx).await?;
-    if kind == PayItemKind::Allowance && code == HOUSING {
-        people::housing_item::hold(tx).await?;
-    }
     lock_open_runs(tx).await?;
+    hold_housing(tx, kind, code).await?;
     if kind != PayItemKind::Allowance {
         lock_names(tx, &[code]).await?;
     }
@@ -837,6 +836,19 @@ async fn hold(
         ));
     }
     Ok(item)
+}
+
+/// The switch of housing, always after the open runs. Who writes a contract holds its person and waits for this lock, and a
+/// calculation that holds a run waits for the person: the other way round the three would wait for each other.
+pub(crate) async fn hold_housing(
+    tx: &mut TenantTx,
+    kind: PayItemKind,
+    code: &str,
+) -> Result<(), AppError> {
+    if kind == PayItemKind::Allowance && code == HOUSING {
+        people::housing_item::hold(tx).await?;
+    }
+    Ok(())
 }
 
 fn contract_item() -> AppError {
@@ -1011,7 +1023,8 @@ async fn change_allowance(
          created_by_membership_id) VALUES ($1, $2, $3, $4, $5, CASE WHEN $6 THEN now() END, $7) \
          ON CONFLICT (tenant_id, code) DO UPDATE SET \
              name_ar = EXCLUDED.name_ar, name_en = EXCLUDED.name_en, description = EXCLUDED.description, \
-             stopped_at = CASE WHEN $6 THEN COALESCE(a.stopped_at, now()) END",
+             stopped_at = CASE WHEN $6 THEN COALESCE(a.stopped_at, now()) END, \
+             removed_at = CASE WHEN $6 AND a.stopped_at IS NOT NULL THEN a.removed_at END",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(&before.code)
@@ -1052,7 +1065,8 @@ async fn change_ready_type(
         "INSERT INTO payroll_ready_entry_types AS t (tenant_id, kind, code, description, stopped_at, \
          created_by_membership_id) VALUES ($1, $2, $3, $4, CASE WHEN $5 THEN now() END, $6) \
          ON CONFLICT (tenant_id, kind, code) DO UPDATE SET description = EXCLUDED.description, \
-             stopped_at = CASE WHEN $5 THEN COALESCE(t.stopped_at, now()) END",
+             stopped_at = CASE WHEN $5 THEN COALESCE(t.stopped_at, now()) END, \
+             removed_at = CASE WHEN $5 AND t.stopped_at IS NOT NULL THEN t.removed_at END",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(before.kind.entry().map(EntryKind::db_value))

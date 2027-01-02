@@ -62,7 +62,7 @@ pub(crate) async fn refuse_when_off(
 }
 
 /// How many people have housing today or from a later day on, in a contract that counts. Holds the switch alone until the
-/// transaction ends, so the number stays true. Taken before the lock of any run.
+/// transaction ends, so the number stays true. Taken after the open runs ([`hold`]).
 pub async fn people_with_housing(tx: &mut TenantTx) -> Result<i64, AppError> {
     hold(tx).await?;
     let today = today(tx).await?;
@@ -93,7 +93,8 @@ pub async fn people_with_housing(tx: &mut TenantTx) -> Result<i64, AppError> {
     .map_err(query_failed("count the people with housing"))
 }
 
-/// The switch of housing, alone, until the transaction ends.
+/// The switch of housing, alone, until the transaction ends. Whoever needs the open runs too locks them first: a contract
+/// is written with its person held, and a calculation waits for that person with its run held.
 pub async fn hold(tx: &mut TenantTx) -> Result<(), AppError> {
     sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('housing_item:' || $1::text, 0))")
         .bind(tx.tenant().tenant_id.as_uuid())

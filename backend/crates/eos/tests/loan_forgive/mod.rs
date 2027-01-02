@@ -623,21 +623,37 @@ async fn a_forgiven_loan_says_when_its_last_schedule_began() {
         assert_eq!(after.stage, LoanStage::Forgiven);
         assert_eq!(after.first_deduction_month.as_deref(), Some("2027-03"));
     }
-    // March was skipped first: the schedule that was forgiven began in April.
-    let loan = march_loan(&w).await;
-    let skip = loans::month_changes::SkipLoanMonthInput {
-        installment_seq: loan.installments.iter().map(|i| i.seq).min().unwrap(),
-        reason: None,
-        schedule_version: loan.schedule_version,
-    };
-    let skipped =
-        loans::month_changes::skip_month(&w.loans, &caller(&w.hr), &meta(), loan.id, &skip)
-            .await
-            .unwrap();
-    forgive(&w, &w.owner, loan.id, &rest_of(&skipped))
-        .await
-        .unwrap();
-    let after = loan_of(&w, loan.id).await;
-    assert_eq!(after.first_deduction_month.as_deref(), Some("2027-04"));
+    // The schedule was changed first: March was skipped, or all of it was moved to May. Then it began there, with an early
+    // payment after it too.
+    for (moved, began) in [(false, "2027-04"), (true, "2027-05")] {
+        for amount in [None, Some(100_000), Some(130_000)] {
+            let loan = march_loan(&w).await;
+            let changed = if moved {
+                reschedule_from(&w, &loan, "2027-05").await.unwrap()
+            } else {
+                let skip = loans::month_changes::SkipLoanMonthInput {
+                    installment_seq: loan.installments.iter().map(|i| i.seq).min().unwrap(),
+                    reason: None,
+                    schedule_version: loan.schedule_version,
+                };
+                loans::month_changes::skip_month(&w.loans, &caller(&w.hr), &meta(), loan.id, &skip)
+                    .await
+                    .unwrap()
+            };
+            if let Some(amount) = amount {
+                let pays = payment(&changed, amount, None);
+                loans::lifecycle::settle(&w.loans, &caller(&w.hr), &meta(), loan.id, Some(&pays))
+                    .await
+                    .unwrap();
+            }
+            let left = loan_of(&w, loan.id).await;
+            forgive(&w, &w.owner, loan.id, &rest_of(&left))
+                .await
+                .unwrap();
+            let after = loan_of(&w, loan.id).await;
+            let first = after.first_deduction_month.as_deref();
+            assert_eq!(first, Some(began), "{moved} {amount:?}");
+        }
+    }
     w.db.drop_database().await;
 }
