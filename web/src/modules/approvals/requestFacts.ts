@@ -6,6 +6,7 @@
  */
 
 const CODES = {
+  sheetEffect: ['LEFT_OUT'],
   letterType: ['SALARY_CERTIFICATE', 'EXPERIENCE', 'NOC', 'EMBASSY', 'SALARY_TRANSFER'],
   letterLanguage: ['AR', 'EN'],
   loanKind: ['LOAN', 'ADVANCE'],
@@ -87,6 +88,7 @@ const date = matching(/^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/, (text) =>
 const CLOCK = /^([01]\d|2[0-3]):[0-5]\d$/;
 const clock = (value: unknown): value is string => typeof value === 'string' && CLOCK.test(value);
 const whole = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+const minutesIn = (value: unknown): FactValue | null => (whole(value) ? { kind: 'minutes', minutes: value } : null);
 const violation = matching(/\S/, () => ({ kind: 'violation' }));
 /** Basis points of the monthly wage (3333 = 33.33%). */
 const share = (value: unknown): FactValue | null =>
@@ -115,6 +117,10 @@ export const FACT_LABELS = [
   'attendance_left_out_days',
   'attendance_unconfirmed_people',
   'attendance_unconfirmed_sheets',
+  'attendance_unconfirmed_overtime_minutes',
+  'pay_group',
+  'sheet_left_out',
+  'days_with_punches',
   'above_half_count',
   'above_half_total',
   'earlier_salary_people',
@@ -185,12 +191,15 @@ const ELSEWHERE: Record<string, readonly string[]> = {
   short_absence: ['to_time', 'limit_minutes'],
   // Read together with the Arabic name.
   payroll_run: ['legal_entity_name_en'],
+  attendance_review: ['legal_entity_name_en', 'pay_group_name_en'],
 };
 
-const entityName: FactSpec['read'] = (ar, all) => {
-  const en = all.legal_entity_name_en;
+const nameWith = (enKey: string): FactSpec['read'] => (ar, all) => {
+  const en = all[enKey];
   return typeof ar === 'string' && ar.trim() ? { kind: 'name', ar, en: typeof en === 'string' && en.trim() ? en : ar } : null;
 };
+
+const entityName = nameWith('legal_entity_name_en');
 
 /** The server refuses to resubmit these: the record is corrected and sent as a new request (T-0185). */
 export function isSentFromRecord(typeCode: string): boolean {
@@ -213,6 +222,7 @@ const SPECS: Record<string, readonly FactSpec[]> = {
     // Said by the server only when there are any.
     { key: 'attendance_unconfirmed_people', label: 'attendance_unconfirmed_people', read: count },
     { key: 'attendance_unconfirmed_sheets', label: 'attendance_unconfirmed_sheets', read: count },
+    { key: 'attendance_unconfirmed_overtime_minutes', label: 'attendance_unconfirmed_overtime_minutes', read: minutesIn, unless: (all) => all.attendance_unconfirmed_overtime_minutes === 0 },
     { key: 'attendance_left_out_people', label: 'attendance_left_out_people', read: count },
     { key: 'attendance_left_out_days', label: 'attendance_left_out_days', read: count },
     // Unpaid salaries of earlier months paid with this run, apart from its net (T-0150 slice 3).
@@ -226,6 +236,16 @@ const SPECS: Record<string, readonly FactSpec[]> = {
     { key: 'outside_run_excess', label: 'outside_run_excess', read: money },
     { key: 'above_half_count', label: 'above_half_count', read: count },
     { key: 'above_half_total', label: 'above_half_total', read: money },
+  ],
+  // The attendance sheet of a month, before it counts for pay. The group only where it has a sheet of its own (T-0288).
+  attendance_review: [
+    { key: 'pay_group_name_ar', label: 'pay_group', read: nameWith('pay_group_name_en'), line: true },
+    { key: 'legal_entity_name_ar', label: 'legal_entity', read: entityName, line: (all) => !all.pay_group_name_ar },
+    { key: 'month', label: 'month', read: month, line: true },
+    { key: 'employee_count', label: 'employee_count', read: count },
+    // Said by the server only when the whole sheet is asked to be left out of pay.
+    { key: 'left_out', label: 'sheet_left_out', read: (value) => (value === true ? { kind: 'names', keys: ['sheetEffect.LEFT_OUT'] } : null), line: true },
+    { key: 'days_with_punches', label: 'days_with_punches', read: count },
   ],
   letter: [
     { key: 'letter_type', label: 'letter_type', read: names('letterType'), line: true },

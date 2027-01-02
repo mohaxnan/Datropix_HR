@@ -197,9 +197,9 @@ function Landing({ query: { entity, group, month: wanted, newMonth, view }, only
           <EmptyState icon={BanknoteIcon} title={t(typed ? 'landing.empty.searchTitle' : 'landing.empty.title')} description={t(typed ? 'landing.empty.search' : 'landing.empty.text')} />
         </div>
       ) : view === 'list' ? (
-        <GroupList rows={shown} month={month} today={today} nameOf={rowName} people={people.people} payDates={people.payDates} stepPeople={steps.of} tasks={tasks} />
+        <GroupList rows={shown} month={month} today={today} nameOf={rowName} people={people.people} payDates={people.payDates} withoutSheet={people.withoutSheet} stepPeople={steps.of} tasks={tasks} />
       ) : (
-        <Timeline rows={shown} month={month} today={today} nameOf={rowName} entityName={entities.name} stepPeople={steps.of} steps={steps.steps} people={people.people} payDates={people.payDates} tasks={tasks} />
+        <Timeline rows={shown} month={month} today={today} nameOf={rowName} entityName={entities.name} stepPeople={steps.of} steps={steps.steps} people={people.people} payDates={people.payDates} withoutSheet={people.withoutSheet} tasks={tasks} />
       )}
       {tasks.dialogs}
     </>

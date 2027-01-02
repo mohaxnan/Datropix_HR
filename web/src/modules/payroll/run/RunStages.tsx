@@ -21,7 +21,7 @@ import type { PayrollRun, RunAttendance } from '../payrollTypes';
 import { RunStatusBadge, useLegalEntities } from '../payrollUi';
 import { reopenedSinceSent } from '../reopen/reopenModel';
 import type { RunRequest, RunReturn } from '../ReturnedRun';
-import { Unread } from '../RunAttendanceBlock';
+import { SheetsSaid, Unread } from '../RunAttendanceBlock';
 import { sheetLinks } from '../sheetLinks';
 import { type LoadedRunAttendance, reminderRefusalOf } from '../runAttendance';
 import { TrialBadge } from '../trial/TrialUi';
@@ -199,40 +199,28 @@ function SheetChip({ run, attendance, notes, onDetails }: SheetProps) {
 }
 
 /** What the state means for the salaries. Confirming a sheet changes no salary by itself: the run is calculated by hand. */
-function SheetSentence({ run, data: { state, source, sheets } }: { run: PayrollRun; data: RunAttendance }) {
+function SheetSentence({ run, data }: { run: PayrollRun; data: RunAttendance }) {
+  const { state, source } = data;
   const { t } = usePayrollTranslation();
-  const pick = usePick();
-  const dates = useDateFormatters();
   const monthLabel = useMonthLabel();
   const look = sheetLookOf(state);
   // A closed run keeps what it was calculated from: nothing is left to do for it.
   const said = state === 'OPEN' && isOpenRun(run) ? (run.calculated_at ? 'OPEN' : 'OPEN_DRAFT') : state === 'READY' || state === 'USED' ? state : null;
-  const other = state === 'CHANGED' && source !== 'CONFIRMED_SHEET' ? 'SOURCE_CHANGED' : state === 'LIVE' && !isOpenRun(run) ? 'KEPT_LIVE' : state;
+  const other = state === 'CHANGED' && source !== 'CONFIRMED_SHEET' ? 'SOURCE_CHANGED' : state === 'LIVE' && !isOpenRun(run) ? 'KEPT_LIVE' : state === 'OPEN' && !isOpenRun(run) ? 'OPEN_SENT' : state;
   return (
     <div className="flex flex-col gap-1">
       {said ? <p className="font-semibold">{t(`runPage.sheet.titles.${look}`)}</p> : null}
       <p className={said ? 'text-muted-foreground' : undefined}>{said ? t(`runPage.sheet.say.${said}`) : t(`runAttendance.state.${other}`, { month: monthLabel(run.month) })}</p>
-      {sheets.map((sheet) =>
-        sheet.confirmed_at ? (
-          <p key={sheet.legal_entity_id} className="text-muted-foreground">
-            {t(sheet.confirmed_by ? 'runAttendance.confirmedBy' : 'runAttendance.confirmedAt', {
-              name: sheet.confirmed_by ? pick(sheet.confirmed_by.full_name_ar, sheet.confirmed_by.full_name_en) : '',
-              date: dates.instant(sheet.confirmed_at),
-              n: sheet.version_no ?? 1,
-            })}
-            {sheet.without_effect ? ` ${t('runAttendance.withoutEffect')}` : null}
-          </p>
-        ) : null,
-      )}
+      <SheetsSaid data={data} className="text-muted-foreground" />
     </div>
   );
 }
 
 /** The server knows who can confirm the open sheet: it is said in place of the general sentence. */
-const waitsForSomebody = (run: PayrollRun, { state, waits_for_count }: RunAttendance) => state === 'OPEN' && isOpenRun(run) && (waits_for_count ?? 0) > 0;
+export const waitsForSomebody = (run: PayrollRun, { state, waits_for_count }: RunAttendance) => state === 'OPEN' && isOpenRun(run) && (waits_for_count ?? 0) > 0;
 
 /** Whom the sheet waits for, and a reminder to them: once a day, and never to the reader himself. */
-function SheetWaits({ run, data, onAgain, onLost }: { run: PayrollRun; data: RunAttendance; onAgain: () => Promise<RunAttendance | null>; /** No answer to the reminder, and none about the sheet: this part is gone then. */ onLost: () => void }) {
+export function SheetWaits({ run, data, onAgain, onLost }: { run: PayrollRun; data: RunAttendance; onAgain: () => Promise<RunAttendance | null>; /** No answer to the reminder, and none about the sheet: this part is gone then. */ onLost: () => void }) {
   const { t } = usePayrollTranslation();
   const client = useApiClient();
   const pick = usePick();

@@ -184,7 +184,8 @@
     "unconfirmedPeople": "Paid without attendance, because their sheet is not confirmed",
     "unconfirmedSheets": "Attendance sheets not confirmed",
     "sheetOutPeople": "Employees with punches this run does not count, because their sheet was left out",
-    "sheetOutDays": "Days with punches this run does not count"
+    "sheetOutDays": "Days with punches this run does not count",
+    "unconfirmedOvertime": "Overtime on their sheets that is not paid now"
   },
   "totals": {
     "label": "Run totals",
@@ -492,7 +493,10 @@
       "days_other": "Found on {{count}} of the exempt days:"
     },
     "byHand": "Of these, to be paid by hand outside the run",
-    "onlyByHand": "The attendance difference of {{month}} is overtime to be paid by hand outside the run, so it is not in the amount of this salary."
+    "onlyByHand": "The attendance difference of {{month}} is overtime to be paid by hand outside the run, so it is not in the amount of this salary.",
+    "window": "Attendance days: {{days}}.",
+    "notCounted": "Days that no run counts:",
+    "notTaken": "Attendance cost more than the salary of the month. Not deducted:"
   },
   "warning": {
     "NO_IBAN": "No IBAN: the employee won't be in the WPS file.",
@@ -517,7 +521,9 @@
     "ATTENDANCE_DIFFERENCE_NOT_PAID": "An attendance difference was added to this salary, but its month was not paid from the attendance sheet, so nothing was paid or taken for it. Settle it by hand.",
     "ATTENDANCE_DIFFERENCE_NEEDS_CONSENT": "An attendance difference against this employee is not taken: the date of his written consent is not recorded. It waits and is not lost. Record the date, then calculate again.",
     "NET_NEGATIVE": "Deductions are larger than the salary, so the net is below zero. Review the deductions before approval.",
-    "SALARY_HOLD_LIMITED": "The court hold asks for more than fits this month, so only what fits was held: with the other deductions it never goes past half of the wage due (Art. 93), and never past the limit of the debt kind (half for maintenance, a third for another debt). To hold more than half, record the court decision that allows it."
+    "SALARY_HOLD_LIMITED": "The court hold asks for more than fits this month, so only what fits was held: with the other deductions it never goes past half of the wage due (Art. 93), and never past the limit of the debt kind (half for maintenance, a third for another debt). To hold more than half, record the court decision that allows it.",
+    "ATTENDANCE_DAYS_NOT_COUNTED": "This employee has attendance days that no run counts. They are listed with the attendance. Review them and settle them by hand if needed.",
+    "ATTENDANCE_OVER_SALARY": "Attendance costs more than the salary of the month. The part above it was not deducted, and no later run takes it. The amount stands with the attendance."
   },
   "warningClosed": {
     "ATTENDANCE_NOT_PRICED": "Some attendance changed no pay. {{items}}.",
@@ -1857,7 +1863,9 @@
       "ADDED_DAYS_MAY_REPEAT": "Days were added by hand, and an attendance difference in this salary pays a day back. Check that the same day is not paid twice.",
       "ATTENDANCE_DIFFERENCE_NOT_PAID": "An attendance difference was added to this salary, but its month was not paid from the attendance sheet, so nothing is paid or taken for it. Settle it by hand.",
       "CONSENT_MISSING": "An amount was entered to take back an earlier overpayment, and the date of his written consent is not recorded. Record it in the run, or delete the entry.",
-      "ATTENDANCE_DIFFERENCE_NEEDS_CONSENT": "An attendance difference against him waits for his written consent, so it is not deducted this month."
+      "ATTENDANCE_DIFFERENCE_NEEDS_CONSENT": "An attendance difference against him waits for his written consent, so it is not deducted this month.",
+      "ATTENDANCE_DAYS_NOT_COUNTED": "There are attendance days that no run counts. Review them and settle them by hand if needed.",
+      "ATTENDANCE_OVER_SALARY": "Attendance costs more than the salary of the month. The part above it is not deducted and not carried over. Review the attendance."
     },
     "short": {
       "NO_CONTRACT": "No contract",
@@ -1883,7 +1891,9 @@
       "ADDED_DAYS_MAY_REPEAT": "Days perhaps paid twice",
       "ATTENDANCE_DIFFERENCE_NOT_PAID": "Attendance difference not settled",
       "CONSENT_MISSING": "Taken back without recorded consent",
-      "ATTENDANCE_DIFFERENCE_NEEDS_CONSENT": "Attendance difference waits for consent"
+      "ATTENDANCE_DIFFERENCE_NEEDS_CONSENT": "Attendance difference waits for consent",
+      "ATTENDANCE_DAYS_NOT_COUNTED": "Attendance days not counted",
+      "ATTENDANCE_OVER_SALARY": "Attendance deduction above the salary"
     },
     "days": "{{from}} to {{until}}",
     "onlyChanges": "This doesn't stop the salary, but its amount may change.",
@@ -1891,7 +1901,7 @@
     "note": {
       "ATTENDANCE_PARTIAL": "The month is not over, so attendance is counted up to yesterday only. Check again after it ends.",
       "NO_ATTENDANCE_RECORDED": "Nobody has a punch this month, so attendance changes no salary. If you have an attendance file, import it.",
-      "ATTENDANCE_NOT_CONFIRMED": "The attendance sheet of this month is not confirmed, so the numbers are a trial and the run can't be sent before it is.",
+      "ATTENDANCE_NOT_CONFIRMED": "The attendance sheet of this month is not confirmed. Confirm it before you send the run, so that attendance counts in the salaries.",
       "ATTENDANCE_SOURCE_CHANGED": "This month takes attendance from another place than the last locked run did. Compare the salaries with last month."
     },
     "fix": {
@@ -1996,12 +2006,13 @@
     "state": {
       "LIVE": "This run uses attendance as it is at calculation time, without a confirmed sheet. The company chose this in the settings. Differences of earlier months recorded for this salary are still included.",
       "NONE": "By company setting, attendance does not affect pay: no absence, no lateness and no overtime from this month. Differences of earlier months recorded for this salary are still included.",
-      "OPEN": "The {{month}} attendance sheet is not confirmed. You can calculate as a trial, but the run cannot be sent for approval until the sheet is confirmed.",
+      "OPEN": "The {{month}} attendance sheet is not confirmed. Confirm it and calculate the run again before you send it, so that attendance counts in the salaries.",
       "READY": "The {{month}} attendance sheet is confirmed. Calculate the run to take its attendance numbers.",
       "USED": "Attendance numbers come from the confirmed {{month}} sheet.",
       "CHANGED": "The attendance sheet, or where the company takes attendance from, changed after this run was calculated. Recalculate to use the new numbers.",
       "SOURCE_CHANGED": "The company changed where payroll takes attendance from after this run was calculated. Recalculate to use the new numbers.",
-      "KEPT_LIVE": "This run used attendance as it was at calculation time, without a confirmed sheet."
+      "KEPT_LIVE": "This run used attendance as it was at calculation time, without a confirmed sheet.",
+      "OPEN_SENT": "The run was sent without a confirmed {{month}} attendance sheet, so attendance does not count in the salaries of the people on it."
     },
     "confirmedBy": "Confirmed by {{name}} on {{date}} · version {{n}}",
     "confirmedAt": "Confirmed on {{date}} · version {{n}}",
@@ -2024,7 +2035,8 @@
     "inPanel": "Overtime from the attendance sheet: {{h}}. It is counted by itself and is changed on the sheet, not here.",
     "hint": "Overtime accepted on the attendance sheet is counted by itself. Enter only what is not on the sheet.",
     "warnOne": "This employee has overtime accepted on the attendance sheet ({{h}}), and it is counted by itself. What you enter here is counted on top of it.",
-    "warnMany": "These employees have overtime accepted on the attendance sheet, and it is counted by itself: {{names}}. What you enter here is counted on top of it."
+    "warnMany": "These employees have overtime accepted on the attendance sheet, and it is counted by itself: {{names}}. What you enter here is counted on top of it.",
+    "leftOutSheet": "The attendance sheet was left out of pay, and its punches do not count. Days with punches: {{days}}."
   },
   "twice": {
     "title": "The run was not sent: something may be paid twice",
@@ -3252,8 +3264,8 @@
         "CONFIRMED": "The attendance sheet is confirmed"
       },
       "say": {
-        "OPEN": "After it is confirmed, calculate the run again to bring its figures into the salaries.",
-        "OPEN_DRAFT": "After it is confirmed, calculate the run to bring its figures into the salaries.",
+        "OPEN": "Confirm it and calculate the run again before you send it, so that attendance counts in the salaries.",
+        "OPEN_DRAFT": "Confirm it before you send the run, so that attendance counts in the salaries.",
         "READY": "Calculate the run to bring its figures into the salaries.",
         "USED": "The salaries were calculated from the confirmed sheet."
       },
@@ -3442,7 +3454,10 @@
       "unfinished": "Unfinished splits and moves",
       "noStops": "Nobody stops the run from being sent now.",
       "noHalves": "No split or move is unfinished now.",
-      "returned": "The run came back from approval"
+      "returned": "The run came back from approval",
+      "unpaidMonth": "The {{month}} attendance sheet is confirmed but that month has no run. Pay or skip it first: delete this run, create or skip the {{month}} run, then create the run of this month again.",
+      "unpaidMonthSent": "The {{month}} attendance sheet is confirmed but that month has no run. This run cannot be deleted, so open the attendance sheet of this month again, confirm it, then calculate the run again.",
+      "toGroupRuns": "Runs of the group"
     },
     "notes": {
       "title": "Run notes",
@@ -6002,5 +6017,23 @@
       "STALE": "{{what}}: it changed after you opened the page.",
       "list": "Nothing was saved, and the list could not be read again. Reload the page before you record anything else."
     }
+  },
+  "withoutSheet": {
+    "title": "The attendance sheet is not confirmed",
+    "days": "The attendance days {{days}} are not confirmed yet.",
+    "people_one": "1 employee is paid without attendance",
+    "people_other": "{{count}} employees are paid without attendance",
+    "more_one": "and 1 more employee",
+    "more_other": "and {{count}} more employees",
+    "nothing": "No absence or lateness is deducted from them, and the overtime on the sheet is not paid.",
+    "overtime": "Overtime on the sheet that is not paid now: {{h}}",
+    "later": "Once the sheet is confirmed, their days appear as differences to settle with a later salary.",
+    "changed": "The employees whose sheet is not confirmed have changed. Review them, then continue.",
+    "proceed": "Continue without confirmation",
+    "calculating": "Calculating the run…",
+    "cancel": "Cancel",
+    "agreed": "{{name}} agreed on {{date}} to pay without a confirmed sheet.",
+    "agreedAt": "It was agreed on {{date}} to pay without a confirmed sheet.",
+    "chip": "Attendance sheet still not confirmed"
   }
 }

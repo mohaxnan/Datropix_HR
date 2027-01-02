@@ -52,7 +52,7 @@ function GroupRuns({ groupId }: { groupId: string }) {
   const nameOf = useRowName(entities, data?.groups ?? NO_GROUPS);
   const month = currentMonthOf(data?.runs ?? NO_RUNS, today);
   const unrun = useUnrunMonths((data?.groups ?? NO_GROUPS).filter((item) => item.legal_entity_id === group?.legal_entity_id), month);
-  const { people, payDates } = useGroupPeople(month);
+  const { people, payDates, withoutSheet } = useGroupPeople(month);
   const own = useMemo(() => (group ? [group] : NO_GROUPS), [group]);
   const steps = useStepPeople(own, month, unrun.states);
   const tasks = useGroupTasks({ data, entities, onChanged: () => { reload(); unrun.reload(); steps.reload(); }, retryMonths: unrun.reload });
@@ -86,7 +86,7 @@ function GroupRuns({ groupId }: { groupId: string }) {
           <ApiFailureState failure={state.failure} onRetry={reload} />
         ) : group ? (
           <>
-            <CurrentRun stepPeople={steps.of} people={people} payDate={payDates.get(group.id) ?? null} row={rowOf(group, state.data.runs, month, unrun.months.find(({ pay_group_id: id }) => id === group.id)?.month ?? null, unrun.failed.length > 0)} checking={unrun.loading} month={month} name={name} tasks={tasks} />
+            <CurrentRun stepPeople={steps.of} people={people} payDate={payDates.get(group.id) ?? null} withoutSheet={withoutSheet.has(group.id)} row={rowOf(group, state.data.runs, month, unrun.months.find(({ pay_group_id: id }) => id === group.id)?.month ?? null, unrun.failed.length > 0)} checking={unrun.loading} month={month} name={name} tasks={tasks} />
             <AllRuns group={group} runs={state.data.runs} tasks={tasks} />
           </>
         ) : null}
@@ -127,7 +127,7 @@ function OtherGroups({ groups, nameOf }: { groups: readonly PayGroup[]; nameOf: 
   );
 }
 
-function CurrentRun({ row, stepPeople, people, payDate: groupPayDate, checking, month, name, tasks }: { row: GroupRow; stepPeople: ReadonlyMap<string, StepPeople>; /** The people of each group; null = not known. */ people: ReadonlyMap<string, number> | null; /** The day the group pays, also without a run. */ payDate: string | null; /** Whether an earlier month comes first is still being asked. */ checking: boolean; month: string; name: string; tasks: GroupTasks }) {
+function CurrentRun({ row, stepPeople, people, payDate: groupPayDate, withoutSheet, checking, month, name, tasks }: { row: GroupRow; stepPeople: ReadonlyMap<string, StepPeople>; /** The people of each group; null = not known. */ people: ReadonlyMap<string, number> | null; /** The day the group pays, also without a run. */ payDate: string | null; withoutSheet: boolean; /** Whether an earlier month comes first is still being asked. */ checking: boolean; month: string; name: string; tasks: GroupTasks }) {
   const { t } = usePayrollTranslation();
   const monthLabel = useMonthLabel();
   const today = useTodayCivilDate();
@@ -184,7 +184,7 @@ function CurrentRun({ row, stepPeople, people, payDate: groupPayDate, checking, 
               </span>
             ) : null}
             <PayDate date={payDate} />
-            <RunFacts run={run} className="basis-full" />
+            <RunFacts run={run} withoutSheet={withoutSheet} className="basis-full" />
           </div>
         ) : (
           <PayDate date={payDate} />

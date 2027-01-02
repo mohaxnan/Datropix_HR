@@ -55,17 +55,44 @@ export function Unread({ attendance: { state, refresh } }: { attendance: LoadedR
   );
 }
 
-/** Where the run takes attendance from, whether its sheet is confirmed and by whom, and the way to it (spec ux/15 §9). */
-export function AttendanceState({ run, attendance }: { run: PayrollRun; attendance: LoadedRunAttendance }) {
+/** What is known of each sheet of the run: who confirmed it, or left it out; and who agreed to pay without one that is open (T-0288). */
+export function SheetsSaid({ data: { sheets, attendance_accepted: accepted }, className }: { data: RunAttendance; className?: string }) {
   const { t } = usePayrollTranslation();
   const pick = usePick();
   const dates = useDateFormatters();
+  return (
+    <>
+      {sheets.map((sheet) =>
+        sheet.confirmed_at ? (
+          <p key={`${sheet.legal_entity_id}|${sheet.pay_group_id ?? ''}`} className={className}>
+            {t(sheet.confirmed_by ? 'runAttendance.confirmedBy' : 'runAttendance.confirmedAt', {
+              name: sheet.confirmed_by ? pick(sheet.confirmed_by.full_name_ar, sheet.confirmed_by.full_name_en) : '',
+              date: dates.instant(sheet.confirmed_at),
+              n: sheet.version_no ?? 1,
+            })}
+            {sheet.left_out ? ` ${t('runAttendance.leftOutSheet', { days: sheet.left_out.days_with_punches })}` : sheet.without_effect ? ` ${t('runAttendance.withoutEffect')}` : null}
+          </p>
+        ) : null,
+      )}
+      {accepted ? (
+        <>
+          <p className={className}>{t('withoutSheet.people', { count: accepted.people })}. {t(accepted.by ? 'withoutSheet.agreed' : 'withoutSheet.agreedAt', { name: accepted.by ? pick(accepted.by.full_name_ar, accepted.by.full_name_en) : '', date: dates.instant(accepted.at) })}</p>
+          <p className={className}>{t('withoutSheet.later')}</p>
+        </>
+      ) : null}
+    </>
+  );
+}
+
+/** Where the run takes attendance from, whether its sheet is confirmed and by whom, and the way to it (spec ux/15 §9). */
+export function AttendanceState({ run, attendance }: { run: PayrollRun; attendance: LoadedRunAttendance }) {
+  const { t } = usePayrollTranslation();
   const monthLabel = useMonthLabel();
   if (attendance.state.status !== 'ready') return <Unread attendance={attendance} />;
   const { source, state, sheets } = attendance.state.data;
   const { tone, icon: Icon } = LOOK[state];
   const sentence =
-    state === 'CHANGED' && source !== 'CONFIRMED_SHEET' ? 'SOURCE_CHANGED' : state === 'LIVE' && !isOpenRun(run) ? 'KEPT_LIVE' : state;
+    state === 'CHANGED' && source !== 'CONFIRMED_SHEET' ? 'SOURCE_CHANGED' : state === 'LIVE' && !isOpenRun(run) ? 'KEPT_LIVE' : state === 'OPEN' && !isOpenRun(run) ? 'OPEN_SENT' : state;
   return (
     <>
       <InlineMessage tone={tone} role="status">
@@ -73,18 +100,7 @@ export function AttendanceState({ run, attendance }: { run: PayrollRun; attendan
           <Icon className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
           <div className="flex min-w-0 flex-col items-start gap-1">
             <p className="font-medium">{t(`runAttendance.state.${sentence}`, { month: monthLabel(run.month) })}</p>
-            {sheets.map((sheet) =>
-              sheet.confirmed_at ? (
-                <p key={sheet.legal_entity_id}>
-                  {t(sheet.confirmed_by ? 'runAttendance.confirmedBy' : 'runAttendance.confirmedAt', {
-                    name: sheet.confirmed_by ? pick(sheet.confirmed_by.full_name_ar, sheet.confirmed_by.full_name_en) : '',
-                    date: dates.instant(sheet.confirmed_at),
-                    n: sheet.version_no ?? 1,
-                  })}
-                  {sheet.without_effect ? ` ${t('runAttendance.withoutEffect')}` : null}
-                </p>
-              ) : null,
-            )}
+            <SheetsSaid data={attendance.state.data} />
           </div>
         </div>
       </InlineMessage>

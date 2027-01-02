@@ -34,17 +34,18 @@ export function useLandingData(groupId?: string) {
 }
 
 const NO_DATES: ReadonlyMap<string, string> = new Map();
+const NO_GROUP_IDS: ReadonlySet<string> = new Set();
 
-/** How many people each group pays in the month and on which day, by group; known without a run. Only groups that are on, and not where the server does not say the number (q1048-3). Never of another month. */
+/** How many people each group pays in the month and on which day, by group; known without a run. `withoutSheet`: its run pays people whose attendance sheet is still not confirmed (T-0288). Only groups that are on, and not where the server does not say the number (q1048-3). Never of another month. */
 export function useGroupPeople(month: string) {
   const client = useApiClient();
-  const { state, reload } = useApiLoad<{ month: string; people: ReadonlyMap<string, number>; payDates: ReadonlyMap<string, string> }>(async () => {
+  const { state, reload } = useApiLoad<{ month: string; people: ReadonlyMap<string, number>; payDates: ReadonlyMap<string, string>; withoutSheet: ReadonlySet<string> }>(async () => {
     const answer = await payrollApi.monthOverview(client, { month });
     if (!answer.response.ok || !answer.data) return { error: answer.error, response: answer.response };
-    return { data: { month, people: new Map(answer.data.items.flatMap((item) => (item.people_count === null ? [] : [[item.pay_group_id, item.people_count] as const]))), payDates: new Map(answer.data.items.flatMap((item) => (item.pay_date ? [[item.pay_group_id, item.pay_date] as const] : []))) }, response: answer.response };
+    return { data: { month, people: new Map(answer.data.items.flatMap((item) => (item.people_count === null ? [] : [[item.pay_group_id, item.people_count] as const]))), payDates: new Map(answer.data.items.flatMap((item) => (item.pay_date ? [[item.pay_group_id, item.pay_date] as const] : []))), withoutSheet: new Set(answer.data.items.flatMap((item) => (item.attendance_unconfirmed ? [item.pay_group_id] : []))) }, response: answer.response };
   }, [client, month]);
   const known = state.status === 'ready' && state.data.month === month ? state.data : null;
-  return { people: known?.people ?? null, payDates: known?.payDates ?? NO_DATES, failed: state.status === 'failed', reload };
+  return { people: known?.people ?? null, payDates: known?.payDates ?? NO_DATES, withoutSheet: known?.withoutSheet ?? NO_GROUP_IDS, failed: state.status === 'failed', reload };
 }
 
 type MonthState = Schemas['PayrollMonthState'];

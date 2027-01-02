@@ -94,7 +94,7 @@ export function PayDayChip({ row, payDate, month, today, employees }: { row: Gro
 }
 
 /** What else is worth knowing of a run in a list: why its month was skipped, who is still due, whose pay needs a look. */
-export function RunFacts({ run, className }: { run: PayrollRun; className?: string }) {
+export function RunFacts({ run, withoutSheet = false, className }: { run: PayrollRun; /** It pays people whose attendance sheet is still not confirmed (T-0288). */ withoutSheet?: boolean; className?: string }) {
   const { t } = usePayrollTranslation();
   return (
     <span className={cn('flex flex-col gap-1 text-xs text-muted-foreground empty:hidden', className)}>
@@ -115,6 +115,7 @@ export function RunFacts({ run, className }: { run: PayrollRun; className?: stri
           {run.payment.state === 'DONE' ? t('payments.state.DONE') : <RunPaymentState payment={run.payment} />}
         </Link>
       ) : null}
+      {withoutSheet ? <span className="text-warning-fg">{t('withoutSheet.chip')}</span> : null}
       {run.warning_count > 0 ? (
         <Link href={PAYROLL_PATHS.run(run.id)} className={cn('w-fit text-warning-fg max-md:inline-flex max-md:min-h-11 max-md:items-center', textLinkClasses)}>
           {t('landing.warnings', { count: run.warning_count })}

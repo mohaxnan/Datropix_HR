@@ -118,7 +118,7 @@ describe.each(GROUP_ROLES)('the role %s in one group', (role) => {
     expect(screen.queryByRole('link', { name: 'إنشاء مجموعة مسير رواتب' })).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: `إجراءات مجموعة ${FACTORY}` }));
     const items = (await screen.findAllByRole('menuitem')).map((item) => item.textContent);
-    expect(items).toEqual(['عرض جميع المسيرات', 'الإعدادات']);
+    expect(items).toEqual([...(rights.prepare ? ['إرسال المسير للموافقة'] : []), 'عرض جميع المسيرات', ...(rights.settings ? ['فترة المتغيرات'] : []), 'الإعدادات']);
     expect(api.refused()).toEqual([]);
   });
 

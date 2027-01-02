@@ -324,19 +324,18 @@ describe('the status card', () => {
     expect(card.getAllByRole('link', { name: 'تفاصيل' })).toHaveLength(1);
   });
 
-  it('nobody stopped and the attendance sheet not confirmed: never good, and the sentence with the name (q1098-1)', async () => {
+  it('nobody stopped and the attendance sheet not confirmed: said with its name, and no reason to lower the word: the run may be sent without it (q1098-1, q1110-2)', async () => {
     let notes = ['ATTENDANCE_NOT_CONFIRMED'];
     const api = setup([http.get('*/v1/payroll/months/check', ({ request }) => check(0, new URL(request.url).searchParams.get('legal_entity_id') === FRESH.id ? notes : []))]);
     const { user } = show(api);
     const card = within(await screen.findByRole('region', { name: /^حالة مسير الرواتب/ }));
     await user.click(card.getByRole('button', { name: 'افحص الآن' }));
     expect(await card.findByText(/كشف حضور هذا الشهر لم يُؤكد/)).toHaveTextContent(new RegExp(`^${FRESH.name_ar}: `));
-    expect(card.queryByText(/جيد/)).toBeNull();
-    expect(card.getByText('متوسط')).toBeInTheDocument();
+    expect(card.getByText('جيد')).toBeInTheDocument();
     notes = [];
     await user.click(card.getByRole('button', { name: 'افحص مرة أخرى' }));
-    expect(await card.findByText('جيد')).toBeInTheDocument();
-    expect(card.queryByText(/لم يُؤكد/)).toBeNull();
+    await waitFor(() => expect(card.queryByText(/لم يُؤكد/)).toBeNull());
+    expect(card.getByText('جيد')).toBeInTheDocument();
   });
 
   it('adds up what the entities answer', async () => {

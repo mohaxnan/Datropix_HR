@@ -161,8 +161,11 @@ export const payrollApi = {
     client.GET('/v1/payroll/runs/{run_id}/deletion', { params: run(runId) }),
   /** Only a run that was never sent for approval. */
   deleteRun: (client: ApiClient, runId: string) => client.DELETE('/v1/payroll/runs/{run_id}', { params: run(runId) }),
-  calculate: (client: ApiClient, runId: string) =>
-    draft(client).POST<PayrollRun>('/v1/payroll/runs/{run_id}/calculate', { params: run(runId) }),
+  /** `acceptUnconfirmed`: the mark of exactly the people of open sheets who are paid without attendance (T-0288). Without it an earlier yes is taken back. */
+  calculate: (client: ApiClient, runId: string, acceptUnconfirmed?: string) =>
+    draft(client).POST<PayrollRun>('/v1/payroll/runs/{run_id}/calculate', {
+      params: { path: { run_id: runId }, query: acceptUnconfirmed ? { accept_unconfirmed: acceptUnconfirmed } : {} },
+    }),
   /** A LOCKED run back to CALCULATED, by `payroll.run.reopen` with a reason (T-0244 S2). */
   reopen: (client: ApiClient, runId: string, body: Schemas['PayrollRunReopenInput']) =>
     draft(client).POST<PayrollRun>('/v1/payroll/runs/{run_id}/reopen', { params: run(runId), body }),
@@ -191,9 +194,9 @@ export const payrollApi = {
    * mark (`repeats_check`) of the list of people that was on the screen and found right (T-0149, q529-3).
    * The synchronous form (200, the run): the queued form (202) is not used yet (T-0244 S4).
    */
-  review: (client: ApiClient, runId: string, acceptRepeats?: string) =>
+  review: (client: ApiClient, runId: string, { repeats, unconfirmed }: { repeats?: string; /** The mark the run was calculated with (T-0288). */ unconfirmed?: string } = {}) =>
     draft(client).POST<PayrollRun>('/v1/payroll/runs/{run_id}/review', {
-      params: { path: { run_id: runId }, query: acceptRepeats ? { accept_repeats: acceptRepeats } : {} },
+      params: { path: { run_id: runId }, query: { ...(repeats ? { accept_repeats: repeats } : {}), ...(unconfirmed ? { accept_unconfirmed: unconfirmed } : {}) } },
     }),
   /** Where the run takes attendance from, and what its sheet pays by itself (T-0149). */
   attendance: (client: ApiClient, runId: string) => client.GET('/v1/payroll/runs/{run_id}/attendance', { params: { path: { run_id: runId } } }),

@@ -12,6 +12,7 @@ import { type FactRow, readFacts } from '@/modules/approvals/requestFacts';
 import { useMonthLabel } from '@/modules/time/timeUi';
 import { PAYROLL_PATHS } from './paths';
 import { payrollApi } from './payrollApi';
+import { formatHours } from './payrollModel';
 import type { PayrollRun } from './payrollTypes';
 import type { PaidFigures } from './run/paidFigures';
 import { Sar, useLegalEntities } from './payrollUi';
@@ -44,6 +45,7 @@ export function submittedFacts(request: ApprovalRequest) {
     paidNet: value('paid_net_total', 'money')?.halalas ?? null,
     unconfirmedPeople: value('attendance_unconfirmed_people', 'count')?.n ?? null,
     unconfirmedSheets: value('attendance_unconfirmed_sheets', 'count')?.n ?? null,
+    unconfirmedOvertime: value('attendance_unconfirmed_overtime_minutes', 'minutes')?.minutes ?? null,
     sheetOutPeople: value('attendance_left_out_people', 'count')?.n ?? null,
     sheetOutDays: value('attendance_left_out_days', 'count')?.n ?? null,
     aboveHalf: value('above_half_count', 'count')?.n ?? null,
@@ -75,6 +77,7 @@ export const courtItems = (facts: Facts, t: T): Item[] => [
 export const attendanceItems = (facts: Facts, t: T): Item[] => [
   ...(facts.unconfirmedPeople ? [{ label: t('approval.unconfirmedPeople'), value: count(facts.unconfirmedPeople), strong: true }] : []),
   ...(facts.unconfirmedSheets ? [{ label: t('approval.unconfirmedSheets'), value: count(facts.unconfirmedSheets) }] : []),
+  ...(facts.unconfirmedOvertime ? [{ label: t('approval.unconfirmedOvertime'), value: <bdi dir="ltr">{formatHours(facts.unconfirmedOvertime)}</bdi> }] : []),
   ...(facts.sheetOutPeople ? [{ label: t('approval.sheetOutPeople'), value: count(facts.sheetOutPeople), strong: true }] : []),
   ...(facts.sheetOutDays ? [{ label: t('approval.sheetOutDays'), value: count(facts.sheetOutDays) }] : []),
 ];

@@ -27,7 +27,7 @@ declare module 'react' {
 type RowName = { name: string; beside: string | null };
 
 /** The groups of a month over four weeks: how each stands, the days it pays, and what comes next. On a phone the days are left out. */
-export function Timeline({ rows, month, today, nameOf, entityName, stepPeople, steps, people, payDates, tasks }: { rows: readonly GroupRow[]; month: string; today: string; nameOf: (row: GroupRow) => RowName; entityName: (id: string) => string; stepPeople: ReadonlyMap<string, StepPeople>; /** How the month stands in a group, as the server says it. */ steps: ReadonlyMap<string, MonthSteps>; /** The people of each group; null = not known. */ people: ReadonlyMap<string, number> | null; /** The day each group pays. */ payDates: ReadonlyMap<string, string>; tasks: GroupTasks }) {
+export function Timeline({ rows, month, today, nameOf, entityName, stepPeople, steps, people, payDates, withoutSheet, tasks }: { withoutSheet: ReadonlySet<string>;  rows: readonly GroupRow[]; month: string; today: string; nameOf: (row: GroupRow) => RowName; entityName: (id: string) => string; stepPeople: ReadonlyMap<string, StepPeople>; /** How the month stands in a group, as the server says it. */ steps: ReadonlyMap<string, MonthSteps>; /** The people of each group; null = not known. */ people: ReadonlyMap<string, number> | null; /** The day each group pays. */ payDates: ReadonlyMap<string, string>; tasks: GroupTasks }) {
   const { t } = usePayrollTranslation();
   const monthLabel = useMonthLabel();
   const period = usePeriod();
@@ -58,7 +58,7 @@ export function Timeline({ rows, month, today, nameOf, entityName, stepPeople, s
             {entityName(entity) === '—' ? null : <h3 className="border-b border-border bg-muted px-3.5 py-2 text-control font-semibold">{entityName(entity)}</h3>}
             <ul className="divide-y divide-border">
               {own.map((row) => (
-                <TimelineRow key={row.group.id} row={row} name={nameOf(row).name} beside={row.group.is_default ? nameOf(row).beside : null} month={month} today={today} days={days} payDate={row.run?.pay_date ?? payDates.get(row.group.id) ?? null} employees={employeesOf(row, people)} step={stepPeopleOf(row, month, today, stepPeople)} steps={monthStepsOf(row, steps)} tasks={tasks} />
+                <TimelineRow key={row.group.id} row={row} name={nameOf(row).name} beside={row.group.is_default ? nameOf(row).beside : null} month={month} today={today} days={days} payDate={row.run?.pay_date ?? payDates.get(row.group.id) ?? null} employees={employeesOf(row, people)} step={stepPeopleOf(row, month, today, stepPeople)} steps={monthStepsOf(row, steps)} withoutSheet={withoutSheet.has(row.group.id)} tasks={tasks} />
               ))}
             </ul>
           </section>
@@ -68,7 +68,7 @@ export function Timeline({ rows, month, today, nameOf, entityName, stepPeople, s
   );
 }
 
-function TimelineRow({ row, name, beside, month, today, days, payDate, employees, step, steps, tasks }: { row: GroupRow; month: string; today: string; days: readonly string[]; payDate: string | null; employees: number | null; /** Whom the step waits for. */ step: StepPeople | null; steps: MonthSteps | null; tasks: GroupTasks } & RowName) {
+function TimelineRow({ row, name, beside, month, today, days, payDate, employees, step, steps, withoutSheet, tasks }: { row: GroupRow; month: string; today: string; days: readonly string[]; payDate: string | null; employees: number | null; /** Whom the step waits for. */ step: StepPeople | null; steps: MonthSteps | null; withoutSheet: boolean; tasks: GroupTasks } & RowName) {
   const { t } = usePayrollTranslation();
   const alertId = useId();
   const { group, run } = row;
@@ -116,7 +116,7 @@ function TimelineRow({ row, name, beside, month, today, days, payDate, employees
           <div className="h-9 max-md:hidden" />
         )}
         <PayDayChip row={row} payDate={payDate} month={month} today={today} employees={employees} />
-        {run ? <RunFacts run={run} className="md:items-center" /> : null}
+        {run ? <RunFacts run={run} withoutSheet={withoutSheet} className="md:items-center" /> : null}
         {run && status === 'toPay' ? (
           // Locked: what is left is to pay it; its calculation is only read.
           <>

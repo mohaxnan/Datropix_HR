@@ -1202,7 +1202,11 @@
       "attendance_unconfirmed_people": "يُصرف لهم دون احتساب الحضور لأن كشفهم لم يُؤكد",
       "attendance_unconfirmed_sheets": "كشوف حضور لم تُؤكد",
       "attendance_left_out_people": "لهم بصمات لا يحسبها هذا المسير لأن كشفهم استُبعد",
-      "attendance_left_out_days": "أيام فيها بصمات لا يحسبها هذا المسير"
+      "attendance_left_out_days": "أيام فيها بصمات لا يحسبها هذا المسير",
+      "attendance_unconfirmed_overtime_minutes": "ساعات إضافية في كشوفهم لا تُصرف الآن",
+      "pay_group": "مجموعة الرواتب",
+      "sheet_left_out": "المطلوب للكشف",
+      "days_with_punches": "أيام فيها بصمات لن تُحتسب"
     },
     "record": {
       "note": "ملاحظة الطلب",
@@ -1300,6 +1304,9 @@
         "TOOL": "عدة أو أداة",
         "UNIFORM": "زي العمل",
         "OTHER": "أخرى"
+      },
+      "sheetEffect": {
+        "LEFT_OUT": "استبعاده كله من الرواتب"
       }
     },
     "sar": "ر.س",

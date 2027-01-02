@@ -1170,7 +1170,11 @@
       "attendance_unconfirmed_people": "Paid without attendance, because their sheet is not confirmed",
       "attendance_unconfirmed_sheets": "Attendance sheets not confirmed",
       "attendance_left_out_people": "Employees with punches this run does not count, because their sheet was left out",
-      "attendance_left_out_days": "Days with punches this run does not count"
+      "attendance_left_out_days": "Days with punches this run does not count",
+      "attendance_unconfirmed_overtime_minutes": "Overtime on their sheets that is not paid now",
+      "pay_group": "Pay group",
+      "sheet_left_out": "Asked for the sheet",
+      "days_with_punches": "Days with punches that will not count"
     },
     "record": {
       "note": "Note with the request",
@@ -1268,6 +1272,9 @@
         "TOOL": "Tool",
         "UNIFORM": "Uniform",
         "OTHER": "Other"
+      },
+      "sheetEffect": {
+        "LEFT_OUT": "Leave all of it out of pay"
       }
     },
     "sar": "SAR",
