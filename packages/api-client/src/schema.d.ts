@@ -2035,6 +2035,14 @@ export interface paths {
         };
         get: operations["listEosRules"];
         put?: never;
+        /**
+         * @description A version may give more than the Saudi Labour Law, never less: each value below it is refused with 400
+         *     BELOW_LEGAL_MINIMUM at its field, and the message names the article. The limits: `days_per_year` 365 at most; the award
+         *     half a month for each of the first five years and a month for each later one at least (Art. 84), on a wage with every
+         *     part of the contract; on resignation nothing / 1/3 / 2/3 / all from 0 / 2 / over 5 / 10 years at least (Art. 85); no
+         *     other reason is reduced, and only ART_80_DISMISSAL and PROBATION may have no award; the leave balance at the full wage,
+         *     a day = a month / 30 at most (Art. 111).
+         */
         post: operations["createEosRulesVersion"];
         delete?: never;
         options?: never;
@@ -14670,6 +14678,13 @@ export interface components {
          * @enum {string}
          */
         EosLineKind: "EARNING" | "DEDUCTION";
+        /** @description One value of a rules version that gives the employee less than the Labour Law (T-0290). */
+        EosRuleBelowLaw: {
+            /** @description The article of the Labour Law it goes below, e.g. "84". */
+            article: string;
+            /** @description The value inside `rules`: `first_rate_bp`, `resignation_tiers`, `awards.RETIREMENT` … */
+            field: string;
+        };
         /** @description The rules (one version). */
         EosRules: {
             /**
@@ -14683,7 +14698,7 @@ export interface components {
             };
             /**
              * Format: int64
-             * @description Days of a service year (pro rata of partial years), 360–366.
+             * @description Days of a service year (pro rata of partial years), 360–366; a new version 365 at most.
              */
             days_per_year: number;
             /**
@@ -14698,18 +14713,18 @@ export interface components {
             first_years: number;
             /**
              * Format: int64
-             * @description The day wage of the leave encashment = monthly wage / this (default 30).
+             * @description The day wage of the leave encashment = monthly wage / this (default 30, the most a new version may have).
              */
             leave_days_per_month: number;
             /**
-             * @description The wage the unused annual leave is paid at (default basic + housing + other). Recurring allowances beyond
+             * @description The wage the unused annual leave is paid at (default basic + housing + other; a new version names all three). Recurring allowances beyond
              *     the contract always count as well.
              */
             leave_wage_components: components["schemas"]["WageComponent"][];
             /** @description Art. 85, ascending by `min_years`; the first tier must start at 0. */
             resignation_tiers: components["schemas"]["ResignationTier"][];
             /**
-             * @description The wage base of the award (default the last actual wage: basic + housing + other). Recurring allowances beyond the
+             * @description The wage base of the award (default the last actual wage: basic + housing + other; a new version names all three). Recurring allowances beyond the
              *     contract always count as well.
              */
             wage_components: components["schemas"]["WageComponent"][];
@@ -14725,6 +14740,11 @@ export interface components {
         };
         /** @description One rules version. */
         EosRulesVersion: {
+            /**
+             * @description What in `rules` gives the employee less than the Labour Law; empty = nothing. Only a version saved before these
+             *     limits were checked has any: it stays as it was saved and in force, and a new version puts it right.
+             */
+            below_law: components["schemas"]["EosRuleBelowLaw"][];
             created_at: components["schemas"]["Timestamp"];
             effective_from: components["schemas"]["CivilDate"];
             /** Format: uuid */

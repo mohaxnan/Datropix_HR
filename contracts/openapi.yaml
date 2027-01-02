@@ -16854,6 +16854,13 @@ paths:
       tags:
         - eos
       operationId: createEosRulesVersion
+      description: |-
+        A version may give more than the Saudi Labour Law, never less: each value below it is refused with 400
+        BELOW_LEGAL_MINIMUM at its field, and the message names the article. The limits: `days_per_year` 365 at most; the award
+        half a month for each of the first five years and a month for each later one at least (Art. 84), on a wage with every
+        part of the contract; on resignation nothing / 1/3 / 2/3 / all from 0 / 2 / over 5 / 10 years at least (Art. 85); no
+        other reason is reduced, and only ART_80_DISMISSAL and PROBATION may have no award; the leave balance at the full wage,
+        a day = a month / 30 at most (Art. 111).
       requestBody:
         content:
           application/json:
@@ -50564,6 +50571,19 @@ components:
       enum:
         - EARNING
         - DEDUCTION
+    EosRuleBelowLaw:
+      type: object
+      description: One value of a rules version that gives the employee less than the Labour Law (T-0290).
+      required:
+        - field
+        - article
+      properties:
+        article:
+          type: string
+          description: The article of the Labour Law it goes below, e.g. "84".
+        field:
+          type: string
+          description: "The value inside `rules`: `first_rate_bp`, `resignation_tiers`, `awards.RETIREMENT` …"
     EosRules:
       type: object
       description: The rules (one version).
@@ -50607,7 +50627,7 @@ components:
         days_per_year:
           type: integer
           format: int64
-          description: Days of a service year (pro rata of partial years), 360–366.
+          description: Days of a service year (pro rata of partial years), 360–366; a new version 365 at most.
         first_rate_bp:
           type: integer
           format: int64
@@ -50619,13 +50639,13 @@ components:
         leave_days_per_month:
           type: integer
           format: int64
-          description: The day wage of the leave encashment = monthly wage / this (default 30).
+          description: The day wage of the leave encashment = monthly wage / this (default 30, the most a new version may have).
         leave_wage_components:
           type: array
           items:
             $ref: "#/components/schemas/WageComponent"
           description: |-
-            The wage the unused annual leave is paid at (default basic + housing + other). Recurring allowances beyond
+            The wage the unused annual leave is paid at (default basic + housing + other; a new version names all three). Recurring allowances beyond
             the contract always count as well.
         resignation_tiers:
           type: array
@@ -50637,7 +50657,7 @@ components:
           items:
             $ref: "#/components/schemas/WageComponent"
           description: |-
-            The wage base of the award (default the last actual wage: basic + housing + other). Recurring allowances beyond the
+            The wage base of the award (default the last actual wage: basic + housing + other; a new version names all three). Recurring allowances beyond the
             contract always count as well.
       additionalProperties: false
     EosRulesInput:
@@ -50670,8 +50690,16 @@ components:
         - effective_from
         - rules
         - needs_verification
+        - below_law
         - created_at
       properties:
+        below_law:
+          type: array
+          items:
+            $ref: "#/components/schemas/EosRuleBelowLaw"
+          description: |-
+            What in `rules` gives the employee less than the Labour Law; empty = nothing. Only a version saved before these
+            limits were checked has any: it stays as it was saved and in force, and a new version puts it right.
         created_at:
           $ref: "#/components/schemas/Timestamp"
         effective_from:

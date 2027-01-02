@@ -29,7 +29,7 @@ use uuid::Uuid;
 use crate::decision::LOAN_PAYOUT_IN_PAYROLL;
 use crate::exit_lines::{self, CompensationBasis, CompensationTerm, SettlementExit};
 use crate::rules::{
-    EosInput, EosLine, EosLineKind, EosRules, QuantityUnit, TerminationType,
+    EosInput, EosLine, EosLineKind, EosRuleBelowLaw, EosRules, QuantityUnit, TerminationType,
     calculate as calculate_award,
 };
 use crate::settlement_payments::{self, SettlementPayment, SettlementPaymentReversal};
@@ -467,6 +467,9 @@ pub struct EosRulesVersion {
     pub rules: EosRules,
     /// Seeded values: verify with counsel before production use.
     pub needs_verification: bool,
+    /// What in `rules` gives the employee less than the Labour Law; empty = nothing. Only a version saved before these
+    /// limits were checked has any: it stays as it was saved and in force, and a new version puts it right.
+    pub below_law: Vec<EosRuleBelowLaw>,
     pub created_at: Timestamp,
 }
 
@@ -1982,18 +1985,41 @@ async fn rule_versions(tx: &mut TenantTx) -> Result<Vec<EosRulesVersion>, AppErr
                 serde_json::from_value(rules).map_err(|_| AppError::internal())?;
             // T-0152: a version written before a termination type existed reads with the law's policy.
             let completed = !rules.complete_awards().is_empty();
+            let below_law = rules.below_legal_minimum();
             Ok(EosRulesVersion {
                 id,
                 effective_from: CivilDate::from_naive(from),
                 rules,
                 needs_verification: verify || completed,
+                below_law,
                 created_at: Timestamp::from_datetime(created),
             })
         })
         .collect()
 }
 
-/// Needs `eos.rule.manage`. 400 invalid rules; 409 DUPLICATE when a version already starts on
+/// 400 BELOW_LEGAL_MINIMUM at every value of `below`, its article in the text (T-0290).
+fn below_the_law(below: &[EosRuleBelowLaw]) -> AppError {
+    let field = |b: &EosRuleBelowLaw| format!("rules.{}", b.field);
+    let named: Vec<String> = below
+        .iter()
+        .map(|b| format!("{} (Art. {})", field(b), b.article))
+        .collect();
+    AppError {
+        message: format!(
+            "Below the minimum of the Saudi Labour Law: {}.",
+            named.join(", ")
+        ),
+        ..AppError::validation(
+            below
+                .iter()
+                .map(|b| field_error(field(b), "BELOW_LEGAL_MINIMUM"))
+                .collect(),
+        )
+    }
+}
+
+/// Needs `eos.rule.manage`. 400 invalid rules, or BELOW_LEGAL_MINIMUM when they give less than the law; 409 DUPLICATE when a version already starts on
 /// that date. A version written by a person is not flagged for verification, unless it left out a
 /// termination type (completed with the law's policy, T-0152). Audited.
 pub async fn create_rules_version(
@@ -2014,6 +2040,10 @@ pub async fn create_rules_version(
                 .map(|(field, code)| field_error(field, code))
                 .collect(),
         ));
+    }
+    let below = rules.below_legal_minimum();
+    if !below.is_empty() {
+        return Err(below_the_law(&below));
     }
     let mut tx = module
         .database

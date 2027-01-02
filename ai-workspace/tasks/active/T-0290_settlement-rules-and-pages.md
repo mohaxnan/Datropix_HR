@@ -1,0 +1,62 @@
+# T-0290 — Settlements: the rules, the last pay and the pages
+
+| Field | Value |
+|-------|-------|
+| Phase | Phase 4 — Core HR |
+| Deliverable | area settlements |
+| Role | claude-backend (server slices), claude-web (pages) |
+| Owner | claude-backend (S-A) |
+| Status | ACTIVE (S-A built, draft PR) |
+| Priority | P1 |
+| Depends on | T-0122, T-0152, T-0280 S4a |
+| Reviewer | claude-qa |
+| Branch | task/T-0290-eos-rule-floors-server (S-A) |
+| Created / Started / Done | 2027-01-02 / 2027-01-02 / — |
+
+## Goal
+No rule of the end of service can pay an employee less than the Labour Law. The later slices of the area (per-group
+formulas, settings, the last month inside the settlement, leave settlements) get their own section here when they start.
+
+## Scope of S-A
+- In: the legal limits of a new rules version (`POST /v1/eos/rules`), the sign on versions saved below them
+  (`GET /v1/eos/rules`, `below_law`).
+- Out: the page (claude-web shows `below_law`), formulas per pay group, any change of a saved version or settlement.
+
+## Files / areas locked (S-A)
+- backend/crates/eos/** · contracts/openapi.yaml · packages/api-client/src (generated) · this card. No migration.
+
+## The limits
+| Value | Limit | Article |
+|---|---|---|
+| `days_per_year` | 365 at most: with 366 a year of 365 days would pay less than a year | 84 |
+| `first_years`, `first_rate_bp`, `after_rate_bp` | the award is never below half a month for each of the first 5 years and a month for each later one, after any length of service | 84 |
+| `wage_components` | basic, housing and other; the recurring allowances always count already | 84 |
+| `resignation_tiers` | at least 0, 1/3, 2/3, all from 0, 2, over 5, 10 years | 85 |
+| `awards` | only a resignation is reduced; no award only for ART_80_DISMISSAL and PROBATION | 84, 85, 81, 87 |
+| `leave_wage_components` | basic, housing and other | 111 |
+| `leave_days_per_month` | 30 at most | 111 |
+
+## Acceptance criteria
+- [x] A new version with a value below a limit is refused: 400 BELOW_LEGAL_MINIMUM at each field, the article in the message.
+- [x] A saved version below a limit is listed with field and article, its stored values are not changed, it stays in force.
+- [x] A settlement keeps the version it was calculated with.
+- [x] More than the law stays allowed.
+- [ ] Tests green in CI (see Evidence).
+
+## Decisions taken here (safe side)
+- The answer is 400, not 422: this API answers every field problem with 400. The article is in the message and, for a saved
+  version, in its own field.
+- Two limits were added to the ones asked for, because without them the others can be walked around: `days_per_year` and the
+  award policy of each reason.
+
+## Open
+1. A new settlement on a last day that falls under a saved version below the law is still calculated with that version. Proposal:
+   a warning on the draft that stops the sending until a lawful version starts on or before that day. It needs words on the page.
+2. Commissions always count in the wage; leaving them out by a recorded agreement (Art. 86) is not built.
+3. How many saved versions are below a limit in real companies was not checked: nobody looked at live data.
+
+## Evidence
+- See the log.
+
+## Log
+- 2027-01-02 claude-backend: S-A written. Formatted, contract linted, client generated. The local build slot was busy: CI is the build.

@@ -18,7 +18,7 @@ use audit::RequestMeta;
 use chrono::{NaiveDate, TimeZone, Utc};
 use db::testing::TestDb;
 use eos::Eos;
-use eos::rules::{TerminationType, default_rules};
+use eos::rules::{TerminationType, WageComponent, default_rules};
 use eos::settlements::{
     EosRulesInput, RecalculateInput, SettlementFilter, SettlementInput, SettlementStatus,
 };
@@ -1143,4 +1143,132 @@ async fn audited_decisions(w: &World, action: &str, id: Uuid) -> Vec<String> {
     .unwrap();
     tx.rollback().await.unwrap();
     statuses
+}
+
+/// T-0290: a version saved before the legal limits were checked stays in force as it was saved and is listed with what
+/// is below; the same values are refused in a new version; a settlement keeps the version it was calculated with.
+#[tokio::test]
+async fn rules_below_the_law_are_refused_and_saved_ones_are_listed() {
+    let w = world().await;
+    let hr = caller(&w.hr);
+    let seeded = eos::settlements::list_rules(&w.eos, &hr).await.unwrap();
+    assert_eq!(seeded.items.len(), 1);
+    assert_eq!(seeded.items[0].below_law, vec![]);
+
+    // As a company could save it until now: on the basic salary, 40 % of a month, a leave day = a month / 31.
+    let mut low = default_rules();
+    low.first_rate_bp = 4_000;
+    low.wage_components = vec![WageComponent::Basic];
+    low.leave_days_per_month = 31;
+    let stored = serde_json::to_value(&low).unwrap();
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query(
+        "INSERT INTO eos_rules (tenant_id, effective_from, rules, needs_verification) VALUES ($1, '2026-01-01', $2, false)",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(&stored)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+
+    let listed = eos::settlements::list_rules(&w.eos, &hr).await.unwrap();
+    let old = &listed.items[1];
+    let named: Vec<(&str, &str)> = old
+        .below_law
+        .iter()
+        .map(|b| (b.field.as_str(), b.article.as_str()))
+        .collect();
+    assert_eq!(
+        named,
+        vec![
+            ("first_rate_bp", "84"),
+            ("wage_components", "84"),
+            ("leave_days_per_month", "111"),
+        ]
+    );
+    assert_eq!(old.rules, low);
+
+    // One year to the day on 8 000.00: 40 % of a month.
+    let settlement = eos::settlements::create(
+        &w.eos,
+        &hr,
+        &meta(),
+        &SettlementInput {
+            employee_id: w.junior,
+            termination_type: TerminationType::ContractEnd,
+            last_working_day: CivilDate::from_naive(date(2026, 5, 31)),
+            note: None,
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(settlement.award_amount.halalas(), 320_000);
+
+    // The same values again, in a new version: refused, each with its field, the articles in the text.
+    let next = CivilDate::from_naive(date(2026, 3, 1));
+    let error = eos::settlements::create_rules_version(
+        &w.eos,
+        &hr,
+        &meta(),
+        &EosRulesInput {
+            effective_from: next,
+            rules: low,
+        },
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(error.code, ErrorCode::ValidationFailed);
+    let details: Vec<(&str, &str)> = error
+        .details
+        .iter()
+        .map(|d| (d.field.as_str(), d.code.as_str()))
+        .collect();
+    assert_eq!(
+        details,
+        vec![
+            ("rules.first_rate_bp", "BELOW_LEGAL_MINIMUM"),
+            ("rules.wage_components", "BELOW_LEGAL_MINIMUM"),
+            ("rules.leave_days_per_month", "BELOW_LEGAL_MINIMUM"),
+        ]
+    );
+    assert!(error.message.contains("rules.first_rate_bp (Art. 84)"));
+    assert!(
+        error
+            .message
+            .contains("rules.leave_days_per_month (Art. 111)")
+    );
+
+    // A lawful version from a later day: the saved one and the settlement stay as they were.
+    let created = eos::settlements::create_rules_version(
+        &w.eos,
+        &hr,
+        &meta(),
+        &EosRulesInput {
+            effective_from: next,
+            rules: default_rules(),
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(created.below_law, vec![]);
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let versions: Vec<serde_json::Value> = sqlx::query_scalar(
+        "SELECT rules FROM eos_rules WHERE tenant_id = $1 ORDER BY effective_from",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .fetch_all(&mut *tx)
+    .await
+    .unwrap();
+    tx.rollback().await.unwrap();
+    assert_eq!(versions.len(), 3);
+    assert_eq!(versions[1], stored);
+    let kept = eos::settlements::get(&w.eos, &hr, settlement.id)
+        .await
+        .unwrap();
+    assert_eq!(kept.award_amount.halalas(), 320_000);
+    assert_eq!(
+        kept.rules_effective_from,
+        CivilDate::from_naive(date(2026, 1, 1))
+    );
 }
