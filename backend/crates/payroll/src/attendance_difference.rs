@@ -473,6 +473,7 @@ impl Taken {
             minutes,
             // The built-in day rules (T-0251 S1): a difference is priced with 30 days until the settings offer more.
             rules: crate::calc::DayRules::default(),
+            within_the_salary: false,
         }
     }
 }

@@ -698,6 +698,13 @@ pub const TENANT_TABLES: &[TenantTable] = &[
                  INSERT INTO payroll_trip_policy_employees (tenant_id, policy_id, employee_id) \
                  SELECT p.tenant_id, p.id, e.id FROM p, e",
     },
+    // T-0288 (0154): a month of its own for each row, as a group has one window a month.
+    TenantTable {
+        name: "payroll_pay_group_windows",
+        insert: "INSERT INTO payroll_pay_group_windows (tenant_id, pay_group_id, month, ends_on) \
+                 SELECT $1, g.id, m.month, m.month + 9 FROM (SELECT id FROM payroll_pay_groups LIMIT 1) g, \
+                 (SELECT (DATE '2031-01-01' + (abs(hashtext($2::text)) % 20000) * interval '1 month')::date AS month) m",
+    },
     // T-0285 (0150): each number of hours exists once per company, so a free one is taken; the employee is a new one.
     TenantTable {
         name: "payroll_hour_policies",
@@ -1820,6 +1827,9 @@ pub async fn insert_platform_rows(pool: &PgPool, tenant: Uuid, user: Uuid, membe
          WHERE p.tenant_id = $1 AND c.tenant_id = $1",
         "INSERT INTO payroll_trip_policy_employees (tenant_id, policy_id, employee_id) \
          SELECT $1, p.id, e.id FROM payroll_trip_policies p, employees e WHERE p.tenant_id = $1 AND e.tenant_id = $1 LIMIT 1",
+        // T-0288: one month of the default pay group ends earlier.
+        "INSERT INTO payroll_pay_group_windows (tenant_id, pay_group_id, month, ends_on) \
+         SELECT $1, id, DATE '2030-01-01', DATE '2030-01-20' FROM payroll_pay_groups WHERE tenant_id = $1 AND is_default LIMIT 1",
         // T-0285: an hour policy with an employee.
         "INSERT INTO payroll_hour_policies (tenant_id, name_ar, name_ar_key, hours) VALUES ($1, 'Synthetic hours', 'synthetic hours', 8)",
         "INSERT INTO payroll_hour_policy_employees (tenant_id, policy_id, employee_id) \

@@ -870,6 +870,7 @@ mod tests {
             overtime_premium_bp: LEGAL_OVERTIME_PREMIUM_BP,
             minutes: AttendanceMinutes::default(),
             rules,
+            within_the_salary: false,
         }
     }
 

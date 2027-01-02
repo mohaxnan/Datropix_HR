@@ -37,7 +37,8 @@ impl PayrollLocks for LockedMonths {
             }
             sqlx::query_scalar(
                 "SELECT EXISTS (SELECT 1 FROM payroll_runs WHERE tenant_id = $1 AND status = 'LOCKED' \
-                 AND legal_entity_id = ANY($2) AND period_start <= $4 AND period_end >= $3)",
+                 AND legal_entity_id = ANY($2) AND COALESCE(counted_from, window_from, period_start) <= $4 \
+                 AND COALESCE(window_to, period_end) >= $3)",
             )
             .bind(tx.tenant().tenant_id.as_uuid())
             .bind(legal_entities)
@@ -169,8 +170,8 @@ impl PayrollLocks for LockedMonths {
             let open: Vec<Uuid> = runs_of_person(tx, false, employee, month, &[])
                 .await?
                 .into_iter()
-                .filter(|(_, start, status, ..)| {
-                    to.is_none_or(|to| *start <= to)
+                .filter(|(.., status, _, _, first)| {
+                    to.is_none_or(|to| *first <= to)
                         && matches!(status.as_str(), "DRAFT" | "CALCULATED")
                 })
                 .map(|(id, ..)| id)
@@ -191,8 +192,9 @@ impl PayrollLocks for LockedMonths {
                 "UPDATE payroll_runs SET needs_recalculation = true \
                  WHERE tenant_id = $1 AND status = 'CALCULATED' AND NOT needs_recalculation \
                    AND (id = ANY($2) OR id IN ( \
-                        SELECT r.id FROM payroll_runs r WHERE r.tenant_id = $1 AND r.is_trial AND r.period_end >= $4 \
-                          AND ($5::date IS NULL OR r.period_start <= $5) \
+                        SELECT r.id FROM payroll_runs r WHERE r.tenant_id = $1 AND r.is_trial \
+                          AND COALESCE(r.window_to, r.period_end) >= $4 \
+                          AND ($5::date IS NULL OR COALESCE(r.counted_from, r.window_from, r.period_start) <= $5) \
                           AND EXISTS (SELECT 1 FROM payroll_payslips p WHERE p.tenant_id = r.tenant_id \
                                       AND p.run_id = r.id AND p.employee_id = $3) \
                         FOR UPDATE OF r SKIP LOCKED))",
@@ -308,7 +310,8 @@ impl loans::PayrollMonths for LockedMonths {
 macro_rules! runs_of_person {
     () => {
         concat!(
-            "SELECT r.id, r.period_start, r.status, r.is_trial, r.wps_exported_at IS NOT NULL FROM payroll_runs r \
+            "SELECT r.id, r.period_start, r.status, r.is_trial, r.wps_exported_at IS NOT NULL, \
+               COALESCE(r.counted_from, r.window_from, r.period_start) FROM payroll_runs r \
                WHERE r.tenant_id = $1 \
                AND (r.id = ANY($4) OR (r.period_start >= $3 AND NOT r.is_trial AND ( \
                     EXISTS (SELECT 1 FROM payroll_payslips p WHERE p.tenant_id = r.tenant_id AND p.run_id = r.id \
@@ -353,20 +356,20 @@ async fn runs_of_loan(
     let rows = runs_of_person(tx, hold, employee, from, holders).await?;
     Ok(rows
         .into_iter()
-        .map(|(id, month, status, trial, bank_file)| {
+        .map(|(id, month, status, trial, bank_file, _)| {
             loan_run(id, month, &status, (trial, bank_file))
         })
         .collect())
 }
 
-/// (id, first day of the month, status, trial, bank file exported) of [`RUNS_OF_PERSON`].
+/// (id, first day of the month, status, trial, bank file exported, first day whose attendance it counts) of [`RUNS_OF_PERSON`].
 async fn runs_of_person(
     tx: &mut TenantTx,
     hold: bool,
     employee: Uuid,
     from: NaiveDate,
     holders: &[Uuid],
-) -> Result<Vec<(Uuid, NaiveDate, String, bool, bool)>, AppError> {
+) -> Result<Vec<(Uuid, NaiveDate, String, bool, bool, NaiveDate)>, AppError> {
     let read = if hold {
         sqlx::query_as(HOLD_RUNS_OF_PERSON)
     } else {
@@ -404,12 +407,13 @@ fn loan_run(
     }
 }
 
-/// The runs with a day of somebody's leave: those that hold a payslip of his, and those of the legal
+/// The runs that count a day of somebody's leave (T-0288: from one cut-off day to the next), with their month: those that hold a payslip of his, and those of the legal
 /// entities ($3) he belonged to on these days, also before they are calculated.
 macro_rules! runs_of_leave {
     () => {
         "SELECT r.id, r.legal_entity_id, r.period_start, r.period_end, r.status FROM payroll_runs r \
-         WHERE r.tenant_id = $1 AND r.period_start <= $5 AND r.period_end >= $4 \
+         WHERE r.tenant_id = $1 AND COALESCE(r.counted_from, r.window_from, r.period_start) <= $5 \
+           AND COALESCE(r.window_to, r.period_end) >= $4 \
            AND (r.legal_entity_id = ANY($3) OR EXISTS (SELECT 1 FROM payroll_payslips p \
                 WHERE p.tenant_id = r.tenant_id AND p.run_id = r.id AND p.employee_id = $2)) \
          ORDER BY r.period_start, r.id"

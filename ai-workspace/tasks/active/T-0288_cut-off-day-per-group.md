@@ -5,14 +5,14 @@
 | Phase | Phase 4 — Core HR (parity slices) |
 | Deliverable | A pay group reads attendance from one cut-off day to the next |
 | Role | claude-backend → claude-web |
-| Owner | — |
-| Status | BACKLOG |
+| Owner | claude-backend |
+| Status | IN PROGRESS (S1 server) |
 | Priority | P1 |
 | Size | XL |
-| Depends on | T-0250 S1, T-0280 S1b, T-0285 (stacked); migration 0152 |
+| Depends on | T-0250 S1, T-0280 S1b, T-0285 (stacked); migration 0154 |
 | Reviewer | claude-qa |
-| Branch | — |
-| Created / Started / Done | 2027-01-02 / — / — |
+| Branch | S1: `task/T-0288-s1-cutoff-server` (from #1060's head) |
+| Created / Started / Done | 2027-01-02 / 2027-01-02 / — |
 | Source | Build sheet of the pay group settings (private, with claude-orch) |
 
 ## Goal
@@ -30,13 +30,14 @@ This is S2 of T-0250 without the pay day, which is built. It is its own card bec
 
 ## Contract draft
 `PayGroupSettings` gets `cutoff_day: 1-31 | null` with the `expected_version` it has today. In a shorter month it is the last day.
+**S1 as built:** `cutoff_day` may be left out of the PUT (it stays), so the page of today goes on working. `next_window { month, from, to, days, set_by_hand }` is the open run's, else that of the next month without a run. The preview answers three of these.
 `PayGroupSettings.next_window { from, to }` and `PayrollRun.attendance_window { from, to }` are read only.
 
 | Call | What |
 |---|---|
 | `PUT /v1/payroll/pay-groups/{id}/settings` | 409 `GROUP_RUN_OPEN` while a run of the group is open. Answers the first month it counts for and the length of that first window |
 | `GET /v1/payroll/pay-groups/{id}/settings/cutoff-preview?day=` | the windows of the next three months, before saving |
-| `PUT /v1/payroll/pay-groups/{id}/windows/{month}` | `{ to, expected_version }`: another last day for this one month; `to: null` = the cut-off day again. 400 `to` OUT_OF_RANGE (before the first day, after the last day of the month); 409 `GROUP_RUN_SENT` once the run was sent or ever locked, `LATER_MONTH_OPENED` when the month after has a run. An open run is marked for a new calculation. The first day is shown and cannot be chosen: it follows from the month before |
+| `PUT /v1/payroll/pay-groups/{id}/windows/{month}` | `{ to, expected_version }`: another last day for this one month; `to: null` = the cut-off day again. 400 `to` OUT_OF_RANGE (not a day of that month); 409 `GROUP_RUN_SENT` once the run was sent or ever locked, `LATER_MONTH_OPENED` when the month after has a run. An open run is marked for a new calculation. The first day is shown and cannot be chosen: it follows from the month before |
 | Confirming and reading the sheet | take `from` and `to`, or a run; the month stays as a short way for groups without a cut-off |
 | Move of an employee to another group | its check names the days that would be paid twice or not at all and how they are settled; 409 `WINDOW_GAP` when it cannot |
 
@@ -100,7 +101,21 @@ A run that is reopened keeps its windows. A day that changes inside a covered wi
 ## Open questions
 - Decided by claude-orch on 2027-01-02, to be confirmed before building: the split of point 2 holds (salary on the calendar month, only attendance and unpaid leave by the window).
 - Decided: a leaver's days after the cut-off go into the settlement (second piece).
-- Is it built in one piece or in three: window and sheet, then moves and leavers, then the web? Proposal: three, with the setting offered only after the last.
+- Decided (claude-orch, 2027-01-02): three pieces, each reviewed by itself, and the web offers the setting only after S3.
+  - **S1** the window of a group that takes attendance live or not at all: settings, run, per person, by hand, most that is taken, locks. Migration 0154.
+  - **S2** the confirmed sheet by range, so that every source can have a cut-off; movers into such a group.
+  - **S3** the late joiner in the next run with a line of his earlier days; the leaver's days after the cut-off in the settlement.
+  - Two conditions for S1: a group without a cut-off day calculates exactly as before (`whole_payslip_db.rs`), and the contract says which days no run counts yet (`cutoff_day` of the settings, the two PUTs).
+
+## Hand-off (always current)
+**S1 server.** Built as the rule above says. In words:
+- Inferred, not seen: how the comparison pays the late joiner. S1 pays him in his own month as today, S3 moves him.
+- A group needs its own source LIVE or NONE for a cut-off or a day by hand: 409 SHEET_IS_MONTHLY. After a cut-off is taken away, the source is fixed until the long month was run.
+- `to` by hand is a day of that month: a window that ended in the month before would leave a month without any day.
+- A month a group did not run is not bridged: its next run begins on the first of its month. Only a trial run and the preview look over such a gap.
+- When the old group of somebody who moved has not opened its month yet, the new one begins after the day on which that run will end. If it ends on another day after all, the check at sending and lock says INPUTS_CHANGED.
+- **Deploy note for the release list (0154).** 1. Replace every api and worker, 2. see that none of the release before runs, 3. only then may a group have a cut-off day. The release before calculates the calendar month, and nothing in the program stops it.
+- Web, after S3: words for ATTENDANCE_DAYS_NOT_COUNTED and ATTENDANCE_OVER_SALARY, the window on the run and the payslip, the setting, the preview, one month by hand.
 
 ## Related
 T-0250 S2, T-0280 (section "What the cut-off day needs")

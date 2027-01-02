@@ -38,6 +38,7 @@ use crate::item_base::{ItemBase, LATE, UNPAID_LEAVE};
 use crate::item_switches::Switches;
 use crate::payslips::{CarriedLine, CarryReason, Payslip, payslips_of};
 use crate::runs::PayrollRun;
+use crate::windows::{PayslipWindow, PeopleWindows};
 use crate::{Payroll, conflict, field_error, query_failed};
 
 /// Warning: a sheet of the month is open, so these numbers are a trial. Also the 409 of sending.
@@ -66,6 +67,9 @@ pub struct PayslipAttendance {
     /// The sheets that hold his days of the month: one, or two when he moved between legal entities. Empty
     /// unless the source is CONFIRMED_SHEET.
     pub sheets: Vec<PayslipSheet>,
+    /// The days that were counted, when they are not those of the month (T-0288); not sent otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub window: Option<PayslipWindow>,
     /// The sheet does not count him (HR left him out, or he was recorded after the confirmation):
     /// attendance changed nothing here.
     pub left_out: bool,
@@ -199,6 +203,27 @@ pub(crate) enum Reading {
     /// that was sent by that release.
     Before,
     From(SheetAttendanceSource),
+}
+
+impl Reading {
+    pub(crate) fn source(self) -> SheetAttendanceSource {
+        match self {
+            Reading::Before => SheetAttendanceSource::Live,
+            Reading::From(source) => source,
+        }
+    }
+}
+
+/// How `run` is read: as `basis` keeps it, else as it chose.
+pub(crate) async fn reading_of(
+    tx: &mut TenantTx,
+    run: &PayrollRun,
+    basis: Basis,
+) -> Result<Reading, AppError> {
+    match basis.reading {
+        Some(reading) => Ok(reading),
+        None => Ok(Reading::From(source_of_run(tx, run).await?)),
+    }
 }
 
 /// What a calculation that checks a stored one keeps from it.
@@ -430,24 +455,24 @@ pub(crate) struct RunMonth {
     warnings: HashMap<Uuid, Vec<&'static str>>,
 }
 
-/// Reads the month of `run` for `people`. `crew` = everybody it pays: whether anybody punched is asked about them
-/// all, also when only one person is read (T-0203).
+/// Reads the days of `run` for `people`, each for his own (`windows`, T-0288). `crew` = everybody it pays: whether anybody
+/// punched is asked about them all, also when only one person is read (T-0203). The confirmed sheet is for the calendar month.
 pub(crate) async fn read(
     module: &Payroll,
     tx: &mut TenantTx,
     run: &PayrollRun,
-    people: &[EmployeeFacts],
-    crew: &[Uuid],
+    (people, crew, windows): (&[EmployeeFacts], &[Uuid], &PeopleWindows),
     settings: &CompanySettings,
-    (basis, switches): (Basis, Switches),
+    (basis, reading, switches): (Basis, Reading, Switches),
 ) -> Result<RunMonth, AppError> {
-    let (from, to) = (run.period_start.as_naive(), run.period_end.as_naive());
+    let (from, to) = match reading {
+        Reading::From(SheetAttendanceSource::ConfirmedSheet) => {
+            (run.period_start.as_naive(), run.period_end.as_naive())
+        }
+        _ => run.attendance_window.days(),
+    };
     let ids: Vec<Uuid> = people.iter().map(|person| person.id).collect();
     attendance::ensure_setup(tx).await?;
-    let reading = match basis.reading {
-        Some(reading) => reading,
-        None => Reading::From(source_of_run(tx, run).await?),
-    };
     let today = module.today();
     let yesterday = today.pred_opt().unwrap_or(today);
     let mut month = RunMonth {
@@ -479,7 +504,14 @@ pub(crate) async fn read(
                     by_minute: late.unwrap_or(settings.late_deduction_by_minute),
                     allowance_minutes: i64::from(settings.late_allowance_minutes),
                 };
-                month.people = live(module, tx, people, (from, last), late_rule, before).await?;
+                for ((from, _), ids) in windows.groups(ids.iter().copied()) {
+                    let his = people.iter().filter(|person| ids.contains(&person.id));
+                    let his: Vec<EmployeeFacts> = his.cloned().collect();
+                    let days = (from, last);
+                    month
+                        .people
+                        .extend(live(module, tx, &his, days, late_rule, before).await?);
+                }
             }
         }
         Reading::From(SheetAttendanceSource::None) => {}
@@ -784,6 +816,7 @@ impl RunMonth {
         Some(PayslipAttendance {
             source,
             sheets: found.sheets,
+            window: None,
             left_out: found.left_out,
             exempt: found.exempt.found(),
             excused_days: found.excused_days,

@@ -18,6 +18,7 @@ use payroll::pay_groups::{
 };
 use payroll::run_people::RunPeopleText;
 use payroll::runs::PayrollRun;
+use payroll::windows::{self, PayGroupWindowInput, PayGroupWindowPreview};
 use serde::Deserialize;
 use utoipa::IntoParams;
 use uuid::Uuid;
@@ -284,7 +285,7 @@ pub async fn get_pay_group_settings(
     params(PayGroupPath),
     request_body = PayGroupSettingsInput,
     responses(
-        (status = 200, description = "The settings after the change; it replaces all of them. The pay day shows on the open runs at once and changes no amount. The attendance source reaches the runs opened from now on: an open run keeps what it was opened with. Sharing off hides every payslip of the group from its employees, old ones too; the days count for the runs locked from now on. 404 unknown group; 400 `pay_day` (1-31), `payslip_sharing.share_after_days` (0-31) OUT_OF_RANGE; 409 `expected_version` STALE_VERSION. Needs payroll.component.manage, or the role PAYROLL_ADMIN in this group. Audited with the old and the new values.", body = PayGroupSettings),
+        (status = 200, description = "The settings after the change; it replaces all of them. The pay day shows on the open runs at once and changes no amount. The attendance source reaches the runs opened from now on: an open run keeps what it was opened with. Sharing off hides every payslip of the group from its employees, old ones too; the days count for the runs locked from now on. **The cut-off day** counts from the next month without a run: `next_window` has its days, and the first one is shorter or longer than a month. The salary stays that of the calendar month; absence, lateness, unpaid leave and reduced sick days follow the days of the run, and together they never take more than the salary of the month (warning ATTENDANCE_OVER_SALARY, the rest in `facts.attendance.window.not_taken`; no later run takes it). Not complete yet: no run counts the attendance of a leaver from the day after the cut-off of his last month to his last day, and of somebody who moves into a group that pays from the confirmed sheet from the day after his last cut-off to the end of that month; the payslip has the warning ATTENDANCE_DAYS_NOT_COUNTED and names the days in `facts.attendance.window.not_counted`. 404 unknown group; 400 `pay_day`, `cutoff_day` (1-31), `payslip_sharing.share_after_days` (0-31) OUT_OF_RANGE; 409 `expected_version` STALE_VERSION; `cutoff_day` GROUP_RUN_OPEN (a run of the group is neither locked nor skipped), SHEET_IS_MONTHLY (the group itself has not chosen LIVE or NONE: the confirmed sheet is for whole months); `attendance_source` SHEET_IS_MONTHLY while days after a cut-off are still to be counted. Needs payroll.component.manage, or the role PAYROLL_ADMIN in this group. Audited with the old and the new values.", body = PayGroupSettings),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]
@@ -299,6 +300,72 @@ pub async fn set_pay_group_settings(
     let id = path.pay_group_id;
     Ok(ApiJson(
         pay_group_settings::set(&module(&state), &caller, &meta, id, &input).await?,
+    ))
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(deny_unknown_fields)]
+pub struct CutoffPreviewQuery {
+    /// The cut-off day to look at, 1-31; omit for the calendar month.
+    #[param(minimum = 1, maximum = 31)]
+    pub day: Option<i32>,
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/payroll/pay-groups/{pay_group_id}/settings/cutoff-preview",
+    tag = "payroll",
+    operation_id = "previewPayGroupCutoff",
+    params(PayGroupPath, CutoffPreviewQuery),
+    responses(
+        (status = 200, description = "The days the next three months without a run would count with this cut-off day (T-0288). Nothing is saved. 404 unknown group; 400 `day` OUT_OF_RANGE. Needs payroll.run.read or a role in this group.", body = PayGroupWindowPreview),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn preview_pay_group_cutoff(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiPath(path): ApiPath<PayGroupPath>,
+    ApiQuery(query): ApiQuery<CutoffPreviewQuery>,
+) -> Result<ApiJson<PayGroupWindowPreview>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        windows::preview(&module(&state), &caller, path.pay_group_id, query.day).await?,
+    ))
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Path)]
+pub struct PayGroupWindowPath {
+    pub pay_group_id: Uuid,
+    /// `YYYY-MM`: the month whose salary is paid.
+    pub month: String,
+}
+
+#[utoipa::path(
+    put,
+    path = "/v1/payroll/pay-groups/{pay_group_id}/windows/{month}",
+    tag = "payroll",
+    operation_id = "setPayGroupWindow",
+    params(PayGroupWindowPath),
+    request_body = PayGroupWindowInput,
+    responses(
+        (status = 200, description = "The settings of the group with their new `version` (T-0288). The last day whose attendance this one month counts is another one; the cut-off day of the group stays, and the month after begins on the day after. The first day follows from the month before and cannot be chosen. An open run of the month has to be calculated again. Not complete yet: no run counts the attendance of a leaver from the day after the cut-off of his last month to his last day, and of somebody who moves into a group that pays from the confirmed sheet from the day after his last cut-off to the end of that month; the payslip has the warning ATTENDANCE_DAYS_NOT_COUNTED and names the days in `facts.attendance.window.not_counted`. 404 unknown group; 400 `month` INVALID_FORMAT, OUT_OF_RANGE (more than a year ahead), `to` OUT_OF_RANGE (not a day of that month); 409 `expected_version` STALE_VERSION, `month` GROUP_RUN_SENT (the run was sent or ever locked), LATER_MONTH_OPENED, `to` SHEET_IS_MONTHLY (the group, or its open run, does not take its attendance LIVE or from NONE by its own choice). Needs payroll.component.manage, or the role PAYROLL_ADMIN in this group. Audited with the old and the new day.", body = PayGroupSettings),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn set_pay_group_window(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<PayGroupWindowPath>,
+    ApiJson(input): ApiJson<PayGroupWindowInput>,
+) -> Result<ApiJson<PayGroupSettings>, ApiError> {
+    let caller = caller(&state, principal);
+    let (id, month) = (path.pay_group_id, path.month.as_str());
+    Ok(ApiJson(
+        windows::set_window(&module(&state), &caller, &meta, id, month, &input).await?,
     ))
 }
 
