@@ -17,6 +17,7 @@ use uuid::Uuid;
 use crate::calc::{
     JOINER_DIFFERENCE_ALLOWANCE, JOINER_DIFFERENCE_BASIC, LineKind, LineUnit, OvertimeBasis,
     PAID_LEAVE_ALLOWANCE, PAID_LEAVE_BASIC, PayLine, SALARY_CHANGE_ALLOWANCE, SALARY_CHANGE_BASIC,
+    is_salary_change,
 };
 use crate::entry_ways::OutsideRunAmount;
 use crate::payments::PayslipEarlierSalary;
@@ -569,6 +570,26 @@ pub fn reference(id: Uuid) -> String {
 
 /// What every page of a payslip says while its run is not locked; empty afterwards. A trial run (T-0244 S9) says
 /// TRIAL: it is never locked.
+/// How days and hours were priced in a month whose pay changed inside it (T-0280 S7), when there are any; (Arabic, English).
+fn change_note<'a>(
+    lines: &[PayLine],
+    word: impl Fn(&'a str, &'a str) -> &'a str,
+) -> Option<(&'a str, &'a str)> {
+    let changed = lines.iter().any(|line| is_salary_change(&line.code));
+    let counted = lines.iter().any(|line| {
+        line.code == "OVERTIME" || (line.kind == LineKind::Deduction && line.unit.is_some())
+    });
+    (changed && counted).then(|| {
+        (
+            word(
+                "تغيّر الراتب خلال الشهر: الأيام والدقائق المخصومة تؤخذ من أيام الراتب الأقل أولًا، وساعات العمل الإضافي بسعر الأيام التي تعطي أعلى أجر للساعة.",
+                "تغيّر الراتب خلال الشهر: الأيام والدقائق المحسومة تؤخذ من أيام الراتب الأقل أولًا، وساعات العمل الإضافي بسعر الأيام التي تعطي أعلى أجر للساعة.",
+            ),
+            "The salary changed inside the month: days and minutes taken off are taken from the days of the lower pay first, and overtime is paid at the days that give the most for an hour.",
+        )
+    })
+}
+
 fn draft_note(run: &PayrollRun, language: PayslipLanguage) -> &'static str {
     match (run.status, language) {
         (_, PayslipLanguage::Ar) if run.is_trial => "مسير تجريبي — لا يُرسل للاعتماد ولا يُقفل ولا يُصرف",
@@ -650,7 +671,7 @@ pub fn layout_inputs(
             "total": money(payslip.employer_contribution.halalas()),
         }));
     }
-    let notes: Vec<String> = payslip
+    let mut notes: Vec<String> = payslip
         .facts
         .carried_forward
         .iter()
@@ -701,6 +722,9 @@ pub fn layout_inputs(
             }
         })
         .collect();
+    notes.extend(
+        change_note(&payslip.lines, word).map(|(in_ar, in_en)| pick(in_ar, in_en).to_owned()),
+    );
     let title = if ar {
         header.job_title_ar.clone()
     } else {
@@ -1141,6 +1165,20 @@ mod tests {
             of_code: None,
             formula: None,
         }
+    }
+
+    /// T-0280 S7: only a month whose pay changed inside it, and only when a day or an hour was priced, says where it was taken from.
+    #[test]
+    fn a_change_of_pay_says_from_which_days_it_takes() {
+        let word = |new: &'static str, _: &'static str| new;
+        let change = line(SALARY_CHANGE_BASIC, LineKind::Earning, -150_000);
+        let mut absence = line("ABSENCE", LineKind::Deduction, 20_000);
+        (absence.quantity, absence.unit) = (Some(1), Some(LineUnit::Days));
+        let basic = line("BASIC", LineKind::Earning, 900_000);
+        assert!(change_note(&[basic.clone(), change.clone()], word).is_none());
+        assert!(change_note(&[basic.clone(), absence.clone()], word).is_none());
+        let (ar, en) = change_note(&[basic, change, absence], word).unwrap();
+        assert!(ar.contains("الراتب الأقل أولًا") && en.contains("lower pay first"));
     }
 
     /// T-0253 S2: a line with half a day says so in both languages; a whole day reads as before.

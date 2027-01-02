@@ -27,8 +27,9 @@ pub struct Employment {
     pub last_day: CivilDate,
     /// Every fixed component of a full month, in halalas; 0 without a contract.
     pub monthly_wage: i64,
-    /// Halalas: the monthly wage a day or a minute taken off this month is priced from. Only in a month worked in part in which the
-    /// formula of an allowance pays less for a day than in a full month (T-0280); otherwise it is `monthly_wage`.
+    /// Halalas: the monthly wage a day or a minute taken off this month is priced from, when it is not `monthly_wage`: in a month worked in
+    /// part in which the formula of an allowance pays less for a day than in a full month (T-0280), and in a month whose pay
+    /// changed inside it, where the days taken off are laid on the days of the lower pay first and this is their average.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub days_wage: Option<i64>,
     /// Only for a month worked in part in a run whose proration is DAYS_BEFORE_JOINING (T-0278 S7): the month counted as

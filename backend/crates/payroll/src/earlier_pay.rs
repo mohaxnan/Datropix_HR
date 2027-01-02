@@ -3,7 +3,8 @@
 //!
 //! A change is any day on which another pay starts to be in force: a salary change, another contract, a recurring allowance
 //! that starts or ends. Each stretch of days before the last change is read at the pay of its last day, by the same rules as
-//! the month itself. Days without a contract are left to the month.
+//! the month itself. Days without a contract between two contracts are a stretch of their own and are left to the month: they are paid
+//! at the pay of its last day, as in a run that pays the whole month by it.
 
 use std::collections::{BTreeSet, HashMap};
 

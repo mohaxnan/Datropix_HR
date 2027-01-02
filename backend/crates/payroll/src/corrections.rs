@@ -1447,8 +1447,13 @@ async fn build(
     } else {
         None
     };
+    // Days of a month whose pay changed inside it have no one price: only the month calculated again knows it (T-0280 S7).
+    let one_wage = !payslip
+        .lines
+        .iter()
+        .any(|line| calc::is_salary_change(&line.code));
     let wages = DayWages {
-        taken_off: monthly_wage,
+        taken_off: monthly_wage.filter(|_| one_wage),
         added: full_wage,
         bases: item_bases_of(payslip, standing),
     };
@@ -2423,6 +2428,37 @@ mod tests {
             (103_333, Some(10), Some(LineUnit::Days))
         );
         assert_eq!(amount_kind(PAID_LEAVE_BASIC, &base), None);
+    }
+
+    /// T-0280 S7: 6 000.00 and 9 000.00 from the 16th. Nobody types an amount over the basic salary of a month, in such a month as in
+    /// any other; kept as it was paid, it keeps the days before the change with it.
+    #[test]
+    fn the_basic_salary_stands_with_the_days_before_a_salary_change() {
+        use crate::calc::SALARY_CHANGE_BASIC;
+        let counted = |code: &str, amount: i64, days: i64| PayLine {
+            quantity: Some(days),
+            unit: Some(LineUnit::Days),
+            ..calc::line(code, LineKind::Earning, amount)
+        };
+        let month = |wage: i64, before: i64| {
+            let change = PayLine {
+                of_code: Some("BASIC".to_owned()),
+                ..counted(SALARY_CHANGE_BASIC, before, 15)
+            };
+            vec![counted("BASIC", wage, 30), change]
+        };
+        let base = month(900_000, -150_000);
+        for code in ["BASIC", SALARY_CHANGE_BASIC] {
+            assert_eq!(amount_kind(code, &base), None);
+        }
+        let (nothing, wages) = (TypedLines::new(), DayWages::default());
+        for kept in ["BASIC", SALARY_CHANGE_BASIC] {
+            let stands = BTreeSet::from([kept.to_owned()]);
+            // The data of today say another raise.
+            let now = Some(month(960_000, -180_000));
+            let right = right_lines(&base, now, &stands, &nothing, &wages, false).unwrap();
+            assert_eq!(right, base);
+        }
     }
 
     #[test]
