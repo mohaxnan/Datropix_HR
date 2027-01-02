@@ -1129,3 +1129,93 @@ async fn a_placement_and_a_new_run_of_the_group_never_pass_each_other() {
     refused(&passed, ErrorCode::Conflict, "month", "MEMBER_MONTH_UNRUN");
     assert_eq!(second_detail(&passed), ("unrun_month:2027-02", "NO_RUN"));
 }
+
+/// q1136-3: the group of a day (a settlement, a penalty) reads the placements by a rule of its own; a run does not. E2 moved to another
+/// legal entity in January and is placed there from January on. E3 went there and came back in the same month: his newest placement is of
+/// the other legal entity, so the default group of his own pays him.
+#[tokio::test]
+async fn a_run_takes_the_same_people_after_a_move_between_legal_entities() {
+    let w = world().await;
+    let default = default_group_of(&w).await;
+    let branch = group(&w, "مجموعة الفرع").await;
+    let (e1, e2, e3) = (w.people[0], w.people[1], w.people[2]);
+    for person in [e2, e3] {
+        placed_by_sql(&w, branch, person, "2026-12").await;
+    }
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let t = *w.tenant.tenant_id.as_uuid();
+    let other: Uuid = sqlx::query_scalar(
+        "INSERT INTO legal_entities (tenant_id, name_ar, name_en, mhrsd_office_code, mhrsd_sequence) \
+         VALUES ($1, 'منشأة أخرى', 'Synthetic Two', '1', '54321') RETURNING id",
+    )
+    .bind(t)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    let there: Uuid = sqlx::query_scalar(
+        "INSERT INTO payroll_pay_groups (tenant_id, legal_entity_id, name_ar) VALUES ($1, $2, 'مجموعة هناك') RETURNING id",
+    )
+    .bind(t)
+    .bind(other)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    for person in [e2, e3] {
+        sqlx::query(
+            "INSERT INTO payroll_pay_group_members (tenant_id, employee_id, legal_entity_id, pay_group_id, from_month) \
+             VALUES ($1, $2, $3, $4, DATE '2027-01-01')",
+        )
+        .bind(t)
+        .bind(person)
+        .bind(other)
+        .bind(there)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    }
+    // As `people::employees::update` writes the moves.
+    for (person, on, from, to) in [
+        (e2, "2027-01-11", w.entity, other),
+        (e3, "2027-01-11", w.entity, other),
+        (e3, "2027-01-21", other, w.entity),
+    ] {
+        sqlx::query(
+            "INSERT INTO employment_events (tenant_id, employee_id, event_type, effective_date, changes) \
+             VALUES ($1, $2, 'TRANSFER', $3::date, jsonb_build_array(jsonb_build_object('field', \
+             'legal_entity_id', 'before', $4::uuid, 'after', $5::uuid)))",
+        )
+        .bind(t)
+        .bind(person)
+        .bind(on)
+        .bind(from)
+        .bind(to)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    }
+    sqlx::query("UPDATE employees SET legal_entity_id = $2 WHERE id = $1")
+        .bind(e2)
+        .bind(other)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+
+    for (group, mut expected) in [(default, vec![e1, e3]), (branch, vec![]), (there, vec![e2])] {
+        let run = group_run(&w, group, "2027-01", true).await.unwrap();
+        calculate(&w, run.id).await;
+        let paid: Vec<Uuid> = payslips(&w, run.id).await.iter().map(|p| p.0).collect();
+        expected.sort();
+        assert_eq!(paid, expected);
+    }
+    // On a day before the move, and on one after he came back, E3 is in the group he was placed in.
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    for day in [10, 25] {
+        let day = chrono::NaiveDate::from_ymd_opt(2027, 1, day).unwrap();
+        let of = payroll::pay_groups::of_people_on(&mut tx, day, &[(e3, w.entity)])
+            .await
+            .unwrap();
+        assert_eq!(of[&e3], branch);
+    }
+    tx.commit().await.unwrap();
+}
