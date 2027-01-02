@@ -46,6 +46,7 @@
 - `eos/settlement_sheets.rs` decides; `Stored::means()` is the one reading of a stored state: a dismissal without `last_day` is from before 0190 and left nothing out.
 - `for_salary` is the only thing the last salary takes from it: reviewed, or the days left out. Overtime without an amount comes from the months LEFT_OUT, NOT_REVIEWED and RECORDS, also in `builtin_request_facts.sql`.
 - The system asks through `ask_by_system` in the transaction that makes or recalculates the settlement; for drafts that exist, the job `eos.settlement.ask_sheets`.
+- Tests: a run locked through the API has the real time of the database, so it "counted" nothing of a later month of the fake clock; set `locked_at` by SQL.
 - Traps: the month state LEFT_OUT is stored in the settlement, an older api or worker cannot read it, so both go out together; `audit_events` has `actor_kind`, not `actor_type`.
 
 ### T-0290: a settlement pays approved trips and tickets by name (2027-01-02, migration 0181)

@@ -37,18 +37,24 @@ none of them. While the company wants a sheet for every settlement, the system a
 - Left-out overtime is never silent: an explicit yes of whoever dismisses, a warning in every state, a fact for the approver.
 
 ## Acceptance criteria
-- [ ] Both ways out with amounts, for live records and for confirmed sheets (`tests/last_salary_sheet`).
-- [ ] The system asks once: new, recalculated, drafts by the job (`tests/settlement_sheet`, `tests/settlement_sheet_list`).
-- [ ] The list by reach, filters and pages; another company sees nothing.
-- [ ] Contract, client, permission matrix, isolation.
+- [x] Both ways out with amounts, for live records and for confirmed sheets (`tests/last_salary_sheet`).
+- [x] The system asks once: new, recalculated, drafts by the job (`tests/settlement_sheet`, `tests/settlement_sheet_list`).
+- [x] The list by reach, filters and pages; another company sees nothing.
+- [x] Contract, client, permission matrix, isolation.
 
 ## Evidence (filled by owner before moving to review/)
-- Nothing was compiled or tested on the Mac (disk). CI runs: see the log.
+- Nothing was compiled or tested on the Mac (disk). CI run 53351616885 on d4372344e: rust, rust-test 1-4, isolation, contract, e2e, keycloak-live, restore-drill and
+  supply-chain green. Only `node` is red (and `ci-gate` by it): the web types of the new contract come with #1200.
+- Migration 0190 sha256 b7e55de8743df14368fe5663d8cbcc92e6447e58d776d6e926c89e9b4d714765, not signed yet.
 
 ## Known and left
+- A draft does not say that it has to be calculated again after a sheet was confirmed or dismissed; the sending refuses it when an amount moved.
+- Days that a confirmed monthly sheet has by now cannot be dismissed a second time after the dismissal was taken back.
+- Old settlements are not calculated again: absences after the last working day taken from a monthly sheet before d4372344e stay as they were.
 - Days after the closing day of a confirmed monthly sheet are not counted by the last salary (S-F2).
 
 ## Log
 - 2027-01-02 claude-backend: design accepted; contract dcf3ba5d7; server 738e7a75b; first CI run 53343587286 started on it.
 - 2027-01-02 claude-backend: draft PR #1199; first runs: one compile error in a test, and the web types that #1200 brings (job node). Review of #1200: q1200-3, q1200-4, `attendance_source`.
 - 2027-01-02 claude-backend: CI 53345673354: clippy, contract, isolation and e2e green; three of the new tests red. One was a defect: a monthly sheet confirmed while he was employed also took the absences after his last working day. Repaired; the other two were the clock of the test.
+- 2027-01-02 claude-backend: CI 53351616885 on d4372344e, all server jobs green. Ready for the money and SQL review.
