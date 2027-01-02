@@ -808,6 +808,10 @@ Branch `task/T-0280-s3m-pay-items-words-web` on #1031. Decided by claude-orch 20
 | q1036-2 | The preview of the entries file warns at a row the system may take by itself as well (`also_taken_by_system`); not at a refused row | built |
 | q1036-3 | "Recently opened" has the insurance page under its own name | built |
 | q1036-4 | The setup step is called "GOSI rates" / «نسب التأمينات» | built |
+| q1036-5 | A late answer about one pay group stood under another one. `useApiLoad` now drops what is given to a `setData` of earlier inputs, so every screen that uses it is covered (loan types of a legal entity, group settings and team too); the question about a switch closes when its group is no longer shown. Tested with a late save and a late second reading; both tests fail without the guard | built |
+| q1036-7 | The ready penalty warns in the entry dialog also when the names cannot be read | built |
+| q1036-8 | The warning stands in the list of deductions too, beside every description | built |
+| q1036-9 | Pictures 18 (company, off) and 19 (group, on) of "Phone bill" | done |
 | loading | A turning sign with «جار التحميل» while a tab or a form of the page loads (`LoadingSpinner`). "The company" stays in the group picker and the subtitle of the loans card stays ours until forgiven loans exist | built; both others decided |
 | s3m-1 | On the contract of S3l (#1035): the company's own description of an attendance item (read only for a pay group) and of OTHER; the state per pay group comes with the list, in one request, and the whole setting is read again only when a switch is changed; the switch of the company names the pay group of each run; the two ready deductions, and the warning of the penalty one in its form, the entry and the file | built |
 | s3m-2 | A loan that is forgiven after a time | server and web, own slice |

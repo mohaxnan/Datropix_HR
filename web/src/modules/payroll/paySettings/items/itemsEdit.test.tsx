@@ -242,8 +242,16 @@ describe('editing', () => {
     const { user } = await open('deductions', api);
     expect(row('DED_READY_PENALTY').getAllByText(/^جزاء يُكتب باليد ولم يُسجَّل في المخالفات/).length).toBeGreaterThan(0);
     expect(row('DED_READY_ADJUSTMENT').getAllByText(/^خصم لتصحيح مبلغ في هذا الشهر/).length).toBeGreaterThan(0);
+    expect(row('DED_READY_PENALTY').getAllByText(/^قد يخصم النظام جزاء المخالفة المسجّلة بنفسه/).length).toBeGreaterThan(0);
+    expect(row('TRAFFIC_FINE').queryByText(/^قد يخصم النظام/)).toBeNull();
     await user.click(row('DED_READY_PENALTY').getByRole('link', { name: /^تعديل/ }));
-    expect((await page()).getByText(/^قد يخصم النظام جزاء المخالفة المسجّلة بنفسه/)).toBeInTheDocument();
+    const form = await page();
+    expect(form.getByText(/^قد يخصم النظام جزاء المخالفة المسجّلة بنفسه/)).toBeInTheDocument();
+    await user.type(form.getByLabelText(/^الوصف/), 'جزاءات الفروع');
+    await user.click(press('حفظ التغييرات'));
+    await screen.findByText('حُفظ «خصم جزائي».');
+    expect(row('DED_READY_PENALTY').getAllByText('جزاءات الفروع').length).toBeGreaterThan(0);
+    expect(row('DED_READY_PENALTY').getAllByText(/^قد يخصم النظام جزاء المخالفة المسجّلة بنفسه/).length).toBeGreaterThan(0);
   });
 
   it('a rename of a used name says which run to calculate again', async () => {
