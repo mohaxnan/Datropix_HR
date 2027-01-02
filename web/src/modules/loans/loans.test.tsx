@@ -548,5 +548,6 @@ it.each([
   window.history.replaceState(null, '', `/loans/${id}?repeated=${repeated}`);
   renderScreen(<LoanPage id={id} />, { client, permissions: ALL, locale: 'en' });
   expect(await screen.findByText(said)).toBeInTheDocument();
-  expect(window.location.pathname + window.location.search).toBe(`/loans/${id}`);
+  // The effect that replaces the address runs after the words are drawn.
+  await waitFor(() => expect(window.location.pathname + window.location.search).toBe(`/loans/${id}`));
 });

@@ -2,13 +2,38 @@ import type { SheetEmployee, SheetPayRunState, TimeSheet } from './sheetTypes';
 
 /** Pure rules of confirming and reopening the monthly sheet (spec ux/15 §6.4, §6.5). */
 
-/** The server stopped at an open row or an earlier difference, and the sheet read afterwards shows none. */
-export type RefusedOnly = 'ITEMS' | 'EARLIER';
+/** The sheet a difference of an earlier month belongs to (T-0288); `group` null = the one of the legal entity. */
+export interface WaitingSheet {
+  readonly month: string;
+  readonly group: string | null;
+}
+
+/** The refusal names it in a detail of its own: `sheet:<YYYY-MM>` or `sheet:<YYYY-MM>/<pay group>`. */
+export function waitingSheetOf(details: readonly { field: string }[]): WaitingSheet | undefined {
+  for (const { field } of details) {
+    const match = /^sheet:(\d{4}-\d{2})(?:\/([0-9a-f-]{36}))?$/i.exec(field);
+    if (match) return { month: match[1]!, group: match[2] ?? null };
+  }
+  return undefined;
+}
+
+/** The differences themselves, oldest first, each in a detail `difference:<id>`; the server names at most 50 (T-0293). */
+export const waitingDifferencesOf = (details: readonly { field: string }[]): string[] =>
+  details.flatMap(({ field }) => /^difference:([0-9a-f-]{36})$/i.exec(field)?.[1] ?? []);
+
+/** Only undecided rows stand in the way, and people punched: the whole sheet may be left out of pay instead (T-0288). */
+export const mayLeaveOut = (sheet: TimeSheet, blockers: readonly Blocker[]): boolean =>
+  !sheet.no_punches && sheet.facts_key !== null && blockers.every(({ code }) => code === 'ITEMS' || code === 'MUST' || code === 'STOP');
 
 /** Something that stops the confirmation. The codes are also the words: `confirm.block.<code>`. */
 export type Blocker =
-  | { readonly code: 'NOT_OVER' | 'REACH' | RefusedOnly }
-  | { readonly code: 'DIFFERENCES' | 'MUST' | 'STOP'; readonly count: number };
+  /** `ITEMS`, `EARLIER`: the server stopped at something the sheet read afterwards does not show. */
+  | { readonly code: 'NOT_OVER' | 'REACH' | 'ITEMS' }
+  /** `sheet`: where the difference waits, when the server names it. */
+  | { readonly code: 'EARLIER'; readonly sheet?: WaitingSheet; readonly ids?: readonly string[] }
+  /** `ids`: those the server named when it refused. */
+  | { readonly code: 'DIFFERENCES'; readonly count: number; readonly ids?: readonly string[] }
+  | { readonly code: 'MUST' | 'STOP'; readonly count: number };
 
 /** A month without any punch: the sheet offers only the confirmation with no effect on pay. */
 export function isWithoutPunches(sheet: TimeSheet): boolean {
@@ -47,13 +72,14 @@ export function confirmBlockers(sheet: TimeSheet, today: string): Blocker[] {
  * After a refused confirmation and a new read of the sheet: the reasons to show. A reason the sheet
  * itself does not show comes from the refusal, so the reader never sees another reason than the server's.
  */
-export function refusedBlockers(sheet: TimeSheet, today: string, refusal: { field: string; code: string }): Blocker[] {
-  const known = confirmBlockers(sheet, today);
+export function refusedBlockers(sheet: TimeSheet, today: string, refusal: { field: string; code: string; sheet?: WaitingSheet; ids?: readonly string[] }): Blocker[] {
+  const { ids } = refusal;
+  const known = confirmBlockers(sheet, today).map((blocker): Blocker => (blocker.code === 'DIFFERENCES' && ids?.length ? { ...blocker, ids } : blocker));
   const missing = (code: Blocker['code']) => !known.some((blocker) => blocker.code === code);
   if (refusal.code === 'OUT_OF_REACH' && missing('REACH')) return [{ code: 'REACH' }, ...known];
   if (refusal.code === 'NOT_OVER' && missing('NOT_OVER')) return [{ code: 'NOT_OVER' }, ...known];
   if (refusal.code === 'ITEMS_OPEN' && refusal.field === 'items' && missing('MUST') && missing('STOP')) return [{ code: 'ITEMS' }, ...known];
-  if (refusal.code === 'ITEMS_OPEN' && refusal.field === 'differences' && missing('DIFFERENCES')) return [{ code: 'EARLIER' }, ...known];
+  if (refusal.code === 'ITEMS_OPEN' && refusal.field === 'differences' && missing('DIFFERENCES')) return [{ code: 'EARLIER', sheet: refusal.sheet, ...(ids?.length ? { ids } : {}) }, ...known];
   return known;
 }
 

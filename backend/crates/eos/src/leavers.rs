@@ -1,7 +1,8 @@
 //! Who is known to leave, as payroll asks it (T-0279 S5): [`payroll::Leavers`]. Wired in every binary that calculates runs.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
+use chrono::NaiveDate;
 use db::TenantTx;
 use loans::MonthsFuture;
 use uuid::Uuid;
@@ -38,6 +39,26 @@ impl payroll::Leavers for KnownLeavers {
             .fetch_all(&mut **tx)
             .await
             .map_err(query_failed("read who leaves"))?;
+            Ok(found.into_iter().collect())
+        })
+    }
+
+    fn settled_to<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        employees: &'a [Uuid],
+    ) -> MonthsFuture<'a, HashMap<Uuid, NaiveDate>> {
+        Box::pin(async move {
+            let found: Vec<(Uuid, NaiveDate)> = sqlx::query_as(
+                "SELECT employee_id, MAX(last_working_day) FROM eos_settlements \
+                 WHERE tenant_id = $1 AND employee_id = ANY($2) AND status <> 'CANCELLED' \
+                 GROUP BY employee_id HAVING bool_and(status = 'CONFIRMED')",
+            )
+            .bind(tx.tenant().tenant_id.as_uuid())
+            .bind(employees)
+            .fetch_all(&mut **tx)
+            .await
+            .map_err(query_failed("read whose settlement is confirmed"))?;
             Ok(found.into_iter().collect())
         })
     }

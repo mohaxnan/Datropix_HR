@@ -136,7 +136,13 @@ export function ReversePaymentDialog({ settlement: s, payment, onClose, onRead, 
   return (
     <FormDialog
       title={t('payment.reverse.title')}
-      description={t('payment.reverse.text')}
+      description={
+        <>
+          {t('payment.reverse.text')}
+          {/* Only the settlement of an exit case has a last day to pay. */}
+          {s.due_by ? ` ${t('payment.reverse.reopens')}` : null}
+        </>
+      }
       saving={saving}
       failure={failure}
       hasErrors={Object.keys(errors).length > 0}

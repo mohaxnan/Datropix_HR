@@ -5,8 +5,11 @@ use approvals::requests::{Decision, DecisionInput};
 use approvals::stand_in::{DecideForInput, decide_for};
 use attendance::compute::DayStatus;
 use attendance::sheet::SheetDayValue;
-use eos::open_attendance::DIFFERENCES_OPEN;
+use eos::open_attendance::{DIFFERENCES_OPEN, TRIP_BY_HAND, TRIPS_UNPAID};
+use eos::settlement_amounts::{self as amounts, SettlementEntryInput};
 use eos::settlement_differences::{self as differences, CHOICE_OUTDATED, DIFFERENCES_CHANGED};
+use payroll::open_differences::{self, OpenDifferenceFilter, OpenDifferenceState};
+use payroll::runs::EntryKind;
 use payroll::settlement_differences::{
     SettlementDifferenceChoice, SettlementDifferenceInput, SettlementDifferenceLine,
     SettlementDifferenceState as State,
@@ -948,4 +951,287 @@ async fn an_answer_about_overtime_that_is_gone_is_not_written() {
     .await
     .unwrap();
     assert_eq!(audited["accepted_minutes"], Value::Null);
+}
+
+/// HR added them to the salary of December, `hours` ago.
+async fn added(w: &World, difference: Uuid, hours: i32) {
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let t = *w.tenant.tenant_id.as_uuid();
+    let december = "SELECT id FROM time_sheets WHERE tenant_id = $1 AND legal_entity_id = $2 AND month = DATE '2026-12-01' \
+                    AND pay_group_id IS NULL";
+    let found: Option<Uuid> = sqlx::query_scalar(december)
+        .bind(t)
+        .bind(w.entity)
+        .fetch_optional(&mut *tx)
+        .await
+        .unwrap();
+    let sheet: Uuid = match found {
+        Some(sheet) => sheet,
+        None => sqlx::query_scalar(
+            "INSERT INTO time_sheets (tenant_id, legal_entity_id, month) VALUES ($1, $2, DATE '2026-12-01') RETURNING id",
+        )
+        .bind(t)
+        .bind(w.entity)
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap(),
+    };
+    sqlx::query(
+        "UPDATE time_sheet_differences SET status = 'ADDED', settled_sheet_id = $2, decided_by_membership_id = $3, \
+         decided_at = now() - make_interval(hours => $4) WHERE id = $1",
+    )
+    .bind(difference)
+    .bind(sheet)
+    .bind(w.hr.membership_id)
+    .bind(hours)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+}
+
+async fn confirm(w: &World, draft: &Settlement) -> Settlement {
+    let sent = submit(w, draft.id).await.unwrap();
+    let confirmed = decide(w, &sent, Decision::Approve).await;
+    assert_eq!(confirmed.status, SettlementStatus::Confirmed);
+    confirmed
+}
+
+/// (count, to pay, to take) of what is open beside the settlement.
+async fn open_beside(w: &World, settlement: Uuid) -> (i64, i64, i64) {
+    let open = read(w, settlement).await.attendance_differences.unwrap();
+    (open.count, open.to_pay.halalas(), open.to_take.halalas())
+}
+
+/// (day, state, amount) of his open differences, as the page of payroll lists them.
+async fn listed(w: &World, who: &Leaver) -> Vec<(CivilDate, OpenDifferenceState, Option<i64>)> {
+    let clock = FakeClock::new(Utc.with_ymd_and_hms(2026, 12, 11, 9, 0, 0).unwrap());
+    let payroll = payroll::Payroll::new(
+        w.db.app_user().clone(),
+        Arc::new(clock),
+        Arc::new(leave::calendar::LeaveCalendar),
+        None,
+    )
+    .with_leavers(Arc::new(eos::leavers::KnownLeavers));
+    let filter = OpenDifferenceFilter {
+        employee_id: Some(who.id),
+        ..OpenDifferenceFilter::default()
+    };
+    let page = kernel::PageRequest::new(None, None).unwrap();
+    let found = open_differences::list(&payroll, &caller(&w.hr), &filter, &page)
+        .await
+        .unwrap();
+    let items = found.items.iter();
+    items
+        .map(|one| {
+            let amount = one.amount.map(Money::halalas);
+            (one.work_date, one.state, amount)
+        })
+        .collect()
+}
+
+/// q1142-8: HR added an absence to a salary that never took it, leaves it out of the settlement, and the day is put right. Nothing was
+/// taken, so nothing is given back: in the same settlement, and after one that is confirmed.
+#[tokio::test]
+async fn a_day_that_was_left_out_is_not_given_back() {
+    let w = world().await;
+    let [who, later] = leavers(&w, ["S963", "S964"]).await;
+    let gone = changed(&w, &who, 8, absent()).await;
+    added(&w, gone, 2).await;
+    changed(&w, &who, 8, overtime(0)).await;
+    let draft = draft_of(&w, &who).await;
+    // Taken and given back.
+    let both = [(State::Taken, Some(-DAY)), (State::Taken, Some(DAY))];
+    assert_eq!(states(&draft), both);
+    assert_eq!((sums(&draft).0, sums(&draft).1), (DAY, DAY));
+    let without = choose(&w, &w.hr, (&draft, gone), leave_out())
+        .await
+        .unwrap();
+    assert_eq!(
+        states(&without),
+        [(State::LeftOut, Some(-DAY)), (State::Taken, Some(0))]
+    );
+    assert_eq!((sums(&without).0, sums(&without).1), (0, 0));
+    let confirmed = confirm(&w, &draft).await;
+    assert_eq!(states(&confirmed), states(&without));
+
+    let gone = changed(&w, &later, 8, absent()).await;
+    added(&w, gone, 2).await;
+    let draft = draft_of(&w, &later).await;
+    choose(&w, &w.hr, (&draft, gone), leave_out())
+        .await
+        .unwrap();
+    confirm(&w, &draft).await;
+    assert_eq!(decided(&w, gone).await.0, "SETTLED_OUTSIDE");
+    changed(&w, &later, 8, overtime(60)).await;
+    assert_eq!(open_beside(&w, draft.id).await, (1, HOUR, 0));
+    assert_eq!(
+        listed(&w, &later).await,
+        [(day(2026, 11, 8), OpenDifferenceState::Undecided, Some(HOUR))]
+    );
+}
+
+/// q1142-8, the other way: the company takes nothing back any more. q1144-9: what was added and is in no confirmed settlement says so.
+#[tokio::test]
+async fn a_day_that_was_not_taken_back_is_not_given_back() {
+    let w = world().await;
+    company_sets(
+        &w,
+        &[(
+            tenancy::settings::ATTENDANCE_DIFFERENCE_RECOVERY,
+            json!("OFF"),
+        )],
+    )
+    .await;
+    let [who, later] = leavers(&w, ["S965", "S966"]).await;
+    let gone = changed(&w, &who, 8, absent()).await;
+    added(&w, gone, 2).await;
+    changed(&w, &who, 8, overtime(0)).await;
+    // Put right by a second answer of HR to the same salary.
+    let absent_again = changed(&w, &who, 9, absent()).await;
+    added(&w, absent_again, 2).await;
+    let right = changed(&w, &who, 9, overtime(0)).await;
+    added(&w, right, 1).await;
+    let draft = draft_of(&w, &who).await;
+    let never = [(State::NotTakenBack, Some(-DAY)), (State::Taken, Some(0))];
+    assert_eq!(states(&draft), [never, never].concat());
+    assert_eq!((sums(&draft).0, sums(&draft).1), (0, 0));
+    confirm(&w, &draft).await;
+
+    let gone = changed(&w, &later, 8, absent()).await;
+    added(&w, gone, 2).await;
+    let on_the_8th = day(2026, 11, 8);
+    let waits = [(on_the_8th, OpenDifferenceState::FinalSettlement, Some(-DAY))];
+    assert_eq!(listed(&w, &later).await, waits);
+    let draft = draft_of(&w, &later).await;
+    confirm(&w, &draft).await;
+    changed(&w, &later, 8, overtime(0)).await;
+    assert_eq!(open_beside(&w, draft.id).await, (1, 0, 0));
+    assert_eq!(
+        listed(&w, &later).await,
+        [
+            (on_the_8th, OpenDifferenceState::AfterSettlement, Some(-DAY)),
+            (on_the_8th, OpenDifferenceState::Undecided, Some(0)),
+        ]
+    );
+}
+
+/// s8c-1: a locked run took the absence before he left, so after the settlement the day that is put right is given back, on both pages.
+#[tokio::test]
+async fn a_day_that_a_run_took_is_given_back_after_the_settlement() {
+    let w = world().await;
+    let [who] = leavers(&w, ["S970"]).await;
+    let gone = changed(&w, &who, 8, absent()).await;
+    added(&w, gone, 2).await;
+    let december = open_run(&w, "2026-12-01").await;
+    payslip(&w, december, (who.id, "S970"), settles(gone)).await;
+    let states = ["CALCULATED", "REVIEWED", "APPROVED", "LOCKED"];
+    move_run(&w, december, &states).await.unwrap();
+    let draft = draft_of(&w, &who).await;
+    assert!(draft.attendance_lines.is_empty());
+    confirm(&w, &draft).await;
+    changed(&w, &who, 8, overtime(0)).await;
+    assert_eq!(open_beside(&w, draft.id).await, (1, DAY, 0));
+    assert_eq!(
+        listed(&w, &who).await,
+        [(day(2026, 11, 8), OpenDifferenceState::Undecided, Some(DAY))]
+    );
+}
+
+/// An APPROVED trip of `amount`, or one that still waits, carried by `run`.
+async fn trip(w: &World, who: &Leaver, amount: Option<i64>, run: Option<Uuid>) {
+    let mut tx = db::testing::owner_tenant_tx(w.db.migrator(), &w.tenant)
+        .await
+        .unwrap();
+    let city = Uuid::now_v7().to_string();
+    sqlx::query(
+        "WITH c AS (INSERT INTO payroll_trip_cities (tenant_id, name, name_key) VALUES ($1, $5, $5) RETURNING id) \
+         INSERT INTO payroll_trips (tenant_id, employee_id, city_id, first_day, last_day, purpose, accommodation, transport, food, \
+           requested_by_membership_id, status, decided_at, terms, amount, pay_run_id, pay_way) \
+         SELECT $1, $2, c.id, DATE '2026-11-02', DATE '2026-11-03', 'synthetic', true, true, true, $3, \
+           CASE WHEN $4::bigint IS NULL THEN 'PENDING' ELSE 'APPROVED' END, CASE WHEN $4::bigint IS NOT NULL THEN now() END, \
+           CASE WHEN $4::bigint IS NOT NULL THEN '{}'::jsonb END, $4::bigint, $6::uuid, CASE WHEN $6::uuid IS NOT NULL THEN 'IN_RUN' END \
+         FROM c",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(who.id)
+    .bind(w.hr.membership_id)
+    .bind(amount)
+    .bind(city)
+    .bind(run)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+}
+
+/// (how many trips nobody pays, their sum, both warnings) of the settlement and of its document.
+async fn trips_of(w: &World, id: Uuid) -> (Option<(i64, i64)>, bool, bool) {
+    let said = |s: &Settlement| {
+        let unpaid = s.unpaid_trips;
+        (
+            unpaid.map(|unpaid| (unpaid.count, unpaid.amount.halalas())),
+            warned(s, TRIPS_UNPAID),
+            warned(s, TRIP_BY_HAND),
+        )
+    };
+    let hr = caller(&w.hr);
+    let printed = settlements::document(&w.eos, &hr, id).await.unwrap();
+    let found = said(&read(w, id).await);
+    assert_eq!(said(&printed.settlement), found);
+    found
+}
+
+async fn types_a_trip(w: &World, settlement: Uuid) {
+    let input = SettlementEntryInput {
+        kind: EntryKind::Addition,
+        code: payroll::trip_pay::BUSINESS_TRIP.to_owned(),
+        amount: Money::from_halalas(20_000),
+        note: None,
+        idempotency_key: Uuid::now_v7(),
+    };
+    amounts::add_entry(&w.eos, &caller(&w.hr), &meta(), settlement, &input)
+        .await
+        .unwrap();
+}
+
+/// q1128-3: approved trips that no run pays any more are named with their sum, and change no amount. One that a run carries is not among
+/// them, but whoever types the item by hand meanwhile is warned.
+#[tokio::test]
+async fn approved_trips_that_no_run_pays_are_named() {
+    let w = world().await;
+    let [who, carried, paid] = leavers(&w, ["S967", "S968", "S969"]).await;
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let november: Uuid =
+        sqlx::query_scalar("SELECT id FROM payroll_runs WHERE period_start = DATE '2026-11-01'")
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+    tx.commit().await.unwrap();
+    let draft = draft_of(&w, &who).await;
+    assert_eq!(trips_of(&w, draft.id).await, (None, false, false));
+    for amount in [Some(30_000), Some(5_000), Some(0), None] {
+        trip(&w, &who, amount, None).await;
+    }
+    trip(&w, &who, Some(70_000), Some(november)).await;
+    let unpaid = Some((2, 35_000));
+    assert_eq!(trips_of(&w, draft.id).await, (unpaid, true, false));
+    let again = recalculated(&w, draft.id).await;
+    assert_eq!(again.net_amount, draft.net_amount);
+    types_a_trip(&w, draft.id).await;
+    assert_eq!(trips_of(&w, draft.id).await, (unpaid, true, true));
+    confirm(&w, &draft).await;
+    assert_eq!(trips_of(&w, draft.id).await, (unpaid, true, true));
+
+    let december = open_run(&w, "2026-12-01").await;
+    trip(&w, &carried, Some(30_000), Some(december)).await;
+    let draft = draft_of(&w, &carried).await;
+    assert_eq!(trips_of(&w, draft.id).await, (None, false, false));
+    types_a_trip(&w, draft.id).await;
+    assert_eq!(trips_of(&w, draft.id).await, (None, false, true));
+
+    trip(&w, &paid, Some(30_000), Some(november)).await;
+    let draft = draft_of(&w, &paid).await;
+    types_a_trip(&w, draft.id).await;
+    assert_eq!(trips_of(&w, draft.id).await, (None, false, false));
 }

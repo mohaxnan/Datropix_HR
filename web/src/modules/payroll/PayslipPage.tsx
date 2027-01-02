@@ -25,7 +25,7 @@ import { payrollApi } from './payrollApi';
 import { AttendanceFacts } from './AttendanceFacts';
 import { CarriedForwardSection, DamageLineNote } from './CarriedForward';
 import { isOpenRun } from './entryMonth';
-import { carriedOf, formatHours, linesOfKind, warningText } from './payrollModel';
+import { carriedOf, formatHours, linesOfKind, pricedAfterChange, warningText } from './payrollModel';
 import type { PayLine } from './payrollTypes';
 import { Sar, quantityText, useLegalEntities, useLineLabel } from './payrollUi';
 import { RiyalText } from './RiyalText';
@@ -232,6 +232,7 @@ export function PayslipPage({ runId, employeeId }: { runId: string; employeeId: 
           {section(t('payslip.earnings'), earnings, slip.gross_amount)}
           {section(t('payslip.deductions'), deductions, slip.deduction_amount)}
         </div>
+        {pricedAfterChange(slip.lines) ? <p className="text-sm text-muted-foreground">{t('changeNote')}</p> : null}
 
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-card bg-muted p-4">
           <span className="text-base font-semibold">{t('payslip.net')}</span>

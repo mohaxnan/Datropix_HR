@@ -10,6 +10,7 @@ import { type ClientResult, useApiLoad } from '@/lib/apiResult';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { cn } from '@/lib/utils';
 import { useGroupForm } from '../payGroups/groupForm';
+import { cutoffReleased, payDaysAfter } from '../payGroups/cutoffModel';
 import { ChoiceRow, SwitchRow } from '../payGroups/GroupSettingsCards';
 import { type AttendanceSource, type GroupSettings, PAY_DAYS } from '../payGroups/groupSettingsModel';
 import { GroupTeam } from '../payGroups/GroupTeam';
@@ -48,7 +49,7 @@ function StepsForm({ entities }: { entities: ReturnType<typeof useLegalEntities>
   const [step, setStep] = useState<'info' | 'people' | 'team'>('info');
   const before = usePayGroups();
   const company = useCompanySource(mayChoose ? before.groups[0]?.id : undefined);
-  const [choices, setChoices] = useState<FirstChoices>({ payDay: null, attendance: null });
+  const [choices, setChoices] = useState<FirstChoices>({ cutoffDay: null, payDay: null, attendance: null });
   const [finishing, setFinishing] = useState(false);
   /** The group is there; what was chosen with it perhaps not. */
   const [choicesLost, setChoicesLost] = useState(false);
@@ -64,8 +65,8 @@ function StepsForm({ entities }: { entities: ReturnType<typeof useLegalEntities>
 
   async function made(after: PayGroup) {
     setFinishing(true);
-    const wanted = { pay_day: choices.payDay, attendance_source: sourceOf(choices.attendance, company) };
-    if (wanted.pay_day !== null || wanted.attendance_source !== null) setChoicesLost(!(await saveFirstChoices(client, after.id, wanted)));
+    const wanted = { cutoff_day: choices.cutoffDay, pay_day: choices.payDay, attendance_source: sourceOf(choices.attendance, company) };
+    if (wanted.cutoff_day !== null || wanted.pay_day !== null || wanted.attendance_source !== null) setChoicesLost(!(await saveFirstChoices(client, after.id, wanted)));
     setFinishing(false);
     setGroup(after);
     setStep('people');
@@ -169,9 +170,30 @@ function Choices({ value, company, disabled, onChange }: { value: FirstChoices; 
         </h3>
         <p className="text-sm text-muted-foreground">{t('landing.create.choicesText')}</p>
       </div>
+      {cutoffReleased() ? (
+        <>
+          <ChoiceRow
+            label={t('paySettings.cutoff.name')}
+            value={value.cutoffDay === null ? '' : String(value.cutoffDay)}
+            disabled={disabled}
+            onChange={(day) => {
+              const cutoffDay = day ? Number(day) : null;
+              onChange({ ...value, cutoffDay, payDay: value.payDay === cutoffDay ? null : value.payDay });
+            }}
+          >
+            <option value="">{t('paySettings.cutoff.none')}</option>
+            {PAY_DAYS.map((day) => (
+              <option key={day} value={day}>
+                {t('paySettings.payDay.monthly', { n: day })}
+              </option>
+            ))}
+          </ChoiceRow>
+          <p className="text-sm text-muted-foreground">{t('paySettings.cutoff.about')}</p>
+        </>
+      ) : null}
       <ChoiceRow label={t('paySettings.payDay.name')} value={value.payDay === null ? '' : String(value.payDay)} disabled={disabled} onChange={(day) => onChange({ ...value, payDay: day ? Number(day) : null })}>
         <option value="">{t('paySettings.payDay.none')}</option>
-        {PAY_DAYS.map((day) => (
+        {payDaysAfter(value.cutoffDay, value.payDay).map((day) => (
           <option key={day} value={day}>
             {t('paySettings.payDay.monthly', { n: day })}
           </option>

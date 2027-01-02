@@ -74,50 +74,52 @@ function compact<T extends object>(query: T): T {
 }
 
 const path = ({ entity, month }: SheetKey) => ({ legal_entity_id: entity, month });
+/** The sheet of a pay group is asked for by its id; without it the server takes the one of the legal entity. */
+const of = ({ group }: SheetKey) => (group ? { pay_group_id: group } : {});
 
 /** Every call of the monthly attendance sheet (PROTOCOL §4: the generated client only). */
 export const sheetApi = {
   get: (client: ApiClient, key: SheetKey) =>
-    client.GET('/v1/time/sheets/{legal_entity_id}/{month}', { params: { path: path(key) } }),
+    client.GET('/v1/time/sheets/{legal_entity_id}/{month}', { params: { path: path(key), query: of(key) } }),
   employees: (client: ApiClient, key: SheetKey, query: EmployeeQuery = {}) =>
     client.GET('/v1/time/sheets/{legal_entity_id}/{month}/employees', {
-      params: { path: path(key), query: compact({ limit: SHEET_PAGE_SIZE, ...query }) },
+      params: { path: path(key), query: { ...of(key), ...compact({ limit: SHEET_PAGE_SIZE, ...query }) } },
     }),
   items: (client: ApiClient, key: SheetKey, query: ItemQuery = {}) =>
     client.GET('/v1/time/sheets/{legal_entity_id}/{month}/items', {
-      params: { path: path(key), query: compact({ limit: SHEET_PAGE_SIZE, ...query }) },
+      params: { path: path(key), query: { ...of(key), ...compact({ limit: SHEET_PAGE_SIZE, ...query }) } },
     }),
   decide: (client: ApiClient, key: SheetKey, decisions: SheetDecisionInput[]) =>
-    client.POST('/v1/time/sheets/{legal_entity_id}/{month}/decisions', { params: { path: path(key) }, body: { decisions } }),
+    client.POST('/v1/time/sheets/{legal_entity_id}/{month}/decisions', { params: { path: path(key), query: of(key) }, body: { decisions } }),
   undo: (client: ApiClient, key: SheetKey, decisionId: string) =>
     client.DELETE('/v1/time/sheets/{legal_entity_id}/{month}/decisions/{decision_id}', {
-      params: { path: { ...path(key), decision_id: decisionId } },
+      params: { path: { ...path(key), decision_id: decisionId }, query: of(key) },
     }),
   exclude: (client: ApiClient, key: SheetKey, employeeId: string, reason: string) =>
     client.PUT('/v1/time/sheets/{legal_entity_id}/{month}/exclusions/{employee_id}', {
-      params: { path: { ...path(key), employee_id: employeeId } },
+      params: { path: { ...path(key), employee_id: employeeId }, query: of(key) },
       body: { reason },
     }),
   include: (client: ApiClient, key: SheetKey, employeeId: string) =>
     client.DELETE('/v1/time/sheets/{legal_entity_id}/{month}/exclusions/{employee_id}', {
-      params: { path: { ...path(key), employee_id: employeeId } },
+      params: { path: { ...path(key), employee_id: employeeId }, query: of(key) },
     }),
   giveOpinion: (client: ApiClient, key: SheetKey, body: SheetOpinionInput) =>
-    client.POST('/v1/time/sheets/{legal_entity_id}/{month}/opinions', { params: { path: path(key) }, body }),
+    client.POST('/v1/time/sheets/{legal_entity_id}/{month}/opinions', { params: { path: path(key), query: of(key) }, body }),
   teamReviewed: (client: ApiClient, key: SheetKey) =>
-    client.POST('/v1/time/sheets/{legal_entity_id}/{month}/team-review', { params: { path: path(key) } }),
+    client.POST('/v1/time/sheets/{legal_entity_id}/{month}/team-review', { params: { path: path(key), query: of(key) } }),
   /** The sheets of a month within the caller's reach: how anyone finds his sheet without company settings. */
   list: (client: ApiClient, month: string) => client.GET('/v1/time/sheets', { params: { query: { month } } }),
   confirm: (client: ApiClient, key: SheetKey, body: SheetConfirmInput) =>
-    client.POST('/v1/time/sheets/{legal_entity_id}/{month}/confirm', { params: { path: path(key) }, body }),
+    client.POST('/v1/time/sheets/{legal_entity_id}/{month}/confirm', { params: { path: path(key), query: of(key) }, body }),
   reopen: (client: ApiClient, key: SheetKey, reason: string) =>
-    client.POST('/v1/time/sheets/{legal_entity_id}/{month}/reopen', { params: { path: path(key) }, body: { reason } }),
+    client.POST('/v1/time/sheets/{legal_entity_id}/{month}/reopen', { params: { path: path(key), query: of(key) }, body: { reason } }),
   history: (client: ApiClient, key: SheetKey) =>
-    client.GET('/v1/time/sheets/{legal_entity_id}/{month}/history', { params: { path: path(key) } }),
+    client.GET('/v1/time/sheets/{legal_entity_id}/{month}/history', { params: { path: path(key), query: of(key) } }),
   pdf: (client: ApiClient, key: SheetKey, query: FileQuery) =>
-    client.GET('/v1/time/sheets/{legal_entity_id}/{month}/pdf', { params: { path: path(key), query: compact(query) }, parseAs: 'blob' }),
+    client.GET('/v1/time/sheets/{legal_entity_id}/{month}/pdf', { params: { path: path(key), query: { ...of(key), ...compact(query) } }, parseAs: 'blob' }),
   xlsx: (client: ApiClient, key: SheetKey, query: FileQuery) =>
-    client.GET('/v1/time/sheets/{legal_entity_id}/{month}/xlsx', { params: { path: path(key), query: compact(query) }, parseAs: 'blob' }),
+    client.GET('/v1/time/sheets/{legal_entity_id}/{month}/xlsx', { params: { path: path(key), query: { ...of(key), ...compact(query) } }, parseAs: 'blob' }),
   differences: (client: ApiClient, entity: string, query: DifferenceQuery = {}) =>
     client.GET('/v1/time/sheet-differences', {
       params: { query: { legal_entity_id: entity, ...compact({ limit: SHEET_PAGE_SIZE, ...query }) } },
@@ -133,18 +135,18 @@ export const sheetApi = {
   /** The daily issues board (T-0256): the issues of a day or a range, the counts per kind and state. */
   board: (client: ApiClient, key: SheetKey, query: BoardQuery = {}) =>
     client.GET('/v1/time/sheets/{legal_entity_id}/{month}/board', {
-      params: { path: path(key), query: compact({ limit: SHEET_PAGE_SIZE, ...query }) },
+      params: { path: path(key), query: { ...of(key), ...compact({ limit: SHEET_PAGE_SIZE, ...query }) } },
     }),
   /** APPLY / WAIVE / UNDO on 1–200 issues: always 200 with a result per issue (409 on a confirmed sheet). */
   boardAct: (client: ApiClient, key: SheetKey, body: SheetBoardActionInput) =>
-    client.POST('/v1/time/sheets/{legal_entity_id}/{month}/board/actions', { params: { path: path(key) }, body }),
+    client.POST('/v1/time/sheets/{legal_entity_id}/{month}/board/actions', { params: { path: path(key), query: of(key) }, body }),
   readyDays: (client: ApiClient, key: SheetKey) =>
-    client.GET('/v1/time/sheets/{legal_entity_id}/{month}/ready-days', { params: { path: path(key) } }),
+    client.GET('/v1/time/sheets/{legal_entity_id}/{month}/ready-days', { params: { path: path(key), query: of(key) } }),
   /** Marks the days of the range that hold no open row; the others come back in `skipped`. */
   markReady: (client: ApiClient, key: SheetKey, from: string, to: string) =>
-    client.POST('/v1/time/sheets/{legal_entity_id}/{month}/ready-days', { params: { path: path(key) }, body: { from, to } }),
+    client.POST('/v1/time/sheets/{legal_entity_id}/{month}/ready-days', { params: { path: path(key), query: of(key) }, body: { from, to } }),
   clearReady: (client: ApiClient, key: SheetKey, from: string, to: string) =>
-    client.DELETE('/v1/time/sheets/{legal_entity_id}/{month}/ready-days', { params: { path: path(key), query: { from, to } } }),
+    client.DELETE('/v1/time/sheets/{legal_entity_id}/{month}/ready-days', { params: { path: path(key), query: { ...of(key), from, to } } }),
   /** The caller's own month: the person comes from the session. */
   myMonth: (client: ApiClient, month: string) => client.GET('/v1/me/attendance-months/{month}', { params: { path: { month } } }),
 };

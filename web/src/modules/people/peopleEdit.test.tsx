@@ -5,6 +5,7 @@ import { PERMISSION, grantedPermissions } from '@/lib/permissions';
 import { sampleWorkbook } from '@/mocks/jisrSample';
 import { createMockApiClient } from '@/mocks/mockApiClient';
 import { MOCK_LEGAL_ENTITIES, MOCK_ORG_UNITS, createPeopleDb, employeeId } from '@/mocks/peopleData';
+import { errorBody } from '@/mocks/employeeFileHandlers';
 import { createPeopleHandlers } from '@/mocks/peopleHandlers';
 import { renderScreen } from '@/test/fakeApi';
 import { EmployeeFormPage } from './EmployeeFormPage';
@@ -37,6 +38,15 @@ describe('nationality picker', () => {
     expect(within(select).getAllByRole('option').length).toBeGreaterThan(240);
     await user.selectOptions(select, 'JOR');
     expect(select).toHaveValue('JOR');
+  });
+
+  it('says that nothing was saved while a run that pays him is being worked on (T-0291)', async () => {
+    const busy = http.put('*/v1/people/employees/:id', () => errorBody(409, 'CONFLICT', [{ field: 'month', code: 'PAYROLL_BUSY' }]));
+    const { client } = mockApi([busy]);
+    const { user } = renderScreen(<EmployeeFormPage id={employeeId(2)} />, { client });
+    await user.selectOptions(await screen.findByLabelText(/^الجنسية/), 'JOR');
+    await user.click(screen.getByRole('button', { name: /حفظ|احفظ/ }));
+    expect(await screen.findByText(/^لم يُحفظ شيء: يُعالَج الآن مسير يدخل فيه راتبه/)).toBeInTheDocument();
   });
 
   it('is in Arabic in the Arabic interface', async () => {
