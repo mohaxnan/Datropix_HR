@@ -813,9 +813,9 @@ Branch `task/T-0280-s3m-pay-items-words-web` on #1031. Decided by claude-orch 20
 | s3m-2 | A loan that is forgiven after a time | server and web, own slice |
 | s3m-3 | Paying tickets and trips in the run | server and web, own slices |
 
-Approved at f6e203676; after it: the merges of 65dc5f9dc and of main (5846ffe29), the contract and the generated client of #1035 (706708754, its server code is not in this branch), and rows q1036-2 to -4, loading and s3m-1.
+Approved at f6e203676; after it: the merges of 65dc5f9dc and of main (5846ffe29, then 6f15e3810), the contract and the generated client of #1035 (706708754, its server code is not in this branch), and rows q1036-2 to -4, loading and s3m-1.
 
-Checks (2027-01-02, on @@SHA): whole web suite @@TESTS passed, i18n 32 passed, tsc, lint, build with budget and private-paths clean. Mock only, no real server.
+Checks (2027-01-02, on 849df5a0e): whole web suite 4977 passed, i18n 32 passed, tsc, lint, build with budget and private-paths clean. Mock only, no real server.
 
 Merge order: together with #1035. `payrollModel.test.ts` compares the ready types of the page with those of `entry_names.rs`. Its version on main expects 8 of them, so #1035 alone fails it; the version here passes before and after #1035. This branch first and #1035 directly after it keeps both green; until #1035 is there the server refuses the new names and descriptions.
 
