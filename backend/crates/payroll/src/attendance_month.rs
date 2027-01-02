@@ -182,9 +182,73 @@ pub struct AttendanceRates {
     /// S7). A day that changes later is taken from the lower pay first, as the month itself did. Not sent without one.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub stretches: Vec<WageStretch>,
+    /// With `stretches`: days without pay that the attendance sheet does not count, taken off by hand or sick without pay. They took
+    /// the lower pay first too, so a day that changes later is priced beside them. Not sent when there are none.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub days_beside: i64,
     /// The overtime of his attendance sheet was paid by hand (T-0280): a later change of it is too. Not sent when it was not.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub overtime_by_hand: bool,
+}
+
+/// What the days and hours of a closed month are priced from at the pay that a later raise, or a correction from the data of
+/// today, gave it (T-0280 S7): kept with the correction of its payslip (migration 0155). Everything else of [`AttendanceRates`] stays as the payslip has it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct RaisedRates {
+    pub monthly_wage: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub days_wage: Option<i64>,
+    pub monthly_basic: i64,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub bases: BTreeMap<String, ItemBase>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub stretches: Vec<WageStretch>,
+    /// As in [`AttendanceRates`]: a raise that splits the month lays these days on the lower pay, which its payslip did not.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub days_beside: i64,
+    /// The differences of this month that salaries had settled before the raise. The correction pays what they are worth more
+    /// now, so a run that prices them again keeps the pay from before it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub settled: Vec<Uuid>,
+}
+
+impl RaisedRates {
+    /// `month` with the days its payslip counted.
+    pub(crate) fn of(month: &EmployeeMonth) -> Self {
+        RaisedRates {
+            monthly_wage: month.monthly_wage(),
+            days_wage: month.kept_days_wage(),
+            monthly_basic: month.basic,
+            bases: month.bases.clone(),
+            stretches: month.wage_stretches(),
+            days_beside: month.unpaid_beside_the_sheet(),
+            settled: Vec::new(),
+        }
+    }
+
+    /// What a day taken off is priced from.
+    pub(crate) fn wage_of_days(&self) -> i64 {
+        self.days_wage.unwrap_or(self.monthly_wage)
+    }
+}
+
+impl AttendanceRates {
+    /// The same month at the pay of `raise`.
+    pub(crate) fn at(self, raise: &RaisedRates) -> Self {
+        AttendanceRates {
+            monthly_wage: raise.monthly_wage,
+            days_wage: raise.days_wage,
+            monthly_basic: raise.monthly_basic,
+            bases: raise.bases.clone(),
+            stretches: raise.stretches.clone(),
+            days_beside: raise.days_beside,
+            ..self
+        }
+    }
+}
+
+fn is_zero(days: &i64) -> bool {
+    *days == 0
 }
 
 fn legal_overtime_premium() -> i32 {
@@ -840,6 +904,7 @@ impl RunMonth {
                 bases: month.bases.clone(),
                 switches: found.switches.as_ref().unwrap_or(&self.switches).0.clone(),
                 stretches: month.wage_stretches(),
+                days_beside: month.unpaid_beside_the_sheet(),
                 overtime_by_hand: entered.sheet_by_hand,
             }),
             differences: if month.is_some() { due } else { Vec::new() },

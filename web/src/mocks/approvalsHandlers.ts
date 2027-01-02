@@ -472,18 +472,29 @@ interface SeedLoan {
   first_month: string;
 }
 
+/** A request type of a module, with a copy of the plain chain. */
+function addMockType(db: ApprovalsDb, n: number, code: string, module: RequestType['module'], name_ar: string, name_en: string) {
+  const type: RequestType = { ...db.types[0]!, id: uuid('1d000000', n), code, module, name_ar, name_en };
+  db.types.push(type);
+  db.chains.push({ ...db.chains.find((chain) => chain.condition === null)!, id: uuid('2d000000', n), request_type_id: type.id });
+}
+
+/** A settlement I sent and the manager rejected (T-0290 W4); the settlement keeps the id of the request. */
+export function seedRejectedSettlement(db: ApprovalsDb, settlementId: string, comment: string): string {
+  addMockType(db, 3, 'eos_settlement', 'eos', 'تسوية نهاية خدمة', 'End-of-service settlement');
+  const request = submit(db, MOCK_ME, { request_type_code: 'eos_settlement', entity_ref: settlementId, facts: asApiObject({}) }, '2026-12-09T09:00:00Z');
+  addHistory(db, request, 'REJECT', MOCK_MANAGER, '2026-12-10T08:30:00Z', { comment });
+  Object.assign(request, { status: 'REJECTED', decided_at: '2026-12-10T08:30:00Z', current_step: null, assignee_membership_id: null, assignee_role_code: null, step_due_at: null, activation: request.activation + 1 });
+  return request.id;
+}
+
 /**
  * Requests HR sent for the colleague, waiting for me (T-0194): a loan, the same loan as requests before T-0194
  * stored it (no `first_month` in its facts), and a letter.
  */
 export function seedOnBehalf(db: ApprovalsDb, { loan, letter }: { loan: SeedLoan; letter: { id: string; letter_type: string; language: string } }) {
-  const addType = (n: number, code: string, module: RequestType['module'], name_ar: string, name_en: string) => {
-    const type: RequestType = { ...db.types[0]!, id: uuid('1d000000', n), code, module, name_ar, name_en };
-    db.types.push(type);
-    db.chains.push({ ...db.chains.find((chain) => chain.condition === null)!, id: uuid('2d000000', n), request_type_id: type.id });
-  };
-  addType(1, 'loan', 'loans', 'طلب سلفة', 'Loan request');
-  addType(2, 'letter', 'letters', 'طلب خطاب', 'Letter request');
+  addMockType(db, 1, 'loan', 'loans', 'طلب سلفة', 'Loan request');
+  addMockType(db, 2, 'letter', 'letters', 'طلب خطاب', 'Letter request');
   const send = (code: string, entity_ref: string, facts: Record<string, unknown>, at: string) => {
     const request = submit(db, MOCK_HR, { request_type_code: code, subject_ref: mockPersonOf(MOCK_COLLEAGUE)!.id, entity_ref, facts: asApiObject(facts) }, at);
     assignMock(request, MOCK_ME);

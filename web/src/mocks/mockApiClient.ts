@@ -13,6 +13,7 @@ import {
   seedFileField,
   seedApprovedLoanRequest,
   seedOnBehalf,
+  seedRejectedSettlement,
   submitMockRequest,
 } from './approvalsHandlers';
 import { seedCompanyNames } from './companyNameHandlers';
@@ -23,6 +24,7 @@ import { seedDrafts } from './draftHandlers';
 import { createDisciplineDb, createDisciplineHandlers } from './disciplineHandlers';
 import { configuredEmailDb, createEmailHandlers, demoEmailLog } from './emailHandlers';
 import { addMockSettlement, createEosDb, createEosHandlers, giveMockExit } from './eosHandlers';
+import { addMockExitCase, confirmMockExitCase, createExitCasesDb, createExitCasesHandlers } from './exitCasesMock';
 import { confirmMockExit, createExitPlansDb, createExitPlansHandlers } from './exitPlansMock';
 import { createFilesDb, createFilesHandlers, seedFile } from './filesHandlers';
 import { linkGroupsToApprovals, membersOf } from './groupsHandlers';
@@ -214,12 +216,29 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
   eos.pay.set(leaver.id, [transport, { code: 'PHONE', name_ar: 'بدل الاتصال', name_en: 'Phone allowance', amount: 45_000, entered: 30_000 }]);
   eos.pay.set(people.employees[4]!.id, [transport, { code: 'PHONE', name_ar: 'بدل الاتصال', name_en: 'Phone allowance', amount: 30_000, entered: 30_000, formula_stopped: true }]);
   const leaverSettlement = addMockSettlement(eos, { employee_id: leaver.id, termination_type: 'RESIGNATION', last_working_day: people.today });
-  confirmMockExit(exitPlans, taskRules, tasks, leaver.id, leaverSettlement.id, loans);
+  const left = addDays(people.today, -10);
+  Object.assign(confirmMockExit(exitPlans, taskRules, tasks, leaver.id, leaverSettlement.id, loans), { notice_date: left, resignation_submitted_on: left, last_working_day: people.today });
+  // T-0290 W6: a resignation that is still a draft, with a notice that is too short.
+  const exitCases = createExitCasesDb({ plans: exitPlans, eos, rules: taskRules, tasks, loans });
+  const told = addDays(people.today, -2);
+  addMockExitCase(exitCases, { employee_id: people.employees[8]!.id, initiated_by: 'EMPLOYEE', legal_reason: 'RESIGNATION', resignation_submitted_on: told, notice_date: told, last_working_day: addDays(people.today, 12), internal_reason: 'عرض عمل آخر', rehire_eligible: true });
+  // T-0290 W7: one whose last day to pay has passed, and one opened by mistake.
+  const since = addDays(people.today, -50);
+  const overdue = addMockExitCase(exitCases, { employee_id: people.employees[11]!.id, initiated_by: 'EMPLOYER', legal_reason: 'EMPLOYER_WITH_NOTICE', notice_date: since, last_working_day: addDays(people.today, -20), rehire_eligible: false });
+  confirmMockExitCase(exitCases, overdue);
+  const mistake = addMockExitCase(exitCases, { employee_id: people.employees[12]!.id, initiated_by: 'EMPLOYEE', legal_reason: 'RESIGNATION', resignation_submitted_on: told, notice_date: told, last_working_day: addDays(people.today, 30) });
+  Object.assign(mistake, { status: 'CANCELLED', cancel_reason: 'ENTERED_IN_ERROR', cancelled_at: new Date().toISOString(), version: 2 });
   // Its exit lines (T-0152 S2): he left 20 days before the end of his notice. A second case carries both the notice
   // pay and the Art. 77 compensation, which HR must confirm before sending.
   giveMockExit(eos, leaverSettlement, { initiated_by: 'EMPLOYEE', notice_owed_by: 'EMPLOYEE', required: 30, given: 10 });
   const unlawful = addMockSettlement(eos, { employee_id: people.employees[6]!.id, termination_type: 'ART_77_UNLAWFUL', last_working_day: people.today });
   giveMockExit(eos, unlawful, { initiated_by: 'EMPLOYER', notice_owed_by: 'EMPLOYER', required: 60, given: 15, compensation: { amount: Math.round((1_110_000 * unlawful.service_days) / (2 * 365)), basis: '15_DAYS_PER_YEAR', days: unlawful.service_days } });
+  // T-0290 W4: one that is confirmed and not paid two days after the last day to pay, and one that was rejected.
+  const unpaid = addMockSettlement(eos, { employee_id: people.employees[2]!.id, termination_type: 'CONTRACT_END', last_working_day: addDays(people.today, -9) });
+  giveMockExit(eos, unpaid, { initiated_by: 'EMPLOYER', notice_owed_by: null, required: 0, given: 0 });
+  Object.assign(unpaid, { status: 'CONFIRMED', submitted_at: unpaid.created_at, confirmed_at: unpaid.created_at });
+  const rejected = addMockSettlement(eos, { employee_id: people.employees[3]!.id, termination_type: 'RESIGNATION', last_working_day: people.today });
+  rejected.approval_request_id = seedRejectedSettlement(approvals, rejected.id, 'رصيد الإجازة لا يطابق آخر كشف. راجعه ثم أرسل التسوية من جديد.');
   const leave = createLeaveDb({ employees: people.employees, approvals, files, opensPapers: true });
   leave.types.find((type) => type.code === 'SICK')!.paper_after_days = 1;
   const sheet = createSheetDb(time, { owner: true, seed: true });
@@ -319,6 +338,7 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
     ...createPayrollHandlers(payroll),
     ...createLoansHandlers(loans),
     ...createEosHandlers(eos),
+    ...createExitCasesHandlers(exitCases),
     ...createExitPlansHandlers(exitPlans),
     ...createCustodyHandlers(custody),
     ...createDisciplineHandlers(discipline),

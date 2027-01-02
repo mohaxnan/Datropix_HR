@@ -8,6 +8,8 @@ import { createLoansDb, createLoansHandlers } from '@/mocks/loansHandlers';
 import { createMockApiClient } from '@/mocks/mockApiClient';
 import { MOCK_LEGAL_ENTITIES } from '@/mocks/peopleData';
 import { createSettingsHandlers } from '@/mocks/settingsHandlers';
+// Loaded with the file: the page loads it late, and the wait of the first test would pay for that.
+import '@/modules/payroll/paySettings/PaySections';
 import { SettingsRoutePage } from '@/modules/settings/SettingsRoutePage';
 import { renderScreen } from '@/test/fakeApi';
 

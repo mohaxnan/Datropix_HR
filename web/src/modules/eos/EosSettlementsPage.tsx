@@ -42,7 +42,17 @@ export function EosSettlementsPage() {
 
   return (
     <>
-      <PageHeader title={t('list.title')} subtitle={t('list.subtitle')} actions={newButton('default')} />
+      <PageHeader title={t('list.title')} subtitle={t('list.subtitle')} actions={
+          <>
+            {permissions.can(PERMISSION.eosExitRead) ? (
+              <Button asChild variant="outline">
+                <Link href={EOS_PATHS.exits}>{t('exit.list.wayIn')}</Link>
+              </Button>
+            ) : null}
+            {newButton('default')}
+          </>
+        }
+      />
       <FilterTabs
         label={t('list.filter')}
         tabs={FILTERS.map((key) => ({ key, label: key === 'ALL' ? t('list.all') : t(`status.${key}`) }))}
