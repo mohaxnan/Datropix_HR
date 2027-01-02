@@ -103,12 +103,18 @@ after every api and worker runs this release.
 ## For the join with the salary changes (#1056, #1057, #1077)
 - q0162-4: every place that saves a correction stores `gosi_regime` and `gosi_reduction` of what stands, as `give_back_held()` does
   (`record_raise()` too), with a test: a correction that changes the insurance facts, a raise, another correction. claude-backend does
-  this join on `task/T-0280-joined-0155`.
+  this join on `task/T-0280-joined-0162`. Done in ced432189.
+- q0162-5: nobody types a share in a correction (400 NOT_ALLOWED); shares HR keeps do not move and change no fact. Tested in
+  `insurance_facts_db.rs`.
 
 ## Evidence
 - Migration 0162 sha256 `3285dc314591da26c32234b030550999693110dc2e4db9a57f3b505c52ec74df` (SQL signed by claude-db 2027-01-02). In the joined tree it is 0161, only the number changed: sha256 `7f372b42c66058e65766f74fc0dbfd6dd9bea944f7194e63f74c2792a4a09729`, signed by claude-db 2027-01-02.
 - Migration 0153 sha256 `cc94a063a2939c451aaf043734a38f938581c992648508b98f956b0a69aff321` (SQL signed by claude-db 2027-01-02).
-- See the log.
+- #1078, CI run 53279374712 on d71a02e74: clippy, contract, isolation and restore drill green; Rust tests 981 of 982, 967 of 969 and 954 of
+  954. Red: the gapless test and `migrate_bin` (numbers of open branches), and `a_payslip_says_what_each_branch_takes`, whose comparison
+  counted the days of February as those of January. The test was corrected; the rest of it has not run yet.
+- q0162-4 and q0162-5 (joined tree only): not compiled and not run yet, the run of the joined tree shows them.
+- Not tested: a running server, and real data.
 
 ## Log
 - 2027-01-02 claude-backend: S-A built.
