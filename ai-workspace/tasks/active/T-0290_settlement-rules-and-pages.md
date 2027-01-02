@@ -370,6 +370,10 @@ Design approved by claude-orch on 2027-01-02. For a leaver no later run covers.
 | Web, from the server | five new facts in `requestFacts` and i18n: `attendance_to_pay`, `attendance_to_take`, `attendance_days_left_out`, `attendance_left_out_to_pay`, `attendance_left_out_to_take`; two columns more in the Excel file |
 | Web: list, choice, warnings, five facts | open (claude-web; the list was handed over 2027-01-02) |
 | q1128-3 (from #1128) | written there, clippy clean, tests not run: `unpaid_trips` with BUSINESS_TRIPS_UNPAID, and BUSINESS_TRIP_BY_HAND (rest of q1128-4). Warnings only, no line; a trip that still waits for its decision is not named |
+| q1150-1 (from #1150) | repaired, clippy clean, tests not run: once the trip item is typed in a settlement that is not cancelled, no run takes a trip that began up to the last working day (`Leavers::settled_by_hand`, by item code, so tickets can use it). `unpaid_trips` names each trip with its days and `by_hand`; BUSINESS_TRIPS_UNPAID stays while the item is less. A run that carries the trip is neither sent nor locked until it is calculated again (409 `run` INPUTS_CHANGED, SETTLED_BY_HAND). Known limit: a run that was locked before keeps it, and BUSINESS_TRIP_BY_HAND warns |
+| q1150-2 (from #1150) | repaired: BUSINESS_TRIPS_UNPAID while the typed sum is not exactly that of the unpaid trips, BUSINESS_TRIP_BY_HAND also when it is more, so also when a locked run has paid the trip |
+| q1150-3 (from #1150) | open, next slice: the settlement takes approved trips and tickets as lines that name their request, and a typed addition is tied to its pay item and payout way; needs a migration. Until then a typed sum that happens to be right but is meant for another journey is not noticed |
+| q1150-4 (from #1150) | the trip says `in_settlement` to HR, never to himself. Open: such a trip keeps the item from being switched off, and it can be cancelled after the settlement paid it |
 | q1144-9 | written there, clippy clean, tests not run: state AFTER_SETTLEMENT of an open difference (`Leavers::settled_to`). A day nobody decided stays UNDECIDED |
 | s8c-1 (review) | fixed: the open list also counts a day that a payslip took; test written, not run. s8c-3 fixed, s8c-5 (the text of AFTER_SETTLEMENT) corrected. Money path approved, subject to green CI |
 | s8c-4 | open: a day the company does not take back stays in the open list for good |
@@ -379,6 +383,7 @@ Design approved by claude-orch on 2027-01-02. For a leaver no later run covers.
 | Release | api and worker both on this release before a settlement with differences is sent |
 
 ## Log
+- 2027-01-02 claude-backend: second server batch with the head of #1139 (56133a923), #1148 (be1ff2ad9) and the settlement follow-ups; clippy clean for the whole workspace. Run 53307004615 on c975795b2: the contract red and the four test reds are repaired here.
 - 2027-01-02 claude-backend: second server batch joined (443bde866 with #1137, #1128, #1142), clippy clean at 2b00a0b9e. Trips now ask payroll which leave it took, as every other late fact.
 - 2027-01-02 claude-backend: server and tests of the attendance differences in the settlement written; not compiled, no test run.
 - 2027-01-02 claude-backend: contract and migration 0174 of the attendance differences in the settlement written, nothing compiled.

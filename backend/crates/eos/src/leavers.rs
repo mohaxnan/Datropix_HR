@@ -62,4 +62,28 @@ impl payroll::Leavers for KnownLeavers {
             Ok(found.into_iter().collect())
         })
     }
+
+    fn settled_by_hand<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        employees: &'a [Uuid],
+        code: &'a str,
+    ) -> MonthsFuture<'a, HashMap<Uuid, NaiveDate>> {
+        Box::pin(async move {
+            let found: Vec<(Uuid, NaiveDate)> = sqlx::query_as(
+                "SELECT s.employee_id, MAX(s.last_working_day) FROM eos_settlements s \
+                 JOIN eos_settlement_entries e ON e.tenant_id = s.tenant_id AND e.settlement_id = s.id \
+                 WHERE s.tenant_id = $1 AND s.employee_id = ANY($2) AND s.status <> 'CANCELLED' \
+                   AND e.kind = 'ADDITION' AND e.code = $3 \
+                 GROUP BY s.employee_id",
+            )
+            .bind(tx.tenant().tenant_id.as_uuid())
+            .bind(employees)
+            .bind(code)
+            .fetch_all(&mut **tx)
+            .await
+            .map_err(query_failed("read what settlements pay by hand"))?;
+            Ok(found.into_iter().collect())
+        })
+    }
 }
