@@ -13,7 +13,7 @@ Short Title: One key for one payment or request
 `web/src/modules/loans/` (both dialogs, `lostAnswer.ts`, `useLoanSave.ts`, `useDoneText.ts`, `paths.ts`, `LoanPage.tsx`), `web/src/lib/` (`randomId.ts`, `thisTab.ts`), `web/src/modules/auth/session.tsx`, loan mocks, `loans.json` in both languages, tests.
 
 ## Checks
-- CHECKS_HERE
+- Full web suite: 277 files, 5,009 tests, all pass. Typecheck, lint, build and bundle budget pass (entry 99.4 of 101 kB, start-up 448.6 of 495 kB).
 - 8 pictures of the reopened payment and of what was found, ar/en at 1440 and 390; no page wider than the screen. Kept outside the repository.
 - Not run: a real server.
 
