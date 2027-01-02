@@ -1,6 +1,6 @@
-import type { ApiClient } from '@datropix/api-client';
+import type { ApiClient, Schemas } from '@datropix/api-client';
 import { type ApiFailure, callApi } from '@/lib/apiResult';
-import { type CalculationSettings, type CalculationSettingsInput, type Stated, inputOf } from './calcSettingsModel';
+import { type CalculationSettings, type CalculationSettingsInput, type Stated, inputOf, statedParts } from './calcSettingsModel';
 
 const ofGroup = (payGroupId: string) => ({ path: { pay_group_id: payGroupId } });
 
@@ -18,6 +18,11 @@ export const calcSettingsApi = {
     payGroupId
       ? client.PUT('/v1/payroll/pay-groups/{pay_group_id}/calculation-settings', { params: ofGroup(payGroupId), body })
       : client.PUT('/v1/payroll/calculation-settings', { body }),
+  /** What a day basis and a part month pay, in examples; nothing is saved (T-0287). `wage` in halalas. */
+  preview: (client: ApiClient, payGroupId: string | null, basis: string, proration: string, wage: number) =>
+    client.POST('/v1/payroll/calculation-settings/preview', {
+      body: { pay_group_id: payGroupId, day_basis: basis as Schemas['DayBasis'], monthly_wage: wage, ...statedParts(proration) },
+    }),
 };
 
 /**

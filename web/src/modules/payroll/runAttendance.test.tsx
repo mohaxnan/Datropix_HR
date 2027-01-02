@@ -109,8 +109,8 @@ describe('where the run takes attendance from', () => {
     ];
     const { user } = api.show();
     const region = await openAttendance(user);
-    expect(await region.findByText('2 days of leave this run does not count')).toBeInTheDocument();
-    expect(region.getByText(/this run does not count it and nothing is deducted twice/)).toBeInTheDocument();
+    expect(await region.findByText('2 days whose leave changed after the run was locked')).toBeInTheDocument();
+    expect(region.getByText(/counts each of these days as it was before the change/)).toBeInTheDocument();
     const row = (name: string) => region.getByText(new RegExp(`^${name}`)).closest('li')!;
     expect(row(api.first.full_name_en)).toHaveTextContent(/3 November 2026|November 3, 2026|3 Nov 2026|Nov 3, 2026/);
     expect(row(api.first.full_name_en)).toHaveTextContent('The difference is not decided yet');
@@ -122,7 +122,7 @@ describe('where the run takes attendance from', () => {
     const { user } = api.show();
     const region = await openAttendance(user);
     await region.findByText('Overtime from the sheet for 1 employee');
-    expect(region.queryByText(/this run does not count/)).toBeNull();
+    expect(region.queryByText(/whose leave changed/)).toBeNull();
   });
 
   it.each([

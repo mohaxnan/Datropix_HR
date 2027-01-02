@@ -1247,7 +1247,12 @@
       "earlier_months_paid_less": "The additions for earlier months are below the amount decided for them by",
       "earlier_months_in_settlement": "Earlier months to be paid by an addition of this settlement",
       "earlier_months_paid_outside": "Earlier months paid in another way or with nothing owed",
-      "raises_without_past_count": "Raises recorded without paying earlier months"
+      "raises_without_past_count": "Raises recorded without paying earlier months",
+      "attendance_to_pay": "Attendance differences of closed months paid in the settlement",
+      "attendance_to_take": "Attendance differences of closed months deducted in the settlement",
+      "attendance_days_left_out": "Days with attendance differences left out of the settlement with a reason",
+      "attendance_left_out_to_pay": "Attendance differences in favour of the employee, left out of the settlement",
+      "attendance_left_out_to_take": "Attendance differences against the employee, left out of the settlement"
     },
     "record": {
       "note": "Note with the request",

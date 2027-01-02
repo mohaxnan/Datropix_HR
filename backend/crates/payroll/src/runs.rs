@@ -2996,8 +2996,8 @@ const LOAN_PAYOUT_WAITS: &str = "LOAN_PAYOUT_WAITS";
 /// The line of a loan paid out with the run, by the name its type has now.
 fn payout_line(payout: &loans::run_payout::Payout) -> PayLine {
     PayLine {
-        name_ar: Some(format!("صرف {}", payout.name_ar)),
-        name_en: Some(format!("{} paid out", payout.name_en)),
+        name_ar: Some(crate::loan_columns::paid_out_name(&payout.name_ar, true)),
+        name_en: Some(crate::loan_columns::paid_out_name(&payout.name_en, false)),
         ..calc::line(
             loans::run_payout::LINE_CODE,
             LineKind::Earning,

@@ -86,12 +86,13 @@ cancelling, days without punches. The amount of each allowance stays open (claud
 
 ## Open rows from the review of PR #1128 (claude-qa, 2027-01-02)
 Before the first allowance gets a rule in `trip_amount::part` (until then no amount above 0 can be approved):
-- [ ] q1128-3 (the settlement slice, builder a85ea2871bc51ad19). Step 1: a settlement warns with his approved trips that are not paid
+- [ ] q1128-3 (the settlement slice, builder a85ea2871bc51ad19). Step 1 written on `task/T-0290-settlement-only-what-was-taken`, tests not run; it does not name
+  a trip that still waits for a decision. Step 1: a settlement warns with his approved trips that are not paid
   (status APPROVED, amount above 0, `pay_run_id` null or of a run that is not locked), how many and their sum, and names a trip that
   still waits for a decision; next to LOAN_PAYOUT_IN_PAYROLL. Step 2: the settlement pays them as a line of its own, each once: a run or
   a settlement, never both. Until then such a trip also keeps the pay item switched on (IN_OPEN_TRIPS).
 - [x] q1128-4: an amount typed by hand in a run for somebody with an approved unpaid trip carries the warning
-  `also_taken_by_system` = ADD_READY_BUSINESS_TRIP. Not covered: the same item typed into a settlement (goes with q1128-3).
+  `also_taken_by_system` = ADD_READY_BUSINESS_TRIP. The same item typed into a settlement: warning BUSINESS_TRIP_BY_HAND (with q1128-3).
 - [x] q1128-5: a step of the chain sees what the trip pays (getPayrollTrip), without a right on runs.
 Later:
 - [ ] q1128-6: a trip approved after its month was locked with live attendance gives no absence back and nobody is told. Name the locked
