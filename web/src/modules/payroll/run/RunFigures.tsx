@@ -16,7 +16,7 @@ import { factText } from '../runSelectionModel';
 import { type FilterOptions, type Filters, type TableDesign, validFilters } from '../tableView';
 import { usePayrollTranslation } from '../usePayrollTranslation';
 import { OutsideApart } from '../OutsideRun';
-import { chosenText, figureOptions, queryOf } from './figuresFilter';
+import { MAX_VALUES, chosenText, figureOptions, queryOf } from './figuresFilter';
 import { FilterDrawer } from './FilterDrawer';
 import { LoansApart } from './LoansApart';
 import { LineButton, RunLine } from './RunLine';
@@ -130,7 +130,7 @@ export function RunFigures({ people, ...props }: FiguresProps & { /** What each 
       ) : (
         <Figures {...props} tool={tool} about={null} part={null} />
       )}
-      {choosing ? <FilterDrawer title={t('runPage.figures.filterTitle')} about={t('runPage.figures.filterAbout')} filters={filters} options={options} onFilters={setChosen} onClose={() => setChoosing(false)} /> : null}
+      {choosing ? <FilterDrawer title={t('runPage.figures.filterTitle')} about={t('runPage.figures.filterAbout')} filters={filters} options={options} limit={MAX_VALUES} onFilters={setChosen} onClose={() => setChoosing(false)} /> : null}
     </>
   );
 }
@@ -211,6 +211,8 @@ function Figures({
   const loading = columns.status === 'loading' || (!old && summaryLoading);
   // Two answers of two calculations: both are read again, and never shown as one.
   const apart = !refreshing && !summaryLoading && !!summary?.calculated_at && !!read?.calculated_at && summary.calculated_at !== read.calculated_at;
+  // The figures of some people are of a newer calculation than the table below them.
+  const newerPart = part !== null && !refreshing && !!summary?.calculated_at && summary.calculated_at !== run.calculated_at;
   // Without the server's groups the salary and the additions stay one figure: they are never split here.
   const figures: Figure[] = totals
     ? [
@@ -234,7 +236,7 @@ function Figures({
   return (
     <section aria-label={t('totals.label')} className="mb-8">
       {/* While the new figures are read the old ones stay: that is no reason to refresh. */}
-      {apart || (!part && !refreshing && totals && differsFromRun(totals, run)) ? (
+      {apart || newerPart || (!part && !refreshing && totals && differsFromRun(totals, run)) ? (
         <RunLine tone="warning" className="mb-4" actions={<LineButton onClick={onNewer}>{t('runPage.figures.refresh')}</LineButton>}>
           {t('runPage.figures.newer')}
         </RunLine>
@@ -265,7 +267,7 @@ function Figures({
           segments={showsCost ? costSegments(cost, summary!) : read && totals ? (part) => segmentsOf(part, read, totals) : null}
         />
       )}
-      {showsCost ? <p className="mt-3 text-sm text-muted-foreground">{t('runPage.figures.costOf', { count: cost.people })}</p> : null}
+      {showsCost ? <p className="mt-3 text-sm text-muted-foreground">{part ? t('runPage.figures.costOfPart', { n: cost.people }) : t('runPage.figures.costOf', { count: cost.people })}</p> : null}
       {showsCost ? <LoansApart loans={cost.loans} className="mt-1" /> : null}
       <OutsideApart total={read ? read.outside_run_total : summary?.outside_run} items={read ? read.outside_run : summary?.outside_run_items} leftOut={read ? read.outside_run_left_out : summary?.outside_run_left_out} className="mt-1" />
       {leftOut > 0 && !showsCost ? <p className="mt-3 text-sm text-muted-foreground">{part ? t('runPage.figures.withLeftOutPart', { n: leftOut }) : t('runPage.figures.withLeftOut', { count: leftOut })}</p> : null}

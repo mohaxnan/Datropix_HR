@@ -13,6 +13,7 @@ import { monthOf } from '@/modules/leave/leaveModel';
 import { renderScreen } from '@/test/fakeApi';
 import { PayrollRunPage } from '../PayrollRunPage';
 import { formatSar } from '../payrollModel';
+import { FilterDrawer } from './FilterDrawer';
 import { exportChoices, exportTable, filterBy, openFilters } from './runPageTestKit';
 
 // Notes on the people of a run, the table and the notes as files, the filter by bank and the figures' own filter (T-0280 S5, part 4).
@@ -325,5 +326,152 @@ describe("the figures' own filter", () => {
     api.show();
     await table();
     expect(screen.queryByRole('button', { name: /^تصفية الملخص/ })).toBeNull();
+  });
+});
+
+describe('a note that is being written is never lost (q1041)', () => {
+  const NOTES = '*/v1/payroll/runs/:run/employees/:employee/notes';
+  const startNote = async (api: ReturnType<typeof setup>, text: string) => {
+    const { user } = api.show();
+    await table();
+    await user.click(within(cellOf(api.slips()[0]!.employee_id, 'notes')).getByRole('button'));
+    const drawer = within(await screen.findByRole('dialog', { name: 'ملاحظات' }));
+    await user.click(await drawer.findByRole('button', { name: 'إضافة ملاحظة' }));
+    const form = within(await screen.findByRole('dialog', { name: 'إضافة ملاحظة' }));
+    await user.type(form.getByRole('textbox', { name: /الملاحظة/ }), text);
+    return { user, drawer, form, save: () => user.click(form.getByRole('button', { name: 'حفظ' })) };
+  };
+  const stored = (api: ReturnType<typeof setup>) => (runNotesOf(api.db).notes.get(`${api.run.id} ${api.slips()[0]!.employee_id}`) ?? []).map(({ text }) => text);
+
+  it('the run closes meanwhile: the text stays and the form says that nothing was saved (q1041-1)', async () => {
+    let late = false;
+    const api = setup([
+      http.get(NOTES, async () => {
+        if (late) await new Promise((resolve) => setTimeout(resolve, 300));
+        return undefined;
+      }),
+    ]);
+    const { form, save } = await startNote(api, 'نص طويل كتبته');
+    api.run.status = 'APPROVED';
+    late = true;
+    const before = api.asked.filter(({ pathname }) => pathname.endsWith('/notes')).length;
+    await save();
+    expect(await form.findByRole('alert')).toHaveTextContent('لم يُحفظ شيء: لم يعد المسير مفتوحًا.');
+    // The notes are read again because the run is another one now; during that and after it the form is there.
+    await waitFor(() => expect(api.asked.filter(({ pathname }) => pathname.endsWith('/notes')).length).toBeGreaterThan(before + 1));
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    expect(form.getByRole('textbox', { name: /الملاحظة/ })).toHaveValue('نص طويل كتبته');
+    expect(form.getByRole('alert')).toBeVisible();
+  });
+
+  /** Saved, and the answer never arrives: once. */
+  const losesAnswer = (api: () => ReturnType<typeof setup>, method: 'post' | 'patch') => {
+    let lost = false;
+    return http[method](method === 'post' ? NOTES : `${NOTES}/:note`, async ({ request }) => {
+      if (lost) return undefined;
+      lost = true;
+      await fetchFrom(api(), request);
+      return HttpResponse.error();
+    });
+  };
+  const fetchFrom = async (api: ReturnType<typeof setup>, request: Request) => {
+    const list = runNotesOf(api.db).notes;
+    const key = `${api.run.id} ${api.slips()[0]!.employee_id}`;
+    const { text } = (await request.clone().json()) as { text: string };
+    const old = list.get(key) ?? [];
+    if (request.method === 'PATCH') Object.assign(old[0]!, { text, version: old[0]!.version + 1 });
+    else list.set(key, [{ id: 'b0000000-0000-4000-8000-0000000000f9', text, created_by: null, created_at: '2026-12-20T09:00:00Z', updated_by: null, updated_at: null, version: 1, may_change: true }, ...old]);
+  };
+
+  it('a lost answer is said, and saving again makes no second note (q1041-2)', async () => {
+    const api: ReturnType<typeof setup> = setup([losesAnswer(() => api, 'post')]);
+    const { drawer, form, save } = await startNote(api, 'مرة واحدة');
+    await save();
+    expect(await form.findByRole('alert')).toHaveTextContent('لا نعرف هل حُفظت الملاحظة');
+    await save();
+    expect(await drawer.findByText('أُضيفت الملاحظة.')).toBeVisible();
+    expect(stored(api)).toEqual(['مرة واحدة']);
+  });
+
+  it('what is typed after a lost answer changes the saved note', async () => {
+    const api: ReturnType<typeof setup> = setup([losesAnswer(() => api, 'post')]);
+    const { user, form, save, drawer } = await startNote(api, 'الأول');
+    await save();
+    await form.findByRole('alert');
+    await user.type(form.getByRole('textbox', { name: /الملاحظة/ }), ' والثاني');
+    await save();
+    expect(await drawer.findByText('الأول والثاني')).toBeVisible();
+    expect(stored(api)).toEqual(['الأول والثاني']);
+  });
+
+  it('a change whose answer was lost is not called the change of somebody else', async () => {
+    const api: ReturnType<typeof setup> = setup([losesAnswer(() => api, 'patch')]);
+    runNotesOf(api.db).notes.set(`${api.run.id} ${api.slips()[0]!.employee_id}`, [{ id: 'b0000000-0000-4000-8000-0000000000f1', text: 'قديم', created_by: null, created_at: '2026-12-20T09:00:00Z', updated_by: null, updated_at: null, version: 1, may_change: true }]);
+    const { user } = api.show();
+    await table();
+    await user.click(within(cellOf(api.slips()[0]!.employee_id, 'notes')).getByRole('button'));
+    const drawer = within(await screen.findByRole('dialog', { name: 'ملاحظات' }));
+    await user.click(await drawer.findByRole('button', { name: /^تعديل/ }));
+    const form = within(await screen.findByRole('dialog', { name: 'تعديل الملاحظة' }));
+    await user.type(form.getByRole('textbox', { name: /الملاحظة/ }), ' وجديد');
+    await user.click(form.getByRole('button', { name: 'حفظ' }));
+    expect(await form.findByRole('alert')).toHaveTextContent('لا نعرف هل حُفظت الملاحظة');
+    await user.click(form.getByRole('button', { name: 'حفظ' }));
+    expect(await drawer.findByText('حُفظ التعديل.')).toBeVisible();
+    expect(stored(api)).toEqual(['قديم وجديد']);
+  });
+});
+
+describe('the figures of some people (q1041)', () => {
+  const choose = async (user: ReturnType<ReturnType<typeof setup>['show']>['user']) => {
+    await user.click(await screen.findByRole('button', { name: /^تصفية الملخص/ }));
+    const drawer = within(await screen.findByRole('dialog', { name: 'لمن تُحسب أرقام الملخص؟' }));
+    await user.click(drawer.getByRole('checkbox', { name: 'غير السعوديين' }));
+    await user.click(drawer.getByRole('button', { name: 'تطبيق' }));
+    await screen.findByText(/^الأرقام لعدد/);
+  };
+  const withForeigners = (api: ReturnType<typeof setup>, n: number) => {
+    const ids = api.slips().slice(0, n).map(({ employee_id: id }) => id);
+    for (const one of api.people.employees) one.nationality = ids.includes(one.id) ? 'EGY' : 'SAU';
+  };
+
+  it('the cost under them is called the cost of that part (q1041-3)', async () => {
+    const api = setup();
+    withForeigners(api, 3);
+    const { user } = api.show();
+    await table();
+    await choose(user);
+    expect(screen.getByText(/^هذه تكلفة من تشملهم التصفية ويُصرف لهم في هذا المسير، وعددهم 3\./)).toBeVisible();
+    expect(screen.queryByText(/^هذه تكلفة 3 موظفين يُصرف لهم/)).toBeNull();
+  });
+
+  it('of a newer calculation than the table offer to read it again (q1041-4)', async () => {
+    const api = setup([
+      http.get('*/v1/payroll/runs/:run/summary', ({ request }) => (new URL(request.url).search ? HttpResponse.json({ ...runSummaryOf(api.db, api.run, api.slips(), () => true), calculated_at: '2031-01-01T00:00:00Z' }) : undefined)),
+    ]);
+    withForeigners(api, 3);
+    const { user } = api.show();
+    await table();
+    expect(screen.queryByText(/^تغيّر حساب المسير منذ فتحت الصفحة/)).toBeNull();
+    await choose(user);
+    expect(screen.getByText(/^تغيّر حساب المسير منذ فتحت الصفحة/)).toBeVisible();
+    expect(screen.getByRole('button', { name: 'حدّث الأرقام' })).toBeVisible();
+  });
+});
+
+describe('the filter drawer with a limit (q1041-5)', () => {
+  it('a choice that no longer fits is off, and it is said why', async () => {
+    const onFilters = vi.fn();
+    const departments = [{ value: 'a,b', label: 'قسمان باسم واحد' }, { value: 'c', label: 'ج' }, { value: 'd', label: 'د' }];
+    const { user } = renderScreen(<FilterDrawer filters={{}} options={{ department: departments }} limit={3} onFilters={onFilters} onClose={() => {}} />, { client: createMockApiClient([]) });
+    await user.click(screen.getByRole('checkbox', { name: 'قسمان باسم واحد' }));
+    expect(screen.queryByText(/^بلغت الحد/)).toBeNull();
+    await user.click(screen.getByRole('checkbox', { name: 'ج' }));
+    expect(screen.getByText(/^بلغت الحد: 3/)).toBeVisible();
+    expect(screen.getByRole('checkbox', { name: 'د' })).toBeDisabled();
+    await user.click(screen.getByRole('checkbox', { name: 'ج' }));
+    expect(screen.getByRole('checkbox', { name: 'د' })).toBeEnabled();
+    await user.click(screen.getByRole('button', { name: 'تطبيق' }));
+    expect(onFilters).toHaveBeenCalledWith({ department: ['a,b'] });
   });
 });

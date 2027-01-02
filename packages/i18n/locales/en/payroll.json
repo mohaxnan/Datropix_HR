@@ -3249,7 +3249,8 @@
       "filterClear": "Figures of the whole run",
       "filterFailed": "The figures of these people could not be loaded.",
       "filtered": "Figures of {{n}} of the {{all}} people in the run.",
-      "withLeftOutPart": "These figures include those of them who are left out and not paid: {{n}}."
+      "withLeftOutPart": "These figures include those of them who are left out and not paid: {{n}}.",
+      "costOfPart": "This is the cost of those the filter finds and this run pays: {{n}}. The employee share of social insurance is one of the deductions, so it isn't included. Loans paid out and installments taken back aren't part of the cost either."
     },
     "table": {
       "title": "Salary details of all employees",
@@ -3857,7 +3858,8 @@
       "closed": "Nothing was saved: the run is no longer open.",
       "stale": "Nothing was saved: somebody else changed this note after you opened it. Close to see its text now.",
       "tooMany": "Not added: there are 100 notes on this person in this run, which is the limit.",
-      "gone": "Nothing was saved: this note was deleted, or the employee is no longer in the run."
+      "gone": "Nothing was saved: this note was deleted, or the employee is no longer in the run.",
+      "unknown": "We don't know whether the note was saved: no answer came. When you press “Save” we check first, so it is never saved twice."
     }
   },
   "tools": {
@@ -3889,7 +3891,8 @@
       "entries": "Has additions or deductions this month",
       "clear": "Clear all filters",
       "apply": "Apply",
-      "entriesOff": "The kinds of items couldn't be loaded, so people with additions or deductions can't be picked out now. Refresh the page and try again."
+      "entriesOff": "The kinds of items couldn't be loaded, so people with additions or deductions can't be picked out now. Refresh the page and try again.",
+      "limit": "You reached the limit: {{max}} values of this part. Remove one to choose another."
     },
     "leftOut": {
       "reason": "Reason",
