@@ -40,6 +40,7 @@ pub mod leavers;
 pub mod reporting;
 pub mod resignation_decision;
 pub mod resignations;
+pub mod rule_versions;
 pub mod rules;
 pub mod settlement_amounts;
 pub mod settlement_list;

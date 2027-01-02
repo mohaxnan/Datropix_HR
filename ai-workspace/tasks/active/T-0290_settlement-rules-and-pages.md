@@ -52,10 +52,20 @@ formulas, settings, the last month inside the settlement, leave settlements) get
 ## Open
 1. Decided by claude-orch and built: a draft under a version below the law says RULES_BELOW_LAW with the articles and is not
    sent (409 `rules`) until a lawful version starts after that one and on or before the last day. The page needs its words.
-   Left: a last day that is the very day such a version starts has no way out, for two versions never start on one day; the refusal
-   says so (q1059-1). A correcting version for the same day needs a migration (the table is append-only, one version a day).
+   A last day that is the very day such a version starts: that version is corrected for its own day (q1059-9, migration 0166).
 2. Commissions always count in the wage; leaving them out by a recorded agreement (Art. 86) is not built (decided).
 3. Saved versions below a limit are named by `below_law`; live data was not looked at.
+
+## Follow-up of the review (after S-A)
+- q1059-4: the award and the resignation parts are compared by days with the law's year of 365, so a lawful version with a shorter
+  year is not refused. q1059-8: a low first rate over too many years names both values at once.
+- q1059-5: one calculated before the check says RULES_BELOW_LAW when it is read, until it is confirmed. No stop, no other amount.
+- q1059-6: the liability report returns `below_law`.
+- q1059-7: three tests: the last day is the start day; a waiting, confirmed and paid settlement keep their amounts; a version in
+  the middle.
+- q1059-9: a version is corrected for its own day, with a reason; new table `eos_rule_corrections` (0166), so the files of the slice
+  are also the migration, `tests/isolation`, the table seeds of `crates/db/tests` and the restore drill. Every version can be corrected,
+  not only one below the law. Before the save `used_by` says how many settlements used it; one already sent says RULES_CORRECTED.
 
 ## Evidence
 - See the log.

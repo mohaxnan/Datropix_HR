@@ -29,6 +29,7 @@ use uuid::Uuid;
 
 use crate::decision::LOAN_PAYOUT_IN_PAYROLL;
 use crate::exit_lines::{self, CompensationBasis, CompensationTerm, SettlementExit};
+use crate::rule_versions::{self, EosRulesUse, rules_on};
 use crate::rules::{
     EosInput, EosLine, EosLineKind, EosRuleBelowLaw, EosRules, QuantityUnit, TerminationType,
     calculate as calculate_award,
@@ -86,6 +87,9 @@ pub const NO_CONTRACT: &str = "NO_CONTRACT";
 /// Warning, and 409 `rules` at the sending: a value in the rules version of his last working day, saved before versions were
 /// checked, is below the legal minimum ([`Settlement::rules_below_law`], T-0290).
 pub const RULES_BELOW_LAW: &str = "RULES_BELOW_LAW";
+/// Warning on one that is read and not confirmed yet: the rules version it was calculated with was corrected since (T-0290). A
+/// draft takes the correction at its next calculation; one already sent keeps its amounts, and its approver knows.
+pub const RULES_CORRECTED: &str = "RULES_CORRECTED";
 
 macro_rules! settlement_columns {
     () => {
@@ -156,6 +160,9 @@ struct Calculation {
     leave_days_exact: Option<i64>,
     loans_in_payroll: i64,
     rules_effective_from: NaiveDate,
+    /// That version, or the correction of it that was in force (0166). Absent in rows calculated before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    rules_version_id: Option<Uuid>,
     /// What of that version is below the law (T-0290). Absent when nothing is, and in rows calculated before.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     rules_below_law: Vec<EosRuleBelowLaw>,
@@ -359,13 +366,20 @@ pub struct Settlement {
     pub lines: Vec<EosLine>,
     /// The rules version used.
     pub rules_effective_from: CivilDate,
+    /// That version in `GET /v1/eos/rules`, or the correction of it that was used. Not sent when it was calculated before versions
+    /// could be corrected: the version of that day was used.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rules_version_id: Option<Uuid>,
     /// The values in that version below the legal minimum, each with its article, as calculated (warning RULES_BELOW_LAW,
-    /// T-0290). Not sent when none is; a draft from before gets it with its next calculation.
+    /// T-0290). Not sent when none is. One calculated before the check and not confirmed yet says it when it is read, not in the
+    /// list; it stops no approval and changes no amount.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub rules_below_law: Vec<EosRuleBelowLaw>,
     /// LOAN_PAYOUT_IN_PAYROLL (a salary that is not paid yet pays him a loan; blocks sending, T-0279 S5),
     /// NO_CONTRACT (blocks sending), RULES_BELOW_LAW (`rules_below_law`: blocks sending until a lawful rules version applies
-    /// to the last working day, then recalculate; none can when the one used starts on that very day), NET_NEGATIVE, LOANS_IN_PAYROLL, RULES_NEED_VERIFICATION, NO_ANNUAL_LEAVE_TYPE,
+    /// to the last working day, then recalculate; one that starts on that very day is corrected), RULES_CORRECTED (the version
+    /// used was corrected after the calculation: a draft takes the correction at its next calculation, one already sent keeps its
+    /// amounts; said by the settlement and its document until it is confirmed, not in the list), NET_NEGATIVE, LOANS_IN_PAYROLL, RULES_NEED_VERIFICATION, NO_ANNUAL_LEAVE_TYPE,
     /// CUSTODY_OUTSTANDING (blocks sending), CUSTODY_WAIVED, LOANS_CHANGED, CUSTODY_CHANGED,
     /// ATTENDANCE_DIFFERENCES_OPEN (changed attendance days that no run has: `GET /v1/payroll/open-differences`;
     /// they are not in `net_amount`), NOTICE_OWED_NOT_DEDUCTED (the worker's notice debt waits for HR's
@@ -523,7 +537,7 @@ pub struct SettlementDocument {
     pub generated_on: CivilDate,
 }
 
-/// One rules version.
+/// One rules version, or a correction of one.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct EosRulesVersion {
@@ -533,25 +547,45 @@ pub struct EosRulesVersion {
     /// Seeded values: verify with counsel before production use.
     pub needs_verification: bool,
     /// What in `rules` gives the employee less than the Labour Law; empty = nothing. Only a version saved before these
-    /// limits were checked has any: it stays as it was saved and in force, and a new version puts it right.
+    /// limits were checked has any: it stays as it was saved and in force until a correction or a later version.
     pub below_law: Vec<EosRuleBelowLaw>,
     pub created_at: Timestamp,
+    /// A correction: what it replaced, a version or an earlier correction of the same day.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub replaces_id: Option<Uuid>,
+    /// The correction that replaced this one. Not sent for what is in force from its day, and only that can be corrected.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub replaced_by_id: Option<Uuid>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub correction_reason: Option<String>,
+    /// Who wrote the correction. Not sent for a version, nor for a user without an employee record.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub created_by: Option<EmployeeRef>,
+    /// The settlements calculated with it, to show before it is corrected. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub used_by: EosRulesUse,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct EosRulesList {
-    /// Oldest first.
+    /// By day, oldest first; corrections follow the version of their day in the order they were written.
     pub items: Vec<EosRulesVersion>,
 }
 
-/// A new rules version.
+/// A new rules version, or with `replaces_id` a correction of one.
 #[derive(Debug, Clone, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(deny_unknown_fields)]
 pub struct EosRulesInput {
+    /// For a correction the day of the version it corrects.
     pub effective_from: CivilDate,
+    /// The whole rules, for a correction too.
     pub rules: EosRules,
+    /// The version or correction this one replaces, the newest of its day.
+    pub replaces_id: Option<Uuid>,
+    /// 10 to 500 characters; required with `replaces_id` and only then.
+    pub correction_reason: Option<String>,
 }
 
 // --- calculation --------------------------------------------------------------------------------
@@ -650,29 +684,6 @@ pub fn service_period(from: NaiveDate, to: NaiveDate) -> ServicePeriod {
     }
 }
 
-/// The rules version in force on `on` (the latest version starting on or before it; the oldest
-/// version when every version starts later).
-pub(crate) async fn rules_on(
-    tx: &mut TenantTx,
-    on: NaiveDate,
-) -> Result<(NaiveDate, EosRules, bool), AppError> {
-    let row: Option<(NaiveDate, serde_json::Value, bool)> = sqlx::query_as(
-        "SELECT effective_from, rules, needs_verification FROM eos_rules WHERE tenant_id = $1 \
-         ORDER BY (effective_from <= $2) DESC, \
-                  CASE WHEN effective_from <= $2 THEN effective_from END DESC NULLS LAST, effective_from LIMIT 1",
-    )
-    .bind(tx.tenant().tenant_id.as_uuid())
-    .bind(on)
-    .fetch_optional(&mut **tx)
-    .await
-    .map_err(query_failed("read eos rules"))?;
-    let (from, value, verify) = row.ok_or_else(AppError::internal)?;
-    let mut rules: EosRules = serde_json::from_value(value).map_err(|_| AppError::internal())?;
-    // T-0152: a version written before a termination type existed reads with the law's policy, flagged.
-    let completed = !rules.complete_awards().is_empty();
-    Ok((from, rules, verify || completed))
-}
-
 /// The settlement of `employee_id` ending on `last_day` (no permission check, no write).
 async fn compute(
     tx: &mut TenantTx,
@@ -690,7 +701,12 @@ async fn compute(
         return Err(invalid("last_working_day", "BEFORE_HIRE_DATE"));
     }
     ensure_setup(tx).await?;
-    let (rules_from, rules, needs_verification) = rules_on(tx, last_day).await?;
+    let rule_versions::InForce {
+        id: rules_version_id,
+        from: rules_from,
+        rules,
+        needs_verification,
+    } = rules_on(tx, last_day).await?;
     let rules_below_law = rules.below_legal_minimum();
     let mut warnings = Vec::new();
     if !rules_below_law.is_empty() {
@@ -890,6 +906,7 @@ async fn compute(
             leave_days_exact: leave.map(|days| days.exact.max(0)),
             loans_in_payroll: owed.in_payroll,
             rules_effective_from: rules_from,
+            rules_version_id: Some(rules_version_id),
             rules_below_law,
             service: service_period(facts.hire_date, last_day),
             custody,
@@ -924,7 +941,16 @@ pub(crate) async fn wage_changed(tx: &mut TenantTx, s: &Settlement) -> Result<bo
     let Some(last) = last else {
         return Ok(sent || s.wage_base.halalas() > 0);
     };
-    let (_, rules, _) = rules_on(tx, last_day).await?;
+    // Once sent, with the rules it was calculated with: another version or a correction since is no other wage.
+    let of_then = if sent {
+        rule_versions::used(tx, s).await?
+    } else {
+        None
+    };
+    let rules = match of_then {
+        Some((rules, _)) => rules,
+        None => rules_on(tx, last_day).await?.rules,
+    };
     Ok(match &s.wage_parts {
         // By code, in whatever order and in however many parts an older release kept them.
         Some(then) if sent => {
@@ -1020,6 +1046,31 @@ async fn say_wage_changed(tx: &mut TenantTx, s: &mut Settlement) -> Result<(), A
     );
     if open && !s.warnings.iter().any(|w| w == WAGE_CHANGED) && wage_changed(tx, s).await? {
         s.warnings.push(WAGE_CHANGED.to_owned());
+    }
+    Ok(())
+}
+
+/// Says on a settlement that is read and not confirmed yet what became of the rules it was calculated with: [`RULES_CORRECTED`],
+/// and [`RULES_BELOW_LAW`] when it was calculated before versions were checked (q1059-5). It stops nothing and changes no amount.
+async fn say_rules(tx: &mut TenantTx, s: &mut Settlement) -> Result<(), AppError> {
+    let open = matches!(
+        s.status,
+        SettlementStatus::Draft | SettlementStatus::PendingApproval
+    );
+    if !open {
+        return Ok(());
+    }
+    let Some((rules, corrected)) = rule_versions::used(tx, s).await? else {
+        return Ok(());
+    };
+    if corrected {
+        s.warnings.push(RULES_CORRECTED.to_owned());
+    }
+    if s.rules_below_law.is_empty() {
+        s.rules_below_law = rules.below_legal_minimum();
+        if !s.rules_below_law.is_empty() && !s.warnings.iter().any(|w| w == RULES_BELOW_LAW) {
+            s.warnings.push(RULES_BELOW_LAW.to_owned());
+        }
     }
     Ok(())
 }
@@ -1924,6 +1975,7 @@ pub async fn get(module: &Eos, caller: &Caller<'_>, id: Uuid) -> Result<Settleme
     say_wage_changed(&mut tx, &mut found).await?;
     say_open_run(&mut tx, &mut found).await?;
     say_no_free_approver(module, &mut tx, &mut found).await?;
+    say_rules(&mut tx, &mut found).await?;
     tx.commit().await?;
     Ok(found)
 }
@@ -1944,6 +1996,7 @@ pub async fn document(
     say_wage_changed(&mut tx, &mut settlement).await?;
     say_open_run(&mut tx, &mut settlement).await?;
     say_no_free_approver(module, &mut tx, &mut settlement).await?;
+    say_rules(&mut tx, &mut settlement).await?;
     let facts = people::directory::employee_facts(&mut tx, settlement.employee_id)
         .await?
         .ok_or_else(AppError::internal)?;
@@ -2080,6 +2133,7 @@ pub(crate) fn to_settlement(row: &sqlx::postgres::PgRow) -> Result<Settlement, s
         exit_case_id: row.try_get("exit_case_id")?,
         lines: calculation.lines,
         rules_effective_from: CivilDate::from_naive(calculation.rules_effective_from),
+        rules_version_id: calculation.rules_version_id,
         rules_below_law: calculation.rules_below_law,
         warnings: row.try_get("warnings")?,
         approval_request_id: row.try_get("approval_request_id")?,
@@ -2114,37 +2168,9 @@ pub async fn list_rules(module: &Eos, caller: &Caller<'_>) -> Result<EosRulesLis
         .await?;
     caller.require(&mut tx, SETTLEMENT_READ).await?;
     ensure_setup(&mut tx).await?;
-    let items = rule_versions(&mut tx).await?;
+    let items = rule_versions::all(&mut tx).await?;
     tx.commit().await?;
     Ok(EosRulesList { items })
-}
-
-async fn rule_versions(tx: &mut TenantTx) -> Result<Vec<EosRulesVersion>, AppError> {
-    let rows: Vec<(Uuid, NaiveDate, serde_json::Value, bool, DateTime<Utc>)> = sqlx::query_as(
-        "SELECT id, effective_from, rules, needs_verification, created_at FROM eos_rules WHERE tenant_id = $1 \
-         ORDER BY effective_from",
-    )
-    .bind(tx.tenant().tenant_id.as_uuid())
-    .fetch_all(&mut **tx)
-    .await
-    .map_err(query_failed("list eos rules"))?;
-    rows.into_iter()
-        .map(|(id, from, rules, verify, created)| {
-            let mut rules: EosRules =
-                serde_json::from_value(rules).map_err(|_| AppError::internal())?;
-            // T-0152: a version written before a termination type existed reads with the law's policy.
-            let completed = !rules.complete_awards().is_empty();
-            let below_law = rules.below_legal_minimum();
-            Ok(EosRulesVersion {
-                id,
-                effective_from: CivilDate::from_naive(from),
-                rules,
-                needs_verification: verify || completed,
-                below_law,
-                created_at: Timestamp::from_datetime(created),
-            })
-        })
-        .collect()
 }
 
 /// Every value of `below` with its article.
@@ -2160,15 +2186,16 @@ fn below_the_law_text(below: &[EosRuleBelowLaw]) -> String {
 }
 
 /// What HR can do about a version below the legal minimum that starts on `version` and applies to `last_day`. The version in
-/// force is the latest one starting on or before that day (the oldest one when all start later), and two never start on one day.
+/// force is the latest one starting on or before that day (the oldest one when all start later); two never start on one day, but one
+/// is corrected for its own day.
 fn way_out_text(version: NaiveDate, last_day: NaiveDate) -> String {
     match version.cmp(&last_day) {
         std::cmp::Ordering::Less => format!(
             "Add a rules version that starts after {version} and on or before {last_day}, his last working day, then recalculate."
         ),
         std::cmp::Ordering::Equal => format!(
-            "That version starts on {version} and his last working day is {last_day}, the same day: no new rules version can apply to \
-             it, so the settlement stays a draft. Do not change the last working day for this."
+            "That version starts on {version}, his last working day itself: correct that version for the same day, then recalculate. Do \
+             not change the last working day for this."
         ),
         std::cmp::Ordering::Greater => format!(
             "No rules version starts on or before {last_day}, his last working day; the one used starts on {version}. Add a rules \
@@ -2190,14 +2217,17 @@ fn below_the_law(below: &[EosRuleBelowLaw]) -> AppError {
 }
 
 /// Needs `eos.rule.manage`. 400 invalid rules, or BELOW_LEGAL_MINIMUM when they give less than the law; 409 DUPLICATE when a version already starts on
-/// that date. A version written by a person is not flagged for verification, unless it left out a
-/// termination type (completed with the law's policy, T-0152). Audited.
+/// that date. With `replaces_id` it corrects that version for its own day, with a reason: 400 `correction_reason`, `replaces_id`
+/// NOT_FOUND or `effective_from` DAY_MISMATCH; 409 `replaces_id` REPLACED when it was corrected already.
+/// A version written by a person is not flagged for verification, unless it left out a termination type (completed with the law's policy, T-0152). Audited.
 pub async fn create_rules_version(
     module: &Eos,
     caller: &Caller<'_>,
     meta: &RequestMeta,
     input: &EosRulesInput,
 ) -> Result<EosRulesVersion, AppError> {
+    let correction =
+        rule_versions::correction(input.replaces_id, input.correction_reason.as_deref())?;
     // T-0152: a client that does not know every termination type yet sends fewer; the law's policy
     // completes them and the version stays flagged for verification.
     let mut rules = input.rules.clone();
@@ -2222,23 +2252,13 @@ pub async fn create_rules_version(
     caller.require(&mut tx, RULE_MANAGE).await?;
     ensure_setup(&mut tx).await?;
     let rules = serde_json::to_value(&rules).map_err(|_| AppError::internal())?;
-    let id: Option<Uuid> = sqlx::query_scalar(
-        "INSERT INTO eos_rules (tenant_id, effective_from, rules, needs_verification) VALUES ($1, $2, $3, $4) \
-         ON CONFLICT (tenant_id, effective_from) DO NOTHING RETURNING id",
-    )
-    .bind(tx.tenant().tenant_id.as_uuid())
-    .bind(input.effective_from.as_naive())
-    .bind(&rules)
-    .bind(completed)
-    .fetch_optional(&mut *tx)
-    .await
-    .map_err(query_failed("insert eos rules"))?;
-    let Some(id) = id else {
-        return Err(conflict(
-            "A rules version already starts on that date.",
-            "effective_from",
-            "DUPLICATE",
-        ));
+    let from = input.effective_from.as_naive();
+    let id = match correction {
+        Some(what) => {
+            let by = caller.principal.membership_id;
+            rule_versions::correct(&mut tx, by, what, from, &rules, completed).await?
+        }
+        None => insert_version(&mut tx, from, &rules, completed).await?,
     };
     audit::record(
         &mut tx,
@@ -2249,17 +2269,46 @@ pub async fn create_rules_version(
             entity_type: "eos_rules",
             entity_id: Some(id),
             before: None,
-            after: Some(json!({ "effective_from": input.effective_from, "rules": rules })),
+            // The reason of a correction is free text: it stays in its own row.
+            after: Some(json!({
+                "effective_from": input.effective_from, "rules": rules, "replaces_id": input.replaces_id,
+            })),
         },
     )
     .await?;
-    let created = rule_versions(&mut tx)
+    let created = rule_versions::all(&mut tx)
         .await?
         .into_iter()
         .find(|v| v.id == id)
         .ok_or_else(AppError::internal)?;
     tx.commit().await?;
     Ok(created)
+}
+
+async fn insert_version(
+    tx: &mut TenantTx,
+    from: NaiveDate,
+    rules: &serde_json::Value,
+    needs_verification: bool,
+) -> Result<Uuid, AppError> {
+    let id: Option<Uuid> = sqlx::query_scalar(
+        "INSERT INTO eos_rules (tenant_id, effective_from, rules, needs_verification) VALUES ($1, $2, $3, $4) \
+         ON CONFLICT (tenant_id, effective_from) DO NOTHING RETURNING id",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(from)
+    .bind(rules)
+    .bind(needs_verification)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(query_failed("insert eos rules"))?;
+    id.ok_or_else(|| {
+        conflict(
+            "A rules version already starts on that date.",
+            "effective_from",
+            "DUPLICATE",
+        )
+    })
 }
 
 #[cfg(test)]
@@ -2271,9 +2320,9 @@ mod tests {
         let day = |m, d| NaiveDate::from_ymd_opt(2026, m, d).unwrap();
         let later = way_out_text(day(1, 1), day(5, 31));
         assert!(later.contains("after 2026-01-01 and on or before 2026-05-31"));
-        // Two versions never start on one day.
+        // Two versions never start on one day: that one is corrected.
         let same = way_out_text(day(5, 31), day(5, 31));
-        assert!(same.contains("no new rules version can apply"));
+        assert!(same.contains("correct that version for the same day"));
         assert!(same.contains("Do not change the last working day"));
         assert!(!same.contains("Add a rules version"));
         let oldest = way_out_text(day(6, 1), day(5, 31));

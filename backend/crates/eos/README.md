@@ -19,12 +19,17 @@ End-of-service settlements per Saudi Labour Law, as DATA-driven rules.
   - Art. 111 leave encashment: unused ANNUAL balance on the last working day × (BASIC + HOUSING + OTHER) / 30
     (configurable `leave_wage_components`, `leave_days_per_month`).
   - **A new version may give more than the law, never less** (T-0290, `EosRules::below_legal_minimum`): 400 BELOW_LEGAL_MINIMUM
-    at each value, its article in the message. The company's award is compared with the law's after any length of service, its
+    at each value, its article in the message. The company's award is compared with the law's (a year of 365 days) after any number of days, its
     resignation parts on every day where one of the two changes. A version saved before the check is never changed: it stays in
     force, `GET /v1/eos/rules` names what is below (`below_law`), and settlements keep the version they were calculated with.
     A draft under such a version says RULES_BELOW_LAW (`rules_below_law`: value and article) and is not sent (409 `rules`) until a
     lawful version starts later than that one and on or before the last working day. When that version starts on the last working
-    day itself, no new version can help (two never start on one day): the message says so, and the draft stays.
+    day itself, no new version can help (two never start on one day): that one is corrected. One calculated before
+    the check says it when it is read, until it is confirmed; the liability report names the same values (`below_law`).
+  - **A version is corrected for its own day** (T-0290, `rule_versions`, table `eos_rule_corrections`, migration 0166): `POST /v1/eos/rules` with
+    `replaces_id` and a reason. The newest correction of the day is in force; the version and earlier corrections stay readable, and
+    `used_by` counts the settlements calculated with each. A draft takes the correction at its next calculation. One already sent, confirmed
+    or paid keeps its version (`rules_version_id`) and its amounts; until it is confirmed it says RULES_CORRECTED.
 - **Settlement** (`/v1/eos/settlements`): DRAFT (calculated: award, leave encashment, outstanding loans
   deducted) → recalculate → submit (recalculated, then approvals type `eos_settlement`, default chain OWNER)
   → the decision job: APPROVED = CONFIRMED + loans settled by EOS; rejected / cancelled → DRAFT. A DRAFT can

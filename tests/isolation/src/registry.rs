@@ -1336,6 +1336,18 @@ pub const TENANT_TABLES: &[TenantTable] = &[
              jsonb_build_object('note', marker) FROM p"
         ),
     },
+    // T-0290 (0166): a correction of a version, its version in the same statement.
+    TenantTable {
+        name: "public.eos_rule_corrections",
+        insert: with_params!(
+            ", v AS (INSERT INTO eos_rules (tenant_id, effective_from, rules) \
+                    SELECT tenant_id, DATE '2040-01-01' + (('x' || left(md5(tag), 6))::bit(24)::int % 3000), '{}' FROM p \
+                    RETURNING tenant_id, id) \
+             INSERT INTO eos_rule_corrections (tenant_id, rules_id, seq, rules, reason, created_by_membership_id) \
+             SELECT v.tenant_id, v.id, 1, jsonb_build_object('note', p.marker), 'Synthetic reason', m.id FROM v, p, \
+                    LATERAL (SELECT id FROM user_memberships WHERE tenant_id = p.tenant_id LIMIT 1) m"
+        ),
+    },
     TenantTable {
         name: "public.eos_settlements",
         insert: with_params!(
@@ -2126,6 +2138,8 @@ pub enum FkTarget {
     PunchLocationGroup,
     /// T-0152: an exit case of B.
     ExitCase,
+    /// T-0290 (0166): a version of the end-of-service rules of B.
+    EosRules,
     /// T-0152 S2: a CONFIRMED settlement of B.
     EosSettlement,
     /// T-0152 (0123): a payment of a settlement of B that is not reversed, and a reversal of B.
@@ -4203,6 +4217,20 @@ pub const FK_PROBES: &[FkProbe] = &[
         statement: "INSERT INTO eos_settlement_remarks (tenant_id, settlement_id, body, idempotency_key, created_by_membership_id) \
                     SELECT $2, s.id, left('Synthetic', 300), gen_random_uuid(), $1::uuid FROM eos_settlements s \
                     WHERE s.tenant_id = $2 AND s.status = 'DRAFT' ORDER BY s.id LIMIT 1",
+    },
+    // T-0290 (0166): a correction belongs to a version and a writer of the same company.
+    FkProbe {
+        constraint: "public.eos_rule_corrections.eos_rule_corrections_rules_fk",
+        target: FkTarget::EosRules,
+        statement: "INSERT INTO eos_rule_corrections (tenant_id, rules_id, seq, rules, reason, created_by_membership_id) \
+                    VALUES ($2, $1::uuid, 1, '{}', 'Synthetic reason', $3)",
+    },
+    FkProbe {
+        constraint: "public.eos_rule_corrections.eos_rule_corrections_created_by_fk",
+        target: FkTarget::Membership,
+        statement: "INSERT INTO eos_rule_corrections (tenant_id, rules_id, seq, rules, reason, created_by_membership_id) \
+                    SELECT $2, r.id, 900, '{}', 'Synthetic reason', $1::uuid FROM eos_rules r WHERE r.tenant_id = $2 \
+                    ORDER BY r.id LIMIT 1",
     },
     // T-0152 S2 (0118): a payment belongs to a settlement and a recorder of the same company. The second probe
     // pays one of A's CONFIRMED settlements that has no payment yet.
