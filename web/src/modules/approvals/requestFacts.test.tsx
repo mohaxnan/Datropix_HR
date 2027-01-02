@@ -114,6 +114,21 @@ const BUILT_IN: Array<{ code: string; facts: Record<string, unknown>; shown: Arr
     ],
     line: `${eosResources.ar.type.RESIGNATION} · صافي المستحقات 45,000.00 ر.س`,
   },
+  // Amounts set by hand (T-0290): less than the calculated legal amount is said first, in the line too.
+  {
+    code: 'eos_settlement',
+    facts: { service_days: 2190, net_amount: 4_500_000, termination_type: 'ART_77_UNLAWFUL', award_edited: 4_000_000, award_calculated: 4_250_000, award_below_calculated: 250_000, leave_calculated: 90_000, leave_edited: 100_000, settlement_additions: 500_000, settlement_deductions: 70_000 },
+    shown: [
+      ['المكافأة أقل من المبلغ النظامي المحسوب بمقدار', '2,500.00 ر.س'],
+      ['سبب انتهاء الخدمة', eosResources.ar.type.ART_77_UNLAWFUL],
+      ['المكافأة كما حُسبت', '42,500.00 ر.س'],
+      ['المكافأة المعدّلة يدويًا، وهي التي تُصرف', '40,000.00 ر.س'],
+      ['بدل رصيد الإجازات المعدّل يدويًا، وهو الذي يُصرف', '1,000.00 ر.س'],
+      ['إضافات أُدخلت يدويًا', '5,000.00 ر.س'],
+      ['خصومات أُدخلت يدويًا', '700.00 ر.س'],
+    ],
+    line: `المكافأة أقل من المبلغ النظامي المحسوب بمقدار 2,500.00 ر.س · ${eosResources.ar.type.ART_77_UNLAWFUL} · صافي المستحقات 45,000.00 ر.س`,
+  },
   { code: 'leave', facts: { leave_type_code: 'ANNUAL', days: 5 }, shown: [['عدد الأيام', '5']], line: null },
   { code: 'attendance_correction', facts: { work_date: '2026-12-10' }, shown: [['اليوم المطلوب تصحيحه', '10 ديسمبر 2026']], line: null },
 ];

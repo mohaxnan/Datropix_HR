@@ -47,6 +47,11 @@ const CODES = {
     'RETIREMENT',
     'DEATH',
     'FORCE_MAJEURE',
+    'RESIGNATION_ART_87',
+    'ART_77_UNLAWFUL',
+    'PROBATION',
+    'MUTUAL_AGREEMENT',
+    'CLOSURE',
   ],
 } as const;
 
@@ -141,9 +146,17 @@ export const FACT_LABELS = [
   'occurrence',
   'penalty_kind',
   'deduction_amount',
+  'award_below_calculated',
+  'leave_below_calculated',
   'termination_type',
   'service_days',
   'net_amount',
+  'award_calculated',
+  'award_edited',
+  'leave_calculated',
+  'leave_edited',
+  'settlement_additions',
+  'settlement_deductions',
   'absence_date',
   'absence_hours',
   'absence_minutes',
@@ -271,9 +284,19 @@ const SPECS: Record<string, readonly FactSpec[]> = {
     { key: 'deduction_amount', label: 'deduction_amount', read: money, line: true },
   ],
   eos_settlement: [
+    // Less than the calculated legal amount by hand: before anything else, in the line too (T-0290).
+    { key: 'award_below_calculated', label: 'award_below_calculated', read: money, line: true, lineLabel: true },
+    { key: 'leave_below_calculated', label: 'leave_below_calculated', read: money, line: true, lineLabel: true },
     { key: 'termination_type', label: 'termination_type', read: names('terminationType'), line: true },
     { key: 'service_days', label: 'service_days', read: count },
     { key: 'net_amount', label: 'net_amount', read: money, line: true, lineLabel: true },
+    // Amounts set by hand, each beside the calculated one, and what was added by hand: sent only when there is any.
+    { key: 'award_calculated', label: 'award_calculated', read: money },
+    { key: 'award_edited', label: 'award_edited', read: money },
+    { key: 'leave_calculated', label: 'leave_calculated', read: money },
+    { key: 'leave_edited', label: 'leave_edited', read: money },
+    { key: 'settlement_additions', label: 'settlement_additions', read: money },
+    { key: 'settlement_deductions', label: 'settlement_deductions', read: money },
   ],
 };
 
