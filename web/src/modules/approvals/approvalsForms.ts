@@ -539,6 +539,15 @@ export function freePlace(chains: readonly Chain[], chain: Chain): number {
   return chain.priority;
 }
 
+/** The active paths that get no new request once `chain` (null: a new path) is published without a condition at `place`. */
+export function pathsLeftWithout(chains: readonly Chain[], chain: Chain | null, place: number): Chain[] {
+  const active = chainOrder(chains).filter((other) => other.active && other.id !== chain?.id);
+  const firstCatchAll = active.find((other) => !other.condition);
+  // Behind another path without a condition it takes nothing itself.
+  if (firstCatchAll && firstCatchAll.priority > place) return [];
+  return active.filter((other) => other.priority < place);
+}
+
 /** The only active path without a condition: the server keeps it, or a request that fits no other would have no path. */
 export function isLastFallback(chains: readonly Chain[], chain: Chain): boolean {
   return chain.active && !chain.condition && !chains.some((other) => other.id !== chain.id && other.active && !other.condition);

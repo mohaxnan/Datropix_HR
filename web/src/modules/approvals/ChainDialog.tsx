@@ -15,6 +15,7 @@ import {
   chainValues,
   conditionErrorPath,
   freePlace,
+  pathsLeftWithout,
   moveItem,
   newStep,
   placeItem,
@@ -165,6 +166,8 @@ export function ChainDialog({
   }
 
   const chainName = useChainName();
+  const takesAll = values.active && values.condition.kind === 'simple' && values.condition.rows.length === 0;
+  const leftWithout = takesAll ? pathsLeftWithout(existing, chain, chain ? freePlace(existing, chain) : Number(values.priority)) : [];
 
   return (
     <FormDialog
@@ -200,6 +203,11 @@ export function ChainDialog({
         </p>
       ) : null}
       <ChainStateChoice active={values.active} onChange={(active) => update({ active })} />
+      <div role="status">
+        {leftWithout.length > 0 ? (
+          <InlineMessage tone="warning">{t('chains.takesAll', { paths: leftWithout.map((other) => chainName(other.name)).join(t('rd.cond.separator')) })}</InlineMessage>
+        ) : null}
+      </div>
 
       <fieldset className="flex flex-col gap-3 rounded-card border border-border p-4">
         <legend className="px-1 text-sm font-semibold">{t('chains.condition')}</legend>

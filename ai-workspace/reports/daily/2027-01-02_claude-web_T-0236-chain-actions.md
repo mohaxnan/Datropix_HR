@@ -10,3 +10,5 @@
 - No announcement action: the server has none.
 - #1180 (branch `task/T-0236-type-switches`) also changes `PathsTab.tsx`. The names of stored fields that are not in use come from
   `withUnusedFields` here; its note under the condition (`rd.paths.unused_field`) comes from that branch: keep both on joining.
+- Review rows q1185-1 to q1185-3 done. The text of the removal dialog describes the new server rule (a waiting request keeps the tasks and
+  actions of a removed path), which comes with a later commit of `task/T-0236-type-switches`: do not merge this page without it.

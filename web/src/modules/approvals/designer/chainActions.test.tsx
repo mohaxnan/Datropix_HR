@@ -18,7 +18,7 @@ const LONG = 'إجازة طويلة';
 const GENERAL = 'المسار العام';
 const NOTICE: AfterAction = { kind: 'NOTICE', to: { requester: true, membership_ids: [MOCK_COLLEAGUE] }, text_ar: null, text_en: 'Hand over your work.' };
 
-function setup({ actions, extra = [], prepare }: { actions?: AfterAction[]; extra?: RequestHandler[]; prepare?: (db: ApprovalsDb) => void } = {}) {
+function setup({ actions, extra = [], prepare }: { actions?: AfterAction[]; extra?: RequestHandler[]; prepare?: (db: ApprovalsDb) => unknown } = {}) {
   const db = createApprovalsDb({ withRequests: false });
   prepare?.(db);
   const type = db.types[0]!;
@@ -74,6 +74,17 @@ describe('copy of a path', () => {
     await user.click(editor.getByRole('button', { name: 'Save' }));
     await closed();
     expect(chain('Second path')).toMatchObject({ active: true, priority: 99 });
+  });
+
+  it('says before the save that a copy of the general path in the last place takes its requests', async () => {
+    const { user, edit, menu } = setup({ prepare: (db) => (db.chains.find((one) => one.name === GENERAL)!.priority = 0) });
+    const dialog = await menu(GENERAL, 'Copy');
+    await user.click(dialog.getByRole('button', { name: 'Copy' }));
+    await closed();
+    const editor = await edit(`Copy of ${GENERAL}`);
+    expect(editor.queryByText(/This path has no condition and comes before/)).toBeNull();
+    await user.click(editor.getByRole('radio', { name: /^Published/ }));
+    expect(editor.getByText(new RegExp(`This path has no condition and comes before: ${GENERAL}\\.`))).toBeInTheDocument();
   });
 
   it('says what to do when a stored step is not allowed any more', async () => {

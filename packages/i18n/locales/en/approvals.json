@@ -525,7 +525,7 @@
   "chains": {
     "title": "Approval paths · {{name}}",
     "back": "Request types",
-    "rule": "Published paths are checked in order from the top. The first one whose condition matches the request applies, and the ones after it are not looked at. Change the order with the arrows. Changes apply to new requests only; current requests keep their path.",
+    "rule": "Published paths are checked in order from the top. The first one whose condition matches the request applies, and the ones after it are not looked at. Change the order with the arrows. Changes apply to new requests only; current requests keep their path. One exception: a change to the actions after approval also applies to requests not approved yet.",
     "add": "Add approval path",
     "caption": "Approval paths",
     "col": {
@@ -547,7 +547,8 @@
     "saved": "Approval path saved.",
     "formTitleNew": "Add approval path",
     "formTitleEdit": "Edit {{name}}",
-    "appliesNew": "Changes apply to new requests only. Current requests keep their existing path.",
+    "takesAll": "This path has no condition and comes before: {{paths}}. Once it is published it takes every new request that reaches it, and those paths get none. Add a condition, or change the order with the arrows after you save.",
+    "appliesNew": "Changes apply to new requests only. Current requests keep their existing path. One exception: a change to the actions after approval also applies to requests not approved yet.",
     "field": {
       "name": "Path name"
     },
@@ -721,7 +722,7 @@
     "remove": {
       "action": "Delete",
       "title": "Delete {{name}}",
-      "text": "The path is deleted for good and can't be restored. No new request uses it. Requests waiting on it finish their steps, and the path's notifications still go out once they are approved, but its tasks after approval are not opened for them.",
+      "text": "The path is deleted for good and can't be restored, and no new request uses it. Requests waiting on it finish their steps; once approved, they still open the path's tasks and send its notifications, as they were when it was deleted. A request returned to its requester takes another path when it is sent again.",
       "done": "The path “{{name}}” was deleted.",
       "last": "This path can't be deleted: it is the only published path without a condition, and requests that match no other path need it. Publish another path without a condition first.",
       "stale": "Someone else changed this path after you opened the page, so it was not deleted. Reload the paths and look at it again before you delete it."

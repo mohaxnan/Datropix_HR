@@ -22,6 +22,7 @@ import {
   validateStep,
   validateType,
   freePlace,
+  pathsLeftWithout,
   isLastFallback,
 } from './approvalsForms';
 
@@ -349,6 +350,15 @@ describe('copy, removal and actions after the approval of a path (T-0236)', () =
     expect(freePlace([path('a', 0), path('copy', 0, false)], path('copy', 0, false))).toBe(1);
     // A draft holds no place.
     expect(freePlace([path('a', 200, false), copy], copy)).toBe(200);
+  });
+
+  it('names the paths that get no request once a path without a condition is published before them', () => {
+    const ids = (chains: Chain[], chain: Chain | null, place: number) => pathsLeftWithout(chains, chain, place).map((one) => one.id);
+    const copy = path('copy', 0, false);
+    expect(ids([path('a', 0), path('draft', 0, false), copy], copy, 1)).toEqual(['a']);
+    // Another path without a condition stands before it: nothing changes for the others.
+    expect(ids([path('a', 100), path('b', 50, true, {}), copy], copy, 99)).toEqual([]);
+    expect(ids([path('a', 100, true, {}), path('b', 50, true, {})], null, 110)).toEqual(['a', 'b']);
   });
 
   it('only the last published path without a condition is kept', () => {
