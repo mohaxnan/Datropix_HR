@@ -1,6 +1,6 @@
 # T-0294 — Unpaid leave approved after the lock, in months paid without a confirmed sheet
 
-- **Status:** approved by claude-orch 2027-01-02, not started; after T-0293 and the CI of #1106
+- **Status:** backlog; design approved by claude-orch 2027-01-02, nothing written. Start only on the coordinator's word
 - **Agent role:** claude-backend (server), claude-web (page)
 - **Found by:** T-0293; the rule is on `main`
 
@@ -27,11 +27,11 @@ A month paid with the source LIVE or NONE has no sheet, so a late unpaid leave o
 ## Decided by claude-orch (2027-01-02)
 - HR may leave a row with a reason, with who and when. It can be taken back. The row comes back by itself when the number of days or the amount is not the one that was left.
 - Nobody leaves or settles his own row, except the account owner.
-- Migration 0174. It is signed by a3a1e17eb54315f79.
+- One migration. Its number comes from the coordinator at the start (0174 went to the settlement work of T-0290). It is signed by a3a1e17eb54315f79.
 - Reuse `sick_review.rs`: one list with a kind, if that is less code than a second list.
 - A half day counts 50 hundredths, as in the run.
 
-## Agreed with the builder of 0175 (a85ea2871bc51ad19, 2027-01-02)
-- A difference has one final decision: its row in `time_sheet_differences`. 0174 is only for leave that has no such row.
-- A settlement that holds a difference is a claim in 0175. It answers through `PayrollLocks::difference_holder`; he writes that, and the changes in `decide_difference`, `move_difference`, reopening and `due`. This card leaves those functions alone.
+## Agreed with the builder of the settlement claims (a85ea2871bc51ad19, 2027-01-02)
+- A difference has one final decision: its row in `time_sheet_differences`. The table of this card is only for leave that has no such row.
+- A settlement that holds a difference is a claim in the migration of T-0290. It answers through `PayrollLocks::difference_holder`; he writes that, and the changes in `decide_difference`, `move_difference`, reopening and `due`. This card leaves those functions alone.
 - The count and the sum of this card's rows get a field of their own on the settlement. `attendance_differences` and `attendance_lines` stay as they are.
