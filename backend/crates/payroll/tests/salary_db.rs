@@ -2012,7 +2012,7 @@ async fn a_raise_in_a_closed_month_is_refused_or_names_what_it_leaves_out() {
     // He left in the last closed month.
     w.move_to(february, RunStatus::Locked).await;
     w.execute(
-        "UPDATE employees SET end_date = $2, status = 'TERMINATED' WHERE id = $1",
+        "UPDATE employees SET end_date = $2, status = 'INACTIVE' WHERE id = $1",
         w.person,
         day(2027, 2, 28),
     )
