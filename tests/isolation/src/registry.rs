@@ -1953,6 +1953,8 @@ pub enum FkTarget {
     ApprovalRequestType,
     /// An approval request of B (T-0113).
     ApprovalRequest,
+    /// A salary change of B (T-0280 S7).
+    ContractPayChange,
     /// T-0117 people targets.
     OrgUnit,
     Position,
@@ -3309,6 +3311,21 @@ pub const FK_PROBES: &[FkProbe] = &[
                     INSERT INTO payroll_payslip_corrections (tenant_id, run_id, employee_id, seq, wrong_lines, \
                     right_lines, net_difference, employer_difference, reason, created_by_membership_id) \
                     SELECT tenant_id, run_id, employee_id, 1, '[]', '[]', 100, 0, 'Synthetic reason', $1::uuid FROM s",
+    },
+    // T-0280 S7: the salary change that left the difference.
+    FkProbe {
+        constraint: "public.payroll_payslip_corrections.payroll_payslip_corrections_pay_change_fk",
+        target: FkTarget::ContractPayChange,
+        statement: "WITH s AS (INSERT INTO payroll_payslips (tenant_id, run_id, employee_id, employee_code, \
+                    days_in_period, employed_days, gross_amount, deduction_amount, net_amount, employer_contribution, \
+                    lines, facts) SELECT $2, r.id, e.id, 'P1', 31, 31, 0, 0, 0, 0, '[]', '{}' FROM payroll_runs r \
+                    JOIN employees e ON e.tenant_id = r.tenant_id WHERE r.tenant_id = $2 AND r.status = 'DRAFT' \
+                    AND NOT EXISTS (SELECT 1 FROM payroll_payslips x WHERE x.run_id = r.id AND x.employee_id = e.id) \
+                    ORDER BY r.id, e.id LIMIT 1 RETURNING tenant_id, run_id, employee_id) \
+                    INSERT INTO payroll_payslip_corrections (tenant_id, run_id, employee_id, seq, wrong_lines, \
+                    right_lines, net_difference, employer_difference, reason, created_by_membership_id, \
+                    contract_pay_change_id, salary_parts) \
+                    SELECT tenant_id, run_id, employee_id, 1, '[]', '[]', 100, 0, 'Synthetic reason', $3, $1::uuid, '[]' FROM s",
     },
     // T-0244 S2: the copy of a payslip points at its run.
     FkProbe {
