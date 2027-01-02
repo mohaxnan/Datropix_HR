@@ -248,7 +248,7 @@
     "CARRIED": "فات شهره ولم يُخصم",
     "POSTPONED": "مؤجَّل",
     "SETTLED_EARLY": "مسدد مبكرًا",
-    "SETTLED_EOS": "مسدد من تسوية نهاية الخدمة",
+    "SETTLED_EOS": "مسدد من المخالصة النهائية",
     "CANCELLED": "ملغى",
     "RESCHEDULED": "استُبدل بخطة جديدة",
     "FORGIVEN": "معفى عنه"
@@ -546,7 +546,7 @@
     "INSTALLMENT_DEDUCTED": "خُصم قسط {{month}}: {{amount}} ر.س.",
     "POSTPONED": "تأجل قسط {{month}} إلى {{to}}.",
     "SETTLED_EARLY": "سُجّل سداد مبكر: {{amount}} ر.س.",
-    "SETTLED_EOS": "سُدّد قسط {{month}} من تسوية نهاية الخدمة: {{amount}} ر.س.",
+    "SETTLED_EOS": "سُدّد قسط {{month}} من المخالصة النهائية: {{amount}} ر.س.",
     "COMPLETED": "اكتمل سداد السلفة.",
     "CHANGE_REQUESTED": "قدّم الموظف طلب تغيير.",
     "CHANGE_DECIDED": "صدر قرار في طلب التغيير.",

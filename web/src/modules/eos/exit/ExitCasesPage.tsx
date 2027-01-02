@@ -1,4 +1,4 @@
-import { AlarmClockIcon, AlertTriangleIcon, BanknoteIcon, CheckIcon, EyeIcon, FilterIcon, LoaderIcon, type LucideIcon, PlusIcon, SearchIcon, UserRoundMinusIcon, XIcon } from 'lucide-react';
+import { AlarmClockIcon, AlertTriangleIcon, BanknoteIcon, Building2Icon, CheckIcon, EyeIcon, FilterIcon, LoaderIcon, type LucideIcon, PlusIcon, SearchIcon, UserRoundMinusIcon, WalletIcon, XIcon } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { Schemas } from '@datropix/api-client';
 import { daysBetween, instantToCivilDate } from '@datropix/date-utils';
@@ -284,10 +284,14 @@ function CasesTable({ items, money, directory, entities, today, order, onSort, a
                       <bdi dir="ltr" className="font-mono">{employee.employee_code}</bdi>
                     </span>
                   ) : null}
-                  {([['businessUnit', c.business_unit], ['payGroup', c.pay_group]] as const).map(([key, place]) =>
+                  {([['businessUnit', c.business_unit, Building2Icon], ['payGroup', c.pay_group, WalletIcon]] as const).map(([key, place, Icon]) =>
                     place ? (
-                      <span key={key} className="block text-xs font-normal text-muted-foreground">
-                        {t(`exit.filter.${key}`)}: {pick(place.name_ar, place.name_en ?? '')}
+                      <span key={key} title={t(`exit.filter.${key}`)} className="flex max-w-36 items-start gap-1 text-xs font-normal whitespace-normal text-muted-foreground">
+                        <Icon aria-hidden="true" className="mt-0.5 size-3 shrink-0" />
+                        <span>
+                          <span className="sr-only">{t(`exit.filter.${key}`)}: </span>
+                          {pick(place.name_ar, place.name_en ?? '')}
+                        </span>
                       </span>
                     ) : null,
                   )}

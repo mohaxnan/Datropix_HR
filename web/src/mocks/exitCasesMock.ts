@@ -113,7 +113,7 @@ function view(db: ExitCasesDb, one: ExitCase): ExitCase {
     ...(one.legal_reason === 'DISMISSAL_ART_80' && !one.objection_heard_on ? ['OBJECTION_DATE_MISSING'] : []),
     ...(one.legal_reason === 'MUTUAL_AGREEMENT' && !one.consent_on ? ['CONSENT_DATE_MISSING'] : []),
     ...(one.legal_reason === 'RESIGNATION_FULL_AWARD' && !one.art87_case ? ['ART87_CASE_MISSING'] : []),
-    ...(isOpen(one) && db.today > dueBy && !owes(db, one) ? ['PAYMENT_OVERDUE'] : []),
+    ...(isOpen(one) && db.today > dueBy && !isSettled(db, one) && !owes(db, one) ? ['PAYMENT_OVERDUE'] : []),
     ...(isOpen(one) && owes(db, one) ? ['EMPLOYEE_OWES'] : []),
     ...(isOpen(one) && db.onlyOwner === one.employee_id ? ['ONLY_ADMIN'] : []),
   ];

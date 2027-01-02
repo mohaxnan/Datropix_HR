@@ -127,7 +127,6 @@
     "CUSTODY_OUTSTANDING": "The employee has custody items not returned. Deduct their value from the settlement or write the reason for waiving them before sending for approval.",
     "CUSTODY_WAIVED": "Some unreturned custody items were waived with a written, audited reason.",
     "ATTENDANCE_DIFFERENCES_OPEN": "Attendance differences of this employee are in no payroll run, and not in this net amount. Check them in the list of open differences before sending.",
-    "differencesAfterConfirmed": "When this settlement was last calculated, this employee had attendance differences that were in no payroll run. They are not in this net amount. The list of open differences shows what is still open.",
     "CUSTODY_CHANGED": "The unreturned custody changed after the settlement was sent, so it is back to draft. Review the custody section, then send it again.",
     "LOANS_CHANGED": "The loans changed after the settlement was sent, so it is back to draft. Review the calculation, then send it again.",
     "openDifferencesLink": "Show his open differences",
@@ -1425,10 +1424,10 @@
     },
     "leavePay": {
       "title": "What leave pay is counted on",
-      "about": "The wage that leave pay is counted on for the employees of this group.",
+      "about": "How leave pay is calculated.",
       "basis": {
-        "FULL": "The full wage: basic salary and all recurring allowances",
-        "BASIC_PLUS": "The basic salary and the allowances you choose"
+        "FULL": "Full wage",
+        "BASIC_PLUS": "Basic salary + chosen allowances"
       },
       "allowances": "Allowances that count in leave pay",
       "least": "Choose at least one allowance.",
@@ -1448,9 +1447,9 @@
         "ART_77": "Compensation under Article 77"
       },
       "about": {
-        "AWARD": "The award for every reason but a resignation.",
+        "AWARD": "How the end-of-service award is calculated. A resignation has its own formula in the next card.",
         "RESIGNATION_AWARD": "The award of somebody who resigned. A resignation under Article 87 is calculated with the formula before this one.",
-        "LEAVE_BALANCE": "The leave the employee did not take.",
+        "LEAVE_BALANCE": "How the leave balance is calculated.",
         "ART_77": "How the compensation is calculated in the cases of Article 77. An amount set in the employee's contract comes before the formula."
       },
       "way": "Calculated with",

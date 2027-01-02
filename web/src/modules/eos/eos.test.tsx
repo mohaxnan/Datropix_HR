@@ -89,7 +89,7 @@ describe('EOS calculator', () => {
     await user.selectOptions(screen.getByLabelText(/سبب انتهاء العلاقة/), 'CONTRACT_END');
     await user.type(screen.getByLabelText(/آخر يوم عمل/), '2026-06-30');
     await user.click(screen.getByRole('button', { name: 'احسب واحفظ مسودة' }));
-    expect(await screen.findByText(/لدى هذا الموظف تسوية مسودة/)).toBeInTheDocument();
+    expect(await screen.findByText(/لدى هذا الموظف مخالصة مسودة/)).toBeInTheDocument();
   });
 
   it('is denied without the manage permission', async () => {
@@ -109,7 +109,7 @@ describe('EOS settlement', () => {
     const { user } = renderScreen(<EosSettlementPage id={draft.id} />, { client, permissions: ALL });
 
     expect(await screen.findByRole('heading', { level: 1, name: 'مخالصة نهائية ومستحقات نهاية الخدمة' })).toBeInTheDocument();
-    expect(screen.getByText('حُفظت التسوية مسودة.')).toBeInTheDocument();
+    expect(screen.getByText('حُفظت المخالصة مسودة.')).toBeInTheDocument();
     expect(screen.getByText('مخالصة مبدئية: لم تُعتمد بعد.')).toBeInTheDocument();
     expect(screen.getByText('شركة المثال للتجارة')).toBeInTheDocument();
     expect(screen.getByText(new RegExp(`أقر أنا ${employee.full_name_ar}`))).toBeInTheDocument();
@@ -136,7 +136,7 @@ describe('EOS settlement', () => {
 
     await user.click(screen.getByRole('button', { name: 'أرسل للاعتماد' }));
     await confirmSending(user);
-    expect(await screen.findByText('أُرسلت التسوية للاعتماد.')).toBeInTheDocument();
+    expect(await screen.findByText('أُرسلت المخالصة للاعتماد.')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'افتح طلب الاعتماد' })).toHaveAttribute('href', `/requests/${db.settlements[0]!.approval_request_id}`);
     expect(screen.queryByRole('button', { name: 'أرسل للاعتماد' })).toBeNull();
   });
@@ -234,7 +234,7 @@ describe('what the wage of a settlement is made of (T-0280 S4a)', () => {
     db.settlements[0]!.status = status;
     renderScreen(<EosSettlementPage id={draft.id} />, { client, permissions: ALL });
     expect(await screen.findByText(/تم التنازل عن بعض العهد/)).toBeInTheDocument();
-    for (const todo of [/راجعها قبل الاعتماد/, /أعد الحساب وراجع المبالغ/, /لا تُرسل التسوية للاعتماد/]) expect(screen.queryByText(todo)).toBeNull();
+    for (const todo of [/راجعها قبل الاعتماد/, /أعد الحساب وراجع المبالغ/, /لا تُرسل المخالصة للاعتماد/]) expect(screen.queryByText(todo)).toBeNull();
   });
 
   it('a value of the rules below the legal minimum: which one, what to do, and it is not sent (T-0290)', async () => {
@@ -325,7 +325,7 @@ describe('what the wage of a settlement is made of (T-0280 S4a)', () => {
     expect(screen.getByText(/تعذّر حساب معادلة في راتب هذا الموظف/)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'أرسل للاعتماد' }));
     await confirmSending(user);
-    expect(await screen.findByRole('alert')).toHaveTextContent('لم تُرسل التسوية: تعذّر حساب معادلة في راتب الموظف');
+    expect(await screen.findByRole('alert')).toHaveTextContent('لم تُرسل المخالصة: تعذّر حساب معادلة في راتب الموظف');
     expect(db.settlements[0]!.status).toBe('DRAFT');
 
     // Corrected and recalculated, the refusal is gone and it is sent.
@@ -333,10 +333,10 @@ describe('what the wage of a settlement is made of (T-0280 S4a)', () => {
     await user.click(screen.getByRole('button', { name: 'أعد الحساب' }));
     await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'أعد الحساب' }));
     await screen.findByText('أُعيد الحساب ببيانات اليوم.');
-    expect(screen.queryByText(/لم تُرسل التسوية/)).toBeNull();
+    expect(screen.queryByText(/لم تُرسل المخالصة/)).toBeNull();
     await user.click(screen.getByRole('button', { name: 'أرسل للاعتماد' }));
     await confirmSending(user);
-    expect(await screen.findByText('أُرسلت التسوية للاعتماد.')).toBeInTheDocument();
+    expect(await screen.findByText('أُرسلت المخالصة للاعتماد.')).toBeInTheDocument();
   });
 
   it('without a contract it says before and after trying that it is not sent', async () => {
@@ -364,7 +364,7 @@ describe('what the wage of a settlement is made of (T-0280 S4a)', () => {
     db.pay.set(employee.id, [TRANSPORT, PHONE]);
     const second = renderScreen(<EosSettlementPage id={draft.id} />, { client, permissions: ALL });
     // True also of one sent before the allowances counted, whose wage did not change (q1012-1).
-    expect(await screen.findByText(/^الأجر في آخر يوم عمل ليس الأجر الذي حُسبت به هذه التسوية\. إن وُوفق عليها رجعت مسودة بدل أن تُعتمد/)).toBeInTheDocument();
+    expect(await screen.findByText(/^الأجر في آخر يوم عمل ليس الأجر الذي حُسبت به هذه المخالصة\. إن وُوفق عليها رجعت مسودة بدل أن تُعتمد/)).toBeInTheDocument();
     expect(screen.queryByText(/أعد الحساب وراجع المبالغ/)).toBeNull();
     second.unmount();
 
@@ -413,7 +413,7 @@ describe('EOS settlement — un-returned custody (T-0125)', () => {
     await user.click(screen.getByRole('button', { name: 'أرسل للاعتماد' }));
     await confirmSending(user);
     const alert = await screen.findByRole('alert');
-    expect(alert).toHaveTextContent('لم تُرسل التسوية: لدى الموظف عهد لم تُعالج.');
+    expect(alert).toHaveTextContent('لم تُرسل المخالصة: لدى الموظف عهد لم تُعالج.');
     const heading = within(section).getByRole('heading', { name: 'العهد غير المسلّمة' });
     await waitFor(() => expect(heading).toHaveFocus());
     expect(db.settlements[0]!.status).toBe('DRAFT');
@@ -429,7 +429,7 @@ describe('EOS settlement — un-returned custody (T-0125)', () => {
     expect(await within(section).findByText('السبب قصير: 10 أحرف على الأقل.')).toBeInTheDocument();
     await user.type(reason, ' — الجوال تالف بسبب حادث عمل موثّق');
     await user.click(within(section).getByRole('button', { name: 'احفظ معالجة العهد' }));
-    expect(await screen.findByText('حُفظت معالجة العهد وأُعيد حساب التسوية.')).toBeInTheDocument();
+    expect(await screen.findByText('حُفظت معالجة العهد وأُعيد حساب المخالصة.')).toBeInTheDocument();
     expect(db.resolutions.get(draft.id)).toMatchObject({ charges: [{ amount: 30_000 }], reason: expect.stringContaining('حادث عمل') });
 
     // The deduction line is on the settlement (the part that prints).
@@ -441,12 +441,12 @@ describe('EOS settlement — un-returned custody (T-0125)', () => {
 
     await user.click(screen.getByRole('button', { name: 'أرسل للاعتماد' }));
     await confirmSending(user);
-    expect(await screen.findByText('أُرسلت التسوية للاعتماد.')).toBeInTheDocument();
+    expect(await screen.findByText('أُرسلت المخالصة للاعتماد.')).toBeInTheDocument();
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it.each([
-    ['ar', 'أعد الحساب', 'إعادة الحساب', /آخر يوم عمل/, 'هذه التسوية تابعة لحالة إنهاء خدمة: غيّر آخر يوم عمل أو السبب من حالة إنهاء الخدمة، لا من التسوية.'],
+    ['ar', 'أعد الحساب', 'إعادة الحساب', /آخر يوم عمل/, 'هذه المخالصة تابعة لحالة إنهاء خدمة: غيّر آخر يوم عمل أو السبب من حالة إنهاء الخدمة، لا من المخالصة.'],
     ['en', 'Recalculate', 'Recalculate', /Last working day/, 'This settlement belongs to an exit case: change the last working day or the reason on the exit case, not on the settlement.'],
   ] as const)('a settlement of an exit case keeps its terms: the refusal says where to change them (TERMS_FROM_EXIT_CASE, %s)', async (locale, open, title, dayLabel, sentence) => {
     const { client, db, people } = mockApi();
@@ -471,8 +471,8 @@ describe('EOS settlement — un-returned custody (T-0125)', () => {
       'أرسل للاعتماد',
       'أعد الحساب',
       'إعادة الحساب',
-      'لم تُرسل التسوية: تغيّر المبلغ بعد تأكيده. أعد الحساب، وراجع المبالغ الجديدة، وأكّدها من جديد، ثم أرسلها للاعتماد.',
-      'أُرسلت التسوية للاعتماد.',
+      'لم تُرسل المخالصة: تغيّر المبلغ بعد تأكيده. أعد الحساب، وراجع المبالغ الجديدة، وأكّدها من جديد، ثم أرسلها للاعتماد.',
+      'أُرسلت المخالصة للاعتماد.',
     ],
     [
       'en',
@@ -558,7 +558,7 @@ describe('EOS settlement — un-returned custody (T-0125)', () => {
     const first = renderScreen(<EosSettlementPage id={draft.id} />, { client, permissions });
     expect(await screen.findByText(/اتفق مع الموظف على سداد الفرق/)).toBeInTheDocument();
     const differences = screen.getByRole('link', { name: 'اعرض فروقاته المفتوحة' }).closest('li');
-    expect(differences).toHaveTextContent(/^عند آخر حساب لهذه التسوية كانت للموظف فروقات حضور/);
+    expect(differences).toHaveTextContent(/^للموظف فروقات حضور لم تدخل أي مسير رواتب/);
     expect(differences).not.toHaveTextContent(/قبل الإرسال/);
     first.unmount();
     db.settlements[0]!.status = 'CANCELLED';
@@ -633,7 +633,7 @@ describe('exit lines of a settlement (T-0152 S2)', () => {
 
     await user.click(within(section).getByRole('checkbox', { name: 'أؤكد خصم مبلغ مهلة الإشعار من مستحقات الموظف' }));
     await user.click(within(section).getByRole('button', { name: 'احفظ التأكيد' }));
-    expect(await screen.findByText('حُفظ ما أكّدته وأُعيد حساب التسوية.')).toBeInTheDocument();
+    expect(await screen.findByText('حُفظ ما أكّدته وأُعيد حساب المخالصة.')).toBeInTheDocument();
     expect(saved()).toMatchObject({ notice_owed: debt, notice_owed_confirmed: true, net_amount: net - debt });
     expect(screen.queryByText(/لم يُخصم من هذا الصافي/)).toBeNull();
     // On the paper too, so the net adds up.
@@ -796,18 +796,18 @@ describe('EOS settlements list', () => {
   it('shows the empty state, then the saved settlements with a status filter', async () => {
     const { client, people } = mockApi();
     const first = renderScreen(<EosSettlementsPage />, { client, permissions: ALL });
-    expect(await screen.findByText('لا توجد تسويات بعد')).toBeInTheDocument();
+    expect(await screen.findByText('لا توجد مخالصات بعد')).toBeInTheDocument();
     first.unmount();
 
     await draftFor(client, people.employees[1]!.id, 'CONTRACT_END');
     const { user } = renderScreen(<EosSettlementsPage />, { client, permissions: ALL });
-    const table = await screen.findByRole('table', { name: 'تسويات نهاية الخدمة' });
+    const table = await screen.findByRole('table', { name: 'المخالصات النهائية' });
     expect(within(table).getByText('انتهاء مدة العقد')).toBeInTheDocument();
     expect(within(table).getByText('مسودة')).toBeInTheDocument();
     expect(await within(table).findByRole('link', { name: people.employees[1]!.full_name_ar })).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'معتمدة' }));
-    expect(await screen.findByText('لا توجد تسويات بهذه التصفية')).toBeInTheDocument();
+    expect(await screen.findByText('لا توجد مخالصات بهذه التصفية')).toBeInTheDocument();
   });
 
   it('shows the denied state on 403', async () => {

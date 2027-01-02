@@ -315,7 +315,7 @@ export function EosBreakdown({ settlement, hireDate, print = false }: { settleme
                     : warning === 'RULES_CORRECTED' && s.status === 'PENDING_APPROVAL'
                       ? t('warning.rulesCorrectedSent')
                     : warning === 'ATTENDANCE_DIFFERENCES_OPEN' && s.status === 'CONFIRMED'
-                      ? t(s.attendance_differences ? 'warning.differencesNow' : 'warning.differencesAfterConfirmed')
+                      ? t('warning.differencesNow')
                       : t(`warning.${warning}`, { defaultValue: warning })}
                 {/* Who may act for approvers hands the step to another person there. */}
                 {warning === 'NO_FREE_APPROVER' && s.approval_request_id ? (

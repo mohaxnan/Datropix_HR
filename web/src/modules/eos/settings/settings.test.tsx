@@ -74,7 +74,7 @@ describe('the switches', () => {
     expect(control).toBeDisabled();
     expect(control).not.toBeChecked();
     expect(screen.getAllByText('قريبًا')).toHaveLength(3);
-    expect(screen.getByRole('radio', { name: 'الراتب الأساسي مع بدلات تختارها' })).toBeDisabled();
+    expect(screen.getByRole('radio', { name: 'الراتب الأساسي + بدلات مختارة' })).toBeDisabled();
   });
 
   it('of the fewest days saves nothing before the days are chosen, and null when it is turned off', async () => {
@@ -95,14 +95,14 @@ describe('a formula', () => {
     const { db, user } = open('eos');
     const leave = await card(LEAVE);
     expect(await leave.findByText(/مثال: أجر شهري 10,000.00/)).toHaveTextContent('5,000.00');
-    expect(leave.getByRole('button', { name: 'احفظ' })).toBeDisabled();
+    expect(leave.getByRole('button', { name: 'حفظ' })).toBeDisabled();
     await user.selectOptions(leave.getByLabelText(/يُحسب بناءً على/), 'FORMULA');
-    await waitFor(() => expect(leave.getByRole('button', { name: 'احفظ' })).toBeEnabled());
-    await user.click(leave.getByRole('button', { name: 'احفظ' }));
+    await waitFor(() => expect(leave.getByRole('button', { name: 'حفظ' })).toBeEnabled());
+    await user.click(leave.getByRole('button', { name: 'حفظ' }));
     expect(await leave.findByText(/حُفظت المعادلة/)).toBeInTheDocument();
     expect(leave.getByText('نسخة واحدة')).toBeInTheDocument();
     expect(db.versions.get(A)).toMatchObject([{ formula: 'LEAVE_BALANCE', stated: { parts: partsOf('LEAVE_WAGE / 30 * LEAVE_DAYS') } }]);
-    expect(leave.getByRole('button', { name: 'احفظ' })).toBeDisabled();
+    expect(leave.getByRole('button', { name: 'حفظ' })).toBeDisabled();
   });
 
   it('below the law cannot be saved, and the case is told', async () => {
@@ -112,7 +112,7 @@ describe('a formula', () => {
     await user.click(leave.getByLabelText(/^المعادلة/));
     await user.keyboard('{End}/2{Enter}');
     expect(await leave.findByRole('alert', {}, { timeout: 4000 })).toHaveTextContent(/أقل من الحد النظامي \(المادة 111.*بدل/);
-    expect(leave.getByRole('button', { name: 'احفظ' })).toBeDisabled();
+    expect(leave.getByRole('button', { name: 'حفظ' })).toBeDisabled();
     expect(db.versions.size).toBe(0);
   });
 
@@ -129,8 +129,8 @@ describe('a formula', () => {
     const { db, user } = open('eos', {}, { extra: (now) => [lostOnce('post', '*/v1/eos/settlement-formulas/groups/:id', now)] });
     const award = await card(AWARD);
     await user.selectOptions(award.getByLabelText(/يُحسب بناءً على/), 'FORMULA');
-    await waitFor(() => expect(award.getByRole('button', { name: 'احفظ' })).toBeEnabled());
-    await user.click(award.getByRole('button', { name: 'احفظ' }));
+    await waitFor(() => expect(award.getByRole('button', { name: 'حفظ' })).toBeEnabled());
+    await user.click(award.getByRole('button', { name: 'حفظ' }));
     expect(await award.findByText(/حُفظت المعادلة/)).toBeInTheDocument();
     expect(db.versions.get(A)).toHaveLength(1);
   });
@@ -141,14 +141,14 @@ describe('a formula', () => {
     await user.selectOptions(award.getByLabelText(/يُحسب بناءً على/), 'FORMULA');
     await user.click(award.getByLabelText(/^المعادلة/));
     await user.keyboard('{End}*2{Enter}');
-    await waitFor(() => expect(award.getByRole('button', { name: 'احفظ' })).toBeEnabled(), { timeout: 4000 });
+    await waitFor(() => expect(award.getByRole('button', { name: 'حفظ' })).toBeEnabled(), { timeout: 4000 });
     addFormulaVersion(db, A, { formula: 'AWARD', effective_from: '2026-01-01', parts: partsOf('AWARD_WAGE * SERVICE_YEARS') });
-    await user.click(award.getByRole('button', { name: 'احفظ' }));
+    await user.click(award.getByRole('button', { name: 'حفظ' }));
     expect(await award.findByText(/حُفظت نسخة أخرى من هذه المعادلة/)).toBeInTheDocument();
     expect(db.versions.get(A)).toHaveLength(1);
     expect(award.getByText('نسخة واحدة')).toBeInTheDocument();
-    await waitFor(() => expect(award.getByRole('button', { name: 'احفظ' })).toBeEnabled(), { timeout: 4000 });
-    await user.click(award.getByRole('button', { name: 'احفظ' }));
+    await waitFor(() => expect(award.getByRole('button', { name: 'حفظ' })).toBeEnabled(), { timeout: 4000 });
+    await user.click(award.getByRole('button', { name: 'حفظ' }));
     await waitFor(() => expect(db.versions.get(A)).toHaveLength(2));
   });
 
@@ -160,7 +160,7 @@ describe('a formula', () => {
     const { user } = open('eos', { versions, seq: 2 });
     const award = await card(AWARD);
     const day = award.getByLabelText(/تسري لمن كان آخر يوم عمل له من/);
-    const save = () => award.getByRole('button', { name: 'احفظ' });
+    const save = () => award.getByRole('button', { name: 'حفظ' });
     fireEvent.change(day, { target: { value: '2020-06-01' } });
     expect(award.queryByText(/تبدأ نسخة محفوظة في/)).toBeNull();
     expect(save()).toBeDisabled();
@@ -179,10 +179,10 @@ describe('a formula', () => {
     const { db, user } = open('eos', {}, { extra: () => [http.get('*/v1/eos/settlement-formulas', () => (broken ? HttpResponse.error() : undefined))] });
     const award = await card(AWARD);
     await user.selectOptions(award.getByLabelText(/يُحسب بناءً على/), 'FORMULA');
-    await waitFor(() => expect(award.getByRole('button', { name: 'احفظ' })).toBeEnabled());
+    await waitFor(() => expect(award.getByRole('button', { name: 'حفظ' })).toBeEnabled());
     addFormulaVersion(db, A, { formula: 'AWARD', effective_from: '2026-01-01', parts: partsOf('AWARD_WAGE * SERVICE_YEARS') });
     broken = true;
-    await user.click(award.getByRole('button', { name: 'احفظ' }));
+    await user.click(award.getByRole('button', { name: 'حفظ' }));
     expect(await award.findByText(/لم يُحفظ ما كتبته.*وتعذّرت قراءتها/)).toBeInTheDocument();
     expect(db.versions.get(A)).toHaveLength(1);
   });
@@ -213,7 +213,7 @@ describe('a formula', () => {
     const { user } = open('eos', { versions, seq: 1 });
     const award = await card(AWARD);
     await user.selectOptions(award.getByLabelText(/يُحسب بناءً على/), 'RULES');
-    await user.click(award.getByRole('button', { name: 'احفظ' }));
+    await user.click(award.getByRole('button', { name: 'حفظ' }));
     expect(await award.findByText(/تُحسب هذه المجموعة بقواعد الشركة\./)).toBeInTheDocument();
     expect(versions.get(A)).toMatchObject([{}, { stated: null }]);
   });
@@ -239,15 +239,15 @@ describe('a formula', () => {
 describe('what leave pay is counted on', () => {
   it('takes the allowances that are on, and says when it is below the full wage', async () => {
     const { db, user } = open('leave', { notInEffect: [] });
-    await user.click(await screen.findByRole('radio', { name: 'الراتب الأساسي مع بدلات تختارها' }));
+    await user.click(await screen.findByRole('radio', { name: 'الراتب الأساسي + بدلات مختارة' }));
     const list = within(await screen.findByRole('group', { name: 'البدلات التي تدخل في راتب الإجازة' }));
     expect(list.getAllByRole('checkbox').map((one) => one.parentElement?.textContent)).toEqual(['بدل السكن', 'بدل النقل']);
-    expect(screen.getByRole('button', { name: 'احفظ' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'حفظ' })).toBeDisabled();
     await user.click(list.getByRole('checkbox', { name: 'بدل السكن' }));
-    await user.click(screen.getByRole('button', { name: 'احفظ' }));
+    await user.click(screen.getByRole('button', { name: 'حفظ' }));
     expect(await screen.findByText(/أقل من الأجر الكامل الذي يوجبه النظام لمن له: بدل النقل/)).toBeInTheDocument();
     expect(db.leavePay.get(A)).toEqual({ basis: 'BASIC_PLUS', codes: ['HOUSING'], version: 1 });
-    await user.click(screen.getByRole('radio', { name: 'الراتب الكامل: الأساسي وكل البدلات الثابتة' }));
+    await user.click(screen.getByRole('radio', { name: 'كامل الراتب' }));
     await waitFor(() => expect(db.leavePay.get(A)).toEqual({ basis: 'FULL', codes: [], version: 2 }));
   });
 });
@@ -255,7 +255,7 @@ describe('what leave pay is counted on', () => {
 describe('a basis that is not in effect yet', () => {
   it('says nothing about being below the full wage (q1130-3)', async () => {
     open('leave', { leavePay: new Map([[A, { basis: 'BASIC_PLUS', codes: ['HOUSING'], version: 1 }]]) });
-    expect(await screen.findByRole('radio', { name: 'الراتب الأساسي مع بدلات تختارها' })).toBeDisabled();
+    expect(await screen.findByRole('radio', { name: 'الراتب الأساسي + بدلات مختارة' })).toBeDisabled();
     expect(screen.queryByText(/أقل من الأجر الكامل/)).toBeNull();
   });
 });

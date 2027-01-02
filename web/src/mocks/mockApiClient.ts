@@ -245,7 +245,7 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
   giveMockExit(eos, unpaid, { initiated_by: 'EMPLOYER', notice_owed_by: null, required: 0, given: 0 });
   Object.assign(unpaid, { status: 'CONFIRMED', submitted_at: unpaid.created_at, confirmed_at: unpaid.created_at });
   const rejected = addMockSettlement(eos, { employee_id: people.employees[3]!.id, termination_type: 'RESIGNATION', last_working_day: people.today });
-  rejected.approval_request_id = seedRejectedSettlement(approvals, rejected.id, 'رصيد الإجازة لا يطابق آخر كشف. راجعه ثم أرسل التسوية من جديد.');
+  rejected.approval_request_id = seedRejectedSettlement(approvals, rejected.id, 'رصيد الإجازة لا يطابق آخر كشف. راجعه ثم أرسل المخالصة من جديد.');
   // T-0290 S-G: what HR did by hand to the draft that came back: a lower leave balance pay with its reason, an addition, a deduction, a remark.
   eos.files = files;
   const hand = { created_at: rejected.created_at, created_by: null, version: 1, file_count: 0, unusable_file_count: 0 };

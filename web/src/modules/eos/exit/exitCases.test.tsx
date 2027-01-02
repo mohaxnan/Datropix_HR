@@ -164,8 +164,8 @@ describe('the list of exit cases (T-0290 W7)', () => {
       http.get('*/v1/people/business-units', () => HttpResponse.json({ items: [unit] })),
     );
     const { user } = w.show('/eos/exits');
-    expect(await screen.findByText('Pay group: Branches')).toBeInTheDocument();
-    expect(screen.getAllByText(`Business unit: ${unit.name_en || unit.name_ar}`).length).toBeGreaterThan(0);
+    expect(await screen.findByText('Branches')).toBeInTheDocument();
+    expect(screen.getAllByText(unit.name_en || unit.name_ar).length).toBeGreaterThan(0);
     await press(user, 'Sort by Employee');
     await waitFor(() => expect(Object.fromEntries(asked.at(-1)!)).toMatchObject({ sort: 'NAME_EN', order: 'ASC' }));
     await press(user, 'Sort by Progress');
