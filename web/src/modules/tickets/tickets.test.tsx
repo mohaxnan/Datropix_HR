@@ -187,6 +187,7 @@ describe('asking for the tickets of a year', () => {
   it('for an employee: what he may have comes after he is chosen, and a cost that is not shown is not mentioned', async () => {
     const w = setup();
     w.db.may.amounts = false;
+    w.db.paidIn.set(colleague(w).id, `${YEAR}-01`);
     const { user } = w.show(<TicketsPage />);
     await user.click(await screen.findByRole('button', { name: ar.manage.ask }));
     const form = within(await screen.findByRole('dialog', { name: ar.form.titleOther }));
@@ -197,6 +198,9 @@ describe('asking for the tickets of a year', () => {
     await user.selectOptions(form.getByLabelText(/^الموظف/), colleague(w).id);
     expect(await form.findByText(ar.fact.hired)).toBeVisible();
     expect(form.queryByText(ar.terms.cost)).toBeNull();
+    // The month is hidden with the amounts: "no" would be wrong here.
+    expect(form.queryByText(fill(ar.fact.paid, { year: YEAR }))).toBeNull();
+    expect(form.queryByText(ar.paid.none)).toBeNull();
     await user.click(form.getByRole('button', { name: send }));
     expect(await screen.findByText(ar.sent)).toBeVisible();
     expect(w.sent.at(-1)!.body).toEqual({ employee_id: colleague(w).id, year: YEAR, family_members: 2 });
@@ -275,6 +279,20 @@ describe('the request of tickets', () => {
     expect(at.getByText('للموظف وأفراد من عائلته: 1')).toBeVisible();
     expect(at.getByText(ar.paid.noThen)).toBeVisible();
     expect(at.queryByText(ar.fact.monthsThen)).toBeNull();
+  });
+
+  it('who reads it without the amounts gets the yes or no of the request, never a month that is hidden as "no" (B1 of #1154)', async () => {
+    const w = setup();
+    w.db.may.amounts = false;
+    w.db.paidIn.set(colleague(w).id, `${YEAR}-01`);
+    // Not a step of it: it waits for somebody else.
+    const ticket = storeTicket(w.db, colleague(w), 1, MOCK_COLLEAGUE);
+    const request = w.approvals.requests.find(({ id }) => id === ticket.approval_request_id)!;
+    assignMock(request, MOCK_COLLEAGUE);
+    w.show(<RequestDetailPage id={request.id} />);
+    const at = await card();
+    expect(await at.findByText(ar.amount.hidden)).toBeVisible();
+    expect(at.getByText(fill(ar.fact.paid, { year: YEAR })).nextSibling).toHaveTextContent(ar.paid.yesThen);
   });
 
   it('an approval that came as the policy changed has no amount, and says why', async () => {

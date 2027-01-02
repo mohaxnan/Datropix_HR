@@ -45306,7 +45306,7 @@ components:
           description: "Full months from the hire date to the day of the request. No waiting time is checked: who approves decides."
         paid_in_month:
           type: [string, "null"]
-          description: "`YYYY-MM`: the last payroll month of this calendar year whose locked run has a flight ticket of his, from a request or typed by hand. Null: none, so no ticket of the year was paid."
+          description: "`YYYY-MM`: the month of the locked run that paid a ticket of his for this year, the last one if several did. A request is paid for its own year, also by a run of a later year; an item typed by hand counts for the year of its run. Null: no ticket of the year was paid, or `amounts_shown` is false."
         status:
           $ref: "#/components/schemas/PayrollTripStatus"
         problem:
@@ -45316,7 +45316,7 @@ components:
           description: "PENDING: why it cannot be approved now. APPROVED or WITHDRAWN: the policy changed at the moment of the approval, so there is no amount and nothing is paid. Null: nothing stops it."
         amounts_shown:
           type: boolean
-          description: "false: `terms`, `amount` and `payment` are null because the caller is neither the employee nor a step of its approval chain nor holds `payroll.run.read` on him. A list shows a step nothing more than his rights; getPayrollTicket does."
+          description: "false: `paid_in_month`, `terms`, `amount` and `payment` are null because the caller is neither the employee nor a step of its approval chain nor holds `payroll.run.read` on him. A list shows a step nothing more than his rights; getPayrollTicket does."
         terms:
           oneOf:
             - $ref: "#/components/schemas/PayrollTicketTerms"
@@ -45418,7 +45418,7 @@ components:
           description: "Most `family_members` he can ask for: the family members his file has for travel tickets, up to the number of the policy; 0 when the policy has no family."
         amounts_shown:
           type: boolean
-          description: "false: `cost` is null because the caller may not see it."
+          description: "false: `cost` and `paid_in_month` are null because the caller may not see it."
         cost:
           oneOf:
             - $ref: "#/components/schemas/Money"

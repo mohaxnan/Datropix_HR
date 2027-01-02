@@ -190,7 +190,7 @@ export function TicketRequestDialog({
   );
 }
 
-/** For which year, since when he works here, whether a ticket of this year was paid, and what one costs. */
+/** For which year, since when he works here, and, for who may see it, whether a locked run has a ticket for this year and what one costs. */
 function FormFacts({ form }: { form: TicketForm }) {
   const { t } = useTicketsTranslation();
   const dates = useDateFormatters();
@@ -202,7 +202,8 @@ function FormFacts({ form }: { form: TicketForm }) {
           { label: t('col.year'), value: <span className="tabular-nums">{form.year}</span> },
           { label: t('fact.hired'), value: dates.civil(form.hire_date) },
           { label: t('fact.months'), value: <span className="tabular-nums">{form.service_months}</span> },
-          { label: t('fact.paid', { year: form.year }), value: paid(form.paid_in_month) },
+          // Hidden with the amounts: then nothing says that there was none.
+          ...(form.amounts_shown ? [{ label: t('fact.paid', { year: form.year }), value: paid(form.paid_in_month) }] : []),
           ...(form.amounts_shown && form.cost !== null ? [{ label: t('terms.cost'), value: <Sar halalas={form.cost} /> }] : []),
         ]}
       />

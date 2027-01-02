@@ -27,11 +27,11 @@
     "hired": "Hire date",
     "months": "Full months of service",
     "monthsThen": "Full months of service on the day of the request",
-    "paid": "Was a ticket paid in {{year}}?"
+    "paid": "Is a ticket for {{year}} in a locked run?"
   },
   "paid": {
     "in": "Yes, the last one in the run of {{month}}",
-    "none": "No, not in any locked run",
+    "none": "No",
     "yesThen": "Yes, when the request was sent",
     "noThen": "No, when the request was sent"
   },
@@ -111,7 +111,7 @@
     "title": "Ask for flight tickets",
     "titleFor": "Ask for flight tickets: {{name}}",
     "titleOther": "Ask for flight tickets for an employee",
-    "about": "The request goes for approval as soon as it is saved. Once it is approved, the amount goes into the payroll run.",
+    "about": "The request goes for approval as soon as it is saved. Once it is approved, the amount is recorded with the payroll run and paid outside the salary, unless the company chose to pay it with the salary.",
     "submit": "Send the request",
     "required": "This field is required.",
     "textHint": "{{min}} to {{max}} characters.",
@@ -188,7 +188,7 @@
     "unavailable": "The ticket request itself cannot be shown. What you see here is what was sent for approval.",
     "applying": "The decision was made; the ticket request is updated in a moment.",
     "noWait": "The system checks no length of service before a request; the approver decides.",
-    "effect": "After the approval the amount of the tickets goes into the payroll run.",
+    "effect": "After the approval the amount is recorded with the payroll run and paid outside the salary, unless the company chose to pay it with the salary.",
     "moved": "The request was approved without an amount: the policy or the file of the employee changed at the moment of the approval, so nothing is paid for it."
   },
   "withdrawn": {

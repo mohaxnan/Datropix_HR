@@ -194,7 +194,7 @@
     "reading": "Loading the trip…",
     "unavailable": "The trip itself cannot be shown. What you see here is what the request says.",
     "applying": "The decision was made; the trip is updated in a moment.",
-    "effect": "After the approval the days of the trip need no punch, and its amount goes into the payroll run.",
+    "effect": "After the approval the days of the trip need no punch. Its amount is recorded with the payroll run and paid outside the salary, unless the company chose to pay it with the salary.",
     "moved": {
       "NO_TRIP_POLICY": "The trip was approved without an amount: the employee left the trip policy at the moment of the approval, so nothing is paid for it.",
       "CITY_NOT_IN_POLICY": "The trip was approved without an amount: the city left their policy at the moment of the approval, so nothing is paid for it.",

@@ -22,7 +22,7 @@ export interface TicketRequestsDb {
   may: { readAll: boolean; request: boolean; forOthers: boolean; manage: boolean; amounts: boolean };
   /** Family members for travel tickets in the file, by employee. */
   family: Map<string, number>;
-  /** The last month of this year whose locked run has a ticket of his, by employee. */
+  /** The month of the last locked run with a ticket of his for this year, by employee. */
   paidIn: Map<string, string>;
   /** The item "flight ticket" is off for everybody here. */
   stopped?: boolean;
@@ -88,7 +88,7 @@ function shown(db: TicketRequestsDb, row: Ticket, single = false): Ticket {
     terms: amounts ? now.terms : null,
     amount: amounts ? now.amount : null,
     payment: amounts ? row.payment : null,
-    paid_in_month: db.paidIn.get(row.employee.id) ?? null,
+    paid_in_month: amounts ? (db.paidIn.get(row.employee.id) ?? null) : null,
     may_withdraw: row.status === 'APPROVED' && (own ? db.may.request : db.may.manage),
   };
 }
@@ -118,7 +118,7 @@ export function createTicketRequestHandlers(db: TicketRequestsDb): RequestHandle
         max_family_members: mostOf(db, employee.id),
         hire_date: employee.hire_date,
         service_months: monthsOf(db, employee.hire_date),
-        paid_in_month: db.paidIn.get(employee.id) ?? null,
+        paid_in_month: sees ? (db.paidIn.get(employee.id) ?? null) : null,
         amounts_shown: sees,
         cost: sees ? (db.tickets.amounts.get(employee.nationality) ?? null) : null,
       } satisfies TicketForm);

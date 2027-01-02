@@ -41,15 +41,15 @@ export function TicketApprovalDetails({ request, employeeName }: { request: Appr
   const year = ticket?.year ?? facts.year;
   const hired = ticket?.hire_date ?? facts.hire_date;
   const tickets = ticket?.tickets ?? facts.tickets;
+  // The month is hidden with the amounts, and null then does not mean "none": the request itself still says yes or no.
+  const before = ticket?.amounts_shown ? paid(ticket.paid_in_month) : facts.paid === null ? null : t(facts.paid ? 'paid.yesThen' : 'paid.noThen');
   const items: Array<{ label: string; value: ReactNode }> = [
     { label: t('col.employee'), value: employeeName },
     { label: t('col.year'), value: year === null ? null : <span className="tabular-nums">{year}</span> },
     { label: t('col.tickets'), value: tickets === null ? null : <TicketCount tickets={tickets} family={ticket?.family_members ?? facts.family_members} /> },
     { label: t('fact.hired'), value: hired ? dates.civil(hired) : null },
     ...(ticket ? [{ label: t('fact.monthsThen'), value: <span className="tabular-nums">{ticket.service_months}</span> }] : []),
-    ...(year !== null
-      ? [{ label: t('fact.paid', { year }), value: ticket ? paid(ticket.paid_in_month) : facts.paid === null ? null : t(facts.paid ? 'paid.yesThen' : 'paid.noThen') }]
-      : []),
+    ...(year !== null && before !== null ? [{ label: t('fact.paid', { year }), value: before }] : []),
     ...(ticket && !applying
       ? [
           { label: t('col.status'), value: <TicketStatusBadge status={ticket.status} /> },

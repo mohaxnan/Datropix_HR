@@ -1214,7 +1214,7 @@
       "ticket_count": "Tickets",
       "ticket_family": "Family members",
       "ticket_hired": "Hire date",
-      "ticket_paid": "A ticket of this year was paid before the request",
+      "ticket_paid": "A locked run had a ticket for this year at the time of the request",
       "custody_type": "Requested type",
       "wanted_on": "Needed from",
       "expected_return_on": "Expected return",
