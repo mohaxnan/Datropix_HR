@@ -5269,6 +5269,8 @@ export interface paths {
          *     `code` IN_OPEN_TRIPS), with one more detail (field `trip_count`, code = how many). A run that carries a trip is named as
          *     IN_OPEN_RUN.
          *
+         *     Flight tickets (ADDITION, ADD_READY_FLIGHT_TICKET): the same for ticket requests, with IN_OPEN_TICKETS and `ticket_count`.
+         *
          *     HOUSING stands in the contracts: it is switched off only while nobody has it there, today or from a later day on. Else 409
          *     `stopped` IN_CONTRACTS with one more detail, field `employee_count`, code = the number of people. While it is off, a
          *     contract or a salary change with a housing amount above 0 is 409 `housing_allowance` ITEM_OFF.
@@ -5375,7 +5377,7 @@ export interface paths {
          *     `calculation` NOT_OFFERED; `formula` REQUIRED or NOT_ALLOWED. 400 `formula` or `formula.<place of the part, from 0>`
          *     with a code of FormulaProblemCode; for CIRCLE also `circle:<code>` for each item of it, and `pay_group:<id>` when it
          *     would arise in a pay group that follows the company. 409 `code` CONTRACT_ITEM (BASIC and OTHER) or NAME_JOINED,
-         *     `expected_version` STALE_VERSION, `stopped` IN_OPEN_RUN, IN_OPEN_TRIPS, IN_FORMULA, IN_CONTRACTS or SWITCH_LOCKED (see
+         *     `expected_version` STALE_VERSION, `stopped` IN_OPEN_RUN, IN_OPEN_TRIPS, IN_OPEN_TICKETS, IN_FORMULA, IN_CONTRACTS or SWITCH_LOCKED (see
          *     updatePayItem).
          *     Audited.
          */
@@ -6605,6 +6607,97 @@ export interface paths {
         };
         get?: never;
         put: operations["setTicketCost"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payroll/tickets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Flight ticket requests (T-0297), latest first.
+         * @description Needs `payroll.ticket.read`: on the employee when filtered, company-wide for the whole company, otherwise the caller's own.
+         */
+        get: operations["listPayrollTickets"];
+        put?: never;
+        /**
+         * Ask for the flight tickets of a year.
+         * @description For yourself: `payroll.ticket.request`; for another employee: `payroll.ticket.request_on_behalf` covering him. Built-in request type
+         *     `flight_ticket`; who decides is the approval chain of the company.
+         *     400 `employee_id` NOT_LINKED; `year` NOT_THIS_YEAR (the calendar year of today is the only one for now); `family_members`
+         *     OUT_OF_RANGE (0-10). 409 `employee_id` TICKETS_STOPPED (flight tickets are switched off in the pay items for the company or his pay
+         *     group) / NOT_EMPLOYED (not employed today) / NO_TICKET_POLICY / TICKET_BY_CONTRACT_OPEN (see PayrollTicketProblem);
+         *     `family_members` TOO_MANY_FAMILY_MEMBERS; `year` ONE_A_YEAR (another request of his for the year waits or is approved).
+         *     A nationality without a cost refuses nothing here: the request waits, and only its approval is refused.
+         */
+        post: operations["submitPayrollTicket"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payroll/tickets/{ticket_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description `payroll.ticket.read` covering the employee, or the caller is a step of the approval chain of the request (he needs no right for it). 404 for an unknown id. */
+        get: operations["getPayrollTicket"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payroll/tickets/{ticket_id}/withdrawal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cancel an approved ticket request.
+         * @description Your own: `payroll.ticket.request`. Anybody else's: `payroll.ticket.manage` covering him. Its amount comes off an open run, which
+         *     then asks for a new calculation, and the year is free for another request. Sent again: the same answer. He is told when somebody
+         *     else did it. A request that waits is cancelled in its approval request.
+         *     409 `status` NOT_APPROVED, IN_PAYROLL (a run that was sent, approved or locked carries the amount), BANK_FILE_EXPORTED (the run was
+         *     reopened after its bank file was exported); 400 `reason` INVALID_LENGTH.
+         */
+        post: operations["withdrawPayrollTicket"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payroll/tickets/form": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What a new ticket request of one employee can be today.
+         * @description The rights of `submitPayrollTicket`. 400 `employee_id` NOT_LINKED.
+         */
+        get: operations["getPayrollTicketForm"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -21059,10 +21152,10 @@ export interface components {
          */
         NotificationEntityType: "APPROVAL_REQUEST" | "HR_LETTER" | "PAYSLIP" | "CUSTODY_ASSIGNMENT" | "VIOLATION" | "EMPLOYEE" | "IDENTITY_DOCUMENT" | "CONTRACT" | "SCHEDULE" | "TASK" | "LOAN" | "ATTENDANCE_SHEET" | "LEAVE_REQUEST" | "CUSTODY_REQUEST" | "CUSTODY_DAMAGE_CASE" | "EMAIL_SENDING" | "SETTLEMENT";
         /**
-         * @description What happened. Events: APPROVAL_WAITING (a request waits for your decision), REQUEST_APPROVED / REQUEST_REJECTED (your request, or a request about you), LETTER_READY, PAYSLIP_AVAILABLE (the payroll run was locked), CUSTODY_ASSIGNED, VIOLATION_DECIDED, BANK_ACCOUNT_CHANGED (an employee's IBAN changed; the value is never sent). Daily scan: DOCUMENT_EXPIRING, CONTRACT_ENDING, PROBATION_ENDING (at the company's lead days, and 0 = the date has come), CUSTODY_UNACKNOWLEDGED, APPROVAL_PENDING_LONG. Discipline (T-0142): VIOLATION_RECORDED (to the employee: a charge was recorded, `due_date` = last day of his statement window), OBJECTION_SUBMITTED (to the deciders, `due_date` = answer deadline), OBJECTION_DECIDED (to the employee, `decision` = ACCEPTED / AMENDED / REJECTED), OBJECTION_UNANSWERED (daily scan, to the deciders and the employee, `due_date` = the passed answer deadline). Loans (T-0154, to the employee, `period` = YYYY-MM): LOAN_DISBURSED, LOAN_SHIFTED (the schedule moved; `period` = new first month), LOAN_CARRIED (an instalment waits for a later month, or the company skipped its payroll month), LOAN_COMPLETED, LOAN_CHANGE_DECIDED (`decision` = APPLIED / APPROVED / NOT_APPLIED / REJECTED), LOAN_CONSENT_ASKED (his loans would take more of his wage than the limit: he says whether he agrees, T-0228). LOAN_CONSENT_ANSWERED goes to whoever requested the loan for him (`decision` = AGREED / REFUSED). Attendance sheet (T-0149, to the employee, `period` = the attendance month): ATTENDANCE_OPEN_DAYS (the month ended and days of his still need something; daily scan), ATTENDANCE_CONFIRMED, ATTENDANCE_DIFFERENCE_ADDED (a difference of his is in a salary: the pay run that takes it was locked). Leave (T-0221, to the employee): LEAVE_CANCELLED (HR took back an approved leave of his, `due_date` = its first day). Approvals (T-0206): APPROVAL_REMINDER (a request still waits for your decision: somebody reminded you, or the time limit is near; `due_date` = the limit or null, `pending_days` = days since it was sent), APPROVAL_STEP_TAKEN (a step that waited for you was given to somebody else or decided in your place; `decision` = HANDED_OVER / APPROVED / REJECTED / RETURNED, with `actor` and `given_to`). Custody (T-0154): CUSTODY_DISPUTED (to the custody officers: an employee reported a problem with a hand-over), CUSTODY_REQUEST_WAITING (to the custody officers: a request waits for the hand-over or the collection, `due_date` = the day wanted), CUSTODY_RETURN_DUE (to the employee: an item he holds is expected back on `due_date`), CUSTODY_RETURN_OVERDUE (daily scan, to the custody officers), CUSTODY_REQUEST_CLOSED (to the employee: HR closed his approved request; the reason stands on it), CUSTODY_CHARGED (to the employee; his time to object starts when he opens the case), CUSTODY_CHARGE_OBJECTED (to who may answer it), CUSTODY_CHARGE_DECIDED (to the employee, `decision` = ACCEPTED / REDUCED / REJECTED / WAIVED). Attendance (T-0207, to the employee): SHORT_ABSENCE_WITHDRAWN (HR took back an approved short absence of his, `due_date` = its day), OVERTIME_REQUEST_WITHDRAWN (the same of an overtime request), REQUEST_CLOSED_SHIFT_REMOVED (T-0262 S3, to the requester and the employee: a request that waited was closed because the shift of its day was removed or replaced in the roster; `request_type_code` = overtime_request / short_absence, `due_date` = its day). Business trips (T-0270, to the employee): BUSINESS_TRIP_WITHDRAWN (somebody cancelled an approved trip of his, `due_date` = its first day). Salary payment (T-0150, `period` = the salary month): SALARY_PAID (to the employee: recorded as paid, did it arrive?), SALARY_RECEIPT_REMINDER (daily scan, once, to the employee who has not answered), SALARY_NOT_RECEIVED (to HR: an employee says that nothing arrived), SALARY_SHEET_RECORDED (to the employee: HR recorded that he signed for it; he can say that nothing arrived), SALARY_RECORD_UNDONE (to the employee: the record was withdrawn), SALARY_CARRY_FAILED (to who can record payments: an unpaid salary could not go with the next one, because the employee is not in that run; it is due in its own month again). E-mail (T-0173 E10): EMAIL_DELIVERY_FAILING (to who holds `alerts.email.manage` company-wide, at most once per `state` and Saudi day, in-app only: the company's notice e-mails are not getting out; `state` = AUTH_FAILED (sending is paused: the server refused the sign-in) or FAILING (since the last sent mail and within 24 hours: one mail failed at the server, or 5 failed for any reason); `entity_type` EMAIL_SENDING, `entity_id` = the company). Punch reminders (T-0265): PUNCH_REMINDER (to an employee who checks in himself, on a work day of his published schedule with fixed hours, never on leave, a holiday or a rest day; in-app only; `due_date` = the work day, `state` = BEFORE_START (the shift starts soon and he has no punch yet), BEFORE_LATE (the late grace ends soon and he has no punch yet), BEFORE_END (the shift ends soon and he is in) or AFTER_END (the shift ended and he has not checked out); once per employee, day and state; `entity_type` EMPLOYEE, `entity_id` = his own employee id; the minutes are the company settings `time.punch_reminder.*`). Attendance sheet (T-0278): ATTENDANCE_SHEET_REMINDER (to whoever can confirm the monthly attendance sheet of a legal entity: payroll waits for it; at most once per Saudi day; `entity_type` ATTENDANCE_SHEET, `period` = the month, `legal_entity` = whose sheet). SETTLEMENT_SHEET_WAITING (to whoever can confirm the last days of a leaver before his settlement, or to the one it was handed to: `entity_type` SETTLEMENT, `entity_id` = the settlement; open its attendance sheet, T-0290). Salary change (T-0280): SALARY_CHANGED (to whom a colleague chose to tell: the pay of `employee` changes from `due_date` on; `state` = OWN to the employee himself; in-app only, once per change, never an amount; `entity_type` EMPLOYEE).
+         * @description What happened. Events: APPROVAL_WAITING (a request waits for your decision), REQUEST_APPROVED / REQUEST_REJECTED (your request, or a request about you), LETTER_READY, PAYSLIP_AVAILABLE (the payroll run was locked), CUSTODY_ASSIGNED, VIOLATION_DECIDED, BANK_ACCOUNT_CHANGED (an employee's IBAN changed; the value is never sent). Daily scan: DOCUMENT_EXPIRING, CONTRACT_ENDING, PROBATION_ENDING (at the company's lead days, and 0 = the date has come), CUSTODY_UNACKNOWLEDGED, APPROVAL_PENDING_LONG. Discipline (T-0142): VIOLATION_RECORDED (to the employee: a charge was recorded, `due_date` = last day of his statement window), OBJECTION_SUBMITTED (to the deciders, `due_date` = answer deadline), OBJECTION_DECIDED (to the employee, `decision` = ACCEPTED / AMENDED / REJECTED), OBJECTION_UNANSWERED (daily scan, to the deciders and the employee, `due_date` = the passed answer deadline). Loans (T-0154, to the employee, `period` = YYYY-MM): LOAN_DISBURSED, LOAN_SHIFTED (the schedule moved; `period` = new first month), LOAN_CARRIED (an instalment waits for a later month, or the company skipped its payroll month), LOAN_COMPLETED, LOAN_CHANGE_DECIDED (`decision` = APPLIED / APPROVED / NOT_APPLIED / REJECTED), LOAN_CONSENT_ASKED (his loans would take more of his wage than the limit: he says whether he agrees, T-0228). LOAN_CONSENT_ANSWERED goes to whoever requested the loan for him (`decision` = AGREED / REFUSED). Attendance sheet (T-0149, to the employee, `period` = the attendance month): ATTENDANCE_OPEN_DAYS (the month ended and days of his still need something; daily scan), ATTENDANCE_CONFIRMED, ATTENDANCE_DIFFERENCE_ADDED (a difference of his is in a salary: the pay run that takes it was locked). Leave (T-0221, to the employee): LEAVE_CANCELLED (HR took back an approved leave of his, `due_date` = its first day). Approvals (T-0206): APPROVAL_REMINDER (a request still waits for your decision: somebody reminded you, or the time limit is near; `due_date` = the limit or null, `pending_days` = days since it was sent), APPROVAL_STEP_TAKEN (a step that waited for you was given to somebody else or decided in your place; `decision` = HANDED_OVER / APPROVED / REJECTED / RETURNED, with `actor` and `given_to`). Custody (T-0154): CUSTODY_DISPUTED (to the custody officers: an employee reported a problem with a hand-over), CUSTODY_REQUEST_WAITING (to the custody officers: a request waits for the hand-over or the collection, `due_date` = the day wanted), CUSTODY_RETURN_DUE (to the employee: an item he holds is expected back on `due_date`), CUSTODY_RETURN_OVERDUE (daily scan, to the custody officers), CUSTODY_REQUEST_CLOSED (to the employee: HR closed his approved request; the reason stands on it), CUSTODY_CHARGED (to the employee; his time to object starts when he opens the case), CUSTODY_CHARGE_OBJECTED (to who may answer it), CUSTODY_CHARGE_DECIDED (to the employee, `decision` = ACCEPTED / REDUCED / REJECTED / WAIVED). Attendance (T-0207, to the employee): SHORT_ABSENCE_WITHDRAWN (HR took back an approved short absence of his, `due_date` = its day), OVERTIME_REQUEST_WITHDRAWN (the same of an overtime request), REQUEST_CLOSED_SHIFT_REMOVED (T-0262 S3, to the requester and the employee: a request that waited was closed because the shift of its day was removed or replaced in the roster; `request_type_code` = overtime_request / short_absence, `due_date` = its day). Business trips (T-0270, to the employee): BUSINESS_TRIP_WITHDRAWN (somebody cancelled an approved trip of his, `due_date` = its first day). Flight tickets (T-0297, to the employee): FLIGHT_TICKET_WITHDRAWN (somebody cancelled an approved ticket request of his, `period` = its year `YYYY`). Salary payment (T-0150, `period` = the salary month): SALARY_PAID (to the employee: recorded as paid, did it arrive?), SALARY_RECEIPT_REMINDER (daily scan, once, to the employee who has not answered), SALARY_NOT_RECEIVED (to HR: an employee says that nothing arrived), SALARY_SHEET_RECORDED (to the employee: HR recorded that he signed for it; he can say that nothing arrived), SALARY_RECORD_UNDONE (to the employee: the record was withdrawn), SALARY_CARRY_FAILED (to who can record payments: an unpaid salary could not go with the next one, because the employee is not in that run; it is due in its own month again). E-mail (T-0173 E10): EMAIL_DELIVERY_FAILING (to who holds `alerts.email.manage` company-wide, at most once per `state` and Saudi day, in-app only: the company's notice e-mails are not getting out; `state` = AUTH_FAILED (sending is paused: the server refused the sign-in) or FAILING (since the last sent mail and within 24 hours: one mail failed at the server, or 5 failed for any reason); `entity_type` EMAIL_SENDING, `entity_id` = the company). Punch reminders (T-0265): PUNCH_REMINDER (to an employee who checks in himself, on a work day of his published schedule with fixed hours, never on leave, a holiday or a rest day; in-app only; `due_date` = the work day, `state` = BEFORE_START (the shift starts soon and he has no punch yet), BEFORE_LATE (the late grace ends soon and he has no punch yet), BEFORE_END (the shift ends soon and he is in) or AFTER_END (the shift ended and he has not checked out); once per employee, day and state; `entity_type` EMPLOYEE, `entity_id` = his own employee id; the minutes are the company settings `time.punch_reminder.*`). Attendance sheet (T-0278): ATTENDANCE_SHEET_REMINDER (to whoever can confirm the monthly attendance sheet of a legal entity: payroll waits for it; at most once per Saudi day; `entity_type` ATTENDANCE_SHEET, `period` = the month, `legal_entity` = whose sheet). SETTLEMENT_SHEET_WAITING (to whoever can confirm the last days of a leaver before his settlement, or to the one it was handed to: `entity_type` SETTLEMENT, `entity_id` = the settlement; open its attendance sheet, T-0290). Salary change (T-0280): SALARY_CHANGED (to whom a colleague chose to tell: the pay of `employee` changes from `due_date` on; `state` = OWN to the employee himself; in-app only, once per change, never an amount; `entity_type` EMPLOYEE).
          * @enum {string}
          */
-        NotificationKind: "APPROVAL_WAITING" | "REQUEST_APPROVED" | "REQUEST_REJECTED" | "LETTER_READY" | "PAYSLIP_AVAILABLE" | "CUSTODY_ASSIGNED" | "VIOLATION_DECIDED" | "BANK_ACCOUNT_CHANGED" | "DOCUMENT_EXPIRING" | "CONTRACT_ENDING" | "PROBATION_ENDING" | "CUSTODY_UNACKNOWLEDGED" | "APPROVAL_PENDING_LONG" | "VIOLATION_RECORDED" | "OBJECTION_SUBMITTED" | "OBJECTION_DECIDED" | "OBJECTION_UNANSWERED" | "SCHEDULE_PUBLISHED" | "TASK_ASSIGNED" | "TASK_DUE_SOON" | "TASK_DUE_TODAY" | "TASK_OVERDUE" | "TASK_ESCALATED" | "TASK_REMINDER" | "TASK_MENTION" | "TASK_DONE" | "TASK_REASSIGNED" | "TASK_CANCELLED" | "LOAN_DISBURSED" | "LOAN_SHIFTED" | "LOAN_CARRIED" | "LOAN_COMPLETED" | "LOAN_FORGIVEN" | "LOAN_CHANGE_DECIDED" | "LOAN_CONSENT_ASKED" | "LOAN_CONSENT_ANSWERED" | "ATTENDANCE_OPEN_DAYS" | "ATTENDANCE_CONFIRMED" | "ATTENDANCE_DIFFERENCE_ADDED" | "LEAVE_CANCELLED" | "APPROVAL_REMINDER" | "APPROVAL_STEP_TAKEN" | "CUSTODY_DISPUTED" | "CUSTODY_REQUEST_WAITING" | "CUSTODY_RETURN_DUE" | "CUSTODY_RETURN_OVERDUE" | "CUSTODY_CHARGED" | "CUSTODY_CHARGE_OBJECTED" | "CUSTODY_CHARGE_DECIDED" | "CUSTODY_REQUEST_CLOSED" | "SHORT_ABSENCE_WITHDRAWN" | "OVERTIME_REQUEST_WITHDRAWN" | "REQUEST_CLOSED_SHIFT_REMOVED" | "BUSINESS_TRIP_WITHDRAWN" | "SALARY_PAID" | "SALARY_RECEIPT_REMINDER" | "SALARY_NOT_RECEIVED" | "SALARY_SHEET_RECORDED" | "SALARY_RECORD_UNDONE" | "SALARY_CARRY_FAILED" | "EMAIL_DELIVERY_FAILING" | "PUNCH_REMINDER" | "ATTENDANCE_SHEET_REMINDER" | "SETTLEMENT_SHEET_WAITING" | "SALARY_CHANGED";
+        NotificationKind: "APPROVAL_WAITING" | "REQUEST_APPROVED" | "REQUEST_REJECTED" | "LETTER_READY" | "PAYSLIP_AVAILABLE" | "CUSTODY_ASSIGNED" | "VIOLATION_DECIDED" | "BANK_ACCOUNT_CHANGED" | "DOCUMENT_EXPIRING" | "CONTRACT_ENDING" | "PROBATION_ENDING" | "CUSTODY_UNACKNOWLEDGED" | "APPROVAL_PENDING_LONG" | "VIOLATION_RECORDED" | "OBJECTION_SUBMITTED" | "OBJECTION_DECIDED" | "OBJECTION_UNANSWERED" | "SCHEDULE_PUBLISHED" | "TASK_ASSIGNED" | "TASK_DUE_SOON" | "TASK_DUE_TODAY" | "TASK_OVERDUE" | "TASK_ESCALATED" | "TASK_REMINDER" | "TASK_MENTION" | "TASK_DONE" | "TASK_REASSIGNED" | "TASK_CANCELLED" | "LOAN_DISBURSED" | "LOAN_SHIFTED" | "LOAN_CARRIED" | "LOAN_COMPLETED" | "LOAN_FORGIVEN" | "LOAN_CHANGE_DECIDED" | "LOAN_CONSENT_ASKED" | "LOAN_CONSENT_ANSWERED" | "ATTENDANCE_OPEN_DAYS" | "ATTENDANCE_CONFIRMED" | "ATTENDANCE_DIFFERENCE_ADDED" | "LEAVE_CANCELLED" | "APPROVAL_REMINDER" | "APPROVAL_STEP_TAKEN" | "CUSTODY_DISPUTED" | "CUSTODY_REQUEST_WAITING" | "CUSTODY_RETURN_DUE" | "CUSTODY_RETURN_OVERDUE" | "CUSTODY_CHARGED" | "CUSTODY_CHARGE_OBJECTED" | "CUSTODY_CHARGE_DECIDED" | "CUSTODY_REQUEST_CLOSED" | "SHORT_ABSENCE_WITHDRAWN" | "OVERTIME_REQUEST_WITHDRAWN" | "REQUEST_CLOSED_SHIFT_REMOVED" | "BUSINESS_TRIP_WITHDRAWN" | "FLIGHT_TICKET_WITHDRAWN" | "SALARY_PAID" | "SALARY_RECEIPT_REMINDER" | "SALARY_NOT_RECEIVED" | "SALARY_SHEET_RECORDED" | "SALARY_RECORD_UNDONE" | "SALARY_CARRY_FAILED" | "EMAIL_DELIVERY_FAILING" | "PUNCH_REMINDER" | "ATTENDANCE_SHEET_REMINDER" | "SETTLEMENT_SHEET_WAITING" | "SALARY_CHANGED";
         /** @description The legal entity a notification is about, read live (T-0191). */
         NotificationLegalEntity: {
             /** Format: uuid */
@@ -21112,7 +21205,7 @@ export interface components {
             pending_days: number | null;
             /**
              * @description PAYSLIP_AVAILABLE, SALARY_*, and the approval kinds of a `payroll_run`: the payroll month `YYYY-MM`;
-             *     ATTENDANCE_*: the attendance month.
+             *     ATTENDANCE_*: the attendance month. FLIGHT_TICKET_WITHDRAWN: the year `YYYY` of the tickets.
              */
             period: string | null;
             /** @description APPROVAL_* / REQUEST_*: the request type code. */
@@ -24050,6 +24143,154 @@ export interface components {
             name_ar?: string | null;
             name_en?: string | null;
         };
+        /** @description The flight tickets of one employee for one calendar year (T-0297). */
+        PayrollTicket: {
+            /** @description While it waits: what it pays if it is approved now, null while `problem` says why not. Frozen at the approval. */
+            amount: components["schemas"]["Money"] | null;
+            /** @description false: `terms`, `amount` and `payment` are null because the caller is neither the employee nor a step of its approval chain nor holds `payroll.run.read` on him. A list shows a step nothing more than his rights; getPayrollTicket does. */
+            amounts_shown: boolean;
+            /**
+             * Format: uuid
+             * @description The approvals request (decide / cancel / history at `/v1/approvals/requests/{id}`).
+             */
+            approval_request_id: string | null;
+            created_at: components["schemas"]["Timestamp"];
+            decided_at: components["schemas"]["Timestamp"] | null;
+            employee: components["schemas"]["EmployeeRef"];
+            /**
+             * Format: int32
+             * @description Tickets besides his own.
+             */
+            family_members: number;
+            hire_date: components["schemas"]["CivilDate"];
+            /** Format: uuid */
+            id: string;
+            /** @description APPROVED and the caller has the right to cancel it. The run that carries its amount can still refuse it. */
+            may_withdraw: boolean;
+            /** @description `YYYY-MM`: the last payroll month of this calendar year whose locked run has a flight ticket of his, from a request or typed by hand. Null: none, so no ticket of the year was paid. */
+            paid_in_month: string | null;
+            /** @description Null while no run carries it: an approved request with an amount above 0 enters the next calculation of an open run that does not end before its year begins. */
+            payment: components["schemas"]["PayrollTripPayment"] | null;
+            /** @description PENDING: why it cannot be approved now. APPROVED or WITHDRAWN: the policy changed at the moment of the approval, so there is no amount and nothing is paid. Null: nothing stops it. */
+            problem: components["schemas"]["PayrollTicketProblem"] | null;
+            /** @description Null: a user without an employee file. */
+            requested_by: components["schemas"]["EmployeeRef"] | null;
+            /** Format: uuid */
+            requested_by_membership_id: string;
+            /**
+             * Format: int32
+             * @description Full months from the hire date to the day of the request. No waiting time is checked: who approves decides.
+             */
+            service_months: number;
+            status: components["schemas"]["PayrollTripStatus"];
+            /** @description Null also while there is a `problem`, and for a request that was never approved. */
+            terms: components["schemas"]["PayrollTicketTerms"] | null;
+            /**
+             * Format: int32
+             * @description `family_members` and his own.
+             */
+            tickets: number;
+            /** @description WITHDRAWN only. */
+            withdrawal: components["schemas"]["PayrollTripWithdrawal"] | null;
+            /**
+             * Format: int32
+             * @description The calendar year.
+             */
+            year: number;
+        };
+        /** @description What a new ticket request of one employee can be. */
+        PayrollTicketForm: {
+            /** @description A request of his for this year waits or is approved (409 ONE_A_YEAR). */
+            already_requested: boolean;
+            /** @description false: `cost` is null because the caller may not see it. */
+            amounts_shown: boolean;
+            /** @description Of one ticket for his nationality; null also when none is written. */
+            cost: components["schemas"]["Money"] | null;
+            employee: components["schemas"]["EmployeeRef"];
+            hire_date: components["schemas"]["CivilDate"];
+            /**
+             * Format: int32
+             * @description Most `family_members` he can ask for: the family members his file has for travel tickets, up to the number of the policy; 0 when the policy has no family.
+             */
+            max_family_members: number;
+            /** @description As in PayrollTicket. It refuses nothing: who approves sees it. */
+            paid_in_month: string | null;
+            /** @description NO_TICKET_POLICY and TICKET_BY_CONTRACT_OPEN refuse the request; with NO_TICKET_COST it can be sent, and waits until a cost is written. Null: nothing. */
+            problem: components["schemas"]["PayrollTicketProblem"] | null;
+            /**
+             * Format: int32
+             * @description Full months from the hire date to today. No waiting time is checked.
+             */
+            service_months: number;
+            /**
+             * @description Flight tickets are switched off in the pay items, for the company or his pay group of this month: none can be asked for
+             *     (409 TICKETS_STOPPED).
+             */
+            stopped: boolean;
+            /**
+             * Format: int32
+             * @description The year to ask for: the calendar year of today.
+             */
+            year: number;
+        };
+        /** @description A new request for the flight tickets of a year. */
+        PayrollTicketInput: {
+            /**
+             * Format: uuid
+             * @description Omit for yourself (your user must be linked to an employee).
+             */
+            employee_id?: string | null;
+            /**
+             * Format: int32
+             * @description Tickets besides his own: 0 to `max_family_members`.
+             */
+            family_members: number;
+            /**
+             * Format: int32
+             * @description The `year` of getPayrollTicketForm.
+             */
+            year: number;
+        };
+        /** @description A page of ticket requests. */
+        PayrollTicketPage: {
+            items: components["schemas"]["PayrollTicket"][];
+            /** @description The caller may ask for tickets of his own. */
+            may_request: boolean;
+            /** @description The caller may ask for tickets of somebody else; of whom, the server checks. */
+            may_request_for_others: boolean;
+            page: components["schemas"]["PageInfo"];
+            /**
+             * Format: int64
+             * @description How many match, on all pages.
+             */
+            total: number;
+        };
+        /**
+         * @description Why a ticket request cannot be approved now (409 on the last approval, field `ticket`, with this code).
+         *     NO_TICKET_POLICY: the company has not chosen when a ticket is paid. TICKET_BY_CONTRACT_OPEN: the policy says "by the contract", and
+         *     no contract says yet how many tickets it gives and how often, so nobody is paid a guessed amount. TOO_MANY_FAMILY_MEMBERS: more
+         *     family members than the policy allows, or than his file has for travel tickets. NO_TICKET_COST: no cost is written for his
+         *     nationality; who holds `payroll.component.manage` writes it in the ticket policy (setTicketCost), and the request can wait for it. Only NO_TICKET_COST can stand in a request that was just sent; the others refuse the request itself.
+         * @enum {string}
+         */
+        PayrollTicketProblem: "NO_TICKET_POLICY" | "TICKET_BY_CONTRACT_OPEN" | "TOO_MANY_FAMILY_MEMBERS" | "NO_TICKET_COST";
+        /** @description What the amount comes from: as it is today while the request waits, as it was from the approval on. */
+        PayrollTicketTerms: {
+            /** @description Of one ticket for this nationality. A family member costs the same. */
+            cost: components["schemas"]["Money"];
+            /** @description The employee's, ISO 3166-1 alpha-3 code. */
+            nationality: string;
+            /**
+             * Format: int32
+             * @description The `version` of the ticket policy.
+             */
+            policy_version: number;
+            /**
+             * Format: int32
+             * @description His own and those of his family.
+             */
+            tickets: number;
+        };
         /** @description A business trip of one employee to one city (T-0270). */
         PayrollTrip: {
             allowances: components["schemas"]["PayrollTripAllowances"];
@@ -24161,13 +24402,13 @@ export interface components {
              */
             total: number;
         };
-        /** @description The run that carries the amount of the trip. */
+        /** @description The run that carries the amount of a business trip or a ticket request. */
         PayrollTripPayment: {
             /** @description `YYYY-MM`. */
             month: string;
             /** Format: uuid */
             run_id: string;
-            /** @description As the business trip item said when the run was calculated. */
+            /** @description As the pay item said when the run was calculated. */
             way: components["schemas"]["EntryPaymentWay"];
         };
         /**
@@ -24190,7 +24431,7 @@ export interface components {
             policy: components["schemas"]["TripPolicyRef"];
             stay_basis: components["schemas"]["TripStayBasis"];
         };
-        /** @description Who cancelled an approved trip, when and why. */
+        /** @description Who cancelled an approved business trip or ticket request, when and why. */
         PayrollTripWithdrawal: {
             at: components["schemas"]["Timestamp"];
             /** @description Null: a user without an employee file. */
@@ -24199,7 +24440,7 @@ export interface components {
             by_membership_id: string;
             reason: string;
         };
-        /** @description Cancel an approved trip. */
+        /** @description Cancel an approved business trip or ticket request. */
         PayrollTripWithdrawInput: {
             /** @description 3–300 characters; the employee can read it. */
             reason: string;
@@ -27352,7 +27593,8 @@ export interface components {
             /**
              * @description A deduction that the system may also take by itself: the code of that line, ABSENCE, GOSI_EMPLOYEE or DISCIPLINARY_DEDUCTION
              *     (T-0280). A warning: when it does, both are taken, each on its own line. ADD_READY_BUSINESS_TRIP on an addition of that
-             *     code: an approved trip of his is not paid yet and comes into a run by itself. Not sent for any other entry.
+             *     code: an approved trip of his is not paid yet and comes into a run by itself; ADD_READY_FLIGHT_TICKET the same of an approved
+             *     ticket request. Not sent for any other entry.
              */
             also_taken_by_system?: string | null;
             amount: components["schemas"]["Money"] | null;
@@ -31824,11 +32066,11 @@ export interface components {
             expected_version: number;
         };
         /**
-         * @description When a ticket is paid. YEARLY: every year. BY_CONTRACT: as the contract of the employee says.
+         * @description When a ticket is paid. YEARLY: one request every calendar year. BY_CONTRACT: as the contract of the employee says; no ticket can be asked for with it yet (409 TICKET_BY_CONTRACT_OPEN).
          * @enum {string}
          */
         TicketPayment: "YEARLY" | "BY_CONTRACT";
-        /** @description The annual ticket policy of the company (T-0282). Stored only: no run pays a ticket yet. */
+        /** @description The annual ticket policy of the company (T-0282). An approved ticket request takes its amount from it (T-0297). BY_CONTRACT: no ticket can be asked for yet. */
         TicketPolicy: {
             /** @description Every nationality of an active employee, and every one with a cost; most employees first. */
             costs: components["schemas"]["TicketCost"][];
@@ -48360,7 +48602,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The annual ticket policy of the company (T-0282): when a ticket is paid, family members, and the cost per nationality with the number of its active employees. Stored only: no run pays a ticket yet. Needs payroll.run.read. */
+            /** @description The annual ticket policy of the company (T-0282): when a ticket is paid, family members, and the cost per nationality with the number of its active employees. An approved ticket request takes its amount from it (T-0297). Needs payroll.run.read. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -48436,6 +48678,176 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TicketPolicy"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listPayrollTickets: {
+        parameters: {
+            query?: {
+                /** @description `page.next_cursor` of the previous page; omit for the first page. */
+                cursor?: string;
+                /** @description One employee (scope-checked). Omit: the whole company with a company-wide `payroll.ticket.read`, otherwise your own. */
+                employee_id?: string;
+                /** @description Page size, 1–200 (default 50). */
+                limit?: number;
+                /** @description Part of the employee's name or number, at most 100 characters. */
+                q?: string;
+                status?: "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED" | "WITHDRAWN";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of ticket requests. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayrollTicketPage"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    submitPayrollTicket: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PayrollTicketInput"];
+            };
+        };
+        responses: {
+            /** @description The request, PENDING in its approval chain. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayrollTicket"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getPayrollTicket: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ticket_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The request. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayrollTicket"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    withdrawPayrollTicket: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ticket_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PayrollTripWithdrawInput"];
+            };
+        };
+        responses: {
+            /** @description The request, WITHDRAWN. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayrollTicket"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getPayrollTicketForm: {
+        parameters: {
+            query?: {
+                /** @description Omit for yourself. */
+                employee_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description How many of his family he can ask for, what one ticket costs, and what stands in the way. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayrollTicketForm"];
                 };
             };
             /** @description Any error, in the standard error format. */
