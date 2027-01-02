@@ -25,7 +25,7 @@ pub struct RunColumnLoanType {
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub loan_type_id: Option<Uuid>,
     /// The name the type has now; of the part without a type, the name of the column and that it is without one. Two types may carry
-    /// the same name.
+    /// the same name. In a column of LOAN_PAYOUT it is the name of the type alone too; the file of the table writes «صرف …» / "… paid out".
     pub name_ar: String,
     pub name_en: String,
     /// The sum over the run.
@@ -63,6 +63,15 @@ pub(crate) fn rest_name(name: &str, ar: bool) -> String {
         "without a loan type"
     };
     format!("{name} ({without})")
+}
+
+/// The name of a payout of the loan type `name`: the line of a payslip and the column of the file.
+pub(crate) fn paid_out_name(name: &str, ar: bool) -> String {
+    if ar {
+        format!("صرف {name}")
+    } else {
+        format!("{name} paid out")
+    }
 }
 
 /// The type of each loan behind some payslips.

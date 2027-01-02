@@ -173,7 +173,7 @@ fn status_label(status: RunStatus) -> &'static str {
     match status {
         RunStatus::Draft => "مسودة",
         RunStatus::Calculated => "محسوب",
-        RunStatus::Reviewed => "بانتظار الاعتماد",
+        RunStatus::Reviewed => "بانتظار الموافقة",
         RunStatus::Approved => "معتمد",
         RunStatus::Locked => "مقفل",
         RunStatus::Skipped => "متخطى",

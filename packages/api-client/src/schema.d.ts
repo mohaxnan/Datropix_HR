@@ -27019,8 +27019,9 @@ export interface components {
         RunAttendance: {
             attendance_accepted?: components["schemas"]["RunAttendanceAccepted"] | null;
             /**
-             * @description Of a run that was opened again after its lock: the days of its month whose leave it does not count, because they have a difference
-             *     (T-0293). By employee code and day. Always sent.
+             * @description Of a run that was opened again after its lock: the days of its month on which it does not count the leave on record today, because
+             *     they have a difference about a leave (T-0293). It counts what that difference is measured against: none, or the leave as it was
+             *     taken before (an unpaid leave that became sick leave, a leave that was taken back). By employee code and day. Always sent.
              */
             days_left_alone?: components["schemas"]["RunDayLeftAlone"][];
             /** @description Differences of earlier months, by employee code. */
@@ -27219,7 +27220,8 @@ export interface components {
             loan_type_id: string | null;
             /**
              * @description The name the type has now; of the part without a type, the name of the column and that it is without one. Two types may
-             *     carry the same name.
+             *     carry the same name. In a column of LOAN_PAYOUT it is the name of the type alone too; the file of the table writes
+             *     «صرف …» / "… paid out".
              */
             name_ar: string;
             name_en: string;
@@ -27297,7 +27299,10 @@ export interface components {
             /** Format: uuid */
             run_id: string;
         };
-        /** @description A day whose leave a run does not count, because its attendance difference takes it or somebody answered it (T-0293). */
+        /**
+         * @description A day on which a run keeps what its attendance difference is measured against, which may be another leave or none, instead of the leave
+         *     on record today: a salary takes the rest with the difference, or somebody answered it (T-0293).
+         */
         RunDayLeftAlone: {
             date: components["schemas"]["CivilDate"];
             employee: components["schemas"]["EmployeeRef"];
