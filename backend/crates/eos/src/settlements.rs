@@ -870,11 +870,15 @@ async fn formulas_of(
 async fn compute(
     tx: &mut TenantTx,
     employee_id: Uuid,
-    termination: TerminationType,
-    last_day: NaiveDate,
+    (termination, last_day): (TerminationType, NaiveDate),
     (charges, waived): (&[CustodyCharge], bool),
     (exit_case_id, said): (Option<Uuid>, ExitSaid),
-    (by_hand, attendance, salary): (&ByHand, Vec<SettlementDifferenceLine>, Vec<KeptSalaryMonth>),
+    by_hand: &ByHand,
+    (mut attendance, salary, left_out): (
+        Vec<SettlementDifferenceLine>,
+        Vec<KeptSalaryMonth>,
+        Vec<NaiveDate>,
+    ),
 ) -> Result<Computed, AppError> {
     let facts = people::directory::employee_facts(tx, employee_id)
         .await?
@@ -920,10 +924,17 @@ async fn compute(
         warnings.push(LOAN_PAYOUT_IN_PAYROLL);
     }
     // He may never be in a run again, so what neither a run nor these lines have is said here (T-0231).
+    let left_out = settlement_sheets::left_out_in(&salary, &left_out);
+    settlement_differences::drop_left_out(&mut attendance, &left_out);
     warnings.extend(settlement_differences::warnings_of(&attendance));
     warnings.extend(last_salary::warnings_of(&salary));
     let handled = settlement_differences::handled(&attendance);
-    if payroll::open_differences::waits_beside(tx, employee_id, &handled).await? {
+    let answered = payroll::open_differences::InSettlement {
+        handled: &handled,
+        left_out: &left_out,
+        ..Default::default()
+    };
+    if payroll::open_differences::waits_beside(tx, employee_id, answered).await? {
         warnings.push(open_attendance::DIFFERENCES_OPEN);
     }
     let service_days = (last_day - facts.hire_date).num_days() + 1;
@@ -1463,15 +1474,15 @@ async fn create_for(
     exit_case_id: Option<Uuid>,
 ) -> Result<Settlement, AppError> {
     let attendance = payroll::settlement_differences::lines(tx, employee_id, None).await?;
-    let salary = last_salary::months_of(module, tx, (employee_id, last_day), None).await?;
+    let (salary, _) = last_salary::months_of(module, tx, (employee_id, last_day), None).await?;
     let computed = compute(
         tx,
         employee_id,
-        termination,
-        last_day,
+        (termination, last_day),
         (&[], false),
         (exit_case_id, ExitSaid::default()),
-        (&ByHand::default(), attendance, salary),
+        &ByHand::default(),
+        (attendance, salary, Vec::new()),
     )
     .await?;
     let open: bool = sqlx::query_scalar(
@@ -1640,15 +1651,15 @@ async fn recalculate_with(
     let attendance =
         payroll::settlement_differences::lines(tx, current.employee_id, Some(current.id)).await?;
     let whose = (current.employee_id, last_day);
-    let salary = last_salary::months_of(module, tx, whose, Some(current)).await?;
+    let (salary, sheet) = last_salary::months_of(module, tx, whose, Some(current)).await?;
     let computed = compute(
         tx,
         current.employee_id,
-        termination,
-        last_day,
+        (termination, last_day),
         (charges, override_reason.is_some()),
         (current.exit_case_id, said),
-        (&by_hand, attendance, salary),
+        &by_hand,
+        (attendance, salary, sheet.days_left_out()),
     )
     .await?;
     sqlx::query(

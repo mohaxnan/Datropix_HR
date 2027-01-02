@@ -30821,6 +30821,8 @@ export interface components {
         SettlementAmountPart: "AWARD" | "LEAVE" | "COMPENSATION";
         /** @description The attendance sheet of one settlement. No amount is in it. */
         SettlementAttendance: {
+            /** @description Where the month of the last working day takes attendance from. CONFIRMED_SHEET: confirming also accepts the overtime nobody answered, and the settlement counts it. LIVE: the records count without a confirmation, and confirming accepts no overtime: only overtime entered by hand in the run of the month counts. NONE: nothing of attendance counts. */
+            attendance_source: components["schemas"]["SheetAttendanceSource"];
             /** @description As [`SettlementSheet`], each day compared. */
             changed: boolean;
             /** @description The days to review, oldest first: those no confirmed monthly sheet has and no locked run paid, from the month before the one of the last working day on. Empty when his pay group takes nothing from attendance. */
@@ -31670,7 +31672,7 @@ export interface components {
             left_out: components["schemas"]["SettlementLeftOut"] | null;
             /**
              * Format: int64
-             * @description Overtime that was recorded for him and is in no amount of this settlement (warning ATTENDANCE_OVERTIME_UNPAID): of a dismissed sheet, of days nobody reviewed, or of a pay group that enters overtime by hand, less the overtime entered by hand in the run of the month. Above 0 the receipt must not say that he received everything: name it. While the settlement is a draft it can still be paid: enter it as overtime in his open payroll run of the month, or as an addition here. Once the settlement is confirmed, no payroll run and no correction of a payslip pays it any more.
+             * @description Overtime that was recorded for him and is in no amount of this settlement (warning ATTENDANCE_OVERTIME_UNPAID): of a dismissed sheet, of days nobody reviewed, or of a pay group that enters overtime by hand, less the overtime entered by hand in the run of the month. Above 0 the receipt must not say that he received everything: say that this settlement does not count it. Of a dismissed sheet: while the settlement is a draft, ask for the sheet again and have it confirmed. An addition typed by hand is not linked to it and changes nothing here. Once the settlement is confirmed, no payroll run and no correction of a payslip counts it.
              */
             overtime_unpaid_minutes: number;
             /** @description Of the newest request. One that still waited when the settlement was decided or cancelled counts as NOT_ASKED: nobody has to do anything. So does a dismissal from before dismissing meant to go on without the days. */
@@ -31695,7 +31697,7 @@ export interface components {
         SettlementSheetDismissInput: {
             /** @description `days_key` as it was read: 409 DAYS_CHANGED when a day changed since. */
             days_key: string;
-            /** @description True: the caller saw that the overtime of these days is not paid by the settlement. Needed when the sheet has overtime, approved or waiting (409 OVERTIME_UNPAID); without overtime it says nothing. */
+            /** @description True: the caller saw that the settlement does not count the overtime of these days. Needed when the sheet has overtime, approved or waiting (409 OVERTIME_UNPAID); without overtime it says nothing. */
             leave_overtime_unpaid: boolean;
             /** @description 3–500 characters (LENGTH). Whoever reads the settlement reads it. */
             reason: string;

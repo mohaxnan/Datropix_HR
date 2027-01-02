@@ -241,17 +241,17 @@ pub async fn list(
 /// Something of `employee` is open and no run has it. For his final settlement: he may never be in a run again.
 /// No permission check: the caller checks its own.
 pub async fn waits_for_somebody(tx: &mut TenantTx, employee: Uuid) -> Result<bool, AppError> {
-    waits_beside(tx, employee, &[]).await
+    waits_beside(tx, employee, InSettlement::default()).await
 }
 
-/// [`waits_for_somebody`] without `handled`, the differences his settlement has an answer for (T-0290).
+/// [`waits_for_somebody`] without what his settlement has an answer for (T-0290).
 pub async fn waits_beside(
     tx: &mut TenantTx,
     employee: Uuid,
-    handled: &[Uuid],
+    settlement: InSettlement<'_>,
 ) -> Result<bool, AppError> {
     let mut days = attendance::sheet::open_days(tx, None).await?;
-    days.retain(|day| day.employee == employee && !handled.contains(&day.id));
+    days.retain(|day| day.employee == employee && !settlement.answers(day));
     if days.is_empty() {
         return Ok(false);
     }
@@ -268,12 +268,23 @@ pub async fn sum_of_person(
     sum_beside(tx, employee, None).await
 }
 
+/// The first of the month a day belongs to, and the day.
+pub type MonthAndDay = (NaiveDate, NaiveDate);
+
 /// The differences a settlement that stands has an answer for.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, Default)]
 pub struct InSettlement<'a> {
     pub handled: &'a [Uuid],
     /// Those of them it does not take.
     pub not_taken: &'a [Uuid],
+    /// The days whose attendance it leaves out: their sheet was dismissed, so a change of one is open for nobody (q1200-4).
+    pub left_out: &'a [MonthAndDay],
+}
+
+impl InSettlement<'_> {
+    fn answers(&self, day: &OpenDay) -> bool {
+        self.handled.contains(&day.id) || self.left_out.contains(&(day.month, day.date))
+    }
 }
 
 /// [`sum_of_person`] without what `settlement` has an answer for (T-0290). Nothing is measured against a day that it does not take, also not
@@ -283,9 +294,9 @@ pub async fn sum_beside(
     employee: Uuid,
     settlement: Option<InSettlement<'_>>,
 ) -> Result<Option<OpenDifferenceSum>, AppError> {
-    let handled = settlement.map_or(&[][..], |one| one.handled);
+    let answered = settlement.unwrap_or_default();
     let mut days = attendance::sheet::open_days(tx, None).await?;
-    days.retain(|day| day.employee == employee && !handled.contains(&day.id));
+    days.retain(|day| day.employee == employee && !answered.answers(day));
     if days.is_empty() {
         return Ok(None);
     }
@@ -467,6 +478,10 @@ async fn read(
         Some(leavers) => leavers.settled_to(tx, &employees).await?,
         None => HashMap::new(),
     };
+    let left_out = match &module.leavers {
+        Some(leavers) => leavers.days_left_out(tx, &employees).await?,
+        None => HashSet::new(),
+    };
     let unpaid_types = leave::payroll::unpaid_type_codes(tx).await?;
     // The run of the check, also when the check made it for itself.
     let own_run = check.and_then(|run| runs.get(&(run.entity, run.month)).copied());
@@ -478,7 +493,9 @@ async fn read(
         let settled = holder.is_some_and(|run| run.status == RunStatus::Locked);
         // HR added it to this very month and its run has it: nothing to tell.
         let expected = holder.is_some_and(|run| is_own(run) && day.salary_month == Some(run.month));
-        if settled || expected {
+        // His settlement goes on without the attendance of that day (q1200-4).
+        let nobodys = holder.is_none() && left_out.contains(&(day.employee, day.month, day.date));
+        if settled || expected || nobodys {
             continue;
         }
         let left = waits.get(&day.employee) == Some(&PayslipCorrectionWaitsFor::FinalSettlement);

@@ -3,19 +3,27 @@
 //! locked, so March alone is in the settlement and its days are the sheet.
 
 use attendance::compute::local_instant;
+use attendance::sheet::{
+    self as monthly, ItemFilter, SheetConfirmInput, SheetDecisionCode, SheetDecisionInput,
+    SheetDecisionsInput, SheetItemState, SheetItemType,
+};
 use attendance::shifts::ShiftInput;
 use chrono::NaiveTime;
+use eos::open_attendance::DIFFERENCES_OPEN;
 use eos::settlement_payments::{self, SettlementPaymentInput};
 use eos::settlement_sheets::{
     self as sheets, ATTENDANCE_LEFT_OUT, ATTENDANCE_OVERTIME_UNPAID, SettlementAttendance,
     SettlementSheetConfirmInput, SettlementSheetDismissInput, SettlementSheetState,
 };
+use kernel::PageRequest;
 use loans::loans::PayoutMethod;
 use payroll::last_salary::SettlementSalaryAttendance as Source;
+use payroll::open_differences::{self, OpenDifferenceFilter};
+use tenancy::settings::SheetAttendanceSource;
 
 use super::*;
 
-async fn punch(w: &World, employee: Uuid, at: (u32, u32), direction: &str) {
+async fn punch(w: &World, employee: Uuid, (on, hour): (NaiveDate, u32), direction: &str) {
     let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
     sqlx::query(
         "INSERT INTO time_punches (tenant_id, employee_id, punched_at, direction, source) VALUES ($1, $2, $3, $4, 'MANUAL')",
@@ -23,8 +31,8 @@ async fn punch(w: &World, employee: Uuid, at: (u32, u32), direction: &str) {
     .bind(w.tenant.tenant_id.as_uuid())
     .bind(employee)
     .bind(local_instant(
-        day(3, at.0),
-        NaiveTime::from_hms_opt(at.1, 0, 0).unwrap(),
+        on,
+        NaiveTime::from_hms_opt(hour, 0, 0).unwrap(),
     ))
     .bind(direction)
     .execute(&mut *tx)
@@ -35,10 +43,15 @@ async fn punch(w: &World, employee: Uuid, at: (u32, u32), direction: &str) {
 
 /// The draft before he has a schedule, and then his five days.
 async fn leaver(w: &World) -> (Uuid, Settlement) {
-    let worker = w.people[1];
     let february = open(w, "2027-02").await;
     locked(w, february).await;
-    let plain = draft(w, worker, day(3, 25)).await;
+    let plain = draft(w, w.people[1], day(3, 25)).await;
+    (works_from(w, day(3, 21)).await, plain)
+}
+
+/// E2 has a schedule from `first` on, and punches on four of his last five days.
+async fn works_from(w: &World, first: NaiveDate) -> Uuid {
+    let worker = w.people[1];
     let shift = attendance::shifts::create(
         &w.payroll.attendance,
         &caller(&w.owner),
@@ -60,20 +73,21 @@ async fn leaver(w: &World) -> (Uuid, Settlement) {
     .id;
     let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
     sqlx::query(
-        "INSERT INTO time_shift_assignments (tenant_id, shift_id, employee_id, effective_from) VALUES ($1, $2, $3, DATE '2027-03-21')",
+        "INSERT INTO time_shift_assignments (tenant_id, shift_id, employee_id, effective_from) VALUES ($1, $2, $3, $4)",
     )
     .bind(w.tenant.tenant_id.as_uuid())
     .bind(shift)
     .bind(worker)
+    .bind(first)
     .execute(&mut *tx)
     .await
     .unwrap();
     tx.commit().await.unwrap();
     for (date, from, to) in [(21, 8, 17), (23, 9, 17), (24, 8, 19), (25, 8, 17)] {
-        punch(w, worker, (date, from), "IN").await;
-        punch(w, worker, (date, to), "OUT").await;
+        punch(w, worker, (day(3, date), from), "IN").await;
+        punch(w, worker, (day(3, date), to), "OUT").await;
     }
-    (worker, plain)
+    worker
 }
 
 async fn sheet(w: &World, id: Uuid) -> SettlementAttendance {
@@ -170,6 +184,7 @@ async fn a_dismissed_sheet_counts_nothing_of_the_records() {
     assert!(overtime > 0);
 
     let asked = ask(&w, id).await;
+    assert_eq!(asked.attendance_source, SheetAttendanceSource::Live);
     assert_eq!(asked.totals.absent_days, 1);
     assert!(asked.totals.late_minutes > 0 && asked.totals.planned_minutes > 0);
     assert!(asked.totals.worked_minutes > 0);
@@ -222,14 +237,7 @@ async fn a_dismissed_sheet_counts_nothing_of_the_records() {
 async fn a_confirmed_sheet_counts_both_ways_and_a_dismissed_one_neither() {
     let w = world().await;
     let (worker, made) = leaver(&w).await;
-    sql(
-        &w,
-        "UPDATE tenant_settings SET value = '\"CONFIRMED_SHEET\"' \
-         WHERE tenant_id = $1 AND key = 'payroll.attendance_source' AND $2::uuid IS NOT NULL",
-        worker,
-    )
-    .await
-    .unwrap();
+    counts_confirmed_sheets(&w, worker).await;
     let id = made.id;
     let open = again(&w, id).await;
     let (source, plain, overtime) = march(&open);
@@ -255,7 +263,7 @@ async fn a_confirmed_sheet_counts_both_ways_and_a_dismissed_one_neither() {
     assert!(!says(&shown, ATTENDANCE_OVERTIME_UNPAID) && !says(&shown, ATTENDANCE_LEFT_OUT));
 
     // A day is recorded otherwise since: somebody decides again, and leaves them out this time.
-    punch(&w, worker, (22, 16), "IN").await;
+    punch(&w, worker, (day(3, 22), 16), "IN").await;
     ask(&w, id).await;
     dismiss(&w, id, true).await.unwrap();
     let without = again(&w, id).await;
@@ -265,5 +273,213 @@ async fn a_confirmed_sheet_counts_both_ways_and_a_dismissed_one_neither() {
     let shown = read(&w, id).await;
     assert_eq!(shown.attendance_sheet.overtime_unpaid_minutes, unpaid);
     said_to_the_end(&w, id, unpaid).await;
+    w.db.drop_database().await;
+}
+
+async fn counts_confirmed_sheets(w: &World, worker: Uuid) {
+    sql(
+        w,
+        "UPDATE tenant_settings SET value = '\"CONFIRMED_SHEET\"' \
+         WHERE tenant_id = $1 AND key = 'payroll.attendance_source' AND $2::uuid IS NOT NULL",
+        worker,
+    )
+    .await
+    .unwrap();
+}
+
+/// Confirms the monthly sheet of `month`: the overtime is accepted, every absence stands.
+async fn monthly_confirmed(w: &World, month: &str, overtime: i64) {
+    let (time, owner) = (&w.payroll.attendance, caller(&w.owner));
+    let open = ItemFilter {
+        state: Some(SheetItemState::Open),
+        ..ItemFilter::default()
+    };
+    let page = PageRequest::new(Some(200), None).unwrap();
+    let items = monthly::items(time, &owner, w.entity, month, &open, &page)
+        .await
+        .unwrap()
+        .items;
+    let decisions: Vec<SheetDecisionInput> = items
+        .iter()
+        .filter(|item| item.must_decide)
+        .map(|item| {
+            let of_overtime = item.item_type == SheetItemType::Overtime;
+            SheetDecisionInput {
+                employee_id: item.employee.id,
+                work_date: item.work_date,
+                decision: if of_overtime {
+                    SheetDecisionCode::Accepted
+                } else {
+                    SheetDecisionCode::Confirmed
+                },
+                accepted_minutes: of_overtime.then_some(overtime),
+                reason: None,
+                facts_key: item.facts_key.clone(),
+            }
+        })
+        .collect();
+    let input = SheetDecisionsInput { decisions };
+    let saved = monthly::decide(time, &owner, &meta(), w.entity, month, &input)
+        .await
+        .unwrap();
+    assert_eq!(saved.refused, 0, "{saved:?}");
+    let read = monthly::sheet(time, &owner, w.entity, month).await.unwrap();
+    let input = SheetConfirmInput {
+        facts_key: read.facts_key.unwrap(),
+        without_effect: false,
+        left_out: false,
+        reason: None,
+    };
+    monthly::confirm(time, &owner, &meta(), w.entity, month, &input)
+        .await
+        .unwrap();
+}
+
+/// The absence of the 22nd is put right after the monthly sheet was confirmed.
+async fn corrected(w: &World, worker: Uuid) {
+    sql(
+        w,
+        "INSERT INTO time_sheet_differences (tenant_id, version_id, employee_id, work_date, cause, day_before, day_after) \
+         SELECT s.tenant_id, s.current_version_id, $2, DATE '2027-03-22', 'PUNCH', NULL, \
+                jsonb_build_object('status', 'PRESENT', 'leave_type_code', NULL, 'check_in', NULL, 'check_out', NULL, \
+                  'missing_punch', false, 'absence_excused', false, 'minutes_waived', false, 'late_minutes', 0, \
+                  'early_leave_minutes', 0, 'short_minutes', 0, 'overtime_accepted_minutes', 0, 'overtime_refused_minutes', 0, \
+                  'overtime_waiting_minutes', 0) \
+         FROM time_sheets s WHERE s.tenant_id = $1 AND s.month = DATE '2027-03-01'",
+        worker,
+    )
+    .await
+    .unwrap();
+}
+
+/// How many of his differences the page of payroll lists, and whether the settlement says that some are open.
+async fn open_days(w: &World, id: Uuid, worker: Uuid) -> (usize, bool) {
+    let payroll = Payroll::new(
+        w.db.app_user().clone(),
+        clock(),
+        Arc::new(leave::calendar::LeaveCalendar),
+        None,
+    )
+    .with_leavers(Arc::new(eos::leavers::KnownLeavers));
+    let filter = OpenDifferenceFilter {
+        employee_id: Some(worker),
+        ..OpenDifferenceFilter::default()
+    };
+    let page = PageRequest::new(None, None).unwrap();
+    let listed = open_differences::list(&payroll, &caller(&w.hr), &filter, &page)
+        .await
+        .unwrap();
+    let shown = read(w, id).await;
+    assert_eq!(
+        shown.attendance_differences.is_some(),
+        says(&shown, DIFFERENCES_OPEN)
+    );
+    (listed.items.len(), says(&shown, DIFFERENCES_OPEN))
+}
+
+/// q1200-4: the monthly sheet with the days that were left out is confirmed afterwards, and one of them is put right after that. The dismissal
+/// stands: nothing moves and nothing is open for these days, to the end.
+#[tokio::test]
+async fn a_monthly_sheet_confirmed_later_moves_nothing_of_a_dismissed_one() {
+    let w = world().await;
+    let (worker, made) = leaver(&w).await;
+    counts_confirmed_sheets(&w, worker).await;
+    let id = made.id;
+    let asked = ask(&w, id).await;
+    assert_eq!(
+        asked.attendance_source,
+        SheetAttendanceSource::ConfirmedSheet
+    );
+    dismiss(&w, id, true).await.unwrap();
+    let before = again(&w, id).await;
+    let (source, amount, overtime) = march(&before);
+    assert!(source == Source::LeftOut && overtime > 0);
+
+    monthly_confirmed(&w, "2027-03", overtime).await;
+    let after = again(&w, id).await;
+    assert_eq!(march(&after), (Source::LeftOut, amount, overtime));
+    assert_eq!(after.net_amount, before.net_amount);
+    let shown = sheet(&w, id).await;
+    assert_eq!(shown.state, SettlementSheetState::Dismissed);
+    assert!(shown.days.is_empty() && shown.satisfied && !shown.changed);
+    assert!(shown.may_ask, "the way back stays open");
+
+    corrected(&w, worker).await;
+    assert_eq!(open_days(&w, id, worker).await, (0, false));
+    let corrected = again(&w, id).await;
+    assert!(corrected.attendance_lines.is_empty());
+    assert_eq!(corrected.net_amount, before.net_amount);
+    said_to_the_end(&w, id, overtime).await;
+    assert_eq!(open_days(&w, id, worker).await, (0, false));
+    w.db.drop_database().await;
+}
+
+/// The way back while the settlement is a draft: asked for again, the dismissal stands no more. The days count as the monthly sheet has them,
+/// both ways, and a later change of one is open again.
+#[tokio::test]
+async fn asked_again_the_days_count_as_the_monthly_sheet_has_them() {
+    let w = world().await;
+    let (worker, made) = leaver(&w).await;
+    counts_confirmed_sheets(&w, worker).await;
+    let id = made.id;
+    ask(&w, id).await;
+    dismiss(&w, id, true).await.unwrap();
+    let (_, without, overtime) = march(&again(&w, id).await);
+    monthly_confirmed(&w, "2027-03", overtime).await;
+
+    ask(&w, id).await;
+    confirm(&w, id).await;
+    let counted = again(&w, id).await;
+    let (source, amount, unpaid) = march(&counted);
+    assert_eq!((source, unpaid), (Source::MonthlySheet, 0));
+    assert_ne!(amount, without);
+    let codes: Vec<&str> = month(&counted, "2027-03")
+        .lines
+        .iter()
+        .map(|line| line.code.as_str())
+        .collect();
+    assert!(codes.contains(&"OVERTIME"), "{codes:?}");
+    assert!(codes.iter().any(|code| code.contains("ABSEN")), "{codes:?}");
+    let shown = read(&w, id).await;
+    assert!(!says(&shown, ATTENDANCE_LEFT_OUT) && !says(&shown, ATTENDANCE_OVERTIME_UNPAID));
+    corrected(&w, worker).await;
+    assert_eq!(open_days(&w, id, worker).await, (1, true));
+    w.db.drop_database().await;
+}
+
+/// The sheet had days of two months. A run pays the first one afterwards, from its monthly sheet with the overtime: only the overtime of the
+/// second month is still in no amount.
+#[tokio::test]
+async fn overtime_that_a_run_paid_since_is_not_said_as_left_out() {
+    let w = world().await;
+    let worker = w.people[1];
+    let id = draft(&w, worker, day(3, 25)).await.id;
+    works_from(&w, day(2, 28)).await;
+    punch(&w, worker, (day(2, 28), 8), "IN").await;
+    punch(&w, worker, (day(2, 28), 19), "OUT").await;
+    counts_confirmed_sheets(&w, worker).await;
+    ask(&w, id).await;
+    dismiss(&w, id, true).await.unwrap();
+    let both = again(&w, id).await;
+    let of = |s: &Settlement, name: &str| month(s, name).overtime_unpaid_minutes;
+    let (february, march) = (of(&both, "2027-02"), of(&both, "2027-03"));
+    assert!(february > 0 && march > 0);
+    let said = async || read(&w, id).await.attendance_sheet.overtime_unpaid_minutes;
+    assert_eq!(said().await, february + march);
+
+    monthly_confirmed(&w, "2027-02", february).await;
+    let run = open(&w, "2027-02").await;
+    locked(&w, run).await;
+    let (_, lines) = payslip(&w, run, worker).await.unwrap();
+    assert!(lines.to_string().contains("OVERTIME"), "{lines}");
+    let after = again(&w, id).await;
+    assert!(
+        after
+            .salary_months
+            .iter()
+            .all(|one| one.month != "2027-02" || !one.counts)
+    );
+    assert_eq!(of(&after, "2027-03"), march);
+    assert_eq!(said().await, march);
     w.db.drop_database().await;
 }

@@ -761,7 +761,12 @@ pub(crate) async fn read(
                 month.month_warnings.push(ATTENDANCE_NOT_CONFIRMED);
             }
             let silent = month.unrecorded && own_version.is_none();
+            let left_out = basis.leaver.map(|leaver| leaver.left_out);
+            let not_paid = leave_out(&mut sheets, left_out.unwrap_or_default());
             month.people = from_sheets(&sheets, (silent, accepted), &month.switches, None);
+            for (employee, minutes) in not_paid {
+                month.people.entry(employee).or_default().waiting += minutes;
+            }
             month.before = before
                 .iter()
                 .map(|of| from_sheets(&sheets, (silent, accepted), &month.switches, Some(of)))
@@ -850,6 +855,25 @@ fn accept_overtime(month: &mut PayMonth) {
             day.overtime_waiting_minutes = 0;
         }
     }
+}
+
+/// Takes the days of `left_out` off the sheets, also off a confirmed one: a monthly confirmation moves nothing while the dismissal of the
+/// sheet of the settlement stands (q1200-4). Returns their overtime by person: it is said as not paid.
+fn leave_out(month: &mut PayMonth, left_out: DaySet) -> HashMap<Uuid, i64> {
+    let mut overtime: HashMap<Uuid, i64> = HashMap::new();
+    for (employee, parts) in &mut month.people {
+        for part in parts {
+            part.days.retain(|(date, day)| {
+                let left = left_out.has(*date);
+                if left {
+                    *overtime.entry(*employee).or_default() +=
+                        day.overtime_accepted_minutes + day.overtime_waiting_minutes;
+                }
+                !left
+            });
+        }
+    }
+    overtime
 }
 
 /// The days of one person as they are now; only those of `only`, when it is given.

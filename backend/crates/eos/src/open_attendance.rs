@@ -147,9 +147,15 @@ pub(crate) async fn say(
         .collect();
     // A cancelled settlement settles nothing.
     let cancelled = s.status == SettlementStatus::Cancelled;
+    let left_out = if cancelled {
+        Vec::new()
+    } else {
+        crate::settlement_sheets::left_out_of(tx, s).await?
+    };
     let answered = (!cancelled).then_some(InSettlement {
         handled: &handled,
         not_taken: &not_taken,
+        left_out: &left_out,
     });
     s.attendance_differences = open_differences::sum_beside(tx, s.employee_id, answered).await?;
     let ((trip_by_hand, no_amount), ticket_by_hand) = if cancelled {

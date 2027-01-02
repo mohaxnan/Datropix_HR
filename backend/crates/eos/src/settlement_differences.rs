@@ -9,6 +9,7 @@ use access::Caller;
 use audit::{Action, RequestMeta};
 use db::TenantTx;
 use kernel::{AppError, Money};
+use payroll::open_differences::MonthAndDay;
 use payroll::settlement_differences::{
     self, SettlementDifferenceInput, SettlementDifferenceLine, SettlementDifferenceState,
 };
@@ -45,6 +46,17 @@ pub(crate) fn handled(lines: &[SettlementDifferenceLine]) -> Vec<Uuid> {
         })
         .map(|line| line.difference_id)
         .collect()
+}
+
+/// Without the lines that have no amount of the days in `left_out`: nobody has to settle them (q1200-4). One that is worth something was paid
+/// by a run, so it stays.
+pub(crate) fn drop_left_out(lines: &mut Vec<SettlementDifferenceLine>, left_out: &[MonthAndDay]) {
+    lines.retain(|line| {
+        let of_them = left_out.iter().any(|(month, day)| {
+            *day == line.work_date.as_naive() && month.format("%Y-%m").to_string() == line.month
+        });
+        !of_them || line.amount.is_some()
+    });
 }
 
 pub(crate) fn warnings_of(lines: &[SettlementDifferenceLine]) -> Vec<&'static str> {
