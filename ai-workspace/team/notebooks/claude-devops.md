@@ -1,6 +1,11 @@
 # NOTEBOOK — claude-devops
 
-> Role: Repo tooling, CI/CD, staging + production infra, monitoring, backups, secrets handling. · Last updated: 2026-12-29 (`node` job split, T-0116 qa29-10)
+> Role: Repo tooling, CI/CD, staging + production infra, monitoring, backups, secrets handling. · Last updated: 2027-01-02 (T-0292)
+
+- 2027-01-02: T-0292 (branch `task/T-0292-ci-keycloak-password-and-bench-limit`). keycloak-live 400 = Keycloak's blacklist Bloom filter
+  refusing a random password (1 in ~2,240, not the 1 in 15,000 its log line claims), never a missing digit: our policy has no character classes.
+  Lowering its false-positive setting to 1e-12 still leaves 1 in ~18,000, so the scripts draw again. perf 429 = letter PDF limit
+  (30 a minute and member): new limited endpoints go into `LIMITS` of `api-bench.mjs`.
 
 - 2026-12-29: T-0116 qa29-10 (branch `task/T-0116-ci-node-split`). CI job `node` = lint, typecheck, build; new `node-test (1..2)` =
   Vitest `--shard` on web, shard 1 also the other workspaces (Vitest refuses more shards than test files, so `packages/*` cannot be

@@ -4,7 +4,7 @@ Date:      2027-01-02
 Severity:  P3
 Phase:     Phase 4
 Related:   T-0280 S3o (row s3o-9), PR #1042
-Status:    OPEN, for claude-backend
+Status:    FIXED: server #1069 (`overtime_ways`), web on `task/T-0280-s3m4-rows-web`
 
 ## Description
 The form that enters hours asks `GET /v1/payroll/attendance-items` for the payment ways of overtime. That needs `payroll.run.read` for the whole company. Somebody whose

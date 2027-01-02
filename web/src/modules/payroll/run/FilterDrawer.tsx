@@ -32,7 +32,7 @@ export function FilterDrawer<Fact extends NamedFact = FilterFact>({
   note?: ReactNode;
   /** The parts in their order, each named by `facts.*`; one without choices is not shown. */
   facts?: readonly Fact[];
-  /** For parts with many choices: only one that holds a choice starts open, and a long one has a search. */
+  /** For parts with many choices: only one that holds a choice starts open. */
   folded?: boolean;
   filters: FactFilters<Fact>;
   options: Partial<Record<Fact, readonly FilterOption[]>>;
@@ -98,7 +98,7 @@ export function FilterDrawer<Fact extends NamedFact = FilterFact>({
                   {t('tools.filter.limit', { max: limit })}
                 </p>
               ) : null}
-              <Choices name={nameOf(fact)} choices={choices} searched={folded && choices.length > LONG_LIST}>
+              <Choices name={nameOf(fact)} choices={choices} searched={choices.length > LONG_LIST}>
                 {({ value, label }) => {
                   const checked = wanted[fact]?.includes(value) ?? false;
                   return <CheckRow key={value} name={`filter-${fact}`} label={label} checked={checked} fixed={!checked && !fits(fact, value)} onChange={(ticked) => tick(fact, value, ticked)} />;
