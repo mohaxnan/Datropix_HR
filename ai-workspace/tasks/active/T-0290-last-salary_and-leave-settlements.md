@@ -75,6 +75,7 @@ Also: 0176 replaces the rule of the net and the function that freezes the amount
 - Attendance after a cut-off day on a confirmed monthly sheet.
 - The settled month in the payslips and in the social insurance report.
 - Giving back a court hold that a settlement kept; a raise for the past after the confirmation.
+- An unpaid month before his latest payslip, and the rest of a month that was locked with an earlier last day (q1138-8).
 
 ## Tests to write
 Amount equal to a run of the same month (whole, part, 30 days and calendar) · raise inside the month · unpaid and sick days · cut-off day ·
@@ -86,3 +87,16 @@ company sees nothing · lock of a run and sending at the same moment on two conn
   on this branch until S-F1. Nothing compiled.
 - 2027-01-02: S-F1 written with migration 0176 (applies with all others on an empty database) and `crates/eos/tests/last_salary_db.rs`.
   clippy with `-D warnings` clean for the whole workspace and for `tests/isolation`. No test has run yet.
+- 2027-01-02: money review of #1138 repaired. q1138-1: with a cut-off day, a day after it in an earlier month was counted in two months; only the
+  last month goes past the cut-off now. q1138-2: an instalment the open run held was missing in the settlement, so the approval sent it back; it
+  is taken with the loan. q1138-3: a skipped month before a run of a later month could not be calculated (0176 part 5). One test for each. q1138-4 to
+  -7: three warnings, `bank_file_exported`, corrections without room. New: `component_names` and `words` on each month. q1138-8 is left for S-F2.
+  0176 applies with all others on an empty PostgreSQL 17.6; its deferred trigger was tried there: another pay group's run does not matter, an undone
+  change passes, a kept one is refused.
+- 2027-01-02: 0176 signed (sha256 3c23813bdc3bce4bf51174df22bb00601549dc65d57b41d07ae62e616705d1d7), the money path of 959dac86e approved subject to CI.
+  Whoever joins #1151: its flight ticket line belongs in `payroll::last_salary::only_a_run_pays` (q1138-9).
+  Or, as agreed for `task/T-0290-settlement-pays-requests` (0181): a salary month has no trip and no ticket of a request at all, the settlement names
+  and takes the requests itself. Until one of the two is done, a trip or a ticket in the month must not be paid here.
+- 2027-01-02: two rows of the web review. q1163-3: days after the last one in a run that is only sent have a state of their own (SENT_RUN_TOO_LONG,
+  SALARY_SENT_RUN_TOO_LONG). q1163-4: the approval request counts the skipped months nobody decided about (`salary_months_skipped`). One test each.
+- 2027-01-02: clippy with `-D warnings` clean at 8addce396 for the whole workspace and for `tests/isolation`. No test has run yet; CI is next.

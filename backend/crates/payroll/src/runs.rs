@@ -2187,7 +2187,7 @@ pub(crate) async fn months_of(
     let reading = attendance_month::reading_of(tx, run, basis).await?;
     // The days each of them is counted for; the salary stays that of the month (T-0288).
     let mut windows = crate::windows::of_people(tx, run, &employees).await?;
-    if let Some(leaver) = basis.leaver {
+    if let Some(leaver) = basis.leaver.filter(|leaver| leaver.is_last) {
         windows.until(leaver.employee, leaver.last_day);
     }
     let last_days = crate::components::last_paid_days(&employees, to);

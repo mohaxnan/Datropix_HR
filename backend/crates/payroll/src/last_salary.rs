@@ -36,7 +36,10 @@ use uuid::Uuid;
 use crate::attendance_month::{Basis, Leaver};
 use crate::calc::{LineKind, PayLine};
 use crate::corrections::month_text;
-use crate::payslips::{Payslip, PayslipSource, PayslipSourceKind, payslips_of};
+use crate::payslips::{
+    PRINTED_WORDS, PayComponentName, Payslip, PayslipSource, PayslipSourceKind, name_components,
+    payslips_of,
+};
 use crate::runs::{RunStatus, calculate_up_to, insert_run};
 use crate::sending::PayrollSendingStopCode;
 use crate::time_locks::{busy, is_lock_not_available};
@@ -63,6 +66,8 @@ pub enum SettlementSalaryMonthState {
     RunNotLocked,
     /// A run paid days after the last working day: only said, nothing is taken back.
     PaidTooLong,
+    /// The same of a run that was sent or approved and is not locked: nothing is paid yet, and the run can be returned (q1163-3).
+    SentRunTooLong,
 }
 
 /// Why the settlement cannot pay a month as it stands.
@@ -122,9 +127,9 @@ pub struct SettlementSalaryMonth {
     /// The run of that month of his pay group; null when none was opened.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub run_id: Option<Uuid>,
-    /// The first day of his employment in the month. With PAID_TOO_LONG the day after the last working day.
+    /// The first day of his employment in the month. With PAID_TOO_LONG and SENT_RUN_TOO_LONG the day after the last working day.
     pub from: CivilDate,
-    /// The last day that is paid. With PAID_TOO_LONG the last day of the month the run paid.
+    /// The last day that is paid. With PAID_TOO_LONG and SENT_RUN_TOO_LONG the last day of the month the run paid.
     pub to: CivilDate,
     pub state: SettlementSalaryMonthState,
     #[cfg_attr(feature = "openapi", schema(required = true))]
@@ -146,12 +151,20 @@ pub struct SettlementSalaryMonth {
     pub attendance_to: Option<CivilDate>,
     /// The lines of a payslip of that month, without those of his loans.
     pub lines: Vec<PayLine>,
+    /// The company's names of the codes in `lines` that are its own, as they were at the calculation (those of a payslip).
+    #[serde(default)]
+    pub component_names: Vec<PayComponentName>,
+    /// The words of ours the other lines are named with: `words` of a payslip's facts.
+    #[serde(default)]
+    pub words: u8,
     /// What a court hold keeps of this month; it is a line of `lines`.
     pub held_amount: Money,
     /// Penalties and custody charges that the limits of a month did not let through: not in `amount`, still open.
     pub kept_back: Money,
     /// Overtime and additions his pay group pays by hand: not in `amount`.
     pub outside_amount: Money,
+    /// The run of the month was locked once and its bank file was exported, then it was reopened: make sure that the bank did not pay him.
+    pub bank_file_exported: bool,
     /// Halalas: the earnings less the deductions of `lines`. Below zero it is taken.
     pub amount: i64,
 }
@@ -257,6 +270,7 @@ struct RunOfMonth {
     id: Uuid,
     status: String,
     is_trial: bool,
+    bank_file: bool,
 }
 
 async fn run_of(
@@ -265,7 +279,7 @@ async fn run_of(
     month: NaiveDate,
 ) -> Result<Option<RunOfMonth>, AppError> {
     sqlx::query_as(
-        "SELECT id, status, is_trial FROM payroll_runs \
+        "SELECT id, status, is_trial, wps_exported_at IS NOT NULL AS bank_file FROM payroll_runs \
          WHERE tenant_id = $1 AND legal_entity_id = $2 AND pay_group_id = $3 AND period_start = $4",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
@@ -341,9 +355,12 @@ fn without_amount(
             attendance: SettlementSalaryAttendance::NotUsed,
             attendance_to: None,
             lines: Vec::new(),
+            component_names: Vec::new(),
+            words: PRINTED_WORDS,
             held_amount: Money::from_halalas(0),
             kept_back: Money::from_halalas(0),
             outside_amount: Money::from_halalas(0),
+            bank_file_exported: false,
             amount: 0,
         },
         taken: Vec::new(),
@@ -381,16 +398,21 @@ pub async fn months(
             run.period_start.max(person.hire_date),
             run.period_end.min(last_day),
         );
-        if run.status != RunStatus::Locked.db_value() && run.period_start <= last {
-            let state = SettlementSalaryMonthState::RunNotLocked;
-            found.push(without_amount(days, Some(run.id), state, None));
-        } else if run.paid_to > last_day {
+        let is_locked = run.status == RunStatus::Locked.db_value();
+        if run.paid_to > last_day {
             let from = last_day
                 .succ_opt()
                 .unwrap_or(last_day)
                 .max(run.period_start);
             let days = (run.period_start, from, run.paid_to);
-            let state = SettlementSalaryMonthState::PaidTooLong;
+            let state = if is_locked {
+                SettlementSalaryMonthState::PaidTooLong
+            } else {
+                SettlementSalaryMonthState::SentRunTooLong
+            };
+            found.push(without_amount(days, Some(run.id), state, None));
+        } else if !is_locked {
+            let state = SettlementSalaryMonthState::RunNotLocked;
             found.push(without_amount(days, Some(run.id), state, None));
         }
     }
@@ -433,6 +455,7 @@ pub async fn months(
             leaver: Leaver {
                 employee: person.id,
                 last_day: days.2,
+                is_last: month == last,
                 // The sheet of a settlement has the days from the month before its last one on.
                 reviewed: asked.reviewed && after(month) >= last,
             },
@@ -474,17 +497,17 @@ async fn calculate_all(
     sqlx::query("SAVEPOINT payroll_last_salary")
         .execute(&mut **tx)
         .await
-        .map_err(query_failed("the savepoint of a last salary"))?;
+        .map_err(query_failed("open the savepoint of a last salary"))?;
     let done = calculate_each(module, tx, last_day, open, found).await;
     // After a failed statement too: then only this is accepted.
     sqlx::query("ROLLBACK TO SAVEPOINT payroll_last_salary")
         .execute(&mut **tx)
         .await
-        .map_err(query_failed("the savepoint of a last salary"))?;
+        .map_err(query_failed("undo the calculation of a last salary"))?;
     sqlx::query("RELEASE SAVEPOINT payroll_last_salary")
         .execute(&mut **tx)
         .await
-        .map_err(query_failed("the savepoint of a last salary"))?;
+        .map_err(query_failed("close the savepoint of a last salary"))?;
     done
 }
 
@@ -629,7 +652,10 @@ async fn read_payslip(
     one: &Open,
     kept: &mut KeptSalaryMonth,
 ) -> Result<(), AppError> {
-    let payslips = payslips_of(tx, run, Some(one.leaver.employee)).await?;
+    let mut payslips = payslips_of(tx, run, Some(one.leaver.employee)).await?;
+    for payslip in &mut payslips {
+        name_components(tx, payslip).await?;
+    }
     let Some(payslip) = payslips.first() else {
         kept.month.problem = Some(SettlementSalaryProblem::NoContract);
         return Ok(());
@@ -647,6 +673,7 @@ async fn read_payslip(
         problem = problem.or(Some(found));
     }
     fill(payslip, one, kept);
+    kept.month.bank_file_exported = one.run.as_ref().is_some_and(|run| run.bank_file);
     let month = &mut kept.month;
     month.problem = if payslip.warnings.iter().any(|one| one == "NO_CONTRACT") {
         Some(SettlementSalaryProblem::NoContract)
@@ -669,6 +696,12 @@ fn only_a_run_pays(payslip: &Payslip) -> bool {
         .outside_run
         .iter()
         .any(|one| one.correction.is_some())
+        // One against him that found no room (q1138-5).
+        || payslip
+            .facts
+            .carried_forward
+            .iter()
+            .any(|one| one.code == crate::calc::CORRECTION_DEDUCTED)
 }
 
 /// The amounts of `payslip` without his loans (pure).
@@ -723,6 +756,12 @@ fn fill(payslip: &Payslip, one: &Open, kept: &mut KeptSalaryMonth) {
         .filter(|code| crate::trip_pay::pays(code))
         .map(str::to_owned)
         .collect();
+    let named = payslip.component_names.iter();
+    month.component_names = named
+        .filter(|name| lines.iter().any(|line| line.code == name.code))
+        .cloned()
+        .collect();
+    month.words = facts.words;
     month.lines = lines;
     kept.taken = facts
         .sources
@@ -880,6 +919,12 @@ pub fn paid_here(months: &[KeptSalaryMonth]) -> SalaryHere {
     }
 }
 
+/// The runs of the months that count: what they hold of his loans is the settlement's.
+pub fn runs_of(months: &[KeptSalaryMonth]) -> Vec<Uuid> {
+    let counting = months.iter().filter(|one| one.month.counts);
+    counting.filter_map(|one| one.month.run_id).collect()
+}
+
 /// The days of the months that count.
 fn days_of(months: &[KeptSalaryMonth]) -> (Vec<NaiveDate>, Vec<NaiveDate>) {
     months
@@ -913,7 +958,9 @@ pub async fn claim(
     .execute(&mut **tx)
     .await
     .map_err(query_failed("claim the days of a last salary"))?;
-    let runs = runs_of(tx, employee, months).await?;
+    // The settlement takes these instalments with the loan: the runs no longer have him (q1138-2).
+    loans::payroll::release_of(tx, employee, &runs_of(months)).await?;
+    let runs = his_runs(tx, employee, months).await?;
     crate::trip_pay::let_go(tx, employee, &runs).await?;
     mark(tx, &runs).await
 }
@@ -924,12 +971,12 @@ pub async fn release(
     employee: Uuid,
     months: &[KeptSalaryMonth],
 ) -> Result<(), AppError> {
-    let runs = runs_of(tx, employee, months).await?;
+    let runs = his_runs(tx, employee, months).await?;
     mark(tx, &runs).await
 }
 
 /// The runs of his pay groups in the months that count.
-async fn runs_of(
+async fn his_runs(
     tx: &mut TenantTx,
     employee: Uuid,
     months: &[KeptSalaryMonth],
