@@ -24,8 +24,12 @@ pub struct OpenLeave {
     pub end_date: NaiveDate,
     /// Hundredths of a day of the leave; for a change, how many it adds (below 0 = takes away).
     pub days_x100: i64,
-    /// Hundredths of a day that the annual balance has less because this is open.
+    /// Hundredths of a day that the annual balance has less because this is open: a waiting request or extension is off it already.
     pub held_x100: i64,
+    /// Hundredths of a day that the annual balance has more when this is approved than when it is refused: below 0 for a request or an
+    /// extension (`held_x100`, which a refusal gives back), above 0 for a cancellation or an early return (an approval gives them back).
+    /// 0 = the answer cannot move the balance.
+    pub moves_x100: i64,
     /// Its approval is over and its job has not applied the answer yet. `false` = it waits for an answer.
     pub decided: bool,
 }
@@ -88,6 +92,7 @@ pub async fn open_leaves(
             ),
             None => false,
         };
+        let of_balance = if code == ANNUAL_TYPE_CODE { days } else { 0 };
         found.push(OpenLeave {
             id,
             leave_request_id,
@@ -96,11 +101,8 @@ pub async fn open_leaves(
             start_date,
             end_date,
             days_x100: days,
-            held_x100: if code == ANNUAL_TYPE_CODE {
-                days.max(0)
-            } else {
-                0
-            },
+            held_x100: of_balance.max(0),
+            moves_x100: -of_balance,
             decided,
         });
     }

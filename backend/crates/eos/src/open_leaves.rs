@@ -3,13 +3,14 @@
 //! Once a settlement was sent, a leave it counted is neither approved nor changed any more (`leave::cancel::SETTLED`). So before:
 //! - a leave whose approval is over but not applied yet stops the sending (409 [`NOT_APPLIED`]): the balance does not show its
 //!   answer, and it would be applied after the settlement;
-//! - one that still waits is named ([`Settlement::open_leaves`]). If it holds days of the paid balance, HR decides it first (409
-//!   [`HOLDS_BALANCE`]): refused after the sending, they would be neither taken nor paid (q1190-9).
-//! - with one that holds none HR may go on by naming it ([`SettlementSubmitInput::seen_open_leaves`], else 409 [`UNSEEN`]). The audit
+//! - one that still waits is named ([`Settlement::open_leaves`]). If its answer can move the paid balance, HR decides it first (409
+//!   [`HOLDS_BALANCE`]). After the sending it can only be refused: the days of a request would be neither taken nor paid, and those
+//!   of a cancellation or an early return not given back (q1190-9).
+//! - with one that cannot move it HR may go on by naming it ([`SettlementSubmitInput::seen_open_leaves`], else 409 [`UNSEEN`]). The audit
 //!   keeps who went on and with which.
 //!
 //! At the approval the leave balance is read again, for it can be corrected by hand since: another one sends the settlement back to
-//! DRAFT with [`BALANCE_CHANGED`] (q1190-7). So does an open leave that holds days, of a settlement sent before this rule.
+//! DRAFT with [`BALANCE_CHANGED`] (q1190-7). So does an open leave that can move it, of a settlement sent before this rule.
 //!
 //! Locks: the sending has the settlement's row and then tries [`crate::leavers`]' lock of the person alone. Leave tries the same lock shared, after
 //! its own row, and then the settlement's row. Nobody waits for it, so it is in no deadlock.
@@ -30,7 +31,7 @@ pub const LEAVE_WAITING: &str = "LEAVE_WAITING";
 pub const BALANCE_CHANGED: &str = "LEAVE_BALANCE_CHANGED";
 /// 409 `open_leaves` at the sending: one is decided and not applied yet.
 pub const NOT_APPLIED: &str = "LEAVE_NOT_APPLIED";
-/// 409 `open_leaves` at the sending: one that waits holds days of the balance this pays. Naming it does not help.
+/// 409 `open_leaves` at the sending: the answer to one that waits can move the balance this pays, up or down. Naming it does not help.
 pub const HOLDS_BALANCE: &str = "OPEN_LEAVES_HOLD_BALANCE";
 /// 409 `open_leaves` at the sending: one waits for an answer that the sender did not name.
 pub const UNSEEN: &str = "OPEN_LEAVES_UNSEEN";
@@ -39,7 +40,7 @@ pub const UNSEEN: &str = "OPEN_LEAVES_UNSEEN";
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct SettlementOpenLeave {
-    /// Send it in `seen_open_leaves` to go on, when `held_x100` is 0.
+    /// Send it in `seen_open_leaves` to go on, when `moves_x100` is 0.
     pub id: Uuid,
     /// The leave: the same as `id` unless `change` is there.
     pub leave_request_id: Uuid,
@@ -54,9 +55,15 @@ pub struct SettlementOpenLeave {
     pub end_date: CivilDate,
     /// Hundredths of a day of the leave; for a change, how many it adds (below 0 = takes away).
     pub days_x100: i64,
-    /// Hundredths of a day of his annual balance that this settlement does not pay because this is open (0 = none). Above 0 the
-    /// settlement is not sent before this is decided.
+    /// Hundredths of a day that his annual balance has less now because this is open (0 = none): they are off the balance already.
+    /// `leave_days_x100` of this settlement lacks them too, unless this was asked for after the last calculation. Then `warnings` has
+    /// LEAVE_BALANCE_CHANGED, and the next calculation takes them off; the sending calculates again as well.
     pub held_x100: i64,
+    /// Hundredths of a day that his annual balance has more when this is approved than when it is refused. Below 0: a request or an
+    /// extension, whose days (`held_x100`) come back when it is refused. Above 0: a cancellation or an early return, whose days come
+    /// back when it is approved. Not 0: the settlement is not sent before this is decided (409 OPEN_LEAVES_HOLD_BALANCE). 0: the answer
+    /// cannot move the balance, and HR may go on by naming this.
+    pub moves_x100: i64,
     /// It is decided, and the answer is applied in a moment: the sending is refused until then. `false` = it waits for an answer.
     pub decided: bool,
 }
@@ -67,7 +74,7 @@ pub struct SettlementOpenLeave {
 #[serde(deny_unknown_fields)]
 pub struct SettlementSubmitInput {
     /// The `id` of each of `open_leaves` that the sender saw and goes on with. 409 `open_leaves` OPEN_LEAVES_UNSEEN when one that
-    /// waits is missing. One that waits no longer is no error. One with `held_x100` above 0 has to be decided all the same
+    /// waits is missing. One that waits no longer is no error. One whose `moves_x100` is not 0 has to be decided all the same
     /// (OPEN_LEAVES_HOLD_BALANCE).
     #[serde(default)]
     pub seen_open_leaves: Vec<Uuid>,
@@ -91,6 +98,7 @@ async fn of(tx: &mut TenantTx, s: &Settlement) -> Result<Vec<SettlementOpenLeave
             end_date: CivilDate::from_naive(one.end_date),
             days_x100: one.days_x100,
             held_x100: one.held_x100,
+            moves_x100: one.moves_x100,
             decided: one.decided,
         })
         .collect())
@@ -111,7 +119,7 @@ async fn balance_differs(tx: &mut TenantTx, s: &Settlement) -> Result<bool, AppE
 /// pass, so there is one only for a settlement that was sent before that rule.
 pub(crate) async fn balance_moved(tx: &mut TenantTx, s: &Settlement) -> Result<bool, AppError> {
     let open = of(tx, s).await?;
-    Ok(open.iter().any(|one| one.held_x100 > 0) || balance_differs(tx, s).await?)
+    Ok(open.iter().any(|one| one.moves_x100 != 0) || balance_differs(tx, s).await?)
 }
 
 /// Fills `open_leaves` of a settlement that is read on its own and says [`LEAVE_WAITING`], and [`BALANCE_CHANGED`] until it is
@@ -146,7 +154,7 @@ pub(crate) async fn refuse_unseen(
             NOT_APPLIED,
         )),
         Some(HOLDS_BALANCE) => Err(conflict(
-            "A leave of the employee still waits for an answer and holds days of the balance that this settlement pays. Decide it first.",
+            "A leave of the employee still waits for an answer that changes the leave balance this settlement pays. Decide it first.",
             "open_leaves",
             HOLDS_BALANCE,
         )),
@@ -163,7 +171,7 @@ pub(crate) async fn refuse_unseen(
 fn stops(open: &[SettlementOpenLeave], seen: &[Uuid]) -> Option<&'static str> {
     if open.iter().any(|one| one.decided) {
         Some(NOT_APPLIED)
-    } else if open.iter().any(|one| one.held_x100 > 0) {
+    } else if open.iter().any(|one| one.moves_x100 != 0) {
         Some(HOLDS_BALANCE)
     } else if open.iter().any(|one| !seen.contains(&one.id)) {
         Some(UNSEEN)
@@ -176,7 +184,7 @@ fn stops(open: &[SettlementOpenLeave], seen: &[Uuid]) -> Option<&'static str> {
 mod tests {
     use super::*;
 
-    fn one(decided: bool, held_x100: i64) -> SettlementOpenLeave {
+    fn one(decided: bool, moves_x100: i64) -> SettlementOpenLeave {
         let day = CivilDate::from_ymd(2027, 2, 3).unwrap();
         let id = Uuid::now_v7();
         SettlementOpenLeave {
@@ -187,14 +195,15 @@ mod tests {
             start_date: day,
             end_date: day,
             days_x100: 100,
-            held_x100,
+            held_x100: (-moves_x100).max(0),
+            moves_x100,
             decided,
         }
     }
 
     #[test]
     fn each_that_waits_is_named_and_none_is_decided() {
-        let (first, second, decided) = (one(false, 0), one(false, 0), one(true, 100));
+        let (first, second, decided) = (one(false, 0), one(false, 0), one(true, -100));
         let open = [first.clone(), second.clone()];
         assert_eq!(stops(&[], &[]), None);
         assert_eq!(stops(&open, &[]), Some(UNSEEN));
@@ -204,9 +213,11 @@ mod tests {
             stops(std::slice::from_ref(&decided), &[decided.id]),
             Some(NOT_APPLIED)
         );
-        let holds = one(false, 100);
-        let (all, seen) = ([first.clone(), holds.clone()], [first.id, holds.id]);
-        assert_eq!(stops(&all, &seen), Some(HOLDS_BALANCE));
-        assert_eq!(stops(&all, &[]), Some(HOLDS_BALANCE));
+        for moves_x100 in [-100, 100] {
+            let moves = one(false, moves_x100);
+            let (all, seen) = ([first.clone(), moves.clone()], [first.id, moves.id]);
+            assert_eq!(stops(&all, &seen), Some(HOLDS_BALANCE));
+            assert_eq!(stops(&all, &[]), Some(HOLDS_BALANCE));
+        }
     }
 }
