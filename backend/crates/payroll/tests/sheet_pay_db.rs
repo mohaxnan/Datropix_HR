@@ -2745,6 +2745,86 @@ async fn a_late_leave_that_a_correction_took_opens_no_difference() {
     w.db.drop_database().await;
 }
 
+/// q1142-4: a correction took the unpaid leave of 29 and 30 November, and then he had worked on the 30th, with overtime that waits. His
+/// settlement gives him back the day the correction took, with the overtime HR accepts on top; the 29th stays the correction's.
+#[tokio::test]
+async fn the_settlement_gives_back_a_day_that_a_correction_took() {
+    use payroll::settlement_differences::{
+        self as taken, SettlementDifferenceChoice, SettlementDifferenceInput,
+        SettlementDifferenceState as State,
+    };
+    let (w, november) = closed_on_the_25th().await;
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    leave_row(&mut tx, &w, w.refused, "unpaid", (nov(29), nov(30))).await;
+    tx.commit().await.unwrap();
+    let corrected = correct_his(&w, november, w.refused, PayslipCorrectionDraft::default()).await;
+    assert_eq!(corrected, -40_000);
+
+    let leave = sheet::SheetDayValue::on_leave("unpaid");
+    let worked = sheet::SheetDayValue {
+        status: attendance::compute::DayStatus::Present,
+        leave_type_code: None,
+        overtime_waiting_minutes: 90,
+        ..leave.clone()
+    };
+    let t = *w.tenant.tenant_id.as_uuid();
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let difference: Uuid = sqlx::query_scalar(
+        "INSERT INTO time_sheet_differences (tenant_id, version_id, employee_id, work_date, cause, day_before, day_after) \
+         SELECT $1, current_version_id, $2, $3, 'LEAVE', $4, $5 FROM time_sheets \
+         WHERE legal_entity_id = $6 AND month = DATE '2026-11-01' RETURNING id",
+    )
+    .bind(t)
+    .bind(w.refused)
+    .bind(nov(30))
+    .bind(serde_json::to_value(&leave).unwrap())
+    .bind(serde_json::to_value(&worked).unwrap())
+    .bind(w.entity)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query("UPDATE employees SET end_date = $2, status = 'INACTIVE' WHERE id = $1")
+        .bind(w.refused)
+        .bind(nov(30))
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let settlement: Uuid = sqlx::query_scalar(
+        "INSERT INTO eos_settlements (tenant_id, employee_id, termination_type, last_working_day, service_days, wage_base, \
+         award_amount, leave_encashment, loan_deduction, net_amount, calculation) \
+         VALUES ($1, $2, 'CONTRACT_END', $3, 365, 600000, 0, 0, 0, 0, '{}') RETURNING id",
+    )
+    .bind(t)
+    .bind(w.refused)
+    .bind(nov(30))
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    let whose = (settlement, w.refused);
+    for (minutes, expected) in [(0, 20_000), (60, 20_000 + 3_542)] {
+        let input = SettlementDifferenceInput {
+            choice: SettlementDifferenceChoice::Take,
+            reason: Some(REASON.to_owned()),
+            accepted_minutes: Some(minutes),
+            facts_key: worked.key(),
+        };
+        taken::choose(&mut tx, w.hr.membership_id, whose, difference, &input)
+            .await
+            .unwrap();
+        let lines = taken::lines(&mut tx, w.refused, Some(settlement))
+            .await
+            .unwrap();
+        let said: Vec<_> = lines
+            .iter()
+            .map(|line| (line.difference_id, line.state, line.amount))
+            .collect();
+        let amount = Some(Money::from_halalas(expected));
+        assert_eq!(said, [(difference, State::Taken, amount)]);
+    }
+    tx.commit().await.unwrap();
+    w.db.drop_database().await;
+}
+
 /// q1137-6: a correction takes a late sick day at 75 % and keeps the unpaid leave as it was paid. The sick day opens nothing more, and the
 /// late unpaid leave it left out is a difference.
 #[tokio::test]
