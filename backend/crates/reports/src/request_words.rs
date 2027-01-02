@@ -83,6 +83,7 @@ pub(crate) const FACTS: &[(&str, &str, &str, Kind)] = &[
     ("leave_raised_to_rules", "رُفع بدل رصيد الإجازات إلى ما تعطيه قواعد الشركة", "The pay of the leave balance was raised to what the company's rules give", Kind::Money),
     ("compensation_by_formula", "تعويض المادة 77 بمعادلة مجموعة الرواتب", "Compensation of Art. 77 by the formula of the pay group", Kind::Money),
     ("compensation_raised_to_rules", "رُفع التعويض إلى الحد النظامي", "The compensation was raised to the legal amount", Kind::Money),
+    ("formulas_not_worked_out", "عدد معادلات مجموعة الرواتب التي تعذر حسابها، فاحتُسب المبلغ بقواعد الشركة", "Formulas of the pay group that could not be worked out, paid by the company's rules", Kind::Count),
     ("settlement_additions", "إضافات على المخالصة", "Additions to the settlement", Kind::Money),
     ("settlement_deductions", "خصومات على المخالصة", "Deductions from the settlement", Kind::Money),
     ("net_amount", "صافي المستحقات", "Net due", Kind::Money),

@@ -57,6 +57,22 @@ WITH record AS (
                'leave_edited', CASE WHEN calculation ? 'leave_calculated' THEN leave_encashment END,
                'leave_below_calculated',
                    NULLIF(greatest((calculation ->> 'leave_calculated')::bigint - leave_encashment, 0), 0),
+               -- T-0290 S-B: what a formula of the pay group gave where the rules pay more, and how many could not be worked out. The one of
+               -- Art. 77 pays nothing while the amount of the contract is typed.
+               'award_by_formula', (SELECT f -> 'amount' FROM jsonb_array_elements(coalesce(calculation -> 'formulas', '[]')) AS f
+                   WHERE (f ->> 'raised')::boolean AND f ->> 'formula' IN ('AWARD', 'RESIGNATION_AWARD') LIMIT 1),
+               'award_raised_to_rules', (SELECT f -> 'by_rules' FROM jsonb_array_elements(coalesce(calculation -> 'formulas', '[]')) AS f
+                   WHERE (f ->> 'raised')::boolean AND f ->> 'formula' IN ('AWARD', 'RESIGNATION_AWARD') LIMIT 1),
+               'leave_by_formula', (SELECT f -> 'amount' FROM jsonb_array_elements(coalesce(calculation -> 'formulas', '[]')) AS f
+                   WHERE (f ->> 'raised')::boolean AND f ->> 'formula' IN ('LEAVE_BALANCE') LIMIT 1),
+               'leave_raised_to_rules', (SELECT f -> 'by_rules' FROM jsonb_array_elements(coalesce(calculation -> 'formulas', '[]')) AS f
+                   WHERE (f ->> 'raised')::boolean AND f ->> 'formula' IN ('LEAVE_BALANCE') LIMIT 1),
+               'compensation_by_formula', (SELECT f -> 'amount' FROM jsonb_array_elements(coalesce(calculation -> 'formulas', '[]')) AS f
+                   WHERE (f ->> 'raised')::boolean AND f ->> 'formula' IN ('ART_77') AND contract_compensation IS NULL LIMIT 1),
+               'compensation_raised_to_rules', (SELECT f -> 'by_rules' FROM jsonb_array_elements(coalesce(calculation -> 'formulas', '[]')) AS f
+                   WHERE (f ->> 'raised')::boolean AND f ->> 'formula' IN ('ART_77') AND contract_compensation IS NULL LIMIT 1),
+               'formulas_not_worked_out', NULLIF((SELECT count(*) FROM jsonb_array_elements(coalesce(calculation -> 'formulas', '[]')) AS f
+                   WHERE f ->> 'problem' IS NOT NULL AND NOT (f ->> 'formula' = 'ART_77' AND contract_compensation IS NOT NULL)), 0),
                'settlement_additions', NULLIF(additions_total, 0),
                'settlement_deductions', NULLIF(deductions_total, 0)))
     FROM eos_settlements

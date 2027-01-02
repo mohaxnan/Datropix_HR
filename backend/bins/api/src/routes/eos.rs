@@ -291,7 +291,7 @@ pub async fn set_group_leave_pay(
     tag = "eos",
     operation_id = "getSettlementFormulas",
     responses(
-        (status = 200, description = "The formulas each pay group states for its settlements, every version, with what a formula may be made of and the company's rules written as one. Needs `eos.settlement.read`. A group without a version is paid by the rules. `in_effect` is false while no settlement reads them.", body = SettlementFormulas),
+        (status = 200, description = "The formulas each pay group states for its settlements, every version, with what a formula may be made of and the company's rules written as one. Needs `eos.settlement.read`. A group without a version is paid by the rules. Settlements are calculated with them (`in_effect`, always true).", body = SettlementFormulas),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]

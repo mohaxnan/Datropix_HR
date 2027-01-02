@@ -6,7 +6,9 @@
 use access::Caller;
 use audit::RequestMeta;
 use eos::rules::EosRuleBelowLaw;
-use eos::settlements::{FORMULA_STOPPED, ServicePeriod};
+use eos::settlements::{
+    FORMULA_STOPPED, GROUP_FORMULA_RAISED, GROUP_FORMULA_STOPPED, ServicePeriod,
+};
 use kernel::{AppError, CivilDate, Money};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
@@ -215,6 +217,10 @@ fn warning_label(code: &str) -> &str {
         }
         "NO_ANNUAL_LEAVE_TYPE" => "لا يوجد نوع إجازة سنوية",
         FORMULA_STOPPED => "تعذر حساب معادلة في أجره: احتُسب المبلغ المُدخل بدلاً منها",
+        GROUP_FORMULA_RAISED => {
+            "معادلة مجموعة الرواتب تعطي أقل من قواعد الشركة: احتُسب المبلغ بالقواعد"
+        }
+        GROUP_FORMULA_STOPPED => "تعذر حساب معادلة مجموعة الرواتب: احتُسب المبلغ بقواعد الشركة",
         other => other,
     }
 }

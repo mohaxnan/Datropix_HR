@@ -232,6 +232,9 @@ Open rows:
 - **Floor**: the check on saving is a guard only. At every calculation the larger of formula and rules is paid. When the formula is lower, the settlement says it (`raised`, warning `GROUP_FORMULA_RAISED`) and the approver reads both amounts.
 - **Several versions of one day**: the newest counts.
 - **Art. 77**: an amount typed from the contract stands before the formula; its legal minimum is checked against the law's amount as before.
+- **From the review** (q1112-1 to -5, -7, -8): a reader without the right to settlements sees no amount of a formula in the request; while the
+  amount of the contract is typed nobody is told what the formula of Art. 77 did; the approver reads how many formulas could not be worked
+  out; the operator's check rebuilds these facts. q1112-6 is for the web: its words come before a company can save a formula.
 - **Lines**: the lines of the rules stay, and one line more says what the formula gives above them, so the lines are the net.
 - A settlement that was sent keeps what it used (`formulas`); a draft takes a new version at its next calculation.
 

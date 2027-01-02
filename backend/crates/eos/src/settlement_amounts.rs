@@ -1029,7 +1029,7 @@ pub(crate) fn refuse_outdated(settlement: &Settlement) -> Result<(), AppError> {
 }
 
 /// What the request of the approver says beside the net; each only when it is not 0. And what a formula of his pay group gave while the
-/// amount was raised to the rules (T-0290 S-B).
+/// amount was raised to the rules, and how many could not be worked out (T-0290 S-B).
 pub(crate) fn facts_of(s: &Settlement) -> serde_json::Map<String, serde_json::Value> {
     let mut facts = serde_json::Map::new();
     let mut edited = |edit: Option<&SettlementEdit>, calculated: Money, names: [&str; 3]| {
@@ -1052,7 +1052,14 @@ pub(crate) fn facts_of(s: &Settlement) -> serde_json::Map<String, serde_json::Va
         s.leave_calculated,
         ["leave_below_calculated", "leave_calculated", "leave_edited"],
     );
-    for used in s.formulas.iter().filter(|used| used.raised) {
+    let typed = s.contract_compensation.is_some();
+    let counted = s.formulas.iter().filter(|used| used.counts(typed));
+    let stopped = counted.clone().filter(|used| used.problem.is_some());
+    let stopped = stopped.count();
+    if stopped > 0 {
+        facts.insert("formulas_not_worked_out".to_owned(), json!(stopped));
+    }
+    for used in counted.filter(|used| used.raised) {
         let names = match used.formula {
             SettlementFormulaKind::Award | SettlementFormulaKind::ResignationAward => {
                 ["award_by_formula", "award_raised_to_rules"]

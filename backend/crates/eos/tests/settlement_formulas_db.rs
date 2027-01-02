@@ -5,8 +5,8 @@
 
 use std::sync::Arc;
 
-use access::testing::{member_with_role, tenant_with_roles};
-use access::{Caller, DefaultRole, Principal, Registry, RoleAccess};
+use access::testing::{member, member_with_role, tenant_with_roles};
+use access::{Caller, DataScope, DefaultRole, Principal, Registry, RoleAccess};
 use audit::RequestMeta;
 use chrono::{TimeZone, Utc};
 use db::testing::TestDb;
@@ -18,8 +18,8 @@ use eos::settlement_formulas::{
     SettlementFormulaPreviewInput, SettlementFormulas,
 };
 use eos::settlements::{
-    self, GROUP_FORMULA_RAISED, RecalculateInput, Settlement, SettlementExitLinesInput,
-    SettlementInput, SettlementStatus,
+    self, GROUP_FORMULA_RAISED, GROUP_FORMULA_STOPPED, RecalculateInput, Settlement,
+    SettlementExitLinesInput, SettlementInput, SettlementStatus,
 };
 use kernel::{AppError, CivilDate, ErrorCode, FakeClock, Money, TenantContext};
 use payroll::formula::{LineProblem, Part};
@@ -27,6 +27,8 @@ use serde_json::json;
 use uuid::Uuid;
 
 static ACCESS: RoleAccess = RoleAccess;
+/// The operator's check: the facts of a request are those of its record.
+const FACT_CHECK: &str = include_str!("../../../bins/api/ops/builtin_request_facts.sql");
 const REGISTRY: Registry = Registry::new(&[
     access::PERMISSIONS,
     tenancy::PERMISSIONS,
@@ -83,6 +85,7 @@ fn parts(text: &str) -> Vec<Part> {
         .map(|word| {
             let value = match word {
                 "*" => json!({"type": "OPERATOR", "name": "TIMES"}),
+                "-" => json!({"type": "OPERATOR", "name": "MINUS"}),
                 "+" => json!({"type": "OPERATOR", "name": "PLUS"}),
                 "/" => json!({"type": "OPERATOR", "name": "DIVIDED_BY"}),
                 "=" => json!({"type": "OPERATOR", "name": "EQUAL"}),
@@ -519,6 +522,74 @@ fn line(settlement: &Settlement, code: &str) -> Option<i64> {
     lines.find(|line| line.code == code).map(|line| line.amount)
 }
 
+/// What is owed to everybody on his last working day.
+async fn liabilities(w: &World) -> Vec<eos::reporting::Liability> {
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let on = day(12, 10).as_naive();
+    let roster = people::reporting::roster(
+        &mut tx,
+        &people::insights::EmployeeScope::All,
+        &people::reporting::RosterFilter {
+            from: on,
+            to: on,
+            legal_entity_id: None,
+            org_unit_id: None,
+        },
+    )
+    .await
+    .unwrap();
+    let report = eos::reporting::liabilities(&mut tx, &roster, on)
+        .await
+        .unwrap();
+    tx.rollback().await.unwrap();
+    report.items
+}
+
+/// Somebody who may read every request and no settlement.
+async fn reader_of_requests(w: &World) -> Principal {
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query(
+        "WITH r AS (INSERT INTO roles (tenant_id, code, name_ar, name_en) VALUES ($1, 'synthetic_reader', 'دور تجريبي', 'Synthetic role') \
+         RETURNING tenant_id, id) \
+         INSERT INTO role_permissions (tenant_id, role_id, permission_code) SELECT tenant_id, id, 'approvals.request.read' FROM r",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let (migrator, app) = (w.db.migrator(), w.db.app_user());
+    member(
+        migrator,
+        app,
+        w.tenant,
+        &[("synthetic_reader", DataScope::All)],
+    )
+    .await
+}
+
+/// The facts of a request, as it was sent.
+async fn facts_of(w: &World, request: Option<Uuid>) -> serde_json::Value {
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query_scalar("SELECT facts FROM approval_requests WHERE id = $1")
+        .bind(request.unwrap())
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap()
+}
+
+/// What the operator's check finds.
+async fn facts_differ(w: &World) -> Vec<sqlx::postgres::PgRow> {
+    let mut tx = db::testing::owner_tenant_tx(w.db.migrator(), &w.tenant)
+        .await
+        .unwrap();
+    sqlx::query(FACT_CHECK).fetch_all(&mut *tx).await.unwrap()
+}
+
+fn warned(settlement: &Settlement, code: &str) -> bool {
+    settlement.warnings.iter().any(|one| one == code)
+}
+
 #[tokio::test]
 async fn a_settlement_pays_by_the_version_of_his_last_working_day() {
     let w = world().await;
@@ -577,25 +648,8 @@ async fn a_settlement_pays_by_the_version_of_his_last_working_day() {
     assert!(!used.raised && used.problem.is_none());
 
     // The liability of the same day is the same award.
-    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
-    let on = day(12, 10).as_naive();
-    let roster = people::reporting::roster(
-        &mut tx,
-        &people::insights::EmployeeScope::All,
-        &people::reporting::RosterFilter {
-            from: on,
-            to: on,
-            legal_entity_id: None,
-            org_unit_id: None,
-        },
-    )
-    .await
-    .unwrap();
-    let report = eos::reporting::liabilities(&mut tx, &roster, on)
-        .await
-        .unwrap();
-    tx.rollback().await.unwrap();
-    let his = report.items.iter().find(|one| one.employee_id == employee);
+    let report = liabilities(&w).await;
+    let his = report.iter().find(|one| one.employee_id == employee);
     let his = his.unwrap();
     assert_eq!(his.award, BY_FORMULA);
     assert_eq!(his.leave_encashment, draft.leave_encashment.halalas());
@@ -647,6 +701,24 @@ async fn a_formula_that_is_low_for_him_is_raised_and_his_approver_hears_it() {
     tx.rollback().await.unwrap();
     assert_eq!(facts["award_by_formula"], 100);
     assert_eq!(facts["award_raised_to_rules"], BY_RULES);
+
+    // q1112-1: who reads requests and no settlements sees that there is one, and no amount of it.
+    let reader = reader_of_requests(&w).await;
+    let request = sent.approval_request_id.unwrap();
+    let seen = approvals::requests::get(&w.eos.approvals, &caller(&reader), request)
+        .await
+        .unwrap();
+    assert!(seen.facts_withheld);
+    let seen = seen.request.facts.as_object().unwrap();
+    assert!(seen.contains_key("service_days"));
+    for amount in ["net_amount", "award_by_formula", "award_raised_to_rules"] {
+        assert!(!seen.contains_key(amount), "{amount}");
+    }
+    assert!(facts_differ(&w).await.is_empty());
+    // The liability report says it too.
+    let report = liabilities(&w).await;
+    assert_eq!(report[0].award, BY_RULES);
+    assert!(report[0].warnings.contains(&GROUP_FORMULA_RAISED));
 
     // A later version of the same day changes nothing of what was sent.
     let month = (Kind::Award, Some("AWARD_WAGE * SERVICE_YEARS"));
@@ -715,5 +787,133 @@ async fn the_amount_of_the_contract_stands_before_the_formula_of_article_77() {
         said.compensation_calculated,
         Some(Money::from_halalas(by_law))
     );
+    w.db.drop_database().await;
+}
+
+/// q1112-4, -8: a formula that divides by zero for him and a formula of the leave balance. The rules stand in for the first, and the
+/// approver hears it.
+#[tokio::test]
+async fn a_formula_that_cannot_be_worked_out_for_him_is_said() {
+    let w = world().await;
+    let (migrator, app) = (w.db.migrator(), w.db.app_user());
+    member_with_role(migrator, app, w.tenant, DefaultRole::Owner).await;
+    let employee = leaver(&w).await;
+    let ended = TerminationType::EmployerTermination;
+    let plain = settle(&w, employee, ended).await;
+    let leave = plain.leave_encashment.halalas();
+    assert!(leave > 0);
+    cancel(&w, plain.id).await;
+    let group = get(&w, &w.hr).await.unwrap().groups[0].pay_group_id;
+    let zero = "AWARD_WAGE * SERVICE_YEARS / ( SERVICE_DAYS - 2536 ) * ( SERVICE_DAYS - 2536 )";
+    save(&w, &w.hr, group, (Kind::Award, Some(zero)), day(1, 1), None)
+        .await
+        .unwrap();
+    let double = (Kind::LeaveBalance, Some("LEAVE_WAGE / 15 * LEAVE_DAYS"));
+    save(&w, &w.hr, group, double, day(1, 1), None)
+        .await
+        .unwrap();
+
+    let draft = settle(&w, employee, ended).await;
+    assert_eq!(draft.award_amount.halalas(), BY_RULES);
+    assert!(warned(&draft, GROUP_FORMULA_STOPPED) && !warned(&draft, GROUP_FORMULA_RAISED));
+    assert_eq!(draft.formulas[0].problem, Some(LineProblem::DividedByZero));
+    // Rounded once, so twice the rounded amount of the rules to a halala.
+    let paid = draft.leave_encashment.halalas();
+    assert!((paid - 2 * leave).abs() <= 1, "{paid} and {leave}");
+    assert_eq!(line(&draft, "LEAVE_BY_FORMULA"), Some(paid - leave));
+    let report = liabilities(&w).await;
+    assert!(report[0].warnings.contains(&GROUP_FORMULA_STOPPED));
+
+    let sent = settlements::submit(&w.eos, &caller(&w.hr), &RequestMeta::default(), draft.id)
+        .await
+        .unwrap();
+    let facts = facts_of(&w, sent.approval_request_id).await;
+    assert_eq!(facts["formulas_not_worked_out"], 1);
+    assert!(facts.get("award_by_formula").is_none());
+    assert!(facts_differ(&w).await.is_empty());
+    w.db.drop_database().await;
+}
+
+/// q1112-2: a formula of Art. 77 that is too low for him is raised and said, until the amount of his contract is typed: that one is paid.
+#[tokio::test]
+async fn a_raised_compensation_is_not_said_while_the_contract_fixes_it() {
+    let w = world().await;
+    let (migrator, app) = (w.db.migrator(), w.db.app_user());
+    member_with_role(migrator, app, w.tenant, DefaultRole::Owner).await;
+    let employee = leaver(&w).await;
+    let group = get(&w, &w.hr).await.unwrap().groups[0].pay_group_id;
+    let dip = "IF ( SERVICE_DAYS = 2536 , 1 , FULL_PACKAGE * 2 + IF ( FIXED_TERM_CONTRACT , FULL_PACKAGE / 30 * REMAINING_CONTRACT_DAYS , \
+               FULL_PACKAGE * SERVICE_YEARS ) )";
+    save(&w, &w.hr, group, (Kind::Art77, Some(dip)), day(1, 1), None)
+        .await
+        .unwrap();
+    let draft = settle(&w, employee, TerminationType::Art77Unlawful).await;
+    assert_eq!(draft.compensation.halalas(), 3_126_575);
+    assert!(warned(&draft, GROUP_FORMULA_RAISED));
+
+    let typed = SettlementExitLinesInput {
+        contract_compensation: Some(Money::from_halalas(5_000_000)),
+        ..SettlementExitLinesInput::default()
+    };
+    let (hr, meta) = (caller(&w.hr), RequestMeta::default());
+    let said = settlements::resolve_exit_lines_of(&w.eos, &hr, &meta, draft.id, &typed)
+        .await
+        .unwrap();
+    assert_eq!(said.compensation.halalas(), 5_000_000);
+    assert!(said.formulas[0].raised, "what it gave stays readable");
+    assert!(!warned(&said, GROUP_FORMULA_RAISED));
+    let sent = settlements::submit(&w.eos, &hr, &meta, draft.id)
+        .await
+        .unwrap();
+    let facts = facts_of(&w, sent.approval_request_id).await;
+    assert!(facts.get("compensation_by_formula").is_none());
+    assert!(facts.get("compensation_raised_to_rules").is_none());
+    assert!(facts_differ(&w).await.is_empty());
+    w.db.drop_database().await;
+}
+
+/// q1112-8: two pay groups with formulas of their own: he is paid by the one of his group in the month of his last working day.
+#[tokio::test]
+async fn each_pay_group_pays_by_its_own_formula() {
+    let w = world().await;
+    let employee = leaver(&w).await;
+    let first = get(&w, &w.hr).await.unwrap().groups[0].pay_group_id;
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let second: Uuid = sqlx::query_scalar(
+        "INSERT INTO payroll_pay_groups (tenant_id, legal_entity_id, name_ar) SELECT $1, id, 'مجموعة أخرى' FROM legal_entities \
+         WHERE tenant_id = $1 RETURNING id",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    for (group, text) in [
+        (first, "AWARD_WAGE * SERVICE_YEARS"),
+        (second, "AWARD_WAGE * SERVICE_YEARS * 2"),
+    ] {
+        save(&w, &w.hr, group, (Kind::Award, Some(text)), day(1, 1), None)
+            .await
+            .unwrap();
+    }
+    let ended = TerminationType::EmployerTermination;
+    let draft = settle(&w, employee, ended).await;
+    assert_eq!(draft.award_amount.halalas(), BY_FORMULA);
+    cancel(&w, draft.id).await;
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query(
+        "INSERT INTO payroll_pay_group_members (tenant_id, legal_entity_id, employee_id, pay_group_id, from_month) \
+         SELECT $1, legal_entity_id, id, $3, DATE '2026-12-01' FROM employees WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(employee)
+    .bind(second)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let moved = settle(&w, employee, ended).await;
+    // 9,000 x 2536 / 365 x 2, rounded once.
+    assert_eq!(moved.award_amount.halalas(), 12_506_301);
     w.db.drop_database().await;
 }
