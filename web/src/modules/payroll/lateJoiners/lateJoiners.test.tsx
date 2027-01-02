@@ -48,9 +48,10 @@ async function setup(change: Partial<LateJoiner> = {}, extra: (one: () => LateJo
     decision: null,
     ...change,
   };
-  db.lateJoiners = [one];
   const client = createMockApiClient([...extra(() => db.lateJoiners![0]!), ...createPeopleHandlers(people), ...createPayrollHandlers(db)]);
   await payrollApi.calculate(client, run.id);
+  // After the calculation, so that no payslip has it yet.
+  db.lateJoiners = [one];
   return { db, run, him, client, show: (permissions = HR) => renderScreen(<PayrollRunPage runId={run.id} />, { client, permissions }) };
 }
 type Api = Awaited<ReturnType<typeof setup>>;
