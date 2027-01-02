@@ -1173,7 +1173,7 @@
       "outside_run_total": "مجموع ما يُصرف خارج المسير، وليس ضمن الصافي",
       "outside_run_excess_people": "سُجّل لهم يدويًا أكثر من المستحق",
       "outside_run_excess": "مجموع الزيادة المسجلة يدويًا، ولا يستردها هذا المسير",
-      "net_total": "الصافي",
+      "net_total": "صافي المسير كله",
       "letter_type": "نوع الخطاب",
       "language": "لغة الخطاب",
       "leave_type_code": "نوع الإجازة",
@@ -1222,6 +1222,16 @@
       "wanted_on": "مطلوب من",
       "expected_return_on": "موعد الإعادة المتوقع",
       "loan_monthly": "القسط الشهري، أكبر قسط",
+      "left_out_people": "المستبعدون",
+      "paid_net_total": "صافي من يُصرف لهم",
+      "attendance_unconfirmed_people": "يُصرف لهم دون احتساب الحضور لأن كشفهم لم يُؤكد",
+      "attendance_unconfirmed_sheets": "كشوف حضور لم تُؤكد",
+      "attendance_left_out_people": "لهم بصمات لا يحسبها هذا المسير لأن كشفهم استُبعد",
+      "attendance_left_out_days": "أيام فيها بصمات لا يحسبها هذا المسير",
+      "attendance_unconfirmed_overtime_minutes": "ساعات إضافية في كشوفهم لا تُصرف الآن",
+      "pay_group": "مجموعة الرواتب",
+      "sheet_left_out": "المطلوب للكشف",
+      "days_with_punches": "أيام فيها بصمات لن تُحتسب",
       "award_below_calculated": "المكافأة أقل من المبلغ المحسوب بمقدار",
       "leave_below_calculated": "بدل رصيد الإجازات أقل من المبلغ المحسوب بمقدار",
       "award_calculated": "المكافأة كما حُسبت",
@@ -1327,6 +1337,9 @@
         "TOOL": "عدة أو أداة",
         "UNIFORM": "زي العمل",
         "OTHER": "أخرى"
+      },
+      "sheetEffect": {
+        "LEFT_OUT": "استبعاده كله من الرواتب"
       }
     },
     "sar": "ر.س",

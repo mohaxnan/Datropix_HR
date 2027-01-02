@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { HttpResponse, type RequestHandler, http } from 'msw';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { PERMISSION, grantedPermissions } from '@/lib/permissions';
 import { MOCK_COLLEAGUE, MOCK_ME, createApprovalsDb, createApprovalsHandlers } from '@/mocks/approvalsHandlers';
 import { createMockApiClient } from '@/mocks/mockApiClient';
@@ -17,9 +17,11 @@ import { runAction, runActions } from './runPageTestKit';
 // Whoever the run waits for decides on the run page itself (T-0280).
 vi.setConfig({ testTimeout: 20_000 });
 
+beforeEach(() => window.history.replaceState(null, '', '/payroll/runs/x'));
+
 const READER = grantedPermissions([PERMISSION.payrollRunRead, PERMISSION.employeeRead]);
 
-async function setup({ sender = MOCK_COLLEAGUE, extra = [] as RequestHandler[], facts = {} as Record<string, number>, leftOut = false } = {}) {
+async function setup({ sender = MOCK_COLLEAGUE, extra = [] as RequestHandler[], facts = {} as Record<string, number>, leftOut = false, before = false } = {}) {
   const people = createPeopleDb({ count: 6 });
   const payroll = createPayrollDb({ people });
   const approvals = createApprovalsDb({ withRequests: false });
@@ -33,6 +35,8 @@ async function setup({ sender = MOCK_COLLEAGUE, extra = [] as RequestHandler[], 
   const request = approvals.requests.at(-1)!;
   if (sender !== MOCK_ME) request.assignee_membership_id = MOCK_ME;
   Object.assign(request.facts, facts);
+  // A request sent before the server said whom the run pays (T-0288 S2c).
+  if (before) for (const key of ['left_out_people', 'paid_net_total']) delete request.facts[key];
   return { approvals, slips: payroll.payslips.get(run.id)!, out, run, request, show: () => renderScreen(<PayrollRunPage runId={run.id} />, { client, permissions: READER }) };
 }
 
@@ -53,8 +57,8 @@ describe('a run that waits for this reader', () => {
     expect(screen.queryByRole('button', { name: 'رفض المسير' })).toBeNull();
   });
 
-  it('the question says whom the run pays and the net they get, not the net of the whole run (q1098-2)', async () => {
-    const api = await setup({ leftOut: true });
+  it.each([true, false])('the question says whom the run pays and the net they get, not the net of the whole run (q1098-2); request without these facts: %s', async (before) => {
+    const api = await setup({ leftOut: true, before });
     expect(api.out.net_amount).toBeGreaterThan(0);
     const { user } = api.show();
     await user.click(await button('اعتماد المسير'));
@@ -68,7 +72,7 @@ describe('a run that waits for this reader', () => {
 
   it('nobody approves while who is left out cannot be read; he may still reject (q1098-2)', async () => {
     let broken = true;
-    const api = await setup({ leftOut: true, extra: [http.get('*/v1/payroll/runs/:runId/summary', () => (broken ? HttpResponse.json({ error: { code: 'INTERNAL', message: 'x', request_id: 'r', details: [] } }, { status: 500 }) : undefined))] });
+    const api = await setup({ leftOut: true, before: true, extra: [http.get('*/v1/payroll/runs/:runId/summary', () => (broken ? HttpResponse.json({ error: { code: 'INTERNAL', message: 'x', request_id: 'r', details: [] } }, { status: 500 }) : undefined))] });
     const { user } = api.show();
     await user.click(await button('رفض المسير'));
     expect(within(await screen.findByRole('dialog')).getByRole('button', { name: 'رفض' })).toBeEnabled();
@@ -85,13 +89,14 @@ describe('a run that waits for this reader', () => {
   });
 
   it('the question tells what the request tells: the run, court deductions, earlier salaries, amounts outside the run (q1098-5)', async () => {
-    const api = await setup({ facts: { above_half_count: 2, above_half_total: 150_00, earlier_salary_people: 3, earlier_salary_total: 4_100_00, outside_run_people: 4, outside_run_total: 970_00 } });
+    const api = await setup({ facts: { attendance_unconfirmed_people: 6, attendance_unconfirmed_sheets: 1, above_half_count: 2, above_half_total: 150_00, earlier_salary_people: 3, earlier_salary_total: 4_100_00, outside_run_people: 4, outside_run_total: 970_00 } });
     const { user } = api.show();
     await user.click(await button('اعتماد المسير'));
     const box = await screen.findByRole('dialog');
     expect(box.querySelector('[data-which-run]')).toHaveTextContent(String(api.request.facts.legal_entity_name_ar));
     const valueOf = (label: string) => within(box).getByText(label).nextElementSibling;
     expect(valueOf('موظفون يُخصم منهم فوق النصف بحكم قضائي')).toHaveTextContent('2');
+    expect(valueOf('يُصرف لهم دون احتساب الحضور لأن كشفهم لم يُؤكد')).toHaveTextContent('6');
     expect(valueOf('لهم رواتب أشهر سابقة تُصرف مع هذا الراتب')).toHaveTextContent('3');
     expect(valueOf('مجموعها، وليس ضمن الصافي')).toHaveTextContent(formatSar(4_100_00));
     expect(valueOf('لهم مبالغ تُصرف يدويًا خارج المسير')).toHaveTextContent('4');
@@ -163,4 +168,26 @@ it('whoever it does not wait for is led to the request and is offered no decisio
   expect(screen.queryByRole('button', { name: 'اعتماد المسير' })).toBeNull();
   expect(screen.queryByRole('button', { name: 'رفض المسير' })).toBeNull();
   expect(await runActions(user)).not.toContain('إعادة المسير للتعديل');
+});
+
+describe('a link that asks for the decision', () => {
+  it('opens it once, for whom the run waits', async () => {
+    window.history.replaceState(null, '', '/payroll/runs/x?ask=reject');
+    const api = await setup();
+    const { user } = api.show();
+    const dialog = within(await screen.findByRole('dialog', { name: /^رفض هذا الطلب/ }));
+    expect(window.location.search).toBe('');
+    await user.click(dialog.getByRole('button', { name: 'إلغاء' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(api.request.status).toBe('IN_APPROVAL');
+  });
+
+  it('opens nothing for anybody else', async () => {
+    window.history.replaceState(null, '', '/payroll/runs/x?ask=approve');
+    const api = await setup({ sender: MOCK_ME });
+    api.show();
+    await screen.findByRole('link', { name: 'افتح طلب الموافقة' });
+    await waitFor(() => expect(window.location.search).toBe(''));
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
 });

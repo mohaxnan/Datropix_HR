@@ -35,7 +35,7 @@ import { createEntryFileHandlers } from './entryFileHandlers';
 import { noteCount, runNotesHandlers } from './runNotesMock';
 import { type MonthMock, createPayrollMonthHandlers } from './payrollMonthHandlers';
 import type { OpenDifference } from '@/modules/payroll/waiting/waitingModel';
-import { type AttendanceMock, attendanceOf, attendanceRefusal, createAttendanceMock, markOutdated, paidTwice, runAttendanceHandlers, sheetMoved } from './runAttendanceMock';
+import { type AttendanceMock, acceptUnconfirmed, attendanceOf, attendanceRefusal, createAttendanceMock, markOutdated, paidTwice, runAttendanceHandlers, sheetMoved, unconfirmedFacts } from './runAttendanceMock';
 import { type MockEntryName, companyNameHandlers, legalWarnings } from './companyNameHandlers';
 import { type StoredCorrection, correctionLines, correctionsIn, createCorrectionHandlers } from './correctionHandlers';
 import { type LawMock, createLawMock, lawHandlers, lockOverHalf, sendingStops } from './sendingStopsMock';
@@ -636,6 +636,8 @@ export function sendRun(db: PayrollDb, run: PayrollRun, requester?: string): voi
   const entity = MOCK_LEGAL_ENTITIES.find((candidate) => candidate.id === run.legal_entity_id)!;
   const outside = (db.payslips.get(run.id) ?? []).map(outsideOf).filter((amount) => amount > 0);
   const over = (db.payslips.get(run.id) ?? []).map((slip) => byHandSums(slip.facts.outside_run).excess).filter((amount) => amount > 0);
+  // As `runs.rs` (T-0288 S2c): whom the run pays, fixed when it is sent.
+  const figures = runSummaryOf(db, run, db.payslips.get(run.id) ?? []);
   const request = approvals
     ? submitMockRequest(
         approvals,
@@ -651,6 +653,9 @@ export function sendRun(db: PayrollDb, run: PayrollRun, requester?: string): voi
             gross_total: run.gross_total,
             deduction_total: run.deduction_total,
             net_total: run.net_total,
+            left_out_people: figures.counts.left_out,
+            paid_net_total: figures.in_run?.net ?? 0,
+            ...unconfirmedFacts(db, run),
             ...(outside.length > 0 ? { outside_run_people: outside.length, outside_run_total: outside.reduce((sum, amount) => sum + amount, 0) } : {}),
             ...(over.length > 0 ? { outside_run_excess_people: over.length, outside_run_excess: over.reduce((sum, amount) => sum + amount, 0) } : {}),
           }),
@@ -1304,20 +1309,21 @@ export function createPayrollHandlers(db: PayrollDb): RequestHandler[] {
       entriesChanged(run);
       return new HttpResponse(null, { status: 204 });
     }),
-    http.post('*/v1/payroll/runs/:runId/calculate', ({ params }) => {
+    http.post('*/v1/payroll/runs/:runId/calculate', ({ params, request: asked }) => {
       const run = findRun(String(params.runId));
       if (!run) return error(404, 'NOT_FOUND');
       // T-0185: a run still REVIEWED although its request was returned opens again by calculating.
       const request = db.approvals?.requests.find((candidate) => candidate.id === run.approval_request_id);
       if (!editable(run) && !(run.status === 'REVIEWED' && request?.status === 'RETURNED')) return notOpen();
-      calculate(db, run);
+      const others = acceptUnconfirmed(db, run, new URL(asked.url).searchParams.get('accept_unconfirmed'), () => calculate(db, run));
+      if (others) return error(409, 'CONFLICT', others);
       return HttpResponse.json(run);
     }),
     http.post('*/v1/payroll/runs/:runId/review', ({ params, request }) => {
       const run = findRun(String(params.runId));
       if (!run) return error(404, 'NOT_FOUND');
       if (run.status !== 'CALCULATED') return error(409, 'CONFLICT', [{ field: 'status', code: 'NOT_CALCULATED' }]);
-      const sheet = attendanceRefusal(db, run);
+      const sheet = attendanceRefusal(db, run, new URL(request.url).searchParams.get('accept_unconfirmed'));
       if (sheet) return error(409, 'CONFLICT', sheet);
       if (run.needs_recalculation) return error(409, 'CONFLICT', [{ field: 'run', code: 'ENTRIES_CHANGED' }]);
       const stopped = sendingStops(db, run);

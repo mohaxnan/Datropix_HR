@@ -331,6 +331,36 @@ describe('a payroll run waiting for approval (T-0184)', () => {
     expectNothingRaw(FACTS);
   });
 
+  it('says whom the run pays when the request carries it, and that the sums are of the whole run; a request of before says it of its net', async () => {
+    const api = mockApi();
+    const { request } = payrollRequest(api);
+    const show = () => renderScreen(<RequestDetailPage id={request.id} />, { client: api.client, permissions: NOBODY });
+    const before = show();
+    let card = within(await screen.findByRole('region', { name: 'المسير المطلوب اعتماده' }));
+    expect(card.getByText('صافي المسير كله').nextElementSibling).toHaveTextContent('282,288.51');
+    expect(card.getByText(/^عدد الموظفين والمبالغ للمسير كله/)).toBeInTheDocument();
+    before.unmount();
+    Object.assign(request, { facts: { ...request.facts, gross_total: 30_000_000, left_out_people: 1, paid_net_total: 20_000_000, attendance_left_out_people: 3, attendance_left_out_days: 12 } });
+    show();
+    card = within(await screen.findByRole('region', { name: 'المسير المطلوب اعتماده' }));
+    const valueOf = (label: string) => card.getByText(label, { selector: 'dt' }).nextElementSibling;
+    expect(valueOf('موظفون يُصرف لهم')).toHaveTextContent(/^4$/);
+    expect(valueOf('المستبعدون')).toHaveTextContent(/^1$/);
+    expect(valueOf('صافي الرواتب')).toHaveTextContent('200,000.00');
+    expect(valueOf('أيام فيها بصمات لا يحسبها هذا المسير')).toHaveTextContent('12');
+    expect(card.queryByText('282,288.51')).toBeNull();
+    expect(card.getByText(/^إجمالي الاستحقاقات والخصومات للمسير كله/)).toBeInTheDocument();
+  });
+
+  it('the one line names the net of those paid and who is left out, else the net of the whole run', () => {
+    const line = (facts: object) => readFacts('payroll_run', facts).rows.filter((row) => row.line).map((row) => row.key);
+    expect(line({ net_total: 9 })).toEqual(['net_total']);
+    expect(line({ net_total: 9, paid_net_total: 7, left_out_people: 1 })).toEqual(['paid_net_total', 'left_out_people']);
+    expect(line({ net_total: 9, paid_net_total: 9, left_out_people: 0 })).toEqual(['paid_net_total']);
+    // The amounts are kept from this reader.
+    expect(line({ left_out_people: 2 })).toEqual(['left_out_people']);
+  });
+
   it('without the right to the run: month, employees and net from the request, no link', async () => {
     const api = mockApi();
     const { request } = payrollRequest(api);
@@ -367,7 +397,7 @@ describe('a payroll run waiting for approval (T-0184)', () => {
     const { request } = payrollRequest(api);
     const page = renderScreen(<InboxPage />, { client: api.client });
     const row = (await screen.findByText(/نوفمبر 2026/)).closest('tr')!;
-    expect(row).toHaveTextContent('نوفمبر 2026 · الصافي 282,288.51 ر.س');
+    expect(row).toHaveTextContent('نوفمبر 2026 · صافي المسير كله 282,288.51 ر.س');
     page.unmount();
 
     Object.assign(request, {
@@ -387,7 +417,7 @@ describe('a payroll run waiting for approval (T-0184)', () => {
   it('the inbox row and all three decision dialogs name the legal entity; an older request has none (T-0187)', async () => {
     const api = mockApi();
     const { request } = payrollRequest(api);
-    const line = 'نوفمبر 2026 · الصافي 282,288.51 ر.س';
+    const line = 'نوفمبر 2026 · صافي المسير كله 282,288.51 ر.س';
     async function expectEverywhere(said: string) {
       const page = renderScreen(<InboxPage />, { client: api.client, permissions: NOBODY });
       const row = (await screen.findByText(/نوفمبر 2026/)).closest('tr')!;

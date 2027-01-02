@@ -50,7 +50,7 @@ import { RunToast, type Said } from './run/RunToast';
 import { SideDrawer } from './run/SideDrawer';
 import { forgetShown } from './run/tableAddress';
 import { RunAttendanceDetails, SheetOvertime } from './RunAttendanceBlock';
-import { useRunAttendance } from './runAttendance';
+import { unconfirmedMoved, useRunAttendance } from './runAttendance';
 import { isOutside } from './EntryWayField';
 import { byUsualHour } from './OvertimeExplanation';
 import { OutsideMark } from './OutsideRun';
@@ -215,18 +215,20 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
     else if (message) onReload();
   }
 
-  async function calculate() {
+  /** `accepted` = the mark of the people who are paid without attendance. 'changed' = they are others by now: asked again, no failure. */
+  async function calculate(accepted?: string): Promise<'done' | 'changed' | 'failed'> {
     setCalculating(true);
     setCalculateFailure(null);
     // After a refusal HR sees who changed and by how much: the payslips before and after.
     const before = refused ? await readPayslips(client, run.id) : null;
-    const outcome = await callApi(() => payrollApi.calculate(client, run.id));
+    const outcome = await callApi(() => payrollApi.calculate(client, run.id, accepted));
     const after = before?.ok && outcome.ok ? await readPayslips(client, run.id) : null;
     setCalculating(false);
     if (!outcome.ok) {
+      if (unconfirmedMoved(outcome.failure)) return 'changed';
       setCalculateFailure(outcome.failure);
       if (entryRefusalOf(outcome.failure.details) === 'closed') void reread(null);
-      return;
+      return 'failed';
     }
     setLate(
       refused && {
@@ -239,6 +241,7 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
     onRun(outcome.data);
     say(t('run.done.calculated'));
     void refreshEntries();
+    return 'done';
   }
 
   function saved(entry: RunEntry, now: PayrollRun) {
@@ -470,7 +473,7 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
         calculateHere={!refused}
         outdated={outdated}
         calculateFailure={bar ? null : calculateFailure}
-        onCalculate={() => void calculate()}
+        onCalculate={calculate}
         onChanged={(next, message) => {
           onRun(next);
           if (message) say(message);

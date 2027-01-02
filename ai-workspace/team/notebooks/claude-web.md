@@ -2414,9 +2414,28 @@
 - Amounts by hand: `byHandSums` (`overtimeHours.ts`) gives what is to be paid and the excess; never add them with their signs.
 - A choice in a list is kept with the state it was made for (`stateOfItem`), or a list read again turns it into another action.
 - Tests that fail only when the machine is loaded (load above 60) pass with `--maxWorkers=3`; run them again alone before looking for a fault.
+- 2027-01-02: leave lines (`task/T-0280-s7b-paid-leave-lines-web`). A count of days on a payslip goes through `quantityText` (`payrollUi.tsx`): `quantity` alone is rounded down in a month with half a day. A run line that is a part of a component is listed once, in `PARTS` of `lineSource.ts`.
+<<<<<<<<< Temporary merge branch 1
+- 2027-01-02: leave lines (`task/T-0280-s7b-paid-leave-lines-web`). A count of days on a payslip goes through `quantityText` (`payrollUi.tsx`): `quantity` alone is rounded down in a month with half a day. A run line that is a part of a component is listed once, in `PARTS` of `lineSource.ts`.
 
 ## 2027-01-02 — T-0280: run page as a whole, deciding on it, months page
 - A net beside a number of people paid comes from `paidFiguresOf` (`run/paidFigures.ts`, shown by `PaidFacts.tsx`), never from `run.net_total` or from the facts of the request: both hold the left-out people.
 - A decision is stored when the server answers; the run follows later by a job. `run/useDecision.ts` closes the question at once and reads on.
 - The month check can find nobody stopped and the month still cannot be sent: read `month_notes` too.
 - In the mock a request is assigned to the owner role: set `assignee_membership_id` to let the reader decide; an empty `approvals.onClosed` plays the job that has not run.
+||||||||| 51fef62e8
+=========
+- 2027-01-02: T-0291 W1 (`task/T-0291-insurance-facts-web`). Of the payroll details every field left out is kept, except `gosi_prior_periods`: always send it. `overFresh` lays what was typed over a new read; use it wherever one record has two forms. The scratchpad is shared with other agents and keeps old files: write logs into an own folder there, or an old log is read as a new result.
+- 2027-01-02: whole pay items page (`task/T-0280-pay-items-whole-page-web`). `SettingsRoutePage` loads its sections with `React.lazy`: a test file imports the section itself (`import '@/modules/payroll/paySettings/PaySections';`), or its first `findBy` pays for the cold import. `typecheck`, `lint`, `tokens` and `build` exist only in `web/`; run them there without `-s` and look at the exit code.
+>>>>>>>>> Temporary merge branch 2
+- A new fact of a request needs: `requestFacts.ts` (label and spec), both languages in approvals.json, and for a payroll run `PayrollApprovalDetails.tsx`. Without them the page counts it as a fact it cannot show.
+- `?ask=send|approve|reject` on the run page opens the question of its button, once.
+- 2027-01-02: T-0291 W1 (`task/T-0291-insurance-facts-web`). Of the payroll details every field left out is kept, except `gosi_prior_periods`: always send it. `overFresh` lays what was typed over a new read; use it wherever one record has two forms. The scratchpad is shared with other agents and keeps old files: write logs into an own folder there, or an old log is read as a new result.
+- 2027-01-02: whole pay items page (`task/T-0280-pay-items-whole-page-web`). `SettingsRoutePage` loads its sections with `React.lazy`: a test file imports the section itself (`import '@/modules/payroll/paySettings/PaySections';`), or its first `findBy` pays for the cold import. `typecheck`, `lint`, `tokens` and `build` exist only in `web/`; run them there without `-s` and look at the exit code.
+
+## 2027-01-02 — T-0288: cut-off day and sending without a sheet (branch `task/T-0288-cutoff-web`)
+- `cutoffReleased` (`payGroups/cutoffModel.ts`) keeps the cut-off day out of production builds until `VITE_PAY_GROUP_CUTOFF=on`.
+- The yes of a run without its sheet is a mark (`unconfirmed.check`): calculate with it, then send with it. A calculation without it takes the yes back. `unconfirmed` undefined = an older server, null = nobody.
+- A dialog whose title must have the focus needs `onOpenAutoFocus`; an effect alone loses to the first button.
+- A new item of the group menu changes `groupRights.test.tsx`; a new `may_change_*` flag needs its `false` in `groupRoleMock.ts`.
+- Do not edit files while a long test run is going: it reads the changed ones.

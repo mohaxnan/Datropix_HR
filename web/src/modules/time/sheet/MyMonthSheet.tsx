@@ -7,6 +7,7 @@ import { useDateFormatters } from '@/lib/date';
 import { Badge } from '@/modules/approvals/approvalsUi';
 import { isCorrectable } from '../timeModel';
 import { useMonthLabel } from '../timeUi';
+import { ownDays } from './sheetEntities';
 import { costsNothing, hasMinutes } from './sheetModel';
 import { SheetTotalsList } from './SheetTotalsList';
 import type { MyAttendanceMonth, MyAttendanceMonthItem } from './sheetTypes';
@@ -84,6 +85,7 @@ export function MyMonthSheet({
       </div>
       <div className="flex flex-col gap-1 text-sm">
         <p>{confirmed ? t('me.confirmed', { date: month.confirmed_at ? dates.instant(month.confirmed_at) : '' }) : t('me.open')}</p>
+        {ownDays(month.month, month) ? <p>{t('me.days', { from: dates.civil(month.from), to: dates.civil(month.to) })}</p> : null}
         {month.without_effect ? <p>{t('me.withoutEffect')}</p> : null}
         {month.left_out ? <p>{t('me.leftOut', { reason: month.left_out_reason ?? '' })}</p> : null}
       </div>

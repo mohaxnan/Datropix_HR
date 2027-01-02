@@ -1,5 +1,4 @@
 import { addDays } from '@datropix/date-utils';
-import { monthDays, monthOf } from '@/modules/leave/leaveModel';
 import type {
   SheetBoardAction,
   SheetBoardCount,
@@ -141,32 +140,28 @@ export interface Period {
   readonly to: string;
 }
 
-/** The last day of a month that is over (judged); null when none is yet. */
-export function lastJudgedDay(month: string, today: string): string | null {
-  const days = monthDays(month);
+/** The last day of the sheet that is over (judged); null when none is yet. */
+export function lastJudgedDay({ from, to }: Period, today: string): string | null {
   const yesterday = addDays(today, -1);
-  const last = days[days.length - 1]!;
-  const end = last < yesterday ? last : yesterday;
-  return end < days[0]! ? null : end;
+  const end = to < yesterday ? to : yesterday;
+  return end < from ? null : end;
 }
 
-/** Where the board starts: yesterday in the running month, the whole month before it. */
-export function defaultPeriod(month: string, today: string): Period {
-  const days = monthDays(month);
-  if (month < monthOf(today)) return { from: days[0]!, to: days[days.length - 1]! };
-  const last = lastJudgedDay(month, today) ?? days[0]!;
+/** Where the board starts: yesterday while the days of the sheet run, all of them once they are over. */
+export function defaultPeriod(sheet: Period, today: string): Period {
+  if (sheet.to < today) return { from: sheet.from, to: sheet.to };
+  const last = lastJudgedDay(sheet, today) ?? sheet.from;
   return { from: last, to: last };
 }
 
-/** The whole month as far as it is judged (or its first day when nothing is). */
-export function wholeMonth(month: string, today: string): Period {
-  const days = monthDays(month);
-  return { from: days[0]!, to: lastJudgedDay(month, today) ?? days[0]! };
+/** All days of the sheet as far as they are judged (or its first day when nothing is). */
+export function wholeMonth(sheet: Period, today: string): Period {
+  return { from: sheet.from, to: lastJudgedDay(sheet, today) ?? sheet.from };
 }
 
 /** The part of the period a ready mark can cover: days that are over. Null when none is. */
-export function markablePeriod(period: Period, month: string, today: string): Period | null {
-  const last = lastJudgedDay(month, today);
+export function markablePeriod(period: Period, sheet: Period, today: string): Period | null {
+  const last = lastJudgedDay(sheet, today);
   if (!last || period.from > last) return null;
   return { from: period.from, to: period.to < last ? period.to : last };
 }

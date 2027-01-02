@@ -13,7 +13,7 @@ import {
   Trash2Icon,
 } from 'lucide-react';
 import { Fragment, type ReactNode, Suspense, lazy, useEffect, useRef, useState } from 'react';
-import { Link, navigate } from '@/app/router';
+import { Link, navigate, useLocationSearch } from '@/app/router';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { InlineMessage } from '@/components/ui/field';
@@ -32,13 +32,13 @@ import { type LateChanges, type LatePerson, calculatedSince, isRunBusy, latePeop
 import { LateChangesLine, RunBusy } from '../LateChangesPanel';
 import { moneyWarnings } from '../MoneyWarnings';
 import { PaidTwiceDialog } from '../PaidTwiceDialog';
-import { PAYROLL_PATHS } from '../paths';
+import { PAYROLL_PATHS, RUN_ASKS } from '../paths';
 import { isNobodyToPay } from '../payGroups/PayGroupUi';
 import { payrollApi } from '../payrollApi';
 import { actionsFor } from '../payrollModel';
-import type { PayrollRun } from '../payrollTypes';
+import type { PayrollRun, RunAttendance } from '../payrollTypes';
 import { ReturnLine, type RunRequest, type RunReturn } from '../ReturnedRun';
-import { type LoadedRunAttendance, readRepeats, sheetRefusalOf, twiceRefusalOf } from '../runAttendance';
+import { type LoadedRunAttendance, isAccepted, readRepeats, sheetRefusalOf, twiceRefusalOf, unpaidMonthOf } from '../runAttendance';
 import { SheetLinks } from '../RunAttendanceBlock';
 import { CalculateFailure } from '../RunTableEntries';
 import { isOverHalfAtLock, isSendingStopped } from '../sending/sendingModel';
@@ -56,6 +56,7 @@ import { useRunFiles } from './runFiles';
 import { LineButton, RunLine } from './RunLine';
 import { DrawerForm, FactRows } from './SideDrawer';
 import { useRunDirectory } from './runDirectory';
+import { UnconfirmedDialog } from './UnconfirmedDialog';
 import { useDecision } from './useDecision';
 import { useGroupRights, useRunRights } from '../groupRights';
 
@@ -143,7 +144,8 @@ export function RunActions({
   /** The figures are older than the last change: calculating takes the place of sending (T-0230). */
   outdated: boolean;
   calculateFailure: ApiFailure | null;
-  onCalculate: () => void;
+  /** `accepted` = the mark of those who are paid without attendance (T-0288). */
+  onCalculate: (accepted?: string) => Promise<'done' | 'changed' | 'failed'>;
   onChanged: (next: PayrollRun, message: string | null) => void;
   /** Asks for the bank file (WPS). */
   onBankFile: () => void;
@@ -176,6 +178,12 @@ export function RunActions({
   const [sheetRefused, setSheetRefused] = useState(0);
   /** Something may be paid twice; the number = how often the accepted list was another one by then. */
   const [twice, setTwice] = useState<number | null>(null);
+  /** The attendance of some is not confirmed: who, before the run is sent without it; the number = how often they were others by then. */
+  const [without, setWithout] = useState<number | null>(null);
+  /** The mark of those the run was calculated for without attendance: it goes with the run. */
+  const accepted = useRef<string | undefined>(undefined);
+  /** An earlier month has a confirmed sheet and no run: it comes first. */
+  const [unpaidMonth, setUnpaidMonth] = useState<{ month: string; calculatedAt: string | null; count: number } | null>(null);
   const monthLabel = useMonthLabel();
 
   // Calculated again: the refusal is about the old numbers.
@@ -207,12 +215,44 @@ export function RunActions({
   async function askSend() {
     setSendFailure(null);
     setSheetRefused(0);
+    accepted.current = undefined;
     if (known?.state === 'OPEN') {
       // It may have been confirmed in another tab or by somebody else since the page was opened.
       const now = await attendance.refresh();
-      if (now?.state === 'OPEN') return setSheetRefused((n) => n + 1);
+      if (now?.state === 'OPEN' && !withoutSheet(now)) return;
       if (now?.state === 'CHANGED') return sheetChanged();
     }
+    await askLast();
+  }
+
+  /** The sheet is open: false = not sent now, because it is asked about or refused. Without `unconfirmed` the server does not know how to send it so. */
+  function withoutSheet(now: RunAttendance): boolean {
+    if (now.unconfirmed === undefined) {
+      setSheetRefused((n) => n + 1);
+      return false;
+    }
+    // Nobody of the run is on it, or it was agreed to for exactly these people: the server judges it again.
+    if (now.unconfirmed === null || isAccepted(now)) {
+      accepted.current = now.attendance_accepted?.check;
+      return true;
+    }
+    setWithout(0);
+    return false;
+  }
+
+  /** The yes: the run is calculated without their attendance, and its figures are on the screen before it is sent. */
+  async function payWithout(mark: string) {
+    const outcome = await onCalculate(mark);
+    const now = await attendance.refresh();
+    if (outcome === 'changed' && now?.state === 'OPEN' && now.unconfirmed) return setWithout((n) => (n ?? 0) + 1);
+    setWithout(null);
+    // Confirmed meanwhile, or not calculated: the page says it.
+    if (outcome !== 'done') return outcome === 'changed' ? sheetChanged() : undefined;
+    accepted.current = mark;
+    await askLast();
+  }
+
+  async function askLast() {
     // Somebody may have repaired it since: asked again before saying no.
     if (stops.items?.length && (await stops.refresh())?.length) return stops.refuse('send', await rereadRun());
     setConfirmSend(true);
@@ -229,7 +269,7 @@ export function RunActions({
   async function send(acceptRepeats?: string) {
     setBusy('review');
     setSendFailure(null);
-    const outcome = await callApi(() => payrollApi.review(client, run.id, acceptRepeats));
+    const outcome = await callApi(() => payrollApi.review(client, run.id, { repeats: acceptRepeats, unconfirmed: accepted.current }));
     setBusy(null);
     if (!outcome.ok) {
       if (isSendingStopped(outcome.failure)) {
@@ -247,9 +287,18 @@ export function RunActions({
         // Never sent again by itself: another list is shown and asked about.
         setTwice((before) => (!repeats ? null : repeats === 'CHANGED' ? (before ?? 0) + 1 : 0));
         if (repeats === 'CHANGED') void rereadRun();
-        if (sheet === 'CHANGED') await sheetChanged();
-        if (sheet) void attendance.refresh();
-        if (sheet === 'NOT_CONFIRMED') setSheetRefused((n) => n + 1);
+        const unpaid = unpaidMonthOf(outcome.failure);
+        if (sheet === 'CHANGED' && unpaid) {
+          const calculatedAt = await rereadRun();
+          setUnpaidMonth((before) => ({ month: unpaid, calculatedAt, count: (before?.count ?? 0) + 1 }));
+        } else if (sheet === 'CHANGED') await sheetChanged();
+        if (sheet === 'NOT_CONFIRMED') {
+          const now = await attendance.refresh();
+          // Others are on the open sheet than those agreed to: they are shown, never sent by itself.
+          if (now?.state === 'OPEN' && now.unconfirmed && !isAccepted(now)) setWithout(accepted.current ? 1 : 0);
+          else if (now?.state === 'CHANGED') await sheetChanged();
+          else setSheetRefused((n) => n + 1);
+        } else if (sheet) void attendance.refresh();
         return false;
       }
       const people = latePeopleOf(outcome.failure);
@@ -342,6 +391,26 @@ export function RunActions({
   const asked = waitsForApproval && request.state.status === 'ready' && request.state.data?.request.id === run.approval_request_id ? request.state.data : null;
   /** It is his turn: he decides here, as on the page of the request. The server says so and judges it again. */
   const mayDecide = asked?.can_decide === true && !decision.isTaken(asked.request);
+  // A link of the lists asked for a question (`?ask=`): opened once, and only where its button would stand here.
+  const search = useLocationSearch();
+  const wanted = RUN_ASKS.find((ask) => ask === new URLSearchParams(search).get('ask')) ?? null;
+  const unread = wanted === 'send' ? maySend && (attendance.state.status === 'loading' || (stops.items === null && !stops.failed)) : returned.kind === 'loading' || request.state.status === 'loading';
+  const askNow = useRef<() => void>(() => {});
+  useEffect(() => {
+    askNow.current = () => {
+      if (wanted === 'send') {
+        if (maySend && !busy) void askSend();
+      } else if (wanted && mayDecide) setDeciding(wanted === 'approve' ? 'APPROVE' : 'REJECT');
+    };
+  });
+  useEffect(() => {
+    if (!wanted || unread) return;
+    const rest = new URLSearchParams(window.location.search);
+    rest.delete('ask');
+    const query = rest.toString();
+    navigate(`${window.location.pathname}${query ? `?${query}` : ''}`, { replace: true });
+    askNow.current();
+  }, [wanted, unread]);
   // The one next step of the run: calculate it, send it, open its approval, lock it, pay it.
   let main: ReactNode = null;
   if (maySend) {
@@ -353,7 +422,7 @@ export function RunActions({
     );
   } else if (mayCalculate) {
     main = (
-      <Button ref={mainRef} type="button" className="max-md:h-11" disabled={!!busy} onClick={onCalculate}>
+      <Button ref={mainRef} type="button" className="max-md:h-11" disabled={!!busy} onClick={() => void onCalculate()}>
         <CalculatorIcon aria-hidden="true" />
         {calculateWords}
       </Button>
@@ -420,7 +489,7 @@ export function RunActions({
       </DropdownMenuItem>
     ) : null,
     maySend && mayCalculate ? (
-      <DropdownMenuItem key="calc" onSelect={onCalculate}>
+      <DropdownMenuItem key="calc" onSelect={() => void onCalculate()}>
         <CalculatorIcon aria-hidden="true" />
         {t('run.recalculate')}
       </DropdownMenuItem>
@@ -524,7 +593,24 @@ export function RunActions({
             {t('runPage.line.sheetOpen', { month: monthLabel(run.month) })}
           </RunLine>
         ) : null}
-        {late && !waitsForSheet ? <LateChangesLine late={late} mayManage={mayPrepare} calculating={calculating} onCalculate={onCalculate} onDetails={onLateDetails} /> : null}
+        {unpaidMonth && run.status === 'CALCULATED' && !calculatedSince(run, unpaidMonth.calculatedAt) ? (
+          <RunLine
+            key="unpaid"
+            tone="danger"
+            turn={unpaidMonth.count}
+            actions={
+              run.pay_group_id ? (
+                <Button asChild size="sm" variant="outline" className="max-md:h-11">
+                  <Link href={PAYROLL_PATHS.groupRuns(run.pay_group_id)}>{t('runPage.line.toGroupRuns')}</Link>
+                </Button>
+              ) : null
+            }
+          >
+            <span className="font-semibold">{t('send.refusedTitle')}</span>{' '}
+            {t(isDeletable(run) ? 'runPage.line.unpaidMonth' : 'runPage.line.unpaidMonthSent', { month: monthLabel(unpaidMonth.month) })}
+          </RunLine>
+        ) : null}
+        {late && !waitsForSheet ? <LateChangesLine late={late} mayManage={mayPrepare} calculating={calculating} onCalculate={() => void onCalculate()} onDetails={onLateDetails} /> : null}
         {run.needs_recalculation && sendRefused > 0 && !late ? (
           <RunLine key="entries" tone="danger" turn={sendRefused}>
             <span className="font-semibold">{t('send.refusedTitle')}</span> {t('send.refused')}
@@ -641,6 +727,20 @@ export function RunActions({
             {sendNotes}
             {paid.state === 'known' || paid.state === 'whole' ? <FactRows facts={paidFacts(paid, t)} /> : null}
           </DrawerForm>
+        ) : null}
+        {without !== null && known?.unconfirmed ? (
+          <UnconfirmedDialog
+            run={run}
+            data={known}
+            changed={without}
+            calculating={calculating}
+            onAgain={attendance.refresh}
+            onProceed={(mark) => void payWithout(mark)}
+            onClose={() => {
+              setWithout(null);
+              requestAnimationFrame(() => mainRef.current?.focus());
+            }}
+          />
         ) : null}
         {twice !== null ? (
           <PaidTwiceDialog

@@ -133,7 +133,7 @@ export function asGroupManager(db: PayrollDb, manager: GroupManagerMock, behind:
       const answer = await getResponse(behind(), request);
       if (!answer?.ok) return answer;
       const body = (await answer.json()) as Schemas['PayGroupPeople'];
-      return HttpResponse.json({ ...body, may_change_approval: false, roles: body.roles.map((role) => ({ ...role, may_assign: false })) });
+      return HttpResponse.json({ ...body, may_change_approval: false, may_change_attendance_reviewer: false, roles: body.roles.map((role) => ({ ...role, may_assign: false })) });
     }
     return undefined;
   }

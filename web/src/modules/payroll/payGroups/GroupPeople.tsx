@@ -14,6 +14,7 @@ import { isMonth } from '../paths';
 import { isOpenRun } from '../entryMonth';
 import type { PayrollRun } from '../payrollTypes';
 import { usePayrollTranslation } from '../usePayrollTranslation';
+import { MoveCutoffs } from './MoveCutoffs';
 import type { PayGroup } from './payGroupsModel';
 import { useGroupName } from './PayGroupUi';
 import { PeopleFilter } from './PeopleFilter';
@@ -480,6 +481,7 @@ export function LeaveDialog({ people, listed, targets, from, groups, after, onCl
           />
         )}
       </Field>
+      {target ? <MoveCutoffs groups={[from, target]} /> : null}
       <SavedMovesQuestion moves={moves} month={month} disabled={placing.progress !== null} />
     </FormDialog>
   );

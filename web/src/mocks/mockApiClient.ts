@@ -276,6 +276,7 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
     },
     overtime: new Map(people.employees.slice(1, 4).map(({ id }) => [id, 120])),
     sourceBefore: 'LIVE',
+    sendsWithout: true,
     waitsFor: people.employees.slice(1, 2),
   });
   // Leave years (T-0252 S3): one written year end on the first employee's file, as the daily job writes it.

@@ -1,15 +1,19 @@
 import { useMonthLabel } from '@/modules/time/timeUi';
+import { usePeriod } from './landing/parts';
 import { PaidDifferenceDays } from './PaidDifferenceDays';
 import { formatHours } from './payrollModel';
 import type { Payslip } from './payrollTypes';
+import { Sar } from './payrollUi';
 import { usePayrollTranslation } from './usePayrollTranslation';
 
 /** Where the attendance of this salary came from and what of it counted (T-0149). Nothing for a payslip from before. */
 export function AttendanceFacts({ payslip }: { payslip: Pick<Payslip, 'facts'> }) {
   const { t } = usePayrollTranslation();
   const monthLabel = useMonthLabel();
+  const period = usePeriod();
   const { attendance, early_leave_minutes: early = 0, short_minutes: short = 0 } = payslip.facts;
   if (!attendance) return null;
+  const { window: days } = attendance;
   const trial = attendance.source === 'CONFIRMED_SHEET' && attendance.sheets.some((sheet) => sheet.version_no === null);
   const facts = [
     { key: 'excusedDays', value: attendance.excused_days },
@@ -57,6 +61,17 @@ export function AttendanceFacts({ payslip }: { payslip: Pick<Payslip, 'facts'> }
         </section>
       ) : null}
       <p className="text-xs text-muted-foreground">{t(`fact.source.${trial ? 'OPEN' : attendance.source}`)}</p>
+      {days ? <p className="text-xs text-muted-foreground">{t('fact.window', { days: period.full(days) })}</p> : null}
+      {days?.not_counted?.length ? (
+        <p className="text-xs text-warning-fg">
+          {t('fact.notCounted')} {days.not_counted.map(period.full).join(t('landing.health.join'))}
+        </p>
+      ) : null}
+      {days?.not_taken ? (
+        <p className="text-xs text-warning-fg">
+          {t('fact.notTaken')} <Sar halalas={days.not_taken} unit />
+        </p>
+      ) : null}
       {attendance.left_out ? <p className="text-xs text-muted-foreground">{t('fact.leftOut')}</p> : null}
       {attendance.differences
         .filter(({ amount }) => amount === 0)

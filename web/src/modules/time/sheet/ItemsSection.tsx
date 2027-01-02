@@ -111,6 +111,7 @@ export function ItemsSection({ group, units }: { group: SheetItemGroup; units: r
     client,
     sheetKey.entity,
     sheetKey.month,
+    sheetKey.group,
     JSON.stringify(query),
   ]);
   const { update, refresh } = list;
