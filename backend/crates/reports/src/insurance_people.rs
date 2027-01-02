@@ -150,7 +150,7 @@ fn sheet(rows: &[InsurancePerson], legal_entities: &HashMap<Uuid, (String, Strin
                 money(row.employer_share),
                 Cell::text(issues.join("، ")),
                 Cell::text(if row.from_payslip {
-                    "قسيمة المسير المرسل للاعتماد"
+                    "قسيمة المسير المرسل للموافقة"
                 } else {
                     "بيانات الموظف اليوم"
                 }),

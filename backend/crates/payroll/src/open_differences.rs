@@ -49,6 +49,9 @@ pub enum OpenDifferenceState {
     /// He left before the salary that would take it. No run covers him: his final settlement takes it. Also one that his settlement was
     /// sent with.
     FinalSettlement,
+    /// The same, but his final settlement is confirmed without it, so nothing takes it by itself: pay or take it by hand, then mark it as
+    /// settled outside on the attendance sheet. One the company does not take back is left as it is.
+    AfterSettlement,
     /// A calculated run has it. It is settled when that run is locked.
     InRun,
     /// The month of the day was not paid from its attendance sheet, so no run can price it: settle it by hand.
@@ -200,12 +203,13 @@ pub async fn list(
         .await?;
     caller.require(&mut tx, RUN_READ).await?;
     let mut days = attendance::sheet::open_days(&mut tx, filter.legal_entity_id).await?;
+    let added = added_by_person(&days);
     days.retain(|day| {
         month.is_none_or(|month| day.month == month)
             && filter.employee_id.is_none_or(|id| day.employee == id)
             && salary_month.is_none_or(|month| day.salary_month == Some(month))
     });
-    let mut items = read(module, &mut tx, days, None).await?;
+    let mut items = read(module, &mut tx, (days, added), None).await?;
     tx.commit().await?;
 
     items.retain(|item| {
@@ -261,15 +265,25 @@ pub async fn sum_of_person(
     tx: &mut TenantTx,
     employee: Uuid,
 ) -> Result<Option<OpenDifferenceSum>, AppError> {
-    sum_beside(tx, employee, &[]).await
+    sum_beside(tx, employee, None).await
 }
 
-/// [`sum_of_person`] without `handled`, the differences his settlement has an answer for (T-0290).
+/// The differences a settlement that stands has an answer for.
+#[derive(Debug, Clone, Copy)]
+pub struct InSettlement<'a> {
+    pub handled: &'a [Uuid],
+    /// Those of them it does not take.
+    pub not_taken: &'a [Uuid],
+}
+
+/// [`sum_of_person`] without what `settlement` has an answer for (T-0290). Nothing is measured against a day that it does not take, also not
+/// against one that was added to a salary and is not in it: a later change of such a day gives nothing back (q1142-8).
 pub async fn sum_beside(
     tx: &mut TenantTx,
     employee: Uuid,
-    handled: &[Uuid],
+    settlement: Option<InSettlement<'_>>,
 ) -> Result<Option<OpenDifferenceSum>, AppError> {
+    let handled = settlement.map_or(&[][..], |one| one.handled);
     let mut days = attendance::sheet::open_days(tx, None).await?;
     days.retain(|day| day.employee == employee && !handled.contains(&day.id));
     if days.is_empty() {
@@ -280,13 +294,31 @@ pub async fn sum_beside(
     if days.is_empty() {
         return Ok(None);
     }
+    let mut aside = Vec::new();
+    if let Some(settlement) = settlement {
+        aside.extend(settlement.not_taken);
+        // While a later run covers him it takes what was added.
+        let waits = corrections::waits_for(tx, &[employee]).await?;
+        if waits.get(&employee) == Some(&PayslipCorrectionWaitsFor::FinalSettlement) {
+            aside.extend(added_by_person(&days).remove(&employee).unwrap_or_default());
+        }
+    }
     let unpaid_types = leave::payroll::unpaid_type_codes(tx).await?;
     let mut amounts = Vec::with_capacity(days.len());
     for day in &days {
-        let worth = attendance_difference::worth(tx, day, &unpaid_types).await?;
+        let worth = attendance_difference::worth(tx, day, &aside, &unpaid_types).await?;
         amounts.push((worth, day.overtime_waiting_minutes));
     }
     Ok(Some(OpenDifferenceSum::of_amounts(amounts)))
+}
+
+/// The days of each person that HR added to a salary, also those a payslip took.
+fn added_by_person(days: &[OpenDay]) -> HashMap<Uuid, Vec<Uuid>> {
+    let mut added: HashMap<Uuid, Vec<Uuid>> = HashMap::new();
+    for day in days.iter().filter(|day| day.salary_month.is_some()) {
+        added.entry(day.employee).or_default().push(day.id);
+    }
+    added
 }
 
 /// What the check of `(legal entity, month)` names before its run. Read it in the transaction in which the run
@@ -298,13 +330,14 @@ pub(crate) async fn before_run(
     stored: bool,
 ) -> Result<Vec<OpenAttendanceDifference>, AppError> {
     let mut days = attendance::sheet::open_days(tx, Some(entity)).await?;
+    let added = added_by_person(&days);
     days.retain(|day| day.month < month);
     let run = RunOfCheck {
         entity,
         month,
         stored,
     };
-    read(module, tx, days, Some(run)).await
+    read(module, tx, (days, added), Some(run)).await
 }
 
 /// The run a month check is about.
@@ -349,6 +382,8 @@ struct Facts {
     paid: bool,
     /// He left, and no later run covers him.
     left: bool,
+    /// His final settlement up to that day is confirmed (q1144-9).
+    settled: bool,
     /// His final settlement was sent with it (T-0290).
     claimed: bool,
     held_back: Option<(CarryReason, Run)>,
@@ -364,8 +399,8 @@ fn state_of(
     facts: Facts,
 ) -> Option<(OpenDifferenceState, Option<Run>)> {
     use OpenDifferenceState::{
-        ConsentMissing, FinalSettlement, InRun, NoRun, NotInRun, NotPriced, OverLimit, Passed,
-        Undecided,
+        AfterSettlement, ConsentMissing, FinalSettlement, InRun, NoRun, NotInRun, NotPriced,
+        OverLimit, Passed, Undecided,
     };
 
     if let Some(run) = holder {
@@ -381,7 +416,12 @@ fn state_of(
         return Some((NotPriced, None));
     }
     if facts.left {
-        return Some((FinalSettlement, None));
+        let state = if facts.settled {
+            AfterSettlement
+        } else {
+            FinalSettlement
+        };
+        return Some((state, None));
     }
     if let Some((reason, run)) = facts.held_back {
         let state = match reason {
@@ -400,7 +440,7 @@ fn state_of(
 async fn read(
     module: &Payroll,
     tx: &mut TenantTx,
-    days: Vec<OpenDay>,
+    (days, mut added): (Vec<OpenDay>, HashMap<Uuid, Vec<Uuid>>),
     check: Option<RunOfCheck>,
 ) -> Result<Vec<OpenAttendanceDifference>, AppError> {
     if days.is_empty() {
@@ -411,6 +451,10 @@ async fn read(
     let employees: HashSet<Uuid> = days.iter().map(|day| day.employee).collect();
     let employees: Vec<Uuid> = employees.into_iter().collect();
     let holders = attendance_difference::holders(tx, &employees).await?;
+    // What a payslip took stays ADDED.
+    for his in added.values_mut() {
+        his.retain(|id| !holders.contains_key(id));
+    }
     let held_back = attendance_difference::held_back(tx, &employees).await?;
     let waits = corrections::waits_for(tx, &employees).await?;
     let claimed = crate::settlement_differences::claimed_of(tx, &employees).await?;
@@ -419,6 +463,10 @@ async fn read(
         .into_iter()
         .filter_map(|person| Some((person.id, person.end_date?)))
         .collect();
+    let settled_to = match &module.leavers {
+        Some(leavers) => leavers.settled_to(tx, &employees).await?,
+        None => HashMap::new(),
+    };
     let unpaid_types = leave::payroll::unpaid_type_codes(tx).await?;
     // The run of the check, also when the check made it for itself.
     let own_run = check.and_then(|run| runs.get(&(run.entity, run.month)).copied());
@@ -433,7 +481,17 @@ async fn read(
         if settled || expected {
             continue;
         }
-        let worth = attendance_difference::worth(tx, &day, &unpaid_types).await?;
+        let left = waits.get(&day.employee) == Some(&PayslipCorrectionWaitsFor::FinalSettlement);
+        // A settlement up to an earlier day was for the time before he came back.
+        let settled = left
+            && ends
+                .get(&day.employee)
+                .zip(settled_to.get(&day.employee))
+                .is_some_and(|(end, settled)| end <= settled);
+        // What was added and is not in it was never taken: nothing is measured against it (q1142-8).
+        let aside = added.get(&day.employee).filter(|_| settled);
+        let aside = aside.map_or(&[][..], Vec::as_slice);
+        let worth = attendance_difference::worth(tx, &day, aside, &unpaid_types).await?;
         let paid = runs
             .get(&(day.entity, day.month))
             .is_some_and(|run| run.status == RunStatus::Locked);
@@ -445,7 +503,8 @@ async fn read(
             priced: worth.is_some(),
             paid,
             claimed: claimed.contains(&day.id),
-            left: waits.get(&day.employee) == Some(&PayslipCorrectionWaitsFor::FinalSettlement),
+            left,
+            settled,
             held_back: held_back
                 .get(&day.id)
                 .and_then(|(reason, run)| Some((*reason, *by_id.get(run)?))),
@@ -576,8 +635,8 @@ mod tests {
     #[test]
     fn every_open_difference_says_what_it_waits_for() {
         use OpenDifferenceState::{
-            ConsentMissing, FinalSettlement, InRun, NoRun, NotInRun, NotPriced, OverLimit, Passed,
-            Undecided,
+            AfterSettlement, ConsentMissing, FinalSettlement, InRun, NoRun, NotInRun, NotPriced,
+            OverLimit, Passed, Undecided,
         };
         use RunStatus::{Approved, Calculated, Draft, Locked, Reviewed};
         let state = |salary, holder, target, facts| {
@@ -627,10 +686,20 @@ mod tests {
             let gone = Facts { left: true, ..back };
             assert_eq!(state(Some(10), None, target, gone), Some(FinalSettlement));
             assert_eq!(state(None, None, None, gone), Some(Undecided));
+            // His settlement is confirmed without it (q1144-9).
+            let settled = Facts {
+                settled: true,
+                ..gone
+            };
+            assert_eq!(
+                state(Some(10), None, target, settled),
+                Some(AfterSettlement)
+            );
+            assert_eq!(state(None, None, None, settled), Some(Undecided));
             // His settlement was sent with it, decided or not.
             let claimed = Facts {
                 claimed: true,
-                ..gone
+                ..settled
             };
             assert_eq!(state(None, None, None, claimed), Some(FinalSettlement));
         }

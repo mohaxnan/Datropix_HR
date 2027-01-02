@@ -170,7 +170,8 @@ pub struct RunWaitingDifference {
     pub reason: CarryReason,
 }
 
-/// A day whose leave a run does not count, because its attendance difference takes it or somebody answered it (T-0293).
+/// A day on which a run keeps what its attendance difference is measured against, which may be another leave or none, instead of the leave
+/// on record today: a salary takes the rest with the difference, or somebody answered it (T-0293).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct RunDayLeftAlone {
@@ -198,8 +199,9 @@ pub struct RunAttendance {
     pub left_out: Vec<EmployeeRef>,
     /// Differences of earlier months, by employee code.
     pub differences: Vec<RunAttendanceDifference>,
-    /// Of a run that was opened again after its lock: the days of its month whose leave it does not count, because they have a difference
-    /// (T-0293). By employee code and day. Always sent.
+    /// Of a run that was opened again after its lock: the days of its month on which it does not count the leave on record today, because
+    /// they have a difference about a leave (T-0293). It counts what that difference is measured against: none, or the leave as it was
+    /// taken before (an unpaid leave that became sick leave, a leave that was taken back). By employee code and day. Always sent.
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub days_left_alone: Vec<RunDayLeftAlone>,
     /// Differences against employees that this run does not take yet, by employee code (T-0229).

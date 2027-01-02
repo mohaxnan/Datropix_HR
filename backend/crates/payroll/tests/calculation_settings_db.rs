@@ -1240,8 +1240,8 @@ async fn the_days_before_joining_are_shown_as_the_run_was_opened_and_change_no_n
     assert_eq!(of(basic), (309_677 - 600_000, 1));
     assert_eq!(of(allowance), (77_419 + 20_645 - 190_000, 1));
     let named = columns.columns.iter().find(|c| c.code == basic).unwrap();
-    assert_eq!(named.name_ar, "فرق الأيام قبل المباشرة: الراتب الأساسي");
-    assert_eq!(named.name_en, "Days before joining: basic salary");
+    assert_eq!(named.name_ar, "فرق تناسب الموظف الجديد");
+    assert_eq!(named.name_en, "New joiner proration");
     let paid = 600_000 + own.gross_amount.halalas();
     assert_eq!(columns.totals.fixed_pay.halalas(), paid);
     assert_eq!(columns.totals.gross.halalas(), paid);
@@ -1354,8 +1354,8 @@ async fn table_of_joiner(w: &World, run: Uuid, employee: Uuid) -> Vec<f64> {
     let rows: Vec<Vec<Data>> = sheet.rows().map(<[Data]>::to_vec).collect();
     let texts: Vec<String> = rows.iter().flatten().map(ToString::to_string).collect();
     for name in [
-        "Of basic: Days before joining: basic salary",
-        "Of allowances and additions: Days before joining: allowances",
+        "Of basic: New joiner proration",
+        "Of allowances and additions: New joiner proration: allowances",
     ] {
         assert!(texts.iter().any(|t| t == name), "{name} in {texts:?}");
     }
@@ -1611,8 +1611,8 @@ async fn annual_leave_is_shown_as_the_run_was_opened_and_changes_no_net() {
         .unwrap();
     let named = columns.columns.iter().find(|c| c.code == basic).unwrap();
     assert_eq!((named.amount.halalas(), named.employee_count), (350_000, 2));
-    assert_eq!(named.name_ar, "الإجازة السنوية: الراتب الأساسي");
-    assert_eq!(named.name_en, "Annual leave: basic salary");
+    assert_eq!(named.name_ar, "تسوية راتب الإجازة");
+    assert_eq!(named.name_en, "Leave salary adjustment");
     assert_eq!(columns.totals.fixed_pay, columns.totals.gross);
 
     // The company goes back; the run does not. A leave approved after the run was sent moves no money: it locks as it is.
