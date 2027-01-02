@@ -2,7 +2,7 @@ import { addDays } from '@datropix/date-utils';
 import { act, screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ROUTES } from '@/app/App';
+import { ROUTES } from '@/app/pages';
 import { PERMISSION, grantedPermissions } from '@/lib/permissions';
 import type { SheetDb } from '@/mocks/sheetHandlers';
 import { storeOvertimeRequest } from '@/mocks/overtimeRequestHandlers';
