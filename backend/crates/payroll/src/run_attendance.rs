@@ -89,6 +89,10 @@ pub struct RunAttendanceDifference {
     pub month: String,
     /// Halalas; below zero = taken from the salary.
     pub amount: i64,
+    /// Halalas: the part for overtime when that month paid it by hand (T-0280). It is not in `amount`; below zero = he got more
+    /// by hand than is right now. Not sent when there is none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub by_hand: Option<i64>,
     /// Below zero: the date of the employee's written consent to this amount. Not sent without one (T-0229).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub consent_on: Option<CivilDate>,
@@ -300,6 +304,7 @@ pub async fn of_run(
                 employee: employee.clone(),
                 month: difference.month.clone(),
                 amount: difference.amount,
+                by_hand: (difference.by_hand != 0).then_some(difference.by_hand),
                 consent_on: difference.consent_on,
             });
         }

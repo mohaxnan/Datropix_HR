@@ -13,6 +13,7 @@ use jobs::{Retry, Worker, WorkerConfig};
 use kernel::{AppError, ErrorCode, FakeClock, TenantContext};
 use payroll::Payroll;
 use payroll::pay_groups::{PayGroupInput, PayGroupRunInput};
+use payroll::run_operations::{self, Operation, RunAction, RunActionHandler};
 use payroll::runs::PayrollRun;
 use uuid::Uuid;
 
@@ -113,12 +114,7 @@ pub async fn world_in(db: TestDb) -> World {
         people.push(id);
     }
     tx.commit().await.unwrap();
-    let module = Payroll::new(
-        db.app_user().clone(),
-        clock(),
-        Arc::new(leave::calendar::LeaveCalendar),
-        None,
-    );
+    let module = module(db.app_user());
     World {
         db,
         tenant,
@@ -128,6 +124,12 @@ pub async fn world_in(db: TestDb) -> World {
         entity,
         people,
     }
+}
+
+/// As the api or as the worker.
+fn module(pool: &db::Database) -> Payroll {
+    let calendar = Arc::new(leave::calendar::LeaveCalendar);
+    Payroll::new(pool.clone(), clock(), calendar, None)
 }
 
 impl World {
@@ -214,9 +216,18 @@ pub async fn group(w: &World, name: &str) -> Uuid {
 pub async fn locked(w: &World, run: Uuid) -> PayrollRun {
     w.calculate(run).await;
     let me = caller(&w.hr);
-    let sent = payroll::runs::review(&w.module, &me, &meta(), run)
+    payroll::runs::review(&w.module, &me, &meta(), run)
         .await
         .unwrap();
+    approve(w, run).await;
+    payroll::runs::lock(&w.module, &me, &meta(), run)
+        .await
+        .unwrap()
+}
+
+/// The owner approves the run that was sent.
+pub async fn approve(w: &World, run: Uuid) {
+    let sent = w.run(run).await;
     let engine = &w.module.attendance.approvals;
     let (owner, id) = (caller(&w.owner), sent.approval_request_id.unwrap());
     let request = approvals::requests::get(engine, &owner, id).await.unwrap();
@@ -229,7 +240,26 @@ pub async fn locked(w: &World, run: Uuid) -> PayrollRun {
         .await
         .unwrap();
     drain(w).await;
-    payroll::runs::lock(&w.module, &me, &meta(), run)
+}
+
+/// HR asks for the action, and the worker does it with the rights of its own database role.
+pub async fn queued(w: &World, action: RunAction, run: Uuid) -> Operation {
+    let (by, key) = (caller(&w.hr), Uuid::now_v7());
+    let asked = run_operations::start(&w.module, &by, &meta(), action, run, key, None)
+        .await
+        .unwrap();
+    let handler = RunActionHandler {
+        module: module(w.db.app_worker()),
+        access: Arc::new(RoleAccess),
+    };
+    let mut registry = jobs::Registry::new();
+    registry
+        .register_job(action.kind(), handler, jobs::JobOptions::default())
+        .unwrap();
+    let config = WorkerConfig::new("group-world-actions");
+    let worker = Worker::new(w.db.app_worker().clone(), registry, config).unwrap();
+    worker.run_once().await.unwrap();
+    run_operations::read(&w.module, &by, asked.id)
         .await
         .unwrap()
 }
