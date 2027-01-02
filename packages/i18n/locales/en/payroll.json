@@ -312,9 +312,12 @@
     "invalid": "This value isn't valid."
   },
   "beforeJoining": "Days before joining: {{name}}",
+  "onLeave": "Annual leave: {{name}}",
   "line": {
     "JOINER_DIFFERENCE_BASIC": "Days before joining: basic salary",
     "JOINER_DIFFERENCE_ALLOWANCE": "Days before joining: allowances",
+    "PAID_LEAVE_BASIC": "Annual leave: basic salary",
+    "PAID_LEAVE_ALLOWANCE": "Annual leave: allowances",
     "WORK_DAYS_ADDED": "Work days added",
     "WORK_DAYS_DEDUCTED": "Work days deducted",
     "CORRECTION_ADDED": "Correction of an earlier payslip",
@@ -3182,6 +3185,19 @@
         "OWN_LINES": "The basic salary and each allowance show the full month, and what isn't paid for the days before joining stands below zero in a column beside them. An allowance worked out by a formula shows only what is paid."
       }
     },
+    "paid_leave_difference": {
+      "title": "Days of annual leave",
+      "about": "How the pay for the approved days of annual leave in the month is shown.",
+      "not": "It changes neither the gross, the deductions nor the net.",
+      "value": {
+        "IN_PAY": "In the basic salary and the allowances",
+        "OWN_LINES": "In a column of their own"
+      },
+      "valueAbout": {
+        "IN_PAY": "The basic salary and each allowance include the pay for the days of leave.",
+        "OWN_LINES": "The basic salary and each allowance are shown without the days of leave, and the pay for those days stands in a column beside them. An allowance worked out by a formula stays whole in its own column."
+      }
+    },
     "run": {
       "title": "This run is calculated with other values than the current setting",
       "line": "{{setting}}: in this run “{{own}}”, in the setting now “{{now}}”.",
@@ -3944,7 +3960,8 @@
       "splitInherited": "The group follows the company's setting now. Choosing another one gives it its own.",
       "splitSaved": "How differences are shown was saved for the group. It holds for the runs created from now on.",
       "splitUnsure": "There was no answer, so we don't know whether the way differences are shown was saved. Press save again: repeating it does no harm.",
-      "splitDropped": "The way to show differences that you chose wasn't saved; the group's stays as it was."
+      "splitDropped": "The way to show differences that you chose wasn't saved; the group's stays as it was.",
+      "splitNotKnown": "There was no answer when how differences are shown was saved, so we don't know whether it was saved. Open “Customise view” to see what holds."
     },
     "filter": {
       "title": "Filter the run",
@@ -5411,6 +5428,7 @@
     "basic": {
       "full": "The basic salary of a full month, as it is on the last paid day of the month.",
       "ownColumn": "For somebody who starts during the month, it is shown as if they had started on the first day. What is not paid for the days before is in a column of its own.",
+      "leaveColumn": "The paid days of annual leave are not in this column. They have a column of their own.",
       "unpaidDays": "Absence and unpaid leave do not lower this column. They are among the deductions."
     },
     "part": {
@@ -5421,6 +5439,13 @@
     "joiner": {
       "basic": "What is not paid of the basic salary for the days before the start date. It is below zero and lowers the gross pay.",
       "allowances": "What is not paid of the monthly allowances for the days before the start date. It is below zero and lowers the gross pay."
+    },
+    "leave": {
+      "basic": "What is paid of the basic salary for the approved days of annual leave in the month. It is a part of the gross pay, not an addition to it.",
+      "allowances": "What is paid of the monthly allowances for the approved days of annual leave in the month. It is a part of the gross pay, not an addition to it. An allowance worked out by a formula stays in its own column.",
+      "thirty": "The monthly amount × the days of leave ÷ 30, and never more than what is paid of the item in the month.",
+      "calendar": "The monthly amount × the days of leave ÷ the days of the month, and never more than what is paid of the item in the month.",
+      "whole": "For somebody on leave on every day employed in the month, the whole amount stands here."
     },
     "net": {
       "sum": "Salary, allowances and additions, less every deduction, loans and the employee’s share of social insurance included.",
@@ -5451,6 +5476,7 @@
     "allowance": {
       "full": "The monthly amount of the item, as on the last paid day of the month.",
       "ownColumn": "For somebody who joined in the month the allowance stands here as if he had been there from the first day. What he is not paid for the days before joining has a column of its own.",
+      "leaveColumn": "The paid days of annual leave are not in this column. They have a column of their own.",
       "formula": "The amount is what the formula of this item gives for each employee."
     },
     "total": {

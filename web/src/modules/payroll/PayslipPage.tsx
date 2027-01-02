@@ -27,7 +27,7 @@ import { CarriedForwardSection, DamageLineNote } from './CarriedForward';
 import { isOpenRun } from './entryMonth';
 import { carriedOf, formatHours, linesOfKind, warningText } from './payrollModel';
 import type { PayLine } from './payrollTypes';
-import { Sar, useLegalEntities, useLineLabel } from './payrollUi';
+import { Sar, quantityText, useLegalEntities, useLineLabel } from './payrollUi';
 import { RiyalText } from './RiyalText';
 import { usePayrollTranslation } from './usePayrollTranslation';
 import { CorrectionPaperButton, PayslipCorrectionsSection } from './PayslipCorrections';
@@ -91,12 +91,6 @@ export function PayslipPage({ runId, employeeId }: { runId: string; employeeId: 
   const { byHand } = overtimeMinutes(slip.facts);
   const draft = current.status !== 'APPROVED' && current.status !== 'LOCKED';
 
-  const quantity = (line: PayLine) =>
-    line.quantity === null || line.unit === null
-      ? null
-      : line.unit === 'DAYS'
-        ? t('payslip.days', { count: line.quantity })
-        : t('payslip.hours', { h: formatHours(line.quantity) });
 
   const section = (title: string, lines: PayLine[], total: number | null) => (
     <section className="break-inside-avoid">
@@ -133,7 +127,7 @@ export function PayslipPage({ runId, employeeId }: { runId: string; employeeId: 
                     ) : null}
                     <DamageLineNote code={line.code} />
                   </th>
-                  <td className="py-1.5 text-muted-foreground">{quantity(line) ?? '—'}</td>
+                  <td className="py-1.5 text-muted-foreground">{quantityText(line, t) ?? '—'}</td>
                   <td className="py-1.5 text-end">
                     <Sar halalas={line.amount} />
                   </td>
