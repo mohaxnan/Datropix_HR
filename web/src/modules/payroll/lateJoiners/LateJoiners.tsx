@@ -9,13 +9,14 @@ import { useDateFormatters } from '@/lib/date';
 import { FormDialog, usePick } from '@/modules/approvals/approvalsUi';
 import { ReasonField } from '@/modules/people/reviews/ReasonField';
 import { useMonthLabel } from '@/modules/time/timeUi';
+import { isOpenRun } from '../entryMonth';
 import { PAYROLL_PATHS } from '../paths';
 import { payrollApi } from '../payrollApi';
 import type { PayrollRun } from '../payrollTypes';
 import { Sar } from '../payrollUi';
 import { LineButton, RunLine } from '../run/RunLine';
 import { usePayrollTranslation } from '../usePayrollTranslation';
-import { LATE_REASON, type LateJoiner, type RunDecision, keyOf, lateRefusal, reasonFits, waits } from './lateJoinersModel';
+import { LATE_REASON, type LateJoiner, type RunDecision, byHandIn, keyOf, lateRefusal, reasonFits, waits, wasDone } from './lateJoinersModel';
 
 export type LoadedLateJoiners = ReturnType<typeof useLateJoiners>;
 
@@ -112,6 +113,7 @@ function Row({ run, item, onAsk }: { run: PayrollRun; item: LateJoiner; onAsk: (
   const month = monthLabel(item.month);
   const about = <span className="sr-only">({`${name}, ${month}`})</span>;
   const worked = item.items.length > 0;
+  const byHand = byHandIn(item, isOpenRun(run));
   return (
     <li className="flex flex-col gap-3 rounded-card border border-border bg-card p-4 text-sm" data-late-joiner={keyOf(item)}>
       <div>
@@ -155,7 +157,7 @@ function Row({ run, item, onAsk }: { run: PayrollRun; item: LateJoiner; onAsk: (
           </dl>
           <ul className="flex list-disc flex-col gap-1 ps-5 text-muted-foreground">
             {item.attendance ? <li>{t(`lateJoiners.attendance.${item.attendance}`)}</li> : null}
-            <li>{t('lateJoiners.byHand')}</li>
+            {byHand ? <li>{t(byHand === 'run' ? 'lateJoiners.byHand' : 'lateJoiners.byHandSettlement')}</li> : null}
             {item.insurable_wage === null ? null : (
               <li>
                 {t('lateJoiners.insurance')} <Sar halalas={item.insurable_wage} unit />
@@ -231,10 +233,7 @@ function DecisionDialog({ run, kind, item, onClose, onDone }: Asked & { run: Pay
   /** After a lost answer the list tells whether it was done. */
   async function arrived(): Promise<boolean> {
     const now = await callApi(async () => payrollApi.lateJoiners(client, run.id));
-    if (!now.ok) return false;
-    const decision = now.data.items.find((other) => keyOf(other) === keyOf(item))?.decision;
-    if (kind === 'TAKE_BACK') return !decision;
-    return decision?.decision === kind && (kind === 'PAY' || decision.reason === reason.trim());
+    return now.ok && wasDone(now.data.items, item, kind, reason.trim());
   }
 
   async function submit(): Promise<boolean> {

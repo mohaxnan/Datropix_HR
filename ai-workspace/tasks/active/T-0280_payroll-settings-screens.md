@@ -1454,7 +1454,7 @@ Branch `task/T-0280-s7i-raise-from-the-file-web`, on part 2 (#1097). Draft PR, w
 Branch `task/T-0280-s7g-joiner-web`, on part 3 (#1107), with the server of #1093 (contains #1086) and #1111 merged in. Draft PR, waits for CI and one reviewer.
 
 - The run page says how many such months wait for a decision. The panel shows for each: who, when he joined, the locked run, what that run would have paid by item, where the attendance came from, and what is left to do by hand (overtime and additions, social insurance).
-- Decisions: paid with this run (the amount on the screen is what is confirmed), or paid in another way with a reason of 10 to 300 characters. Taken back with a reason, where the server allows it. A decision whose facts changed waits again and has to be taken back first.
+- Decisions: paid with payroll, by the first run that is calculated with him in it (the amount on the screen is what is confirmed), or paid in another way with a reason of 10 to 300 characters. Taken back with a reason, where the server allows it. A decision whose facts changed waits again and has to be taken back first.
 - What no run can pay says why. What the final settlement pays is only shown here.
 - A lost answer: the list is read, and only when it does not show the decision the panel says that it is not known.
 - Deleting a run names these people; reopening is refused with the reason; the line on the payslip has its own source and is not called "entered".
@@ -1462,6 +1462,7 @@ Branch `task/T-0280-s7g-joiner-web`, on part 3 (#1107), with the server of #1093
 - Not here: the same months in the final settlement (#1111), and who changed the salary (#1093).
 - Tests: `lateJoiners/lateJoiners.test.tsx`, one case in `run/salary/fromFile.test.tsx`.
 - Pictures in Arabic and English at 1440 and in Arabic at 390 (not in the repo), on mock data. Not run: the full suite, the build, CI, a real server.
+<<<<<<< HEAD
 
 ### S7 web, part 5: who changed the salary inside the month (claude-web, 2027-01-02)
 
@@ -1472,3 +1473,7 @@ Branch `task/T-0280-s7h-who-changed-web`, on part 4 (#1123). Draft PR, waits for
 - The author comes only with the one payslip, so it is read when the drawer opens. If that fails the amounts stay, and it can be read again. If the payslip was calculated again meanwhile with other amounts, its author is not put beside the old ones.
 - A payslip that does not name its changes shows the salary of each part of the month, as before.
 - Tests: `run/raiseInMonth.test.tsx`. Pictures in Arabic and English at 1440 and in Arabic at 390 (not in the repo), on mock data. Not run: the full suite, the build, CI, a real server.
+||||||| 53b90d116
+=======
+- After the review of #1123: q1123-1 to -4. Overtime and additions are entered in this run only while it is open and the month can be paid; a leaver is pointed to his final settlement. The words no longer promise this run. A month that left the list is not taken for a decision that was taken back. A reader is told of a decision, not of his decision. The pictures are from before these words.
+>>>>>>> task/T-0280-s7g-joiner-web

@@ -11,7 +11,7 @@ import { renderScreen } from '@/test/fakeApi';
 import { payrollApi } from '../payrollApi';
 import { PayrollRunPage } from '../PayrollRunPage';
 import { lineSource } from '../lineSource';
-import { type LateJoiner, lateRefusal, reasonFits, waits } from './lateJoinersModel';
+import { type LateJoiner, byHandIn, lateRefusal, reasonFits, waits, wasDone } from './lateJoinersModel';
 
 // The months somebody had joined in, whose runs were locked without him (T-0280 S7).
 vi.setConfig({ testTimeout: 60_000 });
@@ -85,10 +85,10 @@ describe('months since joining that no run paid', () => {
   it('paid with this run: the amount that was shown is confirmed, and the calculation brings it in', async () => {
     const api = await setup();
     const { user, panel } = await open(api);
-    const dialog = await ask(user, panel, /^اصرفه مع هذا المسير/);
-    await user.click(dialog.getByRole('button', { name: 'اصرفه مع المسير' }));
-    expect(await panel.findByText(/^سُجّل القرار: يُصرف نوفمبر 2026/, undefined, WAIT)).toBeInTheDocument();
-    expect(await panel.findByText('لم يدخل قسيمة بعد. يدخل عند حساب المسير.', undefined, WAIT)).toBeInTheDocument();
+    const dialog = await ask(user, panel, /^اصرفه مع الرواتب/);
+    await user.click(dialog.getByRole('button', { name: 'اصرفه مع الرواتب' }));
+    expect(await panel.findByText(/^سُجّل القرار: يصرف نوفمبر 2026/, undefined, WAIT)).toBeInTheDocument();
+    expect(await panel.findByText('لم يدخل قسيمة بعد. يدخل في أول مسير يُحسب ويكون الموظف فيه.', undefined, WAIT)).toBeInTheDocument();
     await payrollApi.calculate(api.client, api.run.id);
     const paid = api.db.payslips.get(api.run.id)!.find(({ employee_id }) => employee_id === api.him.id)!.lines.find(({ code }) => code === 'EARLIER_MONTH_PAY')!;
     expect(paid).toMatchObject({ amount: 390_000, earlier_month: { month: '2026-11' } });
@@ -109,20 +109,26 @@ describe('months since joining that no run paid', () => {
     dialog = await ask(user, panel, /^تراجع عن القرار/);
     await user.type(dialog.getByRole('textbox'), 'لم يكن مدفوعًا فعلًا');
     await user.click(dialog.getByRole('button', { name: 'تراجع عن القرار' }));
-    expect(await panel.findByRole('button', { name: /^اصرفه مع هذا المسير/ }, WAIT)).toBeInTheDocument();
+    expect(await panel.findByRole('button', { name: /^اصرفه مع الرواتب/ }, WAIT)).toBeInTheDocument();
   });
 
   it('what no run can pay says why, and is only recorded as paid in another way', async () => {
     const { panel } = await open(await setup({ problem: 'LEFT', check: null, items: [], total: 0, insurable_wage: null, attendance: null }));
     expect(panel.getByText(/مستحقه يخص مخالصته النهائية/)).toBeInTheDocument();
-    expect(panel.queryByRole('button', { name: /^اصرفه مع هذا المسير/ })).toBeNull();
+    expect(panel.queryByRole('button', { name: /^اصرفه مع الرواتب/ })).toBeNull();
     expect(panel.getByRole('button', { name: /^صُرف بطريقة أخرى/ })).toBeInTheDocument();
+  });
+
+  it('somebody who left: the overtime and additions of that month belong to the settlement, not to this run', async () => {
+    const { panel } = await open(await setup({ problem: 'LEFT', check: null }));
+    expect(panel.getByText(/تُدخل في مخالصته النهائية\.$/)).toBeInTheDocument();
+    expect(panel.queryByText(/أدخلها في هذا المسير/)).toBeNull();
   });
 
   it('a decision whose facts changed waits again: only taking it back is offered', async () => {
     const { panel } = await open(await setup({ decision: decided('PAY', { changed: true }) }));
     expect(panel.getByText(/فلن يصرفه أي مسير/)).toBeInTheDocument();
-    expect(panel.queryByText('لم يدخل قسيمة بعد. يدخل عند حساب المسير.')).toBeNull();
+    expect(panel.queryByText('لم يدخل قسيمة بعد. يدخل في أول مسير يُحسب ويكون الموظف فيه.')).toBeNull();
     expect(panel.getByRole('button', { name: /^تراجع عن القرار/ })).toBeInTheDocument();
   });
 
@@ -140,8 +146,8 @@ describe('months since joining that no run paid', () => {
       }),
     ]);
     const { user, panel } = await open(api);
-    const dialog = await ask(user, panel, /^اصرفه مع هذا المسير/);
-    await user.click(dialog.getByRole('button', { name: 'اصرفه مع المسير' }));
+    const dialog = await ask(user, panel, /^اصرفه مع الرواتب/);
+    await user.click(dialog.getByRole('button', { name: 'اصرفه مع الرواتب' }));
     expect(await panel.findByText(/^تغيّر شيء منذ عُرض نوفمبر 2026/, undefined, WAIT)).toBeInTheDocument();
     expect(await panel.findByText('2,000.00', { exact: false }, WAIT)).toBeInTheDocument();
   });
@@ -156,20 +162,20 @@ describe('months since joining that no run paid', () => {
       }),
     ]);
     const { user, panel } = await open(api);
-    const dialog = await ask(user, panel, /^اصرفه مع هذا المسير/);
-    await user.click(dialog.getByRole('button', { name: 'اصرفه مع المسير' }));
-    expect(await panel.findByText(/^سُجّل القرار: يُصرف نوفمبر 2026/, undefined, WAIT)).toBeInTheDocument();
+    const dialog = await ask(user, panel, /^اصرفه مع الرواتب/);
+    await user.click(dialog.getByRole('button', { name: 'اصرفه مع الرواتب' }));
+    expect(await panel.findByText(/^سُجّل القرار: يصرف نوفمبر 2026/, undefined, WAIT)).toBeInTheDocument();
     expect(sent).toBe(1);
   });
 
   it('no answer and not saved: it says that it is not known, and can be tried again', async () => {
     const api = await setup({}, () => [http.post(DECISION, () => HttpResponse.error(), { once: true })]);
     const { user, panel } = await open(api);
-    const dialog = await ask(user, panel, /^اصرفه مع هذا المسير/);
-    await user.click(dialog.getByRole('button', { name: 'اصرفه مع المسير' }));
+    const dialog = await ask(user, panel, /^اصرفه مع الرواتب/);
+    await user.click(dialog.getByRole('button', { name: 'اصرفه مع الرواتب' }));
     expect(await dialog.findByText(/^لم يصل رد الخادم، فلا نعرف/, undefined, WAIT)).toBeInTheDocument();
-    await user.click(dialog.getByRole('button', { name: 'اصرفه مع المسير' }));
-    expect(await panel.findByText(/^سُجّل القرار: يُصرف نوفمبر 2026/, undefined, WAIT)).toBeInTheDocument();
+    await user.click(dialog.getByRole('button', { name: 'اصرفه مع الرواتب' }));
+    expect(await panel.findByText(/^سُجّل القرار: يصرف نوفمبر 2026/, undefined, WAIT)).toBeInTheDocument();
   });
 
   it('who may not edit amounts sees it and decides nothing', async () => {
@@ -178,7 +184,7 @@ describe('months since joining that no run paid', () => {
     await user.click(await screen.findByRole('button', { name: 'راجع وقرّر' }, WAIT));
     const panel = within(await screen.findByRole('dialog', { name: TITLE }, WAIT));
     await panel.findByText('المستحق له', undefined, WAIT);
-    expect(panel.queryByRole('button', { name: /^اصرفه مع هذا المسير|^صُرف بطريقة أخرى/ })).toBeNull();
+    expect(panel.queryByRole('button', { name: /^اصرفه مع الرواتب|^صُرف بطريقة أخرى/ })).toBeNull();
   });
 
   it('an unread list is said, and read again', async () => {
@@ -206,5 +212,23 @@ describe('the rules of the answer', () => {
   it('undecided or changed waits, decided does not', () => {
     expect(waits({ decision: null } as LateJoiner)).toBe(true);
     expect(waits({ decision: decided('PAY') } as LateJoiner)).toBe(false);
+  });
+  it('what is entered by hand: in the run while it is open and can pay the month, in the settlement of a leaver, else nowhere', () => {
+    const one = (problem: LateJoiner['problem'], decision: LateJoiner['decision'] = null) => ({ problem, decision });
+    expect(byHandIn(one(null), true)).toBe('run');
+    expect(byHandIn(one(null, decided('PAY')), true)).toBe('run');
+    expect(byHandIn(one(null), false)).toBeNull();
+    expect(byHandIn(one(null, decided('PAID_OTHERWISE')), true)).toBeNull();
+    expect(byHandIn(one('OTHER_LEGAL_ENTITY'), true)).toBeNull();
+    expect(byHandIn(one('LEFT'), true)).toBe('settlement');
+    expect(byHandIn(one('LEFT', decided('PAID_OTHERWISE')), true)).toBeNull();
+    expect(byHandIn(one(null, decided('IN_SETTLEMENT')), false)).toBe('settlement');
+  });
+  it('a lost answer: a month that left the list is not taken for one whose decision was taken back', () => {
+    const item = { employee: { id: 'a' }, month: '2026-11', decision: decided('PAY') } as LateJoiner;
+    expect(wasDone([], item, 'TAKE_BACK', 'x')).toBe(false);
+    expect(wasDone([{ ...item, decision: null }], item, 'TAKE_BACK', 'x')).toBe(true);
+    expect(wasDone([item], item, 'PAY', '')).toBe(true);
+    expect(wasDone([item], item, 'PAID_OTHERWISE', 'x')).toBe(false);
   });
 });
