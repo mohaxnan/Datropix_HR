@@ -2006,6 +2006,26 @@ async fn the_log_counts_sorts_and_finds_only_what_its_reader_may_read() {
         .unwrap();
     assert!(himself.waived_at.is_some());
     assert_eq!(himself.waive_reason, None);
+    // The list says the same: his own without the reason, his colleague's with it.
+    let page = PageRequest::new(None, None).unwrap();
+    let all = Default::default();
+    let listed = discipline::violations::list(&w.discipline, &caller(&w.hr2), all, &page)
+        .await
+        .unwrap();
+    for (id, hidden) in [(closed, true), (exempt, false)] {
+        let row = listed.items.iter().find(|row| row.id == id).unwrap();
+        assert!(row.waived_at.is_some());
+        assert_eq!(row.waive_reason.is_none(), hidden);
+    }
+    // The course of the case too.
+    let course = discipline::case::timeline(&w.discipline, &caller(&w.hr2), closed)
+        .await
+        .unwrap();
+    let event = course.events.last().unwrap();
+    assert_eq!(
+        (event.kind, event.text.is_none()),
+        (ViolationEventKind::Exempted, true)
+    );
     w.db.drop_database().await;
 }
 
