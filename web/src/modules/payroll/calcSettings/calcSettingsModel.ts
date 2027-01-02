@@ -22,7 +22,7 @@ export type Setting = (typeof SETTINGS)[number];
 
 /** The values that have words (`payroll:calc.<setting>.value.<value>`); another one (a newer server) is never offered or printed. */
 const WORDED: Record<Setting, readonly string[]> = {
-  day_basis: ['DAYS_30', 'CALENDAR_DAYS'],
+  day_basis: ['DAYS_30', 'CALENDAR_DAYS', 'DAYS_24', 'DAYS_26'],
   proration: ['CALENDAR_DAYS', 'DAY_BASIS'],
   joiner_difference: ['IN_PAY', 'OWN_LINES'],
   paid_leave_difference: ['IN_PAY', 'OWN_LINES'],
@@ -85,7 +85,7 @@ export function inputOf(now: CalculationSettings, change: Partial<Stated>): Calc
   const own = Object.keys(read)
     .filter((key) => key.endsWith(INHERITED) && read[key] === false)
     .map((key) => key.slice(0, -INHERITED.length));
-  return { ...Object.fromEntries(own.map((name) => [name, read[name]])), ...statedOf(now), ...change } as CalculationSettingsInput;
+  return { ...Object.fromEntries(own.map((name) => [name, read[name]])), ...statedOf(now), ...change, expected_version: now.version ?? 0 } as CalculationSettingsInput;
 }
 
 /** 400 NOT_OFFERED on the name of a setting: the settings the server refused the value of. */
@@ -97,3 +97,69 @@ export function notOffered(failure: ApiFailure | null | undefined): Setting[] {
 /** A run was opened with other values than its group's settings say now: it keeps its own. */
 export const differsFrom = (rules: DayRules, settings: CalculationSettings): Setting[] =>
   SETTINGS.filter((setting) => valueOf(rules, setting) !== valueOf(settings, setting));
+
+/** A fixed number of days, the same in every month. */
+export const fixedDays = (basis: string): number | null => Number(/^DAYS_(\d+)$/.exec(basis)?.[1] ?? 0) || null;
+
+/** Halalas: the full wage of the employee in the example. */
+export const EXAMPLE_WAGE = 600_000;
+const perDay = (days: number) => Math.round(EXAMPLE_WAGE / days);
+
+export interface DayExample {
+  /** Each length of month with its own amounts; `days` null = every month. */
+  rows: Array<{ days: number | null; takenOff: number; added: number }>;
+  /** The basis alone would take off more than 1 / 30 of the wage; the run lowers it. `months` null = in every month; `days` = the month of the amounts. */
+  above: { months: number[] | null; days: number; divisor: number; high: number; low: number } | null;
+  /** A day added and an hour of overtime are worth more than with 30 days; `months` as above. */
+  dearer: boolean;
+  /** In a month of 31 days a day taken off is less than with 30. */
+  cheaper: boolean;
+}
+
+/** What a day costs and gives under a day basis, for the employee of the example: only the divisors the server sends. */
+export function dayExample(settings: CalculationSettings, basis: string): DayExample | null {
+  const cost = settings.day_basis_choices?.find((one) => one.day_basis === basis)?.day_cost;
+  const months = cost?.by_month.filter(({ days_in_month: days }) => days !== 29) ?? [];
+  const first = months[0];
+  if (!cost || !first) return null;
+  const same = cost.by_month.every((one) => one.taken_off === first.taken_off && one.added === first.added);
+  const worst = cost.by_month.filter(({ days_in_month: days }) => cost.months.includes(days)).sort((a, b) => a.chosen - b.chosen)[0];
+  return {
+    rows: (same ? [first] : months).map((one) => ({ days: same ? null : one.days_in_month, takenOff: perDay(one.taken_off), added: perDay(one.added) })),
+    above:
+      cost.deducted_above_thirtieth && worst
+        ? { months: cost.months.length === cost.by_month.length ? null : [...cost.months], days: worst.days_in_month, divisor: worst.chosen, high: perDay(worst.chosen), low: perDay(worst.taken_off) }
+        : null,
+    dearer: cost.by_month.some(({ added }) => added < 30),
+    cheaper: cost.by_month.some(({ taken_off: off }) => off > 30),
+  };
+}
+
+export type OpenRun = NonNullable<CalculationSettings['open_runs']>[number];
+/** The settings an open run that was never locked takes; the others count for the runs created after the change. */
+const FOLLOWED = { day_basis: 'follows_day_basis', proration: 'follows_proration' } as const;
+const isFollowed = (setting: Setting): setting is keyof typeof FOLLOWED => setting in FOLLOWED;
+
+/** What `change` does to open runs. `mixed`: one of them does not take every one of `settings`, because its group states its own. */
+export interface Reach {
+  runs: OpenRun[];
+  settings: Setting[];
+  mixed: boolean;
+}
+
+/** The open runs that `change` reaches, and what of it they take. `above`: the settings that hold where this scope states nothing; null = not known. */
+export function reachedBy(now: CalculationSettings, change: Partial<Stated>, above: CalculationSettings | null): Reach {
+  const moved = SETTINGS.filter((setting) => {
+    if (!isFollowed(setting) || change[setting] === undefined) return false;
+    const after = change[setting] ?? (above ? valueOf(above, setting) : null);
+    return after !== valueOf(now, setting);
+  });
+  const takes = (run: OpenRun, setting: Setting) => isFollowed(setting) && run[FOLLOWED[setting]];
+  const runs = (now.open_runs ?? []).filter((run) => moved.some((setting) => takes(run, setting)));
+  const settings = moved.filter((setting) => runs.some((run) => takes(run, setting)));
+  return { runs, settings, mixed: runs.some((run) => !settings.every((setting) => takes(run, setting))) };
+}
+
+/** This run takes the setting when it is calculated again. */
+export const takesSetting = (settings: CalculationSettings, runId: string, setting: Setting): boolean =>
+  isFollowed(setting) && (settings.open_runs ?? []).some((run) => run.run_id === runId && run[FOLLOWED[setting]]);

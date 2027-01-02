@@ -2411,6 +2411,7 @@
 - 2027-01-02: who entered a salary change (`salary_changes[].recorded`) is empty in every list of payslips: read the one payslip. Two files that differ only in upper and lower case are one file on the Mac.
 - 2027-01-02: `isUnsure` after a save: read the list before saying anything (`lateJoiners/LateJoiners.tsx`, `arrived`).
 - 2027-01-02: "edit salary" without a run (`run: null`) is opened from the pay tab. After a save the drawer is another component: a test must look for the new dialog, not in the old one.
+- 2027-01-02: day basis (`task/T-0286-day-basis-choices-web`). A change of the calculation settings is asked with `open_runs` of a fresh read; `reachedBy` says which runs follow. A test that saves the company's setting meets the question, because the mock has an open run. The status of a run in a sentence: `t('status.…')`, with "(status: …)", never a verb form of another text.
 
 ## 2027-01-02 — T-0280 S3m-4: paid by hand (branch `task/T-0280-s3m4-paid-by-hand-web`)
 - `payroll/outsidePayments/`: page, dialogs, `ByHandBadge` / `ByHandLine` / `PersonByHand` for other screens. What may be recorded comes from `allowed_actions` of the server, never from the right alone.

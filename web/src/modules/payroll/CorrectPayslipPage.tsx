@@ -37,6 +37,7 @@ import {
   withKept,
   withStart,
   withTyped,
+  withoutRefused,
   withoutTyped,
 } from './correctionModel';
 import { DifferenceSentence, Quantity } from './correctionUi';
@@ -100,6 +101,7 @@ function CorrectionForm({ run, employeeId, before }: { run: PayrollRun; employee
   const previous = standing(before);
   const refused = refusalOf(failed) ?? refusalOf(failure);
   const inTheWay = runInTheWay(failed) ?? runInTheWay(failure);
+  const without = withoutRefused(draft, failed) ?? withoutRefused(draft, failure);
   const otherStart = refused ? OTHER_START[refused] : undefined;
 
   function change(next: Draft) {
@@ -209,10 +211,15 @@ function CorrectionForm({ run, employeeId, before }: { run: PayrollRun; employee
 
         {refused ? (
           <InlineMessage tone="danger" role="alert">
-            <p>{t(`fix.refused.${refused}`, { month: inTheWay ? monthLabel(inTheWay.month) : '', status: inTheWay ? t(`editSalary.closed.${inTheWay.status}`, { defaultValue: '' }) : '' })}</p>
+            <p>{t(`fix.refused.${refused}`, { month: inTheWay ? monthLabel(inTheWay.month) : '', status: inTheWay ? t(`status.${inTheWay.status}`, { defaultValue: '' }) : '' })}</p>
             {otherStart && otherStart !== draft.start ? (
               <Button type="button" size="sm" variant="outline" className="mt-2" onClick={() => change(withStart(draft, otherStart))}>
                 {t(`fix.start.${otherStart}`)}
+              </Button>
+            ) : null}
+            {without ? (
+              <Button type="button" size="sm" variant="outline" className="mt-2" onClick={() => change(without)}>
+                {t(refused === 'MOVES_WITH_DAYS_BY_HAND' ? 'fix.unkeep' : 'fix.withoutDays')}
               </Button>
             ) : null}
           </InlineMessage>

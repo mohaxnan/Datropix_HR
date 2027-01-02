@@ -252,7 +252,7 @@
       },
       "payroll_overtime_day_hours": {
         "label": "Hours in a day for the overtime rate",
-        "desc": "To get the wage of an hour, the monthly wage is divided by 30 days, then by the hours of a day. A longer day means a lower hourly wage."
+        "desc": "To get the wage of an hour, the monthly wage is divided by the days that the salary calculation method sets, and never by more than 30, then by the hours of a day. A longer day means a lower hourly wage."
       },
       "payroll_overtime_whole_formula": {
         "label": "Write the whole overtime formula",
@@ -684,7 +684,7 @@
     "not_found": "This settings page does not exist.",
     "overtime_day": {
       "caption": "Pay for two overtime hours under each choice",
-      "example": "Example: an employee with a basic salary of SAR 12,000 and a full wage of SAR 16,850 works 48 hours over five days (9.6 hours a day). For two hours of overtime:",
+      "example": "Example: an employee with a basic salary of SAR 12,000 and a full wage of SAR 16,850 works 48 hours over five days (9.6 hours a day), and a day's wage is worked out on 30 days. For two hours of overtime:",
       "choice": "Choice",
       "hours": "The day's wage is divided by",
       "pay": "Pay for the two hours",
@@ -909,7 +909,7 @@
       "ALERTS": "When reminders go out and what the Today board shows.",
       "AUDIT": "Every important change: who, when and what.",
       "TASK_RULES": "Which tasks open by themselves, when, and for whom.",
-      "PAY_GROUPS": "Whom each group pays, its day wage basis, and who approves its run.",
+      "PAY_GROUPS": "Whom each group pays, its salary calculation method, and who approves its run.",
       "LOANS": "The largest loan, the months of repayment, and who may ask for one."
     },
     "link": {
@@ -971,7 +971,7 @@
       "leave_entitlements": "annual entitlement, 21 days, 30 days, recalculate, استحقاق الإجازة السنوية، إعادة احتساب",
       "gosi_rates": "gosi, social insurance, contributions, التأمينات الاجتماعية، الاشتراكات، نسب التأمين",
       "entry_names": "addition names, deduction names, payroll items, bonus, fine, أسماء الإضافات والخصومات، حسميات، خصم",
-      "pay_calculation": "payroll calculation settings, day basis, daily wage, 30 days, part month, proration, joiner, leaver, أساس أجر اليوم، راتب الشهر غير المكتمل",
+      "pay_calculation": "payroll calculation settings, salary calculation method, day basis, 24 days, 26 days, daily wage, 30 days, part month, proration, joiner, leaver, أساس أجر اليوم، راتب الشهر غير المكتمل",
       "eos_rules": "gratuity, article 84, article 85, مكافأة نهاية الخدمة، المادة 84",
       "approval_chains": "approvers, chain, workflow, مسار الموافقة، المعتمدون، سلسلة الموافقات",
       "violation_types": "violation types, penalty table, لائحة الجزاءات، جدول المخالفات، أنواع المخالفات",

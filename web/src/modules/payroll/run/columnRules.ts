@@ -23,8 +23,8 @@ function shownToLeaver(rules: DayRules): string[] {
 }
 /** With OWN_LINES the days of annual leave are in none of the fixed items (`leave_lines` in calc.rs). */
 const withoutLeave = (rules: DayRules, sentence: string, there: boolean): string[] => (there && rules?.paid_leave_difference === 'OWN_LINES' ? [sentence] : []);
-/** The wage of a day, as an absent day costs; all of the item for who was on leave all his days of the month. */
-const leaveDays = (rules: DayRules): string[] => (rules ? [rules.day_basis === 'DAYS_30' ? 'leave.thirty' : 'leave.calendar', 'leave.whole'] : []);
+/** The wage of a day, as an absent day costs, so divided by at least 30 (`DayPrice::taken_off`); all of the item for who was on leave all his days of the month. */
+const leaveDays = (rules: DayRules): string[] => (rules ? [rules.day_basis === 'CALENDAR_DAYS' ? 'leave.calendar' : 'leave.thirty', 'leave.whole'] : []);
 
 /** With FROM_ITS_DAY the fixed items are shown at the last pay of the month (`salary_change_lines` in calc.rs), and the days before the change move it. */
 const fromItsDay = (rules: DayRules, sentence: string, there: boolean): string[] => (there && rules?.salary_change_in_month === 'FROM_ITS_DAY' ? [sentence] : []);

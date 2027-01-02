@@ -7,7 +7,7 @@ import { calculate, createPayrollDb, createPayrollHandlers } from '@/mocks/payro
 import { createPeopleDb } from '@/mocks/peopleData';
 import { createPeopleHandlers } from '@/mocks/peopleHandlers';
 import { renderScreen } from '@/test/fakeApi';
-import { EMPTY_DRAFT, addable, parseValue, unitOf, waysToClose, withKept, withStart, withTyped } from './correctionModel';
+import { EMPTY_DRAFT, addable, parseValue, runInTheWay, unitOf, waysToClose, withKept, withStart, withTyped, withoutRefused } from './correctionModel';
 import { CorrectPayslipPage } from './CorrectPayslipPage';
 import { CorrectionsPage } from './CorrectionsPage';
 import { PAYROLL_PATHS, readCorrectPath } from './paths';
@@ -258,6 +258,49 @@ describe('correcting a locked payslip (T-0203)', () => {
     await user.click(await screen.findByRole('button', { name: 'ابدأ من القسيمة واكتب الصحيح بنفسك' }));
     expect(await screen.findByRole('button', { name: 'أضف بندًا ليس في القسيمة' })).toBeInTheDocument();
     expect(screen.queryByText(/لا يوجد اليوم عقد/)).toBeNull();
+  });
+});
+
+describe('a day of the month that a later run settled (T-0286)', () => {
+  type Detail = { field: string; code: string };
+  /** The preview is refused with these details while the draft has what they are about. */
+  const refusing = (status: 400 | 409, details: Detail[], about: (draft: { start_from: string; keep?: string[]; lines?: Array<{ days?: number }> }) => boolean) =>
+    setup([
+      http.post('*/v1/payroll/runs/:run/payslips/:employee/corrections/preview', async ({ request }) => {
+        const body = (await request.clone().json()) as { draft?: never } & Parameters<typeof about>[0];
+        return about(body.draft ?? body) ? HttpResponse.json({ error: { code: status === 400 ? 'VALIDATION_FAILED' : 'CONFLICT', message: 'x', request_id: 'r', details } }, { status }) : undefined;
+      }),
+    ]);
+
+  it.each([
+    ['draft.start_from', 'DAY_IN_SENT_RUN', { field: 'sent_month:2026-12', code: 'APPROVED' }, /دخل فرقه في مسير ديسمبر 2026 \(حالته: معتمد\)/],
+    ['status', 'DAY_PRICED', { field: 'priced_month:2026-12', code: 'CALCULATED' }, /ودخل في مسير ديسمبر 2026 \(حالته: محسوب\)/],
+  ])('%s %s names the run and where it stands', async (field, code, run, text) => {
+    refusing(409, [{ field, code }, run], () => true).form();
+    const said = await screen.findByRole('alert');
+    expect(said).toHaveTextContent(text);
+    expect(said).not.toHaveTextContent(/[A-Z]{3}|\{\{/);
+  });
+
+  it('a day of it cannot be worked out again: starts from the payslip in place of it', async () => {
+    const { user } = refusing(409, [{ field: 'draft.start_from', code: 'CHANGED_DAY_UNKNOWN' }], ({ start_from }) => start_from === 'DATA').form();
+    await user.click(within(await screen.findByRole('alert')).getByRole('button', { name: 'ابدأ من القسيمة واكتب الصحيح بنفسك' }));
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+  });
+
+  it('what was refused can be taken out of the draft, and nothing else of it', () => {
+    const failure = (code: string, field: string, ...more: Detail[]) => ({ kind: 'error' as const, code: 'CONFLICT', requestId: null, details: [{ field, code }, ...more] });
+    const settled = { field: 'settled_month:2026-12', code: 'LOCKED' };
+    const days = withTyped(withTyped(EMPTY_DRAFT, { code: 'WORK_DAYS_DEDUCTED', unit: 'DAYS', value: 2 }), { code: 'ABSENCE', unit: 'DAYS', value: 1 });
+    const beside = failure('DAYS_BESIDE_SETTLED_DAY', 'draft.lines', settled);
+    expect(runInTheWay(beside)).toEqual({ month: '2026-12', status: 'LOCKED' });
+    // The other days are not the reason: they stay as they were typed.
+    expect(withoutRefused(days, beside)?.typed.map(({ code }) => code)).toEqual(['ABSENCE']);
+    expect(withoutRefused(EMPTY_DRAFT, beside)).toBeNull();
+    const kept = withKept(withKept(EMPTY_DRAFT, 'LATE', true), 'ABSENCE', true);
+    expect(withoutRefused(kept, failure('MOVES_WITH_DAYS_BY_HAND', 'draft.keep[1]'))?.keep).toEqual(['LATE']);
+    expect(withoutRefused(kept, failure('TOO_MANY', 'draft.keep'))).toBeNull();
+    expect(runInTheWay(failure('TOO_MANY', 'draft.keep'))).toBeNull();
   });
 });
 

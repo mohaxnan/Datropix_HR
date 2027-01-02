@@ -537,7 +537,7 @@ describe('how differences are shown, for the whole pay group (T-0280 S7)', () =>
     await user.click((await joinerIn(drawer)).getByRole('radio', { name: 'في عمود مستقل' }));
     await user.click(drawer.getByRole('button', { name: 'حفظ التغييرات' }));
     expect(await screen.findByText('حُفظت إعدادات الفروق للمجموعة، وتسري على المسيرات التي تُنشأ من الآن.')).toBeVisible();
-    expect(store.saved).toEqual([{ pay_group_id: group, input: { day_basis: 'DAYS_30', proration: null, joiner_difference: 'OWN_LINES', paid_leave_difference: null, salary_change_in_month: null } }]);
+    expect(store.saved).toEqual([{ pay_group_id: group, input: { day_basis: 'DAYS_30', proration: null, joiner_difference: 'OWN_LINES', paid_leave_difference: null, salary_change_in_month: null, expected_version: 0 } }]);
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
@@ -550,7 +550,7 @@ describe('how differences are shown, for the whole pay group (T-0280 S7)', () =>
     await user.click((await leaveIn(drawer)).getByRole('radio', { name: 'في عمود مستقل' }));
     expect((await joinerIn(drawer)).getByRole('radio', { name: 'ضمن الراتب الأساسي والبدلات' })).toBeChecked();
     await user.click(drawer.getByRole('button', { name: 'حفظ التغييرات' }));
-    await waitFor(() => expect(store.saved.map(({ input }) => input)).toEqual([{ day_basis: null, proration: null, joiner_difference: null, paid_leave_difference: 'OWN_LINES', salary_change_in_month: null }]));
+    await waitFor(() => expect(store.saved.map(({ input }) => input)).toEqual([{ day_basis: null, proration: null, joiner_difference: null, paid_leave_difference: 'OWN_LINES', salary_change_in_month: null, expected_version: 0 }]));
   });
 
   it('what a raise inside the month pays is chosen beside them, and says that it changes the pay (S7 c)', async () => {

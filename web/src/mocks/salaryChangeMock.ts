@@ -302,6 +302,7 @@ function unpaidRaisesOf(db: PayrollDb, run: PayrollDb['runs'][number]): Schemas[
         not_paid_reason: past.reason,
         reason: event.reason ?? null,
         changes: event.changes,
+        allowance_names: [],
         recorded_by: null,
         recorded_at: event.created_at,
         history_event_id: event.id,
