@@ -153,7 +153,7 @@
     "differencesNow": "Attendance differences of this employee are in no payroll run, and not in this net amount.",
     "differencesAfterConfirmed": "When this settlement was last calculated, attendance differences of this employee were in no payroll run, and they are not in this net amount. They may have been settled since: the list of open differences shows what is left, so check it before paying or deducting anything.",
     "BUSINESS_TRIPS_UNPAID": "This employee has approved business trips that no payroll run has paid or will pay. This settlement does not count them by itself.",
-    "BUSINESS_TRIP_BY_HAND": "This settlement has an addition named as a business trip, and an approved trip of this employee is not paid yet. Check that the trip is not paid twice."
+    "BUSINESS_TRIP_BY_HAND": "This settlement has an addition for business trips, and one of two things is true: a payroll run also carries a trip of this employee, or the addition is more than the trips that are not paid yet. Check that nothing is paid twice. A run that was never locked drops the trip when it is calculated again."
   },
   "custody": {
     "title": "Unreturned custody",
@@ -1145,7 +1145,8 @@
       "deleteHint": "It is deleted with its files, and the net is recalculated.",
       "added": "The item was added and the net recalculated.",
       "changed": "The item was saved and the net recalculated.",
-      "deleted": "The item was deleted and the net recalculated."
+      "deleted": "The item was deleted and the net recalculated.",
+      "tripHere": "While this item is in the settlement, no payroll run takes business trips that began up to the last working day. Enter the sum of all trips of the employee that are not paid yet, and check that no run has paid them."
     },
     "remarks": {
       "title": "Remarks",
@@ -1551,8 +1552,12 @@
     "inDraft": "Those that wait for an answer stand under \"Attendance differences\" on this page. Those that appeared after the last calculation come in when you recalculate.",
     "overtimeWaiting": "Overtime of these days that waits for a decision, in none of the amounts here: {{time}}.",
     "trips": "Trips: {{number}}. Together:",
-    "tripsDraft": "To pay them, add their amount here or pay them outside the settlement. This note stays after you add it.",
-    "tripsOutside": "HR pays them outside this settlement, unless an addition here already holds them."
+    "tripsDraft": "To pay them, add the business trip item with their sum under \"Additions and deductions\". From then on no payroll run takes these trips, unless the addition is deleted or the settlement is cancelled.",
+    "tripsOutside": "The amounts of this settlement no longer change, so HR settles the difference with the employee outside it. This note stays afterwards too, because the system does not see what is settled outside it.",
+    "tripsTyped": "Entered in this settlement for business trips:",
+    "tripsDraftOther": "This is not the sum of the trips. Correct the amount of the addition: while it is here, no payroll run takes these trips.",
+    "tripsPending": "Additions cannot change while the settlement waits for approval. If it is rejected or its request is withdrawn, it becomes a draft again and can be corrected.",
+    "tripsCancelled": "This settlement is cancelled and pays nothing. The trips can be added to a new settlement for the employee."
   },
   "differences": {
     "title": "Attendance differences",

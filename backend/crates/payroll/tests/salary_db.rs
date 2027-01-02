@@ -3357,6 +3357,8 @@ async fn a_raise_can_leave_a_reopened_month_unpaid_and_is_counted() {
         reason: "Agreed with him in writing".to_owned(),
     });
     w.change(&input).await.unwrap();
+    // No new month is opened while an earlier one is open, so March is there before February is opened again.
+    let march = w.calculated("2027-03").await;
     let (migrator, app) = (w.db.migrator(), w.db.app_user());
     let owner = member_with_role(migrator, app, w.tenant, DefaultRole::Owner).await;
     let again = payroll::reopen::PayrollRunReopenInput {
@@ -3367,7 +3369,7 @@ async fn a_raise_can_leave_a_reopened_month_unpaid_and_is_counted() {
     payroll::reopen::reopen(&w.module, &caller(&owner), &meta(), february, &again)
         .await
         .unwrap();
-    let march = w.calculated("2027-03").await;
+    w.calculate(march).await;
     let listed = w.left_unpaid(march).await;
     assert_eq!(states(&listed[0]), [("2027-02", RaiseMonthState::Open)]);
     let facts = w.sent_facts(march).await;

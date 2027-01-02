@@ -25,12 +25,13 @@ use uuid::Uuid;
 
 use crate::calc::{
     LineKind, PayLine, is_joiner_difference, is_paid_leave, is_part_of_component, is_salary_change,
+    is_salary_cut,
 };
 use crate::columns::{Groups, OutsideSum, RunColumnGroup};
 use crate::group_rights::{GroupRight, on_run};
 use crate::loan_columns::{is_of_loans, paid_out_name, rest_name};
-use crate::payslip_pdf::{PayslipLanguage, PayslipPdf, month_name};
-use crate::payslips::{Payslip, free_names, payslips_of, previous_run_id, words_of};
+use crate::payslip_pdf::{PayslipLanguage, PayslipPdf, change_name, month_name};
+use crate::payslips::{Payslip, column_names, payslips_of, previous_run_id, words_of};
 use crate::print_table::{Column, Printed, figure};
 use crate::reporting::printed_names;
 use crate::runs::{PayrollRun, RunStatus, load};
@@ -313,12 +314,16 @@ async fn prepare(
         .filter_map(|column| column.code.clone())
         .collect();
     let codes: Vec<String> = codes.into_iter().collect();
-    let mut items: BTreeMap<String, String> =
-        printed_names(&mut tx, &codes, &free_names(&payslips), words_of(&payslips))
-            .await?
-            .into_iter()
-            .map(|name| (name.code, if ar { name.name_ar } else { name.name_en }))
-            .collect();
+    let mut items: BTreeMap<String, String> = printed_names(
+        &mut tx,
+        &codes,
+        &column_names(&payslips),
+        words_of(&payslips),
+    )
+    .await?
+    .into_iter()
+    .map(|name| (name.code, if ar { name.name_ar } else { name.name_en }))
+    .collect();
     for column in &input.columns {
         let Some(id) = column.loan_type_id else {
             continue;
@@ -377,7 +382,11 @@ async fn prepare(
             let mut notes = notes(&run, &entity, shown.len(), payslips.len(), language);
             notes.extend(joiner_note(&shown, &input.columns, ar));
             notes.extend(leave_note(&shown, &input.columns, ar));
-            notes.extend(change_note(&shown, &input.columns, ar));
+            let cut = payslips
+                .iter()
+                .flat_map(|slip| &slip.lines)
+                .any(is_salary_cut);
+            notes.extend(change_note(&shown, &input.columns, cut, ar));
             notes.extend(outside_notes(&shown, ar));
             notes
         },
@@ -857,14 +866,30 @@ fn leave_note(shown: &[&Payslip], columns: &[RunTableColumn], ar: bool) -> Optio
     part_is_missing(shown, columns, is_paid_leave).then(|| text.to_owned())
 }
 
-/// The same of the days before a salary change inside the month (T-0280 S7).
-fn change_note(shown: &[&Payslip], columns: &[RunTableColumn], ar: bool) -> Option<String> {
-    let text = if ar {
-        "عمود البند المفرد هنا (الراتب الأساسي أو بدل بعينه) بالراتب بعد تغييره خلال الشهر، ولا يظهر في هذا الملف عمود «تسوية زيادة الرواتب بأثر رجعي» الذي فيه فرق الأيام قبل التغيير."
+/// The same of the days before a salary change inside the month (T-0280 S7). `cut` = somebody's pay went down in the run: the column
+/// has another name then.
+fn change_note(
+    shown: &[&Payslip],
+    columns: &[RunTableColumn],
+    cut: bool,
+    ar: bool,
+) -> Option<String> {
+    let language = if ar {
+        PayslipLanguage::Ar
     } else {
-        "The column of a single item (basic pay or one allowance) is at the pay after the salary change inside the month here; the column “Retroactive salary increase adjustment” with the difference of the days before it is not in this file."
+        PayslipLanguage::En
     };
-    part_is_missing(shown, columns, is_salary_change).then(|| text.to_owned())
+    let name = change_name(cut, language);
+    let text = if ar {
+        format!(
+            "عمود البند المفرد هنا (الراتب الأساسي أو بدل بعينه) بالراتب بعد تغييره خلال الشهر، ولا يظهر في هذا الملف عمود «{name}» الذي فيه فرق الأيام قبل التغيير."
+        )
+    } else {
+        format!(
+            "The column of a single item (basic pay or one allowance) is at the pay after the salary change inside the month here; the column “{name}” with the difference of the days before it is not in this file."
+        )
+    };
+    part_is_missing(shown, columns, is_salary_change).then_some(text)
 }
 
 /// Somebody has a line `is_part` of a component whose ITEM is a column here, and that line has none.
@@ -1737,6 +1762,18 @@ mod tests {
         let housing = [item("HOUSING", LineKind::Earning)];
         assert!(leave_note(&shown, &housing, true).is_some());
         assert_eq!(joiner_note(&shown, &housing, true), None);
+        // The days before a salary change have no column either: the note names it as the run does (q1145-2).
+        let mut changed = leave_lines(PaidLeaveDifference::OwnLines);
+        for line in &mut changed {
+            if line.code == "PAID_LEAVE_ALLOWANCE" {
+                line.code = "SALARY_CHANGE_ALLOWANCE".to_owned();
+            }
+        }
+        let changed = [slip(1, changed)];
+        let told: Vec<&Payslip> = changed.iter().collect();
+        let note = |cut: bool| change_note(&told, &housing, cut, false).unwrap();
+        assert!(note(true).contains("“Salary change adjustment”"));
+        assert!(note(false).contains("“Retroactive salary increase adjustment”"));
         let in_pay = [slip(1, leave_lines(PaidLeaveDifference::InPay))];
         let shown: Vec<&Payslip> = in_pay.iter().collect();
         assert_eq!(leave_note(&shown, &housing, true), None);
@@ -1782,7 +1819,7 @@ mod tests {
             let shown: Vec<&Payslip> = slips.iter().collect();
             assert_eq!(joiner_note(&shown, &short, true), None);
             assert_eq!(leave_note(&shown, &short, true), None);
-            assert_eq!(change_note(&shown, &short, true), None);
+            assert_eq!(change_note(&shown, &short, false, true), None);
 
             let codes: std::collections::BTreeSet<&str> = slips[0]
                 .lines
