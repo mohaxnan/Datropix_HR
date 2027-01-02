@@ -21,6 +21,7 @@
 use std::collections::{HashMap, HashSet};
 
 use access::Caller;
+use attendance::sheet::SheetOf;
 use audit::{Action, Actor, AuditEvent, RequestMeta};
 use chrono::{Datelike, Months, NaiveDate};
 use db::TenantTx;
@@ -34,7 +35,7 @@ use uuid::Uuid;
 use crate::group_rights::{self, GroupRight};
 use crate::pay_group_settings::pay_date;
 use crate::runs::{PayrollRun, RunStatus};
-use crate::{Payroll, RUN_MANAGE, conflict, field_error, invalid, query_failed};
+use crate::{Payroll, RUN_MANAGE, conflict, field_error, invalid, query_failed, windows};
 
 pub const PAY_GROUP_CREATED: Action = Action::new("payroll.pay_group.create");
 pub const PAY_GROUP_UPDATED: Action = Action::new("payroll.pay_group.update");
@@ -464,12 +465,14 @@ pub async fn update(
     // never passes a placement or a run being made.
     let found = find(&mut tx, id).await?.ok_or_else(AppError::not_found)?;
     crate::month_order::hold_month_order(&mut tx, found.legal_entity_id).await?;
-    sqlx::query("SELECT id FROM payroll_pay_groups WHERE tenant_id = $1 AND id = $2 FOR UPDATE")
-        .bind(tx.tenant().tenant_id.as_uuid())
-        .bind(id)
-        .execute(&mut *tx)
-        .await
-        .map_err(query_failed("lock pay group"))?;
+    sqlx::query(
+        "SELECT id FROM payroll_pay_groups WHERE tenant_id = $1 AND id = $2 FOR NO KEY UPDATE",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(id)
+    .execute(&mut *tx)
+    .await
+    .map_err(query_failed("lock pay group"))?;
     let before = find(&mut tx, id).await?.ok_or_else(AppError::not_found)?;
     if let Some(name_ar) = &name_ar
         && name_taken(&mut tx, before.legal_entity_id, name_ar, Some(id)).await?
@@ -673,7 +676,8 @@ pub(crate) async fn unrun_months(
 /// month or later); 409 `pay_group_id` [`GROUP_OFF`], ALREADY_IN_GROUP; 409 `expected_pay_group_id`
 /// [`MOVED_MEANWHILE`]; 409 `from_month` [`MONTH_OPENED`] when a run
 /// of his old or new group covers that month, or a later one before his next move, and when the new group has a live
-/// run of a later month whatever his next move is ([`refuse_before_latest_run`]); detail `opened_month:<YYYY-MM>`.
+/// run of a later month whatever his next move is ([`refuse_before_latest_run`]); detail `opened_month:<YYYY-MM>`; 409 `from_month`
+/// [`windows::SHEET_CONFIRMED`] ([`refuse_confirmed_sheets`]).
 /// A row of the same month is replaced. Audited.
 pub async fn place(
     module: &Payroll,
@@ -770,6 +774,7 @@ pub async fn place(
         return Err(error);
     }
     refuse_before_latest_run(&mut tx, &group, from).await?;
+    refuse_confirmed_sheets(&mut tx, group.legal_entity_id, [old, group_id], from).await?;
     sqlx::query(
         "INSERT INTO payroll_pay_group_members (tenant_id, employee_id, legal_entity_id, pay_group_id, from_month) \
          VALUES ($1, $2, $3, $4, $5) ON CONFLICT (tenant_id, employee_id, from_month) \
@@ -844,6 +849,38 @@ async fn refuse_before_latest_run(
         &status,
     ));
     Err(error)
+}
+
+/// 409 `from_month` [`windows::SHEET_CONFIRMED`] when one of `groups`, the old and the new one, has attendance sheets of its own and a
+/// sheet of it or of the legal entity is confirmed for `from` or later (q1096-1): a run reads the sheet of its own group only, so the
+/// days confirmed on the other one would reach no pay. No confirmation passes until the transaction ends.
+async fn refuse_confirmed_sheets(
+    tx: &mut TenantTx,
+    entity: Uuid,
+    groups: [Uuid; 2],
+    from: NaiveDate,
+) -> Result<(), AppError> {
+    let mut own = false;
+    for group in groups {
+        own |= windows::has_own_sheets(tx, group, from).await?;
+    }
+    if !own {
+        return Ok(());
+    }
+    for group in groups {
+        let of = SheetOf {
+            entity,
+            group: Some(group),
+        };
+        if attendance::sheet::confirmed_from(tx, of, from).await? {
+            return Err(conflict(
+                "An attendance sheet of that month or a later one is confirmed. Open it again first, or move him from a later month.",
+                "from_month",
+                windows::SHEET_CONFIRMED,
+            ));
+        }
+    }
+    Ok(())
 }
 
 fn group_off() -> AppError {

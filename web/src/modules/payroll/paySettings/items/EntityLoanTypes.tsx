@@ -102,7 +102,7 @@ export function EntityLoanTypes({ entity, mayAdd, onSaved }: { entity: LoanPolic
       {asked && !(asked === NEW_ITEM && mayAdd) ? <InlineMessage tone="warning">{t('paySettings.loans.types.notHere')}</InlineMessage> : null}
       <p className="text-sm text-muted-foreground">{t('paySettings.loans.entity.types.about', { name: where })}</p>
       {mayAdd ? <AddTypeLink /> : null}
-      <ItemsTable label={t('paySettings.items.tab.loans')} rows={rows} />
+      <ItemsTable label={t('paySettings.items.tab.loans')} rows={rows} height="tall" />
       {asked === NEW_ITEM && mayAdd ? (
         <InPlaceOfTab>
           <LoanTypePage type={null} types={types} read={read} onGone={() => undefined} onSaved={(after) => finish({ tone: 'success', text: t('paySettings.loans.entity.types.added', { name: nameOf(after) }) })} />

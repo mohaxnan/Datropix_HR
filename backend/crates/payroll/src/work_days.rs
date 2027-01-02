@@ -12,7 +12,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::calc::{
     DAY_X100, DAYS_PER_MONTH_BASIS, DaysOfThirty, LineKind, LineUnit, PayLine, SICK_LEAVE_REDUCED,
-    WHOLE_DAY_BP, WORK_DAYS_ADDED, WORK_DAYS_DEDUCTED, is_joiner_difference, mul_div,
+    WHOLE_DAY_BP, WORK_DAYS_ADDED, WORK_DAYS_DEDUCTED, is_joiner_difference, is_salary_change,
+    mul_div,
 };
 use crate::item_base::MISSING_PUNCH;
 
@@ -26,8 +27,9 @@ pub struct Employment {
     pub last_day: CivilDate,
     /// Every fixed component of a full month, in halalas; 0 without a contract.
     pub monthly_wage: i64,
-    /// Halalas: the monthly wage a day or a minute taken off this month is priced from. Only in a month worked in part in which the
-    /// formula of an allowance pays less for a day than in a full month (T-0280); otherwise it is `monthly_wage`.
+    /// Halalas: the monthly wage a day or a minute taken off this month is priced from, when it is not `monthly_wage`: in a month worked in
+    /// part in which the formula of an allowance pays less for a day than in a full month (T-0280), and in a month whose pay
+    /// changed inside it, where the days taken off are laid on the days of the lower pay first and this is their average.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub days_wage: Option<i64>,
     /// Only for a month worked in part in a run whose proration is DAYS_BEFORE_JOINING (T-0278 S7): the month counted as
@@ -201,6 +203,8 @@ fn outside(
             l.kind == LineKind::Earning
                 && l.unit == Some(LineUnit::Days)
                 && l.code != WORK_DAYS_ADDED
+                // The days before a salary change are paid days (T-0280 S7).
+                && !is_salary_change(&l.code)
         })
         .map(|l| l.amount)
         .sum();
@@ -281,6 +285,8 @@ mod tests {
             employed_days,
             days_before_joining: 0,
             paid_leave_x100: 0,
+            earlier_pay: Vec::new(),
+            days_before: Vec::new(),
             basic: 1_000_000,
             housing: 250_000,
             other: 50_000,
@@ -308,6 +314,7 @@ mod tests {
             overtime_premium_bp: crate::calc::LEGAL_OVERTIME_PREMIUM_BP,
             minutes: Default::default(),
             rules: Default::default(),
+            within_the_salary: false,
         }
     }
 

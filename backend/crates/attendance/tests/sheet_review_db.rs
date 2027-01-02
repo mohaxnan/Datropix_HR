@@ -141,11 +141,11 @@ async fn drain(w: &World) {
 async fn confirmed_for_pay(w: &World) -> bool {
     let month = NaiveDate::from_ymd_opt(2026, 11, 1).unwrap();
     let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
-    let wanted = BTreeSet::from([(w.entity, month)]);
+    let wanted = BTreeSet::from([sheet::SheetKey::of_entity(w.entity, month)]);
     let in_force = sheet::versions_in_force(&mut tx, &wanted).await.unwrap();
     let at = sheet::confirmed_at(&mut tx, w.entity, month).await.unwrap();
     tx.commit().await.unwrap();
-    assert_eq!(in_force.contains_key(&(w.entity, month)), at.is_some());
+    assert_eq!(!in_force.is_empty(), at.is_some());
     at.is_some()
 }
 

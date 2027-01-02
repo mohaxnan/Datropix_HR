@@ -3952,7 +3952,18 @@
       "employer": "Company’s share",
       "total": "Total social insurance",
       "establishment": "Insurance establishment",
-      "none": "No social insurance in this run."
+      "none": "No social insurance in this run.",
+      "law": "GOSI scheme",
+      "basis": {
+        "title": "What is it based on?",
+        "RECORDED": "Calculated from what his file records.",
+        "ASSUMED": "Calculated on an assumption, because something is not recorded in his file: whether he is registered at GOSI or, for a Saudi, whether he had periods before 3 July 2024. Or because he is a pensioner who keeps the usual shares.",
+        "ASSUMED_OTHER": "Calculated on an assumption, because his file does not record whether he is registered at GOSI.",
+        "NOT_REGISTERED": "Neither he nor the company has a share, because his file says that he is not registered at GOSI.",
+        "HAZARDS_ONLY": "He has no share and the company has only the occupational hazards share: his file says that he is a pensioner, and he has reached the pension age used in the calculation.",
+        "noShare": "He has no share, because the rate set for non-Saudis takes nothing from him.",
+        "open": "GOSI details in his file"
+      }
     },
     "calculatedNet": "Calculated net:"
   },
@@ -4616,8 +4627,8 @@
       "about": {
         "FIXED": "A permanent part of the wage protection system. The insurance wage is the basic salary with the housing allowance only.",
         "REMAINING": "By role or policy. They are part of the wage protection system and not of social insurance.",
-        "ADDITION": "Based on performance, sales or special occasions.",
-        "DEDUCTION": "Individual or custom deductions, entered by hand."
+        "ADDITION": "Based on performance, sales or special occasions",
+        "DEDUCTION": "Individual or custom deductions, entered by hand"
       },
       "col": {
         "name": "Name",
@@ -4638,8 +4649,8 @@
       "editSetting": "Change the setting of “{{name}}”",
       "openPeople": "Open employees",
       "fromAttendance": "Based on attendance",
-      "fromAttendanceAdds": "Linked to the attendance of the employee or the hours worked.",
-      "fromAttendanceTakes": "Automatic deductions, by attendance.",
+      "fromAttendanceAdds": "Linked to the attendance of the employee or the hours worked",
+      "fromAttendanceTakes": "Automatic deductions, by attendance",
       "basis": {
         "OVERTIME": "Hourly wage plus a share of the basic hourly wage: from the employee's overtime policy, 50% at least",
         "UNPAID_LEAVE": "Day wage × days",
@@ -4657,15 +4668,15 @@
         "BASIC": "The base of the wage; every contract has it.",
         "HOUSING": "The housing allowance of the contract. With the basic salary it makes the insurance wage.",
         "OTHER": "The other allowances of the contract, together.",
-        "OVERTIME": "Approved hours come in by themselves only when the run takes attendance from the confirmed sheet. Otherwise the hours are written in the run by hand.",
-        "UNPAID_LEAVE": "Days of leave without pay.",
-        "SICK_LEAVE_REDUCED": "Days of sick leave that are not paid in full.",
-        "MISSING_PUNCH": "A day with only a check-in or only a check-out, settled on the attendance sheet as not worked. Until it is settled so, it counts as attended and nothing is deducted.",
-        "LATE": "Minutes after the start of work, over the allowance of the month.",
-        "EARLY_LEAVE": "Minutes of leaving before the end of work.",
-        "SHORT_HOURS": "What is missing of the hours due that day.",
-        "ABSENCE": "Work days the employee was absent without leave.",
-        "DISCIPLINARY_DEDUCTION": "A money penalty for a recorded violation."
+        "OVERTIME": "Pay for work after the hours of the day",
+        "UNPAID_LEAVE": "Days of leave without pay",
+        "SICK_LEAVE_REDUCED": "Days of sick leave that are not paid in full",
+        "MISSING_PUNCH": "A day with a punch missing, settled on the attendance sheet as not worked",
+        "LATE": "Minutes after the start of work, over the allowance of the month",
+        "EARLY_LEAVE": "Minutes of leaving before the end of work",
+        "SHORT_HOURS": "What is missing of the hours due that day",
+        "ABSENCE": "Work days the employee was absent without leave",
+        "DISCIPLINARY_DEDUCTION": "A money penalty for a recorded violation"
       },
       "waits": {
         "source": "Not deducted now, because attendance does not affect the wage.",
@@ -4961,7 +4972,8 @@
         },
         "rulesAbout": {
           "TAKEN": "When this is deducted and what is allowed is set in the attendance settings.",
-          "OVERTIME": "When overtime hours are approved and how much an hour pays on top is set in the overtime policy.",
+          "MISSING_PUNCH": "A day with only a check-in or only a check-out is deducted once the attendance sheet says it was not worked. Until then it counts as attended and nothing is deducted.",
+          "OVERTIME": "When overtime hours are approved and how much an hour pays on top is set in the overtime policy. Approved hours come in by themselves only when the run takes attendance from the confirmed sheet; otherwise they are written in the run by hand.",
           "PENALTY": "How many days each violation costs is set in the table."
         },
         "rulesLink": "The attendance settings of this deduction",
@@ -5046,7 +5058,7 @@
     "loans": {
       "policy": "General loan policy",
       "policyAbout": "They hold for new requests. Three of them also reach loans that are running; it says so under each of the three.",
-      "several": "Allow more than one open loan for an employee at the same time (does not change the limit of a loan)",
+      "several": "Allow more than one active loan for an employee at the same time (does not change the limit of a loan)",
       "save": "Save changes",
       "saved": "The loan policy is saved. It holds for new requests only.",
       "range": "Write a number from {{min}} to {{max}}.",
@@ -5083,7 +5095,7 @@
         "renameEffect": "The new name shows on every loan of this type, earlier ones too, and changes no amount.",
         "next": "Once added, this type is offered in a new loan request.",
         "count": "Loans: {{n}}",
-        "none": "No loan of this type",
+        "countHidden": "You do not see how many loans there are of this type.",
         "refused": {
           "used": "This type is not deleted, because at least one loan has it. Turn it off instead.",
           "ready": "Every company has this type, so it is not deleted. Turn it off instead.",
@@ -5529,7 +5541,8 @@
         "own": "Who is in this policy",
         "other": "In the policy “{{policy}}”, hours a day: {{n}}. If you choose him he leaves it."
       }
-    }
+    },
+    "insuranceAbout": "The rates taken from the employee and those the company pays, and from which date they hold."
   },
   "unread": {
     "done": "I have read this",

@@ -17,10 +17,12 @@ use sqlx::Row;
 use uuid::Uuid;
 
 use crate::attendance_month::PayslipAttendance;
-use crate::calc::{DaysX100, GosiTerms, LineKind, PayLine, is_paid_leave, mul_div};
+use crate::calc::{
+    DaysX100, GosiTerms, LineKind, PayLine, is_paid_leave, is_salary_change, mul_div,
+};
 use crate::deduction_limit::PayslipDeductionLimit;
 use crate::entry_ways::OutsideRunAmount;
-use crate::gosi::{GosiRegime, terms_on};
+use crate::gosi::{GosiBasis, GosiReduction, GosiRegime, terms_on};
 use crate::group_rights::{GroupRight, groups_with, holds, on_run};
 use crate::one_calculation::{Attempts, stands};
 use crate::pay_group_settings::shown_to_employees;
@@ -103,6 +105,14 @@ pub struct PayslipFacts {
     /// instead. Not sent for payslips calculated before, and without GOSI terms.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub insurable_wage: Option<i64>,
+    /// Whether the social insurance shares rest on what HR recorded about him (T-0291). Not sent without a contract, and for
+    /// payslips calculated before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gosi_basis: Option<GosiBasis>,
+    /// What of the usual shares he does not have: NOT_REGISTERED = none at all, HAZARDS_ONLY = a pensioner, only the employer's
+    /// hazards share (T-0291). Not sent when he has the usual ones, and for payslips calculated before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gosi_reduction: Option<GosiReduction>,
     /// Additions recorded in the run and paid by hand outside it (T-0280), one per entry, and overtime that is: for information only. They are in no
     /// line and no total of this payslip, are printed apart on its PDF. Whether they were handed over is in [`crate::outside_payments`]. Not sent when there
     /// are none, and for payslips calculated before.
@@ -1519,7 +1529,7 @@ pub struct ComparisonItem {
     pub current_gross: Option<Money>,
     /// The line codes whose amount differs, sorted. A name that was joined into another one counts as that
     /// one, also in a month that still carries it. PAID_LEAVE_BASIC and PAID_LEAVE_ALLOWANCE count as the component they are a
-    /// part of: leave shown apart changes nothing (T-0280 S7).
+    /// part of: leave shown apart changes nothing (T-0280 S7). SALARY_CHANGE_BASIC and SALARY_CHANGE_ALLOWANCE too.
     pub changed_codes: Vec<String>,
 }
 
@@ -1685,7 +1695,8 @@ fn changed_codes(old: Option<&Payslip>, new: Option<&Payslip>) -> Vec<String> {
         let mut map = HashMap::new();
         for line in p.map_or(&[][..], |p| p.lines.as_slice()) {
             // The days of annual leave shown apart are still that pay (T-0280 S7): a month of leave is no cut of it.
-            let code = if is_paid_leave(&line.code) {
+            // The days before a salary change belong to it in the same way.
+            let code = if is_paid_leave(&line.code) || is_salary_change(&line.code) {
                 line.component()
             } else {
                 &line.code
@@ -1768,6 +1779,10 @@ mod tests {
             month: "2026-11".to_owned(),
             period_start: CivilDate::from_naive(start),
             period_end: CivilDate::from_naive(NaiveDate::from_ymd_opt(2026, 11, 30).unwrap()),
+            attendance_window: crate::windows::AttendanceWindow {
+                from: CivilDate::from_naive(start),
+                to: CivilDate::from_naive(NaiveDate::from_ymd_opt(2026, 11, 30).unwrap()),
+            },
             status: RunStatus::Calculated,
             skipped_at: None,
             skip_reason: None,
@@ -1798,6 +1813,7 @@ mod tests {
             payslips_shared_from: None,
             last_entry_file: None,
             attendance_source: None,
+            unconfirmed_accepted: None,
         }
     }
 
@@ -1867,6 +1883,8 @@ mod tests {
                 component_names: Vec::new(),
                 formula_stops: Vec::new(),
                 insurable_wage: None,
+                gosi_basis: None,
+                gosi_reduction: None,
                 words: 1,
             },
             warnings: vec![],

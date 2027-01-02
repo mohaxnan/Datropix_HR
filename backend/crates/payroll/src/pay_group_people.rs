@@ -9,12 +9,15 @@
 //!   who left or who sent the run himself hands his step to HR admin, else the owner, with a line in the history.
 //!   Off: the company's payroll approval path, as for a group nobody ever touched; the list is kept for the next time.
 //! - **Managers.** A member with one role in the group; what a role gives is [`crate::group_rights`].
-//! - Both are saved whole against one `version`: whoever saves second on an old one is refused and reads again.
+//! - **Attendance reviewer** (T-0288 S2b, migration 0168). One member who reads, decides and confirms the attendance sheets of the group,
+//!   beside whoever has the permissions. He counts only for a month in which the group has a sheet of its own, so with a cut-off day.
+//! - Each is saved whole against one `version`: whoever saves second on an old one is refused and reads again.
 
 use std::collections::{HashMap, HashSet};
 
 use access::Caller;
 use approvals::chain::{OnTimeout, StepActor, StepSpec};
+use attendance::sheet::SheetOf;
 use audit::{Action, Actor, AuditEvent, RequestMeta};
 use db::TenantTx;
 use kernel::{AppError, EmployeeRef, PageInfo, PageRequest};
@@ -30,6 +33,15 @@ use crate::{APPROVAL_TYPE_CODE, Payroll, conflict, field_error, invalid, query_f
 
 pub const APPROVAL_UPDATED: Action = Action::new("payroll.pay_group.update_approval");
 pub const MANAGERS_UPDATED: Action = Action::new("payroll.pay_group.update_managers");
+pub const REVIEWER_UPDATED: Action = Action::new("payroll.pay_group.update_attendance_reviewer");
+
+/// What the named attendance reviewer of a group may do on its sheets. Whoever names him holds them for the whole company.
+const REVIEWER_GIVES: [access::Permission; 4] = [
+    attendance::ATTENDANCE_READ,
+    attendance::SHEET_REVIEW,
+    attendance::SHEET_MANAGE,
+    attendance::SHEET_CONFIRM,
+];
 
 /// 409 detail code (field `expected_version`): somebody changed the approvers or the managers since they were read.
 pub const STALE_VERSION: &str = "STALE_VERSION";
@@ -71,6 +83,18 @@ pub struct PayGroupManager {
     pub role: GroupRole,
 }
 
+/// Who reviews the attendance sheets of the group (T-0288 S2b).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct PayGroupAttendanceReviewer {
+    pub membership_id: Uuid,
+    /// Null for a user without an employee record.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub employee: Option<EmployeeRef>,
+    /// false: he left or lost his access, so somebody with the permission confirms the sheet.
+    pub active: bool,
+}
+
 /// A role and everything it gives, on the runs of the group only.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -98,6 +122,26 @@ pub struct PayGroupPeople {
     pub roles: Vec<PayGroupRole>,
     /// This reader may change the switch and the approvers.
     pub may_change_approval: bool,
+    /// The one member named to review and confirm the attendance sheets of this group, beside whoever has the permission; null =
+    /// nobody is named. He counts only while the group has a sheet of its own (`cutoff_day`). Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub attendance_reviewer: Option<PayGroupAttendanceReviewer>,
+    /// This reader may name and take away the attendance reviewer. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub may_change_attendance_reviewer: bool,
+}
+
+/// The attendance reviewer of a pay group.
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(deny_unknown_fields)]
+pub struct PayGroupAttendanceReviewerInput {
+    /// An active member; null = nobody is named.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    #[serde(deserialize_with = "crate::pay_group_settings::stated")]
+    pub membership_id: Option<Uuid>,
+    /// The `version` that was read.
+    pub expected_version: i32,
 }
 
 /// The switch and the approvers of a pay group.
@@ -181,15 +225,18 @@ struct Stored {
     own_approval: bool,
     has_chain: bool,
     version: i32,
+    reviewer: Option<Uuid>,
 }
 
 /// 404 unknown group. `lock`: held until the end of the transaction, so two people saving wait for each other and a run
 /// being sent reads the approvers before or after a change, never in between.
 async fn stored(tx: &mut TenantTx, group: Uuid, lock: bool) -> Result<Stored, AppError> {
-    const READ: &str = "SELECT own_approval, approval_chain_id IS NOT NULL AS has_chain, people_version \
+    const READ: &str = "SELECT own_approval, approval_chain_id IS NOT NULL AS has_chain, people_version, \
+         attendance_reviewer_membership_id \
          FROM payroll_pay_groups WHERE tenant_id = $1 AND id = $2";
-    const HOLD: &str = "SELECT own_approval, approval_chain_id IS NOT NULL AS has_chain, people_version \
-         FROM payroll_pay_groups WHERE tenant_id = $1 AND id = $2 FOR UPDATE";
+    const HOLD: &str = "SELECT own_approval, approval_chain_id IS NOT NULL AS has_chain, people_version, \
+         attendance_reviewer_membership_id \
+         FROM payroll_pay_groups WHERE tenant_id = $1 AND id = $2 FOR NO KEY UPDATE";
     let query = if lock {
         sqlx::query(HOLD)
     } else {
@@ -207,6 +254,7 @@ async fn stored(tx: &mut TenantTx, group: Uuid, lock: bool) -> Result<Stored, Ap
             own_approval: row.try_get("own_approval")?,
             has_chain: row.try_get("has_chain")?,
             version: row.try_get("people_version")?,
+            reviewer: row.try_get("attendance_reviewer_membership_id")?,
         })
     };
     read().map_err(query_failed("decode the approval of a pay group"))
@@ -306,6 +354,55 @@ async fn may_assign(
     Ok(true)
 }
 
+/// May the caller name the attendance reviewer? He may assign roles, and holds for the whole company what the reviewer gets.
+async fn may_name_reviewer(tx: &mut TenantTx, caller: &Caller<'_>) -> Result<bool, AppError> {
+    for permission in std::iter::once(access::ROLE_ASSIGN).chain(REVIEWER_GIVES) {
+        if !group_rights::holds(tx, caller, permission).await? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+/// The sheets of the pay groups that name `member` as their reviewer.
+pub(crate) async fn sheets_reviewed_by(
+    tx: &mut TenantTx,
+    member: Uuid,
+) -> Result<Vec<SheetOf>, AppError> {
+    let groups: Vec<(Uuid, Uuid)> = sqlx::query_as(
+        "SELECT legal_entity_id, id FROM payroll_pay_groups WHERE tenant_id = $1 AND attendance_reviewer_membership_id = $2",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(member)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read whose attendance sheets a member reviews"))?;
+    Ok(groups
+        .into_iter()
+        .map(|(entity, group)| SheetOf {
+            entity,
+            group: Some(group),
+        })
+        .collect())
+}
+
+/// The named reviewer of the sheets of `group`, while he is an active member.
+pub(crate) async fn active_reviewer_of(
+    tx: &mut TenantTx,
+    group: Uuid,
+) -> Result<Option<Uuid>, AppError> {
+    sqlx::query_scalar(
+        "SELECT m.id FROM payroll_pay_groups g \
+         JOIN user_memberships m ON m.tenant_id = g.tenant_id AND m.id = g.attendance_reviewer_membership_id \
+         WHERE g.tenant_id = $1 AND g.id = $2 AND m.status = 'active' AND m.kind = 'member'",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(group)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(query_failed("read the attendance reviewer of a pay group"))
+}
+
 async fn read(
     module: &Payroll,
     tx: &mut TenantTx,
@@ -319,6 +416,7 @@ async fn read(
         .iter()
         .copied()
         .chain(managers.iter().map(|manager| manager.membership_id))
+        .chain(stored.reviewer)
         .collect::<HashSet<_>>()
         .into_iter()
         .collect();
@@ -362,6 +460,14 @@ async fn read(
             .collect(),
         roles,
         may_change_approval: group_rights::holds(tx, caller, approvals::TYPE_MANAGE).await?,
+        attendance_reviewer: stored
+            .reviewer
+            .map(|membership_id| PayGroupAttendanceReviewer {
+                membership_id,
+                employee: names.get(&membership_id).cloned(),
+                active: active.contains(&membership_id),
+            }),
+        may_change_attendance_reviewer: may_name_reviewer(tx, caller).await?,
     })
 }
 
@@ -722,6 +828,66 @@ pub async fn set_managers(
         },
     )
     .await?;
+    let people = read(module, &mut tx, caller, pay_group_id).await?;
+    tx.commit().await?;
+    Ok(people)
+}
+
+/// Names who reviews the attendance sheets of the group, or nobody. Needs `platform.role.assign`, and to hold for the whole company
+/// everything he gets ([`REVIEWER_GIVES`], 403): nobody gives what he does not have. 404 unknown group; 409 `expected_version`
+/// [`STALE_VERSION`]; 400 `membership_id` NOT_FOUND (not an active member). He counts from the next request on. Audited; the same
+/// again changes nothing.
+pub async fn set_attendance_reviewer(
+    module: &Payroll,
+    caller: &Caller<'_>,
+    meta: &RequestMeta,
+    pay_group_id: Uuid,
+    input: &PayGroupAttendanceReviewerInput,
+) -> Result<PayGroupPeople, AppError> {
+    let mut tx = module
+        .database()
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    caller.require(&mut tx, access::ROLE_ASSIGN).await?;
+    if !may_name_reviewer(&mut tx, caller).await? {
+        tracing::info!("access denied: the attendance reviewer gets more than the caller holds");
+        return Err(access::AccessDenied.into());
+    }
+    group_rights::on_group(&mut tx, caller, GroupRight::View, pay_group_id).await?;
+    let before = stored(&mut tx, pay_group_id, true).await?;
+    refuse_stale(&before, input.expected_version)?;
+    if before.reviewer != input.membership_id {
+        if let Some(member) = input.membership_id
+            && !active_among(&mut tx, &[member]).await?.contains(&member)
+        {
+            return Err(invalid("membership_id", "NOT_FOUND"));
+        }
+        sqlx::query(
+            "UPDATE payroll_pay_groups SET attendance_reviewer_membership_id = $3, people_version = people_version + 1 \
+             WHERE tenant_id = $1 AND id = $2",
+        )
+        .bind(tx.tenant().tenant_id.as_uuid())
+        .bind(pay_group_id)
+        .bind(input.membership_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(query_failed("save the attendance reviewer of a pay group"))?;
+        let snapshot =
+            |member: Option<Uuid>| json!({ "attendance_reviewer_membership_id": member });
+        audit::record(
+            &mut tx,
+            &Actor::from_principal(&caller.principal),
+            meta,
+            AuditEvent {
+                action: REVIEWER_UPDATED,
+                entity_type: "payroll_pay_group",
+                entity_id: Some(pay_group_id),
+                before: Some(snapshot(before.reviewer)),
+                after: Some(snapshot(input.membership_id)),
+            },
+        )
+        .await?;
+    }
     let people = read(module, &mut tx, caller, pay_group_id).await?;
     tx.commit().await?;
     Ok(people)

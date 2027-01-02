@@ -24,9 +24,9 @@ use super::confirm::require_everyone;
 use super::read::{count, in_reach, lines_of};
 use super::write::{lock_scope, record};
 use super::{
-    Person, Records, Scope, SheetReadyChange, SheetReadyDay, SheetReadyDays, SheetReadyInput,
-    month_of, month_text, names_of, open_for_write, open_scope, people_of, read_grants, records_of,
-    refusal,
+    Person, Records, Scope, SheetOf, SheetReadyChange, SheetReadyDay, SheetReadyDays,
+    SheetReadyInput, month_of, month_text, names_of, open_for_write, open_scope, people_of,
+    read_grants, records_of, refusal,
 };
 use crate::{Attendance, SHEET_MANAGE, query_failed};
 
@@ -104,7 +104,7 @@ async fn readiness(
         .collect();
     Ok(SheetReadyDays {
         legal_entity_id: scope.entity,
-        month: month_text(scope.from),
+        month: month_text(scope.month),
         ready_days: count(days.iter().filter(|day| day.ready).count()),
         open_days: count(days.iter().filter(|day| day.open_items > 0).count()),
         days,
@@ -115,16 +115,17 @@ async fn readiness(
 pub async fn ready_days(
     module: &Attendance,
     caller: &Caller<'_>,
-    entity: Uuid,
+    of: impl Into<SheetOf>,
     month: &str,
 ) -> Result<SheetReadyDays, AppError> {
+    let of = of.into();
     let range = month_of(month)?;
     let mut tx = module
         .database
         .begin_tenant(&caller.principal.tenant)
         .await?;
-    let grants = read_grants(&mut tx, caller).await?;
-    let scope = open_scope(module, &mut tx, entity, range).await?;
+    let grants = read_grants(module, &mut tx, caller, of).await?;
+    let scope = open_scope(module, &mut tx, of, range).await?;
     let people = in_reach(&mut tx, caller, &scope, &grants, None).await?;
     let records = records_of(module, &mut tx, &scope, &people).await?;
     let readiness = readiness(&mut tx, &scope, &people, &records).await?;
@@ -162,17 +163,18 @@ pub async fn mark_ready(
     module: &Attendance,
     caller: &Caller<'_>,
     meta: &RequestMeta,
-    entity: Uuid,
+    of: impl Into<SheetOf>,
     month: &str,
     input: &SheetReadyInput,
 ) -> Result<SheetReadyChange, AppError> {
+    let of = of.into();
     let range = month_of(month)?;
     let mut tx = module
         .database
         .begin_tenant(&caller.principal.tenant)
         .await?;
     let (grants, mut scope) =
-        open_for_write(module, &mut tx, caller, SHEET_MANAGE, entity, range).await?;
+        open_for_write(module, &mut tx, caller, SHEET_MANAGE, of, range).await?;
     require_everyone(&mut tx, caller, &grants, &scope).await?;
     let days = days_of(&scope, input)?;
     let sheet = lock_scope(&mut tx, &mut scope).await?;
@@ -217,17 +219,18 @@ pub async fn clear_ready(
     module: &Attendance,
     caller: &Caller<'_>,
     meta: &RequestMeta,
-    entity: Uuid,
+    of: impl Into<SheetOf>,
     month: &str,
     input: &SheetReadyInput,
 ) -> Result<SheetReadyChange, AppError> {
+    let of = of.into();
     let range = month_of(month)?;
     let mut tx = module
         .database
         .begin_tenant(&caller.principal.tenant)
         .await?;
     let (grants, mut scope) =
-        open_for_write(module, &mut tx, caller, SHEET_MANAGE, entity, range).await?;
+        open_for_write(module, &mut tx, caller, SHEET_MANAGE, of, range).await?;
     require_everyone(&mut tx, caller, &grants, &scope).await?;
     let (from, to) = window(&scope, Some(input.from), Some(input.to))?;
     let sheet = lock_scope(&mut tx, &mut scope).await?;

@@ -21,7 +21,7 @@ export interface PickerChoice {
 }
 
 /** A button with a list to choose a part of the formula from, with a search. The choice is made from the search box. */
-export function FormulaPicker({ label, search, empty, choices, disabled, onOpen, onChoose, onClosed }: { label: string; search: string; empty: string; choices: readonly PickerChoice[]; disabled?: boolean; onOpen: () => void; onChoose: (choice: PickerChoice) => void; onClosed: () => void }) {
+export function FormulaPicker({ label, search, empty, choices, disabled, onOpen, onChoose, onChosen }: { label: string; search: string; empty: string; choices: readonly PickerChoice[]; disabled?: boolean; onOpen: () => void; onChoose: (choice: PickerChoice) => void; /** Takes the keyboard after a choice. */ onChosen: () => void }) {
   const [open, setOpen] = useState(false);
   const chosen = useRef(false);
   return (
@@ -49,9 +49,8 @@ export function FormulaPicker({ label, search, empty, choices, disabled, onOpen,
         aria-label={label}
         className="z-40 w-72 max-w-(--radix-popover-content-available-width) rounded-card border border-border bg-popover p-2 text-sm text-popover-foreground shadow-lg outline-none"
         onCloseAutoFocus={(event) => {
-          if (!chosen.current) return;
-          event.preventDefault();
-          onClosed();
+          // After a choice the keyboard is where it belongs already; otherwise the button gets it back.
+          if (chosen.current) event.preventDefault();
         }}
       >
         <Choices
@@ -63,6 +62,8 @@ export function FormulaPicker({ label, search, empty, choices, disabled, onOpen,
             chosen.current = true;
             onChoose(choice);
             setOpen(false);
+            // Now and not when the list has gone: that comes with a timer, and a key pressed before it would be lost.
+            onChosen();
           }}
         />
       </Popover.Content>

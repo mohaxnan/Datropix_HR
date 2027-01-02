@@ -436,6 +436,8 @@ fn of_warning(code: &str) -> Option<PayrollCheckReason> {
         "ATTENDANCE_NOT_PRICED"
         | ATTENDANCE_LEFT_OUT
         | attendance_difference::NOT_PAID
+        | crate::windows::DAYS_NOT_COUNTED
+        | crate::windows::OVER_SALARY
         | NEEDS_CONSENT => changes(code, PayrollCheckPlace::Attendance),
         // A code this list does not know is shown, never dropped.
         _ => changes(code, PayrollCheckPlace::Run),
@@ -617,7 +619,6 @@ pub async fn state(
 ) -> Result<PayrollMonthState, AppError> {
     let (mut tx, (from, to)) = open(module, caller, legal_entity_id, month).await?;
     let run = run_of_month(&mut tx, legal_entity_id, from).await?;
-    let confirmed = attendance::sheet::confirmed_at(&mut tx, legal_entity_id, from).await?;
     let employees: Vec<Uuid> =
         people::payroll::employees_for_period(&mut tx, legal_entity_id, from, to, None)
             .await?
@@ -626,6 +627,8 @@ pub async fn state(
             .collect();
     let requests = waiting_requests(module, &mut tx, &employees, from, to).await?;
     let group = crate::pay_groups::default_group(&mut tx, legal_entity_id).await?;
+    let sheet = crate::sheet_places::sheet_of(&mut tx, (legal_entity_id, group), from).await?;
+    let confirmed = attendance::sheet::confirmed_at(&mut tx, sheet, from).await?;
     let sheet_required =
         source_of_month(&mut tx, group, from).await? == SheetAttendanceSource::ConfirmedSheet;
     let mut steps = steps_of(
@@ -655,7 +658,8 @@ pub async fn state(
         members.push(match step.step {
             _ if !open => BTreeSet::new(),
             PayrollMonthStepCode::Attendance => {
-                let members = attendance::sheet::may_confirm(&mut tx, legal_entity_id).await?;
+                let time = &module.attendance;
+                let members = attendance::sheet::may_confirm(time, &mut tx, sheet).await?;
                 members.into_iter().collect()
             }
             PayrollMonthStepCode::Requests => requests
@@ -824,6 +828,10 @@ mod tests {
             month: "2026-11".to_owned(),
             period_start: CivilDate::from_ymd(2026, 11, 1).unwrap(),
             period_end: CivilDate::from_ymd(2026, 11, 30).unwrap(),
+            attendance_window: crate::windows::AttendanceWindow {
+                from: CivilDate::from_ymd(2026, 11, 1).unwrap(),
+                to: CivilDate::from_ymd(2026, 11, 30).unwrap(),
+            },
             status,
             skipped_at: None,
             skip_reason: None,
@@ -854,6 +862,7 @@ mod tests {
             payslips_shared_from: None,
             last_entry_file: None,
             attendance_source: None,
+            unconfirmed_accepted: None,
         }
     }
 

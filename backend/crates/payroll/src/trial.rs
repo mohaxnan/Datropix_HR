@@ -128,6 +128,7 @@ pub(crate) async fn create_for(
             "DUPLICATE",
         ));
     };
+    crate::windows::store(&mut tx, id, group, from, true).await?;
     let mut after = json!({ "legal_entity_id": legal_entity_id, "month": month, "is_trial": true });
     if matches!(target, RunTarget::Group(_)) {
         after["pay_group_id"] = json!(group);
@@ -240,6 +241,10 @@ mod tests {
             month: "2027-01".to_owned(),
             period_start: CivilDate::from_ymd(2027, 1, 1).unwrap(),
             period_end: CivilDate::from_ymd(2027, 1, 31).unwrap(),
+            attendance_window: crate::windows::AttendanceWindow {
+                from: CivilDate::from_ymd(2027, 1, 1).unwrap(),
+                to: CivilDate::from_ymd(2027, 1, 31).unwrap(),
+            },
             status: RunStatus::Calculated,
             skipped_at: None,
             skip_reason: None,
@@ -270,6 +275,7 @@ mod tests {
             payslips_shared_from: None,
             last_entry_file: None,
             attendance_source: None,
+            unconfirmed_accepted: None,
         }
     }
 

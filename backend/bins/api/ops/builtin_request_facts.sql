@@ -22,7 +22,8 @@
 --                    payroll run that was returned and sent again (T-0185: the older request stays as history);
 --   NO_RECORD        no record of the module belongs to this request.
 -- Not compared, because the record does not keep them: a loan's installment_share_bp, its band (T-0233b) and warnings
--- (the values of the request day), the legal entity names of a payroll run, the legal entity names and the number of
+-- (the values of the request day), the legal entity names of a payroll run and its figures beside the totals (above half,
+-- earlier salaries, outside the run), the legal entity names and the number of
 -- people of an attendance sheet review, and the answers to extra form fields (f1, f2 …).
 -- A payroll request sent before T-0185 has no gross_total / deduction_total: both are listed for it.
 -- A loan request sent before T-0194 has no first_month, one before T-0279 S3 no monthly_amount (the largest installment of
@@ -110,7 +111,13 @@ WITH record AS (
 not_compared (type_code, fact_key) AS (
     VALUES ('loan', 'installment_share_bp'), ('loan', 'installment_share_band'), ('loan', 'warnings'),
            ('payroll_run', 'legal_entity_name_ar'), ('payroll_run', 'legal_entity_name_en'),
+           ('payroll_run', 'left_out_people'), ('payroll_run', 'paid_net_total'),
            ('payroll_run', 'above_half_count'), ('payroll_run', 'above_half_total'),
+           ('payroll_run', 'earlier_salary_people'), ('payroll_run', 'earlier_salary_total'),
+           ('payroll_run', 'outside_run_people'), ('payroll_run', 'outside_run_total'),
+           ('payroll_run', 'attendance_left_out_people'), ('payroll_run', 'attendance_left_out_days'),
+           ('payroll_run', 'attendance_unconfirmed_people'), ('payroll_run', 'attendance_unconfirmed_sheets'),
+           ('payroll_run', 'outside_run_excess_people'), ('payroll_run', 'outside_run_excess'),
            ('attendance_review', 'legal_entity_name_ar'), ('attendance_review', 'legal_entity_name_en'),
            ('attendance_review', 'employee_count')
 ),

@@ -898,6 +898,25 @@ pub const TENANT_TABLES: &[TenantTable] = &[
              SELECT s.tenant_id, s.id, DATE '2026-02-02', p.membership_id FROM s, p"
         ),
     },
+    // T-0288 S2 (0163): the days of a person on a version that is not confirmed yet.
+    TenantTable {
+        name: "public.time_sheet_people",
+        insert: with_params!(
+            sheet_version_cte!(),
+            " INSERT INTO time_sheet_people (tenant_id, version_id, employee_id, first_day, last_day) \
+             SELECT v.tenant_id, v.id, e.id, DATE '2026-02-02', DATE '2026-02-28' FROM v, e"
+        ),
+    },
+    // T-0288 S2d (0172): somebody paid before the version in force was confirmed.
+    TenantTable {
+        name: "public.time_sheet_unpaid_people",
+        insert: with_params!(
+            employee_cte!(),
+            " INSERT INTO time_sheet_unpaid_people (tenant_id, version_id, employee_id) \
+             SELECT e.tenant_id, \
+                    (SELECT current_version_id FROM time_sheets WHERE current_version_id IS NOT NULL LIMIT 1), e.id FROM e"
+        ),
+    },
     TenantTable {
         name: "public.time_sheet_versions",
         insert: with_params!(
@@ -1154,6 +1173,18 @@ pub const TENANT_TABLES: &[TenantTable] = &[
              INSERT INTO payroll_pay_group_managers (tenant_id, pay_group_id, membership_id, role, \
                     created_by_membership_id) \
              SELECT g.tenant_id, g.id, p.membership_id, 'RUN_VIEWER', p.membership_id FROM g, p"
+        ),
+    },
+    // T-0288 (0154): the last day counted in one month of a new pay group of a new legal entity.
+    TenantTable {
+        name: "public.payroll_pay_group_windows",
+        insert: with_params!(
+            employee_cte!(),
+            ", g AS (INSERT INTO payroll_pay_groups (tenant_id, legal_entity_id, name_ar) \
+                    SELECT l.tenant_id, l.id, left('Synthetic ' || p.marker, 100) FROM l, p \
+                    RETURNING tenant_id, id) \
+             INSERT INTO payroll_pay_group_windows (tenant_id, pay_group_id, month, ends_on) \
+             SELECT g.tenant_id, g.id, DATE '2030-01-01', DATE '2030-01-25' FROM g"
         ),
     },
     // T-0251 S1 (0114): what a new pay group of a new legal entity states about the payroll calculation.
@@ -2000,6 +2031,8 @@ pub enum FkTarget {
     ApprovalRequestType,
     /// An approval request of B (T-0113).
     ApprovalRequest,
+    /// A salary change of B (T-0280 S7).
+    ContractPayChange,
     /// T-0117 people targets.
     OrgUnit,
     Position,
@@ -2752,6 +2785,46 @@ pub const FK_PROBES: &[FkProbe] = &[
         statement: "INSERT INTO time_sheets (tenant_id, legal_entity_id, month) \
              VALUES ($2, $1::uuid, DATE '2031-01-01')",
     },
+    // T-0288 S2 (0163): the sheet of a pay group, and who stands on a confirmed sheet.
+    FkProbe {
+        constraint: "public.time_sheets.time_sheets_pay_group_fk",
+        target: FkTarget::PayGroup,
+        statement: "INSERT INTO time_sheets (tenant_id, legal_entity_id, month, pay_group_id) \
+             SELECT $2, id, DATE '2031-01-01', $1::uuid FROM legal_entities WHERE tenant_id = $2 ORDER BY id LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.time_sheet_people.time_sheet_people_version_fk",
+        target: FkTarget::TimeSheetVersion,
+        statement: concat!(
+            sheet_probe_cte!(),
+            "INSERT INTO time_sheet_people (tenant_id, version_id, employee_id) SELECT $2, $1::uuid, e.id FROM e"
+        ),
+    },
+    FkProbe {
+        constraint: "public.time_sheet_people.time_sheet_people_employee_fk",
+        target: FkTarget::Employee,
+        statement: concat!(
+            sheet_probe_cte!(),
+            ", v AS (INSERT INTO time_sheet_versions (tenant_id, sheet_id, version_no, closed_through, policy, confirmed_by_membership_id) \
+             SELECT $2, s.id, 1, DATE '2031-01-31', '{}', $3 FROM s RETURNING id) ",
+            "INSERT INTO time_sheet_people (tenant_id, version_id, employee_id) SELECT $2, v.id, $1::uuid FROM v"
+        ),
+    },
+    FkProbe {
+        constraint: "public.time_sheet_unpaid_people.time_sheet_unpaid_people_version_fk",
+        target: FkTarget::TimeSheetVersion,
+        statement: concat!(
+            sheet_probe_cte!(),
+            "INSERT INTO time_sheet_unpaid_people (tenant_id, version_id, employee_id) SELECT $2, $1::uuid, e.id FROM e"
+        ),
+    },
+    FkProbe {
+        constraint: "public.time_sheet_unpaid_people.time_sheet_unpaid_people_employee_fk",
+        target: FkTarget::Employee,
+        statement: "INSERT INTO time_sheet_unpaid_people (tenant_id, version_id, employee_id) \
+             SELECT $2, current_version_id, $1::uuid FROM time_sheets \
+             WHERE tenant_id = $2 AND current_version_id IS NOT NULL LIMIT 1",
+    },
     FkProbe {
         constraint: "public.time_sheets.time_sheets_current_version_fk",
         target: FkTarget::TimeSheetVersion,
@@ -3042,6 +3115,12 @@ pub const FK_PROBES: &[FkProbe] = &[
     },
     // T-0250 S3: a pay group approved by B's chain; a manager of B's group, B's member as a manager and as who gave it.
     FkProbe {
+        constraint: "public.payroll_pay_groups.payroll_pay_groups_attendance_reviewer_fk",
+        target: FkTarget::Membership,
+        statement: "UPDATE payroll_pay_groups SET attendance_reviewer_membership_id = $1::uuid WHERE tenant_id = $2 \
+                    AND $3::uuid IS NOT NULL",
+    },
+    FkProbe {
         constraint: "public.payroll_pay_groups.payroll_pay_groups_approval_chain_fk",
         target: FkTarget::ApprovalChain,
         statement: "UPDATE payroll_pay_groups SET approval_chain_id = $1::uuid WHERE tenant_id = $2 \
@@ -3066,6 +3145,12 @@ pub const FK_PROBES: &[FkProbe] = &[
         statement: "INSERT INTO payroll_pay_group_managers (tenant_id, pay_group_id, membership_id, role, \
                     created_by_membership_id) SELECT $2, g.id, $3, 'RUN_VIEWER', $1::uuid FROM payroll_pay_groups g \
                     WHERE g.tenant_id = $2 ORDER BY g.id LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.payroll_pay_group_windows.payroll_pay_group_windows_group_fk",
+        target: FkTarget::PayGroup,
+        statement: "INSERT INTO payroll_pay_group_windows (tenant_id, pay_group_id, month, ends_on) \
+                    SELECT $2, $1::uuid, DATE '2041-01-01', DATE '2041-01-25' WHERE $3::uuid IS NOT NULL",
     },
     // T-0283: a destination of B's trip policy and in B's city; an employee in B's policy, and B's employee. The employee
     // next to B's policy is a new one: nobody has two policies.
@@ -3147,6 +3232,13 @@ pub const FK_PROBES: &[FkProbe] = &[
         target: FkTarget::Membership,
         statement: "UPDATE payroll_runs SET locked_by_membership_id = $1::uuid WHERE tenant_id = $2 \
                     AND id = (SELECT id FROM payroll_runs WHERE tenant_id = $2 ORDER BY id LIMIT 1)",
+    },
+    FkProbe {
+        constraint: "public.payroll_runs.payroll_runs_attendance_accepted_by_fk",
+        target: FkTarget::Membership,
+        statement: "UPDATE payroll_runs SET attendance_accepted_by_membership_id = $1::uuid, attendance_accepted_at = now(), \
+                    attendance_accepted_people = 1, attendance_accepted_check = 'probe' WHERE tenant_id = $2 \
+                    AND id = (SELECT id FROM payroll_runs WHERE tenant_id = $2 AND status = 'DRAFT' ORDER BY id LIMIT 1)",
     },
     FkProbe {
         constraint: "public.payroll_run_entries.payroll_run_entries_run_fk",
@@ -3412,6 +3504,21 @@ pub const FK_PROBES: &[FkProbe] = &[
                     INSERT INTO payroll_payslip_corrections (tenant_id, run_id, employee_id, seq, wrong_lines, \
                     right_lines, net_difference, employer_difference, reason, created_by_membership_id) \
                     SELECT tenant_id, run_id, employee_id, 1, '[]', '[]', 100, 0, 'Synthetic reason', $1::uuid FROM s",
+    },
+    // T-0280 S7: the salary change that left the difference.
+    FkProbe {
+        constraint: "public.payroll_payslip_corrections.payroll_payslip_corrections_pay_change_fk",
+        target: FkTarget::ContractPayChange,
+        statement: "WITH s AS (INSERT INTO payroll_payslips (tenant_id, run_id, employee_id, employee_code, \
+                    days_in_period, employed_days, gross_amount, deduction_amount, net_amount, employer_contribution, \
+                    lines, facts) SELECT $2, r.id, e.id, 'P1', 31, 31, 0, 0, 0, 0, '[]', '{}' FROM payroll_runs r \
+                    JOIN employees e ON e.tenant_id = r.tenant_id WHERE r.tenant_id = $2 AND r.status = 'DRAFT' \
+                    AND NOT EXISTS (SELECT 1 FROM payroll_payslips x WHERE x.run_id = r.id AND x.employee_id = e.id) \
+                    ORDER BY r.id, e.id LIMIT 1 RETURNING tenant_id, run_id, employee_id) \
+                    INSERT INTO payroll_payslip_corrections (tenant_id, run_id, employee_id, seq, wrong_lines, \
+                    right_lines, net_difference, employer_difference, reason, created_by_membership_id, \
+                    contract_pay_change_id, salary_parts) \
+                    SELECT tenant_id, run_id, employee_id, 1, '[]', '[]', 100, 0, 'Synthetic reason', $3, $1::uuid, '[]' FROM s",
     },
     // T-0244 S2: the copy of a payslip points at its run.
     FkProbe {

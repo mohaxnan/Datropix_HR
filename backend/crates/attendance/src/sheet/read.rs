@@ -14,10 +14,11 @@ use super::days::{Decidable, SheetDay};
 use super::{
     Person, Records, Scope, SheetCounts, SheetDecision, SheetDecisionCode, SheetEmployee,
     SheetEmployeePage, SheetEmployeeState, SheetExclusion, SheetItem, SheetItemGroup,
-    SheetItemPage, SheetItemSort, SheetItemState, SheetItemType, SheetOpinion, SheetOpinionCode,
-    SheetOvertime, SheetPendingLeave, SheetStatus, SheetSuspiciousDay, SheetTeamReview,
-    SheetTotals, StoredExclusion, TimeSheet, confirm, covers, covers_all, differences, mask_of,
-    month_of, month_text, names_of, open_scope, people_of, read_grants, records_of,
+    SheetItemPage, SheetItemSort, SheetItemState, SheetItemType, SheetOf, SheetOpinion,
+    SheetOpinionCode, SheetOvertime, SheetPayGroup, SheetPendingLeave, SheetStatus,
+    SheetSuspiciousDay, SheetTeamReview, SheetTotals, StoredExclusion, TimeSheet, confirm, covers,
+    covers_all, differences, mask_of, month_of, month_text, names_of, open_scope, people_of,
+    read_grants, records_of,
 };
 use crate::{Attendance, LeaveMask, PendingLeave, invalid, query_failed};
 
@@ -278,16 +279,17 @@ fn suspicious_days(people: &[Person], records: &Records) -> Vec<SheetSuspiciousD
 pub async fn sheet(
     module: &Attendance,
     caller: &Caller<'_>,
-    entity: Uuid,
+    of: impl Into<SheetOf>,
     month: &str,
 ) -> Result<TimeSheet, AppError> {
+    let of = of.into();
     let range = month_of(month)?;
     let mut tx = module
         .database
         .begin_tenant(&caller.principal.tenant)
         .await?;
-    let grants = read_grants(&mut tx, caller).await?;
-    let scope = open_scope(module, &mut tx, entity, range).await?;
+    let grants = read_grants(module, &mut tx, caller, of).await?;
+    let scope = open_scope(module, &mut tx, of, range).await?;
     let mut people = people_of(&mut tx, caller, &scope, None).await?;
     let everyone = covers_all(&grants, caller, &people);
     people.retain(|person| covers(&grants, caller, person));
@@ -318,7 +320,7 @@ pub(super) async fn header(
     };
     let pay_run_state = module
         .payroll_locks
-        .run_state(tx, scope.entity, scope.from, false)
+        .sheet_run_state(tx, scope.of(), scope.month, false)
         .await?;
     let differences = differences::counts(tx, caller, grants, scope).await?;
 
@@ -331,9 +333,18 @@ pub(super) async fn header(
     let versions = scope.stored.map_or(0, |s| s.version_count);
     // A confirmed sheet keeps its policy, but a pay run asks the setting at each calculation (T-0149 part 4b).
     let chosen = tenancy::settings::sheet_policy(tx).await?.attendance_source;
+    let pay_group = match scope.group {
+        None => None,
+        Some(id) => {
+            let places = module.payroll_locks.sheet_places(tx, scope.month).await?;
+            let group = places.groups.iter().find(|group| group.group == id);
+            Some(SheetPayGroup::of(group.ok_or_else(AppError::internal)?))
+        }
+    };
     Ok(TimeSheet {
         legal_entity_id: scope.entity,
-        month: month_text(scope.from),
+        pay_group,
+        month: month_text(scope.month),
         from: CivilDate::from_naive(scope.from),
         to: CivilDate::from_naive(scope.to),
         computed_to: any_day.then(|| CivilDate::from_naive(scope.last)),
@@ -357,6 +368,7 @@ pub(super) async fn header(
         suspicious_days: suspicious_days(people, records),
         team_reviews,
         without_effect: confirmed.is_some_and(|version| version.without_effect),
+        left_out: confirmed.is_some_and(|version| version.left_out),
         facts_key: None,
         pay_run_state,
         differences,
@@ -452,18 +464,19 @@ pub(super) async fn searched(
 pub async fn employees(
     module: &Attendance,
     caller: &Caller<'_>,
-    entity: Uuid,
+    of: impl Into<SheetOf>,
     month: &str,
     filter: &PeopleFilter,
     page: &PageRequest,
 ) -> Result<SheetEmployeePage, AppError> {
+    let of = of.into();
     let range = month_of(month)?;
     let mut tx = module
         .database
         .begin_tenant(&caller.principal.tenant)
         .await?;
-    let grants = read_grants(&mut tx, caller).await?;
-    let scope = open_scope(module, &mut tx, entity, range).await?;
+    let grants = read_grants(module, &mut tx, caller, of).await?;
+    let scope = open_scope(module, &mut tx, of, range).await?;
     let only = searched(&mut tx, filter.q.as_deref()).await?;
     let mut people = in_reach(&mut tx, caller, &scope, &grants, only.as_ref()).await?;
     if let Some(unit) = filter.org_unit_id {
@@ -524,9 +537,14 @@ pub(super) fn employee_wire(
             .filter(|line| line.open())
             .count(),
     );
-    let (first, last) = person
-        .days_in(scope.entity, scope.from, scope.to)
-        .unwrap_or((scope.from, scope.to));
+    let (first, last) = match scope.group {
+        // His days there begin and end with what its run counts for him: only his own first and last day are said.
+        Some(_) => (
+            person.facts.hire_date,
+            person.facts.end_date.unwrap_or(scope.to),
+        ),
+        None => person.days_on(scope).unwrap_or((scope.from, scope.to)),
+    };
     SheetEmployee {
         employee: person.name.clone(),
         org_unit_id: person.facts.org_unit_id,
@@ -574,18 +592,19 @@ fn sort_key(sort: SheetItemSort, (kind, date, person): Place) -> (usize, i64, us
 pub async fn items(
     module: &Attendance,
     caller: &Caller<'_>,
-    entity: Uuid,
+    of: impl Into<SheetOf>,
     month: &str,
     filter: &ItemFilter,
     page: &PageRequest,
 ) -> Result<SheetItemPage, AppError> {
+    let of = of.into();
     let range = month_of(month)?;
     let mut tx = module
         .database
         .begin_tenant(&caller.principal.tenant)
         .await?;
-    let grants = read_grants(&mut tx, caller).await?;
-    let scope = open_scope(module, &mut tx, entity, range).await?;
+    let grants = read_grants(module, &mut tx, caller, of).await?;
+    let scope = open_scope(module, &mut tx, of, range).await?;
     let mut only = searched(&mut tx, filter.q.as_deref()).await?;
     if let Some(employee) = filter.employee_id {
         let matches = only.is_none_or(|ids| ids.contains(&employee));

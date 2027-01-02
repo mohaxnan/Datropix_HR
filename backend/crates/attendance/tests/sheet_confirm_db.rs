@@ -63,9 +63,10 @@ async fn month_end(w: &World, month: u32, day: u32) -> sheet::Ran {
     let mut ran = sheet::Ran::default();
     for entity in entities {
         let mut tx = w.db.app_worker().begin_tenant(&w.tenant).await.unwrap();
-        let one = sheet::run_month_end(w.calendar.as_ref(), &mut tx, entity, now)
-            .await
-            .unwrap();
+        let one =
+            sheet::run_month_end((w.calendar.as_ref(), w.runs.as_ref()), &mut tx, entity, now)
+                .await
+                .unwrap();
         tx.commit().await.unwrap();
         ran.differences += one.differences;
         ran.notices += one.notices;
@@ -139,6 +140,7 @@ async fn a_sheet_is_confirmed_once_everything_is_decided() {
         let input = SheetConfirmInput {
             facts_key: key.clone(),
             without_effect: true,
+            left_out: false,
             reason: reason.map(str::to_owned),
         };
         confirm_input(&w, &w.hr, w.entity, MONTH, &input)
@@ -308,6 +310,7 @@ async fn a_month_without_punches_is_confirmed_with_no_effect() {
     let input = SheetConfirmInput {
         facts_key: open.facts_key.unwrap(),
         without_effect: true,
+        left_out: false,
         reason: Some(REASON.into()),
     };
     confirm_input(&w, &w.hr, entity, MONTH, &input)
@@ -910,6 +913,7 @@ async fn the_month_end_job_stops_one_legal_entity_at_a_time() {
             sheet::MonthEndHandler {
                 calendar: w.calendar.clone(),
                 clock: w.clock.clone(),
+                payroll_locks: w.runs.clone(),
             },
             jobs::JobOptions::default(),
         )

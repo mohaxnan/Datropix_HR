@@ -770,8 +770,16 @@ FROM time_sheets AS s WHERE s.tenant_id = :'tenant'::uuid;
 INSERT INTO time_sheet_days (tenant_id, version_id, employee_id, work_date, status, absence_excused)
 SELECT v.tenant_id, v.id, e.id, DATE '2026-03-05', 'ABSENT', true
 FROM time_sheet_versions AS v JOIN employees AS e ON e.tenant_id = v.tenant_id WHERE v.tenant_id = :'tenant'::uuid;
+-- T-0288 S2 (migration 0163): where a person stands on the confirmed sheet.
+INSERT INTO time_sheet_people (tenant_id, version_id, employee_id, first_day, last_day)
+SELECT v.tenant_id, v.id, e.id, DATE '2026-03-02', DATE '2026-03-31'
+FROM time_sheet_versions AS v JOIN employees AS e ON e.tenant_id = v.tenant_id WHERE v.tenant_id = :'tenant'::uuid;
 UPDATE time_sheets SET current_version_id = (SELECT v.id FROM time_sheet_versions AS v WHERE v.sheet_id = time_sheets.id)
 WHERE tenant_id = :'tenant'::uuid;
+-- T-0288 S2d (migration 0172): and his run was sent before it was confirmed.
+INSERT INTO time_sheet_unpaid_people (tenant_id, version_id, employee_id)
+SELECT v.tenant_id, v.id, e.id
+FROM time_sheet_versions AS v JOIN employees AS e ON e.tenant_id = v.tenant_id WHERE v.tenant_id = :'tenant'::uuid;
 INSERT INTO time_sheet_differences (tenant_id, version_id, employee_id, work_date, cause, day_before, day_after)
 SELECT tenant_id, version_id, employee_id, work_date, 'PUNCH', '{"status": "ABSENT"}', '{"status": "PRESENT"}'
 FROM time_sheet_days WHERE tenant_id = :'tenant'::uuid;
@@ -786,16 +794,21 @@ INSERT INTO payroll_pay_group_members (tenant_id, employee_id, legal_entity_id, 
 SELECT e.tenant_id, e.id, g.legal_entity_id, g.id, DATE '2030-01-01'
 FROM employees AS e JOIN payroll_pay_groups AS g ON g.tenant_id = e.tenant_id AND g.legal_entity_id = e.legal_entity_id
 WHERE e.tenant_id = :'tenant'::uuid AND NOT g.is_default;
+-- T-0288 (migration 0154): that group has a cut-off day, and one month of it ends earlier.
+UPDATE payroll_pay_groups SET attendance_source = 'LIVE', cutoff_day = 25
+WHERE tenant_id = :'tenant'::uuid AND NOT is_default;
+INSERT INTO payroll_pay_group_windows (tenant_id, pay_group_id, month, ends_on)
+SELECT tenant_id, id, DATE '2030-01-01', DATE '2030-01-20' FROM payroll_pay_groups WHERE tenant_id = :'tenant'::uuid AND NOT is_default;
 -- T-0250 S3 (migration 0127): a payroll manager of that group.
 INSERT INTO payroll_pay_group_managers (tenant_id, pay_group_id, membership_id, role, created_by_membership_id)
 SELECT g.tenant_id, g.id, m.id, 'RUN_VIEWER', m.id
 FROM payroll_pay_groups AS g
 CROSS JOIN LATERAL (SELECT u.id FROM user_memberships AS u WHERE u.tenant_id = g.tenant_id ORDER BY u.id LIMIT 1) AS m
 WHERE g.tenant_id = :'tenant'::uuid AND NOT g.is_default;
--- T-0251 S1 (migrations 0114, 0126, 0149): the company states its payroll day basis (the built-in value) and lines of their own
+-- T-0251 S1 (migrations 0114, 0126, 0149, 0151): the company states its payroll day basis (the built-in value) and lines of their own
 -- for the days before joining and for annual leave, and the second pay group its proration. The runs below take them when they are inserted.
-INSERT INTO payroll_calculation_settings (tenant_id, day_basis, joiner_difference, paid_leave_difference)
-VALUES (:'tenant'::uuid, 'DAYS_30', 'OWN_LINES', 'OWN_LINES');
+INSERT INTO payroll_calculation_settings (tenant_id, day_basis, joiner_difference, paid_leave_difference, salary_change_in_month)
+VALUES (:'tenant'::uuid, 'DAYS_30', 'OWN_LINES', 'OWN_LINES', 'FROM_ITS_DAY');
 INSERT INTO payroll_calculation_settings (tenant_id, pay_group_id, proration)
 SELECT tenant_id, id, 'CALENDAR_DAYS' FROM payroll_pay_groups WHERE tenant_id = :'tenant'::uuid AND NOT is_default;
 -- T-0280 S3a (migration 0131): a formula of the company for an allowance nobody here has, and the fixed amount for the second

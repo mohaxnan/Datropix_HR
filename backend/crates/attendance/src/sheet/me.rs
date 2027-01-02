@@ -8,7 +8,7 @@ use std::collections::{BTreeSet, HashSet};
 use access::Caller;
 use chrono::NaiveDate;
 use db::TenantTx;
-use kernel::{AppError, CivilDate, Timestamp};
+use kernel::{AppError, CivilDate, ErrorCode, Timestamp};
 use people::directory::EmployeeFacts;
 use people::entities::entity_histories;
 use uuid::Uuid;
@@ -16,7 +16,7 @@ use uuid::Uuid;
 use super::read::{lines_of, totals_of};
 use super::{
     MyAttendanceDifference, MyAttendanceMonth, MyAttendanceMonthItem, Person, Records, Scope,
-    SheetStatus, SheetTotals, month_of, month_text, open_scope, people_of, records_of,
+    SheetOf, SheetStatus, SheetTotals, month_of, month_text, open_scope, people_of, records_of,
 };
 use crate::{ATTENDANCE_READ, Attendance, query_failed, require_on_employee};
 
@@ -38,8 +38,15 @@ pub async fn my_month(
             .ok_or_else(AppError::not_found)?;
     let facts = require_on_employee(&mut tx, caller, ATTENDANCE_READ, employee).await?;
     let mut parts: Vec<Part> = Vec::new();
-    for entity in entities_of_month(&mut tx, &facts, range).await? {
-        let scope = open_scope(module, &mut tx, entity, range).await?;
+    for sheet in sheets_of_month(module, &mut tx, &facts, range).await? {
+        let scope = match open_scope(module, &mut tx, sheet, range).await {
+            Ok(scope) => scope,
+            // The sheet of his pay group for a month whose days have not begun.
+            Err(error) if sheet.group.is_some() && error.code == ErrorCode::ValidationFailed => {
+                continue;
+            }
+            Err(error) => return Err(error),
+        };
         // Nobody when he was not employed in that month: an empty page.
         let people = people_of(&mut tx, caller, &scope, Some(&HashSet::from([employee]))).await?;
         let records = records_of(module, &mut tx, &scope, &people).await?;
@@ -55,7 +62,7 @@ type Part = (Scope, Option<Person>, Records);
 
 /// The parts of the month as one. It is confirmed when every part is.
 fn month_from(
-    (from, to): (NaiveDate, NaiveDate),
+    (month, to): (NaiveDate, NaiveDate),
     employee: Uuid,
     parts: &[Part],
     differences: Vec<MyAttendanceDifference>,
@@ -66,6 +73,11 @@ fn month_from(
         .collect();
     let confirmed = !parts.is_empty() && versions.len() == parts.len();
     let last = parts.iter().map(|(scope, _, _)| scope.last).max();
+    // The month of somebody whose pay group counts other days is those days.
+    let own = parts.iter().filter(|(_, person, _)| person.is_some());
+    let spans: Vec<_> = own.map(|(scope, _, _)| (scope.from, scope.to)).collect();
+    let from = spans.iter().map(|(from, _)| *from).min().unwrap_or(month);
+    let to = spans.iter().map(|(_, to)| *to).max().unwrap_or(to);
     let exclusion = parts
         .iter()
         .find_map(|(_, _, records)| records.exclusions.get(&employee));
@@ -79,7 +91,7 @@ fn month_from(
     }
     days.sort_by_key(|row| row.work_date.as_naive());
     MyAttendanceMonth {
-        month: month_text(from),
+        month: month_text(month),
         from: CivilDate::from_naive(from),
         to: CivilDate::from_naive(to),
         computed_to: last.filter(|last| *last >= from).map(CivilDate::from_naive),
@@ -103,15 +115,17 @@ fn month_from(
     }
 }
 
-/// The legal entities that employed him in the month, and those whose confirmed sheet holds days of
-/// his (his dates of service may have changed since); his present one when there is none.
-async fn entities_of_month(
+/// The sheets of his month: the one of the pay group that counts other days for him, else those of the legal entities that employed
+/// him in it; and every confirmed one that holds days of his (his dates of service may have changed since). The one of his present
+/// legal entity when there is none.
+async fn sheets_of_month(
+    module: &Attendance,
     tx: &mut TenantTx,
     person: &EmployeeFacts,
     (from, to): (NaiveDate, NaiveDate),
-) -> Result<BTreeSet<Uuid>, AppError> {
-    let confirmed: Vec<Uuid> = sqlx::query_scalar(
-        "SELECT s.legal_entity_id FROM time_sheets s WHERE s.tenant_id = $1 AND s.month = $3 \
+) -> Result<BTreeSet<SheetOf>, AppError> {
+    let confirmed: Vec<(Uuid, Option<Uuid>)> = sqlx::query_as(
+        "SELECT s.legal_entity_id, s.pay_group_id FROM time_sheets s WHERE s.tenant_id = $1 AND s.month = $3 \
          AND EXISTS (SELECT 1 FROM time_sheet_days d WHERE d.tenant_id = s.tenant_id \
                      AND d.version_id = s.current_version_id AND d.employee_id = $2)",
     )
@@ -121,18 +135,29 @@ async fn entities_of_month(
     .fetch_all(&mut **tx)
     .await
     .map_err(query_failed("find the sheets of an employee"))?;
-    let mut entities: BTreeSet<Uuid> = confirmed.into_iter().collect();
+    let mut sheets: BTreeSet<SheetOf> = confirmed
+        .into_iter()
+        .map(|(entity, group)| SheetOf { entity, group })
+        .collect();
+    let places = module.payroll_locks.sheet_places(tx, from).await?;
+    for group in &places.groups {
+        if group.people.contains_key(&person.id) {
+            sheets.insert(group.of());
+            return Ok(sheets);
+        }
+    }
     let last = person.end_date.map_or(to, |end| end.min(to));
     for history in entity_histories(tx, std::slice::from_ref(person))
         .await?
         .values()
     {
-        entities.extend(history.between(from.max(person.hire_date), last));
+        let entities = history.between(from.max(person.hire_date), last);
+        sheets.extend(entities.into_iter().map(SheetOf::from));
     }
-    if entities.is_empty() {
-        entities.insert(person.legal_entity_id);
+    if sheets.is_empty() {
+        sheets.insert(person.legal_entity_id.into());
     }
-    Ok(entities)
+    Ok(sheets)
 }
 
 fn rows_of(person: &Person, records: &Records) -> Vec<MyAttendanceMonthItem> {

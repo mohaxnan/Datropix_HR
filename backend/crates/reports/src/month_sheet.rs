@@ -13,7 +13,7 @@ use ::attendance::compute::DayStatus;
 use ::attendance::sheet::{
     self, PeopleFilter, SheetDayValue, SheetDecisionCode, SheetDifference, SheetDifferenceCause,
     SheetDifferenceStatus, SheetEmployee, SheetEmployeeState, SheetExport, SheetItem,
-    SheetItemType, SheetStatus,
+    SheetItemType, SheetOf, SheetStatus,
 };
 use access::Caller;
 use audit::RequestMeta;
@@ -22,7 +22,6 @@ use documents::RenderError;
 use kernel::{AppError, Timestamp};
 use payroll::payslip_pdf::{PayslipLanguage, month_name};
 use serde_json::{Value, json};
-use uuid::Uuid;
 
 use crate::handover::isolated;
 use crate::xlsx::{Cell, Sheet, column, render};
@@ -75,11 +74,11 @@ pub async fn pdf(
     module: &Attendance,
     caller: &Caller<'_>,
     meta: &RequestMeta,
-    entity: Uuid,
+    of: impl Into<SheetOf>,
     month: &str,
     filter: &PeopleFilter,
 ) -> Result<ReportFile, AppError> {
-    let data = sheet::export_data(module, caller, entity, month, filter, MAX_PEOPLE).await?;
+    let data = sheet::export_data(module, caller, of, month, filter, MAX_PEOPLE).await?;
     let inputs = layout_inputs(&data, module.today());
     let tagged = data.people.len() + data.decisions.len() <= TAGGED_ROWS;
     let bytes = tokio::task::spawn_blocking(move || render_pdf(&inputs, tagged))
@@ -106,11 +105,11 @@ pub async fn xlsx(
     module: &Attendance,
     caller: &Caller<'_>,
     meta: &RequestMeta,
-    entity: Uuid,
+    of: impl Into<SheetOf>,
     month: &str,
     filter: &PeopleFilter,
 ) -> Result<ReportFile, AppError> {
-    let data = sheet::export_data(module, caller, entity, month, filter, MAX_PEOPLE).await?;
+    let data = sheet::export_data(module, caller, of, month, filter, MAX_PEOPLE).await?;
     let book = workbook(&data, module.today());
     let bytes = tokio::task::spawn_blocking(move || render(&book))
         .await
@@ -134,7 +133,22 @@ fn file_name(data: &SheetExport, extension: &str) -> String {
         Some(version) if confirmed(data) => format!("v{version}"),
         _ => "draft".to_owned(),
     };
-    format!("attendance-sheet-{}-{state}.{extension}", data.sheet.month)
+    let of = match data.sheet.pay_group {
+        Some(_) => "pay-group-",
+        None => "",
+    };
+    format!(
+        "attendance-sheet-{of}{}-{state}.{extension}",
+        data.sheet.month
+    )
+}
+
+/// The company, and the pay group whose own sheet it is.
+fn company_ar(data: &SheetExport) -> String {
+    match &data.sheet.pay_group {
+        Some(group) => format!("{} · {}", data.entity_name_ar, group.name_ar),
+        None => data.entity_name_ar.clone(),
+    }
 }
 
 fn status_ar(data: &SheetExport) -> String {
@@ -232,6 +246,7 @@ const fn cause_ar(cause: SheetDifferenceCause) -> &'static str {
         SheetDifferenceCause::Employment => "تغيّر مدة الخدمة",
         SheetDifferenceCause::ShortAbsence => "استئذان",
         SheetDifferenceCause::OvertimeRequest => "طلب عمل إضافي",
+        SheetDifferenceCause::PaidBefore => "اعتُمد الكشف بعد إرسال المسير",
     }
 }
 
@@ -361,7 +376,7 @@ fn layout_inputs(data: &SheetExport, today: NaiveDate) -> Value {
     }
     json!({
         "title": TITLE_AR,
-        "company": data.entity_name_ar,
+        "company": company_ar(data),
         "period": month_name(&sheet.month, PayslipLanguage::Ar),
         "status": status_ar(data),
         "draft": (!confirmed(data)).then_some(DRAFT_AR),
@@ -431,6 +446,12 @@ fn info_sheet(data: &SheetExport, today: NaiveDate) -> Sheet {
             Cell::text("الشهر"),
             Cell::text(month_name(&sheet.month, PayslipLanguage::Ar)),
         ],
+        vec![
+            Cell::text("مجموعة الرواتب"),
+            Cell::opt_text(sheet.pay_group.as_ref().map(|group| group.name_ar.as_str())),
+        ],
+        vec![Cell::text("من يوم"), Cell::Date(sheet.from.as_naive())],
+        vec![Cell::text("إلى يوم"), Cell::Date(sheet.to.as_naive())],
         vec![Cell::text("الحالة"), Cell::text(status_ar(data))],
         vec![
             Cell::text("آخر يوم محسوب"),
@@ -601,6 +622,8 @@ mod tests {
         SheetOpenExceptionsRule, SheetPolicy,
     };
 
+    use uuid::Uuid;
+
     use super::*;
 
     /// Invented people.
@@ -655,6 +678,7 @@ mod tests {
             q: None,
             sheet: TimeSheet {
                 legal_entity_id: Uuid::from_u128(9),
+                pay_group: None,
                 month: "2026-11".to_owned(),
                 from: day(1),
                 to: day(30),
@@ -684,6 +708,7 @@ mod tests {
                 suspicious_days: Vec::new(),
                 team_reviews: Vec::new(),
                 without_effect: false,
+                left_out: false,
                 facts_key: None,
                 pay_run_state: SheetPayRunState::None,
                 differences: SheetDifferenceCounts::default(),
@@ -754,6 +779,7 @@ mod tests {
             differences: vec![SheetDifference {
                 id: Uuid::from_u128(8),
                 legal_entity_id: Uuid::from_u128(9),
+                pay_group_id: None,
                 month: "2026-10".to_owned(),
                 work_date: CivilDate::from_ymd(2026, 10, 20).unwrap(),
                 employee: who(2),

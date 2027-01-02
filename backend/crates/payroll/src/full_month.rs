@@ -126,6 +126,8 @@ async fn full_months(
             employed_days: days,
             days_before_joining: 0,
             paid_leave_x100: 0,
+            earlier_pay: Vec::new(),
+            days_before: Vec::new(),
             basic: contract.basic_salary,
             housing: contract.housing_allowance,
             other: contract.other_allowances,
@@ -156,6 +158,7 @@ async fn full_months(
             overtime_premium_bp: LEGAL_OVERTIME_PREMIUM_BP,
             minutes: AttendanceMinutes::default(),
             rules: *day_rules,
+            within_the_salary: false,
         };
         // Nobody reads the words here.
         let stops = rules.in_words(BTreeMap::new()).apply(&mut month);

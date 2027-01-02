@@ -312,6 +312,7 @@ async fn confirm(w: &World) {
     let input = SheetConfirmInput {
         facts_key: read.facts_key.unwrap(),
         without_effect: false,
+        left_out: false,
         reason: None,
     };
     sheet::confirm(&w.time, &owner, &meta(), w.entity, MONTH, &input)
@@ -722,6 +723,7 @@ async fn the_preview_of_a_request_follows_the_source_of_his_pay_group() {
     ] {
         let input = payroll::pay_group_settings::PayGroupSettingsInput {
             pay_day: None,
+            cutoff_day: None,
             attendance_source: source,
             payslip_sharing: payroll::pay_group_settings::PayslipSharing {
                 enabled: true,

@@ -264,6 +264,7 @@ mod tests {
                 "gross_total",
                 "deduction_total",
                 "net_total",
+                "paid_net_total",
                 "earlier_salary_total",
                 "above_half_total",
                 "outside_run_total",

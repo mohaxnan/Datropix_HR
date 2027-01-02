@@ -7,14 +7,19 @@ use std::collections::{HashMap, HashSet};
 use access::{AccessDenied, Caller, DataScope, Grants, Subject, Target};
 use chrono::{DateTime, NaiveDate, Utc};
 use db::TenantTx;
-use kernel::{AppError, ErrorCode};
+use kernel::{AppError, CivilDate};
 use people::entities::entity_histories;
 use uuid::Uuid;
 
-use super::{SheetStatus, TimeSheetList, TimeSheetListItem, beyond_self, month_of, month_text};
+use super::places::Places;
+use super::{
+    GroupSheet, Reach, SheetOf, SheetPayGroup, SheetStatus, TimeSheetList, TimeSheetListItem,
+    beyond_self, held, members_of, month_of, month_text,
+};
 use crate::{Attendance, SHEET_CONFIRM, SHEET_MANAGE, SHEET_REVIEW, invalid, query_failed};
 
-/// One entry per legal entity with somebody in reach of one of the three sheet permissions.
+/// One entry per sheet with somebody in reach of one of the three sheet permissions: each legal entity, followed by its pay groups that
+/// count other days than the month (T-0288 S2).
 pub async fn sheets(
     module: &Attendance,
     caller: &Caller<'_>,
@@ -25,15 +30,19 @@ pub async fn sheets(
         .database
         .begin_tenant(&caller.principal.tenant)
         .await?;
-    let grants = any_sheet_right(&mut tx, caller).await?;
-    if from > module.today() {
+    let reach = any_sheet_right(module, &mut tx, caller).await?;
+    let locks = module.payroll_locks.as_ref();
+    let mut groups = locks.sheet_places(&mut tx, from).await?.groups;
+    groups.retain(|group| group.from <= module.today());
+    // The sheet of a pay group begins before its month; the one of the legal entity does not (q1096-6).
+    let begun = from <= module.today();
+    if !begun && groups.is_empty() {
         return Err(invalid("month", "IN_THE_FUTURE"));
     }
-    // The people of each sheet, as `people_of` takes them: those it was confirmed with, else
-    // everyone employed there on some day of the month.
-    type State = (Uuid, bool, bool);
+    // The people of each sheet, as `people_of` takes them: those it was confirmed with, else everyone who stands on it.
+    type State = (Uuid, Option<Uuid>, bool, bool);
     let states: Vec<State> = sqlx::query_as(
-        "SELECT s.legal_entity_id, v.id IS NOT NULL, COALESCE(v.without_effect, false) FROM time_sheets s \
+        "SELECT s.legal_entity_id, s.pay_group_id, v.id IS NOT NULL, COALESCE(v.without_effect, false) FROM time_sheets s \
          LEFT JOIN time_sheet_versions v ON v.tenant_id = s.tenant_id AND v.id = s.current_version_id \
          WHERE s.tenant_id = $1 AND s.month = $2",
     )
@@ -42,15 +51,17 @@ pub async fn sheets(
     .fetch_all(&mut *tx)
     .await
     .map_err(query_failed("read the sheets of a month"))?;
-    let states: HashMap<Uuid, (bool, bool)> = states
+    let states: HashMap<SheetOf, (bool, bool)> = states
         .into_iter()
-        .map(|(entity, confirmed, without)| (entity, (confirmed, without)))
+        .map(|(entity, group, confirmed, without)| {
+            (SheetOf { entity, group }, (confirmed, without))
+        })
         .collect();
-    let stored: Vec<(Uuid, Uuid)> = sqlx::query_as(
-        "SELECT s.legal_entity_id, d.employee_id FROM time_sheets s \
+    let stored: Vec<(Uuid, Option<Uuid>, Uuid)> = sqlx::query_as(
+        "SELECT s.legal_entity_id, s.pay_group_id, d.employee_id FROM time_sheets s \
          JOIN time_sheet_days d ON d.tenant_id = s.tenant_id AND d.version_id = s.current_version_id \
          WHERE s.tenant_id = $1 AND s.month = $2 \
-         UNION SELECT s.legal_entity_id, e.employee_id FROM time_sheets s \
+         UNION SELECT s.legal_entity_id, s.pay_group_id, e.employee_id FROM time_sheets s \
          JOIN time_sheet_exclusions e ON e.tenant_id = s.tenant_id AND e.sheet_id = s.id \
          WHERE s.tenant_id = $1 AND s.month = $2 AND s.current_version_id IS NOT NULL AND e.ended_at IS NULL",
     )
@@ -59,27 +70,37 @@ pub async fn sheets(
     .fetch_all(&mut *tx)
     .await
     .map_err(query_failed("read the people of confirmed sheets"))?;
-    let frozen = |entity: &Uuid| matches!(states.get(entity), Some((true, false)));
-    let mut members: HashSet<(Uuid, Uuid)> = stored
+    let frozen = |sheet: &SheetOf| matches!(states.get(sheet), Some((true, false)));
+    let mut members: HashSet<(SheetOf, Uuid)> = stored
         .into_iter()
-        .filter(|(entity, _)| frozen(entity))
+        .map(|(entity, group, employee)| (SheetOf { entity, group }, employee))
+        .filter(|(sheet, _)| frozen(sheet))
         .collect();
+    let names = tenancy::legal_entities::names(&mut tx).await?;
     let employed = people::directory::employees_employed_between(&mut tx, from, to).await?;
     let histories = entity_histories(&mut tx, &employed).await?;
-    for person in &employed {
-        let Some(history) = histories.get(&person.id) else {
+    let of_entities = names.iter().filter(|_| begun);
+    let sheets = of_entities.map(|(entity, _, _)| SheetOf::from(*entity));
+    for sheet in sheets.chain(groups.iter().map(GroupSheet::of)) {
+        if frozen(&sheet) {
             continue;
-        };
-        let last = person.end_date.map_or(to, |end| end.min(to));
-        let entities = history.between(from.max(person.hire_date), last);
-        members.extend(
-            entities
-                .into_iter()
-                .filter(|entity| !frozen(entity))
-                .map(|entity| (entity, person.id)),
-        );
+        }
+        let (places, _) = Places::now(locks, &mut tx, sheet, from).await?;
+        let key = (sheet.entity, from);
+        if sheet.group.is_some() {
+            let days = (places.first(from).unwrap_or(from), to);
+            let here = members_of(&mut tx, (key, &places), days).await?;
+            members.extend(here.iter().map(|person| (sheet, person.id)));
+            continue;
+        }
+        let here = employed.iter().filter(|person| {
+            histories
+                .get(&person.id)
+                .is_some_and(|history| places.days(key, person, history, to).is_some())
+        });
+        members.extend(here.map(|person| (sheet, person.id)));
     }
-    if !grants.has_all() {
+    if !reach.grants.has_all() {
         let ids: Vec<Uuid> = members
             .iter()
             .map(|(_, employee)| *employee)
@@ -87,80 +108,134 @@ pub async fn sheets(
             .into_iter()
             .collect();
         let subjects = people::directory::subjects_of(&mut tx, &ids).await?;
-        members.retain(|(entity, employee)| {
+        members.retain(|(sheet, employee)| {
             subjects.get(employee).is_some_and(|subject| {
                 let subject = Subject {
-                    legal_entity_id: Some(*entity),
+                    legal_entity_id: Some(sheet.entity),
                     ..subject.clone()
                 };
-                grants.covers(&caller.principal, &Target::Subject(subject))
+                reach
+                    .on(*sheet)
+                    .covers(&caller.principal, &Target::Subject(subject))
             })
         });
     }
-    let mut counts: HashMap<Uuid, i64> = HashMap::new();
-    for (entity, _) in members {
-        *counts.entry(entity).or_default() += 1;
+    let mut counts: HashMap<SheetOf, i64> = HashMap::new();
+    for (sheet, _) in members {
+        *counts.entry(sheet).or_default() += 1;
     }
-    let names = tenancy::legal_entities::names(&mut tx).await?;
     tx.commit().await?;
-    let items = names
-        .into_iter()
-        .filter_map(|(id, name_ar, name_en)| {
-            let employees = *counts.get(&id)?;
-            let confirmed = states.get(&id).is_some_and(|(confirmed, _)| *confirmed);
-            Some(TimeSheetListItem {
+    let mut items = Vec::new();
+    for (id, name_ar, name_en) in names {
+        let of_groups = groups.iter().filter(|group| group.entity == id);
+        let of_entity = begun.then_some(None);
+        for group in of_entity.into_iter().chain(of_groups.map(Some)) {
+            let sheet = group.map_or_else(|| SheetOf::from(id), GroupSheet::of);
+            let Some(employees) = counts.get(&sheet).copied() else {
+                continue;
+            };
+            let confirmed = states.get(&sheet).is_some_and(|(confirmed, _)| *confirmed);
+            let (first, last) = group.map_or((from, to), |group| (group.from, group.to));
+            items.push(TimeSheetListItem {
                 legal_entity_id: id,
-                name_ar,
-                name_en,
+                name_ar: name_ar.clone(),
+                name_en: name_en.clone(),
+                pay_group: group.map(SheetPayGroup::of),
                 month: month_text(from),
+                from: CivilDate::from_naive(first),
+                to: CivilDate::from_naive(last),
                 status: if confirmed {
                     SheetStatus::Confirmed
                 } else {
                     SheetStatus::Open
                 },
                 employees,
-            })
-        })
-        .collect();
+            });
+        }
+    }
     Ok(TimeSheetList { items })
 }
 
-/// When the sheet of `entity` for the month starting `month` was confirmed; None while it is open or waits for
+/// When the sheet `of` the month starting `month` was confirmed; None while it is open or waits for
 /// its review (T-0244 S6). In the
 /// caller's transaction, no permission check: payroll shows it as a step of the month (T-0202).
 pub async fn confirmed_at(
     tx: &mut TenantTx,
-    entity: Uuid,
+    of: impl Into<SheetOf>,
     month: NaiveDate,
 ) -> Result<Option<DateTime<Utc>>, AppError> {
+    let of = of.into();
     sqlx::query_scalar(
         "SELECT v.confirmed_at FROM time_sheets s \
          JOIN time_sheet_versions v ON v.tenant_id = s.tenant_id AND v.id = s.current_version_id \
-         WHERE s.tenant_id = $1 AND s.legal_entity_id = $2 AND s.month = $3 AND NOT s.review_pending",
+         WHERE s.tenant_id = $1 AND s.legal_entity_id = $2 AND s.month = $3 AND NOT s.review_pending \
+           AND s.pay_group_id IS NOT DISTINCT FROM $4",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
-    .bind(entity)
+    .bind(of.entity)
     .bind(month)
+    .bind(of.group)
     .fetch_optional(&mut **tx)
     .await
     .map_err(query_failed("read the confirmation of a sheet"))
 }
 
-/// Everything the caller reaches with one of the three sheet permissions, beyond his own record; 403
+/// Everything the caller reaches with one of the three sheet permissions, beyond his own record, or as a named reviewer; 403
 /// when that is nothing.
-async fn any_sheet_right(tx: &mut TenantTx, caller: &Caller<'_>) -> Result<Grants, AppError> {
+async fn any_sheet_right(
+    module: &Attendance,
+    tx: &mut TenantTx,
+    caller: &Caller<'_>,
+) -> Result<Reach, AppError> {
+    let member = caller.principal.membership_id;
+    let reviews = module.payroll_locks.reviewed_by(tx, member).await?;
     let mut scopes: Vec<DataScope> = Vec::new();
     for permission in [SHEET_REVIEW, SHEET_MANAGE, SHEET_CONFIRM] {
-        match caller.grants(tx, permission).await {
-            Ok(grants) => scopes.extend(beyond_self(&grants).scopes().iter().copied()),
-            Err(error) if error.code == ErrorCode::Forbidden => {}
-            Err(error) => return Err(error),
-        }
+        let grants = held(tx, caller, permission).await?;
+        scopes.extend(beyond_self(&grants).scopes().iter().copied());
     }
-    if scopes.is_empty() {
+    if scopes.is_empty() && reviews.is_empty() {
         return Err(AccessDenied.into());
     }
-    Ok(Grants::new(scopes))
+    Ok(Reach {
+        grants: Grants::new(scopes),
+        reviews,
+    })
+}
+
+/// The first and the last day the version `id` was confirmed with.
+pub async fn confirmed_days(
+    tx: &mut TenantTx,
+    id: Uuid,
+) -> Result<(NaiveDate, NaiveDate), AppError> {
+    sqlx::query_as(
+        "SELECT COALESCE(v.counted_from, s.month), v.closed_through FROM time_sheet_versions v \
+         JOIN time_sheets s ON s.tenant_id = v.tenant_id AND s.id = v.sheet_id WHERE v.tenant_id = $1 AND v.id = $2",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(id)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(query_failed("read the days of a confirmed sheet"))
+}
+
+/// The month and the last day of the latest confirmed sheet of the pay group `group` before `month` (q1096-4).
+pub async fn last_confirmed_of(
+    tx: &mut TenantTx,
+    group: Uuid,
+    month: NaiveDate,
+) -> Result<Option<(NaiveDate, NaiveDate)>, AppError> {
+    sqlx::query_as(
+        "SELECT s.month, v.closed_through FROM time_sheets s \
+         JOIN time_sheet_versions v ON v.tenant_id = s.tenant_id AND v.id = s.current_version_id \
+         WHERE s.tenant_id = $1 AND s.pay_group_id = $2 AND s.month < $3 ORDER BY s.month DESC LIMIT 1",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(group)
+    .bind(month)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(query_failed("find the last confirmed sheet of a pay group"))
 }
 
 /// When each of these versions was confirmed; an unknown one is missing (T-0228).

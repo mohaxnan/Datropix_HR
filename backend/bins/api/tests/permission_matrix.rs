@@ -377,8 +377,13 @@ const MONTH_ORDER_ELSEWHERE: [(&str, &str); 4] = [
 /// T-0278 S0: a salary change needs the version read just before it, so one body fits one caller only. Every default role
 /// (owner, hr_admin and hr_officer allowed through `people.employee.write` + `payroll.run.read`; manager, employee 403)
 /// and another company (404) are in crates/payroll tests/salary_db.rs.
-const SALARY_CHANGE_ELSEWHERE: [(&str, &str); 1] =
-    [("POST", "/v1/payroll/employees/{employee_id}/salary-changes")];
+const SALARY_CHANGE_ELSEWHERE: [(&str, &str); 2] = [
+    ("POST", "/v1/payroll/employees/{employee_id}/salary-changes"),
+    (
+        "POST",
+        "/v1/payroll/employees/{employee_id}/salary-changes/preview",
+    ),
+];
 
 /// T-0280 S2: a name exists once, and a deleted item is gone, so one request fits one caller only. Every default role (owner,
 /// hr_admin allowed through `payroll.component.manage`; hr_officer, manager, employee 403) and another company (404) are in
@@ -2219,6 +2224,14 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
             Some(json!({"managers": [], "expected_version": 1})),
             OWNER,
         ),
+        // T-0288 S2b: nobody is named, so nothing moves.
+        case(
+            "PUT",
+            "/v1/payroll/pay-groups/{pay_group_id}/attendance-reviewer",
+            format!("/v1/payroll/pay-groups/{pay_group}/attendance-reviewer"),
+            Some(json!({"membership_id": null, "expected_version": 1})),
+            OWNER,
+        ),
         // T-0280 S1: the people of a group, who could join it, and who can be chosen as approver or manager.
         case(
             "GET",
@@ -2289,6 +2302,21 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
                 "payslip_sharing": {"enabled": true, "share_after_days": null, "email": true},
                 "expected_version": 1,
             })),
+            ADMINS,
+        ),
+        // T-0288: the cut-off day looked at, and the window of a month without any set (null), so nothing changes.
+        case(
+            "GET",
+            "/v1/payroll/pay-groups/{pay_group_id}/settings/cutoff-preview",
+            format!("/v1/payroll/pay-groups/{pay_group}/settings/cutoff-preview?day=25"),
+            None,
+            HR,
+        ),
+        case(
+            "PUT",
+            "/v1/payroll/pay-groups/{pay_group_id}/windows/{month}",
+            format!("/v1/payroll/pay-groups/{pay_group}/windows/2000-01"),
+            Some(json!({"to": null, "expected_version": 1})),
             ADMINS,
         ),
         // T-0229: what stops the sending, the consent (null = none, so nothing changes), court decisions.
@@ -5273,7 +5301,10 @@ fn people_cases(fixture: &Fixture) -> Vec<Case> {
             "PUT",
             "/v1/people/employees/{employee_id}/payroll-details",
             format!("/v1/people/employees/{employee}/payroll-details"),
-            Some(json!({"salary_destination": "BANK_ACCOUNT_KSA", "gosi_prior_periods": true})),
+            Some(json!({
+                "salary_destination": "BANK_ACCOUNT_KSA", "gosi_prior_periods": true,
+                "gosi_change_reason": "As GOSI shows it"
+            })),
         ),
         // T-0116 s788-1: a whole account number has its own right, held by HR admin by default.
         Case {

@@ -630,6 +630,7 @@ fn payroll_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
         .routes(routes!(payroll::get_employee_pay_history))
         .routes(routes!(payroll_salary::get_employee_salary))
         .routes(routes!(payroll_salary::change_employee_salary))
+        .routes(routes!(payroll_salary::preview_employee_salary_change))
         .routes(routes!(payroll::delete_pay_component))
         .routes(routes!(payroll::suggest_payroll_entry_names))
         .routes(routes!(payroll::list_company_entry_names))
@@ -705,10 +706,15 @@ fn payroll_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
             payroll_pay_groups::get_pay_group_settings,
             payroll_pay_groups::set_pay_group_settings
         ))
+        .routes(routes!(payroll_pay_groups::preview_pay_group_cutoff))
+        .routes(routes!(payroll_pay_groups::set_pay_group_window))
         .routes(routes!(payroll_pay_groups::create_pay_group_run))
         .routes(routes!(payroll_pay_groups::get_pay_group_people))
         .routes(routes!(payroll_pay_groups::set_pay_group_approval))
         .routes(routes!(payroll_pay_groups::set_pay_group_managers))
+        .routes(routes!(
+            payroll_pay_groups::set_pay_group_attendance_reviewer
+        ))
         .routes(routes!(payroll_pay_groups::list_my_pay_groups))
         .routes(routes!(
             payroll_calculation_settings::get_payroll_calculation_settings,

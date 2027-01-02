@@ -18,9 +18,9 @@ use super::read::exclusion_wire;
 use super::{
     MAX_DECISIONS, Person, Records, Scope, SheetDecisionCode, SheetDecisionInput,
     SheetDecisionOutcome, SheetDecisionResult, SheetDecisionsInput, SheetDecisionsResult,
-    SheetExclusion, SheetExclusionInput, SheetOpinion, SheetOpinionInput, SheetRefusalCode,
-    SheetTeamReviewResult, StoredExclusion, covers, ensure_sheet, is_owner, month_of, names_of,
-    open_for_write, people_of, records_of, refusal, unknown,
+    SheetExclusion, SheetExclusionInput, SheetOf, SheetOpinion, SheetOpinionInput,
+    SheetRefusalCode, SheetTeamReviewResult, StoredExclusion, covers, ensure_sheet, is_owner,
+    month_of, names_of, open_for_write, people_of, records_of, refusal, unknown,
 };
 use crate::{Attendance, SHEET_MANAGE, SHEET_REVIEW, employee_target, invalid, query_failed};
 
@@ -36,7 +36,7 @@ pub const SHEET_TEAM_REVIEW: Action = Action::new("time.sheet.team_review");
 /// The sheet row, created when it is the first answer of the month, locked until the transaction
 /// ends. 409 on a confirmed sheet.
 async fn lock_sheet(tx: &mut TenantTx, scope: &Scope) -> Result<Uuid, AppError> {
-    let id = ensure_sheet(tx, scope.entity, scope.from).await?;
+    let id = ensure_sheet(tx, scope.of(), scope.month).await?;
     let version: Option<Uuid> = sqlx::query_scalar(
         "SELECT current_version_id FROM time_sheets WHERE tenant_id = $1 AND id = $2 FOR NO KEY UPDATE",
     )
@@ -61,7 +61,7 @@ async fn lock_sheet(tx: &mut TenantTx, scope: &Scope) -> Result<Uuid, AppError> 
 /// The sheet as it is under the lock: an answer stored while this call waited is seen.
 pub(super) async fn lock_scope(tx: &mut TenantTx, scope: &mut Scope) -> Result<Uuid, AppError> {
     let id = lock_sheet(tx, scope).await?;
-    scope.stored = super::stored_sheet(tx, scope.entity, scope.from).await?;
+    scope.stored = super::stored_sheet(tx, scope.of(), scope.month).await?;
     Ok(id)
 }
 
@@ -217,10 +217,11 @@ pub async fn decide(
     module: &Attendance,
     caller: &Caller<'_>,
     meta: &RequestMeta,
-    entity: Uuid,
+    of: impl Into<SheetOf>,
     month: &str,
     input: &SheetDecisionsInput,
 ) -> Result<SheetDecisionsResult, AppError> {
+    let of = of.into();
     let range = month_of(month)?;
     let decisions = &input.decisions;
     if decisions.is_empty() {
@@ -234,7 +235,7 @@ pub async fn decide(
         .begin_tenant(&caller.principal.tenant)
         .await?;
     let (grants, mut scope) =
-        open_for_write(module, &mut tx, caller, SHEET_MANAGE, entity, range).await?;
+        open_for_write(module, &mut tx, caller, SHEET_MANAGE, of, range).await?;
     let sheet = lock_scope(&mut tx, &mut scope).await?;
     let ids: HashSet<Uuid> = decisions.iter().map(|d| d.employee_id).collect();
     let people = people_of(&mut tx, caller, &scope, Some(&ids)).await?;
@@ -398,17 +399,17 @@ pub async fn undo(
     module: &Attendance,
     caller: &Caller<'_>,
     meta: &RequestMeta,
-    entity: Uuid,
+    of: impl Into<SheetOf>,
     month: &str,
     decision: Uuid,
 ) -> Result<(), AppError> {
+    let of = of.into();
     let range = month_of(month)?;
     let mut tx = module
         .database
         .begin_tenant(&caller.principal.tenant)
         .await?;
-    let (grants, scope) =
-        open_for_write(module, &mut tx, caller, SHEET_MANAGE, entity, range).await?;
+    let (grants, scope) = open_for_write(module, &mut tx, caller, SHEET_MANAGE, of, range).await?;
     // No sheet row: nothing was ever decided, and none is created for a wrong id.
     let sheet = scope.stored.ok_or_else(|| unknown(&grants))?.id;
     let row = sqlx::query(
@@ -483,11 +484,12 @@ pub async fn exclude(
     module: &Attendance,
     caller: &Caller<'_>,
     meta: &RequestMeta,
-    entity: Uuid,
+    of: impl Into<SheetOf>,
     month: &str,
     employee: Uuid,
     input: &SheetExclusionInput,
 ) -> Result<SheetExclusion, AppError> {
+    let of = of.into();
     let range = month_of(month)?;
     let reason = match check_text(Some(&input.reason), 3, 300) {
         Ok(Some(reason)) => reason,
@@ -498,8 +500,7 @@ pub async fn exclude(
         .database
         .begin_tenant(&caller.principal.tenant)
         .await?;
-    let (grants, scope) =
-        open_for_write(module, &mut tx, caller, SHEET_MANAGE, entity, range).await?;
+    let (grants, scope) = open_for_write(module, &mut tx, caller, SHEET_MANAGE, of, range).await?;
     person_of(&mut tx, caller, &grants, &scope, employee).await?;
     let sheet = lock_sheet(&mut tx, &scope).await?;
     end_exclusion(&mut tx, caller, sheet, employee).await?;
@@ -545,17 +546,17 @@ pub async fn include(
     module: &Attendance,
     caller: &Caller<'_>,
     meta: &RequestMeta,
-    entity: Uuid,
+    of: impl Into<SheetOf>,
     month: &str,
     employee: Uuid,
 ) -> Result<(), AppError> {
+    let of = of.into();
     let range = month_of(month)?;
     let mut tx = module
         .database
         .begin_tenant(&caller.principal.tenant)
         .await?;
-    let (grants, scope) =
-        open_for_write(module, &mut tx, caller, SHEET_MANAGE, entity, range).await?;
+    let (grants, scope) = open_for_write(module, &mut tx, caller, SHEET_MANAGE, of, range).await?;
     person_of(&mut tx, caller, &grants, &scope, employee).await?;
     let sheet = lock_sheet(&mut tx, &scope).await?;
     let ended = end_exclusion(&mut tx, caller, sheet, employee)
@@ -605,10 +606,11 @@ pub async fn opinion(
     module: &Attendance,
     caller: &Caller<'_>,
     meta: &RequestMeta,
-    entity: Uuid,
+    of: impl Into<SheetOf>,
     month: &str,
     input: &SheetOpinionInput,
 ) -> Result<SheetOpinion, AppError> {
+    let of = of.into();
     let range = month_of(month)?;
     let note = check_text(input.note.as_deref(), 1, 300)
         .map_err(|()| invalid("note", "INVALID_LENGTH"))?;
@@ -619,7 +621,7 @@ pub async fn opinion(
         .begin_tenant(&caller.principal.tenant)
         .await?;
     let (grants, mut scope) =
-        open_for_write(module, &mut tx, caller, SHEET_REVIEW, entity, range).await?;
+        open_for_write(module, &mut tx, caller, SHEET_REVIEW, of, range).await?;
     let person = person_of(&mut tx, caller, &grants, &scope, input.employee_id).await?;
     let sheet = lock_scope(&mut tx, &mut scope).await?;
     let records = records_of(module, &mut tx, &scope, &[person]).await?;
@@ -685,16 +687,16 @@ pub async fn team_review(
     module: &Attendance,
     caller: &Caller<'_>,
     meta: &RequestMeta,
-    entity: Uuid,
+    of: impl Into<SheetOf>,
     month: &str,
 ) -> Result<SheetTeamReviewResult, AppError> {
+    let of = of.into();
     let range = month_of(month)?;
     let mut tx = module
         .database
         .begin_tenant(&caller.principal.tenant)
         .await?;
-    let (grants, scope) =
-        open_for_write(module, &mut tx, caller, SHEET_REVIEW, entity, range).await?;
+    let (grants, scope) = open_for_write(module, &mut tx, caller, SHEET_REVIEW, of, range).await?;
     let team = people_of(&mut tx, caller, &scope, None)
         .await?
         .iter()
