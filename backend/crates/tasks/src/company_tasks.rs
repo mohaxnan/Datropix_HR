@@ -310,7 +310,7 @@ pub(crate) async fn views(
     let ids: Vec<Uuid> = defs.iter().map(|def| def.id).collect();
     let doers: Vec<DoerIds> = defs.iter().map(|def| doer_of(&def.assignee)).collect();
     let names = Doers::load(tx, &doers, today).await?;
-    let mut used = uses(tx, &ids).await?;
+    let used = uses(tx, &ids).await?;
     Ok(defs
         .into_iter()
         .map(|def| CompanyTask {
