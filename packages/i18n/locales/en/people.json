@@ -361,6 +361,10 @@
       "reason": "Reason (optional)",
       "confirm": "End employment",
       "done": "Employment ended."
+    },
+    "exitCase": {
+      "open": "Open an exit case",
+      "show": "Show the exit case"
     }
   },
   "form": {

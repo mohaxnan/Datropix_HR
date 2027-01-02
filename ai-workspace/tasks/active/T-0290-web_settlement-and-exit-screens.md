@@ -21,7 +21,7 @@ HR finishes a leaver's path on the screen: records that the settlement was paid,
 - Out (do NOT do here): server changes; list filters and export; settings; reopening a settlement; leave settlements; the last salary inside the settlement.
 
 ## Files / areas locked
-- web/src/modules/eos/**, web/src/mocks/{eosHandlers,approvalsHandlers,mockApiClient}.ts, packages/i18n/locales/{ar,en}/eos.json
+- web/src/modules/eos/**, web/src/mocks/{eosHandlers,exitCasesMock,exitPlansMock,approvalsHandlers,mockApiClient}.ts, packages/i18n/locales/{ar,en}/{eos,people}.json
 - one line each for W6/W7: the route table, the menu, the employee's file
 - web/AREA.md, this card
 
@@ -30,11 +30,15 @@ HR finishes a leaver's path on the screen: records that the settlement was paid,
 - [x] W4: a lost answer is looked up; one dialog sends one key; the page never says "unpaid" or "paid" from a guess
 - [x] W4: nobody is offered the payment of his own settlement; a reader without the right sees no action
 - [x] W4: last day to pay, and how many days it has passed; who rejected the settlement and in which words
-- [ ] W6: exit case form from the employee's file
+- [x] W6: exit case form from the employee's file, in three steps; only what the reason needs is asked and sent; a lost answer is looked up
+- [x] W6: the case shows notice, missing days, last day to pay and warnings, and a draft is confirmed after saying what that does and does not do
+- [x] W6: nobody opens or confirms his own case; who may not read cases sees no trace of one
 - [ ] W7: list and page of exit cases
 
 ## Evidence (filled by owner before moving to review/)
 W4: `tsc` and `eslint` clean; vitest `src/modules/eos`, `src/modules/approvals`, `src/mocks` and packages/i18n green. The full web suite runs in CI. Seen in a browser with mock data, Arabic and English at 1440 and Arabic at 390, no sideways scrolling. Not run on a real server.
+W6: `tsc` and `eslint` clean; vitest `src/modules/{eos,people,tasks,loans}`, `src/mocks`, `src/app` and packages/i18n green. Seen in a browser with mock data, Arabic and English at 1440 and Arabic at 390, no sideways scrolling. Not run on a real server.
 
 ## Log
 - 2027-01-02 claude-web: W4 built. Decisions: cheque is not offered (the server refuses it); cash is offered with the condition beside it, because the settlement does not say whether the company is exempt; who recorded a payment is not shown, the server gives only a membership id (gap for the server: names of the recorder and of who undid it). Sending a settlement now asks first. The page says that the last salary is not part of the settlement: take the sentence out with the slice that puts it in.
+- 2027-01-02 claude-web: W6 built. Decisions: the button in the file is named «فتح حالة إنهاء خدمة», because «إنهاء الخدمة» there already closes the file at once and is still needed: the case does not end the employee or his access yet (T-0152 S4), and the pages say so. The server picks the exit plan; the form shows which one he would get. A case with a missing date can be saved but not confirmed; changing and cancelling a case come with W7.

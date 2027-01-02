@@ -411,5 +411,272 @@
       "NOT_OFFERED": "This method is not available. Choose another one. Nothing was saved."
     },
     "toExemption": "Open the exemption setting"
+  },
+  "exit": {
+    "status": {
+      "DRAFT": "Draft",
+      "IN_PROGRESS": "In progress",
+      "COMPLETED": "Completed",
+      "CANCELLED": "Cancelled"
+    },
+    "by": {
+      "EMPLOYEE": "The employee",
+      "EMPLOYER": "The employer",
+      "BOTH": "Both, by agreement",
+      "NONE": "Neither of them"
+    },
+    "byHint": {
+      "EMPLOYEE": "The employee resigned or left.",
+      "EMPLOYER": "The company decided to end the employment.",
+      "BOTH": "Both agreed in writing to end it.",
+      "NONE": "The contract term ended, or something ended it by law, such as retirement or death."
+    },
+    "reason": {
+      "RESIGNATION": "Resignation",
+      "RESIGNATION_FULL_AWARD": "Resignation with the full award",
+      "EMPLOYEE_LEAVES_ART_81": "Leaving because of the employer's breach",
+      "EMPLOYER_WITH_NOTICE": "Termination with notice for a valid reason",
+      "EMPLOYER_NO_VALID_REASON": "Termination without a valid reason",
+      "DISMISSAL_ART_80": "Dismissal without award or notice",
+      "PROBATION": "Ending during probation",
+      "CLOSURE": "Closure of the establishment or the activity",
+      "MUTUAL_AGREEMENT": "Mutual agreement",
+      "FIXED_TERM_END": "End of the contract term",
+      "RETIREMENT": "Retirement age",
+      "FORCE_MAJEURE": "Force majeure",
+      "DEATH_OR_INCAPACITY": "Death or total disability"
+    },
+    "reasonHint": {
+      "RESIGNATION": "The award depends on the length of service.",
+      "RESIGNATION_FULL_AWARD": "A female worker's marriage or childbirth within the legal period, or force majeure beyond the worker's control.",
+      "EMPLOYEE_LEAVES_ART_81": "The employee leaves without notice for one of the cases of the article and keeps the full rights.",
+      "EMPLOYER_WITH_NOTICE": "For a contract without an end date, with written notice that states the reason.",
+      "EMPLOYER_NO_VALID_REASON": "The employee may be due compensation on top of the award.",
+      "DISMISSAL_ART_80": "Only for a case listed in the article, after the employee had the chance to object.",
+      "PROBATION": "Only if the probation is written in the contract and has not ended.",
+      "CLOSURE": "The establishment closes for good, or the activity the employee works in ends.",
+      "MUTUAL_AGREEMENT": "The employee's agreement must be in writing.",
+      "FIXED_TERM_END": "A fixed-term contract ended and was not renewed.",
+      "RETIREMENT": "The employee reached the legal retirement age.",
+      "FORCE_MAJEURE": "An event beyond the control of both that stops the work.",
+      "DEATH_OR_INCAPACITY": "The employee died or can no longer do the work at all."
+    },
+    "articles": {
+      "RESIGNATION": "Articles 74 (3 bis), 79 bis and 85",
+      "RESIGNATION_FULL_AWARD": "Article 87",
+      "EMPLOYEE_LEAVES_ART_81": "Article 81",
+      "EMPLOYER_WITH_NOTICE": "Articles 74 (3) and 75",
+      "EMPLOYER_NO_VALID_REASON": "Article 77",
+      "DISMISSAL_ART_80": "Article 80",
+      "PROBATION": "Articles 53, 54 and 80 (6)",
+      "CLOSURE": "Article 74 (6), (7) and (7 bis)",
+      "MUTUAL_AGREEMENT": "Article 74 (1)",
+      "FIXED_TERM_END": "Article 74 (2)",
+      "RETIREMENT": "Article 74 (4)",
+      "FORCE_MAJEURE": "Article 74 (5)",
+      "DEATH_OR_INCAPACITY": "Article 79"
+    },
+    "art87": {
+      "MARRIAGE": "Marriage of a female worker (within six months)",
+      "BIRTH": "Childbirth (within three months)",
+      "FORCE_MAJEURE": "Force majeure"
+    },
+    "access": {
+      "END_OF_LAST_DAY": "At the end of the last working day",
+      "ON_CONFIRM": "When the case is confirmed"
+    },
+    "rehire": {
+      "unsaid": "Not decided",
+      "yes": "Yes",
+      "no": "No"
+    },
+    "field": {
+      "initiated_by": "Who ended it",
+      "legal_reason": "Legal reason",
+      "resignation_submitted_on": "Resignation handed in on",
+      "notice_date": "Notice date",
+      "last_working_day": "Last working day",
+      "notice_days": "Longer notice in the contract (days)",
+      "deferred_until": "Acceptance deferred until",
+      "deferral_reason": "Reason for deferring",
+      "objection_heard_on": "Employee's objection heard on",
+      "consent_on": "Employee's written consent on",
+      "art87_case": "Article 87 case",
+      "art87_date": "Date of the event",
+      "rehire_eligible": "Can be hired again?",
+      "takeover_employee_id": "Who takes over the work",
+      "access_ends": "When system access ends",
+      "internal_reason": "Internal reason"
+    },
+    "days_one": "{{count}} day",
+    "days_other": "{{count}} days",
+    "step": {
+      "label": "Steps of opening the case",
+      "done": "done",
+      "type": "Reason",
+      "details": "Details",
+      "review": "Review",
+      "typeTitle": "Who ended the employment, and why?",
+      "detailsTitle": "Dates and details",
+      "reviewTitle": "Check before saving"
+    },
+    "notice": {
+      "given": "From the notice to the last working day: {{days}}.",
+      "none": "This reason has no notice period.",
+      "agreed": "The law sets no notice for a mutual agreement, only what was agreed.",
+      "law": {
+        "EMPLOYEE": "Under a contract without an end date the employee gives notice, here {{days}}. A fixed-term contract has none.",
+        "EMPLOYER": "Under a contract without an end date the employer gives notice, here {{days}}. A fixed-term contract has none.",
+        "AGREED": "Notice agreed under a contract without an end date: {{days}}."
+      },
+      "short": "If the contract has no end date, the notice is short by {{days}}. The system settles this from the contract after saving."
+    },
+    "form": {
+      "title": "Open an exit case",
+      "titleFor": "Open an exit case: {{name}}",
+      "subtitle": "The case is saved as a draft. Nothing changes for the employee until you confirm it.",
+      "denied": "Opening and confirming exit cases needs the right to manage exit cases.",
+      "ownTitle": "This is your own file",
+      "own": "Nobody opens or confirms their own exit case. A colleague who has the right does it.",
+      "who": "Who ended the employment?",
+      "reason": "Legal reason",
+      "days": "Dates and notice",
+      "needed": "What this reason needs",
+      "company": "Company decisions",
+      "noticeDateHint": "The day the other side was told.",
+      "noticeDateHintResignation": "The day the company was told. Filled with the day the resignation was handed in; you can change it.",
+      "noticeDaysHint": "Only if the contract sets a longer notice than the law.",
+      "objectionHint": "The day the employee was told in writing and could object. You can save without it, but not confirm.",
+      "art87Hint": "You can save without it, but not confirm.",
+      "notYet": "Not chosen yet",
+      "consentHint": "You can save without it, but not confirm.",
+      "consentHintResignation": "Only if the employee and the company agreed in writing that the employee leaves before the notice ends.",
+      "deferredHint": "Optional: at most 60 days after the resignation was handed in, with the reason (Article 79 bis).",
+      "deferralReasonHint": "{{min}} to {{max}} characters.",
+      "accessHint": "Only your choice is saved: the system does not close the access by itself yet, so close it yourself in time.",
+      "takeoverHint": "Only the name is saved: the system does not move the team and the roles by itself yet.",
+      "takeoverNone": "The direct manager",
+      "internalHint": "Optional, up to {{max}} characters. People who can see exit cases can read it; the employee cannot.",
+      "you": "you",
+      "peopleFailed": "The employees could not be loaded.",
+      "retry": "Try again",
+      "truncated": "The list does not show all employees because there are too many. To open a case for somebody who is not here, start from their file.",
+      "next": "Next",
+      "previous": "Previous",
+      "cancel": "Cancel",
+      "save": "Save the draft",
+      "saving": "Saving…",
+      "backToFile": "Back to the employee's file",
+      "plan": "Exit plan",
+      "draftOnly": "Saving opens a draft only. Then check the notice the system worked out from the contract and confirm the case: that makes the settlement and opens the tasks of the plan.",
+      "openTitle": "The employee has an open case",
+      "openText": "An employee has one open exit case at a time. Check that one instead of opening another.",
+      "openCase": "Open that case",
+      "endedTitle": "This employee is not active",
+      "ended": "The employee's file is closed, so no case is opened here.",
+      "savedTitle": "The exit case of {{name}} was saved",
+      "savedUnread": "It is saved as a draft. Opening it needs the right to see exit cases, which you do not have."
+    },
+    "missing": {
+      "DISMISSAL_ART_80": "The day the objection was heard is empty. The draft can be saved but not confirmed without it.",
+      "MUTUAL_AGREEMENT": "The day of the written consent is empty. The draft can be saved but not confirmed without it.",
+      "RESIGNATION_FULL_AWARD": "The Article 87 case is not chosen. The draft can be saved but not confirmed without it."
+    },
+    "trouble": {
+      "unknown": "The server's answer did not arrive, and we don't know whether the case was saved. You can save again: an employee never gets two open cases.",
+      "notSaved": "The case was not saved: when we checked, the employee had no open case. Try again.",
+      "exists": "What you typed now was not saved: the employee has an open case that differs from it or came before it. Check that one first."
+    },
+    "leave": {
+      "title": "Leave this page?",
+      "text": "What you typed is not saved and is lost if you leave.",
+      "go": "Leave the page",
+      "stay": "Stay here"
+    },
+    "error": {
+      "FUTURE_DATE": "This date cannot be in the future.",
+      "BEFORE_NOTICE_DATE": "The last working day is before the notice date.",
+      "BEFORE_SUBMISSION": "It must be after the day the resignation was handed in.",
+      "DEFERRAL_TOO_LONG": "At most 60 days after the resignation was handed in (Article 79 bis).",
+      "TOO_SHORT": "Write a reason of at least 10 characters.",
+      "OUT_OF_RANGE": "Enter a whole number of days from 0 to 365.",
+      "SHORTER_THAN_LAW": "The notice cannot be shorter than the law's.",
+      "NO_NOTICE": "This employee's contract is fixed-term, so it has no notice period. Leave the field empty.",
+      "NOT_FOR_GENDER": "This case is for a female worker only.",
+      "OUTSIDE_WINDOW": "The resignation is outside the legal period: six months from the marriage or three months from the birth (Article 87).",
+      "SAME_EMPLOYEE": "Choose somebody other than the employee who leaves."
+    },
+    "case": {
+      "title": "Exit case: {{name}}",
+      "saved": "The case was saved as a draft.",
+      "notFoundTitle": "Case not found",
+      "notFound": "This exit case was not found. The link may be wrong.",
+      "reason": "Reason",
+      "resignation": "Resignation",
+      "acceptedOn": "Accepted on",
+      "deemedOn": "Counts as accepted without a reply on",
+      "withdrawUntil": "Last day to withdraw it, unless accepted before",
+      "dueBy": "Last day to pay the dues (Article 88)",
+      "given": "Notice given",
+      "required": "Notice required",
+      "noNotice": "None for this reason or contract",
+      "shortfall": "Missing notice",
+      "owedBy": {
+        "EMPLOYEE": "Short on the employee's side",
+        "EMPLOYER": "Short on the employer's side",
+        "AGREED": "Of the agreed notice"
+      },
+      "warnings": "Please note",
+      "settlement": "Settlement",
+      "openSettlement": "Open the settlement",
+      "draft": "This is a draft: nothing has changed for the employee yet. Check the reason, the dates and the notice, then confirm the case.",
+      "inProgress": "The case is confirmed, but the employee's file is still active and the access is not closed: the system does not do that by itself yet. End the employment in the employee's file and close the access in time.",
+      "cancelled": "This case was cancelled."
+    },
+    "cancelReason": {
+      "WITHDRAWN": "Reason: the employee withdrew the resignation.",
+      "DECIDED_OTHERWISE": "Reason: it was decided otherwise.",
+      "ENTERED_IN_ERROR": "Reason: it was opened by mistake."
+    },
+    "confirm": {
+      "open": "Confirm the case",
+      "title": "Confirm the exit of {{name}}?",
+      "text": "Last working day: {{date}}. Confirming does this:",
+      "submit": "Confirm the case",
+      "does": {
+        "settlement": "Makes a draft end-of-service settlement with this reason and day. If the employee already has a draft settlement, it is taken over and recalculated.",
+        "plan": "Opens the tasks of the exit plan that fits the employee, if there is one.",
+        "loans": "No payroll run pays the employee a loan from now on.",
+        "accept": "Counts as accepting the resignation: its withdrawal can no longer be recorded."
+      },
+      "doesNot": "Confirming does not close the employee's file or system access: that stays with you, in time.",
+      "done": "The case was confirmed.",
+      "changed": "It was not confirmed from here: the case changed after you opened it. This is how it stands now, so check it.",
+      "unknown": "The server's answer did not arrive, and we don't know whether the case was confirmed. You can try again: it is never confirmed twice.",
+      "notSaved": "The server's answer did not arrive, and when we checked, the case was not confirmed. Try again.",
+      "refused": {
+        "SELF_EXIT_CASE": "Not confirmed: this is your own case, so somebody else confirms it.",
+        "LAST_ADMIN": "Not confirmed: this employee is the company's only owner in the system. Give the owner role to somebody else first.",
+        "OPEN_SETTLEMENT": "Not confirmed: the employee has an open settlement that belongs to something else. Cancel or finish it first.",
+        "SETTLEMENT_PENDING": "Not confirmed: the employee has a settlement waiting for approval. Take its request back first.",
+        "SETTLEMENT_CONFIRMED": "Not confirmed: the employee has a confirmed settlement.",
+        "incomplete": "Not confirmed: the case is incomplete, or its details are no longer accepted. Check its dates."
+      }
+    },
+    "warning": {
+      "NO_CONTRACT": "No contract covers the last working day, so the notice was worked out as if the contract had no end date. Add the contract before confirming.",
+      "MONTHLY_PAY_ASSUMED": "The notice was worked out as for an employee paid by the month.",
+      "JOB_SEARCH_DAY": "During the notice the employee has one full paid day a week, or eight hours, to look for other work (Article 78).",
+      "NOTICE_PAY_OWED": "The notice given is shorter than required, so the employee is due the wage of the missing days (Article 76).",
+      "NOTICE_OWED_BY_EMPLOYEE": "The last working day is before the employee's notice ends, so the employee owes the wage of the missing days (Article 76). It is deducted only when confirmed in the settlement.",
+      "RELEASED_BY_CONSENT": "The notice is short, but with written consent, so the employee owes nothing for it.",
+      "NOTICE_AND_COMPENSATION_BOTH": "Notice pay and the Article 77 compensation may both be due. That is confirmed in the settlement.",
+      "OBJECTION_DATE_MISSING": "Cannot be confirmed: the day the employee's objection was heard is missing (Article 80).",
+      "CONSENT_DATE_MISSING": "Cannot be confirmed: the day of the employee's written consent is missing.",
+      "ART87_CASE_MISSING": "Cannot be confirmed: the Article 87 case is not chosen.",
+      "PAYMENT_OVERDUE": "The last day to pay the dues ({{date}}) has passed. Make sure they were paid.",
+      "ONLY_ADMIN": "This employee is the company's only owner in the system. Give the role to somebody else before confirming.",
+      "LOAN_PAYOUT_IN_PAYROLL": "A payroll run that is not paid yet pays this employee a loan. Send the run back, or record the payment of that salary, before the settlement is sent."
+    }
   }
 }

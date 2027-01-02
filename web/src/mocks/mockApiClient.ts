@@ -24,6 +24,7 @@ import { seedDrafts } from './draftHandlers';
 import { createDisciplineDb, createDisciplineHandlers } from './disciplineHandlers';
 import { configuredEmailDb, createEmailHandlers, demoEmailLog } from './emailHandlers';
 import { addMockSettlement, createEosDb, createEosHandlers, giveMockExit } from './eosHandlers';
+import { addMockExitCase, createExitCasesDb, createExitCasesHandlers } from './exitCasesMock';
 import { confirmMockExit, createExitPlansDb, createExitPlansHandlers } from './exitPlansMock';
 import { createFilesDb, createFilesHandlers, seedFile } from './filesHandlers';
 import { linkGroupsToApprovals, membersOf } from './groupsHandlers';
@@ -203,7 +204,12 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
   eos.pay.set(leaver.id, [transport, { code: 'PHONE', name_ar: 'بدل الاتصال', name_en: 'Phone allowance', amount: 45_000, entered: 30_000 }]);
   eos.pay.set(people.employees[4]!.id, [transport, { code: 'PHONE', name_ar: 'بدل الاتصال', name_en: 'Phone allowance', amount: 30_000, entered: 30_000, formula_stopped: true }]);
   const leaverSettlement = addMockSettlement(eos, { employee_id: leaver.id, termination_type: 'RESIGNATION', last_working_day: people.today });
-  confirmMockExit(exitPlans, taskRules, tasks, leaver.id, leaverSettlement.id, loans);
+  const left = addDays(people.today, -10);
+  Object.assign(confirmMockExit(exitPlans, taskRules, tasks, leaver.id, leaverSettlement.id, loans), { notice_date: left, resignation_submitted_on: left, last_working_day: people.today });
+  // T-0290 W6: a resignation that is still a draft, with a notice that is too short.
+  const exitCases = createExitCasesDb({ plans: exitPlans, eos, rules: taskRules, tasks, loans });
+  const told = addDays(people.today, -2);
+  addMockExitCase(exitCases, { employee_id: people.employees[8]!.id, initiated_by: 'EMPLOYEE', legal_reason: 'RESIGNATION', resignation_submitted_on: told, notice_date: told, last_working_day: addDays(people.today, 12), internal_reason: 'عرض عمل آخر', rehire_eligible: true });
   // Its exit lines (T-0152 S2): he left 20 days before the end of his notice. A second case carries both the notice
   // pay and the Art. 77 compensation, which HR must confirm before sending.
   giveMockExit(eos, leaverSettlement, { initiated_by: 'EMPLOYEE', notice_owed_by: 'EMPLOYEE', required: 30, given: 10 });
@@ -314,6 +320,7 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
     ...createPayrollHandlers(payroll),
     ...createLoansHandlers(loans),
     ...createEosHandlers(eos),
+    ...createExitCasesHandlers(exitCases),
     ...createExitPlansHandlers(exitPlans),
     ...createCustodyHandlers(custody),
     ...createDisciplineHandlers(discipline),

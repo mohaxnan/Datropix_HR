@@ -174,6 +174,7 @@ const EosSettlementsPage = lazy(() =>
 const EosCalculatorPage = lazy(() =>
   import('@/modules/eos/EosCalculatorPage').then((module) => ({ default: module.EosCalculatorPage })),
 );
+const ExitRoutePage = lazy(() => import('@/modules/eos/exit/ExitRoutePage').then((module) => ({ default: module.ExitRoutePage })));
 const EosRoutePage = lazy(() => import('@/modules/eos/EosRoutePage').then((module) => ({ default: module.EosRoutePage })));
 const ReportsRoutePage = lazy(() =>
   import('@/modules/reports/ReportsRoutePage').then((module) => ({ default: module.ReportsRoutePage })),
@@ -406,6 +407,7 @@ const PREFIX_ROUTES: ReadonlyArray<{ prefix: string; page: ComponentType }> = [
   { prefix: '/payroll/runs/', page: PayrollRoutePage },
   { prefix: '/payroll/pay-groups/', page: GroupSettingsPage },
   { prefix: '/eos/settlements/', page: EosRoutePage },
+  { prefix: '/eos/exits/', page: ExitRoutePage },
   { prefix: '/reports/', page: ReportsRoutePage },
   { prefix: '/loans/', page: LoanRoutePage },
   { prefix: '/custody/assets/', page: CustodyAssetRoutePage },

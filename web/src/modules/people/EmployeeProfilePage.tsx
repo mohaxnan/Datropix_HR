@@ -12,6 +12,7 @@ import { type ApiFailure, callApi, useApiLoad } from '@/lib/apiResult';
 import { useDateFormatters, useTodayCivilDate } from '@/lib/date';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { cn } from '@/lib/utils';
+import { ExitFileAction } from '@/modules/eos/exit/ExitFileAction';
 import { HirePapers } from '@/modules/prehire/HirePapers';
 import { useMyEmployee } from '@/modules/time/timeUi';
 import { ContractDialog, useMoney } from './ContractDialog';
@@ -173,7 +174,16 @@ export function EmployeeProfilePage({ id }: { id: string }) {
             {employee.end_date ? <span>{t('profile.endedOn', { date: dates.civil(employee.end_date) })}</span> : null}
           </span>
         }
-        actions={actions}
+        actions={
+          <>
+            {actions}
+            <ExitFileAction
+              employeeId={employee.id}
+              active={employee.status === 'ACTIVE'}
+              self={me.state.status === 'loading' || (me.state.status === 'ready' && me.state.data.employee_id === employee.id)}
+            />
+          </>
+        }
       />
       <div role="status" aria-live="polite">
         {notice ? (
