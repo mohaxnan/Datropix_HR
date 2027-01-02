@@ -4,7 +4,8 @@
 //!   pay (net 0). IN_PROGRESS → COMPLETED.
 //! - **It opens again** when that payment is undone. COMPLETED → IN_PROGRESS.
 //! - **By hand** when the net is below 0: the employee owes the company, no payment will ever close the case, and the case is where
-//!   that shows ([`ExitCase::employee_owes`]). Somebody with `eos.exit.manage` closes it and says what became of it.
+//!   that shows ([`ExitCase::employee_owes`]). Somebody with `eos.exit.manage` closes it and says what became of it. So he does when a
+//!   settled case is still open: the release before this one settles without closing (q0161-1).
 //!
 //! Each writes one history row and one audit row; the note is in neither. Lock order: the case, then its settlement
 //! ([`lock_case_of`]), as `exit_cases` does.
@@ -196,9 +197,9 @@ pub(crate) async fn unsettled(
     note_move(tx, by, case_id, kind, changes).await
 }
 
-/// Needs `eos.exit.manage`. Closes a case whose employee owes the company after its settlement was confirmed. 404; 403 his own case;
-/// 409 STALE_VERSION, NOT_OPEN, `settlement` NOTHING_OWED (no confirmed settlement with a net below 0: such a case closes by itself);
-/// 400 `note` LENGTH. History + audit, without the note.
+/// Needs `eos.exit.manage`. Closes a case by hand, usually because the employee owes the company after its settlement was confirmed. 404; 403 his own case;
+/// 409 STALE_VERSION, NOT_OPEN, `settlement` NOTHING_OWED (its settlement is not confirmed, or its payment is still to come: such a case
+/// closes by itself); 400 `note` LENGTH. A settled case that is still open is taken too. History + audit, without the note.
 pub async fn close(
     module: &Eos,
     caller: &Caller<'_>,
@@ -218,12 +219,17 @@ pub async fn close(
     caller.require(&mut tx, EXIT_MANAGE).await?;
     let stored = lock_open(&mut tx, id, input.version).await?;
     refuse_self(&mut tx, caller, stored.employee_id).await?;
-    let owes = settlements::of_exit_case(&mut tx, id)
-        .await?
-        .is_some_and(|settlement| settlement.owed_by_employee().is_some());
-    if stored.status != ExitCaseStatus::InProgress || !owes {
+    let closable = match settlements::of_exit_case(&mut tx, id).await? {
+        Some(found) if found.owed_by_employee().is_some() => true,
+        Some(found) => settlements::load(&mut tx, found.id)
+            .await?
+            .is_some_and(|settlement| is_settled(&settlement)),
+        None => false,
+    };
+    if stored.status != ExitCaseStatus::InProgress || !closable {
         return Err(conflict(
-            "Only a case whose confirmed settlement leaves the employee owing is closed by hand.",
+            "This case closes by itself when its settlement is paid: only one whose employee owes the company, or whose \
+             settlement is settled already, is closed by hand.",
             "settlement",
             "NOTHING_OWED",
         ));

@@ -1266,7 +1266,7 @@ pub(crate) async fn completed_of(
     };
     sqlx::query_scalar(
         "SELECT id FROM exit_cases WHERE tenant_id = $1 AND employee_id = $2 AND status = 'COMPLETED' \
-           AND last_working_day >= $3 ORDER BY completed_at DESC, id DESC LIMIT 1",
+           AND last_working_day >= $3 ORDER BY completed_at DESC NULLS LAST, id DESC LIMIT 1",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(employee_id)

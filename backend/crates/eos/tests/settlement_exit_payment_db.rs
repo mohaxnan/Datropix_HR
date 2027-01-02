@@ -967,7 +967,7 @@ async fn a_confirmed_settlement_is_paid_once() {
     assert_eq!(page.items.len(), 1);
     assert_eq!(page.items[0].payment, Some(payment.clone()));
 
-    // R12: a paid settlement and its case are not cancelled.
+    // R12: a paid settlement and its case are not cancelled. The case closed with the payment (T-0290 S-H).
     let error = settlements::cancel(&w.eos, &hr, &meta(), draft.id)
         .await
         .unwrap_err();
@@ -986,12 +986,7 @@ async fn a_confirmed_settlement_is_paid_once() {
     )
     .await
     .unwrap_err();
-    refused(
-        &error,
-        ErrorCode::Conflict,
-        "settlement",
-        "SETTLEMENT_CONFIRMED",
-    );
+    refused(&error, ErrorCode::Conflict, "status", "NOT_OPEN");
     assert_eq!(payments_of(&w, draft.id).await, 1);
 
     // One audit row, without the reference and the note.
@@ -1089,8 +1084,8 @@ async fn nobody_records_his_own_payment() {
 }
 
 /// q917-1: a wrong payment record is reversed with a reason and the right one recorded after it. Both
-/// rows stay, one payment is live, the settlement stays CONFIRMED with the same net, its case is as it
-/// was, and an old retry never passes for a payment.
+/// rows stay, one payment is live, the settlement stays CONFIRMED with the same net, its case is closed
+/// with the same dates, and an old retry never passes for a payment.
 #[tokio::test]
 async fn a_wrong_payment_is_reversed_and_the_right_one_recorded() {
     let w = world().await;
@@ -1262,9 +1257,26 @@ async fn a_wrong_payment_is_reversed_and_the_right_one_recorded() {
     assert_eq!(page.items, vec![last.clone()]);
     let document = settlements::document(&w.eos, &hr, draft.id).await.unwrap();
     assert_eq!(document.settlement, last);
-    // The exit case did not notice.
+    // The exit case closed with each payment and opened with each reversal (T-0290 S-H); nothing else of it moved.
+    use eos::exit_cases::ExitCaseEventKind::{Completed, Reopened};
     let case_after = eos::exit_cases::get(&w.eos, &hr, case_id).await.unwrap();
-    assert_eq!(case_after, case_before);
+    let moves: Vec<_> = case_after
+        .events
+        .iter()
+        .skip(case_before.events.len())
+        .map(|event| event.kind)
+        .collect();
+    assert_eq!(moves, [Completed, Reopened, Completed, Reopened, Completed]);
+    assert_eq!(
+        eos::exit_cases::ExitCase {
+            status: case_before.status,
+            version: case_before.version,
+            completed_at: None,
+            events: case_before.events.clone(),
+            ..case_after
+        },
+        case_before
+    );
 
     // Neither row is ever changed or removed.
     for sql in [

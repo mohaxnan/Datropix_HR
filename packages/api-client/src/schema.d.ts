@@ -34374,7 +34374,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The case COMPLETED by hand, because the employee owes the company: the net of his confirmed settlement is below 0 (`employee_owes`), so no payment will close it. Every other case closes by itself, when its payment is recorded or when its settlement is confirmed with nothing to pay, and opens again when that payment is undone. 400 `note` LENGTH; 403 `employee_id` SELF_EXIT_CASE; 409 `version` STALE_VERSION, `status` NOT_OPEN, `settlement` NOTHING_OWED. Needs eos.exit.manage. */
+            /** @description The case COMPLETED by hand, because the employee owes the company: the net of his confirmed settlement is below 0 (`employee_owes`), so no payment will close it. Every other case closes by itself, when its payment is recorded or when its settlement is confirmed with nothing to pay, and opens again when that payment is undone. A case that is settled and still open (the release before this one did not close it) is taken too. 400 `note` LENGTH; 403 `employee_id` SELF_EXIT_CASE; 409 `version` STALE_VERSION, `status` NOT_OPEN, `settlement` NOTHING_OWED. Needs eos.exit.manage. */
             200: {
                 headers: {
                     [name: string]: unknown;

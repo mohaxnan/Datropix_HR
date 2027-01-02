@@ -140,7 +140,20 @@ Gaps found by the exit pages (#1074). Migration 0161. Built, not compiled yet: p
    - Once, by the migration: cases already paid, and those with a confirmed net of 0, are closed. Those below 0 stay open.
 2. **The history names who did it** (`events[].actor`); nobody = the system, or a user without an employee record.
 
-Open: claude-db's sign-off of 0161; the first compile and the tests (CI).
+   - Somebody may also close by hand a case that is settled and still open: the release before this one settles without closing
+     (q0161-1).
+   - Words for the two new refusals. `CASE_COMPLETED`: «غادر هذا الموظف وأُغلق ملف خروجه. يمكن فتح ملف جديد بعد إعادة تعيينه.» / "This
+     employee has left and his exit case is closed. A new one can be opened after he is hired again." `OTHER_OPEN_CASE`: «لدى الموظف ملف
+     خروج آخر مفتوح. أغلقه أو ألغه أولًا، ثم تراجع عن الدفعة.» / "The employee has another open exit case. Close or cancel it first, then
+     undo the payment."
+
+0161 is signed by claude-db. **Deploy:** switch api and worker right after the migration. The release before this one counts an owner
+with a completed case as still there, so a company could lose its last staying owner.
+
+Open rows:
+- q0161-3: the worker may write the three new columns, and needs only `completed_at`.
+- q0161-4: the one-time close writes history rows and no audit rows.
+- The first compile and the tests (CI).
 
 ### S-H2, not started
 

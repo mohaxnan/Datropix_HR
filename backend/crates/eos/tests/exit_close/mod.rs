@@ -284,6 +284,50 @@ async fn a_case_of_somebody_who_owes_is_closed_by_hand() {
     assert!(kept.iter().all(|row| !row.contains(fine)));
 }
 
+/// The release before this one settles without closing. Such a case, paid or with nothing to pay, is closed by hand; one that waits for
+/// its payment is not.
+#[tokio::test]
+async fn a_settled_case_that_stayed_open_is_closed_by_hand() {
+    let w = world().await;
+    let hr = caller(&w.hr);
+    let (_, paid, to_pay) = retiring(&w, "S808").await;
+    confirm_row(&w, to_pay.id).await;
+    let input = |version| ExitCloseInput {
+        version,
+        reason: ExitCloseReason::Other,
+        note: "synthetic: settled before".to_owned(),
+    };
+    let error = close(&w.eos, &hr, &meta(), paid, &input(2))
+        .await
+        .unwrap_err();
+    refused(&error, ErrorCode::Conflict, "settlement", "NOTHING_OWED");
+    pay(&w, to_pay.id).await;
+    let (_, even, nothing) = retiring(&w, "S809").await;
+    let nothing = with_net(&w, &nothing, 0).await;
+    // As that release leaves it: confirmed, and the case not touched.
+    confirm_row(&w, nothing.id).await;
+    // And the paid one: open, as if the payment had been recorded there.
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query(
+        "UPDATE exit_cases SET status = 'IN_PROGRESS', completed_at = NULL, version = version + 1 WHERE id = $1",
+    )
+    .bind(paid)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    for case in [paid, even] {
+        let open = read(&w, case).await;
+        assert_eq!(open.status, ExitCaseStatus::InProgress);
+        let closed = close(&w.eos, &hr, &meta(), case, &input(open.version))
+            .await
+            .unwrap();
+        assert_eq!(closed.status, ExitCaseStatus::Completed);
+        assert_eq!(closed.close_reason, Some(ExitCloseReason::Other));
+        assert_eq!(closed.employee_owes, None);
+    }
+}
+
 /// The case of an owner closes and opens again: through all of it the other owner is the only one who stays, and cannot be let go.
 #[tokio::test]
 async fn closing_the_case_of_an_owner_never_leaves_the_company_without_one() {
