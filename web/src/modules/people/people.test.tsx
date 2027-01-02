@@ -175,6 +175,19 @@ describe('Employee profile', () => {
     expect(screen.queryByRole('button', { name: 'End employment' })).not.toBeInTheDocument();
   }, 20_000);
 
+  it('the dialog that closes the file says that it opens no case, and leads to the case form who may open one (T-0290 W6)', async () => {
+    for (const [codes, links] of [[[PERMISSION.employeeRead, PERMISSION.employeeWrite, PERMISSION.eosExitManage], 1], [[PERMISSION.employeeRead, PERMISSION.employeeWrite], 0]] as const) {
+      const { client } = mockApi();
+      const { user, unmount } = renderScreen(<EmployeeProfilePage id={FIRST_ID} />, { client, locale: 'en', permissions: grantedPermissions(codes) });
+      await user.click(await screen.findByRole('button', { name: 'End employment' }));
+      const dialog = within(await screen.findByRole('dialog'));
+      expect(dialog.getByText(/It opens no exit case and no settlement/)).toBeInTheDocument();
+      const found = dialog.queryAllByRole('link', { name: 'Open an exit case instead' });
+      expect(found.map((link) => link.getAttribute('href'))).toEqual(links ? [`/eos/exits/new?employee=${FIRST_ID}`] : []);
+      unmount();
+    }
+  }, 20_000);
+
   it('says so when the employee does not exist', async () => {
     const { client } = mockApi();
     renderScreen(<EmployeeProfilePage id="missing" />, { client, locale: 'en' });

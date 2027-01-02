@@ -722,6 +722,7 @@ async fn the_preview_of_a_request_follows_the_source_of_his_pay_group() {
     ] {
         let input = payroll::pay_group_settings::PayGroupSettingsInput {
             pay_day: None,
+            cutoff_day: None,
             attendance_source: source,
             payslip_sharing: payroll::pay_group_settings::PayslipSharing {
                 enabled: true,

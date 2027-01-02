@@ -103,6 +103,10 @@ pub struct WorkDays {
     /// What a day of absence, leave or a manual difference divides the monthly wage by. Days outside
     /// the employment (JOINED, LEFT) use `days_in_month` instead.
     pub day_divisor: i64,
+    /// Only where the law lowers what a day taken off costs (T-0286): the smaller number of days the company divides its months by
+    /// (24, 26, or 28 and 29 in a February by calendar days). A day added is divided by it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub day_divisor_chosen: Option<i64>,
     /// Days paid, the manual differences included. A sick day paid in part counts as paid. More than
     /// the month or below zero when the manual differences say so. With half a day not paid (`days_not_paid_x100`)
     /// the half is paid: this figure then counts that day as paid.
@@ -164,6 +168,7 @@ pub fn work_days(
         days_in_month,
         month_counted_as,
         day_divisor: price.taken_off(),
+        day_divisor_chosen: Some(price.chosen()).filter(|days| *days < price.taken_off()),
         days_paid: month_counted_as.unwrap_or(days_in_month) - days_not_paid + days_added
             - days_deducted,
         days_not_paid,
@@ -318,6 +323,7 @@ mod tests {
             overtime_premium_bp: crate::calc::LEGAL_OVERTIME_PREMIUM_BP,
             minutes: Default::default(),
             rules: Default::default(),
+            within_the_salary: false,
         }
     }
 

@@ -195,8 +195,6 @@ export function confirmMockExit(db: ExitPlansDb, rules: TaskRulesDb, tasks: Task
   // No run pays him a loan from now on (T-0279 S5).
   if (loans) leaves(loans, employeeId);
   db.seq += 1;
-  const employee = db.people.employees.find((item) => item.id === employeeId);
-  // Only the fields the screens read are real; the rest of an exit case belongs to its own screens.
   const exitCase = {
     id: caseId(db.seq),
     employee_id: employeeId,
@@ -207,13 +205,40 @@ export function confirmMockExit(db: ExitPlansDb, rules: TaskRulesDb, tasks: Task
     confirmed_at: '2026-12-22T09:00:00Z',
     cancelled_at: null,
     created_at: '2026-12-21T09:00:00Z',
+    // He told them on the day before the case was confirmed; the days and figures follow in the case's own mock.
+    initiated_by: 'EMPLOYEE',
+    legal_reason: 'RESIGNATION',
+    settlement_type: 'RESIGNATION',
+    articles: '74(3 bis), 79 bis, 85',
+    notice_date: '2026-12-21',
+    last_working_day: '2026-12-31',
+    resignation_submitted_on: '2026-12-21',
+    notice_days: null,
+    rehire_eligible: null,
+    deferred_until: null,
+    deferral_reason: null,
+    objection_heard_on: null,
+    consent_on: null,
+    art87_case: null,
+    art87_date: null,
+    takeover_employee_id: null,
+    access_ends: 'END_OF_LAST_DAY',
+    cancel_reason: null,
+    cancel_note: null,
     internal_reason: null,
     warnings: [],
     events: [],
   } as unknown as ExitCase;
   db.cases.unshift(exitCase);
+  runMockExitPlan(db, rules, tasks, exitCase.id, employeeId, settlementId);
+  return exitCase;
+}
+
+/** The one plan that fits runs for the case: a run with the case as its source, and one task for each line. */
+export function runMockExitPlan(db: ExitPlansDb, rules: TaskRulesDb, tasks: TasksDb, exitCaseId: string, employeeId: string, settlementId: string): void {
+  const employee = db.people.employees.find((item) => item.id === employeeId);
   const chosen = chooseExitPlan(db, employeeId);
-  if (!chosen) return exitCase;
+  if (!chosen) return;
   const rule = { id: chosen.plan.rule_id, name_ar: chosen.plan.name_ar, name_en: chosen.plan.name_en };
   const subject = employee ? { id: employee.id, employee_code: employee.employee_code, full_name_ar: employee.full_name_ar, full_name_en: employee.full_name_en } : null;
   const lines = structuredClone(chosen.plan.lines);
@@ -221,7 +246,7 @@ export function confirmMockExit(db: ExitPlansDb, rules: TaskRulesDb, tasks: Task
     id: `7e500000-0000-4000-8000-${String(db.seq).padStart(12, '0')}`,
     rule,
     event_code: 'EOS_CASE_OPENED',
-    source_ref: exitCase.id,
+    source_ref: exitCaseId,
     created_at: '2026-12-22T09:00:05Z',
     request: null,
     lines,
@@ -233,7 +258,7 @@ export function confirmMockExit(db: ExitPlansDb, rules: TaskRulesDb, tasks: Task
           at: '2026-12-22T09:00:05Z',
           task: addOpenedTask(tasks, {
             title: (line.title ?? '').replaceAll('{employee}', employee?.full_name_ar ?? '').trim(),
-            requestId: exitCase.id,
+            requestId: exitCaseId,
             settlementId,
             subject,
             byRole: line.assignee.kind === 'ROLE',
@@ -244,7 +269,6 @@ export function confirmMockExit(db: ExitPlansDb, rules: TaskRulesDb, tasks: Task
       ]),
     ),
   });
-  return exitCase;
 }
 
 export function createExitPlansHandlers(db: ExitPlansDb): RequestHandler[] {
@@ -332,6 +356,7 @@ export function createExitPlansHandlers(db: ExitPlansDb): RequestHandler[] {
       const chosen = chooseExitPlan(db, employeeId);
       return HttpResponse.json({ plan: chosen ? view(chosen.plan) : null, matched_by: chosen?.by ?? null, other_matches: chosen?.others ?? 0 } satisfies Schemas['ExitPlanMatch']);
     }),
+    // The plain list for the plan box; `exitCasesMock` answers before it where it is there, with filters and figures.
     http.get('*/v1/eos/exit-cases', ({ request }) => {
       if (!db.mayReadExit) return error(403, 'FORBIDDEN');
       const employeeId = new URL(request.url).searchParams.get('employee_id');

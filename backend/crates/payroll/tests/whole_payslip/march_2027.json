@@ -1,0 +1,403 @@
+[
+  {
+    "component_names": [],
+    "days_in_period": 31,
+    "deduction_amount": 98258,
+    "employed_days": 28,
+    "employee_code": "E1",
+    "employee_id": "id",
+    "employer_contribution": 69097,
+    "facts": {
+      "absent_days": 2,
+      "attendance": {
+        "differences": [],
+        "excused_days": 0,
+        "excused_minutes": 0,
+        "left_out": false,
+        "not_priced": [
+          "OVERTIME"
+        ],
+        "overtime_minutes": 0,
+        "overtime_waiting_minutes": 4320,
+        "rates": {
+          "monthly_basic": 600000,
+          "monthly_wage": 600000,
+          "overtime_day": "EIGHT_OR_CONTRACT",
+          "overtime_premium_bp": 5000,
+          "weekly_hours": 48,
+          "work_days_per_week": 5
+        },
+        "sheets": [],
+        "source": "LIVE"
+      },
+      "attendance_computed_to": "2027-03-31",
+      "carried_forward": [],
+      "deduction_limit": {
+        "half": 250967,
+        "statutory": 58258,
+        "taken": 58258,
+        "wage_due": 501935
+      },
+      "early_leave_minutes": 0,
+      "employment": {
+        "first_day": "2027-03-04",
+        "last_day": "2027-03-31",
+        "monthly_wage": 600000
+      },
+      "insurable_wage": 541935,
+      "late_minutes": 0,
+      "missing_punch_days": 0,
+      "overtime_minutes": 0,
+      "short_minutes": 0,
+      "unpaid_leave_days": 0,
+      "words": 2
+    },
+    "gosi_regime": "SAUDI_NEW",
+    "gross_amount": 541935,
+    "id": "id",
+    "lines": [
+      {
+        "amount": 541935,
+        "code": "BASIC",
+        "kind": "EARNING",
+        "quantity": 28,
+        "rate_bp": null,
+        "unit": "DAYS"
+      },
+      {
+        "amount": 40000,
+        "code": "ABSENCE",
+        "kind": "DEDUCTION",
+        "quantity": 2,
+        "rate_bp": null,
+        "unit": "DAYS"
+      },
+      {
+        "amount": 58258,
+        "code": "GOSI_EMPLOYEE",
+        "kind": "DEDUCTION",
+        "quantity": null,
+        "rate_bp": 1075,
+        "unit": null
+      },
+      {
+        "amount": 69097,
+        "code": "GOSI_EMPLOYER",
+        "kind": "EMPLOYER",
+        "quantity": null,
+        "rate_bp": 1275,
+        "unit": null
+      }
+    ],
+    "net_amount": 443677,
+    "run_id": "id",
+    "social_insurance": {
+      "employee_share": 58258,
+      "employer_share": 69097,
+      "insurable_wage": 541935,
+      "total": 127355
+    },
+    "warnings": [
+      "ATTENDANCE_NOT_PRICED"
+    ],
+    "work_days": {
+      "day_divisor": 30,
+      "days_added": 0,
+      "days_added_amount": 0,
+      "days_deducted": 0,
+      "days_deducted_amount": 0,
+      "days_in_month": 31,
+      "days_not_paid": 5,
+      "days_paid": 26,
+      "unpaid": [
+        {
+          "amount": 58065,
+          "days": 3,
+          "reason": "JOINED",
+          "unpaid_bp": 10000
+        },
+        {
+          "amount": 40000,
+          "days": 2,
+          "reason": "ABSENCE",
+          "unpaid_bp": 10000
+        }
+      ]
+    }
+  },
+  {
+    "component_names": [],
+    "days_in_period": 31,
+    "deduction_amount": 82083,
+    "employed_days": 31,
+    "employee_code": "E2",
+    "employee_id": "id",
+    "employer_contribution": 58750,
+    "facts": {
+      "absent_days": 0,
+      "attendance": {
+        "differences": [],
+        "excused_days": 0,
+        "excused_minutes": 0,
+        "left_out": false,
+        "not_priced": [
+          "OVERTIME"
+        ],
+        "overtime_minutes": 0,
+        "overtime_waiting_minutes": 4320,
+        "rates": {
+          "monthly_basic": 500000,
+          "monthly_wage": 500000,
+          "overtime_day": "EIGHT_OR_CONTRACT",
+          "overtime_premium_bp": 5000,
+          "weekly_hours": 48,
+          "work_days_per_week": 5
+        },
+        "sheets": [],
+        "source": "LIVE"
+      },
+      "attendance_computed_to": "2027-03-31",
+      "carried_forward": [],
+      "deduction_limit": {
+        "half": 236458,
+        "statutory": 48750,
+        "taken": 48750,
+        "wage_due": 472917
+      },
+      "early_leave_minutes": 0,
+      "employment": {
+        "first_day": "2027-03-01",
+        "last_day": "2027-03-31",
+        "monthly_wage": 500000
+      },
+      "insurable_wage": 500000,
+      "late_minutes": 40,
+      "missing_punch_days": 0,
+      "overtime_minutes": 120,
+      "short_minutes": 0,
+      "sources": [
+        {
+          "amount": 33333,
+          "code": "UNPAID_LEAVE",
+          "record_id": "id",
+          "record_kind": "LEAVE_REQUEST"
+        }
+      ],
+      "unpaid_leave_days": 2,
+      "words": 2
+    },
+    "gosi_regime": "SAUDI_LEGACY",
+    "gross_amount": 506250,
+    "id": "id",
+    "lines": [
+      {
+        "amount": 500000,
+        "code": "BASIC",
+        "kind": "EARNING",
+        "quantity": 31,
+        "rate_bp": null,
+        "unit": "DAYS"
+      },
+      {
+        "amount": 6250,
+        "code": "OVERTIME",
+        "kind": "EARNING",
+        "overtime": {
+          "day_minutes": 480,
+          "day_rule": "EIGHT_OR_CONTRACT",
+          "hour_amount": 3125,
+          "hourly_basic": 2083,
+          "hourly_wage": 2083,
+          "month_days": 30,
+          "monthly_basic": 500000,
+          "monthly_wage": 500000,
+          "premium_bp": 5000
+        },
+        "quantity": 120,
+        "rate_bp": null,
+        "unit": "MINUTES"
+      },
+      {
+        "amount": 33333,
+        "code": "UNPAID_LEAVE",
+        "kind": "DEDUCTION",
+        "quantity": 2,
+        "rate_bp": null,
+        "unit": "DAYS"
+      },
+      {
+        "amount": 48750,
+        "code": "GOSI_EMPLOYEE",
+        "kind": "DEDUCTION",
+        "quantity": null,
+        "rate_bp": 975,
+        "unit": null
+      },
+      {
+        "amount": 58750,
+        "code": "GOSI_EMPLOYER",
+        "kind": "EMPLOYER",
+        "quantity": null,
+        "rate_bp": 1175,
+        "unit": null
+      }
+    ],
+    "net_amount": 424167,
+    "run_id": "id",
+    "social_insurance": {
+      "employee_share": 48750,
+      "employer_share": 58750,
+      "insurable_wage": 500000,
+      "total": 107500
+    },
+    "warnings": [
+      "ATTENDANCE_NOT_PRICED"
+    ],
+    "work_days": {
+      "day_divisor": 30,
+      "days_added": 0,
+      "days_added_amount": 0,
+      "days_deducted": 0,
+      "days_deducted_amount": 0,
+      "days_in_month": 31,
+      "days_not_paid": 2,
+      "days_paid": 29,
+      "unpaid": [
+        {
+          "amount": 33333,
+          "days": 2,
+          "reason": "UNPAID_LEAVE",
+          "unpaid_bp": 10000
+        }
+      ]
+    }
+  },
+  {
+    "component_names": [],
+    "days_in_period": 31,
+    "deduction_amount": 73875,
+    "employed_days": 31,
+    "employee_code": "E3",
+    "employee_id": "id",
+    "employer_contribution": 52875,
+    "facts": {
+      "absent_days": 0,
+      "attendance": {
+        "differences": [],
+        "excused_days": 0,
+        "excused_minutes": 0,
+        "left_out": false,
+        "not_priced": [
+          "OVERTIME"
+        ],
+        "overtime_minutes": 0,
+        "overtime_waiting_minutes": 3240,
+        "rates": {
+          "monthly_basic": 450000,
+          "monthly_wage": 450000,
+          "overtime_day": "EIGHT_OR_CONTRACT",
+          "overtime_premium_bp": 5000,
+          "weekly_hours": 48,
+          "work_days_per_week": 5
+        },
+        "sheets": [],
+        "source": "LIVE"
+      },
+      "attendance_computed_to": "2027-03-31",
+      "carried_forward": [],
+      "deduction_limit": {
+        "half": 210000,
+        "statutory": 43875,
+        "taken": 43875,
+        "wage_due": 420000
+      },
+      "early_leave_minutes": 0,
+      "employment": {
+        "first_day": "2027-03-01",
+        "last_day": "2027-03-31",
+        "monthly_wage": 450000
+      },
+      "insurable_wage": 450000,
+      "late_minutes": 0,
+      "missing_punch_days": 0,
+      "overtime_minutes": 0,
+      "short_minutes": 0,
+      "sources": [
+        {
+          "amount": 30000,
+          "code": "SICK_LEAVE_REDUCED",
+          "record_id": "id",
+          "record_kind": "LEAVE_REQUEST"
+        }
+      ],
+      "unpaid_leave_days": 0,
+      "words": 2
+    },
+    "gosi_regime": "SAUDI_LEGACY",
+    "gross_amount": 450000,
+    "id": "id",
+    "lines": [
+      {
+        "amount": 450000,
+        "code": "BASIC",
+        "kind": "EARNING",
+        "quantity": 31,
+        "rate_bp": null,
+        "unit": "DAYS"
+      },
+      {
+        "amount": 30000,
+        "code": "SICK_LEAVE_REDUCED",
+        "kind": "DEDUCTION",
+        "quantity": 8,
+        "rate_bp": 2500,
+        "unit": "DAYS"
+      },
+      {
+        "amount": 43875,
+        "code": "GOSI_EMPLOYEE",
+        "kind": "DEDUCTION",
+        "quantity": null,
+        "rate_bp": 975,
+        "unit": null
+      },
+      {
+        "amount": 52875,
+        "code": "GOSI_EMPLOYER",
+        "kind": "EMPLOYER",
+        "quantity": null,
+        "rate_bp": 1175,
+        "unit": null
+      }
+    ],
+    "net_amount": 376125,
+    "run_id": "id",
+    "social_insurance": {
+      "employee_share": 43875,
+      "employer_share": 52875,
+      "insurable_wage": 450000,
+      "total": 96750
+    },
+    "warnings": [
+      "ATTENDANCE_NOT_PRICED"
+    ],
+    "work_days": {
+      "day_divisor": 30,
+      "days_added": 0,
+      "days_added_amount": 0,
+      "days_deducted": 0,
+      "days_deducted_amount": 0,
+      "days_in_month": 31,
+      "days_not_paid": 0,
+      "days_paid": 31,
+      "unpaid": [
+        {
+          "amount": 30000,
+          "days": 8,
+          "reason": "SICK_LEAVE",
+          "unpaid_bp": 2500
+        }
+      ]
+    }
+  }
+]

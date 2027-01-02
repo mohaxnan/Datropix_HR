@@ -8,15 +8,12 @@
 //!   are the behaviour before the settings existed, so a company that never opens them sees no change.
 //! - A scope states a value or not: a pay group that states nothing follows the company default, and the company
 //!   the built-in value. The answer marks what is inherited.
-//! - A run takes the values of its pay group when it is opened and keeps them (database triggers of 0114,
-//!   `PayrollRun::day_rules`): a change reaches the runs opened after it, never an open or a closed month. So a
-//!   change is no input of an open run (`crate::inputs`).
-//! - Offered values ([`OFFERED_DAY_BASES`], [`OFFERED_PRORATIONS`]): the card lets the settings offer only what the
-//!   law check of the day basis clears (`ai-workspace/research/`, not written yet), and the parts of payroll that
-//!   price a day outside the month's calculation still use 30 days (corrections of an earlier payslip, the sick
-//!   leave review, attendance differences of an earlier month, the day divisor shown on the payslip). Until both
-//!   are done only the built-in values are offered; every other value is refused (400 [`NOT_OFFERED`]). The
-//!   calculation itself already follows whatever a run carries ([`crate::calc`]).
+//! - A run takes the values of its pay group when it is opened (database triggers of 0114, `PayrollRun::day_rules`). The day basis
+//!   and the part month follow the choice until the run is sent (T-0286, migration 0164): [`set`] marks the calculated runs it
+//!   reaches, and the next calculation takes what is in force. A run that was sent, or was ever locked, keeps its own, and so do the
+//!   other settings in every run. [`CalculationSettings::open_runs`] names the runs a change would reach.
+//! - Day bases: 30 days, the days of the calendar, 24 and 26. The law holds beside each ([`crate::calc::DayPrice`]); [`DayCost`] says
+//!   where it lowers what a day taken off would cost.
 //!
 //! - The proration DAYS_BEFORE_JOINING (T-0278 S7) is known and calculated but not offered: ADR-0018 offers no rule that
 //!   can pay less than the days of the calendar before the lawyer answers. [`ProrationChoice`] says for every value in
@@ -35,19 +32,26 @@ use sqlx::Row;
 use uuid::Uuid;
 
 use crate::calc::{
-    DayBasis, DayRules, JoinerDifference, PaidLeaveDifference, Proration, SalaryChangeInMonth,
-    paid_share,
+    DayBasis, DayPrice, DayRules, JoinerDifference, PaidLeaveDifference, Proration,
+    SalaryChangeInMonth, paid_share,
 };
 use crate::group_rights::{GroupRight, on_group};
-use crate::{COMPONENT_MANAGE, Payroll, RUN_READ, invalid, query_failed};
+use crate::pay_group_people::STALE_VERSION;
+use crate::runs::RunStatus;
+use crate::{COMPONENT_MANAGE, Payroll, RUN_READ, conflict, invalid, query_failed};
 
 pub const CALCULATION_SETTINGS_UPDATED: Action = Action::new("payroll.calculation_setting.update");
 
 /// 400 detail code (fields `day_basis`, `proration`, `joiner_difference`, `paid_leave_difference`): a value the settings do not offer (yet).
 pub const NOT_OFFERED: &str = "NOT_OFFERED";
 
-/// The day bases a company may choose today (see the module text).
-pub const OFFERED_DAY_BASES: &[DayBasis] = &[DayBasis::Days30];
+/// The day bases a company may choose: all there are.
+pub const OFFERED_DAY_BASES: &[DayBasis] = &[
+    DayBasis::Days30,
+    DayBasis::CalendarDays,
+    DayBasis::Days24,
+    DayBasis::Days26,
+];
 /// The prorations a company may choose today (see the module text).
 pub const OFFERED_PRORATIONS: &[Proration] = &[Proration::CalendarDays];
 
@@ -131,6 +135,89 @@ impl ProrationChoice {
     }
 }
 
+/// A day basis that can be chosen, with what it means for the price of a day (T-0286).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct DayBasisChoice {
+    pub day_basis: DayBasis,
+    pub day_cost: DayCost,
+}
+
+/// What a day costs and gives under a day basis, worked out by the calculation itself.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct DayCost {
+    /// Divided by the basis alone, a day taken off would cost more than 1 / 30 of the full wage in some month. The run lowers it to
+    /// 1 / 30.
+    pub deducted_above_thirtieth: bool,
+    /// The lengths of month (28 to 31 days) in which it would.
+    pub months: Vec<i64>,
+    /// Each length of month, 28 to 31 days.
+    pub by_month: Vec<DayDivisors>,
+}
+
+/// What the full monthly wage is divided by in a month of one length.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct DayDivisors {
+    pub days_in_month: i64,
+    /// By the basis alone.
+    pub chosen: i64,
+    /// In the run, for a day taken off and for the day of a minute taken off: at least 30.
+    pub taken_off: i64,
+    /// In the run, for a day added and for the day of an overtime hour: at most 30.
+    pub added: i64,
+}
+
+impl DayBasisChoice {
+    fn of(day_basis: DayBasis) -> Self {
+        let by_month: Vec<DayDivisors> = (28..=31)
+            .map(|days_in_month| {
+                let price = DayPrice {
+                    day_basis,
+                    days_in_month,
+                };
+                DayDivisors {
+                    days_in_month,
+                    chosen: price.chosen(),
+                    taken_off: price.taken_off(),
+                    added: price.added(),
+                }
+            })
+            .collect();
+        let above = by_month.iter().filter(|day| day.chosen < day.taken_off);
+        let months: Vec<i64> = above.map(|day| day.days_in_month).collect();
+        DayBasisChoice {
+            day_basis,
+            day_cost: DayCost {
+                deducted_above_thirtieth: !months.is_empty(),
+                months,
+                by_month,
+            },
+        }
+    }
+}
+
+/// A run that was never sent and never locked, which a change of these settings reaches (T-0286).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct OpenRunOfSettings {
+    pub run_id: Uuid,
+    /// `YYYY-MM`.
+    pub month: String,
+    pub pay_group_id: Uuid,
+    pub pay_group_name_ar: String,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub pay_group_name_en: Option<String>,
+    /// DRAFT or CALCULATED.
+    pub status: RunStatus,
+    pub is_trial: bool,
+    /// A change of `day_basis` here reaches it: false for a run of a group that states its own.
+    pub follows_day_basis: bool,
+    /// The same for `proration`.
+    pub follows_proration: bool,
+}
+
 /// The calculation settings of the company or of one pay group, as the next run opened will take them.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -138,16 +225,26 @@ pub struct CalculationSettings {
     /// The pay group these are the settings of; null = the company default.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub pay_group_id: Option<Uuid>,
-    /// What the monthly wage is divided by for the wage of a day, in the runs opened from now on.
+    /// What the monthly wage is divided by for the wage of a day, in the runs opened from now on and in those not sent yet.
     pub day_basis: DayBasis,
     /// `day_basis` is not stated here: a pay group follows the company default, the company the built-in value.
     pub day_basis_inherited: bool,
-    /// How a month worked in part is paid, in the runs opened from now on.
+    /// How a month worked in part is paid, in the runs opened from now on and in those not sent yet.
     pub proration: Proration,
     /// `proration` is not stated here: a pay group follows the company default, the company the built-in value.
     pub proration_inherited: bool,
     /// The day bases that can be chosen; every other value is refused (400 `day_basis` NOT_OFFERED).
     pub offered_day_bases: Vec<DayBasis>,
+    /// Every day basis that can be chosen, with what a day costs and gives under it (T-0286). Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub day_basis_choices: Vec<DayBasisChoice>,
+    /// The runs a change of `day_basis` or `proration` here reaches, the latest month first (T-0286): a calculated one has to be
+    /// calculated again. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub open_runs: Vec<OpenRunOfSettings>,
+    /// Sent back as `expected_version` (T-0286); 0 while nothing was ever stated here. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub version: i32,
     /// The prorations that can be chosen; every other value is refused (400 `proration` NOT_OFFERED).
     pub offered_prorations: Vec<Proration>,
     /// Every proration there is, also one that is not offered, with what it means for the pay (T-0278 S7). Always sent.
@@ -200,6 +297,8 @@ pub struct CalculationSettingsInput {
     pub paid_leave_difference: Option<PaidLeaveDifference>,
     /// One of `offered_salary_changes_in_month`, or null (T-0280 S7).
     pub salary_change_in_month: Option<SalaryChangeInMonth>,
+    /// The `version` that was read: 409 STALE_VERSION when somebody changed the settings since (T-0286). Left out = not checked.
+    pub expected_version: Option<i32>,
 }
 
 /// What one scope states.
@@ -277,7 +376,7 @@ fn to_stated(row: &sqlx::postgres::PgRow) -> Result<Stated, sqlx::Error> {
 
 macro_rules! stated_of_scope {
     () => {
-        "SELECT day_basis, proration, joiner_difference, paid_leave_difference, salary_change_in_month \
+        "SELECT day_basis, proration, joiner_difference, paid_leave_difference, salary_change_in_month, version \
          FROM payroll_calculation_settings \
          WHERE tenant_id = $1 AND pay_group_id IS NOT DISTINCT FROM $2"
     };
@@ -286,16 +385,19 @@ macro_rules! stated_of_scope {
 const STATED_OF_SCOPE: &str = stated_of_scope!();
 const STATED_OF_SCOPE_FOR_CHANGE: &str = concat!(stated_of_scope!(), " FOR UPDATE");
 
-fn decode(row: Option<sqlx::postgres::PgRow>) -> Result<Stated, AppError> {
+/// What a scope states, and the version of its row; 0 without one.
+type Versioned = (Stated, i32);
+
+fn decode(row: Option<sqlx::postgres::PgRow>) -> Result<Versioned, AppError> {
     row.as_ref()
-        .map(to_stated)
+        .map(|row| Ok((to_stated(row)?, row.try_get("version")?)))
         .transpose()
         .map(Option::unwrap_or_default)
         .map_err(query_failed("decode calculation settings"))
 }
 
 /// What the scope states (`None` = the company); nothing when it has no row.
-async fn stated(tx: &mut TenantTx, pay_group_id: Option<Uuid>) -> Result<Stated, AppError> {
+async fn stated(tx: &mut TenantTx, pay_group_id: Option<Uuid>) -> Result<Versioned, AppError> {
     let row = sqlx::query(STATED_OF_SCOPE)
         .bind(tx.tenant().tenant_id.as_uuid())
         .bind(pay_group_id)
@@ -309,7 +411,7 @@ async fn stated(tx: &mut TenantTx, pay_group_id: Option<Uuid>) -> Result<Stated,
 async fn stated_for_change(
     tx: &mut TenantTx,
     pay_group_id: Option<Uuid>,
-) -> Result<Stated, AppError> {
+) -> Result<Versioned, AppError> {
     let row = sqlx::query(STATED_OF_SCOPE_FOR_CHANGE)
         .bind(tx.tenant().tenant_id.as_uuid())
         .bind(pay_group_id)
@@ -354,6 +456,12 @@ fn answer(pay_group_id: Option<Uuid>, own: Stated, company: Stated) -> Calculati
             .unwrap_or(built_in.proration),
         proration_inherited: own.proration.is_none(),
         offered_day_bases: OFFERED_DAY_BASES.to_vec(),
+        day_basis_choices: OFFERED_DAY_BASES
+            .iter()
+            .map(|basis| DayBasisChoice::of(*basis))
+            .collect(),
+        open_runs: Vec::new(),
+        version: 0,
         offered_prorations: OFFERED_PRORATIONS.to_vec(),
         proration_choices: PRORATIONS
             .map(|proration| ProrationChoice::of(proration, day_basis))
@@ -383,12 +491,102 @@ async fn read(
     tx: &mut TenantTx,
     pay_group_id: Option<Uuid>,
 ) -> Result<CalculationSettings, AppError> {
-    let company = stated(tx, None).await?;
-    let own = match pay_group_id {
+    let (company, company_version) = stated(tx, None).await?;
+    let (own, version) = match pay_group_id {
         Some(group) => stated(tx, Some(group)).await?,
-        None => company,
+        None => (company, company_version),
     };
-    Ok(answer(pay_group_id, own, company))
+    Ok(CalculationSettings {
+        version,
+        ..answer(pay_group_id, own, company)
+    })
+}
+
+/// [`read`] with the runs a change reaches, for the page.
+async fn shown(
+    tx: &mut TenantTx,
+    pay_group_id: Option<Uuid>,
+) -> Result<CalculationSettings, AppError> {
+    let settings = read(tx, pay_group_id).await?;
+    Ok(CalculationSettings {
+        open_runs: open_runs(tx, pay_group_id).await?,
+        ..settings
+    })
+}
+
+async fn open_runs(
+    tx: &mut TenantTx,
+    pay_group_id: Option<Uuid>,
+) -> Result<Vec<OpenRunOfSettings>, AppError> {
+    let rows = sqlx::query(
+        "SELECT r.id, to_char(r.period_start, 'YYYY-MM') AS month, r.status, r.is_trial, r.pay_group_id, g.name_ar, g.name_en, \
+           ($2::uuid IS NOT NULL OR s.day_basis IS NULL) AS follows_day_basis, \
+           ($2::uuid IS NOT NULL OR s.proration IS NULL) AS follows_proration \
+         FROM payroll_runs r \
+         JOIN payroll_pay_groups g ON g.tenant_id = r.tenant_id AND g.id = r.pay_group_id \
+         LEFT JOIN payroll_calculation_settings s ON s.tenant_id = r.tenant_id AND s.pay_group_id = r.pay_group_id \
+         WHERE r.tenant_id = $1 AND ($2::uuid IS NULL OR r.pay_group_id = $2) \
+           AND r.status IN ('DRAFT', 'CALCULATED') AND r.reopen_count = 0 \
+           AND ($2::uuid IS NOT NULL OR s.day_basis IS NULL OR s.proration IS NULL) \
+         ORDER BY r.period_start DESC, g.name_ar, r.id",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(pay_group_id)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read the open runs of calculation settings"))?;
+    let of_row = |row: &sqlx::postgres::PgRow| -> Result<OpenRunOfSettings, sqlx::Error> {
+        let status: String = row.try_get("status")?;
+        Ok(OpenRunOfSettings {
+            run_id: row.try_get("id")?,
+            month: row.try_get("month")?,
+            pay_group_id: row.try_get("pay_group_id")?,
+            pay_group_name_ar: row.try_get("name_ar")?,
+            pay_group_name_en: row.try_get("name_en")?,
+            status: RunStatus::from_db(&status)
+                .ok_or_else(|| sqlx::Error::Decode("unknown run status".into()))?,
+            is_trial: row.try_get("is_trial")?,
+            follows_day_basis: row.try_get("follows_day_basis")?,
+            follows_proration: row.try_get("follows_proration")?,
+        })
+    };
+    rows.iter()
+        .map(of_row)
+        .collect::<Result<_, _>>()
+        .map_err(query_failed("decode the open runs of calculation settings"))
+}
+
+/// The runs that were never sent and never locked and have another day basis or part month than is in force now: a calculated one
+/// has to be calculated again, which takes them ([`crate::runs::months_of`]); one that was not calculated has them at once.
+async fn reach_open_runs(tx: &mut TenantTx) -> Result<(), AppError> {
+    sqlx::query(
+        "UPDATE payroll_runs r SET \
+           day_basis = CASE WHEN r.status = 'DRAFT' THEN now.day_basis ELSE r.day_basis END, \
+           proration = CASE WHEN r.status = 'DRAFT' THEN now.proration ELSE r.proration END, \
+           needs_recalculation = r.needs_recalculation OR r.status = 'CALCULATED' \
+         FROM (SELECT o.id, COALESCE(g.day_basis, c.day_basis, $2) AS day_basis, COALESCE(g.proration, c.proration, $3) AS proration \
+               FROM payroll_runs o \
+               LEFT JOIN payroll_calculation_settings g ON g.tenant_id = o.tenant_id AND g.pay_group_id = o.pay_group_id \
+               LEFT JOIN payroll_calculation_settings c ON c.tenant_id = o.tenant_id AND c.pay_group_id IS NULL \
+               WHERE o.tenant_id = $1 AND o.status IN ('DRAFT', 'CALCULATED')) AS now \
+         WHERE r.tenant_id = $1 AND r.id = now.id AND r.status IN ('DRAFT', 'CALCULATED') AND r.reopen_count = 0 \
+           AND (r.day_basis, r.proration) IS DISTINCT FROM (now.day_basis, now.proration)",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(DayBasis::default().as_db())
+    .bind(Proration::default().as_db())
+    .execute(&mut **tx)
+    .await
+    .map_err(query_failed("mark the open runs of calculation settings"))?;
+    Ok(())
+}
+
+fn stale() -> AppError {
+    conflict(
+        "Somebody changed the calculation settings since you read them. Read them again.",
+        "expected_version",
+        STALE_VERSION,
+    )
 }
 
 /// The day rules a run of this pay group opened now would take.
@@ -459,14 +657,15 @@ pub async fn get(
     if let Some(group) = pay_group_id {
         known_group(&mut tx, group).await?;
     }
-    let settings = read(&mut tx, pay_group_id).await?;
+    let settings = shown(&mut tx, pay_group_id).await?;
     tx.commit().await?;
     Ok(settings)
 }
 
 /// Needs `payroll.component.manage`. What the company (`pay_group_id` None) or one pay group states from now on;
-/// it replaces what was stated. The runs opened after it take it; no existing run changes. 404 unknown pay group;
-/// 400 `day_basis` / `proration` [`NOT_OFFERED`]. Audited with the old and the new value when something changed.
+/// it replaces what was stated. The runs opened after it take it; of the open ones only the day basis and the part month change, and
+/// only before they are sent. 404 unknown pay group; 400 `day_basis` / `proration` [`NOT_OFFERED`]; 409 `expected_version`
+/// [`STALE_VERSION`]. Audited with the old and the new value when something changed.
 pub async fn set(
     module: &Payroll,
     caller: &Caller<'_>,
@@ -486,10 +685,14 @@ pub async fn set(
     if let Some(group) = pay_group_id {
         known_group(&mut tx, group).await?;
     }
-    let before = stated_for_change(&mut tx, pay_group_id).await?;
+    let (before, version) = stated_for_change(&mut tx, pay_group_id).await?;
+    if input.expected_version.is_some_and(|read| read != version) {
+        return Err(stale());
+    }
     let after = Stated::of(input);
     if after != before {
-        let id: Uuid = sqlx::query_scalar(
+        // Two first changes of a scope have no row to wait for each other at: the second finds another version and is refused.
+        let id: Option<Uuid> = sqlx::query_scalar(
             "INSERT INTO payroll_calculation_settings (tenant_id, pay_group_id, day_basis, proration, joiner_difference, \
                paid_leave_difference, salary_change_in_month) \
              VALUES ($1, $2, $3, $4, $5, $6, $7) \
@@ -497,7 +700,9 @@ pub async fn set(
              DO UPDATE SET day_basis = EXCLUDED.day_basis, proration = EXCLUDED.proration, \
                joiner_difference = EXCLUDED.joiner_difference, \
                paid_leave_difference = EXCLUDED.paid_leave_difference, \
-               salary_change_in_month = EXCLUDED.salary_change_in_month \
+               salary_change_in_month = EXCLUDED.salary_change_in_month, \
+               version = payroll_calculation_settings.version + 1 \
+             WHERE payroll_calculation_settings.version = $8 \
              RETURNING id",
         )
         .bind(tx.tenant().tenant_id.as_uuid())
@@ -507,9 +712,12 @@ pub async fn set(
         .bind(after.joiner_difference.map(JoinerDifference::as_db))
         .bind(after.paid_leave_difference.map(PaidLeaveDifference::as_db))
         .bind(after.salary_change_in_month.map(SalaryChangeInMonth::as_db))
-        .fetch_one(&mut *tx)
+        .bind(version)
+        .fetch_optional(&mut *tx)
         .await
         .map_err(query_failed("write calculation settings"))?;
+        let id = id.ok_or_else(stale)?;
+        reach_open_runs(&mut tx).await?;
         audit::record(
             &mut tx,
             &Actor::from_principal(&caller.principal),
@@ -524,7 +732,7 @@ pub async fn set(
         )
         .await?;
     }
-    let settings = read(&mut tx, pay_group_id).await?;
+    let settings = shown(&mut tx, pay_group_id).await?;
     tx.commit().await?;
     Ok(settings)
 }

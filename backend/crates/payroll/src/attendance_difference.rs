@@ -7,6 +7,8 @@
 //! - **Only against a payslip that used that very sheet.** A month paid from live attendance (the release
 //!   before, or the source LIVE) may have counted the change already, so nothing is paid or taken: the
 //!   warning [`NOT_PAID`] tells HR to settle it by hand.
+//! - **After a raise** that reached back over the month, a day is priced at the new pay, which the correction of the payslip
+//!   keeps ([`RaisedRates`], T-0280 S7). What salaries had settled before it, the raise itself prices again ([`at_new_pay`]).
 //! - **Once.** A payslip keeps the ids of what it settled. A difference belongs to the salary HR added it to;
 //!   when that run is locked without it (no contract that month), the next run takes it. No other run takes
 //!   what a payslip of any run holds. "That run" is the run of the pay group that held the employee in the month HR
@@ -25,10 +27,12 @@ use serde::{Deserialize, Serialize};
 use tenancy::settings::SheetPolicy;
 use uuid::Uuid;
 
-use crate::attendance_month::{AttendanceRates, deducted_minutes, late_rule_of, within_the_day};
+use crate::attendance_month::{
+    AttendanceRates, RaisedRates, deducted_minutes, late_rule_of, within_the_day,
+};
 use crate::calc::{
     DayBasis, DayPrice, DayRules, EARLY_LEAVE, EmployeeMonth, PayLine, SHORT_HOURS,
-    SICK_LEAVE_REDUCED, SickReduction, calculate,
+    SICK_LEAVE_REDUCED, SickReduction, WHOLE_DAY_BP, calculate,
 };
 use crate::entry_ways::OutsideRunAmount;
 use crate::item_base::{ABSENCE, LATE, MISSING_PUNCH, OVERTIME, UNPAID_LEAVE};
@@ -117,6 +121,7 @@ pub(crate) fn outside_run(differences: &[PaidDifference]) -> Vec<OutsideRunAmoun
                 month_name(&difference.month, PayslipLanguage::En)
             ),
             amount: difference.by_hand,
+            correction: None,
             minutes: None,
             overtime: None,
             formula: None,
@@ -277,10 +282,21 @@ async fn priced(
     differences: &[Uuid],
     unpaid_types: &HashSet<String>,
 ) -> Result<Option<Priced>, AppError> {
-    let Some((rates, entered_overtime, price)) = rates_of(tx, employee, month, version).await?
-    else {
+    let Some(used) = rates_of(tx, employee, month, version, differences).await? else {
         return Ok(None);
     };
+    priced_at(tx, employee, version, differences, unpaid_types, used).await
+}
+
+/// [`priced`] with the wages and the overtime typed into the run of that month.
+async fn priced_at(
+    tx: &mut TenantTx,
+    employee: Uuid,
+    version: Uuid,
+    differences: &[Uuid],
+    unpaid_types: &HashSet<String>,
+    (rates, entered_overtime, price): (AttendanceRates, i64, DayPrice),
+) -> Result<Option<Priced>, AppError> {
     let corrected = attendance::sheet::corrected_month(tx, version, employee, differences).await?;
     let Some(mut corrected) = corrected else {
         return Ok(None);
@@ -317,8 +333,11 @@ async fn priced(
         }
         taken
     };
-    let before = taken(&corrected.before, &lost_before);
-    let after = taken(&corrected.after, &lost_after);
+    let mut before = taken(&corrected.before, &lost_before);
+    let mut after = taken(&corrected.after, &lost_after);
+    // The sick days that change are in the two already.
+    let beside = (rates.days_beside - before.unpaid_sick_days()).max(0);
+    (before.beside, after.beside) = (beside, beside);
     if moves_an_unknown_base(&policy, &rates, price, &before, &after) {
         return Ok(None);
     }
@@ -384,6 +403,110 @@ pub(crate) async fn worth(
     Ok(found.map(|priced| (priced.amount(), priced.by_hand())))
 }
 
+/// Differences of one month that a salary settled, at two pays: halalas, below zero = taken.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Repriced {
+    pub difference_ids: Vec<Uuid>,
+    /// Without the overtime that is settled by hand.
+    pub before: i64,
+    pub now: i64,
+    /// That overtime.
+    pub by_hand_before: i64,
+    pub by_hand_now: i64,
+}
+
+/// Why [`at_new_pay`] cannot price a changed day.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum NotPriced {
+    /// No payslip of the month names the sheet version the day was changed on, so what it was priced from is not known.
+    NoPayslip,
+    /// What the day is priced from cannot be worked out.
+    Formula,
+}
+
+/// What salaries settled already for changed days of `month`, at the pay that holds for it until now and at `raise`.
+pub(crate) async fn at_new_pay(
+    tx: &mut TenantTx,
+    employee: Uuid,
+    month: NaiveDate,
+    raise: &RaisedRates,
+) -> Result<Result<Vec<Repriced>, NotPriced>, AppError> {
+    let settled = settled_of(tx, employee, month).await?;
+    if settled.is_empty() {
+        return Ok(Ok(Vec::new()));
+    }
+    let all: Vec<Uuid> = settled.iter().flatten().copied().collect();
+    let versions = attendance::sheet::versions_of(tx, &all).await?;
+    let unpaid_types = leave::payroll::unpaid_type_codes(tx).await?;
+    let mut out = Vec::with_capacity(settled.len());
+    for ids in settled {
+        let version = ids.first().and_then(|id| versions.get(id));
+        let version = *version.ok_or_else(AppError::internal)?;
+        // No exception for what an earlier raise priced: this one starts from there.
+        let Some((rates, typed, price)) = rates_of(tx, employee, month, version, &[]).await? else {
+            return Ok(Err(NotPriced::NoPayslip));
+        };
+        let new = rates.clone().at(raise);
+        let before = priced_at(
+            tx,
+            employee,
+            version,
+            &ids,
+            &unpaid_types,
+            (rates, typed, price),
+        )
+        .await?;
+        let now = priced_at(
+            tx,
+            employee,
+            version,
+            &ids,
+            &unpaid_types,
+            (new, typed, price),
+        )
+        .await?;
+        let (Some(before), Some(now)) = (before, now) else {
+            return Ok(Err(NotPriced::Formula));
+        };
+        out.push(Repriced {
+            difference_ids: ids,
+            before: before.amount(),
+            now: now.amount(),
+            by_hand_before: before.by_hand(),
+            by_hand_now: now.by_hand(),
+        });
+    }
+    Ok(Ok(out))
+}
+
+/// The differences of `month` that a salary settled for good, as each payslip holds them: those of a locked run, and those an
+/// earlier raise priced again, also when that run is open once more. A raise that was closed with the final settlement counts.
+async fn settled_of(
+    tx: &mut TenantTx,
+    employee: Uuid,
+    month: NaiveDate,
+) -> Result<Vec<Vec<Uuid>>, AppError> {
+    let rows: Vec<Vec<Uuid>> = sqlx::query_scalar(
+        "SELECT kept.ids FROM payroll_payslips p \
+         JOIN payroll_runs r ON r.tenant_id = p.tenant_id AND r.id = p.run_id \
+         CROSS JOIN LATERAL jsonb_array_elements(p.facts->'attendance'->'differences') AS of(settled) \
+         CROSS JOIN LATERAL (SELECT array_agg(id::uuid) AS ids, array_agg(id) AS texts \
+                             FROM jsonb_array_elements_text(of.settled->'difference_ids') AS held(id)) AS kept \
+         WHERE p.tenant_id = $1 AND p.employee_id = $2 AND of.settled->>'month' = $3 AND kept.ids IS NOT NULL \
+           AND (r.status = 'LOCKED' OR EXISTS (SELECT 1 FROM payroll_payslip_corrections c \
+                WHERE c.tenant_id = p.tenant_id AND c.employee_id = p.employee_id AND c.cancel_reason IS DISTINCT FROM 'MISTAKE' \
+                  AND c.attendance_rates->'settled' ?| kept.texts)) \
+         ORDER BY r.period_start, r.id",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(employee)
+    .bind(month.format("%Y-%m").to_string())
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read which differences of a month were settled"))?;
+    Ok(rows)
+}
+
 type Days = HashMap<NaiveDate, SheetDayValue>;
 
 /// What attendance moves in one month.
@@ -397,6 +520,8 @@ struct Taken {
     sick: BTreeMap<i32, i64>,
     minutes: Vec<[i64; 3]>,
     overtime: i64,
+    /// [`AttendanceRates::days_beside`] without the sick days of `sick`.
+    beside: i64,
 }
 
 impl Taken {
@@ -427,6 +552,10 @@ impl Taken {
         taken
     }
 
+    fn unpaid_sick_days(&self) -> i64 {
+        self.sick.get(&WHOLE_DAY_BP).copied().unwrap_or(0)
+    }
+
     /// Days without any pay.
     fn days(&self) -> i64 {
         self.absent + self.not_worked + self.unpaid_leave
@@ -451,10 +580,10 @@ impl Taken {
             None => (None, &[][..]),
         };
         let employed = last.map(|_| rates.stretches.iter().map(|one| one.days).sum());
-        // By 30 days the length of the month says nothing. By the days of the calendar it is what a day is divided by, also for
+        // By a fixed number of days the length of the month says nothing. By the days of the calendar it is what a day is divided by, also for
         // somebody who was there for a part of it.
         let days_in_period = match price.day_basis {
-            DayBasis::Days30 => employed.unwrap_or(30),
+            DayBasis::Days30 | DayBasis::Days24 | DayBasis::Days26 => employed.unwrap_or(30),
             DayBasis::CalendarDays => price.days_in_month,
         };
         EmployeeMonth {
@@ -491,7 +620,8 @@ impl Taken {
                 .collect(),
             overtime_minutes: self.overtime,
             days_added: 0,
-            days_deducted: 0,
+            // On both sides, so they cost nothing here; they only take the days of the lower pay before the others.
+            days_deducted: self.beside,
             additions: Vec::new(),
             deductions: Vec::new(),
             gosi: None,
@@ -504,6 +634,7 @@ impl Taken {
                 day_basis: price.day_basis,
                 ..DayRules::default()
             },
+            within_the_salary: false,
         }
     }
 }
@@ -555,17 +686,35 @@ async fn sick_shares(
     Ok((before, after))
 }
 
-/// The wages the payslip of `employee` for `month` used, when it was calculated from `version`.
+/// The wages `differences` of `month` are priced from, when the payslip of `employee` was calculated from `version`: those of the
+/// payslip, or of the last raise or correction from the data of today that stands for it. The one that prices one of `differences` itself, and every later one,
+/// is left out: what it is worth more is in those corrections.
 async fn rates_of(
     tx: &mut TenantTx,
     employee: Uuid,
     month: NaiveDate,
     version: Uuid,
+    differences: &[Uuid],
 ) -> Result<Option<(AttendanceRates, i64, DayPrice)>, AppError> {
-    let found: Option<(serde_json::Value, Option<i64>, String, NaiveDate)> = sqlx::query_as(
+    type Kept = (
+        serde_json::Value,
+        Option<i64>,
+        Option<serde_json::Value>,
+        String,
+        NaiveDate,
+    );
+    let found: Option<Kept> = sqlx::query_as(
         "SELECT p.facts->'attendance'->'rates', (p.facts->>'overtime_minutes')::bigint, \
-         r.day_basis, r.period_end FROM payroll_payslips p \
-         JOIN payroll_runs r ON r.tenant_id = p.tenant_id AND r.id = p.run_id \
+                (SELECT c.attendance_rates FROM payroll_payslip_corrections c \
+                 WHERE c.tenant_id = p.tenant_id AND c.run_id = p.run_id AND c.employee_id = p.employee_id \
+                   AND c.attendance_rates IS NOT NULL AND c.cancel_reason IS DISTINCT FROM 'MISTAKE' \
+                   AND NOT EXISTS (SELECT 1 FROM payroll_payslip_corrections e \
+                                   WHERE e.tenant_id = c.tenant_id AND e.run_id = c.run_id \
+                                     AND e.employee_id = c.employee_id AND e.seq <= c.seq \
+                                     AND e.cancel_reason IS DISTINCT FROM 'MISTAKE' \
+                                     AND e.attendance_rates->'settled' ?| $5) \
+                 ORDER BY c.seq DESC LIMIT 1), r.day_basis, r.period_end \
+         FROM payroll_payslips p JOIN payroll_runs r ON r.tenant_id = p.tenant_id AND r.id = p.run_id \
          WHERE p.tenant_id = $1 AND p.employee_id = $2 AND r.period_start = $3 \
            AND p.facts->'attendance'->'sheets' @> $4 AND p.facts->'attendance'->'rates' IS NOT NULL \
          ORDER BY r.created_at LIMIT 1",
@@ -574,12 +723,22 @@ async fn rates_of(
     .bind(employee)
     .bind(month)
     .bind(serde_json::json!([{ "version_id": version }]))
+    .bind(differences.iter().map(Uuid::to_string).collect::<Vec<_>>())
     .fetch_optional(&mut **tx)
     .await
     .map_err(query_failed("read the wages of an earlier payslip"))?;
     found
-        .map(|(rates, entered, day_basis, last)| {
-            let rates = serde_json::from_value(rates).map_err(|_| AppError::internal())?;
+        .map(|(rates, entered, raise, day_basis, last)| {
+            let broken = |_: serde_json::Error| AppError::internal();
+            let rates: AttendanceRates = serde_json::from_value(rates).map_err(broken)?;
+            let raise: Option<RaisedRates> = raise
+                .map(serde_json::from_value)
+                .transpose()
+                .map_err(broken)?;
+            let rates = match raise {
+                Some(raise) => rates.at(&raise),
+                None => rates,
+            };
             let price = DayPrice {
                 day_basis: DayBasis::from_db(&day_basis).ok_or_else(AppError::internal)?,
                 days_in_month: (last - month).num_days() + 1,
@@ -891,6 +1050,7 @@ mod tests {
         bases: BTreeMap::new(),
         switches: BTreeMap::new(),
         stretches: Vec::new(),
+        days_beside: 0,
         overtime_by_hand: false,
     };
 
@@ -1043,6 +1203,17 @@ mod tests {
             days_wage: wage,
             monthly_basic: wage,
         };
+        // The payslip knew one pay and no day beside; the raise brings both.
+        let raise = RaisedRates {
+            monthly_wage: 900_000,
+            days_wage: Some(600_000),
+            monthly_basic: 900_000,
+            bases: BTreeMap::new(),
+            stretches: vec![stretch(15, 600_000), stretch(15, 900_000)],
+            days_beside: 15,
+            settled: Vec::new(),
+        };
+        assert_eq!(RATES.at(&raise).days_beside, 15);
         for stretches in [
             vec![stretch(15, 600_000), stretch(15, 900_000)],
             vec![stretch(15, 900_000), stretch(15, 600_000)],
@@ -1071,6 +1242,16 @@ mod tests {
             assert_eq!(pays(14, 0) - pays(15, 0), 20_000);
             assert_eq!(pays(0, 0) - pays(1, 0), 20_000);
             assert_eq!(pays(0, 60) - pays(0, 0), 5_625);
+            // Fifteen days taken off by hand used up the lower pay: one absence beside them cost 300.00 and comes back so.
+            let beside = |absent: i64| {
+                let taken = Taken {
+                    absent,
+                    beside: 15,
+                    ..Taken::default()
+                };
+                taken.pay(&policy, &kept)
+            };
+            assert_eq!(beside(0) - beside(1), 30_000);
         }
     }
 
