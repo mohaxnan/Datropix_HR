@@ -79,8 +79,8 @@ pub const WAGE_CHANGED: &str = "WAGE_CHANGED";
 pub const FORMULA_STOPPED: &str = "FORMULA_STOPPED";
 /// No contract covers the last working day: the wage is not known, and the settlement is not sent.
 pub const NO_CONTRACT: &str = "NO_CONTRACT";
-/// Warning, and 409 `rules` at the sending: the rules version of his last working day, saved before versions were checked, gives
-/// less than the Labour Law ([`Settlement::rules_below_law`], T-0290).
+/// Warning, and 409 `rules` at the sending: a value in the rules version of his last working day, saved before versions were
+/// checked, is below the legal minimum ([`Settlement::rules_below_law`], T-0290).
 pub const RULES_BELOW_LAW: &str = "RULES_BELOW_LAW";
 
 macro_rules! settlement_columns {
@@ -306,13 +306,13 @@ pub struct Settlement {
     pub lines: Vec<EosLine>,
     /// The rules version used.
     pub rules_effective_from: CivilDate,
-    /// What of that version gives less than the Labour Law, each with its article, as calculated (warning RULES_BELOW_LAW,
-    /// T-0290). Not sent when nothing does; a draft from before gets it with its next calculation.
+    /// The values in that version below the legal minimum, each with its article, as calculated (warning RULES_BELOW_LAW,
+    /// T-0290). Not sent when none is; a draft from before gets it with its next calculation.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub rules_below_law: Vec<EosRuleBelowLaw>,
     /// LOAN_PAYOUT_IN_PAYROLL (a salary that is not paid yet pays him a loan; blocks sending, T-0279 S5),
-    /// NO_CONTRACT (blocks sending), RULES_BELOW_LAW (`rules_below_law`: blocks sending until a lawful rules version starts on
-    /// or before the last working day and after the one used, then recalculate), NET_NEGATIVE, LOANS_IN_PAYROLL, RULES_NEED_VERIFICATION, NO_ANNUAL_LEAVE_TYPE,
+    /// NO_CONTRACT (blocks sending), RULES_BELOW_LAW (`rules_below_law`: blocks sending until a lawful rules version applies
+    /// to the last working day, then recalculate; none can when the one used starts on that very day), NET_NEGATIVE, LOANS_IN_PAYROLL, RULES_NEED_VERIFICATION, NO_ANNUAL_LEAVE_TYPE,
     /// CUSTODY_OUTSTANDING (blocks sending), CUSTODY_WAIVED, LOANS_CHANGED, CUSTODY_CHANGED,
     /// ATTENDANCE_DIFFERENCES_OPEN (changed attendance days that no run has: `GET /v1/payroll/open-differences`;
     /// they are not in `net_amount`), NOTICE_OWED_NOT_DEDUCTED (the worker's notice debt waits for HR's
@@ -1374,9 +1374,12 @@ pub async fn submit(
     if !fresh.rules_below_law.is_empty() {
         return Err(AppError {
             message: format!(
-                "{} Add a rules version that starts after {} and on or before his last working day, then recalculate.",
+                "{} {}",
                 below_the_law_text(&fresh.rules_below_law),
-                fresh.rules_effective_from.as_naive(),
+                way_out_text(
+                    fresh.rules_effective_from.as_naive(),
+                    before.last_working_day.as_naive(),
+                ),
             ),
             ..conflict("", "rules", RULES_BELOW_LAW)
         });
@@ -2032,9 +2035,27 @@ fn below_the_law_text(below: &[EosRuleBelowLaw]) -> String {
         .map(|b| format!("rules.{} (Art. {})", b.field, b.article))
         .collect();
     format!(
-        "Below the minimum of the Saudi Labour Law: {}.",
+        "Values in the rules version below the legal minimum (Saudi Labour Law): {}.",
         named.join(", ")
     )
+}
+
+/// What HR can do about a version below the legal minimum that starts on `version` and applies to `last_day`. The version in
+/// force is the latest one starting on or before that day (the oldest one when all start later), and two never start on one day.
+fn way_out_text(version: NaiveDate, last_day: NaiveDate) -> String {
+    match version.cmp(&last_day) {
+        std::cmp::Ordering::Less => format!(
+            "Add a rules version that starts after {version} and on or before {last_day}, his last working day, then recalculate."
+        ),
+        std::cmp::Ordering::Equal => format!(
+            "That version starts on {version} and his last working day is {last_day}, the same day: no new rules version can apply to \
+             it, so the settlement stays a draft. Do not change the last working day for this."
+        ),
+        std::cmp::Ordering::Greater => format!(
+            "No rules version starts on or before {last_day}, his last working day; the one used starts on {version}. Add a rules \
+             version that starts on or before {last_day}, then recalculate."
+        ),
+    }
 }
 
 /// 400 BELOW_LEGAL_MINIMUM at every value of `below`, its article in the text (T-0290).
@@ -2125,6 +2146,20 @@ pub async fn create_rules_version(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_way_out_of_a_version_below_the_law_follows_the_two_days() {
+        let day = |m, d| NaiveDate::from_ymd_opt(2026, m, d).unwrap();
+        let later = way_out_text(day(1, 1), day(5, 31));
+        assert!(later.contains("after 2026-01-01 and on or before 2026-05-31"));
+        // Two versions never start on one day.
+        let same = way_out_text(day(5, 31), day(5, 31));
+        assert!(same.contains("no new rules version can apply"));
+        assert!(same.contains("Do not change the last working day"));
+        assert!(!same.contains("Add a rules version"));
+        let oldest = way_out_text(day(6, 1), day(5, 31));
+        assert!(oldest.contains("starts on or before 2026-05-31, then recalculate"));
+    }
 
     fn d(y: i32, m: u32, day: u32) -> NaiveDate {
         NaiveDate::from_ymd_opt(y, m, day).unwrap()
