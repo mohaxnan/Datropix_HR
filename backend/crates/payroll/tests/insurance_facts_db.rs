@@ -6,14 +6,18 @@ mod group_world;
 
 use chrono::NaiveDate;
 use group_world::{World, approve, caller, forbidden, locked, meta, queued, world};
-use kernel::{AppError, CivilDate, ErrorCode};
+use kernel::{AppError, CivilDate, ErrorCode, RecordedDate};
 use payroll::calc::LineKind;
+use payroll::corrections::{
+    PayslipCorrectionDraft, PayslipCorrectionInput, PayslipCorrectionPreview,
+};
 use payroll::gosi::{GosiBasis, GosiReduction};
 use payroll::payslips::Payslip;
 use payroll::run_operations::RunAction;
 use payroll::runs::RunStatus;
-use payroll::time_locks::LockedMonths;
+use payroll::time_locks::{LockedMonths, RecordFollows};
 use people::Ctx;
+use people::employees::{self, EmployeeInput, Gender};
 use people::payroll_details::{
     self, GosiCase, PayrollDetails, PayrollDetailsInput, SalaryDestination,
 };
@@ -21,6 +25,7 @@ use uuid::Uuid;
 
 const JANUARY: &str = "2027-01";
 const FEBRUARY: &str = "2027-02";
+const MARCH: &str = "2027-03";
 
 fn facts() -> PayrollDetailsInput {
     PayrollDetailsInput {
@@ -39,6 +44,8 @@ fn facts() -> PayrollDetailsInput {
         gosi_number: None,
         gosi_registered_on: None,
         gosi_case: None,
+        gosi_applies_from: None,
+        gosi_later_facts: None,
         gosi_change_reason: Some("As GOSI shows it".into()),
     }
 }
@@ -215,7 +222,7 @@ async fn a_pensioner_of_age_costs_only_the_hazards_share() {
         ]
     );
     assert_eq!(of_age.net_amount.halalas(), 600_000);
-    let insurance = of_age.social_insurance.unwrap();
+    let insurance = of_age.social_insurance.clone().unwrap();
     assert_eq!(
         (
             insurance.employee_share.halalas(),
@@ -230,7 +237,7 @@ async fn a_pensioner_of_age_costs_only_the_hazards_share() {
     // A day too young, and no birth date at all: an open question of law, so nothing stops, and the payslip says so.
     for (person, employee) in [(1, 48_750), (2, 43_875)] {
         let young = slip(&w, run, person).await;
-        let insurance = young.social_insurance.unwrap();
+        let insurance = young.social_insurance.clone().unwrap();
         assert_eq!(insurance.employee_share.halalas(), employee);
         assert_eq!(young.facts.gosi_basis, Some(GosiBasis::Assumed));
         assert_eq!(young.facts.gosi_reduction, None);
@@ -331,5 +338,202 @@ async fn a_change_never_passes_a_run_that_is_being_worked_on() {
     )
     .await;
     forbidden(refused, "an employee without the right");
+    w.db.drop_database().await;
+}
+
+fn from(month: u32, input: PayrollDetailsInput) -> PayrollDetailsInput {
+    PayrollDetailsInput {
+        gosi_applies_from: Some(CivilDate::from_ymd(2027, month, 1)),
+        ..input
+    }
+}
+
+const BY_DATA: PayslipCorrectionDraft = PayslipCorrectionDraft {
+    start_from: None,
+    keep: None,
+    lines: None,
+};
+
+async fn corrected(w: &World, run: Uuid) -> PayslipCorrectionPreview {
+    payroll::corrections::preview(&w.module, &caller(&w.hr), run, w.people[0], &BY_DATA)
+        .await
+        .unwrap()
+}
+
+/// q1064-5: not registered from March on. January, locked with his share, has nothing to correct, and opened again it is calculated
+/// with the facts of January. A fact dated into January is a difference, and the correction says where it comes from.
+#[tokio::test]
+async fn an_earlier_month_keeps_the_facts_of_its_time() {
+    let w = world().await;
+    let group = w.default_group().await;
+    let january = w.open(group, JANUARY).await;
+    locked(&w, january).await;
+    let february = w.open(group, FEBRUARY).await;
+    locked(&w, february).await;
+    let march = w.open(group, MARCH).await;
+    w.calculate(march).await;
+
+    save(&w, w.people[0], &from(3, registered(false)))
+        .await
+        .unwrap();
+    assert!(w.run(march).await.needs_recalculation);
+    w.calculate(march).await;
+    assert_eq!(slip(&w, march, 0).await.net_amount.halalas(), 600_000);
+    for run in [january, february] {
+        let same = corrected(&w, run).await;
+        assert!(!same.changed, "the share of that month was right");
+        assert!(!same.insurance_fact_changed);
+    }
+
+    // April on: March is asked for again, the months before still are not touched.
+    save(&w, w.people[0], &from(4, registered(false)))
+        .await
+        .unwrap();
+    assert!(w.run(march).await.needs_recalculation);
+    w.calculate(march).await;
+    assert_eq!(slip(&w, march, 0).await.net_amount.halalas(), 541_500);
+
+    // He was never registered in February and after: that month paid 585.00 too little, January did not. The save names the locked
+    // month it reaches (q1078-4).
+    let saved = save(&w, w.people[0], &from(2, registered(false)))
+        .await
+        .unwrap();
+    let reached: Vec<_> = saved
+        .gosi_locked_months
+        .iter()
+        .map(|m| (m.run_id, m.month.as_str()))
+        .collect();
+    assert_eq!(reached, [(february, FEBRUARY)]);
+    assert!(!corrected(&w, january).await.changed);
+    let shown = corrected(&w, february).await;
+    assert!(shown.insurance_fact_changed);
+    assert_eq!(shown.figures.net_difference.halalas(), 58_500);
+    assert_eq!(shown.figures.employer_difference.halalas(), -70_500);
+    let input = PayslipCorrectionInput {
+        draft: BY_DATA,
+        check: shown.check,
+        reason: "Not registered in that month".into(),
+        consent_on: None,
+    };
+    let me = caller(&w.hr);
+    let saved =
+        payroll::corrections::create(&w.module, &me, &meta(), february, w.people[0], &input)
+            .await
+            .unwrap();
+    assert!(saved.insurance_fact_changed);
+
+    // q1078-6: the next one is compared with that correction, not with the payslip: nothing is left to correct, and back again is a
+    // changed fact although the payslip says the same.
+    let same = corrected(&w, february).await;
+    assert!(!same.changed && !same.insurance_fact_changed);
+    save(&w, w.people[0], &from(2, registered(true)))
+        .await
+        .unwrap();
+    let back = corrected(&w, february).await;
+    assert_eq!(back.figures.net_difference.halalas(), -58_500);
+    assert!(back.insurance_fact_changed);
+    w.db.drop_database().await;
+}
+
+/// The same for a month that is opened again and calculated anew.
+#[tokio::test]
+async fn a_month_opened_again_counts_with_the_facts_of_its_time() {
+    let w = world().await;
+    let january = w.open(w.default_group().await, JANUARY).await;
+    locked(&w, january).await;
+    let paid = slip(&w, january, 0).await;
+    save(&w, w.people[0], &from(3, registered(false)))
+        .await
+        .unwrap();
+    payroll::reopen::reopen(
+        &w.module,
+        &caller(&w.owner),
+        &meta(),
+        january,
+        &payroll::reopen::PayrollRunReopenInput {
+            reason: "Synthetic reopen reason".into(),
+            expected_reopen_count: 0,
+            acknowledge_bank_file: false,
+        },
+    )
+    .await
+    .unwrap();
+    w.calculate(january).await;
+    assert_eq!(lines(&slip(&w, january, 0).await), lines(&paid));
+    w.db.drop_database().await;
+}
+
+/// q1064-10: the nationality and the birth date of a Saudi decide his shares, so a change marks the calculated runs; his name does
+/// not.
+#[tokio::test]
+async fn another_birth_date_or_nationality_marks_the_calculated_runs() {
+    let w = world().await;
+    let run = w.open(w.default_group().await, JANUARY).await;
+    let by = caller(&w.hr);
+    let ctx = Ctx {
+        database: w.db.app_user(),
+        keyring: None,
+        caller: &by,
+    };
+    let follows = RecordFollows {
+        dates: attendance::sheet::SheetDates {
+            calendar: std::sync::Arc::new(leave::calendar::LeaveCalendar),
+        },
+    };
+    let as_it_is = EmployeeInput {
+        employee_code: "E1".into(),
+        first_name_ar: "موظف".into(),
+        second_name_ar: None,
+        third_name_ar: None,
+        family_name_ar: "تجريبي".into(),
+        first_name_en: "Synthetic".into(),
+        second_name_en: None,
+        third_name_en: None,
+        family_name_en: "Employee".into(),
+        national_id: None,
+        iqama_number: None,
+        passport_number: None,
+        iban: None,
+        nationality: "SAU".into(),
+        gender: Gender::Male,
+        birth_date: None,
+        mobile: None,
+        hire_date: CivilDate::from_ymd(2020, 1, 1).unwrap(),
+        legal_entity_id: w.entity,
+        org_unit_id: None,
+        position_id: None,
+        manager_id: None,
+        work_location_id: None,
+        business_unit_id: None,
+        grade_id: None,
+    };
+    let renamed = EmployeeInput {
+        first_name_en: "Renamed".into(),
+        ..as_it_is.clone()
+    };
+    let born = EmployeeInput {
+        birth_date: CivilDate::from_ymd(1967, 1, 1).map(RecordedDate::gregorian),
+        ..renamed.clone()
+    };
+    let foreigner = EmployeeInput {
+        nationality: "EGY".into(),
+        ..born.clone()
+    };
+    let foreigner_younger = EmployeeInput {
+        birth_date: CivilDate::from_ymd(1977, 1, 1).map(RecordedDate::gregorian),
+        ..foreigner.clone()
+    };
+    for (what, input, marks) in [
+        ("another name", &renamed, false),
+        ("a birth date", &born, true),
+        ("another nationality", &foreigner, true),
+        ("the birth date of a foreigner", &foreigner_younger, false),
+    ] {
+        w.calculate(run).await;
+        employees::update(&ctx, &meta(), w.people[0], input, &follows)
+            .await
+            .unwrap();
+        assert_eq!(w.run(run).await.needs_recalculation, marks, "{what}");
+    }
     w.db.drop_database().await;
 }

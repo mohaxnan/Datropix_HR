@@ -38,6 +38,10 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- T-0291 S-A2 (0162): insurance facts hold from a month. `employees_for_period` resolves them for its `from`, so every pay path is
+  right without knowing it: never read `gosi_registered` or `gosi_case` of `employees` directly for a past month. The branch split is
+  only shown, never calculated with. `sheet_dates()` of the api is `payroll::time_locks::RecordFollows`, so an employee update can answer
+  409 PAYROLL_BUSY.
 - 2027-01-02 T-0290 S-A (#1059, legal limits of the end-of-service rules, no migration) and T-0291 S-A (#1064, migration 0153, insurance facts of a person): pushed as drafts, not compiled
   locally, CI run 53268118690 and 53269009793. Traps: the shares of a person come from `payroll::gosi::of_person`, never from `terms_on` alone; people tells payroll of a changed fact through the port
   `OpenPayRuns`; a change of `gosi_prior_periods` now needs `gosi_change_reason`, so #1064 is released together with its page.

@@ -472,6 +472,8 @@ fn where_paid(destination: SalaryDestination) -> PayrollDetailsInput {
         gosi_number: None,
         gosi_registered_on: None,
         gosi_case: None,
+        gosi_applies_from: None,
+        gosi_later_facts: None,
         gosi_change_reason: None,
     }
 }
