@@ -151,7 +151,8 @@
       "text": "\"{{name}}\" will apply to every employee without a schedule, starting tomorrow.",
       "do": "Make default",
       "done": "\"{{name}}\" is the default pattern from tomorrow.",
-      "checkInEnd": "This pattern has no latest check-in time. 240 minutes will be saved for it, so a check-in later than that after the start will not count."
+      "checkInEnd": "This pattern has no latest check-in time. 240 minutes will be saved for it, so a check-in later than that after the start will not count.",
+      "checkInEndFlexible": "This pattern has no latest check-in time. 240 minutes will be saved for it, so with its flexible start a check-in more than {{n}} minutes after the start will not count."
     },
     "deactivate": {
       "title": "Turn the pattern off?",

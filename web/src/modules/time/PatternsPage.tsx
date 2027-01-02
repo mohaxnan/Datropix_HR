@@ -198,6 +198,14 @@ function PatternCells({ pattern }: { pattern: WorkPattern }) {
   );
 }
 
+/** What the server stores for an open check-in end, and how late a check-in still counts then: a flexible start adds to it. */
+const STORED_CHECK_IN_END = 240;
+
+function DefaultCheckInEnd({ flexible }: { flexible: number }) {
+  const { t } = useScheduleTranslation();
+  return <p>{flexible > 0 ? t('patterns.defaultConfirm.checkInEndFlexible', { n: STORED_CHECK_IN_END + flexible }) : t('patterns.defaultConfirm.checkInEnd')}</p>;
+}
+
 /** One cell; its column's name is written beside it where there is no head row (phone), and read out everywhere. */
 function PatternCell({ label, className, children }: { label: string; className: string; children: ReactNode }) {
   return (
@@ -415,8 +423,7 @@ function PatternsList() {
           onClose={() => setPending(null)}
         >
           <p>{t('patterns.defaultConfirm.text', { name: pick(pending.pattern.name_ar, pending.pattern.name_en) })}</p>
-          {/* The server stores its usual value for an open check-in end on every save. */}
-          {pending.pattern.kind === 'FIXED' && pending.pattern.check_in_closes_after === null ? <p>{t('patterns.defaultConfirm.checkInEnd')}</p> : null}
+          {pending.pattern.kind === 'FIXED' && pending.pattern.check_in_closes_after === null ? <DefaultCheckInEnd flexible={pending.pattern.flexible_start_minutes ?? 0} /> : null}
         </ConfirmDialog>
       ) : null}
       {pending?.action === 'deactivate' ? (
