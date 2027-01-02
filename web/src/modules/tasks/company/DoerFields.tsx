@@ -28,10 +28,10 @@ export function DoerFields({
   );
   return (
     <>
-      <Field label={t('form.kind')}>
+      <Field label={t('form.kind')} hint={value.kind === 'NONE' ? t('form.kind_hint') : undefined}>
         {(control) => (
           <Select {...control} name="doer-kind" value={value.kind} onChange={(event) => onChange({ ...value, kind: event.target.value as DoerDraft['kind'] })}>
-            {(['PERSON', 'ROLE'] as const).map((kind) => (
+            {(['NONE', 'PERSON', 'ROLE'] as const).map((kind) => (
               <option key={kind} value={kind}>
                 {t(`form.kind_${kind}`)}
               </option>
@@ -39,7 +39,7 @@ export function DoerFields({
           </Select>
         )}
       </Field>
-      {value.kind === 'PERSON' ? (
+      {value.kind === 'NONE' ? null : value.kind === 'PERSON' ? (
         <PersonField name="doer-person" value={value.person} onChange={(person) => onChange({ ...value, person })} members={people} error={error(errors['assignee.membership_id'])} />
       ) : (
         <RoleField

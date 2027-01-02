@@ -75,7 +75,9 @@
     "person": "Not available now (left, or access is off), and nobody stands in.",
     "nobody_role": "Nobody is in this place now. The task opens for whoever holds the role \"{{role}}\".",
     "nobody": "Nobody is in this place now.",
-    "role": "Nobody holds this role now. The task waits until someone is given the role."
+    "role": "Nobody holds this role now. The task waits until someone is given the role.",
+    "unassigned_role": "Nobody is assigned yet. The task opens for whoever holds the role \"{{role}}\".",
+    "unassigned": "Nobody is assigned yet."
   },
   "absent": {
     "title_one": "{{count}} task has nobody available to do it:",
@@ -111,7 +113,9 @@
     "days_hint": "Counted from the day of the approval; 0 means the same day.",
     "role": "Role",
     "role_pick": "Choose a role",
-    "from_now": "Changes apply to tasks opened from now on, in every path that uses this task."
+    "from_now": "Changes apply to tasks opened from now on, in every path that uses this task.",
+    "kind_NONE": "Not chosen yet",
+    "kind_hint": "You can choose who does it later, in the list."
   },
   "error": {
     "REQUIRED": "This field is required",
@@ -157,12 +161,14 @@
   },
   "coming": {
     "title": "Tasks after the approval",
-    "text": "These tasks are created by themselves when the request is approved.",
+    "text": "These tasks are created automatically when the request is approved.",
     "none": "No tasks are linked to this request.",
     "loading": "Loading tasks",
     "after_another": "Opens when an earlier task is done",
     "conditional": "Opens when an earlier task is done, depending on its answer",
     "settings": "Edit the tasks of the path"
   },
-  "due_same": "On the day of the approval"
+  "due_same": "On the day of the approval",
+  "unassigned": "Not assigned yet",
+  "assign_first": "Assign to an employee"
 }

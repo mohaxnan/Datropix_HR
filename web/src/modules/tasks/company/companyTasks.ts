@@ -1,5 +1,5 @@
 import type { ApiClient, Schemas } from '@datropix/api-client';
-import type { ApiFailure } from '@/lib/apiResult';
+import type { ApiFailure, ClientResult } from '@/lib/apiResult';
 import { DETAILS_MAX, DUE_MAX, NAME_MAX } from '../admin/ruleModel';
 
 export type CompanyTask = Schemas['CompanyTask'];
@@ -43,8 +43,11 @@ export const companyTasksApi = {
   update: (client: ApiClient, id: string, body: CompanyTaskInput) => client.PUT('/v1/company-tasks/{task_id}', { ...ofTask(id), body }),
   setActive: (client: ApiClient, { id, version }: CompanyTask, active: boolean) =>
     client.POST('/v1/company-tasks/{task_id}/active', { ...ofTask(id), body: { active, version } }),
-  remove: (client: ApiClient, { id, version }: CompanyTask) =>
-    client.DELETE('/v1/company-tasks/{task_id}', { params: { path: { task_id: id }, query: { version } } }),
+  remove: async (client: ApiClient, { id, version }: CompanyTask): Promise<ClientResult<true>> => {
+    const { error, response } = await client.DELETE('/v1/company-tasks/{task_id}', { params: { path: { task_id: id }, query: { version } } });
+    // A 204 has no body: `callApi` needs `data` to count it a success.
+    return response.ok ? { data: true, response } : { error, response };
+  },
   ofType: (client: ApiClient, request_type_id: string) =>
     client.GET('/v1/approvals/request-types/{request_type_id}/chain-tasks', { params: { path: { request_type_id } } }),
   setOfPath: (client: ApiClient, chain_id: string, task_ids: string[], version: number) =>
@@ -55,7 +58,8 @@ export const companyTasksApi = {
 
 /** Who does a task, as the form holds it. */
 export interface DoerDraft {
-  kind: 'PERSON' | 'ROLE';
+  /** NONE = nobody yet; the task then goes to whoever stands in. */
+  kind: 'NONE' | 'PERSON' | 'ROLE';
   person: string;
   role: string;
 }
@@ -72,8 +76,11 @@ export interface TaskDraft {
 /** By the field names of the contract. */
 export type Errors = Partial<Record<string, string>>;
 
+/** Nobody was named yet: another thing than somebody who has left, who keeps his name. */
+export const isUnassigned = ({ kind, person }: TaskDoer): boolean => kind === 'PERSON' && person === null;
+
 export const doerDraft = (doer?: TaskDoer): DoerDraft => ({
-  kind: doer?.kind === 'ROLE' ? 'ROLE' : 'PERSON',
+  kind: !doer || isUnassigned(doer) ? 'NONE' : doer.kind === 'ROLE' ? 'ROLE' : 'PERSON',
   person: doer?.person?.membership_id ?? '',
   role: doer?.role?.id ?? '',
 });
@@ -88,6 +95,7 @@ export const draftOf = (task: CompanyTask | null, module: CompanyTaskModule): Ta
 });
 
 export function doerErrors({ kind, person, role }: DoerDraft): Errors {
+  if (kind === 'NONE') return {};
   if (kind === 'PERSON') return person.trim() ? {} : { 'assignee.membership_id': 'REQUIRED' };
   return role ? {} : { 'assignee.role_id': 'REQUIRED' };
 }
@@ -110,7 +118,7 @@ export function draftErrors(draft: TaskDraft): Errors {
 }
 
 const specOf = ({ kind, person, role }: DoerDraft): CompanyTaskInput['assignee'] =>
-  kind === 'ROLE' ? { kind, role_id: role } : { kind, membership_id: person.trim() };
+  kind === 'NONE' ? null : kind === 'ROLE' ? { kind, role_id: role } : { kind, membership_id: person.trim() };
 
 export const inputOf = (draft: TaskDraft, task: CompanyTask | null): CompanyTaskInput => ({
   module: draft.module,

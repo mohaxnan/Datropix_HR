@@ -12,7 +12,8 @@ type Detail = { field: string; code: string };
 
 /** A task as the server keeps it: who does it and where it is used are looked up for every answer. */
 export interface StoredCompanyTask extends Omit<CompanyTask, 'assignee' | 'used_by'> {
-  assignee: Spec;
+  /** Null = nobody yet. */
+  assignee: Spec | null;
 }
 
 export interface CompanyTasksDb {
@@ -71,7 +72,7 @@ export function createCompanyTasksDb(approvals: ApprovalsDb, tasks?: StoredCompa
         assignee: { kind: 'PERSON', membership_id: MOCK_COLLEAGUE },
       }),
       mockCompanyTask(8, { module: 'LEAVE', name_ar: 'إبلاغ الاستقبال بالغياب', name_en: 'Tell the front desk', assignee: { kind: 'PERSON', membership_id: MOCK_MANAGER }, due_days: 0 }),
-      mockCompanyTask(9, { name_ar: 'طلب بطاقة دخول مؤقتة', name_en: 'Order a temporary entry card', active: false }),
+      mockCompanyTask(9, { name_ar: 'طلب بطاقة دخول مؤقتة', name_en: 'Order a temporary entry card', assignee: null }),
     ],
     paths: new Map(tasks ? [] : approvals.chains.slice(0, 2).map((chain, index) => [chain.id, { ids: index === 0 ? [7, 8].map(companyTaskId) : [companyTaskId(8)], version: 1 }])),
     gone: new Set(tasks ? [] : [MOCK_MANAGER]),
@@ -84,7 +85,9 @@ function problem(status: number, code: string, details: Detail[] = []) {
 }
 const stale = () => problem(409, 'CONFLICT', [{ field: 'version', code: 'STATE_CHANGED' }]);
 
-function doerOf(db: CompanyTasksDb, { kind, membership_id, role_id }: Spec): Schemas['TaskDoer'] {
+function doerOf(db: CompanyTasksDb, spec: Spec | null): Schemas['TaskDoer'] {
+  if (!spec) return { kind: 'PERSON', person: null, role: null, missing: true, stand_in: HR_ADMIN };
+  const { kind, membership_id, role_id } = spec;
   const person = membership_id ? { membership_id, employee: mockPersonOf(membership_id) } : null;
   const missing = kind === 'PERSON' && db.gone.has(membership_id ?? '');
   return { kind, person, role: ROLES.find((role) => role.id === role_id) ?? null, missing, stand_in: missing ? HR_ADMIN : null };
@@ -120,7 +123,7 @@ function pathOf(db: CompanyTasksDb, chainId: string): Schemas['ChainTasks'] {
   };
 }
 
-function problemsOf(db: CompanyTasksDb, { name_ar, name_en, due_days, assignee }: Input, kept?: Spec): Detail[] {
+function problemsOf(db: CompanyTasksDb, { name_ar, name_en, due_days, assignee }: Input, kept?: Spec | null): Detail[] {
   const found: Detail[] = [];
   for (const [field, text] of Object.entries({ name_ar, name_en })) {
     if (!text.trim()) found.push({ field, code: 'REQUIRED' });
@@ -128,8 +131,9 @@ function problemsOf(db: CompanyTasksDb, { name_ar, name_en, due_days, assignee }
     else if ([...text.matchAll(/\{([^}]*)\}/g)].some((match) => !['employee', 'record_number', 'date'].includes(match[1]!))) found.push({ field, code: 'UNKNOWN_PLACEHOLDER' });
   }
   if (due_days != null && (due_days < 0 || due_days > 365)) found.push({ field: 'due_days', code: 'OUT_OF_RANGE' });
-  const person = assignee.membership_id;
-  if (assignee.kind === 'PERSON' && person && db.gone.has(person) && kept?.membership_id !== person) found.push({ field: 'assignee.membership_id', code: 'HAS_LEFT' });
+  if (assignee === undefined) found.push({ field: 'assignee', code: 'REQUIRED' });
+  const person = assignee?.membership_id;
+  if (assignee?.kind === 'PERSON' && person && db.gone.has(person) && kept?.membership_id !== person) found.push({ field: 'assignee.membership_id', code: 'HAS_LEFT' });
   return found;
 }
 
@@ -161,7 +165,7 @@ export function linkCompanyTasks(db: CompanyTasksDb, tasks: TasksDb): void {
     if (request.status !== 'APPROVED') return;
     for (const task of opensFor(db, request)) {
       const title = task.name_ar.replaceAll('{employee}', request.subject?.full_name_ar ?? '').trim();
-      addOpenedTask(tasks, { title, requestId: request.id, subject: request.subject, byRole: task.assignee.kind === 'ROLE', dueDays: task.due_days, rule: { id: task.id, name_ar: task.name_ar, name_en: task.name_en } });
+      addOpenedTask(tasks, { title, requestId: request.id, subject: request.subject, byRole: task.assignee?.kind !== 'PERSON', dueDays: task.due_days, rule: { id: task.id, name_ar: task.name_ar, name_en: task.name_en } });
     }
   };
 }

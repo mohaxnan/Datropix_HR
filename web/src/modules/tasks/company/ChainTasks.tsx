@@ -57,7 +57,7 @@ export function useChainTasks(typeId: string, chains: readonly Chain[], notify: 
 function LoadFailed({ onRetry }: { onRetry: () => void }) {
   const { t } = useCompanyTasksWords();
   return (
-    <InlineMessage tone="warning" role="alert">
+    <InlineMessage tone="warning">
       {t('path.failed')}{' '}
       <Button type="button" size="sm" variant="outline" onClick={onRetry}>
         {t('path.retry')}

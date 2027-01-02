@@ -1,6 +1,6 @@
 import { configure, screen, waitFor, within } from '@testing-library/react';
 import { http, type RequestHandler } from 'msw';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { grantedPermissions } from '@/lib/permissions';
 import { MOCK_COLLEAGUE, MOCK_MANAGER, createApprovalsDb, createApprovalsHandlers } from '@/mocks/approvalsHandlers';
 import { type CompanyTasksDb, companyTaskId, createCompanyTasksDb, createCompanyTasksHandlers, mockCompanyTask } from '@/mocks/companyTasksMock';
@@ -44,7 +44,17 @@ function setup(change: (db: CompanyTasksDb) => void = () => undefined, extra: Re
 
 const openPage = (client: ReturnType<typeof setup>['client'], locale: 'ar' | 'en' = 'en') => renderScreen(<CompanyTasksPage />, { client, locale, permissions: ADMIN });
 
-beforeEach(() => window.history.replaceState(null, '', '/tasks/company'));
+const originalMatchMedia = window.matchMedia;
+const setWide = (wide: boolean) => {
+  window.matchMedia = ((media: string) => ({ matches: wide, media, addEventListener: () => {}, removeEventListener: () => {} })) as unknown as typeof window.matchMedia;
+};
+beforeEach(() => {
+  setWide(true);
+  window.history.replaceState(null, '', '/tasks/company');
+});
+afterEach(() => {
+  window.matchMedia = originalMatchMedia;
+});
 
 describe('Task management page (T-0209)', () => {
   it('lists the tasks by area and says who does each, where it is used and that an assignee has left', async () => {
@@ -69,7 +79,7 @@ describe('Task management page (T-0209)', () => {
     await user.click(await screen.findByRole('button', { name: 'Add' }));
     const form = screen.getByRole('dialog', { name: 'New task' });
     await user.click(within(form).getByRole('button', { name: 'Add' }));
-    expect(within(form).getAllByText('This field is required')).toHaveLength(3);
+    expect(within(form).getAllByText('This field is required')).toHaveLength(2);
     await waitFor(() => expect(within(form).getByLabelText(/Name in English/)).toHaveFocus());
 
     await user.type(within(form).getByLabelText(/Name in English/), 'Water the plants');
@@ -89,6 +99,39 @@ describe('Task management page (T-0209)', () => {
     ]);
     expect(await screen.findByRole('rowheader', { name: /Water the plants/ })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Custom tasks', level: 2 })).toBeInTheDocument();
+  });
+
+  it('keeps a task nobody is assigned to, says where it goes meanwhile, and lets somebody be named', async () => {
+    const { client, sent } = setup((db) => {
+      db.tasks = [mockCompanyTask(1, { assignee: null, name_en: 'Feed the fish' })];
+      db.paths.clear();
+    });
+    const { user } = openPage(client);
+    const row = await screen.findByRole('row', { name: /Feed the fish/ });
+    expect(row).toHaveTextContent('Nobody is assigned yet. The task opens for whoever holds the role "HR administrator".');
+    expect(row).not.toHaveTextContent('access is off');
+    await user.click(within(row).getByRole('button', { name: 'Options for "Feed the fish"' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Edit' }));
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Save' }));
+    await screen.findByText('Task "Feed the fish" saved.');
+    // Null, never left out: the server refuses an edit that does not say who does it.
+    expect(sent[0]?.body).toHaveProperty('assignee', null);
+    await user.click(screen.getByRole('button', { name: /^Change who does "Feed the fish", now: Not assigned yet/ }));
+    await user.selectOptions(screen.getByLabelText('Assigned to'), 'ROLE');
+    await user.selectOptions(await screen.findByLabelText(/^Role/), FINANCE_ROLE_ID);
+    await user.click(screen.getByRole('button', { name: /^Save who does/ }));
+    expect(await screen.findByText(/"Feed the fish" is now done by/)).toBeInTheDocument();
+  });
+
+  it('puts the list into one control on a narrow screen, with the same facts for each task', async () => {
+    setWide(false);
+    const { client } = setup();
+    const { user } = openPage(client);
+    await user.selectOptions(await screen.findByLabelText('Tasks'), 'm:LEAVE');
+    const item = screen.getByText('Hand over work before the leave', { selector: 'li span' }).closest('li')!;
+    expect(item).toHaveTextContent('Within 3 days');
+    expect(within(item).getByRole('link')).toBeInTheDocument();
+    expect(screen.queryByRole('table')).toBeNull();
   });
 
   it('says what the server refuses at its field', async () => {
@@ -164,10 +207,9 @@ describe('Task management page (T-0209)', () => {
     await user.click(within(screen.getByRole('dialog')).getAllByRole('button', { name: 'Close' })[0]!);
 
     db.paths.delete(approvals.chains[2]!.id);
-    window.dispatchEvent(new Event('focus'));
     await user.click(screen.getByRole('button', { name: 'Options for "Order a temporary entry card"' }));
-    await user.click(await screen.findByRole('menuitem', { name: 'Turn on' }));
-    await screen.findByText('Task "Order a temporary entry card" is on now.');
+    await user.click(await screen.findByRole('menuitem', { name: 'Turn off' }));
+    await screen.findByText('Task "Order a temporary entry card" is off. Tasks it already opened stay.');
     await user.click(screen.getByRole('button', { name: entry }));
     await user.click(await screen.findByRole('menuitem', { name: 'Delete' }));
     await user.click(screen.getByRole('button', { name: 'Delete the task' }));
@@ -181,7 +223,7 @@ describe('Task management page (T-0209)', () => {
     await screen.findByRole('navigation', { name: 'Task group' });
     db.tasks = db.tasks.map((task) => ({ ...task, version: 5 }));
     await user.click(screen.getByRole('button', { name: 'Options for "Order a temporary entry card"' }));
-    await user.click(await screen.findByRole('menuitem', { name: 'Turn on' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Turn off' }));
     expect(await screen.findByText(/Someone else just changed this task/)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Load again' }));
     await waitFor(() => expect(screen.queryByText(/Someone else just changed this task/)).toBeNull());

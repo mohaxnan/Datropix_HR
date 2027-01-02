@@ -12,7 +12,11 @@ import { useCompanyTasksWords } from './useCompanyTasksWords';
 export function RowDoer({ task, onClose, onSaved, onReload }: { task: CompanyTask; onClose: () => void; onSaved: (task: CompanyTask) => void; onReload: () => void }) {
   const { t, name } = useCompanyTasksWords();
   const client = useApiClient();
-  const [doer, setDoer] = useState(() => doerDraft(task.assignee));
+  const [doer, setDoer] = useState(() => {
+    const now = doerDraft(task.assignee);
+    // Whoever opens this for a task without an assignee wants to name one.
+    return now.kind === 'NONE' ? { ...now, kind: 'PERSON' as const } : now;
+  });
   const [errors, setErrors] = useState<Errors>({});
   const [failure, setFailure] = useState<ApiFailure | null>(null);
   const [saving, setSaving] = useState(false);

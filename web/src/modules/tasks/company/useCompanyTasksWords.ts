@@ -5,7 +5,7 @@ import { usePick } from '@/modules/approvals/approvalsUi';
 import { useTitleText } from '../admin/useRuleLookups';
 import { useMemberText, useRoleName } from '../tasksUi';
 import { useTasksTranslation } from '../useTasksTranslation';
-import type { CompanyTask, CompanyTaskModule, TaskDoer } from './companyTasks';
+import { type CompanyTask, type CompanyTaskModule, type TaskDoer, isUnassigned } from './companyTasks';
 
 /** The words of the company's tasks: a file of their own, loaded with the screens that use them. */
 export function useCompanyTasksTranslation() {
@@ -30,12 +30,16 @@ export function useCompanyTasksWords() {
     module: (module: CompanyTaskModule): string => (i18n.exists(`module.${module}`, { ns: 'companyTasks' }) ? t(`module.${module}`) : module),
     due: (days: number): string => (days === 0 ? t('due_same') : t('due', { count: days })),
     /** Who does it: a name, a role, or what he is to the request while nobody is known. */
-    doer: ({ kind, person, role: pool }: TaskDoer): string => (pool ? ofTasks('people.pool', { role: role(pool) }) : person ? member(person) : ofTasks(`rule.who.${kind}`)),
+    doer: (doer: TaskDoer): string => {
+      if (isUnassigned(doer)) return t('unassigned');
+      if (doer.role) return ofTasks('people.pool', { role: role(doer.role) });
+      return doer.person ? member(doer.person) : ofTasks(`rule.who.${doer.kind}`);
+    },
     /** Nobody would do it today, and who gets it instead. */
     missing: (doer: TaskDoer): string | null => {
       if (!doer.missing) return null;
       if (doer.kind === 'ROLE' && !doer.stand_in) return t('missing.role');
-      const who = doer.person ? 'person' : 'nobody';
+      const who = isUnassigned(doer) ? 'unassigned' : doer.person ? 'person' : 'nobody';
       return doer.stand_in ? t(`missing.${who}_role`, { role: role(doer.stand_in) }) : t(`missing.${who}`);
     },
     error: (code?: string): string | undefined => (code ? t(i18n.exists(`error.${code}`, { ns: 'companyTasks' }) ? `error.${code}` : 'error.other', { skipInterpolation: true }) : undefined),

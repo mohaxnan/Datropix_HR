@@ -18,7 +18,7 @@ import { DeleteTask } from './DeleteTask';
 import { RowDoer } from './RowDoer';
 import { TaskDrawer } from './TaskDrawer';
 import { UsedIn } from './UsedIn';
-import { type CompanyTask, type Shown, companyTasksApi, groupsOf, shownKey, shownNow } from './companyTasks';
+import { type CompanyTask, type Shown, companyTasksApi, groupsOf, isUnassigned, shownKey, shownNow } from './companyTasks';
 import { useCompanyTasksWords } from './useCompanyTasksWords';
 
 /** `/tasks/company` (T-0209): the tasks the company keeps, by area, and who does each of them. */
@@ -72,11 +72,13 @@ function Tasks() {
   }
 
   /** The server orders the list: it is read again after a change, and the page stays meanwhile. */
-  async function changed(text: string | null) {
+  async function changed(text: string | null, saved?: CompanyTask) {
     setDrawer(null);
     setDeleting(null);
     setFailure(null);
     setNotice(text);
+    // At once what the server answered: the next press then has the right version.
+    if (saved && tasks.some((task) => task.id === saved.id)) load.setData({ items: tasks.map((task) => (task.id === saved.id ? saved : task)) });
     const fresh = await callApi(() => companyTasksApi.list(client));
     if (fresh.ok) load.setData(fresh.data);
     else load.reload();
@@ -92,7 +94,7 @@ function Tasks() {
       setFailure(outcome.failure);
       return;
     }
-    await changed(t(outcome.data.active ? 'turned_on' : 'turned_off', { name: words.name(task) }));
+    await changed(t(outcome.data.active ? 'turned_on' : 'turned_off', { name: words.name(task) }), outcome.data);
   }
 
   const actions: Actions = {
@@ -167,7 +169,7 @@ function Tasks() {
                 </h2>
                 <p className="text-sm text-muted-foreground">{t('pane_hint')}</p>
               </div>
-              <TaskRows tasks={rows} wide={wide} actions={actions} onDoerSaved={(task, who) => void changed(t('assigned', { name: words.name(task), who }))} onReload={() => void changed(null)} />
+              <TaskRows tasks={rows} wide={wide} actions={actions} onDoerSaved={(task, who) => void changed(t('assigned', { name: words.name(task), who }), task)} onReload={() => void changed(null)} />
             </section>
           </div>
         </>
@@ -189,7 +191,7 @@ function Tasks() {
           onSaved={(saved) => {
             // A task moved to another group, or a new one, is where the page then stands.
             if (!shown || !('task' in shown) || shown.task !== saved.id) setAsked(drawer.task ? { module: saved.module } : { task: saved.id });
-            void changed(t(drawer.task ? 'saved' : 'added', { name: words.name(saved) }));
+            void changed(t(drawer.task ? 'saved' : 'added', { name: words.name(saved) }), saved);
           }}
         />
       ) : null}
@@ -406,8 +408,17 @@ function TaskRows({
           onClick={() => setAssigning(task.id)}
           className={cn('group inline-flex cursor-pointer items-center gap-1.5 rounded-input text-start hover:text-primary max-md:min-h-11', focusRingClasses)}
         >
-          <span className="wrap-anywhere">{words.doer(task.assignee)}</span>
-          <PencilIcon className="size-3.5 shrink-0 text-muted-foreground group-hover:text-primary" aria-hidden="true" />
+          {isUnassigned(task.assignee) ? (
+            <>
+              <PlusIcon className="size-3.5 shrink-0" aria-hidden="true" />
+              {t('assign_first')}
+            </>
+          ) : (
+            <>
+              <span className="wrap-anywhere">{words.doer(task.assignee)}</span>
+              <PencilIcon className="size-3.5 shrink-0 text-muted-foreground group-hover:text-primary" aria-hidden="true" />
+            </>
+          )}
         </button>
         <Missing task={task} />
       </span>
