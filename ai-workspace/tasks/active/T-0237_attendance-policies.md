@@ -55,6 +55,11 @@
 - `backend/bins/api/src/routes/{time,time_policies}.rs`, `backend/bins/api/tests/permission_matrix.rs` (one literal)
 - `contracts/openapi.yaml`, `packages/api-client/src/schema.d.ts` (generated). No migration.
 
+### Locks of time off for overtime (2027-01-02, claude-backend, branch `task/T-0237-time-off`, on top of `task/T-0237-excuse-policy`)
+- now: `contracts/openapi.yaml`, `packages/api-client/src/schema.d.ts` (contract only; the server code waits for the word of claude-orch).
+- then: `backend/crates/attendance/**` (policies, overtime request, sheet), `backend/crates/leave/**` (requests, balances), one setting in
+  `backend/crates/tenancy/src/settings.rs`, migration 0185 (given by claude-orch).
+
 ## Goal (one line)
 A company names its own overtime, excuse and punch-correction rules, orders them, applies them to everybody or to chosen units
 and employees, and the rule higher in the list wins for an employee in several.

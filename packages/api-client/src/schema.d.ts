@@ -2859,6 +2859,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/leave/employees/{employee_id}/time-off": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The time off an employee earned with overtime, and what is left of it (T-0237).
+         * @description `leave.request.read` on him, as his balances. Counted when asked: nothing waits for a job.
+         */
+        get: operations["getLeaveTimeOff"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/leave/employees/{employee_id}/year-end-corrections": {
         parameters: {
             query?: never;
@@ -9479,7 +9499,7 @@ export interface paths {
          *     (default) | `true` (confirming a monthly sheet sends it to the company's approval chain; pay reads it as
          *     confirmed once the chain approved, T-0244 S6) · `time.sheet_close_day` `MONTH_END`
          *     | `"20"`–`"28"` (text) · `approvals.remind_before_days` 0–14 (default 1; 0 = off) · `time.late_rounding_minutes` 0 | 5 | 10 | 15 ·
-         *     `time.short_absence_month_minutes` 0–6000 (0 = no limit, default) · `time.short_absence_over_limit` `WARN` (default) | `STOP` · `time.overtime_time_off_valid_days` 1–365 (default 90, T-0237) · `security.session_idle_minutes` 5–60 (default 30) ·
+         *     `time.short_absence_month_minutes` 0–6000 (0 = no limit, default) · `time.short_absence_over_limit` `WARN` (default) | `STOP` · `time.overtime_time_off_valid_days` 1–365 (default 90, T-0237) · `time.time_off_day_minutes` 60–1440 (default 480: the time off that makes one day of leave, T-0237) · `security.session_idle_minutes` 5–60 (default 30) ·
          *     `security.session_absolute_minutes` 60–1440 (default 720) · `security.mfa_policy` `ADMINS` |
          *     `ALL_USERS` (OWNER and HR_ADMIN always need MFA) · `security.password_min_length` 12–128.
          *     Audited: one event per key whose value changes — `security_alert.setting.update` for
@@ -9773,7 +9793,10 @@ export interface paths {
          *     ON_LEAVE; `minutes` INVALID_VALUE (1–1440) / BELOW_MINIMUM (less than his pattern counts); `reason` INVALID_VALUE;
          *     `employee_id` NOT_LINKED. 409 `work_date` ALREADY_ASKED (one waits or is approved for that day).
          *     His overtime policy (T-0237, `OvertimePolicyProblem`): 400 `employee_id` NO_POLICY; `work_date` DAY_NOT_OVER /
-         *     TWO_PUNCHES_MISSING / SHIFT_NOT_COMPLETE; `minutes` OVER_DAILY_LIMIT / OVER_WEEKLY_LIMIT / OVER_MONTHLY_LIMIT.
+         *     TWO_PUNCHES_MISSING / SHIFT_NOT_COMPLETE; `minutes` OVER_DAILY_LIMIT / OVER_WEEKLY_LIMIT / OVER_MONTHLY_LIMIT;
+         *     `compensation` NOT_ALLOWED.
+         *     `compensation` TIME_OFF: the approved minutes of the day that are worked and accepted go to his time off
+         *     (`getLeaveTimeOff`) and not to the salary; what HR accepts above them is paid. HR answers them on the sheet as before.
          */
         post: operations["submitOvertimeRequest"];
         delete?: never;
@@ -13714,6 +13737,12 @@ export interface components {
             leave_type_code: string;
             /** @description A request for these days is not taken without a paper. */
             paper_required?: boolean;
+            /**
+             * Format: int64
+             * @description Annual leave: hundredths of a day of `days_x100` that his time off for overtime would cover on these dates with
+             *     `use_time_off` (T-0237). Left out when he has none, for other types, and where `available_x100` is left out.
+             */
+            time_off_covers_x100?: number;
             /** Format: int64 */
             working_days: number;
         };
@@ -18744,6 +18773,12 @@ export interface components {
             requested_by_membership_id: string | null;
             start_date: components["schemas"]["CivilDate"];
             status: components["schemas"]["LeaveStatus"];
+            /**
+             * Format: int64
+             * @description Hundredths of a day of `days_x100` taken from his time off for overtime (T-0237); only the rest is taken from the
+             *     balance of the type. 0 without `use_time_off`. Always sent.
+             */
+            time_off_x100?: number;
             /** @description `LATE_EXAM_REQUEST`: HR sent it later than the notice of the type (exam: 15 days before). Always sent. */
             warnings?: string[];
         };
@@ -18805,6 +18840,12 @@ export interface components {
              *     sender holds `leave.request.outside_window` with the employee in scope and sends `outside_window_reason`.
              */
             start_date: components["schemas"]["CivilDate"];
+            /**
+             * @description Annual leave only (400 `use_time_off` NOT_FOR_TYPE): take his time off for overtime first, the oldest first, and the
+             *     rest from the annual balance (T-0237). He may have less than the days asked for; with none at all 400
+             *     `use_time_off` NO_TIME_OFF. What it takes is held while the request waits. False when left out.
+             */
+            use_time_off?: boolean;
         };
         LeaveRequestPage: {
             items: components["schemas"]["LeaveRequest"][];
@@ -18867,6 +18908,84 @@ export interface components {
              */
             pay_bp: number;
         };
+        /** @description Time off for overtime (T-0237), in minutes. `available` = what was earned, without what is held, used and lapsed. */
+        LeaveTimeOff: {
+            as_of: components["schemas"]["CivilDate"];
+            /**
+             * Format: int64
+             * @description Below 0 when a day he used was taken back or counted lower afterwards; the next time off fills it.
+             */
+            available_minutes: number;
+            /**
+             * Format: int64
+             * @description The same in hundredths of a day, rounded down; 0 when it is below 0.
+             */
+            available_x100: number;
+            /**
+             * Format: int64
+             * @description The minutes of time off that make one day of leave (company setting `time.time_off_day_minutes`).
+             */
+            day_minutes: number;
+            /**
+             * Format: int64
+             * @description Approved for days that are not over yet; not in `available_minutes`.
+             */
+            expected_minutes: number;
+            /**
+             * Format: int64
+             * @description Held by leave requests that wait.
+             */
+            held_minutes: number;
+            /** @description The overtime days, the oldest first. Days that gave nothing are left out. */
+            items: components["schemas"]["LeaveTimeOffItem"][];
+            /**
+             * Format: int64
+             * @description Not used by its last day.
+             */
+            lapsed_minutes: number;
+            /**
+             * Format: int64
+             * @description Taken by approved leave.
+             */
+            used_minutes: number;
+        };
+        /** @description The time off of one overtime day. */
+        LeaveTimeOffItem: {
+            /**
+             * Format: int64
+             * @description `worked_minutes` times the multiplier, rounded down to a minute.
+             */
+            earned_minutes: number;
+            /** @description The last day of leave it can pay for. */
+            expires_on: components["schemas"]["CivilDate"];
+            /** Format: int64 */
+            held_minutes: number;
+            /**
+             * Format: int64
+             * @description Below 0 when more was used than it gives now.
+             */
+            left_minutes: number;
+            /** Format: int32 */
+            multiplier_bp: number;
+            /** Format: uuid */
+            overtime_request_id: string;
+            /** @description The attendance sheet of the day is confirmed: the number changes only by a difference HR decides. */
+            sheet_confirmed: boolean;
+            state: components["schemas"]["LeaveTimeOffState"];
+            /** Format: int64 */
+            used_minutes: number;
+            work_date: components["schemas"]["CivilDate"];
+            /**
+             * Format: int64
+             * @description The overtime minutes that count: approved, worked, and not refused on the sheet. EXPECTED: the approved ones.
+             */
+            worked_minutes: number;
+        };
+        /**
+         * @description EXPECTED = the day is not over; AVAILABLE = something is left; USED = nothing is left; LAPSED = its last day has passed.
+         * @enum {string}
+         */
+        LeaveTimeOffState: "EXPECTED" | "AVAILABLE" | "USED" | "LAPSED";
         /**
          * @description A leave type version. The listing shows the version in force today (or, for a type whose
          *     first version starts later, that one).
@@ -21775,6 +21894,11 @@ export interface components {
              */
             whole_formula?: boolean;
         };
+        /**
+         * @description What a worked overtime hour gives (T-0237). MONEY = it is paid with the salary. TIME_OFF = it is added to his time off and is never paid as well.
+         * @enum {string}
+         */
+        OvertimeCompensation: "MONEY" | "TIME_OFF";
         /** @description What must be true of the day before overtime can be asked for. Either one means only after the day. */
         OvertimeConditions: {
             /** @description No late, early-leave or missing minutes of the assigned shift on the day. */
@@ -21840,6 +21964,8 @@ export interface components {
              * @description The approvals request (decide / cancel / history at `/v1/approvals/requests/{id}`).
              */
             approval_request_id: string | null;
+            /** @description Always sent. MONEY on every request from before there was a choice. */
+            compensation?: components["schemas"]["OvertimeCompensation"];
             created_at: components["schemas"]["Timestamp"];
             decided_at: components["schemas"]["Timestamp"] | null;
             /** Format: uuid */
@@ -21855,6 +21981,8 @@ export interface components {
             /** Format: uuid */
             requested_by_membership_id: string | null;
             status: components["schemas"]["OvertimeRequestStatus"];
+            /** @description With `compensation` TIME_OFF. Left out otherwise. */
+            time_off?: components["schemas"]["OvertimeTimeOffTerms"] | null;
             /** @description WITHDRAWN only. */
             withdrawal: components["schemas"]["OvertimeRequestWithdrawal"] | null;
             work_date: components["schemas"]["CivilDate"];
@@ -21871,6 +21999,8 @@ export interface components {
         OvertimeRequestEffect: "SHEET" | "LATER_DIFFERENCE" | "PAY_RUN_CLOSED" | "ENTERED_BY_HAND";
         /** @description A new overtime request. */
         OvertimeRequestInput: {
+            /** @description Money or time off. His policy says which he may ask for (`policy.compensations` of the preview), else 400 `compensation` NOT_ALLOWED. Left out: MONEY when the policy pays money, else TIME_OFF. */
+            compensation?: components["schemas"]["OvertimeCompensation"] | null;
             /**
              * Format: uuid
              * @description Omit for yourself (your user must be linked to an employee).
@@ -21893,6 +22023,8 @@ export interface components {
         };
         /** @description The overtime policy a request is checked against (T-0237). */
         OvertimeRequestPolicy: {
+            /** @description What he may ask for (T-0237), the one taken when he names none first. At least one. Always sent. */
+            compensations?: components["schemas"]["OvertimeCompensation"][];
             /**
              * Format: int32
              * @description What an hour pays, in basis points (15000 = 1.5): the hourly wage plus (multiplier − 1) × the hourly basic.
@@ -21909,6 +22041,8 @@ export interface components {
              * @description Minutes still allowed by the tightest of its limits, before this request; null = no limit.
              */
             remaining_minutes: number | null;
+            /** @description What time off would give him, when TIME_OFF is among `compensations`. Left out otherwise. */
+            time_off?: components["schemas"]["OvertimeTimeOffTerms"] | null;
         };
         /** @description The day, what attendance counted on it, and whether the request would be accepted. */
         OvertimeRequestPreview: {
@@ -21962,8 +22096,28 @@ export interface components {
             /** @description Null: no limits. */
             limits: components["schemas"]["OvertimeLimits"] | null;
             money: components["schemas"]["OvertimeMoney"];
-            /** @description The employee may ask for time off instead (the balance is not built yet: T-0237 slice 2). How long it can be used is the company setting `time.overtime_time_off_valid_days`. */
+            /** @description The employee may ask for time off instead of pay (T-0237): `compensation` TIME_OFF on his overtime request. How long it can be used is the company setting `time.overtime_time_off_valid_days`. */
             time_off_enabled: boolean;
+            /**
+             * Format: int32
+             * @description With `time_off_enabled`: the time off one hour of overtime gives, in basis points (15000 = one hour and a half), in steps of 100. 15000 to 999900; 400 BELOW_LEGAL_MINIMUM / TOO_HIGH / INVALID_VALUE. Left out or null: 15000. The answer always has it.
+             */
+            time_off_multiplier_bp?: number | null;
+        };
+        /** @description What time off for overtime gives him (T-0237). Kept with the request when it is sent: a later change of the policy or the setting does not change it. */
+        OvertimeTimeOffTerms: {
+            /**
+             * Format: int64
+             * @description The time off the minutes asked for give when all of them are worked and accepted. Null in a preview without `minutes`.
+             */
+            earned_minutes: number | null;
+            /** @description The last day it can be used: the work day plus `time.overtime_time_off_valid_days`. */
+            expires_on: components["schemas"]["CivilDate"];
+            /**
+             * Format: int32
+             * @description The time off one hour gives, in basis points (15000 = one hour and a half).
+             */
+            multiplier_bp: number;
         };
         /** @description Today's check-in and check-out (`time.attendance.read`). */
         OverviewAttendance: {
@@ -29956,7 +30110,10 @@ export interface components {
             missing_punch: boolean;
             /** @description PRESENT with a missing punch: somebody settled that he did not work that day (T-0280). It costs the day only where a missing punch is deducted. Always sent. */
             missing_punch_not_worked?: boolean;
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description Accepted and paid: without `overtime_time_off_minutes`.
+             */
             overtime_accepted_minutes: number;
             /** Format: int64 */
             overtime_refused_minutes: number;
@@ -29965,6 +30122,11 @@ export interface components {
              * @description Overtime minutes an approved request asks for; null = none (T-0207). With `overtime_waiting_minutes` the smaller of the two is the proposal.
              */
             overtime_requested_minutes?: number | null;
+            /**
+             * Format: int64
+             * @description T-0237: accepted overtime that is given as time off and not paid, in worked minutes. Null: no approved request of the day asks for time off. Always sent.
+             */
+            overtime_time_off_minutes?: number | null;
             /**
              * Format: int64
              * @description Nobody accepted or refused them yet; only on a difference.
@@ -30352,11 +30514,15 @@ export interface components {
              * @description What an approved request asks for; null = no approved request (T-0207).
              */
             requested_minutes?: number | null;
+            /** @description An approved request asks for time off: the accepted minutes up to `requested_minutes` are not paid (T-0237). Always sent. */
+            time_off?: boolean;
         };
         /** @description An overtime request on the day of a row. */
         SheetOvertimeRequest: {
             /** Format: uuid */
             approval_request_id: string | null;
+            /** @description Always sent (T-0237). */
+            compensation?: components["schemas"]["OvertimeCompensation"];
             /** Format: uuid */
             id: string;
             /**
@@ -30565,11 +30731,16 @@ export interface components {
             missing_punch_days: number;
             /**
              * Format: int64
-             * @description Accepted by a decision or by the work pattern.
+             * @description Accepted by a decision or by the work pattern, and paid: without `overtime_time_off_minutes`.
              */
             overtime_accepted_minutes: number;
             /** Format: int64 */
             overtime_refused_minutes: number;
+            /**
+             * Format: int64
+             * @description Accepted overtime that is given as time off and not paid (T-0237), in worked minutes. Always sent.
+             */
+            overtime_time_off_minutes?: number;
             /** Format: int64 */
             overtime_waiting_minutes: number;
             /** Format: int64 */
@@ -39909,6 +40080,40 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EmployeeEntitlementList"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getLeaveTimeOff: {
+        parameters: {
+            query?: {
+                /** @description The day it is asked for (`YYYY-MM-DD`); default today (Saudi time). */
+                as_of?: string;
+            };
+            header?: never;
+            path: {
+                employee_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description His time off on the day, with each overtime day it came from. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LeaveTimeOff"];
                 };
             };
             /** @description Any error, in the standard error format. */
