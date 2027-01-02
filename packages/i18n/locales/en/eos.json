@@ -1809,7 +1809,7 @@
       "hint": "This employee has the following, and it is not final yet. If you send the settlement now, it can only be refused afterwards.",
       "late": "The settlement was not sent: a leave is still open that you had not been shown. Check the list before you choose.",
       "confirm": "Send with these open",
-      "close": "Close"
+      "close": "Back to the settlement"
     },
     "notSent": {
       "OPEN_LEAVES_HOLD_BALANCE": "The settlement was not sent: its leave balance is lower because of a leave that is still open. That has to be decided first.",

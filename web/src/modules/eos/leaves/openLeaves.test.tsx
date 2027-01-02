@@ -82,7 +82,7 @@ describe('leaves that are still open in a settlement (T-0153)', () => {
     const dialog = await ask(user);
     expect(dialog.getByRole('link', { name: /^Open the request/ })).toBeInTheDocument();
     expect(dialog.queryByRole('button', { name: /send/i })).toBeNull();
-    await user.click(dialog.getByRole('button', { name: 'Close' }));
+    await user.click(dialog.getByRole('button', { name: 'Back to the settlement' }));
     // Decided meanwhile: the page looks before it says no again.
     w.set([]);
     await user.click(screen.getByRole('button', { name: 'Send for approval' }));
@@ -130,8 +130,7 @@ describe('leaves that are still open in a settlement (T-0153)', () => {
     const { user } = w.show();
     const dialog = await ask(user);
     w.set([leave(1)]);
-    const original = eosApi.get;
-    const broken = vi.spyOn(eosApi, 'get').mockImplementation(() => Promise.reject(new TypeError('network')) as unknown as ReturnType<typeof original>);
+    const broken = vi.spyOn(eosApi, 'get').mockImplementation(() => Promise.reject(new TypeError('network')) as unknown as ReturnType<typeof eosApi.get>);
     await user.click(dialog.getByRole('button', { name: 'Yes, send for approval' }));
     expect(await screen.findByText(/has an open leave, and it could not be read/)).toBeInTheDocument();
     broken.mockRestore();

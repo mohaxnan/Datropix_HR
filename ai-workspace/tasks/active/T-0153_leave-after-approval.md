@@ -138,3 +138,13 @@ Branch `task/T-0153-late-paid-leave-web`, on the late leave page (#1161) and thi
 ### Days that a final settlement already counted, web (claude-web, 2027-01-02)
 
 Branch `task/T-0153-settled-words-web`, draft PR #1192 on the fourth batch. Texts and tests for 409 `settlement: SETTLED`, and `PAYROLL_LOCKED` worded for both causes. Checks: see the PR.
+
+### Leaves that are still open in a final settlement, web (claude-web, 2027-01-02)
+
+Branch `task/T-0153-open-leave-web`, on the fourth batch (`2030621cb`) with `task/T-0153-settlement-and-open-leave` at `4f0baa2c1`. They ship together.
+
+- The settlement names each open leave or change of one: dates, days, and the days of the annual balance it holds back. The type is not said. The link to the request stands for who may read requests.
+- One that holds the balance has to be decided first: said on the page and in the window of sending, which then has no way on. Any other is confirmed by name (`seen_open_leaves`).
+- Every refusal of `open_leaves` has its words. One that came meanwhile is read and shown before it can be confirmed.
+- `LEAVE_BALANCE_CHANGED`: a draft is recalculated; for one that waits, the page says that an approval sends it back.
+- Tests: 303 of the settlements and the payroll words, tsc, eslint of the touched folders; mocks only. Not run: full suite, build, pictures, CI, a real server.
