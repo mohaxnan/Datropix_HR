@@ -107,13 +107,14 @@ deleted one, with its events oldest first: time, who (his employee record; null 
   loans, penalties and social insurance are not in it; the insurable wage is named before and now. SKIPPED, NO_RUN, NOT_PAID and
   OTHER_LEGAL_ENTITY months are named, not worked out. The change is written and rolled back, so nobody can be shown another rule
   than the one that pays.
-- **Saved with the `check` of that preview** (migration 0153): worked out again with the runs held, and refused (409 `check` CHANGED) when
+- **Saved with the `check` of that preview** (migration 0152): worked out again with the runs held, and refused (409 `check` CHANGED) when
   anything comes out another way. Each closed month gets a correction of its payslip (section on corrections) that names the change: the next
   run pays it on lines of its own, `CORRECTION_ADDED` with `correction.salary_part` (basic salary, each allowance, DAYS_AND_HOURS), "other earnings" in the bank
   file. One change pays a month once (unique key, also with two requests at once); who saved it is a maker of the paying run; what dearer days and
   minutes off cost comes off these lines, so none is below zero. A later correction of the month starts from the new pay and never
   moves its social insurance: the new insurable wage is reported by hand. Like every correction it keeps its month locked (the
-  refusal to reopen names the change) and can be taken back, audited, until a run that has it is sent. Without `check`: 409 `MONTH_CLOSED`, as before.
+  refusal to reopen names the change) and can be taken back, audited, until a run that has it is sent. Taken back, the same change never pays that month again (the unique key keeps the row, q1057-1): the way
+  out is a correction of the payslip from the data of today, which finds the new pay. Without `check`: 409 `MONTH_CLOSED`, as before.
 - `expected_version` belongs to one date: read the salary again when the date changes.
 - Rights: `people.employee.write` + `payroll.run.read`, and `payroll.component.manage` when an allowance changes, company-wide. Never
   one's own (409 `OWN_RECORD`).

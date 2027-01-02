@@ -1,4 +1,4 @@
--- 0153 — T-0280 S7: a salary change dated in a closed month is paid through corrections of its payslips.
+-- 0152 — T-0280 S7: a salary change dated in a closed month is paid through corrections of its payslips.
 --
 -- payroll_payslip_corrections + contract_pay_change_id, salary_parts, insurable_wage_before, insurable_wage_now: a raise
 -- recorded for a month whose run is LOCKED leaves one correction per closed month (0055), and the next run pays it. The change
@@ -11,7 +11,7 @@
 -- keys and the index read a table of few rows once under its lock. The release before this one never writes the columns; it
 -- pays such a correction on one line instead of by part, with the same amount. No new table, no new permission.
 --
--- Written by claude-backend (card T-0280 S7; 0153 given by claude-orch); the claude-db sign-off and the hash are in AREA.md.
+-- Written by claude-backend (card T-0280 S7; 0152 given by claude-orch); the claude-db sign-off and the hash are in AREA.md.
 
 ALTER TABLE payroll_payslip_corrections
     ADD COLUMN contract_pay_change_id uuid,

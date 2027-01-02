@@ -994,12 +994,14 @@ change too. Release step: FROM_ITS_DAY is chosen only after the last api and wor
 closed month is still refused. Insurable wage before and now per month; SKIPPED, NO_RUN, NOT_PAID and OTHER_LEGAL_ENTITY months are named. The days and minutes are those of the
 payslip, the pay before is what is recorded today.
 
-**(c) part 2, migration 0153:** saving with the `check` of the preview stores the change and a correction (T-0203) of each closed payslip; the next run pays it. No new table. Without `check` the
+**(c) part 2, migration 0152:** saving with the `check` of the preview stores the change and a correction (T-0203) of each closed payslip; the next run pays it. No new table. Without `check` the
 date is refused as before. For the web: show the preview, send its `check`; 409 `check` CHANGED = show it again. The list of corrections shows the unpaid ones and takes one back (`cancel`, MISTAKE); after that
 the month owes nothing by itself, but the new pay stays recorded, and a correction of the month from the data of today finds it again. Social insurance: the correction names the insurable wage before and now.
 
-| Idea, not planned | |
+| Row or idea, not planned | |
 |---|---|
+| q1054-2 (review of #1054) | in some months the basic salary shows 0.00 for the one day that is no leave; the sum is right |
+| q1057-2 (review of 0152) | the database does not check that `salary_parts` add up to `net_difference`; the service does, before it saves and again before it prints |
 | s7-idea-1 | open a closed month again although it has an unpaid difference of a raise: it would pay the new wage itself. Needs another trigger than that of 0097 and another key to the payslip |
 
 **(d) Joined in a month that is closed.**

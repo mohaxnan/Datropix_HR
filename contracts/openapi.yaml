@@ -45931,6 +45931,14 @@ components:
         right_quantity:
           type: [integer, "null"]
           format: int64
+        wrong_quantity_x100:
+          type: [integer, "null"]
+          format: int64
+          description: "The days of `wrong_quantity` in hundredths when they are not whole (50 = half a day, 350 = three and a half); `wrong_quantity` is then rounded down, as on a payslip line. Not sent for whole days and for minutes."
+        right_quantity_x100:
+          type: [integer, "null"]
+          format: int64
+          description: "The same of `right_quantity`."
         unit:
           oneOf:
             - $ref: "#/components/schemas/LineUnit"

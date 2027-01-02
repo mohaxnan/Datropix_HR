@@ -32,7 +32,7 @@ fn signed(halalas: i64) -> String {
 }
 
 /// An amount of a line with its days or minutes, when it is counted.
-fn counted(amount: i64, quantity: Option<i64>, unit: Option<LineUnit>, ar: bool) -> String {
+fn counted(amount: i64, quantity: Option<String>, unit: Option<LineUnit>, ar: bool) -> String {
     let unit = match (unit, ar) {
         (Some(LineUnit::Days), true) => "يوم",
         (Some(LineUnit::Days), false) => "days",
@@ -47,11 +47,23 @@ fn counted(amount: i64, quantity: Option<i64>, unit: Option<LineUnit>, ar: bool)
 }
 
 fn row(line: &PayslipCorrectionLine, ar: bool) -> Value {
-    let side = |amount: i64, quantity| counted(amount, quantity, line.unit, ar);
+    let side = |amount: i64, quantity: Option<i64>, x100: Option<i64>| {
+        let exact = x100.map(payslip_pdf::days_text);
+        let quantity = exact.or_else(|| quantity.map(|whole| whole.to_string()));
+        counted(amount, quantity, line.unit, ar)
+    };
     json!([
         if ar { &line.name_ar } else { &line.name_en },
-        side(line.wrong_amount.halalas(), line.wrong_quantity),
-        side(line.right_amount.halalas(), line.right_quantity),
+        side(
+            line.wrong_amount.halalas(),
+            line.wrong_quantity,
+            line.wrong_quantity_x100
+        ),
+        side(
+            line.right_amount.halalas(),
+            line.right_quantity,
+            line.right_quantity_x100
+        ),
         signed(line.difference.halalas()),
     ])
 }
@@ -195,9 +207,7 @@ pub(crate) fn inputs(
     });
     let changed = correction.figures.lines.iter().filter(|line| {
         // The employer's share is a note: it is no part of his pay.
-        line.kind != LineKind::Employer
-            && (line.wrong_amount != line.right_amount
-                || line.wrong_quantity != line.right_quantity)
+        line.kind != LineKind::Employer && line.changed()
     });
     let rows: Vec<Value> = changed.map(|line| row(line, ar)).collect();
     let date = format_date(generated_on);
@@ -283,6 +293,8 @@ mod tests {
             wrong_quantity: Some(2),
             // An amount of zero is a line that is not there.
             right_quantity: (right > 0).then_some(2),
+            wrong_quantity_x100: None,
+            right_quantity_x100: None,
             unit: Some(LineUnit::Days),
         }
     }

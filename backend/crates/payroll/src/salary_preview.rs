@@ -13,7 +13,7 @@
 //! The preview writes the change and rolls back, so it reads exactly what the change would leave. Saving holds the runs, works
 //! it out again and is refused when anything came out another way than it was shown. Each closed month then gets a
 //! correction of its payslip ([`crate::corrections::record_raise`]): the next run that pays him pays it on lines of its own
-//! ([`parts_of`]), once for the change and the month (migration 0153), and who saved the change is a maker of that run. Like
+//! ([`parts_of`]), once for the change and the month (migration 0152), and who saved the change is a maker of that run. Like
 //! every correction it can be taken back until a run that pays it is sent, and it keeps its month locked.
 //! Rights: as [`crate::salary::change`].
 

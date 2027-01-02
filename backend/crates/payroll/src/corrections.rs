@@ -191,8 +191,24 @@ pub struct PayslipCorrectionLine {
     pub wrong_quantity: Option<i64>,
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub right_quantity: Option<i64>,
+    /// The days of `wrong_quantity` in hundredths when they are not whole (50 = half a day); `wrong_quantity` is then rounded down,
+    /// as on a payslip line (q1066-4). Not sent for whole days and for minutes.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub wrong_quantity_x100: Option<i64>,
+    /// The same of `right_quantity`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub right_quantity_x100: Option<i64>,
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub unit: Option<LineUnit>,
+}
+
+impl PayslipCorrectionLine {
+    /// The two sides pay another amount, or count another number of days or minutes.
+    pub(crate) fn changed(&self) -> bool {
+        self.wrong_amount != self.right_amount
+            || self.wrong_quantity != self.right_quantity
+            || self.wrong_quantity_x100 != self.right_quantity_x100
+    }
 }
 
 /// What was paid, what is right, the difference.
@@ -1022,6 +1038,20 @@ fn side(lines: &[PayLine], kind: LineKind, code: &str) -> (i64, Option<i64>, Opt
     (of.iter().map(|l| l.amount).sum(), quantity, unit)
 }
 
+/// The days of a code on one side in hundredths, added up as [`side`] does; None when they are whole.
+fn part_days(lines: &[PayLine], kind: LineKind, code: &str) -> Option<i64> {
+    let of = lines
+        .iter()
+        .filter(|l| l.kind == kind && l.code == code && l.unit == Some(LineUnit::Days))
+        .filter_map(calc::days_x100_of);
+    let days = if calc::is_part_of_component(code) {
+        of.max().unwrap_or(0)
+    } else {
+        of.sum()
+    };
+    (days % calc::DAY_X100 != 0).then_some(days)
+}
+
 /// The two sides beside each other, one row per code and kind.
 fn figures(
     wrong: &[PayLine],
@@ -1060,6 +1090,8 @@ fn figures(
                 difference: money(difference),
                 wrong_quantity,
                 right_quantity,
+                wrong_quantity_x100: part_days(wrong, kind, code),
+                right_quantity_x100: part_days(right, kind, code),
                 unit: wrong_unit.or(right_unit),
             }
         })
@@ -1234,7 +1266,7 @@ impl Built {
         self.figures
             .lines
             .iter()
-            .any(|l| l.wrong_amount != l.right_amount || l.wrong_quantity != l.right_quantity)
+            .any(PayslipCorrectionLine::changed)
     }
 
     /// One text for what is shown: the place in the row of corrections and every line of both sides.
@@ -2576,6 +2608,31 @@ mod tests {
         assert!(none.lines.is_empty());
         let waiting: i64 = none.carried.iter().map(|c| c.amount).sum();
         assert_eq!(waiting, 160_000);
+    }
+
+    /// Half a day is shown as half a day (q1066-4).
+    #[test]
+    fn the_sides_of_a_correction_count_half_days() {
+        let days = |x100: i64, amount: i64| PayLine {
+            quantity_x100: (x100 % calc::DAY_X100 != 0).then_some(x100),
+            ..calc::days_line(
+                ABSENCE,
+                LineKind::Deduction,
+                amount * 30,
+                x100 / calc::DAY_X100,
+            )
+        };
+        let shown = figures(&[days(350, 10_000)], &[days(300, 10_000)], &HashMap::new());
+        let line = &shown.lines[0];
+        assert_eq!(
+            (line.wrong_quantity, line.right_quantity),
+            (Some(3), Some(3))
+        );
+        assert_eq!(
+            (line.wrong_quantity_x100, line.right_quantity_x100),
+            (Some(350), None)
+        );
+        assert!(line.changed());
     }
 
     #[test]
