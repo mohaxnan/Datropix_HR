@@ -666,7 +666,8 @@ pub(crate) async fn record(
             after,
         },
     )
-    .await
+    .await?;
+    Ok(())
 }
 
 fn entry_in(settlement: &Settlement, entry_id: Uuid) -> Option<&SettlementEntry> {
