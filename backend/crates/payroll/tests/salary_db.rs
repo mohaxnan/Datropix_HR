@@ -21,6 +21,10 @@ use payroll::attendance_items::{self, AttendanceItemInput};
 use payroll::calc::SalaryChangeInMonth;
 use payroll::calculation_settings::{self, CalculationSettingsInput};
 use payroll::components::PayComponentInput;
+use payroll::corrections::{
+    self, PayslipCorrectedLine, PayslipCorrectionDraft, PayslipCorrectionInput,
+    PayslipCorrectionPreview, PayslipCorrectionStart,
+};
 use payroll::entry_ways::EntryPaymentWay;
 use payroll::item_settings::PaymentWay;
 use payroll::month_order::PayrollRunSkipInput;
@@ -1853,6 +1857,15 @@ impl World {
         .await
     }
 
+    async fn typed_on_paid(
+        &self,
+        run: Uuid,
+        code: &str,
+    ) -> Result<PayslipCorrectionPreview, AppError> {
+        let draft = one_day_on_paid(code);
+        corrections::preview(&self.module, &caller(&self.hr), run, self.person, &draft).await
+    }
+
     async fn entry(&self, run: Uuid, input: RunEntryInput) {
         let input = RunEntryInput {
             employee_id: self.person,
@@ -1862,6 +1875,20 @@ impl World {
         payroll::runs::add_entry(&self.module, &caller(&self.hr), &meta(), run, &input)
             .await
             .unwrap();
+    }
+}
+
+/// One day typed by hand, starting from what was paid.
+fn one_day_on_paid(code: &str) -> PayslipCorrectionDraft {
+    PayslipCorrectionDraft {
+        start_from: Some(PayslipCorrectionStart::Paid),
+        keep: None,
+        lines: Some(vec![PayslipCorrectedLine {
+            code: code.to_owned(),
+            days: Some(1),
+            minutes: None,
+            amount: None,
+        }]),
     }
 }
 
@@ -2278,9 +2305,7 @@ async fn a_raise_in_closed_months_is_paid_once_by_the_next_run() {
     assert_eq!(w.earnings(march).await["BASIC"], 720_000);
 
     // The correction names the change; who saved it is a maker of what March pays.
-    let open = payroll::corrections::open(&w.module, &caller(&w.hr))
-        .await
-        .unwrap();
+    let open = corrections::open(&w.module, &caller(&w.hr)).await.unwrap();
     assert_eq!(open.items.len(), 2);
     for one in &open.items {
         let change = one.salary_change.unwrap();
@@ -2309,9 +2334,7 @@ async fn a_raise_in_closed_months_is_paid_once_by_the_next_run() {
 /// T-0280 S7: a correction of a raised month starts from the new pay; taken back, nothing is owed by itself.
 #[tokio::test]
 async fn the_difference_of_a_raise_is_a_correction_like_any_other() {
-    use payroll::corrections::{
-        self, PayslipCorrectionCancelReason, PayslipCorrectionDraft, PayslipCorrectionStatus,
-    };
+    use payroll::corrections::{PayslipCorrectionCancelReason, PayslipCorrectionStatus};
     let w = world().await;
     let january = w.calculated("2027-01").await;
     w.move_to(january, RunStatus::Locked).await;
@@ -2375,6 +2398,48 @@ async fn the_difference_of_a_raise_is_a_correction_like_any_other() {
             ("salary_change:2027-01-01", "SETTLED"),
         ],
     );
+    w.db.drop_database().await;
+}
+
+/// T-0280 S7 (q1057-7): the payslip of the month knows one pay, the raise that was saved later made two of it. A day typed on
+/// what was paid has no price then, neither the average nor the lower pay.
+#[tokio::test]
+async fn days_typed_after_a_raise_inside_a_closed_month_need_the_month_again() {
+    let w = world().await;
+    let input = CalculationSettingsInput {
+        salary_change_in_month: Some(SalaryChangeInMonth::FromItsDay),
+        ..CalculationSettingsInput::default()
+    };
+    calculation_settings::set(&w.module, &caller(&w.hr), &meta(), None, &input)
+        .await
+        .unwrap();
+    let january = w.calculated("2027-01").await;
+    w.move_to(january, RunStatus::Locked).await;
+    assert!(w.typed_on_paid(january, "ABSENCE").await.is_ok());
+
+    let mut input = w.form(day(2027, 1, 16)).await;
+    input.basic_salary = Money::from_halalas(720_000);
+    input.check = Some(w.preview_as(&w.hr, w.person, &input).await.unwrap().check);
+    let saved = w.change(&input).await.unwrap();
+    // Sixteen of thirty-one days.
+    assert_eq!(saved.differences[0].difference.halalas(), 61_935);
+    for code in ["ABSENCE", "WORK_DAYS_ADDED"] {
+        let error = w.typed_on_paid(january, code).await.unwrap_err();
+        assert_problem(
+            &error,
+            ErrorCode::Conflict,
+            &[("draft.start_from", "WAGE_UNKNOWN")],
+        );
+    }
+    // The month calculated again has the price: the added day at the new pay.
+    let draft = PayslipCorrectionDraft {
+        start_from: None,
+        ..one_day_on_paid("WORK_DAYS_ADDED")
+    };
+    let again = corrections::preview(&w.module, &caller(&w.hr), january, w.person, &draft)
+        .await
+        .unwrap();
+    assert_eq!(again.figures.net_difference.halalas(), 29_000);
     w.db.drop_database().await;
 }
 
@@ -2445,5 +2510,27 @@ async fn a_raise_inside_the_month_is_paid_from_its_day_where_the_run_says_so() {
     );
     let gross = 720_000 + HOUSING + 31_000 - 29_032 - 15_000;
     assert_eq!(slip["gross_amount"].as_i64(), Some(gross));
+
+    // Days typed on what was paid: one added has the highest pay of the month, what one taken off costs only the month
+    // calculated again knows. After a correction the payslip alone no longer says it.
+    w.move_to(march, RunStatus::Locked).await;
+    let added = w.typed_on_paid(march, "WORK_DAYS_ADDED").await.unwrap();
+    assert_eq!(added.figures.net_difference.halalas(), 30_033);
+    let error = w.typed_on_paid(march, "ABSENCE").await.unwrap_err();
+    let unknown = [("draft.start_from", "WAGE_UNKNOWN")];
+    assert_problem(&error, ErrorCode::Conflict, &unknown);
+    let input = PayslipCorrectionInput {
+        draft: one_day_on_paid("WORK_DAYS_ADDED"),
+        check: added.check,
+        reason: "Synthetic reason of a test".to_owned(),
+        consent_on: None,
+    };
+    corrections::create(&w.module, &caller(&w.hr), &meta(), march, w.person, &input)
+        .await
+        .unwrap();
+    for code in ["WORK_DAYS_ADDED", "ABSENCE"] {
+        let error = w.typed_on_paid(march, code).await.unwrap_err();
+        assert_problem(&error, ErrorCode::Conflict, &unknown);
+    }
     w.db.drop_database().await;
 }
