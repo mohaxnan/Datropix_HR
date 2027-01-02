@@ -54,6 +54,7 @@ use crate::group_rights::{GroupRight, on_run};
 use crate::payments::not_to_send;
 use crate::payslips::{Payslip, payslips_of};
 use crate::runs::{PayrollRun, RunStatus, load, lock_status};
+use crate::transfers::{FileBefore, ForFile};
 use crate::{Payroll, conflict, field_error, invalid, query_failed};
 
 pub const WPS_EXPORTED: Action = Action::new("payroll.run.export_wps");
@@ -112,11 +113,17 @@ pub enum WageType {
 }
 
 impl WageType {
-    const fn db_value(self) -> &'static str {
+    pub(crate) const fn db_value(self) -> &'static str {
         match self {
             WageType::Wages => "WAGES",
             WageType::Settlements => "SETTLEMENTS",
         }
+    }
+
+    pub(crate) fn from_db(value: &str) -> Option<WageType> {
+        [WageType::Wages, WageType::Settlements]
+            .into_iter()
+            .find(|kind| kind.db_value() == value)
     }
 }
 
@@ -139,10 +146,11 @@ pub struct WpsFileInput {
     /// `employee_ids[n]` NOT_IN_RUN.
     #[serde(default)]
     pub employee_ids: Option<Vec<Uuid>>,
-    /// The day the bank pays (`[32A-VAL]`); omit for today (Saudi time). 400 `value_date` IN_THE_PAST.
+    /// The day the bank pays (`[32A-VAL]`). Omit for today (Saudi time); for a transfer whose file was made before,
+    /// for the day of that file. 400 `value_date` IN_THE_PAST.
     #[serde(default)]
     pub value_date: Option<CivilDate>,
-    /// Omit for WAGES.
+    /// Omit for WAGES; for a transfer whose file was made before, for the kind of that file.
     #[serde(default)]
     pub wage_type: Option<WageType>,
     /// Names and description in Arabic or English; omit for EN.
@@ -151,10 +159,18 @@ pub struct WpsFileInput {
     /// Only the people of this PREPARED transfer of the run (T-0261); not with `employee_ids` (400 `transfer_id` NOT_ALLOWED).
     /// 400 `transfer_id` NOT_IN_RUN; 409 `transfer_id` NOT_PREPARED; whom the file leaves out (`skipped`, with the
     /// reason) leaves the transfer too and is to be paid again, because paying the transfer pays everybody in it; 409
-    /// `people[<employee id>]` with the reason when nobody would be left. Without it, people of a prepared transfer are left out
+    /// `people[<employee id>]` with the reason when nobody would be left. Made again, it pays the same people: 409
+    /// `transfer_id` BANK_FILE_EXPORTED and `people[<employee id>]` with the reason when it would leave somebody out who was in
+    /// the file before (repair his data, or cancel the transfer). Without it, people of a prepared transfer are left out
     /// (IN_TRANSFER).
     #[serde(default)]
     pub transfer_id: Option<Uuid>,
+    /// With `transfer_id`: true = the person knows that a bank file of this transfer was made before and may be at
+    /// the bank, and makes another one. Another `value_date` or `wage_type` is a new file for the bank, which would
+    /// pay both; without this it is 409 `acknowledge_bank_file` BANK_FILE_EXPORTED. The same file again needs none.
+    /// Default false.
+    #[serde(default)]
+    pub acknowledge_bank_file: bool,
 }
 
 /// The chosen people only; all of them must be in the run.
@@ -489,7 +505,7 @@ fn account_fields(account: &PayAccount) -> (String, String) {
 }
 
 /// Needs `payroll.run.export`. 404 unknown run; 409 `status` RUN_NOT_LOCKED unless LOCKED; 400 `value_date`
-/// IN_THE_PAST. Audited (counts, wage type and reference only).
+/// IN_THE_PAST. Of a transfer see [`WpsFileInput`]. Audited (counts, wage type and reference only).
 pub async fn export(
     module: &Payroll,
     caller: &Caller<'_>,
@@ -506,11 +522,9 @@ pub async fn export(
     if input.transfer_id.is_some() && input.employee_ids.is_some() {
         return Err(invalid("transfer_id", "NOT_ALLOWED"));
     }
-    let value_date = input.value_date.map_or(today, |date| date.as_naive());
-    if value_date < today {
-        return Err(invalid("value_date", "IN_THE_PAST"));
+    if input.transfer_id.is_none() {
+        day_and_kind(input, today, None)?;
     }
-    let wage_type = input.wage_type.unwrap_or_default();
     let language = input.language.unwrap_or_default();
     // Row-locked: a reopening (T-0244 S2) waits for the export, or the export finds the run open.
     if let Some(transfer) = input.transfer_id {
@@ -524,6 +538,12 @@ pub async fn export(
             "RUN_NOT_LOCKED",
         ));
     }
+    let transfer = match input.transfer_id {
+        None => None,
+        Some(id) => Some((id, crate::transfers::for_file(&mut tx, run_id, id).await?)),
+    };
+    let before = transfer.as_ref().and_then(|(_, found)| found.before);
+    let (value_date, wage_type) = day_and_kind(input, today, before)?;
     let entity = tenancy::legal_entities::payroll_header(&mut tx, run.legal_entity_id)
         .await?
         .ok_or_else(AppError::internal)?;
@@ -534,7 +554,7 @@ pub async fn export(
     )
     .await?
     .unwrap_or_default();
-    let (rows, skipped, of_runs) = match input.transfer_id {
+    let (rows, skipped, of_runs) = match transfer {
         None => {
             let payslips = payslips_of(&mut tx, run_id, None).await?;
             let payslips = choose(payslips, input.employee_ids.as_deref())?;
@@ -543,8 +563,8 @@ pub async fn export(
             (rows, skipped, Vec::new())
         }
         Some(transfer) => {
-            let words = (wage_type, language);
-            rows_of_transfer(module, &mut tx, &run, transfer, words).await?
+            let how = (value_date, wage_type, language);
+            rows_of_transfer(module, &mut tx, &run, transfer, how).await?
         }
     };
     let paid: Vec<Uuid> = rows.iter().map(|(id, _)| *id).collect();
@@ -589,6 +609,7 @@ pub async fn export(
             entity_id: Some(run_id),
             before: None,
             after: Some(json!({
+                "transfer_id": input.transfer_id, "acknowledged_bank_file": input.acknowledge_bank_file,
                 "record_count": record_count, "total_amount": total, "skipped": skipped.len(),
                 "wage_type": wage_type, "file_reference": reference, "value_date": CivilDate::from_naive(value_date),
             })),
@@ -628,17 +649,49 @@ pub async fn export(
     })
 }
 
+/// The value date and the kind of money of a file. A transfer keeps those of its file `before`, also when that day is over: the same file
+/// has the same reference, and the bank refuses it the second time. Another day or kind is another file, and the bank would pay both:
+/// 409 `acknowledge_bank_file` BANK_FILE_EXPORTED until somebody says that he knows (q1171-1).
+fn day_and_kind(
+    input: &WpsFileInput,
+    today: NaiveDate,
+    before: Option<FileBefore>,
+) -> Result<(NaiveDate, WageType), AppError> {
+    let kept = before.and_then(|file| file.of);
+    let asked = input.value_date.map(|date| date.as_naive());
+    let value_date = asked.or(kept.map(|(day, _)| day)).unwrap_or(today);
+    let wage_type = input
+        .wage_type
+        .or(kept.map(|(_, kind)| kind))
+        .unwrap_or_default();
+    if kept == Some((value_date, wage_type)) {
+        return Ok((value_date, wage_type));
+    }
+    if value_date < today {
+        return Err(invalid("value_date", "IN_THE_PAST"));
+    }
+    if before.is_some() && !input.acknowledge_bank_file {
+        return Err(conflict(
+            "A bank file of this transfer was made before and may be at the bank. This is another one, and the bank would pay both.",
+            "acknowledge_bank_file",
+            crate::reopen::BANK_FILE_EXPORTED,
+        ));
+    }
+    Ok((value_date, wage_type))
+}
+
 /// The file rows of a prepared transfer, and the runs they are of. A salary of an earlier month is in it with its own month, beside those of `run`.
 async fn rows_of_transfer(
     module: &Payroll,
     tx: &mut TenantTx,
     run: &PayrollRun,
-    transfer: Uuid,
-    words: (WageType, FileLanguage),
+    (transfer, found): (Uuid, ForFile),
+    (value_date, wage_type, language): (NaiveDate, WageType, FileLanguage),
 ) -> Result<(Vec<(Uuid, WpsRow)>, Vec<WpsSkipped>, Vec<Uuid>), AppError> {
+    let words = (wage_type, language);
     let (mut rows, mut skipped, mut runs) = (Vec::new(), Vec::new(), Vec::new());
     let mut left_out = Vec::new();
-    for (run_id, people) in crate::transfers::for_file(tx, run.id, transfer).await? {
+    for (run_id, people) in found.by_run {
         let of_earlier;
         let its_run = if run_id == run.id {
             run
@@ -654,15 +707,26 @@ async fn rows_of_transfer(
         skipped.extend(left);
         runs.push(run_id);
     }
+    let refused = skipped.iter().map(|one: &WpsSkipped| {
+        field_error(format!("people[{}]", one.employee_id), one.reason.code())
+    });
+    // Who is in it still was in the file before, and the bank may have that one: taken out now he would be open and paid twice (q1153-8).
+    if found.before.is_some() && !skipped.is_empty() {
+        let mut error = conflict(
+            "The bank file of this transfer was made before and may be at the bank. Made again it must pay the same people.",
+            "transfer_id",
+            crate::reopen::BANK_FILE_EXPORTED,
+        );
+        error.details.extend(refused);
+        return Err(error);
+    }
     // Nobody is left: no file, and the transfer stays as it is.
     if rows.is_empty() {
-        let refused = skipped.iter().map(|one: &WpsSkipped| {
-            field_error(format!("people[{}]", one.employee_id), one.reason.code())
-        });
         return Err(crate::payments::refused_people(refused.collect()));
     }
     // Paying the transfer pays everybody in it: whom its file leaves out is no longer in it, and is open again (q1153-2).
-    crate::transfers::file_made(tx, transfer, &left_out).await?;
+    let of = (value_date, wage_type);
+    crate::transfers::file_made(tx, transfer, of, &left_out).await?;
     Ok((rows, skipped, runs))
 }
 
@@ -743,6 +807,52 @@ mod tests {
     use super::*;
     use crate::calc::{LineUnit, PayLine};
     use crate::payslips::PayslipFacts;
+
+    #[test]
+    fn a_file_made_again_keeps_its_day_and_another_one_is_asked_for() {
+        let date = |day| NaiveDate::from_ymd_opt(2026, 11, day).unwrap();
+        let today = date(20);
+        let ask = |day: Option<u32>, kind, acknowledge_bank_file| WpsFileInput {
+            value_date: day.map(|day| CivilDate::from_naive(date(day))),
+            wage_type: kind,
+            acknowledge_bank_file,
+            ..WpsFileInput::default()
+        };
+        let told = |input: &WpsFileInput, before| {
+            day_and_kind(input, today, before).map_err(|error| error.details[0].code.clone())
+        };
+        let (wages, settlements) = (WageType::Wages, WageType::Settlements);
+        let made = |day, kind| {
+            Some(FileBefore {
+                of: Some((date(day), kind)),
+            })
+        };
+        let past = Err("IN_THE_PAST".to_owned());
+        let exported = Err("BANK_FILE_EXPORTED".to_owned());
+        // The first file.
+        assert_eq!(told(&ask(None, None, false), None), Ok((today, wages)));
+        assert_eq!(told(&ask(Some(19), None, false), None), past);
+        // The same one again, also when its day is over.
+        let same = Ok((date(18), settlements));
+        assert_eq!(told(&ask(None, None, false), made(18, settlements)), same);
+        assert_eq!(
+            told(&ask(Some(18), None, false), made(18, settlements)),
+            same
+        );
+        // Another day, another kind.
+        assert_eq!(told(&ask(Some(20), None, false), made(18, wages)), exported);
+        assert_eq!(
+            told(&ask(None, Some(settlements), false), made(21, wages)),
+            exported
+        );
+        let other = ask(Some(21), None, true);
+        assert_eq!(told(&other, made(18, wages)), Ok((date(21), wages)));
+        assert_eq!(told(&ask(Some(19), None, true), made(18, wages)), past);
+        // Nobody knows the day of the file before.
+        let unknown = Some(FileBefore { of: None });
+        assert_eq!(told(&ask(None, None, false), unknown), exported);
+        assert_eq!(told(&ask(None, None, true), unknown), Ok((today, wages)));
+    }
 
     #[test]
     fn amounts_are_formatted_from_halalas() {

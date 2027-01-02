@@ -25456,6 +25456,8 @@ export interface components {
             created_by: components["schemas"]["EmployeeRef"] | null;
             /** @description The last bank file made of it. */
             file_exported_at: components["schemas"]["Timestamp"] | null;
+            /** @description The day the bank pays that file. The file made again keeps it; another day is asked for (`acknowledge_bank_file`). Null: no file, or nobody knows its day. */
+            file_value_date: components["schemas"]["CivilDate"] | null;
             /** Format: uuid */
             id: string;
             /** Format: uuid */
@@ -35271,15 +35273,19 @@ export interface components {
         };
         /** @description Whom the bank file is for. */
         WpsFileInput: {
+            /** @description With `transfer_id`: true = the person knows that a bank file of this transfer was made before and may be at the bank, and makes another one. Another `value_date` or `wage_type` is a new file for the bank, which would pay both; without this it is 409 `acknowledge_bank_file` BANK_FILE_EXPORTED. The same file again needs none. Default false. */
+            acknowledge_bank_file?: boolean;
             /** @description Employees of the run; omit for everyone. 400 `employee_ids` REQUIRED (an empty list); `employee_ids[n]` NOT_IN_RUN. */
             employee_ids?: string[] | null;
             language?: null | components["schemas"]["FileLanguage"];
             /**
              * Format: uuid
-             * @description Only the people of this PREPARED transfer of the run (T-0261); not with `employee_ids` (400 `transfer_id` NOT_ALLOWED). 400 `transfer_id` NOT_IN_RUN; 409 `transfer_id` NOT_PREPARED; whom the file leaves out (`skipped`, with the reason) leaves the transfer too and is to be paid again, because paying the transfer pays everybody in it; 409 `people[<employee id>]` with the reason when nobody would be left. Without it, people of a prepared transfer are left out (IN_TRANSFER).
+             * @description Only the people of this PREPARED transfer of the run (T-0261); not with `employee_ids` (400 `transfer_id` NOT_ALLOWED). 400 `transfer_id` NOT_IN_RUN; 409 `transfer_id` NOT_PREPARED; whom the file leaves out (`skipped`, with the reason) leaves the transfer too and is to be paid again, because paying the transfer pays everybody in it; 409 `people[<employee id>]` with the reason when nobody would be left. Made again, it pays the same people: 409 `transfer_id` BANK_FILE_EXPORTED and `people[<employee id>]` with the reason when it would leave somebody out who was in the file before (repair his data, or cancel the transfer). Without it, people of a prepared transfer are left out (IN_TRANSFER).
              */
             transfer_id?: string | null;
+            /** @description The day the bank pays (`[32A-VAL]`). Omit for today (Saudi time); for a transfer whose file was made before, for the day of that file. 400 `value_date` IN_THE_PAST. */
             value_date?: null | components["schemas"]["CivilDate"];
+            /** @description Omit for WAGES; for a transfer whose file was made before, for the kind of that file. */
             wage_type?: null | components["schemas"]["WageType"];
         };
         /**
@@ -52312,6 +52318,8 @@ export interface operations {
                 /** @description The month of the run, `YYYY-MM`. */
                 month?: string;
                 pay_group_id?: string;
+                /** @description The number of the transfer (`12` or `#12`), or a part of the name of its pay group or of its `reference`; up to 100 characters, else 400 `q` TOO_LONG. */
+                q?: string;
                 run_id?: string;
                 state?: components["schemas"]["PayrollTransferState"];
                 /** @description Up to this day, as `from`. */
