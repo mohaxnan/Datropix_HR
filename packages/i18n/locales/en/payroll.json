@@ -467,8 +467,8 @@
     "noAmount": "The attendance difference of {{month}} is in this salary and does not change the amount.",
     "differenceDays_one": "The 1 day of the difference of {{month}}: what it was, what it is, and why",
     "differenceDays_other": "The {{count}} days of the difference of {{month}}: what they were, what they are, and why",
-    "byHand": "Of these, paid by hand outside the run",
-    "onlyByHand": "The attendance difference of {{month}} is overtime paid by hand outside the run, so it is not in the amount of this salary."
+    "byHand": "Of these, to be paid by hand outside the run",
+    "onlyByHand": "The attendance difference of {{month}} is overtime to be paid by hand outside the run, so it is not in the amount of this salary."
   },
   "warning": {
     "NO_IBAN": "No IBAN: the employee won't be in the WPS file.",
@@ -1413,8 +1413,8 @@
       "none": "There is no correction of this kind."
     },
     "byHand": {
-      "text": "Overtime paid by hand outside the run: {{hours}}, {{amount}} SAR. This correction does not change it.",
-      "none": "This payslip has no overtime paid by hand.",
+      "text": "Overtime to be paid by hand outside the run: {{hours}}, {{amount}} SAR. This correction does not change it.",
+      "none": "This payslip has no overtime to be paid by hand.",
       "typeRest": "If you type the hours of overtime here, type only those paid with the salary.",
       "changed": "By the data of today the hours paid by hand, or their amount, are not those of the payslip. This correction does not settle that difference."
     }
