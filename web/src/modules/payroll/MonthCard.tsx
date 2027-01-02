@@ -58,7 +58,7 @@ export function MonthCard({ month, entities, groups }: { month: string; entities
   );
 }
 
-/** From this share of the people without anything that stops their salary on, the month is fair; only without a single one it is good. */
+/** From this share of the people without anything that stops their salary on, the month is fair; only without a single one, and without a group that has no run, it is good. */
 const FAIR = 70;
 const LINE = 17;
 
@@ -70,7 +70,7 @@ function Ring({ percent }: { percent: number | null }) {
     <svg viewBox="0 0 42 42" className="size-13 shrink-0" role="img" aria-label={percent === null ? t('landing.health.noShare') : t('landing.health.share', { percent })}>
       <circle cx="21" cy="21" r={LINE} fill="none" strokeWidth="4" className="stroke-border" />
       {percent ? <circle cx="21" cy="21" r={LINE} fill="none" strokeWidth="4" pathLength="100" strokeDasharray={`${percent} 100`} strokeDashoffset="25" className="stroke-foreground" /> : null}
-      <text x="21" y="24" textAnchor="middle" direction="ltr" className="fill-foreground text-xs font-bold">{text}</text>
+      <text x="21" y="24" textAnchor="middle" direction="ltr" fontSize="9" className="fill-foreground font-bold">{text}</text>
     </svg>
   );
 }
@@ -86,12 +86,12 @@ function Health({ entities, month, groups }: { entities: readonly Entity[]; mont
   const sum = (count: (data: (typeof checked)[number]['last']['data']) => number) => checked.reduce((total, { last }) => total + count(last.data), 0);
   const stopped = sum((data) => data.stopped_count);
   const people = sum((data) => data.employee_count);
-  // Rounded down: one stopped salary among a thousand is not 100%.
-  const percent = busy || people <= 0 ? null : Math.floor((Math.max(0, people - stopped) * 100) / people);
-  const level = percent === null ? null : stopped === 0 ? 'good' : percent >= FAIR ? 'fair' : 'poor';
   const changed = sum((data) => data.items.length - data.stopped_count);
   const waiting = sum((data) => data.open_differences?.length ?? 0);
   const unrun = sum((data) => unrunGroupsOf(data).length);
+  // Rounded down: one stopped salary among a thousand is not 100%.
+  const percent = busy || people <= 0 ? null : Math.floor((Math.max(0, people - stopped) * 100) / people);
+  const level = percent === null ? null : stopped + unrun === 0 ? 'good' : percent >= FAIR ? 'fair' : 'poor';
   // The check calculates the default group of an entity; its other groups are not in the numbers.
   const mainOnly = checked.filter(({ entity }) => !groups || hasOwnGroups(groups, entity)).map(({ entity }) => nameOf(entity));
   const oldest = checked.map(({ last }) => last.at).sort()[0];

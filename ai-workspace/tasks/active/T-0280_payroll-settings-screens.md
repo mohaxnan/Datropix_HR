@@ -1287,3 +1287,23 @@ Branch `task/T-0280-run-page-whole-web`, on `task/T-0280-joined-0150` and `task/
 - Sending: the dialog says whom the run pays, the net they get and how many are left out, all from the summary of this calculation (`paidFiguresOf`). While that is read or failed it says so and the run cannot be sent; a reader who is not told who is left out reads that the figures are of the whole run. The words of the run page are the button's ("for consent").
 - Repaired after the review of #1084: q1084-1 to -5 and -7; of -6 the words on the run page.
 - Open, each a part of its own: approving on the run page, payment by way of payment, undoing a skipped month from the lists, the cut-off day (T-0288), one word for approval in the whole payroll area.
+
+### Approve on the run page, sending as a drawer, the health card (claude-web, 2027-01-02)
+
+Branch `task/T-0280-run-approve-send-health-web`, on #1084. Web only.
+
+- Approve and reject stand on the run page when the server says it is the reader's turn (`can_decide`); send back for changes and the request itself are in the menu. It is the dialog of the request page, with its refusals. The run is read again after the decision, up to about five seconds, because the server carries an ended request over to the run by a job.
+- Sending is a drawer with the true figures of q1084-1 and the locks of q1084-2.
+- Health card: ring, level, sentence. The share is the checked people without anything that stops their salary, rounded down. It is known only after "check now", because the check is a calculation.
+- q955-1: the test is lighter (18 people, 10 on a page): 35.2 s before, 5.3 s after, alone. The page was not the cause: it draws the same rows for 150 and for 600 people.
+
+**Needed from the server (1): sending without confirmed attendance.** Decided: warn and let through. Today `review` answers 409 `run: ATTENDANCE_NOT_CONFIRMED` (`attendance_month.rs`, `gate()`, called by `review_once`), so the web still stops. Needed:
+1. The refusal carries how many people are not confirmed, their codes, and a mark of that list.
+2. `review` takes `accept_unconfirmed_attendance=<mark>`, as `accept_repeats` does; another list by then is refused again with the new mark.
+3. A setting of the company that keeps the refusal for who wants it.
+4. To decide: what an accepted run pays these people for overtime, lateness and absence: the trial figures of the open sheet, or nothing. The warning must say it.
+5. To decide: a sheet confirmed after sending. Today the lock compares the versions (`moved_since_sent`).
+6. The acceptance, by whom and for how many, in the audit log and in the facts the approver reads.
+
+**Needed from the server (2): health without a check.** A cheap share of the month for each legal entity (people, people with something that stops their salary, time), stored by the last calculation or check, so the ring is there when the page opens.
+
