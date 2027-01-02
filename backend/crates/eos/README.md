@@ -137,6 +137,8 @@ Data comes only through `people::payroll` (contract), `leave::payroll::annual_av
 - His loans are not in these months, for the settlement takes them whole; but an instalment keeps its room under the limits of the month.
 - Sending holds the open runs, calculates again (409 SALARY_CHANGED when the draft says something else) and claims the days. The approval
   calculates once more: another amount sends the settlement back, else the penalties and custody charges in it count as deducted.
+- PAID_TOO_LONG is only what a locked run paid. A run that was sent has paid nobody: SENT_RUN_TOO_LONG, return it, deduct nothing.
+- SALARY_PART_BY_HAND, SALARY_DEDUCTIONS_LEFT and SALARY_BANK_FILE_EXPORTED only tell HR what nobody does for him afterwards; they stop nothing.
 - Reading a settlement calculates no month: its warnings are those of the last calculation.
 
 ## The settlement takes the attendance differences (T-0290, `settlement_differences`; payroll's migration 0174)

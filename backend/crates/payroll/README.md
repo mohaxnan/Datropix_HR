@@ -281,7 +281,9 @@ the run pays it again. Approved trips and flight tickets are not offered to that
 (`trip_pay::take`, q1138-9), and the sending frees those the open runs of its months carry (`trip_pay::let_go`).
 A run that was locked before keeps its own (`trip_pay::keeps_one`): that month is OTHER_AMOUNTS, HR leaves it out and the run pays both (q1181-1). Their item typed by hand into the
 open run is paid with the month as any entry, and the settlement warns while a request is left. From the sending on the days stand in `payroll_settled_days`: `pay_groups::crew` leaves him out of their months and the
-database refuses to lock a run that has him. Lock order: settlement, sheets, open runs (`FOR UPDATE NOWAIT`), loans, payslips, claim.
+database refuses to lock a run that has him. Only the month of the last working day counts attendance past the cut-off day (`Leaver::is_last`);
+an earlier month stops at it, for the next one starts after it. The sending also frees the loan instalments the open runs of these months hold
+(`runs_of`), since the settlement takes the whole loan. Lock order: settlement, sheets, open runs (`FOR UPDATE NOWAIT`), loans, payslips, claim.
 
 ## What the law asks for before a salary is cut (src/deduction_limit.rs, src/sending.rs, T-0229, migration 0060)
 - **Half of the wage due (Art. 93).** Every calculation stores `facts.deduction_limit` (wage due, half, taken, social insurance). Typed entries are

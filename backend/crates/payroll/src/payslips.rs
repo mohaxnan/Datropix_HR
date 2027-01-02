@@ -576,7 +576,10 @@ pub struct PayComponentName {
 }
 
 /// Fills [`Payslip::component_names`]: the codes of this payslip only.
-async fn name_components(tx: &mut TenantTx, payslip: &mut Payslip) -> Result<(), AppError> {
+pub(crate) async fn name_components(
+    tx: &mut TenantTx,
+    payslip: &mut Payslip,
+) -> Result<(), AppError> {
     let names = payslip_pdf::component_names(tx, payslip.employee_id).await?;
     // An allowance that is not in the company's list has the name of his own record.
     let changes = payslip.facts.salary_changes.iter_mut();

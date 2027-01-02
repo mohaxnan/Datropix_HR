@@ -182,13 +182,15 @@ pub const REQUEST_KINDS: &[RequestKindDescriptor] = &[
     },
     // Overtime asked for (T-0207): HR accepts the minutes on the sheet, approval pays nothing.
     RequestKindDescriptor {
+        // Approved overtime is paid, so it is treated as money, but by its code only: the other kinds of its module are not
+        // (q1155-1). It names no amount.
         code: "overtime_request",
         module: "time",
         money: false,
-        needs_person: false,
+        needs_person: true,
         person_rejects: false,
         reader_right: None,
-        pay_facts: None,
+        pay_facts: pay("payroll.run.read", true, &[]),
         share_fact: None,
         condition_facts: &["work_date", "minutes", "worked_minutes"],
         record_type: None,
@@ -457,6 +459,7 @@ pub const REQUEST_KINDS: &[RequestKindDescriptor] = &[
             "salary_to_pay",
             "salary_to_take",
             "salary_months_left_out",
+            "salary_months_skipped",
             "award_by_formula",
             "award_raised_to_rules",
             "leave_by_formula",
@@ -509,10 +512,11 @@ pub const REQUEST_KINDS: &[RequestKindDescriptor] = &[
         decision: decided("letters.letter.decided"),
     },
     RequestKindDescriptor {
+        // The employee is heard and a person decides, never the system (q1157-3).
         code: "discipline_penalty",
         module: "discipline",
         money: false,
-        needs_person: false,
+        needs_person: true,
         person_rejects: false,
         reader_right: None,
         pay_facts: pay("discipline.violation.read", false, &["deduction_amount"]),

@@ -506,7 +506,7 @@ impl NotificationParams {
         if self
             .period
             .as_deref()
-            .is_some_and(|period| !is_period(period))
+            .is_some_and(|period| !is_period(period) && !is_year(period))
         {
             return Err("period");
         }
@@ -551,6 +551,11 @@ fn is_task_number(value: &str) -> bool {
             .iter()
             .enumerate()
             .all(|(index, b)| index < 4 || index == 8 || b.is_ascii_digit())
+}
+
+/// `YYYY`: what is counted by the year (FLIGHT_TICKET_WITHDRAWN).
+fn is_year(value: &str) -> bool {
+    value.len() == 4 && value.bytes().all(|b| b.is_ascii_digit())
 }
 
 /// `YYYY-MM` with a month 01–12.
@@ -634,7 +639,14 @@ mod tests {
         };
         // A code has at most 4 digits: an IBAN, an identity or a phone number never fits.
         assert_eq!(iban.check(), Err("document_type"));
-        for period in ["2026-13", "2026-1", "202612", "2026-00", "abcd-12"] {
+        let year = NotificationParams {
+            period: Some("2027".into()),
+            ..NotificationParams::default()
+        };
+        assert_eq!(year.check(), Ok(()));
+        for period in [
+            "2026-13", "2026-1", "202612", "2026-00", "abcd-12", "20261", "abcd",
+        ] {
             let bad = NotificationParams {
                 period: Some(period.into()),
                 ..NotificationParams::default()

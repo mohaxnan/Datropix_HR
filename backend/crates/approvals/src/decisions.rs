@@ -48,8 +48,8 @@ pub async fn of_requests(
                 ($3 OR r.requester_membership_id = $4 OR r.assignee_membership_id IS NOT DISTINCT FROM $4 \
                  OR EXISTS (SELECT 1 FROM approval_history m WHERE m.tenant_id = h.tenant_id \
                               AND m.request_id = h.request_id AND m.event <> 'REMIND' \
-                              AND (m.actor_membership_id = $4 OR m.on_behalf_of_membership_id = $4 \
-                                   OR m.to_membership_id = $4))) AS reads \
+                              AND (m.actor_membership_id = $4 OR m.to_membership_id = $4 \
+                                   OR (m.on_behalf_of_membership_id = $4 AND m.actor_membership_id IS NOT NULL)))) AS reads \
          FROM approval_history h \
          JOIN approval_requests r ON r.tenant_id = h.tenant_id AND r.id = h.request_id \
          WHERE h.tenant_id = $1 AND h.request_id = ANY($2) AND h.event IN ('APPROVE', 'REJECT', 'RETURN', 'CANCEL') \

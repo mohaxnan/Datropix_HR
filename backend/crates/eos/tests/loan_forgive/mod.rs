@@ -52,7 +52,7 @@ async fn told(w: &World) -> Vec<String> {
 
 async fn owed(w: &World) -> (i64, i64) {
     let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
-    let owed = loans::settlement::outstanding_of(&mut tx, w.senior)
+    let owed = loans::settlement::outstanding_of(&mut tx, w.senior, &[])
         .await
         .unwrap();
     (owed.free, owed.in_payroll)

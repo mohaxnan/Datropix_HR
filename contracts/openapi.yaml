@@ -8422,6 +8422,56 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /v1/approvals/all-requests/counts:
+    get:
+      tags:
+        - "approvals"
+      operationId: "countAllRequests"
+      parameters:
+        - name: "q"
+          in: "query"
+          description: "Part of the name or the employee code of the person the request is about (at most 100 characters)."
+          required: false
+          schema:
+            type: "string"
+        - name: "request_type_code"
+          in: "query"
+          required: false
+          schema:
+            type: "string"
+        - name: "overdue"
+          in: "query"
+          description: "Only requests whose approver is past the time limit."
+          required: false
+          schema:
+            type: "boolean"
+        - name: "from"
+          in: "query"
+          description: "Sent on or after this day (`YYYY-MM-DD`, Saudi time)."
+          required: false
+          schema:
+            type: "string"
+            format: "date"
+        - name: "to"
+          in: "query"
+          description: "Sent on or before this day (`YYYY-MM-DD`, Saudi time)."
+          required: false
+          schema:
+            type: "string"
+            format: "date"
+      responses:
+        "200":
+          description: "How many requests of `listAllRequests` are in each state under the same filter. Needs `approvals.request.read`; only those you may see are counted. 400 `q` TOO_LONG, `from` AFTER_TO."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RequestStatusCounts"
+        default:
+          description: "Any error, in the standard error format."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/approvals/all-requests/xlsx:
     get:
       tags:
@@ -8638,6 +8688,89 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HistoryPage"
+        default:
+          description: "Any error, in the standard error format."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/approvals/my-approvals:
+    get:
+      tags:
+        - "approvals"
+      operationId: "listMyApprovals"
+      parameters:
+        - name: "q"
+          in: "query"
+          description: "Part of the name of the request type, the number of the request (its last 8 characters, or the first 4 or more of them), or part of the name or employee code of the person it is about or of the one who sent it (at most 100 characters; longer: 400 `q` TOO_LONG)."
+          required: false
+          schema:
+            type: "string"
+        - name: "status"
+          in: "query"
+          description: "Only requests in this state."
+          required: false
+          schema:
+            type: "string"
+            enum:
+              - "IN_APPROVAL"
+              - "APPROVED"
+              - "REJECTED"
+              - "RETURNED"
+              - "CANCELLED"
+        - name: "waiting"
+          in: "query"
+          description: "true: only what waits for your decision now. false: only what does not. With `status`, both must hold."
+          required: false
+          schema:
+            type: "boolean"
+        - name: "limit"
+          in: "query"
+          description: "Page size, 1–200 (default 50)."
+          required: false
+          schema:
+            type: "integer"
+            format: "int32"
+            maximum: 200
+            minimum: 1
+        - name: "cursor"
+          in: "query"
+          description: "`page.next_cursor` of the previous page; omit for the first page."
+          required: false
+          schema:
+            type: "string"
+      responses:
+        "200":
+          description: "Requests that wait for your decision (`listApprovalInbox`) and those on which a step was decided by you or in your name, newest first."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MyApprovalPage"
+        default:
+          description: "Any error, in the standard error format."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/approvals/my-approvals/counts:
+    get:
+      tags:
+        - "approvals"
+      operationId: "countMyApprovals"
+      parameters:
+        - name: "q"
+          in: "query"
+          description: "Part of the name of the request type, the number of the request (its last 8 characters, or the first 4 or more of them), or part of the name or employee code of the person it is about or of the one who sent it (at most 100 characters; longer: 400 `q` TOO_LONG)."
+          required: false
+          schema:
+            type: "string"
+      responses:
+        "200":
+          description: "How many requests of `listMyApprovals` that fit `q` wait for you, and how many are in each state."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MyApprovalCounts"
         default:
           description: "Any error, in the standard error format."
           content:
@@ -9052,6 +9185,55 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /v1/approvals/requests/counts:
+    get:
+      tags:
+        - "approvals"
+      operationId: "countMyRequests"
+      parameters:
+        - name: "q"
+          in: "query"
+          description: "Part of the name of the request type, the number of the request (its last 8 characters, or the first 4 or more of them), or part of the name or employee code of the person it is about or of the one who sent it (at most 100 characters; longer: 400 `q` TOO_LONG)."
+          required: false
+          schema:
+            type: "string"
+      responses:
+        "200":
+          description: "How many of your own requests that fit `q` are in each state (`listMyRequests`)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RequestStatusCounts"
+        default:
+          description: "Any error, in the standard error format."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/approvals/requests/decisions:
+    post:
+      tags:
+        - "approvals"
+      operationId: "decideRequests"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BulkDecisionInput"
+        required: true
+      responses:
+        "200":
+          description: "What happened to each request, in the order asked. Each one is decided by itself with every check of `decideRequest`, so one that is refused holds up no other, and those decided stay decided. Requests that carry money are left for their own page (CARRIES_MONEY). 400 `requests` REQUIRED, TOO_MANY (more than 50), DUPLICATE; `comment` TOO_LONG: nothing was decided."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BulkDecisionResult"
+        default:
+          description: "Any error, in the standard error format."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/approvals/requests/dry-run:
     post:
       tags:
@@ -9162,6 +9344,33 @@ paths:
         - "approvals"
       operationId: "listMyRequests"
       parameters:
+        - name: "status"
+          in: "query"
+          description: "Only requests in this state."
+          required: false
+          schema:
+            type: "string"
+            enum:
+              - "IN_APPROVAL"
+              - "APPROVED"
+              - "REJECTED"
+              - "RETURNED"
+              - "CANCELLED"
+        - name: "state"
+          in: "query"
+          description: "OPEN: waiting for a decision or sent back to you. CLOSED: approved, rejected or cancelled. With `status`, both must hold."
+          required: false
+          schema:
+            type: "string"
+            enum:
+              - "OPEN"
+              - "CLOSED"
+        - name: "q"
+          in: "query"
+          description: "Part of the name of the request type, the number of the request (its last 8 characters, or the first 4 or more of them), or part of the name or employee code of the person it is about or of the one who sent it (at most 100 characters; longer: 400 `q` TOO_LONG)."
+          required: false
+          schema:
+            type: "string"
         - name: "limit"
           in: "query"
           description: "Page size, 1–200 (default 50)."
@@ -9179,7 +9388,7 @@ paths:
             type: "string"
       responses:
         "200":
-          description: "Your own requests, newest first."
+          description: "Your own requests that fit the filter, newest first. The filter works over all of them, so a page is empty only when none fits."
           content:
             application/json:
               schema:
@@ -9314,7 +9523,7 @@ paths:
             format: "uuid"
       responses:
         "200":
-          description: "Whoever the request waits for was told again (APPROVAL_REMINDER). Needs `approvals.request.read`; 404 for an unknown request and for one out of your reach. At most once a day (Saudi time) for a request, whoever presses, the automatic reminder included: 409 `reminder` ALREADY_SENT_TODAY. 409 `status` NOT_WAITING; `assignee` NOBODY_TO_REMIND (nobody, or only you). Audited."
+          description: "Whoever the request waits for was told again (APPROVAL_REMINDER). For a request you sent yourself no permission is needed; any other needs `approvals.request.read`; 404 for an unknown request and for one out of your reach. At most once a day (Saudi time) for a request, whoever presses, the automatic reminder included: 409 `reminder` ALREADY_SENT_TODAY. 409 `status` NOT_WAITING; `assignee` NOBODY_TO_REMIND (nobody, or only you). Audited."
           content:
             application/json:
               schema:
@@ -37235,6 +37444,17 @@ components:
           description: |-
             It waits for you and you may not approve it: why, and how it goes on. Only in the list of what waits for you (there the rules
             about people alone) and in the request you open (every rule). Left out otherwise (q1092-3).
+        bulk_refusal:
+          oneOf:
+            - $ref: "#/components/schemas/BulkRefusal"
+            - type: "null"
+          description: |-
+            It waits for you and is decided on its own page only, never with others (`decideRequests`): why. Only in the list of what
+            waits for you. Left out otherwise.
+        attachment_count:
+          type: "integer"
+          format: "int64"
+          description: "How many files are attached to the request itself."
         form_version:
           type:
             - "integer"
@@ -37341,6 +37561,7 @@ components:
         - "priority"
         - "condition"
         - "steps"
+        - "people"
         - "active"
         - "version"
         - "created_at"
@@ -37369,12 +37590,36 @@ components:
           type: "array"
           items:
             $ref: "#/components/schemas/StepSpec"
+        people:
+          type: "array"
+          items:
+            $ref: "#/components/schemas/ChainPerson"
+          description: "Everybody the steps name (`membership_id`, `reassign_to_membership_id`), each person once (T-0236)."
         updated_at:
           $ref: "#/components/schemas/Timestamp"
         version:
           type: "integer"
           format: "int32"
           description: "+1 on every change."
+    ChainPerson:
+      type: "object"
+      description: "A person the steps of a path name."
+      required:
+        - "membership_id"
+        - "active"
+        - "person"
+      properties:
+        membership_id:
+          type: "string"
+          format: "uuid"
+        active:
+          type: "boolean"
+          description: "False: he is no active user of the company any more, so he can take no step."
+        person:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/EmployeeRef"
+          description: "Null for a user without an employee record."
     ChainInput:
       type: "object"
       description: "A chain (create and full replace)."
@@ -37489,6 +37734,110 @@ components:
         - "APPROVE"
         - "REJECT"
         - "RETURN"
+    BulkDecision:
+      type: "string"
+      description: "What is decided on every chosen request."
+      enum:
+        - "APPROVE"
+        - "REJECT"
+    BulkDecisionInput:
+      type: "object"
+      required:
+        - "decision"
+        - "requests"
+      properties:
+        decision:
+          $ref: "#/components/schemas/BulkDecision"
+        requests:
+          type: "array"
+          items:
+            $ref: "#/components/schemas/BulkDecisionRequest"
+          description: "1 to 50 requests, each one once."
+          minItems: 1
+          maxItems: 50
+        comment:
+          type:
+            - "string"
+            - "null"
+          description: "Written on every request. Up to 2000 characters."
+      additionalProperties: false
+    BulkDecisionItem:
+      type: "object"
+      description: "What happened to one chosen request."
+      required:
+        - "request_id"
+        - "outcome"
+        - "status"
+        - "code"
+        - "message"
+      properties:
+        request_id:
+          type: "string"
+          format: "uuid"
+        outcome:
+          $ref: "#/components/schemas/BulkOutcome"
+        status:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/RequestStatus"
+          description: "Its state after the decision: IN_APPROVAL when a further step waits. Null when it was not decided."
+        code:
+          type:
+            - "string"
+            - "null"
+          description: |-
+            Why it was not decided; null when it was. CARRIES_MONEY and DECIDED_ALONE (`BulkRefusal`), NOT_WAITING_FOR_YOU (decided
+            meanwhile, never yours, or unknown), CHANGED (it changed since you read it), the code `decideRequest` answers with (such as
+            INSUFFICIENT_BALANCE or STATEMENT_WINDOW_OPEN), REFUSED (a rule without a code), FAILED (an error of the server: read
+            the request again). An unknown one: show `message`.
+        message:
+          type:
+            - "string"
+            - "null"
+          description: "In English, for whoever does not know `code`."
+    BulkDecisionRequest:
+      type: "object"
+      description: "One chosen request, as the list shows it."
+      required:
+        - "request_id"
+        - "activation"
+      properties:
+        request_id:
+          type: "string"
+          format: "uuid"
+        activation:
+          type: "integer"
+          format: "int32"
+          description: "The request's `activation` the decider saw; a different current value: CHANGED."
+      additionalProperties: false
+    BulkDecisionResult:
+      type: "object"
+      required:
+        - "decided"
+        - "items"
+      properties:
+        decided:
+          type: "integer"
+          format: "int32"
+          description: "How many of `items` were decided."
+        items:
+          type: "array"
+          items:
+            $ref: "#/components/schemas/BulkDecisionItem"
+          description: "In the order asked."
+    BulkOutcome:
+      type: "string"
+      enum:
+        - "DECIDED"
+        - "NOT_DECIDED"
+    BulkRefusal:
+      type: "string"
+      description: |-
+        Why a request is not decided together with others. CARRIES_MONEY: its type moves money or names an amount, or its form asks for
+        one. DECIDED_ALONE: it opens the pay of a month or ends an employment.
+      enum:
+        - "CARRIES_MONEY"
+        - "DECIDED_ALONE"
     DecisionInput:
       type: "object"
       required:
@@ -37647,7 +37996,10 @@ components:
           oneOf:
             - type: "null"
             - $ref: "#/components/schemas/EmployeeRef"
-          description: Whose delegate acted (T-0140); null when nobody.
+          description: |-
+            Whose delegate acted (T-0140); null when nobody. On a row of the system (`acted_as` SYSTEM): the person the
+            path chose for the step, who could not take it; `reason` says why: chosen_person_left (no active user of the
+            company any more) or self_actor (a party of the request) (T-0236).
         to:
           oneOf:
             - type: "null"
@@ -37731,13 +38083,92 @@ components:
           $ref: "#/components/schemas/PageInfo"
     OnTimeout:
       type: "string"
-      description: "What happens when a step stays undecided for `sla_days`. A skip passes the owning module's rules like a person's approval; refused → HR admin (`auto_held`). REASSIGN = the step's `reassign_to_membership_id` takes it (a party, someone who left or the holder himself → ESCALATE)."
+      description: "What happens when a step stays undecided for `sla_days`. AUTO_SKIP and AUTO_APPROVE pass the step; silence never approves a request: on the last step that a person decides, also when automatic steps follow it, both are refused on save (`NOT_ON_LAST_STEP` on `steps[i].on_timeout`), and on every step of a path that carries money or that a person must approve (its type, or its form has an AMOUNT field) `NOT_ALLOWED_FOR_MONEY`; a path stored before the rule escalates (T-0160, T-0236). A skip passes the owning module's rules like a person's approval; refused → HR admin (`auto_held`). REASSIGN = the step's `reassign_to_membership_id` takes it, allowed on every step of every path; a party or someone who left → ESCALATE, and the history row names him in `on_behalf_of` with `reason` self_actor or chosen_person_left; the holder himself → ESCALATE."
       enum:
         - "ESCALATE"
         - "AUTO_SKIP"
         - "DELEGATE"
         - "AUTO_APPROVE"
         - "REASSIGN"
+    RequesterUnit:
+      type: "object"
+      description: "A department or a work location, by its names."
+      required:
+        - "id"
+        - "name_ar"
+        - "name_en"
+      properties:
+        id:
+          type: "string"
+          format: "uuid"
+        name_ar:
+          type: "string"
+        name_en:
+          type: "string"
+    RequesterEmploymentKind:
+      type: "string"
+      description: "Full time or part time, as the newest contract says."
+      enum:
+        - "FULL_TIME"
+        - "PART_TIME"
+    RequesterWork:
+      type: "object"
+      description: "Where the sender of a request works today."
+      required:
+        - "department"
+        - "work_location"
+        - "employment_kind"
+      properties:
+        department:
+          oneOf:
+            - $ref: "#/components/schemas/RequesterUnit"
+            - type: "null"
+        work_location:
+          oneOf:
+            - $ref: "#/components/schemas/RequesterUnit"
+            - type: "null"
+        employment_kind:
+          oneOf:
+            - $ref: "#/components/schemas/RequesterEmploymentKind"
+            - type: "null"
+          description: "Null without a contract."
+    MyApproval:
+      type: "object"
+      description: "A request that waits for you or on which you decided."
+      required:
+        - "request"
+        - "waiting"
+      properties:
+        request:
+          $ref: "#/components/schemas/ApprovalRequest"
+        waiting:
+          type: "boolean"
+          description: "It waits for your decision now. Only then `request` has `bulk_refusal` and `approve_refusal`."
+    MyApprovalPage:
+      type: "object"
+      required:
+        - "items"
+        - "page"
+      properties:
+        items:
+          type: "array"
+          items:
+            $ref: "#/components/schemas/MyApproval"
+        page:
+          $ref: "#/components/schemas/PageInfo"
+    MyApprovalCounts:
+      type: "object"
+      description: "For the chips above `listMyApprovals`."
+      required:
+        - "waiting"
+        - "states"
+      properties:
+        waiting:
+          type: "integer"
+          format: "int64"
+          description: "Wait for your decision now."
+        states:
+          $ref: "#/components/schemas/RequestStatusCounts"
     RequestDetail:
       type: "object"
       description: "A request with its steps snapshot and full history (oldest first)."
@@ -37790,8 +38221,15 @@ components:
         can_remind:
           type: "boolean"
           description: |-
-            You may remind him now (`remindRequestApprover`): `approvals.request.read` covers the subject, the
-            request waits for somebody else and no reminder went out today.
+            You may remind him now (`remindRequestApprover`): you sent the request or `approvals.request.read` covers the
+            subject, the request waits for somebody else and no reminder went out today.
+        requester_work:
+          oneOf:
+            - $ref: "#/components/schemas/RequesterWork"
+            - type: "null"
+          description: |-
+            Where the one who sent it works today. Null when he has no employee record, and for the person the request is
+            about when somebody else sent it.
         can_act_for:
           type: "boolean"
           description: |-
@@ -38030,6 +38468,35 @@ components:
         - "REJECTED"
         - "RETURNED"
         - "CANCELLED"
+    RequestStatusCounts:
+      type: "object"
+      description: "How many requests are in each state, for the chips above a list."
+      required:
+        - "all"
+        - "in_approval"
+        - "approved"
+        - "rejected"
+        - "returned"
+        - "cancelled"
+      properties:
+        all:
+          type: "integer"
+          format: "int64"
+        in_approval:
+          type: "integer"
+          format: "int64"
+        approved:
+          type: "integer"
+          format: "int64"
+        rejected:
+          type: "integer"
+          format: "int64"
+        returned:
+          type: "integer"
+          format: "int64"
+        cancelled:
+          type: "integer"
+          format: "int64"
     RequestType:
       type: "object"
       required:
@@ -38268,7 +38735,7 @@ components:
       additionalProperties: false
     StepActor:
       type: "string"
-      description: "Who decides a step. DEPARTMENT_HEAD = the head of the employee's org unit, else of the nearest unit above with one (T-0171). MAIN_DEPARTMENT_HEAD = only the head of the top unit of the employee's tree; BRANCH_MANAGER = only the manager of his work location (T-0236; history reason `no_actor` when nobody). A head kind never answers with the requester or the person the request is about: then nobody, and the step's `if_no_actor` applies. AUTO_APPROVE / AUTO_REJECT (T-0236): the system decides the moment the step becomes active (approve = the path goes on, after the last step the request is approved; reject = the request ends rejected). They name nobody, have `sla_days` 0 and no `if_no_actor`. A money type (payroll, loans, end of service) refuses AUTO_APPROVE (`NOT_ALLOWED_FOR_MONEY`); a rule of the owning module that refuses the approval now hands the step to HR admin (history reason `auto_held`)."
+      description: "Who decides a step. DEPARTMENT_HEAD = the head of the employee's org unit, else of the nearest unit above with one (T-0171). MAIN_DEPARTMENT_HEAD = only the head of the top unit of the employee's tree; BRANCH_MANAGER = only the manager of his work location; AREA_MANAGER = only the manager of the area of his work location; BUSINESS_UNIT_MANAGER = only the manager of his business unit; GROUP_MANAGER = the main manager of an employee group he is a member of today, of several groups the oldest one whose manager can approve (T-0236; history reason `no_actor` when nobody). A head kind never answers with the requester or the person the request is about: then nobody, and the step's `if_no_actor` applies. AUTO_APPROVE / AUTO_REJECT (T-0236): the system decides the moment the step becomes active (approve = the path goes on, after the last step the request is approved; reject = the request ends rejected). They name nobody, have `sla_days` 0 and no `if_no_actor`. A money type (payroll, loans, end of service) refuses AUTO_APPROVE (`NOT_ALLOWED_FOR_MONEY`); a rule of the owning module that refuses the approval now hands the step to HR admin (history reason `auto_held`)."
       enum:
         - "PERSON"
         - "ROLE"
@@ -38276,6 +38743,9 @@ components:
         - "DEPARTMENT_HEAD"
         - "MAIN_DEPARTMENT_HEAD"
         - "BRANCH_MANAGER"
+        - "AREA_MANAGER"
+        - "BUSINESS_UNIT_MANAGER"
+        - "GROUP_MANAGER"
         - "AUTO_APPROVE"
         - "AUTO_REJECT"
     StepSpec:
@@ -38638,7 +39108,7 @@ components:
           type:
             - "string"
             - "null"
-          description: "`no_actor` (missing manager, inactive person …), `no_department_head` (nobody heads the unit or a unit above it) or `self_actor`: the step goes to HR admin. `skipped`: the step is passed over. `auto_approved` / `auto_rejected`: the system decides the step (T-0236; after a rejection no further step is listed); `auto_held`: the system may not approve it (money type), so HR admin decides."
+          description: "`no_actor` (missing manager, empty role, nobody of the head kind asked for …), `chosen_person_left` (the person named in the step is no active user any more), `no_department_head` (nobody heads the unit or a unit above it) or `self_actor`: the step goes to HR admin. `skipped`: the step is passed over. `auto_approved` / `auto_rejected`: the system decides the step (T-0236; after a rejection no further step is listed); `auto_held`: the system may not approve it (money type), so HR admin decides."
         assignee:
           oneOf:
             - type: "null"
@@ -59821,9 +60291,12 @@ components:
             (`owed_months`: blocks sending while nobody decided about one of them, and confirming and paying while one is left), EARLIER_MONTH_PAID_LESS (an
             addition is lower than what a payroll run was to pay for the months it pays: `answered_months`, `run_amount`),
             SALARY_IN_SENT_RUN (`salary_months`, RUN_NOT_LOCKED: that run pays the month, this settlement does not), SALARY_NOT_CALCULATED (a month
-            that is not left out has a `problem`: blocks sending), SALARY_PAID_TOO_LONG (`salary_months`, PAID_TOO_LONG: nothing is taken back by itself;
+            that is not left out has a `problem`: blocks sending), SALARY_SENT_RUN_TOO_LONG (`salary_months`, SENT_RUN_TOO_LONG:
+            nothing is paid yet, the run can be returned), SALARY_PAID_TOO_LONG (`salary_months`, PAID_TOO_LONG: nothing is taken back by itself;
             enter it as a deduction), SALARY_CHANGED (a month was worth something else when it was approved, so it went back to
-            DRAFT: read the months and send it again).
+            DRAFT: read the months and send it again), SALARY_PART_BY_HAND (`outside_amount` of a month this settlement pays: HR pays it by hand, for
+            no run lists it any more), SALARY_DEDUCTIONS_LEFT (`kept_back` of such a month: penalties or custody charges stay open, and no later
+            run takes them), SALARY_BANK_FILE_EXPORTED (`bank_file_exported`). The last three stop nothing.
     SettlementDifferenceLine:
       type: object
       description: A changed attendance day of a closed month in a settlement.
@@ -60025,7 +60498,7 @@ components:
     SettlementSalaryMonth:
       type: object
       description: One month of the salary up to the last working day (T-0290).
-      required: [ month, run_id, from, to, state, problem, decision, reason, counts, paid_days, month_days, attendance, attendance_to, lines, held_amount, kept_back, outside_amount, amount ]
+      required: [ month, run_id, from, to, state, problem, decision, reason, counts, paid_days, month_days, attendance, attendance_to, lines, component_names, words, held_amount, kept_back, outside_amount, bank_file_exported, amount ]
       properties:
         month:
           type: string
@@ -60036,10 +60509,10 @@ components:
           description: The payroll run of that month of his pay group; null when none was opened.
         from:
           $ref: "#/components/schemas/CivilDate"
-          description: The first day of his employment in the month. With PAID_TOO_LONG the day after the last working day.
+          description: The first day of his employment in the month. With PAID_TOO_LONG and SENT_RUN_TOO_LONG the day after the last working day.
         to:
           $ref: "#/components/schemas/CivilDate"
-          description: The last day that is paid, at most the last working day. With PAID_TOO_LONG the last day of the month the run paid.
+          description: The last day that is paid, at most the last working day. With PAID_TOO_LONG and SENT_RUN_TOO_LONG the last day of the month that is in the run.
         state:
           $ref: "#/components/schemas/SettlementSalaryMonthState"
         problem:
@@ -60079,7 +60552,18 @@ components:
             $ref: "#/components/schemas/PayLine"
           description: |-
             The lines as on a payslip of that month, with absence, lateness, overtime, unpaid leave, social insurance, penalties, custody charges and
-            court holds. Loan installments are not here: the settlement takes the whole loan in its own `lines`.
+            court holds; also the employer's share of the social insurance (EMPLOYER), which is no part of `amount`. Loan installments are not
+            here: the settlement takes the whole loan in its own `lines`.
+        component_names:
+          type: array
+          items:
+            $ref: "#/components/schemas/PayComponentName"
+          description: "The company's names of the codes in `lines` that are its own, as they were at the calculation: a sent settlement keeps them."
+        words:
+          type: integer
+          format: int32
+          minimum: 0
+          description: "The words of ours the other lines are named with: `words` of the facts of a payslip."
         held_amount:
           $ref: "#/components/schemas/Money"
           description: What a court hold keeps of this month; it is a line of `lines`.
@@ -60089,18 +60573,22 @@ components:
         outside_amount:
           $ref: "#/components/schemas/Money"
           description: Overtime and additions his pay group pays by hand. Not in `amount`; HR pays them by hand, as after a run.
+        bank_file_exported:
+          type: boolean
+          description: "The run of the month was locked once and its bank file was exported, then it was reopened: make sure that the bank did not pay him."
         amount:
           type: integer
           format: int64
           description: "Halalas: the earnings less the deductions of `lines`; below zero it is taken. 0 when it cannot be calculated."
     SettlementSalaryMonthState:
       type: string
-      description: "UNPAID: no run paid it, the settlement does. SKIPPED: the month was skipped; it is paid here only after PAY. RUN_NOT_LOCKED: a run that was sent or approved has him and pays it; the settlement does not. PAID_TOO_LONG: a run paid days after the last working day; only said, nothing is taken back."
+      description: "UNPAID: no run paid it, the settlement does. SKIPPED: the month was skipped; it is paid here only after PAY. RUN_NOT_LOCKED: a run that was sent or approved has him and pays it; the settlement does not. PAID_TOO_LONG: a locked run paid days after the last working day; only said, nothing is taken back. SENT_RUN_TOO_LONG: a run that was sent or approved, and is not locked, has days after the last working day, and the days of that month before it as well. Nothing is paid yet, so nothing is to be deducted: return the run and calculate it again."
       enum:
         - UNPAID
         - SKIPPED
         - RUN_NOT_LOCKED
         - PAID_TOO_LONG
+        - SENT_RUN_TOO_LONG
     SettlementSalaryProblem:
       type: string
       description: "NO_CONTRACT: no contract covers the month. FORMULA_STOPPED: a formula of his pay cannot be worked out. OTHER_LEGAL_ENTITY: he belonged to another legal entity then, which owes him the month. RUN_CLOSED: the run of the month was sent or locked without him. OVER_LIMIT: the deductions entered for him are above what may be taken of a month, or need his consent; change them as for a run. OTHER_AMOUNTS: a correction, an earlier month or a given-back penalty waits for him in the month, which only a run can pay; or its run was locked before, is open again and carries a business trip or flight tickets of his: leave the month out, and that run pays both. NOT_CALCULATED: the payroll calculation refuses the month; a run of it would be refused as well."

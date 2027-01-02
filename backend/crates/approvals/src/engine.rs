@@ -22,6 +22,10 @@ pub(crate) const OWNER: &str = "owner";
 
 /// Why a step has no approver of its own (`approval_history.reason`).
 const NO_ACTOR: &str = "no_actor";
+/// The person chosen for the step is no active user of the company any more; the row names him.
+pub(crate) const PERSON_LEFT: &str = "chosen_person_left";
+/// The approver of the step is a party of the request.
+pub(crate) const SELF_ACTOR: &str = "self_actor";
 /// The system approved / rejected the step by itself (T-0236): the history row of an AUTO_* step.
 pub(crate) const AUTO_APPROVED: &str = "auto_approved";
 pub(crate) const AUTO_REJECTED: &str = "auto_rejected";
@@ -41,6 +45,9 @@ pub(crate) enum Assignee {
 pub(crate) struct Resolution {
     pub assignee: Assignee,
     pub reason: Option<&'static str>,
+    /// The person the path names for the step when he cannot take it: written beside the reason
+    /// (`on_behalf_of` of the history row), so the record says who was passed over.
+    pub instead_of: Option<Uuid>,
 }
 
 /// The people around a request: who may never decide it, and the subject's manager chain.
@@ -238,6 +245,7 @@ pub(crate) async fn resolve(
                     return Ok(Resolution {
                         assignee: Assignee::Role(code),
                         reason: None,
+                        instead_of: None,
                     });
                 }
                 return fallback(tx, parties, NO_ACTOR).await;
@@ -245,14 +253,27 @@ pub(crate) async fn resolve(
             // Answered above by their row of `StepActor::head_of`.
             StepActor::DepartmentHead
             | StepActor::MainDepartmentHead
-            | StepActor::BranchManager => None,
+            | StepActor::BranchManager
+            | StepActor::AreaManager
+            | StepActor::BusinessUnitManager
+            | StepActor::GroupManager => None,
         }
     };
     match person {
-        Some(member) if parties.is_excluded(member) => fallback(tx, parties, "self_actor").await,
+        // Chosen by name, he is named in the record (q1157-2).
+        Some(member) if parties.is_excluded(member) => Ok(Resolution {
+            instead_of: (step.actor == StepActor::Person).then_some(member),
+            ..fallback(tx, parties, SELF_ACTOR).await?
+        }),
         Some(member) if crate::org::is_active_member(tx, member).await? => Ok(Resolution {
             assignee: Assignee::Member(member),
             reason: None,
+            instead_of: None,
+        }),
+        // Somebody chose this person by name: the record says that he is the one who left.
+        Some(member) if step.actor == StepActor::Person => Ok(Resolution {
+            instead_of: Some(member),
+            ..fallback(tx, parties, PERSON_LEFT).await?
         }),
         _ => fallback(tx, parties, missing).await,
     }
@@ -269,7 +290,8 @@ pub(crate) fn skip_reason(
         return None;
     }
     resolution.reason.filter(|reason| {
-        *reason == NO_ACTOR || HeadOf::ALL.iter().any(|of| of.missing_reason() == *reason)
+        [NO_ACTOR, PERSON_LEFT].contains(reason)
+            || HeadOf::ALL.iter().any(|of| of.missing_reason() == *reason)
     })
 }
 
@@ -311,8 +333,8 @@ pub(crate) struct Path {
 }
 
 /// A step nobody decided as a person: its number, the history event (SKIP for want of an approver,
-/// APPROVE / REJECT by the system) and the reason.
-pub(crate) type PassedStep = (i32, HistoryEvent, &'static str);
+/// APPROVE / REJECT by the system), the reason and the chosen person it names, if any.
+pub(crate) type PassedStep = (i32, HistoryEvent, &'static str, Option<Uuid>);
 
 /// Walks the path from step `from` (1-based) to the first step that waits for a person:
 /// - a step without an approver whose `if_no_actor` is SKIP is skipped, unless it is the last step
@@ -355,7 +377,7 @@ pub(crate) async fn first_active(
                     last.then_some(RequestStatus::Approved),
                 )
             };
-            passed.push((step_no, event, reason));
+            passed.push((step_no, event, reason, None));
             if let Some(status) = ends {
                 return Ok(Path {
                     step_no,
@@ -368,7 +390,8 @@ pub(crate) async fn first_active(
         }
         let resolution = resolve(engine, tx, parties, step).await?;
         if let Some(reason) = skip_reason(step, &resolution, last) {
-            passed.push((step_no, HistoryEvent::Skip, reason));
+            let named = resolution.instead_of;
+            passed.push((step_no, HistoryEvent::Skip, reason, named));
             step_no += 1;
             continue;
         }
@@ -444,7 +467,7 @@ pub(crate) async fn record_passed(
     round: i32,
     passed: &[PassedStep],
 ) -> Result<(), AppError> {
-    for (step, event, reason) in passed {
+    for (step, event, reason, instead_of) in passed {
         insert_history(
             tx,
             History {
@@ -453,7 +476,7 @@ pub(crate) async fn record_passed(
                 step: Some(*step),
                 event: *event,
                 actor: None,
-                on_behalf_of: None,
+                on_behalf_of: *instead_of,
                 to: None,
                 reason: Some(*reason),
                 comment: None,
@@ -470,6 +493,7 @@ pub(crate) fn passing_holder() -> Resolution {
     Resolution {
         assignee: Assignee::Role(OWNER.to_owned()),
         reason: None,
+        instead_of: None,
     }
 }
 
@@ -503,6 +527,7 @@ pub(crate) async fn fallback(
     Ok(Resolution {
         assignee: Assignee::Role(role.to_owned()),
         reason: Some(reason),
+        instead_of: None,
     })
 }
 
@@ -590,7 +615,7 @@ pub(crate) async fn after_activation(
                 step: Some(step_no),
                 event: HistoryEvent::Escalate,
                 actor: None,
-                on_behalf_of: None,
+                on_behalf_of: resolution.instead_of,
                 to: Some(resolution.assignee.clone()),
                 reason: Some(reason),
                 comment: None,
@@ -714,6 +739,8 @@ pub(crate) struct History {
     pub event: HistoryEvent,
     /// None = the system.
     pub actor: Option<Uuid>,
+    /// The approver somebody else acted for; on a row of the system the chosen person who could not
+    /// take the step.
     pub on_behalf_of: Option<Uuid>,
     pub to: Option<Assignee>,
     pub reason: Option<&'static str>,

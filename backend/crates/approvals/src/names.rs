@@ -44,7 +44,28 @@ pub(crate) async fn fill(
         entry.on_behalf_of = name(entry.on_behalf_of_membership_id);
         entry.to = name(entry.to_membership_id);
     }
+    fill_attachments(tx, requests).await?;
     fill_taken_back(engine, tx, requests).await
+}
+
+/// How many files each request has, those that nobody can open included: its file list shows them too (T-0298).
+async fn fill_attachments(
+    tx: &mut TenantTx,
+    requests: &mut [ApprovalRequest],
+) -> Result<(), AppError> {
+    let ids: Vec<Uuid> = requests.iter().map(|request| request.id).collect();
+    if ids.is_empty() {
+        return Ok(());
+    }
+    let found =
+        files::lifecycle::count_of_records(tx, crate::request_files::REQUEST_OWNER_TYPE, &ids)
+            .await?;
+    for request in requests.iter_mut() {
+        request.attachment_count = found
+            .get(&request.id)
+            .map_or(0, |count| count.usable + count.unusable);
+    }
+    Ok(())
 }
 
 /// Asks each module that can take back what was approved (T-0230).

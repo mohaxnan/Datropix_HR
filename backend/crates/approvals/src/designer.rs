@@ -163,7 +163,8 @@ pub struct DryRunStep {
     pub assignee_membership_id: Option<Uuid>,
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub assignee_role_code: Option<String>,
-    /// `no_actor` (missing manager, inactive person, no main department head or branch manager …),
+    /// `no_actor` (missing manager, empty role, nobody of the head kind asked for …), `chosen_person_left`
+    /// (the person named in the step is no active user any more),
     /// `no_department_head` (nobody heads the unit or a unit above it) or `self_actor`: the step goes
     /// to HR admin. `skipped`: the step is passed
     /// over. `auto_approved` / `auto_rejected`: the system decides the step (T-0236; after a
@@ -272,6 +273,20 @@ pub(crate) async fn fields_of(
         .transpose()
         .map_err(|_| AppError::internal())
         .map(Option::unwrap_or_default)
+}
+
+/// Does the published form of this type, or its draft, ask for an amount?
+pub(crate) async fn asks_amount(
+    tx: &mut TenantTx,
+    request_type: &RequestType,
+) -> Result<bool, AppError> {
+    let rows = versions(tx, request_type.id).await?;
+    Ok(rows
+        .iter()
+        .filter(|row| {
+            row.published_at.is_none() || Some(row.version) == request_type.published_form_version
+        })
+        .any(|row| form::asks_amount(&row.fields)))
 }
 
 /// The latest version's fields (draft or published), for a copy.
@@ -758,6 +773,12 @@ async fn check(
     } else if chains.iter().all(|chain| chain.condition.is_none()) {
         warnings.push(issue("FALLBACK_ONLY", "chains".to_owned()));
     }
+    // The form this check is about: the draft, or the published one when nothing is drafted.
+    let amount = form::asks_amount(if draft_row.is_some() {
+        &draft
+    } else {
+        &published
+    });
     for chain in &chains {
         if let Some(condition) = chain
             .condition
@@ -770,12 +791,12 @@ async fn check(
                 format!("chains[{}].condition", chain.id),
             ));
         }
-        // A path stored before T-0160 may still let the clock approve a money request: block.
-        // The same for a kind a person must approve (s879-1).
+        // A path stored before the rule (T-0160, s879-1, T-0236), or a form that asks for an amount now:
+        // silence may not decide, so the type is not published until the path is changed.
         let module = request_type.module.as_deref();
-        for problem in crate::money::problems_of(&request_type.code, module, &chain.steps) {
+        for problem in crate::money::problems_of(&request_type.code, module, amount, &chain.steps) {
             errors.push(issue(
-                crate::money::NOT_ALLOWED_FOR_MONEY,
+                &problem.code,
                 format!("chains[{}].{}", chain.id, problem.field),
             ));
         }
