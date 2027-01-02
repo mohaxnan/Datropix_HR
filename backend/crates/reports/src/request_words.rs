@@ -173,8 +173,13 @@ pub(crate) fn label(
 
 /// Facts that only lead to the record, or stand beside another one.
 /// The label of a phone (T-0242 S3) is the app's own model text: shown in the request, not on paper.
-pub(crate) const NOT_PRINTED: &[&str] =
-    &["loan_id", "violation_code", "legal_entity_name_en", "label"];
+pub(crate) const NOT_PRINTED: &[&str] = &[
+    "loan_id",
+    "violation_code",
+    "legal_entity_name_en",
+    "pay_group_name_en",
+    "label",
+];
 
 /// (fact, code, Arabic, English).
 #[rustfmt::skip]

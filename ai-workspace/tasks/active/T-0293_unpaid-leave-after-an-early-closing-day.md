@@ -1,6 +1,6 @@
 # T-0293 — Unpaid leave on days after an early closing day is never taken
 
-- **Status:** in progress; approved by reading (q1137-1, -6); clippy clean with the batch; no test run yet
+- **Status:** written, in the final PR #1139 (from #1137, 0497fca9c); approved by reading (q1137-1, -6); clippy clean at cd84afdc3; its tests run first in the CI of #1139
 - **Agent role:** claude-backend
 - **Found by:** the re-check of T-0288 S2d; the rule is on `main` too
 
@@ -46,3 +46,7 @@ The sheet keeps no day after its closing day. `verdict` in `attendance/src/sheet
 - Open row q1137-7: a correction keeps the time it is written, not the time it read the month. A leave approved in between, less than a second, on a day nobody judges before the month ends looks taken. The start of its transaction is no repair: a leave the correction did see would look untaken.
 - A leave that is decided in the very moment a correction of that payslip is stored is refused with PAYROLL_BUSY, and the job tries again.
 - Taking back an approved leave with a day in a locked run is refused (PAYROLL_LOCKED), so this is about late approvals.
+
+## Hand-off
+- q1146-1 (#1148): the contract said that the run counts no leave on the days of `days_left_alone`. It counts what the difference is measured against, which is another leave when an unpaid leave became sick leave or was taken back. Text only.
+- Open: CI of #1139, row q1137-7, the web part of `days_left_alone`, T-0294.

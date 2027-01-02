@@ -495,13 +495,15 @@ pub struct CorrectedMonth {
 
 /// The days of `employee` on the confirmed `version` with every difference settled until the last of
 /// `differences` was; `after` counts `differences` themselves too, also one HR has not decided (it comes
-/// last). `accepted` = the overtime that is accepted of one whose overtime still waits. None for an unknown version.
+/// last). `accepted` = the overtime that is accepted of one whose overtime still waits. `aside` = answered, but nothing was paid or taken for
+/// them, so they count as if they had never been. None for an unknown version.
 pub async fn corrected_month(
     tx: &mut TenantTx,
     version: Uuid,
     employee: Uuid,
     differences: &[Uuid],
     accepted: &HashMap<Uuid, i64>,
+    aside: &[Uuid],
 ) -> Result<Option<CorrectedMonth>, AppError> {
     let tenant = *tx.tenant().tenant_id.as_uuid();
     let version_row: Option<(Value, DateTime<Utc>, bool, Option<Value>)> = sqlx::query_as(
@@ -530,7 +532,7 @@ pub async fn corrected_month(
     let rows: Vec<(Uuid, NaiveDate, Value)> = sqlx::query_as(
         "SELECT id, work_date, day_after FROM time_sheet_differences \
          WHERE tenant_id = $1 AND version_id = $2 AND employee_id = $3 \
-           AND (id = ANY($4) OR (status IN ('ADDED', 'SETTLED_OUTSIDE') \
+           AND (id = ANY($4) OR (status IN ('ADDED', 'SETTLED_OUTSIDE') AND NOT id = ANY($5) \
                 AND decided_at <= COALESCE((SELECT max(decided_at) FROM time_sheet_differences \
                                             WHERE tenant_id = $1 AND id = ANY($4)), 'infinity'::timestamptz))) \
          ORDER BY decided_at, created_at, id",
@@ -539,6 +541,7 @@ pub async fn corrected_month(
     .bind(version)
     .bind(employee)
     .bind(differences)
+    .bind(aside)
     .fetch_all(&mut **tx)
     .await
     .map_err(query_failed("read settled differences"))?;

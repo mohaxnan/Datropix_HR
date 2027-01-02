@@ -86,7 +86,7 @@ export function EmployeePanel({ employee, onClose }: { employee: SheetEmployee['
       page: { has_more: false },
     });
   };
-  const list = useSheetList<Month>(load, [client, sheetKey.entity, sheetKey.month, employee.id, sheet.computed_to]);
+  const list = useSheetList<Month>(load, [client, sheetKey.entity, sheetKey.month, sheetKey.group, employee.id, sheet.computed_to]);
   const { refresh, update } = list;
   useFollowChanges('panel', refresh);
   const month = list.state.status === 'ready' ? list.state.rows[0] : undefined;

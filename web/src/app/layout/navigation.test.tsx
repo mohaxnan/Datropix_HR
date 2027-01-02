@@ -191,6 +191,16 @@ describe('the side menu (T-0281)', () => {
     expect(section('/me/schedule')).toBe('nav.time.group');
     expect(section('/nowhere')).toBeUndefined();
   });
+
+  it('opens the sheets and the issues to the named attendance reviewer of a pay group, and to nobody else (T-0288)', () => {
+    const hrefs = (reviewsSheets: boolean, selfService: boolean) =>
+      menuFor({ selfService, approves: false, reviewsSheets, may: (href) => !['/time/issues', '/time/sheet'].includes(href) }).entries.flatMap(({ pages }) => (pages ?? []).map(({ href }) => href));
+    for (const selfService of [true, false]) {
+      expect(hrefs(true, selfService)).toEqual(expect.arrayContaining(['/time/issues', '/time/sheet']));
+      expect(hrefs(false, selfService)).not.toContain('/time/sheet');
+      expect(hrefs(false, selfService)).not.toContain('/time/issues');
+    }
+  });
 });
 
 /**

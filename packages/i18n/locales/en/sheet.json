@@ -25,7 +25,8 @@
     "notComputed": "No day of this month is over yet.",
     "closesOn": "The sheet closes on {{date}}",
     "excluded_one": "{{count}} employee left out",
-    "excluded_other": "{{count}} employees left out"
+    "excluded_other": "{{count}} employees left out",
+    "days": "From {{from}} to {{to}}"
   },
   "steps": {
     "label": "Steps of the month",
@@ -388,7 +389,8 @@
       "accepted": "Accepted overtime",
       "refused": "Refused overtime",
       "added": "Differences recorded for this month",
-      "exempt": "Days exempt from deductions"
+      "exempt": "Days exempt from deductions",
+      "days": "Days of the sheet"
     },
     "ofPeople": "{{value}} ({{people}})",
     "was": "Was: {{value}}",
@@ -424,16 +426,34 @@
       "STOP_one": "{{count}} row is not decided. The company chose to stop the confirmation while an exception is open.",
       "STOP_other": "{{count}} rows are not decided. The company chose to stop the confirmation while an exception is open.",
       "goItems": "Show the rows",
-      "goDifferences": "Show the differences"
+      "goDifferences": "Show the differences",
+      "sheet": "The difference is on the {{month}} sheet.",
+      "sheetGroup": "The difference is on the {{month}} sheet of another pay group. If it does not open for you, ask whoever manages attendance for the legal entity to decide it.",
+      "sheetEntity": "The difference is on the {{month}} sheet of the legal entity. If it does not open for you, ask whoever manages attendance for the legal entity to decide it.",
+      "goSheet": "View the sheet",
+      "readingDifferences": "Reading the differences that wait…",
+      "waiting": "Differences that wait",
+      "moreDifferences_one": "and 1 more difference",
+      "moreDifferences_other": "and {{count}} more differences"
     },
     "refused": {
       "HAS_PUNCHES": "Punches have arrived for this month, so it cannot be confirmed without effect. Review its days, then confirm it with its numbers.",
-      "PAYROLL_BUSY": "The pay run of this month is being processed. Wait a moment, then try again."
+      "PAYROLL_BUSY": "The pay run of this month is being processed. Wait a moment, then try again.",
+      "OWN_RECORD": "You are on this sheet yourself, so you cannot leave your own days out or confirm them without effect. Ask somebody else with the right to attendance sheets."
     },
     "next": {
       "CONFIRMED_SHEET": "Calculate the pay run of the month now, or recalculate it if it was calculated before.",
       "LIVE": "Confirming changes no pay: the run uses attendance as it is at calculation time.",
       "NONE": "Confirming changes no pay: attendance does not affect pay."
+    },
+    "leaveOut": {
+      "offer": "Leave the whole sheet out of pay",
+      "title": "Leave the {{month}} sheet out of pay",
+      "about": "The sheet is closed and the pay run takes nothing from it, although it has punches.",
+      "effect": "Nobody on this sheet has absence or lateness deducted, and no overtime is paid from it. A day corrected on it later shows no difference. Opening the sheet again undoes this.",
+      "reason": "Reason for leaving it out",
+      "back": "Back",
+      "button": "Leave the sheet out"
     }
   },
   "confirmed": {
@@ -445,7 +465,8 @@
     "since_other": "{{count}} changes arrived after the confirmation.",
     "sinceOpen": "Reopen the sheet to take the change into it, or decide the difference to record it for a later salary.",
     "sinceClosed": "The sheet cannot be reopened now, so decide each difference on its own.",
-    "show": "Show the changes"
+    "show": "Show the changes",
+    "leftOut": "The whole sheet was left out of pay: nobody's attendance on it changes their salary."
   },
   "files": {
     "title": "Files of the sheet",
@@ -492,7 +513,8 @@
     "at": "On {{date}}",
     "through": "Days judged up to {{date}}",
     "withoutEffect": "Without punches",
-    "numbers": "The history shows who confirmed and when. The numbers of earlier versions are stored but not shown here yet."
+    "numbers": "The history shows who confirmed and when. The numbers of earlier versions are stored but not shown here yet.",
+    "leftOut": "left out of pay"
   },
   "diff": {
     "note": "A day that changed after its sheet was confirmed. The confirmed numbers stay as they are, and you decide what happens to the difference.",
@@ -510,7 +532,8 @@
       "SHORT_ABSENCE": "A short absence was approved or taken back",
       "OVERTIME_REQUEST": "An overtime request was approved or taken back",
       "other": "The day changed after the confirmation",
-      "EMPLOYMENT": "The hire date or the end of service changed"
+      "EMPLOYMENT": "The hire date or the end of service changed",
+      "PAID_BEFORE": "Counted in a run that was sent before the sheet was confirmed"
     },
     "status": {
       "PENDING": "Waits for a decision",
@@ -570,13 +593,14 @@
     "salaryMonth": "Salary that takes it",
     "salaryMonthHint": "The earliest is chosen. Choose another month if the earliest will never have a run.",
     "monthGone": "That salary no longer takes the difference, so the months were read again. Choose the salary once more.",
-    "exempt": "exempt from attendance deductions"
+    "exempt": "exempt from attendance deductions",
+    "mixed": "The list has the differences of every sheet of the legal entity, some of which wait on another sheet."
   },
   "me": {
     "title": "My monthly sheet",
     "open": "This month's sheet is not confirmed yet. Check your days and ask for corrections now.",
     "confirmed": "This month's sheet was confirmed on {{date}}.",
-    "withoutEffect": "The month was confirmed with no effect from attendance, because it has no punches.",
+    "withoutEffect": "This month's sheet was confirmed with no effect from attendance on your salary.",
     "live": "The calendar below shows your attendance as it is now. It may differ from the confirmed numbers if a day changed after the confirmation.",
     "leftOut": "HR left you out of this month's sheet, so your days do not count on it yet. Reason: {{reason}}",
     "needs": "Days to check",
@@ -591,7 +615,8 @@
     "failed": "The state of your sheet could not be shown. The rest of the page works.",
     "retry": "Try again",
     "exempt": "Days with nothing deducted for attendance",
-    "exemptNote": "You are exempt from attendance deductions on these days. What was found is recorded, and nothing is deducted from your salary for it."
+    "exemptNote": "You are exempt from attendance deductions on these days. What was found is recorded, and nothing is deducted from your salary for it.",
+    "days": "The days of this sheet are from {{from}} to {{to}}."
   },
   "pay": {
     "truth": {

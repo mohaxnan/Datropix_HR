@@ -1,4 +1,5 @@
 import { type FocusEvent, type KeyboardEvent, type MouseEvent, useId, useRef, useState } from 'react';
+import { ChevronDownIcon } from 'lucide-react';
 import { Direction } from 'radix-ui';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
@@ -18,7 +19,7 @@ const UNFINISHED: ReadonlySet<string> = new Set(['EMPTY', 'ENDS_WITH_OPERATOR', 
  * Digits and signs are typed, names come from the lists. The field decides nothing: `problems` comes from who holds the value.
  * `whole`: functions, conditions and comparisons too, from a third list or typed by their English names (T-0280 S3n).
  */
-export function FormulaField({ label, known, value, problems, checking, shown, disabled = false, frame, sentence: ofServer, whole = false, onDropped, onChange }: { label: string; known: Vocabulary; value: readonly FormulaPart[]; problems: readonly FormulaProblem[]; /** Under the field, e.g. that the server could not be asked. */ checking?: string | null; /** The problems are shown although nobody was in the field yet (after "save"). */ shown: boolean; disabled?: boolean; /** Fixed parts around what is written here: the sentence says the whole. */ frame?: Frame | null; /** The whole formula in words as the server says it, where the fixed part is not known here; null: not known yet. */ sentence?: string | null; whole?: boolean; /** True while the field says that letters were dropped: what he typed is not all in the value. */ onDropped?: (dropped: boolean) => void; onChange: (parts: readonly FormulaPart[]) => void }) {
+export function FormulaField({ label, known, value, problems, checking, shown, disabled = false, frame, sentence: ofServer, whole = false, foldable = false, onDropped, onChange }: { label: string; known: Vocabulary; value: readonly FormulaPart[]; problems: readonly FormulaProblem[]; /** Under the field, e.g. that the server could not be asked. */ checking?: string | null; /** The problems are shown although nobody was in the field yet (after "save"). */ shown: boolean; disabled?: boolean; /** Fixed parts around what is written here: the sentence says the whole. */ frame?: Frame | null; /** The whole formula in words as the server says it, where the fixed part is not known here; null: not known yet. */ sentence?: string | null; whole?: boolean; /** The sentence opens and closes. */ foldable?: boolean; /** True while the field says that letters were dropped: what he typed is not all in the value. */ onDropped?: (dropped: boolean) => void; onChange: (parts: readonly FormulaPart[]) => void }) {
   const { t } = usePayrollTranslation();
   const forwardKey = Direction.useDirection() === 'rtl' ? 'ArrowLeft' : 'ArrowRight';
   const names = useFormulaNames(known);
@@ -252,7 +253,7 @@ export function FormulaField({ label, known, value, problems, checking, shown, d
       ) : checking ? (
         <p className="text-xs text-muted-foreground">{checking}</p>
       ) : null}
-      {sentence ? <FormulaSentence id={`${id}-sentence`} text={sentence} /> : null}
+      {sentence ? <FormulaSentence id={`${id}-sentence`} text={sentence} foldable={foldable} /> : null}
       <FormulaNotes known={known} parts={value} />
     </div>
   );
@@ -274,11 +275,24 @@ export function FormulaNotes({ known, parts }: { known: Vocabulary; parts: reado
   );
 }
 
-/** The formula in words; a long one is folded first. */
-export function FormulaSentence({ id, text, title }: { id?: string; text: string; title?: string }) {
+/** The formula in words; a long one is folded first. `foldable`: behind its title, closed at first. */
+export function FormulaSentence({ id, text, title, foldable = false }: { id?: string; text: string; title?: string; foldable?: boolean }) {
   const { t } = usePayrollTranslation();
   const [open, setOpen] = useState(false);
   const long = text.length >= LONG_SENTENCE;
+  if (foldable) {
+    return (
+      <div className="rounded-input border border-info-border bg-info-bg px-3 text-sm text-info-fg" data-formula-sentence="">
+        <button type="button" aria-expanded={open} className="flex min-h-11 w-full items-center gap-2 text-start font-medium" onClick={() => setOpen(!open)}>
+          <ChevronDownIcon aria-hidden="true" className={cn('size-4 shrink-0 transition-transform motion-reduce:transition-none', open && 'rotate-180')} />
+          {title ?? t('formula.sentence')}
+        </button>
+        <p id={id} hidden={!open} className="pb-2 wrap-anywhere">
+          {text}
+        </p>
+      </div>
+    );
+  }
   return (
     <div className="rounded-input border border-info-border bg-info-bg px-3 py-2 text-sm text-info-fg" data-formula-sentence="">
       <p className="font-medium">{title ?? t('formula.sentence')}</p>

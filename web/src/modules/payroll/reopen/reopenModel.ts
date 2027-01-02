@@ -16,13 +16,14 @@ export const REOPEN_BY_HAND = 'REOPENED_BY_HAND';
 export const RUN_ENTITY = 'payroll_run';
 
 /** Why the server keeps the run locked (409 `run`), or why the dialog cannot go on. */
-export type ReopenRefusal = 'payments' | 'paidByHand' | 'corrections' | 'laterSent' | 'settled' | 'notLocked' | 'stale' | 'gone' | 'denied';
+export type ReopenRefusal = 'payments' | 'paidByHand' | 'corrections' | 'lateJoiners' | 'laterSent' | 'settled' | 'notLocked' | 'stale' | 'gone' | 'denied';
 
 /** The `run` detail codes that keep a run locked for good, each with its sentence. */
 const KEPT_LOCKED: Record<string, ReopenRefusal> = {
   RUN_HAS_PAYMENTS: 'payments',
   RUN_PAID_BY_HAND: 'paidByHand',
   RUN_HAS_CORRECTIONS: 'corrections',
+  RUN_HAS_LATE_JOINERS: 'lateJoiners',
   LATER_RUN_SENT: 'laterSent',
   RUN_SETTLED_DEDUCTIONS: 'settled',
 };
@@ -67,6 +68,9 @@ export function reopenRefusal(failure: ApiFailure | null): ReopenRefusal | null 
   }
   return null;
 }
+
+/** One of the corrections is the difference of a salary change that no sent run has: it can be taken back (T-0280 S7). */
+export const raiseUnpaid = (failure: ApiFailure | null): boolean => !!failure?.details.some(({ field, code }) => field.startsWith('salary_change:') && code === 'UNPAID');
 
 /** The body: the count as it was read (`expected_reopen_count`), the trimmed reason, and the acknowledgement once asked. */
 export function reopenInput(run: Pick<PayrollRun, 'reopen_count'>, reason: string, acknowledgeBankFile: boolean): Schemas['PayrollRunReopenInput'] {

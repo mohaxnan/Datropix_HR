@@ -58,7 +58,7 @@ export function MonthCard({ month, entities, groups }: { month: string; entities
   );
 }
 
-/** From this share of the people without anything that stops their salary on, the month is fair; only without a single one, without a group that has no run and with the attendance sheet confirmed, it is good. */
+/** From this share of the people without anything that stops their salary on, the month is fair; only without a single one and without a group that has no run, it is good. An open attendance sheet does not lower it: the run may be sent without it (T-0288), and its own sentence says so. */
 const FAIR = 70;
 const LINE = 17;
 
@@ -93,9 +93,9 @@ function Health({ entities, month, groups }: { entities: readonly Entity[]; mont
   const percent = busy || people <= 0 ? null : Math.floor((Math.max(0, people - stopped) * 100) / people);
   // The check calculates the default group of an entity; its other groups are not in the numbers.
   const mainOnly = checked.filter(({ entity }) => !groups || hasOwnGroups(groups, entity)).map(({ entity }) => nameOf(entity));
-  // Nobody's salary is stopped, and still the month cannot be sent as it is (q1098-1).
+  // Said with its name, and no part of the word: the run may be sent without the sheet (q1110-2).
   const unconfirmed = checked.filter(({ last }) => last.data.month_notes.includes('ATTENDANCE_NOT_CONFIRMED')).map(({ entity }) => entity);
-  const level = percent === null ? null : stopped + unrun + unconfirmed.length === 0 ? 'good' : percent >= FAIR ? 'fair' : 'poor';
+  const level = percent === null ? null : stopped + unrun === 0 ? 'good' : percent >= FAIR ? 'fair' : 'poor';
   // The word and the share are of what was checked, and say so when that is not everything (q1098-4).
   const part = checked.length < entities.length || mainOnly.length > 0;
   const oldest = checked.map(({ last }) => last.at).sort()[0];
