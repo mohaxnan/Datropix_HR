@@ -109,8 +109,8 @@ describe('a policy', () => {
     await user.click(await screen.findByRole('button', { name: 'إضافة سياسة جديدة' }));
     expect(save()).toBeDisabled();
     await user.type(nameField(), 'سياسة المدن');
-    await user.click(screen.getByRole('radio', { name: 'بالليالي' }));
-    expect(screen.getByRole('radio', { name: 'بالليالي' })).toHaveAccessibleDescription(/رحلة من 3 أيام تُحسب 2/);
+    await user.click(screen.getByRole('radio', { name: 'بالليلة' }));
+    expect(screen.getByRole('radio', { name: 'بالليلة' })).toHaveAccessibleDescription(/رحلة من 3 أيام تُحسب 2/);
 
     await user.click(button('إضافة وجهة'));
     await waitFor(() => expect(screen.getByRole('combobox', { name: /المدينة/ })).toHaveFocus());
@@ -272,7 +272,7 @@ describe('a policy', () => {
     expect(screen.getByRole('dialog', { name: 'سياسة رحلة العمل' })).toBeInTheDocument();
     expect(screen.getByText('عدد الموظفين: 2')).toBeInTheDocument();
     expect(save()).toBeDisabled();
-    await api.user.click(screen.getByRole('radio', { name: 'بالليالي' }));
+    await api.user.click(screen.getByRole('radio', { name: 'بالليلة' }));
     await api.user.click(save());
     await closed();
     expect(api.db.policies).toMatchObject([{ id: 't-9', version: 2, stay_basis: 'PER_NIGHT', employees: ['p-1', 'p-2'] }]);

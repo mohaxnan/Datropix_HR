@@ -83,6 +83,17 @@ describe('the page', () => {
     expect(screen.getAllByRole('columnheader').slice(1, 5).map((one) => one.textContent)).toEqual(['اسم الموظف', 'القسم', 'المنطقة', 'الموقع']);
   });
 
+  it('shows those of one area, where the people have several', async () => {
+    const w = setup();
+    const user = w.open();
+    const areas = await screen.findByRole('combobox', { name: 'المنطقة' });
+    expect(within(areas).getAllByRole('option').map((one) => one.textContent)).toEqual(['كل المناطق', 'المنطقة الغربية', 'المنطقة الوسطى']);
+    await user.selectOptions(areas, 'المنطقة الغربية');
+    expect(screen.getByText('عرض 1 من 2')).toBeInTheDocument();
+    expect(screen.getByRole('cell', { name: 'المنطقة الغربية' })).toBeInTheDocument();
+    expect(screen.queryByRole('cell', { name: 'المنطقة الوسطى' })).toBeNull();
+  });
+
   it('the number in the title is of today; who starts later is said beside it (q1143-2)', async () => {
     const w = setup();
     w.schedule.rules = [w.rule(w.one), w.rule(w.two, { effective_from: addDays(TODAY, 5) })];

@@ -1,5 +1,6 @@
 import { BanknoteIcon, CircleMinusIcon, PlusIcon, SettingsIcon, UsersIcon } from 'lucide-react';
-import { Link } from '@/app/router';
+import { useEffect } from 'react';
+import { Link, navigate } from '@/app/router';
 import { ApiFailureState, EmptyState, LoadingState } from '@/components/states';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -21,7 +22,7 @@ import '@/modules/payroll/words/work';
 
 /**
  * `/payroll/pay-groups` — the first page of the payroll settings (T-0280 S1): a card for each pay group (T-0250 S1) with
- * how many people it pays this month and the way to its settings; a payroll manager of a group finds his groups. Under them the settings that hold for all groups.
+ * how many people it pays this month and the way to its settings; a payroll manager of a group finds his groups. With one group alone its page opens at once. Under them the settings that hold for all groups.
  */
 export function PayGroupsPage() {
   return (
@@ -40,10 +41,15 @@ function Groups() {
   const month = monthOf(useTodayCivilDate());
   const { people, failed } = useGroupPeople(month);
   const inSar = usePaidInSar();
+  // There is nothing to choose between: its page has what this one would show besides.
+  const only = load.state.status === 'ready' && groups.length === 1 ? groups[0]!.id : null;
+  useEffect(() => {
+    if (only) navigate(PAYROLL_PATHS.payGroup(only), { replace: true });
+  }, [only]);
 
   // Every legal entity has its section; a group of an entity the list above does not hold is still shown.
   const entityIds = [...new Set([...entities.list.map(({ id }) => id), ...groups.map((group) => group.legal_entity_id)])];
-  const waiting = load.state.status === 'loading' || entities.load.state.status === 'loading';
+  const waiting = only !== null || load.state.status === 'loading' || entities.load.state.status === 'loading';
   const several = entityIds.length > 1;
   // Whoever may not read the legal entities finds his groups in one list: there is no name to part them by.
   const { byRole } = useGroupRights();
@@ -56,14 +62,7 @@ function Groups() {
         first
         title={t('paySettings.menu.groups')}
         actions={
-          mayManage && load.state.status === 'ready' && entityIds.length > 0 ? (
-            <Button asChild className="max-md:h-11">
-              <Link href={PAYROLL_PATHS.newGroup}>
-                <PlusIcon aria-hidden="true" />
-                {t('groups.new')}
-              </Link>
-            </Button>
-          ) : null
+          mayManage && load.state.status === 'ready' && entityIds.length > 0 ? <NewGroupButton /> : null
         }
       />
       {load.state.status === 'failed' ? (
@@ -92,21 +91,40 @@ function Groups() {
                   )}
                 </section>
             ))}
-            {byRole ? null : (
-              <section aria-labelledby="pay-groups-all" className="max-w-160 rounded-card border border-border bg-card px-5 py-4">
-                <h2 id="pay-groups-all" className="font-semibold">
-                  {t('paySettings.cards.company')}
-                </h2>
-                <p className="mt-1 text-sm text-muted-foreground">{t('paySettings.cards.companyAbout')}</p>
-                <Link href={PAYROLL_PATHS.calculationSettings} className="mt-1 inline-flex items-center text-sm underline underline-offset-4 hover:no-underline max-md:min-h-11">
-                  {t('calc.companyLink')}
-                </Link>
-              </section>
-            )}
+            {byRole ? null : <EveryGroupCard />}
           </div>
         </>
       )}
     </>
+  );
+}
+
+/** What holds for every group without a setting of its own. */
+export function EveryGroupCard() {
+  const { t } = usePayrollTranslation();
+  return (
+    <section aria-labelledby="pay-groups-all" className="max-w-160 rounded-card border border-border bg-card px-5 py-4">
+      <h2 id="pay-groups-all" className="font-semibold">
+        {t('paySettings.cards.company')}
+      </h2>
+      <p className="mt-1 text-sm text-muted-foreground">{t('paySettings.cards.companyAbout')}</p>
+      <Link href={PAYROLL_PATHS.calculationSettings} className="mt-1 inline-flex items-center text-sm underline underline-offset-4 hover:no-underline max-md:min-h-11">
+        {t('calc.companyLink')}
+      </Link>
+    </section>
+  );
+}
+
+/** The way to a new pay group. */
+export function NewGroupButton() {
+  const { t } = usePayrollTranslation();
+  return (
+    <Button asChild className="max-md:h-11">
+      <Link href={PAYROLL_PATHS.newGroup}>
+        <PlusIcon aria-hidden="true" />
+        {t('groups.new')}
+      </Link>
+    </Button>
   );
 }
 

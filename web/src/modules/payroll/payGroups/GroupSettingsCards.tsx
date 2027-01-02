@@ -95,18 +95,20 @@ export function AttendanceCard({ settings, editing }: { settings: GroupSettings;
       </SettingsCard>
     );
   }
-  const { value, saving, change } = editing;
+  const { value } = editing;
+  // While it is saved they stay as they are and take nothing new: a locked one would lose the focus.
+  const put = (next: AttendanceSource | null) => void editing.put(next);
   return (
     <SettingsCard id="pay-group-attendance" title={title}>
       <SwitchRow
         label={t('paySettings.sheet.include')}
         hint={t('paySettings.sheet.includeHint')}
         checked={(value ?? company) !== 'NONE'}
-        disabled={saving}
+        disabled={false}
         // Turned on it follows the company, unless the company itself takes nothing.
-        onChange={(on) => change(on ? (company === 'NONE' ? 'CONFIRMED_SHEET' : null) : 'NONE')}
+        onChange={(on) => put(on ? (company === 'NONE' ? 'CONFIRMED_SHEET' : null) : 'NONE')}
       />
-      <ChoiceRow label={t('paySettings.sheet.source')} value={value ?? ''} disabled={saving} onChange={(next) => change((next || null) as AttendanceSource | null)}>
+      <ChoiceRow label={t('paySettings.sheet.source')} value={value ?? ''} disabled={false} onChange={(next) => put((next || null) as AttendanceSource | null)}>
         <option value="">{say(null)}</option>
         {SOURCES.map((source) => (
           <option key={source} value={source}>
@@ -122,8 +124,8 @@ export function AttendanceCard({ settings, editing }: { settings: GroupSettings;
           </Link>
         ) : null}
       </p>
-      {editing.dirty ? <InlineMessage tone="info">{t('paySettings.sheet.from')}</InlineMessage> : null}
-      <SaveLine editing={editing} of="setting" onSave={() => void editing.save()} now={<p>{say(editing.saved)}</p>} />
+      <p className="text-sm text-muted-foreground">{t('paySettings.sheet.from')}</p>
+      <SaveLine editing={editing} of="setting" atOnce onSave={() => void editing.save()} now={<p>{say(editing.saved)}</p>} />
     </SettingsCard>
   );
 }

@@ -45,15 +45,30 @@ export function useSavedPart<T, D>(part: SavedPart<T, D>, answer: T, onAnswer: (
     setNote(null);
   }
 
+  /** Chosen and saved in one: nothing waits for a button. */
+  async function put(next: D) {
+    if (busy.current) return;
+    const base = edit?.base ?? saved;
+    setEdit({ base, value: next });
+    // Somebody else's change is still asked about: this one waits with it.
+    if (conflict) return;
+    if (part.same(next, saved)) return discard();
+    await run(next, base);
+  }
+
   /** `over`: the reader saw what somebody else saved and puts his own change in its place. */
   async function save({ over = false } = {}) {
     if (busy.current || !dirty || (conflict && !over)) return;
     const mine = edit.value;
     const base = over ? saved : edit.base;
+    if (over) setEdit({ base, value: mine });
+    await run(mine, base);
+  }
+
+  async function run(mine: D, base: D) {
     busy.current = true;
     setSaving(true);
     setNote(null);
-    if (over) setEdit({ base, value: mine });
     setNote(await send(mine, base));
     busy.current = false;
     setSaving(false);
@@ -86,7 +101,7 @@ export function useSavedPart<T, D>(part: SavedPart<T, D>, answer: T, onAnswer: (
     }
   }
 
-  return { saved, value, dirty, conflict, saving, note, change, discard, save };
+  return { saved, value, dirty, conflict, saving, note, change, put, discard, save };
 }
 
 export type Editing<D> = ReturnType<typeof useSavedPart<unknown, D>>;

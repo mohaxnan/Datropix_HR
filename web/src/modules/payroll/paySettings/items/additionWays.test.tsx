@@ -36,7 +36,7 @@ function open(api: ReturnType<typeof setup>, item: string | null, locale?: 'en')
   window.history.replaceState(null, '', item ? `${LIST}&item=${item}` : LIST);
   return renderScreen(<SettingsRoutePage />, { client: api.client, permissions: grantedPermissions(['payroll.run.read', 'payroll.run.manage', 'payroll.component.manage']), ...(locale ? { locale } : {}) });
 }
-const card = async (name = 'طريقة الدفع') => within(await screen.findByRole('region', { name }));
+const card = async (name = 'اختر طريقة الدفع المطلوبة') => within(await screen.findByRole('region', { name }));
 const save = (user: ReturnType<typeof open>['user']) => user.click(screen.getByRole('button', { name: 'حفظ التغييرات' }));
 
 afterEach(() => window.history.replaceState(null, '', '/'));
@@ -161,13 +161,13 @@ describe('the payment card of an addition', () => {
   it('is not on a deduction, and reads in English', async () => {
     const api = setup();
     const view = open(api, 'BONUS', 'en');
-    const pay = await card('Payment way');
+    const pay = await card('Choose the payment way');
     expect(await pay.findByRole('checkbox', { name: 'In the payroll run' })).toBeChecked();
     view.unmount();
     window.history.replaceState(null, '', '/admin/settings/pay-components?tab=deductions&item=TRAFFIC_FINE');
     renderScreen(<SettingsRoutePage />, { client: api.client, permissions: grantedPermissions(['payroll.run.read', 'payroll.component.manage']) });
     await screen.findByRole('region', { name: 'تفاصيل الخصم' });
-    expect(screen.queryByRole('region', { name: 'طريقة الدفع' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'اختر طريقة الدفع المطلوبة' })).toBeNull();
   });
 });
 

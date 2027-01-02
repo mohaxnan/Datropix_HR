@@ -116,6 +116,31 @@ describe('the pay day', () => {
 });
 
 describe('where attendance comes from', () => {
+  it('a choice the server did not take stays, with a way to send it again or take it back', async () => {
+    const api = setup([http.put('*/v1/payroll/pay-groups/:id/settings', () => failed(400, 'VALIDATION_FAILED'), { once: true })]);
+    const { user } = await open(api);
+    const sheet = card('كشف الحضور');
+    await user.click(sheet.getByRole('switch'));
+    expect(await sheet.findByRole('alert')).toBeInTheDocument();
+    expect(sheet.getByRole('switch')).not.toBeChecked();
+    expect(api.now.attendance_source).toBeNull();
+    await user.click(save());
+    expect(await sheet.findByText(SAVED)).toBeInTheDocument();
+    expect(api.now.attendance_source).toBe('NONE');
+  });
+
+  it('what somebody else chose meanwhile is not written over without a question', async () => {
+    const api = setup();
+    const { user } = await open(api);
+    Object.assign(api.now, { version: 4, attendance_source: 'LIVE' });
+    const sheet = card('كشف الحضور');
+    await user.click(sheet.getByRole('switch'));
+    expect(await sheet.findByRole('alert')).toHaveTextContent('غيّر شخص آخر هذا الإعداد بعد أن فتحته، فلم يُحفظ تغييرك.');
+    expect(api.now.attendance_source).toBe('LIVE');
+    await user.click(sheet.getByRole('button', { name: 'احفظ تغييري مكانه' }));
+    await waitFor(() => expect(api.now.attendance_source).toBe('NONE'));
+  });
+
   it('without a choice of its own it is that of the company, and which that is', async () => {
     const api = setup();
     api.store.companySource = 'LIVE';
@@ -128,13 +153,20 @@ describe('where attendance comes from', () => {
     // Off is "attendance changes no salary"; on again it follows the company.
     await user.click(sheet.getByRole('switch'));
     expect(source).toHaveDisplayValue('الحضور لا يؤثر على الراتب');
+    // Each is saved as it is chosen, and the focus stays on it.
+    expect(await sheet.findByText(SAVED)).toBeInTheDocument();
+    expect(api.now.attendance_source).toBe('NONE');
+    expect(sheet.getByRole('switch')).toHaveFocus();
+    expect(screen.queryByRole('button', { name: 'حفظ التغييرات' })).toBeNull();
     await user.click(sheet.getByRole('switch'));
+    await waitFor(() => expect(api.puts).toHaveLength(2));
+    expect(await sheet.findByText(SAVED)).toBeInTheDocument();
+    expect(api.now.attendance_source).toBeNull();
     expect(source).toHaveValue('');
     await user.selectOptions(source, 'CONFIRMED_SHEET');
     expect(sheet.getByText(/المسيرات التي تُنشأ بعد الحفظ/)).toBeInTheDocument();
-    await user.click(save());
+    await waitFor(() => expect(api.now.attendance_source).toBe('CONFIRMED_SHEET'));
     expect(await sheet.findByText(SAVED)).toBeInTheDocument();
-    expect(api.now.attendance_source).toBe('CONFIRMED_SHEET');
     // The page of the company's setting is no proof of the group's own choice.
     expect(sheet.queryByRole('link')).toBeNull();
   });

@@ -4,13 +4,13 @@ import { Link, useLocationSearch, usePathname } from '@/app/router';
 import { ApiFailureState, EmptyState, LoadingState } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { InlineMessage, focusRingClasses } from '@/components/ui/field';
-import { usePermissions } from '@/lib/permissions';
+import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { useSelfServiceOnly } from '@/lib/selfService';
 import { useCurrentInView } from '@/lib/useCurrentInView';
 import { cn } from '@/lib/utils';
 import { NotFoundPage } from '@/modules/home/NotFoundPage';
 import { sectionDef } from '@/modules/settings/settingsSections';
-import { RolesGate } from '../groupRights';
+import { RolesGate, useGroupRights } from '../groupRights';
 import { type LandingData, useLandingData } from '../landing/landingData';
 import { useRowName } from '../landing/parts';
 import { SettingsHead } from '../paySettings/SettingsHead';
@@ -21,6 +21,7 @@ import { GroupCalc, calcLinks } from './GroupCalc';
 import { GroupData } from './GroupData';
 import { GroupPeople } from './GroupPeople';
 import { GroupTeam } from './GroupTeam';
+import { EveryGroupCard, NewGroupButton } from './PayGroupsPage';
 import type { PayGroup } from './payGroupsModel';
 import '@/modules/payroll/words/settings';
 import '@/modules/payroll/words/work';
@@ -52,6 +53,9 @@ function Group({ id }: { id: string }) {
   const data = state.status === 'ready' ? state.data : null;
   const group = data?.groups.find((one) => one.id === id) ?? null;
   const nameOf = useRowName(entities, data?.groups ?? NO_GROUPS);
+  const { byRole } = useGroupRights();
+  // The page of the groups leads here when there is no other: what stands there for all of them stands here then.
+  const alone = data !== null && data.groups.length === 1 && group !== null;
   const [done, setDone] = useState<Said | null>(null);
   const doneRef = useRef<HTMLDivElement>(null);
 
@@ -101,7 +105,7 @@ function Group({ id }: { id: string }) {
 
   return (
     <>
-      <SettingsHead first={ownPagesOnly} title={named ? t('paySettings.group.title', { group: named }) : t('paySettings.group.untitled')} part={t(`paySettings.part.${part}`)} />
+      <SettingsHead first={ownPagesOnly} title={named ? t('paySettings.group.title', { group: named }) : t('paySettings.group.untitled')} part={t(`paySettings.part.${part}`)} actions={alone && can(PERMISSION.payrollRunManage) ? <NewGroupButton /> : null} />
       {state.status === 'failed' ? (
         <ApiFailureState failure={state.failure} onRetry={reload} />
       ) : (
@@ -143,7 +147,10 @@ function Group({ id }: { id: string }) {
             ) : part === 'calc' ? (
               <GroupCalc groupId={group.id} />
             ) : (
-              <GroupData group={group} runs={data.runs} entity={entities.name(group.legal_entity_id)} onOpen={() => setDone(null)} onChanged={changed} />
+              <div className="flex flex-col gap-7">
+                <GroupData group={group} runs={data.runs} entity={entities.name(group.legal_entity_id)} onOpen={() => setDone(null)} onChanged={changed} />
+                {alone && !byRole ? <EveryGroupCard /> : null}
+              </div>
             )}
           </div>
         </div>
