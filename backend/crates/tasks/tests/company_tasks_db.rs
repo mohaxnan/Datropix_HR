@@ -838,6 +838,57 @@ async fn a_task_nobody_is_named_for_yet_opens_for_hr_until_somebody_is() {
     w.db.drop_database().await;
 }
 
+/// T-0236: a copied path opens the same tasks, a removed one opens nothing and holds no task back.
+#[tokio::test]
+async fn a_copied_path_brings_its_tasks_and_a_removed_one_gives_them_up() {
+    use approvals::config::{ChainCopyInput, copy_chain, remove_chain};
+
+    let w = world().await;
+    let engine = Approvals::new(
+        w.db.app_user().clone(),
+        Arc::new(MembershipDirectory),
+        w.clock.clone(),
+    )
+    .with_chain_part(Arc::new(tasks::chain_tasks::PathTasks));
+    let admin = caller(&w.admin);
+    let one = add(&w, "مهمة أولى", &person(&w.first)).await;
+    let two = add(&w, "مهمة ثانية", &person(&w.first)).await;
+    set(&w, w.path_a, &[two.id, one.id], 0).await.unwrap();
+    let name = ChainCopyInput {
+        name: "Copy".into(),
+    };
+    let copy = copy_chain(&engine, &admin, &meta(), w.path_a, &name)
+        .await
+        .unwrap();
+    let tasks_of = async |chain: Uuid| {
+        tasks::chain_tasks::list(&w.module, &admin, w.request_type)
+            .await
+            .unwrap()
+            .items
+            .into_iter()
+            .find(|path| path.chain_id == chain)
+            .map(|path| path.tasks.iter().map(|task| task.id).collect::<Vec<_>>())
+    };
+    assert_eq!(tasks_of(copy.id).await, Some(vec![two.id, one.id]));
+
+    let waiting = request(&w, w.path_a).await;
+    remove_chain(&engine, &admin, &meta(), copy.id, None)
+        .await
+        .unwrap();
+    remove_chain(&engine, &admin, &meta(), w.path_a, None)
+        .await
+        .unwrap();
+    assert_eq!(tasks_of(w.path_a).await, None);
+    approve(&w, waiting).await;
+    assert!(titles(&w, &w.first).await.is_empty());
+    let refused = set(&w, w.path_a, &[one.id], 1).await.unwrap_err();
+    assert_eq!(refused.code, ErrorCode::NotFound);
+    tasks::company_tasks::remove(&w.module, &admin, &meta(), one.id, one.version)
+        .await
+        .unwrap();
+    w.db.drop_database().await;
+}
+
 #[tokio::test]
 async fn a_draft_type_is_deleted_with_the_tasks_of_its_paths() {
     let w = world().await;

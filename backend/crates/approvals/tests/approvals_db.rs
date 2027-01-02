@@ -3046,3 +3046,105 @@ async fn my_approvals_hold_what_waits_and_what_i_decided() {
     assert_eq!(ids(w.other, all(), 50).await, [(open, false)]);
     assert_eq!(ids(w.manager, all(), 1).await, [(open, false)]);
 }
+
+/// T-0236: a path is copied switched off and removed for good; a request that waits on it goes on, and the last path without
+/// conditions stays.
+#[tokio::test]
+async fn a_path_is_copied_and_removed() {
+    use approvals::config::{ChainCopyInput, copy_chain, list_chains, remove_chain};
+
+    let w = World::new().await;
+    let condition = json!({"field": "days", "op": "gte", "value": 5});
+    let step = || vec![manager_step(1, 2, OnTimeout::Escalate)];
+    let request_type = w
+        .request_type(
+            "leave",
+            vec![(5, Some(condition.clone()), step()), (0, None, step())],
+        )
+        .await;
+    let (engine, hr) = (w.engine(), w.caller(w.hr));
+    let meta = RequestMeta::default();
+    let listed = async || list_chains(&engine, &hr, request_type).await.unwrap().items;
+    let chains = listed().await;
+    let (long, fallback) = (chains[0].clone(), chains[1].clone());
+    let waiting = w
+        .submit(w.employee, "leave", json!({"days": 6}))
+        .await
+        .unwrap();
+    assert_eq!(waiting.chain_id, long.id);
+
+    let named = |name: &str| ChainCopyInput { name: name.into() };
+    let copy = copy_chain(&engine, &hr, &meta, long.id, &named(" Second "))
+        .await
+        .unwrap();
+    assert_eq!(
+        (copy.name.as_str(), copy.active, copy.version),
+        ("Second", false, 1)
+    );
+    assert_eq!(copy.condition, Some(condition));
+    assert_eq!((&copy.steps, copy.priority), (&long.steps, long.priority));
+    assert_eq!(listed().await.len(), 3);
+    let nameless = copy_chain(&engine, &hr, &meta, long.id, &named(" "))
+        .await
+        .unwrap_err();
+    assert_eq!(nameless.details[0].field, "name");
+
+    // Only who manages the types.
+    for who in [w.manager, w.employee] {
+        let who = w.caller(who);
+        let copied = copy_chain(&engine, &who, &meta, long.id, &named("No")).await;
+        assert_eq!(copied.unwrap_err().code, ErrorCode::Forbidden);
+        let removed = remove_chain(&engine, &who, &meta, long.id, None).await;
+        assert_eq!(removed.unwrap_err().code, ErrorCode::Forbidden);
+    }
+
+    let conflict = |result: Result<(), AppError>| {
+        let error = result.unwrap_err();
+        assert_eq!(error.code, ErrorCode::Conflict);
+        error.details[0].code.clone()
+    };
+    let stale = remove_chain(&engine, &hr, &meta, long.id, Some(long.version + 1)).await;
+    assert_eq!(conflict(stale), "STALE_VERSION");
+    let last = remove_chain(&engine, &hr, &meta, fallback.id, None).await;
+    assert_eq!(conflict(last), "LAST_FALLBACK");
+    remove_chain(&engine, &hr, &meta, long.id, Some(long.version))
+        .await
+        .unwrap();
+    let left: Vec<_> = listed().await.iter().map(|chain| chain.id).collect();
+    assert_eq!(left, [fallback.id, copy.id]);
+    // Gone for every use.
+    let again = remove_chain(&engine, &hr, &meta, long.id, None).await;
+    assert_eq!(again.unwrap_err().code, ErrorCode::NotFound);
+    let copied = copy_chain(&engine, &hr, &meta, long.id, &named("No")).await;
+    assert_eq!(copied.unwrap_err().code, ErrorCode::NotFound);
+
+    // The waiting request goes on; a new one takes the path that is left.
+    let approved = w
+        .decide(w.manager, waiting.id, Decision::Approve, waiting.activation)
+        .await
+        .unwrap();
+    assert_eq!(approved.status, RequestStatus::Approved);
+    let next = w
+        .submit(w.employee, "leave", json!({"days": 6}))
+        .await
+        .unwrap();
+    assert_eq!(next.chain_id, fallback.id);
+
+    // Another path without conditions: now this one may go.
+    let second = copy_chain(&engine, &hr, &meta, fallback.id, &named("Other"))
+        .await
+        .unwrap();
+    let input = ChainInput {
+        name: second.name.clone(),
+        priority: 1,
+        condition: None,
+        steps: second.steps.clone(),
+        active: true,
+    };
+    approvals::config::update_chain(&engine, &hr, &meta, second.id, None, &input)
+        .await
+        .unwrap();
+    remove_chain(&engine, &hr, &meta, fallback.id, None)
+        .await
+        .unwrap();
+}

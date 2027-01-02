@@ -8499,6 +8499,64 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+    delete:
+      tags:
+        - "approvals"
+      operationId: "deleteApprovalChain"
+      parameters:
+        - name: "chain_id"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+            format: "uuid"
+        - name: "expected_version"
+          in: "query"
+          description: "The `version` of the chain the person saw (q569-1). Another one now: 409 `expected_version` STALE_VERSION and nothing changes. Omitted = not checked; a path reorder always sends it."
+          required: false
+          schema:
+            type: "integer"
+            format: "int32"
+      responses:
+        "204":
+          description: "Taken off the list of its type for good, with the tasks it opens. Requests that wait on it go on. 409 `chain` LAST_FALLBACK for the last active chain without conditions; `expected_version` STALE_VERSION when the chain changed since the version named."
+        default:
+          description: "Any error, in the standard error format."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/approvals/chains/{chain_id}/copy:
+    post:
+      tags:
+        - "approvals"
+      operationId: "copyApprovalChain"
+      parameters:
+        - name: "chain_id"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+            format: "uuid"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChainCopyInput"
+        required: true
+      responses:
+        "201":
+          description: "The new chain: the same conditions, steps, priority and tasks, switched off. Checked like a new chain: 400 names a stored step that is refused today."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Chain"
+        default:
+          description: "Any error, in the standard error format."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/approvals/delegations:
     get:
       tags:
@@ -37569,6 +37627,16 @@ components:
             - type: "null"
             - $ref: "#/components/schemas/EmployeeRef"
           description: "Null for a user without an employee record."
+    ChainCopyInput:
+      type: "object"
+      description: "The name of a copied chain."
+      required:
+        - "name"
+      properties:
+        name:
+          type: "string"
+          description: "1–200 characters."
+      additionalProperties: false
     ChainInput:
       type: "object"
       description: "A chain (create and full replace)."

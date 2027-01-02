@@ -25,6 +25,7 @@ pub const TYPE_CREATE: Action = Action::new("approvals.type.create");
 pub const TYPE_UPDATE: Action = Action::new("approvals.type.update");
 pub const CHAIN_CREATE: Action = Action::new("approvals.chain.create");
 pub const CHAIN_UPDATE: Action = Action::new("approvals.chain.update");
+pub const CHAIN_REMOVE: Action = Action::new("approvals.chain.remove");
 
 /// Who may submit requests of a type.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -1034,7 +1035,7 @@ pub async fn types_with_path_on_group(
     let rows: Vec<(Uuid, String, String, String, Value)> = sqlx::query_as(
         "SELECT t.id, t.code, t.name_ar, t.name_en, c.condition FROM approval_chains c \
          JOIN approval_request_types t ON t.tenant_id = c.tenant_id AND t.id = c.request_type_id \
-         WHERE c.tenant_id = $1 AND c.condition IS NOT NULL AND strpos(c.condition::text, $2) > 0 \
+         WHERE c.tenant_id = $1 AND c.removed_at IS NULL AND c.condition IS NOT NULL AND strpos(c.condition::text, $2) > 0 \
          ORDER BY t.code, t.id",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
@@ -1344,19 +1345,7 @@ pub async fn create_chain(
         .await?
         .ok_or_else(AppError::not_found)?;
     validate_chain(engine, &mut tx, caller, &request_type, input, None).await?;
-    let row = sqlx::query(concat!("INSERT INTO approval_chains (tenant_id, request_type_id, name, priority, condition, steps, active) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING ", chain_columns!()))
-    .bind(tx.tenant().tenant_id.as_uuid())
-    .bind(request_type_id)
-    .bind(input.name.trim())
-    .bind(input.priority)
-    .bind(&input.condition)
-    .bind(steps_json(&input.steps)?)
-    .bind(input.active)
-    .fetch_one(&mut *tx)
-    .await
-    .map_err(unique_conflict("priority", "Another active chain of this type has the same priority."))?;
-    let mut chain = to_chain(&row)?;
+    let mut chain = insert_chain(&mut tx, request_type_id, input).await?;
     fill_people(engine, &mut tx, std::slice::from_mut(&mut chain)).await?;
     record(
         &mut tx,
@@ -1371,6 +1360,27 @@ pub async fn create_chain(
     .await?;
     tx.commit().await?;
     Ok(chain)
+}
+
+/// Writes a checked chain.
+async fn insert_chain(
+    tx: &mut TenantTx,
+    request_type_id: Uuid,
+    input: &ChainInput,
+) -> Result<Chain, AppError> {
+    let row = sqlx::query(concat!("INSERT INTO approval_chains (tenant_id, request_type_id, name, priority, condition, steps, active) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING ", chain_columns!()))
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(request_type_id)
+    .bind(input.name.trim())
+    .bind(input.priority)
+    .bind(&input.condition)
+    .bind(steps_json(&input.steps)?)
+    .bind(input.active)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(unique_conflict("priority", "Another active chain of this type has the same priority."))?;
+    to_chain(&row)
 }
 
 /// Full replace; bumps `version`. Needs `approvals.type.manage`. `expected_version` = the version the
@@ -1390,27 +1400,7 @@ pub async fn update_chain(
         .begin_tenant(&caller.principal.tenant)
         .await?;
     caller.require(&mut tx, TYPE_MANAGE).await?;
-    let before = sqlx::query(concat!(
-        "SELECT ",
-        chain_columns!(),
-        " FROM approval_chains WHERE tenant_id = $1 AND id = $2 AND bound_to IS NULL FOR UPDATE"
-    ))
-    .bind(tx.tenant().tenant_id.as_uuid())
-    .bind(chain_id)
-    .fetch_optional(&mut *tx)
-    .await
-    .map_err(query_failed("find chain"))?
-    .as_ref()
-    .map(to_chain)
-    .transpose()?
-    .ok_or_else(AppError::not_found)?;
-    if expected_version.is_some_and(|expected| expected != before.version) {
-        return Err(AppError {
-            code: ErrorCode::Conflict,
-            message: "This path was changed since you read it. Read it again.".to_owned(),
-            details: vec![field_error("expected_version", "STALE_VERSION")],
-        });
-    }
+    let before = lock_chain(&mut tx, chain_id, expected_version).await?;
     let request_type = find_type(&mut tx, before.request_type_id)
         .await?
         .ok_or_else(AppError::internal)?;
@@ -1450,6 +1440,170 @@ pub async fn update_chain(
     .await?;
     tx.commit().await?;
     Ok(after)
+}
+
+/// The listed chain `chain_id`, locked until the commit. 404 for an unknown or removed one and for the chain of a record;
+/// 409 `expected_version` STALE_VERSION when another version was read.
+async fn lock_chain(
+    tx: &mut TenantTx,
+    chain_id: Uuid,
+    expected_version: Option<i32>,
+) -> Result<Chain, AppError> {
+    let chain = sqlx::query(concat!(
+        "SELECT ",
+        chain_columns!(),
+        " FROM approval_chains WHERE tenant_id = $1 AND id = $2 AND bound_to IS NULL AND removed_at IS NULL FOR UPDATE"
+    ))
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(chain_id)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(query_failed("find chain"))?
+    .as_ref()
+    .map(to_chain)
+    .transpose()?
+    .ok_or_else(AppError::not_found)?;
+    if expected_version.is_some_and(|expected| expected != chain.version) {
+        return Err(chain_conflict(
+            "This path was changed since you read it. Read it again.",
+            "expected_version",
+            "STALE_VERSION",
+        ));
+    }
+    Ok(chain)
+}
+
+fn chain_conflict(message: &str, field: &str, code: &str) -> AppError {
+    AppError {
+        code: ErrorCode::Conflict,
+        message: message.to_owned(),
+        details: vec![field_error(field, code)],
+    }
+}
+
+/// The name of a copied chain.
+#[derive(Debug, Clone, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(deny_unknown_fields)]
+pub struct ChainCopyInput {
+    /// 1–200 characters.
+    pub name: String,
+}
+
+/// A new chain of the same type with the conditions, steps and priority of `chain_id` and what modules hang on it
+/// ([`crate::ChainPart`]). It is off until somebody switches it on. Checked like a new chain ([`create_chain`]): a stored
+/// step that is refused today is named (400). Needs `approvals.type.manage`. Audited.
+pub async fn copy_chain(
+    engine: &Approvals,
+    caller: &Caller<'_>,
+    meta: &RequestMeta,
+    chain_id: Uuid,
+    input: &ChainCopyInput,
+) -> Result<Chain, AppError> {
+    let mut tx = engine
+        .database
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    caller.require(&mut tx, TYPE_MANAGE).await?;
+    let from = lock_chain(&mut tx, chain_id, None).await?;
+    let request_type = find_type(&mut tx, from.request_type_id)
+        .await?
+        .ok_or_else(AppError::internal)?;
+    let copy = ChainInput {
+        name: input.name.clone(),
+        priority: from.priority,
+        condition: from.condition,
+        steps: from.steps,
+        active: false,
+    };
+    validate_chain(engine, &mut tx, caller, &request_type, &copy, None).await?;
+    let mut chain = insert_chain(&mut tx, request_type.id, &copy).await?;
+    for part in &engine.chain_parts {
+        part.copied(&mut tx, chain_id, chain.id, caller.principal.membership_id)
+            .await?;
+    }
+    fill_people(engine, &mut tx, std::slice::from_mut(&mut chain)).await?;
+    let mut after = chain_snapshot(&chain);
+    after["copied_from"] = chain_id.to_string().into();
+    record(
+        &mut tx,
+        caller,
+        meta,
+        CHAIN_CREATE,
+        "approval_chain",
+        chain.id,
+        None,
+        Some(after),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(chain)
+}
+
+/// Takes a chain off the list of its type for good. Requests that wait on it go on with their own steps. 409 `chain`
+/// LAST_FALLBACK for the last active chain without conditions: a request that fits no other would have no path. Needs
+/// `approvals.type.manage`. `expected_version`: see [`update_chain`]. Audited.
+pub async fn remove_chain(
+    engine: &Approvals,
+    caller: &Caller<'_>,
+    meta: &RequestMeta,
+    chain_id: Uuid,
+    expected_version: Option<i32>,
+) -> Result<(), AppError> {
+    let mut tx = engine
+        .database
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    caller.require(&mut tx, TYPE_MANAGE).await?;
+    // One removal at a time in a type: two people who each remove one of the last two fallbacks would leave none.
+    sqlx::query(
+        "SELECT t.id FROM approval_request_types t WHERE t.tenant_id = $1 AND t.id = \
+           (SELECT c.request_type_id FROM approval_chains c WHERE c.tenant_id = $1 AND c.id = $2) FOR NO KEY UPDATE",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(chain_id)
+    .execute(&mut *tx)
+    .await
+    .map_err(query_failed("lock the type of a chain"))?;
+    let before = lock_chain(&mut tx, chain_id, expected_version).await?;
+    if before.active && before.condition.is_none() {
+        let another = chains_of(&mut tx, before.request_type_id)
+            .await?
+            .iter()
+            .any(|chain| chain.id != chain_id && chain.active && chain.condition.is_none());
+        if !another {
+            return Err(chain_conflict(
+                "This is the last active path without conditions. Requests that fit no other path need it.",
+                "chain",
+                "LAST_FALLBACK",
+            ));
+        }
+    }
+    sqlx::query(
+        "UPDATE approval_chains SET removed_at = now(), active = false, version = version + 1 \
+         WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(chain_id)
+    .execute(&mut *tx)
+    .await
+    .map_err(query_failed("remove chain"))?;
+    for part in &engine.chain_parts {
+        part.removed(&mut tx, chain_id).await?;
+    }
+    record(
+        &mut tx,
+        caller,
+        meta,
+        CHAIN_REMOVE,
+        "approval_chain",
+        chain_id,
+        Some(chain_snapshot(&before)),
+        None,
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(())
 }
 
 /// The chain that belongs to the record `bound_to` ([`save_bound_chain`]); `None` = it has none. No permission check
@@ -1554,8 +1708,8 @@ pub async fn save_bound_chain(
     Ok(after)
 }
 
-/// The chains of a type, highest priority first; a chain that belongs to one record ([`bound_chain`]) is not one of
-/// them.
+/// The chains of a type, highest priority first; a removed one and one that belongs to a record ([`bound_chain`])
+/// are not among them.
 pub(crate) async fn chains_of(
     tx: &mut TenantTx,
     request_type_id: Uuid,
@@ -1563,7 +1717,7 @@ pub(crate) async fn chains_of(
     let rows = sqlx::query(concat!(
         "SELECT ",
         chain_columns!(),
-        " FROM approval_chains WHERE tenant_id = $1 AND request_type_id = $2 AND bound_to IS NULL \
+        " FROM approval_chains WHERE tenant_id = $1 AND request_type_id = $2 AND bound_to IS NULL AND removed_at IS NULL \
          ORDER BY active DESC, priority DESC, created_at"
     ))
     .bind(tx.tenant().tenant_id.as_uuid())
@@ -1644,7 +1798,7 @@ pub async fn path_names_of_type(
     ))
 }
 
-/// The paths `chain_ids` of any type, by type and name. An unknown one, and one that belongs to a record
+/// The paths `chain_ids` of any type, by type and name. An unknown or removed one, and one that belongs to a record
 /// ([`bound_chain`]), is left out. No permission check (the calling module asks).
 pub async fn path_names(tx: &mut TenantTx, chain_ids: &[Uuid]) -> Result<Vec<PathName>, AppError> {
     if chain_ids.is_empty() {
@@ -1653,7 +1807,7 @@ pub async fn path_names(tx: &mut TenantTx, chain_ids: &[Uuid]) -> Result<Vec<Pat
     let rows: Vec<(Uuid, String, bool, Uuid, String, String)> = sqlx::query_as(
         "SELECT c.id, c.name, c.active, t.id, t.name_ar, t.name_en \
          FROM approval_chains c JOIN approval_request_types t ON t.tenant_id = c.tenant_id AND t.id = c.request_type_id \
-         WHERE c.tenant_id = $1 AND c.id = ANY($2) AND c.bound_to IS NULL ORDER BY t.name_ar, c.name, c.id",
+         WHERE c.tenant_id = $1 AND c.id = ANY($2) AND c.bound_to IS NULL AND c.removed_at IS NULL ORDER BY t.name_ar, c.name, c.id",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(chain_ids)

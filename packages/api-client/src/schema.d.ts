@@ -650,6 +650,22 @@ export interface paths {
         get?: never;
         put: operations["updateApprovalChain"];
         post?: never;
+        delete: operations["deleteApprovalChain"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/approvals/chains/{chain_id}/copy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["copyApprovalChain"];
         delete?: never;
         options?: never;
         head?: never;
@@ -12772,6 +12788,11 @@ export interface components {
              * @description +1 on every change.
              */
             version: number;
+        };
+        /** @description The name of a copied chain. */
+        ChainCopyInput: {
+            /** @description 1–200 characters. */
+            name: string;
         };
         /** @description A chain (create and full replace). */
         ChainInput: {
@@ -34803,6 +34824,73 @@ export interface operations {
         responses: {
             /** @description The updated chain (version + 1). 409 `expected_version` STALE_VERSION when the chain changed since the version named (q569-1). */
             200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Chain"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    deleteApprovalChain: {
+        parameters: {
+            query?: {
+                /** @description The `version` of the chain the person saw (q569-1). Another one now: 409 `expected_version` STALE_VERSION and nothing changes. Omitted = not checked; a path reorder always sends it. */
+                expected_version?: number;
+            };
+            header?: never;
+            path: {
+                chain_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Taken off the list of its type for good, with the tasks it opens. Requests that wait on it go on. 409 `chain` LAST_FALLBACK for the last active chain without conditions; `expected_version` STALE_VERSION when the chain changed since the version named. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    copyApprovalChain: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                chain_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChainCopyInput"];
+            };
+        };
+        responses: {
+            /** @description The new chain: the same conditions, steps, priority and tasks, switched off. Checked like a new chain: 400 names a stored step that is refused today. */
+            201: {
                 headers: {
                     [name: string]: unknown;
                 };

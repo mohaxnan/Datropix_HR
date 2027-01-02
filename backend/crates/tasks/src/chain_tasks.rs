@@ -95,6 +95,10 @@ pub(crate) async fn rule_of(
     let Some(mut rule) = rules::of_chain(tx, chain_id).await? else {
         return Ok(None);
     };
+    // A removed path opens nothing, also for a request that still waited on it.
+    if path_names(tx, &[chain_id]).await?.is_empty() {
+        return Ok(None);
+    }
     rule.lines = active_tasks(tx, rule.id)
         .await?
         .into_iter()
@@ -243,16 +247,7 @@ pub async fn set(
         .execute(&mut *tx)
         .await
         .map_err(query_failed("clear the tasks of a path"))?;
-    sqlx::query(
-        "INSERT INTO approval_chain_tasks (tenant_id, rule_id, company_task_id, position) \
-         SELECT $1, $2, t.id, (t.place - 1)::integer FROM unnest($3::uuid[]) WITH ORDINALITY AS t (id, place)",
-    )
-    .bind(tenant)
-    .bind(rule_id)
-    .bind(&input.task_ids)
-    .execute(&mut *tx)
-    .await
-    .map_err(query_failed("write the tasks of a path"))?;
+    put_tasks(&mut tx, rule_id, &input.task_ids).await?;
     if !made {
         sqlx::query("UPDATE task_rules SET version = version + 1 WHERE tenant_id = $1 AND id = $2")
             .bind(tenant)
@@ -281,6 +276,84 @@ pub async fn set(
         .ok_or_else(AppError::internal)?;
     tx.commit().await?;
     Ok(item)
+}
+
+/// [`approvals::ChainPart`]: a copied path brings its tasks along, a removed one gives them up (so that a task used nowhere
+/// else can be taken off the list).
+#[derive(Debug, Clone, Copy, Default)]
+pub struct PathTasks;
+
+impl approvals::ChainPart for PathTasks {
+    fn copied<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        from: Uuid,
+        to: Uuid,
+        by: Uuid,
+    ) -> approvals::GuardFuture<'a> {
+        Box::pin(async move {
+            let tenant = *tx.tenant().tenant_id.as_uuid();
+            let tasks: Vec<Uuid> = sqlx::query_scalar(
+                "SELECT u.company_task_id FROM approval_chain_tasks u \
+                 JOIN task_rules r ON r.tenant_id = u.tenant_id AND r.id = u.rule_id \
+                 JOIN company_tasks c ON c.tenant_id = u.tenant_id AND c.id = u.company_task_id \
+                 WHERE u.tenant_id = $1 AND r.chain_id = $2 AND c.removed_at IS NULL \
+                 ORDER BY u.position FOR SHARE OF c",
+            )
+            .bind(tenant)
+            .bind(from)
+            .fetch_all(&mut **tx)
+            .await
+            .map_err(query_failed("read the tasks of a path"))?;
+            if tasks.is_empty() {
+                return Ok(());
+            }
+            let rule_id: Uuid = sqlx::query_scalar(
+                "INSERT INTO task_rules (tenant_id, event_code, name_ar, name_en, lines, chain_id, created_by_membership_id) \
+                 VALUES ($1, $2, $3, $4, '[]', $5, $6) RETURNING id",
+            )
+            .bind(tenant)
+            .bind(CHAIN_EVENT)
+            .bind(RULE_NAME.0)
+            .bind(RULE_NAME.1)
+            .bind(to)
+            .bind(by)
+            .fetch_one(&mut **tx)
+            .await
+            .map_err(query_failed("insert the rule of a path"))?;
+            put_tasks(tx, rule_id, &tasks).await
+        })
+    }
+
+    fn removed<'a>(&'a self, tx: &'a mut TenantTx, chain_id: Uuid) -> approvals::GuardFuture<'a> {
+        Box::pin(async move {
+            sqlx::query(
+                "DELETE FROM approval_chain_tasks u USING task_rules r \
+                 WHERE u.tenant_id = $1 AND r.tenant_id = $1 AND r.id = u.rule_id AND r.chain_id = $2",
+            )
+            .bind(tx.tenant().tenant_id.as_uuid())
+            .bind(chain_id)
+            .execute(&mut **tx)
+            .await
+            .map_err(query_failed("clear the tasks of a path"))?;
+            Ok(())
+        })
+    }
+}
+
+/// Writes the tasks of a rule that has none, in this order.
+async fn put_tasks(tx: &mut TenantTx, rule_id: Uuid, tasks: &[Uuid]) -> Result<(), AppError> {
+    sqlx::query(
+        "INSERT INTO approval_chain_tasks (tenant_id, rule_id, company_task_id, position) \
+         SELECT $1, $2, t.id, (t.place - 1)::integer FROM unnest($3::uuid[]) WITH ORDINALITY AS t (id, place)",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(rule_id)
+    .bind(tasks)
+    .execute(&mut **tx)
+    .await
+    .map_err(query_failed("write the tasks of a path"))?;
+    Ok(())
 }
 
 /// 400 `task_ids` TOO_MANY, `task_ids[i]` DUPLICATE or NOT_FOUND (also a removed task). The tasks stay

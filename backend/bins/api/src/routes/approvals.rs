@@ -11,7 +11,8 @@ use approvals::audience::Audience;
 use approvals::bulk::{BulkDecisionInput, BulkDecisionResult};
 use approvals::config::AfterApproval;
 use approvals::config::{
-    Chain, ChainInput, ChainPage, RequestType, RequestTypeInput, RequestTypePage, RequestTypeUpdate,
+    Chain, ChainCopyInput, ChainInput, ChainPage, RequestType, RequestTypeInput, RequestTypePage,
+    RequestTypeUpdate,
 };
 use approvals::counts::RequestStatusCounts;
 use approvals::delegations::{Delegation, DelegationInput, DelegationPage};
@@ -76,6 +77,7 @@ pub(crate) fn engine(state: &AppState) -> Approvals {
         .with_taken_back(Arc::new(::attendance::short_absence::TakenBackAbsences))
         .with_taken_back(Arc::new(::attendance::overtime_request::TakenBackOvertime))
         .with_taken_back(Arc::new(payroll::trips::TakenBackTrips))
+        .with_chain_part(Arc::new(tasks::chain_tasks::PathTasks))
 }
 
 /// The modules' decide guards of the generic engine.
@@ -833,6 +835,65 @@ pub async fn update_chain(
     )
     .await?;
     Ok(ApiJson(chain))
+}
+
+#[utoipa::path(
+    delete,
+    path = "/v1/approvals/chains/{chain_id}",
+    tag = "approvals",
+    operation_id = "deleteApprovalChain",
+    params(ChainPath, ChainVersionQuery),
+    responses(
+        (status = 204, description = "Taken off the list of its type for good, with the tasks it opens. Requests that wait on it go on. 409 `chain` LAST_FALLBACK for the last active chain without conditions; `expected_version` STALE_VERSION when the chain changed since the version named."),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn delete_chain(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<ChainPath>,
+    ApiQuery(query): ApiQuery<ChainVersionQuery>,
+) -> Result<StatusCode, ApiError> {
+    approvals::config::remove_chain(
+        &engine(&state),
+        &caller(&state, principal),
+        &meta,
+        path.chain_id,
+        query.expected_version,
+    )
+    .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/approvals/chains/{chain_id}/copy",
+    tag = "approvals",
+    operation_id = "copyApprovalChain",
+    params(ChainPath),
+    request_body = ChainCopyInput,
+    responses(
+        (status = 201, description = "The new chain: the same conditions, steps, priority and tasks, switched off. Checked like a new chain: 400 names a stored step that is refused today.", body = Chain),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn copy_chain(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<ChainPath>,
+    ApiJson(input): ApiJson<ChainCopyInput>,
+) -> Result<(StatusCode, ApiJson<Chain>), ApiError> {
+    let chain = approvals::config::copy_chain(
+        &engine(&state),
+        &caller(&state, principal),
+        &meta,
+        path.chain_id,
+        &input,
+    )
+    .await?;
+    Ok((StatusCode::CREATED, ApiJson(chain)))
 }
 
 // --- requests -------------------------------------------------------------------------------------
