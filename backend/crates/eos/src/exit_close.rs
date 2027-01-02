@@ -119,7 +119,8 @@ async fn note_move(
             after: Some(changes),
         },
     )
-    .await
+    .await?;
+    Ok(())
 }
 
 /// Closes the case of `settlement` when that is settled now. Nothing without a case, and nothing when the case is not under way.
