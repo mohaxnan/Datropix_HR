@@ -2925,6 +2925,7 @@ async fn the_payslip_says_who_changed_the_pay_inside_the_month() {
     let mut input = w.form(day(2027, 1, 11)).await;
     input.basic_salary = Money::from_halalas(720_000);
     input.reason = "Synthetic later raise".to_owned();
+    input.keep_later_changes = true;
     input.check = Some(w.preview_as(&w.hr, w.person, &input).await.unwrap().check);
     w.change(&input).await.unwrap();
     assert_eq!(read(&w.hr, &ACCESS).await, seen);
