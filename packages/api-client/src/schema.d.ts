@@ -24791,11 +24791,11 @@ export interface components {
         };
         /**
          * @description A column of the salary table. The employee (number and name) always comes first and is not named.
-         *     WORK_DAYS = days paid; ALLOWANCES = every earning but the basic wage, overtime, the two PAID_LEAVE and the two JOINER_DIFFERENCE
-         *     items (T-0278 S7: BASIC and ALLOWANCES are the full month's pay of a run that shows the days before joining on
-         *     lines of their own; ask for the items as columns of their own, else the file says that they are not
-         *     in it; the same with the two PAID_LEAVE items, T-0280 S7, without which BASIC and ALLOWANCES lack the days of annual
-         *     leave); DEDUCTIONS = every
+         *     WORK_DAYS = days paid; BASIC = the basic wage; ALLOWANCES = every earning but the basic wage and overtime. Both hold the
+         *     lines that carry a part of them (JOINER_DIFFERENCE_BASIC and PAID_LEAVE_BASIC in BASIC, JOINER_DIFFERENCE_ALLOWANCE and
+         *     PAID_LEAVE_ALLOWANCE in ALLOWANCES), so BASIC, ALLOWANCES and OVERTIME add up to GROSS. Such a line that is asked for
+         *     as an ITEM too is left out of its group, so that nothing is counted twice. An ITEM of one component (BASIC, HOUSING)
+         *     is without those lines, and the file says so when they have no column in it; DEDUCTIONS = every
          *     deduction but the GOSI share; GOSI = the employee's GOSI share; DIFFERENCE = net of this month less the
          *     net of the previous month; ITEM = one item of the run, `code` and `kind` as in `RunColumn`;
          *     FIXED_PAY_TOTAL / ADDITIONS_TOTAL = the earnings of group FIXED_PAY / ADDITION (T-0235); GROSS = every

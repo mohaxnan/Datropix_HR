@@ -564,8 +564,9 @@ difference, the reason. Spec and reasons: card T-0203, slice 1.
 - `calc::days_of_thirty` is the only place with the rule of DAYS_BEFORE_JOINING: joined = 30 less the days before joining; left = the
   days employed, at most 30; joined and left in one month = the lower of the two; never under 1 and never over 30; the whole month =
   the full amount. The insurance wage of a part month always follows the days of the calendar.
-- Run table and Excel: BASIC and ALLOWANCES are the full month's pay, the two differences are items of group FIXED_PAY; a file with a full
-  column and without its difference says so in a note.
+- Run table and Excel: the group columns BASIC and ALLOWANCES hold the lines that carry a part of them (days before joining,
+  annual leave), so the short table adds up to gross. A line that is asked for as an item too leaves its group. The column of one
+  component (item BASIC, HOUSING) is without those lines; a file that shows it and not the line says so in a note.
 
 ## The days of annual leave (src/calc.rs, T-0280 S7)
 - `day_rules.paid_leave_difference`, company and pay group; the run takes it at its opening and keeps it, the same way as `joiner_difference`. `IN_PAY` (built in): the leave is
