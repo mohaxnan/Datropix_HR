@@ -14,7 +14,7 @@ import { useMonthLabel } from '@/modules/time/timeUi';
 import { useDeletedRun } from './DeleteRun';
 import { EmployeeMatches, useEmployeeMatches } from './landing/EmployeeMatches';
 import { GroupList } from './landing/GroupList';
-import { useGroupPeople, useLandingData } from './landing/landingData';
+import { useComingWindows, useGroupPeople, useLandingData } from './landing/landingData';
 import { GROUP_STATES, type GroupRow, type GroupState, employeesIn, hasState, mayBeLate, readGroupState, rowsOf, storedHealth, unrunUnread } from './landing/landingModel';
 import { EntitiesFailure, FormSwitch, GroupFilter, MonthSwitch, useRowName } from './landing/parts';
 import { Timeline } from './landing/Timeline';
@@ -75,6 +75,8 @@ function Landing({ query: { entity, group, month: wanted, newMonth, view }, only
   });
 
   const rows = data ? rowsOf(groups, data.runs, month, people.unrun, (item) => !people.loading && unread(item)) : [];
+  // Only the timeline shows them; a group that is off, or has run a later month, starts no run of this one.
+  const coming = useComingWindows(view === 'time' ? rows.filter(({ run, later, group: item }) => !run && !later && item.active).map(({ group: item }) => item.id) : [], month, data);
   const found = useEmployeeMatches(typed, month);
   const words = normalize(typed);
   const rowName = (row: GroupRow) => nameOf(row.group);
@@ -201,7 +203,7 @@ function Landing({ query: { entity, group, month: wanted, newMonth, view }, only
       ) : view === 'list' ? (
         <GroupList rows={shown} month={month} today={today} nameOf={rowName} people={people.people} payDates={people.payDates} withoutSheet={people.withoutSheet} stepPeople={people.stepPeople} tasks={tasks} />
       ) : (
-        <Timeline rows={shown} month={month} today={today} nameOf={rowName} entityName={entities.name} stepPeople={people.stepPeople} steps={people.steps} people={people.people} payDates={people.payDates} withoutSheet={people.withoutSheet} tasks={tasks} />
+        <Timeline rows={shown} month={month} today={today} nameOf={rowName} entityName={entities.name} stepPeople={people.stepPeople} steps={people.steps} people={people.people} payDates={people.payDates} coming={coming} withoutSheet={people.withoutSheet} tasks={tasks} />
       )}
       {tasks.dialogs}
     </>

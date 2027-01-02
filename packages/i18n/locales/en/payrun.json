@@ -16,5 +16,26 @@
     "stepDay_other": "The pay of a day is the full monthly pay ÷ {{count}} days.",
     "stepAmount": "Not paid = the pay of a day × the days before the start date: {{monthly}} ÷ {{of}} × {{days}} = {{amount}}",
     "split": "Each item is worked out by itself in the same way, then rounded to the halala."
+  },
+  "timeline": {
+    "close": "Close",
+    "cutoff": "Cut-off date {{date}}",
+    "counted": "Absence, lateness, overtime and unpaid leave up to {{date}} go into the run of {{month}}; later days go into the next run. The salary itself is for the whole calendar month.",
+    "sheetDenied": "You do not have the right to open the attendance sheet.",
+    "sheetEarly": "The attendance sheet opens once the days of this period begin.",
+    "people": {
+      "title": "Employees of {{group}} in {{month}}",
+      "about": "The run of the month pays these people, as the group stands now. Who has no pay appears in the left-out list after the first calculation.",
+      "name": "Employee name",
+      "code": "Employee number",
+      "unit": "Department",
+      "none": "Nobody is in this group in this month.",
+      "notFound": "Nobody has this name or number.",
+      "count": "Number: {{n}}",
+      "more": "Show more",
+      "moreLoading": "Loading…",
+      "moreFailed": "The rest could not be loaded. Try again."
+    },
+    "leftOutLater": "Who the run leaves out is not known before the first calculation. Start the run and calculate it; then everybody left out is shown here with the reason."
   }
 }

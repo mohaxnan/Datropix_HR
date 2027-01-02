@@ -3,9 +3,10 @@ import { useApiClient } from '@/lib/api';
 import { useTodayCivilDate } from '@/lib/date';
 import { monthOf } from '@/modules/leave/leaveModel';
 import { readAllPages } from '@/lib/apiPages';
-import { type ClientResult, useApiLoad } from '@/lib/apiResult';
+import { type ClientResult, callApi, useApiLoad } from '@/lib/apiResult';
 import { payGroupsApi } from '../payGroups/payGroupsApi';
 import type { PayGroup } from '../payGroups/payGroupsModel';
+import type { PayWindow } from '../payGroups/cutoffModel';
 import { PAYROLL_MAX_PAGE, payrollApi } from '../payrollApi';
 import type { PayrollRun } from '../payrollTypes';
 import type { MonthSteps, StepPeople } from './landingModel';
@@ -119,3 +120,19 @@ export function useGroupPeople(month: string) {
     reload,
   };
 }
+
+/**
+ * The days whose attendance the run of this month will count, of each group that has no run of it yet (T-0278). The server names them
+ * for the month a group runs next only, in the settings of each group; of another month, and where they cannot be read, nothing is said.
+ */
+export function useComingWindows(groupIds: readonly string[], month: string, /** Another value reads them again. */ turn: unknown): ReadonlyMap<string, PayWindow> {
+  const client = useApiClient();
+  const asked = groupIds.join();
+  const { state } = useApiLoad<ReadonlyMap<string, PayWindow>>(async () => {
+    const answers = await Promise.all(asked.split(',').filter(Boolean).map((id) => callApi(() => payGroupsApi.settings(client, id))));
+    const found = answers.flatMap((answer) => (answer.ok && answer.data.next_window?.month === month ? [[answer.data.pay_group_id, answer.data.next_window] as const] : []));
+    return { data: new Map(found), response: new Response() };
+  }, [client, asked, month, turn]);
+  return state.status === 'ready' ? state.data : NO_WINDOWS;
+}
+const NO_WINDOWS: ReadonlyMap<string, PayWindow> = new Map();
