@@ -2276,3 +2276,6 @@
   closed month is a correction of that payslip (T-0203), so who made it, one run at a time, skipped and deleted runs and the final settlement came for free. (2) Every key of a tenant table needs an `FkProbe`
   in `tests/isolation/src/registry.rs`, also one added to an old table. (3) A `check` over what was shown must leave out ids and codes that are made at writing: a preview that rolls back makes others. (4) Money
   that moves to another line is a change for everything that compares lines by code (`changed_codes`): ask each reader. (5) Four slices on top of each other without a compiler cost three CI rounds for three one-line errors.
+- 2027-01-02 T-0280 S3q pay items page (branch `task/T-0280-s3q-pay-items-server`, #1088, migration 0162). Lessons: (1) a new advisory lock has a place in the order of all locks, also of those a foreign key takes: a payslip waits for its
+  person. Open runs first, housing last. (2) No helper function in SQL that `app_user` may execute (catalog guard): one trigger function, and the service runs the same SQL. (3) A mark the release before does not know is cleared wherever the
+  state it belongs to changes. (4) `let q = match { .. => query.bind(tx.tenant()..) }` does not compile: bind a copied value.

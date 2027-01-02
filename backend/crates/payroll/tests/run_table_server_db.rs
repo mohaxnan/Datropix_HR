@@ -657,7 +657,7 @@ async fn every_item_in_use_and_the_totals_are_the_sums_of_the_parts() {
             insurance.insurable_wage.unwrap().halalas(),
             sum(|l| l.kind == LineKind::Earning && ["BASIC", "HOUSING"].contains(&l.code.as_str()))
         );
-        assert_eq!(slip.facts.words, 2);
+        assert_eq!(slip.facts.words, 3);
     }
     assert_eq!(read.totals.allowances.halalas(), allowances);
     assert_eq!(read.totals.cost.halalas(), cost);

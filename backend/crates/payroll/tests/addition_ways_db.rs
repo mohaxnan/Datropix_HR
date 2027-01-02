@@ -684,7 +684,7 @@ async fn the_ready_additions_and_an_own_one_of_the_same_name() {
         .unwrap();
     assert_eq!(
         (column.name_ar.as_str(), column.name_en.as_str()),
-        ("مكافأة العيد", "Eid bonus")
+        ("بدل العيد", "Eid bonus")
     );
 
     // Another company, with the name from before this release.

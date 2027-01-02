@@ -648,7 +648,7 @@ pub async fn create_contract(
     params(ContractPath),
     request_body = ContractInput,
     responses(
-        (status = 200, description = "The updated contract. 409 `basic_salary`, `housing_allowance` or `other_allowances` PAY_CHANGED_FROM_DATE when the pay changes from a date (`pay_is_dated`) and another amount is sent; the amounts sent back unchanged keep it.", body = Contract),
+        (status = 200, description = "The updated contract. 409 `basic_salary`, `housing_allowance` or `other_allowances` PAY_CHANGED_FROM_DATE when the pay changes from a date (`pay_is_dated`) and another amount is sent; the amounts sent back unchanged keep it. 409 `housing_allowance` ITEM_OFF for a housing amount while the company switched housing off.", body = Contract),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]

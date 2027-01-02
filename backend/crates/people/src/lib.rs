@@ -40,6 +40,7 @@ pub mod grades;
 pub mod groups;
 pub mod heads;
 pub mod home;
+pub mod housing_item;
 pub mod identity_numbers;
 pub mod insights;
 pub mod invitations;

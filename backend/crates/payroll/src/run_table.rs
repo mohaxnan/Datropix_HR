@@ -661,7 +661,7 @@ fn headers(
             RunTableColumnName::Allowances => {
                 (pick("البدلات والإضافات", "Allowances and additions"), 18.0)
             }
-            RunTableColumnName::Overtime => (pick("العمل الإضافي", "Overtime"), 14.0),
+            RunTableColumnName::Overtime => (pick("وقت إضافي", "Overtime"), 14.0),
             RunTableColumnName::Deductions => (pick("الخصومات", "Deductions"), 14.0),
             RunTableColumnName::Gosi => (
                 pick("التأمينات (حصة الموظف)", "GOSI (employee share)"),
