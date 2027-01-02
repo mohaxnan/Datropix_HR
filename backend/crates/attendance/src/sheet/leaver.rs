@@ -2,7 +2,8 @@
 //!
 //! - Which sheet a day stands on is asked of [`super::places`], as everywhere. A day of a confirmed sheet is never here, also when that
 //!   sheet left him out or has no effect: it was looked at. The days after the closing day of a confirmed sheet are here until they
-//!   were judged.
+//!   were judged. So are all days of a sheet that still waits for its approval, as pay reads it (q1113-1), and those of somebody whom
+//!   the sheet did not know when it was confirmed: he was entered later (q1113-2).
 //! - Nothing is stored by this module and no day is confirmed for pay: the last salary takes its days from the monthly sheet.
 //! - `key` of a day is a digest of what was recorded (state, punches, minutes), without the answers given on the monthly sheet: an
 //!   answer there takes back no review.
@@ -109,7 +110,7 @@ pub async fn unreviewed_days(
         .ok_or_else(AppError::internal)?;
     while month <= after {
         for of in sheets_of(locks, tx, person.id, &history, month, (from, to)).await? {
-            let Some(mut scope) = open_part(locks, tx, of, month, now).await? else {
+            let Some(mut scope) = open_part(locks, tx, (of, month), person.id, now).await? else {
                 continue;
             };
             scope.from = scope.from.max(from);
@@ -205,13 +206,13 @@ async fn sheets_of(
     Ok(sheets)
 }
 
-/// The sheet as far as it is not confirmed: all of an open one, and the days after the closing day of a confirmed one while nobody
-/// judged them. None when nothing is left of it, and for a pay group without a sheet of its own in that month.
+/// The sheet as far as it is not confirmed for him: all of an open one, of one that waits for its approval and of one that does not know
+/// him, and the days after the closing day of a confirmed one while nobody judged them. None when nothing is left of it, and for a pay group without a sheet of its own in that month.
 async fn open_part(
     locks: &dyn PayrollLocks,
     tx: &mut TenantTx,
-    of: SheetOf,
-    month: NaiveDate,
+    (of, month): (SheetOf, NaiveDate),
+    employee: Uuid,
     now: DateTime<Utc>,
 ) -> Result<Option<Scope>, AppError> {
     let Some(scope) = scope_of(locks, tx, of, month, now).await? else {
@@ -223,13 +224,18 @@ async fn open_part(
     else {
         return Ok(Some(scope));
     };
-    let judged = stored.judged_through(&version);
-    if judged >= scope.to {
-        return Ok(None);
-    }
+    let from = if stored.review.is_some() || !knows(tx, stored.id, version.id, employee).await? {
+        scope.from
+    } else {
+        let judged = stored.judged_through(&version);
+        if judged >= scope.to {
+            return Ok(None);
+        }
+        judged.succ_opt().ok_or_else(AppError::internal)?
+    };
     let (places, _) = Places::now(locks, tx, of, month).await?;
     Ok(Some(Scope {
-        from: judged.succ_opt().ok_or_else(AppError::internal)?,
+        from,
         now: Some(now),
         places,
         stored: Some(Stored {
@@ -238,6 +244,31 @@ async fn open_part(
         }),
         ..scope
     }))
+}
+
+/// Did this version look at him: it stored a day of his, wrote him down without one, or left him out. A sheet without effect of before
+/// 0163 wrote nobody down, and it was about everybody.
+async fn knows(
+    tx: &mut TenantTx,
+    sheet: Uuid,
+    version: Uuid,
+    employee: Uuid,
+) -> Result<bool, AppError> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM time_sheet_days WHERE tenant_id = $1 AND version_id = $3 AND employee_id = $4) \
+             OR EXISTS (SELECT 1 FROM time_sheet_people WHERE tenant_id = $1 AND version_id = $3 AND employee_id = $4) \
+             OR EXISTS (SELECT 1 FROM time_sheet_exclusions \
+                        WHERE tenant_id = $1 AND sheet_id = $2 AND employee_id = $4 AND ended_at IS NULL) \
+             OR EXISTS (SELECT 1 FROM time_sheet_versions v WHERE v.tenant_id = $1 AND v.id = $3 AND v.without_effect \
+                          AND NOT EXISTS (SELECT 1 FROM time_sheet_people p WHERE p.tenant_id = $1 AND p.version_id = $3))",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(sheet)
+    .bind(version)
+    .bind(employee)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(query_failed("read whether a sheet knows a leaver"))
 }
 
 // --- who may ------------------------------------------------------------------------------------------

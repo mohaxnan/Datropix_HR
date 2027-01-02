@@ -42,6 +42,8 @@ pub const ATTENDANCE_SHEET_MISSING: &str = "ATTENDANCE_SHEET_MISSING";
 pub const ATTENDANCE_SHEET_CHANGED: &str = "ATTENDANCE_SHEET_CHANGED";
 /// Warning: nobody but the leaver can confirm his days: hand the request to somebody.
 pub const NO_SHEET_REVIEWER: &str = "NO_SHEET_REVIEWER";
+/// A refusal: he asked for the sheet, or hands it to himself.
+const PREPARED_THE_SHEET: &str = "PREPARED_THE_SHEET";
 
 const MIN_REASON: usize = 3;
 const MAX_REASON: usize = 500;
@@ -161,7 +163,7 @@ pub struct SettlementAttendance {
     pub requests: Vec<SettlementSheetRequest>,
     /// Who can confirm it now, without the caller; empty unless it is PENDING. Users without an employee record are missing.
     pub waits_for: Vec<EmployeeRef>,
-    /// It is PENDING and nobody but the leaver can confirm it.
+    /// It is PENDING and nobody but the leaver and whoever asked for it can confirm it.
     pub no_reviewer: bool,
     pub may_ask: bool,
     /// The caller may confirm or dismiss it.
@@ -191,7 +193,8 @@ pub struct SettlementSheetDismissInput {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(deny_unknown_fields)]
 pub struct SettlementSheetHandOverInput {
-    /// Who shall decide it: an active user who may read the attendance of the leaver (CANNOT_READ), not the leaver himself (IS_LEAVER).
+    /// Who shall decide it: an active user who may read the attendance of the leaver (CANNOT_READ), not the leaver himself (IS_LEAVER), and
+    /// neither the caller nor whoever asked for it (PREPARED_THE_SHEET), the account owner excepted.
     pub employee_id: Uuid,
 }
 
@@ -405,7 +408,7 @@ fn open_request(requests: &[Stored]) -> Result<Option<&Stored>, AppError> {
     Ok((newest.state()? == SettlementSheetState::Pending).then_some(newest))
 }
 
-/// Who can decide `open`, the leaver excepted: whoever may confirm his attendance, and the one it was handed to while he may read it.
+/// Who can decide `open`, the leaver excepted and whoever asked for it, unless he is the account owner (q1113-6): whoever may confirm his attendance, and the one it was handed to while he may read it.
 async fn reviewers(
     tx: &mut TenantTx,
     employee: Uuid,
@@ -421,6 +424,10 @@ async fn reviewers(
     }
     if let Some(own) = member_of(tx, employee).await? {
         people.remove(&own);
+    }
+    let asked = open.asked_by_membership_id;
+    if people.contains(&asked) && !is_account_owner(tx, asked).await? {
+        people.remove(&asked);
     }
     Ok(people)
 }
@@ -451,6 +458,12 @@ async fn is_own(tx: &mut TenantTx, caller: &Caller<'_>, employee: Uuid) -> Resul
     Ok(own == Some(employee) && !is_account_owner(tx, member).await?)
 }
 
+/// He asked for it himself, and he is not the account owner: nobody confirms what he prepared (q1113-6).
+async fn prepared(tx: &mut TenantTx, caller: &Caller<'_>, open: &Stored) -> Result<bool, AppError> {
+    let member = caller.principal.membership_id;
+    Ok(open.asked_by_membership_id == member && !is_account_owner(tx, member).await?)
+}
+
 async fn manages(tx: &mut TenantTx, caller: &Caller<'_>) -> Result<bool, AppError> {
     match caller.require(tx, SETTLEMENT_MANAGE).await {
         Ok(()) => Ok(true),
@@ -459,7 +472,8 @@ async fn manages(tx: &mut TenantTx, caller: &Caller<'_>) -> Result<bool, AppErro
     }
 }
 
-/// One text of all the days: equal keys confirm the same days.
+/// One text of all the days: equal keys confirm the same days. It also holds what is shown beside what was recorded, the excused
+/// minutes and what waits for an answer (q1113-4); the stored digest of a day does not, so an answer there takes back no review.
 async fn key_of(
     tx: &mut TenantTx,
     last_day: NaiveDate,
@@ -467,8 +481,8 @@ async fn key_of(
 ) -> Result<String, AppError> {
     let mut text = last_day.to_string();
     for day in days {
-        text.push('|');
-        text.push_str(&day.key);
+        let items = serde_json::to_string(&day.items).map_err(|_| AppError::internal())?;
+        text.push_str(&format!("|{}:{}:{items}", day.key, day.excused_minutes));
     }
     sqlx::query_scalar("SELECT encode(sha256(convert_to($1, 'UTF8')), 'hex')")
         .bind(text)
@@ -496,7 +510,12 @@ async fn answer(
     let no_reviewer = waiting.as_ref().is_some_and(HashSet::is_empty);
     let own = is_own(tx, caller, s.employee_id).await?;
     let manages = !own && manages(tx, caller).await?;
-    let may_decide = open.is_some() && !own && in_reach(tx, caller, s.employee_id, open).await?;
+    let may_decide = match open {
+        Some(one) if !own => {
+            in_reach(tx, caller, s.employee_id, open).await? && !prepared(tx, caller, one).await?
+        }
+        _ => false,
+    };
     let me = caller.principal.membership_id;
     let others: Vec<Uuid> = waiting
         .into_iter()
@@ -586,8 +605,12 @@ async fn readable(
     let found = settlements::load(tx, id).await?;
     if let Some(s) = &found {
         let requests = stored_of(tx, id).await?;
-        // Who leaves is no news for everybody who confirms attendance: only once the sheet was asked for.
-        if !requests.is_empty() && in_reach(tx, caller, s.employee_id, requests.first()).await? {
+        // Who leaves is no news for everybody who confirms attendance: only once the sheet was asked for. Nor does that right open his
+        // own one (q1113-5).
+        if !requests.is_empty()
+            && in_reach(tx, caller, s.employee_id, requests.first()).await?
+            && !is_own(tx, caller, s.employee_id).await?
+        {
             return Ok(s.clone());
         }
     }
@@ -666,7 +689,7 @@ async fn tell(
 }
 
 /// The settlement, locked, and its request that waits, for the one who decides it. The order of the refusals: 403 / 404 as [`get`],
-/// 403 without the right to decide, 400 his own, 409 a settlement that is over, 409 no request that waits.
+/// 403 without the right to decide, 400 his own, 409 a settlement that is over, 409 no request that waits, 409 he asked for it.
 async fn to_decide(
     tx: &mut TenantTx,
     caller: &Caller<'_>,
@@ -682,6 +705,13 @@ async fn to_decide(
     // It may be another request than the one seen: decided and asked for again while this waited for the lock.
     if !in_reach(tx, caller, current.employee_id, Some(&open)).await? {
         return Err(AccessDenied.into());
+    }
+    if prepared(tx, caller, &open).await? {
+        return Err(conflict(
+            "You asked for this attendance sheet yourself: somebody else decides it.",
+            "member",
+            PREPARED_THE_SHEET,
+        ));
     }
     Ok((current, open))
 }
@@ -708,7 +738,7 @@ async fn locked_open(tx: &mut TenantTx, id: Uuid) -> Result<(Settlement, Stored)
 }
 
 /// Needs the right to decide the sheet: `time.sheet.confirm` covering the leaver, or that it was handed to the caller. 400
-/// `settlement_id` OWN_SETTLEMENT (the account owner may); 409 `status` NOT_OPEN, `state` NOT_PENDING, `days` NOT_OVER (the last
+/// `settlement_id` OWN_SETTLEMENT (the account owner may); 409 `member` PREPARED_THE_SHEET (he asked for it; the account owner may), `status` NOT_OPEN, `state` NOT_PENDING, `days` NOT_OVER (the last
 /// working day is not over), `days_key` DAYS_CHANGED. Audited with the number of days.
 pub async fn confirm(
     module: &Eos,
@@ -807,9 +837,9 @@ fn check_reason(reason: &str) -> Result<&str, AppError> {
     }
 }
 
-/// Needs `eos.settlement.manage`. Gives the request that waits to one person, only while nobody but the leaver can confirm it. He may
+/// Needs `eos.settlement.manage`. Gives the request that waits to one person, only while nobody but the leaver and whoever asked can confirm it. He may
 /// decide this one and gets no other right; he is told. 404 unknown; 400 `settlement_id` OWN_SETTLEMENT, `employee_id` NOT_FOUND,
-/// IS_LEAVER, NO_USER, CANNOT_READ; 409 `status` NOT_OPEN, `state` NOT_PENDING, HAS_REVIEWER. Audited.
+/// IS_LEAVER, NO_USER, CANNOT_READ, PREPARED_THE_SHEET (the caller, or whoever asked; not the account owner); 409 `status` NOT_OPEN, `state` NOT_PENDING, HAS_REVIEWER. Audited.
 pub async fn hand_over(
     module: &Eos,
     caller: &Caller<'_>,
@@ -844,6 +874,11 @@ pub async fn hand_over(
     let member = member_of(&mut tx, input.employee_id)
         .await?
         .ok_or_else(|| invalid("employee_id", "NO_USER"))?;
+    if [caller.principal.membership_id, open.asked_by_membership_id].contains(&member)
+        && !is_account_owner(&mut tx, member).await?
+    {
+        return Err(invalid("employee_id", PREPARED_THE_SHEET));
+    }
     let readers = for_settlement::holders_over(&mut tx, leaver, false).await?;
     if !readers.contains(&member) {
         return Err(invalid("employee_id", "CANNOT_READ"));

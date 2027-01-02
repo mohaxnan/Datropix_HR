@@ -134,7 +134,8 @@ pub async fn in_open_runs(
 }
 
 /// The days of his attendance up to `last_day` that are not reviewed yet: on no confirmed monthly sheet and paid by no locked run, from
-/// the month before the one of `last_day` on. Older open months belong to their own sheets. None when his pay group takes nothing from
+/// the month before the one of `last_day` on. A run locked before its last day paid days that had not been yet: from the day of the
+/// lock on they are here (q1113-3). Older open months belong to their own sheets. None when his pay group takes nothing from
 /// attendance. `hold` as [`attendance::sheet::unreviewed_days`].
 pub async fn unreviewed_days(
     tx: &mut TenantTx,
@@ -157,7 +158,7 @@ pub async fn unreviewed_days(
         });
     }
     let paid: Option<NaiveDate> = sqlx::query_scalar(
-        "SELECT max(COALESCE(r.window_to, r.period_end)) FROM payroll_payslips p \
+        "SELECT max(LEAST(COALESCE(r.window_to, r.period_end), (r.locked_at AT TIME ZONE 'Asia/Riyadh')::date - 1)) FROM payroll_payslips p \
          JOIN payroll_runs r ON r.tenant_id = p.tenant_id AND r.id = p.run_id \
          WHERE p.tenant_id = $1 AND p.employee_id = $2 AND r.status = 'LOCKED' AND NOT r.is_trial",
     )

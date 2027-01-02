@@ -98,10 +98,11 @@ Data comes only through `people::payroll` (contract), `leave::payroll::annual_av
   reviewed; whoever confirms attendance confirms them or dismisses the request with a reason, then it can be asked for again. It is a record of
   the settlement: the last salary takes its days from the monthly sheet.
 - The days come from `payroll::for_settlement::unreviewed_days`: up to the last working day, those no confirmed monthly sheet has (of the
-  group or of the legal entity) and no locked run paid. None = nothing to review.
+  group or of the legal entity) and no locked run paid. None = nothing to review. A sheet that waits for its approval is not confirmed, one
+  that did not know him covers nothing of his, and a run locked before its last day paid only the days before the lock.
 - Warnings ATTENDANCE_SHEET_MISSING and ATTENDANCE_SHEET_CHANGED; with the company's condition on, each refuses sending (409). After that a
   changed day takes nothing back: the settlement says it until it is paid.
-- Nobody confirms his own days, the account owner excepted. When nobody else can (NO_SHEET_REVIEWER), the request is handed to one member who
+- Nobody confirms his own days or a request he made himself (PREPARED_THE_SHEET), the account owner excepted. When nobody else can (NO_SHEET_REVIEWER), the request is handed to one member who
   may read the leaver's attendance.
 
 ## The list and its file (T-0290 S-D, migration 0157)
