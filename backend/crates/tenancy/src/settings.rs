@@ -139,6 +139,12 @@ pub const LEAVE_REQUEST_MAX_FUTURE_DAYS: &str = "leave.request_max_future_days";
 /// May leave be asked for half a day (T-0253)? `false` (default) = whole days only. With it on, a leave type that
 /// allows it (`half_day_allowed`) takes a request for the first or the second half of one work day.
 pub const LEAVE_HALF_DAY_ENABLED: &str = "leave.half_day_enabled";
+/// Is the return from an annual leave confirmed through an approval (T-0153)? `false` (default) = nobody confirms.
+pub const LEAVE_RETURN_CONFIRMATION_REQUIRED: &str = "leave.return_confirmation_required";
+/// How many days after its last day the employee may still extend a leave or send its early return (T-0153).
+pub const LEAVE_FOLLOW_UP_DAYS: &str = "leave.follow_up_days";
+/// 0 to 30 days.
+pub const LEAVE_FOLLOW_UP_DAYS_RANGE: (i64, i64) = (0, 30);
 /// Do attendance and payroll read a half-day leave (T-0253 S2)? Until they do, [`LEAVE_HALF_DAY_ENABLED`] cannot be
 /// switched on: the day sheet would take the whole day as leave and hide an absence in the other half. S2 sets this
 /// to true in the change that makes attendance read the half.
@@ -667,6 +673,29 @@ pub const SETTINGS: &[SettingDef] = &[
             } else {
                 Err("INVALID_VALUE")
             }
+        },
+    },
+    SettingDef {
+        key: LEAVE_RETURN_CONFIRMATION_REQUIRED,
+        group: SettingGroup::Leave,
+        value_type: ValueType::Boolean,
+        default: || json!(false),
+        check: |v| {
+            if v.is_boolean() {
+                Ok(())
+            } else {
+                Err("INVALID_VALUE")
+            }
+        },
+    },
+    SettingDef {
+        key: LEAVE_FOLLOW_UP_DAYS,
+        group: SettingGroup::Leave,
+        value_type: ValueType::Integer,
+        default: || json!(2),
+        check: |v| {
+            let (min, max) = LEAVE_FOLLOW_UP_DAYS_RANGE;
+            int_in(v, min, max)
         },
     },
     SettingDef {
@@ -1590,6 +1619,43 @@ pub async fn overtime_whole_formula(tx: &mut TenantTx) -> Result<bool, AppError>
 pub async fn leave_half_day_enabled(tx: &mut TenantTx) -> Result<bool, AppError> {
     let stored = load_stored(tx).await?;
     Ok(effective(&stored, LEAVE_HALF_DAY_ENABLED).as_bool() == Some(true))
+}
+
+/// The company's rules for what follows an approved leave (T-0153).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LeaveReturnPolicy {
+    /// See [`LEAVE_RETURN_CONFIRMATION_REQUIRED`].
+    pub confirmation_required: bool,
+    /// When it was switched on last; `None` while it is off. A leave that ended before is not asked about.
+    pub required_since: Option<chrono::DateTime<chrono::Utc>>,
+    /// See [`LEAVE_FOLLOW_UP_DAYS`].
+    pub follow_up_days: i64,
+}
+
+/// The [`LeaveReturnPolicy`] of the transaction's tenant, defaults filled in.
+pub async fn leave_return_policy(tx: &mut TenantTx) -> Result<LeaveReturnPolicy, AppError> {
+    let stored = load_stored(tx).await?;
+    let confirmation_required =
+        effective(&stored, LEAVE_RETURN_CONFIRMATION_REQUIRED).as_bool() == Some(true);
+    let required_since = if confirmation_required {
+        sqlx::query_scalar(
+            "SELECT updated_at FROM tenant_settings WHERE tenant_id = $1 AND key = $2",
+        )
+        .bind(tx.tenant().tenant_id.as_uuid())
+        .bind(LEAVE_RETURN_CONFIRMATION_REQUIRED)
+        .fetch_optional(&mut **tx)
+        .await
+        .map_err(query_failed("read when the return confirmation was switched on"))?
+    } else {
+        None
+    };
+    Ok(LeaveReturnPolicy {
+        confirmation_required,
+        required_since,
+        follow_up_days: effective(&stored, LEAVE_FOLLOW_UP_DAYS)
+            .as_i64()
+            .unwrap_or_default(),
+    })
 }
 
 /// The company's date window of a leave request (T-0254 S1): how many days before and after today a request may
@@ -2896,7 +2962,16 @@ mod tests {
 
     #[test]
     fn value_checks() {
-        let cases: [(&str, Value, Result<(), &str>); 90] = [
+        let cases: [(&str, Value, Result<(), &str>); 95] = [
+            (LEAVE_RETURN_CONFIRMATION_REQUIRED, json!(true), Ok(())),
+            (
+                LEAVE_RETURN_CONFIRMATION_REQUIRED,
+                json!(1),
+                Err("INVALID_VALUE"),
+            ),
+            (LEAVE_FOLLOW_UP_DAYS, json!(0), Ok(())),
+            (LEAVE_FOLLOW_UP_DAYS, json!(30), Ok(())),
+            (LEAVE_FOLLOW_UP_DAYS, json!(31), Err("OUT_OF_RANGE")),
             (LEAVE_HALF_DAY_ENABLED, json!(true), Ok(())),
             (LEAVE_HALF_DAY_ENABLED, json!("on"), Err("INVALID_VALUE")),
             (LEAVE_REQUEST_MAX_PAST_DAYS, json!(-1), Ok(())),

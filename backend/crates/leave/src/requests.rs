@@ -49,6 +49,7 @@ use uuid::Uuid;
 
 use crate::balances::{LeaveBalance, balance_projected};
 use crate::cancel::LeaveCancellation;
+use crate::changes::{self, LeaveChangeKind, LeaveOpenChange};
 use crate::counting::{CountedDays, DayCounter};
 use crate::events;
 use crate::half_day::{self, DayPart, HALF_DAY_X100, HalfDay, HalfWindow};
@@ -80,8 +81,11 @@ macro_rules! request_columns {
          r.status, r.approval_request_id, r.requested_by_membership_id, r.note, r.decided_at, r.created_at, \
          r.cancelled_at, r.cancelled_by_membership_id, r.cancel_reason, r.event_date, r.counted_dates, \
          r.day_part, r.part_start_minute, r.part_end_minute, r.days_x100, \
-         t.private AS type_private, t.min_notice_days AS type_notice_days \
-         FROM leave_requests r JOIN leave_types t ON t.tenant_id = r.tenant_id AND t.id = r.leave_type_id"
+         r.returned_on, c.id AS open_change_id, c.kind AS open_change_kind, \
+         t.private AS type_private, t.min_notice_days AS type_notice_days, t.self_service AS type_self_service, \
+         t.enabled AS type_enabled \
+         FROM leave_requests r JOIN leave_types t ON t.tenant_id = r.tenant_id AND t.id = r.leave_type_id \
+         LEFT JOIN leave_changes c ON c.tenant_id = r.tenant_id AND c.leave_request_id = r.id AND c.status = 'PENDING'"
     };
 }
 
@@ -214,6 +218,21 @@ pub struct LeaveRequest {
     /// never counted again, so a later roster change does not move it. Left out for requests sent before it was kept.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub counted_dates: Option<Vec<CivilDate>>,
+    /// What the reader may still send for this leave (T-0153): cancel it, return early, extend it, confirm the return.
+    /// Empty when nothing. Filled by the list and by one leave; always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub follow_ups: Vec<LeaveChangeKind>,
+    /// A change of this leave that waits for approval (T-0153). Left out when none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub open_change: Option<LeaveOpenChange>,
+    /// The first day back at work, once it was confirmed (T-0153). Left out otherwise.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub returned_on: Option<CivilDate>,
+    /// The employee may ask for its type version herself, and the version is enabled (T-0153): never sent.
+    #[serde(skip)]
+    pub(crate) type_self_service: bool,
+    #[serde(skip)]
+    pub(crate) type_enabled: bool,
     /// Its type version is private (T-0178 R8): read by the masking, never sent.
     #[serde(skip)]
     pub(crate) private_type: bool,
@@ -361,12 +380,7 @@ pub async fn submit(
         .await?;
     let (employee, on_behalf) = resolve_employee(&mut tx, caller, input.employee_id).await?;
     ensure_setup(&mut tx).await?;
-    sqlx::query("SELECT pg_advisory_xact_lock($1, hashtext($2::text))")
-        .bind(SUBMIT_LOCK_CLASS)
-        .bind(employee.id)
-        .execute(&mut *tx)
-        .await
-        .map_err(query_failed("lock employee leave"))?;
+    lock_submits(&mut tx, employee.id).await?;
 
     let leave_type = version_at(&mut tx, &input.leave_type_code, start)
         .await?
@@ -475,6 +489,7 @@ pub async fn submit(
             start,
             end,
             days,
+            None,
         )
         .await?;
     }
@@ -483,7 +498,7 @@ pub async fn submit(
     {
         return Err(invalid("leave_type_code", "ALREADY_TAKEN"));
     }
-    if overlaps(&mut tx, employee.id, start, end, input.day_part).await? {
+    if overlaps(&mut tx, employee.id, start, end, input.day_part, None).await? {
         return Err(AppError {
             code: ErrorCode::Conflict,
             message: "The employee already has leave in these dates.".to_owned(),
@@ -582,6 +597,17 @@ pub async fn submit(
     hide_private(&mut tx, caller, std::slice::from_mut(&mut created)).await?;
     tx.commit().await?;
     Ok(created)
+}
+
+/// One sender at a time for the leave of an employee, until the transaction ends.
+pub(crate) async fn lock_submits(tx: &mut TenantTx, employee_id: Uuid) -> Result<(), AppError> {
+    sqlx::query("SELECT pg_advisory_xact_lock($1, hashtext($2::text))")
+        .bind(SUBMIT_LOCK_CLASS)
+        .bind(employee_id)
+        .execute(&mut **tx)
+        .await
+        .map_err(query_failed("lock employee leave"))?;
+    Ok(())
 }
 
 /// T-0253: the clock window of a half-day request of `leave_type` on the one day `start` = `end`, or the 400 on
@@ -725,7 +751,7 @@ fn check_employment(
 /// T-0253). A request that crosses 31 December counts the days of each year in that year: its stored counted dates
 /// (T-0254 S2); an older one without them is counted again with the day count of the version the new request reads.
 /// 400 `end_date` ABOVE_YEARLY_LIMIT; the message tells the days left in that year (no personal data).
-async fn check_yearly_limit(
+pub(crate) async fn check_yearly_limit(
     tx: &mut TenantTx,
     counter: &DayCounter,
     employee_id: Uuid,
@@ -809,23 +835,30 @@ async fn taken_before(tx: &mut TenantTx, employee_id: Uuid, code: &str) -> Resul
 
 /// Does the employee hold a PENDING / APPROVED leave in these dates? A half day (`part`, T-0253) shares its date only
 /// with the other half: it overlaps a whole-day leave and the same half, and a whole-day request overlaps every half.
-async fn overlaps(
+/// The new days of an extension that waits count too, except those of `except_change` itself (T-0153).
+pub(crate) async fn overlaps(
     tx: &mut TenantTx,
     employee_id: Uuid,
     start: NaiveDate,
     end: NaiveDate,
     part: Option<DayPart>,
+    except_change: Option<Uuid>,
 ) -> Result<bool, AppError> {
     sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM leave_requests WHERE tenant_id = $1 AND employee_id = $2 \
          AND status IN ('PENDING', 'APPROVED') AND start_date <= $4 AND end_date >= $3 \
-         AND ($5::text IS NULL OR day_part IS NULL OR day_part = $5))",
+         AND ($5::text IS NULL OR day_part IS NULL OR day_part = $5)) \
+         OR EXISTS (SELECT 1 FROM leave_changes c \
+         JOIN leave_requests r ON r.tenant_id = c.tenant_id AND r.id = c.leave_request_id \
+         WHERE c.tenant_id = $1 AND c.employee_id = $2 AND c.status = 'PENDING' AND c.kind = 'EXTEND' \
+         AND r.status = 'APPROVED' AND c.id IS DISTINCT FROM $6 AND c.end_date_before < $4 AND c.end_date_after >= $3)",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(employee_id)
     .bind(start)
     .bind(end)
     .bind(part.map(DayPart::db_value))
+    .bind(except_change)
     .fetch_one(&mut **tx)
     .await
     .map_err(query_failed("check leave overlap"))
@@ -881,30 +914,12 @@ async fn pay_of(
             }])
         }
         BalanceRule::SickTiers => {
-            let own_tiers = leave_type.pay_tiers.clone().unwrap_or_default();
-            let total = law::tiers_total(&own_tiers);
-            let stored = tiers::stored(tx, &[employee.id]).await?;
-            let mut leaves: Vec<TieredLeave> = stored
-                .into_iter()
-                .filter(|one| one.code == leave_type.code && one.status != LeaveStatus::Cancelled)
-                .map(|one| one.leave)
-                .collect();
-            let this = leaves.len();
-            leaves.push(TieredLeave {
-                start,
-                end,
-                day_count: leave_type.day_count,
-                tiers: own_tiers,
-            });
-            let first = leaves.iter().map(|one| one.start).min().unwrap_or(start);
-            let last = leaves.iter().map(|one| one.end).max().unwrap_or(end);
-            let off = DaysOff::read(tx, first, last).await?;
-            let mut own_days = off.tier_days(&leaves);
-            own_days.retain(|day| day.leave == this);
-            if own_days.iter().any(|day| day.place >= total) {
+            let (tiers, covered) =
+                tiers_of(tx, employee.id, leave_type, start, end, None).await?;
+            if !covered {
                 return Err(insufficient());
             }
-            Ok(off.per_rate(&leaves, &own_days))
+            Ok(tiers)
         }
         BalanceRule::None => Ok(vec![PayTier {
             days: i32::try_from(days).map_err(|_| AppError::internal())?,
@@ -913,18 +928,60 @@ async fn pay_of(
     }
 }
 
+/// The pay tiers of a leave of `leave_type` from `start` to `end` beside the employee's other leaves (without `except`,
+/// the leave that is changed, T-0153), and whether the days of its sick year cover it.
+pub(crate) async fn tiers_of(
+    tx: &mut TenantTx,
+    employee_id: Uuid,
+    leave_type: &LeaveType,
+    start: NaiveDate,
+    end: NaiveDate,
+    except: Option<Uuid>,
+) -> Result<(Vec<PayTier>, bool), AppError> {
+    let own_tiers = leave_type.pay_tiers.clone().unwrap_or_default();
+    let total = law::tiers_total(&own_tiers);
+    let stored = tiers::stored(tx, &[employee_id]).await?;
+    let mut leaves: Vec<TieredLeave> = stored
+        .into_iter()
+        .filter(|one| {
+            one.code == leave_type.code
+                && one.status != LeaveStatus::Cancelled
+                && Some(one.id) != except
+        })
+        .map(|one| one.leave)
+        .collect();
+    let this = leaves.len();
+    leaves.push(TieredLeave {
+        start,
+        end,
+        day_count: leave_type.day_count,
+        tiers: own_tiers,
+    });
+    let first = leaves.iter().map(|one| one.start).min().unwrap_or(start);
+    let last = leaves.iter().map(|one| one.end).max().unwrap_or(end);
+    let off = DaysOff::read(tx, first, last).await?;
+    let mut own_days = off.tier_days(&leaves);
+    own_days.retain(|day| day.leave == this);
+    let covered = own_days.iter().all(|day| day.place < total);
+    Ok((off.per_rate(&leaves, &own_days), covered))
+}
+
 // --- read -----------------------------------------------------------------------------------------
 
-/// Needs `leave.read` covering the employee. 404 for an unknown id.
+/// Needs `leave.read` covering the employee. 404 for an unknown id. The id of an earlier version of a leave whose dates
+/// changed (T-0153) gives the leave itself.
 pub async fn get(leave: &Leave, caller: &Caller<'_>, id: Uuid) -> Result<LeaveRequest, AppError> {
     let mut tx = leave
         .database
         .begin_tenant(&caller.principal.tenant)
         .await?;
     caller.grants(&mut tx, LEAVE_READ).await?;
+    let id = changes::standing(&mut tx, id).await?;
     let mut request = load(&mut tx, id).await?.ok_or_else(AppError::not_found)?;
     require_on_employee(&mut tx, caller, LEAVE_READ, request.employee_id).await?;
     hide_private(&mut tx, caller, std::slice::from_mut(&mut request)).await?;
+    let own = std::slice::from_mut(&mut request);
+    changes::fill_follow_ups(&mut tx, caller, leave.today(), own).await?;
     tx.commit().await?;
     Ok(request)
 }
@@ -993,7 +1050,7 @@ pub async fn list(
     let rows = sqlx::query(concat!(
         "SELECT ",
         request_columns!(),
-        " WHERE r.tenant_id = $1 \
+        " WHERE r.tenant_id = $1 AND r.history_of_leave_id IS NULL \
            AND ($2::uuid IS NULL OR r.employee_id = $2) AND ($3::text IS NULL OR r.status = $3) \
            AND ($4::date IS NULL OR (r.start_date, r.id) < ($4, $5)) \
          ORDER BY r.start_date DESC, r.id DESC LIMIT $6"
@@ -1030,6 +1087,7 @@ pub async fn list(
     }
     show_tiers(&mut tx, &mut items).await?;
     hide_private(&mut tx, caller, &mut items).await?;
+    changes::fill_follow_ups(&mut tx, caller, leave.today(), &mut items).await?;
     tx.commit().await?;
     Ok(LeaveRequestPage { items, page })
 }
@@ -1374,6 +1432,10 @@ fn to_request(row: &sqlx::postgres::PgRow) -> Result<LeaveRequest, sqlx::Error> 
         _ => None,
     };
     let notice_days: i32 = row.try_get("type_notice_days")?;
+    let returned_on: Option<NaiveDate> = row.try_get("returned_on")?;
+    let open_change: Option<(Uuid, String)> = row
+        .try_get::<Option<Uuid>, _>("open_change_id")?
+        .zip(row.try_get("open_change_kind")?);
     let sent_on = approvals::saudi_date(created_at);
     let late = notice_days > 0 && (start - sent_on).num_days() < i64::from(notice_days);
     let cancellation = match cancelled_at {
@@ -1411,6 +1473,18 @@ fn to_request(row: &sqlx::postgres::PgRow) -> Result<LeaveRequest, sqlx::Error> 
         } else {
             Vec::new()
         },
+        follow_ups: Vec::new(),
+        open_change: open_change
+            .map(|(id, kind)| {
+                Ok::<_, sqlx::Error>(LeaveOpenChange {
+                    id,
+                    kind: LeaveChangeKind::from_db(&kind).ok_or_else(|| decode("change kind"))?,
+                })
+            })
+            .transpose()?,
+        returned_on: returned_on.map(CivilDate::from_naive),
+        type_self_service: row.try_get("type_self_service")?,
+        type_enabled: row.try_get("type_enabled")?,
         private_type: row.try_get("type_private")?,
     })
 }

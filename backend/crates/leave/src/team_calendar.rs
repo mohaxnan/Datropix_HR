@@ -136,13 +136,7 @@ async fn reach(
     }
     let own = people::directory::employee_of_membership(tx, caller.principal.membership_id).await?;
     let mut employees: Vec<Uuid> = own.into_iter().collect();
-    // A grant on the holder himself covers nobody but his own employee, who is in the answer already: nobody else
-    // is looked at then (the usual case of an employee).
-    let beyond_self = grants
-        .scopes()
-        .iter()
-        .any(|scope| !matches!(scope, DataScope::OwnSelf | DataScope::OwnSelfIn(_)));
-    if beyond_self {
+    if beyond_self(grants) {
         let on_leave: Vec<Uuid> = sqlx::query_scalar(
             "SELECT DISTINCT employee_id FROM leave_requests \
              WHERE tenant_id = $1 AND status IN ('PENDING', 'APPROVED') \
@@ -155,19 +149,35 @@ async fn reach(
         .fetch_all(&mut **tx)
         .await
         .map_err(query_failed("read the employees on leave in a date range"))?;
-        let subjects = people::directory::subjects_of(tx, &on_leave).await?;
-        employees.extend(
-            subjects
-                .into_iter()
-                .filter(|(_, subject)| {
-                    grants.covers(&caller.principal, &Target::Subject(subject.clone()))
-                })
-                .map(|(employee, _)| employee),
-        );
+        employees.extend(covered(tx, caller, grants, &on_leave).await?);
     }
     employees.sort_unstable();
     employees.dedup();
     Ok(Some(employees))
+}
+
+/// A grant on the holder himself covers nobody but his own employee, whom every list adds anyway: nobody else is looked
+/// at then (the usual case of an employee).
+pub(crate) fn beyond_self(grants: &Grants) -> bool {
+    grants
+        .scopes()
+        .iter()
+        .any(|scope| !matches!(scope, DataScope::OwnSelf | DataScope::OwnSelfIn(_)))
+}
+
+/// Those of `candidates` whom the grants cover, as a read of one employee decides it.
+pub(crate) async fn covered(
+    tx: &mut TenantTx,
+    caller: &Caller<'_>,
+    grants: &Grants,
+    candidates: &[Uuid],
+) -> Result<Vec<Uuid>, AppError> {
+    let subjects = people::directory::subjects_of(tx, candidates).await?;
+    Ok(subjects
+        .into_iter()
+        .filter(|(_, subject)| grants.covers(&caller.principal, &Target::Subject(subject.clone())))
+        .map(|(employee, _)| employee)
+        .collect())
 }
 
 /// The calendar entries of requests ALREADY masked ([`requests::hide_private`]): a masked request carries the nil type

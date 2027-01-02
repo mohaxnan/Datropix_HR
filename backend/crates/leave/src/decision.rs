@@ -153,7 +153,7 @@ pub async fn apply_in(
             employee_id,
             &code,
             from,
-            i64::from(taken_x100),
+            (i64::from(taken_x100), 0),
         )
             .await
             .map_err(|error| {

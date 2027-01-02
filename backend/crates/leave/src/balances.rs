@@ -462,7 +462,11 @@ async fn breakdown_of(
     .map_err(query_failed("read balance"))?;
     let rows: Vec<(String, NaiveDate, i32)> = sqlx::query_as(
         "SELECT status, start_date, days_x100 FROM leave_requests \
-         WHERE tenant_id = $1 AND employee_id = $2 AND leave_type_code = $3 AND status IN ('APPROVED', 'PENDING')",
+         WHERE tenant_id = $1 AND employee_id = $2 AND leave_type_code = $3 AND status IN ('APPROVED', 'PENDING') \
+         UNION ALL SELECT 'PENDING', r.start_date, c.days_change_x100 FROM leave_changes c \
+         JOIN leave_requests r ON r.tenant_id = c.tenant_id AND r.id = c.leave_request_id \
+         WHERE c.tenant_id = $1 AND c.employee_id = $2 AND r.leave_type_code = $3 \
+           AND c.status = 'PENDING' AND c.kind = 'EXTEND' AND r.status = 'APPROVED'",
     )
     .bind(tenant)
     .bind(employee.id)
@@ -757,7 +761,8 @@ pub(crate) async fn year_ends_due(
     Ok(out)
 }
 
-/// q681-1: the written year ends of `employee`'s `leave_type` balance whose lapse goes down once `request` (start, hundredths of a day),
+/// q681-1: the written year ends of `employee`'s `leave_type` balance whose lapse goes down once `request` (start, hundredths of a day
+/// it takes now, and before: 0 for a new one, more for one that was extended, T-0153),
 /// approved in this transaction (already APPROVED and in `used_x100`), counts in its leave year. Computed as the balance
 /// computes (the same rows, [`law::year_ends`]): once without the request, then, written year end by written year end
 /// after its start, with it and the lapses lowered so far; each lapse goes down by what the balance held less at that
@@ -766,10 +771,10 @@ pub(crate) async fn lapses_after_late_approval(
     tx: &mut TenantTx,
     employee: &EmployeeFacts,
     leave_type: &LeaveType,
-    request: (NaiveDate, i64),
+    request: (NaiveDate, i64, i64),
     today: NaiveDate,
 ) -> Result<Vec<years::LateLapse>, AppError> {
-    let (start, taken_x100) = request;
+    let (start, taken_x100, before_x100) = request;
     let tenant = *tx.tenant().tenant_id.as_uuid();
     let held = if leave_type.code == ANNUAL_TYPE_CODE {
         crate::entitlements::held_of(tx, &[employee.id])
@@ -808,8 +813,11 @@ pub(crate) async fn lapses_after_late_approval(
     let mut without = with.clone();
     if let Some(index) = without.iter().position(|row| *row == (start, taken_x100)) {
         without.remove(index);
+        if before_x100 > 0 {
+            without.push((start, before_x100));
+        }
     }
-    let stored_without = stored.map(|(adjustment, used)| (adjustment, used - taken_x100));
+    let stored_without = stored.map(|(adjustment, used)| (adjustment, used - (taken_x100 - before_x100)));
     let policy = years::policy_of(tx, &[employee.id]).await?;
     let recorded = policy.recorded(employee.id, &leave_type.code);
     // Up to the last written year end at least (they are passed year ends; the database clock decides `today` here).
@@ -991,7 +999,11 @@ async fn balances_in(
     let requests: Vec<RequestRow> = sqlx::query_as(
         "SELECT employee_id, leave_type_code, status, start_date, days_x100 FROM leave_requests \
          WHERE tenant_id = $1 AND employee_id = ANY($2) AND leave_type_code = ANY($3) \
-           AND status IN ('PENDING', 'APPROVED')",
+           AND status IN ('PENDING', 'APPROVED') \
+         UNION ALL SELECT r.employee_id, r.leave_type_code, 'PENDING', r.start_date, c.days_change_x100 FROM leave_changes c \
+         JOIN leave_requests r ON r.tenant_id = c.tenant_id AND r.id = c.leave_request_id \
+         WHERE c.tenant_id = $1 AND c.employee_id = ANY($2) AND r.leave_type_code = ANY($3) \
+           AND c.status = 'PENDING' AND c.kind = 'EXTEND' AND r.status = 'APPROVED'",
     )
     .bind(tenant)
     .bind(&ids)
@@ -1198,11 +1210,17 @@ fn accrual_figures(
     )
 }
 
-/// What the employee's PENDING requests of `code` take together, in hundredths of a day (a half day takes 50).
+/// What the employee's PENDING requests of `code` take together, in hundredths of a day (a half day takes 50), with the
+/// days a waiting extension of an approved leave would add (T-0153). The three readers of this file add them alike.
 async fn pending_x100(tx: &mut TenantTx, employee_id: Uuid, code: &str) -> Result<i64, AppError> {
     sqlx::query_scalar(
-        "SELECT coalesce(sum(days_x100), 0)::bigint FROM leave_requests \
-         WHERE tenant_id = $1 AND employee_id = $2 AND leave_type_code = $3 AND status = 'PENDING'",
+        "SELECT coalesce(sum(taken), 0)::bigint FROM ( \
+         SELECT days_x100 AS taken FROM leave_requests \
+         WHERE tenant_id = $1 AND employee_id = $2 AND leave_type_code = $3 AND status = 'PENDING' \
+         UNION ALL SELECT c.days_change_x100 FROM leave_changes c \
+         JOIN leave_requests r ON r.tenant_id = c.tenant_id AND r.id = c.leave_request_id \
+         WHERE c.tenant_id = $1 AND c.employee_id = $2 AND r.leave_type_code = $3 \
+           AND c.status = 'PENDING' AND c.kind = 'EXTEND' AND r.status = 'APPROVED') AS waiting",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(employee_id)

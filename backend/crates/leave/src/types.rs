@@ -958,6 +958,24 @@ pub(crate) async fn version_at(
         .map_err(query_failed("read leave type"))
 }
 
+/// The version `id`: the one a request was counted with (T-0153).
+pub(crate) async fn version(tx: &mut TenantTx, id: Uuid) -> Result<Option<LeaveType>, AppError> {
+    let row = sqlx::query(concat!(
+        "SELECT ",
+        type_columns!(),
+        " FROM leave_types WHERE tenant_id = $1 AND id = $2"
+    ))
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(id)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(query_failed("find leave type version"))?;
+    row.as_ref()
+        .map(to_type)
+        .transpose()
+        .map_err(query_failed("read leave type"))
+}
+
 pub(crate) fn to_type(row: &sqlx::postgres::PgRow) -> Result<LeaveType, sqlx::Error> {
     let decode = |what: &str| sqlx::Error::Decode(format!("unknown {what}").into());
     let balance_rule: String = row.try_get("balance_rule")?;

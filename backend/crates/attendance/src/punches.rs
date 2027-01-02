@@ -502,6 +502,34 @@ pub async fn any_punch(
     .map_err(query_failed("check for punches"))
 }
 
+/// The Saudi day of the first punch, from any source, of each (employee, day) after that day; `None` = none. Leave asks it
+/// to see who is back (T-0153).
+pub async fn first_days_after(
+    tx: &mut TenantTx,
+    wanted: &[(Uuid, NaiveDate)],
+) -> Result<Vec<Option<NaiveDate>>, AppError> {
+    let employees: Vec<Uuid> = wanted.iter().map(|(employee, _)| *employee).collect();
+    let from: Vec<DateTime<Utc>> = wanted
+        .iter()
+        .map(|(_, day)| local_instant(*day, NaiveTime::MIN) + Duration::days(1))
+        .collect();
+    let first: Vec<Option<DateTime<Utc>>> = sqlx::query_scalar(
+        "SELECT (SELECT min(p.punched_at) FROM time_punches p WHERE p.tenant_id = $1 AND p.employee_id = w.employee_id \
+         AND p.punched_at >= w.since) \
+         FROM UNNEST($2::uuid[], $3::timestamptz[]) WITH ORDINALITY AS w (employee_id, since, n) ORDER BY w.n",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(employees)
+    .bind(from)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read the first punch after a day"))?;
+    Ok(first
+        .into_iter()
+        .map(|at| at.map(approvals::saudi_date))
+        .collect())
+}
+
 /// The punches of `employees` between two instants, per employee, oldest first.
 pub(crate) async fn punches_between(
     tx: &mut TenantTx,
