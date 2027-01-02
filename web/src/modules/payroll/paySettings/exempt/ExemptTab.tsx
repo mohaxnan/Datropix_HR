@@ -84,6 +84,9 @@ export function ExemptTab({ head }: { head: ReactNode }) {
   const free = shown.filter(({ rule }) => !held.has(rule.employee_id));
   // People are chosen, not exemptions: two over the same days go together.
   const everybody = peopleIn(all);
+  // The list also has those who are not exempt yet: the title counts those of today.
+  const exemptNow = peopleIn(all.filter(({ rule }) => rule.effective_from <= today));
+  const later = everybody - exemptNow;
   const picked = [...chosen].filter((id) => all.some(({ rule }) => rule.employee_id === id));
 
   function leavingOf(id: string): Leaving {
@@ -130,7 +133,7 @@ export function ExemptTab({ head }: { head: ReactNode }) {
         </div>
         <SettingsCard
           id="exempt-people"
-          title={state.status === 'ready' ? t('paySettings.exempt.titleOf', { n: everybody }) : t('paySettings.exempt.title')}
+          title={state.status === 'ready' ? t('paySettings.exempt.titleOf', { n: exemptNow }) : t('paySettings.exempt.title')}
           about={t('paySettings.exempt.about')}
           action={
             mayManage && state.status === 'ready' ? (
@@ -141,6 +144,7 @@ export function ExemptTab({ head }: { head: ReactNode }) {
             ) : null
           }
         >
+          {later > 0 ? <p className="text-sm text-muted-foreground">{t('paySettings.exempt.later', { n: later })}</p> : null}
           <dl className="grid gap-3 text-sm md:grid-cols-2">
             {EXEMPTION_KINDS.map((one) => (
               <div key={one} className="rounded-input bg-muted px-3.5 py-3">

@@ -99,6 +99,14 @@ function Rates({ group }: { group: string | null }) {
         </table>
       ) : null}
       <p className="text-muted-foreground">{t('paySettings.hours.example.onTop')}</p>
+      {/* The rule above is not the whole of it: what the run keeps to, whatever the policy says. */}
+      <div>
+        <p id="hour-limits">{t('paySettings.hours.example.limits')}</p>
+        <ul aria-labelledby="hour-limits" className="mt-1 flex list-disc flex-col gap-1 ps-5">
+          <li>{t('paySettings.hours.effect.overtime')}</li>
+          <li>{t('paySettings.hours.effect.lateness')}</li>
+        </ul>
+      </div>
     </>
   );
 }

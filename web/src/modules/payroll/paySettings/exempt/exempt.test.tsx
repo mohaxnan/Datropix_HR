@@ -71,6 +71,7 @@ describe('the page', () => {
     expect(await screen.findByRole('heading', { name: 'الموظفون المعفون (2)' })).toBeInTheDocument();
     expect(screen.getByText(/^من تضيفه هنا يُستثنى من كل خصميات الحضور والانصراف في مسير الرواتب/)).toBeInTheDocument();
     expect(screen.getByText('عدد المختارين: 0 من 2')).toBeInTheDocument();
+    expect(screen.queryByText(/ومن يبدأ إعفاؤهم لاحقًا/)).toBeNull();
     await user.click((await screen.findAllByRole('checkbox', { name: new RegExp(w.one.employee_code) }))[0]!);
     expect(screen.getByText('عدد المختارين: 1 من 2')).toBeInTheDocument();
     await user.click(screen.getByRole('checkbox', { name: 'اختيار كل من في القائمة' }));
@@ -80,6 +81,14 @@ describe('the page', () => {
     expect(await screen.findByText('عرض 1 من 2')).toBeInTheDocument();
     expect(screen.getByText('عدد المختارين: 2 من 2')).toBeInTheDocument();
     expect(screen.getAllByRole('columnheader').slice(1, 5).map((one) => one.textContent)).toEqual(['اسم الموظف', 'القسم', 'المنطقة', 'الموقع']);
+  });
+
+  it('the number in the title is of today; who starts later is said beside it (q1143-2)', async () => {
+    const w = setup();
+    w.schedule.rules = [w.rule(w.one), w.rule(w.two, { effective_from: addDays(TODAY, 5) })];
+    w.open();
+    expect(await screen.findByRole('heading', { name: 'الموظفون المعفون (1)' })).toBeInTheDocument();
+    expect(screen.getByText(/ومن يبدأ إعفاؤهم لاحقًا، وهم في القائمة أيضًا: 1\./)).toBeInTheDocument();
   });
 
   it('has a tab for each right, and a setting that is asked for opens the first one', async () => {

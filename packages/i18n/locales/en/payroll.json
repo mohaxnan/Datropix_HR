@@ -5462,6 +5462,7 @@
     "exempt": {
       "title": "Exempt employees",
       "titleOf": "Exempt employees ({{n}})",
+      "later": "The number in the title is of those exempt today. Exempt from a later day, and also in the list: {{n}}.",
       "about": "Whoever you add here is left out of every attendance deduction in the payroll run: absence, lateness, early leave, short hours and a missing punch. There are two kinds of exemption:",
       "kind": "Kind of exemption",
       "allKinds": "All kinds",
@@ -5610,6 +5611,7 @@
         "takenOff": "An hour taken off",
         "added": "An overtime hour",
         "onTop": "For overtime this is the base of the hour; what is paid on top of it is added.",
+        "limits": "Whatever the hours of the policy, the run keeps to two limits:",
         "reading": "Reading the salary calculation method…",
         "failed": "The salary calculation method could not be read, so there is no example of an hour rate.",
         "again": "Read it again"

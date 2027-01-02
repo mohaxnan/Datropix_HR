@@ -7,3 +7,5 @@
 ## HANDOFF
 - Goes in only after the web of T-0286 (#1114), whose divisors it reads.
 - Ours and kept: two kinds of exemption with a column of their own, and the job title.
+
+**After the review:** the two limits of the run stand under the rule (q1143-1); the title counts those exempt today and a line says how many start later (q1143-2).

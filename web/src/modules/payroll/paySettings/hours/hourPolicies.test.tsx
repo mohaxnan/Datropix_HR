@@ -448,6 +448,11 @@ describe('what the rate is for, and the example', () => {
     expect(await screen.findByText('6,000.00 ÷ 30 ÷ 8 = 25.00 ر.س')).toBeInTheDocument();
     expect(screen.queryByRole('combobox', { name: 'مجموعة الرواتب' })).toBeNull();
     expect(screen.queryByRole('table', { name: 'سعر الساعة في المثال' })).toBeNull();
+    // The rule has limits of the run, said where it stands (q1143-1).
+    expect(within(screen.getByRole('list', { name: /^ولا يتجاوز المسير هذين الحدين/ })).getAllByRole('listitem').map((one) => one.textContent)).toEqual([
+      expect.stringContaining('8 ساعات على الأكثر'),
+      expect.stringContaining('لا تُخصم الساعة بأكثر من أجر ساعة من يومه في العقد'),
+    ]);
   });
 
   it('follows the days of the chosen group, and the two limits of the run', async () => {
