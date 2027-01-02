@@ -122,7 +122,7 @@ function judge(db: PayrollDb, run: PayrollRun, rules: Rules, lines: Array<{ row:
       amount: typeof amount === 'number' ? amount : null,
       overtime_minutes: typeof minutes === 'number' ? minutes : null,
       note: cell('note') || null,
-      payment_way: kind === 'ADDITION' && known ? waysOfItem(db, known.code, groupIdOfRun(db, run)).default : 'IN_RUN',
+      payment_way: overtime || (kind === 'ADDITION' && known) ? waysOfItem(db, known?.code ?? 'OVERTIME', groupIdOfRun(db, run)).default : 'IN_RUN',
       same_name_in_run: false,
       ...takenBySystem(kind, known?.code ?? '', known?.name_ar ?? cell('name'), known?.name_en),
       problems: [],

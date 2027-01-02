@@ -10,7 +10,7 @@ import { EmployeePayPanel } from '../EmployeePayPanel';
 import { ENTRY_KINDS } from '../payrollTypes';
 import { tdClasses, thClasses, useLineLabel } from '../payrollUi';
 import { uncalculatedChanges } from '../runEntries';
-import { AddEntryButton, EntryMarks, PhoneEntries } from '../RunTableEntries';
+import { AddEntryButton, EntryMarks, OUTSIDE_KINDS, PhoneEntries } from '../RunTableEntries';
 import { usePayrollTranslation } from '../usePayrollTranslation';
 import { type Person, PersonButton, PickAll, PickOne, PickBar, type Picking } from './picking';
 import { type AddFor, type RunMonth, type ShowFor, panelMonth } from './runMonth';
@@ -102,7 +102,7 @@ export function DraftTable({
                         <td key={kind} className={tdClasses}>
                           <div className="flex flex-col items-start gap-1.5">
                             <EntryMarks changes={changes} employeeId={employee.id} name={name} kind={kind} onShow={onShow(employee.id, name)} editable />
-                            {kind === 'ADDITION' ? <EntryMarks outside changes={outside} employeeId={employee.id} name={name} kind={kind} onShow={onShow(employee.id, name)} editable /> : null}
+                            {OUTSIDE_KINDS.includes(kind) ? <EntryMarks outside changes={outside} employeeId={employee.id} name={name} kind={kind} onShow={onShow(employee.id, name)} editable /> : null}
                             <AddEntryButton kind={kind} name={name} onAdd={onAdd(employee.id, name)} />
                           </div>
                         </td>

@@ -17,6 +17,7 @@ import { useCarryReason } from '../CarriedForward';
 import { type Band, extraOffered, groupTotal, groupedColumns, groupedItems, isAllowance, isOfPayslip, isPayInfo, isWithheld, rowGroupTotals, runGroupTotals, totalAmount } from '../groupedTable';
 import { isOpenRun } from '../entryMonth';
 import { isOutside } from '../EntryWayField';
+import { isOutsideOvertime, overtimeMinutes } from '../overtimeHours';
 import { moneyWarnings } from '../MoneyWarnings';
 import { PAYROLL_PATHS } from '../paths';
 import { payrollApi } from '../payrollApi';
@@ -47,7 +48,7 @@ import { RunRowMenu } from '../RunRowMenu';
 import { PrintResult, usePayslipPrint } from '../RunSelection';
 import { ROW_FACTS, type RowFact, factText, identityGap, isIdentityFact, payMethodOf, sendsFact } from '../runSelectionModel';
 import { RunTableActions } from '../RunTableActions';
-import { AddEntryButton, EntryMarks, PhoneEntries } from '../RunTableEntries';
+import { AddEntryButton, EntryMarks, OUTSIDE_KINDS, PhoneEntries } from '../RunTableEntries';
 import { type FilterCheck, SortButton, TableTools, ariaSort, type useTableView } from '../RunTableView';
 import {
   type ColumnId,
@@ -730,14 +731,16 @@ export function EmployeesTable({
     // Its formula could not be worked out: the 0.00 opens the reason.
     (stoppedItems.has(`${person.id} ${item}`) && !isWithheld(payslip)) || (readsLoans && isLoanItem(item) && payslip.lines.length > 0) ? amountOf(person, item, label, 0, false, true) : opensZero(person) && !isWithheld(payslip) ? amountOf(person, item, label, 0) : nothing(payslip);
 
-  /** What he is paid by hand, with what is not calculated yet; it opens what was entered for him. */
+  /** What he is paid by hand, with what is not calculated yet; it opens what was entered for him, or for overtime how it was calculated. */
   const outsideCell = (payslip: Payslip, { id, name }: Person, only?: 'changes') => {
     const amount = totalAmount('outsideRun', payslip, undefined) ?? 0;
     const show = onShow(id, name);
     return (
       <span className={cn('inline-flex items-center gap-1.5', !only && 'flex-col items-end')}>
-        <AmountButton quiet={grouped} halalas={amount} about={[labelOf('outsideRun'), name].join(t('common.comma'))} onOpen={() => show('ADDITION')} />
-        <EntryMarks only="changes" changes={outside} employeeId={id} name={name} kind="ADDITION" onShow={show} editable={month.editable} />
+        <AmountButton quiet={grouped} halalas={amount} about={[labelOf('outsideRun'), name].join(t('common.comma'))} onOpen={() => (payslip.facts.outside_run?.some(isOutsideOvertime) ? setPanel({ id, name }) : show('ADDITION'))} />
+        {OUTSIDE_KINDS.map((kind) => (
+          <EntryMarks key={kind} only="changes" changes={outside} employeeId={id} name={name} kind={kind} onShow={show} editable={month.editable} />
+        ))}
       </span>
     );
   };
@@ -1106,7 +1109,7 @@ export function EmployeesTable({
                           {notPaid ? <NoPay /> : amountOf(person, id, labelOf(id), amount)}
                           {kind === 'OVERTIME' ? <OvertimeRate payslip={payslip} /> : null}
                           {wide ? <EntryMarks changes={changes} employeeId={payslip.employee_id} name={name} kind={kind} onShow={show} editable={month.editable} /> : null}
-                          {wide && kind === 'ADDITION' && !visible.includes('outsideRun') ? <EntryMarks outside changes={outside} employeeId={payslip.employee_id} name={name} kind={kind} onShow={show} editable={month.editable} /> : null}
+                          {wide && OUTSIDE_KINDS.includes(kind) && !visible.includes('outsideRun') ? <EntryMarks outside changes={outside} employeeId={payslip.employee_id} name={name} kind={kind} onShow={show} editable={month.editable} /> : null}
                           {wide && add ? <AddEntryButton kind={kind} name={name} onAdd={add} /> : null}
                         </div>
                       </td>
@@ -1422,7 +1425,7 @@ function OvertimeRate({ payslip }: { payslip: Payslip }) {
   const { t } = usePayrollTranslation();
   const line = payslip.lines.find((one) => one.kind === 'EARNING' && one.code === 'OVERTIME');
   if (!line?.quantity || line.unit !== 'MINUTES') return null;
-  const fromSheet = payslip.facts.attendance?.overtime_minutes ?? 0;
+  const { sheet: fromSheet } = overtimeMinutes(payslip.facts);
   return (
     <span className="flex flex-col items-end text-xs text-muted-foreground">
       <span>{t('payslip.hours', { h: formatHours(line.quantity) })}</span>{' '}

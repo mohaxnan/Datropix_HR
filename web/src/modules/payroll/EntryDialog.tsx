@@ -93,6 +93,7 @@ function changesOf(entry: RunEntry, next: RunEntryInput, valueOnly: boolean): Om
   const out: Omit<RunEntryUpdate, 'expected_version'> = {};
   if (entry.kind === 'OVERTIME') {
     if (next.overtime_minutes !== entry.overtime_minutes) out.overtime_minutes = next.overtime_minutes;
+    if (next.payment_way && next.payment_way !== (entry.payment_way ?? 'IN_RUN')) out.payment_way = next.payment_way;
   } else if (next.days) {
     if (next.days !== entry.days) out.days = next.days;
     // Work days are priced by the calculation, so they are in the run.
@@ -253,10 +254,11 @@ export function EntryDialog({
   const double = values.kind === 'DEDUCTION' ? (takenLine(names.items.find((one) => one.code === code)?.also_taken_by_system) ?? takenAlready(values.name)) : null;
   const isNew = !overtime && !inDays && !code && names.settled && values.name.trim() !== '';
   // How an addition is paid (T-0280 S3f): the ways of the item in this pay group, and the one this entry has already.
-  const asksWay = values.kind === 'ADDITION' && !inDays;
-  const { ways, failed: waysFailed } = useEntryWays({ asks: asksWay, code, name: values.name, isNew, names, group: run?.pay_group_id });
+  const asksWay = overtime || (values.kind === 'ADDITION' && !inDays);
+  const itemCode = overtime ? 'OVERTIME' : code;
+  const { ways, failed: waysFailed } = useEntryWays({ asks: asksWay, code: itemCode, name: values.name, isNew, names, group: run?.pay_group_id });
   const had = editing && !editing.days && asksWay ? (editing.payment_way ?? 'IN_RUN') : null;
-  const kept = had && code === editing?.code ? had : null;
+  const kept = had && itemCode === editing?.code ? had : null;
   const wayOptions = ways ? ALL_WAYS.filter((one) => ways.ways.includes(one) || one === kept) : [];
   const way = !ways ? kept : ([values.way, had].find((one) => one && wayOptions.includes(one)) ?? ways.default);
   // Work days are always in the run; while the ways cannot be read an entry keeps its own on the server.
@@ -502,7 +504,10 @@ export function EntryDialog({
   const minutes = parseOvertime(values.hours);
   const month = run ? monthLabel(run.month) : '';
   let preview: string | null = null;
-  if (run && overtime && minutes !== null) preview = t('pre.overtime', { hours: formatHours(minutes), month });
+  if (run && overtime && minutes !== null) {
+    const sentence = way === 'OUTSIDE_RUN' ? 'pre.overtimeOutside' : way ? 'pre.overtime' : !waysFailed ? null : had ? 'pre.overtimeKept' : 'pre.overtimeUnknown';
+    if (sentence) preview = t(sentence, { hours: formatHours(minutes), month, ...(had ? { way: t(`paySettings.items.pay.way.${had}`) } : {}) });
+  }
   else if (run && days !== null) preview = t(`pre.days.${values.kind}`, { days: t('payslip.days', { count: days }), month });
   else if (run && !overtime && shownName && amount !== null) {
     // Until the server says how the item is paid nothing is promised of the salary.
@@ -719,7 +724,7 @@ export function EntryDialog({
               {understood === null ? null : <RiyalText>{t('drawer.understood', { amount: understood })}</RiyalText>}
             </p>
           ) : null}
-          {asksWay ? <EntryWayField options={wayOptions} standard={ways?.default ?? null} value={way} error={errors.way ? t(errors.way) : undefined} onChange={(next) => set('way', next)} /> : null}
+          {asksWay ? <EntryWayField options={wayOptions} standard={ways?.default ?? null} value={way} overtime={overtime} error={errors.way ? t(errors.way) : undefined} onChange={(next) => set('way', next)} /> : null}
           {/*
             Beside the hours, before saving (walk 10, fault 5): at the end of the dialog it stood below the files and
             the preview, out of sight. Always mounted, so a screen reader announces it when the answer comes.

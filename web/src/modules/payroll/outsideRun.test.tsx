@@ -345,8 +345,8 @@ describe('what is paid outside, beside the run', () => {
     const request = { id: 'q', entity_ref: api.run.id, request_type_code: 'payroll_run', status: 'PENDING', facts: { month, employee_count, net_total, outside_run_people: 1, outside_run_total: 50_000 } } as unknown as ApprovalRequest;
     for (const permissions of [HR, grantedPermissions([])]) {
       const { unmount } = renderScreen(<PayrollApprovalDetails request={request} />, { client: api.client, permissions });
-      expect((await screen.findByText('مجموع الإضافات خارج المسير، وليس ضمن الصافي')).nextElementSibling).toHaveTextContent(/500\.00/);
-      expect(screen.getByText('لهم إضافات تُصرف يدويًا خارج المسير').nextElementSibling).toHaveTextContent('1');
+      expect((await screen.findByText('مجموع ما يُصرف خارج المسير، وليس ضمن الصافي')).nextElementSibling).toHaveTextContent(/500\.00/);
+      expect(screen.getByText('لهم مبالغ تُصرف يدويًا خارج المسير').nextElementSibling).toHaveTextContent('1');
       unmount();
     }
     const none = renderScreen(<PayrollApprovalDetails request={{ ...request, facts: { month, employee_count, net_total } } as unknown as ApprovalRequest} />, { client: api.client, permissions: HR });

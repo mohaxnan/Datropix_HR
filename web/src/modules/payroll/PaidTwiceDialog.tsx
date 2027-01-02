@@ -9,6 +9,7 @@ import { useMonthLabel } from '@/modules/time/timeUi';
 import { isRunBusy } from './lateChanges';
 import { RunBusy } from './LateChangesPanel';
 import { formatHours } from './payrollModel';
+import { ByHandPart } from './OutsideRun';
 import { Sar } from './payrollUi';
 import type { PaidBeside, Repeats } from './runAttendance';
 import { usePayrollTranslation } from './usePayrollTranslation';
@@ -153,6 +154,7 @@ function Beside({ person: { code, employeeId, overtime, days, differences } }: {
           <span>
             {t('twice.overtimeSum')} <Sar halalas={overtime.amount} unit />
           </span>
+          <ByHandPart amount={overtime.byHand} />
         </>
       ) : null}
       {days ? (
@@ -160,9 +162,10 @@ function Beside({ person: { code, employeeId, overtime, days, differences } }: {
           {t('twice.daysEntered', { days: t('payslip.days', { count: days.count }) })} <Sar halalas={days.amount} unit />
         </span>
       ) : null}
-      {differences.map(({ month, amount }) => (
+      {differences.map(({ month, amount, by_hand }) => (
         <span key={month}>
           {t('runAttendance.difference', { month: monthLabel(month) })}: <Sar halalas={amount} signed unit />
+          <ByHandPart amount={by_hand} />
         </span>
       ))}
     </li>

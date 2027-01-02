@@ -4086,8 +4086,8 @@ export interface paths {
         /**
          * @description What the company, or one pay group, states about the item from now on; it replaces what was stated. The company writes
          *     the base only, the frame around it stays; of overtime the whole formula too, while the setting `payroll.overtime_whole_formula`
-         *     is on. Whatever a formula gives, overtime is never paid below the law. Needs `payroll.component.manage`. 404 unknown item or pay group. 400 `enabled`
-         *     NOT_OFFERED; `description` TOO_LONG, INVALID_VALUE or NOT_OFFERED; `formula` NOT_OFFERED, NOT_ALLOWED or REQUIRED; `base`, `formula` or either with `.<place of the part>` and a FormulaProblemCode. 409 `expected_version` STALE_VERSION. Calculated runs it
+         *     is on. Whatever a formula gives, overtime is never paid below the law. Needs `payroll.component.manage`. 404 unknown item or pay group. 400 `enabled`,
+         *     `payment_way` NOT_OFFERED; `default_payment_way` NOT_ALLOWED; `description` TOO_LONG, INVALID_VALUE or NOT_OFFERED; `formula` NOT_OFFERED, NOT_ALLOWED or REQUIRED; `base`, `formula` or either with `.<place of the part>` and a FormulaProblemCode. 409 `expected_version` STALE_VERSION. Calculated runs it
          *     reaches have to be calculated again; a run that was sent, or was ever locked, keeps what it was calculated with.
          *     Audited.
          */
@@ -10810,6 +10810,8 @@ export interface components {
              *     money: its base is read when a violation is recorded, and a recorded one keeps its amount.
              */
             code: string;
+            /** @description The way of the overtime of the attendance sheets, and of an entry when none is chosen. */
+            default_payment_way?: components["schemas"]["EntryPaymentWay"];
             /** @description What the company says about it; of a pay group the company's too. Null: nothing. Always sent. */
             description?: string | null;
             /** @description It is deducted. False: what attendance finds stays on the sheet, and no line takes it. */
@@ -10844,11 +10846,20 @@ export interface components {
             may_write_formula?: boolean;
             name_ar: string;
             name_en: string;
+            /** @description The ways that can be sent. */
+            offered_payment_ways?: components["schemas"]["PaymentWay"][];
             /**
              * Format: uuid
              * @description Null: the company.
              */
             pay_group_id: string | null;
+            /**
+             * @description How overtime reaches the employee; of the others always IN_RUN. What is paid by hand is in no net pay and no bank file.
+             *     Always sent, as the next three.
+             */
+            payment_way?: components["schemas"]["PaymentWay"];
+            /** @description Of `default_payment_way` too. Not stated here: a pay group follows the company, the company IN_RUN. */
+            payment_way_inherited?: boolean;
             /**
              * @description Only for LATE, EARLY_LEAVE, SHORT_HOURS and MISSING_PUNCH: the key of the company setting that is the company's switch, changed like every
              *     setting. A month whose attendance sheet is confirmed keeps the value of that time, and so it keeps what the pay group stated
@@ -10873,10 +10884,15 @@ export interface components {
             /** @description NOT_OFFERED where `may_write_formula` is false, NOT_ALLOWED together with `base`. */
             formula?: components["schemas"]["FormulaPart"][] | null;
         };
-        /** @description What the company or the pay group states about the item from now on. It replaces what was stated. */
+        /**
+         * @description What the company or the pay group states about the item from now on. It replaces what was stated; only `payment_way` stays as it
+         *     is when it is left out.
+         */
         AttendanceItemInput: {
             /** @description At most 60 parts. Null or left out: not stated here, so the base of the company, or the built-in one, is in force. */
             base?: components["schemas"]["FormulaPart"][] | null;
+            /** @description Goes with `payment_way` and is one of its ways (else NOT_ALLOWED). Left out with BOTH: in the run. */
+            default_payment_way?: null | components["schemas"]["EntryPaymentWay"];
             /**
              * @description The company's words about the item, up to 500 characters; an empty text removes them. Null or left out: they stay as they
              *     are. NOT_OFFERED for a pay group.
@@ -10896,6 +10912,11 @@ export interface components {
              *     Null takes it back.
              */
             formula?: components["schemas"]["FormulaPart"][] | null;
+            /**
+             * @description Left out: as it is now. Null: not stated here any more. Another one than `offered_payment_ways` says is NOT_OFFERED. A change reaches a
+             *     calculated run with its next calculation, never a run that was sent or locked, and no entry that exists.
+             */
+            payment_way?: null | components["schemas"]["PaymentWay"];
         };
         AttendanceItemList: {
             /** @description What a base may be made of: the same for every item. */
@@ -10925,6 +10946,8 @@ export interface components {
              * @description Halalas.
              */
             monthly_wage: number;
+            /** @description The overtime of his attendance sheet was paid by hand (T-0280): a later change of it is too. Not sent when it was not. */
+            overtime_by_hand?: boolean;
             overtime_day: components["schemas"]["OvertimeDayRule"];
             /**
              * Format: int32
@@ -19207,6 +19230,8 @@ export interface components {
         OpenAttendanceDifference: {
             /** @description What it is worth now; below zero = to be taken from the employee. Null while the month of the day has no payslip from its attendance sheet, and always with NOT_PRICED. */
             amount: components["schemas"]["Money"] | null;
+            /** @description The part for overtime when the month of the day paid it by hand (T-0280), in neither `amount` nor a sum; below zero = he got more by hand than is right now. Not sent when there is none. */
+            by_hand?: components["schemas"]["Money"] | null;
             /**
              * Format: int64
              * @description Whole days from `since` to today in Saudi Arabia.
@@ -19475,21 +19500,31 @@ export interface components {
          */
         OutsidePunchState: "OPEN" | "ACCEPTED";
         /**
-         * @description An addition that was recorded in the run and is paid outside it (T-0280). Not part of the payslip: in no line and no
-         *     total.
+         * @description An addition that was recorded in the run and is paid outside it, or overtime that is (T-0280). Not part of the payslip: in
+         *     no line and no total.
          */
         OutsideRunAmount: {
             /**
              * Format: int64
-             * @description Halalas, > 0.
+             * @description Halalas. Below zero only for overtime of an earlier month: he got more by hand than is right now.
              */
             amount: number;
-            /** @description The code of the addition. */
+            /**
+             * @description The code of the addition; OVERTIME for all hours of this month that are paid by hand; the code of the line of an earlier
+             *     month for a later change of its overtime.
+             */
             code: string;
+            formula?: components["schemas"]["LineFormula"] | null;
+            /**
+             * Format: int64
+             * @description Only with OVERTIME: the minutes. Not sent otherwise.
+             */
+            minutes?: number | null;
             /** @description Its name when the run was calculated. */
             name_ar: string;
             /** @description The Arabic name when there is no English one. */
             name_en: string;
+            overtime?: components["schemas"]["OvertimeBasis"] | null;
         };
         /**
          * @description How the amount of an OVERTIME line was calculated (T-0218). All money in halalas:
@@ -19892,6 +19927,12 @@ export interface components {
              * @description Halalas; below zero = taken from the salary. 0: the change is worth nothing, and no line shows it.
              */
             amount: number;
+            /**
+             * Format: int64
+             * @description Halalas: the part for overtime when that month paid it by hand (T-0280). It is not in `amount`, and is shown with the
+             *     amounts outside the run; below zero = he got more by hand than is right now. Not sent when there is none.
+             */
+            by_hand?: number;
             consent_on?: components["schemas"]["CivilDate"] | null;
             /** @description `/v1/time/sheet-differences/{id}`. */
             difference_ids: string[];
@@ -21662,6 +21703,12 @@ export interface components {
             figures: components["schemas"]["PayslipCorrectionFigures"];
             /** @description Late minutes counted today differ from those of the payslip. They are not priced here: type the right amount of LATE when it matters. */
             late_minutes_changed: boolean;
+            overtime_by_hand?: components["schemas"]["OutsideRunAmount"] | null;
+            /**
+             * @description With `start_from` DATA: by the data of today the hours or the amount of `overtime_by_hand` are others. The correction
+             *     does not settle it. Always sent.
+             */
+            overtime_by_hand_changed?: boolean;
             /** @description Null when no money is owed. */
             waits_for: components["schemas"]["PayslipCorrectionWaitsFor"] | null;
         };
@@ -21874,8 +21921,8 @@ export interface components {
              */
             missing_punch_days?: number;
             /**
-             * @description Additions recorded in the run and paid by hand outside it (T-0280), one per entry: for information only. They are
-             *     in no line and no total of this payslip, are printed apart on its PDF, and nothing says that they were handed over.
+             * @description Additions recorded in the run and paid by hand outside it (T-0280), one per entry, and overtime that is: for
+             *     information only. They are in no line and no total of this payslip, are printed apart on its PDF, and nothing says that they were handed over.
              *     Not sent when there are none, and for payslips calculated before.
              */
             outside_run?: components["schemas"]["OutsideRunAmount"][];
@@ -23953,6 +24000,12 @@ export interface components {
              * @description Halalas; below zero = taken from the salary.
              */
             amount: number;
+            /**
+             * Format: int64
+             * @description Halalas: the part for overtime when that month paid it by hand (T-0280). It is not in `amount`; below zero = he got more
+             *     by hand than is right now. Not sent when there is none.
+             */
+            by_hand?: number | null;
             consent_on?: components["schemas"]["CivilDate"] | null;
             employee: components["schemas"]["EmployeeRef"];
             /** @description `YYYY-MM`: the month of the changed days. */
@@ -24278,8 +24331,8 @@ export interface components {
              */
             overtime_minutes?: number | null;
             /**
-             * @description An ADDITION with an amount: in the run or outside it (T-0280), one of the ways the item has in the run's pay group
-             *     (else 409 `payment_way` PAYMENT_WAY_NOT_ALLOWED). Without it the entry takes the default of the item. OUTSIDE_RUN
+             * @description An ADDITION with an amount, or OVERTIME: in the run or outside it (T-0280), one of the ways the item has in the run's
+             *     pay group (else 409 `payment_way` PAYMENT_WAY_NOT_ALLOWED). Without it the entry takes the default of the item. OUTSIDE_RUN
              *     for anything else: NOT_ALLOWED.
              */
             payment_way?: components["schemas"]["EntryPaymentWay"] | null;
@@ -24333,7 +24386,7 @@ export interface components {
              */
             overtime_minutes?: number | null;
             /**
-             * @description An ADDITION with an amount: the other way, as in RunEntryInput. Without it the entry keeps its way, also when the
+             * @description An ADDITION with an amount, or OVERTIME: the other way, as in RunEntryInput. Without it the entry keeps its way, also when the
              *     item lost it since; with another item or in `days` the way has to fit (409 PAYMENT_WAY_NOT_ALLOWED, 400
              *     NOT_ALLOWED).
              */
@@ -24390,6 +24443,7 @@ export interface components {
          *     no total, cost or net has it.
          */
         RunOutsideItem: {
+            /** @description Below zero when a later change took more overtime back than it gave (T-0280). */
             amount: components["schemas"]["Money"];
             code: string;
             /**

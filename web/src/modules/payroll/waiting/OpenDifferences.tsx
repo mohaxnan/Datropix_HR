@@ -14,6 +14,7 @@ import { usePaged } from '@/modules/approvals/usePaged';
 import { useMonthLabel } from '@/modules/time/timeUi';
 import { PAYROLL_PATHS, isMonth } from '../paths';
 import { payrollApi } from '../payrollApi';
+import { ByHandPart } from '../OutsideRun';
 import { Sar, useLegalEntities } from '../payrollUi';
 import { usePayrollTranslation } from '../usePayrollTranslation';
 import { type Moved, MoveActions, MovedNotice } from './MoveDifference';
@@ -84,13 +85,16 @@ export function DifferenceItem({ item, actions }: { item: OpenDifference; action
       <div className="flex flex-col gap-1 text-sm md:col-span-3">
         <p className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
           <span>{t('waiting.diff.day', { date: dates.civil(item.work_date) })}</span>
-          {side === 'none' ? (
+          {side === 'none' && item.by_hand ? (
+            <span className="text-muted-foreground">{t('waiting.diff.nothingInRun')}</span>
+          ) : side === 'none' ? (
             <span className="text-muted-foreground">{t(item.state === 'NOT_PRICED' ? 'waiting.diff.notPriced' : 'waiting.diff.noAmount')}</span>
           ) : (
             <span className={side === 'take' ? 'font-semibold text-warning-fg' : 'font-semibold'}>
               {t(side === 'pay' ? 'waiting.diff.forHim' : 'waiting.diff.againstHim')} <Sar halalas={Math.abs(item.amount ?? 0)} unit />
             </span>
           )}
+          <ByHandPart amount={item.by_hand} />
         </p>
         <p className="font-medium">
           {t(`waiting.state.${item.state}`, {

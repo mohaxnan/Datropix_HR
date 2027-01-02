@@ -10,7 +10,9 @@ import { isWithheld } from '../groupedTable';
 import { isOutside } from '../EntryWayField';
 import type { UncalculatedChanges } from '../runEntries';
 import { entriesOfLine, lineSource } from '../lineSource';
+import { OutsideOvertimeSteps } from '../OutsideRun';
 import { OvertimeSteps } from '../OvertimeExplanation';
+import { outsideOvertime } from '../overtimeHours';
 import { LineFormula, StoppedNote } from '../formula/LineFormula';
 import { PRIOR_OVERPAYMENT, carriedOf, formatHours, formatSar, itemKey } from '../payrollModel';
 import type { PayLine, Payslip, RunEntry } from '../payrollTypes';
@@ -105,10 +107,12 @@ export function AmountDrawer({
   const gone = entriesOfLine(line, changes.gone.filter((entry) => entry.employee_id === person.id)).length > 0;
   /** The same item paid by hand outside the run: in no amount here (T-0280 S3f). */
   const outside = mine.filter((entry) => isOutside(entry) && entry.code === line.code && line.kind === 'EARNING');
+  /** Hours have no amount of their own: what those paid by hand came to, the calculation says. */
+  const apart = line.code === 'OVERTIME' && line.kind === 'EARNING' ? outsideOvertime(payslip.facts) : null;
   /** Neither calculated nor entered: no source to name. */
   const sourceless = lines.length === 0 && entries.length === 0 && !stopped && !gone && !unread;
   /** Nothing of this item in this month. */
-  const none = sourceless && !withheld && carried.length === 0 && outside.length === 0;
+  const none = sourceless && !withheld && carried.length === 0 && outside.length === 0 && !apart;
   const mayTrail = usePermissions().can(PERMISSION.payrollRunRead);
   // An amount newly entered outside changes nothing here, unless the line is what was moved out of the run.
   const outdated = byHand && (entries.some(isNew) || (lines.length > 0 && outside.some(isNew)) || gone || (entries.length === 0 && !unread && !sourceless && run.needs_recalculation));
@@ -149,7 +153,13 @@ export function AmountDrawer({
       {none ? <p className="text-sm text-muted-foreground">{t('drawer.none')}</p> : null}
       {withheld ? <InlineMessage tone="warning">{t('drawer.withheld')}</InlineMessage> : null}
       <FactRows facts={facts} />
-      {outside.length > 0 ? <InlineMessage>{t('outsideRun.also', { amount: formatSar(outside.reduce((sum, entry) => sum + (entry.amount ?? 0), 0)) })}</InlineMessage> : null}
+      {apart ? (
+        <>
+          <InlineMessage>{t('outsideRun.alsoOvertime', { hours: t('payslip.hours', { h: formatHours(apart.minutes ?? 0) }), amount: formatSar(apart.amount) })}</InlineMessage>
+          <OutsideOvertimeSteps item={apart} facts={payslip.facts} />
+        </>
+      ) : null}
+      {line.code !== 'OVERTIME' && outside.length > 0 ? <InlineMessage>{t('outsideRun.also', { amount: formatSar(outside.reduce((sum, entry) => sum + (entry.amount ?? 0), 0)) })}</InlineMessage> : null}
       <CarriedForwardSection lines={carried} />
       {/* About an amount that is there: not with the 0.00 of somebody who has none of it. */}
       {lines.length > 0 ? <DamageLineNote code={line.code} /> : null}

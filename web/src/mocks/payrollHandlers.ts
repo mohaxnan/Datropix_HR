@@ -48,7 +48,7 @@ import { createTrialHandlers } from './payrollTrialHandlers';
 import { type EntryHistoryMock, createEntryHistoryMock, entryHistoryHandlers, noteEntry, reasonProblem } from './payrollEntryHistoryMock';
 import { createPayrollExportHandlers, paidTo, peopleShares } from './payrollExportMock';
 import { overtimeFormula } from './attendanceItemsMock';
-import { overtimeByFormula, paidAllowances, waysOfItem } from './formulaMock';
+import { overtimeByFormula, overtimeWays, paidAllowances, waysOfItem } from './formulaMock';
 import { createSalaryChangeHandlers, payOn } from './salaryChangeMock';
 import { createSkipHandlers } from './payrollSkipHandlers';
 import type { RunLoans } from './runLoans';
@@ -368,6 +368,8 @@ export function calculate(db: PayrollDb, run: PayrollRun) {
     for (const one of paid) if (one.code !== 'HOUSING') pay(one);
     const entries = db.entries.filter((entry) => entry.run_id === run.id && entry.employee_id === employee.id);
     let overtimeMinutes = 0;
+    /** Of these, entered to be paid by hand. */
+    let enteredByHand = 0;
     const monthly =
       contract.basic_salary +
       contract.housing_allowance +
@@ -378,6 +380,11 @@ export function calculate(db: PayrollDb, run: PayrollRun) {
     for (const entry of entries) {
       const name = freeName(entry);
       // Paid by hand: in no line and no total (T-0280 S3f).
+      if (entry.payment_way === 'OUTSIDE_RUN' && entry.kind === 'OVERTIME') {
+        overtimeMinutes += entry.overtime_minutes ?? 0;
+        enteredByHand += entry.overtime_minutes ?? 0;
+        continue;
+      }
       if (entry.payment_way === 'OUTSIDE_RUN') {
         const own = printedName(entry.code);
         outside.push({ code: entry.code, name_ar: entry.name_ar ?? own.name_ar, name_en: entry.name_en ?? (entry.name_ar || (own.name_en ?? own.name_ar)), amount: entry.amount ?? 0 });
@@ -395,19 +402,23 @@ export function calculate(db: PayrollDb, run: PayrollRun) {
       else lines.push({ code: entry.code, kind: 'DEDUCTION', ...name, amount: entry.amount ?? 0, quantity: null, unit: null, rate_bp: null });
     }
     const attended = attendanceOf(db, run, employee.id, { overtime: overtimeMinutes, daysAdded: byHand.ADDITION.days });
-    const paidMinutes = overtimeMinutes + attended.minutes;
-    if (paidMinutes > 0) {
+    // The hours of the sheet take the default way of overtime (T-0280 S3o).
+    const sheetByHand = overtimeWays(db.payItems, groupIdOfRun(db, run) ?? '').default === 'OUTSIDE_RUN';
+    const handMinutes = enteredByHand + (sheetByHand ? attended.minutes : 0);
+    const paidMinutes = overtimeMinutes + attended.minutes - handMinutes;
+    /** What so many minutes of overtime of this month come to, as a line. */
+    const overtimeLine = (minutes: number): PayLine => {
       // Art. 107: hourly total wage + 50 % of the hourly basic, on 30 days × 8 hours.
       const halves = monthly * 2 + contract.basic_salary;
-      const least = round((halves * paidMinutes) / (2 * 240 * 60));
+      const least = round((halves * minutes) / (2 * 240 * 60));
       const written = overtimeFormula(db.payItems, groupIdOfRun(db, run) ?? '');
-      const by = written && overtimeByFormula(db, written, { wage: monthly, basic: contract.basic_salary, minutes: paidMinutes, least, nameOf, amountOf: (code) => paid.find((one) => one.code === code)?.halalas ?? 0 });
-      lines.push({
+      const by = written && overtimeByFormula(db, written, { wage: monthly, basic: contract.basic_salary, minutes, least, nameOf, amountOf: (code) => paid.find((one) => one.code === code)?.halalas ?? 0 });
+      return {
         code: 'OVERTIME',
         kind: 'EARNING',
         amount: by?.amount ?? least,
         ...(by ? { formula: by.formula } : {}),
-        quantity: paidMinutes,
+        quantity: minutes,
         unit: 'MINUTES',
         rate_bp: null,
         overtime: {
@@ -419,11 +430,22 @@ export function calculate(db: PayrollDb, run: PayrollRun) {
           hourly_wage: round(monthly / 240),
           hourly_basic: round(contract.basic_salary / 240),
           premium_bp: 5000,
-          hour_amount: by ? round((by.amount * 60) / paidMinutes) : round(halves / 480),
+          hour_amount: by ? round((by.amount * 60) / minutes) : round(halves / 480),
           ...(by ? { whole_formula: true } : {}),
         },
-      });
+      };
+    };
+    const inRun = paidMinutes > 0 ? overtimeLine(paidMinutes) : null;
+    if (inRun) lines.push(inRun);
+    if (handMinutes > 0) {
+      // What all hours come to, less those in the run (`EmployeeMonth::overtime_by_hand`).
+      const all = overtimeLine(paidMinutes + handMinutes);
+      outside.push({ code: 'OVERTIME', ...printedOvertime, amount: Math.max(0, all.amount - (inRun?.amount ?? 0)), minutes: handMinutes, overtime: all.overtime, ...(all.formula ? { formula: all.formula } : {}) });
     }
+    for (const { month, by_hand } of attended.facts.differences) {
+      if (by_hand) outside.push({ code: `ATTENDANCE_DIFFERENCE_${month.replace('-', '_')}`, name_ar: `فرق حضور ${month}`, name_en: `Attendance difference, ${month}`, amount: by_hand });
+    }
+    if (sheetByHand && attended.minutes > 0) attended.facts.rates = { monthly_basic: contract.basic_salary, monthly_wage: monthly, overtime_by_hand: true, overtime_day: 'EIGHT_OR_CONTRACT', weekly_hours: 48, work_days_per_week: 6 };
     lines.push(...attended.lines, ...correctionLines(db, run, employee.id));
     // The amounts of other modules, each with its record (T-0278 S3).
     const sources = [...(db.history.sources.get(employee.id) ?? []), ...(db.loans?.take(run, employee.id) ?? [])];
@@ -669,6 +691,7 @@ function groupTotals(db: PayrollDb, slip: Payslip): Required<RunGroupTotals> {
   };
 }
 
+const printedOvertime = { name_ar: 'العمل الإضافي', name_en: 'Overtime' };
 const outsideOf = (slip: Payslip) => (slip.facts.outside_run ?? []).reduce((sum, { amount }) => sum + amount, 0);
 
 /** `GET …/columns` as a whole: the columns, the run's sums by group and each payslip's, by employee code. */
@@ -826,7 +849,7 @@ function addEntry(db: PayrollDb, run: PayrollRun, input: RunEntryInput, keptCode
   const problems: Array<{ field: string; code: string }> = [];
   const unclear = reasonProblem(input.reason);
   if (unclear.length > 0) return { problems: unclear };
-  if (input.payment_way === 'OUTSIDE_RUN' && (input.kind !== 'ADDITION' || input.days != null)) return { problems: [{ field: 'payment_way', code: 'NOT_ALLOWED' }] };
+  if (input.payment_way === 'OUTSIDE_RUN' && (input.kind === 'DEDUCTION' || input.days != null)) return { problems: [{ field: 'payment_way', code: 'NOT_ALLOWED' }] };
   if (input.days != null) return addDays(db, run, input, input.days);
   const given = input.code?.trim() || null;
   const clean = (name: string | null | undefined) => name?.replace(/\s+/g, ' ').trim();
@@ -864,7 +887,7 @@ function addEntry(db: PayrollDb, run: PayrollRun, input: RunEntryInput, keptCode
     if (free.stopped_at && code !== keptCode) return { problems: [{ field: 'code', code: 'NAME_STOPPED' }] };
   }
   // The ways of the item in the pay group of the run; an entry that keeps its item keeps its way (`entry_ways::way_of`).
-  const ways = input.kind === 'ADDITION' ? waysOfItem(db, free?.code ?? code, groupIdOfRun(db, run)) : START_WAYS;
+  const ways = input.kind !== 'DEDUCTION' ? waysOfItem(db, free?.code ?? code, groupIdOfRun(db, run)) : START_WAYS;
   const payment_way = input.payment_way ?? keptWay ?? ways.default;
   if (payment_way !== keptWay && !ways.ways.includes(payment_way)) return { problems: [{ field: 'payment_way', code: 'PAYMENT_WAY_NOT_ALLOWED' }], status: 409 };
   const entry: RunEntry = {

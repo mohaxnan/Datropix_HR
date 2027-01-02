@@ -194,8 +194,12 @@ export function createCorrectionHandlers(db: PayrollDb, calculate: (db: PayrollD
       return unitOf(code, { start, fromSheet }) ? [] : [{ field, code: 'NOT_ALLOWED' }];
     });
     if (problems.length > 0) return error(400, 'VALIDATION_FAILED', problems);
+    // As the server (`corrections::build`): all his overtime is paid by hand, so an hour typed here would be paid once more.
+    const hand = slip.facts.outside_run?.find(({ code }) => code === 'OVERTIME');
+    if (hand && !base.some(({ code }) => code === 'OVERTIME') && typed.some(({ code }) => code === 'OVERTIME')) return conflict('draft.lines', 'PAYMENT_WAY_NOT_ALLOWED');
     const now = start === 'DATA' ? again(run, slip.employee_id) : null;
     if (now?.facts.formula_stops) return conflict('draft.start_from', 'FORMULA_STOPPED');
+    const handNow = now?.facts.outside_run?.find(({ code }) => code === 'OVERTIME');
     const calculated = now?.lines ?? null;
     if (start === 'DATA' && !calculated) return conflict('draft.start_from', hasLeft(slip.employee_id) ? 'NOT_IN_RUN' : 'NO_CONTRACT');
 
@@ -238,6 +242,8 @@ export function createCorrectionHandlers(db: PayrollDb, calculate: (db: PayrollD
         waits_for: shown.net_difference === 0 ? null : hasLeft(slip.employee_id) ? 'FINAL_SETTLEMENT' : 'NEXT_RUN',
         attendance: { from_sheet: fromSheet, differences_waiting: sheet.waiting, differences_added: sheet.added },
         late_minutes_changed: false,
+        ...(hand ? { overtime_by_hand: hand } : {}),
+        overtime_by_hand_changed: now !== null && JSON.stringify([handNow?.minutes, handNow?.amount]) !== JSON.stringify([hand?.minutes, hand?.amount]),
         figures: shown,
       },
     };

@@ -13,6 +13,7 @@ import { usePdfLanguage } from '@/modules/me/meUi';
 import { PEOPLE_PATHS } from '@/modules/people/paths';
 import { useEmployeeDirectory, useMonthLabel } from '@/modules/time/timeUi';
 import { OvertimeRow } from './OvertimeExplanation';
+import { overtimeMinutes } from './overtimeHours';
 import { BaseProblems, LineFormulaRow, WarningDetail } from './formula/LineFormula';
 import { useRunOwner } from './payGroups/PayGroupUi';
 import { OutsideRunSection } from './OutsideRun';
@@ -86,6 +87,7 @@ export function PayslipPage({ runId, employeeId }: { runId: string; employeeId: 
   const deductions = linesOfKind(slip.lines, 'DEDUCTION');
   const employer = linesOfKind(slip.lines, 'EMPLOYER');
   const fromSheet = slip.facts.attendance?.overtime_minutes ?? 0;
+  const { byHand } = overtimeMinutes(slip.facts);
   const draft = current.status !== 'APPROVED' && current.status !== 'LOCKED';
 
   const quantity = (line: PayLine) =>
@@ -281,6 +283,11 @@ export function PayslipPage({ runId, employeeId }: { runId: string; employeeId: 
                 {fromSheet > 0 ? (
                   <span className="block text-xs text-muted-foreground">
                     {t('fact.fromSheet')}: <bdi dir="ltr">{formatHours(fromSheet)}</bdi>
+                  </span>
+                ) : null}
+                {byHand > 0 ? (
+                  <span className="block text-xs text-muted-foreground">
+                    {t('fact.byHand')}: <bdi dir="ltr">{formatHours(byHand)}</bdi>
                   </span>
                 ) : null}
               </dd>
