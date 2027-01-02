@@ -3090,6 +3090,12 @@ pub const FK_PROBES: &[FkProbe] = &[
     },
     // T-0250 S3: a pay group approved by B's chain; a manager of B's group, B's member as a manager and as who gave it.
     FkProbe {
+        constraint: "public.payroll_pay_groups.payroll_pay_groups_attendance_reviewer_fk",
+        target: FkTarget::Membership,
+        statement: "UPDATE payroll_pay_groups SET attendance_reviewer_membership_id = $1::uuid WHERE tenant_id = $2 \
+                    AND $3::uuid IS NOT NULL",
+    },
+    FkProbe {
         constraint: "public.payroll_pay_groups.payroll_pay_groups_approval_chain_fk",
         target: FkTarget::ApprovalChain,
         statement: "UPDATE payroll_pay_groups SET approval_chain_id = $1::uuid WHERE tenant_id = $2 \
