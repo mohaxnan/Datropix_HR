@@ -4,6 +4,7 @@ import { Link } from '@/app/router';
 import { PageHeader } from '@/components/common/PageHeader';
 import { ApiFailureState, ErrorState, LoadingState } from '@/components/states';
 import { Button } from '@/components/ui/button';
+import { InlineMessage } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import { callApi, useApiLoad } from '@/lib/apiResult';
 import { useDateFormatters } from '@/lib/date';
@@ -66,6 +67,9 @@ function Section({ title, children, className }: { title: string; children: Reac
     </section>
   );
 }
+
+/** The leave itself was taken back while its change waited: the server closes the request, nobody decides it any more (T-0290). */
+const closedWithLeave = ({ request, history }: RequestDetail) => request.status === 'CANCELLED' && history.some(({ event, reason }) => event === 'CANCEL' && reason === 'leave_taken_back');
 
 /** `/requests/<id>` — one request for its requester, approvers and HR: details, path, history, actions. */
 export function RequestDetailPage({ id }: { id: string }) {
@@ -143,6 +147,7 @@ export function RequestDetailPage({ id }: { id: string }) {
         }
       />
       <Notice text={notice} />
+      {closedWithLeave(state.data) ? <InlineMessage tone="info" className="mb-4">{t('detail.leaveTakenBack')}</InlineMessage> : null}
       {isLeaveApproval(request) && request.entity_ref ? <LeaveApprovalDetails leaveRequestId={request.entity_ref} employee={request.subject} /> : null}
       {isLeaveChangeApproval(request) ? (
         <LeaveChangeApprovalDetails
@@ -271,7 +276,7 @@ function DetailsSection({
       </dl>
       {showFacts ? (
         <>
-          <h3 className="mt-6 mb-2 text-sm font-semibold">{t('submit.facts')}</h3>
+          <h3 className="mt-6 mb-2 text-sm font-semibold">{t('detail.facts')}</h3>
           <RequestFactsList request={request} withheld={withheld} />
         </>
       ) : null}

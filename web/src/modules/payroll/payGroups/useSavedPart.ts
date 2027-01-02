@@ -68,45 +68,55 @@ export function useSavedPart<T, D>(part: SavedPart<T, D>, answer: T, onAnswer: (
     await run(mine, base);
   }
 
-  async function run(mine: D, base: D) {
+  /** For one button over several parts: `from` is what the save before this one brought back. Gives what the server has afterwards. */
+  async function saveAfter(from: T): Promise<{ done: boolean; now: T }> {
+    if (!dirty) return { done: true, now: from };
+    const there = part.read(from);
+    // Somebody else's change is asked about here first, as by its own button.
+    if (busy.current || conflict || (!part.same(there, edit.base) && !part.same(there, edit.value))) return { done: false, now: from };
+    return run(edit.value, edit.base, from);
+  }
+
+  async function run(mine: D, base: D, from = answer) {
     busy.current = true;
     setSaving(true);
     setNote(null);
-    const came = await send(mine, base);
+    const { came, now } = await send(mine, base, from);
     unsure.current = came?.kind === 'lost' ? { value: mine } : came?.kind === 'refused' ? unsure.current : null;
     setNote(came);
     busy.current = false;
     setSaving(false);
+    return { done: came?.kind === 'saved', now };
   }
 
-  async function send(mine: D, base: D): Promise<SaveNote> {
-    let known = answer;
+  async function send(mine: D, base: D, from: T): Promise<{ came: SaveNote; now: T }> {
+    let known = from;
     for (let attempt = 1; ; attempt += 1) {
       const outcome = await callApi(() => part.send(client, known, mine));
       if (outcome.ok) {
         onAnswer(outcome.data);
         setEdit(null);
-        return { kind: 'saved' };
+        return { came: { kind: 'saved' }, now: outcome.data };
       }
       const stale = isStale(outcome.failure);
-      if (!stale && !isUnknown(outcome.failure)) return { kind: 'refused', failure: outcome.failure };
+      if (!stale && !isUnknown(outcome.failure)) return { came: { kind: 'refused', failure: outcome.failure }, now: known };
       const fresh = await callApi(() => part.load(client, known));
-      if (!fresh.ok) return stale ? { kind: 'refused', failure: outcome.failure } : { kind: 'lost' };
+      if (!fresh.ok) return { came: stale ? { kind: 'refused', failure: outcome.failure } : { kind: 'lost' }, now: known };
       onAnswer(fresh.data);
-      const now = part.read(fresh.data);
+      known = fresh.data;
+      const now = part.read(known);
       if (part.same(now, mine)) {
         setEdit(null);
-        return { kind: 'saved' };
+        return { came: { kind: 'saved' }, now: known };
       }
       // Somebody else changed this part: `conflict` tells it. The own save that was in doubt is nobody else's.
-      if (!part.same(now, base) && !(unsure.current && part.same(now, unsure.current.value))) return null;
-      if (!stale) return { kind: 'notSaved' };
-      if (attempt === TRIES) return { kind: 'refused', failure: outcome.failure };
-      known = fresh.data;
+      if (!part.same(now, base) && !(unsure.current && part.same(now, unsure.current.value))) return { came: null, now: known };
+      if (!stale) return { came: { kind: 'notSaved' }, now: known };
+      if (attempt === TRIES) return { came: { kind: 'refused', failure: outcome.failure }, now: known };
     }
   }
 
-  return { saved, value, dirty, conflict, saving, note, change, put, discard, save };
+  return { saved, value, dirty, conflict, saving, note, change, put, discard, save, saveAfter };
 }
 
-export type Editing<D> = ReturnType<typeof useSavedPart<unknown, D>>;
+export type Editing<D> = Omit<ReturnType<typeof useSavedPart<unknown, D>>, 'saveAfter'>;

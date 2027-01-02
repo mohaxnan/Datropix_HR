@@ -2,6 +2,7 @@ import { EllipsisVerticalIcon, PencilLineIcon, UsersIcon } from 'lucide-react';
 import { type KeyboardEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, navigate, useLocationSearch } from '@/app/router';
 import { PageHeader } from '@/components/common/PageHeader';
+import { LeaveUnsaved } from '@/components/common/LeaveUnsaved';
 import { ApiFailureState, LoadingState } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
@@ -99,16 +100,6 @@ export function RolePage({ code }: { code: string }) {
   const changes: DraftChanges | null = role ? diffGrants(role.grants, working) : null;
   const dirty = !!changes && hasChanges(changes);
 
-  // Unsaved-changes guard when leaving the page (browser close / reload).
-  useEffect(() => {
-    if (!dirty) return;
-    const warn = (event: BeforeUnloadEvent) => {
-      event.preventDefault();
-    };
-    window.addEventListener('beforeunload', warn);
-    return () => window.removeEventListener('beforeunload', warn);
-  }, [dirty]);
-
   const visibleTabs = TABS.filter((key) => key !== 'log' || canAudit);
   const activeTab = visibleTabs.includes(tab) ? tab : 'permissions';
 
@@ -192,6 +183,7 @@ export function RolePage({ code }: { code: string }) {
   return (
     // Bottom padding = the sticky save bar, so it never hides a focused control (spec 06 §8.5, 2.4.11).
     <div className={dirty ? 'pb-28' : undefined}>
+      <LeaveUnsaved when={dirty && editable} home="/admin/roles" />
       <BackLink />
       <PageHeader
         title={name}

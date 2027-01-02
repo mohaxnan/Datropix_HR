@@ -48,6 +48,17 @@ function flattenKeys(value: unknown, prefix = ''): Map<string, unknown> {
   return out;
 }
 
+/** The same thing has one name on every page (demo test, 2 January 2027). */
+describe('the Arabic word for deductions', () => {
+  // The name of the exemption tab and the line above the hour policies stand as in the approved prototype. What a search finds may hold every word.
+  const APPROVED = ['الإعفاء من الخصميات', 'وتُحسب خصميات التأخير والخروج المبكر'];
+  const words = { adminResources, approvalsResources, custodyResources, disciplineResources, eosResources, loansResources, meResources, notificationsResources, payrollResources, payrunResources, reportsResources, scheduleResources, sheetResources, timeResources, tripsResources };
+  it.each(Object.entries(words))('%s', (_, { ar }) => {
+    const other = [...flattenKeys(ar)].filter(([key, text]) => !/(^|\.)(syn|menu\.words)\./.test(key) && /[حخ]سميات/.test(String(text)) && !APPROVED.some((kept) => String(text).includes(kept)));
+    expect(other).toEqual([]);
+  });
+});
+
 describe('resources', () => {
   it.each(NAMESPACES)('namespace "%s" has identical keys in ar and en', (ns) => {
     const ar = [...flattenKeys(resources.ar[ns]).keys()].sort();

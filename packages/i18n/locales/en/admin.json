@@ -282,6 +282,10 @@
         "label": "When exceptions are left undecided",
         "desc": "What happens when a sheet is confirmed with undecided exceptions."
       },
+      "time_sheet_review_by_chain": {
+        "label": "The attendance sheet is approved before payroll takes it",
+        "desc": "When on, confirming the sheet of a month sends it to the approval path the company set, and payroll takes it as confirmed only after the approval. A sheet that is returned or rejected opens again to be corrected. When off, confirming it is enough."
+      },
       "time_sheet_close_day": {
         "label": "Closing day of the sheet",
         "desc": "The last day judged on the month's sheet. Later days are reviewed on the next one."
@@ -737,7 +741,7 @@
     },
     "attendance_source": {
       "runs": "Effect of the change: a calculated run that was not sent must be calculated again. A run that was sent, approved or locked does not change.",
-      "confirm": "From now on no run can be sent for approval before the attendance sheet of its month is confirmed.",
+      "confirm": "From now on a warning appears before a run is sent while the attendance sheet of its month is not confirmed. The run is sent only after the sheet is confirmed, or after an explicit yes to send it without: then nothing is deducted or added for attendance of the people whose sheet is not confirmed.",
       "loading": "Reading the example…"
     }
   },
@@ -1033,6 +1037,7 @@
       "payroll_missing_punch_deduction": "missing punch, forgot to punch, بصمة ناقصة",
       "payroll_attendance_difference_recovery": "difference, recovery, فروقات الحضور، استرداد",
       "time_sheet_open_exceptions": "exceptions, sheet, كشف الحضور، استثناءات",
+      "time_sheet_review_by_chain": "review, approval, sheet, كشف الحضور، مراجعة، موافقة",
       "time_sheet_close_day": "close day, cut-off, إقفال الشهر، تاريخ الإقفال",
       "time_late_rounding_minutes": "rounding, late minutes, تقريب التأخير",
       "time_short_absence_month_minutes": "short absence, leave early, limit, استئذان، حد شهري",
@@ -1198,6 +1203,7 @@
       },
       "wage_range": "{{min}} – {{max}}",
       "verify": "Check with GOSI",
+      "seeded": "A commonly published rate the system started with. Check it with GOSI before you rely on it.",
       "empty": "No GOSI rates yet. Payroll cannot be calculated until they are added.",
       "add": {
         "open": "Add a version",
@@ -1252,8 +1258,8 @@
         "othersOn": "Your choice on the commission holds for the scheme you saved only. On {{date}} the fixed commission still counts in the contribution wage of the schemes below. Add a version for each to stop it there too.",
         "addFor": "Version for “{{regime}}”",
         "sameDayOn": "The scheme “{{regime}}” has a version from that same day, {{date}}, and the fixed commission counts in it. A day has one version only. To stop it there, add a version from a later date.",
-          "sameDayOff": "The scheme “{{regime}}” has a version from that same day, {{date}}, and the fixed commission does not count in it. A day has one version only. To count it there, add a version from a later date.",
-          "leave": "Leave the others as they are"
+        "sameDayOff": "The scheme “{{regime}}” has a version from that same day, {{date}}, and the fixed commission does not count in it. A day has one version only. To count it there, add a version from a later date.",
+        "leave": "Leave the others as they are"
       }
     },
     "eos": {

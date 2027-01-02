@@ -75,6 +75,8 @@ describe('request by type: rules (T-0248 S4)', () => {
     ]);
     // u635-2 / u645-4: the two shapes the server sends, and any other text as it was sent.
     expect(lawSource('Art. 151(1)')).toEqual({ key: 'request.law.article', n: '151(1)' });
+    // The server's annual leave names a range of articles.
+    expect(lawSource('Arts. 109-111')).toEqual({ key: 'request.law.articles', n: '109', to: '111' });
     expect(lawSource('Annex 1 Art. 42')).toEqual({ key: 'request.law.regulation', annex: '1', n: '42' });
     expect(lawSource('Royal decree M/51')).toEqual({ key: 'request.law.statutory', ref: 'Royal decree M/51' });
     expect(eventRuleHints({ code: 'marriage', event_rule: 'OPTIONAL' })).toEqual([]);

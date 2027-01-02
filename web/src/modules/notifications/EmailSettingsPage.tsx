@@ -4,6 +4,7 @@ import { type FormEvent, type ReactNode, useState } from 'react';
 import { currentLocale } from '@/app/i18n';
 import { Link } from '@/app/router';
 import { PageHeader } from '@/components/common/PageHeader';
+import { LeaveUnsaved } from '@/components/common/LeaveUnsaved';
 import { ApiFailureState, DeniedState, LoadingState, SaveFailureMessage } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { Field, InlineMessage, Input, Select } from '@/components/ui/field';
@@ -153,7 +154,8 @@ function EmailSettingsForm({ settings, onSettings }: { settings: EmailSettings; 
       return;
     }
     onSettings(outcome.data);
-    setDraft(draftFromSettings(outcome.data));
+    // What is typed and not saved stays.
+    if (!dirty) setDraft(draftFromSettings(outcome.data));
     setTest({ kind: 'result', state: outcome.data.smtp?.transport_state ?? 'UNTESTED' });
   }
 
@@ -379,6 +381,7 @@ function EmailSettingsForm({ settings, onSettings }: { settings: EmailSettings; 
           </InlineMessage>
         ) : null}
       </div>
+      <LeaveUnsaved when={dirty} />
       <div className="flex flex-wrap gap-2">
         <Button type="submit" disabled={saving}>
           {saving ? t('email.settings.saving') : t('email.settings.save')}

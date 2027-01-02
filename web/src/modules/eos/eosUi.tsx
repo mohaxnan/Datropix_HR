@@ -60,14 +60,14 @@ export function SettlementStatusBadge({ status }: { status: SettlementStatus }) 
   );
 }
 
-/** "6 سنة، 3 شهر، 12 يوم" (parts with zero are left out). */
+/** "6 سنوات، 3 أشهر، 12 يومًا" (parts with zero are left out). */
 export function useServiceText() {
   const { t } = useEosTranslation();
   return (service: Settlement['service']) => {
     const parts = [
-      service.years ? t('service.years', { n: service.years }) : null,
-      service.months ? t('service.months', { n: service.months }) : null,
-      service.days ? t('service.days', { n: service.days }) : null,
+      service.years ? t('service.years', { count: service.years }) : null,
+      service.months ? t('service.months', { count: service.months }) : null,
+      service.days ? t('service.days', { count: service.days }) : null,
     ].filter(Boolean);
     return parts.length ? parts.join(t('service.and')) : t('service.none');
   };

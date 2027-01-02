@@ -66,6 +66,17 @@ async function fill(user: ReturnType<typeof open>['user']) {
 }
 const save = (dialog: Awaited<ReturnType<typeof fill>>) => dialog.getByRole('button', { name: 'احفظ الإصدار' });
 
+it('the note the server writes on the first rates is read in Arabic, and a typed note as it was typed', async () => {
+  const { client } = fakeApi({
+    'GET /v1/payroll/gosi-rates': () =>
+      jsonResponse(200, { items: [rate({ note: 'Commonly published rate seeded by the system: verify against GOSI before production use.' }), rate({ id: 'g2', regime: 'NON_SAUDI', note: 'GOSI circular 12' })] }),
+  });
+  renderScreen(<GosiRatesPage def={sectionDef('PAY_COMPONENTS')!} framed />, { client, permissions: grantedPermissions(MAY) });
+  expect(await screen.findByText(/^نسبة منشورة أضافها النظام عند البداية/)).toBeInTheDocument();
+  expect(screen.queryByText(/Commonly published/)).toBeNull();
+  expect(screen.getByText('GOSI circular 12')).toBeInTheDocument();
+});
+
 describe('a new version of the insurance rates', () => {
   it('starts from the figures of today and is sent as the server keeps them', async () => {
     const { sent, user } = open();

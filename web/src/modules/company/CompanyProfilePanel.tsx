@@ -1,6 +1,7 @@
 import type { Schemas } from '@datropix/api-client';
 import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { Link } from '@/app/router';
+import { LeaveUnsaved } from '@/components/common/LeaveUnsaved';
 import { ApiFailureState, LoadingState, SaveFailureMessage } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { Field, InlineMessage, Input } from '@/components/ui/field';
@@ -27,6 +28,7 @@ export function CompanyProfilePanel() {
   const { state, reload, setData } = useApiLoad(() => client.GET('/v1/tenancy/company-profile'), [client]);
   const [editing, setEditing] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [typed, setTyped] = useState(false);
   // Leaving the form (save or cancel) puts focus back on "Edit", so keyboard users are not dropped to <body>.
   const editButton = useRef<HTMLButtonElement>(null);
   const returnFocus = useRef(false);
@@ -50,6 +52,7 @@ export function CompanyProfilePanel() {
 
   return (
     <section aria-labelledby="company-profile-heading" className="flex flex-col gap-6">
+      <LeaveUnsaved when={typed} />
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 id="company-profile-heading" className="text-lg font-semibold">
           {t('company.tab.profile')}
@@ -77,6 +80,7 @@ export function CompanyProfilePanel() {
       {editing ? (
         <ProfileForm
           profile={profile}
+          onTyped={setTyped}
           onCancel={closeForm}
           onSaved={(next) => {
             setData(next);
@@ -121,10 +125,13 @@ function ProfileValue({ label, value, lang }: { label: string; value: string | n
 
 function ProfileForm({
   profile,
+  onTyped,
   onCancel,
   onSaved,
 }: {
   profile: CompanyProfile;
+  /** Something is typed here that is not saved. */
+  onTyped: (typed: boolean) => void;
   onCancel: () => void;
   onSaved: (profile: CompanyProfile) => void;
 }) {
@@ -137,6 +144,12 @@ function ProfileForm({
   const [errors, setErrors] = useState<Partial<Record<NameField, string>>>({});
   const [failure, setFailure] = useState<ApiFailure | null>(null);
   const [saving, setSaving] = useState(false);
+
+  const typed = values.display_name_ar !== (profile.display_name_ar ?? '') || values.display_name_en !== (profile.display_name_en ?? '');
+  useEffect(() => {
+    onTyped(typed);
+    return () => onTyped(false);
+  }, [typed, onTyped]);
 
   async function submit(event: FormEvent) {
     event.preventDefault();

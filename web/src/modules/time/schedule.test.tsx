@@ -668,13 +668,13 @@ describe('Special cases', () => {
     const { user } = renderScreen(<SpecialCasesPage />, { client, permissions: grantedPermissions(ALL) });
     const row = await screen.findByRole('listitem', { name: 'نورة (تجريبي)' });
     expect(within(row).getByText('معفى من البصمة: لا')).toBeInTheDocument();
-    expect(within(row).getByText('معفى من خصميات الحضور: نعم')).toBeInTheDocument();
+    expect(within(row).getByText('معفى من خصومات الحضور: نعم')).toBeInTheDocument();
 
     await user.click(within(row).getByRole('button', { name: 'إجراءات نورة (تجريبي)' }));
     await user.click(await screen.findByRole('menuitem', { name: 'تعديل' }));
     const dialog = await screen.findByRole('dialog', { name: 'تعديل حالة نورة (تجريبي)' });
     const punch = within(dialog).getByRole('checkbox', { name: 'معفى من البصمة' });
-    const deductions = within(dialog).getByRole('checkbox', { name: 'معفى من خصميات الحضور' });
+    const deductions = within(dialog).getByRole('checkbox', { name: 'معفى من خصومات الحضور' });
     expect(deductions).toBeChecked();
     // One takes the place of the other.
     await user.click(punch);

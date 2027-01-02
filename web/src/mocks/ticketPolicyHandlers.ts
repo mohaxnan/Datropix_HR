@@ -32,13 +32,14 @@ export function ticketPolicyHandlers(db: TicketsMock, people: () => ReadonlyArra
       return HttpResponse.json(answer());
     }),
     http.put('*/v1/payroll/ticket-policy/costs/:nationality', async ({ params, request }) => {
-      const { amount, expected_version } = (await request.json()) as TicketCostInput;
+      const { amount, expected_version } = (await request.json()) as Omit<TicketCostInput, 'amount'> & { amount: number | null };
       const code = String(params.nationality);
       if (!isNationalityCode(code)) return refused(404);
-      if (amount < 0 || amount > 1_000_000_000) return refused(400, { field: 'amount', code: 'OUT_OF_RANGE' });
+      if (amount !== null && (amount < 0 || amount > 1_000_000_000)) return refused(400, { field: 'amount', code: 'OUT_OF_RANGE' });
       if (expected_version !== db.policy.version) return refused(409, STALE);
-      if (db.amounts.get(code) !== amount) {
-        db.amounts.set(code, amount);
+      if ((db.amounts.get(code) ?? null) !== amount) {
+        if (amount === null) db.amounts.delete(code);
+        else db.amounts.set(code, amount);
         db.policy = { ...db.policy, version: db.policy.version + 1 };
       }
       return HttpResponse.json(answer());

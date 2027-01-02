@@ -1,5 +1,6 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { navigate, useLocationSearch } from '@/app/router';
+import { LeaveUnsaved } from '@/components/common/LeaveUnsaved';
 import { ApiFailureState, LoadingState } from '@/components/states';
 import { useApiClient } from '@/lib/api';
 import { useApiLoad } from '@/lib/apiResult';
@@ -9,7 +10,7 @@ import { PAYROLL_PATHS, readGroupQuery } from '../paths';
 import type { PayrollRun } from '../payrollTypes';
 import { usePayrollTranslation } from '../usePayrollTranslation';
 import { calcSettingsApi } from './calcSettingsApi';
-import { CalcSettingsForm } from './CalcSettingsForm';
+import { CalcSettingsForm, type RestOfPage } from './CalcSettingsForm';
 import { useGroupRights } from '../groupRights';
 import '@/modules/payroll/words/settings';
 import '@/modules/payroll/words/work';
@@ -33,6 +34,7 @@ function CompanySettings() {
   const client = useApiClient();
   const mayChange = usePermissions().can(PERMISSION.payrollComponentManage);
   const { state, reload, setData } = useApiLoad(() => calcSettingsApi.read(client, null), [client]);
+  const [unsaved, setUnsaved] = useState(false);
   return (
     <>
       <SettingsHead title={t('calc.title')} about={t('calc.subtitle')} />
@@ -42,15 +44,16 @@ function CompanySettings() {
         ) : state.status === 'failed' ? (
           <ApiFailureState failure={state.failure} onRetry={reload} />
         ) : (
-          <CalcSettingsForm settings={state.data} company={null} groupId={null} mayChange={mayChange} onSaved={setData} onStale={reload} />
+          <CalcSettingsForm settings={state.data} company={null} groupId={null} mayChange={mayChange} onUnsaved={setUnsaved} onSaved={setData} onStale={reload} />
         )}
       </div>
+      <LeaveUnsaved when={unsaved} />
     </>
   );
 }
 
 /** Those of one pay group, on its page; `latest` = its latest run, undefined while that is not known. */
-export function GroupCalcSettings({ groupId, latest }: { groupId: string; latest: PayrollRun | null | undefined }) {
+export function GroupCalcSettings({ groupId, latest, rest, onUnsaved }: { groupId: string; latest: PayrollRun | null | undefined; rest?: RestOfPage; onUnsaved?: (unsaved: boolean) => void }) {
   const client = useApiClient();
   const mayChange = useGroupRights().may('CHANGE_SETTINGS', groupId);
   const mayCompany = usePermissions().can(PERMISSION.payrollRunRead);
@@ -66,6 +69,8 @@ export function GroupCalcSettings({ groupId, latest }: { groupId: string; latest
       groupId={groupId}
       mayChange={mayChange}
       latest={latest}
+      rest={rest}
+      onUnsaved={onUnsaved}
       onSaved={own.setData}
       onStale={own.reload}
     />

@@ -65,9 +65,12 @@
     "FULL": "Full award"
   },
   "service": {
-    "years": "{{n}} yr",
-    "months": "{{n}} mo",
-    "days": "{{n}} d",
+    "years_one": "{{count}} year",
+    "years_other": "{{count}} years",
+    "months_one": "{{count}} month",
+    "months_other": "{{count}} months",
+    "days_one": "{{count}} day",
+    "days_other": "{{count}} days",
     "and": ", ",
     "none": "Less than a day"
   },
@@ -1761,6 +1764,11 @@
       "NOT_USED": "The pay of this pay group does not depend on attendance."
     },
     "attendanceTo": "It counts up to {{date}}.",
+    "sheetSince": {
+      "text": "The attendance of the last days was confirmed after this settlement was last calculated, so the amounts shown do not include it. Calculate again to take it in, then check the net. If that changes an amount, the settlement cannot be sent before it.",
+      "recalculate": "Calculate again now",
+      "month": "The attendance of these days was confirmed after the last calculation and is not in this amount yet. Calculate again to take it in."
+    },
     "choose": "Choose",
     "change": "Change the choice",
     "leaveOut": "Leave it out",

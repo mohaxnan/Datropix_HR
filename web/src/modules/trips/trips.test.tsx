@@ -404,6 +404,19 @@ describe('what HR says about the amount', () => {
     expect(screen.queryByRole('button', { name: 'اعتماد' })).toBeNull();
   });
 
+  it.each([[true, ar.change.typed, /بدلًا من مبلغ السياسة/], [false, ar.change.typedOnly, /^كتبته الموارد البشرية، فلا سياسة تحدده/]] as const)('with a policy (%s) the typed amount stands in its place, and without one no policy is named as replaced', async (policy, card, seen) => {
+    const w = setup();
+    if (!policy) w.db.trips.policies[0]!.employees = [];
+    const trip = store(w);
+    assignMock(w.approvals.requests.at(-1)!, MOCK_ME);
+    Object.assign(trip, { amount: 50_000, amount_change: { amount: 50_000, paid_outside_run: false, note: 'حسب الاتفاق', at: new Date().toISOString(), by: null, by_membership_id: MOCK_COLLEAGUE } });
+    const { user } = w.show(<RequestDetailPage id={trip.approval_request_id!} />);
+    expect(await screen.findByText(card)).toBeVisible();
+    await user.click(await screen.findByRole('button', { name: 'اعتماد' }));
+    expect(await within(await screen.findByRole('dialog')).findByText(seen)).toBeVisible();
+    if (!policy) expect(screen.queryByText(/بدلًا من مبلغ السياسة/)).toBeNull();
+  });
+
   it('approved with an amount: only that it was paid outside payroll is asked, and the amount is sent as it was', async () => {
     const w = setup();
     const trip = store(w);

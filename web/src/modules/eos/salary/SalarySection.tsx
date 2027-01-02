@@ -16,7 +16,7 @@ import { eosApi } from '../eosApi';
 import { Money } from '../eosUi';
 import { useEosTranslation } from '../useEosTranslation';
 import { useSalaryLines } from './SalaryLines';
-import { SALARY_REASON_MAX, SALARY_REASON_MIN, type SalaryDecision, type SalaryMonth, type SalaryStand, checkDecision, decisionsFor, inSentRun, isStuck, ranMeanwhile, salaryOf, standOf, stands, whyLeftOut } from './salaryModel';
+import { SALARY_REASON_MAX, SALARY_REASON_MIN, type SalaryDecision, type SalaryMonth, type SalaryStand, checkDecision, decisionsFor, inSentRun, isStuck, ranMeanwhile, salaryOf, sheetNotCounted, standOf, stands, whyLeftOut } from './salaryModel';
 
 const LOOKS: Record<SalaryStand, { tone: 'success' | 'danger' | 'muted' | 'warning' | 'info'; icon: LucideIcon }> = {
   HERE: { tone: 'success', icon: CircleCheckIcon },
@@ -34,6 +34,7 @@ export function SalarySection({ settlement: s, editable, headingRef, onOpen, onC
   const month = useMonthLabel();
   const [asked, setAsked] = useState<SalaryMonth | null>(null);
   const months = salaryOf(s);
+  const waiting = sheetNotCounted(s);
   const draft = s.status === 'DRAFT';
   return (
     <section aria-labelledby="eos-salary" className="flex flex-col gap-3 rounded-card border border-border bg-card p-4 text-sm print:hidden">
@@ -49,7 +50,7 @@ export function SalarySection({ settlement: s, editable, headingRef, onOpen, onC
         <ul className="divide-y divide-border">
           {months.map((one) => (
             <li key={`${one.month}-${one.state}-${one.run_id ?? ''}`} className="flex flex-col gap-1 py-2">
-              <MonthText one={one} draft={draft} />
+              <MonthText one={one} draft={draft} waiting={one === waiting} />
               {editable && decisionsFor(one).length > 0 ? (
                 <Button
                   type="button"
@@ -88,7 +89,8 @@ export function SalarySection({ settlement: s, editable, headingRef, onOpen, onC
   );
 }
 
-function MonthText({ one, draft }: { one: SalaryMonth; draft: boolean }) {
+/** `waiting`: his attendance was confirmed, and this calculation does not know it yet. */
+function MonthText({ one, draft, waiting }: { one: SalaryMonth; draft: boolean; waiting: boolean }) {
   const { t } = useEosTranslation();
   const month = useMonthLabel();
   const dates = useDateFormatters();
@@ -123,7 +125,7 @@ function MonthText({ one, draft }: { one: SalaryMonth; draft: boolean }) {
       {counted ? (
         <>
           <p>
-            {t(`salary.attendance.${one.attendance}`)}
+            {t(waiting ? 'salary.sheetSince.month' : `salary.attendance.${one.attendance}`)}
             {one.attendance_to !== null && one.attendance_to < one.to ? ` ${t('salary.attendanceTo', { date: dates.civil(one.attendance_to) })}` : null}
           </p>
           {one.outside_amount > 0 ? (

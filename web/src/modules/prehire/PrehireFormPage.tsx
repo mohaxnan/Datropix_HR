@@ -1,6 +1,7 @@
 import { ArrowDownIcon, ArrowUpIcon, ClipboardListIcon, PlusIcon, Trash2Icon } from 'lucide-react';
 import { type FormEvent, useState } from 'react';
 import { PageHeader } from '@/components/common/PageHeader';
+import { LeaveUnsaved } from '@/components/common/LeaveUnsaved';
 import { ApiFailureState, DeniedState, EmptyState, LoadingState, SaveFailureMessage } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { Field, InlineMessage, Input } from '@/components/ui/field';
@@ -133,6 +134,7 @@ function FormEditor({ form, onChange, onSaved }: { form: PrehireForm; onChange: 
   const hasPaperErrors = Object.values(errors.papers).some((one) => Object.keys(one).length > 0);
   return (
     <form noValidate onSubmit={(event) => void submit(event)} className="flex max-w-4xl flex-col gap-6">
+      <LeaveUnsaved when={JSON.stringify([rows, papers]) !== JSON.stringify([formRows(form), paperRows(form)])} />
       {form.built_in ? <InlineMessage tone="info">{t('prehire.form.builtIn')}</InlineMessage> : null}
       <p className="text-sm text-muted-foreground">{t('prehire.form.kept')}</p>
       {errors.fields || errors.count || hasPaperErrors ? (

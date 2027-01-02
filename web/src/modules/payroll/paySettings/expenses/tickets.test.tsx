@@ -206,8 +206,6 @@ describe('the costs', () => {
     await waitFor(() => expect(amount()).toHaveFocus());
     expect(amount()).toHaveValue('');
     expect(screen.getByRole('button', { name: 'تعديل تكلفة تذكرة: الهند' })).toBeDisabled();
-    await user.keyboard('{Enter}');
-    expect(amount()).toHaveAccessibleDescription('الحقل مطلوب');
     await user.keyboard('abc{Enter}');
     expect(amount()).toHaveAccessibleDescription(/اكتب مبلغًا بالريال/);
     await user.clear(amount());
@@ -220,6 +218,22 @@ describe('the costs', () => {
     open({ prepare: (fresh) => Object.assign(fresh, db) });
     await pencil('مصر');
     expect(row('EGY').getByText(/1,500\.50/)).toBeInTheDocument();
+  });
+
+  it('a cost is taken away by emptying the field, and an empty one saved empty changes nothing', async () => {
+    const { db, sent, user } = open({ prepare: (before) => before.amounts.set('EGY', 100) });
+    await user.click(await pencil('مصر'));
+    expect(amount()).toHaveAccessibleDescription('اترك الحقل فارغًا واحفظ لإزالة التكلفة.');
+    await user.clear(amount());
+    await user.keyboard('{Enter}');
+    expect(await screen.findByText(/^أُزيلت تكلفة التذكرة: مصر\./)).toBeInTheDocument();
+    expect(sent).toEqual([['/costs/EGY', { amount: null, expected_version: 0 }]]);
+    expect(db.amounts.has('EGY')).toBe(false);
+    expect(row('EGY').getByText('لم تُحدَّد')).toBeInTheDocument();
+    await user.click(await pencil('مصر'));
+    await user.keyboard('{Enter}');
+    expect(screen.queryByRole('textbox', { name: /تكلفة التذكرة بالريال/ })).toBeNull();
+    expect(sent).toHaveLength(1);
   });
 
   it('Escape leaves the row as it was', async () => {

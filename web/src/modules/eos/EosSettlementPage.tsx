@@ -42,7 +42,7 @@ import { differenceStop, linesOf } from './differences/differencesModel';
 import { EarlierMonthsSection } from './months/EarlierMonthsSection';
 import { Receipt } from './salary/SalaryLines';
 import { SalarySection } from './salary/SalarySection';
-import { isPayrollBusy, isStuck, salaryStop } from './salary/salaryModel';
+import { isPayrollBusy, isStuck, salaryStop, sheetNotCounted } from './salary/salaryModel';
 import { leaveStop, openLeavesOf } from './leaves/openLeavesModel';
 import { additionsOf, monthStop, paidBy, stoppedByMonth } from './months/monthsModel';
 import { EosBreakdown, SettlementStatusBadge, useServiceText } from './eosUi';
@@ -485,6 +485,17 @@ function SettlementView({
           }}
           onReload={onReload}
         />
+        {sheetNotCounted(s) ? (
+          <InlineMessage tone="warning" role="status">
+            <p>{t('salary.sheetSince.text')}</p>
+            {actions.includes('recalculate') ? (
+              <Button type="button" size="sm" variant="outline" className="mt-2 text-foreground max-md:h-11" disabled={busy} onClick={() => setDialog('terms')}>
+                <RefreshCwIcon aria-hidden="true" />
+                {t('salary.sheetSince.recalculate')}
+              </Button>
+            ) : null}
+          </InlineMessage>
+        ) : null}
         <AttendanceCard settlement={s} rest={rest} />
         <EarlierMonthsSection
           settlement={s}

@@ -1,6 +1,7 @@
 import { HistoryIcon } from 'lucide-react';
 import { Fragment, type ReactNode, useEffect, useMemo, useState } from 'react';
 import { Link, useLocationSearch } from '@/app/router';
+import { LeaveUnsaved } from '@/components/common/LeaveUnsaved';
 import { ApiFailureState, DeniedState, LoadingState, SaveFailureMessage } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } from '@/components/ui/dialog';
@@ -90,14 +91,6 @@ export function SettingsSectionPage({ def, frame }: { def: SectionDef; frame?: S
   const pending = changesFor(shown, drafts);
   const leaveTypes = useLeaveTypeNames(keys.includes(LEAVE_TYPES_KEY));
   const readOnly = settings.length > 0 && settings.every((s) => !s.can_change);
-
-  // Leaving with unsaved changes: the browser's own "leave site?" prompt.
-  useEffect(() => {
-    if (pending.length === 0) return;
-    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
-    window.addEventListener('beforeunload', warn);
-    return () => window.removeEventListener('beforeunload', warn);
-  }, [pending.length]);
 
   // Arriving from search: scroll to the setting, move focus to its control, highlight it briefly.
   const ready = state.status === 'ready';
@@ -365,6 +358,7 @@ export function SettingsSectionPage({ def, frame }: { def: SectionDef; frame?: S
         </DialogContent>
       </Dialog>
 
+      <LeaveUnsaved when={pending.length > 0} />
       <SettingsHistory open={historyOpen} onOpenChange={setHistoryOpen} keys={keys} leaveTypes={leaveTypes} />
     </>
   );

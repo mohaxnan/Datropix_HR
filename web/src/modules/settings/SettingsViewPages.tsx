@@ -19,6 +19,9 @@ import { type SectionDef, rememberRecent } from './settingsSections';
 import { SectionHeader, SectionLinks } from './settingsUi';
 
 type GosiRate = Schemas['GosiRate'];
+
+/** The server writes this on the rates a new company starts with (`payroll::gosi`): said in the reader's language. A note somebody typed stays as it is. */
+const SEEDED_NOTE = 'Commonly published rate seeded by the system: verify against GOSI before production use.';
 type EosRulesVersion = Schemas['EosRulesVersion'];
 
 interface ViewProps {
@@ -192,7 +195,7 @@ export function GosiRatesPage({ def, framed = false }: ViewProps) {
                 {rate.note ? (
                   <div className="flex flex-wrap gap-2 sm:col-span-2">
                     <dt className="text-muted-foreground">{t('hub.gosi.col.note')}</dt>
-                    <dd className="min-w-0 break-words">{rate.note}</dd>
+                    <dd className="min-w-0 break-words">{rate.note === SEEDED_NOTE ? t('hub.gosi.seeded') : rate.note}</dd>
                   </div>
                 ) : null}
               </dl>
