@@ -263,6 +263,8 @@ export function EosBreakdown({ settlement, hireDate, print = false }: { settleme
                   ? t('exitLines.bothConfirmed')
                   : warning === 'WAGE_CHANGED' && s.status === 'PENDING_APPROVAL'
                     ? t('warning.wageChangedSent')
+                    : warning === 'RULES_CORRECTED' && s.status === 'PENDING_APPROVAL'
+                      ? t('warning.rulesCorrectedSent')
                     : warning === 'ATTENDANCE_DIFFERENCES_OPEN' && s.status === 'CONFIRMED'
                       ? t('warning.differencesAfterConfirmed')
                       : t(`warning.${warning}`, { defaultValue: warning })}

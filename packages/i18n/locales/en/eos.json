@@ -129,7 +129,9 @@
     "WAGE_CHANGED": "The employee's wage on the last working day is no longer the one this settlement was calculated with. Recalculate, check the amounts, then send it for approval.",
     "wageChangedSent": "The wage on the last working day is not the one this settlement was calculated with. If it is approved, it goes back to draft and is not confirmed, so that it is recalculated and sent again.",
     "NOTICE_CONFIRMATION_TAKEN_BACK": "HR had confirmed that the notice amount is deducted, then the amount changed, so that confirmation no longer counts and nothing is deducted. If the employee still owes an amount for notice, the settlement cannot be sent for approval until you decide under “Exit amounts” whether to deduct it, and save.",
-    "PAID_BEFORE_LAST_DAY": "The recorded payment date is before the employee's last working day. Check the date."
+    "PAID_BEFORE_LAST_DAY": "The recorded payment date is before the employee's last working day. Check the date.",
+    "RULES_CORRECTED": "The version of the end-of-service rules used here was corrected after the calculation. Recalculate to take the correction.",
+    "rulesCorrectedSent": "The version of the end-of-service rules used here was corrected after this settlement was calculated. Its amounts did not change. To take the correction, reject the settlement: then it is a draft and can be recalculated."
   },
   "custody": {
     "title": "Unreturned custody",
@@ -761,7 +763,7 @@
       },
       "empty": "No cases yet",
       "notKnown": "Not known: {{stages}}",
-      "shown": "Cases shown: {{shown}} of {{all}}"
+      "shown": "Cases matching: {{shown}} of {{all}}"
     },
     "requests": {
       "title": "Resignation requests from employees",
@@ -929,11 +931,13 @@
     "award": "Award for: {{type}}",
     "other": "Another value",
     "next": {
-      "between": "The settlement cannot be sent for approval until the rule is corrected: a new version of the rules is added that starts after {{from}} and no later than {{last}}, and then you recalculate the settlement.",
-      "before": "The settlement cannot be sent for approval until the rule is corrected: a new version of the rules is added that starts on {{last}} or earlier, and then you recalculate the settlement.",
-      "stuck": "This settlement cannot be sent for approval at the moment. This version starts on the last working day itself. The system does not take two versions that start on the same day, and an earlier one does not count for this day. There is currently no way to correct this in the system."
+      "between": "The settlement cannot be sent for approval until the rule is put right: this version is corrected for its own day, or a new version is added that starts after {{from}} and no later than {{last}}. Then recalculate the settlement.",
+      "before": "The settlement cannot be sent for approval until the rule is put right: this version is corrected for its own day, or a new version is added that starts on {{last}} or earlier. Then recalculate the settlement.",
+      "same": "The settlement cannot be sent for approval until the rule is put right. This version starts on the last working day itself, so it is corrected for the same day. Then recalculate the settlement. Do not change the last working day for this.",
+      "corrected": "This version was corrected after the settlement was calculated. Recalculate the settlement to take the correction.",
+      "sent": "This does not stop the approval, and the amounts of this settlement do not change. To calculate it with corrected rules, the settlement is rejected first: then it is a draft and can be recalculated."
     },
-    "who": "Versions of the rules are added by whoever has the permission “Manage end-of-service rules”.",
+    "who": "Versions of the rules are added and corrected by whoever has the permission “Manage end-of-service rules”.",
     "open": "Open the end-of-service rules",
     "refused": "The settlement was not sent: the rules version it was calculated with has a value below the legal minimum. The notes under the amounts say which value and what to do.",
     "refusedRecalculate": "The settlement was not sent: the rules version it is calculated with has a value below the legal minimum. Recalculate to see which value it is and what to do."
