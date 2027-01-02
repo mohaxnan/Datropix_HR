@@ -114,8 +114,10 @@ Ordered by claude-orch. Migration 0160. Everything here only while the settlemen
 - `GET …/amounts` is the history (append-only), with the compensation of the contract that is typed on the exit lines.
 - **Remarks** (`…/remarks`) and **files** of entries and remarks (`/v1/files`, owner types `eos_settlement_entry`,
   `eos_settlement_remark`): they move no amount.
-- **Own settlement:** create, recalculate, custody, exit lines, send and cancel had no guard; each refuses now
-  (`OWN_SETTLEMENT`), the account owner excepted. Payments (no exception) and the approval (never himself) are as they were.
+- **A fault of main that exists today, closed here:** whoever holds `eos.settlement.manage` can create, recalculate, resolve the
+  custody and the exit lines of, send and cancel HIS OWN settlement. Each of them refuses now (400 `OWN_SETTLEMENT`), the account
+  owner excepted. This takes something away from people who can do it now. Payments had their rule already (no exception), and the
+  approval was never his (the approvals engine).
 - Existing settlements keep their amounts: both sums are 0 and nothing is edited.
 
 Open: claude-db's sign-off of 0160. Evidence follows with the CI run.
