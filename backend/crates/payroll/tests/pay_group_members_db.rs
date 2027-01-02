@@ -13,7 +13,7 @@ use group_world::{
 use kernel::{AppError, ErrorCode, PageRequest};
 use payroll::group_rights::GroupRole;
 use payroll::pay_group_members::{
-    PayGroupMemberFilter, PayGroupPeopleFilter, PayGroupPersonPage, list,
+    PayGroupMemberFilter, PayGroupNotMovable, PayGroupPeopleFilter, PayGroupPersonPage, list,
 };
 use payroll::pay_group_people::{
     PayGroupCandidatePage, PayGroupManagerInput, PayGroupManagersInput, candidates, set_managers,
@@ -179,6 +179,25 @@ async fn from_when_somebody_can_be_moved_is_what_placing_answers() {
         (codes(&page), page.items[0].movable_from.as_deref()),
         (vec!["E2", "E3"], None)
     );
+    assert_eq!(
+        page.items[0].not_movable,
+        Some(PayGroupNotMovable::LaterMove)
+    );
+    assert_eq!(page.items[1].not_movable, None);
+    // Nobody is placed in a group that is turned off.
+    let off = group(&w, "ج").await;
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query("UPDATE payroll_pay_groups SET active = false WHERE id = $1")
+        .bind(off)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let page = read(&w, &w.hr, off, others()).await.unwrap();
+    assert_eq!(page.items.len(), 3);
+    assert!(page.items.iter().all(|person| {
+        person.movable_from.is_none() && person.not_movable == Some(PayGroupNotMovable::GroupOff)
+    }));
 
     // Back to the main group: E1's group never ran, the main one has January.
     let page = read(&w, &w.hr, a, in_month("2027-01")).await.unwrap();
@@ -188,7 +207,7 @@ async fn from_when_somebody_can_be_moved_is_what_placing_answers() {
     assert!(
         page.items
             .iter()
-            .all(|person| person.movable_from.is_none())
+            .all(|person| person.movable_from.is_none() && person.not_movable.is_none())
     );
 
     // q976-1: somebody else moved him since the page was read.
@@ -321,6 +340,7 @@ async fn the_list_is_filtered_by_what_the_record_says() {
     for insert in [
         "INSERT INTO org_units (tenant_id, name_ar, name_en) VALUES ($1, 'قسم', 'Synthetic Unit') RETURNING id",
         "INSERT INTO work_locations (tenant_id, name_ar, name_en) VALUES ($1, 'موقع', 'Synthetic Site') RETURNING id",
+        "INSERT INTO business_units (tenant_id, name_ar, name_en) VALUES ($1, 'وحدة', 'Synthetic Business') RETURNING id",
     ] {
         let id: Uuid = sqlx::query_scalar(insert)
             .bind(w.tenant.tenant_id.as_uuid())
@@ -329,7 +349,7 @@ async fn the_list_is_filtered_by_what_the_record_says() {
             .unwrap();
         made.push(id);
     }
-    let (unit, site) = (made[0], made[1]);
+    let (unit, site, business) = (made[0], made[1], made[2]);
     for (sql, person, id) in [
         (
             "UPDATE employees SET org_unit_id = $2 WHERE id = $1",
@@ -346,6 +366,11 @@ async fn the_list_is_filtered_by_what_the_record_says() {
             2,
             unit,
         ),
+        (
+            "UPDATE employees SET business_unit_id = $2 WHERE id = $1",
+            1,
+            business,
+        ),
     ] {
         sqlx::query(sql)
             .bind(w.people[person])
@@ -355,7 +380,8 @@ async fn the_list_is_filtered_by_what_the_record_says() {
             .unwrap();
     }
     for sql in [
-        "UPDATE employees SET salary_destination = 'CASH' WHERE id = $1",
+        "UPDATE employees SET salary_destination = 'CASH', gosi_registered_basic = 700000, gosi_registered_housing = 0, \
+         gosi_registered_wage = 700000, gosi_registered_wage_on = '2026-01-01' WHERE id = $1",
         "UPDATE contracts SET employment_kind = 'PART_TIME', contract_type = 'FIXED', end_date = '2027-12-31' WHERE employee_id = $1",
     ] {
         sqlx::query(sql)
@@ -379,6 +405,8 @@ async fn the_list_is_filtered_by_what_the_record_says() {
     let by_nation = |value: &str| only(|people, v| people.nationality = Some(v), value.into());
     let by_pay = |value: &str| only(|people, v| people.payment = Some(v), value.into());
     let by_kind = |value: &str| only(|people, v| people.employment_kind = Some(v), value.into());
+    let by_business = |value: String| only(|people, v| people.business_unit_id = Some(v), value);
+    let by_insurance = |value: &str| only(|people, v| people.insurance = Some(v), value.into());
     let both = PayGroupMemberFilter {
         q: Some("e1".into()),
         ..by_unit(unit.to_string())
@@ -393,6 +421,14 @@ async fn the_list_is_filtered_by_what_the_record_says() {
         (by_pay("CASH"), vec!["E2"]),
         (by_pay("NO_BANK_ACCOUNT"), vec!["E1", "E3"]),
         (by_kind("PART_TIME"), vec!["E2"]),
+        (by_business(business.to_string()), vec!["E2"]),
+        (by_business("NONE".into()), vec!["E1", "E3"]),
+        (by_insurance("REGISTERED"), vec!["E2"]),
+        (by_insurance("NOT_REGISTERED"), vec!["E1", "E3"]),
+        (
+            by_insurance("REGISTERED,NOT_REGISTERED"),
+            vec!["E1", "E2", "E3"],
+        ),
         (both, vec!["E1"]),
     ] {
         let page = read(&w, &w.hr, main, filter.clone()).await.unwrap();
@@ -426,6 +462,8 @@ async fn the_list_is_filtered_by_what_the_record_says() {
         (by_nation("egy"), "nationality"),
         (by_pay("CHEQUE"), "payment_method"),
         (by_kind("TEAM"), "employment_type"),
+        (by_business(unit.to_string()), "business_unit_id"),
+        (by_insurance("YES"), "insurance"),
     ] {
         let answer = read(&w, &w.hr, main, filter).await;
         refused(answer, ErrorCode::ValidationFailed, field, "INVALID_VALUE");

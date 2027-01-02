@@ -52,6 +52,8 @@ const FILTERS: FilterNames = FilterNames {
     job_title: "job_title_id",
     payment: "payment_method",
     employment_kind: "employment_type",
+    business_unit: "business_unit_id",
+    insurance: "insurance",
 };
 
 /// A move that is stored already and has not begun in that month.
@@ -61,6 +63,19 @@ pub struct PayGroupNextMove {
     pub pay_group_id: Uuid,
     /// `YYYY-MM`.
     pub from_month: String,
+}
+
+/// Why an employee cannot be moved now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum PayGroupNotMovable {
+    /// The group is turned off: nobody is placed in it.
+    GroupOff,
+    /// A move that is stored already comes first (`next_move`).
+    LaterMove,
+    /// His last day is before the first month that is free.
+    LeavesBefore,
 }
 
 /// An employee and the group that pays him.
@@ -86,6 +101,10 @@ pub struct PayGroupPerson {
     /// turned off) or, for the members of the default group, nothing to go back to: ask the other group with OTHERS.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub movable_from: Option<String>,
+    /// Why `movable_from` is null (T-0280 S6b); null too when it is stated, and for a member of the default group, who has
+    /// nothing to go back to. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub not_movable: Option<PayGroupNotMovable>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -146,7 +165,7 @@ fn movable_from(
     next: Option<NaiveDate>,
     last_day: Option<NaiveDate>,
     runs: &[OpenedMonth],
-) -> Option<NaiveDate> {
+) -> Result<NaiveDate, PayGroupNotMovable> {
     let first = runs
         .iter()
         .filter(|run| {
@@ -157,13 +176,18 @@ fn movable_from(
         .map(|run| after(run.start))
         .max()
         .unwrap_or(month);
-    let possible = next.is_none_or(|next| first < next) && last_day.is_none_or(|day| day >= first);
-    possible.then_some(first)
+    if next.is_some_and(|next| first >= next) {
+        return Err(PayGroupNotMovable::LaterMove);
+    }
+    if last_day.is_some_and(|day| day < first) {
+        return Err(PayGroupNotMovable::LeavesBefore);
+    }
+    Ok(first)
 }
 
 /// The people of the group in a month, or the others of its legal entity. MEMBERS needs `payroll.run.read` or a role in
 /// this group; OTHERS needs `payroll.run.manage`, the right to move them. 404 unknown group; 400 `month` INVALID_FORMAT,
-/// `q` TOO_LONG, a filter of `people` INVALID_VALUE (also an org unit or a work location the company does not have) or
+/// `q` TOO_LONG, a filter of `people` INVALID_VALUE (also an org unit, a work location or a business unit the company does not have) or
 /// TOO_MANY.
 pub async fn list(
     module: &Payroll,
@@ -197,9 +221,14 @@ pub async fn list(
         .await?
         .ok_or_else(AppError::not_found)?;
     if !only.everybody() {
-        let (units, locations) = only.places();
-        let (units, locations) = people::payroll::places_known(&mut tx, &units, &locations).await?;
-        for (known, field) in [(units, FILTERS.department), (locations, FILTERS.location)] {
+        let (units, locations, business) = only.places();
+        let (units, locations, business) =
+            people::payroll::places_known(&mut tx, &units, &locations, &business).await?;
+        for (known, field) in [
+            (units, FILTERS.department),
+            (locations, FILTERS.location),
+            (business, FILTERS.business_unit),
+        ] {
             if !known {
                 return Err(invalid(field, "INVALID_VALUE"));
             }
@@ -300,12 +329,17 @@ pub async fn list(
                 .filter(|(_, _, of, _)| *of == entity)
                 .map(|(_, from, ..)| month_of(*from));
             let next = his().find(|(_, from, ..)| *from > month);
-            let movable = (current != target && (members || group.active))
-                .then(|| {
-                    let from = next.map(|(_, from, ..)| *from);
-                    movable_from(month, (current, target), from, person.end_date, &runs)
-                })
-                .flatten();
+            let (movable, not_movable) = if current == target {
+                (None, None)
+            } else if !members && !group.active {
+                (None, Some(PayGroupNotMovable::GroupOff))
+            } else {
+                let from = next.map(|(_, from, ..)| *from);
+                match movable_from(month, (current, target), from, person.end_date, &runs) {
+                    Ok(first) => (Some(first), None),
+                    Err(why) => (None, Some(why)),
+                }
+            };
             let (org_unit_name_ar, org_unit_name_en) = units.remove(&person.id).unzip();
             Ok(PayGroupPerson {
                 employee: names.remove(&person.id).ok_or_else(AppError::internal)?,
@@ -318,6 +352,7 @@ pub async fn list(
                     from_month: month_of(*from),
                 }),
                 movable_from: movable.map(month_of),
+                not_movable,
             })
         })
         .collect::<Result<Vec<_>, AppError>>()?;
@@ -376,20 +411,29 @@ mod tests {
         let first = |next: Option<u32>, last_day: Option<NaiveDate>, runs: &[OpenedMonth]| {
             movable_from(month(1), (old, new), next.map(month), last_day, runs)
         };
-        assert_eq!(first(None, None, &[]), Some(month(1)));
-        assert_eq!(first(None, None, &[run(other, 5, false)]), Some(month(1)));
+        assert_eq!(first(None, None, &[]), Ok(month(1)));
+        assert_eq!(first(None, None, &[run(other, 5, false)]), Ok(month(1)));
         // A run of either group is over before the move begins.
-        assert_eq!(first(None, None, &[run(old, 1, false)]), Some(month(2)));
-        assert_eq!(first(None, None, &[run(new, 2, true)]), Some(month(3)));
+        assert_eq!(first(None, None, &[run(old, 1, false)]), Ok(month(2)));
+        assert_eq!(first(None, None, &[run(new, 2, true)]), Ok(month(3)));
         // Up to his next move only, unless it is a live run of the new group.
-        assert_eq!(first(Some(3), None, &[run(old, 4, false)]), Some(month(1)));
-        assert_eq!(first(Some(3), None, &[run(new, 4, true)]), Some(month(1)));
-        assert_eq!(first(Some(3), None, &[run(new, 4, false)]), None);
-        assert_eq!(first(Some(2), None, &[run(old, 1, false)]), None);
+        assert_eq!(first(Some(3), None, &[run(old, 4, false)]), Ok(month(1)));
+        assert_eq!(first(Some(3), None, &[run(new, 4, true)]), Ok(month(1)));
+        assert_eq!(
+            first(Some(3), None, &[run(new, 4, false)]),
+            Err(PayGroupNotMovable::LaterMove)
+        );
+        assert_eq!(
+            first(Some(2), None, &[run(old, 1, false)]),
+            Err(PayGroupNotMovable::LaterMove)
+        );
         // Nobody is moved into a month after his last day.
         let last = NaiveDate::from_ymd_opt(2027, 1, 20);
-        assert_eq!(first(None, last, &[]), Some(month(1)));
-        assert_eq!(first(None, last, &[run(old, 1, false)]), None);
+        assert_eq!(first(None, last, &[]), Ok(month(1)));
+        assert_eq!(
+            first(None, last, &[run(old, 1, false)]),
+            Err(PayGroupNotMovable::LeavesBefore)
+        );
     }
 
     #[test]
