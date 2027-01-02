@@ -15,6 +15,7 @@ import { useAdminTranslation } from '@/lib/useAdminTranslation';
 import { cn } from '@/lib/utils';
 import { useSettingKeys, useSettingsIndex, useVisibleSections } from '@/modules/settings/settingsIndex';
 import { search } from '@/modules/settings/settingsSearch';
+import { useGroupRights } from '../groupRights';
 import { PAYROLL_PATHS } from '../paths';
 import { usePayrollTranslation } from '../usePayrollTranslation';
 import { type MenuEntry, type MenuItem, matches, openPage, otherItems, partOf, payItems } from './menuModel';
@@ -109,7 +110,7 @@ function Entries({ currentPath, heading, onNavigate }: { currentPath: string; he
   const quick = found({ key: 'quick', href: HUB });
   const basics = others.basics.filter(found);
   const hr = others.hr.filter(found);
-  const allPay = payItems(can);
+  const allPay = payItems(can, useGroupRights().byRole);
   const pay = allPay.filter(found);
   // The name of the section alone is searched for: all of it.
   const subs = pay.length === 0 && found({ key: 'payroll', href: '' }) ? allPay : pay;

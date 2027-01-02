@@ -6,6 +6,7 @@
  */
 
 const CODES = {
+  sheetEffect: ['LEFT_OUT'],
   letterType: ['SALARY_CERTIFICATE', 'EXPERIENCE', 'NOC', 'EMBASSY', 'SALARY_TRANSFER'],
   letterLanguage: ['AR', 'EN'],
   loanKind: ['LOAN', 'ADVANCE'],
@@ -92,6 +93,7 @@ const date = matching(/^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/, (text) =>
 const CLOCK = /^([01]\d|2[0-3]):[0-5]\d$/;
 const clock = (value: unknown): value is string => typeof value === 'string' && CLOCK.test(value);
 const whole = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+const minutesIn = (value: unknown): FactValue | null => (whole(value) ? { kind: 'minutes', minutes: value } : null);
 const violation = matching(/\S/, () => ({ kind: 'violation' }));
 /** Basis points of the monthly wage (3333 = 33.33%). */
 const share = (value: unknown): FactValue | null =>
@@ -114,6 +116,16 @@ export const FACT_LABELS = [
   'gross_total',
   'deduction_total',
   'net_total',
+  'left_out_people',
+  'paid_net_total',
+  'attendance_left_out_people',
+  'attendance_left_out_days',
+  'attendance_unconfirmed_people',
+  'attendance_unconfirmed_sheets',
+  'attendance_unconfirmed_overtime_minutes',
+  'pay_group',
+  'sheet_left_out',
+  'days_with_punches',
   'above_half_count',
   'above_half_total',
   'earlier_salary_people',
@@ -186,8 +198,8 @@ interface FactSpec {
   label: FactLabel;
   /** Null when the value is not what the server documents for this fact. */
   read: (value: unknown, all: Record<string, unknown>) => FactValue | null;
-  /** Also in the one-line summary of the inbox row and the decision dialog. */
-  line?: true;
+  /** Also in the one-line summary of the inbox row and the decision dialog; a function says when. */
+  line?: true | ((all: Record<string, unknown>) => boolean);
   /** The line names the number itself ("Net 1,200.00"); a month or a choice needs no label there. */
   lineLabel?: true;
   /** The fact is left out, and not counted as kept back, when the request's own card says it another way. */
@@ -202,12 +214,15 @@ const ELSEWHERE: Record<string, readonly string[]> = {
   short_absence: ['to_time', 'limit_minutes'],
   // Read together with the Arabic name.
   payroll_run: ['legal_entity_name_en'],
+  attendance_review: ['legal_entity_name_en', 'pay_group_name_en'],
 };
 
-const entityName: FactSpec['read'] = (ar, all) => {
-  const en = all.legal_entity_name_en;
+const nameWith = (enKey: string): FactSpec['read'] => (ar, all) => {
+  const en = all[enKey];
   return typeof ar === 'string' && ar.trim() ? { kind: 'name', ar, en: typeof en === 'string' && en.trim() ? en : ar } : null;
 };
+
+const entityName = nameWith('legal_entity_name_en');
 
 /** The server refuses to resubmit these: the record is corrected and sent as a new request (T-0185). */
 export function isSentFromRecord(typeCode: string): boolean {
@@ -223,7 +238,16 @@ const SPECS: Record<string, readonly FactSpec[]> = {
     { key: 'employee_count', label: 'employee_count', read: count },
     { key: 'gross_total', label: 'gross_total', read: money },
     { key: 'deduction_total', label: 'deduction_total', read: money },
-    { key: 'net_total', label: 'net_total', read: money, line: true, lineLabel: true },
+    // Whom the run pays and their net, as sent (T-0288 S2c). A request of before has neither: its net is of the whole run.
+    { key: 'paid_net_total', label: 'paid_net_total', read: money, line: true, lineLabel: true },
+    { key: 'left_out_people', label: 'left_out_people', read: count, line: (all) => all.left_out_people !== 0, lineLabel: true },
+    { key: 'net_total', label: 'net_total', read: money, line: (all) => money(all.paid_net_total) === null, lineLabel: true },
+    // Said by the server only when there are any.
+    { key: 'attendance_unconfirmed_people', label: 'attendance_unconfirmed_people', read: count },
+    { key: 'attendance_unconfirmed_sheets', label: 'attendance_unconfirmed_sheets', read: count },
+    { key: 'attendance_unconfirmed_overtime_minutes', label: 'attendance_unconfirmed_overtime_minutes', read: minutesIn, unless: (all) => all.attendance_unconfirmed_overtime_minutes === 0 },
+    { key: 'attendance_left_out_people', label: 'attendance_left_out_people', read: count },
+    { key: 'attendance_left_out_days', label: 'attendance_left_out_days', read: count },
     // Unpaid salaries of earlier months paid with this run, apart from its net (T-0150 slice 3).
     { key: 'earlier_salary_people', label: 'earlier_salary_people', read: count },
     { key: 'earlier_salary_total', label: 'earlier_salary_total', read: money },
@@ -235,6 +259,16 @@ const SPECS: Record<string, readonly FactSpec[]> = {
     { key: 'outside_run_excess', label: 'outside_run_excess', read: money },
     { key: 'above_half_count', label: 'above_half_count', read: count },
     { key: 'above_half_total', label: 'above_half_total', read: money },
+  ],
+  // The attendance sheet of a month, before it counts for pay. The group only where it has a sheet of its own (T-0288).
+  attendance_review: [
+    { key: 'pay_group_name_ar', label: 'pay_group', read: nameWith('pay_group_name_en'), line: true },
+    { key: 'legal_entity_name_ar', label: 'legal_entity', read: entityName, line: (all) => !all.pay_group_name_ar },
+    { key: 'month', label: 'month', read: month, line: true },
+    { key: 'employee_count', label: 'employee_count', read: count },
+    // Said by the server only when the whole sheet is asked to be left out of pay.
+    { key: 'left_out', label: 'sheet_left_out', read: (value) => (value === true ? { kind: 'names', keys: ['sheetEffect.LEFT_OUT'] } : null), line: true },
+    { key: 'days_with_punches', label: 'days_with_punches', read: count },
   ],
   letter: [
     { key: 'letter_type', label: 'letter_type', read: names('letterType'), line: true },
@@ -372,7 +406,7 @@ export function readFacts(typeCode: string, facts: unknown): ReadFacts {
     // "No warnings", "no deduction": nothing to say, and nothing is kept back.
     if (raw === null || raw === '') continue;
     const value = spec.read(raw, all);
-    if (value) result.rows.push({ key: spec.key, label: spec.label, value, line: !!spec.line, lineLabel: !!spec.lineLabel });
+    if (value) result.rows.push({ key: spec.key, label: spec.label, value, line: typeof spec.line === 'function' ? spec.line(all) : !!spec.line, lineLabel: !!spec.lineLabel });
     else result.hidden += 1;
   }
   for (const [key, value] of Object.entries(all)) {

@@ -47,6 +47,7 @@ const KIND_ICONS: Record<string, LucideIcon> = {
   CUSTODY_ASSIGNED: PackageIcon,
   VIOLATION_DECIDED: GavelIcon,
   BANK_ACCOUNT_CHANGED: BanknoteIcon,
+  SALARY_CHANGED: BanknoteIcon,
   DOCUMENT_EXPIRING: FileClockIcon,
   CONTRACT_ENDING: FileSignatureIcon,
   PROBATION_ENDING: UserCheckIcon,

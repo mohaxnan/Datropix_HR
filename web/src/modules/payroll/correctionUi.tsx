@@ -30,12 +30,13 @@ export function DifferenceSentence({ amount }: { amount: number }) {
 }
 
 /** Days or hours under an amount; nothing for a line that is not counted. */
-export function Quantity({ value, unit }: { value: number | null; unit: PayslipCorrectionLine['unit'] }) {
+/** How many days or hours a side of a line is for; `exact` = the days in hundredths, when they are not whole. */
+export function Quantity({ value, exact, unit }: { value: number | null; exact?: number | null; unit: PayslipCorrectionLine['unit'] }) {
   const { t } = usePayrollTranslation();
   if (value === null || unit === null) return null;
   return (
     <span className="block text-xs font-normal whitespace-nowrap text-muted-foreground">
-      {unit === 'DAYS' ? t('payslip.days', { count: value }) : t('payslip.hours', { h: formatHours(value) })}
+      {unit === 'DAYS' ? t('payslip.days', { count: exact == null ? value : exact / 100 }) : t('payslip.hours', { h: formatHours(value) })}
     </span>
   );
 }

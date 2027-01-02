@@ -9,6 +9,8 @@ type Details = Schemas['PayrollDetails'];
 type Input = Schemas['PayrollDetailsInput'];
 type Destination = Schemas['SalaryDestination'];
 
+type Dated = Omit<Schemas['GosiDatedFacts'], 'holds_today'>;
+
 /** What the mock keeps of an employee beyond his record (T-0244 S8): in clear, as the mock never seals. */
 export interface StoredPayrollDetails {
   salary_destination: Destination;
@@ -29,6 +31,9 @@ export interface StoredPayrollDetails {
   gosi_registered_on: string | null;
   gosi_case: Schemas['GosiCase'] | null;
   gosi_change_reason: string | null;
+  /** From when the two facts above hold, and what held before, oldest first. */
+  gosi_applies_from: string | null;
+  gosi_earlier: Dated[];
 }
 
 export interface PayrollDetailsMock {
@@ -37,6 +42,8 @@ export interface PayrollDetailsMock {
   cashExempt: boolean;
   /** A run that pays him is being worked on: 409 PAYROLL_BUSY for a change that the shares follow. */
   payrollBusy: boolean;
+  /** The closed months with a payslip of his, which a save that reads them otherwise names. */
+  lockedMonths: Schemas['GosiLockedMonth'][];
 }
 
 const MOCKS = new WeakMap<PeopleDb, PayrollDetailsMock>();
@@ -45,7 +52,7 @@ const MOCKS = new WeakMap<PeopleDb, PayrollDetailsMock>();
 export function payrollDetailsMock(db: PeopleDb): PayrollDetailsMock {
   let mock = MOCKS.get(db);
   if (!mock) {
-    mock = { byEmployee: new Map(), cashExempt: false, payrollBusy: false };
+    mock = { byEmployee: new Map(), cashExempt: false, payrollBusy: false, lockedMonths: [] };
     MOCKS.set(db, mock);
   }
   return mock;
@@ -68,6 +75,8 @@ const DEFAULTS: StoredPayrollDetails = {
   gosi_registered_on: null,
   gosi_case: null,
   gosi_change_reason: null,
+  gosi_applies_from: null,
+  gosi_earlier: [],
 };
 
 /** The stored details of an employee; a new employee starts with the column defaults (bank account in the Kingdom). */
@@ -101,12 +110,35 @@ export function mask(value: string): string {
   return '*'.repeat(hidden) + value.slice(hidden);
 }
 
+const START = '0000-00-00';
+const dayOf = ({ applies_from }: Dated) => applies_from ?? START;
+const allOf = (stored: StoredPayrollDetails): Dated[] => {
+  const all = [...stored.gosi_earlier, { applies_from: stored.gosi_applies_from, gosi_registered: stored.gosi_registered, gosi_case: stored.gosi_case }];
+  return all.filter((one) => one.applies_from !== null || one.gosi_registered !== null || one.gosi_case !== null);
+};
+const same = (one: Dated | undefined, other: Dated | undefined) => (one?.gosi_registered ?? null) === (other?.gosi_registered ?? null) && (one?.gosi_case ?? null) === (other?.gosi_case ?? null);
+const heldOn = (all: readonly Dated[], day: string) => all.findLast((one) => dayOf(one) <= day);
+
+/** `Timeline::record` of the server: the days of later facts come back while nothing says what becomes of them. */
+function record(stored: StoredPayrollDetails, next: Dated, later: Input['gosi_later_facts']): Dated[] | { later: string[] } {
+  const now: Dated = { applies_from: stored.gosi_applies_from, gosi_registered: stored.gosi_registered, gosi_case: stored.gosi_case };
+  if (same(now, next) && now.applies_from === next.applies_from) return allOf(stored);
+  const moved = same(now, next) && stored.gosi_earlier.every((one) => dayOf(one) <= dayOf(next));
+  const all = moved ? stored.gosi_earlier : allOf(stored);
+  const after = all.filter((one) => dayOf(one) > dayOf(next));
+  if (!later && after.length > 0) return { later: after.map(dayOf) };
+  return [...all.filter((one) => dayOf(one) < dayOf(next)), next, ...(later === 'KEEP' ? after : [])];
+}
+
 function view(db: PeopleDb, employeeId: string): Details {
-  const { payroll_card_number, foreign_account, gosi_number, ...stored } = storedDetails(db, employeeId);
+  const { payroll_card_number, foreign_account, gosi_number, gosi_earlier, ...stored } = storedDetails(db, employeeId);
+  const timeline = allOf({ ...storedDetails(db, employeeId), gosi_earlier });
+  const today = heldOn(timeline, todayCivilDate());
   const employee = db.employees.find((one) => one.id === employeeId);
   return {
     employee_id: employeeId,
     ...stored,
+    gosi_timeline: timeline.map((one) => ({ ...one, holds_today: one === today })),
     payroll_card_number_masked: payroll_card_number === null ? null : mask(payroll_card_number),
     foreign_account_masked: foreign_account === null ? null : mask(foreign_account),
     gosi_number_masked: gosi_number === null ? null : mask(gosi_number),
@@ -178,6 +210,8 @@ function insuranceChange(input: Input, before: StoredPayrollDetails, saudi: bool
     gosi_registered_on: input.gosi_registered_on === undefined ? before.gosi_registered_on : input.gosi_registered_on,
     gosi_case: input.gosi_case === undefined ? before.gosi_case : input.gosi_case,
     gosi_change_reason: before.gosi_change_reason,
+    gosi_applies_from: input.gosi_applies_from === undefined ? before.gosi_applies_from : input.gosi_applies_from,
+    gosi_earlier: before.gosi_earlier,
   };
   const isNew = (field: 'gosi_number' | 'gosi_registered_on' | 'gosi_case') => after[field] !== null && after[field] !== before[field];
   if (isNew('gosi_number') && !/^[0-9]{1,15}$/.test(after.gosi_number!)) refused.push({ field: 'gosi_number', code: 'INVALID_FORMAT' });
@@ -185,14 +219,22 @@ function insuranceChange(input: Input, before: StoredPayrollDetails, saudi: bool
   if (isNew('gosi_registered_on') && after.gosi_registered_on! > todayCivilDate()) refused.push({ field: 'gosi_registered_on', code: 'IN_FUTURE' });
   if (isNew('gosi_case') && !saudi) refused.push({ field: 'gosi_case', code: 'NOT_SAUDI' });
   const prior = (input.gosi_prior_periods ?? null) !== before.gosi_prior_periods;
-  const facts = (['gosi_registered', 'gosi_number', 'gosi_registered_on', 'gosi_case'] as const).filter((field) => after[field] !== before[field]);
+  const facts = (['gosi_registered', 'gosi_number', 'gosi_registered_on', 'gosi_case', 'gosi_applies_from'] as const).filter((field) => after[field] !== before[field]);
+  if (after.gosi_applies_from && !after.gosi_applies_from.endsWith('-01')) refused.push({ field: 'gosi_applies_from', code: 'NOT_MONTH_START' });
+  if (input.gosi_applies_from === undefined && before.gosi_applies_from !== null && (facts.includes('gosi_registered') || facts.includes('gosi_case'))) refused.push({ field: 'gosi_applies_from', code: 'REQUIRED' });
+  const recorded = record(before, { applies_from: after.gosi_applies_from, gosi_registered: after.gosi_registered, gosi_case: after.gosi_case }, input.gosi_later_facts);
+  const later = 'later' in recorded ? recorded.later : [];
+  if (!('later' in recorded)) {
+    const latest = recorded.at(-1);
+    Object.assign(after, { gosi_applies_from: latest?.applies_from ?? null, gosi_registered: latest?.gosi_registered ?? null, gosi_case: latest?.gosi_case ?? null, gosi_earlier: recorded.slice(0, -1) });
+  }
   if (prior || facts.length > 0) {
     const reason = input.gosi_change_reason?.trim();
     if (!reason) refused.push({ field: 'gosi_change_reason', code: 'REQUIRED' });
     else if (reason.length > 500) refused.push({ field: 'gosi_change_reason', code: 'TOO_LONG' });
     else after.gosi_change_reason = reason;
   }
-  return { after, refused, shares: prior || facts.includes('gosi_registered') || facts.includes('gosi_case') };
+  return { after, refused, later, prior, shares: prior || (['gosi_registered', 'gosi_case', 'gosi_applies_from'] as const).some((field) => facts.includes(field)) };
 }
 
 /** `GET/PUT /v1/people/employees/{id}/payroll-details` (T-0244 S8, `people::payroll_details`). */
@@ -234,6 +276,9 @@ export function createPayrollDetailsHandlers(db: PeopleDb): RequestHandler[] {
       if (input.salary_destination === 'CASH' && before.salary_destination !== 'CASH' && !payrollDetailsMock(db).cashExempt) {
         return errorBody(409, 'CONFLICT', [{ field: 'salary_destination', code: 'CASH_NOT_EXEMPT' }]);
       }
+      if (insurance.later.length > 0) {
+        return errorBody(409, 'CONFLICT', [{ field: 'gosi_later_facts', code: 'LATER_FACTS' }, ...insurance.later.map((day) => ({ field: `gosi_timeline:${day}`, code: 'LATER_FACTS' }))]);
+      }
       if (payrollDetailsMock(db).payrollBusy && insurance.shares) return errorBody(409, 'CONFLICT', [{ field: 'month', code: 'PAYROLL_BUSY' }]);
       const text = (value: string | null | undefined) => (value ? compact(value) : null);
       const sealed = (field: 'payroll_card_number' | 'foreign_account', own: Destination) =>
@@ -255,7 +300,11 @@ export function createPayrollDetailsHandlers(db: PeopleDb): RequestHandler[] {
         gosi_registered_wage_on: input.gosi_registered_wage_on ?? null,
         ...insurance.after,
       });
-      return HttpResponse.json(view(db, id), noStore);
+      // From the first month that reads otherwise on.
+      const [was, is] = [allOf(before), allOf(storedDetails(db, id))];
+      const first = insurance.prior ? START : [START, ...[...was, ...is].map(dayOf)].sort().find((day) => !same(heldOn(was, day), heldOn(is, day)));
+      const locked = first === undefined ? [] : payrollDetailsMock(db).lockedMonths.filter(({ month }) => `${month}-01` >= first);
+      return HttpResponse.json({ ...view(db, id), ...(locked.length > 0 ? { gosi_locked_months: locked } : {}) }, noStore);
     }),
   ];
 }

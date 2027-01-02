@@ -10,6 +10,7 @@ import { usePeopleTranslation } from '../usePeopleTranslation';
 import { MovedFields } from './ChangeCard';
 import { DecisionPapers, papersOfEvent } from './DecisionPapers';
 import { JOB_FIELDS } from './jobForm';
+import { TellPeople } from './TellPeople';
 import { useJobNames } from './useJobNames';
 
 const NO_EVENTS: EmploymentEvent[] = [];
@@ -51,6 +52,12 @@ export function HistoryTab({ employeeId, mayChangePapers }: { employeeId: string
             <span className="text-sm font-medium">{t(`eventType.${event.event_type}`)}</span>
             <span className="text-xs text-muted-foreground">{dates.civil(event.effective_date)}</span>
             {changes.length > 0 ? <MovedFields changes={changes} name={names.name} /> : null}
+            {event.salary_change_kind ? <span className="text-sm">{t(`profile.history.kind.${event.salary_change_kind}`)}</span> : null}
+            {event.past_not_paid ? (
+              <span className="text-sm">
+                {t('profile.history.notPaid', { from: dates.civil(event.past_not_paid.agreed_from), paid: dates.civil(event.effective_date) })} <bdi>{event.past_not_paid.reason}</bdi>
+              </span>
+            ) : null}
             {event.reason ? (
               <span className="text-sm">
                 <span className="text-muted-foreground">{t('job.reason')}:</span> <bdi>{event.reason}</bdi>
@@ -63,6 +70,9 @@ export function HistoryTab({ employeeId, mayChangePapers }: { employeeId: string
                 of={t('decision.dated', { what: t(`eventType.${event.event_type}`), date: dates.civil(event.effective_date) })}
                 onClosed={reload}
               />
+            ) : null}
+            {event.event_type === 'SALARY_CHANGE' && mayChangePapers ? (
+              <TellPeople employeeId={employeeId} eventId={event.id} of={t('decision.dated', { what: t(`eventType.${event.event_type}`), date: dates.civil(event.effective_date) })} />
             ) : null}
           </li>
         );

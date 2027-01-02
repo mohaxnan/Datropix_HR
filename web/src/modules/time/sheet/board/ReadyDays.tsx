@@ -60,7 +60,7 @@ export function ReadyDays({
   const client = useApiClient();
   const text = useSheetText();
   const dates = useDateFormatters();
-  const ready = useApiLoad(() => sheetApi.readyDays(client, sheetKey), [client, sheetKey.entity, sheetKey.month]);
+  const ready = useApiLoad(() => sheetApi.readyDays(client, sheetKey), [client, sheetKey.entity, sheetKey.month, sheetKey.group]);
   const [current, setCurrent] = useState<SheetReadyDays | null>(null);
   const [answer, setAnswer] = useState<Answer | null>(null);
   const [busy, setBusy] = useState(false);
@@ -192,7 +192,7 @@ export function ReadyDays({
                   </li>
                 ))}
               </ul>
-              <Link href={TIME_PATHS.sheet(sheetKey.entity, sheetKey.month)} className="font-medium text-primary underline-offset-4 hover:underline">
+              <Link href={TIME_PATHS.sheet(sheetKey.entity, sheetKey.month, sheetKey.group)} className="font-medium text-primary underline-offset-4 hover:underline">
                 {t('board.sheetLink')}
               </Link>
             </div>

@@ -10,10 +10,12 @@
 
 ## 2. Current state of my area (true today)
 - 2027-01-02, T-0290: all webs of the settlements are in `task/T-0290-settlement-web-joined`. What a settlement knows only at reading (open months, differences, open sheets, the attendance review) is missing in the answer of a change: `useSettlementNow.ts` reads it again, and `rest` says whether it is known. The page reads `/document`, so a test that changes a settlement answer must change that one. The mock's `asAnswered` does as the contract says. `FormulaSentence` has `foldable`. The word is «المخالصة»; only the settings page and its first tab keep «تسوية».
+- 2027-01-02, joined payroll web (`task/T-0280-joined-payroll-web`): words about a pay run say «الموافقة» for the act and the request («للموافقة», «بانتظار الموافقة»); the button «اعتماد المسير», the adjective «معتمد» and the verb «اعتمد» stay. Settlements, loans and leave keep their own words.
+  Before a question that states figures, read the run again when the consent is older than the page (`isReadAgain` in `run/RunActions.tsx`). Joining: merge the locales key by key, generate the client, never by hand. `proration: BY_PARTS` has no words yet, so the page does not offer it.
 - 2027-01-02, T-0280 S3q: settings of pay items save at once. `useAtOnce(atOnce, submit)` sends without showing the dialog and shows it only when the change did not end well. `InfoMark` (`components/ui/info-mark.tsx`) holds what a list does not say; its popover has the role dialog, so a test must name the dialog it wants.
   A payslip with `facts.words` below 3 has the old names (`oldItemLine.*`). A field that asks the server about a formula must stay mounted while the formula is wrong for a moment, or what was typed is lost.
 - 2027-01-02, run page as a whole: `LOAN_PAYOUT` is an addition for the server and stands in the band of the loans in the new table only (`isPayout` in `groupedTable.ts`). `daysToPay` (`landing/landingModel.ts`) says nothing for a month that is finished, nor for an older month that was never run.
-  The mock has no pay day: set `groupSettingsOf(db, group).pay_day`. Words of the send flow say «للموافقة» like the button; most other payroll texts still say «للاعتماد» (open decision). Pictures of later states of a run: change the mock module in the browser with `page.route`, not in the repo.
+  The mock has no pay day: set `groupSettingsOf(db, group).pay_day`. Pictures of later states of a run: change the mock module in the browser with `page.route`, not in the repo.
 - 2027-01-02, T-0285: hour rate policies (`payroll/paySettings/hours/`). Send of a group of people only what changes (added, removed), not the list: it survives a change of somebody else and can be sent twice. What stands in `frame.head` of `SettingsSectionPage` stays mounted while the settings load; `frame.denied` replaces the denied state for a page that shows something of its own.
 - 2027-01-02: pages are registered in `app/pages.tsx` (own file `pages-*.js`, budget 51 kB), not in `App.tsx`. A test that counts requests on a sign-in page needs a session of 401 and must wait for the heading.
 - 2027-01-02, T-0279 S4, forgiving: `loans/ForgiveDialog.tsx`, `ForgivenNote.tsx`; what a run keeps is worked out from `useHeldRuns`, and a run the reader may not see is said as unknown, never guessed. A new stage needs a place in
@@ -2404,7 +2406,15 @@
 - 2027-01-02: group's people (`task/T-0280-s6b-group-people-web`). The choices of the filter are read when the panel opens for the first time. In the mock `payGroupsOf(db).filesAllowed = false` with `manageAllowed = false` plays the reader who is not told who leaves.
 - 2027-01-02: leave lines (`task/T-0280-s7b-paid-leave-lines-web`). A count of days on a payslip goes through `quantityText` (`payrollUi.tsx`): `quantity` alone is rounded down in a month with half a day. A run line that is a part of a component is listed once, in `PARTS` of `lineSource.ts`.
 - 2027-01-02: T-0291 W1 (`task/T-0291-insurance-facts-web`). Of the payroll details every field left out is kept, except `gosi_prior_periods`: always send it. `overFresh` lays what was typed over a new read; use it wherever one record has two forms. The scratchpad is shared with other agents and keeps old files: write logs into an own folder there, or an old log is read as a new result.
+- 2027-01-02: a raise inside the month (`task/T-0280-s7g-raise-inside-month-web`). The wages of the parts of a month are in `facts.attendance.rates.stretches`. To put a state into the mock app that no screen can make, patch `mockApiClient.ts` in the browser with a Playwright route that keeps its data on `globalThis`, change it there and navigate with `pushState`: a reload loses it.
 - 2027-01-02: whole pay items page (`task/T-0280-pay-items-whole-page-web`). `SettingsRoutePage` loads its sections with `React.lazy`: a test file imports the section itself (`import '@/modules/payroll/paySettings/PaySections';`), or its first `findBy` pays for the cold import. `typecheck`, `lint`, `tokens` and `build` exist only in `web/`; run them there without `-s` and look at the exit code.
+- 2027-01-02: a raise in a closed month (`task/T-0280-s7h-raise-in-closed-month-web`). `run/salary/pastModel.ts` and `PastMonths.tsx` show what the server worked out, never a sum of the web. `check` covers the figures, not the reason. A file that was edited while the mock server runs is a second module for `import()` in a picture script: start the server again before pictures that change the state of a mock.
+- 2027-01-02, lesson of three review rounds (#1087, #1097): the web never says what a run or a month will pay, unless the server worked it out for that very change. Every copy of a pay rule in a sentence was false for some setting. One neutral sentence (`editSalary.recalculate`) is enough.
+- 2027-01-02: a payslip line with a name is taken for an entered one (`lineSource.ts`) unless its code is asked first: a new server line that carries its name needs a row there.
+- 2027-01-02: who entered a salary change (`salary_changes[].recorded`) is empty in every list of payslips: read the one payslip. Two files that differ only in upper and lower case are one file on the Mac.
+- 2027-01-02: `isUnsure` after a save: read the list before saying anything (`lateJoiners/LateJoiners.tsx`, `arrived`).
+- 2027-01-02: "edit salary" without a run (`run: null`) is opened from the pay tab. After a save the drawer is another component: a test must look for the new dialog, not in the old one.
+- 2027-01-02: day basis (`task/T-0286-day-basis-choices-web`). A change of the calculation settings is asked with `open_runs` of a fresh read; `reachedBy` says which runs follow. A test that saves the company's setting meets the question, because the mock has an open run. The status of a run in a sentence: `t('status.…')`, with "(status: …)", never a verb form of another text.
 
 ## 2027-01-02 — T-0280 S3m-4: paid by hand (branch `task/T-0280-s3m4-paid-by-hand-web`)
 - `payroll/outsidePayments/`: page, dialogs, `ByHandBadge` / `ByHandLine` / `PersonByHand` for other screens. What may be recorded comes from `allowed_actions` of the server, never from the right alone.
@@ -2421,3 +2431,22 @@
 - A decision is stored when the server answers; the run follows later by a job. `run/useDecision.ts` closes the question at once and reads on.
 - The month check can find nobody stopped and the month still cannot be sent: read `month_notes` too.
 - In the mock a request is assigned to the owner role: set `assignee_membership_id` to let the reader decide; an empty `approvals.onClosed` plays the job that has not run.
+- A new fact of a request needs: `requestFacts.ts` (label and spec), both languages in approvals.json, and for a payroll run `PayrollApprovalDetails.tsx`. Without them the page counts it as a fact it cannot show.
+- `?ask=send|approve|reject` on the run page opens the question of its button, once.
+
+## 2027-01-02 — T-0288: cut-off day and sending without a sheet (branch `task/T-0288-cutoff-web`)
+- `cutoffReleased` (`payGroups/cutoffModel.ts`) keeps the cut-off day out of production builds until `VITE_PAY_GROUP_CUTOFF=on`.
+- The yes of a run without its sheet is a mark (`unconfirmed.check`): calculate with it, then send with it. A calculation without it takes the yes back. `unconfirmed` undefined = an older server, null = nobody.
+- A dialog whose title must have the focus needs `onOpenAutoFocus`; an effect alone loses to the first button.
+- A new item of the group menu changes `groupRights.test.tsx`; a new `may_change_*` flag needs its `false` in `groupRoleMock.ts`.
+- Do not edit files while a long test run is going: it reads the changed ones.
+- Insurance facts: `gosi_registered` of the details is the latest recorded, maybe ahead. Ask `heldToday()` for what holds today (`payrollDetailsModel.ts`).
+
+## 2027-01-02 — T-0291 S-B: the employees and their social insurance (branch `task/T-0291-insurance-people-web`)
+- A searched list with pages: `paySettings/useSearchedPages.ts`. Give it the call and what else the list depends on; do not copy the paging again.
+- A row is one employee in one pay group: key `rowKey`, two rows of one person are told apart by their month.
+- `tools.filter.title` says "filter the run": a list of settings needs its own word.
+- The demo of the mock shows cases through `showInsuranceCases`; tests use `over` of the mock.
+- What a rate version says on a day: `versionOn()` in `GosiRateDialog.tsx`; a ready version carries the commission of the one before it, so never read it from "the newest entered".
+- A setting a payroll manager of one group may read needs two entries: `payItems(can, byRole)` and, for an employee without settings, `navModel.ts`.
+- 2027-01-02: kind of a salary change and telling people (`task/T-0280-s7j-kind-and-tell-web`). In `EditSalary.tsx` `day` is what is in the field and `target` the day the pay changes on: they differ while closed months are left unpaid. The list of the approver (`payroll/unpaidRaises/`) does not depend on the calculation, so `reread` of the run page reads it again. The mock keeps refused bodies in `sent` too.
