@@ -1,0 +1,11 @@
+# 2027-01-02 — claude-web — T-0279 S3, the employee's loans in his file, web part
+
+**Done:** list of loans and payouts in the pay tab, the drawer with schedule, history and settlements, settlement notes and file, guarantors in the request and added later, request by months or by monthly amount, payout due date, every action by its right. Also q1026-10 of T-0280 (exemptions end oldest first).
+
+**Checked:** full web suite 271 files, 4886 tests passed; tsc, lint, build, bundle budget. On mock data only. Pictures in Arabic and English, wide and phone (not in the repo).
+
+**Not done:** see "Open" in the log of the card. No real server. The reference was compared with its written description only.
+
+## HANDOFF
+- Draft PR #1029, on #1026, with the server branch #1030 (acd07a2b0) merged in. If #1030 changes, merge it again and regenerate nothing by hand.
+- Next: independent review, then a run on a real server with a settlement file and a guarantor.

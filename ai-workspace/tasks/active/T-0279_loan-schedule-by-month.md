@@ -337,4 +337,9 @@ S5 (server), claude-backend, branch `task/T-0279-s5-loan-payout`, on #998. Tests
 - 2027-01-02 claude-web: S3 web claimed, branch `task/T-0279-s3-loans-in-file-web` on #1026. State of the steps, kept up to date here:
   - q1026-10 (T-0280): done, exemptions are ended oldest first, and "only some ended" is said; two tests.
   - W1 to W3: built on both contract steps of the server branch. List and payouts (with the due date) in the pay tab, the drawer without a run, settlements with notes and a file that opens by its name, guarantors in the request and added later, months or monthly amount in the request, every action by its right. Tests `loans/file/fileLoans.test.tsx`, 180 in the loans module.
-  - W4: pictures ar/en 1440/390 beside the reference, and what they show: in progress. After it: the full web suite, build, notes.
+  - W4: done. 44 pictures ar/en, 1440/390 (not in the repo). What they showed was fixed: the cell under a pinned column, "close" in place of "back" in the file, actions above the original request.
+  - Checked: full web suite 271 files, 4886 tests passed; tsc, lint, build, bundle budget. On mock data only, no real server.
+  - Web part of the acceptance rows marked S3: settlement notes and file with opening by name; who and when for skips, undos, changes, settlements and additions. The same rows on the server: #1030.
+  - Guarantors are shown only in the details of a loan, where the answer sends them. Both fields say that the employee can read what is written there.
+  - Open: the reference was compared with its written description, there is no picture of this page. Changes of the schedule are saved together, as in the run's drawer. Not built, no server route: movements that are no loan, an export from the server. An early month without a run whose payroll is closed is still offered, the server refuses it in words. The reference's form for a new loan was never looked at.
+  - Next: independent review of #1029, after #1026 and #1030.
