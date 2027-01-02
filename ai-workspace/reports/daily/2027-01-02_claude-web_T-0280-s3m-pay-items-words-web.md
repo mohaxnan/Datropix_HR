@@ -8,5 +8,5 @@
 ## HANDOFF
 - Needs a look at what came after f6e203676.
 - Merge together with #1035: #1036 first, #1035 directly after it. The other way round #1035 fails `payrollModel.test.ts`, which counts the ready types.
-- Still open on the page: card rows s3m-2 (forgiven loans), s3m-3 (tickets and trips in the run), s3l-1 (two allowance names), expense claim and business trip as ready additions.
+- Still open on the page: card rows s3m-2 (forgiving a loan by hand), s3m-3 (tickets and trips in the run), s3l-1 (two allowance names), expense claim and business trip as ready additions.
 - Mock data only; nothing was run against a real server.
