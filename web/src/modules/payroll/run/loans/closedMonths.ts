@@ -23,9 +23,9 @@ async function read(client: ApiClient, run: PayrollRun, months: readonly string[
  * skipped: the server changes no installment of theirs, but the loan does not say so. null = not known yet; when it cannot be
  * read none is named, and the server refuses with its reason.
  */
-export function useClosedMonths(run: PayrollRun, months: readonly string[]): readonly string[] | null {
+export function useClosedMonths(run: PayrollRun | null, months: readonly string[]): readonly string[] | null {
   const client = useApiClient();
   const wanted = [...new Set(months)].sort().join(' ');
-  const { state } = useApiLoad(() => read(client, run, wanted ? wanted.split(' ') : []), [client, run.id, wanted]);
+  const { state } = useApiLoad<string[]>(async () => (run && wanted ? read(client, run, wanted.split(' ')) : { data: [], response: new Response() }), [client, run?.id, wanted]);
   return state.status === 'ready' ? state.data : state.status === 'failed' ? [] : null;
 }

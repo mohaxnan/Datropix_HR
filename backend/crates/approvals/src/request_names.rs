@@ -25,6 +25,7 @@ const OLD_BUILTIN: &[(&str, &str, &[&str])] = &[
             "kind",
             "principal",
             "installment_count",
+            "monthly_amount",
             "first_month",
             "installment_share_bp",
             "installment_share_band",

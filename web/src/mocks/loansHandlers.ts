@@ -3,13 +3,13 @@ import { todayCivilDate } from '@datropix/date-utils';
 import { http, HttpResponse, type RequestHandler } from 'msw';
 import { monthOf, shiftMonth } from '@/modules/leave/leaveModel';
 import type { Loan, LoanInput, LoanInstallment } from '@/modules/loans/loanTypes';
-import { MAX_INSTALLMENTS, MAX_PRINCIPAL, MIN_PRINCIPAL, NOTE_MAX, installmentPlan } from '@/modules/loans/loansModel';
-import { type FilesDb, fileCounts } from './filesHandlers';
+import { MAX_INSTALLMENTS, MAX_PRINCIPAL, MIN_PRINCIPAL, NOTE_MAX, requestedPlan } from '@/modules/loans/loansModel';
+import { type FilesDb, fileCounts, takeFiles } from './filesHandlers';
 import { type LoanEntitiesMock, createLoanEntities, loanEntityHandlers } from './loanEntityHandlers';
 import { type LoanTypesMock, chosenType, createLoanTypes, loanTypeHandlers, ofEntity, waysOf } from './loanTypeHandlers';
 import type { LoanRuns } from './loanMonths';
 import { consentCheck, consentProblem, putAnswer, stops } from './loansConsent';
-import { Refusal, actOnLoan, isFree, previewLoan, record, refresh, sumOf } from './loansRules';
+import { Refusal, actOnLoan, isFree, payoutProblem, previewLoan, record, refresh, sumOf } from './loansRules';
 import { type PeopleDb, createPeopleDb } from './peopleData';
 
 /**
@@ -36,6 +36,8 @@ export interface LoansDb {
   changes: Schemas['LoanChangeRequest'][];
   /** What happened to each loan, oldest first. */
   events: Map<string, Schemas['LoanTimelineEntry'][]>;
+  /** The recorded early payments of each loan, oldest first (T-0279 S3). */
+  settlements: Map<string, Schemas['LoanSettlement'][]>;
   /** Months whose payroll is approved or locked: nothing can be planned in them. */
   lockedMonths: Set<string>;
   /** The largest installment the employee agreed to with his own request, by loan (T-0228). */
@@ -48,6 +50,8 @@ export interface LoansDb {
   asked: Set<string>;
   /** The employee a request without `employee_id` is for (the signed-in user; `/v1/leave/me`). */
   meEmployeeId: string;
+  /** False = the signed-in user may neither pay out nor manage loans: he says nothing about a payout. */
+  decidesPayout?: boolean;
   /** The payroll runs, once {@link linkRunLoans} joined the two mocks (T-0279). */
   runs?: LoanRuns;
   /** The skip an installment had been added for before its own month was skipped, by the later skip. */
@@ -58,20 +62,21 @@ export interface LoansDb {
 
 /** `paid` = the payment is recorded (an approved loan without it waits for its payout). */
 function build(db: LoansDb, employeeId: string, input: Omit<LoanInput, 'employee_id'>, approved: boolean, paid = approved): Loan {
-  const plan = installmentPlan(input.principal, input.installment_count, input.first_month);
+  const plan = requestedPlan(input);
   const loan: Loan = {
     id: loanUuid('a0000000', ++db.seq),
     employee_id: employeeId,
     kind: input.kind,
     loan_type: chosenType(db, input)?.names ?? null,
     principal: input.principal,
-    installment_count: input.installment_count,
+    installment_count: plan.length,
     first_month: input.first_month,
     status: approved ? 'ACTIVE' : 'PENDING',
     stage: 'AWAITING_APPROVAL',
-    payout_way: chosenType(db, input)?.default_payout ?? 'OUTSIDE',
+    payout_way: input.payout_way ?? chosenType(db, input)?.default_payout ?? 'OUTSIDE',
     payout_ways: [],
     payout_run_id: null,
+    payout_due_on: input.payout_due_on ?? null,
     disbursement: paid
       ? { paid_on: '2026-12-01', method: 'BANK_TRANSFER', reference: `TRX-${1000 + db.seq}`, note: null, recorded_at: T0 }
       : null,
@@ -85,6 +90,8 @@ function build(db: LoansDb, employeeId: string, input: Omit<LoanInput, 'employee
     repaid: 0,
     outstanding: 0,
     note: input.note ?? null,
+    guarantor_names: input.guarantor_names ?? null,
+    additions: [],
     installments: plan.map((item): LoanInstallment => ({
       ...item,
       status: 'SCHEDULED',
@@ -134,6 +141,7 @@ export function createLoansDb({
     advanceEnabled: true,
     changes: [],
     events: new Map(),
+    settlements: new Map(),
     lockedMonths: new Set(),
     consents: new Map(),
     answers: new Map(),
@@ -222,15 +230,31 @@ export const loanGuard =
     return loan ? consentProblem(db, loan) : null;
   };
 
-/** Who adds and removes signed papers: nobody removes one of his own loan, a closed loan takes no change. */
+/** The counts a loan carries: of its signed papers, and of the files that came with the request. */
+export function countsOf(db: LoansDb, loan: Loan): Pick<Loan, 'file_count' | 'unusable_file_count' | 'request_file_count' | 'unusable_request_file_count'> {
+  const sent = fileCounts(db.files, 'loan_request_file', loan.id);
+  return { ...fileCounts(db.files, 'loan_paper', loan.id), request_file_count: sent.file_count, unusable_request_file_count: sent.unusable_file_count };
+}
+
+/** Who adds and removes signed papers and files of the request: nobody removes one of his own loan, a closed loan takes no change. */
 export function linkLoanPapers(db: LoansDb, files: FilesDb): void {
   db.files = files;
-  files.modules.loan_paper = (id, action) => {
+  files.modules.loan_paper = files.modules.loan_request_file = (id, action) => {
     const loan = db.loans.find((candidate) => candidate.id === id);
     if (!loan) return { status: 404 };
     if (action === 'open' || action === 'check') return null;
     if (action === 'remove' && loan.employee_id === db.meEmployeeId) return { status: 403 };
     return loan.status === 'PENDING' || loan.status === 'ACTIVE' ? null : { status: 409, field: 'loan_id', code: 'LOAN_CLOSED' };
+  };
+}
+
+/** Who adds and removes the file of an early payment (T-0279 S3): whoever manages loans, also of a closed one, never of his own. */
+export function linkSettlementFiles(db: LoansDb, files: FilesDb): void {
+  db.files = files;
+  files.modules.loan_settlement = (id, action) => {
+    const loan = db.loans.find((one) => db.settlements.get(one.id)?.some((settlement) => settlement.id === id));
+    if (!loan) return { status: 404 };
+    return action !== 'open' && action !== 'check' && loan.employee_id === db.meEmployeeId ? { status: 403 } : null;
   };
 }
 
@@ -287,6 +311,8 @@ const ON_ONE_LOAN = [
   ['post', '/skipped-months', 200],
   ['post', '/skipped-months/:skipId/undo', 200],
   ['post', '/change-amount', 200],
+  ['post', '/additions', 200],
+  ['get', '/settlements', 200],
   ['get', '/timeline', 200],
 ] as const;
 
@@ -307,11 +333,15 @@ function problemsOf(db: LoansDb, input: LoanInput): Array<{ field: string; code:
   if (employee.status !== 'ACTIVE') return [{ field: 'employee_id', code: 'INACTIVE' }];
   const problems: Array<{ field: string; code: string }> = [];
   if (!(input.principal >= MIN_PRINCIPAL && input.principal <= MAX_PRINCIPAL)) problems.push({ field: 'principal', code: 'OUT_OF_RANGE' });
-  if (!(input.installment_count >= 1 && input.installment_count <= MAX_INSTALLMENTS)) problems.push({ field: 'installment_count', code: 'OUT_OF_RANGE' });
-  else if (input.principal < input.installment_count) problems.push({ field: 'installment_count', code: 'TOO_MANY_FOR_PRINCIPAL' });
+  const count = input.installment_count;
+  if ((count == null) === (input.monthly_amount == null)) problems.push({ field: 'installment_count', code: 'ONE_OF' });
+  else if (count != null && !(count >= 1 && count <= MAX_INSTALLMENTS)) problems.push({ field: 'installment_count', code: 'OUT_OF_RANGE' });
+  else if (count != null && input.principal < count) problems.push({ field: 'installment_count', code: 'TOO_MANY_FOR_PRINCIPAL' });
+  else if (input.monthly_amount != null && Math.ceil(input.principal / input.monthly_amount) > MAX_INSTALLMENTS) problems.push({ field: 'monthly_amount', code: 'TOO_SMALL' });
   if (!/^\d{4}-\d{2}$/.test(input.first_month ?? '')) problems.push({ field: 'first_month', code: 'INVALID_FORMAT' });
   else if (input.first_month < monthOf(db.today)) problems.push({ field: 'first_month', code: 'IN_THE_PAST' });
   if ((input.note ?? '').length > NOTE_MAX) problems.push({ field: 'note', code: 'TOO_LONG' });
+  if ((input.guarantor_names ?? '').length > NOTE_MAX) problems.push({ field: 'guarantor_names', code: 'TOO_LONG' });
   return problems;
 }
 
@@ -325,7 +355,7 @@ export function createLoansHandlers(db: LoansDb): RequestHandler[] {
   };
   const withCheck = (loan: Loan): Loan => {
     const check = consentCheck(db, loan);
-    return { ...loan, payout_ways: waysOf(db, loan), ...fileCounts(db.files, 'loan_paper', loan.id), ...(check ? { consent_check: check } : {}) };
+    return { ...loan, payout_ways: waysOf(db, loan), ...countsOf(db, loan), ...(check ? { consent_check: check } : {}) };
   };
   return [
     ...loanTypeHandlers(db),
@@ -335,7 +365,10 @@ export function createLoansHandlers(db: LoansDb): RequestHandler[] {
       const type = typeRefusal(db, input);
       if (type) return type;
       const problems = problemsOf(db, input);
-      return problems.length > 0 ? error(422, 'VALIDATION_FAILED', problems) : HttpResponse.json(previewLoan(db, input.employee_id ?? db.meEmployeeId, input));
+      if (problems.length > 0) return error(422, 'VALIDATION_FAILED', problems);
+      const payout = payoutProblem(db, input);
+      if (payout) return error(payout.status, CODES[payout.status]!, payout.details);
+      return HttpResponse.json(previewLoan(db, input.employee_id ?? db.meEmployeeId, input));
     }),
     http.get('*/v1/loans/missing-consent', () => {
       const items = db.loans.flatMap((loan): Schemas['LoanMissingConsent'][] => {
@@ -372,6 +405,11 @@ export function createLoansHandlers(db: LoansDb): RequestHandler[] {
       if (type) return type;
       const problems = problemsOf(db, input);
       if (problems.length > 0) return error(422, 'VALIDATION_FAILED', problems);
+      const payout = payoutProblem(db, input, true);
+      if (payout) return error(payout.status, CODES[payout.status]!, payout.details);
+      const ids = input.file_ids ?? [];
+      const wrong = db.files && ids.length > 0 ? takeFiles(db.files, 'loan_request_file', loanUuid('a0000000', db.seq + 1), ids) : [];
+      if (wrong.length > 0) return error(400, 'VALIDATION_FAILED', wrong.map(({ id, code }) => ({ field: `file_ids[${ids.indexOf(id)}]`, code })));
       const employeeId = input.employee_id ?? db.meEmployeeId;
       const loan = build(db, employeeId, input, false);
       // Nobody agrees for somebody else.
@@ -379,7 +417,7 @@ export function createLoansHandlers(db: LoansDb): RequestHandler[] {
         db.consents.set(loan.id, Math.max(...loan.installments.map((item) => item.amount)));
         loan.consent_at = new Date().toISOString();
       }
-      return HttpResponse.json({ ...loan, consent_check: consentCheck(db, loan) }, { status: 201 });
+      return HttpResponse.json({ ...loan, ...countsOf(db, loan), consent_check: consentCheck(db, loan) }, { status: 201 });
     }),
     ...ON_ONE_LOAN.map(([method, path, status]) =>
       http[method](`*/v1/loans/:loanId${path}`, async ({ params, request }) => {
@@ -388,7 +426,7 @@ export function createLoansHandlers(db: LoansDb): RequestHandler[] {
         const text = method === 'post' ? await request.text() : '';
         try {
           const answer = actOnLoan(db, loan, `${method} ${path}`, text ? JSON.parse(text) : null, String((params as Record<string, unknown>).requestId ?? (params as Record<string, unknown>).skipId ?? ''));
-          const counts = 'principal' in answer && 'installments' in answer ? fileCounts(db.files, 'loan_paper', loan.id) : {};
+          const counts = 'principal' in answer && 'installments' in answer ? countsOf(db, loan) : {};
           const check = 'principal' in answer && 'installments' in answer ? consentCheck(db, loan) : undefined;
           return HttpResponse.json({ ...answer, ...counts, ...(check ? { consent_check: check } : {}) }, { status });
         } catch (refused) {

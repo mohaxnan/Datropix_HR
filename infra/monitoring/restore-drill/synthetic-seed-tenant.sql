@@ -528,6 +528,10 @@ FROM loans AS l WHERE l.tenant_id = :'tenant'::uuid;
 INSERT INTO loan_skipped_months (tenant_id, loan_id, month, amount, counted, skipped_by_membership_id)
 SELECT l.tenant_id, l.id, DATE '2026-02-01', 100000, FALSE, (SELECT m.id FROM user_memberships AS m WHERE m.tenant_id = l.tenant_id ORDER BY m.id LIMIT 1)
 FROM loans AS l WHERE l.tenant_id = :'tenant'::uuid;
+-- T-0279 S3 (migration 0142): a text added to each loan.
+INSERT INTO loan_additions (tenant_id, loan_id, field, body, added_by_membership_id)
+SELECT l.tenant_id, l.id, 'GUARANTORS', 'Synthetic Guarantor', (SELECT m.id FROM user_memberships AS m WHERE m.tenant_id = l.tenant_id ORDER BY m.id LIMIT 1)
+FROM loans AS l WHERE l.tenant_id = :'tenant'::uuid;
 -- T-0196 (migration 0047): a correction of the payout record per loan.
 INSERT INTO loan_disbursement_corrections (tenant_id, loan_id, seq, paid_on, method, reason, corrected_by_membership_id)
 SELECT l.tenant_id, l.id, 1, DATE '2026-03-19', 'CASH', 'Synthetic reason', (SELECT m.id FROM user_memberships AS m WHERE m.tenant_id = l.tenant_id ORDER BY m.id LIMIT 1)

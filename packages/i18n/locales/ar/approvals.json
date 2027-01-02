@@ -1193,7 +1193,8 @@
       "custody_category": "الفئة",
       "custody_type": "النوع المطلوب",
       "wanted_on": "مطلوب من",
-      "expected_return_on": "موعد الإعادة المتوقع"
+      "expected_return_on": "موعد الإعادة المتوقع",
+      "loan_monthly": "القسط الشهري، أكبر قسط"
     },
     "record": {
       "note": "ملاحظة الطلب",

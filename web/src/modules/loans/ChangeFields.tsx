@@ -1,9 +1,10 @@
-import { useId } from 'react';
+import { type ReactNode, useEffect, useId, useRef } from 'react';
 import { Button } from '@/components/ui/button';
 import { Field, InlineMessage, Input } from '@/components/ui/field';
 import { CONSENT_MISSING, REASON_MAX, freeInstallments } from './loansModel';
 import { Money, useMonthLabel } from './loansUi';
 import type { Loan } from './loanTypes';
+import type { Doubt } from './lostAnswer';
 import { useLoansTranslation } from './useLoansTranslation';
 
 /** One choice of a few, as radio buttons. */
@@ -38,6 +39,27 @@ export function Choice<K extends string>({
         </div>
       ))}
     </fieldset>
+  );
+}
+
+/** What is known after an answer that never came. */
+export function DoubtNote({ of: doubt, busy }: { of: Doubt | null; busy: boolean }) {
+  const { t } = useLoansTranslation();
+  return doubt ? <InSight busy={busy}>{t(`lost.${doubt}`)}</InSight> : null;
+}
+
+/** A long form would hide what is known after a lost answer: it is brought into sight, after every look again (`busy` ends). */
+export function InSight({ busy, children }: { busy: boolean; children: ReactNode }) {
+  const note = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!busy) note.current?.scrollIntoView({ block: 'center' });
+  }, [busy, children]);
+  return (
+    <div ref={note}>
+      <InlineMessage tone="warning" role="alert">
+        {children}
+      </InlineMessage>
+    </div>
   );
 }
 
