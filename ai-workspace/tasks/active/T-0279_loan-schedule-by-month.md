@@ -363,3 +363,5 @@ S5 (server), claude-backend, branch `task/T-0279-s5-loan-payout`, on #998. Tests
   - [x] q1029-6: the note and the guarantors say that the employee can read them.
   - [x] The form of a new loan asks for the payout way, its due date (by hand) and files, only from who may say it. Files of the request stand apart from the signed papers.
   - [ ] For a server builder, later, needs SQL: the server itself should refuse a repeated payment and a repeated request (idempotency key). Until then only the page prevents it, and a request that arrives after the page looked can still be a second one.
+  - Checked at bb14c30ce: full web suite 271 files, 4898 tests passed; tsc and lint clean. Mock data only. Not run: build and bundle budget on this head, a real server.
+  - Handoff: #1029 is ready for the second look at q1029-1. Next: look through the new pictures of the form (taken ar/en, 1440/390, no page wider than the screen, not looked at yet), build, then the real server.
