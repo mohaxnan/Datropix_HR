@@ -18,6 +18,7 @@ import { PAYROLL_PATHS, isMonth } from '../paths';
 import { payrollApi } from '../payrollApi';
 import { Sar, useLegalEntities } from '../payrollUi';
 import { usePayrollTranslation } from '../usePayrollTranslation';
+import { usePayrunTranslation } from '../usePayrunTranslation';
 import { DifferenceSums, NameFilter } from '../waiting/OpenDifferences';
 import { filtersSearch, hasFilter } from '../waiting/waitingModel';
 import { LeaveDialog, TakeBackDialog } from './LateLeaveDialogs';
@@ -35,6 +36,7 @@ interface Said {
 
 function AllLateLeave() {
   const { t } = usePayrollTranslation();
+  const { t: late } = usePayrunTranslation();
   const client = useApiClient();
   const pick = usePick();
   const search = useLocationSearch();
@@ -64,19 +66,19 @@ function AllLateLeave() {
     setSaid(next);
     list.reload();
   }
-  const moved = (why: Moved) => done({ tone: 'warning', text: t(`lateLeave.moved.${why}`) });
+  const moved = (why: Moved) => done({ tone: 'warning', text: late(`lateLeave.moved.${why}`) });
 
   return (
     <>
-      <PageHeader title={t('lateLeave.title')} subtitle={t('lateLeave.subtitle')} />
+      <PageHeader title={late('lateLeave.title')} subtitle={late('lateLeave.subtitle')} />
       <p className="mb-4 text-sm">
         <Link href={PAYROLL_PATHS.runs} className="text-primary underline-offset-4 hover:underline">
           {t('run.back')}
         </Link>
       </p>
       <InlineMessage className="mb-4 flex flex-col gap-1">
-        <p>{t('lateLeave.todo')}</p>
-        <p>{t('lateLeave.amountAbout')}</p>
+        <p>{late('lateLeave.todo')}</p>
+        <p>{late('lateLeave.amountAbout')}</p>
       </InlineMessage>
       <div ref={saidRef} role="status" tabIndex={-1} className="outline-none empty:hidden">
         {said ? (
@@ -87,7 +89,7 @@ function AllLateLeave() {
       </div>
       {filters.employee ? (
         <InlineMessage tone="info" className="mb-4">
-          {person ? t('lateLeave.ofPerson', { name: pick(person.full_name_ar, person.full_name_en) }) : t('lateLeave.ofOnePerson')}{' '}
+          {person ? late('lateLeave.ofPerson', { name: pick(person.full_name_ar, person.full_name_en) }) : late('lateLeave.ofOnePerson')}{' '}
           <Link href={PAYROLL_PATHS.lateUnpaidLeave()} className="font-medium underline underline-offset-4">
             {t('waiting.showAll')}
           </Link>
@@ -95,11 +97,11 @@ function AllLateLeave() {
       ) : null}
       <div className="mb-4">
         <FormSwitch
-          label={t('lateLeave.state.label')}
+          label={late('lateLeave.state.label')}
           value={left ? 'LEFT' : 'OPEN'}
           options={[
-            { value: 'OPEN', label: t('lateLeave.state.OPEN') },
-            { value: 'LEFT', label: t('lateLeave.state.LEFT') },
+            { value: 'OPEN', label: late('lateLeave.state.OPEN') },
+            { value: 'LEFT', label: late('lateLeave.state.LEFT') },
           ]}
           onChange={(next) => set({ state: next === 'LEFT' ? 'LEFT' : '' })}
         />
@@ -119,7 +121,7 @@ function AllLateLeave() {
             )}
           </Field>
         ) : null}
-        <Field label={t('lateLeave.month')}>
+        <Field label={late('lateLeave.month')}>
           {(control) => <Input {...control} type="month" name="month" value={filters.month} onChange={({ target }) => (target.value === '' || isMonth(target.value) ? set({ month: target.value }) : undefined)} />}
         </Field>
         <NameFilter key={filters.q} value={filters.q} onSearch={(q) => set({ q })} />
@@ -130,14 +132,14 @@ function AllLateLeave() {
         <ApiFailureState failure={list.state.failure} onRetry={list.reload} />
       ) : list.items.length === 0 ? (
         hasFilter(others) ? (
-          <EmptyState icon={CircleCheckIcon} title={t('lateLeave.noneFoundTitle')} description={t('waiting.noneFound')} />
+          <EmptyState icon={CircleCheckIcon} title={late('lateLeave.noneFoundTitle')} description={t('waiting.noneFound')} />
         ) : (
-          <EmptyState icon={CircleCheckIcon} title={t(left ? 'lateLeave.emptyLeftTitle' : 'lateLeave.emptyTitle')} description={t(left ? 'lateLeave.emptyLeft' : 'lateLeave.empty')} />
+          <EmptyState icon={CircleCheckIcon} title={late(left ? 'lateLeave.emptyLeftTitle' : 'lateLeave.emptyTitle')} description={late(left ? 'lateLeave.emptyLeft' : 'lateLeave.empty')} />
         )
       ) : (
         <>
-          {first ? <DifferenceSums sum={first.sum} byHand={t('lateLeave.byHand')} /> : null}
-          <ul aria-label={t('lateLeave.title')} className="divide-y divide-border rounded-card border border-border bg-card">
+          {first ? <DifferenceSums sum={first.sum} byHand={late('lateLeave.byHand')} /> : null}
+          <ul aria-label={late('lateLeave.title')} className="divide-y divide-border rounded-card border border-border bg-card">
             {list.items.map((item) => (
               <Row key={`${item.run_id}/${item.employee.id}`} item={item} entity={entities.list.length > 1 ? entities.name(item.legal_entity_id) : null} onAsk={() => { setSaid(null); setAsked(item); }} />
             ))}
@@ -154,6 +156,7 @@ function AllLateLeave() {
 /** One salary: whose, which days, what it took of them and what is right, what that is worth and for whom, and the answers. */
 function Row({ item, entity, onAsk }: { item: LateLeave; /** null = the company has only one. */ entity: string | null; onAsk: () => void }) {
   const { t } = usePayrollTranslation();
+  const { t: late } = usePayrunTranslation();
   const pick = usePick();
   const dates = useDateFormatters();
   const monthLabel = useMonthLabel();
@@ -163,7 +166,7 @@ function Row({ item, entity, onAsk }: { item: LateLeave; /** null = the company 
   const mayAnswer = can(PERMISSION.payrollRunManage) && !item.own_record;
   const whose = <span className="sr-only">({name}، {month})</span>;
   const daysOf = ({ from, to }: DayRange) => (from === to ? dates.civil(from) : t('payMonth.days', { from: dates.civil(from), until: dates.civil(to) }));
-  const part = (x100: number) => (x100 === 0 ? t('lateLeave.part.none') : x100 === 100 ? t('lateLeave.part.whole') : x100 === 50 ? t('lateLeave.part.half') : t('payslip.days', { count: x100 / 100 }));
+  const part = (x100: number) => (x100 === 0 ? late('lateLeave.part.none') : x100 === 100 ? late('lateLeave.part.whole') : x100 === 50 ? late('lateLeave.part.half') : t('payslip.days', { count: x100 / 100 }));
   return (
     <li className="grid gap-3 p-4 md:grid-cols-4">
       <p className="text-sm">
@@ -171,33 +174,33 @@ function Row({ item, entity, onAsk }: { item: LateLeave; /** null = the company 
         <span className="block text-xs text-muted-foreground">
           <Ltr>{item.employee.employee_code}</Ltr>
         </span>
-        <span className="block text-muted-foreground">{t('lateLeave.salaryOf', { month })}</span>
+        <span className="block text-muted-foreground">{late('lateLeave.salaryOf', { month })}</span>
         {entity ? <span className="block text-xs text-muted-foreground">{entity}</span> : null}
       </p>
       <div className="flex flex-col gap-2 text-sm md:col-span-3">
         <p className={item.amount !== null && item.amount < 0 ? 'font-semibold text-warning-fg' : 'font-semibold'}>
           {item.amount === null ? (
-            <span className="font-normal text-muted-foreground">{t('lateLeave.noAmount')}</span>
+            <span className="font-normal text-muted-foreground">{late('lateLeave.noAmount')}</span>
           ) : item.amount === 0 ? (
-            t('lateLeave.noEffect')
+            late('lateLeave.noEffect')
           ) : (
             <>
               {t(item.amount > 0 ? 'waiting.diff.forHim' : 'waiting.diff.againstHim')} <Sar halalas={Math.abs(item.amount)} unit />
             </>
           )}
         </p>
-        <ul aria-label={t('lateLeave.days')} className="flex flex-col gap-1">
+        <ul aria-label={late('lateLeave.days')} className="flex flex-col gap-1">
           {rangesOf(item.days).map((range) => (
             <li key={range.from}>
               {daysOf(range)}
-              <span className="block text-muted-foreground">{t(range.from === range.to ? 'lateLeave.dayWas' : 'lateLeave.daysWere', { taken: part(range.taken), due: part(range.due) })}</span>
+              <span className="block text-muted-foreground">{late(range.from === range.to ? 'lateLeave.dayWas' : 'lateLeave.daysWere', { taken: part(range.taken), due: part(range.due) })}</span>
             </li>
           ))}
           {paidRangesOf(item.paid_days).map((range) => (
             <li key={`paid ${range.from}`} data-paid-leave="">
               {daysOf(range)}
               <span className="block text-muted-foreground">
-                {t(range.from === range.to ? 'lateLeave.paidWas' : 'lateLeave.paidWere', { then: part(range.taken), now: part(range.due) })} {t(`lateLeave.paidWay.${paidWay(range)}`)}
+                {late(range.from === range.to ? 'lateLeave.paidWas' : 'lateLeave.paidWere', { then: part(range.taken), now: part(range.due) })} {late(`lateLeave.paidWay.${paidWay(range)}`)}
               </span>
             </li>
           ))}
@@ -205,16 +208,16 @@ function Row({ item, entity, onAsk }: { item: LateLeave; /** null = the company 
         {item.left ? (
           <div className="rounded-input bg-muted px-3.5 py-2">
             <p className="wrap-anywhere">
-              {t('lateLeave.reason')}: <bdi>{item.left.reason}</bdi>
+              {late('lateLeave.reason')}: <bdi>{item.left.reason}</bdi>
             </p>
             <p className="text-xs text-muted-foreground">
-              {item.left.by ? t('lateLeave.leftBy', { name: pick(item.left.by.full_name_ar, item.left.by.full_name_en), at: dates.instant(item.left.at) }) : dates.instant(item.left.at)}
+              {item.left.by ? late('lateLeave.leftBy', { name: pick(item.left.by.full_name_ar, item.left.by.full_name_en), at: dates.instant(item.left.at) }) : dates.instant(item.left.at)}
             </p>
           </div>
         ) : (
-          <p className="text-xs text-muted-foreground">{t(`lateLeave.waits.${item.amount === 0 ? 'NOTHING' : item.waits_for}`)}</p>
+          <p className="text-xs text-muted-foreground">{late(`lateLeave.waits.${item.amount === 0 ? 'NOTHING' : item.waits_for}`)}</p>
         )}
-        {item.own_record ? <p className="text-xs text-muted-foreground">{t('lateLeave.own')}</p> : null}
+        {item.own_record ? <p className="text-xs text-muted-foreground">{late('lateLeave.own')}</p> : null}
         <div className="mt-1 flex flex-wrap gap-2">
           {item.state === 'OPEN' && !item.own_record && mayCorrect({ can }) ? (
             <Button asChild size="sm" className="max-md:h-11">
@@ -225,7 +228,7 @@ function Row({ item, entity, onAsk }: { item: LateLeave; /** null = the company 
           ) : null}
           {mayAnswer ? (
             <Button type="button" variant="outline" size="sm" className="max-md:h-11" aria-haspopup="dialog" onClick={onAsk}>
-              {t(item.state === 'OPEN' ? 'lateLeave.leave.open' : 'lateLeave.back.open')} {whose}
+              {late(item.state === 'OPEN' ? 'lateLeave.leave.open' : 'lateLeave.back.open')} {whose}
             </Button>
           ) : null}
           <Button asChild variant="outline" size="sm" className="max-md:h-11">

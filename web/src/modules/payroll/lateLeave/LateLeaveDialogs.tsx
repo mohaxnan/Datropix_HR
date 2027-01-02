@@ -8,6 +8,7 @@ import { useMonthLabel } from '@/modules/time/timeUi';
 import { payrollApi } from '../payrollApi';
 import { Sar } from '../payrollUi';
 import { usePayrollTranslation } from '../usePayrollTranslation';
+import { usePayrunTranslation } from '../usePayrunTranslation';
 import { type LateLeave, type Moved, REASON, movedOf, sameRow } from './lateLeaveModel';
 
 interface AnswerProps {
@@ -21,6 +22,7 @@ interface AnswerProps {
 /** Leaves the salary as it was paid, with a reason, for exactly the days and the amount that were read. */
 export function LeaveDialog({ item, onClose, onDone, onMoved }: AnswerProps) {
   const { t } = usePayrollTranslation();
+  const { t: late } = usePayrunTranslation();
   const client = useApiClient();
   const words = useWords(item);
   const [reason, setReason] = useState('');
@@ -45,7 +47,7 @@ export function LeaveDialog({ item, onClose, onDone, onMoved }: AnswerProps) {
     const outcome = await callApi(() => payrollApi.leaveLateUnpaidLeave(client, item.run_id, item.employee.id, { reason: text, check: item.check }));
     const stored = outcome.ok || ((isUnsure(outcome.failure) || movedOf(outcome.failure) === 'already') && (await arrived(text)));
     setSaving(false);
-    if (stored) onDone(t('lateLeave.leave.done', words));
+    if (stored) onDone(late('lateLeave.leave.done', words));
     else if (!outcome.ok) {
       const why = movedOf(outcome.failure);
       if (why) onMoved(why);
@@ -55,9 +57,9 @@ export function LeaveDialog({ item, onClose, onDone, onMoved }: AnswerProps) {
   }
 
   return (
-    <FormDialog title={t('lateLeave.leave.title', words)} description={t('lateLeave.leave.about')} saving={saving} failure={failure} hasErrors={!!error} onClose={onClose} onSubmit={submit} submitLabel={t('lateLeave.leave.submit')}>
+    <FormDialog title={late('lateLeave.leave.title', words)} description={late('lateLeave.leave.about')} saving={saving} failure={failure} hasErrors={!!error} onClose={onClose} onSubmit={submit} submitLabel={late('lateLeave.leave.submit')}>
       <WhatStays item={item} />
-      <Field label={t('lateLeave.reason')} required hint={t('lateLeave.leave.hint', REASON)} error={error}>
+      <Field label={late('lateLeave.reason')} required hint={late('lateLeave.leave.hint', REASON)} error={error}>
         {(control) => (
           <textarea
             {...control}
@@ -78,7 +80,7 @@ export function LeaveDialog({ item, onClose, onDone, onMoved }: AnswerProps) {
 
 /** Takes that back: the row waits for an answer again. */
 export function TakeBackDialog({ item, onClose, onDone, onMoved }: AnswerProps) {
-  const { t } = usePayrollTranslation();
+  const { t: late } = usePayrunTranslation();
   const client = useApiClient();
   const words = useWords(item);
   const [saving, setSaving] = useState(false);
@@ -89,7 +91,7 @@ export function TakeBackDialog({ item, onClose, onDone, onMoved }: AnswerProps) 
     setFailure(null);
     const outcome = await callApi(() => payrollApi.takeBackLateUnpaidLeave(client, item.run_id, item.employee.id));
     setSaving(false);
-    if (outcome.ok) onDone(t('lateLeave.back.done', words));
+    if (outcome.ok) onDone(late('lateLeave.back.done', words));
     else {
       // Also when the first answer was lost: nobody left it any more, which the list shows.
       const why = movedOf(outcome.failure);
@@ -100,7 +102,7 @@ export function TakeBackDialog({ item, onClose, onDone, onMoved }: AnswerProps) 
   }
 
   return (
-    <FormDialog title={t('lateLeave.back.title', words)} description={t('lateLeave.back.about')} saving={saving} failure={failure} hasErrors={false} onClose={onClose} onSubmit={submit} submitLabel={t('lateLeave.back.submit')}>
+    <FormDialog title={late('lateLeave.back.title', words)} description={late('lateLeave.back.about')} saving={saving} failure={failure} hasErrors={false} onClose={onClose} onSubmit={submit} submitLabel={late('lateLeave.back.submit')}>
       <WhatStays item={item} />
     </FormDialog>
   );
@@ -114,16 +116,16 @@ function useWords(item: LateLeave) {
 
 /** What nobody pays or takes while the row is left. */
 function WhatStays({ item: { amount } }: { item: LateLeave }) {
-  const { t } = usePayrollTranslation();
+  const { t: late } = usePayrunTranslation();
   return (
     <InlineMessage>
       {amount === null ? (
-        t('lateLeave.noAmount')
+        late('lateLeave.noAmount')
       ) : amount === 0 ? (
-        t('lateLeave.stays.nothing')
+        late('lateLeave.stays.nothing')
       ) : (
         <>
-          {t(amount > 0 ? 'lateLeave.stays.toPay' : 'lateLeave.stays.toTake')} <Sar halalas={Math.abs(amount)} unit />
+          {late(amount > 0 ? 'lateLeave.stays.toPay' : 'lateLeave.stays.toTake')} <Sar halalas={Math.abs(amount)} unit />
         </>
       )}
     </InlineMessage>
