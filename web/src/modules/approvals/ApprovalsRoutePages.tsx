@@ -5,6 +5,8 @@ import { NewRequestPage } from './NewRequestPage';
 import { parseRequestRoute, parseRequestTypeRoute } from './paths';
 import { RequestDetailPage } from './RequestDetailPage';
 import { RequestFormPage } from './RequestFormPage';
+import '@/modules/payroll/words/run';
+import '@/modules/payroll/words/work';
 
 /** `/requests/<id>`, `/requests/new` (picker), `/requests/new/<code>` (the generated form). */
 export function RequestRoutePage() {

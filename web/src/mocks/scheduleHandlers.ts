@@ -79,6 +79,8 @@ function fixed(id: string, code: string, ar: string, en: string, color: number, 
     check_in_opens_before: 60,
     check_in_closes_after: 240,
     check_out_closes_after: 240,
+    check_out_opens_before: null,
+    flexible_start_minutes: 0,
     missing_out_rule: 'INCOMPLETE',
     open_mode: null,
     open_required_minutes: null,
@@ -107,12 +109,73 @@ function worksAt(people: PeopleDb, employeeId: string): ReturnType<NonNullable<S
   };
 }
 
+const periodsOf = (list: Schemas['WorkPatternInput']['periods']): WorkPattern['periods'] => {
+  const count = new Map<number, number>();
+  return (list ?? []).map((period) => {
+    const seq = (count.get(period.weekday) ?? 0) + 1;
+    count.set(period.weekday, seq);
+    return { weekday: period.weekday, seq, start_time: period.start_time, end_time: period.end_time, ends_next_day: period.end_time <= period.start_time, unpaid_break_minutes: period.unpaid_break_minutes ?? 0 };
+  });
+};
+
+/** What a create or an update stores (`attendance::patterns::normalize`): the whole pattern; a field left out takes its DEFAULT. */
+function storedPattern(body: Schemas['WorkPatternInput']): Omit<WorkPattern, 'id' | 'code' | 'active' | 'people_count' | 'warnings' | 'is_default'> {
+  const isFixed = body.kind === 'FIXED';
+  const periods = isFixed ? periodsOf(body.periods) : [];
+  const ramadan = isFixed ? periodsOf(body.ramadan_periods) : [];
+  return {
+    name_ar: body.name_ar,
+    name_en: body.name_en,
+    kind: body.kind,
+    color: body.color ?? 1,
+    note: body.note ?? null,
+    work_days: isFixed ? [...new Set(periods.map((period) => period.weekday))] : (body.work_days ?? []),
+    periods,
+    ramadan_periods: ramadan,
+    has_ramadan_times: ramadan.length > 0,
+    late_grace_minutes: body.late_grace_minutes ?? 15,
+    early_leave_grace_minutes: body.early_leave_grace_minutes ?? 0,
+    late_counts_from: body.late_counts_from ?? 'PERIOD_START',
+    check_in_opens_before: body.check_in_opens_before ?? 60,
+    check_in_closes_after: body.check_in_closes_after ?? 240,
+    check_out_closes_after: body.check_out_closes_after ?? 240,
+    check_out_opens_before: body.check_out_opens_before ?? null,
+    flexible_start_minutes: body.flexible_start_minutes ?? 0,
+    missing_out_rule: body.missing_out_rule ?? 'INCOMPLETE',
+    open_mode: body.open_mode ?? null,
+    open_required_minutes: body.open_required_minutes ?? null,
+    open_earliest: body.open_earliest ?? null,
+    open_latest: body.open_latest ?? null,
+    ot_mode: body.ot_mode ?? (isFixed ? 'AFTER_END' : 'AFTER_TARGET'),
+    ot_min_minutes: body.ot_min_minutes ?? 30,
+    ot_needs_assignment: body.ot_needs_assignment ?? true,
+    daily_cap_minutes: body.daily_cap_minutes ?? 600,
+    applies_from: body.apply_from ?? null,
+  };
+}
+
+/** The refusals of the flexible start and the check-out opening (T-0255). */
+function patternProblems(body: Schemas['WorkPatternInput']): Array<{ field: string; code: string }> {
+  const problems: Array<{ field: string; code: string }> = [];
+  const flexible = body.flexible_start_minutes ?? 0;
+  const opens = body.check_out_opens_before;
+  if (flexible < 0 || flexible > 360) problems.push({ field: 'flexible_start_minutes', code: 'OUT_OF_RANGE' });
+  if (opens !== undefined && (opens === null || opens < 0 || opens > 720)) problems.push({ field: 'check_out_opens_before', code: 'OUT_OF_RANGE' });
+  if (body.kind === 'OPEN') {
+    if (flexible > 0) problems.push({ field: 'flexible_start_minutes', code: 'OPEN_PATTERN' });
+    if (opens !== undefined) problems.push({ field: 'check_out_opens_before', code: 'OPEN_PATTERN' });
+  } else if (flexible > 0 && [...periodsOf(body.periods), ...periodsOf(body.ramadan_periods)].some((period) => period.seq > 1)) {
+    problems.push({ field: 'flexible_start_minutes', code: 'ONE_PERIOD_ONLY' });
+  }
+  return problems;
+}
+
 export function createScheduleDb({ people, today = todayCivilDate() }: { people: PeopleDb; today?: string }): ScheduleDb {
   const office = fixed('5c4e0000-0000-4000-8000-0000000000a1', 'OFFICE', 'الدوام المكتبي (مثال)', 'Office day (sample)', 1, [['08:00', '17:00', 60]], { is_default: true });
   const split = fixed('5c4e0000-0000-4000-8000-0000000000a2', 'SPLIT', 'دوام الفترتين (مثال)', 'Split day (sample)', 2, [['09:00', '13:00', 0], ['17:00', '22:00', 0]], {
     warnings: WEEK.map((weekday) => ({ code: 'SPAN_OVER_12' as const, weekday })),
   });
-  const night = fixed('5c4e0000-0000-4000-8000-0000000000a3', 'NIGHT', 'حراسة ليلية (مثال)', 'Night guard (sample)', 3, [['22:00', '06:00', 30]]);
+  const night = fixed('5c4e0000-0000-4000-8000-0000000000a3', 'NIGHT', 'حراسة ليلية (مثال)', 'Night guard (sample)', 3, [['22:00', '06:00', 30]], { check_in_closes_after: 15, check_out_opens_before: 120, check_out_closes_after: 15, flexible_start_minutes: 60 });
   const flex: WorkPattern = {
     ...fixed('5c4e0000-0000-4000-8000-0000000000a4', 'FLEX', 'ساعات مرنة (مثال)', 'Flexible hours (sample)', 4, []),
     kind: 'OPEN',
@@ -457,22 +520,9 @@ export function createScheduleHandlers(db: ScheduleDb): RequestHandler[] {
     }),
     http.post('*/v1/time/patterns', async ({ request }) => {
       const body = (await request.json()) as Schemas['WorkPatternInput'];
-      const periods = (body.periods ?? []).map((period, index) => ({
-        weekday: period.weekday,
-        seq: index + 1,
-        start_time: period.start_time,
-        end_time: period.end_time,
-        ends_next_day: period.end_time <= period.start_time,
-        unpaid_break_minutes: period.unpaid_break_minutes ?? 0,
-      }));
-      const created: WorkPattern = {
-        ...fixed(uuid(), `P${db.patterns.length + 1}`, body.name_ar, body.name_en, body.color ?? 1, []),
-        kind: body.kind,
-        periods,
-        work_days: body.kind === 'FIXED' ? [...new Set(periods.map((period) => period.weekday))] : (body.work_days ?? []),
-        open_mode: body.open_mode ?? null,
-        open_required_minutes: body.open_required_minutes ?? null,
-      };
+      const problems = patternProblems(body);
+      if (problems.length > 0) return errorBody(400, 'VALIDATION_FAILED', problems);
+      const created: WorkPattern = { ...fixed(uuid(), `P${db.patterns.length + 1}`, body.name_ar, body.name_en, 1, []), ...storedPattern(body) };
       db.patterns.push(created);
       return HttpResponse.json(created, { status: 201 });
     }),
@@ -481,8 +531,10 @@ export function createScheduleHandlers(db: ScheduleDb): RequestHandler[] {
       if (!pattern) return errorBody(404, 'NOT_FOUND');
       const body = (await request.json()) as Schemas['WorkPatternInput'];
       if (body.kind !== pattern.kind) return errorBody(400, 'VALIDATION_FAILED', [{ field: 'kind', code: 'KIND_FIXED' }]);
+      const problems = patternProblems(body);
+      if (problems.length > 0) return errorBody(400, 'VALIDATION_FAILED', problems);
       if (body.is_default) db.patterns.forEach((item) => (item.is_default = false));
-      Object.assign(pattern, { name_ar: body.name_ar, name_en: body.name_en, color: body.color ?? pattern.color, is_default: body.is_default ?? pattern.is_default, applies_from: body.apply_from ?? null });
+      Object.assign(pattern, storedPattern(body), { is_default: body.is_default ?? pattern.is_default });
       return HttpResponse.json(withCount(pattern));
     }),
     http.post('*/v1/time/patterns/:id/deactivate', ({ params }) => {

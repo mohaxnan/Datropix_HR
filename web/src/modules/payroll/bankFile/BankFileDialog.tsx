@@ -8,6 +8,7 @@ import type { PayrollRun } from '../payrollTypes';
 import { usePayrollTranslation } from '../usePayrollTranslation';
 import { FILE_LANGUAGES, type FileLanguage, WAGE_TYPES, type WageType, bankFileServerErrors, valueDateProblem } from './bankFileModel';
 import { useRunDirectory } from '../run/runDirectory';
+import '@/modules/payroll/words/work';
 
 /**
  * The bank file (WPS) of a locked run, with its choices (T-0244 S9a, knowledge §8.1 and §12.2): the day the bank pays,

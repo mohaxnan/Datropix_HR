@@ -35,6 +35,66 @@ function useRefusalText() {
   };
 }
 
+/** The roles of an invitation: only those the caller may hand out over the whole company, never the owner role (P3-D2). */
+export function InviteRoles({
+  roles,
+  mine,
+  chosen,
+  error,
+  onToggle,
+}: {
+  /** undefined = loading, null = the roles list is refused. */
+  roles: readonly RoleView[] | null | undefined;
+  mine: MyGrants;
+  chosen: readonly string[];
+  /** Key under `members.invite.error.` */
+  error?: string;
+  onToggle: (code: string, on: boolean) => void;
+}) {
+  const { t } = useRolesTranslation();
+  const roleName = useRoleName();
+  const offered = roles ? invitableRoles(roles, mine) : [];
+  const hidden = roles ? hiddenRoleCount(roles, mine) : 0;
+  return (
+    <>
+      {roles === undefined ? <LoadingState lines={3} label={t('members.invite.rolesLoading')} /> : null}
+      {roles === null ? <InlineMessage tone="warning">{t('members.invite.rolesDenied')}</InlineMessage> : null}
+      {roles && offered.length === 0 ? <InlineMessage tone="warning">{t('members.invite.noRoles')}</InlineMessage> : null}
+      {roles && offered.length > 0 ? (
+        <fieldset
+          className="flex flex-col gap-2"
+          aria-describedby={error ? 'invite-roles-error' : undefined}
+        >
+          <legend className="mb-1 text-sm font-medium">
+            {t('members.invite.roles')}
+            <span aria-hidden="true" className="text-danger-fg">
+              {' '}*
+            </span>
+          </legend>
+          {offered.map((role, index) => (
+            <label key={role.code} className="flex min-h-(--control-height) items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                className="size-4 accent-primary"
+                checked={chosen.includes(role.code)}
+                onChange={(event) => onToggle(role.code, event.target.checked)}
+                aria-invalid={error && index === 0 ? true : undefined}
+              />
+              {roleName(role)}
+            </label>
+          ))}
+          {error ? (
+            <p id="invite-roles-error" className="text-xs font-medium text-danger-fg">
+              {t(`members.invite.error.${error}`)}
+            </p>
+          ) : null}
+          {hidden > 0 ? <p className="text-xs text-muted-foreground">{t('members.invite.hiddenRoles')}</p> : null}
+        </fieldset>
+      ) : null}
+    </>
+  );
+}
+
 type InviteErrors = Partial<Record<'email' | 'roles', string>>;
 
 /**
@@ -55,7 +115,6 @@ export function InviteDialog({
 }) {
   const { t } = useRolesTranslation();
   const client = useApiClient();
-  const roleName = useRoleName();
   const refusalText = useRefusalText();
   const [draft, setDraft] = useState<InviteDraft>({ email: '', roleCodes: [] });
   const [errors, setErrors] = useState<InviteErrors>({});
@@ -63,7 +122,6 @@ export function InviteDialog({
   const [failure, setFailure] = useState<ApiFailure | null>(null);
 
   const offered = roles ? invitableRoles(roles, mine) : [];
-  const hidden = roles ? hiddenRoleCount(roles, mine) : 0;
 
   function toggle(code: string, on: boolean) {
     setDraft((current) => ({
@@ -119,40 +177,7 @@ export function InviteDialog({
           />
         )}
       </Field>
-      {roles === undefined ? <LoadingState lines={3} label={t('members.invite.rolesLoading')} /> : null}
-      {roles === null ? <InlineMessage tone="warning">{t('members.invite.rolesDenied')}</InlineMessage> : null}
-      {roles && offered.length === 0 ? <InlineMessage tone="warning">{t('members.invite.noRoles')}</InlineMessage> : null}
-      {roles && offered.length > 0 ? (
-        <fieldset
-          className="flex flex-col gap-2"
-          aria-describedby={errors.roles ? 'invite-roles-error' : undefined}
-        >
-          <legend className="mb-1 text-sm font-medium">
-            {t('members.invite.roles')}
-            <span aria-hidden="true" className="text-danger-fg">
-              {' '}*
-            </span>
-          </legend>
-          {offered.map((role, index) => (
-            <label key={role.code} className="flex min-h-(--control-height) items-center gap-2 text-sm">
-              <input
-                type="checkbox"
-                className="size-4 accent-primary"
-                checked={draft.roleCodes.includes(role.code)}
-                onChange={(event) => toggle(role.code, event.target.checked)}
-                aria-invalid={errors.roles && index === 0 ? true : undefined}
-              />
-              {roleName(role)}
-            </label>
-          ))}
-          {errors.roles ? (
-            <p id="invite-roles-error" className="text-xs font-medium text-danger-fg">
-              {t(`members.invite.error.${errors.roles}`)}
-            </p>
-          ) : null}
-          {hidden > 0 ? <p className="text-xs text-muted-foreground">{t('members.invite.hiddenRoles')}</p> : null}
-        </fieldset>
-      ) : null}
+      <InviteRoles roles={roles} mine={mine} chosen={draft.roleCodes} error={errors.roles} onToggle={toggle} />
       <ul className="flex list-disc flex-col gap-1 ps-5 text-xs text-muted-foreground">
         <li>{t('members.invite.linkNote')}</li>
         <li>{t('members.invite.scopeNote')}</li>

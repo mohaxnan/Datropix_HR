@@ -10,6 +10,8 @@ import { PaymentsPage } from './payments/PaymentsPage';
 import { PayrollRunPage } from './PayrollRunPage';
 import { PayslipPage } from './PayslipPage';
 import { RolesGate } from './groupRights';
+import '@/modules/payroll/words/run';
+import '@/modules/payroll/words/work';
 
 const GroupRunsPage = lazy(() => import('./landing/GroupRunsPage').then((module) => ({ default: module.GroupRunsPage })));
 const CreateGroupPage = lazy(() => import('./landing/CreateGroupPage').then((module) => ({ default: module.CreateGroupPage })));

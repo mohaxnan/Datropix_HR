@@ -22,6 +22,8 @@ import { GroupData } from './GroupData';
 import { GroupPeople } from './GroupPeople';
 import { GroupTeam } from './GroupTeam';
 import type { PayGroup } from './payGroupsModel';
+import '@/modules/payroll/words/settings';
+import '@/modules/payroll/words/work';
 
 /** `/payroll/pay-groups/<id>` — the settings of one pay group in parts (`?part=`), as the approved design has them (T-0280 S1). */
 export function GroupSettingsPage() {

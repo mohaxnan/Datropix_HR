@@ -177,8 +177,13 @@ describe('what the new hire types', () => {
 
   it('keeps a Hijri birth date as written', () => {
     const values = spaceValues({ birth_date: { gregorian: '1999-12-31', hijri: '1420-09-23', calendar_source: 'HIJRI' } });
-    expect(values.birth).toEqual({ value: '1420-09-23', calendar: 'HIJRI' });
+    expect(values.birth).toMatchObject({ value: '1420-09-23', calendar: 'HIJRI' });
     expect(toPrehireData(values, ['birth_date']).birth_date).toMatchObject({ hijri: '1420-09-23', calendar_source: 'HIJRI' });
+  });
+
+  it('never recomputes a birth date nobody touched', () => {
+    const birth_date = { gregorian: '2000-01-01', hijri: '1420-09-23', calendar_source: 'HIJRI' as const };
+    expect(toPrehireData(spaceValues({ birth_date }), ['birth_date']).birth_date).toEqual(birth_date);
   });
 
   it('says what the server would refuse, only for the fields on his form', () => {

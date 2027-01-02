@@ -1,4 +1,4 @@
-import { Columns3Icon, FileSpreadsheetIcon, FileUpIcon, ListFilterIcon, PlusIcon, SearchIcon, UsersIcon } from 'lucide-react';
+import { Columns3Icon, EllipsisVerticalIcon, FileSpreadsheetIcon, FileUpIcon, ListFilterIcon, PlusIcon, SearchIcon, UsersIcon } from 'lucide-react';
 import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { usePeopleTranslation } from './usePeopleTranslation';
 import { Link, navigate } from '@/app/router';
@@ -6,6 +6,7 @@ import { ColumnPanel } from '@/components/common/ColumnPanel';
 import { PageHeader } from '@/components/common/PageHeader';
 import { ApiFailureState, EmptyState, LoadingState } from '@/components/states';
 import { Button } from '@/components/ui/button';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Field, InlineMessage, Input, Select, focusRingClasses } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import { useApiLoad } from '@/lib/apiResult';
@@ -306,12 +307,24 @@ export function EmployeesPage() {
       </Button>
     </>
   ) : null;
+  const more = (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button type="button" variant="outline" size="icon" aria-label={t('list.pageMenu')}>
+          <EllipsisVerticalIcon aria-hidden="true" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        <DropdownMenuItem onSelect={() => navigate(PEOPLE_PATHS.invitations)}>{t('invitations.title')}</DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
   const screen: ListScreen = { columns: shown, filters, order };
   const countsReady = counts.state.status === 'ready' ? counts.state.data : null;
 
   return (
     <>
-      <PageHeader title={t('list.title')} subtitle={t('list.subtitle')} actions={<>{updateLink}{addButton}</>} />
+      <PageHeader title={t('list.title')} subtitle={t('list.subtitle')} actions={<>{updateLink}{addButton}{more}</>} />
       {can(PERMISSION.employeeWrite) ? <DraftsLine /> : null}
 
       <div className="mb-4 flex flex-col gap-2">

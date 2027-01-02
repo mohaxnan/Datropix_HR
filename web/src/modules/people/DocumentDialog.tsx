@@ -49,7 +49,7 @@ export function DocumentDialog({
     setErrors(found);
     if (Object.keys(found).length > 0) return true;
     setSaving(true);
-    const body = toDocumentInput(values);
+    const body = toDocumentInput(values, document);
     const outcome = await callApi(() =>
       document
         ? peopleApi.updateDocument(client, employeeId, document.id, body)

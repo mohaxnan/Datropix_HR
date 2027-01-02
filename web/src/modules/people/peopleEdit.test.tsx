@@ -58,6 +58,35 @@ describe('nationality picker', () => {
   });
 });
 
+describe('what a save must send back as stored', () => {
+  it('an employee with both identity numbers keeps the one the form does not show', async () => {
+    const { client, db } = mockApi();
+    const person = db.employees.find((employee) => employee.national_id)!;
+    person.iqama_number = '2000000001';
+    const { national_id } = person;
+    const { user } = renderScreen(<EmployeeFormPage id={person.id} />, { client, locale: 'en' });
+    await user.selectOptions(await screen.findByLabelText(/^Nationality/), 'JOR');
+    await user.click(screen.getByRole('button', { name: /^Save/ }));
+    await waitFor(() => expect(db.employees.find((employee) => employee.id === person.id)!.nationality).toBe('JOR'));
+    expect(db.employees.find((employee) => employee.id === person.id)).toMatchObject({ national_id, iqama_number: '2000000001' });
+  });
+
+  it('a document keeps a date whose day is not the one our calendar gives', async () => {
+    const { client, db } = mockApi();
+    const expiry_date = { gregorian: '2030-01-10', hijri: '1451-09-05', calendar_source: 'HIJRI' } as const;
+    db.documents.set(FIRST_ID, [{ ...db.documents.get(FIRST_ID)![0]!, document_type: 'PASSPORT', number: 'P1234567', issue_date: null, expiry_date }]);
+    const { user } = renderScreen(<EmployeeProfilePage id={FIRST_ID} />, { client, locale: 'en' });
+    await user.click(await screen.findByRole('tab', { name: 'Documents' }));
+    await user.click(await screen.findByRole('button', { name: 'Edit Passport' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Edit Passport' }));
+    await user.clear(dialog.getByLabelText('Place of issue'));
+    await user.type(dialog.getByLabelText('Place of issue'), 'Jeddah');
+    await user.click(dialog.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Document saved.')).toBeInTheDocument();
+    expect(db.documents.get(FIRST_ID)![0]).toMatchObject({ issue_place: 'Jeddah', expiry_date });
+  });
+});
+
 describe('documents and contracts on the profile', () => {
   it('adds a passport, edits it, then deletes it', async () => {
     const { client, db } = mockApi();

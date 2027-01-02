@@ -13,6 +13,7 @@ import type { PayrollRun, PayrollSkipItems } from '../payrollTypes';
 import { usePayrollTranslation } from '../usePayrollTranslation';
 import { SkipItemsList } from './SkipItems';
 import { type UnskipRefusal, refusalClasses, unskipRefusal } from './skipModel';
+import '@/modules/payroll/words/work';
 
 /**
  * On the page of a SKIPPED run (T-0244 S5): that the month has no salary run, why and when, and, with

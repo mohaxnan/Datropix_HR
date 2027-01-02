@@ -29,6 +29,9 @@ const EmployeeRoutePage = lazy(() =>
 const DraftListPage = lazy(() =>
   import('@/modules/people/drafts/DraftListPage').then((module) => ({ default: module.DraftListPage })),
 );
+const InvitationsPage = lazy(() =>
+  import('@/modules/people/invitations/InvitationsPage').then((module) => ({ default: module.InvitationsPage })),
+);
 const DraftRoutePage = lazy(() =>
   import('@/modules/people/drafts/DraftRoutePage').then((module) => ({ default: module.DraftRoutePage })),
 );
@@ -244,6 +247,7 @@ export const ROUTES: Readonly<Record<string, ComponentType>> = {
   '/admin/audit': AuditPage,
   '/people/employees': EmployeesPage,
   '/people/employee-drafts': DraftListPage,
+  '/people/invitations': InvitationsPage,
   '/people/org': OrgChartPage,
   '/people/structure': StructurePage,
   '/people/structure/gaps': StructureGapPage,

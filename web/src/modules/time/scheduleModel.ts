@@ -126,6 +126,84 @@ export function hoursOf(minutes: number): number {
   return Math.round((minutes / 60) * 100) / 100;
 }
 
+/** `HH:MM` moved by minutes, and how many days later (or before) that is. */
+export function shiftTime(time: string, by: number): { time: string; day: number } {
+  const total = minutesOf(time) + by;
+  const minutes = ((total % 1440) + 1440) % 1440;
+  return { time: `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`, day: Math.floor(total / 1440) };
+}
+
+/** The longest a day's punches are looked for after its start (server `compute::WINDOW_MAX_HOURS`). */
+export const WINDOW_MAX_MINUTES = 20 * 60;
+
+/** The clock times a punch counts between, on a day of one period; null = no limit. Days are counted from the work day. */
+export interface PunchWindows {
+  in_from: { time: string; day: number };
+  in_until: { time: string; day: number } | null;
+  out_from: { time: string; day: number } | null;
+  out_until: { time: string; day: number };
+}
+
+/**
+ * The windows of a FIXED pattern whose work days are all alike with one period, as the server reads them: a flexible
+ * start closes both windows later, and never opens the check-out window later. Null = no single clock time holds for
+ * the week (days that differ, several periods), or hours only.
+ */
+export function punchWindows(pattern: WorkPattern): PunchWindows | null {
+  const periods = alikePeriods(pattern);
+  if (periods?.length !== 1) return null;
+  const { start_time, end_time } = periods[0]!;
+  const end = periodLength(start_time, end_time);
+  const at = (minutes: number) => shiftTime(start_time, minutes);
+  const flexible = pattern.flexible_start_minutes ?? 0;
+  const opens = pattern.check_out_opens_before ?? null;
+  return {
+    in_from: at(-pattern.check_in_opens_before),
+    in_until: pattern.check_in_closes_after === null ? null : at(flexible + pattern.check_in_closes_after),
+    out_from: opens === null ? null : at(end - opens),
+    out_until: at(Math.min(end + flexible + pattern.check_out_closes_after, WINDOW_MAX_MINUTES)),
+  };
+}
+
+/** Whether the check-out window of some day is cut by the server's limit, counted from the day's first start. */
+export function checkOutIsCut(pattern: WorkPattern): boolean {
+  const first = new Map<number, string>();
+  return [...pattern.periods]
+    .sort((a, b) => a.seq - b.seq)
+    .some(({ weekday, start_time, end_time }) => {
+      const start = first.get(weekday) ?? start_time;
+      first.set(weekday, start);
+      return periodLength(start, end_time) + (pattern.flexible_start_minutes ?? 0) + pattern.check_out_closes_after > WINDOW_MAX_MINUTES;
+    });
+}
+
+/** The periods of every work day when they are all alike, else null. */
+export function alikePeriods(pattern: WorkPattern): PatternPeriod[] | null {
+  if (pattern.kind !== 'FIXED') return null;
+  const byDay = new Map<number, PatternPeriod[]>();
+  for (const period of [...pattern.periods].sort((a, b) => a.seq - b.seq)) byDay.set(period.weekday, [...(byDay.get(period.weekday) ?? []), period]);
+  const days = [...byDay.values()];
+  const key = (periods: PatternPeriod[]) => periods.map((p) => `${p.start_time}-${p.end_time}-${p.unpaid_break_minutes}`).join('+');
+  return days.length > 0 && days.every((periods) => key(periods) === key(days[0]!)) ? days[0]! : null;
+}
+
+/** The hours a day asks for (breaks left out) and its break, in minutes; the least and the most of the week when days differ. */
+export function dayLengths(pattern: WorkPattern): { min: number; max: number; rest: number } | null {
+  if (pattern.kind === 'OPEN') {
+    const required = pattern.open_required_minutes ?? 0;
+    return required > 0 ? { min: required, max: required, rest: 0 } : null;
+  }
+  const work = new Map<number, number>();
+  let rest = 0;
+  for (const period of pattern.periods) {
+    work.set(period.weekday, (work.get(period.weekday) ?? 0) + periodLength(period.start_time, period.end_time) - period.unpaid_break_minutes);
+  }
+  const alike = alikePeriods(pattern);
+  if (alike) rest = alike.reduce((sum, period) => sum + period.unpaid_break_minutes, 0);
+  const all = [...work.values()];
+  return all.length > 0 ? { min: Math.min(...all), max: Math.max(...all), rest } : null;
+}
+
 // --- the work-pattern form -----------------------------------------------------------------------
 
 export interface PeriodForm {
@@ -159,6 +237,10 @@ export interface PatternForm {
   check_in_opens_before: string;
   check_in_closes_after: string;
   check_out_closes_after: string;
+  /** '' = no limit: a check-out counts from any time. */
+  check_out_opens_before: string;
+  /** 0 = fixed start. */
+  flexible_start_minutes: string;
   missing_out_rule: MissingOutRule;
   open_mode: OpenMode;
   /** Hours, as typed (decimals allowed). */
@@ -175,6 +257,7 @@ export interface PatternForm {
 
 export const MAX_PERIODS_PER_DAY = 3;
 export const DAILY_CAP_MAX_HOURS = 10;
+export const MAX_FLEXIBLE_START = 360;
 const DEFAULT_PERIOD: PeriodForm = { start: '08:00', end: '17:00', breakMinutes: '60' };
 const DEFAULT_RAMADAN_PERIOD: PeriodForm = { start: '09:00', end: '15:00', breakMinutes: '0' };
 
@@ -215,6 +298,8 @@ export function newPatternForm(kind: PatternKind, { color = 1, restDays = DEFAUL
     check_in_opens_before: '60',
     check_in_closes_after: '240',
     check_out_closes_after: '240',
+    check_out_opens_before: '',
+    flexible_start_minutes: '0',
     missing_out_rule: 'INCOMPLETE',
     open_mode: 'DAILY',
     open_required_hours: '8',
@@ -274,6 +359,8 @@ export function patternToForm(pattern: WorkPattern): PatternForm {
     // null = "no limit" on patterns from before T-0144: shown empty, sent back as null.
     check_in_closes_after: pattern.check_in_closes_after === null ? '' : String(pattern.check_in_closes_after),
     check_out_closes_after: String(pattern.check_out_closes_after),
+    check_out_opens_before: pattern.check_out_opens_before == null ? '' : String(pattern.check_out_opens_before),
+    flexible_start_minutes: String(pattern.flexible_start_minutes ?? 0),
     missing_out_rule: pattern.missing_out_rule,
     open_mode: pattern.open_mode ?? 'DAILY',
     open_required_hours: hoursText(pattern.open_required_minutes, base.open_required_hours),
@@ -319,6 +406,7 @@ const hoursToMinutes = (value: string) => Math.round(Number(value) * 60);
 /** The editor form → the contract body (whole pattern; `apply_from` for edits). */
 export function formToInput(form: PatternForm, { applyFrom }: { applyFrom?: string } = {}): WorkPatternInput {
   const fixed = form.kind === 'FIXED';
+  const checkOutOpens = intOrNull(form.check_out_opens_before);
   return {
     name_ar: form.name_ar.trim(),
     name_en: form.name_en.trim(),
@@ -335,6 +423,9 @@ export function formToInput(form: PatternForm, { applyFrom }: { applyFrom?: stri
     check_in_opens_before: fixed ? Number(form.check_in_opens_before) : null,
     check_in_closes_after: fixed ? intOrNull(form.check_in_closes_after) : null,
     check_out_closes_after: fixed ? Number(form.check_out_closes_after) : null,
+    // The save replaces the pattern: left out = fixed start and no limit. Neither takes null.
+    ...(fixed ? { flexible_start_minutes: Number(form.flexible_start_minutes) } : {}),
+    ...(fixed && checkOutOpens !== null ? { check_out_opens_before: checkOutOpens } : {}),
     missing_out_rule: fixed ? form.missing_out_rule : null,
     open_mode: fixed ? null : form.open_mode,
     open_required_minutes: fixed ? null : hoursToMinutes(form.open_required_hours),
@@ -383,6 +474,12 @@ export function periodsOverlap(periods: readonly PeriodForm[]): boolean {
   return spans.some((span, index) => index > 0 && span.start < spans[index - 1]!.end);
 }
 
+/** A work day (or a Ramadan day) of the form with more than one period. */
+export function hasSeveralPeriods(form: PatternForm): boolean {
+  const several = (days: DaysForm) => SAUDI_WEEK.some((weekday) => effectivePeriods(days, weekday).length > 1);
+  return several(form.days) || (form.ramadanEnabled && several(form.ramadanDays));
+}
+
 /** Field problems of the editor (keys: `name_ar`, `days.7.0.start`, `days.7.overlap`, `work_days`, …). */
 export function validatePatternForm(form: PatternForm): FormErrors {
   const errors: FormErrors = {};
@@ -404,6 +501,12 @@ export function validatePatternForm(form: PatternForm): FormErrors {
     checkRange(errors, 'check_in_opens_before', form.check_in_opens_before, 0, 720);
     checkRange(errors, 'check_in_closes_after', form.check_in_closes_after, 0, 720, { optional: true });
     checkRange(errors, 'check_out_closes_after', form.check_out_closes_after, 0, 720);
+    checkRange(errors, 'check_out_opens_before', form.check_out_opens_before, 0, 720, { optional: true });
+    checkRange(errors, 'flexible_start_minutes', form.flexible_start_minutes, 0, MAX_FLEXIBLE_START);
+    // Only a day with one period can move its start, in the usual and in the Ramadan times.
+    if (!errors.flexible_start_minutes && Number(form.flexible_start_minutes) > 0 && hasSeveralPeriods(form)) {
+      errors.flexible_start_minutes = { key: 'error.ONE_PERIOD_ONLY' };
+    }
   } else {
     if (form.open_mode === 'DAILY' && form.open_work_days.length === 0) errors.work_days = { key: 'patterns.err.noWorkDays' };
     const [min, max] = form.open_mode === 'DAILY' ? [1, 12] : [1, 60];

@@ -14,6 +14,7 @@ import {
   rowsToFacts,
   serverFieldErrors,
   stepErrorPath,
+  stepValues,
   toCondition,
   toStepSpec,
   validateChain,
@@ -140,6 +141,18 @@ describe('steps and chains', () => {
     expect(validateStep({ ...newStep(), actor: 'ROLE', role_code: 'HR Admin', sla_days: '91' })).toEqual({
       role_code: 'approvals:picker.roleInvalid',
       sla_days: 'approvals:chains.slaInvalid',
+    });
+  });
+
+  // The step is sent whole: without its employee the server refuses the path (REQUIRED_FOR_REASSIGN).
+  it('keeps who takes over a step that waited too long', () => {
+    const stored = { actor: 'DIRECT_MANAGER' as const, manager_level: 1, sla_days: 2, on_timeout: 'REASSIGN' as const, reassign_to_membership_id: 'aaaaaaaa-0000-4000-8000-000000000001' };
+    expect(toStepSpec(stepValues(stored))).toEqual(stored);
+    // Another choice names nobody (ONLY_FOR_REASSIGN).
+    expect(toStepSpec({ ...stepValues(stored), on_timeout: 'ESCALATE' })).not.toHaveProperty('reassign_to_membership_id');
+    expect(validateStep({ ...stepValues(stored), reassign_to: '', sla_days: '0' })).toEqual({
+      reassign_to: 'approvals:form.required',
+      sla_days: 'approvals:chains.reassignNeedsDays',
     });
   });
 

@@ -9,6 +9,8 @@ import { usePayrollTranslation } from '../usePayrollTranslation';
 import { PaidDoubt, WhichRun, paidFacts } from './PaidFacts';
 import type { PaidFigures } from './paidFigures';
 import { FactRows } from './SideDrawer';
+import '@/modules/payroll/words/run';
+import '@/modules/payroll/words/work';
 
 /**
  * The decision of whoever the run waits for, on the run page itself: the question of the page of the request, with whom
