@@ -426,7 +426,7 @@ describe('approved by N of M', () => {
     const progress = within(await screen.findByRole('region', { name: 'اعتمده 0 من 1' }));
     expect(progress.getByText('مالك الشركة')).toBeInTheDocument();
     expect(progress.getByText('بانتظاره')).toBeInTheDocument();
-    expect(progress.getByRole('link', { name: 'افتح طلب الاعتماد' })).toHaveAttribute('href', `/requests/${run.approval_request_id}`);
+    expect(progress.getByRole('link', { name: 'افتح طلب الموافقة' })).toHaveAttribute('href', `/requests/${run.approval_request_id}`);
     unmount();
 
     const request = approvals.requests.at(-1)!;

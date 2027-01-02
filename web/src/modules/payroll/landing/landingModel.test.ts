@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import type { PayGroup } from '../payGroups/payGroupsModel';
 import type { PayrollRun } from '../payrollTypes';
-import { GROUP_STATES, type StepPeople, alertOf, barOf, currentMonthOf, daysOf, employeesIn, employeesOf, filterRuns, hasState, isPutOff, mayBeLate, isWeekend, monthSteps, putOff, readGroupState, rowOf, rowsOf, startOf, statusOf, stepPeopleOf } from './landingModel';
+import { GROUP_STATES, type StepPeople, alertOf, barOf, currentMonthOf, daysOf, daysToPay, employeesIn, employeesOf, filterRuns, hasState, isPutOff, mayBeLate, isWeekend, monthSteps, putOff, readGroupState, rowOf, rowsOf, startOf, statusOf, stepPeopleOf } from './landingModel';
 
 const TODAY = '2026-12-29';
 const group = (id: string, active = true) => ({ id, legal_entity_id: 'e', name_ar: id, name_en: null, is_default: false, active }) as PayGroup;
@@ -34,6 +34,27 @@ describe('may the month be started', () => {
     // Only this month itself is unrun: that is what the start button is for.
     expect(alertOf(row([], '2026-12', '2026-12'), '2026-12')).toBeNull();
     expect(alertOf(row([...open, run('2026-12')]), '2026-12')).toBeNull();
+  });
+});
+
+describe('how near the pay day is', () => {
+  const left = (runs: PayrollRun[], payDate: string | null, month = '2026-12') => daysToPay(row(runs, month), payDate, month, TODAY);
+  const draft = [run('2026-12', { status: 'DRAFT' })];
+
+  it('is said from three days before, on the day, and after it', () => {
+    expect([left(draft, '2027-01-02'), left(draft, '2027-01-01'), left(draft, TODAY), left(draft, '2026-12-27')]).toEqual([null, 3, 0, -2]);
+    expect(left(draft, null)).toBeNull();
+  });
+
+  it('is said of a month that is not finished, and of no other', () => {
+    expect(left([], '2026-12-27')).toBe(-2);
+    expect(left([run('2026-12', { status: 'REVIEWED' })], '2026-12-27')).toBe(-2);
+    for (const status of ['LOCKED', 'SKIPPED'] as const) expect(left([run('2026-12', { status })], '2026-12-27'), status).toBeNull();
+  });
+
+  it('a month never run is late only when it is the last one: an older one may be from before the company worked here', () => {
+    expect(left([], '2026-11-27', '2026-11')).toBe(-32);
+    expect(left([], '2026-10-27', '2026-10')).toBeNull();
   });
 });
 

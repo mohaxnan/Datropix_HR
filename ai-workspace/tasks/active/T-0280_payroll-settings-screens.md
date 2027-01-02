@@ -1276,3 +1276,13 @@ Branch `task/T-0280-s7b-paid-leave-lines-web`, on #1053 and on the server of #10
   - q1066-5: the summary and the report put these lines where the table puts them (`apartPlace`).
   - q1066-6: a column of its own is named only when somebody in the run has such a line.
   - q1066-7: the picture of the amount was taken again; a test for a sum of one source and of several.
+
+### The run page and the page before it, second look (claude-web, 2027-01-02)
+
+Branch `task/T-0280-run-page-whole-web`, on `task/T-0280-joined-0150` and `task/T-0280-s3m4-rows-web`. Draft PR, waits for CI and one reviewer. No change of the server and of no figure.
+
+- Table, new look: the sign of more stands only beside an amount, a 0.00 still opens; a loan paid out stands with the loans, and the total of the additions, which holds it, says so; the paid days are the number; the last row is "Total" with the number of people under it. The old look is unchanged.
+- Filter: every part with more than twelve choices has a search.
+- Months and groups: a chip in the row when the pay day is in three days or less, today, or over, as long as the month is not finished (`daysToPay`); a locked run that waits for its payment leads to the payment first; the page of a group leads to the other groups.
+- Sending: the dialog says how many people are left out; its words, and those of the answer, are the button's ("for consent").
+- Open, each a part of its own: approving on the run page, payment by way of payment, undoing a skipped month from the lists, the cut-off day (T-0288), one word for approval in the whole payroll area.

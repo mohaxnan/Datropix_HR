@@ -7,7 +7,7 @@ import { PAYROLL_PATHS } from '../paths';
 import { usePayrollTranslation } from '../usePayrollTranslation';
 import { GroupMenu } from './GroupMenu';
 import { type GroupRow, alertOf, employeesOf, isOldCount, startOf, statusOf } from './landingModel';
-import { MonthAlert, PayDate, RunFacts, StartButton, StatusChips } from './parts';
+import { MonthAlert, PayDate, PayDayChip, RunFacts, StartButton, StatusChips } from './parts';
 import type { GroupTasks } from './useGroupTasks';
 
 export const headCell = 'h-14 px-3.5 text-start text-sm font-semibold';
@@ -53,7 +53,10 @@ function ListRow({ row, name, beside, month, today, employees, payDate, tasks }:
           <PayDate date={payDate} />
         </th>
         <td className={bodyCell}>
-          <StatusChips run={run} later={row.later} />
+          <span className="flex flex-wrap items-center gap-1.5">
+            <StatusChips run={run} later={row.later} />
+            <PayDayChip row={row} payDate={payDate} month={month} today={today} />
+          </span>
           {run ? <RunFacts run={run} className="mt-1" /> : null}
         </td>
         <td className={`${bodyCell} tabular-nums`}>

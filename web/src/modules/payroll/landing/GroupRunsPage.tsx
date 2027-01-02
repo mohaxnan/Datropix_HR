@@ -1,10 +1,10 @@
-import { CalendarDaysIcon, ChevronLeftIcon, ChevronRightIcon, EyeIcon, FilterIcon } from 'lucide-react';
+import { CalendarDaysIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, EyeIcon, FilterIcon } from 'lucide-react';
 import { useId, useState } from 'react';
 import { Link } from '@/app/router';
 import { PageHeader } from '@/components/common/PageHeader';
 import { ApiFailureState, LoadingState } from '@/components/states';
 import { Button } from '@/components/ui/button';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { useTodayCivilDate } from '@/lib/date';
 import { TableRegion } from '@/modules/approvals/approvalsUi';
 import { NotFoundPage } from '@/modules/home/NotFoundPage';
@@ -57,10 +57,15 @@ function GroupRuns({ groupId }: { groupId: string }) {
         title={name ? t('landing.group.title', { group: name }) : t('landing.title')}
         subtitle={beside ?? undefined}
         actions={
-          data && tasks.maySettings ? (
-            <Button asChild variant="outline" className="max-md:h-11">
-              <Link href={PAYROLL_PATHS.payGroup(groupId)}>{t('landing.menu.settings')}</Link>
-            </Button>
+          data ? (
+            <>
+              <OtherGroups groups={data.groups.filter(({ id, active }) => active && id !== groupId)} nameOf={nameOf} />
+              {tasks.maySettings ? (
+                <Button asChild variant="outline" className="max-md:h-11">
+                  <Link href={PAYROLL_PATHS.payGroup(groupId)}>{t('landing.menu.settings')}</Link>
+                </Button>
+              ) : null}
+            </>
           ) : null
         }
       />
@@ -79,6 +84,37 @@ function GroupRuns({ groupId }: { groupId: string }) {
       </div>
       {tasks.dialogs}
     </>
+  );
+}
+
+/** The way to the same page of another group; nothing where there is only this one. */
+function OtherGroups({ groups, nameOf }: { groups: readonly PayGroup[]; nameOf: ReturnType<typeof useRowName> }) {
+  const { t } = usePayrollTranslation();
+  if (groups.length === 0) return null;
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button type="button" variant="outline" className="max-md:h-11">
+          {t('landing.group.others')}
+          <ChevronDownIcon aria-hidden="true" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="max-h-72 max-w-80 overflow-y-auto">
+        {groups.map((group) => {
+          const { name, beside } = nameOf(group);
+          return (
+            <DropdownMenuItem key={group.id} asChild>
+              <Link href={PAYROLL_PATHS.groupRuns(group.id)}>
+                <span className="min-w-0 wrap-anywhere whitespace-normal">
+                  {name}
+                  {beside ? <span className="block text-xs text-muted-foreground">{beside}</span> : null}
+                </span>
+              </Link>
+            </DropdownMenuItem>
+          );
+        })}
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 

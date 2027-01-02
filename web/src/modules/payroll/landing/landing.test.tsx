@@ -5,6 +5,7 @@ import { PERMISSION, grantedPermissions } from '@/lib/permissions';
 import { ThemeScopeProvider } from '@/lib/themeScope';
 import { createMockApiClient } from '@/mocks/mockApiClient';
 import { addPayGroup, defaultGroupOf, payGroupsOf, placeInGroup } from '@/mocks/payGroupsMock';
+import { groupSettingsOf } from '@/mocks/payGroupPageMock';
 import { trackRun } from '@/mocks/paymentsMock';
 import { createPayrollDb, createPayrollHandlers } from '@/mocks/payrollHandlers';
 import { MOCK_LEGAL_ENTITIES, createPeopleDb } from '@/mocks/peopleData';
@@ -659,6 +660,42 @@ describe('the row of a group', () => {
       view.unmount();
     }
   });
+});
+
+describe('the next step of a row', () => {
+  it('a locked run that waits for its payment leads to the payment first, then to its calculation', async () => {
+    const api = setup();
+    const run = api.payroll.runs.find((one) => one.month === api.lastMonth && one.status === 'LOCKED')!;
+    trackRun(api.payroll, run);
+    show(api, HR, PAYROLL_PATHS.monthRuns({ month: api.lastMonth }));
+    const row = await rowOf(LIVE.name_ar);
+    const pay = row.getByRole('link', { name: `عرض الدفع للمسير (${LIVE.name_ar})` });
+    const calculation = row.getByRole('link', { name: `عرض حساب المسير (${LIVE.name_ar})` });
+    expect([pay, calculation].map((link) => link.getAttribute('href'))).toEqual([PAYROLL_PATHS.payments(run.id), PAYROLL_PATHS.run(run.id)]);
+    expect(pay.compareDocumentPosition(calculation)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(row.queryByRole('link', { name: /^فتح المسير/ })).toBeNull();
+  });
+
+  it.each(['time', 'list'] as const)('%s: a pay day that is today is said in the row of its own group only', async (view) => {
+    const api = setup();
+    factoryOf(api);
+    groupSettingsOf(api.payroll, defaultGroupOf(api.payroll, LIVE.id).id).pay_day = Number(api.payroll.today.slice(8));
+    show(api, HR, PAYROLL_PATHS.monthRuns({ view }));
+    const chip = await screen.findByText('اليوم يوم الصرف');
+    expect(chip.closest('[data-group-row]')).toHaveAttribute('data-group-row', defaultGroupOf(api.payroll, LIVE.id).id);
+  });
+});
+
+it('the page of a group leads to the other groups that are on', async () => {
+  const api = setup();
+  const factory = factoryOf(api);
+  addPayGroup(api.payroll, { legal_entity_id: LIVE.id, name_ar: 'مجموعة موقوفة', active: false });
+  const { user } = show(api, HR, PAYROLL_PATHS.groupRuns(defaultGroupOf(api.payroll, LIVE.id).id));
+  await user.click(await screen.findByRole('button', { name: 'مجموعات الرواتب الأخرى' }));
+  const others = await screen.findAllByRole('menuitem');
+  expect(others.map((item) => item.getAttribute('href'))).toContain(PAYROLL_PATHS.groupRuns(factory.id));
+  expect(others.map((item) => item.getAttribute('href'))).not.toContain(PAYROLL_PATHS.groupRuns(defaultGroupOf(api.payroll, LIVE.id).id));
+  expect(others.map((item) => item.textContent).join()).not.toContain('مجموعة موقوفة');
 });
 
 it('the actions of a run on the page of its group say their word at the keyboard, as under the pointer', async () => {

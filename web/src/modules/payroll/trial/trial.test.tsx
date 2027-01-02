@@ -254,7 +254,7 @@ describe('a trial run on its page (T-0244 S9)', () => {
     const { user } = await openRun(api, run);
     await user.click(screen.getByRole('button', { name: 'إرسال المسير للموافقة' }));
     const dialog = within(await screen.findByRole('dialog'));
-    await user.click(dialog.getByRole('button', { name: 'نعم، أرسل للاعتماد' }));
+    await user.click(dialog.getByRole('button', { name: 'نعم، أرسل للموافقة' }));
     expect(await dialog.findByText('المسير التجريبي لا يُرسل للاعتماد ولا يُتخطى. احذفه ثم أنشئ المسير الحقيقي لهذا الشهر.')).toBeInTheDocument();
   });
 

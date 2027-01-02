@@ -3374,10 +3374,12 @@
       "payslip": "Payslips",
       "phone": "Phone allowance",
       "loan": "Loan",
-      "notes": "Notes"
+      "notes": "Notes",
+      "additionHolds": "with loans paid out"
     },
     "payslipOpen": "View",
     "foot": {
+      "all": "Total",
       "people_one": "1 employee",
       "people_other": "{{count}} employees",
       "total": "Total amount",
@@ -3567,7 +3569,8 @@
         "all": "All",
         "finished": "Confirmed",
         "open": "Not confirmed"
-      }
+      },
+      "others": "Other pay groups"
     },
     "create": {
       "title": "Create payroll group",
@@ -3633,6 +3636,13 @@
     "entities": {
       "failed": "The legal entities could not be read, so their names and the payroll status are not shown. No run can be started, no month skipped and no group created until they are.",
       "denied": "You may not see the legal entities, so their names and the payroll status are not shown. Without them no run can be started, no month skipped and no group created."
+    },
+    "payDay": {
+      "today": "Pay day is today",
+      "left_one": "{{count}} day to pay day",
+      "left_other": "{{count}} days to pay day",
+      "late_one": "{{count}} day late",
+      "late_other": "{{count}} days late"
     }
   },
   "reason": {

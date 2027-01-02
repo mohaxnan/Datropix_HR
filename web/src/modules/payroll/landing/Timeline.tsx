@@ -11,7 +11,7 @@ import { Sar } from '../payrollUi';
 import { usePayrollTranslation } from '../usePayrollTranslation';
 import { GroupMenu } from './GroupMenu';
 import { type GroupRow, type StepPeople, alertOf, barOf, byEntity, daysOf, isWeekend, periodOf, startOf, statusOf, stepPeopleOf } from './landingModel';
-import { MonthAlert, PayDate, RunFacts, StartButton, StatusChips, StepAvatar, textLinkClasses, usePeriod } from './parts';
+import { MonthAlert, PayDate, PayDayChip, RunFacts, StartButton, StatusChips, StepAvatar, textLinkClasses, usePeriod } from './parts';
 import type { GroupTasks } from './useGroupTasks';
 
 declare module 'react' {
@@ -105,20 +105,31 @@ function TimelineRow({ row, name, beside, month, today, days, payDate, step, tas
           // The rest keeps clear of the menu in the corner.
           <div className="h-9 max-md:hidden" />
         )}
+        <PayDayChip row={row} payDate={payDate} month={month} today={today} />
         {run ? <RunFacts run={run} className="md:items-center" /> : null}
-        {run ? (
-          <Button asChild className="max-md:h-11">
-            <Link href={PAYROLL_PATHS.run(run.id)}>
-              {t('landing.open')}
-              {' '}
-              <span className="sr-only">({name})</span>
-            </Link>
-          </Button>
+        {run && status === 'toPay' ? (
+          // Locked: what is left is to pay it; its calculation is only read.
+          <>
+            <StepLink href={PAYROLL_PATHS.payments(run.id)} text={t('landing.payment')} name={name} />
+            <StepLink href={PAYROLL_PATHS.run(run.id)} text={t('landing.calculation')} name={name} second />
+          </>
+        ) : run ? (
+          <StepLink href={PAYROLL_PATHS.run(run.id)} text={t('landing.open')} name={name} />
         ) : (
           <StartButton row={row} name={name} month={month} today={today} alertId={alertId} tasks={tasks} />
         )}
       </div>
     </li>
+  );
+}
+
+function StepLink({ href, text, name, second = false }: { href: string; text: string; name: string; /** Beside the next step. */ second?: boolean }) {
+  return (
+    <Button asChild variant={second ? 'outline' : 'default'} className="max-md:h-11">
+      <Link href={href}>
+        {text} <span className="sr-only">({name})</span>
+      </Link>
+    </Button>
   );
 }
 

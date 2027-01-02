@@ -115,7 +115,7 @@ describe('who is shown', () => {
     for (const which of [0, 2]) {
       await user.click(tabs()[which]!);
       const row = await last();
-      expect(row).toHaveTextContent('موظف واحد • إجمالي الظاهرين');
+      expect(row).toHaveTextContent('إجمالي الظاهرين موظف واحد');
       expect(row).toHaveTextContent('منها المبالغ المحسوبة لمستبعد واحد');
       expect(row).not.toHaveTextContent('للمسير كله');
       expect(row).toHaveTextContent(formatSar(out.net_amount));
@@ -177,6 +177,46 @@ describe('the figures against the last run', () => {
     const net = await change('net');
     expect(net).toHaveTextContent('— لا يوجد مسير سابق مقفل للمقارنة.');
     expect(net.querySelector('[aria-hidden]')!.textContent).toBe('—');
+  });
+});
+
+describe('what the table says beside its figures', () => {
+  const LINE = { quantity: null, unit: null, rate_bp: null };
+
+  it('the sign of more stands beside an amount and not beside 0.00, which opens all the same', async () => {
+    const api = setup();
+    api.slips()[0]!.lines.push({ ...LINE, code: 'OVERTIME', kind: 'EARNING', amount: 12_500 });
+    const { user } = api.show();
+    await table();
+    const [paid, ...rest] = api.slips().map((slip) => cellOf(slip.employee_id, 'EARNING:OVERTIME').querySelector<HTMLElement>('button[data-amount]')!);
+    expect(paid).toHaveTextContent('125.00');
+    expect(paid!.querySelector('svg')).not.toBeNull();
+    for (const zero of rest) {
+      expect(zero).toHaveTextContent('0.00');
+      expect(zero.querySelector('svg')).toBeNull();
+    }
+    await user.click(rest[0]!);
+    expect(await screen.findByRole('dialog')).toBeVisible();
+  });
+
+  it('a loan paid out stands with the loans, and the total that holds it says so', async () => {
+    const api = setup();
+    api.slips()[0]!.lines.push({ ...LINE, code: 'LOAN_PAYOUT', kind: 'EARNING', amount: 300_000 }, { ...LINE, code: 'LOAN_INSTALLMENT', kind: 'DEDUCTION', amount: 10_000 });
+    api.show();
+    await table();
+    const columns = [...document.querySelectorAll('[data-column]')].map((head) => head.getAttribute('data-column'));
+    expect(columns.indexOf('DEDUCTION:LOAN_INSTALLMENT') - columns.indexOf('EARNING:LOAN_PAYOUT')).toBe(1);
+    expect(columns.indexOf('EARNING:LOAN_PAYOUT')).toBeGreaterThan(columns.indexOf('deductionTotal'));
+    expect(document.querySelector('[data-column="additionTotal"]')).toHaveTextContent('مع صرف السلف');
+  });
+
+  it('the paid days are a number alone; the last row names the total and then how many people', async () => {
+    const api = setup();
+    api.show();
+    await table();
+    const slip = api.slips()[0]!;
+    expect(cellOf(slip.employee_id, 'workDays')).toHaveTextContent(new RegExp(`^${slip.work_days!.days_paid}$`));
+    expect(within(await table()).getAllByRole('row').at(-1)!).toHaveTextContent(/^الإجمالي \d+ موظف/);
   });
 });
 

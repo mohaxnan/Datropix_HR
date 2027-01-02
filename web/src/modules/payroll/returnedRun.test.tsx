@@ -89,8 +89,8 @@ describe('a returned run on its own page (T-0185)', () => {
     expect(notice.getByText(NOTE)).toBeInTheDocument();
     await closePanel(user);
     await user.click(screen.getByRole('button', { name: 'إرسال المسير للموافقة' }));
-    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'نعم، أرسل للاعتماد' }));
-    expect(await screen.findByText('أُرسل المسير للاعتماد.')).toBeInTheDocument();
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'نعم، أرسل للموافقة' }));
+    expect(await screen.findByText('أُرسل المسير للموافقة.')).toBeInTheDocument();
     expect(screen.queryByText(TITLE)).toBeNull();
     expect(api.run.approval_request_id).not.toBe(api.request.id);
     expect(api.request.status).toBe('RETURNED');
@@ -182,8 +182,8 @@ describe('a rejected run on its own page (T-0189)', () => {
     expect(notice.getByText(NOTE)).toBeInTheDocument();
     await closePanel(user);
     await user.click(screen.getByRole('button', { name: 'إرسال المسير للموافقة' }));
-    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'نعم، أرسل للاعتماد' }));
-    expect(await screen.findByText('أُرسل المسير للاعتماد.')).toBeInTheDocument();
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'نعم، أرسل للموافقة' }));
+    expect(await screen.findByText('أُرسل المسير للموافقة.')).toBeInTheDocument();
     expect(screen.queryByText(REJECTED)).toBeNull();
   });
 
