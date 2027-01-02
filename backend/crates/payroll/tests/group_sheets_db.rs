@@ -1209,8 +1209,12 @@ async fn a_run_is_sent_without_the_sheet_nobody_confirmed() {
     reopen(&w, of_group(&w, cut), "2027-02").await;
     assert_eq!(waiting(&w).await, []);
     confirmed().await;
+    // The same day once, of the new version, and the run stays as it was sent.
     let found = waiting(&w).await;
-    assert_eq!(found.len(), 1);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0].work_date, CivilDate::from_naive(day(2, 24)));
+    assert_eq!(found[0].cause, sheet::SheetDifferenceCause::PaidBefore);
+    assert_eq!(days(&slip(&w, run, 0).await), (0, 0));
     let input = SheetDifferenceInput {
         action: SheetDifferenceAction::Add,
         accepted_minutes: None,
@@ -1221,6 +1225,21 @@ async fn a_run_is_sent_without_the_sheet_nobody_confirmed() {
     sheet::decide_difference(&time(&w), &owner, &meta(), found[0].id, &input)
         .await
         .unwrap();
+    // From here on the day is settled: the sheet does not open again, so nobody takes it a second time.
+    let again = async || {
+        let input = SheetReopenInput {
+            reason: "A synthetic reason".into(),
+        };
+        let of = of_group(&w, cut);
+        sheet::reopen(&time(&w), &owner, &meta(), of, "2027-02", &input).await
+    };
+    refused(
+        again().await,
+        ErrorCode::Conflict,
+        "differences",
+        "DIFFERENCE_SETTLED",
+    );
+    assert_eq!(waiting(&w).await, []);
     confirm(&w, of_group(&w, cut), "2027-03").await;
     let march = w.open(cut, "2027-03").await;
     w.calculate(march).await;
