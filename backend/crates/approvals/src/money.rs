@@ -284,6 +284,7 @@ mod tests {
                 "leave_edited",
                 "settlement_additions",
                 "settlement_deductions",
+                "earlier_months_paid_less",
             ],
         ),
         (

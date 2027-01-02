@@ -4405,3 +4405,74 @@ async fn days_typed_off_move_the_price_of_a_day_in_a_split_month() {
     );
     w.db.drop_database().await;
 }
+
+/// T-0280 S7: he joined in November and his days are on its confirmed sheet, but no run of November has him: he stood in a pay group
+/// without a run. Once he is in the group that is locked, December proposes the month with the absence of the sheet taken off.
+#[tokio::test]
+async fn a_late_joiner_is_proposed_by_the_confirmed_sheet_of_his_month() {
+    let w = world().await;
+    let t = *w.tenant.tenant_id.as_uuid();
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let late = employee(&mut tx, w.entity, "E6", &[(9, None, None)]).await;
+    sqlx::query("UPDATE employees SET hire_date = DATE '2026-11-01' WHERE id = $1")
+        .bind(late)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let group: Uuid = sqlx::query_scalar(
+        "INSERT INTO payroll_pay_groups (tenant_id, legal_entity_id, name_ar) VALUES ($1, $2, 'مجموعة بلا مسير') RETURNING id",
+    )
+    .bind(t)
+    .bind(w.entity)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO payroll_pay_group_members (tenant_id, legal_entity_id, employee_id, pay_group_id, from_month) \
+         VALUES ($1, $2, $3, $4, DATE '2026-11-01')",
+    )
+    .bind(t)
+    .bind(w.entity)
+    .bind(late)
+    .bind(group)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    confirm(&w).await;
+    paid_november(&w).await;
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query(
+        "UPDATE payroll_pay_group_members SET pay_group_id = (SELECT id FROM payroll_pay_groups \
+         WHERE legal_entity_id = $1 AND is_default) WHERE employee_id = $2",
+    )
+    .bind(w.entity)
+    .bind(late)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+
+    let december = run_of(&w, "2026-12").await;
+    let list = payroll::late_joiners::list(&w.module, &caller(&w.owner), december)
+        .await
+        .unwrap();
+    let [one] = &list.items[..] else {
+        panic!("{list:?}")
+    };
+    use payroll::late_joiners::LateJoinerAttendance::Sheet;
+    assert_eq!((one.employee.id, one.attendance), (late, Some(Sheet)));
+    let items: Vec<(&str, LineKind, i64)> = one
+        .items
+        .iter()
+        .map(|item| (item.code.as_str(), item.kind, item.amount.halalas()))
+        .collect();
+    let expected = [
+        ("BASIC", LineKind::Earning, 500_000),
+        ("HOUSING", LineKind::Earning, 100_000),
+        ("ABSENCE", LineKind::Deduction, 20_000),
+    ];
+    assert_eq!(items, expected);
+    assert_eq!(one.total.halalas(), 580_000);
+    w.db.drop_database().await;
+}

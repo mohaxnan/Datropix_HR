@@ -1197,7 +1197,7 @@ For the web: `salary_change.outside_run` of a correction, `paid_differs` and `ou
 | Question | Rule | |
 |---|---|---|
 | Who | joined in a month whose run is locked, without a payslip there, and in the open run now | S |
-| How far back | one month | P |
+| How far back | joined at most twelve months before the run; each locked month until his first payslip | P |
 | Who decides | the run proposes; HR says yes, or "paid otherwise" with a reason | P |
 | The amount | what that run would have paid: its day rules, his days and pay, its kept formulas | S/P |
 | Attendance | the days of a confirmed sheet count; without one nothing is taken off, and it is said | P |
@@ -1205,8 +1205,42 @@ For the web: `salary_change.outside_run` of a correction, `paid_differs` and `ou
 | Social insurance | as in (c) | P |
 | Loans, penalties, limits | none | P |
 | Lines | as `joiner_difference` says | S |
-| How often | once per person and month | P |
+| How often | once per person and month; undecided, it comes back in the next run | P |
 | He left, or another entity | as in (c) | P |
+
+**(e) What a raise inside the month was, on the payslip (branch `task/T-0280-s7h-who-changed-the-salary-server`, on #1086, no migration).**
+`facts.salary_changes`: first day, days before it, full monthly wage and each part before and after; `changed_by` and `changed_at` for who reads the run,
+`reason` and `history_event_id` only with `people.employee.read`; nobody is named on the employee's own payslip, nor in the list of a run.
+Proven in `salary_db` (`the_payslip_says_who_changed_the_pay_inside_the_month`). Also: the run file says "Of basic: ...", as its column is called.
+
+**Evidence of (d) and (e), 2027-01-02:** clippy of the whole tree green; payroll --lib 349, late_joiners_db 12, corrections_db 18, outside_payments_db 7,
+calculation_settings_db 6, salary_db and sheet_pay_db (one red each, a wrong test set-up, repaired and green). Still to run: permission_matrix, isolation,
+written contract against the server. Row q0167-1 (claude-db, small): a decision that was taken back could be made to stand again by SQL of the api role; a trigger in a later migration.
+
+**Review of #1086 and #1093 (2027-01-02), repaired together on #1093's branch**
+
+| Row | Done |
+| --- | --- |
+| q1086-1 | Who left before anybody decided stays listed in the runs of his last pay group (`left_on`, `problem` LEFT; only PAID_OTHERWISE). `late_joiners::owed_to` tells his final settlement what is open; the settlement itself is built by the agent of the exit area |
+| q1086-2 | A month whose first day, pay or sheet changed after the decision is `changed`: no run pays it until it is decided again, and a run calculated before the change is not sent (INPUTS_CHANGED) |
+| q1086-3 | A raise dated before such a month says PAID_WITH_LATER_RUN: what it adds is entered by hand |
+| q1086-4 | Taking back needs an open run of his pay group, with a test |
+| q1086-5 | Words: every month since he joined, at most 12 back |
+| q1086-6, later | The locked runs are read group by group when many people are proposed: read `months_of` once for each closed run |
+| q1086-1, the settlement | Branch `task/T-0280-s7-owed-months-settlement`, merged together with this one: sending is refused while a month is undecided; confirming and paying also while a run is to pay it and no sent run did; one test for each step. 0167 changed for it and is signed anew |
+| q1086-7 | The settlement answers a month itself, with a reason: paid outside, or one of its additions pays it (IN_SETTLEMENT). Payroll keeps who and when. Without the addition, or when the settlement is cancelled, the month is open again |
+| q1086-8 | A month of any age is named and answered there. Open: for a month nobody decided about, the settlement shows no amount; the list of an open run does |
+| q1111-1 | The payment waits until the run that pays the month is locked (EARLIER_MONTH_RUN_NOT_LOCKED) |
+| q1111-2 | Once the settlement is sent, a month its addition pays is not changed to paid outside (409 NOT_DRAFT) |
+| q1111-3 | Both amounts are shown; EARLIER_MONTH_PAID_LESS when the addition is lower; the approval request says it and how many months were answered either way |
+| q1111-4 | That he was paid outside, answered in a cancelled settlement, is shown by the next one and can be answered anew |
+| q1093 B1 | Each part of the pay has its own author (`recorded`); a part that no salary change entered has none |
+| q1093 B2 | Only what was recorded before the calculation counts, not before the lock |
+| q1093-1 | `days_without_contract` between two contracts |
+| q1093-2 | Decided by claude-orch: amounts before and after stay on his own payslip and in the list, without names |
+| q1093-3, -4 | Nobody is named to the employee himself, also through the run; the list of a run is tested |
+
+||||||| eb68fad8f
 
 ## S3m-4 web (claude-web, 2027-01-02): paid by hand
 

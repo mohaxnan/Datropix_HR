@@ -335,6 +335,12 @@ pub(crate) const SYSTEM_LABELS: &[(&str, &str, &str)] = &[
         "استرداد فرق تصحيح قسيمة سابقة",
         "Taken back: correction of an earlier payslip",
     ),
+    // The month he joined in, whose run was locked without him (T-0280 S7); the line itself also names the month.
+    (
+        crate::late_joiners::LINE_CODE,
+        "أجر شهر سابق",
+        "Pay of an earlier month",
+    ),
     // What a court hold keeps back of the month (T-0244).
     ("SALARY_HELD", "حجز بأمر قضائي", "Held by court order"),
     ("ABSENCE", "خصم الغياب", "Absence"),
@@ -1176,6 +1182,7 @@ mod tests {
             name_en: None,
             overtime: None,
             correction: None,
+            earlier_month: None,
             of_code: None,
             formula: None,
         }
@@ -1316,6 +1323,7 @@ mod tests {
                 gosi_reduction: None,
                 gosi_branches: Vec::new(),
                 outside_run: Vec::new(),
+                salary_changes: Vec::new(),
                 words: 1,
             },
             warnings: vec![],

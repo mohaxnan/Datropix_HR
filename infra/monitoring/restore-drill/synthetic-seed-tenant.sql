@@ -486,6 +486,13 @@ SELECT r.tenant_id, r.id, e.id, 'Synthetic note', (SELECT m.id FROM user_members
 FROM employees AS e JOIN payroll_runs AS r ON r.tenant_id = e.tenant_id AND r.legal_entity_id = e.legal_entity_id
 WHERE e.tenant_id = :'tenant'::uuid;
 -- T-0280 S3m-3 (migration 0148): that amount, recorded as paid by hand.
+-- T-0280 S7 (migration 0167): the month somebody joined in, whose run was locked without him.
+INSERT INTO payroll_late_joiners (tenant_id, run_id, employee_id, month_start, decided_in_month, joined_on, decision, amount, items, employed_days, attendance, decided_by_membership_id)
+SELECT r.tenant_id, r.id, e.id, r.period_start, (r.period_start + interval '1 month')::date, r.period_start + 10, 'PAY', 1000,
+       '[{"code": "BASIC", "kind": "EARNING", "name_ar": "الراتب الأساسي", "name_en": "Basic salary", "amount": 1000}]', 21, 'NO_SHEET',
+       (SELECT m.id FROM user_memberships AS m WHERE m.tenant_id = r.tenant_id ORDER BY m.id LIMIT 1)
+FROM employees AS e JOIN payroll_runs AS r ON r.tenant_id = e.tenant_id AND r.legal_entity_id = e.legal_entity_id
+WHERE e.tenant_id = :'tenant'::uuid;
 INSERT INTO payroll_outside_payments (tenant_id, run_id, employee_id, code, amount, paid_on, idempotency_key, recorded_by_membership_id)
 SELECT r.tenant_id, r.id, e.id, 'BONUS', 1000, DATE '2026-03-31', gen_random_uuid(), (SELECT m.id FROM user_memberships AS m WHERE m.tenant_id = r.tenant_id ORDER BY m.id LIMIT 1)
 FROM employees AS e JOIN payroll_runs AS r ON r.tenant_id = e.tenant_id AND r.legal_entity_id = e.legal_entity_id

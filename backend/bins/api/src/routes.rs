@@ -36,6 +36,7 @@ pub mod payroll_calculation_settings;
 pub mod payroll_corrections;
 pub mod payroll_holds;
 pub mod payroll_hour_policies;
+pub mod payroll_late_joiners;
 pub mod payroll_limits;
 pub mod payroll_month;
 pub mod payroll_month_order;
@@ -816,6 +817,9 @@ fn payroll_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
         .routes(routes!(
             payroll_outside_payments::take_back_outside_payments
         ))
+        .routes(routes!(payroll_late_joiners::list_payroll_late_joiners))
+        .routes(routes!(payroll_late_joiners::decide_payroll_late_joiner))
+        .routes(routes!(payroll_late_joiners::take_back_payroll_late_joiner))
         .routes(routes!(payroll_open::list_open_attendance_differences))
         .routes(routes!(payroll_open::list_open_salaries))
         .routes(routes!(payroll_holds::list_payroll_run_exclusions))
@@ -896,6 +900,7 @@ fn benefit_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
             eos::get_eos_settlement_amount_history,
             eos::set_eos_settlement_amount
         ))
+        .routes(routes!(eos::answer_eos_settlement_month))
         .routes(routes!(eos::add_eos_settlement_remark))
         .routes(routes!(
             eos::change_eos_settlement_remark,

@@ -374,6 +374,28 @@ const MONTH_ORDER_ELSEWHERE: [(&str, &str); 4] = [
     ),
 ];
 
+/// T-0280 S7: a decision needs somebody with a month since he joined whose run was locked without him, an open run, and the `check`
+/// of what was shown. Every default role (owner, hr_admin allowed through `payroll.run.edit_amounts`; hr_officer, manager, employee
+/// 403) and another company (404) are in crates/payroll tests/late_joiners_db.rs.
+const LATE_JOINERS_ELSEWHERE: [(&str, &str); 2] = [
+    (
+        "POST",
+        "/v1/payroll/runs/{run_id}/late-joiners/{employee_id}/decision",
+    ),
+    (
+        "POST",
+        "/v1/payroll/runs/{run_id}/late-joiners/{employee_id}/take-back",
+    ),
+];
+
+/// T-0280 S7 (q1086-7): an answer needs a leaver with a month whose run was locked without him. Every default role (owner and hr_admin
+/// allowed through `eos.settlement.manage`; hr_officer, manager, employee 403), himself and another company (404) are in crates/eos
+/// tests/owed_months.
+const OWED_MONTHS_ELSEWHERE: [(&str, &str); 1] = [(
+    "PUT",
+    "/v1/eos/settlements/{settlement_id}/earlier-months/{month}",
+)];
+
 /// T-0278 S0: a salary change needs the version read just before it, so one body fits one caller only. Every default role
 /// (owner, hr_admin and hr_officer allowed through `people.employee.write` + `payroll.run.read`; manager, employee 403)
 /// and another company (404) are in crates/payroll tests/salary_db.rs.
@@ -2316,7 +2338,7 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
             "PUT",
             "/v1/payroll/pay-groups/{pay_group_id}/windows/{month}",
             format!("/v1/payroll/pay-groups/{pay_group}/windows/2000-01"),
-            Some(json!({"to": null, "expected_version": 0})),
+            Some(json!({"to": null, "expected_version": 1})),
             ADMINS,
         ),
         // T-0229: what stops the sending, the consent (null = none, so nothing changes), court decisions.
@@ -2877,6 +2899,14 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
                 "reason": "Synthetic reason", "idempotency_key": Uuid::now_v7()
             })),
             ADMINS,
+        ),
+        // T-0280 S7: who has months since he joined whose runs were locked without him.
+        case(
+            "GET",
+            "/v1/payroll/runs/{run_id}/late-joiners",
+            format!("/v1/payroll/runs/{draft}/late-joiners"),
+            None,
+            HR,
         ),
         // T-0280 S3m-3: what was paid by hand outside a locked run.
         case(
@@ -7450,6 +7480,8 @@ fn the_matrix_lists_every_documented_operation() {
         .chain(FILE_OWNED.iter())
         .chain(ENTRY_FILE_OWNED.iter())
         .chain(MONTH_ORDER_ELSEWHERE.iter())
+        .chain(LATE_JOINERS_ELSEWHERE.iter())
+        .chain(OWED_MONTHS_ELSEWHERE.iter())
         .chain(SALARY_CHANGE_ELSEWHERE.iter())
         .chain(PAY_ITEMS_ELSEWHERE.iter())
         .chain(TICKET_POLICY_ELSEWHERE.iter())

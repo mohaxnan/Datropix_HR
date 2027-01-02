@@ -2,7 +2,8 @@
 //! The engine already keeps the sender out; here also the one who opened the run, calculated it, sent
 //! it, or wrote, changed, took out or uploaded one of its entries, and whoever made a correction of an
 //! earlier payslip that the run pays or takes back (T-0203), and whoever decided a charge for a custody
-//! item that the run takes, or answered the objection to it (T-0154), and whoever recorded a court decision
+//! item that the run takes, or answered the objection to it (T-0154), and whoever decided that the run pays the month
+//! somebody joined in (T-0280), and whoever recorded a court decision
 //! or a written consent that the run uses (T-0229). Read from the run, its entries, its payslips
 //! and the audit log, which nobody can edit.
 
@@ -79,6 +80,8 @@ async fn preparers(tx: &mut TenantTx, run_id: Uuid) -> Result<Vec<Uuid>, AppErro
         audit::actors::of_removed(tx, "payroll_run_entry", ENTRY_DELETED, "run_id", run_id).await?,
     );
     people.extend(crate::corrections::makers_of_run(tx, run_id).await?);
+    let late = crate::late_joiners::paid_by_run(tx, run_id).await?;
+    people.extend(late.into_iter().map(|(_, decided_by)| decided_by));
     people.extend(custody::payroll::deciders_of_run(tx, run_id).await?);
     people.extend(crate::deduction_limit::makers_of_run(tx, run_id).await?);
     Ok(people)

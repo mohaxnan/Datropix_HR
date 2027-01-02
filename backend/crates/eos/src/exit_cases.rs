@@ -26,6 +26,7 @@ use sqlx::Row;
 use sqlx::postgres::PgRow;
 use uuid::Uuid;
 
+use crate::earlier_months;
 use crate::exit_close::ExitCloseReason;
 use crate::exit_rules::{
     self, ExitArt87Case, ExitInitiatedBy, ExitLegalReason, ExitNoticeSide, ExitPerson, ExitTerms,
@@ -1662,6 +1663,7 @@ pub async fn cancel(
         match settlement.status {
             SettlementStatus::Draft => {
                 settlements::cancel_draft_in(&mut tx, settlement_id).await?;
+                earlier_months::released(&mut tx, caller, meta, (settlement_id, None)).await?;
                 audit::record(
                     &mut tx,
                     &Actor::from_principal(&caller.principal),

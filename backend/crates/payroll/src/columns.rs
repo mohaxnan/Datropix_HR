@@ -697,6 +697,7 @@ mod tests {
                     name_en: None,
                     overtime: None,
                     correction: None,
+                    earlier_month: None,
                     of_code: None,
                     formula: None,
                 })
@@ -723,6 +724,7 @@ mod tests {
                 gosi_reduction: None,
                 gosi_branches: Vec::new(),
                 outside_run: Vec::new(),
+                salary_changes: Vec::new(),
                 words: 1,
             },
             warnings: Vec::new(),
@@ -794,6 +796,7 @@ mod tests {
             ),
             ("CORRECTION_ADDED", Earning, false, &none, Addition),
             ("LOAN_PAYOUT", Earning, false, &components, Addition),
+            ("EARLIER_MONTH_PAY", Earning, false, &none, Addition),
             ("DISCIPLINARY_REFUND", Earning, false, &none, Addition),
             ("NAME_X", Earning, true, &components, Addition),
             ("TRANSPORT", Deduction, true, &components, Taken),

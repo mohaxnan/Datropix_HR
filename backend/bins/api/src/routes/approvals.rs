@@ -80,6 +80,7 @@ fn decide_guards() -> Vec<Arc<dyn approvals::DecideGuard>> {
         discipline::decide_guard(Arc::new(SystemClock)),
         loans::decide_guard(Arc::new(SystemClock)),
         Arc::new(eos::settlement_makers::MakersGuard),
+        Arc::new(eos::earlier_months::EarlierMonthsGuard),
         ::leave::approval_check::decide_guard(),
         ::eos::resignations::decide_guard(Arc::new(SystemClock)),
     ]
