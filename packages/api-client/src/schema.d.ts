@@ -14022,8 +14022,8 @@ export interface components {
         /** @description One filled row of the file. Rows of the template where nothing was typed are left out. */
         EntryFileRow: {
             /**
-             * @description A deduction that the system also takes by itself: the code of that line, as in EntryName (T-0280). A warning. Not sent for
-             *     any other row.
+             * @description A deduction that the system may also take by itself: the code of that line, as in EntryName (T-0280). A warning. Not sent
+             *     for any other row.
              */
             also_taken_by_system?: string | null;
             amount: components["schemas"]["Money"] | null;
@@ -14097,8 +14097,8 @@ export interface components {
         /** @description A name an addition or a deduction can be saved with. */
         EntryName: {
             /**
-             * @description A deduction that the system also takes by itself: the code of that line (ABSENCE, GOSI_EMPLOYEE or DISCIPLINARY_DEDUCTION). A
-             *     warning (T-0280). Not sent for any other name.
+             * @description A deduction that the system may also take by itself: the code of that line (ABSENCE, GOSI_EMPLOYEE or
+             *     DISCIPLINARY_DEDUCTION). A warning (T-0280). Not sent for any other name.
              */
             also_taken_by_system?: string | null;
             /** @description Send it as `code` of the entry. */
@@ -20042,8 +20042,8 @@ export interface components {
         /** @description One pay item of the company (T-0280 S2). */
         PayItem: {
             /**
-             * @description A DEDUCTION that the system also takes by itself: the code of that line, ABSENCE, GOSI_EMPLOYEE or DISCIPLINARY_DEDUCTION. A
-             *     warning: with an entry of this item both are taken, each on its own line. Not sent for other items.
+             * @description A DEDUCTION that the system may also take by itself: the code of that line, ABSENCE, GOSI_EMPLOYEE or DISCIPLINARY_DEDUCTION.
+             *     A warning: when it does, an entry of this item is taken as well, each on its own line. Not sent for other items.
              */
             also_taken_by_system?: string | null;
             /** @description For the company. A pay group may have its own: getPayItemSetting. */
@@ -20271,7 +20271,8 @@ export interface components {
             kind: components["schemas"]["LineKind"];
             /**
              * @description The free name of a one-off entry when the run was calculated (T-0180): it stays when the name
-             *     changes later. Not sent for any other line.
+             *     changes later. With «(يدوي)» / "(manual)" behind it when a line of the system has that name (T-0280). Not sent for any
+             *     other line.
              */
             name_ar?: string | null;
             /** @description The English name of `name_ar`. Not sent when there is none. */
@@ -23790,8 +23791,8 @@ export interface components {
         /** @description A one-off entry of an employee in a run. */
         RunEntry: {
             /**
-             * @description A deduction that the system also takes by itself: the code of that line, ABSENCE, GOSI_EMPLOYEE or DISCIPLINARY_DEDUCTION
-             *     (T-0280). A warning: both are taken, each on its own line. Not sent for any other entry.
+             * @description A deduction that the system may also take by itself: the code of that line, ABSENCE, GOSI_EMPLOYEE or DISCIPLINARY_DEDUCTION
+             *     (T-0280). A warning: when it does, both are taken, each on its own line. Not sent for any other entry.
              */
             also_taken_by_system?: string | null;
             amount: components["schemas"]["Money"] | null;

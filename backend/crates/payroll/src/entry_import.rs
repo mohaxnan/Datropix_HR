@@ -128,8 +128,8 @@ pub struct EntryFileRow {
     /// The run already holds an entry of this employee with this name, with another amount or note: show
     /// it as a warning. The row is saved as one more entry; nothing is replaced.
     pub same_name_in_run: bool,
-    /// A deduction that the system also takes by itself: the code of that line, as in EntryName (T-0280). A warning. Not sent for
-    /// any other row.
+    /// A deduction that the system may also take by itself: the code of that line, as in EntryName (T-0280). A warning. Not sent
+    /// for any other row.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub also_taken_by_system: Option<String>,
     /// Empty unless REFUSED. `field`: employee_code, kind, name, amount,

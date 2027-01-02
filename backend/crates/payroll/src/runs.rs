@@ -360,8 +360,8 @@ pub struct RunEntry {
     /// OUTSIDE_RUN: recorded here and paid by hand (T-0280); in no payslip amount, total or bank file. Always sent.
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub payment_way: EntryPaymentWay,
-    /// A deduction that the system also takes by itself: the code of that line, ABSENCE, GOSI_EMPLOYEE or DISCIPLINARY_DEDUCTION
-    /// (T-0280). A warning: both are taken, each on its own line. Not sent for any other entry.
+    /// A deduction that the system may also take by itself: the code of that line, ABSENCE, GOSI_EMPLOYEE or DISCIPLINARY_DEDUCTION
+    /// (T-0280). A warning: when it does, both are taken, each on its own line. Not sent for any other entry.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub also_taken_by_system: Option<String>,
 }
@@ -2792,12 +2792,13 @@ pub(crate) fn free_names_of(entries: &[RunEntry]) -> HashMap<&str, (&str, Option
     names
 }
 
-/// Freezes the free names on the payslip lines: a later change of a name never changes them.
+/// Freezes the free names on the payslip lines: a later change of a name never changes them. One that reads like a line of the
+/// system says that it was typed by hand ([`entry_names::on_a_line`]).
 pub(crate) fn name_lines(lines: &mut [PayLine], names: &HashMap<&str, (&str, Option<&str>)>) {
     for line in lines {
         if let Some((name_ar, name_en)) = names.get(line.code.as_str()) {
-            line.name_ar = Some((*name_ar).to_owned());
-            line.name_en = name_en.map(str::to_owned);
+            line.name_ar = Some(entry_names::on_a_line(name_ar, true));
+            line.name_en = name_en.map(|name| entry_names::on_a_line(name, false));
         }
     }
 }
@@ -3419,10 +3420,14 @@ mod tests {
             named("NAME_1", Some(("عجز الصندوق", None))),
             named("NAME_1", Some(("عجز الصندوق", Some("Till shortage")))),
             named("TRAFFIC_FINE", None),
+            named("NAME_2", Some(("الغياب", Some("Absence")))),
+            named("NAME_3", Some(("GOSI", None))),
         ];
         let mut lines: Vec<PayLine> = serde_json::from_value(json!([
             { "code": "NAME_1", "kind": "DEDUCTION", "amount": 100, "quantity": null, "unit": null, "rate_bp": null },
             { "code": "TRAFFIC_FINE", "kind": "DEDUCTION", "amount": 100, "quantity": null, "unit": null, "rate_bp": null },
+            { "code": "NAME_2", "kind": "DEDUCTION", "amount": 100, "quantity": null, "unit": null, "rate_bp": null },
+            { "code": "NAME_3", "kind": "DEDUCTION", "amount": 100, "quantity": null, "unit": null, "rate_bp": null },
         ]))
         .unwrap();
         let unnamed = serde_json::to_value(&lines[1]).unwrap();
@@ -3432,6 +3437,11 @@ mod tests {
         // A line without a free name is stored exactly as before T-0180.
         assert_eq!(serde_json::to_value(&lines[1]).unwrap(), unnamed);
         assert!(unnamed.get("name_ar").is_none());
+        // T-0280 S3l: never the same words as the line of the system.
+        assert_eq!(lines[2].name_ar.as_deref(), Some("الغياب (يدوي)"));
+        assert_eq!(lines[2].name_en.as_deref(), Some("Absence (manual)"));
+        assert_eq!(lines[3].name_ar.as_deref(), Some("GOSI (يدوي)"));
+        assert_eq!(lines[3].name_en, None);
     }
 
     #[test]

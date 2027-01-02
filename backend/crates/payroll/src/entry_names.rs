@@ -156,8 +156,8 @@ pub(crate) fn about_type(code: &str) -> Option<(&'static str, &'static str)> {
             "A penalty typed by hand that was not recorded as a violation. The run takes a recorded one by itself on the line \"Disciplinary deduction\": do not enter it here again",
         ),
         "DED_READY_ADJUSTMENT" => (
-            "خصم لتصحيح مبلغ في هذا الشهر لا يناسبه نوع آخر، مثل فرق في الحساب",
-            "A deduction that corrects an amount of this month and fits no other type, such as a difference in the calculation",
+            "خصم لتصحيح مبلغ في هذا الشهر لا يناسبه نوع آخر، مثل فرق في الحساب. لا يُستخدم لمبلغ صُرف بالزيادة في شهر سابق، فله نوع خاص: «استرداد مبلغ صُرف بالزيادة سابقًا»",
+            "A deduction that corrects an amount of this month and fits no other type, such as a difference in the calculation. Not for an amount overpaid in an earlier month: use the type \"Overpaid in an earlier month\"",
         ),
         _ => return None,
     })
@@ -281,7 +281,7 @@ fn by_hand_too(name: &str) -> Option<&'static str> {
         .map(|(code, _)| *code)
 }
 
-/// The code of the line with which the system takes by itself what this deduction takes by hand: absence, the employee's social
+/// The code of the line with which the system may take by itself what this deduction takes by hand: absence, the employee's social
 /// insurance, or a penalty. A warning: nothing is refused, and the run shows both lines.
 pub(crate) fn taken_by_system(
     kind: EntryKind,
@@ -299,6 +299,15 @@ pub(crate) fn taken_by_system(
     named
         .or_else(|| name_en.and_then(by_hand_too))
         .map(str::to_owned)
+}
+
+/// `name` of an item of the company as a line of a payslip, a run or a file shows it: when a line of the system reads the same, it
+/// says that this one was typed by hand.
+pub(crate) fn on_a_line(name: &str, arabic: bool) -> String {
+    if !is_reserved_name(name) {
+        return name.to_owned();
+    }
+    format!("{name} ({})", if arabic { "يدوي" } else { "manual" })
 }
 
 /// Characters that are not seen and only change how the text around them is shown.
@@ -576,8 +585,8 @@ pub struct EntryName {
     /// The way it takes when none is sent. Always sent.
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub default_payment_way: EntryPaymentWay,
-    /// A deduction that the system also takes by itself: the code of that line (ABSENCE, GOSI_EMPLOYEE or DISCIPLINARY_DEDUCTION). A
-    /// warning (T-0280). Not sent for any other name.
+    /// A deduction that the system may also take by itself: the code of that line (ABSENCE, GOSI_EMPLOYEE or
+    /// DISCIPLINARY_DEDUCTION). A warning (T-0280). Not sent for any other name.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub also_taken_by_system: Option<String>,
 }
@@ -1313,6 +1322,10 @@ mod tests {
         let penalty = taken_by_system(Deduction, PENALTY_BY_HAND, None, None);
         assert_eq!(penalty.as_deref(), Some("DISCIPLINARY_DEDUCTION"));
         assert!(about_type(PENALTY_BY_HAND).is_some());
+        // The text names the other type as the list does.
+        let (ar, en) = about_type("DED_READY_ADJUSTMENT").unwrap();
+        let (other_ar, other_en) = label("PRIOR_OVERPAYMENT").unwrap();
+        assert!(ar.contains(other_ar) && en.contains(other_en));
     }
 
     #[test]

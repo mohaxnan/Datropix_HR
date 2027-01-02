@@ -240,8 +240,8 @@ pub struct PayItem {
     /// HR's own words to it; null also for a caller who may not change items.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub legal_basis_note: Option<String>,
-    /// A DEDUCTION that the system also takes by itself: the code of that line, ABSENCE, GOSI_EMPLOYEE or DISCIPLINARY_DEDUCTION. A
-    /// warning: with an entry of this item both are taken, each on its own line. Not sent for other items.
+    /// A DEDUCTION that the system may also take by itself: the code of that line, ABSENCE, GOSI_EMPLOYEE or DISCIPLINARY_DEDUCTION.
+    /// A warning: when it does, an entry of this item is taken as well, each on its own line. Not sent for other items.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub also_taken_by_system: Option<String>,
     /// Only with `pay_group_id` in the request for the list.
@@ -309,6 +309,18 @@ pub struct PayItemPatch {
 }
 
 type OpenUse = BTreeMap<(PayItemKind, String), Vec<PayItemOpenRun>>;
+
+/// Code, run, first day, status, people, and the pay group of the run (id, Arabic name, English name).
+type EntryUse = (
+    String,
+    Uuid,
+    NaiveDate,
+    String,
+    i64,
+    Uuid,
+    String,
+    Option<String>,
+);
 
 /// Needs `payroll.run.read`. `kind`: only the items of this kind. `pay_group_id`: with their state there (404 unknown).
 pub async fn list(
@@ -1358,45 +1370,35 @@ async fn company_items(
         .collect()
 }
 
-/// Run → its pay group (id, Arabic name, English name), of every run that is not sent yet.
-async fn open_run_groups(
-    tx: &mut TenantTx,
-) -> Result<BTreeMap<Uuid, (Uuid, String, Option<String>)>, AppError> {
-    let rows: Vec<(Uuid, Uuid, String, Option<String>)> = sqlx::query_as(
-        "SELECT r.id, g.id, g.name_ar, g.name_en FROM payroll_runs r \
-         JOIN payroll_pay_groups g ON g.tenant_id = r.tenant_id AND g.id = r.pay_group_id \
-         WHERE r.tenant_id = $1 AND r.status IN ('DRAFT', 'CALCULATED')",
-    )
-    .bind(tx.tenant().tenant_id.as_uuid())
-    .fetch_all(&mut **tx)
-    .await
-    .map_err(query_failed("read the pay groups of open runs"))?;
-    Ok(rows
-        .into_iter()
-        .map(|(run, group, ar, en)| (run, (group, ar, en)))
-        .collect())
-}
-
 /// The runs that are not sent yet and have an amount of an item of this kind, by month: an entry in them, or an allowance
-/// the run pays when it is calculated now. Trial runs pay nobody and are left out.
+/// the run pays when it is calculated now. Trial runs pay nobody and are left out. One query says the runs and their pay groups:
+/// another person may open or delete a run meanwhile.
 async fn open_use(tx: &mut TenantTx, kind: PayItemKind) -> Result<OpenUse, AppError> {
-    let groups = open_run_groups(tx).await?;
-    let group_of = |run: Uuid| groups.get(&run).cloned().ok_or_else(AppError::internal);
     let mut found = OpenUse::new();
     if let Some(entry) = kind.entry() {
-        let rows: Vec<(String, Uuid, NaiveDate, String, i64)> = sqlx::query_as(
-            "SELECT e.code, r.id, r.period_start, r.status, count(DISTINCT e.employee_id) \
+        let rows: Vec<EntryUse> = sqlx::query_as(
+            "SELECT e.code, r.id, r.period_start, r.status, count(DISTINCT e.employee_id), g.id, g.name_ar, g.name_en \
              FROM payroll_runs r JOIN payroll_run_entries e ON e.tenant_id = r.tenant_id AND e.run_id = r.id \
+             JOIN payroll_pay_groups g ON g.tenant_id = r.tenant_id AND g.id = r.pay_group_id \
              WHERE r.tenant_id = $1 AND r.status IN ('DRAFT', 'CALCULATED') AND e.kind = $2 \
-             GROUP BY e.code, r.id ORDER BY r.period_start, r.id",
+             GROUP BY e.code, r.id, g.id ORDER BY r.period_start, r.id",
         )
         .bind(tx.tenant().tenant_id.as_uuid())
         .bind(entry.db_value())
         .fetch_all(&mut **tx)
         .await
         .map_err(query_failed("read pay items of open runs"))?;
-        for (code, run_id, start, status, employee_count) in rows {
-            let (pay_group_id, pay_group_name_ar, pay_group_name_en) = group_of(run_id)?;
+        for (
+            code,
+            run_id,
+            start,
+            status,
+            employee_count,
+            pay_group_id,
+            pay_group_name_ar,
+            pay_group_name_en,
+        ) in rows
+        {
             found.entry((kind, code)).or_default().push(PayItemOpenRun {
                 pay_group_id,
                 pay_group_name_ar,
@@ -1409,16 +1411,21 @@ async fn open_use(tx: &mut TenantTx, kind: PayItemKind) -> Result<OpenUse, AppEr
         }
         return Ok(found);
     }
-    let runs: Vec<Uuid> = sqlx::query_scalar(
-        "SELECT id FROM payroll_runs WHERE tenant_id = $1 AND status IN ('DRAFT', 'CALCULATED') AND NOT is_trial \
-         ORDER BY period_start, id",
+    let runs: Vec<(Uuid, Uuid, String, Option<String>)> = sqlx::query_as(
+        "SELECT r.id, g.id, g.name_ar, g.name_en FROM payroll_runs r \
+         JOIN payroll_pay_groups g ON g.tenant_id = r.tenant_id AND g.id = r.pay_group_id \
+         WHERE r.tenant_id = $1 AND r.status IN ('DRAFT', 'CALCULATED') AND NOT r.is_trial \
+         ORDER BY r.period_start, r.id",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .fetch_all(&mut **tx)
     .await
     .map_err(query_failed("list open runs"))?;
-    for id in runs {
-        let run = load(tx, id).await?.ok_or_else(AppError::internal)?;
+    for (id, pay_group_id, pay_group_name_ar, pay_group_name_en) in runs {
+        // Deleted since the list was read: it pays nothing.
+        let Some(run) = load(tx, id).await? else {
+            continue;
+        };
         let crew = crate::pay_groups::crew(tx, &run, None).await?;
         let days = components::last_paid_days(&crew, run.period_end.as_naive());
         let mut people: BTreeMap<String, i64> = BTreeMap::new();
@@ -1429,7 +1436,6 @@ async fn open_use(tx: &mut TenantTx, kind: PayItemKind) -> Result<OpenUse, AppEr
                 *people.entry(code).or_default() += 1;
             }
         }
-        let (pay_group_id, pay_group_name_ar, pay_group_name_en) = group_of(run.id)?;
         for (code, employee_count) in people {
             found.entry((kind, code)).or_default().push(PayItemOpenRun {
                 pay_group_id,

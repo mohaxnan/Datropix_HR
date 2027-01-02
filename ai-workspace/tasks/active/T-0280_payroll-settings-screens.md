@@ -539,12 +539,27 @@ Checks on 2027-01-02 (Mac) at 9db7a1ead, after the rows of the review and the me
 - Months confirmed before 0140 are paid as before: no calculated or locked run changes. What a group switches on, a missing punch too, is not taken over such a sheet (q1021-3).
 - Somebody moved to another pay group after the confirmation is paid by the switches of the confirmation: the confirmed sheet is the truth (claude-orch, q1021-1).
 
-**S3l, gaps of the pay items, server (claude-backend, 2027-01-02, branch `task/T-0280-s3l-item-gaps-server`, on main 7fe10bbb7).** Rows s3k-1 to s3k-5. No migration: 0144 goes back.
+**S3l, gaps of the pay items, server (claude-backend, 2027-01-02, branch `task/T-0280-s3l-item-gaps-server`, on main 7fe10bbb7).** Rows s3k-1 to s3k-5. No migration: 0144 is free.
 - Done in code and tests, **nothing is compiled or run yet**: own description of the attendance items and of OTHER; ready deductions `DED_READY_PENALTY` and `DED_READY_ADJUSTMENT`; «كامل الراتب» as the one
   name of the full wage (variable, sentence, payslip PDF); own deductions called absence or social insurance with the warning `also_taken_by_system`; `pay_group_id` of the list with `pay_group_setting`; the pay
   group in `open_runs`.
 - Next: first build and tests of payroll, discipline, api (slot from claude-orch), contract check against the server.
 - With #1023 (the group's own switch): the same files, `entry_names.rs` and `pay_items.rs`, are changed there. `pay_group_setting` reads the stored switch already.
+- **Deploy note (q1035-6).** No entry with `DED_READY_PENALTY` or `DED_READY_ADJUSTMENT` before the last api AND worker of the release before are gone: that one does not know the two codes.
+- Approved on reading at b889d5f64. Rows, all written in code and tests, **not compiled yet**:
+
+| Row | State |
+|---|---|
+| q1035-1 | The contract says that the system MAY take it too. Web words: claude-web |
+| q1035-2 | An own item with the name of a system line has «(يدوي)» / "(manual)" on the payslip, the run and the file. Written when the run is calculated, so a locked month stays as it is. The entry itself keeps the plain name |
+| q1035-3 | Both texts of the manual adjustment name the type for an amount overpaid in an earlier month |
+| q1035-4 | Runs and their pay groups in one query; a run deleted meanwhile is skipped |
+| q1035-5 | «حسم جزاء» can be renamed to «خصم جزاء» |
+| q1035-6 | The deploy note above |
+| q1035-7 | Tests: `absence_and_insurance_by_hand_stay_apart_from_the_ones_of_the_system` (limit, GOSI column and total, correction) in payroll_db, `a_file_with_absence_and_an_own_penalty` in entry_import_db |
+| s3l-1, later | The ready names «بدل هاتف» and «بدل تعليم» (claude-orch's decision) go with the next migration that touches ready allowance names: new names in `READY_ALLOWANCES` and in the function of 0134, rows that have exactly the old ready names take the new ones. The old ones are still found: the comparison drops the article |
+| s3l-2 | When #1023 is on main: merge it and check that the entry screen and the calculation follow the same group switch, above all company off and group on |
+
 - Open: a penalty typed by hand passes no limit of the discipline rules (only the limit on all deductions). The expense claim and the business trip wait for their parts.
 
 **Deploy notes (S3h, S3i).** Until the last api AND worker of the release before are gone: no pay group switched ON for lateness, early leave, short hours or a missing punch, and no base for overtime or penalties.

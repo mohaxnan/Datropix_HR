@@ -1128,7 +1128,11 @@ async fn a_deduction_with_the_name_of_what_the_system_takes_says_so() {
     let slip = payroll::payslips::get(&w.module, &by, run, w.people[0])
         .await
         .unwrap();
-    for (code, name) in [(&renamed.code, "الغياب"), (&other.code, "GOSI")] {
+    // The printed name is not the one of the system's line.
+    for (code, name) in [
+        (&renamed.code, "الغياب (يدوي)"),
+        (&other.code, "GOSI (يدوي)"),
+    ] {
         let line = slip.lines.iter().find(|line| line.code == *code).unwrap();
         assert_eq!((line.amount, line.name_ar.as_deref()), (10_000, Some(name)));
     }
@@ -1211,6 +1215,24 @@ async fn the_ready_deductions_and_an_own_one_of_the_same_name() {
         "name_ar",
         "NAME_TAKEN",
     );
+    // q1035-5: their own item may take today's word, and nobody else's may.
+    let item = read(&b, Deduction, &own).await;
+    let renamed = change(&b, &item, rename("خصم جزاء")).await.unwrap();
+    assert_eq!(
+        (&renamed.code, renamed.name_ar.as_str()),
+        (&own, "خصم جزاء")
+    );
+    let plain = create(&b, &new_item(Deduction, "بند تجريبي"))
+        .await
+        .unwrap();
+    for name in ["خصم آخر", "تسوية يدوية"] {
+        refused(
+            change(&b, &plain, rename(name)).await,
+            conflict,
+            "name_ar",
+            "LISTED_NAME",
+        );
+    }
     b.db.drop_database().await;
     w.db.drop_database().await;
 }
