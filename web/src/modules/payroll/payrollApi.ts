@@ -10,6 +10,7 @@ import type {
   EntryNameJoinInput,
   EntrySource,
   FormulaCheckInput,
+  InsurancePeopleQuery,
   PayComponent,
   PayComponentInput,
   AttendanceItem,
@@ -285,6 +286,11 @@ export const payrollApi = {
     client.DELETE('/v1/payroll/hour-policies/{policy_id}', { params: { path: { policy_id: policyId }, query: { expected_version: expectedVersion } } }),
   /** Everybody active with the policy he was placed in, or with `policy_id` who was placed in that one. */
   hourPolicyEmployees: (client: ApiClient, query: HourPolicyEmployeeQuery) => client.GET('/v1/payroll/hour-policies/employees', { params: { query } }),
+  /** Who is paid, with what social insurance takes of him in the month his pay group runs next (T-0291 S-B). */
+  insurancePeople: (client: ApiClient, query: InsurancePeopleQuery) => client.GET('/v1/payroll/insurance/people', { params: { query } }),
+  /** Everybody who matches, as Excel. */
+  insurancePeopleXlsx: (client: ApiClient, query: Omit<InsurancePeopleQuery, 'limit' | 'cursor'>) =>
+    client.GET('/v1/payroll/insurance/people/export', { params: { query }, parseAs: 'blob' }),
   /** The business trip policies with their destinations and how many employees each has (T-0283). */
   tripPolicies: (client: ApiClient) => client.GET('/v1/payroll/trip-policies'),
   /** One of them, with the names of its employees. */

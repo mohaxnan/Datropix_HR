@@ -161,6 +161,21 @@ Branch `task/T-0291-insurance-commission-server`, on S-B. Decided by claude-orch
   `4b93826fa7cb3d5b0ff38dbfaf90927edca9e3ac9f96259b9bbae0d6e402cdcd`.
 - The list and its file have `insurable_commission`; WAGE_DIFFERS compares with the same wage.
 
+## S-B, the page (claude-web, branch `task/T-0291-insurance-people-web`, on the server of S-E)
+Locks: `web/src/modules/payroll/paySettings/insurance/**`, `useSearchedPages.ts`, `PaySections.tsx` (the insurance page), the words
+`paySettings.insurance`, `web/src/mocks/insurancePeopleMock.ts`.
+
+- `/admin/settings/social-insurance` has two tabs: the rates as before, and the employees (`?tab=people`).
+- The list: search, legal entity (when there are several), a drawer with the six filters of the server, the report, and a table with
+  employee, identity number, nationality, age, regime, both rates, their sum, remarks and the source of the figures (the words of the file).
+  The next page is read when the end comes into sight, or by the button.
+- The details of a row: each remark with what it means, his facts, the month, the wage, both shares, the rates by branch. The facts are
+  changed in his file only; the way there stands for who may read it.
+- Said on the page: "—" where nothing can be said, 0% where nothing is taken; the pension age as the one the calculation uses, never as law.
+- Not named: everything in the list above ("What the page still does not have"). The fixed commission is named, as an explanation of the wage.
+- Open: (1) a payroll manager of one pay group sees the page at its address, but the settings menu does not lead him there. (2) The file says
+  the regimes, remarks and some facts in other words than the page.
+
 ## Open
 1. For counsel: the two ages, what is due for an early pensioner who works again, and whether not being registered frees the
    company of anything beyond the payslip. Until answered the usual shares go on for the early pensioner.
@@ -195,7 +210,11 @@ Branch `task/T-0291-insurance-commission-server`, on S-B. Decided by claude-orch
   rows, so the two rows of S-B are not proven yet.
 - Not tested: a running server, and real data.
 
+- S-B page: typecheck, lint, build, 635 tests of the payroll settings, the settings and the app shell, 32 of the words: green. Pictures of the
+  mock at 1440 and 390 px in Arabic and at 1440 px in English looked at. Not run: a real server, CI, the whole suite.
+
 ## Log
+- 2027-01-02 claude-web: the page of S-B built on #1116 at 39aa2b6bf; draft PR.
 - 2027-01-02 claude-backend: S-B written (list, file, contract, tests). Not compiled locally, CI is the build.
 - 2027-01-02 claude-backend: S-A built.
 - 2027-01-02 claude-web: W1 built; draft PR on #1064. Tests: people, run page, pay settings and payroll (1925; two corrected and run again), tsc, lint. Mock only.

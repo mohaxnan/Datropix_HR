@@ -2420,3 +2420,9 @@
 - A decision is stored when the server answers; the run follows later by a job. `run/useDecision.ts` closes the question at once and reads on.
 - The month check can find nobody stopped and the month still cannot be sent: read `month_notes` too.
 - In the mock a request is assigned to the owner role: set `assignee_membership_id` to let the reader decide; an empty `approvals.onClosed` plays the job that has not run.
+
+## 2027-01-02 — T-0291 S-B: the employees and their social insurance (branch `task/T-0291-insurance-people-web`)
+- A searched list with pages: `paySettings/useSearchedPages.ts`. Give it the call and what else the list depends on; do not copy the paging again.
+- A row is one employee in one pay group: key `rowKey`, two rows of one person are told apart by their month.
+- `tools.filter.title` says "filter the run": a list of settings needs its own word.
+- The demo of the mock shows cases through `showInsuranceCases`; tests use `over` of the mock.

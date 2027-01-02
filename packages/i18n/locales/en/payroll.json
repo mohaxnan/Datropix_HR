@@ -5558,7 +5558,122 @@
         "other": "In the policy “{{policy}}”, hours a day: {{n}}. If you choose him he leaves it."
       }
     },
-    "insuranceAbout": "The rates taken from the employee and those the company pays, and from which date they hold."
+    "insuranceAbout": "The rates taken from the employee and those the company pays, and from which date they hold.",
+    "insurance": {
+      "tab": {
+        "rates": "Contribution rates",
+        "people": "Employee social insurance details"
+      },
+      "allEntities": "All legal entities",
+      "filterResults": "Filter results",
+      "clearFilters": "Clear all filters",
+      "filtersOn": "Filters on: {{n}}",
+      "download": "Download report",
+      "downloading": "Downloading…",
+      "downloaded": "The report was downloaded. It has everybody who matches the search and the filters.",
+      "tooMany": "The report was not downloaded: there are more employees than one file can hold. Narrow the list with the filters, then download it.",
+      "downloadDenied": "The report was not downloaded: you may not export payroll data.",
+      "downloadFailed": "The report could not be downloaded. Try again.",
+      "view": "View",
+      "viewOne": "View the social insurance of {{name}}",
+      "moreIssues": "and {{n}} more",
+      "empty": {
+        "title": "No employees yet",
+        "about": "The employees who are paid will appear here, each with their contribution rates."
+      },
+      "noMatch": {
+        "title": "No results for “{{text}}”",
+        "about": "Try another word or change the filters.",
+        "clear": "Clear the search"
+      },
+      "noneFiltered": "Nobody matches these filters",
+      "column": {
+        "employee": "Employee",
+        "id": "ID / Iqama",
+        "nationality": "Nationality",
+        "age": "Age",
+        "regime": "Social insurance regime",
+        "employer": "Employer",
+        "employee_rate": "Employee share",
+        "total": "Total",
+        "issues": "Issues",
+        "source": "Source of the figures"
+      },
+      "filter": {
+        "all": "All",
+        "nationality_group": "Nationality",
+        "issue": "Issue",
+        "regime": "Regime",
+        "registered": "Registration with social insurance",
+        "case": "Status with social insurance",
+        "basis": "Calculated on"
+      },
+      "nationality_group": {
+        "SAUDI": "Saudi",
+        "GCC": "Other GCC",
+        "OTHER": "Non-GCC"
+      },
+      "regime": {
+        "SAUDI_LEGACY": "Old social insurance regime",
+        "SAUDI_NEW": "New social insurance regime",
+        "NON_SAUDI": "Non-Saudi"
+      },
+      "registered": {
+        "YES": "Registered",
+        "NO": "Not registered",
+        "NOT_RECORDED": "Not stated in the file"
+      },
+      "case": {
+        "ACTIVE": "Contributor",
+        "PENSIONER": "Pensioner",
+        "NOT_RECORDED": "Not stated in the file"
+      },
+      "basis": {
+        "RECORDED": "What the file says",
+        "ASSUMED": "Partly an assumption"
+      },
+      "issue": {
+        "REGISTRATION_ASSUMED": "Registration not stated",
+        "REGIME_ASSUMED": "Regime assumed",
+        "PENSION_AGE": "Of pension age",
+        "PENSIONER_USUAL_SHARES": "Pensioner, usual shares",
+        "GCC_UNVERIFIED": "GCC citizen, not verified",
+        "NO_BIRTH_DATE": "No birth date",
+        "WAGE_DIFFERS": "Registered wage differs",
+        "NO_CONTRACT": "No contract",
+        "NO_RATE": "No rate in force"
+      },
+      "issueAbout": {
+        "REGISTRATION_ASSUMED": "The file does not say whether this employee is registered with social insurance. They are calculated as registered.",
+        "REGIME_ASSUMED": "The file does not say whether there were insured periods before 3 July 2024. The regime follows the hire date.",
+        "PENSION_AGE": "Of the pension age that the calculation uses, and the file does not say whether they draw a pension. The usual shares were counted.",
+        "PENSIONER_USUAL_SHARES": "The file says pensioner, and the usual shares still count: they are below the pension age that the calculation uses, or their age is not known.",
+        "GCC_UNVERIFIED": "A citizen of another GCC state, calculated like every other non-Saudi. Check their position with social insurance.",
+        "NO_BIRTH_DATE": "The file has no birth date, so it is not known whether they are of pension age.",
+        "WAGE_DIFFERS": "The wage registered with social insurance, as typed in the file, is not what the contract gives for a full month.",
+        "NO_CONTRACT": "No contract in this month, so no shares are counted.",
+        "NO_RATE": "No contribution rates are in force for this regime in this month, so no shares are counted."
+      },
+      "source": {
+        "PAYSLIP": "Payslip of the run sent for approval",
+        "RECORD": "The employee's record today"
+      },
+      "branch": {
+        "ANNUITIES": "Annuities",
+        "SANED": "Unemployment (SANED)",
+        "HAZARDS": "Occupational hazards"
+      },
+      "details": {
+        "title": "Social insurance of the employee",
+        "entity": "Legal entity",
+        "shares": "Contribution in the run of {{month}}",
+        "fromPayslip": "The regime, the rates and the amounts are those of the payslip. Registration, status and issues are of the file today and may not agree with them.",
+        "commission": "The wage includes a fixed monthly commission. For a full month it is",
+        "rates": "Rates of the employer and the employee",
+        "branch": "Branch",
+        "total": "Total"
+      }
+    }
   },
   "unread": {
     "done": "I have read this",

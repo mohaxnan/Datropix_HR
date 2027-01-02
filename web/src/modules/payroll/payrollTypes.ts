@@ -437,6 +437,23 @@ export interface HourPolicyEmployeeQuery {
   cursor?: string;
 }
 
+/** An employee and his social insurance in the month his pay group runs next (T-0291 S-B). */
+export type InsurancePerson = Schemas['InsurancePerson'];
+export type InsuranceIssue = Schemas['InsuranceIssue'];
+/** One value of each; what is left out is not asked for. */
+export interface InsurancePeopleQuery {
+  legal_entity_id?: string;
+  q?: string;
+  nationality_group?: 'SAUDI' | 'GCC' | 'OTHER';
+  regime?: Schemas['GosiRegime'];
+  registered?: 'YES' | 'NO' | 'NOT_RECORDED';
+  basis?: Schemas['GosiBasis'];
+  case?: 'ACTIVE' | 'PENSIONER' | 'NOT_RECORDED';
+  issue?: InsuranceIssue;
+  limit?: number;
+  cursor?: string;
+}
+
 /** The business trip policies of the company (T-0283). */
 export type TripPolicy = Schemas['TripPolicy'];
 export type TripPolicySummary = Schemas['TripPolicySummary'];
