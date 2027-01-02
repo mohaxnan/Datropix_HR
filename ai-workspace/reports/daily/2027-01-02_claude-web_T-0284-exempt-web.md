@@ -13,8 +13,8 @@ Short Title: Two kinds of exempt employees
 `web/src/modules/payroll/paySettings/exempt/`, `web/src/modules/time/` (month, boards, sheet), `web/src/modules/payroll/AttendanceFacts.tsx`, mocks, `time.json`, `sheet.json`, `payroll.json` in both languages.
 
 ## Checks
-- Full web suite: 270 files, 4,884 tests, all pass. Typecheck, lint, build and bundle budget pass (entry 98.8 of 101 kB, start-up 447.0 of 495 kB).
-- 20 pictures, ar/en at 1440 and 390, looked at in part (every screen once or more); no page wider than the screen. Kept outside the repository.
+- Full web suite: 277 files, 5,014 tests, all pass, with main 9e2f74318 and #1032 merged in. Typecheck, lint, build and bundle budget pass (entry 99.6 of 101 kB, start-up 447.9 of 495 kB).
+- 24 pictures (with the payslip), ar/en at 1440 and 390, looked at in part (every screen once or more); no page wider than the screen. Kept outside the repository.
 - Not run: a real server.
 
 ## Decisions Made
@@ -24,10 +24,10 @@ No ADR.
 None outside the card.
 
 ## Conflicts or Warnings
-#1032 conflicts with main in the backend; claude-backend has the merge. #1034 takes main with that head, not before.
+Merging #1032 conflicted in `Outcomes.tsx`, `exemptModel.ts` and the notebook; what stands is this branch's version with the rule that an exemption refused by the server stays.
 
 ## HANDOFF (mandatory — the next agent remembers nothing)
 - Current state: complete on mock data.
-- Next concrete step: merge the new head of #1032 here, run the web checks, then the independent review.
+- Next concrete step: the re-check of the texts and of the merge conflicts; the API (#1032) goes live before the web.
 - Run / open first: `npm run dev -- --mode mock`, `/admin/settings/payroll?tab=exempt`, then `/time/attendance?employee=0c000000-0000-4000-8000-000000000003`.
 - Traps / gotchas found: see the notebook of 2027-01-02.
