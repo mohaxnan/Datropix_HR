@@ -14590,6 +14590,11 @@ export interface components {
              */
             items: components["schemas"]["EntryName"][];
             other_kind: components["schemas"]["EntryName"] | null;
+            /**
+             * @description How overtime is paid, in the pay group that was asked for, else as the company states it: for the form that enters hours, also
+             *     by somebody with rights in one pay group only. The same for every `kind`. Always sent.
+             */
+            overtime_ways?: components["schemas"]["EntryWays"];
         };
         /** @description What was joined. */
         EntryNamesJoined: {
@@ -14640,6 +14645,12 @@ export interface components {
             overtime_minutes: number | null;
             /** @description OUTSIDE_RUN: paid by hand (T-0280). Always sent. */
             payment_way?: components["schemas"]["EntryPaymentWay"];
+        };
+        /** @description The ways an entry can take. */
+        EntryWays: {
+            /** @description The way it takes when none is sent. */
+            default_payment_way: components["schemas"]["EntryPaymentWay"];
+            payment_way: components["schemas"]["PaymentWay"];
         };
         EosLiabilityReport: {
             as_of: components["schemas"]["CivilDate"];

@@ -5,14 +5,20 @@
 mod group_world;
 
 use EntryPaymentWay::{InRun, OutsideRun};
-use group_world::{World, approve, caller, group, locked, meta, queued, refused, world};
+use access::DefaultRole;
+use group_world::{
+    World, approve, caller, forbidden, group, locked, member, meta, queued, refused, world,
+};
 use kernel::{AppError, ErrorCode, Money};
 use payroll::attendance_items::{self, AttendanceItem, AttendanceItemInput};
 use payroll::corrections::{
     self, PayslipCorrectedLine, PayslipCorrectionDraft, PayslipCorrectionStart,
 };
+use payroll::entry_names::{self, EntryWays};
 use payroll::entry_ways::EntryPaymentWay;
+use payroll::group_rights::GroupRole;
 use payroll::item_settings::PaymentWay;
+use payroll::pay_group_people::{PayGroupManagerInput, PayGroupManagersInput, set_managers};
 use payroll::payslips::Payslip;
 use payroll::run_operations::{OperationStatus, RunAction};
 use payroll::runs::{EntryKind, RunEntry, RunEntryInput, RunEntryUpdate, RunStatus};
@@ -323,5 +329,46 @@ async fn a_run_with_overtime_by_hand_goes_through_the_queue() {
     done(RunAction::Review, RunStatus::Reviewed).await;
     approve(&w, run).await;
     done(RunAction::Lock, RunStatus::Locked).await;
+    w.db.drop_database().await;
+}
+
+/// s3o-9: somebody with the rights of one pay group only reads how overtime is paid there, beside the names, and may choose.
+#[tokio::test]
+async fn who_enters_hours_in_one_group_reads_how_they_are_paid() {
+    let w = world().await;
+    let a = group(&w, "أ").await;
+    set_ways(&w, None, Some(PaymentWay::OutsideRun), None)
+        .await
+        .unwrap();
+    set_ways(&w, Some(a), Some(PaymentWay::Both), Some(OutsideRun))
+        .await
+        .unwrap();
+    let clerk = member(&w, DefaultRole::Employee).await;
+    let input = PayGroupManagersInput {
+        managers: vec![PayGroupManagerInput {
+            membership_id: clerk.membership_id,
+            role: GroupRole::PayrollAdmin,
+        }],
+        expected_version: 1,
+    };
+    set_managers(&w.module, &caller(&w.owner), &meta(), a, &input)
+        .await
+        .unwrap();
+    forbidden(
+        attendance_items::list(&w.module, &caller(&clerk), None).await,
+        "the items of the company",
+    );
+    for (scope, way) in [(Some(a), PaymentWay::Both), (None, PaymentWay::OutsideRun)] {
+        for kind in [EntryKind::Addition, EntryKind::Deduction] {
+            let names = entry_names::suggest(&w.module, &caller(&clerk), kind, None, scope)
+                .await
+                .unwrap();
+            let expected = EntryWays {
+                payment_way: way,
+                default_payment_way: OutsideRun,
+            };
+            assert_eq!(names.overtime_ways, expected, "{scope:?}");
+        }
+    }
     w.db.drop_database().await;
 }

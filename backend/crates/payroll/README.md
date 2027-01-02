@@ -59,7 +59,7 @@ digits) decides when two spellings are one name; the first spelling stays. Every
 - Codes and names of lines the calculation writes itself (`SYSTEM_LABELS` + everyday names such as "absence") are refused for
   entries and company components: such a code would count as pay not earned and escape the Art. 93 limit. Exception:
   `ADVANCE_RECOVERY` as a manual deduction (a listed type). Rows saved before the rule stay readable and calculate as before.
-- `GET /v1/payroll/entry-names?kind=&q=` (`payroll.run.edit_amounts`) offers names; `other_kind` = the name exists in the other kind.
+- `GET /v1/payroll/entry-names?kind=&q=` (`payroll.run.edit_amounts`) offers names; `other_kind` = the name exists in the other kind; `overtime_ways` = how overtime is paid in that pay group (s3o-9).
 - The note is for HR only. Names and notes are in no audit row, log or notification (the audit row has the code, and the `reason` when one was given).
 
 **A save that is sent again (q406-1).** `POST …/entries` takes an optional `idempotency_key` (UUID, one per opened form). The same

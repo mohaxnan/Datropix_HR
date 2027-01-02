@@ -21,6 +21,7 @@ use crate::calc::{WORK_DAYS_ADDED, WORK_DAYS_DEDUCTED};
 use crate::entry_switches::EntrySwitches;
 use crate::entry_ways::{EntryPaymentWay, Ways};
 use crate::group_rights::{GroupRight, groups_with};
+use crate::item_base::OVERTIME;
 use crate::item_settings::{PaymentWay, known_group};
 use crate::payslip_pdf::{ENTRY_LABELS, SYSTEM_LABELS};
 use crate::runs::{EntryKind, OTHER_ADDITION, OTHER_DEDUCTION};
@@ -616,6 +617,19 @@ pub struct EntryNameList {
     /// reverse). Both can exist; they stay two names.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub other_kind: Option<EntryName>,
+    /// How overtime is paid, in the pay group that was asked for, else as the company states it: for the form that enters hours, also
+    /// by somebody with rights in one pay group only. The same for every `kind`. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub overtime_ways: EntryWays,
+}
+
+/// The ways an entry can take.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct EntryWays {
+    pub payment_way: PaymentWay,
+    /// The way it takes when none is sent.
+    pub default_payment_way: EntryPaymentWay,
 }
 
 /// (code, Arabic name, English name) of a remembered name.
@@ -740,7 +754,12 @@ pub async fn suggest(
         .map(|r| remembered_entry(other_kind, r))
     };
     tx.commit().await?;
+    let overtime = ways.of(EntryKind::Overtime, OVERTIME);
     Ok(EntryNameList {
+        overtime_ways: EntryWays {
+            payment_way: overtime.way,
+            default_payment_way: overtime.default,
+        },
         items: items
             .into_iter()
             .map(|name| name.with_ways(&ways))

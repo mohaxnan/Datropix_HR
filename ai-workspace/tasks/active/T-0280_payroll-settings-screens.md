@@ -644,6 +644,7 @@ Checks on 2027-01-02 (Mac) at 9db7a1ead, after the rows of the review and the me
 |---|---|---|
 | s3o-1 | lawyer (open list of claude-orch) | Overtime is wage: may it be paid outside the bank transfer? |
 | s3o-2 | claude-web | Payment way in the overtime form (left out it stays as it is, null takes it back; while a whole formula stands `formula` is always sent); the way on an overtime entry; hours beside an amount outside the run; in a correction `overtime_by_hand` (only hours paid with the salary are typed) and `overtime_by_hand_changed` |
+| s3o-9 | claude-backend, done on `task/T-0280-s3o9-overtime-ways-server` | Who has rights in one pay group only could not read how overtime is paid. `GET /v1/payroll/entry-names` now answers it in `overtime_ways` for the pay group asked for, with either `kind`. Web: read it there and offer the choice |
 
 **After the review of #1042 (2027-01-02).**
 
