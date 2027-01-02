@@ -207,6 +207,16 @@ pub(crate) async fn step_taken(
     Ok(())
 }
 
+/// Tells the notice of [`decided`] apart from those of other rounds.
+pub(crate) fn of_round(request: &RequestRow) -> String {
+    request.round.to_string()
+}
+
+/// The same for the notice of [`after_approval`].
+pub(crate) fn of_type_targets(request: &RequestRow) -> String {
+    format!("after-{}", request.round)
+}
+
 /// The round of `request` ended with `status`.
 pub(crate) async fn decided(
     tx: &mut TenantTx,
@@ -232,7 +242,7 @@ pub(crate) async fn decided(
             legal_entity_id: subject.legal_entity_id,
             ..NotificationParams::default()
         })
-        .once_per(request.round.to_string());
+        .once_per(of_round(request));
     alerts::notify(tx, &notice, &recipients).await?;
     Ok(())
 }
@@ -291,7 +301,7 @@ pub(crate) async fn after_approval(
         request_type_code: Some(request.type_code.clone()),
         ..NotificationParams::default()
     })
-    .once_per(format!("after-{}", request.round));
+    .once_per(of_type_targets(request));
     alerts::notify(tx, &notice, &recipients).await?;
     Ok(())
 }

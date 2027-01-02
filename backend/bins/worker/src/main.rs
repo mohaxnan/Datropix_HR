@@ -156,7 +156,13 @@ fn registry(
     );
     registry.register_job(
         approvals::STEP_TIMEOUT,
-        approvals::timeout::StepTimeoutHandler::new(approvals),
+        approvals::timeout::StepTimeoutHandler::new(approvals.clone()),
+        JobOptions::default(),
+    )?;
+    // What the path of an approved request does then: notices and e-mails (T-0236).
+    registry.register_job(
+        approvals::after_actions::AFTER_ACTIONS,
+        approvals::after_actions::AfterActionsHandler::new(approvals),
         JobOptions::default(),
     )?;
     // The decision job of every module with built-in request kinds; each is subscribed below, from the
@@ -329,6 +335,11 @@ fn registry(
     ] {
         registry.subscribe(event, tasks::engine::APPLY_JOB, Retry::UpTo(10))?;
     }
+    registry.subscribe(
+        approvals::REQUEST_APPROVED,
+        approvals::after_actions::AFTER_ACTIONS,
+        Retry::UpTo(10),
+    )?;
     registry.register_job(
         tasks::daily::DAILY_JOB,
         tasks::daily::DailyHandler::new(Arc::new(kernel::SystemClock)),
@@ -527,7 +538,10 @@ mod tests {
             approvals::REQUEST_REJECTED,
             approvals::REQUEST_CANCELLED,
         ] {
-            let expected: Vec<&JobKind> = decided.iter().collect();
+            let mut expected: Vec<&JobKind> = decided.iter().collect();
+            if event == approvals::REQUEST_APPROVED {
+                expected.push(&approvals::after_actions::AFTER_ACTIONS);
+            }
             assert_eq!(registry.subscribers(&event), expected, "{}", event.as_str());
         }
         // Attendance opens a returned sheet review again (T-0244 S6); payroll reopens a returned run.

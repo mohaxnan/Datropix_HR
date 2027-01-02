@@ -37461,7 +37461,7 @@ components:
         attachment_count:
           type: "integer"
           format: "int64"
-          description: "How many files are attached to the request itself."
+          description: "How many files are attached to the request itself. 0 in the opened request for the person it is about when somebody else sent it: its files are withheld from him."
         form_version:
           type:
             - "integer"
@@ -37568,6 +37568,7 @@ components:
         - "priority"
         - "condition"
         - "steps"
+        - "after_actions"
         - "people"
         - "active"
         - "version"
@@ -37601,7 +37602,12 @@ components:
           type: "array"
           items:
             $ref: "#/components/schemas/ChainPerson"
-          description: "Everybody the steps name (`membership_id`, `reassign_to_membership_id`), each person once (T-0236)."
+          description: "Everybody the steps (`membership_id`, `reassign_to_membership_id`) and the actions name, each person once (T-0236)."
+        after_actions:
+          type: "array"
+          items:
+            $ref: "#/components/schemas/AfterAction"
+          description: "What is done once a request on this path is approved (T-0236). A path of a pay group has none."
         updated_at:
           $ref: "#/components/schemas/Timestamp"
         version:
@@ -37621,7 +37627,7 @@ components:
           format: "uuid"
         active:
           type: "boolean"
-          description: "False: he is no active user of the company any more, so he can take no step."
+          description: "False: he is no active user of the company any more, so he can take no step and is told nothing."
         person:
           oneOf:
             - type: "null"
@@ -37665,6 +37671,67 @@ components:
           items:
             $ref: "#/components/schemas/StepSpec"
           description: "1–20 ordered steps."
+        after_actions:
+          type:
+            - "array"
+            - "null"
+          items:
+            $ref: "#/components/schemas/AfterAction"
+          description: "Up to 10, done in this order once a request on this path is approved (400 `after_actions…` TOO_MANY / REQUIRED / NOT_FOUND / INVALID_VALUE). Left out or null: none on a new path, and a changed path keeps those it has."
+      additionalProperties: false
+    AfterActionKind:
+      type: "string"
+      description: "NOTICE = a notification in the app. EMAIL = the same notification and an e-mail about it."
+      enum:
+        - "NOTICE"
+        - "EMAIL"
+    AfterActionTo:
+      type: "object"
+      description: "Who an action tells; at least one of them. Whoever is no active user of the company at the approval is told nothing."
+      properties:
+        requester:
+          type: "boolean"
+          description: "Who sent the request."
+        subject:
+          type: "boolean"
+          description: "The person the request is about, when he is a user."
+        manager:
+          type: "boolean"
+          description: "The direct manager of that person."
+        role_codes:
+          type: "array"
+          items:
+            type: "string"
+          description: "Up to 10 role codes: their members company-wide."
+        membership_ids:
+          type: "array"
+          items:
+            type: "string"
+            format: "uuid"
+          description: "Up to 20 people of the company."
+      additionalProperties: false
+    AfterAction:
+      type: "object"
+      description: |-
+        One thing a path does after the approval (T-0236). The request takes a copy of the actions when it is approved: a later change of the path changes neither who is told nor a text that somebody has. Nobody is told the same thing twice; an action without a text adds no second notification for somebody the request already told.
+        EMAIL is sent also when the company does not mail approvals, but only when the company sends e-mail at all, and it follows what the person chose for his e-mail (off, this kind muted, a digest). The e-mail has fixed words and a link; the text is read in the app.
+      required:
+        - "kind"
+        - "to"
+      properties:
+        kind:
+          $ref: "#/components/schemas/AfterActionKind"
+        to:
+          $ref: "#/components/schemas/AfterActionTo"
+        text_ar:
+          type:
+            - "string"
+            - "null"
+          description: "1–500 characters, shown under the notification; null = the fixed words only. Never part of the e-mail."
+        text_en:
+          type:
+            - "string"
+            - "null"
       additionalProperties: false
     ChainPage:
       type: "object"
@@ -37777,6 +37844,7 @@ components:
             - "string"
             - "null"
           description: "Written on every request. Up to 2000 characters."
+      additionalProperties: false
     BulkDecisionItem:
       type: "object"
       description: "What happened to one chosen request."
@@ -37825,6 +37893,7 @@ components:
           type: "integer"
           format: "int32"
           description: "The request's `activation` the decider saw; a different current value: CHANGED."
+      additionalProperties: false
     BulkDecisionResult:
       type: "object"
       required:
@@ -45248,6 +45317,12 @@ components:
             APPROVAL_PENDING_LONG: the days-waiting threshold reached. CUSTODY_UNACKNOWLEDGED: the real
             days since the handover when the notification was written (T-0140). APPROVAL_REMINDER: the days
             since the request was sent.
+        message_no:
+          type:
+            - integer
+            - "null"
+          format: int32
+          description: "REQUEST_APPROVED: the action of the approval path that sent it (T-0236); its text is the notification's `message`, read live."
         period:
           type:
             - string
@@ -45311,6 +45386,19 @@ components:
           type: string
         full_name_en:
           type: string
+    NotificationMessage:
+      type: object
+      description: What the company wrote for a notification (T-0236), read live; at least one of the two.
+      required: [ text_ar, text_en ]
+      properties:
+        text_ar:
+          type:
+            - string
+            - "null"
+        text_en:
+          type:
+            - string
+            - "null"
     Notification:
       type: object
       required: [ id, kind, entity_type, entity_id, employee, params, read, created_at ]
@@ -45348,6 +45436,13 @@ components:
             - type: "null"
             - $ref: "#/components/schemas/NotificationEmployee"
           description: Who got the step instead (APPROVAL_STEP_TAKEN with HANDED_OVER); left out as `actor`.
+        message:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/NotificationMessage"
+          description: >-
+            What the company wrote for it (REQUEST_APPROVED from an action of the approval path, T-0236): show it under
+            the sentence. Left out when it wrote nothing.
         params:
           $ref: "#/components/schemas/NotificationParams"
         read:

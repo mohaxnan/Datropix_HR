@@ -15,6 +15,7 @@ use serde_json::Value;
 use sqlx::Row;
 use uuid::Uuid;
 
+use crate::after_actions::AfterAction;
 use crate::audience::Audience;
 use crate::chain::{ChainCandidate, StepActor, StepSpec, validate_steps};
 use crate::condition::{Condition, is_fact_key};
@@ -309,6 +310,10 @@ pub struct ChainInput {
     /// 1–20 ordered steps.
     pub steps: Vec<StepSpec>,
     pub active: bool,
+    /// Up to 10, done in this order once a request on this path is approved. Left out or null: none on a new path, and a
+    /// changed path keeps those it has.
+    #[serde(default)]
+    pub after_actions: Option<Vec<AfterAction>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -321,7 +326,9 @@ pub struct Chain {
     #[cfg_attr(feature = "openapi", schema(value_type = Option<Object>, required = true))]
     pub condition: Option<Value>,
     pub steps: Vec<StepSpec>,
-    /// Everybody the steps name (`membership_id`, `reassign_to_membership_id`), each person once (T-0236).
+    /// What is done once a request on this path is approved (T-0236). A path of a pay group has none.
+    pub after_actions: Vec<AfterAction>,
+    /// Everybody the steps (`membership_id`, `reassign_to_membership_id`) and the actions name, each person once (T-0236).
     pub people: Vec<ChainPerson>,
     pub active: bool,
     /// +1 on every change.
@@ -330,12 +337,12 @@ pub struct Chain {
     pub updated_at: Timestamp,
 }
 
-/// A person the steps of a path name.
+/// A person the steps or actions of a path name.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct ChainPerson {
     pub membership_id: Uuid,
-    /// False: he is no active user of the company any more, so he can take no step.
+    /// False: he is no active user of the company any more, so he can take no step and is told nothing.
     pub active: bool,
     /// Null for a user without an employee record.
     #[cfg_attr(feature = "openapi", schema(required = true))]
@@ -370,7 +377,7 @@ pub(crate) use type_columns;
 
 macro_rules! chain_columns {
     () => {
-        "id, request_type_id, name, priority, condition, steps, active, version, created_at, updated_at"
+        "id, request_type_id, name, priority, condition, steps, after_actions, active, version, created_at, updated_at"
     };
 }
 
@@ -912,6 +919,7 @@ async fn copy_source(tx: &mut TenantTx, id: Uuid) -> Result<Source, AppError> {
             condition: chain.condition,
             steps: chain.steps,
             active: true,
+            after_actions: Some(chain.after_actions),
         })
         .collect();
     Ok(Source {
@@ -964,8 +972,8 @@ async fn insert_chains_with_fallback(
     for chain in &all {
         validate_steps(&chain.steps)?;
         sqlx::query(
-            "INSERT INTO approval_chains (tenant_id, request_type_id, name, priority, condition, steps, active) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7)",
+            "INSERT INTO approval_chains (tenant_id, request_type_id, name, priority, condition, steps, active, after_actions) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
         )
         .bind(tenant)
         .bind(request_type_id)
@@ -974,6 +982,7 @@ async fn insert_chains_with_fallback(
         .bind(&chain.condition)
         .bind(steps_json(&chain.steps)?)
         .bind(chain.active)
+        .bind(actions_json(chain.after_actions.as_deref().unwrap_or_default())?)
         .execute(&mut **tx)
         .await
         .map_err(query_failed("insert designer chain"))?;
@@ -998,6 +1007,7 @@ pub(crate) fn fallback_chain(priority: i32) -> ChainInput {
             reassign_to_membership_id: None,
         }],
         active: true,
+        after_actions: None,
     }
 }
 
@@ -1368,8 +1378,8 @@ async fn insert_chain(
     request_type_id: Uuid,
     input: &ChainInput,
 ) -> Result<Chain, AppError> {
-    let row = sqlx::query(concat!("INSERT INTO approval_chains (tenant_id, request_type_id, name, priority, condition, steps, active) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING ", chain_columns!()))
+    let row = sqlx::query(concat!("INSERT INTO approval_chains (tenant_id, request_type_id, name, priority, condition, steps, active, \
+         after_actions) VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING ", chain_columns!()))
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(request_type_id)
     .bind(input.name.trim())
@@ -1377,6 +1387,7 @@ async fn insert_chain(
     .bind(&input.condition)
     .bind(steps_json(&input.steps)?)
     .bind(input.active)
+    .bind(actions_json(input.after_actions.as_deref().unwrap_or_default())?)
     .fetch_one(&mut **tx)
     .await
     .map_err(unique_conflict("priority", "Another active chain of this type has the same priority."))?;
@@ -1414,7 +1425,7 @@ pub async fn update_chain(
     )
     .await?;
     let row = sqlx::query(concat!("UPDATE approval_chains SET name = $3, priority = $4, condition = $5, steps = $6, active = $7, \
-         version = version + 1 WHERE tenant_id = $1 AND id = $2 RETURNING ", chain_columns!()))
+         after_actions = COALESCE($8, after_actions), version = version + 1 WHERE tenant_id = $1 AND id = $2 RETURNING ", chain_columns!()))
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(chain_id)
     .bind(input.name.trim())
@@ -1422,6 +1433,7 @@ pub async fn update_chain(
     .bind(&input.condition)
     .bind(steps_json(&input.steps)?)
     .bind(input.active)
+    .bind(input.after_actions.as_deref().map(actions_json).transpose()?)
     .fetch_one(&mut *tx)
     .await
     .map_err(unique_conflict("priority", "Another active chain of this type has the same priority."))?;
@@ -1490,7 +1502,7 @@ pub struct ChainCopyInput {
     pub name: String,
 }
 
-/// A new chain of the same type with the conditions, steps and priority of `chain_id` and what modules hang on it
+/// A new chain of the same type with the conditions, steps, actions and priority of `chain_id` and what modules hang on it
 /// ([`crate::ChainPart`]). It is off until somebody switches it on. Checked like a new chain ([`create_chain`]): a stored
 /// step that is refused today is named (400). Needs `approvals.type.manage`. Audited.
 pub async fn copy_chain(
@@ -1515,6 +1527,7 @@ pub async fn copy_chain(
         condition: from.condition,
         steps: from.steps,
         active: false,
+        after_actions: Some(from.after_actions),
     };
     validate_chain(engine, &mut tx, caller, &request_type, &copy, None).await?;
     let mut chain = insert_chain(&mut tx, request_type.id, &copy).await?;
@@ -1656,6 +1669,7 @@ pub async fn save_bound_chain(
         condition: None,
         steps,
         active: false,
+        after_actions: None,
     };
     validate_chain(engine, tx, caller, &request_type, &input, None).await?;
     let before = bound_chain(tx, type_code, bound_to).await?;
@@ -1728,7 +1742,7 @@ pub(crate) async fn chains_of(
     rows.iter().map(to_chain).collect()
 }
 
-/// Who the steps of these paths name, and whether each of them can still take a step.
+/// Who the steps and actions of these paths name, and whether each of them is still a user.
 async fn fill_people(
     engine: &Approvals,
     tx: &mut TenantTx,
@@ -1740,6 +1754,12 @@ async fn fill_people(
             .iter()
             .flat_map(|step| [step.membership_id, step.reassign_to_membership_id])
             .flatten()
+            .chain(
+                chain
+                    .after_actions
+                    .iter()
+                    .flat_map(|action| action.to.membership_ids.iter().copied()),
+            )
             .collect()
     };
     let all: BTreeSet<Uuid> = chains.iter().flat_map(named_by).collect();
@@ -1893,6 +1913,8 @@ async fn validate_chain(
         crate::designer::asks_amount(tx, request_type).await?,
         &input.steps,
     ));
+    let actions = input.after_actions.as_deref().unwrap_or_default();
+    problems.extend(crate::after_actions::problems_of(actions));
     if !problems.is_empty() {
         return Err(AppError::validation(problems));
     }
@@ -1931,6 +1953,20 @@ async fn validate_chain(
             ));
         }
     }
+    for (i, action) in actions.iter().enumerate() {
+        for (at, code) in action.to.role_codes.iter().enumerate() {
+            if !crate::chain::is_role_code(code) || !role_exists(tx, code).await? {
+                let field = format!("after_actions[{i}].to.role_codes[{at}]");
+                problems.push(field_error(field, "NOT_FOUND"));
+            }
+        }
+        for (at, person) in action.to.membership_ids.iter().enumerate() {
+            if !org::is_active_member(tx, *person).await? {
+                let field = format!("after_actions[{i}].to.membership_ids[{at}]");
+                problems.push(field_error(field, "NOT_FOUND"));
+            }
+        }
+    }
     if problems.is_empty() {
         Ok(())
     } else {
@@ -1962,6 +1998,10 @@ fn names_problems(name_ar: &str, name_en: &str) -> Vec<kernel::FieldError> {
 
 fn steps_json(steps: &[StepSpec]) -> Result<Value, AppError> {
     serde_json::to_value(steps).map_err(|_| AppError::internal())
+}
+
+fn actions_json(actions: &[AfterAction]) -> Result<Value, AppError> {
+    json_of(&crate::after_actions::tidy(actions))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -2005,7 +2045,7 @@ fn type_snapshot(value: &RequestType) -> Value {
 fn chain_snapshot(value: &Chain) -> Value {
     serde_json::json!({
         "name": value.name, "priority": value.priority, "condition": value.condition,
-        "steps": value.steps, "active": value.active, "version": value.version,
+        "steps": value.steps, "after_actions": value.after_actions, "active": value.active, "version": value.version,
     })
 }
 
@@ -2085,6 +2125,7 @@ pub(crate) fn to_type(row: &sqlx::postgres::PgRow) -> Result<RequestType, sqlx::
 fn to_chain(row: &sqlx::postgres::PgRow) -> Result<Chain, AppError> {
     let read = || -> Result<Chain, sqlx::Error> {
         let steps: Value = row.try_get("steps")?;
+        let after_actions: Value = row.try_get("after_actions")?;
         let created_at: DateTime<Utc> = row.try_get("created_at")?;
         let updated_at: DateTime<Utc> = row.try_get("updated_at")?;
         Ok(Chain {
@@ -2094,6 +2135,8 @@ fn to_chain(row: &sqlx::postgres::PgRow) -> Result<Chain, AppError> {
             priority: row.try_get("priority")?,
             condition: row.try_get("condition")?,
             steps: serde_json::from_value(steps)
+                .map_err(|error| sqlx::Error::Decode(Box::new(error)))?,
+            after_actions: serde_json::from_value(after_actions)
                 .map_err(|error| sqlx::Error::Decode(Box::new(error)))?,
             // Filled by `fill_people` before a path leaves the crate through the API.
             people: Vec::new(),

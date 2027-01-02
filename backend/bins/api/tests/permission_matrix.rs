@@ -7622,6 +7622,7 @@ async fn approval_ids(db: &TestDb, tenant: TenantContext, target: Principal) -> 
         &meta,
         request_type.id,
         &approvals::config::ChainInput {
+            after_actions: None,
             name: "Fallback".into(),
             priority: 0,
             condition: None,
@@ -8262,6 +8263,7 @@ async fn the_builtin_request_fact_check_lists_only_what_differs() {
             &audit::RequestMeta::default(),
             switch.id,
             &approvals::config::ChainInput {
+                after_actions: None,
                 name: "Synthetic chain".to_owned(),
                 priority: 0,
                 condition: None,

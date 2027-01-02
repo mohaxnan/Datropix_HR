@@ -11384,6 +11384,35 @@ export interface components {
          * @enum {string}
          */
         ActorKind: "USER" | "SYSTEM" | "PLATFORM";
+        /**
+         * @description One thing a path does after the approval (T-0236). The request takes a copy of the actions when it is approved: a later change of the path changes neither who is told nor a text that somebody has. Nobody is told the same thing twice; an action without a text adds no second notification for somebody the request already told.
+         *     EMAIL is sent also when the company does not mail approvals, but only when the company sends e-mail at all, and it follows what the person chose for his e-mail (off, this kind muted, a digest). The e-mail has fixed words and a link; the text is read in the app.
+         */
+        AfterAction: {
+            kind: components["schemas"]["AfterActionKind"];
+            /** @description 1–500 characters, shown under the notification; null = the fixed words only. Never part of the e-mail. */
+            text_ar?: string | null;
+            text_en?: string | null;
+            to: components["schemas"]["AfterActionTo"];
+        };
+        /**
+         * @description NOTICE = a notification in the app. EMAIL = the same notification and an e-mail about it.
+         * @enum {string}
+         */
+        AfterActionKind: "NOTICE" | "EMAIL";
+        /** @description Who an action tells; at least one of them. Whoever is no active user of the company at the approval is told nothing. */
+        AfterActionTo: {
+            /** @description The direct manager of that person. */
+            manager?: boolean;
+            /** @description Up to 20 people of the company. */
+            membership_ids?: string[];
+            /** @description Who sent the request. */
+            requester?: boolean;
+            /** @description Up to 10 role codes: their members company-wide. */
+            role_codes?: string[];
+            /** @description The person the request is about, when he is a user. */
+            subject?: boolean;
+        };
         /** @description Who is told after the final decision (the requester always is). In-app notices carry the type and the request only, never answers. */
         AfterApproval: {
             /** @description The subject's direct manager. */
@@ -11532,7 +11561,7 @@ export interface components {
             assignee_role_code: string | null;
             /**
              * Format: int64
-             * @description How many files are attached to the request itself.
+             * @description How many files are attached to the request itself. 0 in the opened request for the person it is about when somebody else sent it: its files are withheld from him.
              */
             attachment_count?: number;
             /**
@@ -12770,12 +12799,14 @@ export interface components {
         CarryReason: "ART_70_MONTHLY_PENALTY_CAP" | "ART_93_HALF_WAGE_CAP" | "ART_91_MONTHLY_DAMAGE_CAP" | "OBJECTION_PENDING" | "OBJECTION_WINDOW" | "NO_CONTRACT" | "CONSENT_MISSING";
         Chain: {
             active: boolean;
+            /** @description What is done once a request on this path is approved (T-0236). A path of a pay group has none. */
+            after_actions: components["schemas"]["AfterAction"][];
             condition: Record<string, never> | null;
             created_at: components["schemas"]["Timestamp"];
             /** Format: uuid */
             id: string;
             name: string;
-            /** @description Everybody the steps name (`membership_id`, `reassign_to_membership_id`), each person once (T-0236). */
+            /** @description Everybody the steps (`membership_id`, `reassign_to_membership_id`) and the actions name, each person once (T-0236). */
             people: components["schemas"]["ChainPerson"][];
             /** Format: int32 */
             priority: number;
@@ -12797,6 +12828,8 @@ export interface components {
         /** @description A chain (create and full replace). */
         ChainInput: {
             active: boolean;
+            /** @description Up to 10, done in this order once a request on this path is approved (400 `after_actions…` TOO_MANY / REQUIRED / NOT_FOUND / INVALID_VALUE). Left out or null: none on a new path, and a changed path keeps those it has. */
+            after_actions?: components["schemas"]["AfterAction"][] | null;
             /** @description Safe condition (`all` / `any` / `{field, op, value}`); null = matches everything (fallback). Besides form and module facts, `request.on_behalf` (yes/no, set by the server: someone other than the employee filed it) is on every type. The facts a condition may read, with their types and operators: `GET /v1/approvals/request-types/{request_type_id}/condition-facts`. */
             condition?: Record<string, never> | null;
             /** @description 1–200 characters. */
@@ -12816,7 +12849,7 @@ export interface components {
         };
         /** @description A person the steps of a path name. */
         ChainPerson: {
-            /** @description False: he is no active user of the company any more, so he can take no step. */
+            /** @description False: he is no active user of the company any more, so he can take no step and is told nothing. */
             active: boolean;
             /** Format: uuid */
             membership_id: string;
@@ -21440,6 +21473,8 @@ export interface components {
             kind: components["schemas"]["NotificationKind"];
             /** @description The legal entity it is about (a payroll run, T-0191); left out when there is none. */
             legal_entity?: null | components["schemas"]["NotificationLegalEntity"];
+            /** @description What the company wrote for it (REQUEST_APPROVED from an action of the approval path, T-0236): show it under the sentence. Left out when it wrote nothing. */
+            message?: null | components["schemas"]["NotificationMessage"];
             params: components["schemas"]["NotificationParams"];
             read: boolean;
         };
@@ -21467,6 +21502,11 @@ export interface components {
             id: string;
             name_ar: string;
             name_en: string;
+        };
+        /** @description What the company wrote for a notification (T-0236), read live; at least one of the two. */
+        NotificationMessage: {
+            text_ar: string | null;
+            text_en: string | null;
         };
         NotificationPage: {
             items: components["schemas"]["Notification"][];
@@ -21501,6 +21541,11 @@ export interface components {
             legal_entity_id?: string | null;
             /** @description LETTER_READY: the letter type code. */
             letter_type: string | null;
+            /**
+             * Format: int32
+             * @description REQUEST_APPROVED: the action of the approval path that sent it (T-0236); its text is the notification's `message`, read live.
+             */
+            message_no?: number | null;
             /**
              * Format: int32
              * @description APPROVAL_PENDING_LONG: the days-waiting threshold reached. CUSTODY_UNACKNOWLEDGED: the real

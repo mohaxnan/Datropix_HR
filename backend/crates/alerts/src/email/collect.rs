@@ -3,7 +3,8 @@
 //! transaction, with the delivery job queued in the same transaction (E7: the producer of a notice never
 //! waits for mail; the collector reads `notifications` afterwards).
 //!
-//! Who gets what (E3): INSTANT members get every kind the company sends that they did not mute; OFF
+//! Who gets what (E3): INSTANT members get every kind the company sends, and every notice somebody asked a mail for
+//! (`mail_asked`, T-0236), that they did not mute; OFF
 //! members get only the mandatory kinds; DAILY / WEEKLY members get the mandatory kinds now (an approver's
 //! queue never waits for a digest) and the rest in their digest ([`super::digest`]), so those notices are
 //! left alone here. Idempotent by `email_outbox_items` (UNIQUE per notification): a re-run,
@@ -117,9 +118,6 @@ pub async fn collect_once(tx: &mut TenantTx, since: DateTime<Utc>) -> Result<Col
         .filter(|(kind, _)| keys.kinds.contains(kind))
         .map(|(kind, _)| kind.db_value().to_owned())
         .collect();
-    if kinds.is_empty() {
-        return Ok(done);
-    }
     let mandatory: Vec<String> = EMAIL_KINDS
         .iter()
         .filter(|(kind, mandatory)| *mandatory && keys.kinds.contains(kind))
@@ -134,7 +132,7 @@ pub async fn collect_once(tx: &mut TenantTx, since: DateTime<Utc>) -> Result<Col
         "SELECT n.id, n.recipient_membership_id, n.kind FROM notifications AS n \
          LEFT JOIN email_preferences AS p \
            ON p.tenant_id = n.tenant_id AND p.membership_id = n.recipient_membership_id \
-         WHERE n.tenant_id = $1 AND n.kind = ANY($2) AND NOT n.in_app_only AND n.created_at >= $3 \
+         WHERE n.tenant_id = $1 AND (n.kind = ANY($2) OR n.mail_asked) AND NOT n.in_app_only AND n.created_at >= $3 \
            AND n.created_at > now() - make_interval(hours => $4) \
            AND (n.kind = ANY($6) OR (COALESCE(p.mode, 'INSTANT') = 'INSTANT' \
                 AND NOT (n.kind = ANY(COALESCE(p.muted_kinds, '{}'::text[]))))) \

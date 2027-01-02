@@ -325,6 +325,7 @@ impl World {
             &RequestMeta::default(),
             type_id,
             &ChainInput {
+                after_actions: None,
                 name: format!("chain {priority}"),
                 priority,
                 condition,
@@ -918,6 +919,22 @@ async fn answers_are_validated_shown_only_to_the_right_people_and_never_leak() {
         .unwrap();
     assert_eq!(seen.answers, None);
     assert_eq!(seen.form_fields.len(), 2);
+    // Nor how many files it has (q1166-1).
+    let file = w.unsent_file(w.hr, "CLEAN").await;
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query("UPDATE files SET owner_type = $3, owner_id = $4 WHERE tenant_id = $1 AND id = $2")
+        .bind(w.tenant.tenant_id.as_uuid())
+        .bind(file)
+        .bind(REQUEST_OWNER_TYPE)
+        .bind(behalf.id)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    for (who, count) in [(w.employee, 0), (w.hr, 1)] {
+        let seen = approvals::requests::get(&w.engine(), &w.caller(who), behalf.id).await;
+        assert_eq!(seen.unwrap().request.attachment_count, count);
+    }
 
     for table in [
         "audit_events",
@@ -1252,6 +1269,7 @@ async fn a_timeout_never_approves_a_custom_request() {
         let silent = role_step("manager", 1, on_timeout);
         let save = |steps: Vec<StepSpec>| {
             let input = ChainInput {
+                after_actions: None,
                 name: "Timed".into(),
                 priority: 0,
                 condition: None,
@@ -1341,6 +1359,7 @@ async fn silence_decides_no_step_of_a_form_with_an_amount() {
         &RequestMeta::default(),
         kind.id,
         &ChainInput {
+            after_actions: None,
             name: "Silent".into(),
             priority: 77,
             condition: None,
@@ -1477,6 +1496,7 @@ async fn publish_guards_and_draft_deletion() {
         chains.items[0].id,
         None,
         &ChainInput {
+            after_actions: None,
             name: "Conditional".into(),
             priority: 0,
             condition: Some(json!({"field": "request.f1", "op": "eq", "value": true})),
@@ -1577,6 +1597,7 @@ async fn a_step_without_approver_can_be_skipped_and_returned_answers_can_be_corr
         chains.items[0].id,
         None,
         &ChainInput {
+            after_actions: None,
             name: "Skip then manager".into(),
             priority: 0,
             condition: None,
@@ -1670,6 +1691,7 @@ async fn a_step_without_approver_can_be_skipped_and_returned_answers_can_be_corr
         chains.items[0].id,
         None,
         &ChainInput {
+            after_actions: None,
             name: "Only missing".into(),
             priority: 0,
             condition: None,
@@ -1746,6 +1768,7 @@ async fn a_timeout_never_approves_a_money_request() {
     ];
     for (steps, field) in cases {
         let input = ChainInput {
+            after_actions: None,
             name: "Default".into(),
             priority: 0,
             condition: None,
@@ -1824,6 +1847,7 @@ async fn a_chain_change_names_the_version_it_read() {
         .unwrap();
     let read = chains.items[0].clone();
     let change = |name: &str, priority: i32| ChainInput {
+        after_actions: None,
         name: name.into(),
         priority,
         condition: read.condition.clone(),
@@ -1997,6 +2021,7 @@ async fn a_path_condition_reads_the_facts_of_the_catalogue_and_no_other() {
             &RequestMeta::default(),
             leave.id,
             &ChainInput {
+                after_actions: None,
                 name: "refused".into(),
                 priority: 99,
                 condition: Some(condition),
@@ -2055,6 +2080,7 @@ async fn a_path_condition_reads_the_facts_of_the_catalogue_and_no_other() {
             fallback,
             None,
             &ChainInput {
+                after_actions: None,
                 name: "moved".into(),
                 priority: 1,
                 condition: Some(condition),
@@ -2257,6 +2283,7 @@ async fn a_path_condition_asks_for_groups_units_above_and_the_line_above() {
             &RequestMeta::default(),
             leave.id,
             &ChainInput {
+                after_actions: None,
                 name: "refused".into(),
                 priority: 99,
                 condition: Some(condition),
@@ -2301,6 +2328,7 @@ async fn a_path_condition_asks_for_groups_units_above_and_the_line_above() {
         &RequestMeta::default(),
         leave.id,
         &ChainInput {
+            after_actions: None,
             name: "has a manager".into(),
             priority: 98,
             condition: Some(json!({"field": "employee.manager_ids_above", "op": "is_set"})),

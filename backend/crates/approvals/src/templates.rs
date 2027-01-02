@@ -196,6 +196,7 @@ fn chain(
         condition,
         steps,
         active: true,
+        after_actions: None,
     }
 }
 

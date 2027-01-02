@@ -196,6 +196,33 @@ fn log_attempt(attempt: &Attempt, purpose: EmailPurpose) {
     }
 }
 
+/// The kinds of this mail that somebody asked a mail for (`mail_asked`, T-0236): they go also when the company does not mail
+/// the kind. A mail that HR sent again has the notices of the first one.
+async fn asked_kinds(
+    tx: &mut TenantTx,
+    outbox_id: Uuid,
+) -> Result<Vec<NotificationKind>, AppError> {
+    let kinds: Vec<String> = sqlx::query_scalar(
+        "WITH RECURSIVE mail AS ( \
+           SELECT id, resent_from FROM email_outbox WHERE tenant_id = $1 AND id = $2 \
+           UNION SELECT o.id, o.resent_from FROM email_outbox AS o JOIN mail ON o.id = mail.resent_from \
+             WHERE o.tenant_id = $1) \
+         SELECT DISTINCT n.kind FROM mail \
+         JOIN email_outbox_items AS i ON i.tenant_id = $1 AND i.outbox_id = mail.id \
+         JOIN notifications AS n ON n.tenant_id = $1 AND n.id = i.notification_id \
+         WHERE n.mail_asked",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(outbox_id)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read the asked kinds of a mail"))?;
+    Ok(kinds
+        .iter()
+        .filter_map(|kind| NotificationKind::from_db(kind))
+        .collect())
+}
+
 impl DeliverHandler {
     async fn prepare(&self, tx: &mut TenantTx, outbox_id: Uuid) -> Result<Step, AppError> {
         let claimed: Option<Claimed> = sqlx::query_as(
@@ -232,9 +259,10 @@ impl DeliverHandler {
             finish(tx, outbox_id, EmailStatus::Failed, "SENDING_PAUSED").await?;
             return Ok(Step::Ended);
         }
+        let asked = asked_kinds(tx, outbox_id).await?;
         let kinds: Vec<_> = kind_counts_from_db(&claimed.kind_counts)
             .into_iter()
-            .filter(|(kind, _)| is_test || keys.kinds.contains(kind))
+            .filter(|(kind, _)| is_test || keys.kinds.contains(kind) || asked.contains(kind))
             .collect();
         if !is_test && kinds.is_empty() {
             finish(tx, outbox_id, EmailStatus::Skipped, "KIND_OFF").await?;

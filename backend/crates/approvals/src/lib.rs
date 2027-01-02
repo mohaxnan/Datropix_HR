@@ -23,6 +23,7 @@
 //! Every API service opens the caller's tenant transaction, checks permission / authority FIRST,
 //! writes history and its audit event in the same transaction.
 
+pub mod after_actions;
 pub mod audience;
 pub mod bulk;
 pub mod chain;

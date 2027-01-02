@@ -5,7 +5,7 @@
 //! indistinguishable from an unknown id (404). Order: unread first, then newest first; cursor
 //! `<u|r>_<created micros>_<id>`.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 use access::Caller;
 use chrono::{DateTime, Utc};
@@ -17,8 +17,8 @@ use uuid::Uuid;
 
 use crate::kinds::{EntityType, NotificationKind, NotificationParams};
 use crate::{
-    Alerts, NOTIFICATION_READ_OWN, NotificationEmployee, NotificationLegalEntity, invalid,
-    query_failed,
+    Alerts, NOTIFICATION_READ_OWN, NotificationEmployee, NotificationLegalEntity,
+    NotificationMessage, invalid, query_failed,
 };
 
 /// One notification as its recipient sees it.
@@ -43,6 +43,10 @@ pub struct Notification {
     /// Who got the step instead (APPROVAL_STEP_TAKEN with HANDED_OVER); left out as `actor`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub given_to: Option<NotificationEmployee>,
+    /// What the company wrote for it (REQUEST_APPROVED from an action of the approval path, T-0236): show it under the
+    /// sentence. Left out when it wrote nothing.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub message: Option<NotificationMessage>,
     pub params: NotificationParams,
     pub read: bool,
     pub created_at: Timestamp,
@@ -170,6 +174,19 @@ pub async fn list(
     } else {
         BTreeMap::new()
     };
+    let message_of = |entity_id: Uuid, params: &Value| {
+        let no = params.get("message_no")?.as_i64()?;
+        Some((entity_id, i32::try_from(no).ok()?))
+    };
+    let wanted: Vec<(Uuid, i32)> = rows
+        .iter()
+        .filter_map(|row| message_of(row.3, &row.5))
+        .collect();
+    let messages = if wanted.is_empty() {
+        HashMap::new()
+    } else {
+        alerts.texts.texts(&mut tx, &wanted).await?
+    };
     tx.commit().await?;
 
     let mut items = Vec::with_capacity(rows.len());
@@ -187,6 +204,7 @@ pub async fn list(
             created_at,
             id,
         });
+        let message = message_of(entity_id, &params).and_then(|key| messages.get(&key).cloned());
         let params = NotificationParams::from_db(params);
         items.push(Notification {
             id,
@@ -203,6 +221,7 @@ pub async fn list(
             given_to: params
                 .given_to_employee_id
                 .and_then(|id| employees.get(&id).cloned()),
+            message,
             params,
             read: !unread,
             created_at: Timestamp::from(created_at),

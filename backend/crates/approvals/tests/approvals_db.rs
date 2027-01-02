@@ -31,7 +31,11 @@ use kernel::{AppError, CivilDate, ErrorCode, FakeClock, PageRequest, TenantConte
 use serde_json::json;
 use uuid::Uuid;
 
-const REGISTRY: Registry = Registry::new(&[access::PERMISSIONS, approvals::PERMISSIONS]);
+const REGISTRY: Registry = Registry::new(&[
+    access::PERMISSIONS,
+    alerts::PERMISSIONS,
+    approvals::PERMISSIONS,
+]);
 static ACCESS: RoleAccess = RoleAccess;
 
 /// An org directory with a manager chain per subject (membership = subject).
@@ -213,6 +217,7 @@ impl World {
                 &RequestMeta::default(),
                 created.id,
                 &ChainInput {
+                    after_actions: None,
                     name: format!("chain {priority}"),
                     priority,
                     condition,
@@ -1570,6 +1575,7 @@ async fn the_system_never_approves_money_or_past_a_module_rule() {
         &RequestMeta::default(),
         loan,
         &ChainInput {
+            after_actions: None,
             name: "system".into(),
             priority: 0,
             condition: None,
@@ -1589,6 +1595,7 @@ async fn the_system_never_approves_money_or_past_a_module_rule() {
         &RequestMeta::default(),
         loan,
         &ChainInput {
+            after_actions: None,
             name: "refuse".into(),
             priority: 5,
             condition: None,
@@ -1872,6 +1879,7 @@ async fn silence_never_passes_the_last_step() {
             &RequestMeta::default(),
             kind,
             &ChainInput {
+                after_actions: None,
                 name: "silent".into(),
                 priority: 7,
                 condition: None,
@@ -1932,6 +1940,7 @@ async fn silence_never_leaves_a_request_to_automatic_steps() {
         &RequestMeta::default(),
         kind,
         &ChainInput {
+            after_actions: None,
             name: "silent".into(),
             priority: 7,
             condition: None,
@@ -2181,6 +2190,7 @@ async fn a_timeout_hands_the_step_to_its_named_employee() {
                 &RequestMeta::default(),
                 handover,
                 &ChainInput {
+                    after_actions: None,
                     name: "more".into(),
                     priority: 7,
                     condition: None,
@@ -2264,6 +2274,7 @@ async fn a_person_must_approve(w: &World, module: &str, code: &str) {
         .request_type_of(Some(module), code, vec![(0, None, two_steps)])
         .await;
     let chain = |name: &str, priority, steps| ChainInput {
+        after_actions: None,
         name: name.into(),
         priority,
         condition: None,
@@ -2374,6 +2385,7 @@ async fn a_kind_that_needs_a_person_is_never_approved_by_the_system_or_the_clock
         &RequestMeta::default(),
         correction,
         &ChainInput {
+            after_actions: None,
             name: "automatic".into(),
             priority: 0,
             condition: None,
@@ -2405,6 +2417,7 @@ async fn a_resignation_is_never_rejected_by_the_system() {
         )
         .await;
     let rejecting = |priority| ChainInput {
+        after_actions: None,
         name: "automatic".into(),
         priority,
         condition: None,
@@ -3213,6 +3226,7 @@ async fn a_path_is_copied_and_removed() {
         .await
         .unwrap();
     let input = ChainInput {
+        after_actions: None,
         name: second.name.clone(),
         priority: 1,
         condition: None,
@@ -3225,4 +3239,169 @@ async fn a_path_is_copied_and_removed() {
     remove_chain(&engine, &hr, &meta, fallback.id, None)
         .await
         .unwrap();
+}
+
+/// T-0236: who the path names is told once the request is approved, in the app or also by mail, with the text of the company
+/// as it was at the approval; nobody is told the same thing twice, and a repeated job adds nothing.
+#[tokio::test]
+async fn a_path_tells_people_after_the_approval() {
+    use approvals::after_actions::{AfterAction, AfterActionKind, AfterActionTo, PathTexts, run};
+    use approvals::config::{ChainCopyInput, copy_chain, list_chains, update_chain};
+
+    let w = World::new().await;
+    let steps = || vec![manager_step(1, 2, OnTimeout::Escalate)];
+    let request_type = w.request_type("leave", vec![(0, None, steps())]).await;
+    let (engine, hr) = (w.engine(), w.caller(w.hr));
+    let meta = RequestMeta::default();
+    let chain = list_chains(&engine, &hr, request_type).await.unwrap().items[0].clone();
+    assert!(chain.after_actions.is_empty());
+
+    let action = |kind, to, text_en: Option<&str>| AfterAction {
+        kind,
+        to,
+        text_ar: None,
+        text_en: text_en.map(str::to_owned),
+    };
+    let person = |who: Principal| AfterActionTo {
+        membership_ids: vec![who.membership_id],
+        ..AfterActionTo::default()
+    };
+    let save = async |actions: Option<Vec<AfterAction>>| {
+        let input = ChainInput {
+            name: chain.name.clone(),
+            priority: 0,
+            condition: None,
+            steps: steps(),
+            active: true,
+            after_actions: actions,
+        };
+        update_chain(&engine, &hr, &meta, chain.id, None, &input).await
+    };
+    let to_role = |code: &str| AfterActionTo {
+        role_codes: vec![code.to_owned()],
+        ..AfterActionTo::default()
+    };
+    let requester = AfterActionTo {
+        requester: true,
+        ..AfterActionTo::default()
+    };
+    let stranger = AfterActionTo {
+        membership_ids: vec![Uuid::now_v7()],
+        ..AfterActionTo::default()
+    };
+    let refused = save(Some(vec![action(
+        AfterActionKind::Notice,
+        AfterActionTo::default(),
+        None,
+    )]))
+    .await
+    .unwrap_err();
+    assert_eq!(refused.details[0].field, "after_actions[0].to");
+    let refused = save(Some(vec![
+        action(AfterActionKind::Notice, to_role("no_such_role"), None),
+        action(AfterActionKind::Email, stranger, None),
+    ]))
+    .await
+    .unwrap_err();
+    let fields: Vec<_> = refused.details.iter().map(|d| d.field.as_str()).collect();
+    assert_eq!(
+        fields,
+        [
+            "after_actions[0].to.role_codes[0]",
+            "after_actions[1].to.membership_ids[0]"
+        ]
+    );
+
+    let actions = vec![
+        action(
+            AfterActionKind::Notice,
+            to_role("hr_admin"),
+            Some(" Bring the papers "),
+        ),
+        action(
+            AfterActionKind::Email,
+            person(w.other),
+            Some("Bring the papers"),
+        ),
+        // The one who sent it knows already: no second notice, but a mail about the first.
+        action(AfterActionKind::Email, requester, None),
+        action(AfterActionKind::Notice, person(w.employee), None),
+    ];
+    let saved = save(Some(actions)).await.unwrap();
+    assert_eq!(saved.after_actions.len(), 4);
+    assert_eq!(
+        saved.after_actions[0].text_en.as_deref(),
+        Some("Bring the papers")
+    );
+    let named: Vec<_> = saved.people.iter().map(|one| one.membership_id).collect();
+    assert!(named.contains(&w.other.membership_id) && named.contains(&w.employee.membership_id));
+    // A page that knows nothing of them leaves them as they are; a copy takes them along.
+    assert_eq!(save(None).await.unwrap().after_actions, saved.after_actions);
+    let copy_name = ChainCopyInput {
+        name: "Copy".into(),
+    };
+    let copy = copy_chain(&engine, &hr, &meta, chain.id, &copy_name).await;
+    assert_eq!(copy.unwrap().after_actions, saved.after_actions);
+
+    let request = w
+        .submit(w.employee, "leave", json!({"days": 2}))
+        .await
+        .unwrap();
+    let run_job = async || {
+        let mut tx = w.db.app_worker().begin_tenant(&w.tenant).await.unwrap();
+        let written = run(&engine, &mut tx, request.id).await.unwrap();
+        tx.commit().await.unwrap();
+        written
+    };
+    // Nothing before the approval.
+    assert_eq!(run_job().await, 0);
+    w.decide(w.manager, request.id, Decision::Approve, request.activation)
+        .await
+        .unwrap();
+    // The path changes before the job runs: the request goes by what was there at its approval.
+    save(Some(Vec::new())).await.unwrap();
+    assert_eq!(run_job().await, 2);
+    assert_eq!(run_job().await, 0);
+
+    // (kind, in the app only, mail asked) of each person's notices about the approval.
+    let has = async |who: Principal| {
+        let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+        let rows: Vec<(bool, bool)> = sqlx::query_as(
+            "SELECT in_app_only, mail_asked FROM notifications WHERE tenant_id = $1 \
+               AND recipient_membership_id = $2 AND kind = 'REQUEST_APPROVED'",
+        )
+        .bind(w.tenant.tenant_id.as_uuid())
+        .bind(who.membership_id)
+        .fetch_all(&mut *tx)
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+        rows
+    };
+    assert_eq!(has(w.hr).await, [(true, false)]);
+    assert_eq!(has(w.other).await, [(false, true)]);
+    assert_eq!(has(w.employee).await, [(false, true)]);
+    assert!(has(w.manager).await.is_empty());
+
+    // The reader sees the text; the row holds only the number of the action.
+    let module = alerts::Alerts::new(
+        w.db.app_user().clone(),
+        w.clock.clone(),
+        Arc::new(alerts::NoNames),
+    )
+    .with_texts(Arc::new(PathTexts));
+    let page = PageRequest::new(None, None).unwrap();
+    let text_for = async |who: Principal| {
+        let filter = alerts::inbox::NotificationFilter::default();
+        let list = alerts::inbox::list(&module, &w.caller(who), filter, &page)
+            .await
+            .unwrap();
+        list.items
+            .into_iter()
+            .find(|one| one.entity_id == request.id && one.params.message_no.is_some())
+            .and_then(|one| one.message?.text_en)
+    };
+    assert_eq!(text_for(w.hr).await.as_deref(), Some("Bring the papers"));
+    assert_eq!(text_for(w.other).await.as_deref(), Some("Bring the papers"));
+    assert_eq!(text_for(w.employee).await, None);
 }
