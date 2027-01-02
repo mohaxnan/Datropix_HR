@@ -2462,3 +2462,4 @@
 - A new request kind needs: `ownScreen.ts`, `requestFacts.ts`, `requestFactsUi.tsx`, `resubmitFacts.tsx`, `ApproveRefused.tsx`, `standIn.ts`, the notifications model, `conditionSources.ts`, and both languages.
 - A new lazy i18n namespace is listed in the i18n test as well.
 - Two calendars make a range too long for a table cell: `TripDayLines` puts from, to and the count on lines of their own.
+- 2027-01-02: controls of the payroll settings (`task/T-0280-pay-settings-looks-web`). Their look comes from `useControlLook()` in `lib/themeScope.tsx`, set by the shell; `Select` is then a box with the control inside, so `className` sizes the box.
