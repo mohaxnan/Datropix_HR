@@ -117,8 +117,16 @@ describe('the way in the form of hours', () => {
     expect(api.sent[0]).toMatchObject({ kind: 'OVERTIME', overtime_minutes: 120, payment_way: 'OUTSIDE_RUN' });
   });
 
+  it('somebody with rights in one pay group only chooses too: the items of the company are not asked for (s3o-9)', async () => {
+    const api = setup({ extra: [http.get('*/v1/payroll/attendance-items', () => HttpResponse.json({ error: { code: 'FORBIDDEN', message: 'x', request_id: 'r', details: [] } }, { status: 403 }))] });
+    await api.ways({ payment_way: 'BOTH', default_payment_way: 'OUTSIDE_RUN' });
+    const { form } = await openHours(api);
+    expect(await form.findByRole('radio', { name: OUT })).toBeChecked();
+    expect(form.queryByText(/بطريقة الدفع الافتراضية/)).toBeNull();
+  });
+
   it('while the ways cannot be read no way is sent, and nothing is promised of the salary', async () => {
-    const api = setup({ extra: [http.get('*/v1/payroll/attendance-items', down)] });
+    const api = setup({ extra: [http.get('*/v1/payroll/entry-names', down)] });
     const { user, form } = await openHours(api);
     expect(await form.findByText(/بطريقة الدفع الافتراضية للعمل الإضافي/)).toBeInTheDocument();
     await user.type(form.getByLabelText(/^السبب/), 'طلب الإدارة');
@@ -128,7 +136,7 @@ describe('the way in the form of hours', () => {
   });
 
   it('the drawer of the table says it as well (q1063-1)', async () => {
-    const api = setup({ extra: [http.get('*/v1/payroll/attendance-items', down)] });
+    const api = setup({ extra: [http.get('*/v1/payroll/entry-names', down)] });
     const entry = await api.add(120);
     const { user } = renderScreen(
       <EntryDialog drawer item={{ code: 'OVERTIME', label: 'وقت إضافي', whose: null }} run={api.run} employeeId={api.person.id} existing={[]} editing={entry} fixedKind source="TABLE_CELL" name="x" title={() => 'تعديل'} submitLabel={() => 'احفظ'} onClose={() => {}} />,
@@ -142,7 +150,7 @@ describe('the way in the form of hours', () => {
 
   it('while the ways are on their way nothing is said of the net (q1063-5)', async () => {
     let answer: (() => void) | undefined;
-    const api = setup({ extra: [http.get('*/v1/payroll/attendance-items', () => new Promise<undefined>((done) => (answer = () => done(undefined))))] });
+    const api = setup({ extra: [http.get('*/v1/payroll/entry-names', () => new Promise<undefined>((done) => (answer = () => done(undefined))))] });
     const { form } = await openHours(api);
     await waitFor(() => expect(answer).toBeDefined());
     expect(screen.getByRole('dialog').textContent).not.toMatch(/صافي|إلى راتب/);
@@ -229,13 +237,20 @@ describe('rules of the hours', () => {
     expect(document.body.textContent).not.toContain('123.45');
   });
 
-  it('below zero is said in words, and a total of nothing hides no item', () => {
+  it('below zero is said in words and apart: it lowers no total', () => {
     const late = { code: 'ATTENDANCE_DIFFERENCE_2026_11', name_ar: 'فرق حضور', name_en: 'Difference', amount: -4_000 };
     const view = renderScreen(<OutsideRunSection facts={facts({ outside_run: [late] })} />, { client: createMockApiClient([]), permissions: HR });
     expect(screen.getByText(/^سُجّل له يدويًا أكثر من المستحق/)).toBeInTheDocument();
     view.unmount();
-    renderScreen(<OutsideApart total={0} items={[{ ...late, employee_count: 1 }, { code: 'BONUS', name_ar: 'مكافأة', name_en: 'Bonus', amount: 4_000, employee_count: 1 }]} leftOut={0} />, { client: createMockApiClient([]), permissions: HR });
-    expect(document.querySelector('[data-outside-apart]')).toHaveTextContent(/مكافأة 40\.00/);
+    const { unmount } = renderScreen(<OutsideRunSection facts={facts({ outside_run: [late, { code: 'BONUS', name_ar: 'مكافأة', name_en: 'Bonus', amount: 30_000 }] })} />, { client: createMockApiClient([]), permissions: HR });
+    // 300.00 is due, not 260.00 (s3m4-1).
+    expect(screen.getByText('المجموع').nextElementSibling).toHaveTextContent('300.00');
+    expect(document.querySelector('[data-by-hand-excess]')).toHaveTextContent(/زيادة على المستحق: 40\.00/);
+    unmount();
+    renderScreen(<OutsideApart total={30_000} excess={4_000} items={[{ ...late, amount: 0, employee_count: 0, excess: 4_000, excess_employee_count: 1 }, { code: 'BONUS', name_ar: 'مكافأة', name_en: 'Bonus', amount: 30_000, employee_count: 1, excess: 0, excess_employee_count: 0 }]} leftOut={0} />, { client: createMockApiClient([]), permissions: HR });
+    const apart = document.querySelector('[data-outside-apart]')!;
+    expect(apart).toHaveTextContent(/مكافأة 300\.00.*زيادة على المستحق: 40\.00/);
+    expect(apart).not.toHaveTextContent('فرق حضور');
   });
 });
 

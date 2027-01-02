@@ -19,6 +19,7 @@ use crate::calc::{
     PAID_LEAVE_ALLOWANCE, PAID_LEAVE_BASIC, PayLine, SALARY_CHANGE_ALLOWANCE, SALARY_CHANGE_BASIC,
     is_salary_change,
 };
+use crate::columns::OutsideSum;
 use crate::entry_ways::OutsideRunAmount;
 use crate::payments::PayslipEarlierSalary;
 use crate::payslips::{CarryReason, PayComponentName, Payslip};
@@ -880,6 +881,8 @@ fn outside_inputs(outside: &[OutsideRunAmount], language: PayslipLanguage) -> Va
         text.to_owned()
     };
     let money = documents::format_money;
+    // Nothing takes the excess back, so it is not taken off what is to be paid (s3m4-1).
+    let sum = OutsideSum::of(outside);
     let rows: Vec<[String; 2]> = outside
         .iter()
         .map(|one| {
@@ -897,8 +900,12 @@ fn outside_inputs(outside: &[OutsideRunAmount], language: PayslipLanguage) -> Va
     json!({
         "title": pick("إضافات مسجلة تُصرف يدويًا خارج المسير", "Additions on record, to be paid by hand outside the payroll run"),
         "rows": rows,
-        "total_label": pick("مجموعها", "Their total"),
-        "total": money(outside.iter().map(|one| one.amount).sum()),
+        "total_label": if sum.excess > 0 {
+            pick("مجموعها دون المبالغ السالبة", "Their total, without the amounts below zero")
+        } else {
+            pick("مجموعها", "Their total")
+        },
+        "total": money(sum.due),
         "note": pick(
             "ليست ضمن صافي الراتب ولا ضمن أي مجموع في هذه القسيمة، والقسيمة ليست إثباتًا لتسليمها.",
             "Not part of the net pay or of any total on this payslip. The payslip is no proof that they were handed over.",
@@ -1373,6 +1380,7 @@ mod tests {
                 insurable_wage: None,
                 gosi_basis: None,
                 gosi_reduction: None,
+                gosi_branches: Vec::new(),
                 outside_run: Vec::new(),
                 words: 1,
             },
@@ -1685,9 +1693,10 @@ mod tests {
             json!([format!("Overtime ({})", ltr("2:00")), "190.42"])
         );
         // Too much by hand in an earlier month is said in words, not by the sign alone.
-        slip.facts
-            .outside_run
-            .push(amount("فرق", "Overtime difference", -7_083));
+        slip.facts.outside_run.push(OutsideRunAmount {
+            code: "ATTENDANCE_DIFFERENCE_2026_11".to_owned(),
+            ..amount("فرق", "Overtime difference", -7_083)
+        });
         let less = inputs(&slip, PayslipLanguage::En);
         assert_eq!(
             less["outside"]["rows"][3],
@@ -1695,6 +1704,13 @@ mod tests {
                 "Overtime difference (more on record by hand than is due)",
                 "-70.83"
             ])
+        );
+        // It is not taken off what is to be paid.
+        assert_eq!(hours["outside"]["total"], "690.43");
+        assert_eq!(less["outside"]["total"], "690.43");
+        assert_eq!(
+            less["outside"]["total_label"],
+            "Their total, without the amounts below zero"
         );
         for language in [PayslipLanguage::Ar, PayslipLanguage::En] {
             let file = json!({

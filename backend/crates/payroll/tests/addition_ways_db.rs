@@ -247,6 +247,9 @@ async fn an_addition_outside_the_run_is_shown_and_counted_nowhere() {
     tx.rollback().await.unwrap();
     assert_eq!(facts["outside_run_people"], 2);
     assert_eq!(facts["outside_run_total"], 20_001);
+    // Only when there is an excess.
+    assert!(facts.get("outside_run_excess").is_none());
+    assert!(facts.get("outside_run_excess_people").is_none());
     assert_eq!(facts["net_total"], last.net_total.halalas());
     assert_eq!(
         slip.lines

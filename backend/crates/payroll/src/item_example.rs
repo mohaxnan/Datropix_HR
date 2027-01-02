@@ -186,6 +186,7 @@ impl AttendanceItemSample {
                 short: minutes(SHORT_HOURS),
             },
             rules,
+            within_the_salary: false,
         }
     }
 

@@ -431,30 +431,39 @@ async fn a_damaged_number_does_not_hide_the_payslips() {
 fn insurable(page: &PayslipPage) -> Vec<Option<i64>> {
     page.items
         .iter()
-        .map(|slip| slip.social_insurance.unwrap().insurable_wage)
+        .map(|slip| slip.social_insurance.clone().unwrap().insurable_wage)
         .map(|wage| wage.map(Money::halalas))
         .collect()
 }
 
 /// Makes the payslips of `run` look like those calculated before S10.
 async fn forget_what_s10_keeps(w: &World, run: Uuid) {
+    let forget =
+        "UPDATE payroll_payslips SET facts = facts - 'words' - 'insurable_wage' WHERE run_id = $1";
+    change_payslips(w, run, forget).await;
+}
+
+/// `change` ($1 the run) on payslips that no longer change.
+async fn change_payslips(w: &World, run: Uuid, change: &'static str) {
     let mut tx = w.db.migrator().begin().await.unwrap();
-    for sql in [
-        "ALTER TABLE payroll_payslips DISABLE TRIGGER USER",
-        "SELECT set_config('app.tenant_id', $1, true)",
-        "UPDATE payroll_payslips SET facts = facts - 'words' - 'insurable_wage' WHERE run_id = $1",
-        "ALTER TABLE payroll_payslips ENABLE TRIGGER USER",
-    ] {
-        let query = sqlx::query(sql);
-        let query = match sql {
-            sql if sql.starts_with("SELECT") => {
-                query.bind(w.tenant.tenant_id.as_uuid().to_string())
-            }
-            sql if sql.starts_with("UPDATE") => query.bind(run),
-            _ => query,
-        };
-        query.execute(&mut *tx).await.unwrap();
-    }
+    sqlx::query("ALTER TABLE payroll_payslips DISABLE TRIGGER USER")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query("SELECT set_config('app.tenant_id', $1, true)")
+        .bind(w.tenant.tenant_id.as_uuid().to_string())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query(change)
+        .bind(run)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query("ALTER TABLE payroll_payslips ENABLE TRIGGER USER")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
     tx.commit().await.unwrap();
 }
 
@@ -478,7 +487,7 @@ async fn the_insurable_wage_is_the_one_the_shares_were_counted_on() {
     assert_eq!(wages[..2], [Some(600_000), Some(4_500_000)]);
     let part = wages[2].unwrap();
     assert!(part > 0 && part < 450_000, "{part}");
-    let shares = now.items[2].social_insurance.unwrap();
+    let shares = now.items[2].social_insurance.clone().unwrap();
     assert_eq!(
         shares.total,
         shares
@@ -491,7 +500,10 @@ async fn the_insurable_wage_is_the_one_the_shares_were_counted_on() {
     let old = list(&w, &w.hr, run).await;
     assert_eq!(insurable(&old), [Some(600_000), None, None]);
     for (old, now) in old.items.iter().zip(&now.items) {
-        let (old, now) = (old.social_insurance.unwrap(), now.social_insurance.unwrap());
+        let (old, now) = (
+            old.social_insurance.clone().unwrap(),
+            now.social_insurance.clone().unwrap(),
+        );
         assert_eq!(
             (old.employee_share, old.employer_share, old.total),
             (now.employee_share, now.employer_share, now.total)
@@ -648,7 +660,7 @@ async fn every_item_in_use_and_the_totals_are_the_sums_of_the_parts() {
         cost += row.totals.cost.halalas();
 
         // Social insurance: as the lines say, on basic + housing.
-        let insurance = slip.social_insurance.unwrap();
+        let insurance = slip.social_insurance.clone().unwrap();
         let share = sum(|l| l.code == "GOSI_EMPLOYEE");
         assert!(share > 0);
         assert_eq!(insurance.employee_share.halalas(), share);
@@ -1020,6 +1032,63 @@ async fn an_old_month_keeps_its_words_in_the_table_and_the_summary() {
     forget_what_s10_keeps(&w, run).await;
     let old = basic().await;
     assert_eq!(old, ("الراتب الأساسي".to_owned(), "Basic salary".to_owned()));
+    w.db.drop_database().await;
+}
+
+/// A payslip that was stored with the words before S3q (`words` 2) stays as it is and keeps the old names of the items renamed
+/// then, in the table and in the summary; the names of S3c are its own already.
+#[tokio::test]
+async fn a_month_stored_before_the_items_were_renamed_keeps_their_old_names() {
+    let w = world().await;
+    let run = w.open(w.default_group().await, "2027-01").await;
+    let eid = RunEntryInput {
+        employee_id: w.people[0],
+        kind: EntryKind::Addition,
+        code: Some("ADD_READY_EID".into()),
+        name_ar: None,
+        name_en: None,
+        amount: Some(Money::from_halalas(10_000)),
+        overtime_minutes: None,
+        note: Some("synthetic".to_owned()),
+        idempotency_key: None,
+        consent_on: None,
+        days: None,
+        reason: None,
+        payment_way: None,
+    };
+    payroll::runs::add_entry(&w.module, &caller(&w.hr), &meta(), run, &eid)
+        .await
+        .unwrap();
+    let run = locked(&w, run).await.id;
+    let names = async || {
+        let table = columns(&w, &w.hr, run).await.columns;
+        let summary = summary(&w, run, RunPeopleText::default()).await.by_item;
+        let of = |items: &[payroll::columns::RunColumn], code: &str| {
+            let item = items.iter().find(|item| item.code == code).unwrap();
+            (item.name_ar.clone(), item.name_en.clone())
+        };
+        ["ADD_READY_EID", "BASIC"].map(|code| {
+            assert_eq!(of(&table, code), of(&summary, code));
+            of(&table, code)
+        })
+    };
+    let [now, basic] = names().await;
+    assert_eq!(now.0, "بدل العيد");
+    let before = list(&w, &w.hr, run).await;
+    let stored_before =
+        "UPDATE payroll_payslips SET facts = jsonb_set(facts, '{words}', '2') WHERE run_id = $1";
+    change_payslips(&w, run, stored_before).await;
+    let [then, still] = names().await;
+    assert_eq!(then, ("مكافأة العيد".to_owned(), "Eid bonus".to_owned()));
+    assert_eq!(still, basic);
+    let after = list(&w, &w.hr, run).await;
+    for (slip, same) in after.items.iter().zip(&before.items) {
+        assert_eq!((slip.facts.words, same.facts.words), (2, 3));
+        assert_eq!(
+            (&slip.lines, slip.net_amount),
+            (&same.lines, same.net_amount)
+        );
+    }
     w.db.drop_database().await;
 }
 

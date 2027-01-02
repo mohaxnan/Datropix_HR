@@ -43,6 +43,7 @@ pub mod home;
 pub mod housing_item;
 pub mod identity_numbers;
 pub mod insights;
+mod insurance_dates;
 pub mod invitations;
 pub mod letters;
 pub mod org_units;

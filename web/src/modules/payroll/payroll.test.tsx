@@ -255,7 +255,7 @@ describe('Payroll run', () => {
     await user.click(await screen.findByRole('button', { name: 'Send run for approval' }));
     let sending = await screen.findByRole('dialog', { name: 'Send this run for approval?' });
     expect(within(sending).getByText(/can't be edited or recalculated/)).toBeInTheDocument();
-    expect(within(sending).getByText('Employees').nextElementSibling).toHaveTextContent('5');
+    expect(within(sending).getByText('Employees paid').nextElementSibling).toHaveTextContent('5');
     await user.click(within(sending).getByRole('button', { name: 'Cancel' }));
     expect(run.status).toBe('CALCULATED');
     await user.click(screen.getByRole('button', { name: 'Send run for approval' }));

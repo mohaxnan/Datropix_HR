@@ -511,6 +511,15 @@ describe('the figures of some people (q1041)', () => {
   });
 });
 
+it('a part of the filter with more than twelve choices has its own search', async () => {
+  const many = Array.from({ length: 13 }, (_, n) => ({ value: `d${n}`, label: `قسم ${n}` }));
+  const jobs = many.slice(0, 12).map(({ value }) => ({ value, label: `وظيفة ${value}` }));
+  const { user } = renderScreen(<FilterDrawer filters={{}} options={{ department: many, jobTitle: jobs }} onFilters={() => {}} onClose={() => {}} />, { client: createMockApiClient([]) });
+  await user.type(screen.getByRole('searchbox'), '12');
+  expect(screen.getAllByRole('checkbox').filter((box) => (box as HTMLInputElement).name === 'filter-department')).toHaveLength(1);
+  expect(screen.getAllByRole('checkbox').filter((box) => (box as HTMLInputElement).name === 'filter-jobTitle')).toHaveLength(12);
+});
+
 describe('the filter drawer with a limit (q1041-5)', () => {
   it('a choice that no longer fits is off, and it is said why', async () => {
     const onFilters = vi.fn();

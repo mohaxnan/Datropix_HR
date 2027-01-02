@@ -435,6 +435,8 @@ pub const BUILTIN_FACTS: &[(&str, &[FactDef])] = &[
             fact("above_half_total", Amount),
             fact("outside_run_people", Number),
             fact("outside_run_total", Amount),
+            fact("outside_run_excess_people", Number),
+            fact("outside_run_excess", Amount),
         ],
     ),
     (
@@ -503,6 +505,14 @@ pub const BUILTIN_FACTS: &[(&str, &[FactDef])] = &[
             ),
             fact("service_days", Number),
             fact("net_amount", Amount),
+            fact("award_below_calculated", Amount),
+            fact("leave_below_calculated", Amount),
+            fact("award_calculated", Amount),
+            fact("award_edited", Amount),
+            fact("leave_calculated", Amount),
+            fact("leave_edited", Amount),
+            fact("settlement_additions", Amount),
+            fact("settlement_deductions", Amount),
         ],
     ),
     (

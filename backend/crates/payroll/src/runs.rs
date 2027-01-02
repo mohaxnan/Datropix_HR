@@ -32,6 +32,7 @@ use crate::calc::{
     SalaryChangeInMonth, SickReduction, calculate, deduction_budget, manual_deductions,
     monthly_penalty_cap,
 };
+use crate::columns::OutsideSum;
 use crate::company_names::{self, EntryLegalWarning};
 use crate::deduction_limit::{self, Consents, PayslipDeductionLimit, hold_differences};
 use crate::entry_files::{ENTRY_OWNER_TYPE, count_files};
@@ -307,7 +308,7 @@ pub enum EntryKind {
 }
 
 impl EntryKind {
-    pub(crate) const fn db_value(self) -> &'static str {
+    pub const fn db_value(self) -> &'static str {
         match self {
             EntryKind::Addition => "ADDITION",
             EntryKind::Deduction => "DEDUCTION",
@@ -315,7 +316,7 @@ impl EntryKind {
         }
     }
 
-    pub(crate) fn from_db(value: &str) -> Option<Self> {
+    pub fn from_db(value: &str) -> Option<Self> {
         match value {
             "ADDITION" => Some(EntryKind::Addition),
             "DEDUCTION" => Some(EntryKind::Deduction),
@@ -2207,6 +2208,10 @@ pub(crate) async fn months_of(
             employee.gosi_prior_periods,
         );
         let insurance = crate::gosi::of_person(&rates, regime, &employee, (from, to));
+        let gosi_branches = match &employee.contract {
+            Some(_) => crate::gosi::branches_of(&rates, regime, &insurance, to),
+            None => Vec::new(),
+        };
         let attendance = month_read.person(employee.id);
         let mine = entries.iter().filter(|e| e.employee_id == employee.id);
         let mut additions = Vec::new();
@@ -2271,6 +2276,7 @@ pub(crate) async fn months_of(
             insurable_wage: None,
             gosi_basis: employee.contract.as_ref().map(|_| insurance.basis),
             gosi_reduction: insurance.reduction.filter(|_| employee.contract.is_some()),
+            gosi_branches,
             outside_run,
             words: crate::payslips::PRINTED_WORDS,
         };
@@ -3069,12 +3075,21 @@ async fn review_once(
         facts["above_half_total"] = json!(above_total);
     }
     // Additions to pay by hand outside the run are in none of the totals above (T-0280, q1017-5): the approver is told, also of
-    // those of people the run leaves out, as `RunColumns::outside_run_total`.
-    let outside = payslips.iter().map(crate::columns::outside_run_of);
-    let outside: Vec<i64> = outside.filter(|amount| *amount > 0).collect();
-    if !outside.is_empty() {
-        facts["outside_run_people"] = json!(outside.len());
-        facts["outside_run_total"] = json!(outside.iter().sum::<i64>());
+    // those of people the run leaves out. What was recorded too much is taken off nothing, so it is told apart (s3m4-1).
+    let (due, excess): (Vec<i64>, Vec<i64>) = payslips
+        .iter()
+        .map(|slip| OutsideSum::of(&slip.facts.outside_run))
+        .map(|sum| (sum.due, sum.excess))
+        .unzip();
+    for (people, total, mut amounts) in [
+        ("outside_run_people", "outside_run_total", due),
+        ("outside_run_excess_people", "outside_run_excess", excess),
+    ] {
+        amounts.retain(|amount| *amount > 0);
+        if !amounts.is_empty() {
+            facts[people] = json!(amounts.len());
+            facts[total] = json!(amounts.iter().sum::<i64>());
+        }
     }
     let engine = &module.attendance.approvals;
     let request = SubmitInput {
