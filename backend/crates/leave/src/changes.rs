@@ -16,6 +16,9 @@
 //!   the direct take-back refuses it. Any other paid leave is on the list of T-0294 too (q1176-2): a day that was taken as an
 //!   absence and is leave now, or was paid as leave and is none now. The preview says it before (`pay_may_differ`).
 //!
+//! - **Final settlement**: a leave that one counted, sent or confirmed, does not change ([`cancel::SETTLED`]): when it is sent, at
+//!   its last approval, and when it is applied.
+//!
 //! Locks: the submit lock of the employee, then the leave, then its change.
 
 use std::collections::HashMap;
@@ -112,8 +115,9 @@ impl LeaveChangeKind {
     }
 }
 
-/// Why an approved change was not applied. PAYROLL_LOCKED = the month of sick leave that it would change was locked before it
-/// could be applied: correct it with an entry in the next run. LEAVE_CHANGED = the leave was taken back.
+/// Why an approved change was not applied. PAYROLL_LOCKED = its pay was closed before it could be applied: the month of sick leave
+/// was locked (correct it with an entry in the next run), or a final settlement that counted the leave was sent (settle it by
+/// hand). LEAVE_CHANGED = the leave was taken back.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
@@ -650,7 +654,8 @@ pub(crate) fn closed_by_a_locked_run(leave_type: &LeaveType) -> bool {
     leave_type.pay_tiers.is_some()
 }
 
-/// The pay runs with a changed day. Sick leave of a locked run has no list on which HR would see the difference, so its days
+/// The pay runs with a changed day. 409 [`cancel::SETTLED`] when a final settlement counted the leave. Sick leave of a locked run
+/// has no list on which HR would see the difference, so its days
 /// there do not change (409 [`PAYROLL_LOCKED`]).
 pub(crate) async fn pay_runs_of(
     leave: &Leave,
@@ -662,6 +667,9 @@ pub(crate) async fn pay_runs_of(
     let Some(days) = outcome.touched else {
         return Ok(Vec::new());
     };
+    if cancel::in_settlement(leave, tx, employee, leave_type, days.0, false).await? {
+        return Err(cancel::settled());
+    }
     let runs = cancel::runs_of(leave, tx, employee, days, false).await?;
     if closed_by_a_locked_run(leave_type) && cancel::any_locked(&runs) {
         return Err(conflict(
@@ -1191,7 +1199,7 @@ async fn read(
     let mut items = Vec::with_capacity(rows.len());
     for row in &rows {
         let mut change = to_change(row, &people).map_err(query_failed("read leave change"))?;
-        // Closed although it was approved: only a leave that was taken back or a locked month does that.
+        // Closed although it was approved: only a leave that was taken back or pay that was closed does that.
         if change.status == LeaveStatus::Cancelled
             && approvals::requests::status_of(tx, change.approval_request_id).await?
                 == Some(RequestStatus::Approved)

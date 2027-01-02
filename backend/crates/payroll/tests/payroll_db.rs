@@ -6903,6 +6903,20 @@ async fn an_approved_run_with_the_old_hour_of_overtime_by_hand_is_not_locked() {
     w.db.drop_database().await;
 }
 
+/// Nobody has a final settlement (the real ones are tested in eos).
+struct NoSettlements;
+
+impl leave::cancel::Settlements for NoSettlements {
+    fn sent_to<'a>(
+        &'a self,
+        _: &'a mut db::TenantTx,
+        _: Uuid,
+        _: bool,
+    ) -> leave::cancel::SettledFuture<'a> {
+        Box::pin(async { Ok(None) })
+    }
+}
+
 /// T-0221: a leave is taken back while its month is open, the run then pays without it; a leave with
 /// a day in a locked run stays, and the locked payslip with it.
 #[tokio::test]
@@ -6917,7 +6931,8 @@ async fn an_approved_leave_is_taken_back_until_its_month_is_locked() {
         w.db.app_user().clone(),
         w.module.attendance.approvals.clock.clone(),
     )
-    .with_pay_runs(Arc::new(payroll::time_locks::LockedMonths));
+    .with_pay_runs(Arc::new(payroll::time_locks::LockedMonths))
+    .with_settlements(Arc::new(NoSettlements));
     let reason = CancelLeaveInput {
         reason: "Entered for the wrong person".into(),
     };

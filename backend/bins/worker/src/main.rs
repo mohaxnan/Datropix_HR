@@ -182,7 +182,8 @@ fn registry(
         leave::change_decision::DECISION_JOB,
         leave::change_decision::ChangeDecisionHandler {
             leave: leave::Leave::new(database.clone(), Arc::new(kernel::SystemClock))
-                .with_pay_runs(Arc::new(payroll::time_locks::LockedMonths)),
+                .with_pay_runs(Arc::new(payroll::time_locks::LockedMonths))
+                .with_settlements(Arc::new(eos::leavers::KnownLeavers)),
         },
         JobOptions::default(),
     )?;
@@ -190,7 +191,8 @@ fn registry(
         leave::returns::FIRST_PUNCH_JOB,
         leave::returns::FirstPunchHandler {
             leave: leave::Leave::new(database.clone(), Arc::new(kernel::SystemClock))
-                .with_pay_runs(Arc::new(payroll::time_locks::LockedMonths)),
+                .with_pay_runs(Arc::new(payroll::time_locks::LockedMonths))
+                .with_settlements(Arc::new(eos::leavers::KnownLeavers)),
             access: Arc::new(access::RoleAccess),
         },
         JobOptions::default(),

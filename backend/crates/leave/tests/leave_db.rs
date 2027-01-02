@@ -1001,8 +1001,25 @@ impl PayRuns for December {
     }
 }
 
+/// Nobody has a final settlement (the real ones are tested in eos).
+struct NoSettlements;
+
+impl leave::cancel::Settlements for NoSettlements {
+    fn sent_to<'a>(
+        &'a self,
+        _: &'a mut db::TenantTx,
+        _: Uuid,
+        _: bool,
+    ) -> leave::cancel::SettledFuture<'a> {
+        Box::pin(async { Ok(None) })
+    }
+}
+
 fn with_december(w: &World, status: LeavePayRunStatus) -> Leave {
-    w.leave.clone().with_pay_runs(Arc::new(December(status)))
+    w.leave
+        .clone()
+        .with_pay_runs(Arc::new(December(status)))
+        .with_settlements(Arc::new(NoSettlements))
 }
 
 fn because(reason: &str) -> CancelLeaveInput {

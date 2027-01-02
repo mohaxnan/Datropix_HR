@@ -177,6 +177,8 @@ pub struct Leave {
     pub approvals: Approvals,
     /// Needed to take an approved leave back; without it [`cancel`] refuses to work.
     pub pay_runs: Option<Arc<dyn cancel::PayRuns>>,
+    /// Needed to change or take back an approved leave; without it both refuse to work.
+    pub settlements: Option<Arc<dyn cancel::Settlements>>,
 }
 
 impl Leave {
@@ -185,12 +187,19 @@ impl Leave {
             approvals: Approvals::new(database.clone(), Arc::new(PeopleDirectory), clock),
             database,
             pay_runs: None,
+            settlements: None,
         }
     }
 
     /// With the payroll module's runs (composition root).
     pub fn with_pay_runs(mut self, runs: Arc<dyn cancel::PayRuns>) -> Self {
         self.pay_runs = Some(runs);
+        self
+    }
+
+    /// With the final settlements (composition root).
+    pub fn with_settlements(mut self, settlements: Arc<dyn cancel::Settlements>) -> Self {
+        self.settlements = Some(settlements);
         self
     }
 

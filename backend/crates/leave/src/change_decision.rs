@@ -15,6 +15,8 @@
 //! change is closed as CANCELLED without touching the leave, and HR, who asked for it and the employee are told why
 //! (LEAVE_CHANGE_NOT_APPLIED); the change itself shows it as `not_applied`.
 //!
+//! The same when a final settlement that counted the leave was sent meanwhile: it is held too.
+//!
 //! **Told.** A change that somebody else asked for is told to the employee once it is applied: LEAVE_CANCELLED, or
 //! LEAVE_CHANGED with the new day. His own request is answered by the approvals engine.
 //!
@@ -340,7 +342,7 @@ pub async fn apply_in(
         None
     } else if !change.fits(&request) {
         Some(LeaveChangeNotApplied::LeaveChanged)
-    } else if in_locked_run(leave, tx, &request, &change).await? {
+    } else if pay_is_closed(leave, tx, &request, &change).await? {
         Some(LeaveChangeNotApplied::PayrollLocked)
     } else {
         None
@@ -396,10 +398,11 @@ pub async fn apply_in(
     Ok(Some(status))
 }
 
-/// Would the change move a day of sick leave in a locked run? The runs with a changed day are held until the transaction ends,
+/// Would the change move a day of sick leave in a locked run, or a leave that a final settlement counted? The settlements of the
+/// employee and the runs with a changed day are held until the transaction ends,
 /// for every type of leave, as for a direct take-back: none is locked between this answer and the commit, and none was locked
 /// since the transaction began. Other leave changes in a locked run too; what becomes of its pay is said in [`crate::changes`].
-async fn in_locked_run(
+async fn pay_is_closed(
     leave: &Leave,
     tx: &mut TenantTx,
     request: &LeaveRequest,
@@ -418,6 +421,9 @@ async fn in_locked_run(
     let Some(days) = outcome.touched else {
         return Ok(false);
     };
+    if cancel::in_settlement(leave, tx, &employee, &leave_type, days.0, true).await? {
+        return Ok(true);
+    }
     let runs = cancel::runs_of(leave, tx, &employee, days, true).await?;
     Ok(changes::closed_by_a_locked_run(&leave_type) && cancel::any_locked(&runs))
 }

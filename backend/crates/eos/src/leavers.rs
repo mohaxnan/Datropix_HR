@@ -7,7 +7,8 @@ use db::TenantTx;
 use loans::MonthsFuture;
 use uuid::Uuid;
 
-use crate::query_failed;
+use crate::settlements::SettlementStatus;
+use crate::{conflict, query_failed};
 
 /// The port on this module's own tables.
 #[derive(Debug, Clone, Copy, Default)]
@@ -95,5 +96,45 @@ impl payroll::Leavers for KnownLeavers {
         requests: &'a [Uuid],
     ) -> MonthsFuture<'a, HashSet<Uuid>> {
         Box::pin(crate::settlement_requests::settled(tx, code, requests))
+    }
+}
+
+/// The settlements as leave asks for them. Held `FOR SHARE NOWAIT`: sending one and its decision hold it `FOR UPDATE`, so they and a
+/// change of a leave never pass each other. A draft is held too, for sending it counts the leave again.
+impl leave::cancel::Settlements for KnownLeavers {
+    fn sent_to<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        employee: Uuid,
+        hold: bool,
+    ) -> leave::cancel::SettledFuture<'a> {
+        const READ: &str = "SELECT last_working_day, status FROM eos_settlements \
+             WHERE tenant_id = $1 AND employee_id = $2 AND status <> 'CANCELLED'";
+        const HOLD: &str = "SELECT last_working_day, status FROM eos_settlements \
+             WHERE tenant_id = $1 AND employee_id = $2 AND status <> 'CANCELLED' ORDER BY id FOR SHARE NOWAIT";
+        Box::pin(async move {
+            let found: Vec<(NaiveDate, String)> =
+                sqlx::query_as(if hold { HOLD } else { READ })
+                    .bind(tx.tenant().tenant_id.as_uuid())
+                    .bind(employee)
+                    .fetch_all(&mut **tx)
+                    .await
+                    .map_err(|error| {
+                        let code = error.as_database_error().and_then(|db| db.code());
+                        if code.as_deref() == Some("55P03") {
+                            conflict(
+                                "A final settlement of the employee is being processed right now; try again in a moment.",
+                                "month",
+                                loans::PAYROLL_BUSY,
+                            )
+                        } else {
+                            query_failed("read the settlements of a leave")(error)
+                        }
+                    })?;
+            let sent = found
+                .into_iter()
+                .filter(|(_, status)| status != SettlementStatus::Draft.db_value());
+            Ok(sent.map(|(last, _)| last).max())
+        })
     }
 }
