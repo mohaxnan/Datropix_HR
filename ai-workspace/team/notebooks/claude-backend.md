@@ -2331,3 +2331,7 @@
   has no name on it. (4) A probe that selects its row from another tenant table inserts nothing without a tenant: offer a row with LEFT JOIN and ask for the code (42501), not for any error. (5) Kinds of one approvals module share the
   decision job; the task record is read by kind. (6) A trial run needs a month of its own and must be deleted before the first lock. (7) Who asks as the only HR admin has his request with the owner: make the second one first.
   NEXT: CI of #1128, the rule per allowance (`trip_amount::part`, one line each), 2b tickets (design accepted, no code yet), T-0177.
+- 2027-01-02 T-0290 attendance differences in the settlement (#1142, migration 0174) and the second server batch. Lessons: (1) a price of several changed days has a cut-off: never price a decided and an undecided difference together,
+  price the decided ones first. (2) A rule for one day ("not taken back") must be asked again for its share of the month: two days can cost something only together. (3) An answer that is stored about a day must be checked against the day
+  of today when it is written. (4) Join first, then one `cargo clippy --keep-going`: it lists every error of all branches in one round. (5) Without `--locked --workspace` from `backend` nothing is said about `tests/isolation`: it is a workspace of its own.
+  NEXT: the CI run of `task/T-0290-second-server-batch`, then q1142-8 and q1128-3.
