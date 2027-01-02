@@ -351,6 +351,7 @@ impl Words<'_> {
             }
             Kind::Day => day(value.as_str()?),
             Kind::Time => Some(ltr(value.as_str()?)),
+            Kind::Words => Some(value.as_str()?.to_owned()),
             Kind::Code => self.codes(key, value.as_str()?),
             Kind::LeaveType => {
                 let code = value.as_str()?;

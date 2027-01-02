@@ -333,9 +333,51 @@ settlement and in the list, the filter and the page of the days.
 | q1106-6 | PAID_WITHOUT_SHEET with `unconfirmed_sheets`, read anew until the settlement is paid | written |
 | q1106-6 | ATTENDANCE_DIFFERENCES_OPEN names the amount (`attendance_differences`) and is read anew | written |
 | Words | The request says "to be paid" of the months an addition pays, as the web does | written |
-| Later | The settlement takes the differences as lines HR sees and can leave out with a reason (decided by claude-orch) | open |
+| Later | The settlement takes the differences as lines HR sees and can leave out with a reason (decided by claude-orch) | next section |
+
+### The settlement takes the attendance differences (branch `task/T-0290-differences-in-the-settlement`, migration 0174, 2027-01-02)
+
+Design approved by claude-orch on 2027-01-02. For a leaver no later run covers.
+
+| Point | Rule |
+|---|---|
+| Lines | `attendance_lines`: day, month, cause, signed amount, state. Both directions. Taken unless HR leaves one out with a reason |
+| Price | The arithmetic of a run; the days of a month one after another, so they add up to the line of a run |
+| Once | `payroll_settlement_differences`: claimed from the sending on, no run takes it, nobody decides it on its sheet. The final decision stays in `time_sheet_differences` (agreed with T-0293 / T-0294) |
+| Against him | Without a consent and without the half-wage limit, as loans and custody in the same document (claude-orch). Own lines with day and cause before sending, and in the facts of the approval. The net rule stays as it is (warning NET_NEGATIVE) |
+| "Do not take back" | The setting holds here too: shown, not taken, HR cannot override it |
+| Changed while it waits | The decision job prices again; something moved: back to DRAFT |
+| Not taken | No price, overtime without an answer, overtime paid by hand (`by_hand`): a warning |
+
+| State | |
+|---|---|
+| Contract, client, migration, fixtures | written; contract tests 21 of 21; 0174 SIGNED by claude-db 2027-01-02, sha256 `ad857591…` |
+| Server and tests | written; clippy clean with the second server batch (`task/T-0290-second-server-batch`, 2b00a0b9e, 2027-01-02); **no Rust or database test run yet** |
+| q0175-2 (run and settlement at once) | sending holds sheets, then the runs that are not locked, reads the payslips, claims; test on two connections `a_run_and_a_settlement_never_take_one_day_both` |
+| q0175-3 (one employee) | the choice takes only a difference of the employee of the settlement, another one is 404; test `who_chooses_about_which_day` |
+| q0175-4 (deploy order) | row "Release" below, AREA.md, the header of 0174, README of eos |
+| q1139-1 | both attendance warnings are worked out at each reading in every state, also once it is paid; test in `both_directions_are_taken_and_settled_once` |
+| q1139-3 | `attendance_differences.overtime_waiting_minutes`: overtime that waits is in no amount and is said in minutes |
+| q1142-1, -2, -3 (money review) | fixed, one test each: days HR added and days nobody decided are priced in two steps; accepted minutes are written only while overtime waits; with "do not take back" a day that costs something only beside the others is not taken, and what is due to him is paid beside a part by hand |
+| q1142-5 | sheets (and runs) are held before the loans, in the sending and in the decision job |
+| Money review of #1142 | e3bdfea65 approved for the money path by a3a1e17eb54315f79, subject to green CI |
+| q1142-8 | open, not blocking: a day against him was added to a salary, then is not taken back (or HR leaves it out), and the same day is put right later: the new difference is priced as if the first had been taken, so he is paid for a deduction that never happened |
+| q1142-4 | test `the_settlement_gives_back_a_day_that_a_correction_took` written, not run |
+| q1142-6, -7 | open: a left-out day whose overtime waited is only in the count; the web shows the lines before sending |
+| q1137-1 | one day is taken by one of run, difference, correction: a day with a difference that is not VOID belongs to it (agreed with T-0293, #1137 at 924c2ab4b); the claim needs nothing more. Both branches join without a conflict of text |
+| Added here | warning ATTENDANCE_OVERTIME_BY_HAND: overtime of a taken day that its month paid by hand is in no amount |
+| Known limit | a raise for the past entered after the confirmation does not price a settled day again |
+| Web, from the server | five new facts in `requestFacts` and i18n: `attendance_to_pay`, `attendance_to_take`, `attendance_days_left_out`, `attendance_left_out_to_pay`, `attendance_left_out_to_take`; two columns more in the Excel file |
+| Web: list, choice, warnings, five facts | open (claude-web; the list was handed over 2027-01-02) |
+| q1128-3 (from #1128), later | open: an approved business trip that no run pays any more must be named by the settlement with its sum |
+| Not in it | Months without a sheet and days nobody judged have no difference: T-0294 shows them by itself |
+| For the lawyer (Q26, Art. 88) | **open**: may money paid by mistake for changed attendance days be taken from the last dues without his written consent, and does the half of Art. 93 hold for them? On claude-orch's list |
+| Release | api and worker both on this release before a settlement with differences is sent |
 
 ## Log
+- 2027-01-02 claude-backend: second server batch joined (443bde866 with #1137, #1128, #1142), clippy clean at 2b00a0b9e. Trips now ask payroll which leave it took, as every other late fact.
+- 2027-01-02 claude-backend: server and tests of the attendance differences in the settlement written; not compiled, no test run.
+- 2027-01-02 claude-backend: contract and migration 0174 of the attendance differences in the settlement written, nothing compiled.
 - 2027-01-02 claude-backend: S-A written. Formatted, contract linted, client generated. The local build slot was busy: CI is the build.
 - 2027-01-02 claude-backend: S-C written (settings, stored only). Not built yet; tests come from the CI.
 - 2027-01-02 claude-backend: S-D written (list, filters, Excel file, names and payment ways). Not built yet; tests come from the CI.

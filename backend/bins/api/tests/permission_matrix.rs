@@ -417,6 +417,14 @@ const OWED_MONTHS_ELSEWHERE: [(&str, &str); 1] = [(
     "/v1/eos/settlements/{settlement_id}/earlier-months/{month}",
 )];
 
+/// T-0290: a choice needs a leaver with a changed day of a paid month. Every default role (owner and hr_admin allowed through
+/// `eos.settlement.manage`; hr_officer, manager, employee 403), himself and another company (404) are in crates/eos
+/// tests/settlement_attendance.
+const SETTLEMENT_DIFFERENCES_ELSEWHERE: [(&str, &str); 1] = [(
+    "PUT",
+    "/v1/eos/settlements/{settlement_id}/attendance-differences/{difference_id}",
+)];
+
 /// T-0278 S0: a salary change needs the version read just before it, so one body fits one caller only. Every default role
 /// (owner, hr_admin and hr_officer allowed through `people.employee.write` + `payroll.run.read`; manager, employee 403)
 /// and another company (404) are in crates/payroll tests/salary_db.rs.
@@ -997,6 +1005,9 @@ struct PayrollIds {
     /// T-0244 S2: LOCKED (2026-01) for a second legal entity with nobody in it: nothing paid, corrected or settled,
     /// no later run of that entity, so it can be reopened.
     reopenable: Uuid,
+    /// T-0270: a city of the trip policy that has the fixture employee, and an APPROVED trip of his to it.
+    trip_city: Uuid,
+    trip: Uuid,
     /// T-0244 S9: a third legal entity without any run, where a trial run may be made.
     trial_entity: Uuid,
     /// T-0250 S1: a second pay group of the fixture's legal entity, with nobody in it and no run.
@@ -2123,9 +2134,13 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
         salary_hold,
         salary_holder,
         reopenable,
+        trip_city,
+        trip,
         trial_entity,
         pay_group,
     } = fixture.payroll;
+    // A trip of the future; the one of the fixture has other days.
+    let trip_day = (chrono::Utc::now() + chrono::Duration::days(60)).date_naive();
     let name = |digits: u64| format!("NAME_{digits:016X}");
     let case = |method, template, uri: String, body, allowed| Case {
         method,
@@ -2802,6 +2817,45 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
             "/v1/payroll/trip-cities".to_owned(),
             None,
             HR,
+        ),
+        // T-0270: everybody reads his own trips, so the list is open to everybody; the fixture employee is nobody of them.
+        case(
+            "GET",
+            "/v1/payroll/trips",
+            "/v1/payroll/trips".to_owned(),
+            None,
+            EVERYONE,
+        ),
+        case(
+            "POST",
+            "/v1/payroll/trips",
+            "/v1/payroll/trips".to_owned(),
+            Some(json!({
+                "employee_id": employee, "city_id": trip_city, "first_day": trip_day, "last_day": trip_day,
+                "purpose": "Matrix trip", "allowances": {"accommodation": true, "transport": false, "food": true}
+            })),
+            HR,
+        ),
+        case(
+            "GET",
+            "/v1/payroll/trips/form",
+            format!("/v1/payroll/trips/form?employee_id={employee}"),
+            None,
+            HR,
+        ),
+        case(
+            "GET",
+            "/v1/payroll/trips/{trip_id}",
+            format!("/v1/payroll/trips/{trip}"),
+            None,
+            HR,
+        ),
+        case(
+            "POST",
+            "/v1/payroll/trips/{trip_id}/withdrawal",
+            format!("/v1/payroll/trips/{trip}/withdrawal"),
+            Some(json!({"reason": "Synthetic reason"})),
+            ADMINS,
         ),
         case(
             "GET",
@@ -3504,6 +3558,7 @@ async fn payroll_ids(
     .await
     .unwrap()
     .id;
+    let (trip_city, trip) = trip_of(db, &module, &as_owner, employee_id).await;
     PayrollIds {
         fresh_entity,
         draft: draft.id,
@@ -3528,9 +3583,85 @@ async fn payroll_ids(
         salary_hold,
         salary_holder: other,
         reopenable,
+        trip_city,
+        trip,
         trial_entity,
         pay_group,
     }
+}
+
+/// T-0270: a trip policy with one city and this employee, and his trip to it, approved as the decision job would approve one whose
+/// policy changed in between: nothing is paid for it.
+async fn trip_of(
+    db: &TestDb,
+    module: &payroll::Payroll,
+    as_owner: &access::Caller<'_>,
+    employee_id: Uuid,
+) -> (Uuid, Uuid) {
+    let meta = audit::RequestMeta::default();
+    let city = payroll::trip_policies::add_city(
+        module,
+        as_owner,
+        &meta,
+        &payroll::trip_policies::TripCityInput {
+            name: "Matrix city".into(),
+        },
+    )
+    .await
+    .unwrap();
+    let money = kernel::Money::from_halalas;
+    payroll::trip_policies::create(
+        module,
+        as_owner,
+        &meta,
+        &payroll::trip_policies::TripPolicyInput {
+            name: "Matrix trips".into(),
+            stay_basis: payroll::trip_policies::TripStayBasis::PerDay,
+            destinations: vec![payroll::trip_policies::TripDestinationInput {
+                city_id: city.id,
+                travel_days: 1,
+                accommodation: money(20_000),
+                transport: money(10_000),
+                food: money(5_000),
+            }],
+            employee_ids: vec![employee_id],
+        },
+    )
+    .await
+    .unwrap();
+    let day = kernel::CivilDate::from_naive(
+        (chrono::Utc::now() + chrono::Duration::days(30)).date_naive(),
+    );
+    let trip = payroll::trips::submit(
+        module,
+        as_owner,
+        &meta,
+        &payroll::trips::TripInput {
+            employee_id: Some(employee_id),
+            city_id: city.id,
+            first_day: day,
+            last_day: day,
+            purpose: "Matrix trip".into(),
+            allowances: payroll::trip_amount::TripAllowances {
+                accommodation: true,
+                transport: false,
+                food: false,
+            },
+        },
+    )
+    .await
+    .unwrap();
+    let tenant = as_owner.principal.tenant;
+    let mut tx = db.app_worker().begin_tenant(&tenant).await.unwrap();
+    sqlx::query(
+        "UPDATE payroll_trips SET status = 'APPROVED', decided_at = now(), amount_problem = 'NO_TRIP_POLICY' WHERE id = $1",
+    )
+    .bind(trip.id)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    (city.id, trip.id)
 }
 
 /// T-0244 S2: a run of January 2026 for a second legal entity with no employee, moved to LOCKED as the services and
@@ -7540,6 +7671,8 @@ fn the_matrix_lists_every_documented_operation() {
             salary_hold: Uuid::nil(),
             salary_holder: Uuid::nil(),
             reopenable: Uuid::nil(),
+            trip_city: Uuid::nil(),
+            trip: Uuid::nil(),
             trial_entity: Uuid::nil(),
             pay_group: Uuid::nil(),
         },
@@ -7611,6 +7744,7 @@ fn the_matrix_lists_every_documented_operation() {
         .chain(MONTH_ORDER_ELSEWHERE.iter())
         .chain(LATE_JOINERS_ELSEWHERE.iter())
         .chain(OWED_MONTHS_ELSEWHERE.iter())
+        .chain(SETTLEMENT_DIFFERENCES_ELSEWHERE.iter())
         .chain(SALARY_CHANGE_ELSEWHERE.iter())
         .chain(PAY_ITEMS_ELSEWHERE.iter())
         .chain(TICKET_POLICY_ELSEWHERE.iter())
@@ -8226,6 +8360,8 @@ async fn the_builtin_request_fact_check_lists_only_what_differs() {
         ("payroll_run", json!({"net_total": -1})),
         ("short_absence", json!({"to_time": "16:00"})),
         ("overtime_request", json!({"minutes": 600})),
+        // The purpose of a trip is never a fact: one that appears is reported.
+        ("business_trip", json!({"days": 300, "purpose": "x"})),
         ("time.device_binding", json!({"platform": "IOS"})),
         ("attendance_review", json!({"month": "2020-01"})),
         // The reason of a resignation is never a fact: one that appears is reported.

@@ -8,6 +8,7 @@
 mod exit_close;
 mod last_wage;
 mod owed_months;
+mod settlement_attendance;
 mod settlement_by_hand;
 mod settlement_sheet;
 
@@ -259,8 +260,8 @@ async fn confirmed_settlement(w: &World, code: &str) -> (Uuid, Settlement) {
 async fn net_adds_up(w: &World, id: Uuid) -> bool {
     let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
     sqlx::query_scalar(
-        "SELECT net_amount = award_amount + leave_encashment + notice_pay + compensation + additions_total \
-                             - loan_deduction - custody_deduction - notice_owed - deductions_total \
+        "SELECT net_amount = award_amount + leave_encashment + notice_pay + compensation + additions_total + attendance_to_pay \
+                             - loan_deduction - custody_deduction - notice_owed - deductions_total - attendance_to_take \
          FROM eos_settlements WHERE id = $1",
     )
     .bind(id)

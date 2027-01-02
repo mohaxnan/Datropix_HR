@@ -183,7 +183,9 @@ async fn drain(w: &World) {
     registry
         .register_job(
             leave::decision::DECISION_JOB,
-            leave::decision::DecisionHandler,
+            leave::decision::DecisionHandler {
+                payroll_locks: Arc::new(attendance::NoPayrollLocks),
+            },
             jobs::JobOptions::default(),
         )
         .unwrap();
@@ -968,6 +970,18 @@ fn coded(field: &str, code: &str) -> (String, String) {
 
 /// Payroll with one run of December 2026 in a given state (the real one is tested in payroll).
 struct December(LeavePayRunStatus);
+
+impl attendance::PayrollLocks for December {
+    fn locked<'a>(
+        &'a self,
+        _tx: &'a mut db::TenantTx,
+        _legal_entities: &'a [Uuid],
+        _from: chrono::NaiveDate,
+        _to: chrono::NaiveDate,
+    ) -> attendance::CalendarFuture<'a, bool> {
+        Box::pin(async { Ok(false) })
+    }
+}
 
 impl PayRuns for December {
     fn with_days_of<'a>(

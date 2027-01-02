@@ -1558,3 +1558,151 @@ async fn the_company_chooses_what_a_penalty_is_priced_from() {
     set(5, None).await;
     assert_eq!(preview(&code).await, before);
 }
+
+/// T-0295: the group of the day of the violation prices the day, in the legal entity of that day. He moves on 2026-12-05: a violation of
+/// before keeps the base of the group he was in, one of after has that of the new one, and a recorded penalty keeps its amount.
+#[tokio::test]
+async fn a_penalty_is_priced_by_the_group_of_the_day_of_the_violation() {
+    use payroll::attendance_items::{self, AttendanceItemInput};
+    let mut w = world().await;
+    w.discipline = w
+        .discipline
+        .with_penalty_wage(Arc::new(payroll::full_month::PenaltyWages));
+    let t = *w.tenant.tenant_id.as_uuid();
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query("UPDATE contracts SET housing_allowance = 250000 WHERE employee_id = $1")
+        .bind(w.senior)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let old: Uuid = sqlx::query_scalar("SELECT legal_entity_id FROM employees WHERE id = $1")
+        .bind(w.senior)
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+    let new: Uuid = sqlx::query_scalar(
+        "INSERT INTO legal_entities (tenant_id, name_ar, name_en) VALUES ($1, 'منشأة أخرى', 'Synthetic Two') RETURNING id",
+    )
+    .bind(t)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    let mut groups = Vec::new();
+    for entity in [old, new] {
+        let group: Uuid = sqlx::query_scalar(
+            "INSERT INTO payroll_pay_groups (tenant_id, legal_entity_id, name_ar) VALUES ($1, $2, 'مجموعة') RETURNING id",
+        )
+        .bind(t)
+        .bind(entity)
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+        groups.push((entity, group));
+    }
+    let place = "INSERT INTO payroll_pay_group_members (tenant_id, employee_id, legal_entity_id, pay_group_id, from_month) \
+                 VALUES ($1, $2, $3, $4, $5)";
+    sqlx::query(place)
+        .bind(t)
+        .bind(w.senior)
+        .bind(old)
+        .bind(groups[0].1)
+        .bind(day(2026, 1, 1).as_naive())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+
+    let hr = caller(&w.hr);
+    // The full wage of 12 500.00 in the old group, the basic salary of 10 000.00 less a tenth in the new one.
+    let basic = serde_json::json!({"type": "VARIABLE", "key": "BASIC_SALARY"});
+    let full = serde_json::json!({"type": "VARIABLE", "key": "FULL_PACKAGE"});
+    let times = serde_json::json!({"type": "OPERATOR", "name": "TIMES"});
+    let part = serde_json::json!({"type": "NUMBER", "value": "0.9"});
+    for (group, base) in [
+        (groups[0].1, serde_json::json!([full])),
+        (groups[1].1, serde_json::json!([basic, times, part])),
+    ] {
+        let input = AttendanceItemInput {
+            expected_version: 0,
+            enabled: None,
+            base: Some(serde_json::from_value(base).unwrap()),
+            formula: None,
+            payment_way: None,
+            default_payment_way: None,
+            description: None,
+        };
+        let code = "DISCIPLINARY_DEDUCTION";
+        attendance_items::set(&w.payroll, &hr, &meta(), code, Some(group), &input)
+            .await
+            .unwrap();
+    }
+    // Its first step takes money.
+    let code = discipline::types::list(&w.discipline, &hr)
+        .await
+        .unwrap()
+        .items
+        .into_iter()
+        .find(|t| t.active && t.penalties[0].kind == PenaltyKind::Deduction)
+        .unwrap()
+        .code;
+    let daily = async |occurred_on| {
+        let input = PenaltyPreviewInput {
+            employee_id: w.senior,
+            violation_code: code.clone(),
+            occurred_on,
+        };
+        discipline::violations::preview(&w.discipline, &hr, &input)
+            .await
+            .unwrap()
+            .daily_wage
+            .halalas()
+    };
+    assert_eq!(daily(day(2026, 12, 1)).await, 41_667);
+    let recorded = discipline::violations::record(
+        &w.discipline,
+        &hr,
+        &meta(),
+        &violation(w.senior, &code, day(2026, 12, 1)),
+    )
+    .await
+    .unwrap();
+    assert_eq!(recorded.daily_wage.halalas(), 41_667);
+
+    // As `people::employees::update` writes a move, and his group there from December on.
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query(
+        "INSERT INTO employment_events (tenant_id, employee_id, event_type, effective_date, changes) \
+         VALUES ($1, $2, 'TRANSFER', DATE '2026-12-05', jsonb_build_array(jsonb_build_object('field', \
+         'legal_entity_id', 'before', $3::uuid, 'after', $4::uuid)))",
+    )
+    .bind(t)
+    .bind(w.senior)
+    .bind(old)
+    .bind(new)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query("UPDATE employees SET legal_entity_id = $2 WHERE id = $1")
+        .bind(w.senior)
+        .bind(new)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query(place)
+        .bind(t)
+        .bind(w.senior)
+        .bind(new)
+        .bind(groups[1].1)
+        .bind(day(2026, 12, 1).as_naive())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(daily(day(2026, 12, 4)).await, 41_667);
+    assert_eq!(daily(day(2026, 12, 5)).await, 30_000);
+    let kept = discipline::violations::get(&w.discipline, &hr, recorded.id)
+        .await
+        .unwrap();
+    assert_eq!(kept.daily_wage.halalas(), 41_667);
+    assert_eq!(kept.deduction_amount, recorded.deduction_amount);
+}

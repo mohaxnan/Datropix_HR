@@ -243,26 +243,25 @@ pub async fn confirm(
     )
     .await?;
 
-    let calendar = module.calendar.as_ref();
     if !without_effect {
         // Their salary takes nothing from attendance now; HR settles their days later.
         let left_out: Vec<EmployeeFacts> = excluded.iter().map(|p| p.facts.clone()).collect();
         let judged = Judged {
             sheet: scope.key(),
+            group: of.group,
             places: &scope.places,
             people: &left_out,
             from: scope.from,
             to: version.closed_through,
             cause: SheetDifferenceCause::Exclusion,
         };
-        reconcile::judge_whole(calendar, &mut tx, &version, &judged).await?;
+        reconcile::judge_whole(module.ports(), &mut tx, &version, &judged).await?;
     }
     if review.is_none() {
-        let locks = module.payroll_locks.as_ref();
-        unpaid::settle((calendar, locks), &mut tx, (of, scope.month), &version).await?;
+        unpaid::settle(module.ports(), &mut tx, (of, scope.month), &version).await?;
     }
     if of.group.is_none() && last_day(scope.month) < module.today() {
-        reconcile::judge_later_days(calendar, &mut tx, sheet).await?;
+        reconcile::judge_later_days(module.ports(), &mut tx, sheet).await?;
     }
     // A sheet under review is not confirmed yet: its people are told when the chain approves it.
     if review.is_none() {
@@ -318,7 +317,7 @@ async fn judge_earlier_months(
     let (grants, scope) = open_for_write(module, &mut tx, caller, SHEET_CONFIRM, of, range).await?;
     require_everyone(&mut tx, caller, &grants, &scope).await?;
     month_end::judge_later_days(
-        module.calendar.as_ref(),
+        module.ports(),
         &mut tx,
         of.entity,
         Some(scope.month),
@@ -346,6 +345,9 @@ pub(super) async fn require_everyone(
     }
 }
 
+/// How many waiting differences a refusal names at most.
+const NAMED_DIFFERENCES: i64 = 50;
+
 /// 409 `ITEMS_OPEN` while something must be decided first.
 async fn refuse_open(
     tx: &mut TenantTx,
@@ -354,23 +356,24 @@ async fn refuse_open(
     records: &Records,
     without_effect: bool,
 ) -> Result<(), AppError> {
-    let waiting: Option<(NaiveDate, Option<Uuid>)> = sqlx::query_as(
-        "SELECT s.month, s.pay_group_id FROM time_sheet_differences d \
+    let waiting: Vec<(NaiveDate, Option<Uuid>, Uuid)> = sqlx::query_as(
+        "SELECT s.month, s.pay_group_id, d.id FROM time_sheet_differences d \
          JOIN time_sheet_versions v ON v.tenant_id = d.tenant_id AND v.id = d.version_id \
          JOIN time_sheets s ON s.tenant_id = v.tenant_id AND s.id = v.sheet_id \
          WHERE d.tenant_id = $1 AND d.status = 'PENDING' AND s.legal_entity_id = $2 AND s.month < $3 \
            AND ($4::uuid[] IS NULL OR d.employee_id = ANY($4)) AND d.employee_id <> ALL($5) \
-         ORDER BY s.month, s.pay_group_id NULLS FIRST LIMIT 1",
+         ORDER BY s.month, s.pay_group_id NULLS FIRST, d.work_date, d.id LIMIT $6",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(scope.entity)
     .bind(scope.month)
     .bind(scope.places.of_group())
     .bind(scope.places.not_here())
-    .fetch_optional(&mut **tx)
+    .bind(NAMED_DIFFERENCES)
+    .fetch_all(&mut **tx)
     .await
     .map_err(query_failed("check differences of earlier months"))?;
-    if let Some((month, group)) = waiting {
+    if let Some((month, group, _)) = waiting.first() {
         let mut error = conflict(
             "differences",
             "ITEMS_OPEN",
@@ -378,10 +381,14 @@ async fn refuse_open(
         );
         // The reviewer of a group does not see the sheet of the legal entity or of another group: somebody else settles it (q1104-1).
         let sheet = match group {
-            Some(group) => format!("sheet:{}/{group}", month_text(month)),
-            None => format!("sheet:{}", month_text(month)),
+            Some(group) => format!("sheet:{}/{group}", month_text(*month)),
+            None => format!("sheet:{}", month_text(*month)),
         };
         error.details.push(crate::field_error(sheet, "ITEMS_OPEN"));
+        // Which ones: whoever may read them opens each by its id (T-0293).
+        let each = waiting.iter().map(|(.., id)| format!("difference:{id}"));
+        let each = each.map(|field| crate::field_error(field, "ITEMS_OPEN"));
+        error.details.extend(each);
         return Err(error);
     }
     let counts = counts_of(people, records);
@@ -731,6 +738,14 @@ pub async fn reopen(
             "The pay run of this month was already sent. Changes become differences of the next month.",
         ));
     }
+    let waiting = waiting_of(&mut tx, version.id).await?;
+    if !locks.in_settlement(&mut tx, &waiting).await?.is_empty() {
+        return Err(conflict(
+            "differences",
+            "IN_SETTLEMENT",
+            "A final settlement was sent with a difference of this sheet. Have the settlement returned to draft first.",
+        ));
+    }
     if difference_settled(&mut tx, version.id).await? {
         return Err(conflict(
             "differences",
@@ -759,6 +774,18 @@ pub async fn reopen(
         at: Timestamp::from_datetime(at),
         review_request_id: None,
     })
+}
+
+/// The differences of `version` that nobody decided; reopening its sheet closes them.
+async fn waiting_of(tx: &mut TenantTx, version: Uuid) -> Result<Vec<Uuid>, AppError> {
+    sqlx::query_scalar(
+        "SELECT id FROM time_sheet_differences WHERE tenant_id = $1 AND version_id = $2 AND status = 'PENDING'",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(version)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read waiting differences"))
 }
 
 /// A difference of `version` was already settled: its days cannot count in the sheet again.

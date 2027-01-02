@@ -50,6 +50,7 @@ pub mod payroll_run_notes;
 pub mod payroll_salary;
 pub mod payroll_ticket_policy;
 pub mod payroll_trip_policies;
+pub mod payroll_trips;
 pub mod people;
 pub mod people_catalogues;
 pub mod people_chart;
@@ -155,6 +156,7 @@ pub fn documented() -> OpenApiRouter<AppState> {
     let router = people_field_routes(router);
     let router = time_routes(router);
     let router = payroll_routes(router);
+    let router = payroll_run_routes(router);
     let router = benefit_routes(router);
     let router = custody_routes(router);
     let router = custody_damage_routes(router);
@@ -676,6 +678,13 @@ fn payroll_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
             payroll_trip_policies::create_trip_city
         ))
         .routes(routes!(
+            payroll_trips::list_payroll_trips,
+            payroll_trips::submit_payroll_trip
+        ))
+        .routes(routes!(payroll_trips::get_payroll_trip_form))
+        .routes(routes!(payroll_trips::get_payroll_trip))
+        .routes(routes!(payroll_trips::withdraw_payroll_trip))
+        .routes(routes!(
             payroll_pay_items::get_pay_item_setting,
             payroll_pay_items::set_pay_item_setting
         ))
@@ -750,6 +759,12 @@ fn payroll_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
             payroll_limits::create_court_decision
         ))
         .routes(routes!(payroll_limits::end_court_decision))
+}
+
+/// What is done with one run, its payslips and its payments. Apart from [`payroll_routes`]: one group is one chain of calls, and its
+/// length is what the stack has to hold.
+fn payroll_run_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
+    router
         .routes(routes!(
             payroll::get_payroll_run,
             payroll::delete_payroll_run
@@ -928,6 +943,7 @@ fn benefit_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
         .routes(routes!(eos::dismiss_eos_settlement_attendance))
         .routes(routes!(eos::hand_over_eos_settlement_attendance))
         .routes(routes!(eos::answer_eos_settlement_month))
+        .routes(routes!(eos::choose_eos_settlement_difference))
         .routes(routes!(eos::add_eos_settlement_remark))
         .routes(routes!(
             eos::change_eos_settlement_remark,

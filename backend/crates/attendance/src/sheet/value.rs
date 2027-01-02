@@ -173,17 +173,29 @@ impl SheetDayValue {
         }
     }
 
+    /// The answer on the overtime that waited: `minutes` of it are accepted and the rest is refused.
+    pub fn accept_overtime(&mut self, minutes: i64) {
+        self.overtime_accepted_minutes += minutes;
+        self.overtime_refused_minutes += self.overtime_waiting_minutes - minutes;
+        self.overtime_waiting_minutes = 0;
+    }
+
+    /// [`Self::key`] for a reader who may not learn the kind of a leave. [`Self::key_matches`] takes it back.
+    pub fn key_without_leave(&self) -> String {
+        SheetDayValue {
+            leave_type_code: self
+                .leave_type_code
+                .as_ref()
+                .map(|_| LeaveMask::PRIVATE.to_owned()),
+            ..self.clone()
+        }
+        .key()
+    }
+
     /// A key a client sent back is this value's: the real one, or the one a reader outside the circle of a
     /// private leave type got ([`Self::masked`]).
     pub fn key_matches(&self, key: &str) -> bool {
-        self.key() == key
-            || (self.leave_type_code.is_some()
-                && SheetDayValue {
-                    leave_type_code: Some(LeaveMask::PRIVATE.to_owned()),
-                    ..self.clone()
-                }
-                .key()
-                    == key)
+        self.key() == key || self.key_without_leave() == key
     }
 
     /// The waiting overtime HR is offered to accept: the smaller of the approved and the worked minutes (T-0207).

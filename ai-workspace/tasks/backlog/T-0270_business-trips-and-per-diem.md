@@ -54,6 +54,9 @@ An approved trip request brings its amount into the run as the ready addition `A
 until the company says otherwise); "paid by hand" is `payroll::outside_payments`. The short trip policy of T-0283 gives the amounts. Open, to be looked
 up in the reference first: whether its amounts are multiplied by the days of the trip. No rule of our own instead.
 
+**Server of the first slice (claude-backend, 2027-01-02, branch `task/T-0270-s1-trip-request-server`, migration 0173).** Request through the company's chain, amount frozen at the approval, the run carries it once,
+cancelling, days without punches. The amount of each allowance stays open (claude-orch: no rule of our own), so a trip with an amount above 0 cannot be approved yet. Left for later: several legs, arranging tasks, class, booking.
+
 ## Scope
 - In: the four slices.
 - Out (do NOT do here): online booking with any travel provider, wallets, card payment or a travel credit line (Owner
@@ -73,6 +76,20 @@ up in the reference first: whether its amounts are multiplied by the days of the
 - [ ] S4: the per-diem is handed to T-0177 once; the trip shows the paid state read back.
 - [ ] RLS and isolation test for each new table; another company's ids give 404.
 - [ ] Contract first, client regenerated, ar / en in step, phone width, mocks answer like the server.
+
+## Open rows from the review of PR #1128 (claude-qa, 2027-01-02)
+Before the first allowance gets a rule in `trip_amount::part` (until then no amount above 0 can be approved):
+- [ ] q1128-3 (the settlement slice, builder a85ea2871bc51ad19). Step 1: a settlement warns with his approved trips that are not paid
+  (status APPROVED, amount above 0, `pay_run_id` null or of a run that is not locked), how many and their sum, and names a trip that
+  still waits for a decision; next to LOAN_PAYOUT_IN_PAYROLL. Step 2: the settlement pays them as a line of its own, each once: a run or
+  a settlement, never both. Until then such a trip also keeps the pay item switched on (IN_OPEN_TRIPS).
+- [x] q1128-4: an amount typed by hand in a run for somebody with an approved unpaid trip carries the warning
+  `also_taken_by_system` = ADD_READY_BUSINESS_TRIP. Not covered: the same item typed into a settlement (goes with q1128-3).
+- [x] q1128-5: a step of the chain sees what the trip pays (getPayrollTrip), without a right on runs.
+Later:
+- [ ] q1128-6: a trip approved after its month was locked with live attendance gives no absence back and nobody is told. Name the locked
+  month in the answer of the trip.
+- [ ] q1128-7: `trip_pay::for_run` locks the free trips of the whole company. Pass the people of the run, as `loans::run_payout::for_run`.
 
 ## Evidence (filled by owner before moving to review/)
 - Test command + result:

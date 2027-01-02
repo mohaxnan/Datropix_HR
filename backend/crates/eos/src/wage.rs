@@ -128,14 +128,7 @@ pub(crate) async fn last_wages(
     on: NaiveDate,
     only: Option<Uuid>,
 ) -> Result<HashMap<Uuid, LastWage>, AppError> {
-    let mut paid = people::payroll::employees_for_period(tx, legal_entity_id, on, on, only).await?;
-    let now: Vec<(Uuid, Uuid)> = paid.iter().map(|e| (e.id, e.legal_entity_id)).collect();
-    let then = people::entities::entities_on(tx, &now, on).await?;
-    for employee in &mut paid {
-        if let Some(entity) = then.get(&employee.id) {
-            employee.legal_entity_id = *entity;
-        }
-    }
+    let paid = people::payroll::employees_for_period(tx, legal_entity_id, on, on, only).await?;
     let mut full = payroll::full_month::full_month_pay(tx, &paid, on).await?;
     let days = payroll::components::last_paid_days(&paid, on);
     let entered = payroll::components::recurring_on(tx, &days).await?;

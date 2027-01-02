@@ -30,7 +30,7 @@ use super::{
     month_text, names_of, parse_month, people_from, reconcile, refusal, stored_sheet,
 };
 use crate::{
-    ATTENDANCE_READ, AbsenceCalendar, Attendance, LeaveMask, SHEET_MANAGE, invalid, query_failed,
+    ATTENDANCE_READ, Attendance, LeaveMask, SHEET_MANAGE, SheetPorts, invalid, query_failed,
 };
 
 pub const DIFFERENCE_DECIDE: Action = Action::new("time.sheet_difference.decide");
@@ -93,22 +93,23 @@ impl Stored {
 
     /// He gets less than before. A leave costs what its type pays less, which the leave module knows: at the
     /// confirmation for the day as it was, now for the day as it is.
-    async fn against(
-        &self,
-        calendar: &dyn AbsenceCalendar,
-        tx: &mut TenantTx,
-    ) -> Result<bool, AppError> {
+    async fn against(&self, ports: SheetPorts<'_>, tx: &mut TenantTx) -> Result<bool, AppError> {
+        let calendar = ports.0;
         let (paid, now) = (self.paid(), self.after.effect(&self.policy));
-        // Without a day before, the leave on it was already deducted by the leave itself; not so where his run was sent without the sheet
-        // and did not know the leave (T-0288 S2d).
-        let was = match self.before {
-            None if self.cause != SheetDifferenceCause::PaidBefore => &now.leave,
-            _ => &paid.leave,
+        // Without a day before, the leave on it was deducted by the leave itself when the run knew it (T-0293); not so where his run was
+        // sent without the sheet and did not know the leave (T-0288 S2d).
+        let was = if self.before.is_none()
+            && now.leave.is_some()
+            && self.cause != SheetDifferenceCause::PaidBefore
+        {
+            self.leave_taken(ports, tx, &now).await?
+        } else {
+            paid.leave.clone()
         };
         let mut lost = (0, 0);
-        if *was != now.leave {
+        if was != now.leave {
             let (employee, date) = (self.employee, self.date);
-            if let Some(code) = was {
+            if let Some(code) = &was {
                 let at = Some(self.confirmed_at);
                 lost.0 = calendar.lost_share(tx, employee, date, code, at).await?;
             }
@@ -117,6 +118,34 @@ impl Stored {
             }
         }
         Ok(now.against(&paid, lost))
+    }
+
+    /// The leave that was taken for the day without this difference, by the run of his month or a correction of its payslip: today's while
+    /// that run was never locked, none when it was opened again since ([`super::LeaveTaken`]).
+    async fn leave_taken(
+        &self,
+        (calendar, locks): SheetPorts<'_>,
+        tx: &mut TenantTx,
+        now: &Effect,
+    ) -> Result<Option<String>, AppError> {
+        let him = [self.employee];
+        let taken = locks
+            .leave_taken(tx, self.of(), self.month, &him, false)
+            .await?;
+        let Some(taken) = taken.get(&self.employee) else {
+            return Ok(now.leave.clone());
+        };
+        let at = taken
+            .before(self.created, now.leave.as_deref())
+            .filter(|_| !taken.reopened);
+        let Some(at) = at else {
+            return Ok(None);
+        };
+        let taken = calendar
+            .leave_in_force(tx, &him, (self.date, self.date), at)
+            .await?;
+        let day = self.after.leave_alone(self.date, &taken);
+        Ok(day.and_then(|day| day.leave_type_code))
     }
 }
 
@@ -430,7 +459,7 @@ async fn wires(
                 .map(|(month, _)| month)
                 .collect();
         }
-        let against = row.against(module.calendar.as_ref(), tx).await?;
+        let against = row.against(module.ports(), tx).await?;
         items.push(wire(row, person, &names, &open, against, &mask));
     }
     Ok(items)
@@ -604,6 +633,15 @@ fn in_review() -> AppError {
     )
 }
 
+/// T-0290: his final settlement was sent with it. Asked under the legal entity's lock, which the sending takes too.
+fn in_settlement() -> AppError {
+    conflict(
+        "difference_id",
+        "IN_SETTLEMENT",
+        "The final settlement of this employee was sent with this difference. Have the settlement returned to draft first.",
+    )
+}
+
 /// The fields of a decision on a difference with `waiting` overtime minutes, of which HR was offered `offered`;
 /// the accepted minutes when there is something to accept.
 fn check_fields(
@@ -669,6 +707,14 @@ pub async fn decide_difference(
     if row.in_review {
         return Err(in_review());
     }
+    let locks = module.payroll_locks.as_ref();
+    if !locks
+        .in_settlement(&mut tx, &[difference])
+        .await?
+        .is_empty()
+    {
+        return Err(in_settlement());
+    }
     if !row.after.key_matches(&input.facts_key) {
         return Err(conflict(
             "facts_key",
@@ -697,13 +743,10 @@ pub async fn decide_difference(
         SheetDifferenceAction::SettleOutside => SheetDifferenceStatus::SettledOutside,
     };
     if input.action == SheetDifferenceAction::Add {
-        let minutes = accepted.unwrap_or(0);
-        row.after.overtime_accepted_minutes += minutes;
-        row.after.overtime_refused_minutes += row.after.overtime_waiting_minutes - minutes;
-        row.after.overtime_waiting_minutes = 0;
+        row.after.accept_overtime(accepted.unwrap_or(0));
     }
     // With the answer on the overtime in it.
-    let against = row.against(module.calendar.as_ref(), &mut tx).await?;
+    let against = row.against(module.ports(), &mut tx).await?;
     let mut target = None;
     if input.action == SheetDifferenceAction::Add {
         let SheetKey { of, month } = salary_month(
@@ -866,7 +909,7 @@ fn check_move(input: &SheetDifferenceMoveInput) -> Result<(Move<'_>, NaiveDate),
 /// Moves an ADDED difference to another salary, or marks it settled outside payroll (`time.sheet.manage` covering the
 /// person; nobody his own, the account owner may). The decision itself stays: who, when, the day, the accepted overtime.
 /// 404 for an unknown id and for one outside the caller's reach. 409 `difference_id` NOT_ADDED, ALREADY_PAID (a locked
-/// payslip settled it), IN_RUN (a payslip of a run that is not locked holds it: delete or calculate that run first);
+/// payslip settled it), IN_SETTLEMENT (his final settlement was sent with it), IN_RUN (a payslip of a run that is not locked holds it: delete or calculate that run first);
 /// 409 `expected_month` STALE_VERSION; 409 `salary_month` MONTH_NOT_OPEN, RECOVERY_OFF, NOT_ON_SHEET, PAYROLL_BUSY.
 /// One transaction under the lock of the legal entity, with every pay run of the legal entity from the earlier of both
 /// months on held. Audited without the reason; the employee is told when the run that takes it is locked, as before.
@@ -937,10 +980,11 @@ pub async fn move_difference(
                 "A payroll run holds this difference. Delete or calculate that run first.",
             ));
         }
+        DifferenceHolder::InSettlement => return Err(in_settlement()),
     }
     let (status, target, to_month, reason) = match wanted {
         Move::To(month) => {
-            let against = row.against(module.calendar.as_ref(), &mut tx).await?;
+            let against = row.against(module.ports(), &mut tx).await?;
             let found = salary_month(module, &mut tx, &row, &person, against, Some(month))
                 .await
                 .map_err(|mut error| {

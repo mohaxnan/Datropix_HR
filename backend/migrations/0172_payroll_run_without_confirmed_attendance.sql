@@ -49,10 +49,10 @@ END
 $fn$;
 REVOKE ALL ON FUNCTION payroll_runs_keep_attendance_accepted() FROM PUBLIC;
 CREATE TRIGGER payroll_runs_keep_attendance_accepted BEFORE UPDATE ON payroll_runs
-    FOR EACH ROW WHEN ((NEW.attendance_accepted_at, NEW.attendance_accepted_by_membership_id, NEW.attendance_accepted_people,
-                        NEW.attendance_accepted_check)
-                       IS DISTINCT FROM (OLD.attendance_accepted_at, OLD.attendance_accepted_by_membership_id,
-                                         OLD.attendance_accepted_people, OLD.attendance_accepted_check))
+    FOR EACH ROW WHEN (NEW.attendance_accepted_at IS DISTINCT FROM OLD.attendance_accepted_at
+                       OR NEW.attendance_accepted_by_membership_id IS DISTINCT FROM OLD.attendance_accepted_by_membership_id
+                       OR NEW.attendance_accepted_people IS DISTINCT FROM OLD.attendance_accepted_people
+                       OR NEW.attendance_accepted_check IS DISTINCT FROM OLD.attendance_accepted_check)
     EXECUTE FUNCTION payroll_runs_keep_attendance_accepted();
 
 -- (2) ------------------------------------------------------------------------------------------------------------------

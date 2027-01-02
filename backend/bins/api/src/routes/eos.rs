@@ -42,6 +42,7 @@ use eos::settlements::{
 use kernel::{CivilDate, PageRequest, SystemClock};
 use payroll::entry_names::EntryNameList;
 use payroll::runs::EntryKind;
+use payroll::settlement_differences::SettlementDifferenceInput;
 use serde::Deserialize;
 use utoipa::IntoParams;
 use uuid::Uuid;
@@ -747,6 +748,40 @@ pub async fn answer_eos_settlement_month(
     let place = (path.settlement_id, path.month.as_str());
     Ok(ApiJson(
         eos::earlier_months::answer(&module(&state), &caller, &meta, place, &input).await?,
+    ))
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Path)]
+pub struct SettlementDifferencePath {
+    pub settlement_id: Uuid,
+    /// `difference_id` of one of `attendance_lines`.
+    pub difference_id: Uuid,
+}
+
+#[utoipa::path(
+    put,
+    path = "/v1/eos/settlements/{settlement_id}/attendance-differences/{difference_id}",
+    tag = "eos",
+    operation_id = "chooseEosSettlementDifference",
+    params(SettlementDifferencePath),
+    request_body = SettlementDifferenceInput,
+    responses(
+        (status = 200, description = "The recalculated DRAFT. The same choice again changes nothing. 400 `settlement_id` OWN_SETTLEMENT (the account owner excepted), `reason` REQUIRED / LENGTH (10 to 300), `accepted_minutes` REQUIRED / NOT_ALLOWED / INVALID_VALUE; 404 unknown; 409 `status` NOT_DRAFT, `difference_id` NOT_HERE (a payroll run has it, a later one covers him, or it is settled by now), IN_REVIEW (its sheet waits for its review) or NOT_TAKEN_BACK, `facts_key` DAY_CHANGED (read the settlement again).", body = Settlement),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn choose_eos_settlement_difference(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<SettlementDifferencePath>,
+    ApiJson(input): ApiJson<SettlementDifferenceInput>,
+) -> Result<ApiJson<Settlement>, ApiError> {
+    let caller = caller(&state, principal);
+    let place = (path.settlement_id, path.difference_id);
+    Ok(ApiJson(
+        eos::settlement_differences::choose(&module(&state), &caller, &meta, place, &input).await?,
     ))
 }
 

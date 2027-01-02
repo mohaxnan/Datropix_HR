@@ -288,8 +288,9 @@ pub struct PayslipCorrectionPreview {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct PayslipCorrectionAttendance {
-    /// The payslip used a confirmed sheet: a day that changed later is settled as a difference of that sheet and
-    /// is not part of the correction. False: the correction itself takes changed days.
+    /// The payslip used a confirmed sheet, or was paid without it: a day with a difference of that sheet is settled there and is not part
+    /// of the correction, whatever HR answered, also a day after the closing day or of somebody left out of the sheet. A leave on such a
+    /// day that has no difference is part of it. False: the correction itself takes changed days.
     pub from_sheet: bool,
     /// Changed days of this person and month that wait for HR's decision on the sheet.
     pub differences_waiting: i64,
@@ -1771,7 +1772,8 @@ async fn build(
     let stood = insured_of(payslip, standing);
     let mut insured = stood;
     let calculated = if draft.start_from.unwrap_or_default() == PayslipCorrectionStart::Data {
-        let entries = entries_of(tx, run.id).await?;
+        let mut entries = entries_of(tx, run.id).await?;
+        entries.extend(crate::trip_pay::carried_by(tx, run.id, payslip.employee_id).await?);
         // As the payslip read it, whatever the company chose since.
         let to = Some(run.period_end.as_naive());
         let basis = Basis::of(run, std::slice::from_ref(payslip), to);

@@ -50,8 +50,10 @@ mod read;
 mod ready;
 mod reconcile;
 mod review;
+mod settling;
 mod shapes;
 mod switches;
+mod taken;
 mod unpaid;
 mod value;
 mod waiting;
@@ -104,9 +106,14 @@ pub use review::{
     APPROVAL_TYPE_CODE as REVIEW_TYPE_CODE, REVIEW_DECIDED, ReviewApplied, ReviewDecisionHandler,
     apply as apply_review, approval_type as review_type,
 };
+pub use settling::{
+    OpenDifference, SettledDifference, hold_sheets, is_difference_of, open_of_person,
+    settle_in_settlement,
+};
 pub use shapes::*;
 pub(crate) use switches::policy_at;
 pub use switches::{SheetSwitches, SwitchesOf};
+pub use taken::{AnsweredDay, LeaveTaken, answered_days};
 pub use unpaid::{PaidPerson, PaidWithout, paid_without_of, run_locked};
 pub use waiting::{
     SheetForPay, SheetReminder, SheetsWaitFor, confirmed_from, days_of, for_pay, may_confirm,
@@ -1087,7 +1094,9 @@ async fn accepted_in_year(
                             AND y.overtime_accepted_minutes + y.overtime_refused_minutes > 0) \
              ELSE NOT EXISTS (SELECT 1 FROM time_employee_rules r WHERE r.tenant_id = d.tenant_id \
                           AND r.employee_id = d.employee_id AND r.punch_exempt AND r.effective_from <= d.work_date \
-                          AND (r.effective_to IS NULL OR r.effective_to >= d.work_date)) END \
+                          AND (r.effective_to IS NULL OR r.effective_to >= d.work_date)) \
+               AND NOT EXISTS (SELECT 1 FROM time_trip_days t WHERE t.tenant_id = d.tenant_id \
+                          AND t.employee_id = d.employee_id AND d.work_date BETWEEN t.first_day AND t.last_day) END \
          GROUP BY employee_id",
     )
     .bind(tx.tenant().tenant_id.as_uuid())

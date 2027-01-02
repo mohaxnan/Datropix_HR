@@ -381,7 +381,8 @@ pub struct RunEntry {
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub payment_way: EntryPaymentWay,
     /// A deduction that the system may also take by itself: the code of that line, ABSENCE, GOSI_EMPLOYEE or DISCIPLINARY_DEDUCTION
-    /// (T-0280). A warning: when it does, both are taken, each on its own line. Not sent for any other entry.
+    /// (T-0280). A warning: when it does, both are taken, each on its own line. ADD_READY_BUSINESS_TRIP on an addition of that code:
+    /// an approved trip of his is not paid yet and comes into a run by itself. Not sent for any other entry.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub also_taken_by_system: Option<String>,
 }
@@ -1275,7 +1276,8 @@ pub(crate) async fn insert_entry(
             query_failed("insert payroll entry")(error)
         }
     })?;
-    let created = to_entry(&row).map_err(query_failed("decode payroll entry"))?;
+    let mut created = to_entry(&row).map_err(query_failed("decode payroll entry"))?;
+    crate::trip_pay::warn_by_hand(tx, std::slice::from_mut(&mut created)).await?;
     let mut after = json!({
         "run_id": run_id, "employee_id": input.employee_id, "kind": input.kind, "code": code,
         "amount": amount, "overtime_minutes": input.overtime_minutes, "days": input.days,
@@ -1477,6 +1479,7 @@ pub async fn list_entries(
     let mut legal_warnings = Vec::new();
     if run.status.is_open() {
         use_current_names(&mut tx, items.iter_mut()).await?;
+        crate::trip_pay::warn_by_hand(&mut tx, &mut items).await?;
         legal_warnings = company_names::legal_warnings(&mut tx, run_id, &items).await?;
     }
     tx.commit().await?;
@@ -1713,6 +1716,7 @@ pub async fn update_entry_from(
     // Its files stay with it; the run's lock holds them still.
     entry.file_count = stored.file_count;
     entry.unusable_file_count = stored.unusable_file_count;
+    crate::trip_pay::warn_by_hand(&mut tx, std::slice::from_mut(&mut entry)).await?;
     // The note is for HR only and the consent is read when the run is sent: neither changes a payslip.
     if !same_pay {
         mark_stale(&mut tx, &run).await?;
@@ -2561,6 +2565,15 @@ pub(crate) async fn calculate_up_to(
     let days_in_period = (to - from).num_days() + 1;
     let mut entries = entries_of(tx, run_id).await?;
     use_current_names(tx, entries.iter_mut()).await?;
+    // The approved business trips it pays (T-0270), as additions; which of them it really carries is said at the end.
+    let trips = crate::trip_pay::for_run(
+        tx,
+        &run,
+        basis.sent_at.is_some(),
+        basis.keep_rules || run.reopen_count > 0,
+    )
+    .await?;
+    entries.extend(trips.iter().cloned());
     let free_names = free_names_of(&entries);
     let allowance_names = crate::components::current_names(tx).await?;
     let Months {
@@ -2573,6 +2586,11 @@ pub(crate) async fn calculate_up_to(
         day_rules,
     } = months_of(module, tx, &run, &entries, basis, None).await?;
     let ids: Vec<Uuid> = prepared.iter().map(|p| p.employee.id).collect();
+    let salaries = prepared
+        .iter()
+        .map(|person| (person.employee.id, person.month.is_some()))
+        .collect();
+    let trips = crate::trip_pay::reached(&trips, &salaries);
     let consents = Consents::read(tx, &ids).await?;
     let decisions = deduction_limit::allowances(tx, &ids).await?;
     // T-0244: what a court hold orders to keep back this month.
@@ -2932,7 +2950,9 @@ pub(crate) async fn calculate_up_to(
         .map_err(query_failed("insert payslip"))?;
     }
     if !run.is_trial {
-        loans::run_payout::hold(tx, run_id, &paid_out, run.wps_exported_at.is_some()).await?;
+        let exported = run.wps_exported_at.is_some();
+        loans::run_payout::hold(tx, run_id, &paid_out, exported).await?;
+        crate::trip_pay::hold(tx, run_id, &trips, exported).await?;
     }
     crate::exclusions::store(tx, &run).await?;
     sqlx::query(
@@ -3287,6 +3307,11 @@ async fn review_once(
         facts["attendance_unconfirmed_people"] = json!(people);
         facts["attendance_unconfirmed_sheets"] = json!(sheets);
         facts["attendance_unconfirmed_overtime_minutes"] = json!(overtime);
+    }
+    // For who may not open the run, or approves from the list of requests (q1132-5): how many, never who or how much.
+    let raises = crate::salary_kinds::left_unpaid_count(&mut tx, &run).await?;
+    if raises > 0 {
+        facts["raises_without_past_count"] = json!(raises);
     }
     let engine = &module.attendance.approvals;
     let request = SubmitInput {

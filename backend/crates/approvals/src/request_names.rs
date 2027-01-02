@@ -119,6 +119,11 @@ const OLD_BUILTIN: &[(&str, &str, &[&str])] = &[
             "leave_edited",
             "settlement_additions",
             "settlement_deductions",
+            "attendance_to_pay",
+            "attendance_to_take",
+            "attendance_days_left_out",
+            "attendance_left_out_to_pay",
+            "attendance_left_out_to_take",
             "award_by_formula",
             "award_raised_to_rules",
             "leave_by_formula",
@@ -130,6 +135,11 @@ const OLD_BUILTIN: &[(&str, &str, &[&str])] = &[
             "earlier_months_in_settlement",
             "earlier_months_paid_outside",
         ],
+    ),
+    (
+        "business_trip",
+        "payroll",
+        &["city", "first_day", "last_day", "days", "allowances"],
     ),
     (
         "payroll_run",
@@ -157,6 +167,7 @@ const OLD_BUILTIN: &[(&str, &str, &[&str])] = &[
             "attendance_unconfirmed_people",
             "attendance_unconfirmed_sheets",
             "attendance_unconfirmed_overtime_minutes",
+            "raises_without_past_count",
         ],
     ),
 ];

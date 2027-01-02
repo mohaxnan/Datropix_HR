@@ -19,7 +19,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use attendance::compute::DayStatus;
-use attendance::sheet::{AddedDifference, CorrectedMonth, SheetDayValue};
+use attendance::sheet::{AddedDifference, CorrectedMonth, LeaveTaken, SheetDayValue};
 use chrono::{DateTime, NaiveDate, Utc};
 use db::TenantTx;
 use kernel::{AppError, CivilDate};
@@ -198,7 +198,9 @@ pub(crate) async fn due(
     if added.is_empty() {
         return Ok(out);
     }
-    let held = held_elsewhere(tx, run.id, employees).await?;
+    let mut held = held_elsewhere(tx, run.id, employees).await?;
+    // T-0290: a final settlement that was sent has it.
+    held.extend(crate::settlement_differences::claimed_of(tx, employees).await?);
     added.retain(|difference| !held.contains(&difference.id));
     let passed = passed_months(tx, run.legal_entity_id, month, &added).await?;
     added.retain(|difference| {
@@ -219,7 +221,9 @@ pub(crate) async fn due(
     let unpaid_types = leave::payroll::unpaid_type_codes(tx).await?;
     for ((employee, of_month, version), differences) in groups {
         let ids: Vec<Uuid> = differences.iter().map(|d| d.id).collect();
-        let priced = priced(tx, employee, of_month, version, &ids, &unpaid_types).await?;
+        let as_it_is = HashMap::new();
+        let asked = (ids.as_slice(), &as_it_is);
+        let priced = priced(tx, employee, of_month, version, asked, &unpaid_types).await?;
         let effect = out.effects.entry(employee).or_default();
         let Some(priced) = priced else {
             // Told in the run HR added it to; a later run does not repeat it.
@@ -245,7 +249,7 @@ pub(crate) async fn due(
 }
 
 /// One month of a person, as it was settled before some differences and with them.
-struct Priced {
+pub(crate) struct Priced {
     policy: SheetPolicy,
     rates: AttendanceRates,
     price: DayPrice,
@@ -263,8 +267,8 @@ struct UsedPay {
     entered_overtime: i64,
     /// What a day of that month cost by the day basis of its run (T-0286).
     price: DayPrice,
-    /// When that run was locked.
-    locked_at: Option<DateTime<Utc>>,
+    /// When that run, and the corrections of his payslip, took the leave; None = it was never locked.
+    taken: Option<LeaveTaken>,
     /// The month was paid without the sheet (T-0288 S2d) and its run had overtime, and days deducted, by hand: HR may have typed what the
     /// sheet says too.
     typed: (bool, bool),
@@ -272,7 +276,7 @@ struct UsedPay {
 
 impl Priced {
     /// Halalas; below zero = taken. Without the overtime that is settled by hand.
-    fn amount(&self) -> i64 {
+    pub(crate) fn amount(&self) -> i64 {
         self.all() - self.by_hand()
     }
 
@@ -282,7 +286,7 @@ impl Priced {
     }
 
     /// What of it is overtime that its month paid by hand.
-    fn by_hand(&self) -> i64 {
+    pub(crate) fn by_hand(&self) -> i64 {
         if !self.rates.overtime_by_hand {
             return 0;
         }
@@ -297,20 +301,22 @@ impl Priced {
     }
 }
 
+/// `accepted` = the overtime that is accepted of a difference whose overtime still waits (T-0290).
 /// None: no payslip of that month used the confirmed `version`, so its wages are not known; or what changed is priced from a base
 /// that could not be worked out for him.
-async fn priced(
+pub(crate) async fn priced(
     tx: &mut TenantTx,
     employee: Uuid,
     month: NaiveDate,
     version: Uuid,
-    differences: &[Uuid],
+    (differences, accepted): (&[Uuid], &HashMap<Uuid, i64>),
     unpaid_types: &HashSet<String>,
 ) -> Result<Option<Priced>, AppError> {
     let Some(used) = rates_of(tx, employee, month, version, differences).await? else {
         return Ok(None);
     };
-    priced_at(tx, employee, version, differences, unpaid_types, used).await
+    let asked = (differences, accepted);
+    priced_at(tx, employee, version, asked, unpaid_types, used).await
 }
 
 /// [`priced`] with the payslip of that month.
@@ -318,7 +324,7 @@ async fn priced_at(
     tx: &mut TenantTx,
     employee: Uuid,
     version: Uuid,
-    differences: &[Uuid],
+    (differences, accepted): (&[Uuid], &HashMap<Uuid, i64>),
     unpaid_types: &HashSet<String>,
     used: UsedPay,
 ) -> Result<Option<Priced>, AppError> {
@@ -326,34 +332,39 @@ async fn priced_at(
         rates,
         entered_overtime,
         price,
-        locked_at,
+        taken,
         typed,
     } = used;
-    let corrected = attendance::sheet::corrected_month(tx, version, employee, differences).await?;
+    let corrected =
+        attendance::sheet::corrected_month(tx, version, employee, differences, accepted).await?;
     let Some(mut corrected) = corrected else {
         return Ok(None);
     };
-    if corrected.paid_without {
-        // That run took the leave it knew, which was the leave in force when it was locked (T-0288 S2d).
-        let dates = || corrected.after.keys().copied();
-        if let (Some(first), Some(last)) = (dates().min(), dates().max()) {
-            let counted =
-                leave::payroll::leave_counted(tx, employee, (first, last), locked_at).await?;
-            for (date, value) in &corrected.after {
-                if let Some(leave) = value.leave_alone(*date, &counted) {
-                    corrected.confirmed.insert(*date, leave.clone());
-                    corrected.before.entry(*date).or_insert(leave);
-                }
-            }
-        }
-    }
-    // A day nobody judged before was paid in full, but a leave on it was already the leave module's.
-    for (date, value) in &corrected.after {
-        if value.status == DayStatus::OnLeave && !corrected.paid_without {
-            corrected
-                .before
-                .entry(*date)
-                .or_insert_with(|| value.clone());
+    // A day nobody judged before was paid in full, but a leave can be taken with it (T-0288 S2d, T-0293): by the run, or by a correction
+    // from the data of today before the difference was opened. Today's leave while the run was never locked. `confirmed` is what the payslip
+    // counted, so that leave is in it too.
+    let locked_at = taken.as_ref().and_then(LeaveTaken::locked_at);
+    let reopened = taken.as_ref().is_some_and(|taken| taken.reopened);
+    let days = attendance::sheet::answered_days(tx, version, &[employee]).await?;
+    for day in days {
+        let Some(value) = corrected.after.get(&day.date) else {
+            continue;
+        };
+        let unjudged = !corrected.confirmed.contains_key(&day.date);
+        let leave = if corrected.paid_without && !reopened {
+            let on = (day.date, day.date);
+            let counted = leave::payroll::leave_counted(tx, employee, on, locked_at).await?;
+            let taken = value.leave_alone(day.date, &counted);
+            taken.and_then(|taken| taken.leave_type_code)
+        } else if unjudged && (day.before.is_some() || day.leave_after().is_some()) {
+            crate::unconfirmed::leave_before(tx, &day, taken.as_ref()).await?
+        } else {
+            None
+        };
+        if let Some(code) = leave {
+            let leave = SheetDayValue::on_leave(&code);
+            corrected.confirmed.insert(day.date, leave.clone());
+            corrected.before.entry(day.date).or_insert(leave);
         }
     }
     let counted_at = if corrected.paid_without {
@@ -466,7 +477,15 @@ pub(crate) async fn worth(
     unpaid_types: &HashSet<String>,
 ) -> Result<Option<(i64, i64)>, AppError> {
     let (employee, month, version) = (day.employee, day.month, day.version);
-    let found = priced(tx, employee, month, version, &[day.id], unpaid_types).await?;
+    let found = priced(
+        tx,
+        employee,
+        month,
+        version,
+        (&[day.id], &HashMap::new()),
+        unpaid_types,
+    )
+    .await?;
     Ok(found.map(|priced| (priced.amount(), priced.by_hand())))
 }
 
@@ -505,6 +524,7 @@ pub(crate) async fn at_new_pay(
     let all: Vec<Uuid> = settled.iter().flatten().copied().collect();
     let versions = attendance::sheet::versions_of(tx, &all).await?;
     let unpaid_types = leave::payroll::unpaid_type_codes(tx).await?;
+    let as_it_is = HashMap::new();
     let mut out = Vec::with_capacity(settled.len());
     for ids in settled {
         let version = ids.first().and_then(|id| versions.get(id));
@@ -517,8 +537,16 @@ pub(crate) async fn at_new_pay(
             rates: used.rates.clone().at(raise),
             ..used.clone()
         };
-        let before = priced_at(tx, employee, version, &ids, &unpaid_types, used).await?;
-        let now = priced_at(tx, employee, version, &ids, &unpaid_types, new).await?;
+        let before = priced_at(
+            tx,
+            employee,
+            version,
+            (&ids, &as_it_is),
+            &unpaid_types,
+            used,
+        )
+        .await?;
+        let now = priced_at(tx, employee, version, (&ids, &as_it_is), &unpaid_types, new).await?;
         let (Some(before), Some(now)) = (before, now) else {
             return Ok(Err(NotPriced::Formula));
         };
@@ -641,7 +669,7 @@ impl Taken {
 
     /// What a full month with these days pays: the arithmetic of every payslip.
     fn pay(&self, policy: &SheetPolicy, rates: &AttendanceRates, price: DayPrice) -> i64 {
-        calculate_up_to(&self.month(policy, rates, price), rates.fixed_pay).net
+        calculate_up_to(&self.month(policy, rates, price), rates.kept_pay()).net
     }
 
     fn month(
@@ -744,7 +772,7 @@ pub(crate) fn sick_days_given_back(
         let mut month = taken.days_of(rates, price);
         // What is left of a half-day leave (q1100-1).
         month.set_days_x100(0, beside_x100 % DAY_X100);
-        calculate_up_to(&month, rates.fixed_pay).net
+        calculate_up_to(&month, rates.kept_pay()).net
     };
     pays(is) - pays(was)
 }
@@ -874,7 +902,7 @@ async fn rates_of(
         Json<Vec<PayLine>>,
         Option<Json<Vec<PayLine>>>,
         Option<Json<Vec<PayLine>>>,
-        Option<DateTime<Utc>>,
+        Uuid,
         bool,
         bool,
     );
@@ -890,7 +918,7 @@ async fn rates_of(
                                      AND e.cancel_reason IS DISTINCT FROM 'MISTAKE' \
                                      AND e.attendance_rates->'settled' ?| $5) \
                  ORDER BY c.seq DESC LIMIT 1), \
-                CASE WHEN r.status = 'LOCKED' THEN r.locked_at END, without.sheet AND typed.overtime, without.sheet AND typed.days \
+                r.id, without.sheet AND typed.overtime, without.sheet AND typed.days \
          FROM payroll_payslips p JOIN payroll_runs r ON r.tenant_id = p.tenant_id AND r.id = p.run_id \
          CROSS JOIN LATERAL (SELECT EXISTS (SELECT 1 FROM time_sheet_unpaid_people u WHERE u.tenant_id = p.tenant_id \
                                               AND u.version_id = $6 AND u.employee_id = p.employee_id) AS sheet) AS without \
@@ -921,21 +949,14 @@ async fn rates_of(
     .fetch_optional(&mut **tx)
     .await
     .map_err(query_failed("read the wages of an earlier payslip"))?;
+    let mut taken = None;
+    if let Some(found) = &found {
+        let his = crate::unconfirmed::leave_taken_in(tx, found.8, &[employee]).await?;
+        taken = his.into_values().next();
+    }
     found
         .map(
-            |(
-                rates,
-                entered,
-                raise,
-                day_basis,
-                last,
-                paid,
-                priced,
-                stands,
-                locked_at,
-                overtime,
-                days,
-            )| {
+            |(rates, entered, raise, day_basis, last, paid, priced, stands, _, overtime, days)| {
                 let broken = |_: serde_json::Error| AppError::internal();
                 let rates: AttendanceRates = serde_json::from_value(rates).map_err(broken)?;
                 let raise: Option<RaisedRates> = raise
@@ -958,7 +979,7 @@ async fn rates_of(
                         day_basis: DayBasis::from_db(&day_basis).ok_or_else(AppError::internal)?,
                         days_in_month: (last - month).num_days() + 1,
                     },
-                    locked_at,
+                    taken,
                     typed: (overtime, days),
                 })
             },
@@ -1198,7 +1219,9 @@ pub(crate) fn saved_examples() -> Vec<String> {
         switches: BTreeMap::new(),
         stretches: Vec::new(),
         days_beside: 0,
+        before_month: Vec::new(),
         fixed_pay: None,
+        all_taken_at: None,
         overtime_by_hand: false,
     };
     // A month of 31 days.
@@ -1290,6 +1313,7 @@ mod tests {
         days_beside: 0,
         before_month: Vec::new(),
         fixed_pay: None,
+        all_taken_at: None,
         overtime_by_hand: false,
     };
 
@@ -1469,6 +1493,7 @@ mod tests {
             days_beside: 15,
             before_month: Vec::new(),
             fixed_pay: None,
+            all_taken_at: None,
             settled: Vec::new(),
         };
         assert_eq!(RATES.at(&raise).days_beside, 15);
@@ -1524,6 +1549,7 @@ mod tests {
             stretches: month.wage_stretches(),
             days_beside: month.unpaid_beside_the_sheet(),
             fixed_pay: month.kept_fixed_pay(),
+            all_taken_at: month.days_that_take_all(),
             ..RATES
         };
         serde_json::from_value(serde_json::to_value(&rates).unwrap()).unwrap()
@@ -1581,6 +1607,7 @@ mod tests {
         month.absent_days = 16;
         let rates = AttendanceRates {
             fixed_pay: None,
+            all_taken_at: None,
             ..kept_of(&month)
         };
         let pays = |absent: i64| {
@@ -1591,6 +1618,39 @@ mod tests {
             taken.pay(&policy, &rates, month.day_price())
         };
         assert_eq!(pays(0) - pays(16), 390_000);
+    }
+
+    /// q1134-1: paid 16 days of 30 for 14 days of February, his fourteen days of absence took all of it, and all of it comes back; given
+    /// back one by one, the first also gives what was above his days.
+    #[test]
+    fn a_part_month_by_parts_gives_back_all_that_was_taken() {
+        use crate::calc::{DayRules, Proration, WorkedDays};
+        let mut month = crate::saved_amounts::person(28, 14, 14);
+        (month.basic, month.housing, month.other) = (930_000, 0, 0);
+        month.recurring = Vec::new();
+        month.rules = DayRules {
+            proration: Proration::ByParts,
+            worked_days: WorkedDays::fixed(30),
+            ..DayRules::default()
+        };
+        month.absent_days = 14;
+        let rates = kept_of(&month);
+        assert_eq!(
+            (rates.fixed_pay, rates.all_taken_at),
+            (Some(496_000), Some(14))
+        );
+        assert_eq!(crate::calc::calculate(&month).net, 0);
+        let policy = policy(SheetDeductionRule::MinuteRate);
+        let pays = |absent: i64| {
+            let taken = Taken {
+                absent,
+                ..Taken::default()
+            };
+            taken.pay(&policy, &rates, month.day_price())
+        };
+        assert_eq!(pays(0) - pays(14), 496_000);
+        assert_eq!(pays(13) - pays(14), 93_000);
+        assert_eq!(pays(12) - pays(13), 31_000);
     }
 
     /// q1094-2: ten days absent and six taken off by hand, no allowance. Together they took all of 3 774.19. Without the absence the six

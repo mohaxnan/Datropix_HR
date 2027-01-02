@@ -268,6 +268,11 @@ reads; the amount is `attendance_difference::worth`, the arithmetic of the line.
 run. A month locked without it passes it to the next run, and the check of that run still names it (`IN_RUN` with another `salary_month`).
 Whoever adds another reason to leave a difference out of a payslip gives it a state here.
 
+**In a final settlement (src/settlement_differences.rs, T-0290, migration 0174).** Somebody no later run covers has his differences in his
+settlement, priced by the same `attendance_difference::priced`, the days of a month one after another, so they add up to the line of a run.
+`payroll_settlement_differences` keeps the choice and, from the sending on, the claim: `due` leaves a claimed one out, and the database refuses
+to lock a run that names one. Lock order: settlement, sheets of the legal entity, runs that are not locked (`FOR SHARE NOWAIT`), claim.
+
 ## What the law asks for before a salary is cut (src/deduction_limit.rs, src/sending.rs, T-0229, migration 0060)
 - **Half of the wage due (Art. 93).** Every calculation stores `facts.deduction_limit` (wage due, half, taken, social insurance). Typed entries are
   never cut or moved; somebody above the half stops the sending. Social insurance alone above it stops nothing: nobody can split it (lawyer).
@@ -463,7 +468,7 @@ way HOUSING is worked out is set here (next section).
 - **Housing** takes a description of the company (`payroll_item_settings.description`), and its `version` is the one of its setting. Nothing else of it changes here.
 - **What was printed stays:** `PayslipFacts::words` below 2 prints the names BASIC, HOUSING and TRANSPORT had before (`payslip_pdf::OLD_NAMES`).
 - A new deduction needs its `legal_basis` here. A name typed in a run is remembered as before, without one.
-- **Locked switch** (`switch_lock`): EXPENSE_CLAIM and BUSINESS_TRIP stay on while nothing fills them; switching off is refused.
+- **Locked switch** (`switch_lock`): EXPENSE_CLAIM stays on while nothing fills it; switching off is refused.
 - **The switch of HOUSING** is refused while a contract that runs, or a planned change of one, has housing, with the number of people. While it is off, every
   write of housing into a contract is refused with ITEM_OFF (`people::housing_item`, and the triggers of 0162). Both sides take the lock `housing_item:<tenant>`.
 - **The example line** of a deduction of attendance (`item_example.rs`): `base-check` with a `sample` works the line out with the code of a run from the numbers
@@ -497,8 +502,8 @@ way HOUSING is worked out is set here (next section).
   contract's amount for the days paid: `LineFormula::raised_to`. The full wage has the result for a full month; social insurance (`calc.rs`) counts the
   contract's amount. The end of service owes the full-month result and takes it (`eos::wage`, T-0280 S4a). No switch
   (`may_switch: false`): the contract owes it.
-- **For others:** `full_month::full_month_pay` gives the housing and the allowances of a full month with the formulas in force, as the run's full wage has them. The caller
-  gives each employee with his legal entity of that day; the group is the one he was in then (`pay_groups::of_people_on`, T-0294).
+- **For others:** `full_month::full_month_pay` gives the housing and the allowances of a full month with the formulas in force, as the run's full wage has them. The group
+  is the one he was in on that day, in his legal entity of that day; a penalty is priced so too (`pay_groups::of_people_on`, T-0295).
 - **Shown, not used:** `item_rules::built_in` is the formula of BASIC and HOUSING as long as nobody states anything. It says what `calc.rs` pays; `in_force`
   leaves it out, so a run calculates, and its lines say, what they did before it existed.
 - **It cannot be worked out, or is below zero:** no line, `facts.formula_stops`, warning FORMULA_STOPPED, and the run cannot be sent (`sending.rs`).
@@ -524,11 +529,13 @@ way HOUSING is worked out is set here (next section).
   Papers made anew for a run that was sent before this release show both figures apart, while its request and its stored payslips keep the old one.
 - **Whom the run pays, in the request**: `net_total` and `employee_count` are of everybody with a payslip. `left_out_people` and `paid_net_total` (= the summary's `counts.left_out` and
   `in_run.net`, when it was sent) are in every request of a run; one without them was sent before they existed.
+- **Raises without their past, in the request** (q1132-5): `raises_without_past_count`, only above zero: how many raises the run pays first that leave an earlier month unpaid, whole or in part, when it
+  was sent; a month that is open again counts. Never who or how much: an approver without a right to the run reads it too.
 - **The switch per pay group** (`src/entry_switches.rs`, s3a-5): `enabled` of the group's row, for a ready type and an own name, wins over the company both ways; null = follows. Every place that
   refuses or offers a name takes `EntrySwitches`. Off is refused (`IN_OPEN_RUN`) while an open run it reaches has an amount, so no switch moves an amount and no run is marked.
 - A new reader of `payroll_run_entries` that adds amounts must leave OUTSIDE_RUN out.
-- **Business trip and expense claim** (S3m-3) start outside the run; the company may choose another way. Their amount is entered by hand until the approved
-  request brings it (T-0270, T-0177).
+- **Business trip and expense claim** (S3m-3) start outside the run; the company may choose another way. The amount of an approved
+  trip comes by itself (T-0270, below); that of a claim is entered by hand until T-0177.
 - **Ready additions** (`entry_names::READY_ADDITIONS`): codes `ADD_READY_…`, which no company can have. A company that has one of these names as its own keeps it, and is not offered the ready one.
 - **Ready deductions of S3l** (`READY_DEDUCTIONS`, same rule): `DED_READY_PENALTY` for a penalty that was not recorded as a violation (a recorded one is taken by the discipline module, line
   `DISCIPLINARY_DEDUCTION`), and `DED_READY_ADJUSTMENT`. The penalty, and an own deduction called absence or social insurance, answer `also_taken_by_system`: a warning, the system may take it too, and then both lines are taken.
@@ -614,11 +621,24 @@ cost per nationality (`payroll_ticket_costs`).
 
 ## The business trip policies (src/trip_policies.rs, T-0283, migration 0136)
 `/v1/payroll/trip-policies` and `/v1/payroll/trip-cities` (read `payroll.run.read`, change and list of candidates `payroll.component.manage`).
-- **Stored only**, as the ticket policy. T-0270 is the large model of trips. PER_DAY / PER_NIGHT says how days of stay will be counted; no total changes by it.
+- An approved trip takes its amounts from here (next section). PER_DAY / PER_NIGHT says how days of stay will be counted; no total changes by it.
 - A policy is saved whole, with destinations and employees under one version (409 STALE_VERSION). `total` of a destination = its three amounts added.
 - One trip policy per employee: 409 IN_OTHER_POLICY at `employee_ids[n]`; `GET …/candidates` names the other policy. Only active employees can be added;
   whoever leaves stays until he is taken out.
 - One change of policies and cities per company at a time (advisory lock). Cities are added and listed, not renamed or deleted.
+
+## Business trips (src/trips.rs, src/trip_amount.rs, src/trip_pay.rs, T-0270, migration 0173)
+`/v1/payroll/trips` (`payroll.trip.read`, `.request`, `.request_on_behalf`, `.manage`). Who decides is the chain of the built-in type `business_trip`; a step of it opens the trip without a right on it.
+- **The rule of the amount is open.** `trip_amount::part` has one line per allowance and each answers `None` until it is known how the amount follows from the days. The last approval of a trip with such an
+  amount above 0 is refused (409 `trip` TRIP_AMOUNT_RULE_OPEN, one `allowance` per open one). An answer changes one line there and its test.
+- **Frozen in the decision job**, not in the decide guard: a guard is also asked when a request is only opened, so it must only read. A policy that changed in between leaves `amount_problem` and nothing is paid.
+- **Paid once.** `pay_run_id` is the one run that carries a trip. `trip_pay::for_run` offers the trips to a calculation, `hold` keeps those on a payslip and frees the rest, `release` frees them when the run is
+  deleted or its month skipped. First open run that does not end before the trip begins. The database refuses a change once the run was sent.
+- **Cancelling** takes it off an open run (`needs_recalculation`); 409 IN_PAYROLL in a sent, approved or locked one.
+- **Its item** (src/trip_switch.rs) is switched like the others, for the company or a pay group. Off: no new trip (`TRIPS_STOPPED`). It stays
+  on while trips it reaches wait for a decision or a run (`IN_OPEN_TRIPS`) or an open run carries one (`IN_OPEN_RUN`). An approved trip is always paid, also in a group where the item is off.
+- **Its days** are `time_trip_days` of attendance: no punch is asked for from the approval on; a confirmed sheet gets a difference (`BUSINESS_TRIP`).
+- Not covered: somebody who leaves and is in no later run keeps an unpaid trip, the final settlement does not know it. The answer of a run deletion does not count released trips.
 
 ## The company's names, put in order (src/company_names.rs, T-0170, migration 0044)
 `GET /v1/payroll/company-entry-names` and `PATCH …/{code}` (`payroll.run.manage`): rename, stop, use again; never delete.
@@ -790,6 +810,9 @@ item the run does not have or a table read before another calculation (`calculat
   cell over each run of columns of one band; columns FIXED_PAY_TOTAL, ADDITIONS_TOTAL, GROSS, DEDUCTIONS_TOTAL. The header is one row lower.
 - Countries: `people::countries`, generated from the list the web uses. One audit row `payroll.run.download_table` with the employees' ids and
   the columns, no amounts.
+- **Loans by type** (`src/loan_columns.rs`): LOAN_INSTALLMENT, ADVANCE_RECOVERY and LOAN_PAYOUT are one line code for every loan type of their rule. `RunColumn.loan_types` and
+  `RunRowTotals.loan_types` split them by the loans behind each payslip; the parts add up to the column and the cell, the part without a type is what no loan is on record for, with words of its own behind the name of the item. The file takes one
+  part with `loan_type_id` or `loan_type_rest`. Nothing is stored: a type renamed later shows its new name here, the payslip keeps the old one.
 
 ## Payslips in one file (src/payslip_pdf.rs, T-0198)
 `POST /v1/payroll/runs/{id}/payslips/pdf` (`payroll.run.read`): the payslips of chosen employees or of the whole run, by employee code, at

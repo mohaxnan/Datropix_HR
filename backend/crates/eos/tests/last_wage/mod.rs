@@ -630,6 +630,14 @@ async fn a_move_after_the_last_day_changes_no_wage() {
         let owed = report(&w).await;
         let owed = owed.iter().find(|item| item.employee_id == worker).unwrap();
         assert_eq!((owed.wage_base, owed.award), (wage(times), wage(times)));
+        // The employer on the paper is that of the same day.
+        let paper = settlements::document(&w.eos, &hr, draft.id).await.unwrap();
+        let employer = if moved > on {
+            "Synthetic Co"
+        } else {
+            "Synthetic Two"
+        };
+        assert_eq!(paper.legal_entity.name_en, employer, "{code}");
     }
     w.db.drop_database().await;
 }

@@ -128,6 +128,8 @@ pub enum NotificationKind {
     ShortAbsenceWithdrawn,
     /// HR took back an approved overtime request of yours (`due_date` = its day, T-0207).
     OvertimeRequestWithdrawn,
+    /// HR cancelled an approved business trip of yours (`due_date` = its first day, T-0270).
+    BusinessTripWithdrawn,
     /// A request of yours that waited was closed because the shift of its day was removed or replaced in the
     /// roster (T-0262 S3; `request_type_code` = `overtime_request` / `short_absence`, `due_date` = its day).
     RequestClosedShiftRemoved,
@@ -164,7 +166,7 @@ pub enum NotificationKind {
 }
 
 impl NotificationKind {
-    pub const ALL: [NotificationKind; 63] = [
+    pub const ALL: [NotificationKind; 65] = [
         NotificationKind::ApprovalWaiting,
         NotificationKind::RequestApproved,
         NotificationKind::RequestRejected,
@@ -217,6 +219,7 @@ impl NotificationKind {
         NotificationKind::CustodyRequestClosed,
         NotificationKind::ShortAbsenceWithdrawn,
         NotificationKind::OvertimeRequestWithdrawn,
+        NotificationKind::BusinessTripWithdrawn,
         NotificationKind::RequestClosedShiftRemoved,
         NotificationKind::SalaryPaid,
         NotificationKind::SalaryReceiptReminder,
@@ -285,6 +288,7 @@ impl NotificationKind {
             NotificationKind::CustodyRequestClosed => "CUSTODY_REQUEST_CLOSED",
             NotificationKind::ShortAbsenceWithdrawn => "SHORT_ABSENCE_WITHDRAWN",
             NotificationKind::OvertimeRequestWithdrawn => "OVERTIME_REQUEST_WITHDRAWN",
+            NotificationKind::BusinessTripWithdrawn => "BUSINESS_TRIP_WITHDRAWN",
             NotificationKind::RequestClosedShiftRemoved => "REQUEST_CLOSED_SHIFT_REMOVED",
             NotificationKind::SalaryPaid => "SALARY_PAID",
             NotificationKind::SalaryReceiptReminder => "SALARY_RECEIPT_REMINDER",
@@ -409,7 +413,8 @@ pub struct NotificationParams {
     /// VIOLATION_RECORDED: the last day of the statement window; OBJECTION_*: the answer deadline;
     /// LEAVE_CANCELLED: the first day of the leave; APPROVAL_REMINDER: the time limit of the step;
     /// SHORT_ABSENCE_WITHDRAWN: the day of the absence; OVERTIME_REQUEST_WITHDRAWN: the day of the overtime;
-    /// SALARY_CHANGED: the first day of the new pay.
+    /// SALARY_CHANGED: the first day of the new pay;
+    /// BUSINESS_TRIP_WITHDRAWN: the first day of the trip.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub due_date: Option<CivilDate>,
     /// Scan alerts: the lead-days threshold reached (0 = the date has come).
