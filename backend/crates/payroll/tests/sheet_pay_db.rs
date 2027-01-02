@@ -4331,12 +4331,26 @@ async fn days_by_hand_taken_away_by_a_correction_never_pay_a_day_twice() {
         let w = world().await;
         let november = a_split_november_with_days_by_hand(&w).await;
         let none_by_hand = typed("WORK_DAYS_DEDUCTED", Some(0), None);
+        let mut december = None;
         let (given, corrected) = if settled_before {
-            let (december, given) = december_with_the_day(&w).await;
-            send(&w, december).await.unwrap();
-            approve_and_lock(&w, december).await.unwrap();
+            let (run, given) = december_with_the_day(&w).await;
+            send(&w, run).await.unwrap();
+            approve_and_lock(&w, run).await.unwrap();
+            december = Some(run);
             (given, correct(&w, november, none_by_hand).await)
         } else {
+            // q1094-6: the absence has another price without the days by hand, so its line is not kept.
+            let kept = PayslipCorrectionDraft {
+                keep: Some(vec!["ABSENCE".into()]),
+                ..none_by_hand.clone()
+            };
+            let owner = caller(&w.owner);
+            let error = corrections::preview(&w.module, &owner, november, w.absent, &kept)
+                .await
+                .unwrap_err();
+            let detail = &error.details[0];
+            let found = (detail.field.as_str(), detail.code.as_str());
+            assert_eq!(found, ("draft.keep[0]", "MOVES_WITH_DAYS_BY_HAND"));
             let corrected = correct(&w, november, none_by_hand).await;
             (december_with_the_day(&w).await.1, corrected)
         };
@@ -4346,6 +4360,22 @@ async fn days_by_hand_taken_away_by_a_correction_never_pay_a_day_twice() {
             (20_000, 305_000)
         };
         assert_eq!((given, corrected), expected);
+        if settled_before {
+            // q1094-5: December is reopened and worked out again. The correction took 50.00 for the day at what it was worth beside the
+            // fifteen days, so December gives that again.
+            let input = payroll::reopen::PayrollRunReopenInput {
+                reason: REASON.into(),
+                expected_reopen_count: 0,
+                acknowledge_bank_file: false,
+            };
+            let december = december.unwrap();
+            payroll::reopen::reopen(&w.module, &caller(&w.owner), &meta(), december, &input)
+                .await
+                .unwrap();
+            calculate(&w, december).await;
+            let slip = payslip(&w, december, w.absent).await;
+            assert_eq!(line(&slip, DIFFERENCE), Some((None, 25_000)));
+        }
         w.db.drop_database().await;
     }
 }

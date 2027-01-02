@@ -37,12 +37,15 @@ use crate::attendance_difference::{NotPriced, at_new_pay, days_off_by_hand};
 use crate::attendance_month::{AttendanceRates, Basis, RaisedRates};
 use crate::calc::{
     self, CORRECTION_ADDED, CORRECTION_DEDUCTED, CorrectedPayslip, DayPrice, EmployeeMonth,
-    LineKind, LineUnit, PayLine, WORK_DAYS_ADDED, WORK_DAYS_DEDUCTED, calculate,
+    LineKind, LineUnit, PayLine, SICK_LEAVE_REDUCED, WORK_DAYS_ADDED, WORK_DAYS_DEDUCTED,
+    calculate,
 };
 use crate::correction_pdf;
 use crate::entry_names::{is_remembered, is_reserved_code, listed};
 use crate::entry_ways::OutsideRunAmount;
-use crate::item_base::{ABSENCE, BASE_ITEMS, ItemBase, LATE, UNPAID_LEAVE, days_at_their_base};
+use crate::item_base::{
+    ABSENCE, BASE_ITEMS, ItemBase, LATE, MISSING_PUNCH, UNPAID_LEAVE, days_at_their_base,
+};
 
 use crate::payslip_pdf::{PayslipLanguage, PayslipPdf, month_name, name_then};
 use crate::payslips::{
@@ -1077,6 +1080,13 @@ pub const DAY_PRICED: &str = "DAY_PRICED";
 /// 409 detail code (`draft.lines`, with `settled_month:<YYYY-MM>`): see [`refuse_settled_day`].
 pub const DAYS_BESIDE_SETTLED_DAY: &str = "DAYS_BESIDE_SETTLED_DAY";
 
+/// 400 detail code (`draft.keep[n]`): a line of days without pay is not kept while the days by hand change, in a month in which the price of
+/// one depends on how many there are (q1094-6).
+pub const MOVES_WITH_DAYS_BY_HAND: &str = "MOVES_WITH_DAYS_BY_HAND";
+
+/// The lines of days without pay that are not typed by hand.
+const UNPAID_DAYS: [&str; 4] = [ABSENCE, MISSING_PUNCH, UNPAID_LEAVE, SICK_LEAVE_REDUCED];
+
 /// 409 about where the right values start from.
 fn draft_conflict(code: &str, message: &str) -> AppError {
     conflict(message, "draft.start_from", code)
@@ -1696,6 +1706,7 @@ async fn build(
     let mut late_minutes_changed = false;
     let mut overtime_by_hand_changed = false;
     let mut today = None;
+    let mut stands = by_hand.clone();
     let calculated = if draft.start_from.unwrap_or_default() == PayslipCorrectionStart::Data {
         let entries = entries_of(tx, run.id).await?;
         // As the payslip read it, whatever the company chose since.
@@ -1744,6 +1755,27 @@ async fn build(
         {
             month.days_deducted = days_off_by_hand(base);
         }
+        if month.days_off_are_limited() && month.days_deducted != days_off_by_hand(base) {
+            let keep = draft.keep.as_deref().unwrap_or_default();
+            if let Some(index) = keep
+                .iter()
+                .position(|code| UNPAID_DAYS.contains(&code.as_str()))
+            {
+                let field = format!("draft.keep[{index}]");
+                return Err(invalid(&field, MOVES_WITH_DAYS_BY_HAND));
+            }
+            // What an earlier correction typed or kept holds as a number of days; their price moves with the days by hand.
+            let counted = |code: &str| {
+                let held = by_hand.contains(code) && !typed.contains_key(code);
+                held.then(|| days_x100(base, LineKind::Deduction, code))
+            };
+            let absent = counted(ABSENCE).unwrap_or_else(|| month.absent_x100());
+            let on_leave = counted(UNPAID_LEAVE).unwrap_or_else(|| month.unpaid_leave_x100());
+            if (absent, on_leave) != (month.absent_x100(), month.unpaid_leave_x100()) {
+                month.set_days_x100(absent, on_leave);
+            }
+            stands.retain(|code| !UNPAID_DAYS.contains(&code.as_str()));
+        }
         if month.overtime_problem(month.overtime_minutes).is_some() {
             return Err(draft_conflict(
                 crate::item_rules::FORMULA_STOPPED,
@@ -1769,7 +1801,7 @@ async fn build(
         bases: item_bases_of(payslip, standing),
         price: run.day_rules.day_price(i64::from(payslip.days_in_period)),
     };
-    let mut right = right_lines(base, calculated, &by_hand, &typed, &wages, from_sheet)?;
+    let mut right = right_lines(base, calculated, &stands, &typed, &wages, from_sheet)?;
     let employee = payslip.employee_id;
     // Where a part of the pay stays as it was paid or was typed, the month is not at the pay of today: what its days were priced
     // from before this correction holds.
