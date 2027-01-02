@@ -29,17 +29,17 @@ export function RulesBelowLaw({ settlement: s }: { settlement: Settlement }) {
       ) : null}
       <p>{t(`rulesBelowLaw.next.${next}`, days)}</p>
       {next === 'sent' || next === 'corrected' ? null : (
-      <p>
-        {t('rulesBelowLaw.who')}
-        {can(PERMISSION.eosRuleManage) ? (
-          <>
-            {' '}
-            <Link href="/admin/settings/eos" className="font-medium underline underline-offset-4">
-              {t('rulesBelowLaw.open')}
-            </Link>
-          </>
-        ) : null}
-      </p>
+        <p>
+          {t('rulesBelowLaw.who')}
+          {can(PERMISSION.eosRuleManage) ? (
+            <>
+              {' '}
+              <Link href="/admin/settings/eos" className="font-medium underline underline-offset-4">
+                {t('rulesBelowLaw.open')}
+              </Link>
+            </>
+          ) : null}
+        </p>
       )}
     </>
   );

@@ -76,6 +76,10 @@ describe('a version of the end-of-service rules (T-0290)', () => {
     expect(takenBack(more, { ...values, first_rate_bp: '60', days_per_year: '365', awards: { ...values.awards, PROBATION: 'NONE' } })).toEqual(['days_per_year', 'first_rate_bp', 'awards.PROBATION']);
     // While a number cannot be read nothing is said of it.
     expect(takenBack(more, { ...values, first_rate_bp: '' })).toEqual([]);
+    const tiers = version('b', '2026-01-01', { resignation_tiers: [LAW.resignation_tiers[0]!, { min_years: 1, numerator: 1, denominator: 1, exceeding: false }] });
+    const form = startFrom(tiers, '2026-01-01').values;
+    const years = (text: string) => ({ ...form, tiers: [form.tiers[0]!, { ...form.tiers[1]!, years: text }] });
+    expect([takenBack(tiers, years('')), takenBack(tiers, years('2'))]).toEqual([[], ['resignation_tiers']]);
   });
 
   it('another base changes every value that was not typed, and only those (q1083-1)', () => {
@@ -240,8 +244,7 @@ describe('adding a version on the settings page (T-0290)', () => {
     const newest = await correct(user);
     expect(newest.getByLabelText(rate)).toHaveValue('90');
     await type(user, newest.getByLabelText(rate), '60');
-    expect(newest.getByText(/These values give more than the Labour Law asks for/)).toBeInTheDocument();
-    expect(newest.getAllByText('Share for the first years')).toHaveLength(2);
+    expect(newest.getByText(/give more than the Labour Law asks for, and you lower or change them: Share for the first years\./)).toBeInTheDocument();
   });
 
   const later = /For each later year/;
@@ -287,6 +290,11 @@ describe('adding a version on the settings page (T-0290)', () => {
     const dialog = within(await screen.findByRole('dialog'));
     await type(user, dialog.getByLabelText(rate), '60');
     await user.type(dialog.getByLabelText(/In force from/), '2029-01-01');
+    // A new version can take back what the one before gave, too: said with the buttons (q1083-8).
+    await type(user, dialog.getByLabelText(later), '100');
+    expect(dialog.getByText(/you lower or change them: Share for the later years\./)).toBeInTheDocument();
+    await type(user, dialog.getByLabelText(later), '150');
+    expect(dialog.queryByText(/you lower or change them/)).toBeNull();
     await user.click(dialog.getByRole('button', { name: 'Save the version' }));
     await screen.findByText(/is saved. Recalculate the draft settlements/);
     expect(sent[0]!.rules).toMatchObject({ first_rate_bp: 6000, after_rate_bp: 15_000 });
