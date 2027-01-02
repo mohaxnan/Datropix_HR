@@ -4,7 +4,7 @@ import { http, HttpResponse, type RequestHandler } from 'msw';
 import { PERMISSION, grantedPermissions } from '@/lib/permissions';
 import { ThemeScopeProvider } from '@/lib/themeScope';
 import { createFilesDb, createFilesHandlers, seedFile } from '@/mocks/filesHandlers';
-import { type LoansDb, createLoansDb, createLoansHandlers, linkLoanPapers, seedRunLoans } from '@/mocks/loansHandlers';
+import { type LoansDb, createLoansDb, createLoansHandlers, linkLoanPapers, linkSettlementFiles, seedRunLoans } from '@/mocks/loansHandlers';
 import { createMockApiClient } from '@/mocks/mockApiClient';
 import { type PayrollDb, calculate, createPayrollDb, createPayrollHandlers } from '@/mocks/payrollHandlers';
 import { createPeopleDb } from '@/mocks/peopleData';
@@ -12,6 +12,7 @@ import { createPeopleHandlers } from '@/mocks/peopleHandlers';
 import { linkRunLoans } from '@/mocks/runLoans';
 import { monthOf, shiftMonth } from '@/modules/leave/leaveModel';
 import { renderScreen } from '@/test/fakeApi';
+import { losingAnswers } from '@/test/lostAnswers';
 import { PayrollRunPage } from '../../PayrollRunPage';
 
 // The run page with loans in it, and how a person works on them (T-0279 S2, T-0278 S4): for the tests of both.
@@ -24,12 +25,13 @@ export const at = (n: number) => shiftMonth(NOW, n);
 export const label = (month: string) => new Intl.DateTimeFormat('ar-SA-u-ca-gregory-nu-latn', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${month}-01T00:00:00Z`));
 
 /** Person 3 repays 500.00 a month since six months, and an advance; person 1 is signed in and has a loan of his own. */
-export async function setup({ count = 8, extra, prepare }: { count?: number; extra?: (dbs: { loans: LoansDb; payroll: PayrollDb }) => RequestHandler[]; prepare?: (dbs: { loans: LoansDb; payroll: PayrollDb }) => void } = {}) {
+export async function setup({ count = 8, extra, prepare, lost = () => false }: { count?: number; /** Carried out, and the answer never arrives. */ lost?: (request: Request) => boolean; extra?: (dbs: { loans: LoansDb; payroll: PayrollDb }) => RequestHandler[]; prepare?: (dbs: { loans: LoansDb; payroll: PayrollDb }) => void } = {}) {
   const people = createPeopleDb({ count });
   const files = createFilesDb();
   const payroll = createPayrollDb({ people });
   const loans = createLoansDb({ people });
   linkLoanPapers(loans, files);
+  linkSettlementFiles(loans, files);
   const { long, advance } = seedRunLoans(loans);
   linkRunLoans(payroll, loans);
   seedFile(files, 'loan_paper', long.id, { name: 'agreement.pdf' });
@@ -37,14 +39,14 @@ export async function setup({ count = 8, extra, prepare }: { count?: number; ext
   calculate(payroll, run);
   const dbs = { loans, payroll };
   prepare?.(dbs);
-  const client = createMockApiClient([
+  const client = createMockApiClient(losingAnswers([
     ...(extra?.(dbs) ?? []),
     http.get('*/v1/leave/me', () => HttpResponse.json({ employee_id: loans.meEmployeeId })),
     ...createPeopleHandlers(people),
     ...createFilesHandlers(files),
     ...createLoansHandlers(loans),
     ...createPayrollHandlers(payroll),
-  ]);
+  ], lost));
   const person = people.employees[2]!;
   const show = (permissions = HR, locale: 'ar' | 'en' = 'ar') =>
     renderScreen(
@@ -57,7 +59,7 @@ export async function setup({ count = 8, extra, prepare }: { count?: number; ext
     await screen.findByRole('table', { name: /رواتب الموظفين/ });
     return within(document.querySelector<HTMLElement>(`tr[data-employee="${id}"]`)!);
   };
-  return { ...dbs, client, run, long, advance, person, people, show, row };
+  return { ...dbs, files, client, run, long, advance, person, people, show, row };
 }
 export type Api = Awaited<ReturnType<typeof setup>>;
 export type User = ReturnType<Api['show']>['user'];

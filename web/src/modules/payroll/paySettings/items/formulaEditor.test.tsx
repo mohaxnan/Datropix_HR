@@ -478,7 +478,7 @@ describe('the form', () => {
   it('opens housing of the contract for its value alone, and says what the contract keeps', async () => {
     const api = setup();
     const { user } = await open(api);
-    for (const code of ['BASIC', 'OTHER']) expect(within(row(code)!).queryByRole('link')).toBeNull();
+    expect(within(row('BASIC')!).queryByRole('link')).toBeNull();
     expect(within(row('HOUSING')!).queryByRole('switch')).toBeNull();
     expect(row('HOUSING')).toHaveTextContent('معادلة مخصصة');
     const form = await edit(user, 'HOUSING');

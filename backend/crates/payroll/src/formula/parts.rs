@@ -81,7 +81,7 @@ impl Variable {
             Variable::Multiplier => ("المضاعف", "Multiplier"),
             Variable::Rate => ("معدل الساعة", "Rate of the hour"),
             Variable::FixedAmount => ("المبلغ المحدد للموظف", "Amount entered for the employee"),
-            Variable::FullPackage => ("الأجر الكامل", "Full wage"),
+            Variable::FullPackage => ("كامل الراتب", "Full wage"),
             Variable::BasicSalary => ("الراتب الأساسي", "Basic salary"),
         }
     }

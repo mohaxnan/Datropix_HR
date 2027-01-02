@@ -1,5 +1,5 @@
 import type { ErrorResponse } from '@datropix/api-client';
-import { type DependencyList, useCallback, useEffect, useRef, useState } from 'react';
+import { type DependencyList, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 /**
  * How a screen sees a failed API call: the HTTP status class decides the state it shows
@@ -43,6 +43,9 @@ export function failureFromResponse(response: Response, body: unknown): ApiFailu
 
 export const NETWORK_FAILURE: ApiFailure = { kind: 'error', code: 'NETWORK', requestId: null, details: [] };
 
+/** No answer, or one that does not say whether anything was saved. */
+export const isUnsure = ({ code }: Pick<ApiFailure, 'code'>): boolean => ['NETWORK', 'INTERNAL', 'SERVICE_UNAVAILABLE'].includes(code);
+
 export type CallOutcome<T> = { ok: true; data: T } | { ok: false; failure: ApiFailure };
 
 /** Runs one generated-client call and folds every failure (HTTP or network) into an `ApiFailure`. */
@@ -64,15 +67,21 @@ export type LoadState<T> =
 /**
  * Loads data for a screen: `loading` → `ready` | `failed`, with `reload()` for the retry button
  * and `setData()` to show a saved result without refetching. A response that arrives after the
- * inputs changed (or the screen left) is dropped.
+ * inputs changed (or the screen left) is dropped, and so is what a `setData` of earlier inputs is given: a late answer
+ * about one thing never stands under another.
  */
 export function useApiLoad<T>(load: () => Promise<ClientResult<T>>, deps: DependencyList) {
   const [state, setState] = useState<LoadState<T>>({ status: 'loading' });
   const [attempt, setAttempt] = useState(0);
   const loadRef = useRef(load);
+  /** One for each set of inputs; `current` is that of the inputs shown now. */
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- the caller lists the inputs of `load`
+  const inputs = useMemo(() => ({}), deps);
+  const current = useRef<object>(inputs);
   // Declared before the loading effect, so it runs first: the effect below always calls the latest `load`.
   useEffect(() => {
     loadRef.current = load;
+    current.current = inputs;
   });
 
   useEffect(() => {
@@ -89,6 +98,6 @@ export function useApiLoad<T>(load: () => Promise<ClientResult<T>>, deps: Depend
   }, [...deps, attempt]);
 
   const reload = useCallback(() => setAttempt((n) => n + 1), []);
-  const setData = useCallback((data: T) => setState({ status: 'ready', data }), []);
+  const setData = useCallback((data: T) => (current.current === inputs ? setState({ status: 'ready', data }) : undefined), [inputs]);
   return { state, reload, setData };
 }

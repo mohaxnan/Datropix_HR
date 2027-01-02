@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse, type RequestHandler } from 'msw';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { grantedPermissions } from '@/lib/permissions';
@@ -135,18 +135,44 @@ describe('the switch of an entered item for a pay group', () => {
     expect(await screen.findByText('«مكافأة» يتبع الآن إعداد الشركة في مجموعة الرواتب «الفروع»، وهو موقوف.')).toBeInTheDocument();
   });
 
-  it('a state that could not be read is not guessed, and can be read again', async () => {
+  it('the states come with the list, in one question; when it fails nothing is guessed', async () => {
     let down = true;
-    const api = setup([http.get(SETTING, ({ params }) => (down && params.code === 'BONUS' ? refusal(503, 'SERVICE_UNAVAILABLE') : undefined))]);
+    const lists: Array<string | null> = [];
+    const settings: string[] = [];
+    const api = setup([
+      http.get('*/v1/payroll/pay-items', ({ request }) => {
+        lists.push(new URL(request.url).searchParams.get('pay_group_id'));
+        return down ? refusal(503, 'SERVICE_UNAVAILABLE') : undefined;
+      }),
+      http.get(SETTING, ({ request }) => {
+        settings.push(request.url);
+        return undefined;
+      }),
+    ]);
     const { user } = open(api);
-    await shown('COMMISSION');
-    expect(row('BONUS').getByText('تعذّرت قراءتها')).toBeInTheDocument();
-    expect(row('BONUS').queryByRole('switch')).toBeNull();
+    const again = await screen.findByRole('button', { name: /مرة أخرى|إعادة المحاولة/ });
+    expect(document.querySelector('[data-item="BONUS"]')).toBeNull();
     down = false;
-    const note = screen.getByText('تعذّر قراءة حالة بعض البنود في هذه المجموعة.').parentElement!;
-    await user.click(within(note).getByRole('button'));
+    await user.click(again);
     await shown('BONUS');
     expect(row('BONUS').getByRole('switch')).toBeChecked();
+    expect(new Set(lists)).toEqual(new Set([api.shops.id]));
+    expect(settings).toEqual([]);
+  });
+
+  it('the rest of what the group states cannot be read: nothing is sent, and it is said', async () => {
+    let down = true;
+    const api = setup([http.get(SETTING, () => (down ? refusal(503, 'SERVICE_UNAVAILABLE') : undefined))]);
+    const { user } = open(api);
+    await shown('BONUS');
+    await user.click(row('BONUS').getByRole('switch'));
+    const form = await dialog();
+    await user.click(form.getByRole('button', { name: 'إيقاف' }));
+    expect(await form.findByText(/لم يُحفظ/)).toBeInTheDocument();
+    expect(api.puts).toEqual([]);
+    down = false;
+    await user.click(form.getByRole('button', { name: 'إيقاف' }));
+    expect(await screen.findByText('أُوقف «مكافأة» لمجموعة الرواتب «الفروع».')).toBeInTheDocument();
   });
 
   it('who may only read sees the states and no switch; the company alone asks for no group', async () => {
@@ -155,7 +181,7 @@ describe('the switch of an entered item for a pay group', () => {
       http.get('*/v1/payroll/pay-items', async ({ request }) => {
         const kind = new URL(request.url).searchParams.get('kind') as 'ADDITION' | 'DEDUCTION';
         const inner = createMockApiClient(createPayrollHandlers(api.db));
-        return HttpResponse.json({ ...(await payrollApi.payItems(inner, kind)).data!, may_change: false });
+        return HttpResponse.json({ ...(await payrollApi.payItems(inner, kind, new URL(request.url).searchParams.get('pay_group_id') ?? undefined)).data!, may_change: false });
       }),
       http.get(SETTING, ({ request }) => {
         asked.push(request.url);
@@ -170,6 +196,49 @@ describe('the switch of an entered item for a pay group', () => {
     open(api, 'additions', { group: false });
     await waitFor(() => expect(row('BONUS').getByText('نشطة')).toBeInTheDocument());
     expect(asked).toEqual([]);
+  });
+
+  it.each(['saved', 'read again'] as const)('another group is chosen before the answer comes (%s): what stands there is its own', async (late) => {
+    let go = () => {};
+    let hold = false;
+    const wait = () => new Promise<void>((done) => (go = done));
+    const api = setup([
+      http.get('*/v1/payroll/pay-items', async ({ request }) => {
+        if (late === 'read again' && hold && new URL(request.url).searchParams.get('pay_group_id') === api.shops.id) await wait();
+        return undefined;
+      }),
+      http.put(SETTING, async () => {
+        if (late === 'saved' && hold) await wait();
+        return undefined;
+      }),
+    ]);
+    const plant = addPayGroup(api.db, { legal_entity_id: MOCK_LEGAL_ENTITIES[0]!.id, name_ar: 'المصنع', name_en: 'Plant' });
+    await payrollApi.setPayItemSetting(api.client, 'ADDITION', 'COMMISSION', plant.id, { expected_version: 0, enabled: false });
+    const { user } = open(api);
+    await shown('BONUS');
+    await user.click(row('BONUS').getByRole('switch'));
+    const form = await dialog();
+    hold = true;
+    await user.click(form.getByRole('button', { name: 'إيقاف' }));
+    if (late === 'read again') await screen.findByText('أُوقف «مكافأة» لمجموعة الرواتب «الفروع».');
+    // The question is open while it is saved, so then only "Back" leaves the group.
+    const url = `/admin/settings/pay-components?tab=additions&group=${plant.id}`;
+    act(() => {
+      window.history.pushState(null, '', url);
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    });
+    const own = async () => {
+      await waitFor(() => expect(row('COMMISSION').getByText('غير نشط')).toBeInTheDocument());
+      expect(row('BONUS').getByText('نشطة')).toBeInTheDocument();
+    };
+    await own();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await act(async () => {
+      go();
+      await new Promise((done) => setTimeout(done, 80));
+    });
+    await own();
+    expect(await api.state('ADDITION', 'BONUS')).toMatchObject({ enabled: false });
   });
 
   it('reads in English', async () => {

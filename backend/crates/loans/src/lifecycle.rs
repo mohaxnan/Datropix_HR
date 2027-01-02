@@ -154,6 +154,15 @@ impl SettleEffect {
             SettleEffect::SmallerInstallments => "SMALLER_INSTALLMENTS",
         }
     }
+
+    /// `None` for FULL: everything open was paid.
+    pub(crate) fn from_db(value: &str) -> Option<Self> {
+        match value {
+            "FEWER_INSTALLMENTS" => Some(SettleEffect::FewerInstallments),
+            "SMALLER_INSTALLMENTS" => Some(SettleEffect::SmallerInstallments),
+            _ => None,
+        }
+    }
 }
 
 /// An early payment made outside the system. Omit the whole body for today's behaviour (the
@@ -262,6 +271,11 @@ pub(crate) struct Event<'a> {
     pub reason: Option<&'a str>,
     pub change_request_id: Option<Uuid>,
     pub actor: Option<Uuid>,
+    /// RESCHEDULED and SETTLED_EARLY (0142): what a month took before ([`Loan::monthly`]). What it takes after is read from the
+    /// schedule as it is when the event is recorded.
+    pub monthly_before: Option<i64>,
+    /// PAYOUT_DUE_CHANGED only (0142): (before, after); they differ.
+    pub due: (Option<NaiveDate>, Option<NaiveDate>),
 }
 
 pub(crate) async fn record_event(
@@ -271,8 +285,11 @@ pub(crate) async fn record_event(
 ) -> Result<(), AppError> {
     sqlx::query(
         "INSERT INTO loan_events (tenant_id, loan_id, kind, month, to_month, amount, count, reason, \
-         change_request_id, actor_membership_id, amount_before) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
+         change_request_id, actor_membership_id, amount_before, installment_before, installment_after, \
+         due_before, due_after) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, CASE WHEN $12::bigint IS NOT NULL THEN \
+           (SELECT amount FROM loan_installments WHERE tenant_id = $1 AND loan_id = $2 AND status = 'SCHEDULED' \
+            GROUP BY amount ORDER BY count(*) DESC, amount DESC LIMIT 1) END, $13, $14)",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(loan_id)
@@ -285,6 +302,9 @@ pub(crate) async fn record_event(
     .bind(event.change_request_id)
     .bind(event.actor)
     .bind(event.amount_before)
+    .bind(event.monthly_before)
+    .bind(event.due.0)
+    .bind(event.due.1)
     .execute(&mut **tx)
     .await
     .map_err(query_failed("record loan event"))?;
@@ -1237,6 +1257,7 @@ pub(crate) async fn apply_reschedule(
             reason: by.reason,
             change_request_id: by.change_request_id,
             actor: by.actor,
+            monthly_before: loan.monthly(),
             ..Event::default()
         },
     )
@@ -1559,6 +1580,7 @@ pub async fn settle_after_skip(
     if let Some(run) = later_held {
         return Ok(SkipSettlement::LaterRunHolds(run));
     }
+    let monthly_before = loan.monthly();
     settle_moved(tx, installment_id).await?;
     let loan = load(tx, loan_id).await?.ok_or_else(AppError::internal)?;
     let mut planned = Vec::new();
@@ -1596,6 +1618,7 @@ pub async fn settle_after_skip(
             count: i32::try_from(planned.len()).ok(),
             reason: Some(reason),
             actor: Some(actor),
+            monthly_before,
             ..Event::default()
         },
     )
@@ -1641,6 +1664,7 @@ async fn settle_moved_month(
         amount: Some(moved.amount),
         reason: Some(reason),
         actor: Some(actor),
+        monthly_before: loan.monthly(),
         ..Event::default()
     };
     record_event(tx, loan.id, event).await?;
@@ -1728,6 +1752,7 @@ pub async fn settle(
             amount: Some(settled),
             change_request_id: input.and_then(|i| i.change_request_id),
             actor: Some(caller.principal.membership_id),
+            monthly_before: loan.monthly(),
             ..Event::default()
         },
     )

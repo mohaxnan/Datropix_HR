@@ -24,6 +24,8 @@
 //! Stored in `payroll_item_settings` as a DEDUCTION (overtime: an ADDITION) with the code of its payslip line. A
 //! change marks the calculated runs it reaches; a run that was sent, or was ever locked, keeps what it was calculated with.
 //!
+//! **The description** is the company's word for everybody; a pay group states none. It marks no run.
+//!
 //! Rights as the pay items: read `payroll.run.read`, change and check `payroll.component.manage`. Changes are audited with the
 //! rule in words.
 
@@ -51,7 +53,7 @@ use crate::item_settings::{
     present,
 };
 use crate::item_switches::{rule_in, setting_key, taking};
-use crate::pay_items::{PayItem, PayItemCalculation, PayItemKind};
+use crate::pay_items::{MAX_DESCRIPTION, PayItem, PayItemCalculation, PayItemKind, text_of};
 use crate::{COMPONENT_MANAGE, Payroll, RUN_READ, conflict, invalid, query_failed};
 
 /// What the whole formula of overtime may name beside the allowances: what its frame names.
@@ -77,6 +79,9 @@ pub struct AttendanceItem {
     pub kind: PayItemKind,
     pub name_ar: String,
     pub name_en: String,
+    /// What the company says about it; of a pay group the company's too. Null: nothing. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub description: Option<String>,
     /// Null: the company.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub pay_group_id: Option<Uuid>,
@@ -175,6 +180,10 @@ pub struct AttendanceItemInput {
     /// Goes with `payment_way` and is one of its ways (else NOT_ALLOWED). Left out with BOTH: in the run.
     #[serde(default)]
     pub default_payment_way: Option<EntryPaymentWay>,
+    /// The company's words about the item, up to 500 characters; an empty text removes them. Null or left out: they stay as they
+    /// are. NOT_OFFERED for a pay group.
+    #[serde(default)]
+    pub description: Option<String>,
 }
 
 /// A base, or a whole formula, to look at without saving it: one of the two.
@@ -359,6 +368,7 @@ fn answer(
         kind: kind_of(code),
         name_ar: name_ar.to_owned(),
         name_en: name_en.to_owned(),
+        description: company.description.clone(),
         pay_group_id,
         version: own.version,
         enabled: own.enabled.unwrap_or(of_company),
@@ -453,7 +463,8 @@ pub async fn check(
 }
 
 /// Needs `payroll.component.manage`. What the company (`pay_group_id` None) or one pay group states about the item from now on.
-/// 404 unknown item or pay group. 400 `enabled`, `payment_way` NOT_OFFERED; `default_payment_way` NOT_ALLOWED; `formula` NOT_OFFERED, NOT_ALLOWED or REQUIRED;
+/// 404 unknown item or pay group. 400 `enabled`, `payment_way` NOT_OFFERED; `default_payment_way` NOT_ALLOWED; `description` TOO_LONG,
+/// INVALID_VALUE or NOT_OFFERED; `formula` NOT_OFFERED, NOT_ALLOWED or REQUIRED;
 /// `base`, `formula` or either with `.<place of the part>` and a [`crate::formula::ProblemCode`]. 409 `expected_version`
 /// STALE_VERSION. Audited.
 pub async fn set(
@@ -514,6 +525,11 @@ pub async fn set(
     {
         return Err(invalid("formula", NOT_OFFERED));
     }
+    let description = match input.description.as_deref() {
+        Some(_) if pay_group_id.is_some() => return Err(invalid("description", NOT_OFFERED)),
+        Some(text) => text_of(Some(text), "description", MAX_DESCRIPTION)?,
+        None => own.description.clone(),
+    };
     let allowances = allowances(module, &mut tx).await?;
     if let Some(written) = written {
         let problems = written.problems(&allowances);
@@ -530,7 +546,8 @@ pub async fn set(
     let was = answer(code, pay_group_id, &before, shown)?;
     let switched = own.enabled != input.enabled;
     let paid_otherwise = own.ways != ways;
-    if own.formula == formula && !switched && !paid_otherwise {
+    let repriced = own.formula != formula;
+    if !repriced && !switched && !paid_otherwise && own.description == description {
         tx.commit().await?;
         return Ok(was);
     }
@@ -539,10 +556,11 @@ pub async fn set(
         code,
         pay_group_id,
         (input.enabled, formula.as_deref(), ways),
+        description.as_deref(),
     )
     .await?;
     let item = (kind_of(code), code);
-    if code != PENALTY {
+    if code != PENALTY && (repriced || switched || paid_otherwise) {
         // A group with a formula of its own may still take the way of the company.
         let every_group = switched || paid_otherwise;
         mark_runs(&mut tx, item, pay_group_id, every_group).await?;
@@ -559,6 +577,7 @@ async fn write(
     code: &str,
     pay_group_id: Option<Uuid>,
     (enabled, formula, ways): (Option<bool>, Option<&[Part]>, Option<ItemWays>),
+    description: Option<&str>,
 ) -> Result<(), AppError> {
     let parts = formula
         .map(serde_json::to_value)
@@ -566,10 +585,11 @@ async fn write(
         .map_err(|_| AppError::internal())?;
     sqlx::query(
         "INSERT INTO payroll_item_settings (tenant_id, pay_group_id, item_kind, item_code, calculation, formula, enabled, \
-         payment_way, default_way) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) \
+         payment_way, default_way, description) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) \
          ON CONFLICT ON CONSTRAINT payroll_item_settings_scope DO UPDATE SET \
              calculation = EXCLUDED.calculation, formula = EXCLUDED.formula, enabled = EXCLUDED.enabled, \
-             payment_way = EXCLUDED.payment_way, default_way = EXCLUDED.default_way",
+             payment_way = EXCLUDED.payment_way, default_way = EXCLUDED.default_way, \
+             description = EXCLUDED.description",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(pay_group_id)
@@ -583,6 +603,7 @@ async fn write(
         ways.filter(|ways| ways.way == PaymentWay::Both)
             .map(|ways| ways.default.as_db()),
     )
+    .bind(description)
     .execute(&mut **tx)
     .await
     .map_err(query_failed("write the setting of an attendance item"))?;
@@ -602,6 +623,7 @@ async fn record(
             "enabled": item.enabled, "enabled_inherited": item.enabled_inherited, "formula": item.formula,
             "base_inherited": item.base_inherited, "whole_formula": item.whole_formula, "payment_way": item.payment_way,
             "payment_way_inherited": item.payment_way_inherited, "default_payment_way": item.default_payment_way,
+            "description": item.description,
         })
     };
     let mut stated = shown(after);

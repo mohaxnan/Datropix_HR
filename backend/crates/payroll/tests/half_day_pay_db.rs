@@ -829,6 +829,7 @@ async fn a_switched_off_deduction_is_found_and_not_taken() {
             formula: None,
             payment_way: None,
             default_payment_way: None,
+            description: None,
         };
         let meta = RequestMeta::default();
         attendance_items::set(&w.module, &who, &meta, code, scope, &input).await

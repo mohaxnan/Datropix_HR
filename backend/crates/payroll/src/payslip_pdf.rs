@@ -208,7 +208,7 @@ pub fn line_label(code: &str, language: PayslipLanguage) -> String {
     pick_label(SYSTEM_LABELS, code, language)
         .or_else(|| pick_label(ENTRY_LABELS, code, language))
         .or_else(|| {
-            let ready = crate::entry_names::ready_addition(code)?;
+            let ready = crate::entry_names::ready_type(code)?;
             let name = match language {
                 PayslipLanguage::Ar => ready.name_ar,
                 PayslipLanguage::En => ready.name_en,
@@ -423,7 +423,7 @@ fn explained(basis: &OvertimeBasis, line: &PayLine, ar: bool) -> Value {
             if line.formula.is_some() {
                 pick("أجر الساعة من أساس الحساب", "Hour of the chosen base")
             } else {
-                pick("أجر الساعة من الأجر الكامل", "Hour of the full wage")
+                pick("أجر الساعة من كامل الراتب", "Hour of the full wage")
             },
             sar(basis.monthly_wage)
         ),
@@ -1627,7 +1627,7 @@ mod tests {
         assert_eq!(
             steps(&arabic),
             [
-                "أجر الساعة من الأجر الكامل: 16,850.00 ÷ 30 يومًا ÷ 8 ساعات = 70.21",
+                "أجر الساعة من كامل الراتب: 16,850.00 ÷ 30 يومًا ÷ 8 ساعات = 70.21",
                 "أجر الساعة من الراتب الأساسي: 12,000.00 ÷ 30 يومًا ÷ 8 ساعات = 50.00",
                 "أجر الساعة الإضافية: 70.21 + 50% من 50.00 = 95.21",
                 "الساعات 2:00 × 95.21 = 190.42",

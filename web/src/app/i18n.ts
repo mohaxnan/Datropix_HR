@@ -9,6 +9,7 @@ import {
 } from '@datropix/i18n';
 import i18next, { type i18n as I18nInstance } from 'i18next';
 import { initReactI18next } from 'react-i18next';
+import { setAppName } from './pageTitle';
 
 export const LOCALE_STORAGE_KEY = 'datropix.locale';
 
@@ -34,7 +35,7 @@ export function applyDocumentLocale(locale: Locale, title: string): void {
   const root = document.documentElement;
   root.lang = locale;
   root.dir = directionOf(locale);
-  document.title = title;
+  setAppName(title);
 }
 
 /** Creates an isolated i18next instance (one per app; tests create their own). */

@@ -12,6 +12,7 @@ import { LoansPage, MyLoansPage } from './LoansPages';
 import { payrollConflictKey } from './loansModel';
 import { ALL, HR, mockApi } from './loans.testApi';
 import { LOANS_PATHS } from './paths';
+import { posts } from '@/test/lostAnswers';
 
 vi.setConfig({ testTimeout: 20_000 });
 
@@ -207,9 +208,10 @@ describe('HR loans list', () => {
     await user.selectOptions(within(dialog).getByLabelText(/^Employee/), people.employees[4]!.id);
     await user.type(within(dialog).getByLabelText(/Amount in SAR/), '١٢٠٠');
     await user.type(within(dialog).getByLabelText(/Number of monthly installments/), '2');
+    await user.type(await within(dialog).findByLabelText(/^Due date of the payment/), '2026-12-20');
     await user.click(within(dialog).getByRole('button', { name: 'Send request' }));
     await waitFor(() => expect(db.loans).toHaveLength(5));
-    expect(db.loans[4]).toMatchObject({ employee_id: people.employees[4]!.id, principal: 120_000 });
+    expect(db.loans[4]).toMatchObject({ employee_id: people.employees[4]!.id, principal: 120_000, payout_way: 'OUTSIDE', payout_due_on: '2026-12-20' });
   });
 
   it('shows the denied state on 403, or what can still be done here', async () => {
@@ -439,5 +441,45 @@ describe('The payout of an approved loan (T-0154)', () => {
 
     open(mockApi([], { meIndex: 3 }), 'ar', grantedPermissions([PERMISSION.loansRead, PERMISSION.loansRequest]));
     expect(await screen.findByText('اعتُمدت سلفتك ولم يُسجَّل صرفها بعد. لا يُخصم أي قسط من راتبك قبل تسجيل الصرف.')).toBeInTheDocument();
+  });
+});
+
+describe('a request for somebody chosen in the form, whose answer is lost (q1029-9)', () => {
+  it('stays his until it is known, also after closing', async () => {
+    let blind = false;
+    const { client, db } = mockApi([http.get('*/v1/loans', () => (blind ? HttpResponse.error() : undefined))], { ...HR, lost: (request) => posts('/v1/loans')(request) && (blind = true) });
+    const { user } = renderScreen(<LoansPage />, { client, permissions: ALL, locale: 'en' });
+    const count = db.loans.length;
+    const LOOK = 'Check whether it was sent';
+    const openForm = async () => {
+      await user.click(await screen.findByRole('button', { name: 'Loan for an employee' }));
+      return within(await screen.findByRole('dialog'));
+    };
+    const form = await openForm();
+    const who = await form.findByLabelText<HTMLSelectElement>(/^Employee/);
+    await waitFor(() => expect(who.options.length).toBeGreaterThan(2));
+    const id = [...who.options].map(({ value }) => value).find((value) => value !== '' && value !== db.meEmployeeId)!;
+    await user.selectOptions(who, id);
+    await waitFor(() => expect(form.getByRole('combobox', { name: /type/i })).toBeEnabled());
+    await user.type(form.getByLabelText(/Amount in SAR/), '1200');
+    await user.type(form.getByLabelText(/Number of monthly installments/), '12');
+    await waitFor(async () => {
+      if (!form.queryByRole('button', { name: LOOK })) {
+        const due = form.queryByLabelText(/^Payout due|due date/i);
+        if (due && !(due as HTMLInputElement).value) await user.type(due, db.today);
+        await user.click(form.getByRole('button', { name: 'Send request' }));
+      }
+      expect(form.getByRole('button', { name: LOOK })).toBeInTheDocument();
+    }, { timeout: 8_000 });
+    expect(who).toBeDisabled();
+    await user.click(form.getByRole('button', { name: 'Cancel' }));
+    const next = await openForm();
+    const now = next.getByLabelText<HTMLSelectElement>(/^Employee/);
+    await waitFor(() => expect(now).toHaveValue(id));
+    expect(now).toBeDisabled();
+    blind = false;
+    await user.click(next.getByRole('button', { name: LOOK }));
+    await waitFor(() => expect(window.location.pathname).toBe(LOANS_PATHS.loan(db.loans.at(-1)!.id)));
+    expect(db.loans).toHaveLength(count + 1);
   });
 });

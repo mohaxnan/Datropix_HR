@@ -329,7 +329,7 @@ describe('upload and export', () => {
     const { user } = api.show(grantedPermissions(READ));
     await table();
     const choices = await exportChoices(user);
-    expect(choices.map((name) => name.replace(/ \(\d+\)$/, ''))).toEqual(['تصدير جدول الرواتب', 'طباعة كل قسائم المسير', 'ملف إكسل للمسير كله']);
+    expect(choices.map((name) => name.replace(/ \(\d+\)$/, ''))).toEqual(['تصدير جدول الرواتب', 'تصدير الملاحظات', 'طباعة كل قسائم المسير', 'ملف إكسل للمسير كله', 'ملف PDF للمسير كله', 'ملف إكسل بالملاحظات', 'ملف PDF بالملاحظات']);
   });
 
   it('filtered: the shown people or the whole run, each with its number, and the answer says which', async () => {
@@ -397,7 +397,7 @@ describe('the refusals of a file', () => {
     const { user } = api.show();
     await table();
     await filterBy(user, 'تحويل بنكي');
-    const parts = ['تصدير جدول الرواتب', 'تصدير بيانات التحويلات'];
+    const parts = ['تصدير جدول الرواتب', 'تصدير الملاحظات', 'تصدير بيانات التحويلات'];
     const choices = (await exportChoices(user)).filter((name) => !parts.includes(name));
     expect(choices.length).toBeGreaterThan(5);
     for (const name of choices) expect(name).toMatch(/للمسير كله|كل قسائم المسير|الظاهرين|للظاهرين فقط/);

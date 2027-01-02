@@ -11,6 +11,7 @@ import { cn } from '@/lib/utils';
 import { FormDialog, usePick } from '@/modules/approvals/approvalsUi';
 import { useSentence } from '@/modules/loans/LoanTimeline';
 import type { Loan } from '@/modules/loans/loanTypes';
+import { LoanWords } from '@/modules/loans/LoanWords';
 import { loansApi } from '@/modules/loans/loansApi';
 import { refusalKey, scheduleStart, startsAfterRun } from '@/modules/loans/loansModel';
 import { LOANS_PATHS } from '@/modules/loans/paths';
@@ -24,7 +25,7 @@ import { RiyalText } from '../../RiyalText';
 import { type Unread, useUnread } from '../../unread';
 import { usePayrollTranslation } from '../../usePayrollTranslation';
 import { type Fact, FactRows, SideDrawer } from '../SideDrawer';
-import { type LoanChange, type Staged, applyAll, lastMonth, planOf, withChange, withoutChange } from './loanPlan';
+import { type LoanChange, type Plan, type Staged, applyAll, lastMonth, planOf, withChange, withoutChange } from './loanPlan';
 import { LoanSchedule, useChangeText, useRefusalText } from './LoanSchedule';
 import { OriginalRequest } from './OriginalRequest';
 import { type SaveResult, saveChanges } from './saveLoan';
@@ -47,16 +48,30 @@ interface Partly {
   gone?: boolean;
 }
 
+/** What the employee's file adds to the drawer of the run (T-0279 S3). `waiting`: changes of the schedule are not saved yet. */
+export interface InFile {
+  holder: (runId: string) => 'open' | 'sent' | null;
+  /** The month of the run that pays the loan out, when it is known. */
+  payoutMonth: string | null;
+  /** Grows with every change made beside the schedule. */
+  revision: number;
+  info: (waiting: boolean) => ReactNode;
+  settlements: (waiting: boolean) => ReactNode;
+}
+export type LoanTab = 'info' | 'schedule' | 'settlements';
+
 const REASON_MAX = 300;
 const newId = () => `new-${crypto.randomUUID?.() ?? Math.random().toString(36).slice(2)}`;
 
 /**
  * One loan (T-0279 S2): what it is, who asked for it and its papers, and its schedule across the years. While the run is open its
  * coming months are skipped, taken back or given another amount: all of it is shown as it will be, and saved together.
+ * In the employee's file it stands without a run, and has his early payments too.
  */
 export function LoanDetails({
   loan,
   run,
+  inFile,
   whose,
   name,
   own,
@@ -68,14 +83,16 @@ export function LoanDetails({
   onClose,
 }: {
   loan: Loan;
-  run: PayrollRun;
+  /** null = in the employee's file. */
+  run: PayrollRun | null;
+  inFile?: InFile;
   whose: ReactNode;
   /** His name, for what is said about him outside the drawer. */
   name: string;
   own: boolean;
   /** False once the run is sent, for a closed loan, for one's own, and without the right: then it is only read. */
   editable: boolean;
-  firstTab: 'info' | 'schedule';
+  firstTab: LoanTab;
   first: FirstChange | null;
   /** The loan as the server has it now. */
   onLoan: (loan: Loan) => void;
@@ -84,6 +101,8 @@ export function LoanDetails({
   onClose: () => void;
 }) {
   const { t } = usePayrollTranslation();
+  const { t: tLoans } = useLoansTranslation();
+  const monthLabel = useMonthLabel();
   const client = useApiClient();
   const refusalText = useRefusalText();
   const whyText = useWhy();
@@ -107,6 +126,7 @@ export function LoanDetails({
   const lost = editable ? [] : waiting;
   const next = applyAll(stored, changes);
   const plan = next.ok ? next.plan : stored;
+  const closedText = run ? t('runLoans.closedMeanwhile') : tLoans('inFile.closedMeanwhile');
   const tooLong = [...reason.trim()].length > REASON_MAX;
 
   /** For the page, if the run is read again without this person and the drawer closes by itself (q974-13). */
@@ -131,7 +151,7 @@ export function LoanDetails({
   });
   const notSaved = (rest: LoanChange[], why: string): Partly => ({ saved: [], rest, kept: false, why, whyOnPage: why });
   const unread = useUnread(
-    saving ? null : partly ? forPage(partly) : lost.length > 0 ? forPage(notSaved(lost, t('runLoans.closedMeanwhile'))) : changes.length > 0 ? forPage(notSaved(changes, t('unread.loan.moved'))) : null,
+    saving ? null : partly ? forPage(partly) : lost.length > 0 ? forPage(notSaved(lost, closedText)) : changes.length > 0 ? forPage(notSaved(changes, t('unread.loan.moved'))) : null,
   );
   const close = () => {
     unread.read();
@@ -157,7 +177,7 @@ export function LoanDetails({
     if (!result.stop) {
       setWaiting([]);
       setReason('');
-      onSaved(t('runLoans.saved'));
+      onSaved(run ? t('runLoans.saved') : tLoans(letGo(stored, planOf(result.loan)) ? 'inFile.savedHeld' : 'inFile.saved'));
       return;
     }
     // After somebody else's change nobody is asked to save again what he chose on the old schedule.
@@ -189,11 +209,12 @@ export function LoanDetails({
     setPartly(null);
   }
 
-  const tabs = ['info', 'schedule'] as const;
+  const tabs: readonly LoanTab[] = ['info', 'schedule', ...(inFile ? (['settlements'] as const) : [])];
+  const paying = run ? payingMonth(loan, run) : (inFile?.payoutMonth ?? null);
   return (
     <SideDrawer
       title={t(editable ? 'runLoans.edit' : 'runLoans.details')}
-      back
+      back={run !== null}
       locked={saving}
       onClose={() => (changes.length > 0 ? setLeaving(true) : close())}
       action={
@@ -205,7 +226,7 @@ export function LoanDetails({
       }
     >
       {whose}
-      <div role="tablist" aria-label={t('runLoans.tabs')} className="grid grid-cols-2 border-b border-border">
+      <div role="tablist" aria-label={t('runLoans.tabs')} className={cn('grid border-b border-border', inFile ? 'grid-cols-3' : 'grid-cols-2')}>
         {tabs.map((key) => (
           <button
             key={key}
@@ -219,7 +240,8 @@ export function LoanDetails({
             onClick={() => setTab(key)}
             onKeyDown={(event) => {
               if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
-              const other = key === 'info' ? 'schedule' : 'info';
+              const forward = (event.key === 'ArrowLeft') === (getComputedStyle(event.currentTarget).direction === 'rtl');
+              const other = tabs[(tabs.indexOf(key) + (forward ? 1 : tabs.length - 1)) % tabs.length]!;
               setTab(other);
               document.getElementById(`${ids}-${other}`)?.focus();
             }}
@@ -230,18 +252,25 @@ export function LoanDetails({
       </div>
       <div id={`${ids}-panel`} role="tabpanel" aria-labelledby={`${ids}-${tab}`} className="flex flex-col gap-4">
         <div ref={resultRef} tabIndex={-1} className="flex flex-col gap-3 outline-none empty:hidden">
-          {partly ? <NotAllSaved {...partly} closed={!isOpenRun(run)} readFailed={readFailed} onReadAgain={saving ? null : () => void readAgain()} /> : null}
-          {lost.length > 0 && !partly ? <NotAllSaved {...notSaved(lost, t('runLoans.closedMeanwhile'))} closed readFailed={null} onReadAgain={null} /> : null}
+          {partly ? <NotAllSaved {...partly} closed={run !== null && !isOpenRun(run)} readFailed={readFailed} onReadAgain={saving ? null : () => void readAgain()} /> : null}
+          {lost.length > 0 && !partly ? <NotAllSaved {...notSaved(lost, closedText)} closed readFailed={null} onReadAgain={null} /> : null}
         </div>
-        {run.needs_recalculation && (editable || partly !== null) ? <InlineMessage tone="warning">{t('runLoans.outdated')}</InlineMessage> : null}
-        {startsAfterRun(loan, payingMonth(loan, run)) ? <InlineMessage>{t(payingMonth(loan, run) ? 'runLoans.info.startsAfter' : 'runLoans.info.mayMove')}</InlineMessage> : null}
+        {run?.needs_recalculation && (editable || partly !== null) ? <InlineMessage tone="warning">{t('runLoans.outdated')}</InlineMessage> : null}
+        {startsAfterRun(loan, paying) ? (
+          <InlineMessage>{!paying ? t('runLoans.info.mayMove') : run ? t('runLoans.info.startsAfter') : tLoans('payout.way.startsAfterMonth', { month: monthLabel(paying) })}</InlineMessage>
+        ) : null}
         {tab === 'info' ? (
-          <Info loan={loan} run={run} own={own} />
+          <Info loan={loan} month={run?.month ?? null} paying={paying} own={own}>
+            {inFile?.info(changes.length > 0)}
+          </Info>
+        ) : tab === 'settlements' ? (
+          inFile?.settlements(changes.length > 0)
         ) : (
           <>
             <LoanSchedule
               loan={loan}
               run={run}
+              holder={inFile?.holder}
               plan={plan}
               changes={changes}
               editable={editable && !saving && !partly?.doubt}
@@ -259,7 +288,7 @@ export function LoanDetails({
                 setPartly(null);
               }}
             />
-            <History loanId={loan.id} own={own} revision={revision} />
+            <History loanId={loan.id} own={own} revision={revision + (inFile?.revision ?? 0)} />
           </>
         )}
       </div>
@@ -356,25 +385,31 @@ function NotAllSaved({ kept, closed, why, doubt, readFailed, onReadAgain, saved,
 /** The month of this run when it is the one that pays the loan out. */
 const payingMonth = (loan: Loan, run: Pick<PayrollRun, 'id' | 'month'>) => (loan.payout_run_id === run.id ? run.month : null);
 
-/** The loan as it is: nothing here is changed from the run. */
-function Info({ loan, run, own }: { loan: Loan; run: Pick<PayrollRun, 'id' | 'month'>; own: boolean }) {
+/** Did an open run let an installment go that it held? Then it is calculated again. */
+const letGo = (before: Plan, after: Plan) => before.open.some((row) => row.runId !== null && !after.open.some((now) => now.seq === row.seq && now.runId === row.runId));
+
+/** The loan as it is: nothing here is changed from the run. `month` = of the run that is open before the reader, `paying` = of the one that pays the loan. */
+function Info({ loan, month, paying, own, children }: { loan: Loan; month: string | null; paying: string | null; own: boolean; /** What is done with it, in the file. */ children?: ReactNode }) {
   const { t } = usePayrollTranslation();
   const { t: tLoans } = useLoansTranslation();
   const typeName = useLoanTypeName();
+  const dates = useDateFormatters();
   const monthLabel = useMonthLabel();
   const heading = useId();
   const next = loan.next_installment;
   const last = lastMonth(planOf(loan));
   // A schedule that starts no later than this run is not said: the run that pays the loan moves it.
-  const paying = payingMonth(loan, run);
-  const moves = startsAfterRun(loan, paying) && scheduleStart(loan) <= run.month;
+  const before = month ?? paying;
+  const moves = startsAfterRun(loan, paying) && before !== null && scheduleStart(loan) <= before;
   const facts: Fact[] = [
     { label: t('runLoans.kind'), value: typeName(loan) },
     { label: t('runLoans.info.status'), value: tLoans(`stage.${loan.stage}`) },
     { label: t('runLoans.info.amount'), value: <Sar halalas={loan.principal} unit /> },
     ...(loan.payout_way ? [{ label: t('runLoans.info.way'), value: tLoans(`payout.way.${loan.payout_way}`) }] : []),
+    ...(loan.payout_due_on ? [{ label: tLoans('payout.due'), value: loan.disbursement || (loan.status !== 'PENDING' && loan.status !== 'ACTIVE') ? dates.civil(loan.payout_due_on) : `${dates.civil(loan.payout_due_on)} · ${tLoans('payout.notPaid')}` }] : []),
     { label: t('runLoans.info.repaid'), value: <Sar halalas={loan.repaid} unit /> },
-    { label: t('runLoans.left'), value: <Sar halalas={loan.outstanding} unit /> },
+    // Nothing is owed before it is approved, as the list says too.
+    { label: t('runLoans.left'), value: loan.stage === 'AWAITING_APPROVAL' ? '—' : <Sar halalas={loan.outstanding} unit /> },
     ...(next
       ? [
           {
@@ -393,14 +428,8 @@ function Info({ loan, run, own }: { loan: Loan; run: Pick<PayrollRun, 'id' | 'mo
   return (
     <>
       <FactRows facts={facts} />
-      {loan.note ? (
-        <div className="text-sm">
-          <p id={`${heading}-note`}>{t('runLoans.info.note')}</p>
-          <p aria-labelledby={`${heading}-note`} className="mt-1.5 rounded-input border border-border bg-muted px-3.5 py-3 wrap-anywhere">
-            {loan.note}
-          </p>
-        </div>
-      ) : null}
+      <LoanWords loan={loan} />
+      {children}
       <section aria-labelledby={heading}>
         <h3 id={heading} className="mb-2.5 font-semibold">
           {t('runLoans.request.title')}
@@ -418,7 +447,7 @@ function Info({ loan, run, own }: { loan: Loan; run: Pick<PayrollRun, 'id' | 'mo
 }
 
 /** The server names who did these; without a name it was a user who has no employee record (or it is the reader's own loan). */
-const NAMES_ACTOR: ReadonlySet<string> = new Set(['MONTH_SKIPPED', 'SKIP_UNDONE', 'AMOUNT_CHANGED']);
+const NAMES_ACTOR: ReadonlySet<string> = new Set(['MONTH_SKIPPED', 'SKIP_UNDONE', 'AMOUNT_CHANGED', 'GUARANTORS_ADDED', 'DESCRIPTION_ADDED']);
 
 /** What happened to the loan, when, and who changed a month; the newest first. */
 function History({ loanId, own, revision }: { loanId: string; own: boolean; revision: number }) {

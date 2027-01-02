@@ -87,13 +87,13 @@ describe('a base that gives nothing for somebody who has no such day this month'
     expect(plain(block.textContent)).toContain('نتيجة المعادلة أقل من صفر.');
     expect(plain(block.textContent)).toContain('الراتب الأساسي − 9000');
     // The rates are kept with the payslip: only a calculation before the lock takes the corrected formula.
-    expect(block).toHaveTextContent('صحّح المعادلة في «مكونات الراتب» وأعد حساب المسير قبل إقفاله. وإن تغيّر حضور هذا الشهر بعد الإقفال');
+    expect(block).toHaveTextContent('صحّح المعادلة في «مكونات الراتب» وأعد حساب المسير قبل إقفاله. وإن تغيّر شيء من هذه في حضور هذا الشهر بعد الإقفال');
   });
 
   it('of a locked run: nothing is promised for this month any more', async () => {
     await withBases(false, true);
     const block = document.querySelector<HTMLElement>('[data-base-problems]')!;
-    expect(block).toHaveTextContent('إن تغيّر حضور هذا الشهر فلن يُحسب مبلغ التغيير، وتسوّيه يدويًا.');
+    expect(block).toHaveTextContent('إن تغيّر شيء من هذه في حضور هذا الشهر فلن يُحسب مبلغ التغيير، وتسوّيه يدويًا.');
     expect(block).not.toHaveTextContent('صحّح المعادلة');
   });
 

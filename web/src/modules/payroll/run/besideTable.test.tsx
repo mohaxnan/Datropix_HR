@@ -28,7 +28,11 @@ function setup(first: HttpHandler[] = []) {
   const run = db.runs.find((one) => one.month === monthOf(todayCivilDate()))!;
   calculate(db, run);
   const pdf = vi.fn();
+  // The last question of the move form: asked once the page has its code and the list of runs.
+  let asked = () => {};
+  const membersAsked = new Promise<void>((resolve) => { asked = resolve; });
   const client = createMockApiClient([
+    http.get('*/v1/payroll/pay-groups/:id/members', () => asked()),
     ...first,
     http.get('*/v1/payroll/runs/:run/payslips/:employee/pdf', ({ params }) => {
       pdf(params.employee);
@@ -39,7 +43,7 @@ function setup(first: HttpHandler[] = []) {
   ]);
   const slips = () => db.payslips.get(run.id)!;
   const person = (id: string) => people.employees.find((one) => one.id === id)!;
-  return { db, run, slips, person, pdf, show: (permissions = HR) => renderScreen(<PayrollRunPage runId={run.id} />, { client, permissions, locale: 'ar' }) };
+  return { db, run, slips, person, pdf, membersAsked, show: (permissions = HR) => renderScreen(<PayrollRunPage runId={run.id} />, { client, permissions, locale: 'ar' }) };
 }
 const table = () => screen.findByRole('table', { name: /رواتب الموظفين في هذا المسير/ });
 const rowOf = (id: string) => document.querySelector<HTMLElement>(`tr[data-employee="${id}"]`)!;
@@ -154,14 +158,21 @@ describe('the move of a left-out person', () => {
     return { ...api, target, him };
   }
 
-  it('puts him into another group from the month after the run on', async () => {
-    const api = withGroup();
-    const { user } = api.show();
+  const openMove = async (user: ReturnType<ReturnType<typeof setup>['show']>['user'], api: Pick<ReturnType<typeof withGroup>, 'target' | 'membersAsked'>) => {
     await table();
     await openLeftOut(user);
     await user.click(await screen.findByRole('button', { name: /^نقل إلى مجموعة أخرى/ }));
+    // Its code and two answers come one after the other: how long that takes is up to the machine.
+    await api.membersAsked;
     await user.selectOptions(await screen.findByRole('combobox', { name: /المجموعة/ }), api.target.id);
     const dialog = within(screen.getAllByRole('dialog').at(-1)!);
+    return { dialog, send: async () => user.click(await dialog.findByRole('button', { name: /^نقل/ })) };
+  };
+
+  it('puts him into another group from the month after the run on', async () => {
+    const api = withGroup();
+    const { user } = api.show();
+    const { dialog } = await openMove(user, api);
     const next = shiftMonth(api.run.month, 1);
     await waitFor(() => expect(dialog.getByDisplayValue(next)).toBeInTheDocument());
     await waitFor(async () => {
@@ -175,21 +186,12 @@ describe('the move of a left-out person', () => {
     expect(groupOfEmployee(api.db, api.him, api.run.legal_entity_id, api.run.month)).toBe(api.run.pay_group_id);
   });
 
-  const openMove = async (user: ReturnType<ReturnType<typeof setup>['show']>['user'], target: string) => {
-    await table();
-    await openLeftOut(user);
-    await user.click(await screen.findByRole('button', { name: /^نقل إلى مجموعة أخرى/ }));
-    await user.selectOptions(await screen.findByRole('combobox', { name: /المجموعة/ }), target);
-    const dialog = within(screen.getAllByRole('dialog').at(-1)!);
-    return { dialog, send: async () => user.click(await dialog.findByRole('button', { name: /^نقل/ })) };
-  };
-
   it('offers the month after the latest run of his group, not after this one', async () => {
     const api = withGroup();
     const later = shiftMonth(api.run.month, 2);
     api.db.runs.push({ ...api.run, id: '90000000-0000-4000-8000-0000000000aa', month: later, status: 'DRAFT' });
     const { user } = api.show();
-    const { dialog } = await openMove(user, api.target.id);
+    const { dialog } = await openMove(user, api);
     expect(dialog.getByDisplayValue(shiftMonth(later, 1))).toBeInTheDocument();
   });
 
@@ -197,7 +199,7 @@ describe('the move of a left-out person', () => {
     const api = withGroup();
     const next = shiftMonth(api.run.month, 1);
     const { user } = api.show();
-    const { dialog, send } = await openMove(user, api.target.id);
+    const { dialog, send } = await openMove(user, api);
     // Somebody opened that month of the other group meanwhile.
     api.db.runs.push({ ...api.run, id: '90000000-0000-4000-8000-0000000000ab', month: shiftMonth(next, 1), ...{ pay_group_id: api.target.id } });
     await send();
@@ -210,7 +212,7 @@ describe('the move of a left-out person', () => {
   it('whose answer was lost is a warning that stays over the list, not a message of success', async () => {
     const api = withGroup([http.post('*/v1/payroll/pay-groups/:id/members', () => HttpResponse.error())]);
     const { user } = api.show();
-    const { dialog, send } = await openMove(user, api.target.id);
+    const { dialog, send } = await openMove(user, api);
     await send();
     expect(await dialog.findByRole('alert')).toHaveTextContent(/لم يصل رد الخادم/);
     await user.click(dialog.getAllByRole('button', { name: 'إغلاق' })[0]!);
@@ -221,6 +223,41 @@ describe('the move of a left-out person', () => {
     // The next try takes it away.
     await user.click(list.getByRole('button', { name: /^نقل إلى مجموعة أخرى/ }));
     await waitFor(() => expect(screen.queryByText(/لم يصل/)).toBeNull());
+  });
+
+  it.each([
+    ['the runs of the group', '*/v1/payroll/runs', 'pay_group_id'],
+    ['its members', '*/v1/payroll/pay-groups/:id/members', 'month'],
+    ['the groups', '*/v1/payroll/pay-groups', ''],
+  ])('waits for %s, says so, and then has every field', async (_, path, asks) => {
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const api = withGroup([
+      http.get(path, async ({ request }) => {
+        if (!asks || new URL(request.url).searchParams.has(asks)) await gate;
+        return undefined;
+      }),
+    ]);
+    const { user } = api.show();
+    await table();
+    await openLeftOut(user);
+    await screen.findByRole('row', { name: /لا يوجد عقد للشهر/ });
+    if (asks) {
+      await user.click(await screen.findByRole('button', { name: /^نقل إلى مجموعة أخرى/ }));
+      expect(await screen.findByRole('dialog', { name: `نقل ${api.person(api.him).full_name_ar} إلى مجموعة رواتب أخرى` })).toBeVisible();
+      await new Promise((done) => setTimeout(done, 1_200));
+      expect(screen.queryByRole('combobox', { name: /المجموعة/ })).toBeNull();
+      release();
+    } else {
+      // Without the groups nobody knows where he could go: the button comes with them.
+      expect(screen.queryByRole('button', { name: /^نقل إلى مجموعة أخرى/ })).toBeNull();
+      release();
+      await user.click(await screen.findByRole('button', { name: /^نقل إلى مجموعة أخرى/ }));
+    }
+    await api.membersAsked;
+    const field = await screen.findByRole('combobox', { name: /المجموعة/ });
+    expect(within(field).getByRole('option', { name: 'مجموعة المشاريع' })).toBeInTheDocument();
+    expect(screen.getByDisplayValue(shiftMonth(api.run.month, 1))).toBeInTheDocument();
   });
 
   it('is not offered to a reader, nor without another group', async () => {

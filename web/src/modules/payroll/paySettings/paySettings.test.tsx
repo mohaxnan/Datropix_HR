@@ -44,6 +44,7 @@ describe('the menu', () => {
       'إعدادات مجموعات الرواتب',
       'مكونات الراتب',
       'تسوية الإجازات ومكافأة نهاية الخدمة',
+      'التأمينات الاجتماعية',
       'سياسات الرواتب المرتبطة بالحضور',
     ]);
   });
@@ -53,6 +54,7 @@ describe('the menu', () => {
     ['/payroll/calculation-settings', 'إعدادات مجموعات الرواتب'],
     ['/admin/settings/pay-components', 'مكونات الراتب'],
     ['/admin/settings/eos', 'تسوية الإجازات ومكافأة نهاية الخدمة'],
+    ['/admin/settings/social-insurance', 'التأمينات الاجتماعية'],
     ['/admin/settings/payroll', 'سياسات الرواتب المرتبطة بالحضور'],
   ])('marks the page that is open: %s', (path, name) => {
     openMenu(path);
@@ -63,13 +65,14 @@ describe('the menu', () => {
     const only = (...codes: string[]) => payItems((code) => codes.includes(code)).map(({ key, href }) => [key, href]);
     expect(only('payroll.component.manage')).toEqual([
       ['components', '/admin/settings/pay-components'],
+      ['insurance', '/admin/settings/social-insurance'],
       ['attendancePolicies', '/admin/settings/payroll'],
     ]);
     // The loan policy is read with the settings, and by who manages loans.
     expect(only('loans.loan.manage')).toEqual([['components', '/admin/settings/pay-components']]);
     expect(only('platform.settings.read').map(([key]) => key)).toEqual(['components', 'attendancePolicies']);
     expect(only('eos.rule.manage')).toEqual([['eos', '/admin/settings/eos']]);
-    expect(only('payroll.run.read').map(([key]) => key)).toEqual(['groups', 'components', 'attendancePolicies']);
+    expect(only('payroll.run.read').map(([key]) => key)).toEqual(['groups', 'components', 'insurance', 'attendancePolicies']);
     expect(only()).toEqual([]);
   });
 

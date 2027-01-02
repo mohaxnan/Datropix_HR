@@ -1,12 +1,13 @@
 import { HistoryIcon } from 'lucide-react';
 import { type FormEvent, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocationSearch } from '@/app/router';
-import { ApiFailureState, DeniedState, LoadingState, SaveFailureMessage } from '@/components/states';
+import { ApiFailureState, DeniedState, LoadingSpinner, SaveFailureMessage } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { Field, InlineMessage, Input, Select } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import { type ApiFailure, callApi, useApiLoad } from '@/lib/apiResult';
 import { useAdminTranslation } from '@/lib/useAdminTranslation';
+import { cn } from '@/lib/utils';
 import { CheckboxField } from '@/modules/approvals/approvalsUi';
 import { loansApi } from '@/modules/loans/loansApi';
 import type { LoanPolicyEntityList } from '@/modules/loans/loanTypes';
@@ -59,7 +60,7 @@ function Loans() {
     const now = await callApi(() => loansApi.policyEntities(client));
     if (now.ok) setEntities(now.data);
   }, [client, setEntities]);
-  if (scopes.state.status === 'loading' || company.state.status === 'loading') return <LoadingState lines={6} />;
+  if (scopes.state.status === 'loading' || company.state.status === 'loading') return <LoadingSpinner />;
   if (scopes.state.status === 'failed') {
     const { failure } = scopes.state;
     return failure.kind === 'denied' ? <DeniedState description={t('paySettings.loans.denied')} /> : <ApiFailureState failure={failure} onRetry={scopes.reload} />;
@@ -267,12 +268,14 @@ function PolicyForm({ fields: asked, settings, onSettings, onTyped, onBusy }: Pa
     );
   }
   const boxes = fields.filter(({ kind }) => kind !== 'flag');
+  /** The general policy: two values and one box, in one line where there is room. */
+  const inLine = boxes.length === 2 && fields.length === 3;
   const flags = fields.filter(({ kind }) => kind === 'flag').map(control);
   return (
     <form ref={form} noValidate onSubmit={(event) => void save(event)} className="flex flex-col gap-4">
-      <div className="grid gap-x-6 gap-y-4 md:grid-cols-2">
+      <div className={cn('grid gap-x-6 gap-y-4 md:grid-cols-2', inLine && 'xl:grid-cols-3')}>
         {boxes.map(control)}
-        <div className="flex flex-col gap-1 md:col-span-2">{flags}</div>
+        <div className={cn('flex flex-col gap-1', inLine ? 'max-xl:md:col-span-2 xl:pt-8' : 'md:col-span-2')}>{flags}</div>
       </div>
       <div role="status" aria-live="polite" className="empty:hidden">
         {notice ? <InlineMessage tone={notice.tone}>{notice.text}</InlineMessage> : null}

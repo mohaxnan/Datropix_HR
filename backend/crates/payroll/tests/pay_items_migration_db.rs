@@ -171,8 +171,8 @@ async fn fingerprint(w: &World) -> Vec<(String, String)> {
     for (table, sql) in [
         (
             "runs",
-            // Without the columns 0131 and 0135 add.
-            "SELECT COALESCE(string_agg((to_jsonb(t) - 'item_rules' - 'item_switches')::text, '|' ORDER BY id), '') FROM payroll_runs t",
+            // Without the columns 0131, 0135 and 0146 add.
+            "SELECT COALESCE(string_agg((to_jsonb(t) - 'item_rules' - 'item_switches' - 'sheet_overtime_way')::text, '|' ORDER BY id), '') FROM payroll_runs t",
         ),
         (
             "payslips",
@@ -431,6 +431,7 @@ async fn the_same_run_pays_the_same_before_and_after_the_migration() {
         &w.module,
         &group_world::caller(&w.hr),
         Some(PayItemKind::Allowance),
+        None,
     )
     .await
     .unwrap();

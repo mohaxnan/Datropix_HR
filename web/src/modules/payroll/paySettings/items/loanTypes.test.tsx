@@ -78,6 +78,8 @@ describe('a new type', () => {
     const { db, sent, user } = open();
     await user.click(await addButton());
     const form = await page('إضافة سلفة');
+    // The list stays mounted behind the form, and does not name the browser tab then.
+    expect(document.title).toBe('إضافة سلفة - مكونات الراتب');
     expect(way(form, /داخل مسير الرواتب/)).toBeChecked();
     expect(way(form, /داخل مسير الرواتب/)).toBeDisabled();
     expect(way(form, /صرف يدوي/)).not.toBeChecked();
