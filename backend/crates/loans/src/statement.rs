@@ -1,5 +1,5 @@
 //! The loan statement as a PDF (card T-0154, spec 13 §5 «كشف السلفة», §7 «إفادة سداد» once
-//! repaid), Arabic or English, rendered on demand by the `documents` crate with `statement.typ`;
+//! repaid, never when a part was forgiven), Arabic or English, rendered on demand by the `documents` crate with `statement.typ`;
 //! nothing is stored. Needs `loans.loan.read` on the employee and an approved loan. Audited.
 //! Reasons and notes are never printed.
 
@@ -77,6 +77,7 @@ fn state_label(state: InstallmentState, language: StatementLanguage) -> String {
         InstallmentState::Postponed => ("مؤجَّل", "Postponed"),
         InstallmentState::SettledEarly => ("سُدّد مبكراً", "Settled early"),
         InstallmentState::SettledEos => ("سُدّد من التسوية النهائية", "Settled at end of service"),
+        InstallmentState::Forgiven => ("معفى عنه", "Forgiven"),
         InstallmentState::Cancelled => ("ملغى", "Cancelled"),
         InstallmentState::Rescheduled => ("ملغى (إعادة جدولة)", "Cancelled (rescheduled)"),
     };
@@ -168,6 +169,11 @@ pub fn layout_inputs(
             format!("{} {currency}", money(loan.outstanding.halalas()))
         ]),
     ];
+    if loan.forgiven.halalas() > 0 {
+        let label = pick(language, "معفى عنه (لم يُسدَّد)", "Forgiven (not repaid)");
+        let amount = format!("{} {currency}", money(loan.forgiven.halalas()));
+        totals.insert(1, json!([label, amount]));
+    }
     if let Some(amount) = loan.awaiting_payout_amount {
         totals.push(json!([
             pick(language, "بانتظار الصرف", "Not paid out yet"),

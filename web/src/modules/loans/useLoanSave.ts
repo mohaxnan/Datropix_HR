@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { type ApiFailure, type ClientResult, callApi, isUnsure } from '@/lib/apiResult';
-import type { Doubt, Look } from './lostAnswer';
+import { type Doubt, type Look, isKeyReused } from './lostAnswer';
 import { fieldErrors, refusalKey } from './loansModel';
 
 /**
@@ -20,18 +20,18 @@ export function useLoanSave<F extends string>({ fields, onRefused, inDoubt = fal
   /** An answer was lost: a refusal after it may be about what was saved then. */
   const lost = useRef(inDoubt);
 
-  /** True when the form had errors: `FormDialog` then moves the focus to the first one. `onNotTaken`: the server answered that it did not take what was sent. */
-  async function save<T>(call: () => Promise<ClientResult<T>>, onDone: (data: T) => void, look?: () => Promise<Look<T>>, onNotTaken?: () => void): Promise<boolean> {
+  /** True when the form had errors: `FormDialog` then moves the focus to the first one. `changed`: what is saved is an earlier try, not what was sent last. `onNotTaken`: the server answered that it did not take what was sent. */
+  async function save<T>(call: () => Promise<ClientResult<T>>, onDone: (data: T, changed?: boolean) => void, look?: () => Promise<Look<T>>, onNotTaken?: () => void): Promise<boolean> {
     setSaving(true);
     setErrors({});
     setRefused(null);
     setFailure(null);
-    const settled = (seen: Look<T>): boolean => {
+    const settled = (seen: Look<T> | { kind: 'taken' }, changed = false): boolean => {
       setSaving(false);
       if (seen.kind === 'saved') {
         lost.current = false;
         setDoubt(null);
-        onDone(seen.data);
+        onDone(seen.data, changed || seen.changed === true);
         return true;
       }
       setDoubt(seen.kind);
@@ -51,6 +51,12 @@ export function useLoanSave<F extends string>({ fields, onRefused, inDoubt = fal
     }
     const unsure = isUnsure(outcome.failure);
     if (!unsure) onNotTaken?.();
+    if (look && isKeyReused(outcome.failure)) {
+      // The first one is stored: it is shown, and this one is not sent under another key.
+      const seen = await look();
+      settled(seen.kind === 'saved' || seen.kind === 'unknown' ? seen : { kind: 'taken' }, true);
+      return false;
+    }
     if (look && (unsure || lost.current)) {
       lost.current = true;
       const seen = await look();

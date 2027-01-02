@@ -65,6 +65,7 @@ function kindOf(item: SheetItem): SheetBoardKind | null {
 
 function stateOf(kind: SheetBoardKind, item: SheetItem): SheetBoardState {
   if (item.state === 'OPEN') return 'OPEN';
+  if (item.deduction_exempt) return 'WAIVED';
   const row = itemOf(kind);
   if (row === 'ABSENCE') return item.decision?.decision === 'EXCUSED' ? 'WAIVED' : 'APPLIED';
   if (row === 'POLICY') return item.decision ? 'WAIVED' : 'APPLIED';
@@ -126,6 +127,7 @@ function wireOf(db: SheetDb, scope: Scope, { kind, state, item }: Issue): SheetB
     late_minutes: item.late_minutes,
     early_leave_minutes: item.early_leave_minutes,
     short_minutes: item.short_minutes,
+    deduction_exempt: item.deduction_exempt,
     deducted_minutes: itemOf(kind) === 'POLICY' ? item.deducted_minutes : 0,
     decision: item.decision,
     day_changed: item.day_changed,
@@ -145,7 +147,7 @@ function isKind(db: SheetDb, scope: Scope, row: SheetBoardRowInput): boolean {
   const employee = scope.people.find((person) => person.id === row.employee_id);
   if (!employee || !scope.computedTo || row.work_date < scope.from || row.work_date > scope.computedTo) return false;
   const day = dayOf(db, employee, row.work_date);
-  if (!typesOf(day).includes(itemOf(row.kind))) return false;
+  if (day.exempt || !typesOf(day).includes(itemOf(row.kind))) return false;
   switch (row.kind) {
     case 'ABSENCE':
       return !db.pendingLeave.has(`${employee.id}|${row.work_date}`);

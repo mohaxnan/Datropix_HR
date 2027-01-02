@@ -85,8 +85,13 @@ Server, draft PR from `task/T-0285-hour-policies-server` on #1048. Migration 015
   `calc.rs`, one in `attendance_difference.rs`; rows in the permission matrix and the isolation suite.
 - With it, q1048-3: `people_count` of the months overview is null for a month after the one the group runs next, for a reader without `payroll.run.manage` or `people.employee.read`. The web takes it as a number in
   `payroll/landing/landingData.ts`: claude-web adapts it in the web part.
-- Meets the editor of the overtime formula (#1039, #1042): `overtime_values()` there must take `overtime_day_of_his()` in place of `overtime_day(self.overtime_day)`.
-- Next: first CI run; web part; q1032-6 and q1032-7 once #1032 is in this branch.
+- With the editor of the overtime formula (T-0280 S3n): `hours_in_day` of a whole formula is the hours of the policy, at most 8, and the legal floor holds as for everybody.
+- Merged with the joined branch of 0143 to 0147. Here as well: q1032-6, q1032-7, q1034-8 (card T-0284).
+- Review of #1060: approved at 85883d855, 0150 signed. Rows: q1060-2 and -3 are in the text of the API (a policy also changes an allowance whose formula uses the hours of a day; a move counts for the whole of every month
+  not yet sent), q1060-4 in `hour_policies_db` (changed between sending and lock) and `sheet_pay_db` (lateness through a run), q1060-5 in AREA.md.
+- **Deploy note and step for the release list (q1060-6), T-0285 (0150).** 1. Replace every api and worker, 2. see that none of the release before runs, 3. only then may any company add an hour policy, and the web part of T-0285 is
+  live by then (today's page explains the overtime hour from `day_rule`, which is false for somebody with a policy, q1060-1). The release before prices a run without policies. Nothing in the program enforces it.
+- Next: CI on the merged head; web part.
 
 ## Related
 T-0280 S5, T-0251, ADR-0018

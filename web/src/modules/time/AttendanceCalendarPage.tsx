@@ -26,6 +26,7 @@ import {
   Clock,
   CorrectionStatusBadge,
   DayStatusBadge,
+  NoDeductionNote,
   MonthNav,
   timeTdClasses,
   timeThClasses,
@@ -283,6 +284,7 @@ function MonthGrid({
                         ) : null}
                         {day.excused_minutes ? <span className="text-success-fg">{t('short.coveredDay', { n: day.excused_minutes })}</span> : null}
                         {day.missing_punch ? <span className="text-muted-foreground">{t('day.missingPunch')}</span> : null}
+                        <NoDeductionNote day={day} />
                         {day.shift_id && day.status === 'PRESENT' ? (
                           <span className="sr-only">{t('calendar.shift', { name: shifts.name(day.shift_id) })}</span>
                         ) : null}

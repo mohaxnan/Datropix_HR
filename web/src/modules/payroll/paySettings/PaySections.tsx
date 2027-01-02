@@ -122,7 +122,7 @@ export function AttendancePoliciesPage({ def }: { def: SectionDef }) {
       frame={{
         head: (actions) => <SettingsHead title={title} actions={actions} tabs={tabs} tab={tab} />,
         parts: [
-          { title: t('paySettings.policies.hours'), about: t('paySettings.policies.hoursAbout'), keys: ['payroll.overtime_day_hours'] },
+          { title: t('paySettings.policies.hours'), about: t('paySettings.policies.hoursAbout'), keys: ['payroll.overtime_day_hours', 'payroll.overtime_whole_formula'] },
           { title: t('paySettings.policies.paying'), about: t('paySettings.policies.payingAbout'), keys: ['payroll.receipt_reminder_days', 'payroll.cash_exemption_reference', 'payroll.cash_exemption_date'] },
         ],
         end: <AttendanceRulesLink />,

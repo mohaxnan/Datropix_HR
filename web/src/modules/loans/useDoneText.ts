@@ -1,8 +1,8 @@
 import { useAttachmentsTranslation } from '@/components/attachments/useAttachmentsTranslation';
 import { formatSar } from '@/modules/payroll/payrollModel';
-import { freeInstallments } from './loansModel';
+import { freeInstallments, leftARun } from './loansModel';
 import { useMonthLabel } from './loansUi';
-import type { EarlySettlement, Loan } from './loanTypes';
+import type { EarlySettlement, Loan, LoanForgiving } from './loanTypes';
 import type { FileResult } from './settlementFiles';
 import { useLoansTranslation } from './useLoansTranslation';
 
@@ -12,15 +12,30 @@ export function useDoneText() {
   const { t: tFiles } = useAttachmentsTranslation();
   const monthLabel = useMonthLabel();
   return {
-    /** `problem`: the payment is recorded, and its file did not get there. `where`: the page shows the payments, or only his file does. */
-    settled({ loan: next, settled_amount }: EarlySettlement, problem: FileResult | null, where: 'here' | 'inFile'): string {
+    /**
+     * `problem`: the payment is recorded, and its file did not get there. `where`: the page shows the payments, or only his file does.
+     * `changed`: recorded as it was sent first. That it was there already stands before anything about the file.
+     */
+    settled({ loan: next, settled_amount, repeated }: EarlySettlement, problem: FileResult | null, where: 'here' | 'inFile', changed = false): string {
+      const already = repeated || changed ? [t('settle.already', { amount: formatSar(settled_amount), remaining: formatSar(next.outstanding) }), ...(changed ? [t('settle.changedNotSaved')] : [])].join(' ') : null;
       if (problem) {
-        const what = problem === 'MAYBE' || problem === 'LOST' ? t(`inFile.settlements.file${problem === 'LOST' ? 'Lost' : 'Maybe'}`) : t('inFile.settlements.fileFailed', { why: tFiles(`problem.${problem}`, { n: 10 }) });
-        return `${what} ${t(`inFile.settlements.addFile${where === 'here' ? 'Here' : 'InFile'}`)}`;
+        const why = { MAYBE: 'Maybe', LOST: 'Lost', HELD_BACK: 'Other' };
+        const what = problem === 'MAYBE' || problem === 'LOST' || problem === 'HELD_BACK' ? t(`inFile.settlements.file${why[problem]}`) : t('inFile.settlements.fileFailed', { why: tFiles(`problem.${problem}`, { n: 10 }) });
+        return [...(already ? [already] : []), what, t(`inFile.settlements.${problem === 'HELD_BACK' ? 'addOther' : problem === 'MAYBE' || where === 'inFile' ? 'addFile' : 'addLost'}${where === 'here' ? 'Here' : 'InFile'}`)].join(' ');
       }
+      if (already) return already;
       if (next.stage === 'REPAID') return t('settle.done');
       if (next.in_payroll === next.outstanding) return t('settle.donePartial', { remaining: formatSar(next.in_payroll) });
       return t('settle.donePart', { amount: formatSar(settled_amount), remaining: formatSar(next.outstanding) });
+    },
+    /** `held` = what payroll runs held before it; `changed`: forgiven by an earlier try, whose reason stands. */
+    forgiven(held: readonly number[], { loan: next, forgiven_amount, left_in_payroll: left, repeated }: LoanForgiving, changed: boolean): string {
+      return [
+        t(repeated || changed ? 'forgive.already' : next.stage === 'FORGIVEN' ? 'forgive.done' : 'forgive.donePart', { amount: formatSar(forgiven_amount) }),
+        ...(changed ? [t('forgive.firstReason')] : []),
+        ...(left > 0 ? [t('forgive.left', { amount: formatSar(left) })] : []),
+        ...(leftARun(held, next) ? [t('forgive.recalculate')] : []),
+      ].join(' ');
     },
     paidOut(loan: Loan, next: Loan): string {
       const before = freeInstallments(loan)[0]?.due_month;

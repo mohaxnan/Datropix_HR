@@ -82,7 +82,7 @@ macro_rules! value_columns {
     () => {
         "status, leave_type_code, check_in_at, check_out_at, missing_punch, absence_excused, minutes_waived, \
          late_minutes, early_leave_minutes, short_minutes, overtime_accepted_minutes, overtime_refused_minutes, \
-         excused_minutes, overtime_requested_minutes, missing_punch_not_worked"
+         excused_minutes, overtime_requested_minutes, missing_punch_not_worked, deduction_exempt"
     };
 }
 pub(super) use value_columns;
@@ -104,6 +104,7 @@ pub(super) fn to_value(row: &sqlx::postgres::PgRow) -> Result<SheetDayValue, App
         check_out: check_out.map(Timestamp::from_datetime),
         missing_punch: row.try_get("missing_punch").map_err(read())?,
         missing_punch_not_worked: row.try_get("missing_punch_not_worked").map_err(read())?,
+        deduction_exempt: row.try_get("deduction_exempt").map_err(read())?,
         absence_excused: row.try_get("absence_excused").map_err(read())?,
         minutes_waived: row.try_get("minutes_waived").map_err(read())?,
         late_minutes: minutes("late_minutes")?,
@@ -813,6 +814,8 @@ mod tests {
             over_cap_minutes: 0,
             excused_minutes: 0,
             overtime_requested_minutes: None,
+            deduction_exempt: false,
+            punch_exempt: false,
         }
     }
 

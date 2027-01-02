@@ -6,7 +6,9 @@
 mod group_world;
 
 use access::DefaultRole;
-use group_world::{REGISTRY, World, caller, forbidden, locked, member, meta, refused, world};
+use group_world::{
+    REGISTRY, World, approve, caller, forbidden, locked, member, meta, refused, world,
+};
 use kernel::{AppError, ErrorCode, PageRequest};
 use payroll::corrections::{self, PayslipCorrectionDraft, PayslipCorrectionStart};
 use payroll::hour_policies::{
@@ -235,6 +237,35 @@ async fn nothing_changes_until_a_policy_is_added_and_a_locked_month_keeps_its_ho
     overtime(&w, next).await;
     w.calculate(next).await;
     assert_eq!(amounts(&w, next).await, [20_000, 16_667, 15_000]);
+    w.db.drop_database().await;
+}
+
+/// q1060-4: the policy changes between the sending and the lock. The run is locked with the hours that were approved.
+#[tokio::test]
+async fn a_sent_run_is_locked_at_the_hours_it_was_sent_with() {
+    let w = world().await;
+    let main = w.default_group().await;
+    let run = w.open(main, "2027-01").await;
+    overtime(&w, run).await;
+    let six = policy("ست ساعات", 6, true, &[]);
+    let six = create(&w, &six).await.unwrap();
+    w.calculate(run).await;
+    let sent = [10_000, 8_333, 7_500];
+    assert_eq!(amounts(&w, run).await, sent);
+    let hr = caller(&w.hr);
+    payroll::runs::review(&w.module, &hr, &meta(), run)
+        .await
+        .unwrap();
+    let mut three = same(&six);
+    three.hours = 3;
+    replace(&w, six.policy.id, &three).await.unwrap();
+    assert!(!w.run(run).await.needs_recalculation);
+    approve(&w, run).await;
+    let locked = payroll::runs::lock(&w.module, &hr, &meta(), run)
+        .await
+        .unwrap();
+    assert_eq!(locked.status, payroll::runs::RunStatus::Locked);
+    assert_eq!(amounts(&w, run).await, sent);
     w.db.drop_database().await;
 }
 

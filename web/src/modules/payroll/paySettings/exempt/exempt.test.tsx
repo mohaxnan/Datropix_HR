@@ -19,15 +19,22 @@ const READ = [PERMISSION.payrollRunRead, PERMISSION.timeAttendanceRead, PERMISSI
 const MANAGE = [...READ, PERMISSION.timeExemptionManage];
 const refused = (status: number, code: string, detail = code) => HttpResponse.json({ error: { code, message: 'x', request_id: 'r', details: [{ field: 'from', code: detail }] } }, { status });
 type Sent = { method: string; id?: string; body?: Record<string, unknown> };
+const DEDUCTIONS = { punch_exempt: false, deduction_exempt: true };
+const END = { rule_ids: expect.any(Array), effective_to: addDays(TODAY, -1) };
+/** The answer of a batch: these are refused with this code. */
+const row = (id: string, code: string) => HttpResponse.json({ done: 0, refused: 1, results: [{ id, rule: null, code }] });
 
-function setup({ first = [], codes = MANAGE, query = '?tab=exempt' }: { first?: RequestHandler[]; codes?: string[]; query?: string } = {}) {
-  const people = createPeopleDb({ count: 9 });
+function setup({ first = [], codes = MANAGE, query = '?tab=exempt', count = 9 }: { count?: number; first?: RequestHandler[]; codes?: string[]; query?: string } = {}) {
+  const people = createPeopleDb({ count });
   const schedule = createScheduleDb({ people, today: TODAY });
+  // The reader is none of them: nobody exempts himself.
+  schedule.me = null;
   const [one, two, three] = people.employees.filter(({ status }) => status === 'ACTIVE') as [(typeof people.employees)[number], (typeof people.employees)[number], (typeof people.employees)[number]];
   const rule = (employee: typeof one, over: Partial<(typeof schedule.rules)[number]> = {}) => ({
     id: `e0000000-0000-4000-8000-${employee.id.slice(-12)}`,
     employee_id: employee.id,
     punch_exempt: true,
+    deduction_exempt: false,
     ramadan_reduced: false,
     effective_from: addDays(TODAY, -60),
     effective_to: null,
@@ -131,10 +138,10 @@ describe('taking people out', () => {
     expect(api.sent).toEqual([]);
     await user.click(dialog.getByRole('button', { name: 'إزالة من الإعفاء' }));
     expect(await screen.findByText('أُزيل موظفان من الإعفاء.')).toBeInTheDocument();
-    expect(api.sent.map(({ method, body }) => [method, body?.effective_to, body?.effective_from])).toEqual([
-      ['PUT', addDays(TODAY, -1), addDays(TODAY, -60)],
-      ['PUT', addDays(TODAY, -1), addDays(TODAY, -60)],
-    ]);
+    // One call for both.
+    expect(api.sent).toEqual([{ method: 'POST', id: 'end', body: END }]);
+    expect(api.sent[0]!.body!.rule_ids).toHaveLength(2);
+    expect(api.schedule.rules.map(({ effective_from, effective_to }) => [effective_from, effective_to])).toEqual([[addDays(TODAY, -60), addDays(TODAY, -1)], [addDays(TODAY, -60), addDays(TODAY, -1)]]);
     expect(await screen.findByText('لا أحد معفى حتى الآن')).toBeInTheDocument();
   });
 
@@ -149,15 +156,26 @@ describe('taking people out', () => {
   });
 
   it('a refusal of one leaves the other out, and says why for the one', async () => {
-    const api = setup({ first: [http.put('*/v1/time/employee-rules/:id', ({ params }) => (String(params.id).endsWith(locked) ? refused(409, 'CONFLICT', 'PAYROLL_LOCKED') : undefined))] });
-    const locked = api.one.id.slice(-12);
+    const api: ReturnType<typeof setup> = setup({
+      first: [
+        http.post('*/v1/time/employee-rules/end', async ({ request }) => {
+          const { rule_ids: ids } = (await request.json()) as { rule_ids: string[] };
+          const results = ids.map((id) => {
+            const locked = id.endsWith(api.one.id.slice(-12));
+            if (!locked) api.schedule.rules.find((one) => one.id === id)!.effective_to = addDays(TODAY, -1);
+            return { id, rule: null, code: locked ? 'PAYROLL_LOCKED' : null };
+          });
+          return HttpResponse.json({ done: 1, refused: 1, results });
+        }),
+      ],
+    });
     const user = api.open();
     await user.click(await box(api.one.employee_code));
     await user.click(await box(api.two.employee_code));
     await user.click(screen.getByRole('button', { name: REMOVE }));
     const dialog = within(await screen.findByRole('dialog'));
     await user.click(dialog.getByRole('button', { name: 'إزالة من الإعفاء' }));
-    const why = (await dialog.findByText('بدأ هذا الإعفاء قبل شهر مسيره مقفل أو فيه، ولا يستطيع النظام إنهاءه بعد.')).closest('[role=alert]')!;
+    const why = (await dialog.findByText('يمس التغيير شهرًا مسيره مقفل.')).closest('[role=alert]')!;
     expect(why).toHaveTextContent(api.one.employee_code);
     expect(why).not.toHaveTextContent(api.two.employee_code);
     await user.click(dialog.getAllByRole('button', { name: 'إغلاق' })[0]!);
@@ -175,20 +193,20 @@ describe('taking people out', () => {
     expect(dialog.getAllByRole('listitem')).toHaveLength(1);
     await user.click(dialog.getByRole('button', { name: 'إزالة من الإعفاء' }));
     await screen.findByText('أُزيل موظف واحد من الإعفاء.');
-    expect(api.sent.map(({ method }) => method)).toEqual(['PUT', 'DELETE']);
+    expect(api.sent.map(({ method }) => method)).toEqual(['POST', 'DELETE']);
   });
 
-  it('ends the oldest first: one that a locked month refuses leaves the later one too', async () => {
-    const api = setup({ first: [http.put('*/v1/time/employee-rules/:id', () => refused(409, 'CONFLICT', 'PAYROLL_LOCKED'))] });
-    // As the server lists them: the newest first.
+  it('ends the oldest first: one that a locked month refuses leaves the later one too (q1026-10)', async () => {
+    const api = setup({ first: [http.post('*/v1/time/employee-rules/end', async ({ request }) => row(((await request.json()) as { rule_ids: string[] }).rule_ids[0]!, 'PAYROLL_LOCKED'))] });
     api.schedule.rules = [api.rule(api.one, { id: 'e0000000-0000-4000-8000-00000000ffff', effective_from: addDays(TODAY, 3) }), api.rule(api.one)];
     const user = api.open();
     await user.click((await screen.findAllByRole('button', { name: /^إزالة .+ من الإعفاء$/ }))[0]!);
     const dialog = within(await screen.findByRole('dialog'));
     await user.click(dialog.getByRole('button', { name: 'إزالة من الإعفاء' }));
     expect(await dialog.findByText('لم يتغير:')).toBeInTheDocument();
-    expect(api.sent.map(({ method }) => method)).toEqual(['PUT']);
+    expect(api.sent.map(({ method }) => method)).toEqual(['POST']);
     expect(api.schedule.rules).toHaveLength(2);
+    expect(dialog.getByText('يمس التغيير شهرًا مسيره مقفل.')).toBeInTheDocument();
   });
 
   it('says that only some of his exemptions ended when a later one is refused, also after another try', async () => {
@@ -197,7 +215,7 @@ describe('taking people out', () => {
     const user = api.open();
     await user.click((await screen.findAllByRole('button', { name: /^إزالة .+ من الإعفاء$/ }))[0]!);
     const dialog = within(await screen.findByRole('dialog'));
-    for (const methods of [['PUT', 'DELETE'], ['PUT', 'DELETE', 'DELETE']]) {
+    for (const methods of [['POST', 'DELETE'], ['POST', 'DELETE', 'DELETE']]) {
       await user.click(dialog.getByRole('button', { name: 'إزالة من الإعفاء' }));
       const some = await dialog.findByText('انتهت بعض إعفاءاتهم فقط، وما زالوا معفيين:');
       expect(some.closest('[role=alert]')).toHaveTextContent(api.one.employee_code);
@@ -217,7 +235,7 @@ describe('taking people out', () => {
     let down = false;
     const api = setup({
       first: [
-        http.put('*/v1/time/employee-rules/:id', () => {
+        http.post('*/v1/time/employee-rules/end', () => {
           down = true;
           api.schedule.rules[0]!.effective_to = addDays(TODAY, -1);
           return refused(503, 'SERVICE_UNAVAILABLE');
@@ -266,9 +284,9 @@ describe('adding people', () => {
     expect(dialog.queryByRole('checkbox', { name: new RegExp(api.one.employee_code) })).toBeNull();
     await submit();
     expect(await screen.findByText('أُعفي موظفان من الخصميات.')).toBeInTheDocument();
-    expect(api.sent.map(({ body }) => body)).toEqual(
-      [api.two, api.three].map(({ id }) => ({ employee_id: id, punch_exempt: true, ramadan_reduced: false, effective_from: TODAY, effective_to: null, reason_code: 'SENIOR', reason_text: null })),
-    );
+    expect(api.sent).toEqual([
+      { method: 'POST', id: 'batch', body: { employee_ids: [api.two.id, api.three.id], rule: { ...DEDUCTIONS, ramadan_reduced: false, effective_from: TODAY, effective_to: null, reason_code: 'SENIOR', reason_text: null } } },
+    ]);
     expect(await box(api.three.employee_code)).toBeInTheDocument();
   });
 
@@ -286,13 +304,13 @@ describe('adding people', () => {
 
   it('an answer that is lost is asked for: a rule that is there is not made twice', async () => {
     let made = 0;
-    const api = setup({
+    const api: ReturnType<typeof setup> = setup({
       first: [
-        http.post('*/v1/time/employee-rules', async ({ request }) => {
+        http.post('*/v1/time/employee-rules/batch', async ({ request }) => {
           made += 1;
-          const body = (await request.json()) as { employee_id: string };
-          const person = api.people.employees.find(({ id }) => id === body.employee_id)!;
-          api.schedule.rules.push(api.rule(person, { effective_from: TODAY }));
+          const body = (await request.json()) as { employee_ids: string[] };
+          const person = api.people.employees.find(({ id }) => id === body.employee_ids[0])!;
+          api.schedule.rules.push(api.rule(person, { ...DEDUCTIONS, effective_from: TODAY }));
           return HttpResponse.error();
         }),
       ],
@@ -308,9 +326,9 @@ describe('adding people', () => {
     let down = false;
     const api = setup({
       first: [
-        http.post('*/v1/time/employee-rules', () => {
+        http.post('*/v1/time/employee-rules/batch', () => {
           down = true;
-          api.schedule.rules.push(api.rule(api.three, { effective_from: TODAY }));
+          api.schedule.rules.push(api.rule(api.three, { ...DEDUCTIONS, effective_from: TODAY }));
           return refused(503, 'SERVICE_UNAVAILABLE');
         }),
         http.get('*/v1/time/employee-rules', () => (down ? HttpResponse.error() : undefined)),
@@ -329,11 +347,40 @@ describe('adding people', () => {
     expect(api.sent).toHaveLength(1);
   });
 
-  it('when nothing is known the page says so and tries nobody else', async () => {
+  it.each([
+    ['a later day is inside the first one: he is exempt already', 3, 'أُعفي موظف واحد من الخصميات.'],
+    ['an earlier day is not: it says that there is one with other dates', -3, 'يوجد إعفاء من النوع نفسه في بعض هذه الأيام بتواريخ أخرى. راجعه في الحالات الخاصة.'],
+  ])('other dates after a lost answer make no second exemption (q1034-5): %s', async (_what, move, said) => {
     let down = false;
     const api = setup({
       first: [
-        http.post('*/v1/time/employee-rules', () => {
+        http.post('*/v1/time/employee-rules/batch', () => {
+          down = true;
+          api.schedule.rules.push(api.rule(api.three, { ...DEDUCTIONS, effective_from: TODAY }));
+          return HttpResponse.error();
+        }),
+        http.get('*/v1/time/employee-rules', () => (down ? HttpResponse.error() : undefined)),
+      ],
+    });
+    const { user, dialog, submit } = await adding(api);
+    await user.click(await dialog.findByRole('checkbox', { name: new RegExp(api.three.employee_code) }));
+    await submit();
+    await dialog.findByText(/ولا نعرف هل حُفظ/);
+    down = false;
+    const from = dialog.getByLabelText(/^من/);
+    await user.clear(from);
+    await user.type(from, addDays(TODAY, move));
+    await submit();
+    expect(await screen.findByText(said)).toBeInTheDocument();
+    expect(api.sent).toHaveLength(1);
+  });
+
+  it('more than 200 go in several calls; when nothing is known the page says so and tries nobody after them', async () => {
+    let down = false;
+    const api = setup({
+      count: 250,
+      first: [
+        http.post('*/v1/time/employee-rules/batch', () => {
           down = true;
           return HttpResponse.error();
         }),
@@ -342,11 +389,65 @@ describe('adding people', () => {
     });
     api.schedule.rules = [];
     const { user, dialog, submit } = await adding(api);
+    await user.click(await dialog.findByRole('checkbox', { name: 'اختيار كل من في القائمة' }));
+    for (let page = 0; page < 4; page += 1) {
+      const shown = dialog.getAllByRole('checkbox').length;
+      await user.click(dialog.getByRole('button', { name: 'عرض المزيد' }));
+      await waitFor(() => expect(dialog.getAllByRole('checkbox').length).toBeGreaterThan(shown));
+    }
+    await user.click(dialog.getByRole('checkbox', { name: 'اختيار كل من في القائمة' }));
+    await submit();
+    const unknown = (await dialog.findByText(/ولا نعرف هل حُفظ/)).closest<HTMLElement>('[role=status]')!;
+    expect(within(unknown).getAllByRole('listitem')).toHaveLength(200);
+    expect(within(dialog.getByText('لم نصل إليهم:').closest<HTMLElement>('[role=status]')!).getAllByRole('listitem').length).toBeGreaterThan(0);
+    expect(api.sent).toHaveLength(1);
+  });
+
+  it('exempts from punching when that kind is chosen', async () => {
+    const api = setup();
+    const { user, dialog, submit } = await adding(api);
+    expect(dialog.getByRole('radio', { name: /^معفى من خصميات الحضور/ })).toBeChecked();
+    await user.click(dialog.getByRole('radio', { name: /^معفى من البصمة/ }));
+    await user.click(await dialog.findByRole('checkbox', { name: new RegExp(api.three.employee_code) }));
+    await submit();
+    await screen.findByText('أُعفي موظف واحد من الخصميات.');
+    expect(api.sent[0]!.body).toMatchObject({ rule: { punch_exempt: true, deduction_exempt: false } });
+  });
+
+  it('nobody exempts himself: the others are added, and he reads who does it for him', async () => {
+    const api = setup();
+    api.schedule.rules = [];
+    api.schedule.me = api.one.id;
+    const { user, dialog, submit } = await adding(api);
     await user.click(await dialog.findByRole('checkbox', { name: new RegExp(api.one.employee_code) }));
     await user.click(dialog.getByRole('checkbox', { name: new RegExp(api.two.employee_code) }));
     await submit();
-    expect((await dialog.findByText(/ولا نعرف هل حُفظ/)).closest('[role=status]')).toHaveTextContent(api.one.employee_code);
-    expect(dialog.getByText('لم نصل إليهم:').closest('[role=status]')).toHaveTextContent(api.two.employee_code);
-    await waitFor(() => expect(api.sent).toHaveLength(1));
+    const why = (await dialog.findByText(/^لا يعفي أحد نفسه/)).closest('[role=alert]')!;
+    expect(why).toHaveTextContent(api.one.employee_code);
+    expect(why).not.toHaveTextContent(api.two.employee_code);
+    expect(api.schedule.rules.map(({ employee_id }) => employee_id)).toEqual([api.two.id]);
+  });
+});
+
+describe('the two kinds', () => {
+  it('each has its words, a column and a filter', async () => {
+    const api = setup();
+    api.schedule.rules = [api.rule(api.one), api.rule(api.two, DEDUCTIONS)];
+    const user = api.open();
+    expect((await box(api.one.employee_code)).closest('tr')).toHaveTextContent('معفى من البصمة');
+    expect((await box(api.two.employee_code)).closest('tr')).toHaveTextContent('معفى من خصميات الحضور');
+    expect(screen.getByText(/^يُسجَّل حضوره ويُحسب له العمل الإضافي كغيره/)).toBeInTheDocument();
+    await user.selectOptions(screen.getByRole('combobox', { name: 'نوع الإعفاء' }), 'معفى من خصميات الحضور');
+    expect(screen.queryByRole('checkbox', { name: new RegExp(api.one.employee_code) })).toBeNull();
+    expect(await box(api.two.employee_code)).toBeInTheDocument();
+  });
+
+  it('the list is read to its last page', async () => {
+    const api = setup({ count: 250 });
+    const them = api.people.employees.filter(({ status }) => status === 'ACTIVE');
+    api.schedule.rules = them.map((person) => api.rule(person as typeof api.one, DEDUCTIONS));
+    expect(them.length).toBeGreaterThan(200);
+    api.open();
+    expect(await screen.findByText(new RegExp(`${them.length} من ${them.length}`))).toBeInTheDocument();
   });
 });

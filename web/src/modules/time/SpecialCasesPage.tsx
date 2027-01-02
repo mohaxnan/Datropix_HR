@@ -26,7 +26,7 @@ const REASON_KEYS: Record<EmployeeRuleReason, string> = {
   OTHER: 'special.reason.other',
 };
 
-/** `/admin/time/special-cases` — exempt from punching and Ramadan reduced hours, per employee and dates (spec ux/07 §6). */
+/** `/admin/time/special-cases` — exempt from punching or from attendance deductions, and Ramadan reduced hours, per employee and dates (spec ux/07 §6). */
 export function SpecialCasesPage() {
   const { t } = useScheduleTranslation();
   const client = useApiClient();
@@ -78,7 +78,7 @@ export function SpecialCasesPage() {
         <section aria-label={t('special.caption')} className="overflow-hidden rounded-card border border-border bg-card">
           <div aria-hidden="true" className="hidden gap-4 bg-muted px-4 py-3 text-sm font-medium text-muted-foreground md:grid md:grid-cols-12">
             <span className="col-span-3">{t('special.col.employee')}</span>
-            <span className="col-span-3">{`${t('special.col.exempt')} / ${t('special.col.ramadan')}`}</span>
+            <span className="col-span-3">{`${t('special.col.exempt')} / ${t('special.noDeductions')} / ${t('special.col.ramadan')}`}</span>
             <span className="col-span-3">{`${t('special.col.from')} – ${t('special.col.to')}`}</span>
             <span className="col-span-3">{t('special.col.reason')}</span>
           </div>
@@ -106,6 +106,9 @@ export function SpecialCasesPage() {
                   <span className="col-span-12 flex flex-wrap gap-2 md:col-span-3">
                     <Badge tone={rule.punch_exempt ? 'info' : 'muted'} icon={rule.punch_exempt ? CircleCheckIcon : CircleMinusIcon}>
                       {`${t('special.exempt')}: ${rule.punch_exempt ? t('common.yes') : t('common.no')}`}
+                    </Badge>
+                    <Badge tone={rule.deduction_exempt ? 'info' : 'muted'} icon={rule.deduction_exempt ? CircleCheckIcon : CircleMinusIcon}>
+                      {`${t('special.noDeductions')}: ${rule.deduction_exempt ? t('common.yes') : t('common.no')}`}
                     </Badge>
                     <Badge tone={rule.ramadan_reduced ? 'info' : 'muted'} icon={rule.ramadan_reduced ? MoonStarIcon : CircleMinusIcon}>
                       {`${t('special.ramadan')}: ${rule.ramadan_reduced ? t('common.yes') : t('common.no')}`}
@@ -165,6 +168,7 @@ export function SpecialCasesPage() {
 interface RuleForm {
   employee_id: string;
   punch_exempt: boolean;
+  deduction_exempt: boolean;
   ramadan_reduced: boolean;
   effective_from: string;
   effective_to: string;
@@ -193,6 +197,7 @@ function RuleDialog({
   const [form, setForm] = useState<RuleForm>(() => ({
     employee_id: rule?.employee_id ?? '',
     punch_exempt: rule?.punch_exempt ?? true,
+    deduction_exempt: rule?.deduction_exempt ?? false,
     ramadan_reduced: rule?.ramadan_reduced ?? false,
     effective_from: rule?.effective_from ?? today,
     effective_to: rule?.effective_to ?? '',
@@ -210,7 +215,7 @@ function RuleDialog({
   function validate(): FormErrors {
     const found: FormErrors = {};
     if (!rule && !form.employee_id) found.employee_id = { key: 'special.err.required' };
-    if (!form.punch_exempt && !form.ramadan_reduced) found.flags = { key: 'special.err.oneFlag' };
+    if (!form.punch_exempt && !form.deduction_exempt && !form.ramadan_reduced) found.flags = { key: 'special.err.oneFlag' };
     if (!form.effective_from) found.effective_from = { key: 'special.err.required' };
     if (form.effective_to && form.effective_from && form.effective_to < form.effective_from) found.effective_to = { key: 'special.err.toBeforeFrom' };
     const text = form.reason_text.trim();
@@ -237,6 +242,7 @@ function RuleDialog({
     setSaving(true);
     const details = {
       punch_exempt: form.punch_exempt,
+      deduction_exempt: form.deduction_exempt,
       ramadan_reduced: form.ramadan_reduced,
       effective_from: form.effective_from,
       effective_to: form.effective_to || null,
@@ -274,9 +280,11 @@ function RuleDialog({
             </Field>
           )}
           <fieldset className="flex flex-col gap-1">
-            <legend className="sr-only">{`${t('special.exempt')} / ${t('special.ramadan')}`}</legend>
-            <CheckboxField name="punch_exempt" label={t('special.exempt')} checked={form.punch_exempt} onChange={(punch_exempt) => update({ punch_exempt })} />
+            <legend className="sr-only">{`${t('special.exempt')} / ${t('special.noDeductions')} / ${t('special.ramadan')}`}</legend>
+            <CheckboxField name="punch_exempt" label={t('special.exempt')} checked={form.punch_exempt} onChange={(punch_exempt) => update(punch_exempt ? { punch_exempt, deduction_exempt: false } : { punch_exempt })} />
             <p className="text-xs text-muted-foreground">{t('special.exemptHelp')}</p>
+            <CheckboxField name="deduction_exempt" label={t('special.noDeductions')} checked={form.deduction_exempt} onChange={(deduction_exempt) => update(deduction_exempt ? { deduction_exempt, punch_exempt: false } : { deduction_exempt })} />
+            <p className="text-xs text-muted-foreground">{t('special.noDeductionsHelp')}</p>
             <CheckboxField name="ramadan_reduced" label={t('special.ramadan')} checked={form.ramadan_reduced} onChange={(ramadan_reduced) => update({ ramadan_reduced })} />
             <p className="text-xs text-muted-foreground">{t('special.ramadanHelp')}</p>
             {errors.flags ? <p className="text-xs font-medium text-danger-fg">{error('flags')}</p> : null}

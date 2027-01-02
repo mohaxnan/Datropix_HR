@@ -7,6 +7,7 @@ export type FormulaPart = Schemas['FormulaPart'];
 export type FormulaWords = Schemas['FormulaWords'];
 export type FormulaProblemCode = Schemas['FormulaProblemCode'];
 export type FormulaOperator = Schemas['FormulaOperator'];
+export type FormulaFunction = Schemas['FormulaFunction'];
 type NameOf = { name_ar: string; name_en: string };
 
 export interface FormulaProblem {
@@ -29,7 +30,7 @@ export interface Vocabulary {
 
 // ---- Typing ----
 
-/** Where the work stands: the parts, the place of the cursor between them, and the number that is being typed there. */
+/** Where the work stands: the parts, the place of the cursor between them, and the number (or the name of a function) that is being typed there. */
 export interface Draft {
   parts: readonly FormulaPart[];
   at: number;
@@ -49,8 +50,33 @@ const SIGNS: Record<string, FormulaPart> = {
   ')': { type: 'CLOSE' },
 };
 
+/** What a whole formula takes besides (T-0280 S3n): a function needs a comma between its values, and a condition compares. */
+const MORE_SIGNS: Record<string, FormulaPart> = {
+  '=': { type: 'OPERATOR', name: 'EQUAL' },
+  '<': { type: 'OPERATOR', name: 'LESS' },
+  '≤': { type: 'OPERATOR', name: 'LESS_OR_EQUAL' },
+  '>': { type: 'OPERATOR', name: 'MORE' },
+  '≥': { type: 'OPERATOR', name: 'MORE_OR_EQUAL' },
+  ',': { type: 'COMMA' },
+  '،': { type: 'COMMA' },
+};
+
 /** The signs the list offers, in its order. */
-export const OFFERED_SIGNS = (['+', '-', '*', '/', '(', ')'] as const).map((key) => ({ key, part: SIGNS[key]! }));
+export const OFFERED_SIGNS = (['+', '-', '*', '/', '(', ')'] as const).map((key) => ({ key: key as string, part: SIGNS[key]! }));
+/** And those a whole formula offers after them. */
+export const OFFERED_MORE_SIGNS = (['=', '<', '≤', '>', '≥', ','] as const).map((key) => ({ key: key as string, part: MORE_SIGNS[key]! }));
+
+/** Every function of the server (`formula::Function`), in the order to offer them. */
+export const FUNCTIONS: readonly FormulaFunction[] = ['IF', 'AND', 'OR', 'NOT', 'MIN', 'MAX', 'ROUND', 'ROUNDDOWN', 'ROUNDUP', 'FLOOR', 'CEIL', 'ABS', 'MOD', 'SQRT'];
+/** What can be typed in letters. */
+const WORDS: ReadonlyMap<string, FormulaPart> = new Map<string, FormulaPart>([
+  ...FUNCTIONS.map((name) => [name, { type: 'FUNCTION', name }] as const),
+  ['TRUE', { type: 'BOOLEAN', value: true }],
+  ['FALSE', { type: 'BOOLEAN', value: false }],
+]);
+const isWord = (typed: string) => /^[A-Z]/.test(typed);
+/** Letters stand there that are no name yet: they would be lost when the cursor leaves. */
+export const isLoose = ({ typed }: Draft) => isWord(typed) && !WORDS.has(typed);
 
 /** Arabic and Persian digits as 0-9, the Arabic decimal point as a point. */
 const latin = (text: string) =>
@@ -64,27 +90,52 @@ function numberOf(typed: string): FormulaPart[] {
   return [{ type: 'NUMBER', value: rest ? `${digits}.${rest}` : digits }];
 }
 
+const typedParts = (typed: string): FormulaPart[] => (isWord(typed) ? [WORDS.get(typed) ?? []].flat() : numberOf(typed));
+
 const put = ({ parts, at }: Draft, added: readonly FormulaPart[]): Draft => ({ parts: [...parts.slice(0, at), ...added, ...parts.slice(at)], at: at + added.length, typed: '' });
 
-/** The typed number becomes a part. */
-export const commit = (draft: Draft): Draft => (draft.typed ? put(draft, numberOf(draft.typed)) : draft);
+/** The typed number or name becomes a part. */
+export const commit = (draft: Draft): Draft => (draft.typed ? put(draft, typedParts(draft.typed)) : draft);
 
 /** A part of a list, where the cursor stands. */
 export const insert = (draft: Draft, part: FormulaPart): Draft => put(commit(draft), [part]);
 
+/** A function with its brackets; the cursor stands between them. */
+export function insertFunction(draft: Draft, part: FormulaPart): Draft {
+  const now = put(commit(draft), [part, { type: 'OPEN' }, { type: 'CLOSE' }]);
+  return { ...now, at: now.at - 1 };
+}
+
+/** "<" and "=" one after the other are one sign. */
+function joined(draft: Draft, char: string): Draft | null {
+  const before = draft.parts[draft.at - 1];
+  if (char !== '=' || draft.typed || before?.type !== 'OPERATOR' || (before.name !== 'LESS' && before.name !== 'MORE')) return null;
+  return put(remove(draft, 'before').draft, [{ type: 'OPERATOR', name: before.name === 'LESS' ? 'LESS_OR_EQUAL' : 'MORE_OR_EQUAL' }]);
+}
+
 /**
  * The text in the box is now `text`: digits stay there, a sign or a space makes parts of it. Null: there is something in it
- * that cannot be typed (a letter, a comma, a second point), so nothing of it is taken.
+ * that cannot be typed (a letter, a comma, a second point), so nothing of it is taken. `whole`: the names of functions, the comma
+ * between their values and the signs that compare are typed too; a name of a variable never is.
  */
-export function type(draft: Draft, text: string): Draft | null {
+export function type(draft: Draft, text: string, whole = false): Draft | null {
   let now: Draft = { ...draft, typed: '' };
   for (const char of latin(text)) {
-    const sign = SIGNS[char];
+    const sign = SIGNS[char] ?? (whole ? MORE_SIGNS[char] : undefined);
+    if (whole && /[A-Za-z]/.test(char)) {
+      const from = isWord(now.typed) ? now : commit(now);
+      const word = from.typed + char.toUpperCase();
+      if (![...WORDS.keys()].some((one) => one.startsWith(word))) return null;
+      now = { ...from, typed: word };
+      continue;
+    }
+    // A name ends with a sign or a space, and only once it is one.
+    if (isWord(now.typed) && (isLoose(now) || /[\d.]/.test(char))) return null;
     if (/\d/.test(char)) now = { ...now, typed: now.typed + char };
     else if (char === '.') {
       if (now.typed.includes('.')) return null;
       now = { ...now, typed: `${now.typed}.` };
-    } else if (sign) now = insert(now, sign);
+    } else if (sign) now = joined(now, char) ?? insert(now, sign);
     else if (/\s/.test(char)) now = commit(now);
     else return null;
   }

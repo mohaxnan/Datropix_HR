@@ -175,8 +175,8 @@ describe('the figures against the last run', () => {
     await table();
     await showNet(user);
     const net = await change('net');
-    expect(net).toHaveTextContent('—% لا يوجد مسير سابق مقفل للمقارنة.');
-    expect(net.querySelector('[aria-hidden]')).toHaveTextContent('—%');
+    expect(net).toHaveTextContent('— لا يوجد مسير سابق مقفل للمقارنة.');
+    expect(net.querySelector('[aria-hidden]')!.textContent).toBe('—');
   });
 });
 

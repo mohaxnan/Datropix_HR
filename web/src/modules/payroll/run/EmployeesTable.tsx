@@ -1,4 +1,4 @@
-import { ChevronDownIcon, DoorOpenIcon, EyeIcon, NotebookPenIcon, PlusIcon, SearchIcon, UserPlusIcon, UserXIcon, UsersIcon } from 'lucide-react';
+import { ArrowLeftRightIcon, ChevronDownIcon, DoorOpenIcon, EyeIcon, NotebookPenIcon, PlusIcon, SearchIcon, UserPlusIcon, UserXIcon, UsersIcon } from 'lucide-react';
 import { Fragment, type ReactNode, Suspense, lazy, useId, useMemo, useState } from 'react';
 import { Link } from '@/app/router';
 import { ApiFailureState, EmptyState, LoadingState } from '@/components/states';
@@ -95,7 +95,7 @@ import { onRowKeys } from './rowKeys';
 import { useTablePeople } from './tableAddress';
 import { DEFAULT_PAGE_SIZE, type PageSize, type PeopleTab, inTab, pageCount, pageOfRow, pageRows } from './runPageModel';
 import { useRunDirectory } from './runDirectory';
-import { useRecordRights } from '../groupRights';
+import { useRecordRights, useRunRights } from '../groupRights';
 
 /** Only once somebody opens the loans of a person (T-0279 S2): its own chunk. */
 const LoanDrawer = lazy(() => import('./loans/LoanDrawer').then((module) => ({ default: module.LoanDrawer })));
@@ -141,6 +141,7 @@ export function EmployeesTable({
   onShow,
   onAdd,
   onUpload,
+  onSaid,
   onReport,
   onBankFile,
   picking: choosing,
@@ -157,6 +158,8 @@ export function EmployeesTable({
   onAdd: AddFor;
   /** Opens the upload of an Excel file; null = nothing can be entered. */
   onUpload: (() => void) | null;
+  /** What was saved here, for the page to say. */
+  onSaid: (message: string) => void;
   /** Opens the report to print it or save it as PDF; null = not for this reader. */
   onReport: (() => void) | null;
   onBankFile: () => void;
@@ -168,6 +171,7 @@ export function EmployeesTable({
   const { run, items: entered, changed } = month;
   const [panel, setPanel] = useState<Person | null>(null);
   const pick = usePick();
+  const mayInRun = useRunRights(month.run);
   const directory = useRunDirectory();
   const dates = useDateFormatters();
   const today = useTodayCivilDate();
@@ -349,6 +353,10 @@ export function EmployeesTable({
   // An allowance nobody has never takes the plain name from an item people work with.
   const isSpare = (item: (typeof listed)[number]) => !withLine.has(itemKey(item)) && !!everyItem.split?.fixedPay.includes(item);
   const inNameOrder = [...listed.filter((item) => !isSpare(item)), ...listed.filter(isSpare)];
+  /** An addition and a deduction may carry one name: only then does the head of its column say which of the two it is. */
+  const namesOf = (deductions: boolean) => new Set(inNameOrder.filter(({ kind }) => (kind === 'DEDUCTION') === deductions).map((item) => lineLabel(item)));
+  const [earned, deducted] = [namesOf(false), namesOf(true)];
+  const onBothSides = new Set(inNameOrder.filter((item) => earned.has(lineLabel(item)) && deducted.has(lineLabel(item))).map((item) => itemKey(item)));
   const itemLabels = new Map(distinctLabels(inNameOrder.map((item) => lineLabel(item))).map((label, index) => [itemKey(inNameOrder[index]!), label]));
   // The grouped table of a wide screen: every item a column, under its band (T-0235). A phone shows the standard columns.
   const grouped = wide && view.layout === 'grouped';
@@ -571,7 +579,8 @@ export function EmployeesTable({
     if (isItemColumn(id)) {
       return (
         <th key={id} scope="col" aria-sort={ariaSort(sort, id)} className={itemClasses}>
-          <span className="block text-xs">{t(`table.itemOf.${id.startsWith('EARNING') ? 'allowances' : 'deductions'}`)}</span> {explained(id, sortable(id, labelOf(id)))}
+          {onBothSides.has(id) ? <><span className="block text-xs">{t(`table.itemOf.${id.startsWith('EARNING') ? 'allowances' : 'deductions'}`)}</span> </> : null}
+          {explained(id, sortable(id, labelOf(id)))}
         </th>
       );
     }
@@ -602,7 +611,8 @@ export function EmployeesTable({
         </th>
         {open[id].map((item) => (
           <th key={item.key} scope="col" className={itemClasses}>
-            <span className="sr-only">{t(`table.itemOf.${id}`)}</span> {item.label}
+            {onBothSides.has(item.key) ? <><span className="block text-xs">{t(`table.itemOf.${id}`)}</span> </> : null}
+            {item.label}
           </th>
         ))}
       </Fragment>
@@ -658,6 +668,9 @@ export function EmployeesTable({
     const days = payslip.work_days && hasDayChanges(payslip.work_days) && !factColumns.includes('workDays') ? daysOf(payslip) : null;
     const carried = carriedOf(payslip);
     const lastDay = lastDayOf(payslip);
+    const from = known?.moved_from_group;
+    const group = from ? pick(from.name_ar ?? '', from.name_en ?? '') : '';
+    const movedFrom = from ? (group ? t('runPage.table.movedFrom', { group }) : t('runPage.table.movedNoName')) : null;
     return {
       money: money.map((code) => t(`money.short.${code}`)),
       general: [
@@ -666,6 +679,7 @@ export function EmployeesTable({
         ...(noBank ? [noBank] : []),
       ],
       facts: [
+        ...(movedFrom ? [movedFrom] : []),
         ...(lastDay ? [t('runPage.table.lastDay', { date: dates.civil(lastDay) })] : []),
         ...(days ? [days] : []),
         ...(carried.length > 0
@@ -688,6 +702,10 @@ export function EmployeesTable({
           {!old && joinedNow(payslip) ? (
             <Badge tone="info" icon={UserPlusIcon}>
               {t('diff.NEW')}
+            </Badge>
+          ) : !old && people.get(id)?.moved_from_group ? (
+            <Badge tone="info" icon={ArrowLeftRightIcon}>
+              {t('runPage.table.moved')}
             </Badge>
           ) : null}
           {lastDay ? (
@@ -1203,7 +1221,7 @@ export function EmployeesTable({
         <PrintResult print={print} scope="chosen" run={run} outdated={changed} nameOf={nameOf} />
       </PickBar>
       {tool === 'customise' ? (
-        <CustomiseDrawer view={{ ...view, sort }} offered={offeredIds} extraOffered={extras} itemBands={itemBands} labelOf={labelOf} onView={setView} onClose={() => setTool(null)} />
+        <CustomiseDrawer view={{ ...view, sort }} offered={offeredIds} extraOffered={extras} itemBands={itemBands} labelOf={labelOf} splitOf={mayInRun('CHANGE_SETTINGS') ? (run.pay_group_id ?? null) : null} onView={setView} onSaid={onSaid} onClose={() => setTool(null)} />
       ) : null}
       {tool === 'differences' ? (
         <DifferencesDrawer
@@ -1329,7 +1347,8 @@ export function EmployeesTable({
             if (panel) setPanel({ id, name: nameOf(id) });
           }}
           onLoans={() => setLoans(amount.id)}
-          back={panel !== null}
+          // The approved drawers of the old view, and the one of the loans, lead "back".
+          back={old || panel !== null}
           onClose={() => setAmount(null)}
         />
       ) : null}
@@ -1343,7 +1362,7 @@ export function EmployeesTable({
             after={loansPlace < 0 ? null : (withLoans[loansPlace + 1] ?? null)}
             // Over another drawer it stays with its person.
             onPerson={panel || amount ? null : setLoans}
-            back={panel !== null || amount !== null}
+            back
             onClose={() => setLoans(null)}
           />
         </Suspense>
@@ -1417,7 +1436,7 @@ function RunTableRegion({ label, bounded, summary, children }: { label: string; 
   );
 }
 
-/** "2:00 hours × 79.34" under the overtime: what one hour was worth, from the payslip itself. */
+/** "2:00 hours × 79.34" under the overtime: what one hour was worth, from the payslip itself. By a whole formula of the company the hours alone: one hour can pay more than another. */
 function OvertimeRate({ payslip }: { payslip: Payslip }) {
   const { t } = usePayrollTranslation();
   const line = payslip.lines.find((one) => one.kind === 'EARNING' && one.code === 'OVERTIME');
@@ -1427,9 +1446,11 @@ function OvertimeRate({ payslip }: { payslip: Payslip }) {
     <span className="flex flex-col items-end text-xs text-muted-foreground">
       <span>{t('payslip.hours', { h: formatHours(line.quantity) })}</span>{' '}
       {fromSheet > 0 ? <span>{t('runAttendance.accepted', { h: formatHours(fromSheet) })}</span> : null}{' '}
-      <span>
-        × <Sar halalas={Math.round((line.amount * 60) / line.quantity)} />
-      </span>
+      {line.overtime?.whole_formula ? null : (
+        <span>
+          × <Sar halalas={Math.round((line.amount * 60) / line.quantity)} />
+        </span>
+      )}
     </span>
   );
 }

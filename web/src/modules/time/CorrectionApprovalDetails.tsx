@@ -9,7 +9,7 @@ import { NotSet } from '@/modules/approvals/approvalsUi';
 import { TIME_PATHS } from './paths';
 import { timeApi } from './timeApi';
 import { CORRECTION_APPROVAL_TYPE_CODE } from './timeTypes';
-import { Clock, CorrectionStatusBadge, DayStatusBadge, Minutes } from './timeUi';
+import { Clock, CorrectionStatusBadge, DayStatusBadge, NoDeductionNote, Minutes } from './timeUi';
 import { useTimeTranslation } from './useTimeTranslation';
 
 /** True for an approvals request that an attendance correction created. */
@@ -44,6 +44,7 @@ export function RecordedDay({ employeeId, date }: { employeeId: string; date: st
   return (
     <span className="inline-flex flex-wrap items-center gap-2">
       <DayStatusBadge day={day} />
+      <NoDeductionNote day={day} />
       <span>
         <Clock instant={day.check_in} /> – <Clock instant={day.check_out} />
       </span>

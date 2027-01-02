@@ -17,6 +17,7 @@ use payroll::Payroll;
 use payroll::columns::RunColumns;
 use payroll::company_names::{CompanyEntryName, CompanyEntryNameList, CompanyEntryNamePatch};
 use payroll::components::{EmployeePay, PayComponent, PayComponentInput};
+use payroll::entry_file_record::{self, EntryFileRefusals};
 use payroll::entry_history::PayrollEntryHistory;
 use payroll::entry_import::{self, EntryFileCheck, EntryFileSaved};
 use payroll::entry_names::EntryNameList;
@@ -994,6 +995,28 @@ pub async fn download_refused_payroll_entries(
     let file = entry_file(&module, &caller, path.run_id, body).await?;
     let refused = entry_import::refused(&module, &caller, path.run_id, file).await?;
     xlsx_attachment(&refused.file_name, refused.bytes)
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/payroll/runs/{run_id}/entries-excel/refused",
+    tag = "payroll",
+    operation_id = "listRefusedPayrollEntries",
+    params(PayrollRunPath),
+    responses(
+        (status = 200, description = "The refused rows of the last saved file.", body = EntryFileRefusals),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn list_refused_payroll_entries(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiPath(path): ApiPath<PayrollRunPath>,
+) -> Result<ApiJson<EntryFileRefusals>, ApiError> {
+    let (caller, module) = (caller(&state, principal), module(&state));
+    Ok(ApiJson(
+        entry_file_record::refusals(&module, &caller, path.run_id).await?,
+    ))
 }
 
 #[utoipa::path(

@@ -111,6 +111,12 @@ export function costOf(summary: Schemas['RunSummary'] | null): RunCost | null {
   };
 }
 
+/** An amount of a million riyals or more with one decimal, always ("1.2M", "3.0M"); null = shown whole. */
+export function shortSar(halalas: number): string | null {
+  const millions = halalas / 100_000_000;
+  return Math.abs(millions) < 1 ? null : `${new Intl.NumberFormat('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1, useGrouping: false }).format(millions)}M`;
+}
+
 /**
  * The change from the last run in percent, with its sign and one decimal; null when there is nothing to divide by.
  * The minus is the typographic one, as wide as the plus.

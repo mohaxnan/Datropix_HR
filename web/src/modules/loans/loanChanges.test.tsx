@@ -7,6 +7,8 @@ import { monthOf, shiftMonth } from '@/modules/leave/leaveModel';
 import { renderScreen } from '@/test/fakeApi';
 import { posts } from '@/test/lostAnswers';
 import { LoanPage } from './LoanPage';
+import { loansApi } from './loansApi';
+import type { SettleInput } from './loanTypes';
 import { ALL, HR, mockApi } from './loans.testApi';
 
 vi.setConfig({ testTimeout: 20_000 });
@@ -254,6 +256,8 @@ describe('the answer of a change is lost (q1029-1)', () => {
     // This server keeps no files.
     const said = await screen.findByText(/Add it in the employee's file: open the loan in the pay tab/);
     expect(said.closest('[class*="warning"]')).not.toBeNull();
+    expect(said).toHaveTextContent(/the file was not uploaded/);
+    expect(said).not.toHaveTextContent(/changed payment/);
     expect(api.db.settlements.get(loan.id)).toHaveLength(1);
   });
 
@@ -285,5 +289,208 @@ describe('the answer of a change is lost (q1029-1)', () => {
     await user.click((await dialogOf('Settle the loan early')).getByRole('button', { name: LOOK }));
     expect(await screen.findByText(/^A payment of 2,000\.00 SAR is recorded/)).toBeInTheDocument();
     expect(api.db.settlements.get(loan.id)).toHaveLength(1);
+  });
+});
+
+describe('one key for one early payment, until its answer is known (q1040-1)', () => {
+  const LOOK = 'Check whether it was recorded';
+  /** A server that notes the keys; `hides`: what is recorded is not among the payments it shows; `down`: nothing arrives. */
+  function listening(lost = false) {
+    const seen = { bodies: [] as SettleInput[], files: 0, hides: false, down: false, lost };
+    const api = mockApi(
+      [
+        http.post('*/v1/loans/:id/settle', async ({ request }) => {
+          seen.bodies.push((await request.clone().json()) as SettleInput);
+          return seen.down ? HttpResponse.error() : undefined;
+        }),
+        http.post('*/v1/files*', () => {
+          seen.files += 1;
+          return undefined;
+        }),
+        http.get('*/v1/loans/:id/settlements', () => (seen.hides ? HttpResponse.json({ items: [] }) : undefined)),
+      ],
+      { ...HR, lost: (request) => seen.lost && posts('/settle')(request) },
+    );
+    return { api, seen, user: open(api, REPAYING).user, keys: () => seen.bodies.map((body) => body.idempotency_key), recorded: () => api.db.settlements.get(api.db.loans[REPAYING]!.id) ?? [] };
+  }
+
+  async function fill({ api, user }: ReturnType<typeof listening>, amount = '2000') {
+    await user.click(await button('Early settlement'));
+    const dialog = await dialogOf('Settle the loan early');
+    await waitFor(() => expect(dialog.getByLabelText(/^Payment date/)).toBeEnabled());
+    await user.click(dialog.getByRole('radio', { name: 'A part of it' }));
+    await user.type(dialog.getByLabelText(/^Amount in SAR/), amount);
+    await user.type(dialog.getByLabelText(/^Payment date/), api.db.today);
+    await user.selectOptions(dialog.getByLabelText(/^Payment method/), 'CASH');
+    return { dialog, press: () => user.click(dialog.getByRole('button', { name: 'Record payment' })) };
+  }
+
+  it('two equal payments in a row are two', async () => {
+    const at = listening();
+    for (const count of [1, 2]) {
+      await (await fill(at)).press();
+      await waitFor(() => expect(at.recorded()).toHaveLength(count));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    }
+    expect(screen.getByText(/^A payment of 2,000\.00 SAR is recorded/)).toBeInTheDocument();
+    expect(new Set(at.keys()).size).toBe(2);
+  });
+
+  it('what did not arrive goes again with its key, also from the next dialog, which says what it did not keep', async () => {
+    const at = listening();
+    at.seen.down = true;
+    const { dialog, press } = await fill(at);
+    await press();
+    await dialog.findByText(/we checked that nothing was recorded/);
+    await at.user.click(dialog.getByRole('button', { name: 'Cancel' }));
+    await at.user.click(await button('Early settlement'));
+    const again = await dialogOf('Settle the loan early');
+    expect(again.getByText(/^The note and the file of that payment are not kept here/)).toBeInTheDocument();
+    await at.user.click(again.getByRole('button', { name: LOOK }));
+    await again.findByText(/we checked that nothing was recorded/);
+    at.seen.down = false;
+    await at.user.click(again.getByRole('button', { name: 'Record payment' }));
+    expect(await screen.findByText(/^A payment of 2,000\.00 SAR is recorded/)).toBeInTheDocument();
+    expect(at.keys()).toHaveLength(2);
+    expect(new Set(at.keys()).size).toBe(1);
+    expect(at.recorded()).toHaveLength(1);
+  });
+
+  it('a payment that was there after all is said to be there already, and is not recorded again', async () => {
+    const at = listening(true);
+    at.seen.hides = true;
+    const { dialog, press } = await fill(at);
+    await press();
+    await dialog.findByText(/we checked that nothing was recorded/);
+    at.seen.lost = false;
+    await press();
+    expect(await screen.findByText(/^This payment was already recorded the first time: 2,000\.00 SAR/)).toBeInTheDocument();
+    expect(at.recorded()).toHaveLength(1);
+  });
+
+  it('another amount under the key of a payment that arrived late: the first one is shown, and nothing more is recorded', async () => {
+    const at = listening();
+    at.seen.down = true;
+    const { dialog, press } = await fill(at);
+    await press();
+    await dialog.findByText(/we checked that nothing was recorded/);
+    at.seen.down = false;
+    await loansApi.settle(at.api.client, at.api.db.loans[REPAYING]!.id, at.seen.bodies[0]!);
+    const amount = dialog.getByLabelText(/^Amount in SAR/);
+    await at.user.clear(amount);
+    await at.user.type(amount, '1500');
+    await at.user.upload(dialog.getByLabelText(/^File of the payment/), new File(['%PDF-1.7 synthetic'], 'other.pdf', { type: 'application/pdf' }));
+    await press();
+    // What was changed is not saved, and its file is not put to the first payment (q1045-2, -3).
+    const said = await screen.findByText(/^This payment was already recorded the first time: 2,000\.00 SAR.*What you changed after that was not saved\. The file you chose was not added/);
+    expect(said.closest('[class*="warning"]')).not.toBeNull();
+    expect(at.seen.files).toBe(0);
+    expect(at.recorded()).toHaveLength(1);
+  });
+
+  it('changed while it is not known what became of the first: what is found is said to be the first', async () => {
+    let blind = false;
+    const api = mockApi([http.get('*/v1/loans/:id/settlements', () => (blind ? HttpResponse.error() : undefined))], { ...HR, lost: (request) => posts('/settle')(request) && (blind = true) });
+    const { user } = open(api, REPAYING);
+    await user.click(await button('Early settlement'));
+    const dialog = await dialogOf('Settle the loan early');
+    await waitFor(() => expect(dialog.getByLabelText(/^Payment date/)).toBeEnabled());
+    await user.click(dialog.getByRole('radio', { name: 'A part of it' }));
+    const amount = dialog.getByLabelText(/^Amount in SAR/);
+    await user.type(amount, '2000');
+    await user.type(dialog.getByLabelText(/^Payment date/), api.db.today);
+    await user.selectOptions(dialog.getByLabelText(/^Payment method/), 'CASH');
+    await user.click(dialog.getByRole('button', { name: 'Record payment' }));
+    await dialog.findByRole('button', { name: LOOK });
+    await user.clear(amount);
+    await user.type(amount, '1500');
+    blind = false;
+    await user.click(dialog.getByRole('button', { name: LOOK }));
+    expect(await screen.findByText(/^This payment was already recorded the first time: 2,000\.00 SAR.*What you changed after that was not saved\./)).toBeInTheDocument();
+  });
+
+  /** The payment is recorded, its answer is lost and the payments cannot be read; `back` ends that. */
+  async function inDoubt() {
+    const seen = { blind: false, files: 0 };
+    const api = mockApi(
+      [
+        http.get('*/v1/loans/:id/settlements', () => (seen.blind ? HttpResponse.error() : undefined)),
+        http.post('*/v1/files*', () => {
+          seen.files += 1;
+          return undefined;
+        }),
+      ],
+      { ...HR, lost: (request) => posts('/settle')(request) && (seen.blind = true) },
+    );
+    const { user } = open(api, REPAYING);
+    const start = async () => {
+      await user.click(await button('Early settlement'));
+      const dialog = await dialogOf('Settle the loan early');
+      return { dialog, look: () => user.click(dialog.getByRole('button', { name: LOOK })), file: () => user.upload(dialog.getByLabelText(/^File of the payment/), new File(['%PDF-1.7 synthetic'], 'slip.pdf', { type: 'application/pdf' })) };
+    };
+    const first = await start();
+    const { dialog } = first;
+    await waitFor(() => expect(dialog.getByLabelText(/^Payment date/)).toBeEnabled());
+    await user.click(dialog.getByRole('radio', { name: 'A part of it' }));
+    await user.type(dialog.getByLabelText(/^Amount in SAR/), '2000');
+    await user.type(dialog.getByLabelText(/^Payment date/), api.db.today);
+    await user.selectOptions(dialog.getByLabelText(/^Payment method/), 'CASH');
+    await user.type(dialog.getByLabelText(/^Note/), 'Paid at the desk');
+    await user.click(dialog.getByRole('button', { name: 'Record payment' }));
+    await dialog.findByRole('button', { name: LOOK });
+    return { user, start, first, back: () => void (seen.blind = false), seen };
+  }
+  const NOT_SAVED = /What you changed after that was not saved\./;
+
+  it.each(['effect', 'note'] as const)('only the %s is another one: that is said, and the chosen file goes to the payment (q1050-7)', async (change) => {
+    const { user, first, back, seen } = await inDoubt();
+    if (change === 'effect') await user.click(first.dialog.getByRole('radio', { name: 'The same number at a lower amount' }));
+    else await user.clear(first.dialog.getByLabelText(/^Note/));
+    await first.file();
+    back();
+    await first.look();
+    const said = await screen.findByText(NOT_SAVED);
+    expect(said).toHaveTextContent(/^This payment was already recorded the first time: 2,000\.00 SAR/);
+    expect(said).not.toHaveTextContent(/you chose it for the changed payment/);
+    expect(seen.files).toBe(1);
+  });
+
+  it('another amount: its file is held back, and may be added only if it belongs to the recorded payment (q1050-7)', async () => {
+    const { user, first, back, seen } = await inDoubt();
+    const amount = first.dialog.getByLabelText(/^Amount in SAR/);
+    await user.clear(amount);
+    await user.type(amount, '1500');
+    await first.file();
+    back();
+    await first.look();
+    const said = await screen.findByText(NOT_SAVED);
+    expect(said).toHaveTextContent(/The file you chose was not added.*If it belongs to the recorded payment, add it in the employee's file/);
+    expect(seen.files).toBe(0);
+  });
+
+  it('a reopened dialog does not know the note: left empty, nothing is said to be unsaved (q1050-7)', async () => {
+    const { user, start, first, back } = await inDoubt();
+    await user.click(first.dialog.getByRole('button', { name: 'Cancel' }));
+    const again = await start();
+    back();
+    await again.look();
+    expect(await screen.findByText(/^A payment of 2,000\.00 SAR is recorded/)).toBeInTheDocument();
+    expect(screen.queryByText(NOT_SAVED)).toBeNull();
+  });
+
+  it('another amount, and the first payment cannot be found: nothing more can be sent from here', async () => {
+    const at = listening(true);
+    at.seen.hides = true;
+    const { dialog, press } = await fill(at);
+    await press();
+    await dialog.findByText(/we checked that nothing was recorded/);
+    at.seen.lost = false;
+    const amount = dialog.getByLabelText(/^Amount in SAR/);
+    await at.user.clear(amount);
+    await at.user.type(amount, '1500');
+    await press();
+    expect(await dialog.findByText(/^What you sent first was recorded, and this was not sent/)).toBeInTheDocument();
+    expect(dialog.getByRole('button', { name: 'Record payment' })).toBeDisabled();
+    expect(at.recorded()).toHaveLength(1);
   });
 });

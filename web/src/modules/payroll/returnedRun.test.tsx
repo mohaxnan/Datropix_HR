@@ -101,12 +101,12 @@ describe('a returned run on its own page (T-0185)', () => {
     await api.close('RETURN');
     api.run.status = 'REVIEWED';
     const { user } = renderScreen(<PayrollRunPage runId={api.run.id} />, { client: api.client, permissions: HR });
-    expect((await openLine(user, DETAILS)).getByText(/اضغط «أعد الحساب» أولًا ليُفتح المسير/)).toBeInTheDocument();
+    expect((await openLine(user, DETAILS)).getByText(/اضغط «إعادة معالجة المسير» أولًا ليُفتح المسير/)).toBeInTheDocument();
     await closePanel(user);
     expect((await openNotes(user)).queryByText(/ولا يمكن تعديله حتى يُتخذ القرار/)).toBeNull();
     await closePanel(user);
     expect(screen.queryByRole('button', { name: 'إرسال المسير للموافقة' })).toBeNull();
-    await user.click(await screen.findByRole('button', { name: 'أعد الحساب' }));
+    await user.click(await screen.findByRole('button', { name: 'إعادة معالجة المسير' }));
     expect(await screen.findByRole('button', { name: 'إرسال المسير للموافقة' })).toBeInTheDocument();
     expect(api.run.status).toBe('CALCULATED');
     expect((await openLine(user, DETAILS)).getByText(NOTE)).toBeInTheDocument();
@@ -117,7 +117,7 @@ describe('a returned run on its own page (T-0185)', () => {
     const { user } = renderScreen(<PayrollRunPage runId={api.run.id} />, { client: api.client, permissions: HR });
     expect(await (await openNotes(user)).findByText(/ولا يمكن تعديله حتى يُتخذ القرار/)).toBeInTheDocument();
     await closePanel(user);
-    expect(screen.queryByRole('button', { name: 'أعد الحساب' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^أعد الحساب$|^إعادة معالجة/ })).toBeNull();
     expect(await runActions(user)).not.toContain('أعد الحساب');
   });
 

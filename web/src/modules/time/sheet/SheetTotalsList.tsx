@@ -13,6 +13,7 @@ export function SheetTotalsList({ totals, title, id }: { totals: SheetTotals; ti
     [t('people.col.excused'), totals.excused_days],
     [t('people.col.leave'), totals.leave_days],
     [t('people.col.missing'), totals.missing_punch_days],
+    [t('people.col.exempt'), totals.deduction_exempt_days ?? 0],
   ];
   const minutes: Array<[string, number]> = [
     [t('people.col.late'), totals.late_minutes],
@@ -42,6 +43,7 @@ export function SheetTotalsList({ totals, title, id }: { totals: SheetTotals; ti
           </div>
         ))}
       </dl>
+      {totals.deduction_exempt_days ? <p className="mt-2 text-xs text-muted-foreground">{t('people.exemptNote')}</p> : null}
     </section>
   );
 }
