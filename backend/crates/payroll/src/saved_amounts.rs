@@ -6,14 +6,16 @@
 use std::collections::BTreeMap;
 
 use crate::calc::{
-    AttendanceMinutes, EarlierPay, EmployeeMonth, GosiTerms, JoinerDifference, LateRule,
+    AttendanceMinutes, ByFormula, EarlierPay, EmployeeMonth, GosiTerms, JoinerDifference, LateRule,
     PaidLeaveDifference, SICK_LEAVE_REDUCED, SickReduction, calculate,
 };
-use crate::formula::{Exact, Sentence};
-use crate::item_base::{ABSENCE, ItemBase, LATE, OVERTIME};
+use crate::formula::{Exact, Operator, Part, Sentence, Variable};
+use crate::item_base::{ABSENCE, ItemBase, LATE, OVERTIME, OwnFormula};
 use crate::item_rules::LineFormula;
 
 const SAVED: &str = include_str!("../tests/saved_amounts/built_in_rules.txt");
+/// The branches the grid of [`months`] does not reach (q1085-1).
+const SAVED_BRANCHES: &str = include_str!("../tests/saved_amounts/built_in_branches.txt");
 
 /// A base of `monthly` riyals a month.
 pub(crate) fn base_of(monthly: i64) -> ItemBase {
@@ -199,23 +201,129 @@ fn months() -> Vec<String> {
     rows
 }
 
+/// FULL_PACKAGE x 1.6 / DAYS_IN_MONTH / HOURS_IN_DAY x HOURS, above the floor of the law; x 1 instead of 1.6 is below it.
+fn own_overtime(times: &str) -> ItemBase {
+    let var = |variable: Variable| Part::Variable {
+        key: variable.key().to_owned(),
+    };
+    let op = |name| Part::Operator { name };
+    ItemBase {
+        own: Some(OwnFormula {
+            parts: vec![
+                var(Variable::FullPackage),
+                op(Operator::Times),
+                Part::Number {
+                    value: times.to_owned(),
+                },
+                op(Operator::DividedBy),
+                var(Variable::DaysInMonth),
+                op(Operator::DividedBy),
+                var(Variable::HoursInDay),
+                op(Operator::Times),
+                var(Variable::Hours),
+            ],
+            items: BTreeMap::new(),
+        }),
+        ..base_of(0)
+    }
+}
+
+/// `month` in which the allowance `code` is what a formula gives: `now` this month, `full` in a full one.
+fn by_formula(month: &mut EmployeeMonth, code: &str, now: i64, full: i64) {
+    let pays = ByFormula::Pays {
+        now,
+        full,
+        rule: base_of(0).rule,
+    };
+    month.by_formula.insert(code.to_owned(), pays);
+}
+
+/// An allowance and housing worked out by a formula, a wage of days of its own, the hours of a policy and whole formulas of
+/// overtime, each with and without days before joining and changes of pay.
+fn branches() -> Vec<String> {
+    let mut rows = Vec::new();
+    for days in 28..=31 {
+        for (before, employed) in [(0, days), (1, days - 1), (15, days - 15), (0, 16)] {
+            for change in ["none", "middle", "last", "two"] {
+                for branch in [
+                    "allowance by formula",
+                    "housing by formula",
+                    "wage of days",
+                    "hours of a policy",
+                    "overtime by formula",
+                    "overtime by formula below the law",
+                ] {
+                    let mut month = person(days, before, employed);
+                    with_off(&mut month, "mixed");
+                    match branch {
+                        "allowance by formula" => {
+                            by_formula(&mut month, "TRANSPORT", 30_011, 41_700);
+                        }
+                        "housing by formula" => {
+                            by_formula(&mut month, "HOUSING", 200_003, 250_001);
+                        }
+                        "wage of days" => month.days_wage = Some(700_003),
+                        "hours of a policy" => month.policy_hours = Some(6),
+                        "overtime by formula" => {
+                            month.bases.insert(OVERTIME.to_owned(), own_overtime("1.6"));
+                        }
+                        _ => {
+                            month.bases.insert(OVERTIME.to_owned(), own_overtime("1"));
+                        }
+                    }
+                    let then = match change {
+                        "middle" => vec![(employed / 2, 600_001)],
+                        "last" => vec![(employed - 1, 600_001)],
+                        "two" => vec![(employed / 3, 500_003), (employed / 3, 600_001)],
+                        _ => Vec::new(),
+                    };
+                    let then: Vec<EarlierPay> = then
+                        .into_iter()
+                        .filter_map(|(first, basic)| {
+                            let mut month = month.clone();
+                            // The formula gave less at the earlier pay, and the wage of days was lower.
+                            for code in ["TRANSPORT", "HOUSING"] {
+                                if month.by_formula.contains_key(code) {
+                                    by_formula(&mut month, code, 20_003, 33_331);
+                                }
+                            }
+                            month.days_wage = month.days_wage.map(|wage| wage - 90_001);
+                            earlier(&month, first, basic)
+                        })
+                        .collect();
+                    month.set_earlier_pay(then);
+                    rows.push(row(
+                        &format!(
+                            "month {days} before={before} employed={employed} {change} {branch}"
+                        ),
+                        &month,
+                    ));
+                }
+            }
+        }
+    }
+    rows
+}
+
+fn compare(file: &str, saved: &str, now: &[String]) {
+    if std::env::var_os("SAVE_AMOUNTS").is_some() {
+        let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/saved_amounts/");
+        std::fs::write(format!("{folder}{file}"), now.join("\n") + "\n").unwrap();
+        return;
+    }
+    let saved: Vec<&str> = saved.lines().collect();
+    for (now, saved) in now.iter().zip(&saved) {
+        assert_eq!(now, saved);
+    }
+    assert_eq!(now.len(), saved.len());
+}
+
 #[test]
 fn a_group_on_the_built_in_rules_keeps_every_halala() {
     let mut now = months();
     now.extend(crate::corrections::saved_examples());
     now.extend(crate::sick_review::saved_examples());
     now.extend(crate::attendance_difference::saved_examples());
-    if std::env::var_os("SAVE_AMOUNTS").is_some() {
-        let path = concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/tests/saved_amounts/built_in_rules.txt"
-        );
-        std::fs::write(path, now.join("\n") + "\n").unwrap();
-        return;
-    }
-    let saved: Vec<&str> = SAVED.lines().collect();
-    for (now, saved) in now.iter().zip(&saved) {
-        assert_eq!(now, saved);
-    }
-    assert_eq!(now.len(), saved.len());
+    compare("built_in_rules.txt", SAVED, &now);
+    compare("built_in_branches.txt", SAVED_BRANCHES, &branches());
 }
