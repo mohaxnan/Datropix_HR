@@ -63,6 +63,14 @@ fn parts(slip: &Payslip) -> Vec<(GosiBranch, i64, i64)> {
         .collect()
 }
 
+/// (code, amount, rate) of every line: January and February pay the same for another number of days.
+fn amounts(slip: &Payslip) -> Vec<(&str, i64, Option<i32>)> {
+    let lines = slip.lines.iter();
+    lines
+        .map(|line| (line.code.as_str(), line.amount, line.rate_bp))
+        .collect()
+}
+
 #[tokio::test]
 async fn a_version_has_its_split_or_none_and_never_a_wrong_one() {
     let w = world().await;
@@ -136,7 +144,7 @@ async fn a_payslip_says_what_each_branch_takes() {
     let february = w.open(group, "2027-02").await;
     w.calculate(february).await;
     let plain = slip(&w, february).await;
-    assert_eq!(plain.lines, paid.lines);
+    assert_eq!(amounts(&plain), amounts(&paid));
     assert_eq!(parts(&plain), []);
     assert_eq!(slip(&w, january).await, paid);
     w.db.drop_database().await;
