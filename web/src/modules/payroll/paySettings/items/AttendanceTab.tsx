@@ -18,7 +18,7 @@ import { type AttendanceKind, attendanceKind, groupItemsHref, isAttendanceItem, 
 export function AttendanceTab({ kind, head }: { kind: AttendanceKind; head: ReactNode }) {
   const { t } = usePayrollTranslation();
   const groups = useSettableGroups();
-  const { group: inAddress } = useSettingsGroup();
+  const { group: inAddress, stay } = useSettingsGroup();
   const item = new URLSearchParams(useLocationSearch()).get('item');
   const [said, setSaid] = useState<Said | null>(null);
   const [left, setLeft] = useState<string | null>(null);
@@ -38,8 +38,8 @@ export function AttendanceTab({ kind, head }: { kind: AttendanceKind; head: Reac
     setLeft(null);
     if (!inUse) setSaid((now) => now ?? { tone: 'warning', text: t('paySettings.items.amount.notHere') });
     // The form of an entered item is the same for every group: it stays open.
-    navigate(item && !opened ? itemHref(kind, item) : itemsHref(kind), { replace: true });
-  }, [inAddress, known, settable, inUse, kind, item, opened, t]);
+    navigate(stay(item && !opened ? itemHref(kind, item) : itemsHref(kind)), { replace: true });
+  }, [inAddress, known, settable, inUse, kind, item, opened, stay, t]);
 
   // A form opened straight from its address may come before the groups, and says itself when the group is not there.
   if (opened) return <AttendanceItemPage key={`${opened} ${inAddress ?? ''}`} code={opened} group={inAddress ?? ''} groups={groups} onSaid={setSaid} />;
@@ -48,7 +48,7 @@ export function AttendanceTab({ kind, head }: { kind: AttendanceKind; head: Reac
   function choose(id: string) {
     setSaid(null);
     setLeft(null);
-    navigate(groupItemsHref(kind, id), { replace: true });
+    navigate(stay(groupItemsHref(kind, id)), { replace: true });
   }
 
   const scope = groups.failed ? (

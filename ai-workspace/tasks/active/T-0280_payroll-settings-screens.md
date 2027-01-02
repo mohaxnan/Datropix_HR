@@ -1710,3 +1710,17 @@ Branch `task/T-0280-pay-items-live-look-web`, on `task/T-0280-group-settings-who
 - Hours: new words in the drawer, and the example is one sentence with the days of the group; the rest is folded.
 - Not possible now: saving the rules of the company unchanged as an own formula.
 - Tests: payroll settings, settlement settings, formula, calculation settings: 603 passed before the box showed the wage alone; after it, settlement settings, formula and pay items again; i18n 33; tsc and eslint clean. Pictures in Arabic at 1440 and 390 on mock data, not in the repo. Not run: full suite, build, CI, a real server.
+
+### Pay components and settings of a pay group, what was left (claude-web, 2027-01-02)
+
+Branch `task/T-0280-pay-items-rest`, on main at 96ddad4d1. Draft PR, waits for one reviewer.
+
+- Pay components step by step: allowances, loans, variable pay, deductions. The button "Set up step by step" stands in the head of the page for who may change the components. A step is the tab of the same name (`&setup=1` in the address) with its switches, pencils and "add", without delete and join. "Next" and "Back" go through the steps, "Confirm" ends on the page of the components. Nothing waits for "Confirm": every change is saved where it is made.
+- With one pay group alone its page opens at once. "New group" and the link to what holds for every group then stand on that page.
+- "Attendance sheet" of a group: the switch and the source are saved as they are chosen. A save that did not work leaves the choice on the screen with "save" and "cancel"; another person's change is still asked about.
+- People of a group: the filter button is the sign alone, with its name for screen readers and the number of filters when there are any.
+- Exempt people can be filtered by area.
+- Words: title of the payment card, text of the travel ticket, by day / by night of a trip policy, "required" on the forms of the pay components.
+- **Open, server:** (1) the formulas of a settlement take no single allowance: `GET /v1/eos/settlement-formulas` answers `words.items` empty for each kind, and the save and the preview would have to accept `ITEM` parts. S to M. (2) People of a group by outsourcing: no field of an employee and no parameter of `GET /v1/payroll/pay-groups/{id}/members`. (3) The names of two ready additions (performance, KPI) are in `entry_names.rs`.
+- Tests: 2977 of payroll, settings, end of service and the shell passed; tsc, eslint and i18n clean. Mock data only.
+- From the review of #1201: after a save without an answer the next choice is always sent (q1201-1); off and on again brings back the group's own source, as long as the page stays open (q1201-2); the steps say that each change is saved in its step (q1201-3); the text of the deductions names attendance (q1201-4). While a save is under way the card says so; a press in that time still does nothing (q1201-5).

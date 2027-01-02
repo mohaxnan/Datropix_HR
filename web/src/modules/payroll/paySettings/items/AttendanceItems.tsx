@@ -12,6 +12,7 @@ import { TIME_PATHS } from '@/modules/time/paths';
 import type { AttendanceItem } from '../../payrollTypes';
 import { usePayrollTranslation } from '../../usePayrollTranslation';
 import { SettingsCard } from '../SettingsHead';
+import { useSettingsGroup } from '../settingsGroup';
 import { useServerSentence } from './AttendanceItemPage';
 import { AttendanceSwitchDialog } from './AttendanceSwitchDialog';
 import { type Said, SaidMessage } from './ItemsCard';
@@ -204,6 +205,7 @@ function Frame({
   const itemOf = (code: string) => (list.state.status === 'ready' ? list.state.data.items.find((one) => one.code === code) : undefined);
   const shown = settings !== null && list.state.status !== 'loading';
 
+  const { stay } = useSettingsGroup();
   // Back from the form of an item, the reader is where he was; a message takes the focus itself.
   const back = useRef(returnTo);
   useEffect(() => {
@@ -216,7 +218,7 @@ function Frame({
   /** The form of the item; who may not change it there still finds the page or the setting that decides when it counts. */
   const edit = (code: AttendanceCode, elsewhere?: ReactNode) => {
     const name = t(`line.${code}`);
-    return mayChange && itemOf(code) ? <EditLink href={attendanceItemHref(code, group)} formOf={code} name={name} label={`${t('paySettings.items.act.edit')}: ${name}`} /> : (elsewhere ?? toSetting(ruleKeyOf(code), name));
+    return mayChange && itemOf(code) ? <EditLink href={stay(attendanceItemHref(code, group))} formOf={code} name={name} label={`${t('paySettings.items.act.edit')}: ${name}`} /> : (elsewhere ?? toSetting(ruleKeyOf(code), name));
   };
   const basisOf = (code: AttendanceCode) => {
     const item = itemOf(code);
@@ -330,7 +332,7 @@ function Frame({
           atOnce={!asked.enabled || asked.has_effect === false}
           name={t(`line.${asked.code as Switched}`)}
           effects={switchEffects(t, { code: asked.code as Switched | 'ABSENCE', was: asked.enabled, on: !asked.enabled, group: group ? groupName : null, hasEffect: asked.has_effect, source })}
-          formHref={attendanceItemHref(asked.code as AttendanceCode, group)}
+          formHref={stay(attendanceItemHref(asked.code as AttendanceCode, group))}
           onClose={() => setAsked(null)}
           onGone={() => {
             setAsked(null);

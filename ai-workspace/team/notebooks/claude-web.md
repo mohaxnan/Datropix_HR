@@ -2539,3 +2539,9 @@
 ## 2027-01-02 — T-0328: sentences that say "not applied yet"
 - When a server slice gives a stored choice its effect, search both languages for its "not yet" sentence in the same piece; the tests hold the old sentence and stay green.
 - An excuse policy has one rule with a start day (`whole_lateness_from`); what a save does to past days is `latenessNotes` in `policyModel.ts`.
+
+## 2027-01-02 — T-0280: pay components step by step (branch `task/T-0280-pay-items-rest`)
+- `useSettingsGroup()` also says `inSetup`. Links inside the pay components go through `keep`, or `stay` when the address names its group itself; else a form opened in a step leads out of the set-up.
+- `useSavedPart().put` saves a value as it is chosen; with it `SaveLine` takes `atOnce`. Do not disable the control while it saves: it would lose the focus.
+- The mock gives every legal entity a main group, so "one group alone" needs its own answer for `GET /v1/payroll/pay-groups`.
+- A new worktree has no `packages/design-tokens/dist`: run `npm run tokens` in `web` before the dev server.

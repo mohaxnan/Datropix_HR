@@ -19,6 +19,7 @@ import { payrollApi } from '../../payrollApi';
 import type { AttendanceItem, FormulaCheck } from '../../payrollTypes';
 import { usePayrollTranslation } from '../../usePayrollTranslation';
 import { SettingsCard } from '../SettingsHead';
+import { useSettingsGroup } from '../settingsGroup';
 import { BackLink, FORM_ID, FormHead, isFormAddress } from './ItemFormPage';
 import type { SettableGroups } from './ItemValueFields';
 import type { Said } from './ItemsCard';
@@ -145,7 +146,7 @@ function AttendanceForm({ code, group, groups, onSaid, title, opened, company, o
   const tooLong = textChanged && [...text].length > MAX_DESCRIPTION;
   const paidChanged = choosesWay(item) && !sameWays(paid, statedWays(item));
   const unsaved = baseChanged || takeChanged || textChanged || paidChanged;
-  const home = groupItemsHref(kind, group);
+  const home = useSettingsGroup().stay(groupItemsHref(kind, group));
   const guard = useLeaveGuard(unsaved || saving, home);
 
   const written = way === 'WHOLE' ? whole : parts;

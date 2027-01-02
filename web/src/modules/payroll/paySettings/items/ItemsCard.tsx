@@ -188,7 +188,7 @@ export type ItemTasks = ReturnType<typeof usePayItemTasks>;
 /** One card of the page: the items of a section, with what this reader may do to each. */
 export function ItemsCard({ tasks, kind, section, add = false, group, onGroupGone, mark, children }: { tasks: ItemTasks; kind: PayItemKind; section: Section; /** With the button that adds one. */ add?: boolean; /** The switches are those of this pay group. */ group?: { id: string; name: string }; onGroupGone?: () => void; /** Beside the title. */ mark?: ReactNode; children?: ReactNode }) {
   const { t } = usePayrollTranslation();
-  const { keep } = useSettingsGroup();
+  const { keep, inSetup } = useSettingsGroup();
   const monthLabel = useMonthLabel();
   const nameOf = useItemName();
   const aboutItem = useItemAbout();
@@ -317,10 +317,10 @@ export function ItemsCard({ tasks, kind, section, add = false, group, onGroupGon
           </>
         ) : contract || item.joined_into || !(mayChange || mayJoin(item)) ? undefined : (
           <>
-            {mayJoin(item) ? button('join', <MergeIcon aria-hidden="true" />) : null}
+            {mayJoin(item) && !inSetup ? button('join', <MergeIcon aria-hidden="true" />) : null}
             {mayChange ? (
               <>
-                {item.section !== 'FIXED' ? button('delete', <Trash2Icon aria-hidden="true" />) : null}
+                {item.section !== 'FIXED' && !inSetup ? button('delete', <Trash2Icon aria-hidden="true" />) : null}
                 {edit}
                 {turn}
               </>
