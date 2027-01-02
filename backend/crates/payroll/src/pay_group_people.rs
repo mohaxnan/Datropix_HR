@@ -189,7 +189,7 @@ async fn stored(tx: &mut TenantTx, group: Uuid, lock: bool) -> Result<Stored, Ap
     const READ: &str = "SELECT own_approval, approval_chain_id IS NOT NULL AS has_chain, people_version \
          FROM payroll_pay_groups WHERE tenant_id = $1 AND id = $2";
     const HOLD: &str = "SELECT own_approval, approval_chain_id IS NOT NULL AS has_chain, people_version \
-         FROM payroll_pay_groups WHERE tenant_id = $1 AND id = $2 FOR UPDATE";
+         FROM payroll_pay_groups WHERE tenant_id = $1 AND id = $2 FOR NO KEY UPDATE";
     let query = if lock {
         sqlx::query(HOLD)
     } else {

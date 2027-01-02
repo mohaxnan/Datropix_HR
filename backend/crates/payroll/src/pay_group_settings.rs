@@ -189,7 +189,7 @@ async fn stored(tx: &mut TenantTx, group: Uuid, lock: bool) -> Result<(Stored, i
     const READ: &str = "SELECT pay_day, cutoff_day, attendance_source, payslip_sharing, payslip_share_after_days, payslip_email, \
          settings_version FROM payroll_pay_groups WHERE tenant_id = $1 AND id = $2";
     const HOLD: &str = "SELECT pay_day, cutoff_day, attendance_source, payslip_sharing, payslip_share_after_days, payslip_email, \
-         settings_version FROM payroll_pay_groups WHERE tenant_id = $1 AND id = $2 FOR UPDATE";
+         settings_version FROM payroll_pay_groups WHERE tenant_id = $1 AND id = $2 FOR NO KEY UPDATE";
     let query = if lock {
         sqlx::query(HOLD)
     } else {

@@ -12,18 +12,18 @@ use attendance::Attendance;
 use attendance::compute::PunchDirection;
 use attendance::punches::PunchInput;
 use attendance::sheet::{
-    self, DifferenceFilter, ItemFilter, PeopleFilter, SheetConfirmInput, SheetDecisionCode,
-    SheetDecisionInput, SheetDecisionsInput, SheetDifference, SheetDifferenceAction,
-    SheetDifferenceInput, SheetDifferenceStatus, SheetExclusionInput, SheetItemState, SheetOf,
-    SheetReadyInput, SheetReopenInput, SheetStatus,
+    self, DifferenceFilter, ItemFilter, PeopleFilter, SheetChange, SheetConfirmInput,
+    SheetDecisionCode, SheetDecisionInput, SheetDecisionsInput, SheetDifference,
+    SheetDifferenceAction, SheetDifferenceInput, SheetDifferenceStatus, SheetExclusionInput,
+    SheetItemState, SheetOf, SheetReadyInput, SheetReopenInput, SheetStatus,
 };
 use chrono::NaiveDate;
 use group_world::windows::{
     amount, by_hand, choose, counted, day, days, paid_from, punches, slip, span, sql,
 };
-use group_world::{World, caller, group, locked, meta, refused, world};
-use kernel::{CivilDate, ErrorCode, PageRequest, Timestamp};
-use payroll::pay_groups::{PayGroupMemberInput, place};
+use group_world::{REGISTRY, World, caller, group, locked, meta, refused, world};
+use kernel::{AppError, CivilDate, ErrorCode, PageRequest, Timestamp};
+use payroll::pay_groups::{PayGroupMember, PayGroupMemberInput, place};
 use payroll::payslips::Payslip;
 use payroll::run_attendance::{self, RunAttendanceState};
 use payroll::time_locks::LockedMonths;
@@ -45,7 +45,7 @@ fn of_group(w: &World, group: Uuid) -> SheetOf {
 }
 
 /// Confirms the sheet; every absence on it stays one.
-async fn confirm(w: &World, of: impl Into<SheetOf>, month: &str) {
+async fn confirm(w: &World, of: impl Into<SheetOf>, month: &str) -> SheetChange {
     let (time, owner, of) = (time(w), caller(&w.owner), of.into());
     let open = ItemFilter {
         state: Some(SheetItemState::Open),
@@ -83,7 +83,7 @@ async fn confirm(w: &World, of: impl Into<SheetOf>, month: &str) {
     };
     sheet::confirm(&time, &owner, &meta(), of, month, &input)
         .await
-        .unwrap();
+        .unwrap()
 }
 
 async fn reopen(w: &World, of: impl Into<SheetOf>, month: &str) {
@@ -96,14 +96,21 @@ async fn reopen(w: &World, of: impl Into<SheetOf>, month: &str) {
 }
 
 async fn placed(w: &World, who: usize, group: Uuid, month: &str) {
+    places(w, who, group, month).await.unwrap();
+}
+
+async fn places(
+    w: &World,
+    who: usize,
+    group: Uuid,
+    month: &str,
+) -> Result<PayGroupMember, AppError> {
     let input = PayGroupMemberInput {
         employee_id: w.people[who],
         from_month: month.to_owned(),
         expected_pay_group_id: None,
     };
-    place(&w.module, &caller(&w.owner), &meta(), group, &input)
-        .await
-        .unwrap();
+    place(&w.module, &caller(&w.owner), &meta(), group, &input).await
 }
 
 /// E1, E2 and E3 by their place in the world, as the sheet names them.
@@ -333,16 +340,14 @@ async fn the_days_of_somebody_left_out_stand_on_no_second_sheet() {
     placed(&w, 2, cut, "2027-02").await;
     left_out(&w, of_group(&w, cut), "2027-02", 2).await;
     confirm(&w, of_group(&w, cut), "2027-02").await;
-    placed(&w, 2, main, "2027-02").await;
+    locked(&w, w.open(cut, "2027-02").await).await;
+    placed(&w, 2, main, "2027-03").await;
     // Left out on the sheet of the legal entity, then he comes into the group: March is his first month there.
     left_out(&w, w.entity, "2027-02", 0).await;
     confirm(&w, w.entity, "2027-02").await;
     placed(&w, 0, cut, "2027-03").await;
     confirm(&w, of_group(&w, cut), "2027-03").await;
-    assert_eq!(
-        confirmed_days(&w, 2).await,
-        [(day(2, 1), false, day(2, 26), day(2, 28))]
-    );
+    assert!(confirmed_days(&w, 2).await.is_empty());
     assert_eq!(
         confirmed_days(&w, 0).await,
         [(day(3, 1), true, day(3, 1), day(3, 25))]
@@ -350,7 +355,46 @@ async fn the_days_of_somebody_left_out_stand_on_no_second_sheet() {
 
     // An opened sheet finds his days again: no other one has taken them.
     reopen(&w, w.entity, "2027-02").await;
-    assert_eq!(people_of(&w, w.entity, "2027-02").await, [0, 1, 2]);
+    assert_eq!(people_of(&w, w.entity, "2027-02").await, [0, 1]);
+    confirm(&w, w.entity, "2027-02").await;
+    confirm(&w, w.entity, "2027-03").await;
+    assert_eq!(
+        confirmed_days(&w, 2).await,
+        [(day(3, 1), false, day(2, 26), day(3, 31))]
+    );
+    w.db.drop_database().await;
+}
+
+/// A run reads the sheet of its own group only. So nobody changes his group for a month whose sheet is confirmed, in neither direction:
+/// what it found about him would reach no pay. Without the move the absence of both is deducted.
+#[tokio::test]
+async fn nobody_leaves_the_group_whose_sheet_has_his_confirmed_days() {
+    let w = world().await;
+    let main = w.default_group().await;
+    let cut = group(&w, "مجموعة ب").await;
+    let plain = group(&w, "مجموعة ج").await;
+    punches(&w, &[(0, day(2, 24)), (1, day(2, 24))]).await;
+    for (one, cutoff) in [(main, None), (plain, None), (cut, Some(25))] {
+        choose(&w, one, cutoff, Some(ConfirmedSheet)).await.unwrap();
+    }
+    placed(&w, 1, cut, "2027-02").await;
+    let stays = |answer| refused(answer, ErrorCode::Conflict, "from_month", SHEET_CONFIRMED);
+
+    confirm(&w, of_group(&w, cut), "2027-02").await;
+    stays(places(&w, 1, main, "2027-02").await);
+    confirm(&w, w.entity, "2027-02").await;
+    stays(places(&w, 0, cut, "2027-02").await);
+    // Two groups on the sheet of the legal entity: his days stay where they are.
+    placed(&w, 2, plain, "2027-02").await;
+
+    for (who, pay) in [(1, cut), (0, main)] {
+        let run = w.open(pay, "2027-02").await;
+        locked(&w, run).await;
+        assert_eq!(days(&slip(&w, run, who).await), (1, 0), "E{}", who + 1);
+    }
+    // The next month is free.
+    placed(&w, 1, main, "2027-03").await;
+    placed(&w, 0, cut, "2027-03").await;
     w.db.drop_database().await;
 }
 
@@ -548,5 +592,291 @@ async fn a_day_corrected_after_the_confirmation_is_paid_with_the_next_sheet_of_t
         .find(|line| line.code == "ATTENDANCE_DIFFERENCE_2027_02");
     // One day of 6 000.00 over 30.
     assert_eq!(back.map(|line| line.amount), Some(20_000));
+    w.db.drop_database().await;
+}
+
+/// The sheet of March is confirmed first, while nothing says that February will count days of the group: it begins on the first. When
+/// February was paid to the 25th, no sheet has the days from the 26th, and the run is not sent without them (q1096-4).
+#[tokio::test]
+async fn a_sheet_with_other_days_than_its_run_is_confirmed_again_first() {
+    let w = world().await;
+    let cut = w.default_group().await;
+    punches(&w, &[(0, day(2, 28))]).await;
+    choose(&w, cut, Some(25), Some(ConfirmedSheet))
+        .await
+        .unwrap();
+    confirm(&w, of_group(&w, cut), "2027-03").await;
+    confirm(&w, of_group(&w, cut), "2027-02").await;
+    locked(&w, w.open(cut, "2027-02").await).await;
+    let march = w.open(cut, "2027-03").await;
+    w.calculate(march).await;
+    let error = payroll::runs::review(&w.module, &caller(&w.hr), &meta(), march)
+        .await
+        .unwrap_err();
+    let named: Vec<(&str, &str)> = error
+        .details
+        .iter()
+        .map(|one| (one.field.as_str(), one.code.as_str()))
+        .collect();
+    let changed = payroll::attendance_month::ATTENDANCE_CHANGED;
+    assert_eq!(
+        named,
+        [("run", changed), ("days:2027-02-26/2027-03-25", changed)]
+    );
+    reopen(&w, of_group(&w, cut), "2027-03").await;
+    confirm(&w, of_group(&w, cut), "2027-03").await;
+    locked(&w, march).await;
+    assert_eq!(days(&slip(&w, march, 0).await), (1, 0));
+    // Without a run of March the sheet of April begins after the one of March all the same.
+    confirm(&w, of_group(&w, cut), "2027-04").await;
+    assert_eq!(
+        confirmed_days(&w, 0).await.last().map(|days| days.2),
+        Some(day(3, 26))
+    );
+    w.db.drop_database().await;
+}
+
+/// Recorded after the sheet of his group was confirmed: no other sheet takes his days, his run says so, and the sheet is opened again to
+/// count him (q1096-3).
+#[tokio::test]
+async fn who_is_recorded_after_the_confirmation_waits_for_the_sheet_of_his_group() {
+    let mut w = world().await;
+    let cut = w.default_group().await;
+    punches(&w, &[]).await;
+    choose(&w, cut, Some(25), Some(ConfirmedSheet))
+        .await
+        .unwrap();
+    confirm(&w, of_group(&w, cut), "2027-02").await;
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let late: Uuid = sqlx::query_scalar(
+        "INSERT INTO employees (tenant_id, employee_code, first_name_ar, family_name_ar, first_name_en, \
+         family_name_en, nationality, gender, hire_date, legal_entity_id) \
+         VALUES ($1, 'E4', 'موظف', 'تجريبي', 'Synthetic', 'Employee', 'SAU', 'MALE', '2027-02-14', $2) RETURNING id",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(w.entity)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO contracts (tenant_id, employee_id, contract_type, start_date, weekly_hours, basic_salary, \
+         housing_allowance) VALUES ($1, $2, 'INDEFINITE', DATE '2027-02-14', 48, 300000, 0)",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(late)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    w.people.push(late);
+
+    assert!(people_of(&w, w.entity, "2027-02").await.is_empty());
+    let run = w.open(cut, "2027-02").await;
+    w.calculate(run).await;
+    let left_out = payroll::attendance_month::ATTENDANCE_LEFT_OUT;
+    let said = slip(&w, run, 3).await.warnings;
+    assert!(said.iter().any(|one| one == left_out), "{said:?}");
+    reopen(&w, of_group(&w, cut), "2027-02").await;
+    assert_eq!(
+        people_of(&w, of_group(&w, cut), "2027-02").await,
+        [0, 1, 2, 3]
+    );
+    confirm(&w, of_group(&w, cut), "2027-02").await;
+    w.calculate(run).await;
+    // From the 14th to the 25th without a punch: ten work days.
+    let his = slip(&w, run, 3).await;
+    assert!(!his.warnings.iter().any(|one| one == left_out));
+    assert_eq!(days(&his), (10, 0));
+    w.db.drop_database().await;
+}
+
+/// E3 leaves the group with the cut-off day; the run of each month before and after has each of his days once, and a confirmed sheet is
+/// not opened while its run is sent or paid.
+#[tokio::test]
+async fn the_sheet_of_a_group_stays_closed_while_its_run_is_sent() {
+    let w = world().await;
+    let main = w.default_group().await;
+    let cut = group(&w, "مجموعة ب").await;
+    punches(&w, &[(2, day(2, 24)), (2, day(2, 28)), (2, day(4, 1))]).await;
+    for (one, cutoff) in [(main, None), (cut, Some(25))] {
+        choose(&w, one, cutoff, Some(ConfirmedSheet)).await.unwrap();
+    }
+    placed(&w, 2, cut, "2027-02").await;
+    confirm(&w, of_group(&w, cut), "2027-02").await;
+    let run = w.open(cut, "2027-02").await;
+    w.calculate(run).await;
+    payroll::runs::review(&w.module, &caller(&w.hr), &meta(), run)
+        .await
+        .unwrap();
+    let closed = async || {
+        let input = SheetReopenInput {
+            reason: "A synthetic reason".into(),
+        };
+        let (time, owner) = (time(&w), caller(&w.owner));
+        let of = of_group(&w, cut);
+        let answer = sheet::reopen(&time, &owner, &meta(), of, "2027-02", &input).await;
+        refused(answer, ErrorCode::Conflict, "month", "PAYROLL_SENT");
+    };
+    closed().await;
+    group_world::approve(&w, run).await;
+    payroll::runs::lock(&w.module, &caller(&w.hr), &meta(), run)
+        .await
+        .unwrap();
+    closed().await;
+
+    placed(&w, 2, main, "2027-03").await;
+    confirm(&w, w.entity, "2027-03").await;
+    let march = w.open(main, "2027-03").await;
+    locked(&w, march).await;
+    let his = slip(&w, march, 2).await;
+    assert_eq!(counted(&his), Some(span(day(2, 26), day(3, 31))));
+    assert_eq!(days(&slip(&w, run, 2).await), (1, 0));
+    assert_eq!(days(&his), (1, 0));
+    w.db.drop_database().await;
+}
+
+/// Nobody has a punch: the sheet of the group is confirmed without effect, and its run takes nothing.
+#[tokio::test]
+async fn the_sheet_of_a_group_is_confirmed_without_effect() {
+    let w = world().await;
+    let cut = w.default_group().await;
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    leave::ensure_setup(&mut tx).await.unwrap();
+    tx.commit().await.unwrap();
+    choose(&w, cut, Some(25), Some(ConfirmedSheet))
+        .await
+        .unwrap();
+    let (time, owner, of) = (time(&w), caller(&w.owner), of_group(&w, cut));
+    let read = sheet::sheet(&time, &owner, of, "2027-02").await.unwrap();
+    let input = SheetConfirmInput {
+        facts_key: read.facts_key.unwrap(),
+        without_effect: true,
+        reason: Some("A synthetic reason".into()),
+    };
+    sheet::confirm(&time, &owner, &meta(), of, "2027-02", &input)
+        .await
+        .unwrap();
+    let run = w.open(cut, "2027-02").await;
+    locked(&w, run).await;
+    for who in 0..3 {
+        assert_eq!(days(&slip(&w, run, who).await), (0, 0));
+    }
+    // The next sheet begins after it.
+    confirm(&w, of, "2027-03").await;
+    assert_eq!(
+        confirmed_days(&w, 0).await,
+        [(day(3, 1), true, day(2, 26), day(3, 25))]
+    );
+    w.db.drop_database().await;
+}
+
+/// The chain of the company decides the sheet of a group as it decides the one of a legal entity.
+#[tokio::test]
+async fn the_chain_confirms_the_sheet_of_a_group() {
+    let w = world().await;
+    let cut = w.default_group().await;
+    punches(&w, &[(0, day(2, 24))]).await;
+    choose(&w, cut, Some(25), Some(ConfirmedSheet))
+        .await
+        .unwrap();
+    let change = tenancy::settings::SettingChange {
+        key: tenancy::settings::SHEET_REVIEW_BY_CHAIN.into(),
+        value: Some(serde_json::json!(true)),
+    };
+    let pool = w.db.app_user();
+    tenancy::settings::update_settings(pool, &caller(&w.owner), &meta(), &[change])
+        .await
+        .unwrap();
+    let request = confirm(&w, of_group(&w, cut), "2027-02")
+        .await
+        .review_request_id
+        .unwrap();
+    let run = w.open(cut, "2027-02").await;
+    w.calculate(run).await;
+    let answer = payroll::runs::review(&w.module, &caller(&w.hr), &meta(), run).await;
+    let open = payroll::attendance_month::ATTENDANCE_NOT_CONFIRMED;
+    refused(answer, ErrorCode::Conflict, "run", open);
+
+    let engine = &w.module.attendance.approvals;
+    let seen = approvals::requests::get(engine, &caller(&w.owner), request)
+        .await
+        .unwrap();
+    let yes = approvals::requests::DecisionInput {
+        decision: approvals::requests::Decision::Approve,
+        activation: seen.request.activation,
+        comment: None,
+    };
+    approvals::requests::decide(engine, &caller(&w.hr), &meta(), request, &yes)
+        .await
+        .unwrap();
+    let mut registry = jobs::Registry::new();
+    let job = attendance::decision::DECISION_JOB;
+    let handler = sheet::ReviewDecisionHandler {
+        decisions: attendance::decision::DecisionHandler {
+            calendar: w.module.attendance.calendar.clone(),
+        },
+        payroll_locks: Arc::new(LockedMonths),
+    };
+    registry
+        .register_job(job.clone(), handler, jobs::JobOptions::default())
+        .unwrap();
+    registry
+        .subscribe(approvals::REQUEST_APPROVED, job, jobs::Retry::UpTo(3))
+        .unwrap();
+    let config = jobs::WorkerConfig::new("group-sheets");
+    let worker = jobs::Worker::new(w.db.app_worker().clone(), registry, config).unwrap();
+    while worker.run_once().await.unwrap() > 0 {}
+    locked(&w, run).await;
+    assert_eq!(days(&slip(&w, run, 0).await), (1, 0));
+    w.db.drop_database().await;
+}
+
+/// A group is asked for with its own legal entity by its own company, else there is no such sheet.
+#[tokio::test]
+async fn a_group_has_a_sheet_in_its_own_legal_entity_only() {
+    let w = world().await;
+    let cut = w.default_group().await;
+    punches(&w, &[]).await;
+    choose(&w, cut, Some(25), Some(ConfirmedSheet))
+        .await
+        .unwrap();
+    let pools = (w.db.migrator(), w.db.app_user());
+    let other = access::testing::tenant_with_roles(pools.0, pools.1, &REGISTRY).await;
+    let role = access::DefaultRole::Owner;
+    let stranger = access::testing::member_with_role(pools.0, pools.1, other, role).await;
+    let mut entities = Vec::new();
+    for tenant in [w.tenant, other] {
+        let mut tx = pools.1.begin_tenant(&tenant).await.unwrap();
+        let entity: Uuid = sqlx::query_scalar(
+            "INSERT INTO legal_entities (tenant_id, name_ar, name_en, mhrsd_office_code, mhrsd_sequence) \
+             VALUES ($1, 'منشأة', 'Synthetic Other', '1', '54321') RETURNING id",
+        )
+        .bind(tenant.tenant_id.as_uuid())
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+        entities.push(entity);
+    }
+    let of = |entity| SheetOf {
+        entity,
+        group: Some(cut),
+    };
+    let time = time(&w);
+    for (who, of) in [
+        (&w.owner, of(entities[0])),
+        (&stranger, of(entities[1])),
+        (&stranger, of(w.entity)),
+    ] {
+        let read = sheet::sheet(&time, &caller(who), of, "2027-02").await;
+        assert_eq!(read.unwrap_err().code, ErrorCode::NotFound);
+        let input = SheetReopenInput {
+            reason: "A synthetic reason".into(),
+        };
+        let opened = sheet::reopen(&time, &caller(who), &meta(), of, "2027-02", &input).await;
+        assert_eq!(opened.unwrap_err().code, ErrorCode::NotFound);
+    }
+    let own = sheet::sheet(&time, &caller(&w.owner), of(w.entity), "2027-02").await;
+    assert_eq!(own.unwrap().status, SheetStatus::Open);
     w.db.drop_database().await;
 }
