@@ -322,8 +322,29 @@ pub struct ExitCase {
     /// Absent when its exit opened no tasks, and in the answer of a change.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tasks: Option<ExitTaskProgress>,
+    /// Only in the list. The last day to pay (`due_by`) has passed, the case is open, and its dues are not settled: no confirmed
+    /// settlement that is paid, has nothing to pay, or by which the employee owes.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub overdue: Option<bool>,
+    /// Only in the list, and absent when he has none: his business unit now, or when he left.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub business_unit: Option<ExitCasePlace>,
+    /// Only in the list: the pay group that pays him in the month of his last working day.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pay_group: Option<ExitCasePlace>,
     /// The history, oldest first; empty in lists.
     pub events: Vec<ExitCaseEvent>,
+}
+
+/// A business unit or a pay group by name.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct ExitCasePlace {
+    pub id: Uuid,
+    pub name_ar: String,
+    /// null = no English name: show the Arabic one.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub name_en: Option<String>,
 }
 
 /// The tasks that were opened for an exit, as its plan stood then.
@@ -764,6 +785,9 @@ pub(crate) async fn view(
         created_at: Timestamp::from_datetime(stored.created_at),
         updated_at: Timestamp::from_datetime(changed.unwrap_or(stored.created_at)),
         tasks: None,
+        overdue: None,
+        business_unit: None,
+        pay_group: None,
         events,
     })
 }

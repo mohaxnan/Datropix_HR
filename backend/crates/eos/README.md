@@ -55,6 +55,10 @@ Data comes only through `people::payroll` (contract), `leave::payroll::annual_av
   Confirm, and the cancel of a confirmed case, publish `record.state_changed` for the settlement (`EXIT_CONFIRMED` /
   `EXIT_CANCELLED` + `cancelled`, `source_ref` = the case, `employee_id` = the leaver) in the same transaction: the tasks
   module opens the exit plan that fits the leaver and ends its open tasks on a cancel (T-0258). This crate knows no plan.
+- `exit_list` (`GET /v1/eos/exit-cases`): search, filters, counts and order. Only the list says `business_unit`, `pay_group` (the
+  group of the month of his last working day, `payroll::for_settlement::pay_groups_on`) and `overdue` (open, past
+  `exit_rules::due_by`, no confirmed settlement that is paid, has nothing to pay, or by which he owes). Order by progress: the API
+  asks `exit_list::ids`, then the tasks module, and hands the numbers in, so this crate still knows no task.
 - Later slices: notice / Art. 77 lines and the payment record (S2), clearance gate (S3), access and handover on the
   last day (S4), leaver sheet (S5).
 

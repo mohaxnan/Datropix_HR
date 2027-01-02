@@ -1,6 +1,8 @@
 //! What the end-of-service settlement (`eos`) asks payroll when somebody adds to it by hand (T-0290 S-G): the items a run of his
 //! pay group would take, and whether an open run has one of them for him too. No permission check: `eos` makes its own.
 
+use std::collections::{BTreeMap, HashMap};
+
 use chrono::{Datelike, NaiveDate};
 use db::TenantTx;
 use kernel::AppError;
@@ -8,6 +10,7 @@ use uuid::Uuid;
 
 use crate::entry_names::{self, EntryItem, EntryNameList};
 use crate::entry_switches::EntrySwitches;
+use crate::pay_groups::PayGroup;
 use crate::runs::EntryKind;
 use crate::{invalid, query_failed};
 
@@ -29,6 +32,41 @@ pub async fn pay_group_on(
 ) -> Result<Uuid, AppError> {
     let month = day.with_day(1).ok_or_else(AppError::internal)?;
     crate::pay_groups::employee_group_at(tx, employee_id, legal_entity_id, month).await
+}
+
+/// [`pay_group_on`] for a list: the group of each (employee, his legal entity, day), by employee and day. One query per month among
+/// the days.
+pub async fn pay_groups_on(
+    tx: &mut TenantTx,
+    people: &[(Uuid, Uuid, NaiveDate)],
+) -> Result<HashMap<(Uuid, NaiveDate), PayGroup>, AppError> {
+    let groups = crate::pay_groups::all(tx, None).await?;
+    let defaults: HashMap<Uuid, Uuid> = groups
+        .iter()
+        .filter(|group| group.is_default)
+        .map(|group| (group.legal_entity_id, group.id))
+        .collect();
+    let by_id: HashMap<Uuid, PayGroup> =
+        groups.into_iter().map(|group| (group.id, group)).collect();
+    let mut months: BTreeMap<NaiveDate, Vec<(Uuid, Uuid, NaiveDate)>> = BTreeMap::new();
+    for one in people {
+        let month = one.2.with_day(1).ok_or_else(AppError::internal)?;
+        months.entry(month).or_default().push(*one);
+    }
+    let mut found = HashMap::new();
+    for (month, of_month) in months {
+        let asked: Vec<(Uuid, Uuid)> = of_month
+            .iter()
+            .map(|(person, entity, _)| (*person, *entity))
+            .collect();
+        let places = crate::pay_groups::groups_of_people(tx, month, &asked, &defaults).await?;
+        for (person, _, day) in of_month {
+            if let Some(group) = places.get(&person).and_then(|id| by_id.get(id)) {
+                found.insert((person, day), group.clone());
+            }
+        }
+    }
+    Ok(found)
 }
 
 /// The names of `kind` that a run of `pay_group_id` offers, as [`entry_names::suggest`]. 400 `kind` NOT_ALLOWED (overtime), `q`

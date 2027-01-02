@@ -193,6 +193,11 @@ Open rows:
    `work_location_id`, `position_id`. `sort` CREATED or LAST_WORKING_DAY, `order`.
    - No filter by attendance state: it is the state of the settlement's own attendance sheet, which does not exist yet (S-SHEET).
    - For the web: `total`, `counts` and `updated_at` are required, so the mock of the exit list needs them.
+   - **Places and two orders** (branch `task/T-0290-exit-list-places-server`, stands on #1099, no migration; written, compiled by CI
+     only). Each case of the list has `business_unit`, `pay_group` (the group that pays him in the month of his last working day) and
+     `overdue` (open, past `due_by`, and not settled: a case of somebody who owes the company is not late). All three are filters, and
+     the counts follow them. `sort` also takes NAME_AR, NAME_EN and PROGRESS: done tasks of the plan over all of them, cases without
+     tasks last either way.
 5. Later, a slice of its own: documents of the case, and undoing a completed case beyond the undone payment.
 6. Waits for T-0152 S4: a filter by the state of his access, because no case closes the access yet.
 
