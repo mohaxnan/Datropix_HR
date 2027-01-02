@@ -27,6 +27,7 @@ async fn main() -> ExitCode {
     // The group uses that live in modules people cannot call (T-0248: leave type audiences).
     people::groups::uses::register(Arc::new(leave::audience::LeaveTypeGroupUses));
     people::groups::uses::register(Arc::new(attendance::policies::manage::TimePolicyGroupUses));
+    people::groups::uses::register(Arc::new(discipline::audience::RuleGroupUses));
     let mut worker_config = WorkerConfig::new(format!("worker-{}", Uuid::now_v7()));
     worker_config.shutdown_grace = config.runtime.shutdown_timeout;
     let files = match files_handlers(&config) {

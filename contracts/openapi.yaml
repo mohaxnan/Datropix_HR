@@ -64112,7 +64112,7 @@ components:
           oneOf:
             - $ref: "#/components/schemas/Audience"
             - type: "null"
-          description: "Whom it applies to; omitted or null: stays as it is."
+          description: "Whom it applies to; all empty = everyone; omitted or null: stays as it is. 400 `applies_to.<field>[i]` NOT_FOUND for a role or a group that does not exist."
         active:
           type: boolean
         category:
@@ -64133,7 +64133,7 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/Penalty"
-          description: "1 to 10 steps, the 1st occurrence first; the last one applies to every later occurrence."
+          description: "1 to 10 steps (else 400 `penalties` MUST_HAVE_1_TO_10_STEPS), the 1st occurrence first; the last one applies to every later occurrence."
       additionalProperties: false
     ViolationTypeList:
       type: object
@@ -64168,7 +64168,7 @@ components:
           oneOf:
             - $ref: "#/components/schemas/Audience"
             - type: "null"
-          description: "Whom it applies to; omitted or null: stays as it is."
+          description: "Whom it applies to; all empty = everyone; omitted or null: stays as it is. 400 `applies_to.<field>[i]` NOT_FOUND for a role or a group that does not exist."
         active:
           type: boolean
         category:
@@ -64185,7 +64185,7 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/Penalty"
-          description: "1 to 10 steps, the 1st occurrence first; the last one applies to every later occurrence."
+          description: "1 to 10 steps (else 400 `penalties` MUST_HAVE_1_TO_10_STEPS), the 1st occurrence first; the last one applies to every later occurrence."
       additionalProperties: false
     KindOrigin:
       type: string

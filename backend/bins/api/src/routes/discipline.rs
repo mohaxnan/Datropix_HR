@@ -24,7 +24,8 @@ use discipline::reports::{
     ViolationReportStatus, ViolationReportUpdate,
 };
 use discipline::types::{
-    ViolationSeverity, ViolationType, ViolationTypeInput, ViolationTypeList, ViolationTypeUpdate,
+    ViolationSeverity, ViolationType, ViolationTypeInput, ViolationTypeList,
+    ViolationTypeResetInput, ViolationTypeUpdate,
 };
 use discipline::violations::{
     PenaltyPreviewInput, PenaltyProposal, Violation, ViolationFilter, ViolationInput,
@@ -80,11 +81,20 @@ pub struct ViolationQuery {
     pub cursor: Option<String>,
 }
 
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(deny_unknown_fields)]
+pub struct ViolationTypeQuery {
+    /// Only the active rules that apply to this employee, for recording or reporting one.
+    pub employee_id: Option<Uuid>,
+}
+
 #[utoipa::path(
     get,
     path = "/v1/discipline/violation-types",
     tag = "discipline",
     operation_id = "listViolationTypes",
+    params(ViolationTypeQuery),
     responses(
         (status = 200, description = "The violation table (penalty per occurrence), seeded from the model work regulation on first use.", body = ViolationTypeList),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
@@ -93,10 +103,11 @@ pub struct ViolationQuery {
 pub async fn list_violation_types(
     State(state): State<AppState>,
     Authenticated(principal): Authenticated,
+    ApiQuery(query): ApiQuery<ViolationTypeQuery>,
 ) -> Result<ApiJson<ViolationTypeList>, ApiError> {
     let caller = caller(&state, principal);
     Ok(ApiJson(
-        discipline::types::list(&module(&state), &caller).await?,
+        discipline::types::list(&module(&state), &caller, query.employee_id).await?,
     ))
 }
 
@@ -120,6 +131,32 @@ pub async fn create_violation_type(
     let caller = caller(&state, principal);
     let created = discipline::types::create(&module(&state), &caller, &meta, &input).await?;
     Ok((StatusCode::CREATED, ApiJson(created)))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/discipline/violation-types/{violation_code}/reset",
+    tag = "discipline",
+    operation_id = "resetViolationType",
+    params(ViolationTypePath),
+    request_body = ViolationTypeResetInput,
+    responses(
+        (status = 200, description = "The rule with the law's penalties again.", body = ViolationType),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn reset_violation_type(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<ViolationTypePath>,
+    ApiJson(input): ApiJson<ViolationTypeResetInput>,
+) -> Result<ApiJson<ViolationType>, ApiError> {
+    let caller = caller(&state, principal);
+    let (module, code) = (module(&state), path.violation_code);
+    Ok(ApiJson(
+        discipline::types::reset(&module, &caller, &meta, &code, input).await?,
+    ))
 }
 
 #[utoipa::path(

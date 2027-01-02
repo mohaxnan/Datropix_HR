@@ -16,6 +16,7 @@
 //!   decided by a holder of `discipline.objection.decide` (never the employee, never the recorder);
 //! - [`log`] — every violation in reach: searched, filtered, sorted, counted, with the place of each in the list (T-0299);
 //! - [`exemptions`] — exempting from an approved penalty, and what it does to the money (T-0299);
+//! - [`audience`] — whom a rule applies to (T-0299);
 //! - [`reports`] — what a manager reported, a violation only once it is approved (T-0299);
 //! - [`attachments`] — the files of a violation (T-0299);
 //! - [`deadlines`] — the statement / objection / answer deadlines (official holidays from leave);
@@ -26,6 +27,7 @@
 //! (never the investigation text).
 
 pub mod attachments;
+pub mod audience;
 pub mod case;
 pub mod deadlines;
 pub mod decision;

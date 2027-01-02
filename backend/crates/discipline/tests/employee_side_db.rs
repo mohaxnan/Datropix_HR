@@ -12,6 +12,7 @@ use std::sync::Arc;
 use access::testing::{member, member_with_role, tenant_with_roles};
 use access::{Caller, DataScope, DefaultRole, Principal, Registry, RoleAccess};
 use approvals::Approvals;
+use approvals::audience::Audience;
 use approvals::requests::{Decision, DecisionInput, RequestStatus};
 use audit::RequestMeta;
 use chrono::{TimeZone, Utc};
@@ -29,13 +30,18 @@ use discipline::objections::{
 use discipline::reports::{
     self, ViolationReportFilter, ViolationReportInput, ViolationReportStatus, ViolationReportUpdate,
 };
-use discipline::types::ViolationSeverity;
+use discipline::rules::{Penalty, PenaltyKind};
+use discipline::types::{
+    self, ViolationRuleSource, ViolationSeverity, ViolationType, ViolationTypeInput,
+    ViolationTypeResetInput, ViolationTypeUpdate,
+};
 use discipline::violations::{DeductionStatus, ViolationInput, ViolationStatus};
 use files::{FileAction, FileOwner};
 use jobs::{Registry as JobRegistry, Retry, Worker, WorkerConfig};
 use kernel::{AppError, CivilDate, ErrorCode, FakeClock, Money, PageRequest, TenantContext};
 use payroll::Payroll;
 use payroll::runs::PayrollRunInput;
+use people::groups::uses::GroupUseSource;
 use uuid::Uuid;
 
 /// T-0244 S5: `payroll::runs::create`, also behind an earlier month that is still open (409 PREVIOUS_UNCLOSED) or
@@ -2166,10 +2172,7 @@ async fn a_report_becomes_one_violation_only_once_it_is_approved() {
     // Only while it is returned, and only by who sent it.
     let refused = update(boss).await.unwrap_err();
     assert_eq!(code_of(&refused), Some("NOT_RETURNED"));
-    assert_eq!(
-        update(w.hr).await.unwrap_err().code,
-        ErrorCode::Forbidden
-    );
+    assert_eq!(update(w.hr).await.unwrap_err().code, ErrorCode::Forbidden);
     // He never decides what he reported.
     assert!(
         decided_by(&w, &[boss], request, Decision::Approve)
@@ -2421,5 +2424,203 @@ async fn a_report_is_not_approved_after_thirty_days() {
     );
     drain(&w).await;
     assert_eq!(violations_of(&w, w.senior).await, 0);
+    w.db.drop_database().await;
+}
+
+/// What a save of `rule` as it is sends, without the three fields an older client does not know.
+fn as_saved(rule: &ViolationType) -> ViolationTypeUpdate {
+    ViolationTypeUpdate {
+        category: rule.category.clone(),
+        name_ar: rule.name_ar.clone(),
+        name_en: rule.name_en.clone(),
+        penalties: rule.penalties.clone(),
+        active: rule.active,
+        severity: None,
+        attachments_required: None,
+        applies_to: None,
+    }
+}
+
+/// T-0299: steps come and go and each is the law's or the company's own; going back to the law; whom a rule applies to
+/// and the file it asks for hold for recording and reporting.
+#[tokio::test]
+async fn a_rule_has_its_own_steps_people_and_files() {
+    let w = world().await;
+    let hr = caller(&w.hr);
+    let code = "absence_day";
+    let rule_of = |who: Principal, employee: Option<Uuid>| {
+        let w = &w;
+        async move {
+            types::list(&w.discipline, &caller(&who), employee)
+                .await
+                .map(|list| list.items.into_iter().find(|rule| rule.code == code))
+        }
+    };
+    let save = |change: ViolationTypeUpdate| {
+        let (w, hr) = (&w, &hr);
+        async move { types::update(&w.discipline, hr, &meta(), code, &change).await }
+    };
+    let reset = |code: &'static str, occurrence: Option<i32>| {
+        let (w, hr) = (&w, &hr);
+        async move {
+            let input = ViolationTypeResetInput { occurrence };
+            types::reset(&w.discipline, hr, &meta(), code, input).await
+        }
+    };
+    use ViolationRuleSource::{Law, Own};
+    let seeded = rule_of(w.hr, None).await.unwrap().unwrap();
+    assert_eq!((seeded.source, seeded.law_penalties.len()), (Law, 4));
+    assert_eq!(seeded.step_sources, [Law; 4]);
+    assert_eq!(seeded.applies_to, Some(Audience::default()));
+    assert_eq!(
+        rule_of(w.staff, None).await.unwrap().unwrap().applies_to,
+        None
+    );
+
+    // One step of its own: it counts for every later occurrence too.
+    let first = approved(&w, w.senior, code, day(2026, 12, 1)).await;
+    notified_at(&w, first, "2026-12-05T09:00:00Z").await;
+    let short = save(ViolationTypeUpdate {
+        penalties: vec![Penalty::deduction(100)],
+        severity: Some(ViolationSeverity::High),
+        ..as_saved(&seeded)
+    })
+    .await
+    .unwrap();
+    assert_eq!(short.step_sources, [Own]);
+    assert_eq!(repeats(&w).await, (1, 1));
+    for (occurrence, refusal) in [(3, "NOT_CONSECUTIVE"), (5, "OUT_OF_RANGE")] {
+        let refused = reset(code, Some(occurrence)).await.unwrap_err();
+        assert_eq!(first_detail(&refused), ("occurrence", refusal));
+    }
+    let two = reset(code, Some(2)).await.unwrap();
+    assert_eq!(
+        two.penalties,
+        [Penalty::deduction(100), seeded.penalties[1]]
+    );
+    assert_eq!(two.step_sources, [Own, Law]);
+    assert_eq!(repeats(&w).await, (1, 2));
+    let back = reset(code, None).await.unwrap();
+    assert_eq!(back.penalties, seeded.penalties);
+    assert_eq!(back.severity, Some(ViolationSeverity::High));
+    // The law's limit stays above what the company chooses; no rule is without a step.
+    for (penalties, field, refusal) in [
+        (
+            vec![Penalty::suspension(6)],
+            "penalties[0]",
+            "SUSPENSION_DAYS_OUT_OF_RANGE",
+        ),
+        (Vec::new(), "penalties", "MUST_HAVE_1_TO_10_STEPS"),
+    ] {
+        let refused = save(ViolationTypeUpdate {
+            penalties,
+            ..as_saved(&back)
+        })
+        .await
+        .unwrap_err();
+        assert_eq!(first_detail(&refused), (field, refusal));
+    }
+    // A rule of the company has no law to go back to.
+    let own = types::create(
+        &w.discipline,
+        &hr,
+        &meta(),
+        &ViolationTypeInput {
+            code: "own_rule".into(),
+            category: "BEHAVIOUR".into(),
+            name_ar: "قاعدة".into(),
+            name_en: "Own rule".into(),
+            penalties: vec![Penalty::warning(); 6],
+            active: true,
+            severity: None,
+            attachments_required: None,
+            applies_to: None,
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!((own.source, own.step_sources.len()), (Own, 6));
+    assert_eq!(own.penalties[5].kind, PenaltyKind::WrittenWarning);
+    let refused = reset("own_rule", None).await.unwrap_err();
+    assert_eq!(first_detail(&refused), ("violation_code", "NOT_A_LAW_RULE"));
+
+    // For everyone but the junior, and only with a file.
+    let chosen = Audience {
+        exclude: vec![w.junior],
+        ..Audience::default()
+    };
+    let narrow = save(ViolationTypeUpdate {
+        attachments_required: Some(true),
+        applies_to: Some(chosen.clone()),
+        ..as_saved(&back)
+    })
+    .await
+    .unwrap();
+    assert_eq!(narrow.applies_to, Some(chosen.clone()));
+    // An older client saves the rule without knowing of them: they stay.
+    let kept = save(as_saved(&narrow)).await.unwrap();
+    assert_eq!(kept.applies_to, Some(chosen));
+    assert!(kept.attachments_required);
+    assert!(rule_of(w.hr, Some(w.senior)).await.unwrap().is_some());
+    assert!(rule_of(w.hr, Some(w.junior)).await.unwrap().is_none());
+    let denied = rule_of(w.staff, Some(w.junior)).await.unwrap_err();
+    assert_eq!(denied.code, ErrorCode::Forbidden);
+    let record = |employee: Uuid| {
+        let (w, hr) = (&w, &hr);
+        async move {
+            let input = violation(employee, code, day(2026, 12, 2));
+            discipline::violations::record(&w.discipline, hr, &meta(), &input)
+                .await
+                .unwrap_err()
+        }
+    };
+    let report = |employee: Uuid| {
+        let (w, hr) = (&w, &hr);
+        async move {
+            reports::create(&w.discipline, hr, &meta(), &report_of(employee, None))
+                .await
+                .unwrap_err()
+        }
+    };
+    let not_his = ("violation_code", "NOT_FOR_EMPLOYEE");
+    let no_file = ("attachment_file_ids", "REQUIRED");
+    assert_eq!(first_detail(&record(w.junior).await), not_his);
+    assert_eq!(first_detail(&report(w.junior).await), not_his);
+    assert_eq!(first_detail(&record(w.senior).await), no_file);
+    assert_eq!(first_detail(&report(w.senior).await), no_file);
+
+    // A group it names must exist, and is in use as long as it names it.
+    let group = Uuid::from_u128(7);
+    let refused = save(ViolationTypeUpdate {
+        applies_to: Some(Audience {
+            group_ids: vec![group],
+            ..Audience::default()
+        }),
+        ..as_saved(&kept)
+    })
+    .await
+    .unwrap_err();
+    assert_eq!(
+        first_detail(&refused),
+        ("applies_to.group_ids[0]", "NOT_FOUND")
+    );
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query(
+        "UPDATE discipline_violation_types SET applies_to = jsonb_build_object('group_ids', jsonb_build_array($3::text)) \
+         WHERE tenant_id = $1 AND code = $2",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(code)
+    .bind(group.to_string())
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    let source = discipline::audience::RuleGroupUses;
+    let uses = source.uses_of(&mut tx, group).await.unwrap();
+    assert_eq!(uses.len(), 1);
+    assert_eq!(uses[0].code.as_deref(), Some(code));
+    let other = source.uses_of(&mut tx, Uuid::from_u128(8)).await.unwrap();
+    assert!(other.is_empty());
+    tx.rollback().await.unwrap();
     w.db.drop_database().await;
 }

@@ -5223,6 +5223,13 @@ fn custody_discipline_cases(fixture: &Fixture) -> Vec<Case> {
         ),
         case(
             "POST",
+            "/v1/discipline/violation-types/{violation_code}/reset",
+            "/v1/discipline/violation-types/late_15_no_impact/reset".into(),
+            Some(json!({"occurrence": 1})),
+            ADMINS,
+        ),
+        case(
+            "POST",
             "/v1/discipline/violations/preview",
             "/v1/discipline/violations/preview".into(),
             Some(

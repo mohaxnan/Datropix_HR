@@ -1019,6 +1019,9 @@ async fn discipline_end_to_end() {
             Penalty::dismissal(true),
         ],
         active: true,
+        severity: None,
+        attachments_required: None,
+        applies_to: None,
     };
     let error =
         discipline::types::update(&w.discipline, &staff, &meta(), "late_15_no_impact", &edit)
