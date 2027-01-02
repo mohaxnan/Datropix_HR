@@ -48009,7 +48009,7 @@ components:
     RaiseWithoutPastPay:
       type: object
       description: "A raise that a run pays first and that was agreed from an earlier day, without its past."
-      required: [ employee, agreed_from, effective_from, months, not_paid_reason, reason, changes, recorded_by, recorded_at, history_event_id ]
+      required: [ employee, agreed_from, effective_from, months, not_paid_reason, reason, changes, allowance_names, recorded_by, recorded_at, history_event_id ]
       properties:
         employee:
           $ref: "#/components/schemas/EmployeeRef"
@@ -48036,6 +48036,11 @@ components:
           items:
             $ref: "#/components/schemas/FieldChange"
           description: "What changed, as in the employment history."
+        allowance_names:
+          type: array
+          items:
+            $ref: "#/components/schemas/PayComponentName"
+          description: "The names of the allowances in `changes` (fields `allowance:<code>`), one per code, as his own records say them last."
         recorded_by:
           oneOf:
             - $ref: "#/components/schemas/EmployeeRef"
