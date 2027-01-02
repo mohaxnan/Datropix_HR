@@ -151,7 +151,8 @@ describe('the list of settlements (T-0290 W5)', () => {
     const { user } = open();
     await user.click(await screen.findByRole('button', { name: 'Show more' }));
     expect(await screen.findByText(/it is shown from the start again/)).toBeInTheDocument();
-    expect(first).toBe(2);
+    // The sentence can be drawn before the second request is counted.
+    await waitFor(() => expect(first).toBe(2));
     expect(await screen.findByRole('table')).toBeInTheDocument();
     expect(screen.queryByRole('alert')).toBeNull();
     expect(name(0)).toBeTruthy();
