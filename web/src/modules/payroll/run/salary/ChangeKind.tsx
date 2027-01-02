@@ -64,11 +64,9 @@ export function PastChoice({
   return (
     <div data-past-choice="" className="flex flex-col gap-2 rounded-card border border-border px-3.5 py-3 text-sm">
       <fieldset>
-        <legend className="float-start mb-1 font-medium">{t('editSalary.notPaid.title')}</legend>
-        <div className="clear-both">
-          <Choice name="salary-past" checked={!notPaid} label={t('editSalary.notPaid.PAY')} about={t('editSalary.notPaid.about.PAY')} onChoose={onPay} />
-          <Choice name="salary-past" checked={notPaid} label={t('editSalary.notPaid.SKIP')} about={t('editSalary.notPaid.about.SKIP', { date: dates.civil(opensOn) })} onChoose={onSkip} />
-        </div>
+        <legend className="mb-1 font-medium">{t('editSalary.notPaid.title')}</legend>
+        <Choice name="salary-past" checked={!notPaid} label={t('editSalary.notPaid.PAY')} about={t('editSalary.notPaid.about.PAY')} onChoose={onPay} />
+        <Choice name="salary-past" checked={notPaid} label={t('editSalary.notPaid.SKIP')} about={t('editSalary.notPaid.about.SKIP', { date: dates.civil(opensOn) })} onChoose={onSkip} />
       </fieldset>
       {notPaid ? <ReasonField label={t('editSalary.notPaid.reason')} hint={t('editSalary.notPaid.reasonHint')} error={error} value={why} maxLength={WHY.max} onChange={onWhy} /> : null}
     </div>

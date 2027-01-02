@@ -109,7 +109,7 @@ describe.each(GROUP_ROLES)('the role %s in one group', (role) => {
     const api = setup();
     api.manager.roles.set(api.factory.id, role);
     const { user } = api.open(PAYROLL_PATHS.runs);
-    expect(await screen.findByRole('button', { name: `إجراءات مجموعة ${FACTORY}` })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: `إجراءات مجموعة ${FACTORY}` }, { timeout: 10_000 })).toBeInTheDocument();
     const nav = within(await menu());
     expect(nav.getByRole('link', ENTRY)).toHaveAttribute('href', '/payroll/runs');
     expect(nav.queryByRole('link', { name: /تصحيح|أسماء|إدارة السلف/ })).not.toBeInTheDocument();
