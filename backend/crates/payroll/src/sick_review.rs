@@ -251,6 +251,25 @@ pub async fn list(
     })
 }
 
+/// What the right tiers take, for [`crate::saved_amounts`].
+#[cfg(test)]
+pub(crate) fn saved_examples() -> Vec<String> {
+    let paid = Taken {
+        weight: 20 * i64::from(FULL_PAY_BP),
+        amount: 900_000,
+    };
+    let base = crate::saved_amounts::base_of(7_000);
+    let mut rows = Vec::new();
+    for (days, pay_bp) in [(3, 7_500), (11, 7_500), (7, 0)] {
+        let tiers = [PayTier { days, pay_bp }];
+        for (name, base) in [("full wage", None), ("base", Some(&base))] {
+            let right = right_amount(paid, &tiers, Some(1_001_489), base);
+            rows.push(format!("sick {name} {days} at {pay_bp} = {right:?}"));
+        }
+    }
+    rows
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

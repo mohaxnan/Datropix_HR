@@ -760,6 +760,90 @@ pub(crate) async fn notify(tx: &mut TenantTx, run: Uuid, today: NaiveDate) -> Re
     Ok(())
 }
 
+/// What days and hours of an earlier month are worth, for [`crate::saved_amounts`].
+#[cfg(test)]
+pub(crate) fn saved_examples() -> Vec<String> {
+    use crate::calc::WageStretch;
+    use crate::saved_amounts::base_of;
+    let policy =
+        crate::attendance_month::tests::policy(tenancy::settings::SheetDeductionRule::MinuteRate);
+    let stretch = |days, monthly_wage| WageStretch {
+        days,
+        monthly_wage,
+        days_wage: monthly_wage,
+        monthly_basic: monthly_wage - 260_352,
+    };
+    let plain = AttendanceRates {
+        monthly_wage: 1_001_489,
+        days_wage: None,
+        monthly_basic: 741_137,
+        weekly_hours: 48,
+        work_days_per_week: 6,
+        policy_hours: None,
+        overtime_day: Default::default(),
+        overtime_premium_bp: crate::calc::LEGAL_OVERTIME_PREMIUM_BP,
+        bases: BTreeMap::new(),
+        switches: BTreeMap::new(),
+        stretches: Vec::new(),
+        overtime_by_hand: false,
+    };
+    let mut rows = Vec::new();
+    for (name, rates) in [
+        ("full wage", plain.clone()),
+        (
+            "base",
+            AttendanceRates {
+                bases: BTreeMap::from([(ABSENCE.to_owned(), base_of(7_000))]),
+                ..plain.clone()
+            },
+        ),
+        (
+            "raise",
+            AttendanceRates {
+                stretches: vec![stretch(30, 860_353), stretch(1, 1_001_489)],
+                ..plain.clone()
+            },
+        ),
+        (
+            "joiner with a raise",
+            AttendanceRates {
+                stretches: vec![stretch(9, 860_353), stretch(7, 1_001_489)],
+                ..plain
+            },
+        ),
+    ] {
+        let days = |absent, unpaid_leave| Taken {
+            absent,
+            unpaid_leave,
+            ..Taken::default()
+        };
+        for (what, taken) in [
+            ("absent 1", days(1, 0)),
+            ("absent 5 unpaid 3", days(5, 3)),
+            ("absent 31", days(31, 0)),
+            (
+                "sick 4",
+                Taken {
+                    sick: BTreeMap::from([(2_500, 3), (10_000, 1)]),
+                    ..Taken::default()
+                },
+            ),
+            (
+                "minutes",
+                Taken {
+                    minutes: vec![[95, 20, 15]],
+                    overtime: 155,
+                    ..Taken::default()
+                },
+            ),
+        ] {
+            let worth = taken.pay(&policy, &rates) - Taken::default().pay(&policy, &rates);
+            rows.push(format!("difference {name} {what} = {worth}"));
+        }
+    }
+    rows
+}
+
 #[cfg(test)]
 mod tests {
     use tenancy::settings::{OvertimeDayRule, SheetDeductionRule};

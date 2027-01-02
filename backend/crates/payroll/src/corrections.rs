@@ -2291,6 +2291,38 @@ pub async fn pdf(
     })
 }
 
+/// Days typed in a correction, for [`crate::saved_amounts`].
+#[cfg(test)]
+pub(crate) fn saved_examples() -> Vec<String> {
+    use crate::saved_amounts::base_of;
+    let mut rows = Vec::new();
+    for (name, bases) in [
+        ("full wage", BTreeMap::new()),
+        (
+            "base",
+            BTreeMap::from([(ABSENCE.to_owned(), base_of(7_000))]),
+        ),
+    ] {
+        let wages = DayWages {
+            taken_off: Some(1_001_489),
+            added: Some(1_043_189),
+            bases: Some(bases),
+        };
+        for (code, kind) in [
+            (ABSENCE, LineKind::Deduction),
+            (UNPAID_LEAVE, LineKind::Deduction),
+            (WORK_DAYS_ADDED, LineKind::Earning),
+            (WORK_DAYS_DEDUCTED, LineKind::Deduction),
+        ] {
+            for days in [1, 7, 31] {
+                let amount = wages.line(code, kind, days).unwrap().amount;
+                rows.push(format!("correction {name} {code} {days} = {amount}"));
+            }
+        }
+    }
+    rows
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

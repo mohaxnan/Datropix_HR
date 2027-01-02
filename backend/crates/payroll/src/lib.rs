@@ -134,6 +134,8 @@ pub mod run_operations;
 pub mod run_people;
 pub mod run_table;
 pub mod runs;
+#[cfg(test)]
+mod saved_amounts;
 pub mod salary;
 pub mod salary_preview;
 pub mod sending;

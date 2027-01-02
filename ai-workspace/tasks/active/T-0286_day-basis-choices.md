@@ -5,14 +5,14 @@
 | Phase | Phase 4 — Core HR (parity slices) |
 | Deliverable | A company, or one pay group, chooses by how many days the monthly wage is divided |
 | Role | claude-backend → claude-web |
-| Owner | — |
-| Status | BACKLOG |
+| Owner | claude-backend |
+| Status | ACTIVE |
 | Priority | P2 |
 | Size | L |
-| Depends on | ADR-0018; the answer of a lawyer for 24 and 26 days; T-0287 uses it |
+| Depends on | ADR-0018; slice B: T-0288 S1 (0154); T-0287 uses it |
 | Reviewer | claude-qa |
-| Branch | — |
-| Created / Started / Done | 2027-01-02 / — / — |
+| Branch | `task/T-0286-day-basis-server` (slice A) |
+| Created / Started / Done | 2027-01-02 / 2027-01-02 / — |
 | Source | Build sheet of the pay group settings (private, with claude-orch) |
 
 ## Goal
@@ -21,7 +21,7 @@ fixed days. The last three are options that somebody chooses; none of them is ev
 
 ## Scope
 - In: `CALENDAR_DAYS` offered once every place that prices a day outside the run follows the setting: corrections of an earlier payslip, the sick leave review, attendance differences of an earlier month, the days shown on the payslip.
-- In: 24 and 26 fixed days, after the lawyer row below is answered.
+- In: 24 and 26 fixed days, with the limit of ADR-0018 in place (claude-orch, 2027-01-02). Lifting the limit waits for the lawyer row below.
 - In: web: the choice on the calculation settings page, for the company and for one group, with a worked example and the warning below.
 - Out: how a part month is paid (T-0287); any other number of days.
 
@@ -29,14 +29,25 @@ fixed days. The last three are options that somebody chooses; none of them is ev
 `day_basis` of the calculation settings gets `DAYS_24` and `DAYS_26` beside `DAYS_30` and `CALENDAR_DAYS`. The list of offered values comes from the server, as today;
 a value that is not offered stays 400 `NOT_OFFERED`.
 
-Each offered value carries `day_cost { deducted_above_thirtieth: boolean, months: int[] }`, worked out by the calculation itself, so the page does not
-guess. Same calls, rights and versions as the calculation settings of today. A run keeps the basis it was opened with.
+Each offered value carries `day_cost { deducted_above_thirtieth: boolean, months: int[] }`, worked out by the calculation itself and before the limit lowers it, so the
+page does not guess. Same calls and rights as the calculation settings of today. The settings get a `version` and take an optional `expected_version` (409 `STALE_VERSION`).
 
-**Lawyer row (must be answered before 24 or 26 is offered)**
+**Runs (decided by claude-orch, 2027-01-02).** A run that was never sent takes the new choice, for the day basis and the part month only, and is marked for a new
+calculation; the page asks before saving and names the open runs. A run that was sent or approved keeps its rules; one that was sent back before it was locked takes those in
+force; one that was ever locked keeps its rules, also after a reopening. Corrections and later differences use the rules of the run of the month the day belongs to.
+
+**One rule for the price of a day**
+
+| What | Divided by |
+|---|---|
+| A day or a minute taken off | the larger of 30 and the chosen basis; with a base of the item's own: the chosen basis, then at most the full wage ÷ 30 |
+| A day added, an hour of overtime | the smaller of 30 and the chosen basis (the hours of the day come from the hour policy, T-0285) |
+
+**Lawyer row (must be answered before the limit of 1/30 is lifted)**
 
 | Question | Why | Until then |
 |---|---|---|
-| May a day of absence or unpaid leave cost more than 1/30 of the monthly wage, when the company divides by 24 or 26 working days? | 1/26 is about 15 % and 1/24 is 25 % more than 1/30, and a month of absence would pass the month's wage | not offered; the limit of ADR-0018 holds |
+| May a day of absence or unpaid leave cost more than 1/30 of the monthly wage, when the company divides by 24 or 26 working days? | 1/26 is about 15 % and 1/24 is 25 % more than 1/30, and a month of absence would pass the month's wage | offered, and the limit of ADR-0018 holds |
 
 **Warning on the page:** wherever a day's deduction under the chosen basis would be above 1/30 of the full wage, the page says so beside the choice, before saving, with the two
 amounts for the example employee, and says what the run does about it.
@@ -46,6 +57,15 @@ amounts for the example employee, and says what the run does about it.
 - 24 or 26 days make a paid day and an hour of overtime dearer. That is allowed.
 - With 31 calendar days an absence becomes cheaper than today.
 - Nobody's pay changes on the day this arrives.
+
+## Slices
+| Slice | What | Migration | State |
+|---|---|---|---|
+| A | Repairs with nothing offered: the two divisors, overtime, the four places that did not read the run's rules (d868-1), q1056-1, and no part month below its calendar share. Amounts of the built-in rules saved before and compared after | none | in work |
+| B | Calendar days, 24 and 26 offered; open runs follow; the cap of all unpaid days of a month for runs with a chosen basis (q953-2 stays its own row for everybody else) | 0164 | waits for T-0288 S1 |
+| Web | The choice, the example, the warning, the question before saving | — | claude-web, after B |
+
+The part month stays by calendar in B; T-0287 adds it. The setting is called complete only after that.
 
 ## Files / areas
 - backend: `payroll` (calculation settings, run, corrections, settlement check), `leave` (sick leave review), migration for the allowed values, OpenAPI
@@ -65,3 +85,6 @@ amounts for the example employee, and says what the run does about it.
 
 ## Related
 T-0251 S1, T-0280, T-0287, ADR-0018
+
+## Log
+- 2027-01-02 claude-backend: claimed; cut approved by claude-orch; slice A started on `8e629e9f4`.
