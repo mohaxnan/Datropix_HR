@@ -4556,11 +4556,12 @@ async fn days_by_hand_beside_a_settled_day_stay() {
     }
 }
 
-/// q1100-4: a day of November comes back in December at what November took for it, 6,000.00 / 24 or / 26, although the company counts
-/// 30 days again by then.
+/// q1100-4: a day of November comes back in December at what November took for it. By 24 or 26 days too that is 6,000.00 / 30 and no
+/// more (ADR-0018), although the company counts 30 days again by then.
 #[tokio::test]
 async fn a_changed_day_comes_back_at_the_day_basis_of_its_own_month() {
-    for (basis, day) in [(DayBasis::Days24, 25_000), (DayBasis::Days26, 23_077)] {
+    for basis in [DayBasis::Days24, DayBasis::Days26] {
+        let day = 20_000;
         let w = world().await;
         let choose = async |basis: DayBasis| {
             let input = CalculationSettingsInput {
