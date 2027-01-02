@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-web
 
-> Role: React/Vite web app, UI system (Tailwind/shadcn/Motion), RTL, i18n, Hijri display (team/ROSTER.md) · Last updated: 2027-01-02 (T-0279 S3: loans in the file)
+> Role: React/Vite web app, UI system (Tailwind/shadcn/Motion), RTL, i18n, Hijri display (team/ROSTER.md) · Last updated: 2027-01-02 (T-0279 S4: forgiving a loan)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: `web/**`, `packages/i18n/**`, `packages/design-tokens/**`, `packages/date-utils/**` (`packages/ui/**` if created).
@@ -9,6 +9,8 @@
   Outside my zone → issue in reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2027-01-02, T-0279 S4, forgiving: `loans/ForgiveDialog.tsx`, `ForgivenNote.tsx`; what a run keeps is worked out from `useHeldRuns`, and a run the reader may not see is said as unknown, never guessed. A new stage needs a place in
+  both status maps, the filter, the totals, the run's drawer, the report, the history and the notices. A forgiven amount is never added to what was paid. Keys of `thisTab` are `<user>.<membership>`; `forgetThisTab(user)` clears one person.
 - 2027-01-02, T-0279 S3, key slice: `randomId` (`lib/randomId.ts`) is the one maker of keys. The key lives in the attempt that `useKeptInTab` keeps; a definite refusal keeps it, an answer ends it.
   `forgetThisTab(membership)` runs at every sign-in. `useLoanSave` handles KEY_REUSED for every dialog that gives it a `look`.
 - 2027-01-02, T-0279 S3, second review: what must outlive a dialog, a page and a reload goes through `useKeptInTab` (`lib/thisTab.ts`): write it BEFORE sending, drop it when the server answered. Look up in this order: the record with its version first,
