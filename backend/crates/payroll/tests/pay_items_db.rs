@@ -1369,13 +1369,16 @@ async fn a_salary_change_is_saved_while_housing_is_switched_off() {
             )
         };
         match tokio::time::timeout(limit, both).await.unwrap() {
-            (Ok(()), refused) => assert_eq!(why(refused)[0], "stopped IN_CONTRACTS"),
+            (Ok(()), refused) => {
+                assert_eq!(why(refused)[0], "stopped IN_CONTRACTS");
+                // Only a saved change is taken back: without one it would be refused as NO_CHANGE.
+                with_housing(&w, who, first, 0).await.unwrap();
+            }
             (Err(error), Ok(_)) => {
                 assert_eq!(why::<()>(Err(error)), ["housing_allowance ITEM_OFF"])
             }
             (Err(error), Err(other)) => panic!("{error:?} {other:?}"),
         }
-        with_housing(&w, who, first, 0).await.unwrap();
         change(&w, &housing, off(false)).await.unwrap();
     }
     w.db.drop_database().await;
