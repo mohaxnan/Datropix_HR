@@ -1272,6 +1272,7 @@ async fn a_wrong_payment_is_reversed_and_the_right_one_recorded() {
             status: case_before.status,
             version: case_before.version,
             completed_at: None,
+            updated_at: case_before.updated_at,
             events: case_before.events.clone(),
             ..case_after
         },
