@@ -18657,6 +18657,7 @@ export interface components {
              */
             days_change_x100: number;
             decided_at: null | components["schemas"]["Timestamp"];
+            employee: components["schemas"]["EmployeeRef"];
             /** Format: uuid */
             employee_id: string;
             /** @description Last day of the leave with the change; null for CANCEL. */
@@ -18863,6 +18864,7 @@ export interface components {
         };
         /** @description An annual leave that ended and whose return nobody confirmed. */
         LeaveNotBack: {
+            employee: components["schemas"]["EmployeeRef"];
             /** Format: uuid */
             employee_id: string;
             end_date: components["schemas"]["CivilDate"];
@@ -40009,8 +40011,8 @@ export interface operations {
                 /** @description `page.next_cursor` of the previous page; omit for the first page. */
                 cursor?: string;
                 /**
-                 * @description One employee (scope-checked). Omit: the whole company with a company-wide `leave.request.read`,
-                 *     otherwise the changes of your own leave.
+                 * @description One employee (scope-checked). Omit: everyone your `leave.request.read` covers (a manager: his team), and
+                 *     your own.
                  */
                 employee_id?: string;
                 kind?: "CANCEL" | "EARLY_RETURN" | "EXTEND" | "CONFIRM_RETURN";
@@ -40024,7 +40026,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Requests to change an approved leave, newest first (T-0153). */
+            /** @description Requests to change an approved leave, newest first (T-0153). The approval request of one has the change as `entity_ref`, the employee as subject and the facts `leave_request_id`, `kind`, `leave_type_code`, `days` (dates the leave grows or shrinks by), `start_date`, `end_date_before`, `end_date_after` (not for CANCEL) and `return_date` (EARLY_RETURN, CONFIRM_RETURN). */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -40654,7 +40656,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Who has not confirmed the return from an annual leave that ended, oldest end first (T-0153). Empty while `leave.return_confirmation_required` is false. Only leave that ended since it was switched on, and nobody who is on another approved leave today. A list, never an absence: attendance and pay do not read it. Needs `leave.request.read`: the whole company with a company-wide one, otherwise your own. */
+            /** @description Who has not confirmed the return from an annual leave that ended, oldest end first (T-0153). Empty while `leave.return_confirmation_required` is false. Only leave that ended since it was switched on, and nobody who is on another approved leave today. A list, never an absence: attendance and pay do not read it. Everyone your `leave.request.read` covers (a manager: his team), and yourself. */
             200: {
                 headers: {
                     [name: string]: unknown;

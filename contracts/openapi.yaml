@@ -935,8 +935,8 @@ paths:
         - name: employee_id
           in: query
           description: |-
-            One employee (scope-checked). Omit: the whole company with a company-wide `leave.request.read`,
-            otherwise the changes of your own leave.
+            One employee (scope-checked). Omit: everyone your `leave.request.read` covers (a manager: his team), and
+            your own.
           required: false
           schema:
             type: string
@@ -970,7 +970,7 @@ paths:
             type: string
       responses:
         "200":
-          description: "Requests to change an approved leave, newest first (T-0153)."
+          description: "Requests to change an approved leave, newest first (T-0153). The approval request of one has the change as `entity_ref`, the employee as subject and the facts `leave_request_id`, `kind`, `leave_type_code`, `days` (dates the leave grows or shrinks by), `start_date`, `end_date_before`, `end_date_after` (not for CANCEL) and `return_date` (EARLY_RETURN, CONFIRM_RETURN)."
           content:
             application/json:
               schema:
@@ -1497,7 +1497,7 @@ paths:
             type: string
       responses:
         "200":
-          description: "Who has not confirmed the return from an annual leave that ended, oldest end first (T-0153). Empty while `leave.return_confirmation_required` is false. Only leave that ended since it was switched on, and nobody who is on another approved leave today. A list, never an absence: attendance and pay do not read it. Needs `leave.request.read`: the whole company with a company-wide one, otherwise your own."
+          description: "Who has not confirmed the return from an annual leave that ended, oldest end first (T-0153). Empty while `leave.return_confirmation_required` is false. Only leave that ended since it was switched on, and nobody who is on another approved leave today. A list, never an absence: attendance and pay do not read it. Everyone your `leave.request.read` covers (a manager: his team), and yourself."
           content:
             application/json:
               schema:
@@ -29977,7 +29977,7 @@ components:
     LeaveChange:
       type: object
       description: "A request to change an approved leave (T-0153)."
-      required: [ id, leave_request_id, employee_id, leave_type_code, kind, start_date, end_date_before, end_date_after, return_date, days_change_x100, reason, status, opened_by_punch, approval_request_id, requested_by_membership_id, decided_at, created_at ]
+      required: [ id, leave_request_id, employee_id, employee, leave_type_code, kind, start_date, end_date_before, end_date_after, return_date, days_change_x100, reason, status, opened_by_punch, approval_request_id, requested_by_membership_id, decided_at, created_at ]
       properties:
         id:
           type: string
@@ -29988,6 +29988,8 @@ components:
         employee_id:
           type: string
           format: uuid
+        employee:
+          $ref: "#/components/schemas/EmployeeRef"
         leave_type_code:
           type: string
           description: "`private` for a private type the reader may not see (T-0178)."
@@ -30135,7 +30137,7 @@ components:
     LeaveNotBack:
       type: object
       description: "An annual leave that ended and whose return nobody confirmed."
-      required: [ leave_request_id, employee_id, leave_type_code, start_date, end_date, expected_return_date, first_punch_on, open_change ]
+      required: [ leave_request_id, employee_id, employee, leave_type_code, start_date, end_date, expected_return_date, first_punch_on, open_change ]
       properties:
         leave_request_id:
           type: string
@@ -30143,6 +30145,8 @@ components:
         employee_id:
           type: string
           format: uuid
+        employee:
+          $ref: "#/components/schemas/EmployeeRef"
         leave_type_code:
           type: string
         start_date:
