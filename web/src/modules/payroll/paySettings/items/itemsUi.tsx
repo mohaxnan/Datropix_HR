@@ -103,7 +103,7 @@ export function ItemsTable({ label, rows, height = 'normal', basis = false, stat
 
 /**
  * On or off, at the end of a row. It turns when the change is saved, not when it is pressed. Without `onPress` the switch is locked; `why` says
- * the reason. `busy`: a change of it is on its way.
+ * the reason. An off one is white with a thin border and a grey knob, as `Switch` is in these pages. `busy`: a change of it is on its way.
  */
 export function RowSwitch({ on, label, why, busy = false, onPress }: { on: boolean; label: string; why?: string; busy?: boolean; onPress?: () => void }) {
   return (
@@ -118,8 +118,8 @@ export function RowSwitch({ on, label, why, busy = false, onPress }: { on: boole
       onClick={onPress}
       className="inline-flex size-9 shrink-0 items-center justify-center rounded-input outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed aria-busy:opacity-60 max-md:size-11"
     >
-      <span aria-hidden="true" className={cn('flex h-4.5 w-8 items-center rounded-badge border px-0.5', !onPress ? 'border-border bg-border' : on ? 'border-primary bg-primary' : 'border-input bg-input', on ? 'justify-end' : 'justify-start')}>
-        <span className={cn('size-3 rounded-badge', on && onPress ? 'bg-primary-foreground' : 'bg-card')} />
+      <span aria-hidden="true" className={cn('flex h-4.5 w-8 items-center rounded-badge border px-0.5', on ? (onPress ? 'border-primary bg-primary' : 'border-border bg-border') : cn('bg-card', onPress ? 'border-input' : 'border-border'), on ? 'justify-end' : 'justify-start')}>
+        <span className={cn('size-3 rounded-badge', on ? (onPress ? 'bg-primary-foreground' : 'bg-card') : onPress ? 'bg-input' : 'bg-border')} />
       </span>
     </button>
   );

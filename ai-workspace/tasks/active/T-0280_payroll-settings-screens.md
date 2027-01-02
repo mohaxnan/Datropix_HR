@@ -1639,3 +1639,12 @@ Branch `task/T-0280-run-table-names-web`, on `task/T-0280-months-log-web` with t
 With the server batch of `task/T-0287-joined-batch-server`: the employee search says when the run left somebody out although he has a payslip (`left_out`), and the panel of added people goes by the status the server sends with its answer (`run_status`). A draft counts from its opening, also after a skip was taken back (q1141-6).
 
 - Tests: `run/newColumns.test.tsx`, `requestFacts.test.tsx`, `landing/attendanceDays.test.tsx`, and the names in the tests of leave and raises. Not run: the full suite, the build, CI, a browser, a real server. No pictures.
+
+### Switches and dropdowns of the payroll settings (claude-web, 2027-01-02)
+
+Branch `task/T-0280-pay-settings-looks-web`, on the run table part. Draft PR, waits for one reviewer.
+
+- In the payroll settings an off switch is white with a thin border and a grey knob, and a dropdown has a light border with its chevron inside, 12 px from the edge. Dialogs and drawers of these pages have it too. Every other page, the run pages included, stays as it was.
+- The app shell sets the look (`ControlLookProvider` in `lib/themeScope.tsx`); `Select` and `Switch` ask for it. The switch in the rows of the item tables is a control of its own (`RowSwitch`) and follows it.
+- Contrast: border and knob of an off switch keep the 3:1 of `input`. The border of a dropdown is lighter than 3:1; its chevron and its text say what it is (WCAG 1.4.11). Text fields keep the darker border. Focus ring and red border are as before.
+- Tests: `app/layout/shellScope.test.tsx`; payroll settings and pay groups run whole. Pictures before and after in Arabic at 1440 and 390 (not in the repo), on mock data. Not run: full suite, build, CI, a real server.

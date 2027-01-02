@@ -6,6 +6,8 @@
 
 **Checked:** tests of the touched parts, i18n, tsc, eslint of the touched files, private paths.
 
-**Not checked:** the full suite, the build, CI, a browser, a real server. No pictures were made.
+**Not checked:** the full suite, the build, CI, a browser, a real server. No pictures of the run table were made.
+
+**After it:** switches and dropdowns of the payroll settings, in `task/T-0280-pay-settings-looks-web`, with pictures on mock data.
 
 **HANDOFF:** waits for one reviewer. The server side of the names, and the gaps of the employee columns, are on the card.
