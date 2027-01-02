@@ -923,6 +923,13 @@ Read for the answers: the build sheet, the notes, the captured answers and scrip
 | q1028-3 | done | A server that does not send `has_effect` is not read as "no effect" |
 | q1028-4 | done | The names are shared by every pay group, and the state shown is that of the company |
 
+## Server additions for the run page (claude-backend, 2027-01-02)
+Files: `payroll/src/{salary_kinds,runs,columns,run_table,loan_columns}.rs`, the fact lists of `approvals`, `reports` and `ops/builtin_request_facts.sql`, the contract. No migration, no saved amount changes.
+- **q1132-5** The approval request of a run has `raises_without_past_count`, only above zero: how many raises the run pays first that leave an earlier month unpaid, whole or in part, one that is open again included (q1140-1). A count only.
+- **Loans by type** `columns[].loan_types` and `rows[].loan_types` of getPayrollRunColumns split the three loan items by loan type; `RunTableColumn` takes `loan_type_id` or `loan_type_rest`. The totals
+  are those of before. The shape is agreed with the web builder.
+- Tests: `salary_db` (the count), `run_figures_db` (absent without such a raise), `payroll_db` (`a_column_of_loans_is_told_apart_by_loan_type`), a unit test of the parts. State of the runs: in the PR.
+
 ## S3m web (claude-web, 2027-01-02): what nobody had decided on the pay items page
 
 Branch `task/T-0280-s3m-pay-items-words-web` on #1031. Decided by claude-orch 2027-01-02.
@@ -1484,3 +1491,9 @@ Branch `task/T-0280-months-groups-log-server`, on `task/T-0280-joined-0162`. Ser
 - `listPayrollRunActivity`: opened, calculated, sent, decided, locked, reopened, skipped, files. A written reason only for whoever may read it, else `reason_withheld`.
 
 **Left out.** (a) A check of a month without a run stores no share: that needs a table. (b) No limit on how far ahead a run may be opened: our notes of the reference say only that the months of a group follow one another, which the server does already; to be looked at again in the reference.
+
+**Rows of the review of #1133, done on `task/T-0287-batch-rows-server`:** q1133-2 (`left_out` in the months of an employee: a payslip the run does not pay), q1133-6 (`run_status` beside who came to a run, and what it means once the run is sent), q1133-8 (tests).
+
+**Open rows:**
+- q1133-5: `getPayrollMonthState` counts the waiting requests of the whole legal entity for the default group, the overview only those of the group. The two can show different numbers for the same group.
+- q1133-7: whoever decides through a role or a delegation does not see the earlier comments in the log of the run (`reason_withheld`), though he sees them in the request itself.

@@ -763,7 +763,7 @@ pub fn service_period(from: NaiveDate, to: NaiveDate) -> ServicePeriod {
     }
 }
 
-/// The formulas that the pay group of `person` (employee, his legal entity) states on `last_day`.
+/// The formulas that the pay group of `person` (employee, his legal entity of that day) states on `last_day`.
 async fn formulas_of(
     tx: &mut TenantTx,
     person: (Uuid, Uuid),
@@ -869,7 +869,8 @@ async fn compute(
     let term_days =
         fixed_term.map(|end| end.map_or(0, |end| exit_lines::remaining_term_days(last_day, end)));
     // The formulas of his pay group on his last working day (T-0290 S-B): never less than the rules give him.
-    let stated = formulas_of(tx, (employee_id, facts.legal_entity_id), last_day).await?;
+    let entity = people::entities::entity_on(tx, &facts, last_day).await?;
+    let stated = formulas_of(tx, (employee_id, entity), last_day).await?;
     let person = formula_rules::Person {
         termination,
         basic: wage.basic,
@@ -2231,10 +2232,13 @@ pub async fn document(
         .into_iter()
         .next()
         .ok_or_else(AppError::internal)?;
+    // His employer on the last working day, also when he moved since.
+    let last_day = settlement.last_working_day.as_naive();
+    let employer = people::entities::entity_on(&mut tx, &facts, last_day).await?;
     let entity = tenancy::legal_entities::names(&mut tx)
         .await?
         .into_iter()
-        .find(|(entity, _, _)| *entity == facts.legal_entity_id)
+        .find(|(entity, _, _)| *entity == employer)
         .map(|(_, name_ar, name_en)| DocumentEntity { name_ar, name_en })
         .ok_or_else(AppError::internal)?;
     tx.commit().await?;
