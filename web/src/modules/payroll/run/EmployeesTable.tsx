@@ -1,4 +1,4 @@
-import { ChevronDownIcon, DoorOpenIcon, EyeIcon, NotebookPenIcon, PlusIcon, SearchIcon, UserPlusIcon, UserXIcon, UsersIcon } from 'lucide-react';
+import { ArrowLeftRightIcon, ChevronDownIcon, DoorOpenIcon, EyeIcon, NotebookPenIcon, PlusIcon, SearchIcon, UserPlusIcon, UserXIcon, UsersIcon } from 'lucide-react';
 import { Fragment, type ReactNode, Suspense, lazy, useId, useMemo, useState } from 'react';
 import { Link } from '@/app/router';
 import { ApiFailureState, EmptyState, LoadingState } from '@/components/states';
@@ -658,6 +658,9 @@ export function EmployeesTable({
     const days = payslip.work_days && hasDayChanges(payslip.work_days) && !factColumns.includes('workDays') ? daysOf(payslip) : null;
     const carried = carriedOf(payslip);
     const lastDay = lastDayOf(payslip);
+    const from = known?.moved_from_group;
+    const group = from ? pick(from.name_ar ?? '', from.name_en ?? '') : '';
+    const movedFrom = from ? (group ? t('runPage.table.movedFrom', { group }) : t('runPage.table.movedNoName')) : null;
     return {
       money: money.map((code) => t(`money.short.${code}`)),
       general: [
@@ -666,6 +669,7 @@ export function EmployeesTable({
         ...(noBank ? [noBank] : []),
       ],
       facts: [
+        ...(movedFrom ? [movedFrom] : []),
         ...(lastDay ? [t('runPage.table.lastDay', { date: dates.civil(lastDay) })] : []),
         ...(days ? [days] : []),
         ...(carried.length > 0
@@ -688,6 +692,10 @@ export function EmployeesTable({
           {!old && joinedNow(payslip) ? (
             <Badge tone="info" icon={UserPlusIcon}>
               {t('diff.NEW')}
+            </Badge>
+          ) : !old && people.get(id)?.moved_from_group ? (
+            <Badge tone="info" icon={ArrowLeftRightIcon}>
+              {t('runPage.table.moved')}
             </Badge>
           ) : null}
           {lastDay ? (
@@ -1329,7 +1337,8 @@ export function EmployeesTable({
             if (panel) setPanel({ id, name: nameOf(id) });
           }}
           onLoans={() => setLoans(amount.id)}
-          back={panel !== null}
+          // The approved drawers of the old view, and the one of the loans, lead "back".
+          back={old || panel !== null}
           onClose={() => setAmount(null)}
         />
       ) : null}
@@ -1343,7 +1352,7 @@ export function EmployeesTable({
             after={loansPlace < 0 ? null : (withLoans[loansPlace + 1] ?? null)}
             // Over another drawer it stays with its person.
             onPerson={panel || amount ? null : setLoans}
-            back={panel !== null || amount !== null}
+            back
             onClose={() => setLoans(null)}
           />
         </Suspense>

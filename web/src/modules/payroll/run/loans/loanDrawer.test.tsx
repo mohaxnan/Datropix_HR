@@ -34,6 +34,7 @@ describe('the loans of a person', () => {
     const api = await setup();
     const { user } = api.show();
     const panel = await openLoans(api, user);
+    expect(panel.getByRole('button', { name: 'عودة' })).toBeVisible();
     expect(panel.getByText('قيمة خصومات القروض').parentElement).toHaveTextContent('-900.00');
     expect(card(api).getByText('عدد الأشهر المتبقية').parentElement).toHaveTextContent('18 شهرًا');
     expect(card(api).getByText('المبلغ المتبقي').parentElement).toHaveTextContent('9,000.00');

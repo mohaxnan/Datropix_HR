@@ -2387,3 +2387,4 @@
 - `useApiLoad`: a `setData` belongs to the inputs it was made for and does nothing after they change. Keep it in the dependencies of a callback.
 - Pictures with the keyboard: after a choice in a list wait until the field has the focus again, or the first keys are lost.
 - zsh: `$C:refs/...` applies the modifier `:r`; write `${C}:refs/...`.
+- 2027-01-02: run page part 5 (`task/T-0280-s5-run-page-rest-web`). Something that opens the next dialog from a drawer waits until the drawer has given the focus back (an effect with a timeout after closing), or the focus is lost later. `HttpResponse.error()` in the mock client is INTERNAL, not NETWORK: a lost answer is `isUnsure` of `correctionModel`, never one code. An upload in the mock keeps its refused rows per set of handlers, the counts on the run.

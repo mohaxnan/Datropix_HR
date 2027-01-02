@@ -9,6 +9,7 @@ import { useDateFormatters } from '@/lib/date';
 import { FormDialog, usePick } from '@/modules/approvals/approvalsUi';
 import { useMonthLabel } from '@/modules/time/timeUi';
 import { textareaClasses } from '@/modules/time/scheduleUi';
+import { isUnsure } from '../correctionModel';
 import { callDelete, payrollApi } from '../payrollApi';
 import type { PayrollRun, RunNote } from '../payrollTypes';
 import { usePayrollTranslation } from '../usePayrollTranslation';
@@ -62,16 +63,21 @@ function Notes({ run, person, onCount, onStale }: Pick<Props, 'run' | 'person' |
   const [said, setSaid] = useState<string | null>(null);
   const top = useRef<HTMLDivElement>(null);
   const read = state.status === 'ready' ? state.data : null;
+  // While they are read again the last ones stay, and with them a form that somebody is writing in.
+  const [kept, setKept] = useState(read);
+  if (read && read !== kept) setKept(read);
+  const shown = read ?? kept;
   useEffect(() => {
     if (read) onCount(person.id, read.items.length);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once for each answer
   }, [read]);
 
-  if (state.status === 'loading') return <LoadingState lines={4} />;
-  if (state.status === 'failed') {
+  if (!shown) {
+    if (state.status !== 'failed') return <LoadingState lines={4} />;
     return has(state.failure, 'OWN_PAYSLIP') ? <InlineMessage tone="info">{t('notes.own')}</InlineMessage> : <ApiFailureState failure={state.failure} onRetry={reload} headingLevel={3} />;
   }
-  const { items, may_add: mayAdd } = state.data;
+  const { items, may_add: mayAdd } = shown;
+  const reading = state.status === 'loading';
   /** The button that was pressed may be gone with its note. */
   const done = (message: string) => {
     setWriting(null);
@@ -89,8 +95,9 @@ function Notes({ run, person, onCount, onStale }: Pick<Props, 'run' | 'person' |
       <div role="status" className="empty:hidden">
         {said ? <InlineMessage tone="success">{said}</InlineMessage> : null}
       </div>
+      {state.status === 'failed' ? <ApiFailureState failure={state.failure} onRetry={reload} headingLevel={3} /> : null}
       {mayAdd ? (
-        <Button type="button" variant="outline" className="w-fit max-md:h-11" aria-haspopup="dialog" onClick={() => setWriting('new')}>
+        <Button type="button" variant="outline" className="w-fit max-md:h-11" aria-haspopup="dialog" disabled={reading} onClick={() => setWriting('new')}>
           <PlusIcon aria-hidden="true" />
           {t('notes.add')}
         </Button>
@@ -113,11 +120,11 @@ function Notes({ run, person, onCount, onStale }: Pick<Props, 'run' | 'person' |
               {note.updated_at ? <p className="text-xs text-muted-foreground">{t('notes.edited', { name: nameOf(note.updated_by), at: dates.instant(note.updated_at) })}</p> : null}
               {note.may_change ? (
                 <div className="flex flex-wrap gap-2">
-                  <Button type="button" variant="ghost" size="sm" className="max-md:h-11" aria-haspopup="dialog" onClick={() => setWriting(note)}>
+                  <Button type="button" variant="ghost" size="sm" className="max-md:h-11" aria-haspopup="dialog" disabled={reading} onClick={() => setWriting(note)}>
                     <PencilIcon aria-hidden="true" />
                     {t('notes.edit')} <span className="sr-only">({dates.instant(note.created_at)})</span>
                   </Button>
-                  <Button type="button" variant="ghost" size="sm" className="text-danger-fg hover:text-danger-fg max-md:h-11" aria-haspopup="dialog" onClick={() => setRemoving(note)}>
+                  <Button type="button" variant="ghost" size="sm" className="text-danger-fg hover:text-danger-fg max-md:h-11" aria-haspopup="dialog" disabled={reading} onClick={() => setRemoving(note)}>
                     <Trash2Icon aria-hidden="true" />
                     {t('notes.delete')} <span className="sr-only">({dates.instant(note.created_at)})</span>
                   </Button>
@@ -132,6 +139,7 @@ function Notes({ run, person, onCount, onStale }: Pick<Props, 'run' | 'person' |
           run={run}
           person={person}
           note={writing === 'new' ? null : writing}
+          known={items}
           onClose={(reread) => {
             setWriting(null);
             if (reread) reload();
@@ -170,7 +178,7 @@ function useRefusal() {
   };
 }
 
-function NoteForm({ run, person, note, onClose, onRefused, onSaved }: { run: PayrollRun; person: DrawerPerson; /** Null = a new one. */ note: RunNote | null; /** True: what is behind the form is out of date. */ onClose: (reread: boolean) => void; onRefused: (failure: ApiFailure) => void; onSaved: () => void }) {
+function NoteForm({ run, person, note, known, onClose, onRefused, onSaved }: { run: PayrollRun; person: DrawerPerson; /** Null = a new one. */ note: RunNote | null; /** The notes before this one is saved. */ known: readonly RunNote[]; /** True: what is behind the form is out of date. */ onClose: (reread: boolean) => void; onRefused: (failure: ApiFailure) => void; onSaved: () => void }) {
   const { t } = usePayrollTranslation();
   const client = useApiClient();
   const monthLabel = useMonthLabel();
@@ -179,7 +187,20 @@ function NoteForm({ run, person, note, onClose, onRefused, onSaved }: { run: Pay
   const [error, setError] = useState<string>();
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<ApiFailure | null>(null);
-  const why = refusalOf(failure);
+  /** The note this form writes: the one it was opened for, or a new one once it is found to be saved. Never a second one. */
+  const [own, setOwn] = useState(note);
+  /** Every text that was sent without an answer: any of them may be what the server has. Of a new note also the ids from before the first try. */
+  const [unanswered, setUnanswered] = useState<{ texts: readonly string[]; before: ReadonlySet<string> } | null>(null);
+  const why = failure && unanswered && isUnsure(failure) ? t('notes.err.unknown') : refusalOf(failure);
+
+  /** The note as it is on the server when an answer was lost; null = nothing of it arrived. `failed` = still not known. */
+  async function findSent(sent: NonNullable<typeof unanswered>): Promise<{ failed: ApiFailure } | { note: RunNote | null }> {
+    const now = await callApi(() => payrollApi.runNotes(client, run.id, person.id));
+    if (!now.ok) return { failed: now.failure };
+    const isSent = (one: RunNote) => sent.texts.includes(one.text);
+    // Another text in it is the change of somebody else: the version stays the old one, so the server refuses to write over it.
+    return { note: now.data.items.find((one) => isSent(one) && (own ? one.id === own.id && one.version > own.version : !sent.before.has(one.id))) ?? null };
+  }
 
   async function submit() {
     const written = text.trim();
@@ -188,8 +209,27 @@ function NoteForm({ run, person, note, onClose, onRefused, onSaved }: { run: Pay
     if (wrong) return true;
     setSaving(true);
     setFailure(null);
+    let target = own;
+    if (unanswered) {
+      const found = await findSent(unanswered);
+      if ('failed' in found) {
+        setSaving(false);
+        setFailure(found.failed);
+        return false;
+      }
+      if (found.note) {
+        target = found.note;
+        setOwn(target);
+        // What was typed since then is a change of it.
+        if (target.text === written) {
+          setSaving(false);
+          onSaved();
+          return false;
+        }
+      }
+    }
     const outcome = await callApi(() =>
-      note ? payrollApi.changeRunNote(client, run.id, person.id, note.id, { text: written, expected_version: note.version }) : payrollApi.addRunNote(client, run.id, person.id, { text: written }),
+      target ? payrollApi.changeRunNote(client, run.id, person.id, target.id, { text: written, expected_version: target.version }) : payrollApi.addRunNote(client, run.id, person.id, { text: written }),
     );
     setSaving(false);
     if (outcome.ok) {
@@ -200,6 +240,7 @@ function NoteForm({ run, person, note, onClose, onRefused, onSaved }: { run: Pay
       setError(t('notes.err.invalid'));
       return true;
     }
+    if (isUnsure(outcome.failure)) setUnanswered((prev) => ({ texts: [...(prev?.texts ?? []), written], before: prev?.before ?? new Set(known.map(({ id }) => id)) }));
     setFailure(outcome.failure);
     onRefused(outcome.failure);
     return false;

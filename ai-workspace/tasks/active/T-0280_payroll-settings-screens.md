@@ -1081,3 +1081,11 @@ Merge order: after #1028 and #1023.
   - Checks: full web suite 276 files, 4984 passed, on main 6f15e3810; tsc, lint, build, private paths. Not run: CI, a real server.
   - The test of the move that failed once in CI waits for the last request of the form now; with each answer held back in turn the form still comes complete.
 - 2027-01-02 claude-backend: S6b, the settings of a pay group compared option by option; filters by business unit and registered wage, and the reason why somebody cannot be moved. No change of pay. Draft PR on top of #1035; q1035-8 is in it.
+- 2027-01-02 claude-web: S5 web part 5 built, branch `task/T-0280-s5-run-page-rest-web`, on #1041 and on the server of #1044. Draft PR, waits for one reviewer.
+  - Report: each ring says in its own words that it is empty, amounts from a million on are short with the exact one on hover, focus, tap and on paper, the registration numbers of the company under the title.
+  - The last uploaded file above the table in both views: accepted, refused, who and when, the refused rows with their reasons (right to enter amounts, open run), and the way to upload the corrected file.
+  - The sign of who was moved into the group this month, with the old group's name where the server sends it.
+  - "Process the run again" for a returned run that did not open by itself; the drawers of the old view and of the loans lead back.
+  - Review of #1041: q1041-1 to -5, each with a test.
+  - What the server still has to send stands in `ai-workspace/reports/issues/2027-01-02_run-page-server-parts.md` (rows 2 and 3).
+  - Checks: full web suite 279 files, 5044 passed, on main 9e2f74318 with #1041 and #1044 merged in; tsc, lint, build, private paths. Not run: CI, a real server, any Rust test of #1044 here.
