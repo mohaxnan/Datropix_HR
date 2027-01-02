@@ -404,6 +404,37 @@ describe('a note that is being written is never lost (q1041)', () => {
     expect(stored(api)).toEqual(['الأول والثاني']);
   });
 
+  describe('two lost answers in a row (q1049-1)', () => {
+    /** What becomes of each request in its turn: `saved` and `dropped` both get no answer. */
+    const loses = (api: () => ReturnType<typeof setup>, ...turns: Array<'saved' | 'dropped'>) => {
+      const answer = async ({ request }: { request: Request }) => {
+        const turn = turns.shift();
+        if (!turn) return undefined;
+        if (turn === 'saved') await fetchFrom(api(), request);
+        return HttpResponse.error();
+      };
+      return [http.post(NOTES, answer), http.patch(`${NOTES}/:note`, answer)];
+    };
+    it.each([
+      ['both arrived', ['saved', 'saved']],
+      ['the change after the saved note did not arrive', ['saved', 'dropped']],
+      ['the first did not arrive', ['dropped', 'saved']],
+      ['neither arrived', ['dropped', 'dropped']],
+    ] as const)('%s: one note, with the last text', async (_, turns) => {
+      const api: ReturnType<typeof setup> = setup(loses(() => api, ...turns));
+      const { user, form, save, drawer } = await startNote(api, 'أ');
+      const field = form.getByRole('textbox', { name: /الملاحظة/ });
+      for (const more of [' ب', ' ج']) {
+        await save();
+        expect(await form.findByRole('alert')).toHaveTextContent('لا نعرف هل حُفظت الملاحظة');
+        await user.type(field, more);
+      }
+      await save();
+      expect(await drawer.findByText('أُضيفت الملاحظة.')).toBeVisible();
+      expect(stored(api)).toEqual(['أ ب ج']);
+    });
+  });
+
   it('a change whose answer was lost is not called the change of somebody else', async () => {
     const api: ReturnType<typeof setup> = setup([losesAnswer(() => api, 'patch')]);
     runNotesOf(api.db).notes.set(`${api.run.id} ${api.slips()[0]!.employee_id}`, [{ id: 'b0000000-0000-4000-8000-0000000000f1', text: 'قديم', created_by: null, created_at: '2026-12-20T09:00:00Z', updated_by: null, updated_at: null, version: 1, may_change: true }]);

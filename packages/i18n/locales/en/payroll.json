@@ -3269,8 +3269,8 @@
       "own": "Custom",
       "keys": "The left and right arrow keys move between the cells of an employee, those of 0.00 included. Enter opens the cell.",
       "moved": "Moved employee",
-      "movedFrom": "Moved to this run from the group “{{group}}”. This is the first month paid here.",
-      "movedNoName": "Moved to this run from another group. This is the first month paid here."
+      "movedFrom": "His last salary was in the group “{{group}}”.",
+      "movedNoName": "His last salary was in another group."
     },
     "tabs": {
       "label": "Who the table shows",
@@ -3981,7 +3981,9 @@
         "EARNING": "No earnings in this run."
       },
       "cr": "Commercial registration:",
-      "mhrsd": "Establishment number:"
+      "mhrsd": "Establishment number:",
+      "rounded": "Short amounts such as 1.2M (million) are rounded. Point at one or press it to see it in full.",
+      "gosiTwice": "The employees share is also part of the deductions."
     }
   },
   "runLoans": {
@@ -5510,7 +5512,7 @@
     "noRight": "Only people who can enter amounts in this run can see the refused rows.",
     "closed": "Refused rows are shown only while the run is open.",
     "moved": "The last file changed or the run was closed since this page was opened. Refresh the page to see where it stands now.",
-    "gone": "The details of refused rows are kept for 30 days after the upload, and while the run is open. They are no longer kept: upload your file again to see what is refused.",
+    "gone": "The refused rows are not shown now: they show for 30 days after the upload, while the run is open. Upload your file again to see what is refused.",
     "noCode": "The employee number is empty or isn't one"
   }
 }

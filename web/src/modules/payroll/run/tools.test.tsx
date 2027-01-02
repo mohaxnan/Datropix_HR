@@ -323,13 +323,13 @@ describe('upload and export', () => {
     expect(await screen.findByRole('dialog')).toBeInTheDocument();
   });
 
-  it('a reader is offered no more than before: no upload, no transfers, no report file', async () => {
+  it('a reader is offered no more than before: no upload, no transfers; the report opens, as by its button, and is no file', async () => {
     const api = setup();
     Object.assign(api.run, { status: 'LOCKED' });
     const { user } = api.show(grantedPermissions(READ));
     await table();
     const choices = await exportChoices(user);
-    expect(choices.map((name) => name.replace(/ \(\d+\)$/, ''))).toEqual(['تصدير جدول الرواتب', 'تصدير الملاحظات', 'طباعة كل قسائم المسير', 'ملف إكسل للمسير كله', 'ملف PDF للمسير كله', 'ملف إكسل بالملاحظات', 'ملف PDF بالملاحظات']);
+    expect(choices.map((name) => name.replace(/ \(\d+\)$/, ''))).toEqual(['تصدير جدول الرواتب', 'تصدير الملاحظات', 'طباعة كل قسائم المسير', 'ملف إكسل للمسير كله', 'ملف PDF للمسير كله', 'عرض تقرير الرواتب', 'ملف إكسل بالملاحظات', 'ملف PDF بالملاحظات']);
   });
 
   it('filtered: the shown people or the whole run, each with its number, and the answer says which', async () => {

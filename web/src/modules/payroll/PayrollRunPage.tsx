@@ -505,7 +505,7 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
           onChosen={setChosen}
           onEndSelecting={selecting ? endSelecting : null}
           onUpload={() => setUploading(true)}
-          onReport={hasSummary && files.summary ? report.open : null}
+          onReport={hasSummary ? report.open : null}
           onBankFile={() => setMakingBankFile(true)}
         />
       ) : (
