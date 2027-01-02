@@ -1319,6 +1319,7 @@ async fn table_of_joiner(w: &World, run: Uuid, employee: Uuid) -> Vec<f64> {
         kind: None,
         loan_type_id: None,
         loan_type_rest: false,
+        part: None,
     };
     let item = |code: &str| RunTableColumn {
         column: Name::Item,
@@ -1326,6 +1327,7 @@ async fn table_of_joiner(w: &World, run: Uuid, employee: Uuid) -> Vec<f64> {
         kind: Some(payroll::calc::LineKind::Earning),
         loan_type_id: None,
         loan_type_rest: false,
+        part: None,
     };
     let file = payroll::run_table::xlsx(
         &w.module,

@@ -23199,6 +23199,77 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /v1/discipline/severities:
+    get:
+      tags:
+        - discipline
+      operationId: listViolationSeverities
+      responses:
+        "200":
+          description: "How serious a violation can be, in the words of the company: the least serious first, switched off ones too. For who reads, records or reports violations."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ViolationSeverityLevelList"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    post:
+      tags:
+        - discipline
+      operationId: createViolationSeverity
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ViolationSeverityLevelInput"
+        required: true
+      responses:
+        "201":
+          description: "The new severity. Needs `discipline.rule.manage`. 409 `code` DUPLICATE, `name_ar` and `name_en` DUPLICATE (another severity has the name, also a switched off one, whatever its capital letters); 400 `code` INVALID_FORMAT, `name_ar` or `name_en` INVALID_LENGTH (both are needed), `position` OUT_OF_RANGE."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ViolationSeverityLevel"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/discipline/severities/{severity_code}:
+    put:
+      tags:
+        - discipline
+      operationId: updateViolationSeverity
+      parameters:
+        - name: severity_code
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ViolationSeverityLevelUpdate"
+        required: true
+      responses:
+        "200":
+          description: "The severity with its new names and place, on or off; also one that came with the system. Rules, violations and reports that hold it keep it. Needs `discipline.rule.manage`. None is deleted. 409 `name_ar` and `name_en` DUPLICATE: a name that changes into that of another severity."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ViolationSeverityLevel"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/discipline/violation-types:
     get:
       tags:
@@ -23453,6 +23524,7 @@ paths:
               - OPEN
               - CLOSED
               - EXEMPTED
+              - EXPIRED
         - name: category
           in: query
           description: "The category of the rule, e.g. WORK_HOURS."
@@ -23465,10 +23537,8 @@ paths:
           required: false
           schema:
             type: string
-            enum:
-              - LOW
-              - MEDIUM
-              - HIGH
+            description: "How serious a violation is: the code of a severity of `/v1/discipline/severities`."
+            pattern: "^[A-Z][A-Z0-9_]{1,39}$"
         - name: employee_id
           in: query
           description: "One employee's violations."
@@ -23567,6 +23637,7 @@ paths:
               - OPEN
               - CLOSED
               - EXEMPTED
+              - EXPIRED
         - name: category
           in: query
           description: "The category of the rule, e.g. WORK_HOURS."
@@ -23579,10 +23650,8 @@ paths:
           required: false
           schema:
             type: string
-            enum:
-              - LOW
-              - MEDIUM
-              - HIGH
+            description: "How serious a violation is: the code of a severity of `/v1/discipline/severities`."
+            pattern: "^[A-Z][A-Z0-9_]{1,39}$"
         - name: employee_id
           in: query
           description: "One employee's violations."
@@ -23663,6 +23732,31 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ViolationExemption"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/discipline/violations/{violation_id}/told:
+    post:
+      tags:
+        - discipline
+      operationId: tellViolation
+      parameters:
+        - name: violation_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: "HR told the employee of the violation today (company setting `discipline.tell_by_task`): his days to answer start, he finds the violation from now on, and the task of HR closes. Needs `discipline.violation.record` on him; 404 for the caller's own. 409: `status` NOT_TOLD_BY_HR (the system told him) or VIOLATION_NOT_PENDING, `told_at` ALREADY_TOLD, `discovered_on` DISCOVERED_OVER_30_DAYS_AGO (Labour Law Art. 69)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Violation"
         default:
           description: Any error, in the standard error format.
           content:
@@ -46945,6 +47039,9 @@ components:
         at most once per Saudi day; `entity_type` ATTENDANCE_SHEET, `period` = the month, `legal_entity` = whose sheet).
         SETTLEMENT_SHEET_WAITING (to whoever can confirm the last days of a leaver before his settlement, or to the one it was handed to:
         `entity_type` SETTLEMENT, `entity_id` = the settlement; open its attendance sheet, T-0290).
+        Violations (T-0327): VIOLATION_NOT_TOLD (to whoever may record violations about `employee`, never himself: he was not told of
+        this one and nobody has the task, `telling` = NOBODY_TO_TELL; tell him by `due_date`, the 30th day after the company learned of
+        it. Sent at once and again in the last 7 days; `entity_type` VIOLATION).
         Salary change (T-0280): SALARY_CHANGED (to whom a colleague chose to tell: the pay of `employee` changes from `due_date` on;
         `state` = OWN to the employee himself; in-app only, once per change, never an amount; `entity_type` EMPLOYEE).
       enum:
@@ -46965,6 +47062,7 @@ components:
         - OBJECTION_SUBMITTED
         - OBJECTION_DECIDED
         - OBJECTION_UNANSWERED
+        - VIOLATION_NOT_TOLD
         - SCHEDULE_PUBLISHED
         - TASK_ASSIGNED
         - TASK_DUE_SOON
@@ -50034,7 +50132,8 @@ components:
           items:
             $ref: "#/components/schemas/FormulaItem"
           description: |-
-            The allowances in use, without the item itself: the amount entered for the employee is the variable `FIXED_AMOUNT`.
+            The allowances in use, without the item itself: the amount entered for the employee is the variable `FIXED_AMOUNT`. For a
+            formula of a settlement: all allowances in use.
         max_parts:
           type: integer
           minimum: 0
@@ -52423,6 +52522,14 @@ components:
             - $ref: "#/components/schemas/EarlierMonthPay"
             - type: "null"
           description: "Only with EARLIER_MONTH_PAY: which month this is the pay of (T-0280 S7). Not sent for any other line."
+        column_part:
+          oneOf:
+            - $ref: "#/components/schemas/RunColumnPart"
+            - type: "null"
+          description: |-
+            Only with EARLIER_MONTH_PAY and CORRECTION_ADDED that pay the basic salary or one allowance of an earlier month (T-0278): which
+            `RunColumn` of their code they are in. Written by the calculation, so a payslip calculated before keeps its columns. Not sent
+            for payslips calculated before, without such a part, for DAYS_AND_HOURS, and for any other line.
         quantity_x100:
           type: [integer, "null"]
           format: int64
@@ -54974,7 +55081,8 @@ components:
           description: |-
             Which words of ours the payslip is printed with: 0 (not sent) = «حسم», as payslips calculated before T-0278 S10 were
             printed and stay; 1 = «خصم»; 2 = also the names of basic, housing and transport since T-0280 S3c; 3 = also those
-            of the attendance items and of the ready additions and deductions since T-0280 S3q.
+            of the attendance items and of the ready additions and deductions since T-0280 S3q; 4 = also the one of
+            ADD_READY_KPI (ML-1066).
         component_names:
           type: array
           items:
@@ -56455,7 +56563,16 @@ components:
           description: The sum over the run.
         code:
           type: string
-          description: The line code. An employee's cell is the sum of his payslip `lines` with this `code` and `kind`.
+          description: |-
+            The line code. An employee's cell is the sum of his payslip `lines` with this `code` and `kind` and the `part` as their
+            `column_part`. One code may have up to three columns: without a part, BASIC and ALLOWANCES.
+        part:
+          oneOf:
+            - $ref: "#/components/schemas/RunColumnPart"
+            - type: "null"
+          description: |-
+            Only of EARLIER_MONTH_PAY and CORRECTION_ADDED (T-0278): the lines with this `column_part`, in group FIXED_PAY, and the name says
+            which part it is. Null = the lines without one, and every other item. Always sent.
         employee_count:
           type: integer
           format: int64
@@ -56600,6 +56717,13 @@ components:
           description: |-
             The sums of the groups over the people the run pays (T-0278): the `rows` without `left_out`. With the rows that
             have it they add up to `totals`; equal to the summary's `in_run`. Always sent.
+    RunColumnPart:
+      type: string
+      description: |-
+        The fixed pay that money of an earlier month belongs to (T-0278): BASIC = the basic salary, ALLOWANCES = an allowance.
+      enum:
+        - BASIC
+        - ALLOWANCES
     RunColumnGroup:
       type: string
       description: |-
@@ -56608,8 +56732,9 @@ components:
         employee, and what the days before joining take off them (JOINER_DIFFERENCE_BASIC, JOINER_DIFFERENCE_ALLOWANCE,
         last in the group and below zero, so that the total of the group is what is paid; T-0278 S7), and the days of annual
         leave shown apart from them (PAID_LEAVE_BASIC, PAID_LEAVE_ALLOWANCE; T-0280 S7), and what the days before a salary change move (SALARY_CHANGE_BASIC,
-        SALARY_CHANGE_ALLOWANCE; T-0280 S7); ADDITION = any other earning (overtime, entries of the month, days added, differences of earlier
-        months, corrections, refunds); DEDUCTION = every line of kind DEDUCTION; EMPLOYER = the employer's share;
+        SALARY_CHANGE_ALLOWANCE; T-0280 S7), and last the basic salary and the allowances of earlier months (`part` of EARLIER_MONTH_PAY
+        and CORRECTION_ADDED; T-0278); ADDITION = any other earning (overtime, entries of the month, days added, differences of earlier
+        months and corrections without a `part`, refunds); DEDUCTION = every line of kind DEDUCTION; EMPLOYER = the employer's share;
         PAYMENT = net and how it is paid, never the group of an item.
       enum:
         - FIXED_PAY
@@ -56631,7 +56756,8 @@ components:
         allowances:
           $ref: "#/components/schemas/Money"
           description: |-
-            `fixed_pay` without the basic wage (BASIC, PAID_LEAVE_BASIC, JOINER_DIFFERENCE_BASIC, SALARY_CHANGE_BASIC): the total allowances (T-0278 S10). Always sent.
+            `fixed_pay` without the basic wage (BASIC, PAID_LEAVE_BASIC, JOINER_DIFFERENCE_BASIC, SALARY_CHANGE_BASIC, and every line with
+            `column_part` BASIC): the total allowances (T-0278 S10). Always sent.
         cost:
           $ref: "#/components/schemas/Money"
           description: |-
@@ -57596,6 +57722,13 @@ components:
         loan_type_rest:
           type: boolean
           description: As `loan_type_id`, for the part without a loan type. Default false; never both.
+        part:
+          oneOf:
+            - $ref: "#/components/schemas/RunColumnPart"
+            - type: "null"
+          description: |-
+            Only with an ITEM: the `part` of the `RunColumn`. Without it the column without a part, never the whole code, so
+            that no amount is in two columns (T-0278).
       additionalProperties: false
     RunTableColumnName:
       type: string
@@ -57604,7 +57737,7 @@ components:
         WORK_DAYS = days paid; BASIC = the basic wage; ALLOWANCES = every earning but the basic wage and overtime. Both hold the
         lines that carry a part of them (JOINER_DIFFERENCE_BASIC, PAID_LEAVE_BASIC and SALARY_CHANGE_BASIC in BASIC,
         JOINER_DIFFERENCE_ALLOWANCE, PAID_LEAVE_ALLOWANCE and SALARY_CHANGE_ALLOWANCE in ALLOWANCES), so BASIC, ALLOWANCES
-        and OVERTIME add up to GROSS. Such a line that is asked for as an ITEM too is still counted in its group, as an allowance is. An ITEM of one component (BASIC, HOUSING)
+        and OVERTIME add up to GROSS. A line with `column_part` is in BASIC or in ALLOWANCES by it. Such a line that is asked for as an ITEM too is still counted in its group, as an allowance is. An ITEM of one component (BASIC, HOUSING)
         is without those lines, and the file says so when they have no column in it; DEDUCTIONS = every
         deduction but the GOSI share; GOSI = the employee's GOSI share; DIFFERENCE = net of this month less the
         net of the previous month; ITEM = one item of the run, `code` and `kind` as in `RunColumn`;
@@ -57638,7 +57771,8 @@ components:
         (the run was calculated again since the table was read); 400 `employee_ids` OUT_OF_RANGE, `employee_ids[n]`
         NOT_IN_RUN / DUPLICATE, `columns` OUT_OF_RANGE, `columns[n]` NOT_IN_RUN (no such item in the run) / NOT_ALLOWED
         (ITEM without `code` and `kind`, of kind EMPLOYER, or either of them with another column; `loan_type_id` or
-        `loan_type_rest` with anything but an item of a loan, or both) / DUPLICATE.
+        `loan_type_rest` with anything but an item of a loan, or both; `part` with anything but ITEM) / DUPLICATE. An item with a `part` the
+        run does not have is NOT_IN_RUN, and so is one without it when all its lines have one.
       required:
         - calculated_at
         - employee_ids
@@ -64125,6 +64259,13 @@ components:
           items:
             $ref: "#/components/schemas/GroupSettlementFormulas"
           description: "Every pay group, by legal entity, the default one first; also those turned off."
+        items_off:
+          type: array
+          items:
+            $ref: "#/components/schemas/FormulaItem"
+          description: |-
+            The names of the allowances that a version in `groups` names and that are switched off, so not in `words.items`: to show a saved
+            formula, not to offer them. Not sent when there are none.
         in_effect:
           type: boolean
           description: "Settlements are calculated with them. Always true since they are."
@@ -64149,7 +64290,13 @@ components:
         words:
           $ref: "#/components/schemas/FormulaWords"
           description: |-
-            `items` is empty: no allowance is named. The first variable is the monthly wage of this formula, and it is the only
+            `items`: the allowances in use (ML-1206). One counts with its amount of a month on the last working day, as it stands in
+            the wage of the settlement (`wage_parts`): of one with a formula what that gives for a full month; 0 for somebody who
+            does not have it. The monthly wage already holds every allowance of the company's list. HOUSING and OTHER of the contract
+            are in it too, except in AWARD_WAGE and LEAVE_WAGE under rules of the company that leave them out (`in_award` and
+            `in_leave` of `wage_parts` say it): named here they still count. A formula that names an allowance which is switched off
+            later stays as it is, and the allowance counts for whoever still has it; a new version cannot name it (ITEM_OFF). The
+            first variable is the monthly wage of this formula, and it is the only
             one it has: AWARD_WAGE, LEAVE_WAGE, or FULL_PACKAGE for ART_77. Show its description, which says what it counts.
         rules_formula:
           $ref: "#/components/schemas/ItemFormula"
@@ -64293,8 +64440,9 @@ components:
             - type: "null"
           description: |-
             Null or left out: the numbers of `sample` in SettlementFormulaBase. Field `sample.<name>` OUT_OF_RANGE: a wage from 0.01 to
-            1,000,000,000 SAR, service of 1 to 21,960 days, leave of 0 to 2,000 days, 0 to 21,960 days left;
-            `sample.basic_salary` ABOVE_WAGE.
+            1,000,000,000 SAR, service of 1 to 21,960 days, leave of 0 to 2,000 days, 0 to 21,960 days left, at most 400
+            `allowances`, each `sample.allowances.<n>.amount` from 0 to 1,000,000,000 SAR; `sample.basic_salary` ABOVE_WAGE;
+            `sample.allowances.<n>.code` DUPLICATE.
       additionalProperties: false
     SettlementFormulaPreview:
       type: object
@@ -64428,6 +64576,27 @@ components:
           type: integer
           format: int32
           description: "From after the last working day to the end of the contract, a whole month as 30 days."
+        allowances:
+          type: array
+          items:
+            $ref: "#/components/schemas/SettlementFormulaAllowance"
+          description: |-
+            The allowances he has, for a formula that names them: one that is not here counts 0. They are not added to
+            `monthly_wage` and not compared with it. Empty when left out.
+      additionalProperties: false
+    SettlementFormulaAllowance:
+      type: object
+      description: "An allowance of an example."
+      required:
+        - code
+        - amount
+      properties:
+        code:
+          type: string
+          description: "`code` of a part ITEM."
+        amount:
+          $ref: "#/components/schemas/Money"
+          description: "A month, in halalas."
       additionalProperties: false
     SettlementFormulaUse:
       type: object
@@ -66270,6 +66439,31 @@ components:
         - effective_amount
         - decision_due_on
       properties:
+        monthly_base:
+          oneOf:
+            - $ref: "#/components/schemas/Money"
+            - type: "null"
+          description: "The wage of a month that `daily_wage` and `deduction_amount` were worked out from, as it was when the violation was recorded. Null for a penalty that takes no money, without a contract, and for violations from before this was kept; it is never worked out afterwards."
+        base_items:
+          type:
+            - array
+            - "null"
+          items:
+            type: string
+          description: "The codes of the pay items in `monthly_base`, the basic salary (BASIC) first: only those the employee had. HOUSING and OTHER are the amounts of the contract, the others the codes of the allowances. Null when `monthly_base` is."
+        expires_on:
+          oneOf:
+            - $ref: "#/components/schemas/CivilDate"
+            - type: "null"
+          description: "APPROVED and it still stands: the last day it counts as an earlier violation (company setting `discipline.violation_expiry_days`, as it was when it was recorded). From the next day on it has expired: later violations no longer count it, and nothing else changes. An approved penalty that payroll has not taken yet is still taken."
+        tell_by_task:
+          type: boolean
+          description: "HR tells the employee of it; he got no notice from the system (company setting `discipline.tell_by_task`). Until then, and for good when it is rejected or cancelled before, he finds it nowhere."
+        told_at:
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+            - type: "null"
+          description: "Only with `tell_by_task`: when he was told. Null: not yet, so his days to answer do not run (`statement_due_on` is null) and the penalty cannot be approved (409 `request_id` EMPLOYEE_NOT_TOLD)."
         exempted_at:
           oneOf:
             - $ref: "#/components/schemas/Timestamp"
@@ -66465,6 +66659,11 @@ components:
         - objection_status
         - effective_amount
       properties:
+        expires_on:
+          oneOf:
+            - $ref: "#/components/schemas/CivilDate"
+            - type: "null"
+          description: "The last day it counts as an earlier violation; from the next day on it has expired. Null while it does not count."
         refund_due:
           $ref: "#/components/schemas/Money"
           description: "What a coming payroll run pays back to him, for an exemption and a decided objection together."
@@ -66609,18 +66808,98 @@ components:
           $ref: "#/components/schemas/PageInfo"
     ViolationSeverity:
       type: string
-      description: "How serious the violation is."
-      enum:
-        - LOW
-        - MEDIUM
-        - HIGH
+      description: "How serious a violation is: the code of a severity of `/v1/discipline/severities`."
+      pattern: "^[A-Z][A-Z0-9_]{1,39}$"
+    ViolationSeverityLevel:
+      type: object
+      description: How serious a violation can be, in the words of the company.
+      required:
+        - code
+        - name_ar
+        - name_en
+        - position
+        - active
+      properties:
+        code:
+          $ref: "#/components/schemas/ViolationSeverity"
+          description: What `severity` of a rule, a violation and a report holds.
+        name_ar:
+          type: string
+        name_en:
+          type: string
+        position:
+          type: integer
+          format: int32
+          description: The least serious has the lowest.
+        active:
+          type: boolean
+          description: "Switched off, it is not offered any more (400 `severity` INACTIVE); what holds it keeps it."
+    ViolationSeverityLevelList:
+      type: object
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ViolationSeverityLevel"
+    ViolationSeverityLevelInput:
+      type: object
+      description: A new severity.
+      required:
+        - name_ar
+        - name_en
+      properties:
+        code:
+          type:
+            - string
+            - "null"
+          pattern: "^[A-Z][A-Z0-9_]{1,39}$"
+          description: "Unique in the company. Omitted or null: the server makes one."
+        name_ar:
+          type: string
+          description: 1–100 characters.
+        name_en:
+          type: string
+          description: 1–100 characters.
+        position:
+          type:
+            - integer
+            - "null"
+          format: int32
+          description: "0–1000000. Omitted or null: behind the most serious one."
+      additionalProperties: false
+    ViolationSeverityLevelUpdate:
+      type: object
+      description: "What a severity is called, where it stands and whether it is offered; its code stays."
+      required:
+        - name_ar
+        - name_en
+        - active
+      properties:
+        name_ar:
+          type: string
+          description: 1–100 characters.
+        name_en:
+          type: string
+          description: 1–100 characters.
+        active:
+          type: boolean
+        position:
+          type:
+            - integer
+            - "null"
+          format: int32
+          description: "0–1000000. Omitted or null: stays as it is."
+      additionalProperties: false
     ViolationLogState:
       type: string
-      description: "OPEN: waits for the approval of its penalty, or the objection of the employee is open. EXEMPTED: exempted, or his objection was accepted. CLOSED: every other one."
+      description: "OPEN: waits for the approval of its penalty, or the objection of the employee is open. EXEMPTED: exempted, or his objection was accepted. EXPIRED: approved, and so long ago that it no longer counts as an earlier violation (`expires_on` has passed); what was taken stays taken, and an approved penalty that payroll has not taken yet is still taken. CLOSED: every other one."
       enum:
         - OPEN
         - CLOSED
         - EXEMPTED
+        - EXPIRED
     ViolationLogEntry:
       type: object
       description: "One violation in the log."
@@ -66652,6 +66931,16 @@ components:
         - attachment_owner_id
         - attachment_count
       properties:
+        telling:
+          oneOf:
+            - $ref: "#/components/schemas/ViolationTelling"
+            - type: "null"
+          description: "It waits for its decision and the employee does not know of it: HR has still to tell him. Null otherwise."
+        expires_on:
+          oneOf:
+            - $ref: "#/components/schemas/CivilDate"
+            - type: "null"
+          description: "The last day it counts as an earlier violation; null while it does not count."
         id:
           type: string
           format: uuid
@@ -66759,7 +67048,25 @@ components:
         exempted:
           type: integer
           format: int64
+        expired:
+          type: integer
+          format: int64
         all:
+          type: integer
+          format: int64
+    ViolationCategoryCount:
+      type: object
+      description: "How many violations of one category fit the filters, whatever `state` was asked for."
+      required:
+        - category
+        - count
+      properties:
+        category:
+          type:
+            - string
+            - "null"
+          description: "Null: the rule of the violation is gone."
+        count:
           type: integer
           format: int64
     ViolationLogPage:
@@ -66777,6 +67084,11 @@ components:
             $ref: "#/components/schemas/ViolationLogEntry"
         counts:
           $ref: "#/components/schemas/ViolationLogCounts"
+        by_category:
+          type: array
+          items:
+            $ref: "#/components/schemas/ViolationCategoryCount"
+          description: "Only the categories with a violation, the most first."
         total:
           type: integer
           format: int64
@@ -66821,6 +67133,9 @@ components:
         - can_exempt
         - exempt_taken_amount
       properties:
+        can_tell:
+          type: boolean
+          description: "HR has still to tell him of it, and the caller may say that he did (`POST /v1/discipline/violations/{id}/told`). False after the 30th day since the company learned of it (Labour Law Art. 69)."
         entry:
           $ref: "#/components/schemas/ViolationLogEntry"
         position:
@@ -66936,7 +67251,6 @@ components:
         - employee_id
         - violation_code
         - occurred_on
-        - description
       properties:
         employee_id:
           type: string
@@ -66957,10 +67271,12 @@ components:
           oneOf:
             - $ref: "#/components/schemas/ViolationSeverity"
             - type: "null"
-          description: "Default: the one of the rule."
+          description: "Default: the one of the rule. 400 UNKNOWN or INACTIVE."
         description:
-          type: string
-          description: "What happened, 1–4000 characters."
+          type:
+            - string
+            - "null"
+          description: "What happened, at most 4000 characters. Needed when the rule asks for a reason (400 REQUIRED)."
         attachment_file_ids:
           type:
             - array
@@ -66975,7 +67291,6 @@ components:
       description: "What a returned report says from now on (full replacement). Files are added and removed through `/v1/files` with `owner_type=discipline_violation` and the id of the report."
       required:
         - occurred_on
-        - description
       properties:
         occurred_on:
           $ref: "#/components/schemas/CivilDate"
@@ -66986,9 +67301,17 @@ components:
           description: "The time it happened, `HH:MM`, when it was given."
           pattern: ^([01][0-9]|2[0-3]):[0-5][0-9]$
         description:
-          type: string
-          description: "1–4000 characters."
+          type:
+            - string
+            - "null"
+          description: "At most 4000 characters. Needed when the rule asks for a reason (400 REQUIRED)."
       additionalProperties: false
+    ViolationTelling:
+      type: string
+      description: "TO_TELL: nobody told the employee yet, so he finds nothing of the violation. NOBODY_TO_TELL: the same, and no task to tell him is open, because nobody but himself would have got it or the rule of the task is switched off; whoever may record violations on him can still say that he was told (`POST /v1/discipline/violations/{id}/told`)."
+      enum:
+        - TO_TELL
+        - NOBODY_TO_TELL
     ViolationReport:
       type: object
       description: "A report of a violation that waits for approval before it is one."
@@ -67042,6 +67365,15 @@ components:
           oneOf:
             - $ref: "#/components/schemas/ViolationSeverity"
             - type: "null"
+        severity_name_ar:
+          type:
+            - string
+            - "null"
+          description: "The name of the severity, for who reads the report and has no right to the list of severities."
+        severity_name_en:
+          type:
+            - string
+            - "null"
         occurred_on:
           $ref: "#/components/schemas/CivilDate"
         occurred_time:
@@ -67193,7 +67525,6 @@ components:
         - employee_id
         - violation_code
         - occurred_on
-        - investigation_notes
       properties:
         occurred_time:
           type:
@@ -67205,7 +67536,7 @@ components:
           oneOf:
             - $ref: "#/components/schemas/ViolationSeverity"
             - type: "null"
-          description: "Default: the one of the rule."
+          description: "Default: the one of the rule. 400 UNKNOWN or INACTIVE."
         share_with_employee:
           type:
             - boolean
@@ -67230,8 +67561,10 @@ components:
           type: string
           format: uuid
         investigation_notes:
-          type: string
-          description: The investigation (the employee's statement and the findings), 1–4000 characters.
+          type:
+            - string
+            - "null"
+          description: The investigation (the employee's statement and the findings), at most 4000 characters. Needed when the rule asks for a reason (400 REQUIRED).
         occurred_on:
           $ref: "#/components/schemas/CivilDate"
           description: Not after today, not before the hire date, at most a year back.
@@ -67601,6 +67934,7 @@ components:
         - OBJECTION_UNANSWERED
         - OBJECTION_ANSWERED
         - EXEMPTED
+        - EXPIRED
     ViolationEvent:
       type: object
       required:
@@ -67683,6 +68017,9 @@ components:
         - needs_verification
         - updated_at
       properties:
+        reason_required:
+          type: boolean
+          description: "No violation of it is recorded or reported without saying what happened."
         number:
           type: integer
           format: int32
@@ -67748,6 +68085,11 @@ components:
         - penalties
         - active
       properties:
+        reason_required:
+          type:
+            - boolean
+            - "null"
+          description: "Omitted or null: a new rule asks for a reason."
         severity:
           oneOf:
             - $ref: "#/components/schemas/ViolationSeverity"
@@ -67804,6 +68146,11 @@ components:
         - penalties
         - active
       properties:
+        reason_required:
+          type:
+            - boolean
+            - "null"
+          description: "Omitted or null: stays as it is."
         severity:
           oneOf:
             - $ref: "#/components/schemas/ViolationSeverity"

@@ -1,4 +1,4 @@
-import { CheckIcon, Trash2Icon, UserPlusIcon } from 'lucide-react';
+import { Trash2Icon, UserPlusIcon } from 'lucide-react';
 import { type FormEvent, useEffect, useId, useRef, useState } from 'react';
 import { Link } from '@/app/router';
 import { PageHeader } from '@/components/common/PageHeader';
@@ -27,6 +27,7 @@ import { PAYROLL_PATHS } from '../paths';
 import { useLegalEntities } from '../payrollUi';
 import { usePayrollTranslation } from '../usePayrollTranslation';
 import { type FirstChoices, saveFirstChoices, sourceOf } from './firstChoices';
+import { StepHead, Stepper } from './Stepper';
 import '@/modules/payroll/words/settings';
 import '@/modules/payroll/words/work';
 
@@ -213,35 +214,6 @@ function Choices({ value, company, disabled, onChange }: { value: FirstChoices; 
         <SwitchRow label={t('paySettings.sheet.include')} hint={t('paySettings.sheet.includeHint')} checked={value.attendance ?? company !== 'NONE'} disabled={disabled} onChange={(attendance) => onChange({ ...value, attendance })} />
       ) : null}
     </section>
-  );
-}
-
-function Stepper({ names, current }: { names: readonly string[]; current: number }) {
-  const { t } = usePayrollTranslation();
-  return (
-    <ol aria-label={t('landing.create.steps')} className="mt-9 mb-9 flex flex-wrap items-center justify-center gap-2.5 border-b border-border pb-4.5">
-      {names.map((name, index) => (
-        <li key={name} aria-current={index === current ? 'step' : undefined} className="flex items-center gap-2.5 text-sm">
-          {index > 0 ? <span className="h-0.5 w-10 bg-border" aria-hidden="true" /> : null}
-          <span className="flex items-center gap-2">
-            <span className={cn('inline-flex size-6.5 items-center justify-center rounded-badge text-control', index <= current ? 'bg-primary text-primary-foreground' : 'bg-chip-neutral')} aria-hidden={index < current || undefined}>
-              {index < current ? <CheckIcon className="size-3.5" /> : index + 1}
-            </span>
-            <span className={index === current ? 'font-semibold' : 'text-muted-foreground'}>{name}</span>
-            {index < current ? <span className="sr-only">({t('landing.create.stepDone')})</span> : null}
-          </span>
-        </li>
-      ))}
-    </ol>
-  );
-}
-
-function StepHead({ title, text, headingRef }: { title: string; text: string; headingRef?: React.Ref<HTMLHeadingElement> }) {
-  return (
-    <div className="mb-2 text-center">
-      <h2 ref={headingRef} tabIndex={headingRef ? -1 : undefined} className="text-xl font-semibold wrap-anywhere outline-none">{title}</h2>
-      <p className="text-sm text-muted-foreground">{text}</p>
-    </div>
   );
 }
 

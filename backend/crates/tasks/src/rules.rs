@@ -151,6 +151,16 @@ const MODULE_EVENTS: &[EventDef] = &[
         "tasks.auto.violation_statement",
     ),
     event(
+        // T-0327: the company chose that HR tells the employee of a recorded violation. TOLD = somebody said so.
+        "VIOLATION_TO_TELL",
+        TaskSource::Violation,
+        Some(TaskRecordType::Violation),
+        Some("TOLD"),
+        2,
+        true,
+        "tasks.auto.violation_tell",
+    ),
+    event(
         "OBJECTION_FILED",
         TaskSource::Violation,
         Some(TaskRecordType::Violation),
@@ -244,7 +254,7 @@ type SeedRule = (
 
 /// The seeded rules of §8.1 that use events of today. Loans and letters are off until their proof event is
 /// published (A3 / T-0154), so no task waits for a proof that cannot come yet.
-const SEED_RULES: [SeedRule; 3] = [
+const SEED_RULES: [SeedRule; 4] = [
     (
         "payroll_pay",
         "PAYROLL_RUN_LOCKED",
@@ -252,6 +262,16 @@ const SEED_RULES: [SeedRule; 3] = [
         "Pay the salaries after the lock",
         "hr_admin",
         "صرف رواتب الشهر وتسجيل من دُفع له",
+        true,
+    ),
+    (
+        // Opens nothing until the company switches `discipline.tell_by_task` on.
+        "violation_tell",
+        "VIOLATION_TO_TELL",
+        "إبلاغ الموظف بالمخالفة",
+        "Tell the employee of the violation",
+        "hr_officer",
+        "إبلاغ {employee} بمخالفة سُجلت عليه",
         true,
     ),
     (
@@ -1027,6 +1047,6 @@ mod tests {
             .copied()
             .collect();
         assert_eq!(*CATALOG, old);
-        assert_eq!(CATALOG.len(), 13);
+        assert_eq!(CATALOG.len(), 14);
     }
 }

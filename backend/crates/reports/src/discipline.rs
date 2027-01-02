@@ -69,7 +69,7 @@ pub async fn get(
     filter: &ReportFilter,
 ) -> Result<DisciplineReport, AppError> {
     let mut opened = reports.open(caller, ReportCode::Discipline).await?;
-    let report = build(&mut opened, filter).await?;
+    let report = build(&mut opened, caller, filter).await?;
     opened.tx.commit().await?;
     Ok(report)
 }
@@ -82,7 +82,7 @@ pub async fn export(
     filter: &ReportFilter,
 ) -> Result<ReportFile, AppError> {
     let mut opened = reports.open(caller, ReportCode::Discipline).await?;
-    let report = build(&mut opened, filter).await?;
+    let report = build(&mut opened, caller, filter).await?;
     let figures = Figures {
         used: filter.used(Some((report.from, report.to)), None),
         notes: vec![],
@@ -100,14 +100,20 @@ pub async fn export(
         .await
 }
 
-async fn build(opened: &mut Opened, filter: &ReportFilter) -> Result<DisciplineReport, AppError> {
+async fn build(
+    opened: &mut Opened,
+    caller: &Caller<'_>,
+    filter: &ReportFilter,
+) -> Result<DisciplineReport, AppError> {
     let today = opened.today;
     let year_start =
         chrono::NaiveDate::from_ymd_opt(chrono::Datelike::year(&today), 1, 1).unwrap_or(today);
     let (from, to) = range(filter, (year_start, today), MAX_DAYS)?;
     let employees = roster(opened, filter, from, to).await?;
     let ids: Vec<Uuid> = employees.iter().map(|e| e.id).collect();
-    let facts = discipline::reporting::violations_between(&mut opened.tx, &ids, from, to).await?;
+    let me = caller.principal.membership_id;
+    let facts =
+        discipline::reporting::violations_between(&mut opened.tx, me, &ids, from, to).await?;
     let people: Vec<ReportEmployee> = employees.iter().map(ReportEmployee::from).collect();
     Ok(aggregate(&people, &facts, from, to))
 }

@@ -63,6 +63,8 @@ pub const DAYS_PER_MONTH_BASIS: i128 = 30;
 
 /// The line of the contract's housing allowance.
 pub(crate) const HOUSING: &str = "HOUSING";
+/// The pay item of the basic salary.
+pub(crate) const BASIC: &str = "BASIC";
 
 /// What the monthly wage is divided by for the wage of a day (T-0251 S1, T-0286): of absence, unpaid leave, the unpaid share of sick
 /// days, days added or taken off by hand, the minute wage of late, early-leave and short minutes, and the hour of overtime. The law
@@ -560,6 +562,11 @@ pub struct PayLine {
     /// Only with EARLIER_MONTH_PAY: which month this is the pay of (T-0280 S7). Not sent for any other line.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub earlier_month: Option<EarlierMonthPay>,
+    /// Only with EARLIER_MONTH_PAY and CORRECTION_ADDED that pay the basic salary or one allowance of an earlier month (T-0278): which
+    /// `RunColumn` of their code they are in. Written by the calculation, so a payslip calculated before keeps its columns. Not sent
+    /// for payslips calculated before, without such a part, for DAYS_AND_HOURS, and for any other line.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub column_part: Option<crate::columns::RunColumnPart>,
     /// Only with JOINER_DIFFERENCE_BASIC and JOINER_DIFFERENCE_ALLOWANCE (T-0278 S7), PAID_LEAVE_BASIC and PAID_LEAVE_ALLOWANCE
     /// SALARY_CHANGE_BASIC and SALARY_CHANGE_ALLOWANCE (T-0280 S7): the code of the earning the line belongs to. All lines of
     /// one earning together are what is paid of it. Not
@@ -578,6 +585,12 @@ impl PayLine {
     /// housing asks this, not `code`.
     pub fn component(&self) -> &str {
         self.of_code.as_deref().unwrap_or(&self.code)
+    }
+
+    /// Basic salary, of this month or of an earlier one.
+    pub(crate) fn is_basic_pay(&self) -> bool {
+        self.component() == "BASIC"
+            || self.column_part == Some(crate::columns::RunColumnPart::Basic)
     }
 
     /// The money belongs to an earlier month, which the line names: it is pay of that month, not of this one, and its name is
@@ -1186,6 +1199,7 @@ pub(crate) fn line(code: &str, kind: LineKind, amount: i64) -> PayLine {
         overtime: None,
         correction: None,
         earlier_month: None,
+        column_part: None,
         of_code: None,
         formula: None,
     }

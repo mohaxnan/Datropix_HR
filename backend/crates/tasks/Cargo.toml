@@ -19,6 +19,8 @@ audit = { workspace = true }
 chrono = { workspace = true }
 jiff = { workspace = true }
 db = { workspace = true }
+# Says on a violation that nobody can tell the employee of it (T-0327).
+discipline = { workspace = true }
 jobs = { workspace = true }
 kernel = { workspace = true }
 people = { workspace = true }

@@ -189,7 +189,7 @@ describe('the company switched it off again', () => {
     await user.selectOptions(await way(), 'تغيير أساس الساعة فقط');
     expect(chips()).toEqual(['كامل الراتب']);
     // The fixed part is not in the answer: the server says the whole sentence.
-    await waitFor(() => expect(sentence()).toContain('((كامل الراتب) ÷ أيام الشهر ÷ ساعات اليوم)'), { timeout: 3000 });
+    await waitFor(() => expect(sentence()).toContain('((كامل الراتب) ÷ أيام الشهر ÷ ساعات اليوم)'));
     await user.click(press('حفظ التغييرات'));
     await screen.findByText(/^حُفظ «وقت إضافي»/);
     expect(api.writes).toEqual([{ group: null, body: { expected_version: 1, base: [variable('FULL_PACKAGE')], formula: null } }]);

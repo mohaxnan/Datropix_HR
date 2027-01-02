@@ -1,6 +1,6 @@
 //! The files of a violation (T-0299): discipline's answer to the `files` module, which asks it before every access.
 //! Who reads the violation opens them, and so do the steps of its approval path. The employee it is about opens them only
-//! when the company chose to show him what was written. Whoever may record on him adds files, never to his own case,
+//! when the company chose to show him what was written, and only once he was told of it (T-0327). Whoever may record on him adds files, never to his own case,
 //! while the penalty waits or stands; he takes one away only before the decision, so what it rests on stays.
 //!
 //! The files of a report ([`crate::reports`]) have the same owner type and the id of the report, and stay there when it
@@ -87,6 +87,8 @@ struct Case {
     status: ViolationStatus,
     approval: Option<Uuid>,
     shared: bool,
+    /// HR has still to tell him of it.
+    untold: bool,
     exempted: bool,
     /// It came from a report, which holds its files.
     reported: bool,
@@ -114,7 +116,7 @@ async fn authorize(
         .filter(|case| report.is_some() || !case.reported)
         .ok_or_else(AppError::not_found)?;
     if people::directory::employee_of_membership(tx, me).await? == Some(case.employee_id) {
-        let opens = matches!(action, FileAction::Open) && case.shared;
+        let opens = matches!(action, FileAction::Open) && case.shared && !case.untold;
         return if opens {
             Ok(())
         } else {
@@ -188,9 +190,10 @@ async fn of_report(
 }
 
 async fn case_of(tx: &mut TenantTx, id: Uuid) -> Result<Option<Case>, AppError> {
-    let row: Option<(Uuid, String, Option<Uuid>, bool, bool, bool)> = sqlx::query_as(
+    type Row = (Uuid, String, Option<Uuid>, bool, bool, bool, bool);
+    let row: Option<Row> = sqlx::query_as(
         "SELECT v.employee_id, v.status, v.approval_request_id, v.share_with_employee, x.violation_id IS NOT NULL, \
-                p.id IS NOT NULL \
+                p.id IS NOT NULL, v.tell_by_task AND v.told_at IS NULL \
          FROM discipline_violations v \
          LEFT JOIN discipline_exemptions x ON x.tenant_id = v.tenant_id AND x.violation_id = v.id \
          LEFT JOIN discipline_reports p ON p.tenant_id = v.tenant_id AND p.violation_id = v.id \
@@ -202,12 +205,13 @@ async fn case_of(tx: &mut TenantTx, id: Uuid) -> Result<Option<Case>, AppError> 
     .await
     .map_err(query_failed("find the case of a file"))?;
     row.map(
-        |(employee_id, status, approval, shared, exempted, reported)| {
+        |(employee_id, status, approval, shared, exempted, reported, untold)| {
             Ok(Case {
                 employee_id,
                 status: ViolationStatus::from_db(&status).ok_or_else(AppError::internal)?,
                 approval,
                 shared,
+                untold,
                 exempted,
                 reported,
             })

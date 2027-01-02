@@ -10,8 +10,9 @@
 use serde::{Deserialize, Serialize};
 
 /// Labour Law Art. 68: a penalty may be increased for a repeat only while fewer than this many
-/// days have passed since the worker was notified of the previous penalty.
-pub const LOOKBACK_DAYS: i64 = 180;
+/// days have passed since the worker was notified of the previous penalty. A company may choose fewer
+/// (`discipline.violation_expiry_days`, T-0327), never more: then the earlier violation has expired.
+pub const LOOKBACK_DAYS: i64 = tenancy::settings::DISCIPLINE_VIOLATION_EXPIRY_DAYS_RANGE.1;
 /// Steps one rule may have (T-0299); the last one applies to every later occurrence.
 pub const MAX_STEPS: usize = 10;
 /// One violation may cost at most 5 days' wage (Labour Law Art. 70).

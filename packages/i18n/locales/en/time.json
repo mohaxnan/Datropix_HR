@@ -333,7 +333,7 @@
   },
   "short": {
     "title": "Short absence",
-    "subtitle": "Ask to be away for some hours of a work day, and follow your request. A whole day is a leave.",
+    "subtitle": "Ask to be away for some hours of a work day, or for the whole of it, and follow your request.",
     "myself": "My short absences",
     "mine": "My requests",
     "of": "Short absences of {{name}}",
@@ -366,9 +366,15 @@
     "form": {
       "title": "Ask for a short absence",
       "titleFor": "Ask for a short absence for {{name}}",
-      "description": "For some hours of one work day, past or within the next 62 days.",
+      "description": "For hours of one work day or the whole of it, past or within the next 62 days.",
       "submit": "Send request",
       "work_date": "Day",
+      "span": "How long",
+      "spans": {
+        "hours": "Hours of the day",
+        "whole": "The whole day"
+      },
+      "wholeHint": "A whole-day short absence uses no leave balance. If your excuse policy does not allow it, ask for a leave.",
       "from": "From",
       "to": "To",
       "timeHint": "Saudi time.",
@@ -378,6 +384,7 @@
       "dayFailed": "The work time of this day couldn't be read. You can still send the request; it is checked then.",
       "workTime": "Work time on this day:",
       "openDay": "This day has no fixed work times. Type the hours away.",
+      "openDayWhole": "This day has no fixed work times. The whole day counts by its work hours.",
       "covers": "Covers of the work time",
       "checking": "Calculating…",
       "reason": "Reason",
@@ -401,6 +408,7 @@
     },
     "effect": {
       "SHEET": "Once approved, the attendance sheet does not count these hours as late, early leave or short hours, and they are not deducted from the salary. A day without any punch stays an absence.",
+      "SHEET_WHOLE": "Once approved, a day without a punch is an excused absence: nothing is deducted for it and no leave balance is used. If a leave is approved for the same day, the leave counts.",
       "LATER_DIFFERENCE": "This month's attendance sheet is confirmed, so an approval does not change its numbers. If it shows as a difference, HR decides whether to add it to a later salary.",
       "PAY_RUN_CLOSED": "This month's payroll was sent before its attendance sheet was confirmed. The request is recorded, but an approval changes nothing by itself. Contact HR."
     },
@@ -410,11 +418,16 @@
       "OUTSIDE_WORK_DATE": "The time must be on the work day or the next day.",
       "OUTSIDE_WORK_HOURS": "These hours are outside the work time.",
       "BEFORE_START": "The end is before the start or equal to it.",
-      "WHOLE_DAY": "Nothing is left of the work day. Ask for a leave instead.",
+      "WHOLE_DAY": "These hours leave nothing of the work day. Choose \"The whole day\", or ask for a leave.",
       "OVERLAPS": "Another short absence already waits or is approved for a part of these hours.",
       "MONTHLY_LIMIT": "The request is above the monthly limit, and the company accepts nothing above it.",
       "INVALID_VALUE": "Write the reason, up to 500 characters.",
       "NOT_LINKED": "The user is not linked to an employee, so the request cannot be sent. Contact HR."
+    },
+    "wholeRefused": {
+      "NOT_A_WORK_DAY": "The work schedule on this day sets hours for the week, not for the day, so the whole day cannot be asked for. Ask for hours, or for a leave.",
+      "OUTSIDE_WORK_HOURS": "This day has no work hours, so there is nothing to ask for.",
+      "OVERLAPS": "Another short absence already waits or is approved on this day, so the whole day cannot be asked for."
     },
     "withdraw": {
       "action": "Cancel the short absence",
@@ -424,6 +437,7 @@
       "keep": "Keep it",
       "close": "Close",
       "effect": "Its hours count again on the attendance sheet, as if it had never been approved. If the month's sheet is confirmed, a difference may show, which HR decides.",
+      "effectWhole": "The day counts again as if the short absence had never been approved: without a punch it is an absence. If the month's sheet is confirmed, a difference may show, which HR decides.",
       "told": "The employee is notified and reads the reason on the request page.",
       "reason": "Why you cancel it",
       "reasonHint": "{{min}} to {{max}} characters. The employee reads it.",
@@ -450,6 +464,7 @@
       "unavailable": "The reason and the attendance record couldn't be shown. The other details come from the request itself.",
       "applying": "The request is approved. It reaches the attendance record in a moment.",
       "effect": "Once approved, the attendance sheet does not count these hours, and they are not deducted from the salary. If the month's sheet is confirmed, its numbers do not change: a difference may show, and HR decides whether to add it to a later salary.",
+      "effectWhole": "Once approved, a day without a punch is an excused absence: nothing is deducted for it and no leave balance is used. If the month's sheet is confirmed, its numbers do not change: a difference may show, and HR decides whether to add it to a later salary.",
       "noOthers": "He has no other short absence in this month.",
       "others_one": "{{count}} other request of his in this month",
       "others_other": "{{count}} other requests of his in this month",
@@ -500,7 +515,8 @@
       "kindNotAllowed": {
         "LATE_ARRIVAL": "The excuse policy does not allow a short absence for arriving late. Choose other hours, or contact HR.",
         "EARLY_LEAVE": "The excuse policy does not allow a short absence for leaving early. Choose other hours, or contact HR.",
-        "MID_DAY": "The excuse policy does not allow a short absence for being out during the work day. Choose other hours, or contact HR."
+        "MID_DAY": "The excuse policy does not allow a short absence for being out during the work day. Choose other hours, or contact HR.",
+        "FULL_DAY": "The excuse policy does not allow a short absence for a whole day. Choose hours, ask for a leave, or contact HR."
       }
     },
     "figures": {
@@ -513,7 +529,8 @@
       "short": "Short hours",
       "allowed": "Covered by approved short absences",
       "deducted": "Counted for deduction by the attendance rules",
-      "absent": "No punch on this day: it counts as an absence, whatever is approved inside it.",
+      "absent": "No punch on this day: it counts as an absence, because only hours of it are asked for.",
+      "excused": "No punch on this day: without this request it counts as an absence. Once approved it is an excused absence.",
       "notOver": "The day is not over yet, so nothing is counted for it. The figures of the day appear once it has ended.",
       "monthExcuse": "Other short absences in {{month}}, waiting or approved",
       "monthLate": "Late minutes in {{month}} so far",

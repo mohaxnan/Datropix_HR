@@ -138,7 +138,7 @@ describe('the list in his file', () => {
     none.unmount();
     const api = await setup({ codes: [PERMISSION.employeeRead, PERMISSION.loansRead] });
     const drawer = await open(api);
-    expect(screen.getByText(/لا تملك صلاحية إدارة السلف/)).toBeInTheDocument();
+    expect(await screen.findByText(/لا تملك صلاحية إدارة السلف/)).toBeInTheDocument();
     expect(drawer.queryByRole('button', { name: 'إضافة كفيل أو وصف' })).toBeNull();
     await api.user.click(tab('جدولة السلفة'));
     expect(within(rowOf(at(1))).queryByRole('button')).toBeNull();
@@ -362,7 +362,7 @@ describe('the drawer without a run', () => {
     const names = () => within(drawer.getByRole('group', { name: 'أسماء الكفلاء' }));
     expect(names().getByText('كفيل الطلب')).toBeInTheDocument();
     const add = async (text: string) => {
-      await api.user.click(drawer.getByRole('button', { name: 'إضافة كفيل أو وصف' }));
+      await api.user.click(await drawer.findByRole('button', { name: 'إضافة كفيل أو وصف' }));
       const form = await asked('إضافة إلى السلفة');
       if (text) await api.user.type(form.getByRole('textbox', { name: /كفلاء آخرون/ }), text);
       await api.user.click(form.getByRole('button', { name: 'إضافة' }));
@@ -531,7 +531,7 @@ describe('a dialog that is left without knowing whether the payment is recorded 
     renderScreen(<EmployeeLoans person={{ ...api.person, active: true }} />, { client: api.client, permissions: grantedPermissions(ALL) });
     await open(api);
     await api.user.click(tab('السداد المبكر'));
-    const add = screen.getByRole('button', { name: 'إضافة سداد مبكر' });
+    const add = await screen.findByRole('button', { name: 'إضافة سداد مبكر' });
     await waitFor(() => expect(add).toBeEnabled());
     await api.user.click(add);
     await api.user.click((await reopened()).getByRole('button', { name: LOOK }));

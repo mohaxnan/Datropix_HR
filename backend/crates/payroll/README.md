@@ -499,7 +499,8 @@ way HOUSING is worked out is set here (next section).
   Names, descriptions of ours and `older_names` are in the code; the names stand in the trigger function of 0134 too. «بدل النقل» typed by somebody is TRANSPORT
   (`is_same_allowance`), unless the company gave TRANSPORT a name of its own. Commission `starts_off`: no row = off; 0134 wrote a row, on, for every company before it.
 - **Housing** takes a description of the company (`payroll_item_settings.description`), and its `version` is the one of its setting. Nothing else of it changes here.
-- **What was printed stays:** `PayslipFacts::words` below 2 prints the names BASIC, HOUSING and TRANSPORT had before (`payslip_pdf::OLD_NAMES`).
+- **What was printed stays:** `PayslipFacts::words` below 2 prints the names BASIC, HOUSING and TRANSPORT had before (`payslip_pdf::OLD_NAMES`);
+  below 4 the name ADD_READY_KPI had before ML-1066 (`OLD_KPI_NAME`). A next renaming gets a number of its own.
 - A new deduction needs its `legal_basis` here. A name typed in a run is remembered as before, without one.
 - **Locked switch** (`switch_lock`): EXPENSE_CLAIM stays on while nothing fills it; switching off is refused.
 - **The switch of HOUSING** is refused while a contract that runs, or a planned change of one, has housing, with the number of people. While it is off, every
@@ -815,6 +816,11 @@ PAYMENT is only a band (net, payment method). `columns::Groups` is the one rule,
 payslip) are sums of the same stored lines: `fixed_pay + additions = gross`, `gross − deductions = net`, exactly. A component given the
 code of a listed entry type (e.g. BONUS) makes that whole column FIXED_PAY: the column is per code, not per line.
 
+**Pay of earlier months (T-0278).** The calculation writes `column_part` (BASIC or ALLOWANCES) on a line EARLIER_MONTH_PAY or CORRECTION_ADDED that pays the basic
+salary or one allowance. Such a code has up to three columns, keyed by code, kind and `part`: the two parts are in FIXED_PAY, the lines without a part stay in ADDITION
+(the whole month on one line, DAYS_AND_HOURS, a correction by hand). CORRECTION_DEDUCTED stays a deduction. The mark is on the line and is never worked out at
+reading: a payslip calculated before has none and keeps its columns, also in the files. Insurance, journal and bank file do not read it.
+
 **Facts of a table row (T-0198).** The payslip list of a run carries `employees`: number, department, job title and payment method of the
 people on that page, as recorded today (`people::payroll::row_facts`). `BANK_TRANSFER` = an IBAN is on file, `NO_BANK_ACCOUNT` = none;
 nothing else is known about how a person is paid. Never a bank number.
@@ -862,6 +868,7 @@ item the run does not have or a table read before another calculation (`calculat
 - **Loans by type** (`src/loan_columns.rs`): LOAN_INSTALLMENT, ADVANCE_RECOVERY and LOAN_PAYOUT are one line code for every loan type of their rule. `RunColumn.loan_types` and
   `RunRowTotals.loan_types` split them by the loans behind each payslip; the parts add up to the column and the cell, the part without a type is what no loan is on record for, with words of its own behind the name of the item. The file takes one
   part with `loan_type_id` or `loan_type_rest`. Nothing is stored: a type renamed later shows its new name here, the payslip keeps the old one.
+- **Pay of earlier months**: an ITEM takes the `part` of its column. Without it the file has the lines without a part, never the whole code, so that no amount is in two columns.
 
 ## Payslips in one file (src/payslip_pdf.rs, T-0198)
 `POST /v1/payroll/runs/{id}/payslips/pdf` (`payroll.run.read`): the payslips of chosen employees or of the whole run, by employee code, at

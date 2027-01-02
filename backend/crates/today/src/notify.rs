@@ -14,6 +14,7 @@
 //! | APPROVAL_PENDING_LONG | a request waits `approval_pending_days` after it was submitted | its approver(s) + HR, never the person it is about when he must not know of it |
 //! | APPROVAL_REMINDER | the step of a request reaches its time limit within `approvals.remind_before_days` (T-0206) | whoever may decide it |
 //! | OBJECTION_UNANSWERED | an objection to a penalty is still open after its answer deadline (T-0142) | its deciders + the employee |
+//! | VIOLATION_NOT_TOLD | nobody has the task to tell an employee of his violation (T-0327), and again in the last 7 of the 30 days | who may record on him, not he himself |
 //!
 //! "HR" = the holders of `alerts.hr_alert.receive` whose scope covers the employee; "direct
 //! manager" = manager-chain level 1 when his `today.board.read` grants cover the employee (D3).
@@ -263,6 +264,9 @@ pub async fn scan(
     // (T-0142). Never decided by the scan.
     let unanswered = discipline::objections::scan_unanswered(tx, now).await?;
     scanned.alerts += usize::try_from(unanswered).unwrap_or(usize::MAX);
+    let (untold, created) = discipline::case::warn_untold(tx, None, today).await?;
+    scanned.alerts += untold;
+    scanned.created += created;
     Ok(scanned)
 }
 

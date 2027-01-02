@@ -213,6 +213,7 @@ pub async fn list(
         None => {}
     }
     let (after_at, after_id) = after.unzip();
+    let kept = reach::kept_from(&mut tx, caller).await?;
     // The employee-name search only narrows rows that show the employee to the caller.
     let named: Vec<Uuid> = match q {
         Some(q) if view != TaskView::Received => {
@@ -243,6 +244,7 @@ pub async fn list(
            AND ($18::text IS NULL OR t.title ILIKE $18 OR t.number ILIKE $18 \
                 OR t.subject_employee_id = ANY($22)) \
            AND ($19::timestamptz IS NULL OR (t.created_at, t.id) < ($19, $20)) \
+           AND (t.record_id IS NULL OR t.record_id <> ALL($23)) AND (t.source_ref IS NULL OR t.source_ref <> ALL($23)) \
          ORDER BY t.created_at DESC, t.id DESC LIMIT $21"
     ))
     .bind(tx.tenant().tenant_id.as_uuid())
@@ -267,6 +269,7 @@ pub async fn list(
     .bind(after_id)
     .bind(i64::from(page.limit) + 1)
     .bind(&named)
+    .bind(&kept)
     .fetch_all(&mut *tx)
     .await
     .map_err(query_failed("list tasks"))?;
@@ -354,6 +357,7 @@ pub async fn summary(module: &Tasks, caller: &Caller<'_>) -> Result<TaskSummary,
     crate::daily::ensure_schedule(&mut tx, day.now).await?;
     let me = caller.principal.membership_id;
     let my_roles = access::pools::roles_of(&mut tx, me).await?;
+    let kept = reach::kept_from(&mut tx, caller).await?;
     let row = sqlx::query(
         "SELECT \
            count(*) FILTER (WHERE mine) AS mine_open, \
@@ -363,13 +367,16 @@ pub async fn summary(module: &Tasks, caller: &Caller<'_>) -> Result<TaskSummary,
            count(*) FILTER (WHERE creator_membership_id = $2 AND rule_id IS NULL) AS given_open \
          FROM (SELECT t.*, (t.assignee_membership_id = $2 \
                             OR (t.assignee_membership_id IS NULL AND t.pool_role_id = ANY($3))) AS mine \
-               FROM tasks t WHERE t.tenant_id = $1 AND t.state = ANY($4)) s",
+               FROM tasks t WHERE t.tenant_id = $1 AND t.state = ANY($4) \
+                 AND (t.record_id IS NULL OR t.record_id <> ALL($6)) \
+                 AND (t.source_ref IS NULL OR t.source_ref <> ALL($6))) s",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(me)
     .bind(&my_roles)
     .bind(OPEN_STATES.as_slice())
     .bind(day.today)
+    .bind(&kept)
     .fetch_one(&mut *tx)
     .await
     .map_err(query_failed("count my tasks"))?;
@@ -398,12 +405,14 @@ pub async fn summary(module: &Tasks, caller: &Caller<'_>) -> Result<TaskSummary,
             "SELECT count(*), count(*) FILTER (WHERE due_on < $4), \
                     count(*) FILTER (WHERE assignee_membership_id IS NULL) \
              FROM tasks WHERE tenant_id = $1 AND state = ANY($2) \
-               AND ($3::uuid[] IS NULL OR subject_employee_id = ANY($3))",
+               AND ($3::uuid[] IS NULL OR subject_employee_id = ANY($3)) \
+               AND (record_id IS NULL OR record_id <> ALL($5)) AND (source_ref IS NULL OR source_ref <> ALL($5))",
         )
         .bind(tx.tenant().tenant_id.as_uuid())
         .bind(OPEN_STATES.as_slice())
         .bind(&scope)
         .bind(day.today)
+        .bind(&kept)
         .fetch_one(&mut *tx)
         .await
         .map_err(query_failed("count tasks in reach"))?;

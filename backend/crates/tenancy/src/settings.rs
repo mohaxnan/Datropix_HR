@@ -261,6 +261,13 @@ pub const ALERT_SWITCHABLE_KINDS: [&str; 5] = [
 /// penalty may be approved without it (T-0142; Labour Law Art. 71). Default 5.
 pub const DISCIPLINE_STATEMENT_WINDOW_DAYS: &str = "discipline.statement_window_days";
 pub const DISCIPLINE_STATEMENT_WINDOW_DAYS_RANGE: (i64, i64) = (1, 30);
+/// Days after its notice that a violation counts as an earlier one; then it has expired (T-0327). Labour Law Art. 68 allows
+/// no more than 180. For the violations recorded from then on. Default 180.
+pub const DISCIPLINE_VIOLATION_EXPIRY_DAYS: &str = "discipline.violation_expiry_days";
+pub const DISCIPLINE_VIOLATION_EXPIRY_DAYS_RANGE: (i64, i64) = (1, 180);
+/// HR gets a task to tell the employee of a recorded violation, instead of the notice the system sends him (T-0327). For the
+/// violations recorded from then on. Default off.
+pub const DISCIPLINE_TELL_BY_TASK: &str = "discipline.tell_by_task";
 /// Days an employee has to object inside the company to a charge for a damaged or lost custody item, from
 /// the day he was told, official holidays not counted (T-0154; rules R-DD-08). Never less than the 15
 /// working days he has for the labour court (R-DD-03): the custody module takes the later day.
@@ -898,6 +905,23 @@ pub const SETTINGS: &[SettingDef] = &[
         },
     },
     SettingDef {
+        key: DISCIPLINE_VIOLATION_EXPIRY_DAYS,
+        group: SettingGroup::Discipline,
+        value_type: ValueType::Integer,
+        default: || json!(180),
+        check: |v| {
+            let (min, max) = DISCIPLINE_VIOLATION_EXPIRY_DAYS_RANGE;
+            int_in(v, min, max)
+        },
+    },
+    SettingDef {
+        key: DISCIPLINE_TELL_BY_TASK,
+        group: SettingGroup::Discipline,
+        value_type: ValueType::Boolean,
+        default: || json!(false),
+        check: boolean,
+    },
+    SettingDef {
         key: CUSTODY_OBJECTION_DAYS,
         group: SettingGroup::Discipline,
         value_type: ValueType::Integer,
@@ -1357,6 +1381,10 @@ pub struct CompanySettings {
     pub alert_disabled_kinds: Vec<String>,
     /// Days of the employee's statement window on a violation (T-0142).
     pub discipline_statement_window_days: u16,
+    /// Days a violation counts as an earlier one (T-0327).
+    pub discipline_violation_expiry_days: u16,
+    /// HR tells the employee of a recorded violation, by a task (T-0327).
+    pub discipline_tell_by_task: bool,
     /// Days to object inside the company to a charge for a custody item (T-0154).
     pub custody_objection_days: u16,
     /// The company's Ramadan dates, inclusive (T-0144).
@@ -1953,6 +1981,9 @@ pub async fn current_settings(tx: &mut TenantTx) -> Result<CompanySettings, AppE
             .unwrap_or_default(),
         discipline_statement_window_days: u16::try_from(int(DISCIPLINE_STATEMENT_WINDOW_DAYS))
             .unwrap_or(5),
+        discipline_violation_expiry_days: u16::try_from(int(DISCIPLINE_VIOLATION_EXPIRY_DAYS))
+            .unwrap_or(180),
+        discipline_tell_by_task: get(DISCIPLINE_TELL_BY_TASK).as_bool().unwrap_or(false),
         custody_objection_days: u16::try_from(int(CUSTODY_OBJECTION_DAYS)).unwrap_or(30),
         ramadan_ranges: get(RAMADAN_RANGES)
             .as_array()

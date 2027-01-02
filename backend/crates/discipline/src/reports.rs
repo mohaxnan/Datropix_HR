@@ -21,7 +21,8 @@ use serde_json::json;
 use sqlx::Row;
 use uuid::Uuid;
 
-use crate::types::{ViolationSeverity, find};
+use crate::severities::{self, ViolationSeverity};
+use crate::types::find;
 use crate::violations::{
     DISCOVERY_WINDOW_DAYS, Facts, MAX_FILES, MAX_NOTES, NewCase, active_rule, decode_cursor,
     forbid_own_record, open_case, time_of,
@@ -99,7 +100,7 @@ pub struct ViolationReportInput {
     )]
     pub occurred_time: Option<String>,
     pub severity: Option<ViolationSeverity>,
-    pub description: String,
+    pub description: Option<String>,
     pub attachment_file_ids: Option<Vec<Uuid>>,
 }
 
@@ -114,7 +115,7 @@ pub struct ViolationReportUpdate {
         schema(pattern = r"^([01][0-9]|2[0-3]):[0-5][0-9]$")
     )]
     pub occurred_time: Option<String>,
-    pub description: String,
+    pub description: Option<String>,
 }
 
 /// A report of a violation that waits for approval before it is one.
@@ -133,6 +134,9 @@ pub struct ViolationReport {
     pub category: Option<String>,
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub severity: Option<ViolationSeverity>,
+    /// Its name, for who reads the report and has no right to the list of severities (T-0327).
+    pub severity_name_ar: Option<String>,
+    pub severity_name_en: Option<String>,
     pub occurred_on: CivilDate,
     #[cfg_attr(
         feature = "openapi",
@@ -193,14 +197,17 @@ pub(crate) struct Report {
     name_ar: Option<String>,
     name_en: Option<String>,
     category: Option<String>,
+    severity_names: (Option<String>, Option<String>),
 }
 
 macro_rules! report_select {
     () => {
         "SELECT p.id, p.number, p.employee_id, p.violation_code, p.severity, p.occurred_on, p.occurred_time, p.reported_on, \
          p.description, p.reported_by_membership_id, p.status, p.approval_request_id, p.created_at, p.decided_at, \
-         p.violation_id, v.number AS violation_number, t.name_ar, t.name_en, t.category \
+         p.violation_id, v.number AS violation_number, t.name_ar, t.name_en, t.category, \
+         s.name_ar AS severity_name_ar, s.name_en AS severity_name_en \
          FROM discipline_reports p \
+         LEFT JOIN discipline_severities s ON s.tenant_id = p.tenant_id AND s.code = p.severity \
          LEFT JOIN discipline_violations v ON v.tenant_id = p.tenant_id AND v.id = p.violation_id \
          LEFT JOIN discipline_violation_types t ON t.tenant_id = p.tenant_id AND t.code = p.violation_code \
          WHERE p.tenant_id = $1"
@@ -230,6 +237,10 @@ fn to_report(row: &sqlx::postgres::PgRow) -> Result<Report, sqlx::Error> {
         name_ar: row.try_get("name_ar")?,
         name_en: row.try_get("name_en")?,
         category: row.try_get("category")?,
+        severity_names: (
+            row.try_get("severity_name_ar")?,
+            row.try_get("severity_name_en")?,
+        ),
     })
 }
 
@@ -294,9 +305,7 @@ fn check(
     if occurred_on < hired_on {
         problems.push(field_error("occurred_on", "BEFORE_HIRE_DATE"));
     }
-    if description.is_empty() {
-        problems.push(field_error("description", "REQUIRED"));
-    } else if description.chars().count() > MAX_NOTES {
+    if description.chars().count() > MAX_NOTES {
         problems.push(field_error("description", "TOO_LONG"));
     }
 }
@@ -317,7 +326,7 @@ pub async fn create(
         require_on_employee(&mut tx, caller, VIOLATION_REPORT, input.employee_id).await?;
     forbid_own_record(&mut tx, caller, input.employee_id).await?;
     let today = module.today();
-    let description = input.description.trim();
+    let description = input.description.as_deref().unwrap_or("").trim();
     let occurred_on = input.occurred_on.as_naive();
     let mut problems = Vec::new();
     check(
@@ -346,7 +355,11 @@ pub async fn create(
     if rule.attachments_required && files.is_empty() {
         return Err(invalid("attachment_file_ids", "REQUIRED"));
     }
-    let severity = input.severity.or(rule.severity);
+    if rule.reason_required && description.is_empty() {
+        return Err(invalid("description", "REQUIRED"));
+    }
+    severities::check(&mut tx, input.severity.as_ref(), rule.severity.as_ref()).await?;
+    let severity = input.severity.as_ref().or(rule.severity.as_ref());
     let tenant = *tx.tenant().tenant_id.as_uuid();
     let id: Uuid = sqlx::query_scalar(
         "INSERT INTO discipline_reports (tenant_id, employee_id, violation_code, severity, occurred_on, occurred_time, \
@@ -355,7 +368,7 @@ pub async fn create(
     .bind(tenant)
     .bind(employee.id)
     .bind(&rule.code)
-    .bind(severity.map(ViolationSeverity::db_value))
+    .bind(severity.map(ViolationSeverity::as_str))
     .bind(occurred_on)
     .bind(time)
     .bind(today)
@@ -549,9 +562,16 @@ pub async fn update(
     let employee = people::directory::employee_facts(&mut tx, report.employee_id)
         .await?
         .ok_or_else(AppError::internal)?;
-    let description = input.description.trim();
+    let description = input.description.as_deref().unwrap_or("").trim();
+    // As its rule asks now; one that is gone asked for a reason.
+    let asks = find(&mut tx, &report.violation_code)
+        .await?
+        .is_none_or(|rule| rule.reason_required);
     let occurred_on = input.occurred_on.as_naive();
     let mut problems = Vec::new();
+    if asks && description.is_empty() {
+        problems.push(field_error("description", "REQUIRED"));
+    }
     check(
         occurred_on,
         report.reported_on,
@@ -667,6 +687,8 @@ async fn shown(
             violation_name_en: report.name_en,
             category: report.category,
             severity: report.severity,
+            severity_name_ar: report.severity_names.0,
+            severity_name_en: report.severity_names.1,
             occurred_on: CivilDate::from_naive(report.occurred_on),
             occurred_time: report
                 .occurred_time
@@ -794,13 +816,13 @@ async fn become_violation(
             discovered_on: report.reported_on,
             notes: Some(report.description.clone()),
         },
-        severity: report.severity,
+        severity: report.severity.clone(),
         time: report.occurred_time,
         shared: false,
         reported: true,
     };
     let meta = RequestMeta::default();
-    let (id, statement_due_on) = open_case(module, tx, &reporter, &meta, &new).await?;
-    crate::case::notify_charge(tx, id, employee.id, statement_due_on).await?;
-    Ok(id)
+    let opened = open_case(module, tx, &reporter, &meta, &new).await?;
+    crate::case::charge(tx, &opened, &employee).await?;
+    Ok(opened.id)
 }

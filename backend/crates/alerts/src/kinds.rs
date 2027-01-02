@@ -47,6 +47,9 @@ pub enum NotificationKind {
     ObjectionDecided,
     /// An objection passed its answer deadline `due_date` unanswered (daily scan, T-0142).
     ObjectionUnanswered,
+    /// HR has still to tell an employee of a violation and nobody has the task, because only he himself would get it: tell him by
+    /// `due_date` (to whoever may record violations about him, never himself, T-0327).
+    ViolationNotTold,
     /// Your schedule changed: a roster was published (T-0144; `due_date` = the first changed date).
     SchedulePublished,
     /// A task was assigned to you (or to a pool of a role you hold; T-0148).
@@ -174,7 +177,7 @@ pub enum NotificationKind {
 }
 
 impl NotificationKind {
-    pub const ALL: [NotificationKind; 68] = [
+    pub const ALL: [NotificationKind; 69] = [
         NotificationKind::ApprovalWaiting,
         NotificationKind::RequestApproved,
         NotificationKind::RequestRejected,
@@ -192,6 +195,7 @@ impl NotificationKind {
         NotificationKind::ObjectionSubmitted,
         NotificationKind::ObjectionDecided,
         NotificationKind::ObjectionUnanswered,
+        NotificationKind::ViolationNotTold,
         NotificationKind::SchedulePublished,
         NotificationKind::TaskAssigned,
         NotificationKind::TaskDueSoon,
@@ -264,6 +268,7 @@ impl NotificationKind {
             NotificationKind::ObjectionSubmitted => "OBJECTION_SUBMITTED",
             NotificationKind::ObjectionDecided => "OBJECTION_DECIDED",
             NotificationKind::ObjectionUnanswered => "OBJECTION_UNANSWERED",
+            NotificationKind::ViolationNotTold => "VIOLATION_NOT_TOLD",
             NotificationKind::SchedulePublished => "SCHEDULE_PUBLISHED",
             NotificationKind::TaskAssigned => "TASK_ASSIGNED",
             NotificationKind::TaskDueSoon => "TASK_DUE_SOON",

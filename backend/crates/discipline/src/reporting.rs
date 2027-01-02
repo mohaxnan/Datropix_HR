@@ -27,9 +27,11 @@ pub struct ViolationFact {
     pub deduction_amount: i64,
 }
 
-/// The violations of `employee_ids` that occurred in `from..=to`, by date.
+/// The violations of `employee_ids` that occurred in `from..=to`, by date. Without those of the member `reader` himself that he was not
+/// told of yet (T-0327).
 pub async fn violations_between(
     tx: &mut TenantTx,
+    reader: Uuid,
     employee_ids: &[Uuid],
     from: NaiveDate,
     to: NaiveDate,
@@ -45,18 +47,21 @@ pub async fn violations_between(
         String,
         i64,
     );
+    let own = people::directory::employee_of_membership(tx, reader).await?;
     let rows: Vec<Row> = sqlx::query_as(
         "SELECT v.id, v.employee_id, v.violation_code, t.name_ar, t.name_en, v.occurred_on, \
            v.penalty_kind, v.status, v.deduction_amount \
          FROM discipline_violations v \
          LEFT JOIN discipline_violation_types t ON t.tenant_id = v.tenant_id AND t.code = v.violation_code \
          WHERE v.tenant_id = $1 AND v.employee_id = ANY($2) AND v.occurred_on BETWEEN $3 AND $4 \
+           AND NOT (v.employee_id IS NOT DISTINCT FROM $5 AND v.tell_by_task AND v.told_at IS NULL) \
          ORDER BY v.occurred_on, v.id",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(employee_ids)
     .bind(from)
     .bind(to)
+    .bind(own)
     .fetch_all(&mut **tx)
     .await
     .map_err(query_failed("list violations for a report"))?;

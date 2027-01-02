@@ -37,7 +37,7 @@ export function useTypeCount() {
 /** The company's types of loan (T-0279 S4): the ready ones, then its own, and what this reader may do to each. */
 export function LoanTypes({ settings, onSettings, perEntity }: { settings: SettingView[]; onSettings: (settings: SettingView[]) => void; /** There are several legal entities, each of which may have its own setting for a type. */ perEntity: boolean }) {
   const { t } = usePayrollTranslation();
-  const { keep } = useSettingsGroup();
+  const { keep, inSetup } = useSettingsGroup();
   const nameOf = useItemName();
   const focusKey = new URLSearchParams(useLocationSearch()).get('focus');
   const { state, reload, setData, read } = useLoanTypes();
@@ -95,7 +95,7 @@ export function LoanTypes({ settings, onSettings, perEntity }: { settings: Setti
       more: { tone: 'info', lines: [countOf(type)].filter(Boolean) },
       actions: mayChange ? (
         <>
-          {button('delete', <Trash2Icon aria-hidden="true" />)}
+          {inSetup ? null : button('delete', <Trash2Icon aria-hidden="true" />)}
           <Link href={keep(loanTypeHref(type.id))} data-form-of={type.id} title={t('paySettings.items.act.edit')} className={cn(buttonVariants({ variant: 'ghost', size: 'icon' }), 'max-md:size-11')}>
             <PencilIcon aria-hidden="true" />
             <span className="sr-only">

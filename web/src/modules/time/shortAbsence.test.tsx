@@ -138,7 +138,7 @@ describe('asking for a short absence', () => {
     await user.type(within(dialog).getByLabelText(/^Day/), other);
     await user.click(await within(dialog).findByRole('button', { name: 'From the start of work 08:00' }));
     await user.click(within(dialog).getByRole('button', { name: 'To the end of work 17:00' }));
-    expect(await within(dialog).findByText('Nothing is left of the work day. Ask for a leave instead.')).toBeInTheDocument();
+    expect(await within(dialog).findByText('These hours leave nothing of the work day. Choose "The whole day", or ask for a leave.')).toBeInTheDocument();
     await user.clear(within(dialog).getByLabelText(/^To/));
     await user.type(within(dialog).getByLabelText(/^To/), '07:00');
     await user.type(within(dialog).getByLabelText(/^Reason/), 'x');
@@ -386,6 +386,95 @@ describe("the employee's excuse policy and what an approval changes (T-0237 slic
   });
 });
 
+describe('the whole day (T-0237)', () => {
+  const back = (date: string): string => ([1, 2, 3, 4, 7].includes(isoWeekday(date)) ? date : back(addDays(date, -1)));
+  const PAST = back(addDays(todayCivilDate(), -3));
+
+  it('is sent without times; before sending it says what the approval does to a day without a punch, and the list names it', async () => {
+    const api = setup();
+    const { user } = open(api, `/time/short-absences?date=${PAST}&ask=1`);
+    const dialog = await form();
+    await user.type(within(dialog).getByLabelText(/^From/), '15:00');
+    await user.click(within(dialog).getByRole('radio', { name: 'The whole day' }));
+    expect(within(dialog).queryByLabelText(/^From/)).toBeNull();
+    expect(within(dialog).getByText(/uses no leave balance\. If your excuse policy does not allow it, ask for a leave/)).toBeInTheDocument();
+    await waitFor(() => expect(within(dialog).getByText('Covers of the work time').nextElementSibling).toHaveTextContent('9 hours'));
+    expect(within(dialog).getByText(/^Once approved, a day without a punch is an excused absence/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/^No punch on this day: without this request it counts as an absence\./)).toBeInTheDocument();
+    expect(within(dialog).queryByText(/stays an absence/)).toBeNull();
+    await user.type(within(dialog).getByLabelText(/^Reason/), 'Family');
+    await user.click(within(dialog).getByRole('button', { name: 'Send request' }));
+    expect(await screen.findByText('The short absence request was sent for approval.')).toBeInTheDocument();
+    expect(posted(api).map((call) => call.body)).toEqual([{ work_date: PAST, whole_day: true, reason: 'Family', reason_kind: 'PERSONAL' }]);
+    const list = screen.getByRole('list', { name: 'Short absence requests' });
+    expect(within(list).getByText('A whole day')).toBeInTheDocument();
+    expect(list).not.toHaveTextContent('08:00');
+  });
+
+  it.each([
+    ['LATER_DIFFERENCE', /sheet is confirmed, so an approval does not change its numbers/],
+    ['PAY_RUN_CLOSED', /an approval changes nothing by itself/],
+  ] as const)('a closed month promises nothing about the deduction: %s', async (effect, words) => {
+    const api = setup();
+    api.time.short.effect = () => effect;
+    const { user } = open(api, `/time/short-absences?date=${PAST}&ask=1`);
+    const dialog = await form();
+    await user.click(within(dialog).getByRole('radio', { name: 'The whole day' }));
+    expect(await within(dialog).findByText(/^No punch on this day: .* Once approved it is an excused absence\.$/)).toBeInTheDocument();
+    expect(within(dialog).getByText(words)).toBeInTheDocument();
+    expect(dialog).not.toHaveTextContent(/nothing is deducted/);
+  });
+
+  it.each([
+    ['en', 'The whole day', /^The excuse policy does not allow a short absence for a whole day\./],
+    ['ar', 'اليوم كله', /^سياسة الاستئذان لا تسمح باستئذان يوم كامل\./],
+  ] as const)('a policy without it refuses at the choice, and hours still go (%s)', async (locale, choice, refusal) => {
+    const api = setup();
+    addPolicy(api.time.policies, 'EXCUSE', {
+      name: 'Office staff',
+      excuse: { kinds: ['EARLY_LEAVE'], reasons: 'PERSONAL_AND_WORK', personal: null, work: null, whole_lateness_over_grace: false },
+    });
+    const { user } = open(api, `/time/short-absences?date=${DAY}&ask=1`, EMPLOYEE, locale);
+    const dialog = await screen.findByRole('dialog');
+    await user.click(within(dialog).getByRole('radio', { name: choice }));
+    expect(await within(dialog).findByText(refusal)).toBeInTheDocument();
+    await user.type(dialog.querySelector('textarea')!, 'Family');
+    await user.click(dialog.querySelector<HTMLButtonElement>('button[type="submit"]')!);
+    expect(posted(api)).toEqual([]);
+    await user.click(within(dialog).getAllByRole('radio')[0]!);
+    expect(within(dialog).queryByText(refusal)).toBeNull();
+  });
+
+  it('a schedule of hours per week, and a day with another request, say why it cannot be asked for', async () => {
+    const api = setup([
+      http.get('*/v1/time/short-absences/preview', async ({ request }) => {
+        if (api.time.short.rows.length > 0 || new URL(request.url).searchParams.get('whole_day') !== 'true') return undefined;
+        const day = { starts_at: toSaudiInstant(DAY, '00:00'), ends_at: toSaudiInstant(addDays(DAY, 1), '00:00') };
+        return HttpResponse.json({
+          ...{ employee_id: api.people.employees[0]!.id, work_date: DAY, periods: [day], minutes: 1440, month_minutes: 0, limit_minutes: null },
+          ...{ limit_stops: false, over_limit: false, problem: 'NOT_A_WORK_DAY', effect: 'SHEET', kind: 'FULL_DAY', reason_kind: 'PERSONAL' },
+          ...{ policy: null, policy_problem: null, day_effect: null },
+        });
+      }),
+    ]);
+    const first = open(api, `/time/short-absences?date=${DAY}&ask=1`);
+    const dialog = await form();
+    await first.user.click(within(dialog).getByRole('radio', { name: 'The whole day' }));
+    expect(await within(dialog).findByText(/^The work schedule on this day sets hours for the week/)).toBeInTheDocument();
+    expect(within(dialog).queryByText(/^Not a work day/)).toBeNull();
+    expect(within(dialog).queryByText(/^Once approved/)).toBeNull();
+    first.unmount();
+    api.store(0, DAY, '08:00', '09:00', 60);
+    const { user } = open(api, `/time/short-absences?date=${DAY}&ask=1`);
+    const again = await form();
+    await user.click(within(again).getByRole('radio', { name: 'The whole day' }));
+    expect(await within(again).findByText(/^Another short absence already waits or is approved on this day/)).toBeInTheDocument();
+    await user.type(within(again).getByLabelText(/^Reason/), 'Family');
+    await user.click(within(again).getByRole('button', { name: 'Send request' }));
+    expect(posted(api)).toEqual([]);
+  });
+});
+
 describe('deciding', () => {
   const openRequest = (api: Setup, id: string, locale: 'en' | 'ar' = 'en') =>
     renderScreen(
@@ -460,7 +549,7 @@ describe('deciding', () => {
     const api = setup();
     openRequest(api, withFigures(api, { absent: true }).approval_request_id!, 'ar');
     const details = within(await screen.findByRole('region', { name: 'ما يغيّره الاعتماد في هذا اليوم' }));
-    expect(details.getByText('لا بصمة في هذا اليوم: يُحسب غيابًا مهما اعتُمد فيه.')).toBeInTheDocument();
+    expect(details.getByText('لا بصمة في هذا اليوم: يُحسب غيابًا، لأن المطلوب ساعات منه فقط.')).toBeInTheDocument();
     expect(details.getByRole('columnheader', { name: 'دون هذا الطلب' })).toBeInTheDocument();
     expect(details.getByRole('columnheader', { name: 'بعد اعتماده' })).toBeInTheDocument();
     expect(screen.getByText('انصراف مبكر')).toBeInTheDocument();
@@ -475,6 +564,18 @@ describe('deciding', () => {
     expect(await details.findByText('Bank appointment')).toBeInTheDocument();
     expect(details.queryByRole('region', { name: 'What an approval changes on this day' })).toBeNull();
     expect(details.queryByText('Part of the day')).toBeNull();
+  });
+
+  it('the approver reads that it is the whole day, not its hours, and what an approval does', async () => {
+    const api = setup();
+    const row = withFigures(api);
+    Object.assign(row, { kind: 'FULL_DAY', effect: { ...row.effect!, before: figures({ absent: true }), after: figures({ allowed_minutes: 540 }) } });
+    openRequest(api, row.approval_request_id!);
+    const details = await card();
+    await waitFor(() => expect(details.getByText('Time', { selector: 'dt' }).nextElementSibling).toHaveTextContent(/^A whole day$/));
+    expect(details.queryByText('Part of the day')).toBeNull();
+    expect(details.getByText(/without this request it counts as an absence\. Once approved it is an excused absence\.$/)).toBeInTheDocument();
+    expect(details.getByText(/^Once approved, a day without a punch is an excused absence/)).toBeInTheDocument();
   });
 
   it('nobody decides on himself: a request HR sent for me has no decision buttons for me', async () => {

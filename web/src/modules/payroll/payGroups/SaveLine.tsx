@@ -13,6 +13,7 @@ export function SaveLine<D>({
   of = 'list',
   refused,
   waiting = false,
+  atOnce = false,
   onSave,
   onDiscard,
   now,
@@ -24,6 +25,8 @@ export function SaveLine<D>({
   refused?: string;
   /** What the change does is still being read: saving waits for it. */
   waiting?: boolean;
+  /** A change is saved as soon as it is made: the buttons come only when that did not work, and the focus stays where it is when it did. */
+  atOnce?: boolean;
   onSave: () => void;
   onDiscard?: () => void;
   /** What is saved now, in words. */
@@ -34,8 +37,8 @@ export function SaveLine<D>({
   const topRef = useRef<HTMLDivElement>(null);
   // The save line goes away with the change: the keyboard goes on from what came of it.
   useEffect(() => {
-    if (note || conflict) topRef.current?.focus();
-  }, [note, conflict]);
+    if (conflict || (note && !(atOnce && note.kind === 'saved'))) topRef.current?.focus();
+  }, [note, conflict, atOnce]);
   function discard() {
     onDiscard?.();
     editing.discard();
@@ -77,7 +80,7 @@ export function SaveLine<D>({
           )
         ) : null}
       </div>
-      {dirty && !conflict ? (
+      {dirty && !conflict && !(atOnce && note === null) ? (
         <div className="flex flex-wrap items-center gap-2.5">
           <Button type="button" className="max-md:h-11" aria-disabled={saving || waiting || undefined} aria-busy={saving || undefined} onClick={() => (saving || waiting ? undefined : onSave())}>
             {t(saving ? 'paySettings.team.saving' : 'paySettings.team.save')}

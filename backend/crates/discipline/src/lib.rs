@@ -16,6 +16,7 @@
 //!   decided by a holder of `discipline.objection.decide` (never the employee, never the recorder);
 //! - [`log`] — every violation in reach: searched, filtered, sorted, counted, with the place of each in the list (T-0299);
 //! - [`exemptions`] — exempting from an approved penalty, and what it does to the money (T-0299);
+//! - [`severities`] — how serious a violation can be, a list of the company (T-0327);
 //! - [`audience`] — whom a rule applies to (T-0299);
 //! - [`reports`] — what a manager reported, a violation only once it is approved (T-0299);
 //! - [`attachments`] — the files of a violation (T-0299);
@@ -41,6 +42,7 @@ pub mod payroll;
 pub mod reporting;
 pub mod reports;
 pub mod rules;
+pub mod severities;
 pub mod types;
 pub mod violations;
 
@@ -193,13 +195,20 @@ pub fn decide_guard(clock: Arc<dyn Clock>) -> Arc<dyn approvals::DecideGuard> {
     Arc::new(case::StatementWindowGuard { clock })
 }
 
+/// The pay item of the basic salary, as on a payslip.
+pub(crate) const BASIC_ITEM: &str = "BASIC";
+
 /// The monthly wage whose thirtieth is the day of a penalty.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MonthlyWage {
     /// The basic salary: nobody chose another one.
     Basic,
-    /// Halalas.
-    Of(i64),
+    Of {
+        /// Halalas.
+        monthly: i64,
+        /// The codes of the pay items it was worked out from, those he has; the basic salary first.
+        items: Vec<String>,
+    },
     /// The chosen base cannot be worked out for him: the basic salary counts, and the proposal says so.
     NotWorkedOut,
 }
@@ -276,14 +285,15 @@ impl Discipline {
     }
 }
 
-/// Seeds the approvals type, the default violation table and its categories the first time discipline is used.
+/// Seeds the approvals type, the default violation table, its categories and the severities the first time discipline is used.
 /// Runs in the caller's transaction; concurrent first uses are safe (ON CONFLICT).
 pub async fn ensure_setup(tx: &mut TenantTx) -> Result<(), AppError> {
     approvals::config::ensure_builtin_type(tx, &approval_type()).await?;
     approvals::config::ensure_builtin_type(tx, &reports::approval_type()).await?;
     types::seed_defaults(tx).await?;
     // After the rules: their categories get a name.
-    categories::seed_defaults(tx).await
+    categories::seed_defaults(tx).await?;
+    severities::seed_defaults(tx).await
 }
 
 /// Permission `permission` on `employee_id`: 403 when the caller holds it nowhere (no hint whether

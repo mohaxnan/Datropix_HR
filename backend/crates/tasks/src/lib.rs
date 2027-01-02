@@ -24,7 +24,9 @@
 //! - Rule S: subject, requester, creator and assignee are separate columns and fields;
 //! - details, comments, reasons and results never enter logs, audit values, notifications or job payloads;
 //! - no task action changes a payroll run, a loan or an end-of-service case (this crate depends on
-//!   none of them; their records are read through [`records::RecordReader`] with the caller's rights).
+//!   none of them; their records are read through [`records::RecordReader`] with the caller's rights);
+//! - a task about a record that the person it is about must not know of (`approvals::requests::untold_about`) is not there for him,
+//!   whatever else he may do with tasks: no list, number, notice or id shows it (T-0327).
 
 pub mod actions;
 pub mod chain_tasks;

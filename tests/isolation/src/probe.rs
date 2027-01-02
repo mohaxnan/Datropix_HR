@@ -50,6 +50,8 @@ pub struct DbFailure {
     pub message: String,
     pub detail: Option<String>,
     pub hint: Option<String>,
+    /// The constraint that refused, for a broken one.
+    pub constraint: Option<String>,
 }
 
 impl DbFailure {
@@ -79,6 +81,7 @@ impl DbFailure {
             message: mask(&self.message),
             detail: self.detail.as_deref().map(mask),
             hint: self.hint.as_deref().map(mask),
+            constraint: self.constraint.clone(),
         }
     }
 }
@@ -96,6 +99,7 @@ pub fn failure(error: &sqlx::Error) -> DbFailure {
         message: pg.message().to_owned(),
         detail: pg.detail().map(str::to_owned),
         hint: pg.hint().map(str::to_owned),
+        constraint: pg.constraint().map(str::to_owned),
     }
 }
 

@@ -1,5 +1,5 @@
 import { byHandSums } from './overtimeHours';
-import { type RunItem, isBasicPay, itemKey, runItems } from './payrollModel';
+import { type Parted, type RunItem, isBasicPay, itemKey, runItems } from './payrollModel';
 import type { PayLine, Payslip, RunColumn, RunColumns, RunGroupTotals } from './payrollTypes';
 import type { RowFact } from './runSelectionModel';
 import { type ColumnId, EXTRA_COLUMNS, type ExtraColumn, type ItemColumn, type TableDesign, type TotalColumn, isFactColumn, isItemColumn } from './tableView';
@@ -31,7 +31,7 @@ export interface GroupedItems {
 /** The items that are columns of their own: every earning and every deduction (loans, penalties, GOSI…), never the employer's share. */
 export function groupedItems(
   payslips: ReadonlyArray<Pick<Payslip, 'lines'>>,
-  order: ReadonlyArray<Pick<RunColumn, 'code' | 'kind' | 'group'>>,
+  order: ReadonlyArray<Pick<RunColumn, 'code' | 'kind' | 'group'> & Parted>,
 ): GroupedItems {
   const items = runItems(payslips, order).filter((item) => isItemColumn(itemKey(item)));
   const earnings = items.filter((item) => item.kind === 'EARNING');
@@ -45,7 +45,7 @@ export function groupedItems(
   };
 }
 
-export const isAllowance = (item: Pick<RunItem, 'code'>): boolean => !isBasicPay(item);
+export const isAllowance = (item: Pick<RunItem, 'code'> & Parted): boolean => !isBasicPay(item);
 const LOANS: ReadonlySet<string> = new Set(['LOAN_INSTALLMENT', 'SALARY_ADVANCE', 'ADVANCE_RECOVERY']);
 /** A loan paid out with the salary: an addition for the server, and a column of the loans in the new look. */
 export const isPayout = (item: Pick<RunItem, 'code'>): boolean => item.code === 'LOAN_PAYOUT';

@@ -1155,6 +1155,11 @@ fn workplace_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> 
             discipline::update_violation_category,
             discipline::delete_violation_category
         ))
+        .routes(routes!(
+            discipline::list_violation_severities,
+            discipline::create_violation_severity
+        ))
+        .routes(routes!(discipline::update_violation_severity))
         .routes(routes!(discipline::preview_penalty))
         .routes(routes!(
             discipline::list_violations,
@@ -1162,6 +1167,7 @@ fn workplace_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> 
         ))
         .routes(routes!(discipline::get_violation))
         .routes(routes!(discipline::get_violation_timeline))
+        .routes(routes!(discipline::tell_violation))
         .routes(routes!(discipline::exempt_violation))
         .routes(routes!(discipline::list_violation_log))
         .routes(routes!(discipline::get_violation_log_entry))

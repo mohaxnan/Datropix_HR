@@ -241,10 +241,13 @@ const OBJECTION_OWNED: [(&str, &str); 2] = [
     ("POST", "/v1/discipline/objections/{objection_id}/decision"),
 ];
 
-/// T-0299: the exemption needs an APPROVED penalty and succeeds once. Permission, scope and his own penalty are tested in
+/// T-0299: the exemption needs an APPROVED penalty and succeeds once; T-0327: HR says once that he was told, when the
+/// company chose that HR tells him. Permission, scope and his own penalty are tested in
 /// crates/discipline tests/employee_side_db.rs.
-const EXEMPTION_ONCE: [(&str, &str); 1] =
-    [("POST", "/v1/discipline/violations/{violation_id}/exemption")];
+const EXEMPTION_ONCE: [(&str, &str); 2] = [
+    ("POST", "/v1/discipline/violations/{violation_id}/exemption"),
+    ("POST", "/v1/discipline/violations/{violation_id}/told"),
+];
 
 /// T-0299: one report, read by who sent it and its path, changed only while it is returned. Tested per person in
 /// crates/discipline tests/employee_side_db.rs.
@@ -5545,6 +5548,27 @@ fn custody_discipline_cases(fixture: &Fixture) -> Vec<Case> {
             None,
             ADMINS,
         ),
+        case(
+            "GET",
+            "/v1/discipline/severities",
+            "/v1/discipline/severities".into(),
+            None,
+            EVERYONE,
+        ),
+        case(
+            "POST",
+            "/v1/discipline/severities",
+            "/v1/discipline/severities".into(),
+            Some(json!({"code": "MATRIX_NEW", "name_ar": "درجة", "name_en": "Matrix"})),
+            ADMINS,
+        ),
+        case(
+            "PUT",
+            "/v1/discipline/severities/{severity_code}",
+            "/v1/discipline/severities/MATRIX_NEW".into(),
+            Some(json!({"name_ar": "درجة أخرى", "name_en": "Matrix again", "active": true})),
+            ADMINS,
+        ),
         // The rule the case above added.
         case(
             "DELETE",
@@ -5853,7 +5877,7 @@ async fn custody_ids(db: &TestDb, tenant: TenantContext, employee_id: Uuid) -> C
             violation_code: "late_15_no_impact".into(),
             occurred_on: kernel::CivilDate::from_naive(today - chrono::Duration::days(2)),
             discovered_on: None,
-            investigation_notes: "Matrix investigation".into(),
+            investigation_notes: Some("Matrix investigation".into()),
             occurred_time: None,
             severity: None,
             share_with_employee: None,

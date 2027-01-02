@@ -34,7 +34,7 @@ const Q_MAX: usize = 100;
 /// The rows the reader may see, filtered: `$1` tenant, `$2` the subjects in reach (null = the whole
 /// company), `$3` type code, `$4` status, `$5` late only, `$6` now, `$7` sent from, `$8` sent before,
 /// `$9` the subjects whose name matches, `$10` the kinds their subject is not told of, `$11` the reader and `$12` his own
-/// subject: he finds none of those about himself (T-0299).
+/// subject: he finds none of those about himself (T-0299), nor a single request he must not know of yet (T-0327).
 macro_rules! overview_rows {
     () => {
         " FROM approval_requests r JOIN approval_request_types t \
@@ -45,7 +45,7 @@ macro_rules! overview_rows {
             AND ($7::timestamptz IS NULL OR r.submitted_at >= $7) \
             AND ($8::timestamptz IS NULL OR r.submitted_at < $8) \
             AND ($9::uuid[] IS NULL OR r.subject_ref = ANY($9)) \
-            AND NOT (t.code = ANY($10) AND (r.subject_membership_id IS NOT DISTINCT FROM $11 \
+            AND NOT ((t.code = ANY($10) OR r.subject_untold) AND (r.subject_membership_id IS NOT DISTINCT FROM $11 \
                                             OR r.subject_ref IS NOT DISTINCT FROM $12))"
     };
 }

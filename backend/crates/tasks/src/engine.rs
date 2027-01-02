@@ -17,6 +17,8 @@
 //!   its own `source_ref`, so it gets a new task, about the one employee it names;
 //!   A settlement that says [`EXIT_CONFIRMED`] is the catalog event EOS_CASE_OPENED (T-0258): the ONE exit
 //!   plan that fits the leaver opens its tasks, with the exit case as their source;
+//!   A violation that says TO_TELL is the catalog event VIOLATION_TO_TELL (T-0327): HR gets the task to tell the employee, and TOLD
+//!   proves it;
 //! - [`TASK_CLOSED`] (published by the close of a rule's task, T-0199) → the receivers of the result are
 //!   told, then the lines that come after this one open, when their condition holds for the request,
 //!   the employee and the result. They are read from the run's own plan, so editing a rule changes
@@ -61,6 +63,9 @@ pub const RECORD_STATE_CHANGED: EventType = EventType::from_static("record.state
 pub const EXIT_CONFIRMED: &str = "EXIT_CONFIRMED";
 /// A rule's task closed as done (published by this crate in the same transaction; T-0199).
 pub const TASK_CLOSED: EventType = EventType::from_static("task.closed");
+/// The catalog event of a violation the employee was not told of yet (published by the discipline module, T-0327). Somebody else than
+/// himself gets the task ([`teller`]); in a role he shares it is kept from him ([`crate::reach::kept_from`]).
+const TELL_EVENT: &str = "VIOLATION_TO_TELL";
 /// Who may be told one result (CHECK of migration 0045).
 const RECEIVERS_MAX: usize = 200;
 
@@ -101,6 +106,9 @@ struct StateEvent {
     #[serde(default)]
     source_ref: Option<Uuid>,
 }
+
+/// The state that closes the task of [`TELL_EVENT`].
+const TOLD: &str = "TOLD";
 
 /// What one event did (tests).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -277,6 +285,7 @@ fn record_event(record_type: TaskRecordType, state: &str) -> Option<&'static str
     match (record_type, state) {
         (TaskRecordType::PayrollRun, "LOCKED") => Some("PAYROLL_RUN_LOCKED"),
         (TaskRecordType::EosSettlement, EXIT_CONFIRMED) => Some(EXIT_EVENT),
+        (TaskRecordType::Violation, "TO_TELL") => Some(TELL_EVENT),
         _ => None,
     }
 }
@@ -312,10 +321,17 @@ async fn on_record_event(
     let Some(def) = event_def(code) else {
         return Ok(0);
     };
+    // Told or decided before this event was handled: nothing would close the task any more.
+    if code == TELL_EVENT && !discipline::case::waits_for_telling(tx, link.id).await? {
+        return Ok(0);
+    }
     // A company that never opened its rules has the seeded ones too.
     crate::rules::ensure_seeded(tx).await?;
     let source_ref = event.source_ref.unwrap_or(link.id);
-    let context = Context::of_record(tx, event, now).await?;
+    let mut context = Context::of_record(tx, event, now).await?;
+    if code == TELL_EVENT {
+        context.untold = context.subject.as_ref().and_then(|s| s.membership_id);
+    }
     let mut created = 0;
     for rule in rules_of_record_event(tx, code, event, context.today).await? {
         match context.verdict(&rule) {
@@ -332,7 +348,24 @@ async fn on_record_event(
         };
         created += open_lines(tx, &run, def, &context, None, &Facts::new()).await?;
     }
+    if code == TELL_EVENT && !has_task(tx, link, TOLD).await? {
+        discipline::case::nobody_to_tell(tx, link.id, context.today).await?;
+    }
     Ok(created)
+}
+
+/// Was a task ever opened that `state` of `link` proves?
+async fn has_task(tx: &mut TenantTx, link: TaskRecordLink, state: &str) -> Result<bool, AppError> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM tasks WHERE tenant_id = $1 AND record_type = $2 AND record_id = $3 AND proof_state = $4)",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(link.record_type.db_value())
+    .bind(link.id)
+    .bind(state)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(query_failed("find the task of a record"))
 }
 
 async fn on_request_approved(
@@ -422,7 +455,7 @@ pub(crate) struct Context {
     subject: Option<access::Subject>,
     pub(crate) subject_name: Option<String>,
     legal_entity_id: Option<Uuid>,
-    /// The person the request is about when he must not know of it (`approvals::kinds`, T-0299).
+    /// The person the request is about when he must not know of it (T-0299, T-0327).
     untold: Option<Uuid>,
     requester: Option<Uuid>,
     last_approver: Option<Uuid>,
@@ -470,10 +503,7 @@ impl Context {
             untold: subject
                 .as_ref()
                 .and_then(|subject| subject.membership_id)
-                .filter(|member| {
-                    *member != facts.requester_membership_id
-                        && !approvals::kinds::subject_told(&facts.request_type_code)
-                }),
+                .filter(|member| *member != facts.requester_membership_id && !facts.subject_told),
             subject,
             subject_name,
             requester: Some(facts.requester_membership_id),
@@ -677,9 +707,19 @@ async fn open_line(
     let Some(target) = resolve_assignee(tx, &line.assignee, context).await? else {
         return Ok((TaskRuleStepOutcome::NoAssignee, None, None));
     };
-    if tells_untold(tx, context, &target).await? {
+    let target = if def.code == TELL_EVENT {
+        match teller(tx, context, target).await? {
+            Some(target) => target,
+            None if context.untold.is_some() => {
+                return Ok((TaskRuleStepOutcome::SubjectNotTold, None, None));
+            }
+            None => return Ok((TaskRuleStepOutcome::NoAssignee, None, None)),
+        }
+    } else if tells_untold(tx, context, &target).await? {
         return Ok((TaskRuleStepOutcome::SubjectNotTold, None, None));
-    }
+    } else {
+        target
+    };
     let pattern = line.title.as_deref().unwrap_or(def.code);
     // Days count from the day the line opens.
     let due = match line.due.kind {
@@ -788,6 +828,38 @@ async fn resolve_assignee(
         pool: Some(role),
         fallback: true,
     }))
+}
+
+/// Who tells the employee of his violation: never himself. A role with somebody else in it keeps the task; else the owners of the
+/// company get it. `None`: nobody but himself is there.
+async fn teller(
+    tx: &mut TenantTx,
+    context: &Context,
+    target: Target,
+) -> Result<Option<Target>, AppError> {
+    let somebody_else = |members: Vec<Uuid>| {
+        members
+            .into_iter()
+            .any(|member| Some(member) != context.untold)
+    };
+    let fits = match (target.person, target.pool) {
+        (Some(person), _) => Some(person) != context.untold,
+        (None, Some(role)) => somebody_else(access::pools::members(tx, role).await?),
+        (None, None) => false,
+    };
+    if fits {
+        return Ok(Some(target));
+    }
+    let Some(owners) = access::roles::find_role(tx, "owner").await? else {
+        return Ok(None);
+    };
+    Ok(
+        somebody_else(access::pools::members(tx, owners.id).await?).then_some(Target {
+            person: None,
+            pool: Some(owners.id),
+            fallback: true,
+        }),
+    )
 }
 
 /// Would `target` tell the person the request is about of it, who must not know? So does a pool he is in: its

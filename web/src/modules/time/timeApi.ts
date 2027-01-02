@@ -64,7 +64,7 @@ export const timeApi = {
   /** Nothing is stored. Both times or none. */
   previewShortAbsence: (
     client: ApiClient,
-    query: { work_date: string; starts_at?: string; ends_at?: string; employee_id?: string; reason_kind?: ExcuseReasonKind },
+    query: { work_date: string; starts_at?: string; ends_at?: string; whole_day?: boolean; employee_id?: string; reason_kind?: ExcuseReasonKind },
   ) =>
     client.GET('/v1/time/short-absences/preview', { params: { query: compact(query) } }),
   submitShortAbsence: (client: ApiClient, body: ShortAbsenceInput) => client.POST('/v1/time/short-absences', { body }),

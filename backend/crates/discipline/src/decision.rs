@@ -84,8 +84,8 @@ pub async fn apply(handler: &DecisionHandler, job: &JobContext) -> Result<Applie
     };
     let mut tx = job.begin().await?;
     let tenant = *tx.tenant().tenant_id.as_uuid();
-    let current: Option<(String, Uuid)> = sqlx::query_as(
-        "SELECT status, employee_id FROM discipline_violations \
+    let current: Option<(String, Uuid, bool)> = sqlx::query_as(
+        "SELECT status, employee_id, tell_by_task AND told_at IS NULL FROM discipline_violations \
          WHERE tenant_id = $1 AND id = $2 AND approval_request_id = $3 FOR UPDATE",
     )
     .bind(tenant)
@@ -94,7 +94,7 @@ pub async fn apply(handler: &DecisionHandler, job: &JobContext) -> Result<Applie
     .fetch_optional(&mut *tx)
     .await
     .map_err(failed)?;
-    let Some((status, employee_id)) = current else {
+    let Some((status, employee_id, untold)) = current else {
         let next = match next {
             ViolationStatus::Approved => ViolationReportStatus::Approved,
             ViolationStatus::Rejected => ViolationReportStatus::Rejected,
@@ -135,11 +135,17 @@ pub async fn apply(handler: &DecisionHandler, job: &JobContext) -> Result<Applie
     .execute(&mut *tx)
     .await
     .map_err(failed)?;
-    // VIOLATION_DECIDED to the employee's own user when approved or rejected (T-0130).
-    if matches!(next, ViolationStatus::Approved | ViolationStatus::Rejected) {
+    // VIOLATION_DECIDED to the employee's own user when approved or rejected (T-0130), but not when he was never told of the
+    // violation: nothing changed for him (T-0327; no approval comes before he is told).
+    if !untold && matches!(next, ViolationStatus::Approved | ViolationStatus::Rejected) {
         notify_employee(&mut tx, violation_id, employee_id, next.db_value())
             .await
             .map_err(|_| JobFailure::retry("violation notification failed"))?;
+    }
+    if untold {
+        crate::case::end_telling(&mut tx, violation_id, employee_id)
+            .await
+            .map_err(|_| JobFailure::retry("ending the task to tell him failed"))?;
     }
     audit::record_decision(
         &mut tx,

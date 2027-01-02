@@ -669,7 +669,7 @@ async fn every_item_in_use_and_the_totals_are_the_sums_of_the_parts() {
             insurance.insurable_wage.unwrap().halalas(),
             sum(|l| l.kind == LineKind::Earning && ["BASIC", "HOUSING"].contains(&l.code.as_str()))
         );
-        assert_eq!(slip.facts.words, 3);
+        assert_eq!(slip.facts.words, 4);
     }
     assert_eq!(read.totals.allowances.halalas(), allowances);
     assert_eq!(read.totals.cost.halalas(), cost);
@@ -1036,15 +1036,15 @@ async fn an_old_month_keeps_its_words_in_the_table_and_the_summary() {
 }
 
 /// A payslip that was stored with the words before S3q (`words` 2) stays as it is and keeps the old names of the items renamed
-/// then, in the table and in the summary; the names of S3c are its own already.
+/// then, in the table and in the summary; the names of S3c are its own already. With `words` 3 only ADD_READY_KPI keeps its old one (ML-1066).
 #[tokio::test]
 async fn a_month_stored_before_the_items_were_renamed_keeps_their_old_names() {
     let w = world().await;
     let run = w.open(w.default_group().await, "2027-01").await;
-    let eid = RunEntryInput {
+    let addition = |code: &str| RunEntryInput {
         employee_id: w.people[0],
         kind: EntryKind::Addition,
-        code: Some("ADD_READY_EID".into()),
+        code: Some(code.to_owned()),
         name_ar: None,
         name_en: None,
         amount: Some(Money::from_halalas(10_000)),
@@ -1056,9 +1056,12 @@ async fn a_month_stored_before_the_items_were_renamed_keeps_their_old_names() {
         reason: None,
         payment_way: None,
     };
-    payroll::runs::add_entry(&w.module, &caller(&w.hr), &meta(), run, &eid)
-        .await
-        .unwrap();
+    for code in ["ADD_READY_EID", "ADD_READY_KPI"] {
+        let entry = addition(code);
+        payroll::runs::add_entry(&w.module, &caller(&w.hr), &meta(), run, &entry)
+            .await
+            .unwrap();
+    }
     let run = locked(&w, run).await.id;
     let names = async || {
         let table = columns(&w, &w.hr, run).await.columns;
@@ -1067,23 +1070,31 @@ async fn a_month_stored_before_the_items_were_renamed_keeps_their_old_names() {
             let item = items.iter().find(|item| item.code == code).unwrap();
             (item.name_ar.clone(), item.name_en.clone())
         };
-        ["ADD_READY_EID", "BASIC"].map(|code| {
+        ["ADD_READY_EID", "ADD_READY_KPI", "BASIC"].map(|code| {
             assert_eq!(of(&table, code), of(&summary, code));
             of(&table, code)
         })
     };
-    let [now, basic] = names().await;
+    let [now, kpi, basic] = names().await;
     assert_eq!(now.0, "بدل العيد");
+    assert_eq!(kpi.0, "حوافز مؤشرات قياس الأداء الرئيسية (KPIs)");
+    let old_kpi = ("مكافأة مؤشرات الأداء".to_owned(), "KPI bonus".to_owned());
     let before = list(&w, &w.hr, run).await;
+    let stored_before =
+        "UPDATE payroll_payslips SET facts = jsonb_set(facts, '{words}', '3') WHERE run_id = $1";
+    change_payslips(&w, run, stored_before).await;
+    let then = names().await;
+    assert_eq!(then, [now, old_kpi.clone(), basic.clone()]);
     let stored_before =
         "UPDATE payroll_payslips SET facts = jsonb_set(facts, '{words}', '2') WHERE run_id = $1";
     change_payslips(&w, run, stored_before).await;
-    let [then, still] = names().await;
+    let [then, kpi, still] = names().await;
+    assert_eq!(kpi, old_kpi);
     assert_eq!(then, ("مكافأة العيد".to_owned(), "Eid bonus".to_owned()));
     assert_eq!(still, basic);
     let after = list(&w, &w.hr, run).await;
     for (slip, same) in after.items.iter().zip(&before.items) {
-        assert_eq!((slip.facts.words, same.facts.words), (2, 3));
+        assert_eq!((slip.facts.words, same.facts.words), (2, 4));
         assert_eq!(
             (&slip.lines, slip.net_amount),
             (&same.lines, same.net_amount)

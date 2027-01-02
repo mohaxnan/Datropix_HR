@@ -463,6 +463,7 @@ async fn sql7_a_real_b_parent_and_a_random_id_give_the_same_fk_error() {
     let world = World::create().await;
     let (a, b) = (&world.a, &world.b);
     let pools = pools(&world).await;
+    let mut answered_by_another = Vec::new();
     for (role, pool) in &pools {
         for fk in FK_PROBES {
             let real = probe_value(b, fk.target);
@@ -505,6 +506,25 @@ async fn sql7_a_real_b_parent_and_a_random_id_give_the_same_fk_error() {
                 "{role} {}: {with_real:?}",
                 fk.constraint
             );
+            if writes {
+                // The key under test refused it, not another one of the same statement. A key over more columns may be answered by
+                // one over a part of them: no row of B can be named in it without naming that parent too.
+                let answered = with_real.constraint.as_deref().unwrap_or("none");
+                let part: bool = sqlx::query_scalar(
+                    "SELECT EXISTS (SELECT 1 FROM pg_constraint c JOIN pg_constraint o ON o.conrelid = c.conrelid \
+                     WHERE c.conrelid = $1::regclass AND c.conname = $2 AND o.conname = $3 AND o.contype = 'f' \
+                       AND o.conkey <@ c.conkey)",
+                )
+                .bind(table)
+                .bind(constraint)
+                .bind(answered)
+                .fetch_one(&world.admin)
+                .await
+                .unwrap();
+                if !part {
+                    answered_by_another.push(format!("{role} {}: {answered}", fk.constraint));
+                }
+            }
             assert_eq!(
                 with_real.masked(&[&real]),
                 with_random.masked(&[&random]),
@@ -516,6 +536,10 @@ async fn sql7_a_real_b_parent_and_a_random_id_give_the_same_fk_error() {
     }
     close(pools).await;
     world.drop().await;
+    assert!(
+        answered_by_another.is_empty(),
+        "another constraint answered than the key under test: {answered_by_another:#?}"
+    );
 }
 
 /// I-SQL-7 for `user_memberships.user_id` (a single FK to the GLOBAL `users` table). It was an

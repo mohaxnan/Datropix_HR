@@ -2116,6 +2116,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/discipline/severities": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listViolationSeverities"];
+        put?: never;
+        post: operations["createViolationSeverity"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/discipline/severities/{severity_code}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["updateViolationSeverity"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/discipline/violation-types": {
         parameters: {
             query?: never;
@@ -2238,6 +2270,22 @@ export interface paths {
         get: operations["getViolationTimeline"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/discipline/violations/{violation_id}/told": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["tellViolation"];
         delete?: never;
         options?: never;
         head?: never;
@@ -17890,7 +17938,10 @@ export interface components {
         FormulaVariableKey: "DAYS_IN_MONTH" | "WORKING_DAYS" | "VACATION_DAYS" | "DAYS_TYPE" | "HOURS_IN_DAY" | "HOURS" | "DAYS" | "VALUE" | "MULTIPLIER" | "RATE" | "FIXED_AMOUNT" | "FULL_PACKAGE" | "BASIC_SALARY" | "AWARD_WAGE" | "LEAVE_WAGE" | "SERVICE_DAYS" | "SERVICE_YEARS" | "LEAVE_DAYS" | "REMAINING_CONTRACT_DAYS" | "FIXED_TERM_CONTRACT";
         /** @description What a formula of this item may be made of. */
         FormulaWords: {
-            /** @description The allowances in use, without the item itself: the amount entered for the employee is the variable `FIXED_AMOUNT`. */
+            /**
+             * @description The allowances in use, without the item itself: the amount entered for the employee is the variable `FIXED_AMOUNT`. For a
+             *     formula of a settlement: all allowances in use.
+             */
             items: components["schemas"]["FormulaItem"][];
             /** @description Brackets inside each other, those of functions included. */
             max_depth: number;
@@ -22126,6 +22177,8 @@ export interface components {
             employee_id: string;
             /** @description He was exempted from the penalty. */
             exempted_at?: components["schemas"]["Timestamp"] | null;
+            /** @description The last day it counts as an earlier violation; from the next day on it has expired. Null while it does not count. */
+            expires_on?: components["schemas"]["CivilDate"] | null;
             /** Format: uuid */
             id: string;
             /** @description When he was notified of the approved penalty. */
@@ -22315,10 +22368,10 @@ export interface components {
          */
         NotificationEntityType: "APPROVAL_REQUEST" | "HR_LETTER" | "PAYSLIP" | "CUSTODY_ASSIGNMENT" | "VIOLATION" | "EMPLOYEE" | "IDENTITY_DOCUMENT" | "CONTRACT" | "SCHEDULE" | "TASK" | "LOAN" | "ATTENDANCE_SHEET" | "LEAVE_REQUEST" | "CUSTODY_REQUEST" | "CUSTODY_DAMAGE_CASE" | "EMAIL_SENDING" | "SETTLEMENT";
         /**
-         * @description What happened. Events: APPROVAL_WAITING (a request waits for your decision), REQUEST_APPROVED / REQUEST_REJECTED (your request, or a request about you), LETTER_READY, PAYSLIP_AVAILABLE (the payroll run was locked), CUSTODY_ASSIGNED, VIOLATION_DECIDED, BANK_ACCOUNT_CHANGED (an employee's IBAN changed; the value is never sent). Daily scan: DOCUMENT_EXPIRING, CONTRACT_ENDING, PROBATION_ENDING (at the company's lead days, and 0 = the date has come), CUSTODY_UNACKNOWLEDGED, APPROVAL_PENDING_LONG. Discipline (T-0142): VIOLATION_RECORDED (to the employee: a charge was recorded, `due_date` = last day of his statement window), OBJECTION_SUBMITTED (to the deciders, `due_date` = answer deadline), OBJECTION_DECIDED (to the employee, `decision` = ACCEPTED / AMENDED / REJECTED), OBJECTION_UNANSWERED (daily scan, to the deciders and the employee, `due_date` = the passed answer deadline). Loans (T-0154, to the employee, `period` = YYYY-MM): LOAN_DISBURSED, LOAN_SHIFTED (the schedule moved; `period` = new first month), LOAN_CARRIED (an instalment waits for a later month, or the company skipped its payroll month), LOAN_COMPLETED, LOAN_CHANGE_DECIDED (`decision` = APPLIED / APPROVED / NOT_APPLIED / REJECTED), LOAN_CONSENT_ASKED (his loans would take more of his wage than the limit: he says whether he agrees, T-0228). LOAN_CONSENT_ANSWERED goes to whoever requested the loan for him (`decision` = AGREED / REFUSED). Attendance sheet (T-0149, to the employee, `period` = the attendance month): ATTENDANCE_OPEN_DAYS (the month ended and days of his still need something; daily scan), ATTENDANCE_CONFIRMED, ATTENDANCE_DIFFERENCE_ADDED (a difference of his is in a salary: the pay run that takes it was locked). Leave (T-0221, to the employee): LEAVE_CANCELLED (HR took back an approved leave of his, `due_date` = its first day), LEAVE_CHANGED (T-0153: somebody else's change of his approved leave was approved; `state` = EXTEND with `due_date` = the new last day, EARLY_RETURN or CONFIRM_RETURN with `due_date` = the first day back at work). LEAVE_CHANGE_NOT_APPLIED (T-0153, to HR, who asked for the change and the employee: an approved change was not applied and the leave stands as it was; `state` = PAYROLL_LOCKED or LEAVE_CHANGED, `due_date` = its first day). Approvals (T-0206): APPROVAL_REMINDER (a request still waits for your decision: somebody reminded you, or the time limit is near; `due_date` = the limit or null, `pending_days` = days since it was sent), APPROVAL_STEP_TAKEN (a step that waited for you was given to somebody else or decided in your place; `decision` = HANDED_OVER / APPROVED / REJECTED / RETURNED, with `actor` and `given_to`). Custody (T-0154): CUSTODY_DISPUTED (to the custody officers: an employee reported a problem with a hand-over), CUSTODY_REQUEST_WAITING (to the custody officers: a request waits for the hand-over or the collection, `due_date` = the day wanted), CUSTODY_RETURN_DUE (to the employee: an item he holds is expected back on `due_date`), CUSTODY_RETURN_OVERDUE (daily scan, to the custody officers), CUSTODY_REQUEST_CLOSED (to the employee: HR closed his approved request; the reason stands on it), CUSTODY_CHARGED (to the employee; his time to object starts when he opens the case), CUSTODY_CHARGE_OBJECTED (to who may answer it), CUSTODY_CHARGE_DECIDED (to the employee, `decision` = ACCEPTED / REDUCED / REJECTED / WAIVED). Attendance (T-0207, to the employee): SHORT_ABSENCE_WITHDRAWN (HR took back an approved short absence of his, `due_date` = its day), OVERTIME_REQUEST_WITHDRAWN (the same of an overtime request), REQUEST_CLOSED_SHIFT_REMOVED (T-0262 S3, to the requester and the employee: a request that waited was closed because the shift of its day was removed or replaced in the roster; `request_type_code` = overtime_request / short_absence, `due_date` = its day). Business trips (T-0270, to the employee): BUSINESS_TRIP_WITHDRAWN (somebody cancelled an approved trip of his, `due_date` = its first day). Flight tickets (T-0297, to the employee): FLIGHT_TICKET_WITHDRAWN (somebody cancelled an approved ticket request of his, `period` = its year `YYYY`). Salary payment (T-0150, `period` = the salary month): SALARY_PAID (to the employee: recorded as paid, did it arrive?), SALARY_RECEIPT_REMINDER (daily scan, once, to the employee who has not answered), SALARY_NOT_RECEIVED (to HR: an employee says that nothing arrived), SALARY_SHEET_RECORDED (to the employee: HR recorded that he signed for it; he can say that nothing arrived), SALARY_RECORD_UNDONE (to the employee: the record was withdrawn), SALARY_CARRY_FAILED (to who can record payments: an unpaid salary could not go with the next one, because the employee is not in that run; it is due in its own month again). E-mail (T-0173 E10): EMAIL_DELIVERY_FAILING (to who holds `alerts.email.manage` company-wide, at most once per `state` and Saudi day, in-app only: the company's notice e-mails are not getting out; `state` = AUTH_FAILED (sending is paused: the server refused the sign-in) or FAILING (since the last sent mail and within 24 hours: one mail failed at the server, or 5 failed for any reason); `entity_type` EMAIL_SENDING, `entity_id` = the company). Punch reminders (T-0265): PUNCH_REMINDER (to an employee who checks in himself, on a work day of his published schedule with fixed hours, never on leave, a holiday or a rest day; in-app only; `due_date` = the work day, `state` = BEFORE_START (the shift starts soon and he has no punch yet), BEFORE_LATE (the late grace ends soon and he has no punch yet), BEFORE_END (the shift ends soon and he is in) or AFTER_END (the shift ended and he has not checked out); once per employee, day and state; `entity_type` EMPLOYEE, `entity_id` = his own employee id; the minutes are the company settings `time.punch_reminder.*`). Attendance sheet (T-0278): ATTENDANCE_SHEET_REMINDER (to whoever can confirm the monthly attendance sheet of a legal entity: payroll waits for it; at most once per Saudi day; `entity_type` ATTENDANCE_SHEET, `period` = the month, `legal_entity` = whose sheet). SETTLEMENT_SHEET_WAITING (to whoever can confirm the last days of a leaver before his settlement, or to the one it was handed to: `entity_type` SETTLEMENT, `entity_id` = the settlement; open its attendance sheet, T-0290). Salary change (T-0280): SALARY_CHANGED (to whom a colleague chose to tell: the pay of `employee` changes from `due_date` on; `state` = OWN to the employee himself; in-app only, once per change, never an amount; `entity_type` EMPLOYEE).
+         * @description What happened. Events: APPROVAL_WAITING (a request waits for your decision), REQUEST_APPROVED / REQUEST_REJECTED (your request, or a request about you), LETTER_READY, PAYSLIP_AVAILABLE (the payroll run was locked), CUSTODY_ASSIGNED, VIOLATION_DECIDED, BANK_ACCOUNT_CHANGED (an employee's IBAN changed; the value is never sent). Daily scan: DOCUMENT_EXPIRING, CONTRACT_ENDING, PROBATION_ENDING (at the company's lead days, and 0 = the date has come), CUSTODY_UNACKNOWLEDGED, APPROVAL_PENDING_LONG. Discipline (T-0142): VIOLATION_RECORDED (to the employee: a charge was recorded, `due_date` = last day of his statement window), OBJECTION_SUBMITTED (to the deciders, `due_date` = answer deadline), OBJECTION_DECIDED (to the employee, `decision` = ACCEPTED / AMENDED / REJECTED), OBJECTION_UNANSWERED (daily scan, to the deciders and the employee, `due_date` = the passed answer deadline). Loans (T-0154, to the employee, `period` = YYYY-MM): LOAN_DISBURSED, LOAN_SHIFTED (the schedule moved; `period` = new first month), LOAN_CARRIED (an instalment waits for a later month, or the company skipped its payroll month), LOAN_COMPLETED, LOAN_CHANGE_DECIDED (`decision` = APPLIED / APPROVED / NOT_APPLIED / REJECTED), LOAN_CONSENT_ASKED (his loans would take more of his wage than the limit: he says whether he agrees, T-0228). LOAN_CONSENT_ANSWERED goes to whoever requested the loan for him (`decision` = AGREED / REFUSED). Attendance sheet (T-0149, to the employee, `period` = the attendance month): ATTENDANCE_OPEN_DAYS (the month ended and days of his still need something; daily scan), ATTENDANCE_CONFIRMED, ATTENDANCE_DIFFERENCE_ADDED (a difference of his is in a salary: the pay run that takes it was locked). Leave (T-0221, to the employee): LEAVE_CANCELLED (HR took back an approved leave of his, `due_date` = its first day), LEAVE_CHANGED (T-0153: somebody else's change of his approved leave was approved; `state` = EXTEND with `due_date` = the new last day, EARLY_RETURN or CONFIRM_RETURN with `due_date` = the first day back at work). LEAVE_CHANGE_NOT_APPLIED (T-0153, to HR, who asked for the change and the employee: an approved change was not applied and the leave stands as it was; `state` = PAYROLL_LOCKED or LEAVE_CHANGED, `due_date` = its first day). Approvals (T-0206): APPROVAL_REMINDER (a request still waits for your decision: somebody reminded you, or the time limit is near; `due_date` = the limit or null, `pending_days` = days since it was sent), APPROVAL_STEP_TAKEN (a step that waited for you was given to somebody else or decided in your place; `decision` = HANDED_OVER / APPROVED / REJECTED / RETURNED, with `actor` and `given_to`). Custody (T-0154): CUSTODY_DISPUTED (to the custody officers: an employee reported a problem with a hand-over), CUSTODY_REQUEST_WAITING (to the custody officers: a request waits for the hand-over or the collection, `due_date` = the day wanted), CUSTODY_RETURN_DUE (to the employee: an item he holds is expected back on `due_date`), CUSTODY_RETURN_OVERDUE (daily scan, to the custody officers), CUSTODY_REQUEST_CLOSED (to the employee: HR closed his approved request; the reason stands on it), CUSTODY_CHARGED (to the employee; his time to object starts when he opens the case), CUSTODY_CHARGE_OBJECTED (to who may answer it), CUSTODY_CHARGE_DECIDED (to the employee, `decision` = ACCEPTED / REDUCED / REJECTED / WAIVED). Attendance (T-0207, to the employee): SHORT_ABSENCE_WITHDRAWN (HR took back an approved short absence of his, `due_date` = its day), OVERTIME_REQUEST_WITHDRAWN (the same of an overtime request), REQUEST_CLOSED_SHIFT_REMOVED (T-0262 S3, to the requester and the employee: a request that waited was closed because the shift of its day was removed or replaced in the roster; `request_type_code` = overtime_request / short_absence, `due_date` = its day). Business trips (T-0270, to the employee): BUSINESS_TRIP_WITHDRAWN (somebody cancelled an approved trip of his, `due_date` = its first day). Flight tickets (T-0297, to the employee): FLIGHT_TICKET_WITHDRAWN (somebody cancelled an approved ticket request of his, `period` = its year `YYYY`). Salary payment (T-0150, `period` = the salary month): SALARY_PAID (to the employee: recorded as paid, did it arrive?), SALARY_RECEIPT_REMINDER (daily scan, once, to the employee who has not answered), SALARY_NOT_RECEIVED (to HR: an employee says that nothing arrived), SALARY_SHEET_RECORDED (to the employee: HR recorded that he signed for it; he can say that nothing arrived), SALARY_RECORD_UNDONE (to the employee: the record was withdrawn), SALARY_CARRY_FAILED (to who can record payments: an unpaid salary could not go with the next one, because the employee is not in that run; it is due in its own month again). E-mail (T-0173 E10): EMAIL_DELIVERY_FAILING (to who holds `alerts.email.manage` company-wide, at most once per `state` and Saudi day, in-app only: the company's notice e-mails are not getting out; `state` = AUTH_FAILED (sending is paused: the server refused the sign-in) or FAILING (since the last sent mail and within 24 hours: one mail failed at the server, or 5 failed for any reason); `entity_type` EMAIL_SENDING, `entity_id` = the company). Punch reminders (T-0265): PUNCH_REMINDER (to an employee who checks in himself, on a work day of his published schedule with fixed hours, never on leave, a holiday or a rest day; in-app only; `due_date` = the work day, `state` = BEFORE_START (the shift starts soon and he has no punch yet), BEFORE_LATE (the late grace ends soon and he has no punch yet), BEFORE_END (the shift ends soon and he is in) or AFTER_END (the shift ended and he has not checked out); once per employee, day and state; `entity_type` EMPLOYEE, `entity_id` = his own employee id; the minutes are the company settings `time.punch_reminder.*`). Attendance sheet (T-0278): ATTENDANCE_SHEET_REMINDER (to whoever can confirm the monthly attendance sheet of a legal entity: payroll waits for it; at most once per Saudi day; `entity_type` ATTENDANCE_SHEET, `period` = the month, `legal_entity` = whose sheet). SETTLEMENT_SHEET_WAITING (to whoever can confirm the last days of a leaver before his settlement, or to the one it was handed to: `entity_type` SETTLEMENT, `entity_id` = the settlement; open its attendance sheet, T-0290). Violations (T-0327): VIOLATION_NOT_TOLD (to whoever may record violations about `employee`, never himself: he was not told of this one and nobody has the task, `telling` = NOBODY_TO_TELL; tell him by `due_date`, the 30th day after the company learned of it. Sent at once and again in the last 7 days; `entity_type` VIOLATION). Salary change (T-0280): SALARY_CHANGED (to whom a colleague chose to tell: the pay of `employee` changes from `due_date` on; `state` = OWN to the employee himself; in-app only, once per change, never an amount; `entity_type` EMPLOYEE).
          * @enum {string}
          */
-        NotificationKind: "APPROVAL_WAITING" | "REQUEST_APPROVED" | "REQUEST_REJECTED" | "LETTER_READY" | "PAYSLIP_AVAILABLE" | "CUSTODY_ASSIGNED" | "VIOLATION_DECIDED" | "BANK_ACCOUNT_CHANGED" | "DOCUMENT_EXPIRING" | "CONTRACT_ENDING" | "PROBATION_ENDING" | "CUSTODY_UNACKNOWLEDGED" | "APPROVAL_PENDING_LONG" | "VIOLATION_RECORDED" | "OBJECTION_SUBMITTED" | "OBJECTION_DECIDED" | "OBJECTION_UNANSWERED" | "SCHEDULE_PUBLISHED" | "TASK_ASSIGNED" | "TASK_DUE_SOON" | "TASK_DUE_TODAY" | "TASK_OVERDUE" | "TASK_ESCALATED" | "TASK_REMINDER" | "TASK_MENTION" | "TASK_DONE" | "TASK_REASSIGNED" | "TASK_CANCELLED" | "LOAN_DISBURSED" | "LOAN_SHIFTED" | "LOAN_CARRIED" | "LOAN_COMPLETED" | "LOAN_FORGIVEN" | "LOAN_CHANGE_DECIDED" | "LOAN_CONSENT_ASKED" | "LOAN_CONSENT_ANSWERED" | "ATTENDANCE_OPEN_DAYS" | "ATTENDANCE_CONFIRMED" | "ATTENDANCE_DIFFERENCE_ADDED" | "LEAVE_CANCELLED" | "LEAVE_CHANGED" | "LEAVE_CHANGE_NOT_APPLIED" | "APPROVAL_REMINDER" | "APPROVAL_STEP_TAKEN" | "CUSTODY_DISPUTED" | "CUSTODY_REQUEST_WAITING" | "CUSTODY_RETURN_DUE" | "CUSTODY_RETURN_OVERDUE" | "CUSTODY_CHARGED" | "CUSTODY_CHARGE_OBJECTED" | "CUSTODY_CHARGE_DECIDED" | "CUSTODY_REQUEST_CLOSED" | "SHORT_ABSENCE_WITHDRAWN" | "OVERTIME_REQUEST_WITHDRAWN" | "REQUEST_CLOSED_SHIFT_REMOVED" | "BUSINESS_TRIP_WITHDRAWN" | "FLIGHT_TICKET_WITHDRAWN" | "SALARY_PAID" | "SALARY_RECEIPT_REMINDER" | "SALARY_NOT_RECEIVED" | "SALARY_SHEET_RECORDED" | "SALARY_RECORD_UNDONE" | "SALARY_CARRY_FAILED" | "EMAIL_DELIVERY_FAILING" | "PUNCH_REMINDER" | "ATTENDANCE_SHEET_REMINDER" | "SETTLEMENT_SHEET_WAITING" | "SALARY_CHANGED";
+        NotificationKind: "APPROVAL_WAITING" | "REQUEST_APPROVED" | "REQUEST_REJECTED" | "LETTER_READY" | "PAYSLIP_AVAILABLE" | "CUSTODY_ASSIGNED" | "VIOLATION_DECIDED" | "BANK_ACCOUNT_CHANGED" | "DOCUMENT_EXPIRING" | "CONTRACT_ENDING" | "PROBATION_ENDING" | "CUSTODY_UNACKNOWLEDGED" | "APPROVAL_PENDING_LONG" | "VIOLATION_RECORDED" | "OBJECTION_SUBMITTED" | "OBJECTION_DECIDED" | "OBJECTION_UNANSWERED" | "VIOLATION_NOT_TOLD" | "SCHEDULE_PUBLISHED" | "TASK_ASSIGNED" | "TASK_DUE_SOON" | "TASK_DUE_TODAY" | "TASK_OVERDUE" | "TASK_ESCALATED" | "TASK_REMINDER" | "TASK_MENTION" | "TASK_DONE" | "TASK_REASSIGNED" | "TASK_CANCELLED" | "LOAN_DISBURSED" | "LOAN_SHIFTED" | "LOAN_CARRIED" | "LOAN_COMPLETED" | "LOAN_FORGIVEN" | "LOAN_CHANGE_DECIDED" | "LOAN_CONSENT_ASKED" | "LOAN_CONSENT_ANSWERED" | "ATTENDANCE_OPEN_DAYS" | "ATTENDANCE_CONFIRMED" | "ATTENDANCE_DIFFERENCE_ADDED" | "LEAVE_CANCELLED" | "LEAVE_CHANGED" | "LEAVE_CHANGE_NOT_APPLIED" | "APPROVAL_REMINDER" | "APPROVAL_STEP_TAKEN" | "CUSTODY_DISPUTED" | "CUSTODY_REQUEST_WAITING" | "CUSTODY_RETURN_DUE" | "CUSTODY_RETURN_OVERDUE" | "CUSTODY_CHARGED" | "CUSTODY_CHARGE_OBJECTED" | "CUSTODY_CHARGE_DECIDED" | "CUSTODY_REQUEST_CLOSED" | "SHORT_ABSENCE_WITHDRAWN" | "OVERTIME_REQUEST_WITHDRAWN" | "REQUEST_CLOSED_SHIFT_REMOVED" | "BUSINESS_TRIP_WITHDRAWN" | "FLIGHT_TICKET_WITHDRAWN" | "SALARY_PAID" | "SALARY_RECEIPT_REMINDER" | "SALARY_NOT_RECEIVED" | "SALARY_SHEET_RECORDED" | "SALARY_RECORD_UNDONE" | "SALARY_CARRY_FAILED" | "EMAIL_DELIVERY_FAILING" | "PUNCH_REMINDER" | "ATTENDANCE_SHEET_REMINDER" | "SETTLEMENT_SHEET_WAITING" | "SALARY_CHANGED";
         /** @description The legal entity a notification is about, read live (T-0191). */
         NotificationLegalEntity: {
             /** Format: uuid */
@@ -24249,6 +24302,12 @@ export interface components {
              *     entry. SICK_LEAVE_REDUCED comes once per sick-pay tier of the month (T-0169).
              */
             code: string;
+            /**
+             * @description Only with EARLIER_MONTH_PAY and CORRECTION_ADDED that pay the basic salary or one allowance of an earlier month (T-0278): which
+             *     `RunColumn` of their code they are in. Written by the calculation, so a payslip calculated before keeps its columns. Not sent
+             *     for payslips calculated before, without such a part, for DAYS_AND_HOURS, and for any other line.
+             */
+            column_part?: components["schemas"]["RunColumnPart"] | null;
             /** @description Only with CORRECTION_ADDED and CORRECTION_DEDUCTED: whose difference this is (T-0203). Not sent for any other line. */
             correction?: components["schemas"]["CorrectedPayslip"] | null;
             /** @description Only with EARLIER_MONTH_PAY: which month this is the pay of (T-0280 S7). Not sent for any other line. */
@@ -26482,7 +26541,8 @@ export interface components {
              * Format: int32
              * @description Which words of ours the payslip is printed with: 0 (not sent) = «حسم», as payslips calculated before T-0278 S10 were
              *     printed and stay; 1 = «خصم»; 2 = also the names of basic, housing and transport since T-0280 S3c; 3 = also those
-             *     of the attendance items and of the ready additions and deductions since T-0280 S3q.
+             *     of the attendance items and of the ready additions and deductions since T-0280 S3q; 4 = also the one of
+             *     ADD_READY_KPI (ML-1066).
              */
             words?: number;
         };
@@ -28895,7 +28955,10 @@ export interface components {
         RunColumn: {
             /** @description The sum over the run. */
             amount: components["schemas"]["Money"];
-            /** @description The line code. An employee's cell is the sum of his payslip `lines` with this `code` and `kind`. */
+            /**
+             * @description The line code. An employee's cell is the sum of his payslip `lines` with this `code` and `kind` and the `part` as their
+             *     `column_part`. One code may have up to three columns: without a part, BASIC and ALLOWANCES.
+             */
             code: string;
             /**
              * Format: int64
@@ -28914,6 +28977,11 @@ export interface components {
             name_ar: string;
             /** @description As `name_ar`, in English (the Arabic name when there is no English one). */
             name_en: string;
+            /**
+             * @description Only of EARLIER_MONTH_PAY and CORRECTION_ADDED (T-0278): the lines with this `column_part`, in group FIXED_PAY, and the name says
+             *     which part it is. Null = the lines without one, and every other item. Always sent.
+             */
+            part?: components["schemas"]["RunColumnPart"] | null;
         };
         /**
          * @description Where an item of a run stands on the run page and in its Excel file (T-0235).
@@ -28921,8 +28989,9 @@ export interface components {
          *     employee, and what the days before joining take off them (JOINER_DIFFERENCE_BASIC, JOINER_DIFFERENCE_ALLOWANCE,
          *     last in the group and below zero, so that the total of the group is what is paid; T-0278 S7), and the days of annual
          *     leave shown apart from them (PAID_LEAVE_BASIC, PAID_LEAVE_ALLOWANCE; T-0280 S7), and what the days before a salary change move (SALARY_CHANGE_BASIC,
-         *     SALARY_CHANGE_ALLOWANCE; T-0280 S7); ADDITION = any other earning (overtime, entries of the month, days added, differences of earlier
-         *     months, corrections, refunds); DEDUCTION = every line of kind DEDUCTION; EMPLOYER = the employer's share;
+         *     SALARY_CHANGE_ALLOWANCE; T-0280 S7), and last the basic salary and the allowances of earlier months (`part` of EARLIER_MONTH_PAY
+         *     and CORRECTION_ADDED; T-0278); ADDITION = any other earning (overtime, entries of the month, days added, differences of earlier
+         *     months and corrections without a `part`, refunds); DEDUCTION = every line of kind DEDUCTION; EMPLOYER = the employer's share;
          *     PAYMENT = net and how it is paid, never the group of an item.
          * @enum {string}
          */
@@ -28949,6 +29018,11 @@ export interface components {
             name_ar: string;
             name_en: string;
         };
+        /**
+         * @description The fixed pay that money of an earlier month belongs to (T-0278): BASIC = the basic salary, ALLOWANCES = an allowance.
+         * @enum {string}
+         */
+        RunColumnPart: "BASIC" | "ALLOWANCES";
         /**
          * @description The named items of a run (T-0180). The amounts of kind EARNING add up exactly to the run's
          *     `gross_total`, DEDUCTION to `deduction_total`, EMPLOYER to `employer_contribution_total`.
@@ -29295,7 +29369,10 @@ export interface components {
         RunGroupTotals: {
             /** @description The items of group ADDITION: the total additions. */
             additions: components["schemas"]["Money"];
-            /** @description `fixed_pay` without the basic wage (BASIC, PAID_LEAVE_BASIC, JOINER_DIFFERENCE_BASIC, SALARY_CHANGE_BASIC): the total allowances (T-0278 S10). Always sent. */
+            /**
+             * @description `fixed_pay` without the basic wage (BASIC, PAID_LEAVE_BASIC, JOINER_DIFFERENCE_BASIC, SALARY_CHANGE_BASIC, and every line with
+             *     `column_part` BASIC): the total allowances (T-0278 S10). Always sent.
+             */
             allowances?: components["schemas"]["Money"];
             /**
              * @description What the month costs the company (T-0278 S10, T-0280): earnings + additions without `loan_payouts` − deductions without
@@ -29702,13 +29779,18 @@ export interface components {
             loan_type_id?: string | null;
             /** @description As `loan_type_id`, for the part without a loan type. Default false; never both. */
             loan_type_rest?: boolean;
+            /**
+             * @description Only with an ITEM: the `part` of the `RunColumn`. Without it the column without a part, never the whole code, so
+             *     that no amount is in two columns (T-0278).
+             */
+            part?: components["schemas"]["RunColumnPart"] | null;
         };
         /**
          * @description A column of the salary table. The employee (number and name) always comes first and is not named.
          *     WORK_DAYS = days paid; BASIC = the basic wage; ALLOWANCES = every earning but the basic wage and overtime. Both hold the
          *     lines that carry a part of them (JOINER_DIFFERENCE_BASIC, PAID_LEAVE_BASIC and SALARY_CHANGE_BASIC in BASIC,
          *     JOINER_DIFFERENCE_ALLOWANCE, PAID_LEAVE_ALLOWANCE and SALARY_CHANGE_ALLOWANCE in ALLOWANCES), so BASIC, ALLOWANCES
-         *     and OVERTIME add up to GROSS. Such a line that is asked for as an ITEM too is still counted in its group, as an allowance is. An ITEM of one component (BASIC, HOUSING)
+         *     and OVERTIME add up to GROSS. A line with `column_part` is in BASIC or in ALLOWANCES by it. Such a line that is asked for as an ITEM too is still counted in its group, as an allowance is. An ITEM of one component (BASIC, HOUSING)
          *     is without those lines, and the file says so when they have no column in it; DEDUCTIONS = every
          *     deduction but the GOSI share; GOSI = the employee's GOSI share; DIFFERENCE = net of this month less the
          *     net of the previous month; ITEM = one item of the run, `code` and `kind` as in `RunColumn`;
@@ -29724,7 +29806,8 @@ export interface components {
          *     (the run was calculated again since the table was read); 400 `employee_ids` OUT_OF_RANGE, `employee_ids[n]`
          *     NOT_IN_RUN / DUPLICATE, `columns` OUT_OF_RANGE, `columns[n]` NOT_IN_RUN (no such item in the run) / NOT_ALLOWED
          *     (ITEM without `code` and `kind`, of kind EMPLOYER, or either of them with another column; `loan_type_id` or
-         *     `loan_type_rest` with anything but an item of a loan, or both) / DUPLICATE.
+         *     `loan_type_rest` with anything but an item of a loan, or both; `part` with anything but ITEM) / DUPLICATE. An item with a `part` the
+         *     run does not have is NOT_IN_RUN, and so is one without it when all its lines have one.
          */
         RunTableInput: {
             /** @description `calculated_at` of the run whose payslips the table shows. */
@@ -31062,6 +31145,13 @@ export interface components {
             /** @description The `notice_pay` HR saw: 409 `seen_notice_pay` AMOUNTS_CHANGED. */
             seen_notice_pay?: components["schemas"]["Money"] | null;
         };
+        /** @description An allowance of an example. */
+        SettlementFormulaAllowance: {
+            /** @description A month, in halalas. */
+            amount: components["schemas"]["Money"];
+            /** @description `code` of a part ITEM. */
+            code: string;
+        };
         /** @description What one formula may be made of, and what pays when a group states none. */
         SettlementFormulaBase: {
             /** @description The article of the Labour Law that sets its least amount: 84, 85, 111 or 77. */
@@ -31075,7 +31165,13 @@ export interface components {
             /** @description The numbers of an example to start with. */
             sample: components["schemas"]["SettlementFormulaSample"];
             /**
-             * @description `items` is empty: no allowance is named. The first variable is the monthly wage of this formula, and it is the only
+             * @description `items`: the allowances in use (ML-1206). One counts with its amount of a month on the last working day, as it stands in
+             *     the wage of the settlement (`wage_parts`): of one with a formula what that gives for a full month; 0 for somebody who
+             *     does not have it. The monthly wage already holds every allowance of the company's list. HOUSING and OTHER of the contract
+             *     are in it too, except in AWARD_WAGE and LEAVE_WAGE under rules of the company that leave them out (`in_award` and
+             *     `in_leave` of `wage_parts` say it): named here they still count. A formula that names an allowance which is switched off
+             *     later stays as it is, and the allowance counts for whoever still has it; a new version cannot name it (ITEM_OFF). The
+             *     first variable is the monthly wage of this formula, and it is the only
              *     one it has: AWARD_WAGE, LEAVE_WAGE, or FULL_PACKAGE for ART_77. Show its description, which says what it counts.
              */
             words: components["schemas"]["FormulaWords"];
@@ -31160,8 +31256,9 @@ export interface components {
             parts: components["schemas"]["FormulaPart"][];
             /**
              * @description Null or left out: the numbers of `sample` in SettlementFormulaBase. Field `sample.<name>` OUT_OF_RANGE: a wage from 0.01 to
-             *     1,000,000,000 SAR, service of 1 to 21,960 days, leave of 0 to 2,000 days, 0 to 21,960 days left;
-             *     `sample.basic_salary` ABOVE_WAGE.
+             *     1,000,000,000 SAR, service of 1 to 21,960 days, leave of 0 to 2,000 days, 0 to 21,960 days left, at most 400
+             *     `allowances`, each `sample.allowances.<n>.amount` from 0 to 1,000,000,000 SAR; `sample.basic_salary` ABOVE_WAGE;
+             *     `sample.allowances.<n>.code` DUPLICATE.
              */
             sample?: components["schemas"]["SettlementFormulaSample"] | null;
         };
@@ -31172,11 +31269,21 @@ export interface components {
             groups: components["schemas"]["GroupSettlementFormulas"][];
             /** @description Settlements are calculated with them. Always true since they are. */
             in_effect: boolean;
+            /**
+             * @description The names of the allowances that a version in `groups` names and that are switched off, so not in `words.items`: to show a saved
+             *     formula, not to offer them. Not sent when there are none.
+             */
+            items_off?: components["schemas"]["FormulaItem"][];
             /** @description The caller may save a version. */
             may_change: boolean;
         };
         /** @description The numbers a formula is worked out with. Of a contract without an end only that it has none counts. */
         SettlementFormulaSample: {
+            /**
+             * @description The allowances he has, for a formula that names them: one that is not here counts 0. They are not added to
+             *     `monthly_wage` and not compared with it. Empty when left out.
+             */
+            allowances?: components["schemas"]["SettlementFormulaAllowance"][];
             basic_salary: components["schemas"]["Money"];
             /** @description The contract has an end. Only ART_77 reads it, and the next one. */
             fixed_term?: boolean;
@@ -34480,6 +34587,8 @@ export interface components {
              * @description `/v1/approvals/requests/{id}`.
              */
             approval_request_id: string | null;
+            /** @description The codes of the pay items in `monthly_base`, the basic salary (BASIC) first: only those the employee had. HOUSING and OTHER are the amounts of the contract, the others the codes of the allowances. Null when `monthly_base` is. */
+            base_items?: string[] | null;
             created_at: components["schemas"]["Timestamp"];
             daily_wage: components["schemas"]["Money"];
             decided_at: components["schemas"]["Timestamp"] | null;
@@ -34510,6 +34619,8 @@ export interface components {
             employee_id: string;
             /** @description Somebody exempted him: the penalty no longer stands and there is nothing to object to. */
             exempted_at?: components["schemas"]["Timestamp"] | null;
+            /** @description APPROVED and it still stands: the last day it counts as an earlier violation (company setting `discipline.violation_expiry_days`, as it was when it was recorded). From the next day on it has expired: later violations no longer count it, and nothing else changes. An approved penalty that payroll has not taken yet is still taken. */
+            expires_on?: components["schemas"]["CivilDate"] | null;
             /** Format: uuid */
             id: string;
             /**
@@ -34518,6 +34629,8 @@ export interface components {
              *     reads the notes on his own violations, HR roles included (T-0136). Every other field stays.
              */
             investigation_notes: string | null;
+            /** @description The wage of a month that `daily_wage` and `deduction_amount` were worked out from, as it was when the violation was recorded. Null for a penalty that takes no money, without a contract, and for violations from before this was kept; it is never worked out afterwards. */
+            monthly_base?: components["schemas"]["Money"] | null;
             /**
              * @description When the employee was notified of the approved penalty (set with the approval: the decision
              *     is published to the employee's self-service). Starts the Art. 68 180-day repeat window.
@@ -34554,6 +34667,10 @@ export interface components {
             statement_due_on: components["schemas"]["CivilDate"] | null;
             statement_submitted_at: components["schemas"]["Timestamp"] | null;
             status: components["schemas"]["ViolationStatus"];
+            /** @description HR tells the employee of it; he got no notice from the system (company setting `discipline.tell_by_task`). Until then, and for good when it is rejected or cancelled before, he finds it nowhere. */
+            tell_by_task?: boolean;
+            /** @description Only with `tell_by_task`: when he was told. Null: not yet, so his days to answer do not run (`statement_due_on` is null) and the penalty cannot be approved (409 `request_id` EMPLOYEE_NOT_TOLD). */
+            told_at?: components["schemas"]["Timestamp"] | null;
             violation_code: string;
             violation_name_ar: string | null;
             violation_name_en: string | null;
@@ -34572,6 +34689,13 @@ export interface components {
             code: string;
             name_ar: string;
             name_en: string;
+        };
+        /** @description How many violations of one category fit the filters, whatever `state` was asked for. */
+        ViolationCategoryCount: {
+            /** @description Null: the rule of the violation is gone. */
+            category: string | null;
+            /** Format: int64 */
+            count: number;
         };
         /** @description A new category. */
         ViolationCategoryInput: {
@@ -34610,7 +34734,7 @@ export interface components {
          * @description One step of a violation case.
          * @enum {string}
          */
-        ViolationEventKind: "RECORDED" | "CHARGE_NOTIFIED" | "STATEMENT_SUBMITTED" | "DECIDED" | "DECISION_NOTIFIED" | "ACKNOWLEDGED" | "OBJECTION_SUBMITTED" | "OBJECTION_WITHDRAWN" | "OBJECTION_UNANSWERED" | "OBJECTION_ANSWERED" | "EXEMPTED";
+        ViolationEventKind: "RECORDED" | "CHARGE_NOTIFIED" | "STATEMENT_SUBMITTED" | "DECIDED" | "DECISION_NOTIFIED" | "ACKNOWLEDGED" | "OBJECTION_SUBMITTED" | "OBJECTION_WITHDRAWN" | "OBJECTION_UNANSWERED" | "OBJECTION_ANSWERED" | "EXEMPTED" | "EXPIRED";
         /** @description An exemption from a penalty and what it did to the money. */
         ViolationExemption: {
             exempted_at: components["schemas"]["Timestamp"];
@@ -34650,13 +34774,13 @@ export interface components {
             discovered_on?: components["schemas"]["CivilDate"] | null;
             /** Format: uuid */
             employee_id: string;
-            /** @description The investigation (the employee's statement and the findings), 1–4000 characters. */
-            investigation_notes: string;
+            /** @description The investigation (the employee's statement and the findings), at most 4000 characters. Needed when the rule asks for a reason (400 REQUIRED). */
+            investigation_notes?: string | null;
             /** @description Not after today, not before the hire date, at most a year back. */
             occurred_on: components["schemas"]["CivilDate"];
             /** @description The time it happened, `HH:MM`, when it was given. */
             occurred_time?: string | null;
-            /** @description Default: the one of the rule. */
+            /** @description Default: the one of the rule. 400 UNKNOWN or INACTIVE. */
             severity?: components["schemas"]["ViolationSeverity"] | null;
             /** @description Show him the notes and the files. Default false. */
             share_with_employee?: boolean | null;
@@ -34672,12 +34796,16 @@ export interface components {
             /** Format: int64 */
             exempted: number;
             /** Format: int64 */
+            expired?: number;
+            /** Format: int64 */
             open: number;
         };
         /** @description One violation of the log. The rest of it: `/v1/discipline/violations/{id}` and its `timeline`. */
         ViolationLogDetail: {
             /** @description The caller may exempt it now. */
             can_exempt: boolean;
+            /** @description HR has still to tell him of it, and the caller may say that he did (`POST /v1/discipline/violations/{id}/told`). False after the 30th day since the company learned of it (Labour Law Art. 69). */
+            can_tell?: boolean;
             entry: components["schemas"]["ViolationLogEntry"];
             /** @description What an exemption now would find already taken; above 0, `taken_money` has to be said. */
             exempt_taken_amount: components["schemas"]["Money"];
@@ -34713,6 +34841,8 @@ export interface components {
             employee: components["schemas"]["EmployeeRef"];
             /** @description When somebody exempted it; null also when only his objection was accepted. */
             exempted_at: components["schemas"]["Timestamp"] | null;
+            /** @description The last day it counts as an earlier violation; null while it does not count. */
+            expires_on?: components["schemas"]["CivilDate"] | null;
             /** Format: uuid */
             id: string;
             job_title_ar: string | null;
@@ -34743,12 +34873,16 @@ export interface components {
             severity: components["schemas"]["ViolationSeverity"] | null;
             state: components["schemas"]["ViolationLogState"];
             status: components["schemas"]["ViolationStatus"];
+            /** @description It waits for its decision and the employee does not know of it: HR has still to tell him. Null otherwise. */
+            telling?: components["schemas"]["ViolationTelling"] | null;
             violation_code: string;
             violation_name_ar: string | null;
             violation_name_en: string | null;
         };
         /** @description One page of the violation log. */
         ViolationLogPage: {
+            /** @description Only the categories with a violation, the most first. */
+            by_category?: components["schemas"]["ViolationCategoryCount"][];
             counts: components["schemas"]["ViolationLogCounts"];
             items: components["schemas"]["ViolationLogEntry"][];
             page: components["schemas"]["PageInfo"];
@@ -34773,10 +34907,10 @@ export interface components {
             total: number;
         };
         /**
-         * @description OPEN: waits for the approval of its penalty, or the objection of the employee is open. EXEMPTED: exempted, or his objection was accepted. CLOSED: every other one.
+         * @description OPEN: waits for the approval of its penalty, or the objection of the employee is open. EXEMPTED: exempted, or his objection was accepted. EXPIRED: approved, and so long ago that it no longer counts as an earlier violation (`expires_on` has passed); what was taken stays taken, and an approved penalty that payroll has not taken yet is still taken. CLOSED: every other one.
          * @enum {string}
          */
-        ViolationLogState: "OPEN" | "CLOSED" | "EXEMPTED";
+        ViolationLogState: "OPEN" | "CLOSED" | "EXEMPTED" | "EXPIRED";
         ViolationPage: {
             items: components["schemas"]["Violation"][];
             page: components["schemas"]["PageInfo"];
@@ -34814,6 +34948,9 @@ export interface components {
             /** @description Null when he has no employee record. */
             reported_by: components["schemas"]["EmployeeRef"] | null;
             severity: components["schemas"]["ViolationSeverity"] | null;
+            /** @description The name of the severity, for who reads the report and has no right to the list of severities. */
+            severity_name_ar?: string | null;
+            severity_name_en?: string | null;
             status: components["schemas"]["ViolationReportStatus"];
             violation_code: string;
             /**
@@ -34830,15 +34967,15 @@ export interface components {
         ViolationReportInput: {
             /** @description Files sent before under an id of the client (`owner_type=unsent`), at most 10. */
             attachment_file_ids?: string[] | null;
-            /** @description What happened, 1–4000 characters. */
-            description: string;
+            /** @description What happened, at most 4000 characters. Needed when the rule asks for a reason (400 REQUIRED). */
+            description?: string | null;
             /** Format: uuid */
             employee_id: string;
             /** @description Not after today, not before his hire date, and at most 30 days ago. */
             occurred_on: components["schemas"]["CivilDate"];
             /** @description The time it happened, `HH:MM`, when it was given. */
             occurred_time?: string | null;
-            /** @description Default: the one of the rule. */
+            /** @description Default: the one of the rule. 400 UNKNOWN or INACTIVE. */
             severity?: components["schemas"]["ViolationSeverity"] | null;
             /** @description An active rule that applies to him. */
             violation_code: string;
@@ -34855,8 +34992,8 @@ export interface components {
         ViolationReportStatus: "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED";
         /** @description What a returned report says from now on (full replacement). Files are added and removed through `/v1/files` with `owner_type=discipline_violation` and the id of the report. */
         ViolationReportUpdate: {
-            /** @description 1–4000 characters. */
-            description: string;
+            /** @description At most 4000 characters. Needed when the rule asks for a reason (400 REQUIRED). */
+            description?: string | null;
             occurred_on: components["schemas"]["CivilDate"];
             /** @description The time it happened, `HH:MM`, when it was given. */
             occurred_time?: string | null;
@@ -34866,13 +35003,59 @@ export interface components {
          * @enum {string}
          */
         ViolationRuleSource: "LAW" | "OWN";
-        /**
-         * @description How serious the violation is.
-         * @enum {string}
-         */
-        ViolationSeverity: "LOW" | "MEDIUM" | "HIGH";
+        /** @description How serious a violation is: the code of a severity of `/v1/discipline/severities`. */
+        ViolationSeverity: string;
+        /** @description How serious a violation can be, in the words of the company. */
+        ViolationSeverityLevel: {
+            /** @description Switched off, it is not offered any more (400 `severity` INACTIVE); what holds it keeps it. */
+            active: boolean;
+            /** @description What `severity` of a rule, a violation and a report holds. */
+            code: components["schemas"]["ViolationSeverity"];
+            name_ar: string;
+            name_en: string;
+            /**
+             * Format: int32
+             * @description The least serious has the lowest.
+             */
+            position: number;
+        };
+        /** @description A new severity. */
+        ViolationSeverityLevelInput: {
+            /** @description Unique in the company. Omitted or null: the server makes one. */
+            code?: string | null;
+            /** @description 1–100 characters. */
+            name_ar: string;
+            /** @description 1–100 characters. */
+            name_en: string;
+            /**
+             * Format: int32
+             * @description 0–1000000. Omitted or null: behind the most serious one.
+             */
+            position?: number | null;
+        };
+        ViolationSeverityLevelList: {
+            items: components["schemas"]["ViolationSeverityLevel"][];
+        };
+        /** @description What a severity is called, where it stands and whether it is offered; its code stays. */
+        ViolationSeverityLevelUpdate: {
+            active: boolean;
+            /** @description 1–100 characters. */
+            name_ar: string;
+            /** @description 1–100 characters. */
+            name_en: string;
+            /**
+             * Format: int32
+             * @description 0–1000000. Omitted or null: stays as it is.
+             */
+            position?: number | null;
+        };
         /** @enum {string} */
         ViolationStatus: "PENDING_APPROVAL" | "APPROVED" | "REJECTED" | "CANCELLED";
+        /**
+         * @description TO_TELL: nobody told the employee yet, so he finds nothing of the violation. NOBODY_TO_TELL: the same, and no task to tell him is open, because nobody but himself would have got it or the rule of the task is switched off; whoever may record violations on him can still say that he was told (`POST /v1/discipline/violations/{id}/told`).
+         * @enum {string}
+         */
+        ViolationTelling: "TO_TELL" | "NOBODY_TO_TELL";
         /** @description The case of one violation, oldest event first. */
         ViolationTimeline: {
             /** @description The company's answer deadline of the objection, if any. */
@@ -34911,6 +35094,8 @@ export interface components {
             number?: number;
             /** @description The penalty of the 1st, 2nd … occurrence; the last one applies to every later occurrence. */
             penalties: components["schemas"]["Penalty"][];
+            /** @description No violation of it is recorded or reported without saying what happened. */
+            reason_required?: boolean;
             /** @description Taken over by a new violation unless another is stated. */
             severity?: components["schemas"]["ViolationSeverity"] | null;
             /** @description LAW: a rule of the schedule of the law; OWN: one the company added. */
@@ -34940,6 +35125,8 @@ export interface components {
             name_en: string;
             /** @description 1 to 10 steps (else 400 `penalties` MUST_HAVE_1_TO_10_STEPS), the 1st occurrence first; the last one applies to every later occurrence. */
             penalties: components["schemas"]["Penalty"][];
+            /** @description Omitted or null: a new rule asks for a reason. */
+            reason_required?: boolean | null;
             /** @description Omitted or null: none is stated. */
             severity?: components["schemas"]["ViolationSeverity"] | null;
         };
@@ -34978,6 +35165,8 @@ export interface components {
             name_en: string;
             /** @description 1 to 10 steps (else 400 `penalties` MUST_HAVE_1_TO_10_STEPS), the 1st occurrence first; the last one applies to every later occurrence. */
             penalties: components["schemas"]["Penalty"][];
+            /** @description Omitted or null: stays as it is. */
+            reason_required?: boolean | null;
             /** @description Omitted: stays as it is; null: none is stated any more. */
             severity?: components["schemas"]["ViolationSeverity"] | null;
         };
@@ -40143,11 +40332,11 @@ export interface operations {
                 /** @description Part of the name or the employee number, or the number of the violation (at most 100 characters, TOO_LONG). */
                 q?: string;
                 /** @description Only this severity. */
-                severity?: "LOW" | "MEDIUM" | "HIGH";
+                severity?: string;
                 /** @description Default NUMBER (the newest violation has the highest). NAME_AR, NAME_EN: the full name. SEVERITY: violations without one last either way. */
                 sort?: "NUMBER" | "OCCURRED_ON" | "NAME_AR" | "NAME_EN" | "SEVERITY";
                 /** @description Default: all. */
-                state?: "OPEN" | "CLOSED" | "EXEMPTED";
+                state?: "OPEN" | "CLOSED" | "EXEMPTED" | "EXPIRED";
                 /** @description Occurred on or before this day (`YYYY-MM-DD`); 400 BEFORE_FROM. */
                 to?: string;
             };
@@ -40191,11 +40380,11 @@ export interface operations {
                 /** @description Part of the name or the employee number, or the number of the violation (at most 100 characters, TOO_LONG). */
                 q?: string;
                 /** @description Only this severity. */
-                severity?: "LOW" | "MEDIUM" | "HIGH";
+                severity?: string;
                 /** @description Default NUMBER (the newest violation has the highest). NAME_AR, NAME_EN: the full name. SEVERITY: violations without one last either way. */
                 sort?: "NUMBER" | "OCCURRED_ON" | "NAME_AR" | "NAME_EN" | "SEVERITY";
                 /** @description Default: all. */
-                state?: "OPEN" | "CLOSED" | "EXEMPTED";
+                state?: "OPEN" | "CLOSED" | "EXEMPTED" | "EXPIRED";
                 /** @description Occurred on or before this day (`YYYY-MM-DD`); 400 BEFORE_FROM. */
                 to?: string;
             };
@@ -40458,6 +40647,103 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ViolationReport"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listViolationSeverities: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description How serious a violation can be, in the words of the company: the least serious first, switched off ones too. For who reads, records or reports violations. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ViolationSeverityLevelList"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createViolationSeverity: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ViolationSeverityLevelInput"];
+            };
+        };
+        responses: {
+            /** @description The new severity. Needs `discipline.rule.manage`. 409 `code` DUPLICATE, `name_ar` and `name_en` DUPLICATE (another severity has the name, also a switched off one, whatever its capital letters); 400 `code` INVALID_FORMAT, `name_ar` or `name_en` INVALID_LENGTH (both are needed), `position` OUT_OF_RANGE. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ViolationSeverityLevel"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    updateViolationSeverity: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                severity_code: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ViolationSeverityLevelUpdate"];
+            };
+        };
+        responses: {
+            /** @description The severity with its new names and place, on or off; also one that came with the system. Rules, violations and reports that hold it keep it. Needs `discipline.rule.manage`. None is deleted. 409 `name_ar` and `name_en` DUPLICATE: a name that changes into that of another severity. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ViolationSeverityLevel"];
                 };
             };
             /** @description Any error, in the standard error format. */
@@ -40824,6 +41110,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ViolationTimeline"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    tellViolation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                violation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description HR told the employee of the violation today (company setting `discipline.tell_by_task`): his days to answer start, he finds the violation from now on, and the task of HR closes. Needs `discipline.violation.record` on him; 404 for the caller's own. 409: `status` NOT_TOLD_BY_HR (the system told him) or VIOLATION_NOT_PENDING, `told_at` ALREADY_TOLD, `discovered_on` DISCOVERED_OVER_30_DAYS_AGO (Labour Law Art. 69). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Violation"];
                 };
             };
             /** @description Any error, in the standard error format. */

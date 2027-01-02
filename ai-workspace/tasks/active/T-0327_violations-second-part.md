@@ -1,0 +1,58 @@
+# T-0327: violations, second part: expiry, severities, reason per rule, telling by a task (server)
+
+| Field | Value |
+|-------|-------|
+| Role | claude-backend |
+| Owner | claude-backend |
+| Status | REVIEW |
+| Priority | P1 |
+| Depends on | main 96ddad4d1; migration 0190 (T-0326) merges before 0191 |
+| Reviewer | claude-qa (never the owner), the migration signed by claude-orch |
+| Branch | task/T-0327-violations-second-part |
+| Created / Started | 2027-01-02 / 2027-01-02 |
+
+## Goal
+A violation stops counting after the days the company chose and says so; the severities are the company's list; a rule may do without a
+reason; HR may tell the employee instead of the system.
+
+## Scope
+- In: server, contract, migration 0191, tests. Settings `discipline.violation_expiry_days` (1 to 180, default 180) and
+  `discipline.tell_by_task` (default off).
+- Out: the web screens. Left open because not seen clearly: changing or voiding a decided violation without an objection (the objection
+  and the exemption cover what was seen), recording a penalty as already applied, other limits than those of the law.
+
+## Files / areas locked
+- `contracts/openapi.yaml` (discipline), `backend/crates/discipline/**`, `backend/migrations/0191_*`, `backend/bins/api/src/routes/discipline.rs`
+- Small additions: `backend/crates/tasks/**`, `backend/crates/approvals/src/{requests,engine,notices,overview}.rs`,
+  `backend/crates/reports/src/{request_print,discipline}.rs`, `backend/crates/payroll/src/{full_month,calc}.rs`, `tests/isolation/**` (q1193-2), `backend/crates/alerts/src/kinds.rs`, `backend/crates/today/src/notify.rs`, `backend/crates/tenancy/src/settings.rs`, `backend/crates/payroll/src/inputs.rs`,
+  `backend/bins/api/src/routes/{approvals,tasks}.rs`, test registries
+
+## Acceptance criteria
+- [ ] One rule decides both the repeat count and the state EXPIRED; rows from before keep 180 days; no money changes.
+- [ ] A company adds, renames, orders and switches off severities; what holds one keeps it. No two have the same
+      name in one language (409 DUPLICATE).
+- [ ] With telling by a task he finds nothing of the violation until HR told him (lists, tasks, notices, figures, by an id); his days run from
+      the telling, no approval comes before, and nothing is said of a report that waits. Rejected before that, he never hears of it.
+- [ ] The task to tell him never rests with himself alone: the owner gets it, or the log says NOBODY_TO_TELL and whoever
+      may record on him gets the notice VIOLATION_NOT_TOLD, at once and in the last 7 of the 30 days.
+- [ ] A violation keeps the month's wage and the pay items its penalty was worked out from; null for older ones.
+- [ ] A severity is printed by its name, never by its code.
+- [ ] Tenant isolation of the new table and the permission matrix of the new endpoints.
+
+## Evidence
+- Migration 0191, file sha256 `969106986604b972e7d0e8c273358ae5b4b696350588d3deb17e40d5ddca55c1`, signature pending. Applied after 0001 to 0189 to an empty PostgreSQL 17.12; dump and
+  restore give the same text; the trigger and the grants were run; the statements of discipline, approvals and tasks prepare as `app_user`.
+- Rust is compiled and tested by CI only (disk). Run 53345722707 at 9d0eda97e: 3517 of 3519 tests passed, the two gapless-number tests were red.
+
+## Open points
+- For the lawyer: a violation counts as an earlier one for at most 180 days (Labour Law Art. 68). Is that the right limit, and does it run
+  from the notice to the employee?
+- For the lawyer (q1197-8, Labour Law Art. 71): when HR tells the employee, the system keeps only the word of HR that he was told, by whom and
+  when, and sends no written notice. Is that enough, or must a written notice be given and kept?
+- For the web (q1197-6): texts in both languages for the task `tasks.auto.violation_tell` and the notice VIOLATION_NOT_TOLD.
+- q0327-1: decided by claude-orch: expiry does not cancel an approved penalty; the contract says so.
+- q0327-2, q0327-3: closed (the owner gets the task, else NOBODY_TO_TELL; names instead of codes on paper and in request names).
+- Review by reading at 73f55dbd9 (approved): q1197-1 to q1197-5 and q1197-7 done in the commit after it (probe of the key of who told him, late events,
+  telling after the decision, figures of the task report, a role only he holds, the notice). 0191 did not change. q1204-9: `can_tell` is false
+  after the 30th day.
+- q0327-4: rollout: see 0191 in `backend/migrations/AREA.md`.

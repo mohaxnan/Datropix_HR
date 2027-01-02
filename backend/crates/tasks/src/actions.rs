@@ -691,6 +691,10 @@ async fn do_reassign(
     let (person, pool) = match (input.assignee_membership_id, input.pool_role_id) {
         (Some(person), _) => {
             reach::check_assignee(&mut tx, caller, person, "assignee_membership_id").await?;
+            // He would not find it, and nobody else would do it.
+            if store::untold_subject(&mut tx, &row).await? == Some(person) {
+                return Err(invalid("assignee_membership_id", "OUT_OF_REACH"));
+            }
             (Some(person), row.pool_role_id)
         }
         (None, Some(role)) => {
@@ -700,6 +704,15 @@ async fn do_reassign(
             }
             if privileged {
                 reach::check_pool(&mut tx, caller, role, "pool_role_id").await?;
+            }
+            // The same of a role that nobody else holds.
+            if let Some(himself) = store::untold_subject(&mut tx, &row).await?
+                && access::pools::members(&mut tx, role)
+                    .await?
+                    .iter()
+                    .all(|member| *member == himself)
+            {
+                return Err(invalid("pool_role_id", "OUT_OF_REACH"));
             }
             (None, Some(role))
         }

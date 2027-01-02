@@ -2081,6 +2081,14 @@ pub const TENANT_TABLES: &[TenantTable] = &[
              SELECT tenant_id, 'QA_' || upper(tag), 'فئة', marker FROM p"
         ),
     },
+    // T-0327: how serious a violation can be.
+    TenantTable {
+        name: "public.discipline_severities",
+        insert: with_params!(
+            " INSERT INTO discipline_severities (tenant_id, code, name_ar, name_en, position) \
+             SELECT tenant_id, 'QA_' || upper(tag), 'درجة', marker, 10 FROM p"
+        ),
+    },
     TenantTable {
         name: "public.discipline_exemptions",
         insert: with_params!(
@@ -5370,6 +5378,15 @@ pub const FK_PROBES: &[FkProbe] = &[
                     recorded_by_membership_id) \
                     SELECT $2, e.id, 'probe', DATE '2026-03-01', DATE '2026-03-01', 0, 1, 'WRITTEN_WARNING', 0, 0, 'probe', \
                     $1::uuid FROM employees e WHERE e.tenant_id = $2 LIMIT 1",
+    },
+    // T-0327: who told him. Only the api writes it, once, with the day his time to answer ends.
+    FkProbe {
+        constraint: "public.discipline_violations.discipline_violations_told_by_fk",
+        target: FkTarget::Membership,
+        statement: "UPDATE discipline_violations SET told_at = now(), told_by_membership_id = $1::uuid, \
+                    statement_due_on = DATE '2026-03-07' WHERE tenant_id = $2 AND $3::uuid IS NOT NULL \
+                    AND id = (SELECT id FROM discipline_violations WHERE tenant_id = $2 AND tell_by_task \
+                    AND told_at IS NULL AND status = 'PENDING_APPROVAL' ORDER BY id LIMIT 1)",
     },
     FkProbe {
         constraint: "public.discipline_violation_responses.discipline_violation_responses_violation_fk",
