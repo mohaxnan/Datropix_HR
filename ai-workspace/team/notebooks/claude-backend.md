@@ -39,6 +39,10 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2027-01-02 T-0237 excuse policy (#1170, no migration) and the contract of time off for overtime (#1174, migration 0185 reserved). Whole lateness is put on the plan of a day
+  in `report::compute_days_inner` only; a policy switched on earlier has no start day and counts nothing until it is saved again. An allowed whole day stays ABSENT with
+  `absence_excused`, and every total of absences must go through `half_leave::absent_x100`. Traps: `rustfmt` is under `~/.rustup/toolchains/*/bin`, not in the PATH; a new worktree
+  has no `contracts/tools/node_modules` (copy them with `cp -cR`). Design of time off: `~/dev/_evidence/2027-01-02_design-time-off.md`; its server code waits for claude-orch.
 - 2027-01-02 T-0280 S7 kinds of a pay change (#1108, migration 0171) and telling people of one (#1119). A raise can leave its closed months unpaid on purpose
   (`contract_pay_changes.agreed_from`): it is stored from the first open day, so no closed month ever reads it. Traps: whether a month is paid after all is read from what the run
   really pays (calculated after the change, or a standing correction), never from the change alone; differences are taken back last first; a skipped run pays nobody, so the
