@@ -199,6 +199,106 @@ async fn a_change_that_meets_the_lock_is_applied_after_it_and_listed() {
     w.db.drop_database().await;
 }
 
+fn paid_days(row: &LateUnpaidLeave) -> Vec<(NaiveDate, i64, i64)> {
+    row.paid_days
+        .iter()
+        .map(|one| (one.date.as_naive(), one.then_x100, one.now_x100))
+        .collect()
+}
+
+/// q1176-2: the salary took the day as an absence, and now it is annual leave, so 200.00 are owed to him. Annual leave on days he worked
+/// changes no salary and is not named.
+#[tokio::test]
+async fn a_late_paid_leave_is_named_with_what_a_correction_would_move() {
+    let w = world().await;
+    source(&w, "LIVE").await;
+    let november = paid_november(&w).await;
+    let slip = payslip(&w, november, w.absent).await;
+    assert_eq!(line(&slip, "ABSENCE"), Some((Some(1), 20_000)));
+    approved_leave(&w, w.extra, "annual", nov(22), nov(24)).await;
+    assert!(open(&w).await.is_empty(), "he worked on them");
+
+    approved_leave(&w, w.absent, "annual", nov(8), nov(8)).await;
+    let found = open(&w).await;
+    assert_eq!(found.len(), 1);
+    let row = &found[0];
+    assert_eq!((row.run_id, row.employee.id), (november, w.absent));
+    assert!(row.days.is_empty());
+    assert_eq!(paid_days(row), [(nov(8), 0, 100)]);
+    assert_eq!(halalas(row), Some(20_000));
+    assert_eq!(
+        checked(&w, DECEMBER).await.to_pay,
+        Money::from_halalas(20_000)
+    );
+    let draft = PayslipCorrectionDraft::default();
+    assert_eq!(correct_his(&w, november, w.absent, draft).await, 20_000);
+    assert!(open(&w).await.is_empty());
+    w.db.drop_database().await;
+}
+
+/// The other way round: the month paid the day as leave, and it is an absence now.
+#[tokio::test]
+async fn a_paid_leave_that_is_none_any_more_was_paid_too_much() {
+    let w = world().await;
+    source(&w, "LIVE").await;
+    approved_leave(&w, w.absent, "annual", nov(8), nov(8)).await;
+    let november = paid_november(&w).await;
+    let slip = payslip(&w, november, w.absent).await;
+    assert_eq!(line(&slip, "ABSENCE"), None);
+    assert!(open(&w).await.is_empty());
+
+    taken_back(&w, w.absent, nov(8), nov(8)).await;
+    let found = open(&w).await;
+    assert_eq!(found.len(), 1);
+    assert_eq!(paid_days(&found[0]), [(nov(8), 100, 0)]);
+    assert_eq!(halalas(&found[0]), Some(-20_000));
+    let draft = PayslipCorrectionDraft::default();
+    assert_eq!(correct_his(&w, november, w.absent, draft).await, -20_000);
+    assert!(open(&w).await.is_empty());
+    w.db.drop_database().await;
+}
+
+/// A month paid without attendance: nobody recorded whether he worked, so there is no amount and HR looks itself. It leaves the row with a
+/// reason; another day later, and it is asked again. Leave that came later took nothing from him and is not named.
+#[tokio::test]
+async fn without_attendance_a_changed_paid_leave_is_for_hr_to_check_by_hand() {
+    let w = world().await;
+    source(&w, "NONE").await;
+    approved_leave(&w, w.refused, "annual", nov(22), nov(23)).await;
+    approved_leave(&w, w.refused, "annual", nov(25), nov(25)).await;
+    let november = paid_november(&w).await;
+    approved_leave(&w, w.extra, "annual", nov(22), nov(24)).await;
+    assert!(open(&w).await.is_empty());
+
+    taken_back(&w, w.refused, nov(22), nov(23)).await;
+    let found = open(&w).await;
+    assert_eq!(found.len(), 1);
+    let row = &found[0];
+    assert_eq!((row.run_id, row.employee.id), (november, w.refused));
+    assert_eq!(paid_days(row), [22, 23].map(|day| (nov(day), 100, 0)));
+    assert_eq!(row.amount, None);
+    let sum = checked(&w, DECEMBER).await;
+    assert_eq!((sum.count, sum.without_amount), (1, 1));
+
+    let left = leave_it(&w, &w.hr, row).await.unwrap();
+    assert_eq!(left.state, LateUnpaidLeaveState::Left);
+    assert!(open(&w).await.is_empty());
+    taken_back(&w, w.refused, nov(25), nov(25)).await;
+    let again = open(&w).await;
+    assert_eq!(
+        paid_days(&again[0]),
+        [22, 23, 25].map(|day| (nov(day), 100, 0))
+    );
+    // Sick leave can be paid in part, so a later one is always named.
+    approved_leave(&w, w.extra, "sick", nov(29), nov(29)).await;
+    let both = open(&w).await;
+    assert_eq!(both.len(), 2);
+    let his = both.iter().find(|row| row.employee.id == w.extra).unwrap();
+    assert_eq!(paid_days(his), [(nov(29), 0, 100)]);
+    assert_eq!(his.amount, None);
+    w.db.drop_database().await;
+}
+
 /// A month paid from live attendance took the day without a punch as an absence. The leave that came later moves no money, and neither
 /// does taking it back: no list asks for the day a second time (q1158-1).
 #[tokio::test]

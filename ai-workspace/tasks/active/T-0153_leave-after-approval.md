@@ -87,9 +87,9 @@ Decided here (safe until the reference is read):
 - The employee is always told when a change somebody else asked for is applied.
 
 Open rows:
-- **q1176-2, paid leave in a locked month without a confirmed attendance sheet** (annual leave and every other paid type except sick leave). What HR sees today: the preview names the locked month among the pay runs; the change is approved and applied; leave, balance and attendance show the new dates; the payslip stays as it was; and nothing says that its pay may be wrong.
-  Two cases: (a) leave extended over days that the payslip deducted as absence: the deduction stays and the employee is owed it; (b) leave cancelled or ended early for days on which he then did not work: the days stay paid. Until it is built HR has to look at the payslip and correct it by hand.
-  To build: a warning in the preview for such a month, and these days on the list of late differences (T-0294 has unpaid leave only).
+- **q1176-5**: a payslip correction made after the decision job began and before it holds the run has the effect the lock had (q1176-1): in a month without a confirmed sheet the change looks older than the correction, and the list of late differences does not show it. `unconfirmed::leave_taken` has the check for sheets.
+- **q1176-2, built 2027-01-02**: paid leave changed in a locked month is on the list `/v1/payroll/late-unpaid-leave` with `paid_days`, in both directions, and the preview says `pay_may_differ`. An amount only in a month paid from live attendance, by the calculation of a correction; in any other month it is null and HR checks the payslip by hand.
+  Left out on purpose: a payslip whose correction would move exactly 0, and a day that became leave (not sick leave) in a month without attendance whose payslip has no deduction that can be for days.
 
 ## Log
 - 2026-12-15 claude-research: card created with the core HR roadmap. Code read at cf7bbbde; nothing built or run.

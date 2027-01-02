@@ -514,6 +514,7 @@ async fn an_early_return_gives_the_days_back_once() {
         .await
         .unwrap();
     assert_eq!(seen.end_date_after, Some(dec(13)));
+    assert!(!seen.pay_may_differ, "the month is open");
     assert_eq!((seen.days_before_x100, seen.days_after_x100), (1000, 600));
     let balance = seen.balance.unwrap();
     assert_eq!(
@@ -711,6 +712,7 @@ async fn a_locked_month_is_named_or_the_change_is_refused() {
     let input = because(back_on(dec(3)));
     let seen = preview(&w, &w.hr, unpaid, &input).await.unwrap();
     assert_eq!(seen.pay_runs[0].status, LeavePayRunStatus::Locked);
+    assert!(seen.pay_may_differ);
     assert!(seen.balance.is_none());
     send(&w, &w.hr, unpaid, &input).await.unwrap();
     assert_eq!(

@@ -18329,6 +18329,20 @@ export interface components {
             /** @description Why, 10–300 characters after trimming (400 `reason` LENGTH). */
             reason: string;
         };
+        /** @description A day of a paid leave that changed after the month was locked. 0 then and 100 now: it is leave now, and he may be owed what the salary took of it. 100 then and 0 now: it is no leave any more, and he may have been paid too much. The same on both sides: another kind of leave, one of them sick leave. */
+        LatePaidLeaveDay: {
+            date: components["schemas"]["CivilDate"];
+            /**
+             * Format: int64
+             * @description Paid leave of the day today.
+             */
+            now_x100: number;
+            /**
+             * Format: int64
+             * @description Paid leave of the day when the month was locked, in hundredths: 0, 50 or 100.
+             */
+            then_x100: number;
+        };
         /** @description A run of a later month that the deletion touches. */
         LaterRun: {
             /** Format: uuid */
@@ -18361,13 +18375,13 @@ export interface components {
         };
         /** @enum {string} */
         LaterSalaryKind: "SALARY_CHANGE" | "CONTRACT" | "ALLOWANCE";
-        /** @description A locked payslip that took another unpaid leave than is right today, on days no attendance sheet settles. */
+        /** @description A locked payslip that took another unpaid leave than is right today, or whose paid leave changed after the lock, on days no attendance sheet settles. */
         LateUnpaidLeave: {
-            /** @description What a correction would move: below zero = to be taken from him, above zero = he gets it. 0: nothing. In a month paid from live attendance the salary took the day as an absence already, or it stays one without the leave; the correction only gives it its right name. Null when it cannot be worked out. The preview of the correction has the figures that count. */
+            /** @description What a correction would move: below zero = to be taken from him, above zero = he gets it. 0: nothing. In a month paid from live attendance the salary took the day as an absence already, or it stays one without the leave; the correction only gives it its right name. Null when it cannot be worked out, always with `paid_days` in a month that was not paid from live attendance: HR checks the payslip by hand. The preview of the correction has the figures that count. */
             amount: components["schemas"]["Money"] | null;
             /** @description The mark of these days and this amount, to send back as `check`. */
             check: string;
-            /** @description Only the days that differ, oldest first. */
+            /** @description Only the days of unpaid leave that differ, oldest first. Empty for a row about paid leave alone. */
             days: components["schemas"]["LateUnpaidLeaveDay"][];
             employee: components["schemas"]["EmployeeRef"];
             /** @description Only with LEFT, else null. */
@@ -18378,6 +18392,8 @@ export interface components {
             month: string;
             /** @description The caller's own row, and he is not the account owner: somebody else leaves it or takes that back. */
             own_record: boolean;
+            /** @description The days of paid leave that changed after the lock, oldest first; none of them is in `days`. Always sent. */
+            paid_days: components["schemas"]["LatePaidLeaveDay"][];
             /**
              * Format: int64
              * @description The sum of `right_x100` of `days`.
@@ -18732,6 +18748,8 @@ export interface components {
             end_date_after: null | components["schemas"]["CivilDate"];
             end_date_before: components["schemas"]["CivilDate"];
             kind: components["schemas"]["LeaveChangeKind"];
+            /** @description A changed day is in a LOCKED run: that payslip stays as it is, and its pay may be wrong then. What no attendance sheet settles is on the list `/v1/payroll/late-unpaid-leave`. */
+            pay_may_differ: boolean;
             /** @description The pay runs with a changed day, oldest first. A LOCKED one is never changed: what it paid is listed for HR (late unpaid leave, or the differences of the confirmed sheet). One that is CALCULATED, REVIEWED or APPROVED must be calculated again when its pay changes. */
             pay_runs: components["schemas"]["LeavePayRun"][];
             start_date: components["schemas"]["CivilDate"];
@@ -45163,7 +45181,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Locked payslips that took another unpaid leave than is right today, on days no attendance sheet settles: leave that was approved after the lock, or taken back after it (T-0294). The oldest month first, also of people who left. A day with an attendance difference is never here. Nothing is taken by itself: correct the payslip (`/v1/payroll/runs/{run_id}/payslips/{employee_id}/corrections`), and the row is gone, or leave it with a reason. Needs payroll.run.read. 400 `month` INVALID_FORMAT, `q` TOO_LONG, `cursor` INVALID. */
+            /** @description Locked payslips that took another unpaid leave than is right today, on days no attendance sheet settles: leave that was approved after the lock, or taken back after it (T-0294). Also those whose paid leave changed after the lock, when their pay may be wrong (`paid_days`). The oldest month first, also of people who left. A day with an attendance difference is never here. Nothing is taken by itself: correct the payslip (`/v1/payroll/runs/{run_id}/payslips/{employee_id}/corrections`), and the row is gone, or leave it with a reason. Needs payroll.run.read. 400 `month` INVALID_FORMAT, `q` TOO_LONG, `cursor` INVALID. */
             200: {
                 headers: {
                     [name: string]: unknown;

@@ -15980,7 +15980,7 @@ paths:
       responses:
         "200":
           description: >-
-            Locked payslips that took another unpaid leave than is right today, on days no attendance sheet settles: leave that was approved after the lock, or taken back after it (T-0294). The oldest month first, also of people who left. A day with an attendance difference is never here. Nothing is taken by itself: correct the payslip (`/v1/payroll/runs/{run_id}/payslips/{employee_id}/corrections`), and the row is gone, or leave it with a reason. Needs payroll.run.read. 400 `month` INVALID_FORMAT, `q` TOO_LONG, `cursor` INVALID.
+            Locked payslips that took another unpaid leave than is right today, on days no attendance sheet settles: leave that was approved after the lock, or taken back after it (T-0294). Also those whose paid leave changed after the lock, when their pay may be wrong (`paid_days`). The oldest month first, also of people who left. A day with an attendance difference is never here. Nothing is taken by itself: correct the payslip (`/v1/payroll/runs/{run_id}/payslips/{employee_id}/corrections`), and the row is gone, or leave it with a reason. Needs payroll.run.read. 400 `month` INVALID_FORMAT, `q` TOO_LONG, `cursor` INVALID.
           content:
             application/json:
               schema:
@@ -30090,7 +30090,7 @@ components:
     LeaveChangePreview:
       type: object
       description: "What a change would do once approved. Nothing is written."
-      required: [ kind, start_date, end_date_before, end_date_after, days_before_x100, days_after_x100, balance, pay_runs ]
+      required: [ kind, start_date, end_date_before, end_date_after, days_before_x100, days_after_x100, balance, pay_runs, pay_may_differ ]
       properties:
         kind:
           $ref: "#/components/schemas/LeaveChangeKind"
@@ -30121,6 +30121,9 @@ components:
           items:
             $ref: "#/components/schemas/LeavePayRun"
           description: "The pay runs with a changed day, oldest first. A LOCKED one is never changed: what it paid is listed for HR (late unpaid leave, or the differences of the confirmed sheet). One that is CALCULATED, REVIEWED or APPROVED must be calculated again when its pay changes."
+        pay_may_differ:
+          type: boolean
+          description: "A changed day is in a LOCKED run: that payslip stays as it is, and its pay may be wrong then. What no attendance sheet settles is on the list `/v1/payroll/late-unpaid-leave`."
     LeaveChangeSheet:
       type: object
       description: "The changes of one leave."
@@ -55970,6 +55973,22 @@ components:
           type: integer
           format: int64
           description: "What is right today."
+    LatePaidLeaveDay:
+      type: object
+      description: >-
+        A day of a paid leave that changed after the month was locked. 0 then and 100 now: it is leave now, and he may be owed what the salary took of it. 100 then and 0 now: it is no leave any more, and he may have been paid too much. The same on both sides: another kind of leave, one of them sick leave.
+      required: [ date, then_x100, now_x100 ]
+      properties:
+        date:
+          $ref: "#/components/schemas/CivilDate"
+        then_x100:
+          type: integer
+          format: int64
+          description: "Paid leave of the day when the month was locked, in hundredths: 0, 50 or 100."
+        now_x100:
+          type: integer
+          format: int64
+          description: "Paid leave of the day today."
     LateUnpaidLeaveLeft:
       type: object
       description: Why HR left a row, who and when.
@@ -55986,7 +56005,7 @@ components:
           $ref: "#/components/schemas/Timestamp"
     LateUnpaidLeave:
       type: object
-      description: "A locked payslip that took another unpaid leave than is right today, on days no attendance sheet settles."
+      description: "A locked payslip that took another unpaid leave than is right today, or whose paid leave changed after the lock, on days no attendance sheet settles."
       required:
         - run_id
         - legal_entity_id
@@ -55994,6 +56013,7 @@ components:
         - employee
         - state
         - days
+        - paid_days
         - taken_days_x100
         - right_days_x100
         - amount
@@ -56020,7 +56040,12 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/LateUnpaidLeaveDay"
-          description: "Only the days that differ, oldest first."
+          description: "Only the days of unpaid leave that differ, oldest first. Empty for a row about paid leave alone."
+        paid_days:
+          type: array
+          items:
+            $ref: "#/components/schemas/LatePaidLeaveDay"
+          description: "The days of paid leave that changed after the lock, oldest first; none of them is in `days`. Always sent."
         taken_days_x100:
           type: integer
           format: int64
@@ -56033,7 +56058,7 @@ components:
           oneOf:
             - $ref: "#/components/schemas/Money"
             - type: "null"
-          description: "What a correction would move: below zero = to be taken from him, above zero = he gets it. 0: nothing. In a month paid from live attendance the salary took the day as an absence already, or it stays one without the leave; the correction only gives it its right name. Null when it cannot be worked out. The preview of the correction has the figures that count."
+          description: "What a correction would move: below zero = to be taken from him, above zero = he gets it. 0: nothing. In a month paid from live attendance the salary took the day as an absence already, or it stays one without the leave; the correction only gives it its right name. Null when it cannot be worked out, always with `paid_days` in a month that was not paid from live attendance: HR checks the payslip by hand. The preview of the correction has the figures that count."
         waits_for:
           $ref: "#/components/schemas/PayslipCorrectionWaitsFor"
           description: "Who pays or takes it once the payslip is corrected."
