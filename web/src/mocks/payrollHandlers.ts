@@ -41,6 +41,7 @@ import { type StoredCorrection, correctionLines, correctionsByHand, correctionsI
 import { type LawMock, createLawMock, lawHandlers, lockOverHalf, sendingStops } from './sendingStopsMock';
 import { type OutsideMock, createOutsideMock, outsidePaymentHandlers } from './outsidePaymentsMock';
 import { type MockPlace, paymentHandlers, paymentOfSlip, trackRun } from './paymentsMock';
+import { createLateJoinerHandlers, earlierMonthLines } from './lateJoinerHandlers';
 import { type ReopenMock, createReopenHandlers, createReopenMock } from './payrollReopenHandlers';
 import { createCalcSettingsHandlers, dayRulesOf } from './calcSettingsMock';
 import { writeDatesAtLock } from './payGroupPageMock';
@@ -83,6 +84,8 @@ const GOSI_CAP = 4_500_000;
 export type HeldByRun = Partial<Record<'loan_installments' | 'loan_payouts' | 'penalties' | 'refunds' | 'corrections' | 'attendance_differences', number>>;
 
 export interface PayrollDb {
+  /** Months whose runs were locked without somebody who had joined (T-0280 S7). */
+  lateJoiners?: Schemas['PayrollLateJoiner'][];
   /** Who was moved into the group of his run this month, and from which (T-0280 S5). */
   movedFrom?: Map<string, NonNullable<PayslipEmployee['moved_from_group']>>;
   /** Who is on annual leave in the month, in hundredths of a day (T-0280 S7). Shown apart only when the run's rules say so. */
@@ -532,6 +535,7 @@ export function calculate(db: PayrollDb, run: PayrollRun) {
         unit: null,
         rate_bp: pays ? 1175 : 200,
       });
+    lines.push(...earlierMonthLines(db, employee.id));
     // A court-order hold keeps back its part after every other line (T-0244 S7).
     const holdLimited = withhold(db, run, employee.id, lines);
     // Last: no limit, share or hold counts a loan paid out with the run (T-0279 S5).
@@ -1167,6 +1171,7 @@ export function createPayrollHandlers(db: PayrollDb): RequestHandler[] {
       return payGroupsOf(db).groups.some((group) => group.id === payGroupId);
     }),
     ...createCorrectionHandlers(db, calculate),
+    ...createLateJoinerHandlers(db),
     ...createEntryFileHandlers(db, { paidIn, addEntry }),
     ...createPayrollMonthHandlers(db),
     ...runAttendanceHandlers(db),

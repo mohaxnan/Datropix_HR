@@ -234,6 +234,8 @@ export interface PayLine {
   overtime?: Schemas['OvertimeBasis'] | null;
   /** CORRECTION_ADDED and CORRECTION_DEDUCTED only: whose difference this is (T-0203). */
   correction?: Schemas['CorrectedPayslip'] | null;
+  /** EARLIER_MONTH_PAY only: the month since joining that this line pays (T-0280 S7). */
+  earlier_month?: Schemas['EarlierMonthPay'] | null;
 }
 
 /** The correction of a locked payslip (T-0203). */

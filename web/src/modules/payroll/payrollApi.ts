@@ -326,6 +326,11 @@ export const payrollApi = {
       params: { path: { run_id: runId, employee_id: employeeId } },
     }),
   /** The corrections of one locked payslip, the first one first (T-0203). */
+  lateJoiners: (client: ApiClient, runId: string) => client.GET('/v1/payroll/runs/{run_id}/late-joiners', { params: { path: { run_id: runId } } }),
+  decideLateJoiner: (client: ApiClient, runId: string, employeeId: string, body: Schemas['LateJoinerDecisionInput']) =>
+    client.POST('/v1/payroll/runs/{run_id}/late-joiners/{employee_id}/decision', { params: ofPayslip(runId, employeeId), body }),
+  takeBackLateJoiner: (client: ApiClient, runId: string, employeeId: string, body: Schemas['LateJoinerTakeBackInput']) =>
+    client.POST('/v1/payroll/runs/{run_id}/late-joiners/{employee_id}/take-back', { params: ofPayslip(runId, employeeId), body }),
   corrections: (client: ApiClient, runId: string, employeeId: string) =>
     client.GET('/v1/payroll/runs/{run_id}/payslips/{employee_id}/corrections', { params: ofPayslip(runId, employeeId) }),
   previewCorrection: (client: ApiClient, runId: string, employeeId: string, body: PayslipCorrectionDraft) =>

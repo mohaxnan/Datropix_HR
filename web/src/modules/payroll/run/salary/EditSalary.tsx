@@ -61,7 +61,7 @@ export function EditSalary({
   person: DrawerPerson;
   /** Null = opened from his file: it starts with this month, and nothing is said of a run. */
   run: PayrollRun | null;
-  /** `unsure`: a save got no answer, so the run must be read again. */
+  /** `unsure`: a save got no answer, or his pay was changed elsewhere meanwhile, so what is shown behind must be read again. */
   onClose: (unsure: boolean) => void;
   /** It is recorded; the text says so. `newSalary`: this run was calculated with another salary, as far as is known. */
   onSaved: (message: string, newSalary: boolean) => void;
@@ -90,6 +90,8 @@ export function EditSalary({
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState<Problem | null>(null);
   const [lost, setLost] = useState<Lost | null>(null);
+  /** His pay is no longer what the page behind shows. */
+  const [moved, setMoved] = useState(false);
   const [done, setDone] = useState<{ change: SalaryChange | null; now: Salary; shown: SalaryPreview | null } | null>(null);
   /** What the closed months owe, and for which figures it was worked out. `changed`: others than those shown before. */
   const [past, setPast] = useState<{ key: string; preview: SalaryPreview; changed: boolean } | null>(null);
@@ -196,6 +198,7 @@ export function EditSalary({
     if (refusal) setErrors(refusal.fields);
     if (result.kind === 'stale') {
       setLost(null);
+      setMoved(true);
       const { now } = result;
       if (now) refresh(now);
       else readFailed(result.failure.kind === 'error' ? { ...result.failure, details: [] } : result.failure);
@@ -323,7 +326,7 @@ export function EditSalary({
       title={t('editSalary.title')}
       saving={saving}
       failure={null}
-      onClose={() => onClose(lost !== null)}
+      onClose={() => onClose(lost !== null || moved)}
       onSubmit={submit}
       submitLabel={t(!inPast ? 'edit.save' : current ? 'editSalary.savePast' : past ? 'editSalary.showPastAgain' : 'editSalary.showPast')}
       savingLabel={inPast && !current ? t('editSalary.counting') : undefined}

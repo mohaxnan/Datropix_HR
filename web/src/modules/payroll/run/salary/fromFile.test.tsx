@@ -9,6 +9,8 @@ import { createPeopleHandlers } from '@/mocks/peopleHandlers';
 import { salariesOf } from '@/mocks/salaryChangeMock';
 import { renderScreen } from '@/test/fakeApi';
 import { PayTab } from '../../PayTab';
+import { salaryApi } from './salaryApi';
+import { newParts, toInput } from './salaryModel';
 
 // "Edit salary" opened from his file (T-0280 S7): the same drawer, without a run.
 vi.setConfig({ testTimeout: 60_000 });
@@ -50,7 +52,7 @@ describe('a salary edited from the employee file', () => {
   it('starts with this month, and says that the open runs show the amounts once they are calculated again', async () => {
     const { form } = await open(setup());
     expect(form.getByLabelText(/^يبدأ من/)).toHaveValue('2026-12-01');
-    expect(form.getByText('بعد الحفظ احسب المسيرات المفتوحة من جديد، وتظهر مبالغها عندها.')).toBeInTheDocument();
+    expect(form.getByText('إن كان راتبه محسوبًا في مسير مفتوح من هذا التاريخ أو بعده، فاحسب ذلك المسير من جديد بعد الحفظ، وتظهر مبالغه عندها.')).toBeInTheDocument();
     expect(screen.getByRole('dialog').textContent).not.toMatch(/أول شهر|هذا المسير|يدخل في/);
   });
 
@@ -74,6 +76,19 @@ describe('a salary edited from the employee file', () => {
     expect(await screen.findByText(/^حُفظ الراتب الجديد، من .+\.$/, undefined, WAIT)).toBeInTheDocument();
     await waitFor(() => expect(basic()).toHaveTextContent('9,000.00'), WAIT);
     await waitFor(() => expect(screen.getByRole('button', { name: 'تعديل الراتب' })).toHaveFocus());
+  });
+
+  it('his pay was changed elsewhere meanwhile: closed without saving, the file shows the amounts of now', async () => {
+    const api = setup();
+    const { user, form } = await open(api);
+    const before = (await salaryApi.on(api.client, api.employee.id, '2026-12-01')).data!;
+    await salaryApi.change(api.client, api.employee.id, toInput(before, newParts(before, { basic_salary: '7777' }), 'تعديل من مكان آخر', false));
+    await user.type(form.getByLabelText(/^سبب التعديل/), 'زيادة سنوية');
+    await user.click(form.getByRole('button', { name: 'احفظ التعديل' }));
+    await form.findAllByText(/7,777\.00/, undefined, WAIT);
+    await user.click(form.getAllByRole('button', { name: /إلغاء|إغلاق/ })[0]!);
+    await user.click(await screen.findByRole('button', { name: 'إغلاق دون حفظ' }));
+    await waitFor(() => expect(basic()).toHaveTextContent('7,777.00'), WAIT);
   });
 
   it('no answer came: nothing is said to be saved', async () => {

@@ -140,7 +140,10 @@ export function GroupPeople({ group, groups, runs, entity, onOpen, onPlaced }: {
           <EditSalary
             person={{ id: salaryOf.employee.id, name: nameOf(salaryOf), code: salaryOf.employee.employee_code, job: null }}
             run={open}
-            onClose={() => setSalaryOf(null)}
+            onClose={(unsure) => {
+              setSalaryOf(null);
+              if (unsure) list.reload();
+            }}
             onSaved={(message) => {
               setSalaryOf(null);
               onPlaced(message, true);

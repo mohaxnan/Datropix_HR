@@ -372,7 +372,8 @@
     "ADD_READY_BUSINESS_TRIP": "Business trip",
     "ADD_READY_EXPENSE_CLAIM": "Expense claim",
     "SALARY_CHANGE_BASIC": "Days before the salary change: basic salary",
-    "SALARY_CHANGE_ALLOWANCE": "Days before the salary change: allowances"
+    "SALARY_CHANGE_ALLOWANCE": "Days before the salary change: allowances",
+    "EARLIER_MONTH_PAY": "Pay of an earlier month"
   },
   "pay": {
     "contractTitle": "Contract components",
@@ -1224,7 +1225,8 @@
       "penalties": "Penalties: {{n}}",
       "refunds": "Penalty refunds after an objection: {{n}}",
       "corrections": "Corrections of earlier payslips: {{n}}",
-      "laterPeople": "Employees affected: {{n}}"
+      "laterPeople": "Employees affected: {{n}}",
+      "late_joiners": "Months since joining that this run would have paid; they are owed again. Employees: {{n}}"
     },
     "sure": "I understand that the run is deleted for good",
     "tick": "Tick this first.",
@@ -1602,7 +1604,8 @@
       "sheetAndEntered": "From the attendance sheet, and entered this month",
       "difference": "Difference from the attendance sheet of an earlier month",
       "correction": "Correction of an earlier payslip",
-      "formula": "From the formula of the item"
+      "formula": "From the formula of the item",
+      "earlierMonth": "Pay of a month since joining that was not paid"
     }
   },
   "money": {
@@ -2706,7 +2709,7 @@
     "laterRuns": "Open runs of later months need a new calculation.",
     "versionKept": "The payslips of the locked version are kept as they were and can be read later from the run page.",
     "whenNot": "When the run stays locked",
-    "whenNotText": "A run is not reopened when a salary payment from it was recorded, a payslip of it was corrected, a later month's run of the same legal entity was sent for approval, or its lock deducted loan installments, penalties, custody charges or a court-ordered salary hold, or gave penalty amounts back. Then correct the wrong payslip instead. When an amount outside the run is recorded as paid by hand, take that record back first.",
+    "whenNotText": "A run is not reopened when a salary payment from it was recorded, a payslip of it was corrected, a later month's run of the same legal entity was sent for approval, a decision was made about the pay of an employee who joined in its month and has no payslip in it, or its lock deducted loan installments, penalties, custody charges or a court-ordered salary hold, or gave penalty amounts back. Then correct the wrong payslip instead. When an amount outside the run is recorded as paid by hand, take that record back first.",
     "reason": "Reason for reopening",
     "reasonHint": "Say what is wrong and what will be corrected. The reason is shown in the audit log only.",
     "reasonHintBank": "Say what is wrong and what will be corrected, and what happens to the bank file that was exported. The reason is shown in the audit log only.",
@@ -2738,7 +2741,8 @@
       "stale": "Someone else changed this run after the page was opened. The page shows the run as it is now; check it and try again.",
       "gone": "This run was not found. Go back to the list of runs.",
       "denied": "You do not have the right to reopen locked runs.",
-      "paidByHand": "An amount outside this run is recorded as paid by hand. First take that record back on the page of what is paid by hand, then reopen the run."
+      "paidByHand": "An amount outside this run is recorded as paid by hand. First take that record back on the page of what is paid by hand, then reopen the run.",
+      "lateJoiners": "A decision was made about the pay of an employee who joined in this month and has no payslip in the run. Reopening it could pay the month twice. First take the decision back in the open run that shows it, if that is still possible."
     },
     "correctInstead": "Correct the wrong payslip instead: open the employee's payslip from the run table and choose \"Correct this payslip\". The difference is paid in the next open run.",
     "history": {
@@ -3727,7 +3731,7 @@
       "ends": "Ends"
     },
     "recalculate": "Calculate the run again after saving; it shows the amounts then.",
-    "recalculateOpen": "Calculate the open runs again after saving; they show the amounts then.",
+    "recalculateOpen": "If this pay is already calculated in an open run from this date on, calculate that run again after saving; it shows the amounts then.",
     "later": {
       "title": "Recorded from a later date, and it stays",
       "kind": {
@@ -5950,5 +5954,88 @@
     }
   },
   "beforeChange": "Days before the salary change: {{name}}",
-  "changeNote": "The salary changed inside the month: days and minutes taken off are taken from the days of the lower pay first, overtime is paid at the days that give the most for an hour, and work days added are paid at the higher pay."
+  "changeNote": "The salary changed inside the month: days and minutes taken off are taken from the days of the lower pay first, overtime is paid at the days that give the most for an hour, and work days added are paid at the higher pay.",
+  "lateJoiners": {
+    "title": "Months since joining that were not paid",
+    "about": "These employees joined in a month whose run was locked before they were entered, so it was not paid to them. The amounts are what that run would have paid.",
+    "unread": "We could not find out whether anyone has months since joining that were not paid.",
+    "open": "Review and decide",
+    "look": "View",
+    "none": "No month is waiting for a decision.",
+    "waiting_one": "One month since an employee joined was not paid, because its run was locked before they were entered. It waits for your decision.",
+    "waiting_other": "{{count}} months since employees joined were not paid, because the runs were locked before they were entered. They wait for your decision.",
+    "decided_one": "One decision about a month since joining that was not paid.",
+    "decided_other": "{{count}} decisions about months since joining that were not paid.",
+    "joined": "Joined on {{date}}.",
+    "left": "Last day {{date}}.",
+    "month": "{{month}} was not paid.",
+    "closedRun": "The locked run of {{month}}",
+    "days": "Days employed in that month",
+    "total": "Owed for it",
+    "attendance": {
+      "SHEET": "Attendance is counted from the confirmed sheet of that month.",
+      "NO_SHEET": "No confirmed sheet has these days, so nothing is taken off for attendance.",
+      "NOT_USED": "The locked run did not count attendance, so nothing is taken off for it."
+    },
+    "byHand": "Overtime and other additions of that month are not in the amount. Enter them in this run.",
+    "insurance": "No GOSI share is taken here for that month. Report it to GOSI yourself. The wage it is counted on:",
+    "problem": {
+      "OTHER_LEGAL_ENTITY": "The locked run is of another legal entity, which owes this month. This run does not pay it.",
+      "NO_CONTRACT": "No contract covers that month, so it cannot be worked out. Add the contract, or record that it was paid in another way.",
+      "FORMULA_STOPPED": "The formula of an allowance cannot be worked out for that month. Correct the data, or record that it was paid in another way.",
+      "NOTHING_TO_PAY": "Nothing is left to pay for that month. Record that, and the notice goes away.",
+      "LEFT": "The employee left before the month of this run, so this belongs to the final settlement and no run pays it."
+    },
+    "decision": {
+      "PAY": "Decision: paid with the run",
+      "PAID_OTHERWISE": "Decision: paid in another way, or nothing is owed",
+      "IN_SETTLEMENT": "Decision: the final settlement pays it. Change it there."
+    },
+    "paidHere": "It is on the payslip of this run.",
+    "paidThere": "It is on the payslip of another run",
+    "notYetPaid": "It is on no payslip yet. It comes in when the run is calculated.",
+    "by": "{{name}}, {{at}}",
+    "changed": "The joining date, the pay or the attendance sheet changed after the decision, so no run pays it. Take the decision back, then decide again.",
+    "pay": "Pay it with this run",
+    "otherwise": "Paid in another way",
+    "takeBack": "Take the decision back",
+    "ask": {
+      "PAY": "Pay {{month}} to {{name}} with this run?",
+      "PAID_OTHERWISE": "{{month}} of {{name}}: paid in another way",
+      "TAKE_BACK": "Take back the decision about {{month}} of {{name}}?"
+    },
+    "askAbout": {
+      "PAY": "It is a line of its own on the payslip, with the name of that month. Calculate the run after the decision to bring it in.",
+      "PAID_OTHERWISE": "No run will pay this month. The system only records it and transfers nothing.",
+      "TAKE_BACK": "The month waits for a decision again. If it is on a payslip of this run, calculate the run again to take it out."
+    },
+    "confirm": {
+      "PAY": "Pay it with the run",
+      "PAID_OTHERWISE": "Record the decision",
+      "TAKE_BACK": "Take the decision back"
+    },
+    "reason": "Reason",
+    "reasonHint": {
+      "PAID_OTHERWISE": "How and when it was paid, or why nothing is owed.",
+      "TAKE_BACK": "Why the decision is taken back."
+    },
+    "reasonLength": "Write {{min}} to {{max}} characters.",
+    "done": {
+      "PAY": "Decision recorded: {{month}} is paid to {{name}} with the run. Calculate the run to bring it in.",
+      "PAID_OTHERWISE": "Decision recorded about {{month}} of {{name}}.",
+      "TAKE_BACK": "The decision about {{month}} of {{name}} was taken back."
+    },
+    "refused": {
+      "changed": "Something changed since {{month}} of {{name}} was shown, so nothing was saved. Check the amount as it is now, then decide.",
+      "decided": "{{month}} of {{name}} was decided already. Your decision was not saved.",
+      "cannot": "No run can pay {{month}} to {{name}} with the data as it is now. Nothing was saved.",
+      "notHis": "{{month}} of {{name}} is no longer in this list. Nothing was saved.",
+      "own": "You cannot decide about your own pay. Nothing was saved.",
+      "closed": "This run is no longer open. Nothing was saved.",
+      "sent": "{{month}} of {{name}} is in a run that was sent, approved or locked, so the decision cannot be taken back.",
+      "settlement": "The final settlement of {{name}} pays {{month}}. Change the decision there."
+    },
+    "unsure": "The server did not answer, so we do not know whether the decision was saved. Try again: it is not saved twice.",
+    "unknown": "The server did not answer, so the decision may have been saved. The list shows what is recorded now."
+  }
 }
