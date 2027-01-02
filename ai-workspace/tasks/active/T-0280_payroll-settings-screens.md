@@ -563,12 +563,11 @@ Checks on 2027-01-02 (Mac) at 9db7a1ead, after the rows of the review and the me
 - Somebody moved to another pay group after the confirmation is paid by the switches of the confirmation: the confirmed sheet is the truth (claude-orch, q1021-1).
 
 **S3l, gaps of the pay items, server (claude-backend, 2027-01-02, branch `task/T-0280-s3l-item-gaps-server`, on main 7fe10bbb7).** Rows s3k-1 to s3k-5. No migration: 0144 is free.
-- Done in code and tests, **nothing is compiled or run yet**: own description of the attendance items and of OTHER; ready deductions `DED_READY_PENALTY` and `DED_READY_ADJUSTMENT`; «كامل الراتب» as the one
+- Built. On the Mac: clippy and all tests of `payroll` green; the other crates and the contract check run in CI. Done: own description of the attendance items and of OTHER; ready deductions `DED_READY_PENALTY` and `DED_READY_ADJUSTMENT`; «كامل الراتب» as the one
   name of the full wage (variable, sentence, payslip PDF); own deductions called absence or social insurance with the warning `also_taken_by_system`; `pay_group_id` of the list with `pay_group_setting`; the pay
   group in `open_runs`.
-- Next: first build and tests of payroll, discipline, api (slot from claude-orch), contract check against the server.
 - **Deploy note (q1035-6).** No entry with `DED_READY_PENALTY` or `DED_READY_ADJUSTMENT` before the last api AND worker of the release before are gone: that one does not know the two codes.
-- Approved on reading at b889d5f64. Rows, all written in code and tests, **not compiled yet**:
+- Approved on reading at b889d5f64. Rows, all built and tested:
 
 | Row | State |
 |---|---|

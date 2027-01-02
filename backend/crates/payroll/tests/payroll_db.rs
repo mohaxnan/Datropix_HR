@@ -3422,7 +3422,7 @@ async fn names_are_remembered_and_suggested_per_kind() {
         ["كسر الزجاج", "عجز الصندوق"],
         "newest first"
     );
-    assert_eq!(all.items.iter().filter(|n| n.listed).count(), 6);
+    assert_eq!(all.items.iter().filter(|n| n.listed).count(), 8);
     assert_eq!(all.items[0].code, "ADVANCE_RECOVERY");
     let fine = suggested(&w, &w.hr, EntryKind::Deduction, "مخالفه").await;
     assert_eq!(fine.items.len(), 1);
