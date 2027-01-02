@@ -356,11 +356,12 @@
     "deactivate": {
       "action": "End employment",
       "title": "End employment of {{name}}",
-      "description": "The employee record is closed and its history kept. This cannot be undone from this screen.",
+      "description": "This closes the employee's file at once and keeps its history. It opens no exit case and no settlement. It cannot be undone from this screen.",
       "endDate": "Last working day",
       "reason": "Reason (optional)",
       "confirm": "End employment",
-      "done": "Employment ended."
+      "done": "Employment ended.",
+      "toCase": "Open an exit case instead"
     },
     "exitCase": {
       "open": "Open an exit case",

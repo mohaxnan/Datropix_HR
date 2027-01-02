@@ -447,7 +447,7 @@
       "DEATH_OR_INCAPACITY": "Death or total disability"
     },
     "reasonHint": {
-      "RESIGNATION": "The award depends on the length of service.",
+      "RESIGNATION": "The award is worked out here by the length of service.",
       "RESIGNATION_FULL_AWARD": "A female worker's marriage or childbirth within the legal period, or force majeure beyond the worker's control.",
       "EMPLOYEE_LEAVES_ART_81": "The employee leaves without notice for one of the cases of the article and keeps the full rights.",
       "EMPLOYER_WITH_NOTICE": "For a contract without an end date, with written notice that states the reason.",
@@ -575,7 +575,8 @@
       "endedTitle": "This employee is not active",
       "ended": "The employee's file is closed, so no case is opened here.",
       "savedTitle": "The exit case of {{name}} was saved",
-      "savedUnread": "It is saved as a draft. Opening it needs the right to see exit cases, which you do not have."
+      "savedUnread": "It is saved as a draft. Opening it needs the right to see exit cases, which you do not have.",
+      "helpOnly": "These lines help you choose. They do not replace the text of the law or an expert's advice."
     },
     "missing": {
       "DISMISSAL_ART_80": "The day the objection was heard is empty. The draft can be saved but not confirmed without it.",
@@ -666,11 +667,11 @@
     "warning": {
       "NO_CONTRACT": "No contract covers the last working day, so the notice was worked out as if the contract had no end date. Add the contract before confirming.",
       "MONTHLY_PAY_ASSUMED": "The notice was worked out as for an employee paid by the month.",
-      "JOB_SEARCH_DAY": "During the notice the employee has one full paid day a week, or eight hours, to look for other work (Article 78).",
-      "NOTICE_PAY_OWED": "The notice given is shorter than required, so the employee is due the wage of the missing days (Article 76).",
-      "NOTICE_OWED_BY_EMPLOYEE": "The last working day is before the employee's notice ends, so the employee owes the wage of the missing days (Article 76). It is deducted only when confirmed in the settlement.",
-      "RELEASED_BY_CONSENT": "The notice is short, but with written consent, so the employee owes nothing for it.",
-      "NOTICE_AND_COMPENSATION_BOTH": "Notice pay and the Article 77 compensation may both be due. That is confirmed in the settlement.",
+      "JOB_SEARCH_DAY": "Reminder: during the employer's notice the employee has paid time to look for other work, a day a week or eight hours. See Article 78.",
+      "NOTICE_PAY_OWED": "The notice given is shorter than the notice the system worked out. The settlement adds the wage of the missing days for the employee (Article 76).",
+      "NOTICE_OWED_BY_EMPLOYEE": "The last working day is before the end of the notice the system worked out for the employee. The settlement shows the wage of the missing days (Article 76); it is deducted only when confirmed there.",
+      "RELEASED_BY_CONSENT": "The notice is short, with written consent, so the settlement counts nothing against the employee for it.",
+      "NOTICE_AND_COMPENSATION_BOTH": "The settlement may have both notice pay and the Article 77 compensation. Check them with an expert, then confirm that in the settlement.",
       "OBJECTION_DATE_MISSING": "Cannot be confirmed: the day the employee's objection was heard is missing (Article 80).",
       "CONSENT_DATE_MISSING": "Cannot be confirmed: the day of the employee's written consent is missing.",
       "ART87_CASE_MISSING": "Cannot be confirmed: the Article 87 case is not chosen.",

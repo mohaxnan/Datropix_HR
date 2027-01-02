@@ -52,6 +52,7 @@ export function TypeFields({ values, errors, onChange }: PartProps) {
           onChange={(legal_reason) => onChange({ legal_reason })}
         />
       ) : null}
+      <p className="text-xs text-muted-foreground">{t('exit.form.helpOnly')}</p>
     </>
   );
 }

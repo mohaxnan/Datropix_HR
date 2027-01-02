@@ -12,6 +12,7 @@ import { type ApiFailure, callApi, useApiLoad } from '@/lib/apiResult';
 import { useDateFormatters, useTodayCivilDate } from '@/lib/date';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { cn } from '@/lib/utils';
+import { EOS_PATHS } from '@/modules/eos/paths';
 import { ExitFileAction } from '@/modules/eos/exit/ExitFileAction';
 import { HirePapers } from '@/modules/prehire/HirePapers';
 import { useMyEmployee } from '@/modules/time/timeUi';
@@ -124,6 +125,8 @@ export function EmployeeProfilePage({ id }: { id: string }) {
   const employee = state.data;
   const name = pick(employee.full_name_ar, employee.full_name_en);
   const mayWrite = can(PERMISSION.employeeWrite);
+  // Not known yet counts as his own file: nobody opens his own exit case.
+  const self = me.state.status === 'loading' || (me.state.status === 'ready' && me.state.data.employee_id === id);
   const mayReadLeave = can(PERMISSION.leaveRead) || can(PERMISSION.leaveManage);
   const shown = (key: Tab) => (key !== 'attendance' || can(PERMISSION.timeAttendanceRead)) && (key !== 'leave' || mayReadLeave);
   // Nobody adds or removes papers in his own file; the server refuses it too.
@@ -180,7 +183,7 @@ export function EmployeeProfilePage({ id }: { id: string }) {
             <ExitFileAction
               employeeId={employee.id}
               active={employee.status === 'ACTIVE'}
-              self={me.state.status === 'loading' || (me.state.status === 'ready' && me.state.data.employee_id === employee.id)}
+              self={self}
             />
           </>
         }
@@ -307,6 +310,7 @@ export function EmployeeProfilePage({ id }: { id: string }) {
       {deactivating ? (
         <DeactivateDialog
           employee={employee}
+          caseForm={can(PERMISSION.eosExitManage) && !self ? EOS_PATHS.newExitCase(employee.id) : null}
           onClose={() => setDeactivating(false)}
           onDone={(updated) => {
             setDeactivating(false);
@@ -333,10 +337,13 @@ function LoadedQualificationsTab(props: { employeeId: string; mayWrite: boolean 
 
 function DeactivateDialog({
   employee,
+  caseForm,
   onClose,
   onDone,
 }: {
   employee: Employee;
+  /** Where an exit case is opened instead; null for who may not. */
+  caseForm: string | null;
   onClose: () => void;
   onDone: (employee: Employee) => void;
 }) {
@@ -366,7 +373,17 @@ function DeactivateDialog({
     <Dialog open onOpenChange={(open) => (!open && !saving ? onClose() : undefined)}>
       <DialogContent closeLabel={t('common.cancel')}>
         <DialogTitle>{t('profile.deactivate.title', { name: pick(employee.full_name_ar, employee.full_name_en) })}</DialogTitle>
-        <DialogDescription>{t('profile.deactivate.description')}</DialogDescription>
+        <DialogDescription>
+          {t('profile.deactivate.description')}
+          {caseForm ? (
+            <>
+              {' '}
+              <Link href={caseForm} className="text-primary underline underline-offset-4">
+                {t('profile.deactivate.toCase')}
+              </Link>
+            </>
+          ) : null}
+        </DialogDescription>
         <form onSubmit={(event) => void onSubmit(event)} className="flex flex-col gap-4">
           {failure && !dateError ? <SaveFailureMessage failure={failure} /> : null}
           <Field
