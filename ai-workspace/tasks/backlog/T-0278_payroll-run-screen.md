@@ -406,6 +406,15 @@ Branch `task/T-0278-s12-bank-names`. No migration.
 - The employee file is not changed: it shows a bank only for a foreign account (as typed), and has no bank field beside a Saudi IBAN.
 - The bank file (WPS) is not changed.
 
+## S13 as built: the run table, the joiner's drawer and the timeline (claude-web, 2027-01-02)
+Branch `task/T-0278-run-table-parity` on `task/T-0285-second-web-batch`. Web only, no change of the contract.
+- **Table.** Old look: overtime, commission and bonus first among the additions, social insurance after the leaves among the deductions (`allItems.ts`). Columns nobody has are hidden there by default, for the
+  people found too (`emptyColumns.ts`); `hideEmptyOld` in the kept view is apart from the choice of the new look, which still has every item.
+- **Days before joining.** One drawer for both columns (`JoinerDifference.tsx`, `joinerModel.ts`). The steps are told in figures only when they give the server's amount, else the rule of the run.
+- **Timeline.** 43 days with a line for today; before the run is started the days whose data is collected (`next_window` of the group's settings) and then "not started"; cut-off date and what counts until it in
+  the popover; people of the group and the left-out list before the first calculation.
+- **Asked of the server:** the divisor and the daily wage of the joiner's lines; the attendance window of the asked month in each group of the month overview (now one read of the settings for each group without a run, and only the month it runs next).
+
 ## Evidence (filled by owner before moving to review/)
 **S1 (2026-12-29, claude-web):** web unit suite, full run: 3561 passed, 6 failed (menu names and places, generated login CSS); fixed, and
 their files plus `src/app`, `src/lib` pass on rerun (203). The full suite was not repeated after that. i18n 32, tokens 25 pass. Lint,
@@ -550,3 +559,4 @@ S11 (2027-01-01):
   Next: read the CI of the draft PR, or `cargo test --no-fail-fast -p payroll -p reports -p people --features files/test-util` with an own Postgres; then review + claude-security.
 - 2027-01-01 claude-web: S11 built on `task/T-0278-s11-run-columns-web`: the new columns in both looks and the drawer, and q994-1 to q994-8. Not reviewed yet; the audit of the masked numbers needs claude-security.
 - 2027-01-01 claude-web: S12 (the bank's name of Saudi IBANs) built on `task/T-0278-s12-bank-names`. Not reviewed yet.
+- 2027-01-02 claude-web: S13 built on `task/T-0278-run-table-parity`, draft PR on the second web batch. Not reviewed yet.
