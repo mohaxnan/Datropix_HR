@@ -7,14 +7,14 @@ use std::collections::{HashMap, HashSet};
 use access::{AccessDenied, Caller, DataScope, Grants, Subject, Target};
 use chrono::{DateTime, NaiveDate, Utc};
 use db::TenantTx;
-use kernel::{AppError, CivilDate, ErrorCode};
+use kernel::{AppError, CivilDate};
 use people::entities::entity_histories;
 use uuid::Uuid;
 
 use super::places::Places;
 use super::{
-    GroupSheet, SheetOf, SheetPayGroup, SheetStatus, TimeSheetList, TimeSheetListItem, beyond_self,
-    members_of, month_of, month_text,
+    GroupSheet, Reach, SheetOf, SheetPayGroup, SheetStatus, TimeSheetList, TimeSheetListItem,
+    beyond_self, held, members_of, month_of, month_text,
 };
 use crate::{Attendance, SHEET_CONFIRM, SHEET_MANAGE, SHEET_REVIEW, invalid, query_failed};
 
@@ -30,7 +30,7 @@ pub async fn sheets(
         .database
         .begin_tenant(&caller.principal.tenant)
         .await?;
-    let grants = any_sheet_right(&mut tx, caller).await?;
+    let reach = any_sheet_right(module, &mut tx, caller).await?;
     if from > module.today() {
         return Err(invalid("month", "IN_THE_FUTURE"));
     }
@@ -97,7 +97,7 @@ pub async fn sheets(
         });
         members.extend(here.map(|person| (sheet, person.id)));
     }
-    if !grants.has_all() {
+    if !reach.grants.has_all() {
         let ids: Vec<Uuid> = members
             .iter()
             .map(|(_, employee)| *employee)
@@ -111,7 +111,9 @@ pub async fn sheets(
                     legal_entity_id: Some(sheet.entity),
                     ..subject.clone()
                 };
-                grants.covers(&caller.principal, &Target::Subject(subject))
+                reach
+                    .on(*sheet)
+                    .covers(&caller.principal, &Target::Subject(subject))
             })
         });
     }
@@ -174,21 +176,27 @@ pub async fn confirmed_at(
     .map_err(query_failed("read the confirmation of a sheet"))
 }
 
-/// Everything the caller reaches with one of the three sheet permissions, beyond his own record; 403
+/// Everything the caller reaches with one of the three sheet permissions, beyond his own record, or as a named reviewer; 403
 /// when that is nothing.
-async fn any_sheet_right(tx: &mut TenantTx, caller: &Caller<'_>) -> Result<Grants, AppError> {
+async fn any_sheet_right(
+    module: &Attendance,
+    tx: &mut TenantTx,
+    caller: &Caller<'_>,
+) -> Result<Reach, AppError> {
+    let member = caller.principal.membership_id;
+    let reviews = module.payroll_locks.reviewed_by(tx, member).await?;
     let mut scopes: Vec<DataScope> = Vec::new();
     for permission in [SHEET_REVIEW, SHEET_MANAGE, SHEET_CONFIRM] {
-        match caller.grants(tx, permission).await {
-            Ok(grants) => scopes.extend(beyond_self(&grants).scopes().iter().copied()),
-            Err(error) if error.code == ErrorCode::Forbidden => {}
-            Err(error) => return Err(error),
-        }
+        let grants = held(tx, caller, permission).await?;
+        scopes.extend(beyond_self(&grants).scopes().iter().copied());
     }
-    if scopes.is_empty() {
+    if scopes.is_empty() && reviews.is_empty() {
         return Err(AccessDenied.into());
     }
-    Ok(Grants::new(scopes))
+    Ok(Reach {
+        grants: Grants::new(scopes),
+        reviews,
+    })
 }
 
 /// When each of these versions was confirmed; an unknown one is missing (T-0228).

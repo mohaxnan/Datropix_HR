@@ -8,7 +8,7 @@
 use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
 
-use access::{Caller, Grants};
+use access::{AccessDenied, Caller, Grants};
 use audit::{Action, RequestMeta};
 use chrono::{DateTime, Months, NaiveDate, Utc};
 use db::TenantTx;
@@ -23,13 +23,15 @@ use super::switches::{self, SheetSwitches};
 use super::value::Effect;
 use super::write::{own_record, record};
 use super::{
-    DifferenceHolder, GroupSheet, Person, Scope, SheetDayValue, SheetDifference,
+    DifferenceHolder, GroupSheet, Person, Reach, Scope, SheetDayValue, SheetDifference,
     SheetDifferenceAction, SheetDifferenceCause, SheetDifferenceCounts, SheetDifferenceInput,
     SheetDifferenceMoveInput, SheetDifferencePage, SheetDifferenceStatus, SheetKey, SheetOf,
-    SheetPlaces, covers, days_in, ensure_sheet, is_owner, last_day, month_of, month_text, names_of,
-    parse_month, people_from, read_grants, reconcile, refusal, stored_sheet,
+    SheetPlaces, beyond_self, covers, days_in, ensure_sheet, is_owner, last_day, month_of,
+    month_text, names_of, parse_month, people_from, reconcile, refusal, stored_sheet,
 };
-use crate::{AbsenceCalendar, Attendance, LeaveMask, SHEET_MANAGE, invalid, query_failed};
+use crate::{
+    ATTENDANCE_READ, AbsenceCalendar, Attendance, LeaveMask, SHEET_MANAGE, invalid, query_failed,
+};
 
 pub const DIFFERENCE_DECIDE: Action = Action::new("time.sheet_difference.decide");
 /// T-0231 slice 2: an ADDED difference went to another salary, or was settled outside payroll.
@@ -75,6 +77,14 @@ struct Stored {
 }
 
 impl Stored {
+    /// The confirmed sheet of its day.
+    fn of(&self) -> SheetOf {
+        SheetOf {
+            entity: self.entity,
+            group: self.group,
+        }
+    }
+
     fn paid(&self) -> Effect {
         self.before
             .as_ref()
@@ -245,7 +255,7 @@ pub async fn differences(
         .database
         .begin_tenant(&caller.principal.tenant)
         .await?;
-    let grants = read_grants(&mut tx, caller).await?;
+    let reach = reading(module, &mut tx, caller).await?;
     let entity = filter.legal_entity_id;
     let known = tenancy::legal_entities::names(&mut tx).await?;
     if !known.iter().any(|(id, _, _)| *id == entity) {
@@ -270,7 +280,7 @@ pub async fn differences(
     rows.retain(|row| {
         people
             .get(&row.employee)
-            .is_some_and(|person| covers(&grants, caller, person))
+            .is_some_and(|person| covers(&reach.on(row.of()), caller, person))
     });
     let total = super::read::count(rows.len());
     if let Some(after) = after {
@@ -300,19 +310,36 @@ pub async fn difference(
         .database
         .begin_tenant(&caller.principal.tenant)
         .await?;
-    let grants = read_grants(&mut tx, caller).await?;
-    let (row, person) = in_reach(&mut tx, caller, &grants, id).await?;
+    let reach = reading(module, &mut tx, caller).await?;
+    let (row, person) = in_reach(&mut tx, caller, &reach, id).await?;
     let people = HashMap::from([(row.employee, person)]);
     let item = wires(module, &mut tx, caller, &[row], &people).await?.pop();
     tx.commit().await?;
     item.ok_or_else(AppError::internal)
 }
 
-/// The difference and its person, when `grants` cover him; otherwise 404, as for an unknown id.
+/// Reading beyond oneself, or as the reviewer of a sheet; 403 for anybody else.
+async fn reading(
+    module: &Attendance,
+    tx: &mut TenantTx,
+    caller: &Caller<'_>,
+) -> Result<Reach, AppError> {
+    let found = Reach::of(module, tx, caller, ATTENDANCE_READ).await?;
+    let reach = Reach {
+        grants: beyond_self(&found.grants),
+        reviews: found.reviews,
+    };
+    if reach.grants.is_empty() && reach.reviews.is_empty() {
+        return Err(AccessDenied.into());
+    }
+    Ok(reach)
+}
+
+/// The difference and its person, when `reach` covers him on the sheet of the day; otherwise 404, as for an unknown id.
 async fn in_reach(
     tx: &mut TenantTx,
     caller: &Caller<'_>,
-    grants: &Grants,
+    reach: &Reach,
     id: Uuid,
 ) -> Result<(Stored, Person), AppError> {
     let row = load(tx, id).await?.ok_or_else(AppError::not_found)?;
@@ -320,7 +347,7 @@ async fn in_reach(
         .await?
         .remove(&row.employee)
         .ok_or_else(AppError::internal)?;
-    if covers(grants, caller, &person) {
+    if covers(&reach.on(row.of()), caller, &person) {
         Ok((row, person))
     } else {
         Err(AppError::not_found())
@@ -609,14 +636,14 @@ pub async fn decide_difference(
         .database
         .begin_tenant(&caller.principal.tenant)
         .await?;
-    let grants = caller.grants(&mut tx, SHEET_MANAGE).await?;
+    let reach = Reach::of(module, &mut tx, caller, SHEET_MANAGE).await?;
     let tenant = *tx.tenant().tenant_id.as_uuid();
     // Whoever may not settle it is refused before he holds up the legal entity (d415c-4).
-    let (found, _) = in_reach(&mut tx, caller, &grants, difference).await?;
+    let (found, _) = in_reach(&mut tx, caller, &reach, difference).await?;
     let entity = found.entity;
     reconcile::lock_entity(&mut tx, entity, true).await?;
     // Again, under the lock: it may have been settled or closed while this call waited.
-    let (mut row, person) = in_reach(&mut tx, caller, &grants, difference).await?;
+    let (mut row, person) = in_reach(&mut tx, caller, &reach, difference).await?;
     if person.own && !is_owner(&mut tx, caller).await? {
         return Err(own_record("difference_id"));
     }
@@ -851,13 +878,13 @@ pub async fn move_difference(
         .database
         .begin_tenant(&caller.principal.tenant)
         .await?;
-    let grants = caller.grants(&mut tx, SHEET_MANAGE).await?;
+    let reach = Reach::of(module, &mut tx, caller, SHEET_MANAGE).await?;
     let tenant = *tx.tenant().tenant_id.as_uuid();
-    let (found, _) = in_reach(&mut tx, caller, &grants, difference).await?;
+    let (found, _) = in_reach(&mut tx, caller, &reach, difference).await?;
     let entity = found.entity;
     reconcile::lock_entity(&mut tx, entity, true).await?;
     // Again, under the lock: somebody may have moved it while this call waited.
-    let (row, person) = in_reach(&mut tx, caller, &grants, difference).await?;
+    let (row, person) = in_reach(&mut tx, caller, &reach, difference).await?;
     if person.own && !is_owner(&mut tx, caller).await? {
         return Err(own_record("difference_id"));
     }

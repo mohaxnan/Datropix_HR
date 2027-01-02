@@ -8,6 +8,7 @@ mod group_world;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use access::DefaultRole;
 use attendance::Attendance;
 use attendance::compute::PunchDirection;
 use attendance::punches::PunchInput;
@@ -21,8 +22,11 @@ use chrono::NaiveDate;
 use group_world::windows::{
     amount, by_hand, choose, counted, day, days, paid_from, punches, slip, span, sql,
 };
-use group_world::{World, caller, group, locked, meta, refused, world};
-use kernel::{CivilDate, ErrorCode, PageRequest, Timestamp};
+use group_world::{World, caller, forbidden, group, locked, member, meta, refused, world};
+use kernel::{AppError, CivilDate, ErrorCode, PageRequest, Principal, Timestamp};
+use payroll::pay_group_people::{
+    self, PayGroupAttendanceReviewerInput, PayGroupPeople, STALE_VERSION,
+};
 use payroll::pay_groups::{PayGroupMemberInput, place};
 use payroll::payslips::Payslip;
 use payroll::run_attendance::{self, RunAttendanceState};
@@ -46,7 +50,11 @@ fn of_group(w: &World, group: Uuid) -> SheetOf {
 
 /// Confirms the sheet; every absence on it stays one.
 async fn confirm(w: &World, of: impl Into<SheetOf>, month: &str) {
-    let (time, owner, of) = (time(w), caller(&w.owner), of.into());
+    confirm_by(w, &w.owner, of, month).await;
+}
+
+async fn confirm_by(w: &World, who: &Principal, of: impl Into<SheetOf>, month: &str) {
+    let (time, owner, of) = (time(w), caller(who), of.into());
     let open = ItemFilter {
         state: Some(SheetItemState::Open),
         ..ItemFilter::default()
@@ -548,5 +556,140 @@ async fn a_day_corrected_after_the_confirmation_is_paid_with_the_next_sheet_of_t
         .find(|line| line.code == "ATTENDANCE_DIFFERENCE_2027_02");
     // One day of 6 000.00 over 30.
     assert_eq!(back.map(|line| line.amount), Some(20_000));
+    w.db.drop_database().await;
+}
+
+async fn names_reviewer(
+    w: &World,
+    by: &Principal,
+    group: Uuid,
+    (who, version): (Option<&Principal>, i32),
+) -> Result<PayGroupPeople, AppError> {
+    let input = PayGroupAttendanceReviewerInput {
+        membership_id: who.map(|one| one.membership_id),
+        expected_version: version,
+    };
+    pay_group_people::set_attendance_reviewer(&w.module, &caller(by), &meta(), group, &input).await
+}
+
+/// S2b: one member without any right of the company reviews and confirms the sheet of his group, and nothing else.
+#[tokio::test]
+async fn the_named_reviewer_confirms_the_sheet_of_his_group_only() {
+    let w = world().await;
+    let main = w.default_group().await;
+    let (cut, other) = (group(&w, "مجموعة ب").await, group(&w, "مجموعة ج").await);
+    for one in [cut, other] {
+        choose(&w, one, Some(25), Some(ConfirmedSheet))
+            .await
+            .unwrap();
+    }
+    choose(&w, main, None, Some(ConfirmedSheet)).await.unwrap();
+    placed(&w, 1, cut, "2027-02").await;
+    placed(&w, 2, other, "2027-02").await;
+    let named = member(&w, DefaultRole::Employee).await;
+    w.link(w.people[0], &named).await;
+    let (time, him) = (time(&w), caller(&named));
+    forbidden(sheet::sheets(&time, &him, "2027-02").await, "the list");
+    forbidden(
+        sheet::sheet(&time, &him, of_group(&w, cut), "2027-02").await,
+        "a sheet",
+    );
+
+    // Whoever may not give roles names nobody; an old version and a stranger are refused.
+    forbidden(
+        names_reviewer(&w, &w.hr, cut, (Some(&named), 1)).await,
+        "naming him",
+    );
+    let stranger = PayGroupAttendanceReviewerInput {
+        membership_id: Some(Uuid::now_v7()),
+        expected_version: 1,
+    };
+    let owner = caller(&w.owner);
+    refused(
+        pay_group_people::set_attendance_reviewer(&w.module, &owner, &meta(), cut, &stranger).await,
+        ErrorCode::ValidationFailed,
+        "membership_id",
+        "NOT_FOUND",
+    );
+    let saved = names_reviewer(&w, &w.owner, cut, (Some(&named), 1))
+        .await
+        .unwrap();
+    assert_eq!(
+        (saved.version, saved.may_change_attendance_reviewer),
+        (2, true)
+    );
+    let reviewer = saved.attendance_reviewer.unwrap();
+    assert_eq!(
+        (reviewer.membership_id, reviewer.active),
+        (named.membership_id, true)
+    );
+    refused(
+        names_reviewer(&w, &w.owner, cut, (None, 1)).await,
+        ErrorCode::Conflict,
+        "expected_version",
+        STALE_VERSION,
+    );
+
+    let list = sheet::sheets(&time, &him, "2027-02").await.unwrap();
+    let seen: Vec<_> = list
+        .items
+        .iter()
+        .map(|one| (one.pay_group.as_ref().map(|group| group.id), one.employees))
+        .collect();
+    assert_eq!(seen, [(Some(cut), 1)]);
+    for (of, what) in [
+        (of_group(&w, other), "the sheet of another group"),
+        (w.entity.into(), "the sheet of the legal entity"),
+    ] {
+        forbidden(sheet::sheet(&time, &him, of, "2027-02").await, what);
+        let input = SheetConfirmInput {
+            facts_key: String::new(),
+            without_effect: false,
+            reason: None,
+        };
+        forbidden(
+            sheet::confirm(&time, &him, &meta(), of, "2027-02", &input).await,
+            what,
+        );
+    }
+
+    // The open run names him among those it waits for.
+    let run = w.open(cut, "2027-02").await;
+    w.calculate(run).await;
+    let waits = run_attendance::of_run(&w.module, &owner, run)
+        .await
+        .unwrap();
+    assert!(
+        waits.sheets[0]
+            .waits_for
+            .iter()
+            .any(|one| one.id == w.people[0])
+    );
+    confirm_by(&w, &named, of_group(&w, cut), "2027-02").await;
+    locked(&w, run).await;
+
+    // A day corrected afterwards: he reads the difference of his group and settles it.
+    arrives(&w, 1, day(2, 10)).await;
+    arrives(&w, 2, day(2, 10)).await;
+    let filter = DifferenceFilter {
+        legal_entity_id: w.entity,
+        status: SheetDifferenceStatus::Pending,
+        month: None,
+        added_to_month: None,
+    };
+    let page = PageRequest::new(None, None).unwrap();
+    let found = sheet::differences(&time, &him, &filter, &page)
+        .await
+        .unwrap();
+    let his: Vec<_> = found.items.iter().map(|one| one.employee.id).collect();
+    assert_eq!(his, [w.people[1]]);
+
+    // Nobody is named any more: everything is closed to him again.
+    names_reviewer(&w, &w.owner, cut, (None, 2)).await.unwrap();
+    forbidden(sheet::sheets(&time, &him, "2027-02").await, "the list");
+    forbidden(
+        sheet::difference(&time, &him, found.items[0].id).await,
+        "a difference",
+    );
     w.db.drop_database().await;
 }

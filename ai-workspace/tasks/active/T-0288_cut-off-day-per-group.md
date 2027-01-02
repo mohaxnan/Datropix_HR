@@ -110,7 +110,7 @@ A run that is reopened keeps its windows. A day that changes inside a covered wi
     opening again, chain, decisions and exclusions as today, each group by itself, the page names who still has to confirm which sheet, and the run says which days are missing; (5) a change of a confirmed day is a difference and goes into the
     next open sheet of the group that pays him; (6) 409 for a change of the cut-off or a day by hand while that sheet is confirmed; days already confirmed stay where they are. Tests: a move inside the window, a joiner, a leaver,
     a cut-off set or removed between two months.
-  - **S2b** (migration 0168) a named reviewer per group, one person who can be changed. He confirms besides those who hold the right.
+  - **S2b** (migration 0168) a named reviewer per group, one person who can be changed. He confirms besides those who hold the right. Written on `task/T-0288-s2b-sheet-reviewer-server` (on S1b), not compiled yet: `PUT .../pay-groups/{id}/attendance-reviewer`, saved with the managers. Web: the card of the managers gets this one person; whoever only reviews has no permission, so the menu entry of the sheets has to ask `listTimeSheets`.
   - **S2c** a whole sheet can be left out: the run then takes nothing from attendance, and says so, to its approver too.
   - Later, once it is known what it does to an open run: changing the cut-off while a run is open, with no day twice or lost.
   - **S1b** (claude-orch, 2027-01-02, from the reading of #1082; its own PR, right after S2 compiles and before S3; until it is merged the contract says the setting is not for use):

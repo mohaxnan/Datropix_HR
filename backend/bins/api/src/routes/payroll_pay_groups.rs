@@ -8,8 +8,8 @@ use payroll::pay_group_members::{
     self, PayGroupMemberFilter, PayGroupPeopleFilter, PayGroupPersonPage,
 };
 use payroll::pay_group_people::{
-    self, MyPayGroupList, PayGroupApprovalInput, PayGroupCandidatePage, PayGroupManagersInput,
-    PayGroupPeople,
+    self, MyPayGroupList, PayGroupApprovalInput, PayGroupAttendanceReviewerInput,
+    PayGroupCandidatePage, PayGroupManagersInput, PayGroupPeople,
 };
 use payroll::pay_group_settings::{self, PayGroupSettings, PayGroupSettingsInput};
 use payroll::pay_groups::{
@@ -465,6 +465,38 @@ pub async fn set_pay_group_managers(
     Ok(ApiJson(
         pay_group_people::set_managers(&module(&state), &caller, &meta, path.pay_group_id, &input)
             .await?,
+    ))
+}
+
+#[utoipa::path(
+    put,
+    path = "/v1/payroll/pay-groups/{pay_group_id}/attendance-reviewer",
+    tag = "payroll",
+    operation_id = "setPayGroupAttendanceReviewer",
+    params(PayGroupPath),
+    request_body = PayGroupAttendanceReviewerInput,
+    responses(
+        (status = 200, description = "The group after the change. The named member reads, decides and confirms the attendance sheets of this group only, beside whoever has the permissions, from the next request on and only for a month in which the group has a sheet of its own (`cutoff_day`); null = nobody is named. listTimeSheets shows him the sheets he reviews. His own days stay with somebody else. Needs platform.role.assign, and to hold for the whole company time.attendance.read, time.sheet.review, time.sheet.manage and time.sheet.confirm (403). 409 `expected_version` STALE_VERSION; 400 `membership_id` NOT_FOUND (not an active member). 404 unknown group. Audited.", body = PayGroupPeople),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn set_pay_group_attendance_reviewer(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<PayGroupPath>,
+    ApiJson(input): ApiJson<PayGroupAttendanceReviewerInput>,
+) -> Result<ApiJson<PayGroupPeople>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        pay_group_people::set_attendance_reviewer(
+            &module(&state),
+            &caller,
+            &meta,
+            path.pay_group_id,
+            &input,
+        )
+        .await?,
     ))
 }
 

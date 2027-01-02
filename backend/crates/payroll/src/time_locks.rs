@@ -176,6 +176,24 @@ impl PayrollLocks for LockedMonths {
         Box::pin(crate::sheet_places::of_month(tx, month))
     }
 
+    /// T-0288 S2b.
+    fn reviewed_by<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        member: Uuid,
+    ) -> CalendarFuture<'a, Vec<SheetOf>> {
+        Box::pin(crate::pay_group_people::sheets_reviewed_by(tx, member))
+    }
+
+    /// T-0288 S2b.
+    fn reviewer_of<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        group: Uuid,
+    ) -> CalendarFuture<'a, Option<Uuid>> {
+        Box::pin(crate::pay_group_people::active_reviewer_of(tx, group))
+    }
+
     /// T-0280 S1: what the pay group of `employee` chose for that month, else the company.
     fn attendance_source<'a>(
         &'a self,

@@ -590,12 +590,71 @@ async fn ensure_sheet(tx: &mut TenantTx, of: SheetOf, month: NaiveDate) -> Resul
 
 /// The grants that open the sheet: `time.attendance.read` beyond oneself. 403 for a caller who
 /// reaches only his own record (he has his own page, spec ux/15 §11).
-async fn read_grants(tx: &mut TenantTx, caller: &Caller<'_>) -> Result<Grants, AppError> {
-    let grants = beyond_self(&caller.grants(tx, ATTENDANCE_READ).await?);
+async fn read_grants(
+    module: &Attendance,
+    tx: &mut TenantTx,
+    caller: &Caller<'_>,
+    of: SheetOf,
+) -> Result<Grants, AppError> {
+    let reach = Reach::of(module, tx, caller, ATTENDANCE_READ).await?;
+    let grants = Reach {
+        grants: beyond_self(&reach.grants),
+        ..reach
+    }
+    .on(of);
     if grants.is_empty() {
         return Err(AccessDenied.into());
     }
     Ok(grants)
+}
+
+/// The grants of a permission the caller may not hold: none instead of 403.
+async fn held(
+    tx: &mut TenantTx,
+    caller: &Caller<'_>,
+    permission: Permission,
+) -> Result<Grants, AppError> {
+    match caller.grants(tx, permission).await {
+        Ok(grants) => Ok(grants),
+        Err(error) if error.code == ErrorCode::Forbidden => Ok(Grants::none()),
+        Err(error) => Err(error),
+    }
+}
+
+/// Whom the caller reaches with one permission, and the sheets of pay groups he is the named reviewer of (T-0288 S2b).
+#[derive(Debug, Clone)]
+struct Reach {
+    grants: Grants,
+    reviews: Vec<SheetOf>,
+}
+
+impl Reach {
+    /// 403 for whoever has neither.
+    async fn of(
+        module: &Attendance,
+        tx: &mut TenantTx,
+        caller: &Caller<'_>,
+        permission: Permission,
+    ) -> Result<Self, AppError> {
+        let member = caller.principal.membership_id;
+        let reviews = module.payroll_locks.reviewed_by(tx, member).await?;
+        let grants = if reviews.is_empty() {
+            caller.grants(tx, permission).await?
+        } else {
+            held(tx, caller, permission).await?
+        };
+        Ok(Reach { grants, reviews })
+    }
+
+    /// What he reaches on the sheet `of`: as its reviewer everybody on it, who all count as people of its legal entity there. Use it
+    /// for the people of that sheet only.
+    fn on(&self, of: SheetOf) -> Grants {
+        let all = self
+            .reviews
+            .contains(&of)
+            .then_some(DataScope::LegalEntity(of.entity));
+        Grants::new(self.grants.scopes().iter().copied().chain(all))
+    }
 }
 
 fn beyond_self(grants: &Grants) -> Grants {
@@ -1064,7 +1123,7 @@ fn refusal(code: ErrorCode, field: &str, detail: &str, message: &str) -> AppErro
     }
 }
 
-/// The permission of a write (held anywhere), then the sheet: the order of every write here.
+/// The permission of a write (held anywhere) or the named reviewer of this sheet, then the sheet: the order of every write here.
 async fn open_for_write(
     module: &Attendance,
     tx: &mut TenantTx,
@@ -1073,7 +1132,10 @@ async fn open_for_write(
     of: SheetOf,
     month: (NaiveDate, NaiveDate),
 ) -> Result<(Grants, Scope), AppError> {
-    let grants = caller.grants(tx, permission).await?;
+    let grants = Reach::of(module, tx, caller, permission).await?.on(of);
+    if grants.is_empty() {
+        return Err(AccessDenied.into());
+    }
     let scope = open_scope(module, tx, of, month).await?;
     Ok((grants, scope))
 }

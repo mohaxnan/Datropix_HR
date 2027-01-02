@@ -658,7 +658,8 @@ pub async fn state(
         members.push(match step.step {
             _ if !open => BTreeSet::new(),
             PayrollMonthStepCode::Attendance => {
-                let members = attendance::sheet::may_confirm(&mut tx, legal_entity_id).await?;
+                let time = &module.attendance;
+                let members = attendance::sheet::may_confirm(time, &mut tx, sheet).await?;
                 members.into_iter().collect()
             }
             PayrollMonthStepCode::Requests => requests

@@ -97,16 +97,25 @@ pub async fn for_pay(
     Ok(found)
 }
 
-/// The members who can confirm a sheet of `entity`: the active holders of `time.sheet.confirm` for the whole company
-/// or for this legal entity.
-pub async fn may_confirm(tx: &mut TenantTx, entity: Uuid) -> Result<Vec<Uuid>, AppError> {
+/// The members who can confirm the sheet `of`: the active holders of `time.sheet.confirm` for the whole company
+/// or for its legal entity, and the named reviewer of its pay group (T-0288 S2b).
+pub async fn may_confirm(
+    module: &Attendance,
+    tx: &mut TenantTx,
+    of: SheetOf,
+) -> Result<Vec<Uuid>, AppError> {
     let entity = Subject {
         membership_id: None,
-        legal_entity_id: Some(entity),
+        legal_entity_id: Some(of.entity),
         org_units: Vec::new(),
         managers: Vec::new(),
     };
-    Ok(Holders::of(tx, SHEET_CONFIRM).await?.covering(&entity))
+    let mut members = Holders::of(tx, SHEET_CONFIRM).await?.covering(&entity);
+    if let Some(group) = of.group {
+        let named = module.payroll_locks.reviewer_of(tx, group).await?;
+        members.extend(named.filter(|one| !members.contains(one)));
+    }
+    Ok(members)
 }
 
 /// Whom a sheet waits for.
@@ -122,11 +131,11 @@ enum Next {
 async fn next_of(
     module: &Attendance,
     tx: &mut TenantTx,
-    entity: Uuid,
+    of: SheetOf,
     review: Option<Uuid>,
 ) -> Result<Next, AppError> {
     let Some(request) = review else {
-        return Ok(Next::Confirmers(may_confirm(tx, entity).await?));
+        return Ok(Next::Confirmers(may_confirm(module, tx, of).await?));
     };
     Ok(match approvals::requests::status_of(tx, request).await? {
         Some(RequestStatus::InApproval) => Next::Reviewers(
@@ -134,7 +143,7 @@ async fn next_of(
             approvals::remind::who_decides(&module.approvals, tx, request).await?,
         ),
         Some(RequestStatus::Approved) => Next::Nobody,
-        _ => Next::Confirmers(may_confirm(tx, entity).await?),
+        _ => Next::Confirmers(may_confirm(module, tx, of).await?),
     })
 }
 
@@ -198,7 +207,7 @@ pub async fn waits_for(
         if state.in_force.is_some() {
             continue;
         }
-        let (people, record) = match next_of(module, tx, key.of.entity, state.review).await? {
+        let (people, record) = match next_of(module, tx, key.of, state.review).await? {
             Next::Confirmers(people) => (
                 people,
                 state
@@ -275,7 +284,7 @@ pub async fn remind(
     if state.in_force.is_some() {
         return Ok(SheetReminder::Confirmed);
     }
-    let mut people = match next_of(module, tx, entity, state.review).await? {
+    let mut people = match next_of(module, tx, of, state.review).await? {
         Next::Confirmers(people) => people,
         Next::Nobody => return Ok(SheetReminder::Nobody),
         Next::Reviewers(request, _) => {

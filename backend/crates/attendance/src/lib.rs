@@ -548,6 +548,25 @@ pub trait PayrollLocks: Send + Sync {
         Box::pin(async { Ok(sheet::SheetPlaces::default()) })
     }
 
+    /// The sheets of pay groups whose named reviewer is `member` (T-0288 S2b): he reads, decides and confirms them as if he had the
+    /// permissions for the people on them. None unless the implementation knows pay groups.
+    fn reviewed_by<'a>(
+        &'a self,
+        _tx: &'a mut TenantTx,
+        _member: Uuid,
+    ) -> CalendarFuture<'a, Vec<sheet::SheetOf>> {
+        Box::pin(async { Ok(Vec::new()) })
+    }
+
+    /// The named reviewer of the sheets of the pay group `group` (T-0288 S2b), while he is an active member.
+    fn reviewer_of<'a>(
+        &'a self,
+        _tx: &'a mut TenantTx,
+        _group: Uuid,
+    ) -> CalendarFuture<'a, Option<Uuid>> {
+        Box::pin(async { Ok(None) })
+    }
+
     /// Where payroll takes the attendance of `employee` from in the month that starts on `month` (T-0280 S1). None unless
     /// the implementation knows pay groups: then the company's setting counts.
     fn attendance_source<'a>(

@@ -2224,6 +2224,14 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
             Some(json!({"managers": [], "expected_version": 1})),
             OWNER,
         ),
+        // T-0288 S2b: nobody is named, so nothing moves.
+        case(
+            "PUT",
+            "/v1/payroll/pay-groups/{pay_group_id}/attendance-reviewer",
+            format!("/v1/payroll/pay-groups/{pay_group}/attendance-reviewer"),
+            Some(json!({"membership_id": null, "expected_version": 1})),
+            OWNER,
+        ),
         // T-0280 S1: the people of a group, who could join it, and who can be chosen as approver or manager.
         case(
             "GET",

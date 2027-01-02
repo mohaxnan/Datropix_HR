@@ -846,7 +846,8 @@ numbers and is never logged (the audit row holds counts only).
   purpose where it reaches past one group: reopen, delete, skip, next-salary carry, holds, corrections, pay components, members and
   names of groups, the month of a legal entity.
 - **Who gives a role:** `platform.role.assign`, and holding for the whole company each right of the role given or taken.
-- Both cards share `people_version`: a stale `expected_version` is 409 STALE_VERSION.
+- **Attendance reviewer** (T-0288 S2b, migration 0168): one member who reviews and confirms the attendance sheets of the group, beside whoever has the permissions. He counts only for a month in which the group has a sheet of its own. Whoever names him may assign roles and holds for the whole company what he gets (`REVIEWER_GIVES`).
+- All cards share `people_version`: a stale `expected_version` is 409 STALE_VERSION.
 
 ## The days a run counts (src/windows.rs, T-0288 S1, migration 0154)
 - **The rule stands in one place** (`Ends::window`): from the day after the last day the run before counted, to the cut-off day of the group in the run's month, or the day set by hand for it. No cut-off = the calendar month.

@@ -24,12 +24,12 @@ use super::write::{
     SHEET_DECIDE, SHEET_UNDO, check_decision, end_decision, lock_scope, record, store,
 };
 use super::{
-    MAX_DECISIONS, Person, Records, Scope, SheetBoard, SheetBoardAction, SheetBoardActionInput,
-    SheetBoardActionResult, SheetBoardCount, SheetBoardIssue, SheetBoardKind, SheetBoardOutcome,
-    SheetBoardRefusalCode, SheetBoardRowInput, SheetBoardRowResult, SheetBoardState, SheetDecision,
-    SheetDecisionCode, SheetDecisionInput, SheetItemState, SheetItemType, SheetOf,
-    SheetRefusalCode, covers, is_owner, month_of, month_text, names_of, open_for_write, open_scope,
-    people_of, read_grants, records_of,
+    MAX_DECISIONS, Person, Reach, Records, Scope, SheetBoard, SheetBoardAction,
+    SheetBoardActionInput, SheetBoardActionResult, SheetBoardCount, SheetBoardIssue,
+    SheetBoardKind, SheetBoardOutcome, SheetBoardRefusalCode, SheetBoardRowInput,
+    SheetBoardRowResult, SheetBoardState, SheetDecision, SheetDecisionCode, SheetDecisionInput,
+    SheetItemState, SheetItemType, SheetOf, SheetRefusalCode, covers, held, is_owner, month_of,
+    month_text, names_of, open_for_write, open_scope, people_of, read_grants, records_of,
 };
 use crate::{Attendance, SHEET_MANAGE, invalid};
 
@@ -192,19 +192,6 @@ fn counts_of(issues: &[Issue<'_>]) -> Vec<SheetBoardCount> {
         .collect()
 }
 
-/// The grants of a permission the caller may not hold: none instead of 403.
-async fn held(
-    tx: &mut db::TenantTx,
-    caller: &Caller<'_>,
-    permission: access::Permission,
-) -> Result<Grants, AppError> {
-    match caller.grants(tx, permission).await {
-        Ok(grants) => Ok(grants),
-        Err(error) if error.code == ErrorCode::Forbidden => Ok(Grants::none()),
-        Err(error) => Err(error),
-    }
-}
-
 fn parse_cursor(cursor: &str, people: &[Person]) -> Result<(NaiveDate, usize, usize), AppError> {
     let bad = || invalid("cursor", "INVALID_VALUE");
     let mut parts = cursor.splitn(3, '_');
@@ -234,7 +221,7 @@ pub async fn board(
         .database
         .begin_tenant(&caller.principal.tenant)
         .await?;
-    let grants = read_grants(&mut tx, caller).await?;
+    let grants = read_grants(module, &mut tx, caller, of).await?;
     let scope = open_scope(module, &mut tx, of, range).await?;
     let days = window(&scope, filter.from, filter.to)?;
     let mut only = searched(&mut tx, filter.q.as_deref()).await?;
@@ -264,7 +251,14 @@ pub async fn board(
         .transpose()?;
     let records = records_of(module, &mut tx, &scope, &people).await?;
     let confirmed = scope.version().is_some();
-    let manage = held(&mut tx, caller, SHEET_MANAGE).await?;
+    let manage = Reach {
+        grants: held(&mut tx, caller, SHEET_MANAGE).await?,
+        reviews: module
+            .payroll_locks
+            .reviewed_by(&mut tx, caller.principal.membership_id)
+            .await?,
+    }
+    .on(of);
     let owner = people.iter().any(|p| p.own) && is_owner(&mut tx, caller).await?;
 
     let all = issues_of(&people, &records, days);
