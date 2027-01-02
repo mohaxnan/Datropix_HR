@@ -21198,7 +21198,7 @@ export interface components {
             sum: components["schemas"]["OpenDifferenceSum"];
         };
         /**
-         * @description What a difference waits for, and so what to do. UNDECIDED: HR has not decided it, so decide it on the attendance sheet. NO_RUN: the salary month has no run, so nothing pays or takes it, until somebody creates that run. NOT_IN_RUN: the run of the salary month is open and does not have it yet, so calculate it again. PASSED: the run of the salary month was sent, locked or skipped without it; once that run is locked (or skipped, T-0244 S5), the next run that is calculated takes it. CONSENT_MISSING: it is against the employee and the run of `run_month` did not take it, because the date of his written consent is not recorded; record it in that run, or in the next one when it is closed. OVER_LIMIT: it is against the employee and did not fit into what may be deducted in `run_month`; it is never split and the next run tries again. FINAL_SETTLEMENT: he left before the salary that would take it and no run covers him, so settle it in his final settlement. IN_RUN: a calculated run has it, and it is settled when that run is locked. NOT_PRICED: the month of the day was not paid from its attendance sheet, so no run can price it: settle it by hand.
+         * @description What a difference waits for, and so what to do. UNDECIDED: HR has not decided it, so decide it on the attendance sheet. NO_RUN: the salary month has no run, so nothing pays or takes it, until somebody creates that run. NOT_IN_RUN: the run of the salary month is open and does not have it yet, so calculate it again. PASSED: the run of the salary month was sent, locked or skipped without it; once that run is locked (or skipped, T-0244 S5), the next run that is calculated takes it. CONSENT_MISSING: it is against the employee and the run of `run_month` did not take it, because the date of his written consent is not recorded; record it in that run, or in the next one when it is closed. OVER_LIMIT: it is against the employee and did not fit into what may be deducted in `run_month`; it is never split and the next run tries again. FINAL_SETTLEMENT: he left before the salary that would take it and no run covers him, so his final settlement takes it; also one that his settlement was sent with. IN_RUN: a calculated run has it, and it is settled when that run is locked. NOT_PRICED: the month of the day was not paid from its attendance sheet, so no run can price it: settle it by hand.
          * @enum {string}
          */
         OpenDifferenceState: "UNDECIDED" | "NO_RUN" | "NOT_IN_RUN" | "PASSED" | "CONSENT_MISSING" | "OVER_LIMIT" | "FINAL_SETTLEMENT" | "IN_RUN" | "NOT_PRICED";
@@ -21210,6 +21210,11 @@ export interface components {
             by_hand_to_take?: components["schemas"]["Money"];
             /** Format: int64 */
             count: number;
+            /**
+             * Format: int64
+             * @description Overtime of these days that nobody accepted or refused yet, in minutes: it is in no amount. Always sent.
+             */
+            overtime_waiting_minutes?: number;
             /** @description In favour of employees, 0 or above. */
             to_pay: components["schemas"]["Money"];
             /** @description Against employees, 0 or below. */
@@ -28331,7 +28336,7 @@ export interface components {
             answered_months?: components["schemas"]["AnsweredEarlierMonth"][];
             /** Format: uuid */
             approval_request_id: string | null;
-            /** @description Changed attendance days of his that no run has and that `attendance_lines` neither take nor leave out, and what they are worth now (warning ATTENDANCE_DIFFERENCES_OPEN): those without an amount or an answer, and those that became known after the calculation (recalculate the draft). Those the company does not take back are not in it. Filled where `owed_months` is, except in the answer of that operation; null when there is none. Always sent. */
+            /** @description Changed attendance days of his that no run has and that `attendance_lines` neither take nor leave out, and what they are worth now (warning ATTENDANCE_DIFFERENCES_OPEN): those without an amount or an answer, and those that became known after the calculation (recalculate the draft). Those the company does not take back are not in it. Filled by the settlement and its document in every state, also once it is paid, and in the answer of sending it; null when there is none. Always sent. */
             attendance_differences?: components["schemas"]["OpenDifferenceSum"] | null;
             /**
              * @description Changed days of closed months that no payroll run has, once no later run covers him, as calculated; the oldest day first. Only
@@ -28530,8 +28535,10 @@ export interface components {
              *     amounts, and to take the correction its approval is rejected or withdrawn: it is a draft then, to be calculated again; said by the settlement and its document until it is confirmed, not in the list), NET_NEGATIVE, LOANS_IN_PAYROLL, RULES_NEED_VERIFICATION, NO_ANNUAL_LEAVE_TYPE,
              *     CUSTODY_OUTSTANDING (blocks sending), CUSTODY_WAIVED, LOANS_CHANGED, CUSTODY_CHANGED,
              *     ATTENDANCE_DIFFERENCES_OPEN (`attendance_differences`: changed attendance days that neither a run nor this settlement has; they
-             *     are not in `net_amount`; it stops nothing), ATTENDANCE_CHOICE_OUTDATED (a day changed after somebody chose about its difference:
-             *     blocks sending until he chooses again, line CHANGED), ATTENDANCE_DIFFERENCES_CHANGED (one of `attendance_lines` was worth
+             *     are not in `net_amount`; it stops nothing; read on its own or as a document, this is the state of now, also after the payment),
+             *     ATTENDANCE_CHOICE_OUTDATED (a day changed after somebody chose about its difference: blocks sending until he chooses again, line
+             *     CHANGED), ATTENDANCE_OVERTIME_BY_HAND (a TAKEN line has `by_hand`: its month paid overtime by hand, so HR settles that part by
+             *     hand), ATTENDANCE_DIFFERENCES_CHANGED (one of `attendance_lines` was worth
              *     something else when it was approved, so it went back to DRAFT: read the lines and send it again), PAID_WITHOUT_SHEET (`unconfirmed_sheets`: a
              *     monthly sheet of his is open although his run was sent without it; what it will say is not known; it stops nothing; not in the
              *     list), NOTICE_OWED_NOT_DEDUCTED (the worker's notice debt waits for HR's confirmation),

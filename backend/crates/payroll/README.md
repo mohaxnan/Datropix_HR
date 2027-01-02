@@ -268,6 +268,11 @@ reads; the amount is `attendance_difference::worth`, the arithmetic of the line.
 run. A month locked without it passes it to the next run, and the check of that run still names it (`IN_RUN` with another `salary_month`).
 Whoever adds another reason to leave a difference out of a payslip gives it a state here.
 
+**In a final settlement (src/settlement_differences.rs, T-0290, migration 0174).** Somebody no later run covers has his differences in his
+settlement, priced by the same `attendance_difference::priced`, the days of a month one after another, so they add up to the line of a run.
+`payroll_settlement_differences` keeps the choice and, from the sending on, the claim: `due` leaves a claimed one out, and the database refuses
+to lock a run that names one. Lock order: settlement, sheets of the legal entity, runs that are not locked (`FOR SHARE NOWAIT`), claim.
+
 ## What the law asks for before a salary is cut (src/deduction_limit.rs, src/sending.rs, T-0229, migration 0060)
 - **Half of the wage due (Art. 93).** Every calculation stores `facts.deduction_limit` (wage due, half, taken, social insurance). Typed entries are
   never cut or moved; somebody above the half stops the sending. Social insurance alone above it stops nothing: nobody can split it (lawyer).

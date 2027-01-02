@@ -2557,3 +2557,160 @@ async fn the_early_days_of_one_person_do_not_open_the_run_for_the_others() {
     assert!(named("unpaid_month:2027-02"), "{error:?}");
     w.db.drop_database().await;
 }
+
+/// The settlement of `who`, a DRAFT with nothing in it: payroll asks for its row only.
+async fn settlement_row(w: &World, who: usize) -> Uuid {
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let id = sqlx::query_scalar(
+        "INSERT INTO eos_settlements (tenant_id, employee_id, termination_type, last_working_day, service_days, wage_base, \
+         award_amount, leave_encashment, loan_deduction, net_amount, calculation) \
+         VALUES ($1, $2, 'CONTRACT_END', DATE '2027-02-28', 365, 600000, 0, 0, 0, 0, '{}') RETURNING id",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(w.people[who])
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    id
+}
+
+/// February is confirmed and locked with two days of absence of `who`, and he was there on both after all: 200.00 each.
+async fn two_days_given_back(w: &World, cut: Uuid, who: usize) -> Vec<SheetDifference> {
+    punches(w, &[(who, day(2, 23)), (who, day(2, 24))]).await;
+    choose(w, cut, Some(25), Some(ConfirmedSheet))
+        .await
+        .unwrap();
+    confirm(w, of_group(w, cut), "2027-02").await;
+    locked(w, w.open(cut, "2027-02").await).await;
+    arrives(w, who, day(2, 23)).await;
+    arrives(w, who, day(2, 24)).await;
+    let found = waiting(w).await;
+    assert_eq!(found.len(), 2);
+    found
+}
+
+fn added(facts_key: &str) -> SheetDifferenceInput {
+    SheetDifferenceInput {
+        action: SheetDifferenceAction::Add,
+        accepted_minutes: None,
+        reason: None,
+        facts_key: facts_key.to_owned(),
+        salary_month: None,
+    }
+}
+
+/// T-0290: once he left, his settlement takes the changed days, each at the price of a run, also one that HR had added to a salary he does
+/// not get. From the sending on nobody decides or moves them on their sheet; given back, they can.
+#[tokio::test]
+async fn the_settlement_of_a_leaver_has_his_changed_days_for_itself() {
+    use payroll::settlement_differences::{self as taken, SettlementDifferenceState::Taken};
+    let w = world().await;
+    let cut = w.default_group().await;
+    let found = two_days_given_back(&w, cut, 0).await;
+    let (time, owner) = (time(&w), caller(&w.owner));
+    let (first, second) = (&found[0], &found[1]);
+    sheet::decide_difference(&time, &owner, &meta(), first.id, &added(&first.facts_key))
+        .await
+        .unwrap();
+    let settlement = settlement_row(&w, 0).await;
+    let whose = (settlement, w.people[0]);
+    let by = w.hr.membership_id;
+    let lines = async || {
+        let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+        taken::lines(&mut tx, whose.1, Some(settlement))
+            .await
+            .unwrap()
+    };
+    assert_eq!(lines().await, [], "the next run still pays him");
+    let left = "UPDATE employees SET end_date = '2027-02-28', status = 'INACTIVE' WHERE tenant_id = $1 AND id = $2";
+    sql(&w, left, whose.1).await.unwrap();
+    let seen = lines().await;
+    let amounts: Vec<_> = seen
+        .iter()
+        .map(|line| (line.state, line.amount.unwrap().halalas()))
+        .collect();
+    assert_eq!(amounts, [(Taken, 20_000), (Taken, 20_000)]);
+    assert_eq!(taken::sums(&seen), (40_000, 0));
+
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    taken::hold(&mut tx, whose.1, true).await.unwrap();
+    taken::claim(&mut tx, by, whose, &seen).await.unwrap();
+    tx.commit().await.unwrap();
+    let again = added(&second.facts_key);
+    let answer = sheet::decide_difference(&time, &owner, &meta(), second.id, &again).await;
+    refused(
+        answer,
+        ErrorCode::Conflict,
+        "difference_id",
+        "IN_SETTLEMENT",
+    );
+    let outside = SheetDifferenceMoveInput {
+        salary_month: None,
+        settled_outside: true,
+        reason: Some("Synthetic reason".to_owned()),
+        expected_month: "2027-03".to_owned(),
+    };
+    let answer = sheet::move_difference(&time, &owner, &meta(), first.id, &outside).await;
+    refused(
+        answer,
+        ErrorCode::Conflict,
+        "difference_id",
+        "IN_SETTLEMENT",
+    );
+
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    taken::release(&mut tx, settlement).await.unwrap();
+    tx.commit().await.unwrap();
+    sheet::move_difference(&time, &owner, &meta(), first.id, &outside)
+        .await
+        .unwrap();
+    let rest: Vec<Uuid> = lines()
+        .await
+        .iter()
+        .map(|line| line.difference_id)
+        .collect();
+    assert_eq!(rest, [second.id]);
+    w.db.drop_database().await;
+}
+
+/// T-0290: a run leaves out what a settlement was sent with, and has it again once the settlement gives it back.
+#[tokio::test]
+async fn a_run_does_not_pay_what_a_settlement_has() {
+    let w = world().await;
+    let cut = w.default_group().await;
+    let found = two_days_given_back(&w, cut, 0).await;
+    let (time, owner) = (time(&w), caller(&w.owner));
+    for one in &found {
+        sheet::decide_difference(&time, &owner, &meta(), one.id, &added(&one.facts_key))
+            .await
+            .unwrap();
+    }
+    let settlement = settlement_row(&w, 0).await;
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query(
+        "INSERT INTO payroll_settlement_differences (tenant_id, settlement_id, difference_id, employee_id, choice, facts_digest, \
+         chosen_by_membership_id, claimed_at) VALUES ($1, $2, $3, $4, 'TAKE', repeat('0', 64), $5, now())",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(settlement)
+    .bind(found[0].id)
+    .bind(w.people[0])
+    .bind(w.hr.membership_id)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    confirm(&w, of_group(&w, cut), "2027-03").await;
+    let march = w.open(cut, "2027-03").await;
+    let paid = async || {
+        w.calculate(march).await;
+        let slip = slip(&w, march, 0).await;
+        amount(&slip, "ATTENDANCE_DIFFERENCE_2027_02")
+    };
+    assert_eq!(paid().await, 20_000);
+    let back = "UPDATE payroll_settlement_differences SET claimed_at = NULL WHERE tenant_id = $1 AND settlement_id = $2";
+    sql(&w, back, settlement).await.unwrap();
+    assert_eq!(paid().await, 40_000);
+    w.db.drop_database().await;
+}

@@ -19,7 +19,7 @@ use crate::settlements::{
 };
 use crate::{
     Eos, SETTLEMENT_EXPORT, SETTLEMENT_READ, invalid, query_failed, settlement_amounts,
-    settlement_payments,
+    settlement_differences, settlement_payments,
 };
 
 pub const LIST_EXPORTED: Action = Action::new("eos.settlement.export");
@@ -347,6 +347,7 @@ pub async fn list(
     let mut items: Vec<Settlement> = rows.into_iter().map(|(item, _)| item).collect();
     settlement_payments::fill(&mut tx, &mut items).await?;
     settlement_amounts::fill(&mut tx, &mut items).await?;
+    settlement_differences::fill(&mut tx, &mut items).await?;
     settlement_sheets::fill(&mut tx, &mut items).await?;
     tx.commit().await?;
     Ok(SettlementPage { items, page, total })
@@ -375,6 +376,7 @@ pub async fn export_rows(
     let mut items: Vec<Settlement> = rows.into_iter().map(|(item, _)| item).collect();
     settlement_payments::fill(&mut tx, &mut items).await?;
     settlement_amounts::fill(&mut tx, &mut items).await?;
+    settlement_differences::fill(&mut tx, &mut items).await?;
     settlement_sheets::fill(&mut tx, &mut items).await?;
     tx.commit().await?;
     Ok(items)

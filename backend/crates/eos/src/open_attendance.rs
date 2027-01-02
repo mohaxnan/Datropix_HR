@@ -2,9 +2,11 @@
 //!
 //! - **An open sheet**: a run was sent without a monthly sheet nobody had confirmed, and it is open to this day. What it will say about him
 //!   is not known, so it has no amount ([`PAID_WITHOUT_SHEET`], `unconfirmed_sheets`).
-//! - **Differences**: changed days that no run has, with what they are worth now ([`DIFFERENCES_OPEN`], `attendance_differences`). Nobody
-//!   pays or takes them by himself: HR settles them by hand.
-//! - Both are worked out anew at each reading until the settlement is paid. They stop nothing and change no amount.
+//! - **Differences**: changed days that neither a run nor the settlement has ([`DIFFERENCES_OPEN`], `attendance_differences`): those the
+//!   settlement cannot price or that wait for an answer, and those that became known later. HR settles them; the overtime that waits is said
+//!   in minutes, for it is in no amount.
+//! - Both are worked out anew at each reading, in every state of the settlement: a sheet can be confirmed, and a day can change, after he was
+//!   paid (q1139-1). They stop nothing and change no amount.
 
 use db::TenantTx;
 use kernel::{AppError, CivilDate};
@@ -12,10 +14,10 @@ use payroll::{open_differences, unconfirmed};
 use serde::Serialize;
 use uuid::Uuid;
 
-use crate::earlier_months::asks;
-use crate::settlements::Settlement;
+use crate::settlement_differences;
+use crate::settlements::{Settlement, SettlementStatus};
 
-/// Warning: changed attendance days of his that no run has.
+/// Warning: changed attendance days of his that neither a run nor the settlement has.
 pub const DIFFERENCES_OPEN: &str = "ATTENDANCE_DIFFERENCES_OPEN";
 
 /// Warning: a monthly sheet of his is open although his run was sent without it.
@@ -40,11 +42,13 @@ pub struct UnconfirmedSheet {
 
 /// Fills `unconfirmed_sheets` and `attendance_differences` of a settlement that is read on its own, and says both warnings.
 pub(crate) async fn say(tx: &mut TenantTx, s: &mut Settlement) -> Result<(), AppError> {
-    if !asks(s) {
-        return Ok(());
-    }
     let last_day = s.last_working_day.as_naive();
-    s.attendance_differences = open_differences::sum_of_person(tx, s.employee_id).await?;
+    // A cancelled settlement settles nothing.
+    let handled = match s.status {
+        SettlementStatus::Cancelled => Vec::new(),
+        _ => settlement_differences::handled(&s.attendance_lines),
+    };
+    s.attendance_differences = open_differences::sum_beside(tx, s.employee_id, &handled).await?;
     s.unconfirmed_sheets = unconfirmed::paid_without_sheet(tx, s.employee_id, last_day)
         .await?
         .into_iter()
