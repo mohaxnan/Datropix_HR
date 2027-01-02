@@ -222,7 +222,13 @@ pub(crate) async fn pay_moved_since(
 
 async fn punch_spans(tx: &mut TenantTx, run: &PayrollRun) -> Result<PunchSpans, AppError> {
     let stored = payslips_of(tx, run.id, None).await?;
-    let (from, end) = (run.period_start.as_naive(), run.period_end.as_naive());
+    let (from, end) = run.attendance_window.days();
+    // Somebody who came from a group with a cut-off is counted from an earlier day (T-0288).
+    let earlier = stored.iter().filter_map(|p| {
+        let window = p.facts.attendance.as_ref()?.window.as_ref()?;
+        Some(window.from.as_naive())
+    });
+    let from = earlier.min().map_or(from, |first| first.min(from));
     let counted_to = attendance_counted_to(&stored, end).map_or(end, |day| day.min(end));
     let ids: Vec<Uuid> = stored.iter().map(|p| p.employee_id).collect();
     let people = people::directory::employee_facts_of(tx, &ids).await?;
@@ -249,7 +255,7 @@ pub(crate) async fn changed_since_calculation(
     run: &PayrollRun,
 ) -> Result<Vec<FieldError>, AppError> {
     let stored = payslips_of(tx, run.id, None).await?;
-    let counted_to = attendance_counted_to(&stored, run.period_end.as_naive());
+    let counted_to = attendance_counted_to(&stored, run.attendance_window.days().1);
     let basis = Basis {
         objections_on: Some(crate::custody_damage::compared_on(
             &stored,
@@ -529,6 +535,7 @@ mod tests {
             overtime_premium_bp: crate::calc::LEGAL_OVERTIME_PREMIUM_BP,
             minutes: Default::default(),
             rules: Default::default(),
+            within_the_salary: false,
         }
     }
 
