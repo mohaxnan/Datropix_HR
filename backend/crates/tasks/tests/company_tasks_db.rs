@@ -312,6 +312,46 @@ async fn request_with(w: &World, path: Uuid, facts: Value) -> Uuid {
     id
 }
 
+/// A request that waits for a decision on `path`.
+async fn waiting_on(w: &World, path: Uuid) -> Uuid {
+    let mut tx = db::testing::owner_tenant_tx(w.db.migrator(), &w.tenant)
+        .await
+        .unwrap();
+    let id = sqlx::query_scalar(
+        "INSERT INTO approval_requests (tenant_id, request_type_id, requester_membership_id, subject_ref, \
+           chain_id, chain_version, steps, status, current_step, assignee_membership_id) \
+         VALUES ($1, $2, $3, $4, $5, 1, '[]', 'IN_APPROVAL', 1, $6) RETURNING id",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(w.request_type)
+    .bind(w.staff.membership_id)
+    .bind(w.staff_employee)
+    .bind(path)
+    .bind(w.owner.membership_id)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    id
+}
+
+/// A request of [`waiting_on`] is approved.
+async fn decided(w: &World, request: Uuid) {
+    let mut tx = db::testing::owner_tenant_tx(w.db.migrator(), &w.tenant)
+        .await
+        .unwrap();
+    sqlx::query(
+        "UPDATE approval_requests SET status = 'APPROVED', decided_at = now(), current_step = NULL, \
+           assignee_membership_id = NULL WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(request)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+}
+
 async fn approve(w: &World, request: Uuid) {
     let payload = json!({"request_id": request, "module": null, "entity_ref": null});
     happened(w, DomainEvent::new(approvals::REQUEST_APPROVED, payload)).await;
@@ -860,9 +900,10 @@ async fn a_task_nobody_is_named_for_yet_opens_for_hr_until_somebody_is() {
     w.db.drop_database().await;
 }
 
-/// T-0236: a copied path opens the same tasks, a removed one opens nothing and holds no task back.
+/// T-0236: a copied path opens the same tasks. A removed one opens them for a request that waited on it, and holds a
+/// task back only so long.
 #[tokio::test]
-async fn a_copied_path_brings_its_tasks_and_a_removed_one_gives_them_up() {
+async fn a_copied_path_brings_its_tasks_and_a_removed_one_keeps_them_for_who_waits() {
     use approvals::config::{ChainCopyInput, copy_chain, remove_chain};
 
     let w = world().await;
@@ -893,7 +934,7 @@ async fn a_copied_path_brings_its_tasks_and_a_removed_one_gives_them_up() {
     };
     assert_eq!(tasks_of(copy.id).await, Some(vec![two.id, one.id]));
 
-    let waiting = request(&w, w.path_a).await;
+    let waiting = waiting_on(&w, w.path_a).await;
     remove_chain(&engine, &admin, &meta(), copy.id, None)
         .await
         .unwrap();
@@ -901,10 +942,19 @@ async fn a_copied_path_brings_its_tasks_and_a_removed_one_gives_them_up() {
         .await
         .unwrap();
     assert_eq!(tasks_of(w.path_a).await, None);
-    approve(&w, waiting).await;
-    assert!(titles(&w, &w.first).await.is_empty());
     let refused = set(&w, w.path_a, &[one.id], 1).await.unwrap_err();
     assert_eq!(refused.code, ErrorCode::NotFound);
+    assert_eq!(forecast(&w, waiting).await.items.len(), 2);
+    let refused = tasks::company_tasks::remove(&w.module, &admin, &meta(), one.id, one.version)
+        .await
+        .unwrap_err();
+    assert_eq!(details(&refused), [("task", "WAITING_REQUESTS")]);
+
+    decided(&w, waiting).await;
+    approve(&w, waiting).await;
+    let mut opened = titles(&w, &w.first).await;
+    opened.sort_unstable();
+    assert_eq!(opened, ["مهمة أولى", "مهمة ثانية"]);
     tasks::company_tasks::remove(&w.module, &admin, &meta(), one.id, one.version)
         .await
         .unwrap();

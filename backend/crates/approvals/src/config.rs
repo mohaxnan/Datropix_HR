@@ -1623,9 +1623,6 @@ pub async fn remove_chain(
     .execute(&mut *tx)
     .await
     .map_err(query_failed("remove chain"))?;
-    for part in &engine.chain_parts {
-        part.removed(&mut tx, chain_id).await?;
-    }
     record(
         &mut tx,
         caller,
@@ -1869,6 +1866,23 @@ pub async fn path_names(tx: &mut TenantTx, chain_ids: &[Uuid]) -> Result<Vec<Pat
             },
         )
         .collect())
+}
+
+/// Whether a request still waits for a decision on one of `chain_ids`, removed ones included. No permission check (the
+/// calling module asks).
+pub async fn requests_wait_on(tx: &mut TenantTx, chain_ids: &[Uuid]) -> Result<bool, AppError> {
+    if chain_ids.is_empty() {
+        return Ok(false);
+    }
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM approval_requests \
+         WHERE tenant_id = $1 AND chain_id = ANY($2) AND status = 'IN_APPROVAL')",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(chain_ids)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(query_failed("find requests that wait on a chain"))
 }
 
 /// A stored chain as a selection candidate. A stored condition always parses (it was validated on

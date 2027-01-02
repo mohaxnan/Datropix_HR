@@ -259,8 +259,8 @@ pub trait TakenBack: Send + Sync {
     ) -> org::OrgFuture<'a, HashMap<Uuid, DateTime<Utc>>>;
 }
 
-/// What another module hangs on an approval path (the tasks it opens): it goes the way of its path, in the same
-/// transaction (T-0236).
+/// What another module hangs on an approval path (the tasks it opens): a copy of the path brings it along, in the same
+/// transaction (T-0236). It stays on a removed path, for the requests that still wait on it.
 pub trait ChainPart: Send + Sync {
     /// Path `to` was just made by `by` as a copy of `from`.
     fn copied<'a>(
@@ -270,8 +270,6 @@ pub trait ChainPart: Send + Sync {
         to: Uuid,
         by: Uuid,
     ) -> GuardFuture<'a>;
-    /// Path `chain_id` was taken off the list; requests that were sent on it may still wait.
-    fn removed<'a>(&'a self, tx: &'a mut TenantTx, chain_id: Uuid) -> GuardFuture<'a>;
 }
 
 /// Types whose steps nobody takes over on an engine without their module's [`StandInGuard`].

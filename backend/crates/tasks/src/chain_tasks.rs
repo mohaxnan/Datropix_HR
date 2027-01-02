@@ -87,7 +87,8 @@ pub(crate) async fn active_tasks(
 }
 
 /// The rule of path `chain_id` with one line per task that is on, as the tasks are now; `None` when the
-/// path opens nothing. No permission check (the engine).
+/// path opens nothing. A removed path keeps its tasks for the requests that still wait on it; no new request is
+/// sent on it. No permission check (the engine).
 pub(crate) async fn rule_of(
     tx: &mut TenantTx,
     chain_id: Uuid,
@@ -95,10 +96,6 @@ pub(crate) async fn rule_of(
     let Some(mut rule) = rules::of_chain(tx, chain_id).await? else {
         return Ok(None);
     };
-    // A removed path opens nothing, also for a request that still waited on it.
-    if path_names(tx, &[chain_id]).await?.is_empty() {
-        return Ok(None);
-    }
     rule.lines = active_tasks(tx, rule.id)
         .await?
         .into_iter()
@@ -278,8 +275,7 @@ pub async fn set(
     Ok(item)
 }
 
-/// [`approvals::ChainPart`]: a copied path brings its tasks along, a removed one gives them up (so that a task used nowhere
-/// else can be taken off the list).
+/// [`approvals::ChainPart`]: a copied path brings its tasks along.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct PathTasks;
 
@@ -322,21 +318,6 @@ impl approvals::ChainPart for PathTasks {
             .await
             .map_err(query_failed("insert the rule of a path"))?;
             put_tasks(tx, rule_id, &tasks).await
-        })
-    }
-
-    fn removed<'a>(&'a self, tx: &'a mut TenantTx, chain_id: Uuid) -> approvals::GuardFuture<'a> {
-        Box::pin(async move {
-            sqlx::query(
-                "DELETE FROM approval_chain_tasks u USING task_rules r \
-                 WHERE u.tenant_id = $1 AND r.tenant_id = $1 AND r.id = u.rule_id AND r.chain_id = $2",
-            )
-            .bind(tx.tenant().tenant_id.as_uuid())
-            .bind(chain_id)
-            .execute(&mut **tx)
-            .await
-            .map_err(query_failed("clear the tasks of a path"))?;
-            Ok(())
         })
     }
 }

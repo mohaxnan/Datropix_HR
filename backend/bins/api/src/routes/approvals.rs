@@ -844,7 +844,7 @@ pub async fn update_chain(
     operation_id = "deleteApprovalChain",
     params(ChainPath, ChainVersionQuery),
     responses(
-        (status = 204, description = "Taken off the list of its type for good, with the tasks it opens. Requests that wait on it go on. 409 `chain` LAST_FALLBACK for the last active chain without conditions; `expected_version` STALE_VERSION when the chain changed since the version named."),
+        (status = 204, description = "Taken off the list of its type for good. Requests that wait on it go on and keep the tasks and the actions it had. 409 `chain` LAST_FALLBACK for the last active chain without conditions; `expected_version` STALE_VERSION when the chain changed since the version named."),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]

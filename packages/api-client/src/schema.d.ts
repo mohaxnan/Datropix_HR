@@ -1388,7 +1388,7 @@ export interface paths {
         /** @description Needs `tasks.rule.manage`. The new content of a task, the checks as on create; an assignee who has left meanwhile may stay as he is. Counts for every approval path that opens the task, for the tasks opened from now on: a task that is open keeps its words and who does it. `version` is required (400 `version` REQUIRED); 409 `version` STATE_CHANGED when it is stale. 404 unknown or removed. Audited. */
         put: operations["updateCompanyTask"];
         post?: never;
-        /** @description Needs `tasks.rule.manage`. Takes a task off the list for good; the tasks it opened stay. 409 `task` IN_USE while an approval path opens it, also a draft path (`used_by` names them): take it off the path first, or switch the task off. 409 `version` STATE_CHANGED when `version` is stale; 404 unknown or removed. Audited. */
+        /** @description Needs `tasks.rule.manage`. Takes a task off the list for good; the tasks it opened stay. 409 `task` IN_USE while an approval path opens it, also a draft path (`used_by` names them): take it off the path first, or switch the task off. 409 `task` WAITING_REQUESTS while requests still wait on a removed path that opens it. 409 `version` STATE_CHANGED when `version` is stale; 404 unknown or removed. Audited. */
         delete: operations["removeCompanyTask"];
         options?: never;
         head?: never;
@@ -34912,7 +34912,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Taken off the list of its type for good, with the tasks it opens. Requests that wait on it go on. 409 `chain` LAST_FALLBACK for the last active chain without conditions; `expected_version` STALE_VERSION when the chain changed since the version named. */
+            /** @description Taken off the list of its type for good. Requests that wait on it go on and keep the tasks and the actions it had. 409 `chain` LAST_FALLBACK for the last active chain without conditions; `expected_version` STALE_VERSION when the chain changed since the version named. */
             204: {
                 headers: {
                     [name: string]: unknown;
