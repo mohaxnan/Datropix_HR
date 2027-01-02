@@ -58,6 +58,8 @@ export function PersonDrawer({
   onAdd,
   onItem,
   onLoans,
+  onNotes,
+  notes,
   listItems,
   before,
   after,
@@ -83,6 +85,9 @@ export function PersonDrawer({
   onItem: (item: string, label: string) => void;
   /** Opens his loans, also when this run takes none; null = not for this reader. */
   onLoans: (() => void) | null;
+  /** Opens the notes on him, of which there are `notes`; null = the server has none. */
+  onNotes: (() => void) | null;
+  notes: number;
   /** The table shows no column per item (a phone): his items stand here in both looks, each leading to its history. */
   listItems: boolean;
   /** The people before and after him in the table; null = at its end. */
@@ -145,6 +150,12 @@ export function PersonDrawer({
       )}
       <PayWarnings payslip={payslip} open={isOpenRun(run)} />
       <BaseProblems payslip={payslip} locked={run.status === 'LOCKED'} />
+      {/* A phone has no column of them: they are not folded away. */}
+      {onNotes ? (
+        <Button type="button" variant="outline" className="w-fit max-md:h-11" aria-haspopup="dialog" onClick={onNotes}>
+          {t('notes.title')} <bdi className="tabular-nums">({notes})</bdi>
+        </Button>
+      ) : null}
       <More key={person.id} onOpen={() => setOpenedFor(person.id)}>
         <Link href={PAYROLL_PATHS.payslip(run.id, person.id)} className="w-fit text-sm text-primary underline-offset-4 hover:underline max-md:py-3">
           {t('panel.payslip')}

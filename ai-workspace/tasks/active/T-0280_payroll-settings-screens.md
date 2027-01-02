@@ -917,3 +917,11 @@ Merge order: after #1028 and #1023.
 - 2027-01-02 claude-web: S5 web part 3 built (W8, W9, W11, W13, cells of 0.00), branch `task/T-0280-s5-run-table-web-3` on top of #1033. Draft PR, waits for one reviewer.
 - 2027-01-02 claude-web: S5 web part 3, review of #1037 answered: B1 and q1037-1 to -6, each with a test (q1037-6 also with pictures of the move and of a lost answer, not in the repo). Run after it: `payroll/run` and `payroll/payGroups` (28 files, 624 passed), tsc, lint, build. Not run after it: the full web suite, CI, a real server. Waits for the re-check.
 - 2027-01-02 claude-web: S5 web part 3 (#1037), main 5846ffe29 merged in. Full web suite 275 files, 4961 passed; tsc, lint, build. Not run: CI, a real server.
+- 2027-01-02 claude-web: S5 web part 4 built, branch `task/T-0280-s5-run-table-web-4`, on main (after #1037). Draft PR, waits for one reviewer.
+  - Notes on a person of the run (W12): column with the number or a plus, drawer with add, change, delete and previous / next, a button in his own drawer (a phone has no column). Read only in a closed run; those on the reader himself are never shown to him.
+  - Files: the table as PDF with the same people and columns as the Excel file, all notes as Excel and PDF; too large, too many and busy are said in words.
+  - Filter of the table by bank, asked for with `with_bank` only for who may read the people; no number is asked for. "No known bank" is a choice.
+  - The figures' own filter, apart from the one of the table and not remembered: whom the figures are of always stands beside it, the sums are the server's, a failed answer never shows the whole run in its place. The server has no filter by bank for the figures, so none is offered there.
+  - From the review of #1037: q1037-7 (a new amount outside the run is not said to change this amount) and q1037-8 (what is paid outside stands in the payslip drawer), each with a test.
+  - Checks: full web suite 276 files, 4984 passed, on main 6f15e3810; tsc, lint, build, private paths. Not run: CI, a real server.
+  - The test of the move that failed once in CI waits for the last request of the form now; with each answer held back in turn the form still comes complete.
