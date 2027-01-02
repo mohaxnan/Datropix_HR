@@ -84,6 +84,12 @@ Everything comes from `GET` / `PUT` of the calculation settings, for the company
 **Send**
 - `expected_version` = the `version` that was read, and every other value that was stated (null = inherited), because PUT replaces all.
 
+**Refusals of a payslip correction** (the correction form of a closed month; each names the other run as `<name>:<YYYY-MM>`)
+- 409 `draft.lines` DAYS_BESIDE_SETTLED_DAY (`settled_month`): another salary already settled a day of this month, and that day is worth another amount once the days taken off by hand change. Way on: correct the whole month at the pay of today without keeping or typing a part of the pay, or leave those days and type the amount that is still owed; when that run is not locked yet, send it back first.
+- 409 `draft.start_from` DAY_IN_SENT_RUN (`sent_month`): a salary run that is sent or approved pays a changed day of this month at the price from before this correction. Way on: lock that run first, or send it back, then correct this month.
+- 409 `status` DAY_PRICED (`priced_month`, when a correction is taken back): a salary run already paid a changed day of this month at the price of this correction, so taking it back would leave that day wrong. Way on: send that run back if it is not locked; after its lock make a new correction instead.
+- 400 `draft.keep[n]` MOVES_WITH_DAYS_BY_HAND: a line of absence, missing punch, unpaid or sick leave cannot stay as it was paid while the days taken off by hand change. Way on: do not keep that line.
+
 **Hide**
 - The part month as a choice: only the calendar is offered (`offered_prorations`), T-0287 adds the rest.
 - Nothing may say that overtime is as in the reference: it is not confirmed.
@@ -121,4 +127,4 @@ T-0251 S1, T-0280, T-0287, ADR-0018
 
 ## Evidence (q1085-3 and slice B)
 - q1085-3, #1094: two saved rows moved on purpose, 676 equal; 11 tests and clippy of payroll and files pass. No database tests, no CI run.
-- Slice B: written; the first CI run is its first compilation.
+- Slice B, draft PR #1100: format and clippy of the workspace passed in CI run 53286025448 at `fb180df97`. Rows q1094-5 and -6 of the last look at #1094 are done here.

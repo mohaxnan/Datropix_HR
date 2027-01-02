@@ -775,7 +775,7 @@ fn settled_sick_day<'a>(
 /// The wages `differences` of `month` are priced from, when the payslip of `employee` was calculated from `version`: those of the
 /// payslip, or of the last raise or correction from the data of today that stands for it. The one that prices one of `differences` itself, and every later one,
 /// is left out: what it is worth more is in those corrections. The days taken off by hand beside them are those of the last correction that
-/// stands, also of one that keeps no rates (q1094-3).
+/// stands, also of one that keeps no rates (q1094-3), with the same exception (q1094-5).
 async fn rates_of(
     tx: &mut TenantTx,
     employee: Uuid,
@@ -798,7 +798,13 @@ async fn rates_of(
                 priced.attendance_rates, r.day_basis, r.period_end, p.lines, priced.right_lines, \
                 (SELECT c.right_lines FROM payroll_payslip_corrections c \
                  WHERE c.tenant_id = p.tenant_id AND c.run_id = p.run_id AND c.employee_id = p.employee_id \
-                   AND c.cancel_reason IS DISTINCT FROM 'MISTAKE' ORDER BY c.seq DESC LIMIT 1) \
+                   AND c.cancel_reason IS DISTINCT FROM 'MISTAKE' \
+                   AND NOT EXISTS (SELECT 1 FROM payroll_payslip_corrections e \
+                                   WHERE e.tenant_id = c.tenant_id AND e.run_id = c.run_id \
+                                     AND e.employee_id = c.employee_id AND e.seq <= c.seq \
+                                     AND e.cancel_reason IS DISTINCT FROM 'MISTAKE' \
+                                     AND e.attendance_rates->'settled' ?| $5) \
+                 ORDER BY c.seq DESC LIMIT 1) \
          FROM payroll_payslips p JOIN payroll_runs r ON r.tenant_id = p.tenant_id AND r.id = p.run_id \
          LEFT JOIN LATERAL (SELECT c.attendance_rates, c.right_lines FROM payroll_payslip_corrections c \
                  WHERE c.tenant_id = p.tenant_id AND c.run_id = p.run_id AND c.employee_id = p.employee_id \

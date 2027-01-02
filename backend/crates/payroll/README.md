@@ -138,6 +138,7 @@ deleted one, with its events oldest first: time, who (his employee record; null 
   together (a change of pay inside it, or a day basis somebody chose). A later difference counts the days by hand of the last correction that stands. A correction that works the
   whole month out at the pay of today prices a settled day again; one that keeps or types a part of the pay does not, so it is refused once a sent,
   approved or locked run settled such a day (409 `draft.lines` DAYS_BESIDE_SETTLED_DAY), and it is not taken back after that (DAY_PRICED).
+  The lines of the other days without pay are not kept beside such a change (400 `draft.keep[n]` MOVES_WITH_DAYS_BY_HAND, q1094-6).
 - **Who may save it:** the rights below are enough, `payroll.run.edit_amounts` is not asked for (q1057-3). Whoever may change a salary decides what
   is owed, never for himself, and the paying run still needs its approval, where he counts as a maker.
 - **Two closed runs of one month that paid him** (no run is made so today): his pay group of the month names one of them, so the other refuses the
