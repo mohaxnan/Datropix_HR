@@ -4543,8 +4543,9 @@
         "checkAgain": "Check again",
         "checking": "Checking…",
         "free": "It is no longer in a run that was not sent. Press “Turn off” if you still want it.",
-        "freeName": "Delete its entries in these runs or send the runs for approval, then check again.",
-        "freeAllowance": "Send these runs for approval, or end the allowance in the pay details of those who have it, then check again."
+        "freeName": "Delete its entries in these runs or send the runs for approval, then check again. If nothing of it is left in them, the change is saved.",
+        "freeAllowance": "Send these runs for approval, or end the allowance in the pay details of those who have it, then check again.",
+        "haveAmounts": "These runs have amounts of it:"
       },
       "refused": {
         "inOpenRun": "It cannot be turned off now, because it has amounts in runs that were not sent yet:",
@@ -4719,7 +4720,7 @@
       "groupSwitch": {
         "list": "The list is the same for every pay group. Turning an item on or off here is for this group alone.",
         "on": "It is offered when you add an entry for somebody in this group, and accepted in an Excel file.",
-        "off": "It is no longer offered when you add an entry for somebody in this group, and not accepted in an Excel file.",
+        "off": "It is no longer offered when you add an entry for somebody in this group, and not accepted in an Excel file. Correcting an earlier payslip is not affected.",
         "keeps": "The entries recorded with it so far keep their amounts.",
         "follow": "Follow the company",
         "followTitle": "Let “{{name}}” follow the company?",
@@ -4729,13 +4730,14 @@
         "gone": "The item or the pay group is not there any more, so nothing was saved.",
         "onDone": "“{{name}}” is on for the pay group “{{group}}”.",
         "offDone": "“{{name}}” is off for the pay group “{{group}}”.",
-        "followDone": "“{{name}}” follows the company now in the pay group “{{group}}”."
+        "followDoneOn": "“{{name}}” follows the company now in the pay group “{{group}}”, and is on.",
+        "followDoneOff": "“{{name}}” follows the company now in the pay group “{{group}}”, and is off."
       }
     },
     "loans": {
       "policy": "General loan policy",
       "policyAbout": "They hold for new requests. Three of them also reach loans that are running; it says so under each of the three.",
-      "several": "Allow more than one open loan at the same time",
+      "several": "Allow more than one open loan for an employee at the same time (does not change the limit of a loan)",
       "save": "Save changes",
       "saved": "The loan policy is saved. It holds for new requests only.",
       "range": "Write a number from {{min}} to {{max}}.",
@@ -4746,7 +4748,6 @@
       "wageBasis": "Worked out from",
       "types": {
         "add": "Add a loan type",
-        "formAdd": "Add a loan type",
         "nameHint": {
           "ar": "مثال: سلفة شخصية، سلفة عاجلة",
           "en": "e.g. Personal loan, Urgent loan"
@@ -4787,7 +4788,12 @@
         "half": {
           "notSaved": "“{{name}}” was turned on, but the company setting “Salary advance” was not saved. This type cannot be asked for until the setting is on. Try again.",
           "unknown": "“{{name}}” was turned on, but no answer came for the company setting “Salary advance”, so we do not know whether it was saved. Try again: saving twice does no harm."
-        }
+        },
+        "details": "Loan details",
+        "back": "Back to the loans",
+        "leave": "If you leave now, what you changed in this type is lost.",
+        "stillSaving": "Wait until the save is done. Then the list opens; if it fails, what you typed is still here.",
+        "notHere": "There is no loan type at this address that can be changed. It may have been deleted."
       },
       "what": {
         "LOAN": "An amount paid back from the wage in monthly installments.",
@@ -5293,7 +5299,7 @@
     },
     "base": {
       "title": "Formulas that give no amount for this employee",
-      "later": "This month has none of them, so the pay is not affected. But if his attendance changes later, it is not priced until the formula is corrected in “Pay components”.",
+      "later": "This month has none of them, so the pay is not affected. Correct the formula in “Pay components” and calculate the run again before it is locked. If his attendance of this month changes after that and the formula was not corrected in time, the change is not priced, and you settle it by hand.",
       "reason": {
         "DIVIDED_BY_ZERO": "The formula divides by zero.",
         "BELOW_ZERO": "The result of the formula is below zero.",
@@ -5302,7 +5308,8 @@
         "ABOVE_MAXIMUM": "The result of the formula is more than the maximum.",
         "VALUE_MISSING": "A value the formula needs is not there for him.",
         "USES_STOPPED_ITEM": "The formula uses an item that could not be worked out for him."
-      }
+      },
+      "locked": "If his attendance of this month changes, the change is not priced, and you settle it by hand."
     }
   },
   "oldLine": {

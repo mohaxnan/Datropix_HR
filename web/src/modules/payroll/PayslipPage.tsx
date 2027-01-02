@@ -314,7 +314,7 @@ export function PayslipPage({ runId, employeeId }: { runId: string; employeeId: 
           </section>
         ) : null}
 
-        <BaseProblems payslip={slip} />
+        <BaseProblems payslip={slip} locked={current.status === 'LOCKED'} />
 
         <footer className="border-t border-border pt-3 text-xs text-muted-foreground">{t('payslip.footer')}</footer>
       </article>

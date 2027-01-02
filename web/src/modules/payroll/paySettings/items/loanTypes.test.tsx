@@ -30,7 +30,12 @@ function open({ extra = [], locale, more = '', prepare }: { extra?: RequestHandl
 const row = (key: string) => within(document.querySelector<HTMLElement>(`[data-item="${key}"]`)!);
 const car = (db: ReturnType<typeof createLoansDb>) => db.types[2]!;
 const off = (db: ReturnType<typeof createLoansDb>) => db.types[3]!;
-const addButton = () => screen.findByRole('button', { name: 'إضافة سلفة' });
+const addButton = () => screen.findByRole('link', { name: 'إضافة سلفة' });
+/** The page of a type: its form, and the buttons in its head. */
+const page = async (name: string) => {
+  await screen.findByRole('form', { name });
+  return within(document.body);
+};
 const dialog = async (name: string) => within(await screen.findByRole('dialog', { name }));
 type Form = Awaited<ReturnType<typeof dialog>>;
 const way = (form: Form, name: RegExp) => form.getByRole('checkbox', { name });
@@ -54,7 +59,7 @@ describe('the types of loan', () => {
   it('are read only for who may not change them', async () => {
     open({ extra: [http.get('*/v1/loan-types', () => HttpResponse.json({ items: [], may_change: false }))] });
     await screen.findByRole('table', { name: 'السلف' });
-    expect(screen.queryByRole('button', { name: 'إضافة سلفة' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'إضافة سلفة' })).toBeNull();
   });
 
   it('say when they cannot be read, beside a policy that still works', async () => {
@@ -72,20 +77,20 @@ describe('a new type', () => {
   it('starts in the run as the default, which stays ticked, and is added with both names', async () => {
     const { db, sent, user } = open();
     await user.click(await addButton());
-    const form = await dialog('إضافة نوع سلفة');
+    const form = await page('إضافة سلفة');
     expect(way(form, /داخل مسير الرواتب/)).toBeChecked();
     expect(way(form, /داخل مسير الرواتب/)).toBeDisabled();
     expect(way(form, /صرف يدوي/)).not.toBeChecked();
     // Before the two ways, so that a phone shows it above "Add".
     expect(form.getByText(/يسري اختيارك على السلف التي تُطلب بعد حفظه/).compareDocumentPosition(way(form, /داخل مسير/))).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     expect(form.getByText(/يسري اختيارك على السلف التي تُطلب بعد حفظه/)).toBeInTheDocument();
-    await user.click(form.getByRole('button', { name: 'إضافة' }));
+    await user.click(form.getByRole('button', { name: 'إرسال' }));
     expect(form.getAllByText('هذا الحقل مطلوب.')).toHaveLength(2);
-    await waitFor(() => expect(form.getByRole('textbox', { name: /الاسم بالإنجليزية/ })).toHaveFocus());
+    await waitFor(() => expect(form.getByRole('textbox', { name: /الاسم \(بالإنجليزية\)/ })).toHaveFocus());
     expect(sent).toEqual([]);
-    await user.type(form.getByRole('textbox', { name: /الاسم بالإنجليزية/ }), 'Urgent  loan');
-    await user.type(form.getByRole('textbox', { name: /الاسم بالعربية/ }), 'سلفة عاجلة');
-    await user.click(form.getByRole('button', { name: 'إضافة' }));
+    await user.type(form.getByRole('textbox', { name: /الاسم \(بالإنجليزية\)/ }), 'Urgent  loan');
+    await user.type(form.getByRole('textbox', { name: /الاسم \(بالعربية\)/ }), 'سلفة عاجلة');
+    await user.click(form.getByRole('button', { name: 'إرسال' }));
     expect(await screen.findByText('أُضيف «سلفة عاجلة».')).toBeInTheDocument();
     expect(sent).toEqual([['POST', { name_ar: 'سلفة عاجلة', name_en: 'Urgent loan', payout_ways: ['IN_RUN'], default_payout: 'IN_RUN' }]]);
     expect(row(db.types.at(-1)!.names.id).getByRole('switch')).toBeChecked();
@@ -94,9 +99,9 @@ describe('a new type', () => {
   it('"set as default" ticks the other way too, frees the first one and keeps the focus, by keyboard', async () => {
     const { sent, user } = open();
     await user.click(await addButton());
-    const form = await dialog('إضافة نوع سلفة');
-    await user.type(form.getByRole('textbox', { name: /الاسم بالإنجليزية/ }), 'A');
-    await user.type(form.getByRole('textbox', { name: /الاسم بالعربية/ }), 'أ');
+    const form = await page('إضافة سلفة');
+    await user.type(form.getByRole('textbox', { name: /الاسم \(بالإنجليزية\)/ }), 'A');
+    await user.type(form.getByRole('textbox', { name: /الاسم \(بالعربية\)/ }), 'أ');
     form.getByRole('button', { name: 'تعيين كافتراضي: صرف يدوي خارج النظام' }).focus();
     await user.keyboard('{Enter}');
     await waitFor(() => expect(form.getByText('الإعداد الافتراضي').parentElement).toHaveFocus());
@@ -104,21 +109,21 @@ describe('a new type', () => {
     expect(way(form, /صرف يدوي/)).toBeDisabled();
     expect(way(form, /داخل مسير/)).toBeChecked();
     await user.click(way(form, /داخل مسير/));
-    await user.click(form.getByRole('button', { name: 'إضافة' }));
+    await user.click(form.getByRole('button', { name: 'إرسال' }));
     await waitFor(() => expect(sent).toHaveLength(1));
     expect(sent[0]![1]).toMatchObject({ payout_ways: ['OUTSIDE'], default_payout: 'OUTSIDE' });
   });
 
   it.each([
-    ['ar', 'سلفة الزواج', 'Other', /الاسم بالعربية/],
-    ['en', 'أخرى', 'marriage loan', /الاسم بالإنجليزية/],
+    ['ar', 'سلفة الزواج', 'Other', /الاسم \(بالعربية\)/],
+    ['en', 'أخرى', 'marriage loan', /الاسم \(بالإنجليزية\)/],
   ])('a taken name is said at its field: %s', async (_language, name_ar, name_en, at) => {
     const { user } = open();
     await user.click(await addButton());
-    const form = await dialog('إضافة نوع سلفة');
-    await user.type(form.getByRole('textbox', { name: /الاسم بالإنجليزية/ }), name_en);
-    await user.type(form.getByRole('textbox', { name: /الاسم بالعربية/ }), name_ar);
-    await user.click(form.getByRole('button', { name: 'إضافة' }));
+    const form = await page('إضافة سلفة');
+    await user.type(form.getByRole('textbox', { name: /الاسم \(بالإنجليزية\)/ }), name_en);
+    await user.type(form.getByRole('textbox', { name: /الاسم \(بالعربية\)/ }), name_ar);
+    await user.click(form.getByRole('button', { name: 'إرسال' }));
     await waitFor(() => expect(form.getByRole('textbox', { name: at })).toHaveAccessibleDescription(/لدى شركتك نوع سلفة بهذا الاسم/));
   });
 
@@ -133,12 +138,48 @@ describe('a new type', () => {
     });
     const api = open({ extra: [lost] });
     await api.user.click(await addButton());
-    const form = await dialog('إضافة نوع سلفة');
-    await api.user.type(form.getByRole('textbox', { name: /الاسم بالإنجليزية/ }), 'New');
-    await api.user.type(form.getByRole('textbox', { name: /الاسم بالعربية/ }), 'جديدة');
-    await api.user.click(form.getByRole('button', { name: 'إضافة' }));
+    const form = await page('إضافة سلفة');
+    await api.user.type(form.getByRole('textbox', { name: /الاسم \(بالإنجليزية\)/ }), 'New');
+    await api.user.type(form.getByRole('textbox', { name: /الاسم \(بالعربية\)/ }), 'جديدة');
+    await api.user.click(form.getByRole('button', { name: 'إرسال' }));
     expect(await screen.findByText('أُضيف «جديدة».')).toBeInTheDocument();
     expect(api.db.types).toHaveLength(5);
+  });
+});
+
+describe('the page of a type', () => {
+  it('stands in the place of the tab; leaving with something typed asks, and the link gets the focus back', async () => {
+    const { sent, user } = open();
+    await user.click(await addButton());
+    const form = await page('إضافة سلفة');
+    expect(form.queryByRole('table', { name: 'السلف' })).toBeNull();
+    expect(form.getByRole('heading', { level: 1, name: 'إضافة سلفة' })).toBeInTheDocument();
+    await user.type(form.getByRole('textbox', { name: /الاسم \(بالإنجليزية\)/ }), 'Trip');
+    await user.click(form.getByRole('link', { name: 'العودة إلى السلف' }));
+    await user.click((await dialog('عندك تغييرات لم تُحفظ')).getByRole('button', { name: 'اخرج بلا حفظ' }));
+    await waitFor(() => expect(screen.queryByRole('form', { name: 'إضافة سلفة' })).toBeNull());
+    await waitFor(() => expect(screen.getByRole('link', { name: 'إضافة سلفة' })).toHaveFocus());
+    expect(sent).toEqual([]);
+  });
+
+  it('opens from its address; an unknown one shows the list and says so', async () => {
+    const first = open({ more: '&item=new' });
+    await page('إضافة سلفة');
+    first.unmount();
+    open({ more: '&item=nobody' });
+    expect(await screen.findByText(/^لا يوجد نوع سلفة بهذا العنوان/)).toBeInTheDocument();
+    expect(screen.getByRole('table', { name: 'السلف' })).toBeInTheDocument();
+  });
+
+  it('after a save the list says what was saved, and has the focus there', async () => {
+    const { db, user } = open();
+    await addButton();
+    await user.click(row(car(db).names.id).getByRole('link', { name: /تعديل/ }));
+    const form = await page('تعديل سلفة السيارة');
+    await user.type(form.getByRole('textbox', { name: /الوصف/ }), ' ثانية');
+    await user.click(form.getByRole('button', { name: 'حفظ التغييرات' }));
+    await waitFor(() => expect(screen.getByText('حُفظ «سلفة السيارة».').closest('[role="status"]')).toHaveFocus());
+    expect(window.location.search).toBe('?tab=loans');
   });
 });
 
@@ -146,12 +187,12 @@ describe('a type that is there', () => {
   it('sends only what changed, and its loans take the new name', async () => {
     const { db, sent, user } = open();
     await addButton();
-    await user.click(row(car(db).names.id).getByRole('button', { name: 'تعديل: سلفة السيارة' }));
-    const form = await dialog('تعديل «سلفة السيارة»');
-    const name = form.getByRole('textbox', { name: /الاسم بالعربية/ });
+    await user.click(row(car(db).names.id).getByRole('link', { name: 'تعديل: سلفة السيارة' }));
+    const form = await page('تعديل سلفة السيارة');
+    const name = form.getByRole('textbox', { name: /الاسم \(بالعربية\)/ });
     await user.clear(name);
     await user.type(name, 'سلفة مركبة');
-    await user.click(form.getByRole('button', { name: 'حفظ' }));
+    await user.click(form.getByRole('button', { name: 'حفظ التغييرات' }));
     expect(await screen.findByText('حُفظ «سلفة مركبة».')).toBeInTheDocument();
     expect(sent).toEqual([['PATCH', { name_ar: 'سلفة مركبة', expected_version: 1 }]]);
     expect(db.loans[0]!.loan_type!.name_ar).toBe('سلفة مركبة');
@@ -160,18 +201,18 @@ describe('a type that is there', () => {
   it('changed by somebody else first: his values are shown, and what was typed stays', async () => {
     const { db, user } = open();
     await addButton();
-    await user.click(row(car(db).names.id).getByRole('button', { name: /تعديل/ }));
-    const form = await dialog('تعديل «سلفة السيارة»');
+    await user.click(row(car(db).names.id).getByRole('link', { name: /تعديل/ }));
+    const form = await page('تعديل سلفة السيارة');
     const about = form.getByRole('textbox', { name: /الوصف/ });
     await user.clear(about);
     await user.type(about, 'وصفي');
     car(db).names.name_en = 'Vehicle loan';
     car(db).version = 2;
-    await user.click(form.getByRole('button', { name: 'حفظ' }));
+    await user.click(form.getByRole('button', { name: 'حفظ التغييرات' }));
     expect(await form.findByRole('alert')).toHaveTextContent(/غيّر شخص آخر هذه القيم قبلك: الاسم بالإنجليزية/);
-    expect(form.getByRole('textbox', { name: /الاسم بالإنجليزية/ })).toHaveValue('Vehicle loan');
+    expect(form.getByRole('textbox', { name: /الاسم \(بالإنجليزية\)/ })).toHaveValue('Vehicle loan');
     expect(about).toHaveValue('وصفي');
-    await user.click(form.getByRole('button', { name: 'حفظ' }));
+    await user.click(form.getByRole('button', { name: 'حفظ التغييرات' }));
     await waitFor(() => expect(car(db).description).toBe('وصفي'));
   });
 
@@ -320,8 +361,8 @@ describe('the wage of the cap', () => {
   it('is in English too, with the form', async () => {
     const { user } = open({ locale: 'en' });
     expect(await screen.findByRole('combobox', { name: 'Worked out from' })).toHaveDisplayValue('Full wage');
-    await user.click(await screen.findByRole('button', { name: 'Add a loan type' }));
-    const form = await dialog('Add a loan type');
+    await user.click(await screen.findByRole('link', { name: 'Add a loan type' }));
+    const form = await page('Add a loan type');
     expect(form.getByText(/Your choice holds for loans asked for after it is saved/)).toBeInTheDocument();
     expect(form.getByRole('button', { name: 'Set as default: By hand, outside the system' })).toBeInTheDocument();
   });

@@ -10,10 +10,11 @@ import { type GroupSwitch, changeGroupSwitch } from './groupSwitch';
 import { Alert, useTrouble } from './itemTrouble';
 
 /** Asks before an addition or a deduction is turned on or off for one pay group, or follows the company again (`to` null). */
-export function GroupSwitchDialog({ item, setting: opened, to, name, group, onClose, onSaved, onGone }: { item: PayItem; setting: PayItemSetting; to: GroupSwitch; name: string; /** Name of the pay group. */ group: string; onClose: () => void; onSaved: (setting: PayItemSetting) => void; onGone: () => void }) {
+export function GroupSwitchDialog({ item: listed, read, setting: opened, to, name, group, onClose, onSaved, onGone }: { item: PayItem; /** The list of the company, read again. */ read: () => Promise<readonly PayItem[] | null>; setting: PayItemSetting; to: GroupSwitch; name: string; /** Name of the pay group. */ group: string; onClose: () => void; onSaved: (setting: PayItemSetting) => void; onGone: () => void }) {
   const { t } = usePayrollTranslation();
   const client = useApiClient();
   const monthLabel = useMonthLabel();
+  const [item, setItem] = useState(listed);
   const [setting, setSetting] = useState(opened);
   const [saving, setSaving] = useState(false);
   const [runs, setRuns] = useState<ReadonlyArray<{ id: string; month: string }> | null>(null);
@@ -26,12 +27,16 @@ export function GroupSwitchDialog({ item, setting: opened, to, name, group, onCl
     setRuns(null);
     setSaving(true);
     const outcome = await changeGroupSwitch(client, setting, to);
-    setSaving(false);
+    if (outcome.kind !== 'stale') setSaving(false);
     if (outcome.kind === 'saved') onSaved(outcome.setting);
     else if (outcome.kind === 'gone') onGone();
     else if (outcome.kind === 'inRuns') setRuns(outcome.runs);
     else if (outcome.kind === 'stale') {
       setSetting(outcome.setting);
+      // The company's switch may be what changed: the question names its state.
+      const now = await read();
+      setItem((before) => now?.find(({ code }) => code === before.code) ?? before);
+      setSaving(false);
       trouble.setNotice(t('paySettings.items.refused.stale'));
     } else if (outcome.kind === 'refused') trouble.setFailure(outcome.failure);
     else trouble.lost(outcome.kind);

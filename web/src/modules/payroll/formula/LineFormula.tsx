@@ -89,9 +89,9 @@ export function StoppedNote({ payslip, code }: { payslip: Pick<Payslip, 'facts'>
 
 /**
  * What a day or an hour of an item is priced from, where the formula gives nothing for this employee and the month has no such day:
- * a later change of his attendance would not be priced (`ItemBase.problem`). With such a day it is a stop, and said there.
+ * a change of his attendance after the lock is not priced (`ItemBase.problem`). With such a day it is a stop, and said there.
  */
-export function BaseProblems({ payslip }: { payslip: Pick<Payslip, 'facts'> }) {
+export function BaseProblems({ payslip, locked }: { payslip: Pick<Payslip, 'facts'>; /** The run is locked: a later difference keeps the rates of this payslip, so correcting the formula no longer helps this month. */ locked: boolean }) {
   const { t, i18n } = usePayrollTranslation();
   const language = currentLocale(i18n) === 'en' ? 'en' : 'ar';
   const stopped = new Set(payslip.facts.formula_stops?.map(({ code }) => code));
@@ -110,7 +110,7 @@ export function BaseProblems({ payslip }: { payslip: Pick<Payslip, 'facts'> }) {
           </li>
         ))}
       </ul>
-      <p className="text-muted-foreground">{t('formula.base.later')}</p>
+      <p className="text-muted-foreground">{t(locked ? 'formula.base.locked' : 'formula.base.later')}</p>
     </section>
   );
 }

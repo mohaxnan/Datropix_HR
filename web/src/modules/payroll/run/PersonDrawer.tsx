@@ -136,7 +136,7 @@ export function PersonDrawer({
         </>
       )}
       <PayWarnings payslip={payslip} open={isOpenRun(run)} />
-      <BaseProblems payslip={payslip} />
+      <BaseProblems payslip={payslip} locked={run.status === 'LOCKED'} />
       <More key={person.id} onOpen={() => setOpenedFor(person.id)}>
         <Link href={PAYROLL_PATHS.payslip(run.id, person.id)} className="w-fit text-sm text-primary underline-offset-4 hover:underline max-md:py-3">
           {t('panel.payslip')}

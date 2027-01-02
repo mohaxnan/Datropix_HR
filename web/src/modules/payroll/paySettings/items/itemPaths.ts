@@ -19,3 +19,7 @@ export const attendanceItemHref = (code: AttendanceCode, group: string) => `${gr
 export const NEW_ITEM = 'new';
 /** The page of one item, or of a new one. */
 export const itemHref = (kind: PayItemKind, code: string) => `${itemsHref(kind)}&item=${encodeURIComponent(code)}`;
+
+export const LOANS_HREF = '/admin/settings/pay-components?tab=loans';
+/** The page of one type of loan by its id, or of a new one. */
+export const loanTypeHref = (id: string) => `${LOANS_HREF}&item=${encodeURIComponent(id)}`;

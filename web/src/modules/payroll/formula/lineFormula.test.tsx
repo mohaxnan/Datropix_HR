@@ -67,8 +67,9 @@ describe('a line that a formula worked out', () => {
 });
 
 describe('a base that gives nothing for somebody who has no such day this month', () => {
-  const withBases = async (stops: boolean) => {
+  const withBases = async (stops: boolean, locked = false) => {
     const { run, slip, client } = await setup(DOUBLE);
+    if (locked) run.status = 'LOCKED';
     const rule = { sentence: { ar: '((الراتب الأساسي − 9000) ÷ أيام الشهر) × عدد الأيام', en: '((Basic salary − 9000) ÷ Days of the month) × Number of days' }, values: [] };
     slip.facts.attendance = {
       ...slip.facts.attendance!,
@@ -85,7 +86,15 @@ describe('a base that gives nothing for somebody who has no such day this month'
     expect(within(block).getAllByRole('listitem')).toHaveLength(1);
     expect(plain(block.textContent)).toContain('نتيجة المعادلة أقل من صفر.');
     expect(plain(block.textContent)).toContain('الراتب الأساسي − 9000');
-    expect(block).toHaveTextContent('إن تغيّر حضوره لاحقًا فلن يُحسب مبلغه');
+    // The rates are kept with the payslip: only a calculation before the lock takes the corrected formula.
+    expect(block).toHaveTextContent('صحّح المعادلة في «مكونات الراتب» وأعد حساب المسير قبل إقفاله. وإن تغيّر حضور هذا الشهر بعد الإقفال');
+  });
+
+  it('of a locked run: nothing is promised for this month any more', async () => {
+    await withBases(false, true);
+    const block = document.querySelector<HTMLElement>('[data-base-problems]')!;
+    expect(block).toHaveTextContent('إن تغيّر حضور هذا الشهر فلن يُحسب مبلغ التغيير، وتسوّيه يدويًا.');
+    expect(block).not.toHaveTextContent('صحّح المعادلة');
   });
 
   it('is not said twice when the month stopped for it', async () => {

@@ -65,7 +65,7 @@ describe('the switch of an entered item for a pay group', () => {
     const back = await dialog();
     expect(back.getByText(/تتبع مجموعة الرواتب «الفروع» إعداد الشركة، وهو الآن مفعّل/)).toBeInTheDocument();
     await user.click(back.getByRole('button', { name: FOLLOW }));
-    expect(await screen.findByText('«مكافأة» يتبع الآن إعداد الشركة في مجموعة الرواتب «الفروع».')).toBeInTheDocument();
+    expect(await screen.findByText('«مكافأة» يتبع الآن إعداد الشركة في مجموعة الرواتب «الفروع»، وهو مفعّل.')).toBeInTheDocument();
     expect(api.puts[1]!.body).toHaveProperty('enabled', null);
     expect(await api.state('ADDITION', 'BONUS')).toMatchObject({ enabled: true, enabled_inherited: true, payment_way: 'OUTSIDE_RUN' });
   });
@@ -111,6 +111,30 @@ describe('the switch of an entered item for a pay group', () => {
     expect(await api.state('ADDITION', 'BONUS')).toMatchObject({ enabled: false, payment_way: 'OUTSIDE_RUN' });
   });
 
+  it('the company was switched meanwhile: the question and the answer say what following it means now', async () => {
+    let raced = false;
+    const api: Api = setup([
+      http.put(SETTING, async () => {
+        if (raced) return undefined;
+        raced = true;
+        await payrollApi.updatePayItem(api.client, 'ADDITION', 'BONUS', { expected_version: 0, stopped: true });
+        const now = await api.state('ADDITION', 'BONUS');
+        await payrollApi.setPayItemSetting(api.client, 'ADDITION', 'BONUS', api.shops.id, { expected_version: now.version, enabled: true, payment_way: 'OUTSIDE_RUN', default_payment_way: 'OUTSIDE_RUN' });
+        return refusal(409, 'CONFLICT', [{ field: 'expected_version', code: 'STALE_VERSION' }]);
+      }),
+    ]);
+    await payrollApi.setPayItemSetting(createMockApiClient(createPayrollHandlers(api.db)), 'ADDITION', 'BONUS', api.shops.id, { expected_version: 0, enabled: true });
+    const { user } = open(api);
+    await shown('BONUS');
+    await user.click(row('BONUS').getByRole('button', { name: new RegExp(FOLLOW) }));
+    const form = await dialog();
+    expect(form.getByText(/وهو الآن مفعّل/)).toBeInTheDocument();
+    await user.click(form.getByRole('button', { name: FOLLOW }));
+    expect(await form.findByText(/وهو الآن موقوف/)).toBeInTheDocument();
+    await user.click(form.getByRole('button', { name: FOLLOW }));
+    expect(await screen.findByText('«مكافأة» يتبع الآن إعداد الشركة في مجموعة الرواتب «الفروع»، وهو موقوف.')).toBeInTheDocument();
+  });
+
   it('a state that could not be read is not guessed, and can be read again', async () => {
     let down = true;
     const api = setup([http.get(SETTING, ({ params }) => (down && params.code === 'BONUS' ? refusal(503, 'SERVICE_UNAVAILABLE') : undefined))]);
@@ -153,6 +177,6 @@ describe('the switch of an entered item for a pay group', () => {
     const { user } = open(api, 'additions', { locale: 'en' });
     await waitFor(() => expect(row('BONUS').getAllByText('As the company').length).toBeGreaterThan(0));
     await user.click(row('BONUS').getByRole('switch'));
-    expect((await dialog()).getByText('It is no longer offered when you add an entry for somebody in this group, and not accepted in an Excel file.')).toBeInTheDocument();
+    expect((await dialog()).getByText('It is no longer offered when you add an entry for somebody in this group, and not accepted in an Excel file. Correcting an earlier payslip is not affected.')).toBeInTheDocument();
   });
 });

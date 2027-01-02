@@ -157,7 +157,7 @@ describe('the loan policy', () => {
     await user.click(save());
     expect(await screen.findByText(/حُفظت سياسة السلف/)).toBeInTheDocument();
     await user.selectOptions(screen.getByRole('combobox', { name: 'أقصى عدد رواتب شهرية للسلفة' }), 'راتب شهرين');
-    const several = screen.getByRole('checkbox', { name: 'السماح بأكثر من سلفة مفتوحة في الوقت نفسه' });
+    const several = screen.getByRole('checkbox', { name: 'السماح بأكثر من سلفة مفتوحة للموظف في الوقت نفسه (لا يؤثر على حد السلفة)' });
     expect(several).toBeChecked();
     await user.click(several);
     await user.click(save(0));

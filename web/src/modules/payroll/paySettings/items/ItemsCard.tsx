@@ -45,7 +45,7 @@ export function SaidMessage({ said }: { said: Said | null }) {
     if (said) box.current?.focus();
   }, [said]);
   return (
-    <div ref={box} role="status" aria-live="polite" tabIndex={-1} className="outline-none">
+    <div ref={box} role="status" aria-live="polite" tabIndex={-1} className="outline-none empty:hidden">
       {said ? <InlineMessage tone={said.tone}>{said.text}</InlineMessage> : null}
     </div>
   );
@@ -160,7 +160,7 @@ export function usePayItemTasks(kind: PayItemKind) {
     );
   }
 
-  return { state, reload, items, mayChange, mayJoin, open, finish, formOf, message, hasMessage: said !== null, clearMessage, dialog };
+  return { state, reload, read, items, mayChange, mayJoin, open, finish, formOf, message, hasMessage: said !== null, clearMessage, dialog };
 }
 
 export type ItemTasks = ReturnType<typeof usePayItemTasks>;
@@ -310,6 +310,7 @@ export function ItemsCard({ tasks, kind, section, add = false, group, onGroupGon
       {asked && group ? (
         <GroupSwitchDialog
           {...asked}
+          read={tasks.read}
           name={nameOf(asked.item)}
           group={group.name}
           onClose={() => setAsked(null)}
@@ -322,7 +323,7 @@ export function ItemsCard({ tasks, kind, section, add = false, group, onGroupGon
             ofGroup.keep(setting);
             setAsked(null);
             const name = nameOf(asked.item);
-            tasks.finish(setting.enabled_inherited ? t('paySettings.items.groupSwitch.followDone', { name, group: group.name }) : t(setting.enabled ? 'paySettings.items.groupSwitch.onDone' : 'paySettings.items.groupSwitch.offDone', { name, group: group.name }));
+            tasks.finish(setting.enabled_inherited ? t(setting.enabled ? 'paySettings.items.groupSwitch.followDoneOn' : 'paySettings.items.groupSwitch.followDoneOff', { name, group: group.name }) : t(setting.enabled ? 'paySettings.items.groupSwitch.onDone' : 'paySettings.items.groupSwitch.offDone', { name, group: group.name }));
           }}
         />
       ) : null}
