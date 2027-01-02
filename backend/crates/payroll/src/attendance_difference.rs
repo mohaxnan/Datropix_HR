@@ -1198,6 +1198,7 @@ pub(crate) fn saved_examples() -> Vec<String> {
         switches: BTreeMap::new(),
         stretches: Vec::new(),
         days_beside: 0,
+        before_month: Vec::new(),
         fixed_pay: None,
         overtime_by_hand: false,
     };

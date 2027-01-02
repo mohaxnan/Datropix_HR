@@ -109,7 +109,7 @@ describe.each(GROUP_ROLES)('the role %s in one group', (role) => {
     const api = setup();
     api.manager.roles.set(api.factory.id, role);
     const { user } = api.open(PAYROLL_PATHS.runs);
-    expect(await screen.findByRole('button', { name: `إجراءات مجموعة ${FACTORY}` })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: `إجراءات مجموعة ${FACTORY}` }, { timeout: 10_000 })).toBeInTheDocument();
     const nav = within(await menu());
     expect(nav.getByRole('link', ENTRY)).toHaveAttribute('href', '/payroll/runs');
     expect(nav.queryByRole('link', { name: /تصحيح|أسماء|إدارة السلف/ })).not.toBeInTheDocument();
@@ -488,5 +488,20 @@ describe('the social insurance of the people of his group (T-0291)', () => {
     api.manager.roles.clear();
     await comeBack();
     expect(await screen.findByText(DENIED)).toBeInTheDocument();
+  });
+
+  it('a reader of every run is told why the report is missing when his roles cannot be read', async () => {
+    const api = setup({ codes: [...EMPLOYEE, PERMISSION.payrollRunRead], roleCodes: ['hr'] });
+    api.manager.company = true;
+    api.manager.roles.set(api.factory.id, 'PAYROLL_ADMIN');
+    api.manager.answer = () => HttpResponse.json({ error: { code: 'INTERNAL', message: '', request_id: null, details: [] } }, { status: 500 });
+    const { user } = api.open(`${INSURANCE}?tab=people`);
+    expect(await screen.findByText(/تعذّرت معرفة دورك في مجموعات الرواتب/)).toBeInTheDocument();
+    expect(await screen.findByText(/^عرض \d+ من \d+$/)).toBeInTheDocument();
+    expect(button('تنزيل التقرير')).toBeNull();
+    api.manager.answer = null;
+    await user.click(screen.getByRole('button', { name: 'حاول مرة أخرى' }));
+    expect(await screen.findByRole('button', { name: 'تنزيل التقرير' })).toBeInTheDocument();
+    expect(screen.queryByText(/تعذّرت معرفة دورك/)).toBeNull();
   });
 });

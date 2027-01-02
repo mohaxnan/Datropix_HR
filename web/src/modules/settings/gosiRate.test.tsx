@@ -34,7 +34,7 @@ function open(answer: 'ok' | 'lost' | 'lostSaved' | 'duplicate' | 'arrivedLate' 
   const list = { down: false };
   const { client, requests } = fakeApi({
     'GET /v1/payroll/gosi-rates': () => (list.down ? errorResponse(503, 'SERVICE_UNAVAILABLE') : jsonResponse(200, { items })),
-    'GET /v1/payroll/runs': () => jsonResponse(200, { items: locked.map((month) => ({ month, period_end: `${month}-28` })), page: { has_more: false, next_cursor: null } }),
+    'GET /v1/payroll/runs': () => jsonResponse(200, { items: locked.map((month) => ({ id: month, month, period_end: `${month}-28` })), page: { has_more: false, next_cursor: null } }),
     'POST /v1/payroll/gosi-rates': ({ body }) => {
       sent.push(body);
       if (answer === 'duplicate') return errorResponse(409, 'CONFLICT', [{ field: 'effective_from', code: 'DUPLICATE' }]);
@@ -150,6 +150,17 @@ describe('a new version of the insurance rates', () => {
     expect(requests.some(({ path, query }) => path === '/v1/payroll/runs' && query.get('status') === 'LOCKED')).toBe(true);
   });
 
+  it('reads every page of the locked runs', async () => {
+    const run = (month: string) => ({ id: month, month, period_end: `${month}-28` });
+    const { client } = fakeApi({
+      'GET /v1/payroll/gosi-rates': () => jsonResponse(200, { items: [rate()] }),
+      'GET /v1/payroll/runs': ({ query }) =>
+        query.get('cursor') ? jsonResponse(200, { items: [run('2027-07')], page: { has_more: false, next_cursor: null } }) : jsonResponse(200, { items: [run('2027-01')], page: { has_more: true, next_cursor: 'two' } }),
+    });
+    const { user } = renderScreen(<GosiRatesPage def={sectionDef('PAY_COMPONENTS')!} framed />, { client, permissions: grantedPermissions(MAY) });
+    expect(await (await fill(user)).findByText(/آخرها مسير يوليو 2027/)).toBeInTheDocument();
+  });
+
   it('counts the locked months from the date to the next version of the same scheme', () => {
     const runs = ['2027-01', '2027-02', '2027-03'].map((month) => ({ month, period_end: `${month}-28` }));
     const at = (effective_from: string, next?: string) => lockedMonth(runs, next ? [rate({ effective_from: next })] : [], { regime: 'SAUDI_NEW', effective_from });
@@ -208,7 +219,7 @@ describe('the fixed commission in the contribution wage (T-0291 S-E)', () => {
     const sent: Array<Schemas['GosiRateInput']> = [];
     const { client } = fakeApi({
       'GET /v1/payroll/gosi-rates': () => jsonResponse(200, { items }),
-      'GET /v1/payroll/runs': () => jsonResponse(200, { items: locked.map((month) => ({ month, period_end: `${month}-28` })), page: { has_more: false, next_cursor: null } }),
+      'GET /v1/payroll/runs': () => jsonResponse(200, { items: locked.map((month) => ({ id: month, month, period_end: `${month}-28` })), page: { has_more: false, next_cursor: null } }),
       'POST /v1/payroll/gosi-rates': ({ body }) => {
         sent.push(body as Schemas['GosiRateInput']);
         const refused = refuse?.();
@@ -263,6 +274,31 @@ describe('the fixed commission in the contribution wage (T-0291 S-E)', () => {
     await user.click(screen.getByRole('button', { name: 'اترك البقية كما هي' }));
     expect(screen.queryByRole('button', { name: /^إصدار لنظام/ })).toBeNull();
     expect(sent).toHaveLength(2);
+  });
+
+  it('does not offer a second version of one day, and says why', async () => {
+    const [legacy, now, foreign] = three() as [Schemas['GosiRate'], Schemas['GosiRate'], Schemas['GosiRate']];
+    const { user } = company([rate({ ...foreign, id: 'd', effective_from: '2027-03-01', needs_verification: false }), legacy, now, foreign]);
+    const dialog = await begin(user, '2027-03-01');
+    await user.click(box(dialog));
+    await user.click(save(dialog));
+    expect(await screen.findByText(/^لنظام «غير سعودي» إصدار يبدأ في .*2027 نفسه، ولا تدخل فيه العمولة الثابتة/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'إصدار لنظام «غير سعودي»' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'إصدار لنظام «سعودي (قبل يوليو 2024)»' })).toBeInTheDocument();
+  });
+
+  it('the figures go with the date until the reader writes one of them', async () => {
+    const { user } = company([rate({ id: 'next', effective_from: '2028-01-01', employee_rate_bp: 1100, max_wage: 5_000_000 }), rate()]);
+    const dialog = await begin(user, '2028-03-01');
+    const [date, share, most] = [dialog.getByLabelText(/يسري من/), dialog.getByRole('textbox', { name: /حصة الموظف/ }), dialog.getByRole('textbox', { name: /أعلى أجر/ })];
+    expect(share).toHaveValue('11');
+    expect(most).toHaveValue('50000.00');
+    await user.clear(share);
+    await user.type(share, '12');
+    await user.clear(date);
+    await user.type(date, '2027-03-01');
+    expect(share).toHaveValue('12');
+    expect(most).toHaveValue('50000.00');
   });
 
   it('names the version of the company that ends the choice, before and after saving', async () => {

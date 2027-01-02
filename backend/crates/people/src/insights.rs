@@ -18,6 +18,7 @@ use uuid::Uuid;
 use crate::common::query_failed;
 use crate::documents::{DocumentType, ExpiringDocument, to_expiring};
 use crate::employees::full_name;
+use crate::entities::EntityHistory;
 
 /// The most rows one list returns (the board shows the first ones; counts are exact).
 pub const MAX_ROWS: i64 = 1000;
@@ -474,13 +475,18 @@ pub async fn ids_among(
     .map_err(query_failed("filter employees"))
 }
 
-/// Where an employee is now, or was when he left.
+/// The legal entities of an employee over time, and his business unit now or when he left.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EmployeePlace {
-    pub legal_entity_id: Uuid,
-    pub business_unit_id: Option<Uuid>,
-    pub business_unit_name_ar: Option<String>,
-    pub business_unit_name_en: Option<String>,
+    pub legal_entities: EntityHistory,
+    pub business_unit: Option<PlaceUnit>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaceUnit {
+    pub id: Uuid,
+    pub name_ar: String,
+    pub name_en: String,
 }
 
 /// The place of each of `ids` (any status). No permission check, as [`ids_among`].
@@ -488,29 +494,47 @@ pub async fn places_of(
     tx: &mut TenantTx,
     ids: &[Uuid],
 ) -> Result<HashMap<Uuid, EmployeePlace>, AppError> {
-    let rows = sqlx::query(
-        "SELECT e.id, e.legal_entity_id, e.business_unit_id, b.name_ar AS business_unit_name_ar, \
-                b.name_en AS business_unit_name_en \
-         FROM employees e LEFT JOIN business_units b ON b.tenant_id = e.tenant_id AND b.id = e.business_unit_id \
+    let rows: Vec<(Uuid, Uuid)> = sqlx::query_as(
+        "SELECT id, legal_entity_id FROM employees WHERE tenant_id = $1 AND id = ANY($2)",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(ids)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read the legal entities of employees"))?;
+    let units: Vec<(Uuid, Uuid, String, String)> = sqlx::query_as(
+        "SELECT e.id, b.id, b.name_ar, b.name_en FROM employees e \
+         JOIN business_units b ON b.tenant_id = e.tenant_id AND b.id = e.business_unit_id \
          WHERE e.tenant_id = $1 AND e.id = ANY($2)",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(ids)
     .fetch_all(&mut **tx)
     .await
-    .map_err(query_failed("read the places of employees"))?;
-    rows.iter()
-        .map(|row| {
-            let place = EmployeePlace {
-                legal_entity_id: row.try_get("legal_entity_id")?,
-                business_unit_id: row.try_get("business_unit_id")?,
-                business_unit_name_ar: row.try_get("business_unit_name_ar")?,
-                business_unit_name_en: row.try_get("business_unit_name_en")?,
+    .map_err(query_failed("read the business units of employees"))?;
+    let mut units: HashMap<Uuid, PlaceUnit> = units
+        .into_iter()
+        .map(|(person, id, name_ar, name_en)| {
+            let unit = PlaceUnit {
+                id,
+                name_ar,
+                name_en,
             };
-            Ok((row.try_get("id")?, place))
+            (person, unit)
         })
-        .collect::<Result<_, sqlx::Error>>()
-        .map_err(query_failed("read the place of an employee"))
+        .collect();
+    let histories = crate::entities::histories_of(tx, &rows).await?;
+    Ok(histories
+        .into_iter()
+        .map(|(person, legal_entities)| {
+            let business_unit = units.remove(&person);
+            let place = EmployeePlace {
+                legal_entities,
+                business_unit,
+            };
+            (person, place)
+        })
+        .collect())
 }
 
 /// The LIKE pattern of "contains `text`", its own wildcards taken literally.

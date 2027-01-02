@@ -74,7 +74,8 @@ export function SocialInsurancePage({ def }: { def: SectionDef }) {
     <>
       <SettingsHead title={t('paySettings.menu.insurance')} about={t(tab === 'people' ? 'paySettings.insurance.about' : 'paySettings.insuranceAbout')} first={!mayRates} tabs={tabs} tab={tab} />
       {tab === 'people' ? (
-        mayAll ? people : <RolesGate needsRole>{people}</RolesGate>
+        // For who may also export in the whole company a role adds nothing here; the others are told when theirs cannot be read.
+        mayAll && can(PERMISSION.payrollRunExport) ? people : <RolesGate needsRole>{people}</RolesGate>
       ) : (
         <div className="rounded-card border border-border bg-card p-4 md:p-6">
           <GosiRatesPage def={def} framed />
