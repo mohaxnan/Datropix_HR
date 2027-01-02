@@ -759,10 +759,11 @@ async fn a_base_replaces_the_whole_formula_while_the_setting_is_off_and_a_locked
     write_overtime(&w, None, None, Some(own_formula()))
         .await
         .unwrap();
-    let later = w.open(default, "2027-02").await;
-    w.calculate(later).await;
     whole_formula_setting(&w, false).await;
     locked(&w, run).await;
+    // February opens once January is closed.
+    let later = w.open(default, "2027-02").await;
+    w.calculate(later).await;
     let approved = overtime_of(&w, run).await;
     assert_eq!(approved.amount, 45_000);
 
