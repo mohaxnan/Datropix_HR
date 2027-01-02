@@ -68,6 +68,7 @@ async fn undo(w: &World, settlement: Uuid, payment: Uuid) -> Result<Settlement, 
 async fn overdue(w: &World) -> Vec<Uuid> {
     let later = chrono::DateTime::parse_from_rfc3339("2027-01-10T09:00:00Z").unwrap();
     let clock = std::sync::Arc::new(kernel::FakeClock::new(later.to_utc()));
+    let all = eos::exit_list::ExitCaseFilter::default();
     let filter = eos::exit_list::ExitCaseFilter {
         overdue: Some(true),
         ..Default::default()
@@ -78,6 +79,14 @@ async fn overdue(w: &World) -> Vec<Uuid> {
         .await
         .unwrap();
     assert!(found.items.iter().all(|case| case.overdue == Some(true)));
+    // The warning of a case follows the same rule.
+    let all = eos::exit_list::list(&eos, &caller(&w.hr), &all, &page)
+        .await
+        .unwrap();
+    for case in &all.items {
+        let warned = case.warnings.contains(&"PAYMENT_OVERDUE".to_owned());
+        assert_eq!(case.overdue, Some(warned));
+    }
     found.items.iter().map(|case| case.id).collect()
 }
 
