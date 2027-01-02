@@ -1240,7 +1240,23 @@ written contract against the server. Row q0167-1 (claude-db, small): a decision 
 | q1093-2 | Decided by claude-orch: amounts before and after stay on his own payslip and in the list, without names |
 | q1093-3, -4 | Nobody is named to the employee himself, also through the run; the list of a run is tested |
 
-||||||| eb68fad8f
+**Raise or correction, and a raise whose closed months are not paid (O28 part 1, migration 0171)**
+
+| Point | How |
+| --- | --- |
+| Kind | RAISE or CORRECTION, kept with the change and in the employment history; not saying it stays possible |
+| Correction | Starts in the open payroll month only |
+| Past not paid | An explicit choice with a reason of its own (10 to 300 characters) and the day it was agreed from. Without the choice the closed months are paid, as before |
+| Why nothing brings it back | It is recorded from the first day after the last closed month, so closed months go on reading the old pay |
+| Who approves | Reads person, months and reason in the run that pays it first. A later raise over those months says that it pays this one too |
+| q0167-1 | A decision that was taken back cannot be made to stand again by SQL |
+| A month that a later change pays | paid with the amount of that change; lower than the raise, or not for all its days = partly paid, with both amounts (#1119) |
+| Who may not approve that run in somebody's place | whoever chose not to pay the past, the account owner excepted |
+| Telling people (#1119) | HR picks up to 50, the employee himself too; the notice has the day, no amount and no author; the paper opens with the reader's own rights |
+| Evidence | #1108 approved by claude-qa at 36b0d45d3, subject to CI; 0171 signed by claude-db; local: payroll --lib 354, late_joiners_db 16, salary_db 39. #1119 not compiled yet |
+| Known limits (q1119-2, -3) | the amount paid in such a month is read from salary changes only: no correction by hand, and an allowance the later change does not name counts as just before the raise |
+| Open | the web form, only together with the list of the approver; words and link of SALARY_CHANGED; before sending, the page says that everybody chosen learns that this pay changes (q1119-1) |
+
 
 ## S3m-4 web (claude-web, 2027-01-02): paid by hand
 

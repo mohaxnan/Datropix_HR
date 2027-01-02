@@ -6010,6 +6010,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/payroll/runs/{run_id}/raises-without-past-pay": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description For whoever approves the run (T-0280 S7): the raises that were agreed from a closed month, that this run is the first to pay, and
+         *     that are not paid for the months between, with the reason somebody gave for it and what became of each of those months. A skipped
+         *     run pays nobody and has none; the next one has them. Two for the same day are both here, and the one that was recorded later is
+         *     paid. Needs `payroll.run.read`, or a role in the run's pay group. 404 unknown run.
+         */
+        get: operations["listRaisesWithoutPastPay"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/payroll/runs/{run_id}/reopen": {
         parameters: {
             query?: never;
@@ -7114,6 +7136,29 @@ export interface paths {
         get: operations["listEmploymentEvents"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/people/employees/{employee_id}/events/{event_id}/notify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description Tells colleagues, or the employee himself, that his pay changed (T-0280 S7): `event_id` = the SALARY_CHANGE line of his
+         *     employment history, after its paper was added (`/v1/files`, owner type `employment_event_paper`). Each of them gets the notice
+         *     SALARY_CHANGED in the app, once per change, without an amount, the reason or the paper: these open with the reader's own
+         *     rights, and `opens_paper` says who has them. Needs `people.employee.read` and `people.employee.write`. 404 no such line of this
+         *     employee; 400 `employee_ids` LENGTH or NOT_FOUND; 409 `employee_id` OWN_RECORD.
+         */
+        post: operations["notifySalaryChange"];
         delete?: never;
         options?: never;
         head?: never;
@@ -14512,7 +14557,11 @@ export interface components {
             housing_allowance: components["schemas"]["Money"];
             /** @description What was entered for a later date stays, and this change is paid only until then; the rest follows. Needed when `later` is not empty. */
             keep_later_changes?: boolean;
+            /** @description What it is; kept with the change. A CORRECTION starts in his open payroll month: 409 `effective_from` MONTH_CLOSED before it, also with `check`, and CORRECTION_SCHEDULED after it. Null = not said. */
+            kind?: components["schemas"]["SalaryChangeKind"] | null;
             other_allowances: components["schemas"]["Money"];
+            /** @description Only of a RAISE that was agreed from a closed month and is not paid for it. `effective_from` is then the first day after his last closed month (`earliest_change`). Without it a raise dated in closed months is paid for them (`check`). */
+            past_not_paid?: components["schemas"]["PastNotPaid"] | null;
             /** @description 3-300 characters; kept in the employment history and the audit. */
             reason: string;
         };
@@ -14757,8 +14806,12 @@ export interface components {
             file_count?: number;
             /** Format: uuid */
             id: string;
+            /** @description Of a raise that was agreed from an earlier day than `effective_date` and whose months between are not paid. Left out otherwise. */
+            past_not_paid?: components["schemas"]["PastNotPaid"] | null;
             /** @description Why, when the line comes from a dated employment change or a salary change from a date; null otherwise. */
             reason?: string | null;
+            /** @description Of a salary change: a raise, or the correction of an amount that was entered wrong. Left out when nobody said. */
+            salary_change_kind?: components["schemas"]["SalaryChangeKind"] | null;
             /**
              * Format: int64
              * @description Papers nobody can open: harmful, or the check could not be done.
@@ -20261,10 +20314,10 @@ export interface components {
          */
         NotificationEntityType: "APPROVAL_REQUEST" | "HR_LETTER" | "PAYSLIP" | "CUSTODY_ASSIGNMENT" | "VIOLATION" | "EMPLOYEE" | "IDENTITY_DOCUMENT" | "CONTRACT" | "SCHEDULE" | "TASK" | "LOAN" | "ATTENDANCE_SHEET" | "LEAVE_REQUEST" | "CUSTODY_REQUEST" | "CUSTODY_DAMAGE_CASE" | "EMAIL_SENDING";
         /**
-         * @description What happened. Events: APPROVAL_WAITING (a request waits for your decision), REQUEST_APPROVED / REQUEST_REJECTED (your request, or a request about you), LETTER_READY, PAYSLIP_AVAILABLE (the payroll run was locked), CUSTODY_ASSIGNED, VIOLATION_DECIDED, BANK_ACCOUNT_CHANGED (an employee's IBAN changed; the value is never sent). Daily scan: DOCUMENT_EXPIRING, CONTRACT_ENDING, PROBATION_ENDING (at the company's lead days, and 0 = the date has come), CUSTODY_UNACKNOWLEDGED, APPROVAL_PENDING_LONG. Discipline (T-0142): VIOLATION_RECORDED (to the employee: a charge was recorded, `due_date` = last day of his statement window), OBJECTION_SUBMITTED (to the deciders, `due_date` = answer deadline), OBJECTION_DECIDED (to the employee, `decision` = ACCEPTED / AMENDED / REJECTED), OBJECTION_UNANSWERED (daily scan, to the deciders and the employee, `due_date` = the passed answer deadline). Loans (T-0154, to the employee, `period` = YYYY-MM): LOAN_DISBURSED, LOAN_SHIFTED (the schedule moved; `period` = new first month), LOAN_CARRIED (an instalment waits for a later month, or the company skipped its payroll month), LOAN_COMPLETED, LOAN_CHANGE_DECIDED (`decision` = APPLIED / APPROVED / NOT_APPLIED / REJECTED), LOAN_CONSENT_ASKED (his loans would take more of his wage than the limit: he says whether he agrees, T-0228). LOAN_CONSENT_ANSWERED goes to whoever requested the loan for him (`decision` = AGREED / REFUSED). Attendance sheet (T-0149, to the employee, `period` = the attendance month): ATTENDANCE_OPEN_DAYS (the month ended and days of his still need something; daily scan), ATTENDANCE_CONFIRMED, ATTENDANCE_DIFFERENCE_ADDED (a difference of his is in a salary: the pay run that takes it was locked). Leave (T-0221, to the employee): LEAVE_CANCELLED (HR took back an approved leave of his, `due_date` = its first day). Approvals (T-0206): APPROVAL_REMINDER (a request still waits for your decision: somebody reminded you, or the time limit is near; `due_date` = the limit or null, `pending_days` = days since it was sent), APPROVAL_STEP_TAKEN (a step that waited for you was given to somebody else or decided in your place; `decision` = HANDED_OVER / APPROVED / REJECTED / RETURNED, with `actor` and `given_to`). Custody (T-0154): CUSTODY_DISPUTED (to the custody officers: an employee reported a problem with a hand-over), CUSTODY_REQUEST_WAITING (to the custody officers: a request waits for the hand-over or the collection, `due_date` = the day wanted), CUSTODY_RETURN_DUE (to the employee: an item he holds is expected back on `due_date`), CUSTODY_RETURN_OVERDUE (daily scan, to the custody officers), CUSTODY_REQUEST_CLOSED (to the employee: HR closed his approved request; the reason stands on it), CUSTODY_CHARGED (to the employee; his time to object starts when he opens the case), CUSTODY_CHARGE_OBJECTED (to who may answer it), CUSTODY_CHARGE_DECIDED (to the employee, `decision` = ACCEPTED / REDUCED / REJECTED / WAIVED). Attendance (T-0207, to the employee): SHORT_ABSENCE_WITHDRAWN (HR took back an approved short absence of his, `due_date` = its day), OVERTIME_REQUEST_WITHDRAWN (the same of an overtime request), REQUEST_CLOSED_SHIFT_REMOVED (T-0262 S3, to the requester and the employee: a request that waited was closed because the shift of its day was removed or replaced in the roster; `request_type_code` = overtime_request / short_absence, `due_date` = its day). Salary payment (T-0150, `period` = the salary month): SALARY_PAID (to the employee: recorded as paid, did it arrive?), SALARY_RECEIPT_REMINDER (daily scan, once, to the employee who has not answered), SALARY_NOT_RECEIVED (to HR: an employee says that nothing arrived), SALARY_SHEET_RECORDED (to the employee: HR recorded that he signed for it; he can say that nothing arrived), SALARY_RECORD_UNDONE (to the employee: the record was withdrawn), SALARY_CARRY_FAILED (to who can record payments: an unpaid salary could not go with the next one, because the employee is not in that run; it is due in its own month again). E-mail (T-0173 E10): EMAIL_DELIVERY_FAILING (to who holds `alerts.email.manage` company-wide, at most once per `state` and Saudi day, in-app only: the company's notice e-mails are not getting out; `state` = AUTH_FAILED (sending is paused: the server refused the sign-in) or FAILING (since the last sent mail and within 24 hours: one mail failed at the server, or 5 failed for any reason); `entity_type` EMAIL_SENDING, `entity_id` = the company). Punch reminders (T-0265): PUNCH_REMINDER (to an employee who checks in himself, on a work day of his published schedule with fixed hours, never on leave, a holiday or a rest day; in-app only; `due_date` = the work day, `state` = BEFORE_START (the shift starts soon and he has no punch yet), BEFORE_LATE (the late grace ends soon and he has no punch yet), BEFORE_END (the shift ends soon and he is in) or AFTER_END (the shift ended and he has not checked out); once per employee, day and state; `entity_type` EMPLOYEE, `entity_id` = his own employee id; the minutes are the company settings `time.punch_reminder.*`). Attendance sheet (T-0278): ATTENDANCE_SHEET_REMINDER (to whoever can confirm the monthly attendance sheet of a legal entity: payroll waits for it; at most once per Saudi day; `entity_type` ATTENDANCE_SHEET, `period` = the month, `legal_entity` = whose sheet).
+         * @description What happened. Events: APPROVAL_WAITING (a request waits for your decision), REQUEST_APPROVED / REQUEST_REJECTED (your request, or a request about you), LETTER_READY, PAYSLIP_AVAILABLE (the payroll run was locked), CUSTODY_ASSIGNED, VIOLATION_DECIDED, BANK_ACCOUNT_CHANGED (an employee's IBAN changed; the value is never sent). Daily scan: DOCUMENT_EXPIRING, CONTRACT_ENDING, PROBATION_ENDING (at the company's lead days, and 0 = the date has come), CUSTODY_UNACKNOWLEDGED, APPROVAL_PENDING_LONG. Discipline (T-0142): VIOLATION_RECORDED (to the employee: a charge was recorded, `due_date` = last day of his statement window), OBJECTION_SUBMITTED (to the deciders, `due_date` = answer deadline), OBJECTION_DECIDED (to the employee, `decision` = ACCEPTED / AMENDED / REJECTED), OBJECTION_UNANSWERED (daily scan, to the deciders and the employee, `due_date` = the passed answer deadline). Loans (T-0154, to the employee, `period` = YYYY-MM): LOAN_DISBURSED, LOAN_SHIFTED (the schedule moved; `period` = new first month), LOAN_CARRIED (an instalment waits for a later month, or the company skipped its payroll month), LOAN_COMPLETED, LOAN_CHANGE_DECIDED (`decision` = APPLIED / APPROVED / NOT_APPLIED / REJECTED), LOAN_CONSENT_ASKED (his loans would take more of his wage than the limit: he says whether he agrees, T-0228). LOAN_CONSENT_ANSWERED goes to whoever requested the loan for him (`decision` = AGREED / REFUSED). Attendance sheet (T-0149, to the employee, `period` = the attendance month): ATTENDANCE_OPEN_DAYS (the month ended and days of his still need something; daily scan), ATTENDANCE_CONFIRMED, ATTENDANCE_DIFFERENCE_ADDED (a difference of his is in a salary: the pay run that takes it was locked). Leave (T-0221, to the employee): LEAVE_CANCELLED (HR took back an approved leave of his, `due_date` = its first day). Approvals (T-0206): APPROVAL_REMINDER (a request still waits for your decision: somebody reminded you, or the time limit is near; `due_date` = the limit or null, `pending_days` = days since it was sent), APPROVAL_STEP_TAKEN (a step that waited for you was given to somebody else or decided in your place; `decision` = HANDED_OVER / APPROVED / REJECTED / RETURNED, with `actor` and `given_to`). Custody (T-0154): CUSTODY_DISPUTED (to the custody officers: an employee reported a problem with a hand-over), CUSTODY_REQUEST_WAITING (to the custody officers: a request waits for the hand-over or the collection, `due_date` = the day wanted), CUSTODY_RETURN_DUE (to the employee: an item he holds is expected back on `due_date`), CUSTODY_RETURN_OVERDUE (daily scan, to the custody officers), CUSTODY_REQUEST_CLOSED (to the employee: HR closed his approved request; the reason stands on it), CUSTODY_CHARGED (to the employee; his time to object starts when he opens the case), CUSTODY_CHARGE_OBJECTED (to who may answer it), CUSTODY_CHARGE_DECIDED (to the employee, `decision` = ACCEPTED / REDUCED / REJECTED / WAIVED). Attendance (T-0207, to the employee): SHORT_ABSENCE_WITHDRAWN (HR took back an approved short absence of his, `due_date` = its day), OVERTIME_REQUEST_WITHDRAWN (the same of an overtime request), REQUEST_CLOSED_SHIFT_REMOVED (T-0262 S3, to the requester and the employee: a request that waited was closed because the shift of its day was removed or replaced in the roster; `request_type_code` = overtime_request / short_absence, `due_date` = its day). Salary payment (T-0150, `period` = the salary month): SALARY_PAID (to the employee: recorded as paid, did it arrive?), SALARY_RECEIPT_REMINDER (daily scan, once, to the employee who has not answered), SALARY_NOT_RECEIVED (to HR: an employee says that nothing arrived), SALARY_SHEET_RECORDED (to the employee: HR recorded that he signed for it; he can say that nothing arrived), SALARY_RECORD_UNDONE (to the employee: the record was withdrawn), SALARY_CARRY_FAILED (to who can record payments: an unpaid salary could not go with the next one, because the employee is not in that run; it is due in its own month again). E-mail (T-0173 E10): EMAIL_DELIVERY_FAILING (to who holds `alerts.email.manage` company-wide, at most once per `state` and Saudi day, in-app only: the company's notice e-mails are not getting out; `state` = AUTH_FAILED (sending is paused: the server refused the sign-in) or FAILING (since the last sent mail and within 24 hours: one mail failed at the server, or 5 failed for any reason); `entity_type` EMAIL_SENDING, `entity_id` = the company). Punch reminders (T-0265): PUNCH_REMINDER (to an employee who checks in himself, on a work day of his published schedule with fixed hours, never on leave, a holiday or a rest day; in-app only; `due_date` = the work day, `state` = BEFORE_START (the shift starts soon and he has no punch yet), BEFORE_LATE (the late grace ends soon and he has no punch yet), BEFORE_END (the shift ends soon and he is in) or AFTER_END (the shift ended and he has not checked out); once per employee, day and state; `entity_type` EMPLOYEE, `entity_id` = his own employee id; the minutes are the company settings `time.punch_reminder.*`). Attendance sheet (T-0278): ATTENDANCE_SHEET_REMINDER (to whoever can confirm the monthly attendance sheet of a legal entity: payroll waits for it; at most once per Saudi day; `entity_type` ATTENDANCE_SHEET, `period` = the month, `legal_entity` = whose sheet). Salary change (T-0280): SALARY_CHANGED (to whom a colleague chose to tell: the pay of `employee` changes from `due_date` on; `state` = OWN to the employee himself; in-app only, once per change, never an amount; `entity_type` EMPLOYEE).
          * @enum {string}
          */
-        NotificationKind: "APPROVAL_WAITING" | "REQUEST_APPROVED" | "REQUEST_REJECTED" | "LETTER_READY" | "PAYSLIP_AVAILABLE" | "CUSTODY_ASSIGNED" | "VIOLATION_DECIDED" | "BANK_ACCOUNT_CHANGED" | "DOCUMENT_EXPIRING" | "CONTRACT_ENDING" | "PROBATION_ENDING" | "CUSTODY_UNACKNOWLEDGED" | "APPROVAL_PENDING_LONG" | "VIOLATION_RECORDED" | "OBJECTION_SUBMITTED" | "OBJECTION_DECIDED" | "OBJECTION_UNANSWERED" | "SCHEDULE_PUBLISHED" | "TASK_ASSIGNED" | "TASK_DUE_SOON" | "TASK_DUE_TODAY" | "TASK_OVERDUE" | "TASK_ESCALATED" | "TASK_REMINDER" | "TASK_MENTION" | "TASK_DONE" | "TASK_REASSIGNED" | "TASK_CANCELLED" | "LOAN_DISBURSED" | "LOAN_SHIFTED" | "LOAN_CARRIED" | "LOAN_COMPLETED" | "LOAN_FORGIVEN" | "LOAN_CHANGE_DECIDED" | "LOAN_CONSENT_ASKED" | "LOAN_CONSENT_ANSWERED" | "ATTENDANCE_OPEN_DAYS" | "ATTENDANCE_CONFIRMED" | "ATTENDANCE_DIFFERENCE_ADDED" | "LEAVE_CANCELLED" | "APPROVAL_REMINDER" | "APPROVAL_STEP_TAKEN" | "CUSTODY_DISPUTED" | "CUSTODY_REQUEST_WAITING" | "CUSTODY_RETURN_DUE" | "CUSTODY_RETURN_OVERDUE" | "CUSTODY_CHARGED" | "CUSTODY_CHARGE_OBJECTED" | "CUSTODY_CHARGE_DECIDED" | "CUSTODY_REQUEST_CLOSED" | "SHORT_ABSENCE_WITHDRAWN" | "OVERTIME_REQUEST_WITHDRAWN" | "REQUEST_CLOSED_SHIFT_REMOVED" | "SALARY_PAID" | "SALARY_RECEIPT_REMINDER" | "SALARY_NOT_RECEIVED" | "SALARY_SHEET_RECORDED" | "SALARY_RECORD_UNDONE" | "SALARY_CARRY_FAILED" | "EMAIL_DELIVERY_FAILING" | "PUNCH_REMINDER" | "ATTENDANCE_SHEET_REMINDER";
+        NotificationKind: "APPROVAL_WAITING" | "REQUEST_APPROVED" | "REQUEST_REJECTED" | "LETTER_READY" | "PAYSLIP_AVAILABLE" | "CUSTODY_ASSIGNED" | "VIOLATION_DECIDED" | "BANK_ACCOUNT_CHANGED" | "DOCUMENT_EXPIRING" | "CONTRACT_ENDING" | "PROBATION_ENDING" | "CUSTODY_UNACKNOWLEDGED" | "APPROVAL_PENDING_LONG" | "VIOLATION_RECORDED" | "OBJECTION_SUBMITTED" | "OBJECTION_DECIDED" | "OBJECTION_UNANSWERED" | "SCHEDULE_PUBLISHED" | "TASK_ASSIGNED" | "TASK_DUE_SOON" | "TASK_DUE_TODAY" | "TASK_OVERDUE" | "TASK_ESCALATED" | "TASK_REMINDER" | "TASK_MENTION" | "TASK_DONE" | "TASK_REASSIGNED" | "TASK_CANCELLED" | "LOAN_DISBURSED" | "LOAN_SHIFTED" | "LOAN_CARRIED" | "LOAN_COMPLETED" | "LOAN_FORGIVEN" | "LOAN_CHANGE_DECIDED" | "LOAN_CONSENT_ASKED" | "LOAN_CONSENT_ANSWERED" | "ATTENDANCE_OPEN_DAYS" | "ATTENDANCE_CONFIRMED" | "ATTENDANCE_DIFFERENCE_ADDED" | "LEAVE_CANCELLED" | "APPROVAL_REMINDER" | "APPROVAL_STEP_TAKEN" | "CUSTODY_DISPUTED" | "CUSTODY_REQUEST_WAITING" | "CUSTODY_RETURN_DUE" | "CUSTODY_RETURN_OVERDUE" | "CUSTODY_CHARGED" | "CUSTODY_CHARGE_OBJECTED" | "CUSTODY_CHARGE_DECIDED" | "CUSTODY_REQUEST_CLOSED" | "SHORT_ABSENCE_WITHDRAWN" | "OVERTIME_REQUEST_WITHDRAWN" | "REQUEST_CLOSED_SHIFT_REMOVED" | "SALARY_PAID" | "SALARY_RECEIPT_REMINDER" | "SALARY_NOT_RECEIVED" | "SALARY_SHEET_RECORDED" | "SALARY_RECORD_UNDONE" | "SALARY_CARRY_FAILED" | "EMAIL_DELIVERY_FAILING" | "PUNCH_REMINDER" | "ATTENDANCE_SHEET_REMINDER" | "SALARY_CHANGED";
         /** @description The legal entity a notification is about, read live (T-0191). */
         NotificationLegalEntity: {
             /** Format: uuid */
@@ -21334,6 +21387,13 @@ export interface components {
          * @enum {string}
          */
         PaidLeaveDifference: "IN_PAY" | "OWN_LINES";
+        /** @description A raise that was agreed from an earlier day than it is paid from. The closed months between keep what they paid, and nothing that is worked out for them later brings the raise back; only another raise dated in those months pays it, and its preview says so (`raise_left_unpaid`). */
+        PastNotPaid: {
+            /** @description The day it was agreed from, before the first day it is paid. */
+            agreed_from: components["schemas"]["CivilDate"];
+            /** @description Why the months between are not paid, 10-300 characters after trimming. Everybody who may read employees sees it in the history of the employee, so a form says so next to the field. */
+            reason: string;
+        };
         /**
          * @description FIXED = clock-time periods; OPEN = hours only (no lateness, only missing hours).
          * @enum {string}
@@ -21391,6 +21451,25 @@ export interface components {
          * @enum {string}
          */
         PatternWarningCode: "DAILY_OVER_8" | "WEEKLY_OVER_48" | "NO_BREAK_5H" | "SPAN_OVER_12" | "NO_REST_DAY" | "RAMADAN_OVER_6" | "RAMADAN_WEEKLY_OVER_36";
+        PayChangeNotifyInput: {
+            /** @description Who is told, 1-50 employees; the employee himself may be one of them. */
+            employee_ids: string[];
+        };
+        PayChangeTold: {
+            employee: components["schemas"]["EmployeeRef"];
+            /** @description He may open the history of the employee and the paper of this change today (`people.employee.read`). The notice itself gives nobody that right. */
+            opens_paper: boolean;
+            state: components["schemas"]["PayChangeToldState"];
+        };
+        PayChangeToldList: {
+            /** @description By employee code. */
+            items: components["schemas"]["PayChangeTold"][];
+        };
+        /**
+         * @description What came of telling one person. TOLD: he has the notice now. TOLD_BEFORE: he was told of this change before, so nothing new. NO_USER: he has no user that can sign in here, so nobody told him.
+         * @enum {string}
+         */
+        PayChangeToldState: "TOLD" | "TOLD_BEFORE" | "NO_USER";
         /** @description One recurring component. */
         PayComponent: {
             /** @description Monthly amount (halalas). */
@@ -24652,6 +24731,48 @@ export interface components {
          * @enum {string}
          */
         QuantityUnit: "DAYS" | "DAYS_X100";
+        /**
+         * @description What a month between the two days of such a raise pays him. NOT_PAID: it is closed and paid him without the raise. OPEN: its run is open, for example after it was opened again, and pays him without the raise. SKIPPED: nobody was paid with it here. PAID_BY_LATER_CHANGE: a change that was recorded later is dated in it and pays him the amount of this raise, or more, for all its days from `agreed_from` on, by its own run or as a difference. PARTLY_PAID: the same with a lower amount, or not for all those days; the rest stays unpaid.
+         * @enum {string}
+         */
+        RaiseMonthState: "NOT_PAID" | "OPEN" | "SKIPPED" | "PAID_BY_LATER_CHANGE" | "PARTLY_PAID";
+        /** @description One month between the two days. */
+        RaiseWithoutPastMonth: {
+            /** @description What this raise makes of the amounts it changed (`changes`), a whole month. Only with PAID_BY_LATER_CHANGE and PARTLY_PAID. */
+            agreed_amount: components["schemas"]["Money"] | null;
+            /** @description `YYYY-MM`. */
+            month: string;
+            /** @description The same amounts as he is paid them in that month, a whole month; the lowest when they moved inside it. As `agreed_amount`. Read from salary changes only: a correction of that month by hand is not in it, and an allowance the later change does not name counts as it was just before this raise. */
+            paid_amount: components["schemas"]["Money"] | null;
+            state: components["schemas"]["RaiseMonthState"];
+        };
+        /** @description A raise that a run pays first and that was agreed from an earlier day, without its past. */
+        RaiseWithoutPastPay: {
+            agreed_from: components["schemas"]["CivilDate"];
+            /** @description What changed, as in the employment history. */
+            changes: components["schemas"]["FieldChange"][];
+            /** @description The first day it is paid. */
+            effective_from: components["schemas"]["CivilDate"];
+            employee: components["schemas"]["EmployeeRef"];
+            /**
+             * Format: uuid
+             * @description Its line in the employment history, where the paper of the decision is. As `reason`.
+             */
+            history_event_id: string | null;
+            /** @description The months from `agreed_from` until `effective_from` that have a payroll run of his, oldest first, as they are now. A month without one, as those before the company's first run here, is not named: only `agreed_from` tells of it. */
+            months: components["schemas"]["RaiseWithoutPastMonth"][];
+            /** @description Why they are not paid. */
+            not_paid_reason: string;
+            /** @description Why the pay changed. Null without `people.employee.read`, and to the employee himself. */
+            reason: string | null;
+            recorded_at: components["schemas"]["Timestamp"];
+            /** @description Null for a user without an employee record, and to the employee himself. */
+            recorded_by: components["schemas"]["EmployeeRef"] | null;
+        };
+        RaiseWithoutPastPayList: {
+            /** @description By employee code, then as they were recorded: of two for one day the later one is paid, and both are here. */
+            items: components["schemas"]["RaiseWithoutPastPay"][];
+        };
         ReachChange: {
             code: string;
             from: components["schemas"]["GrantReach"];
@@ -26672,6 +26793,11 @@ export interface components {
          * @enum {string}
          */
         SalaryChangeInMonth: "WHOLE_MONTH" | "FROM_ITS_DAY";
+        /**
+         * @description What a salary change is: RAISE = his pay changes from a day on; CORRECTION = an amount was entered wrong.
+         * @enum {string}
+         */
+        SalaryChangeKind: "RAISE" | "CORRECTION";
         /** @description An open run that pays him in the month of the change or later. */
         SalaryChangeRun: {
             month: string;
@@ -26719,6 +26845,8 @@ export interface components {
             outside_run?: components["schemas"]["OutsideRunDifference"] | null;
             /** @description True when the month was paid with other amounts than the pay that is recorded today gives. The raise does not settle that gap, a correction of the payslip does. Always sent. */
             paid_differs?: boolean;
+            /** @description An earlier raise was agreed for that month and, on purpose, not paid for it (`past_not_paid`), so `difference` pays that one too. False once a later change is dated from the first of those days: the pay before is the pay of that change. Always sent. */
+            raise_left_unpaid?: boolean;
             /** Format: uuid */
             run_id: string;
         };
@@ -41804,7 +41932,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The recorded change, the pay on its first day and the open runs to calculate again. Past months keep their amounts; the month of `effective_from` is paid whole by the new pay. Needs people.employee.write and payroll.run.read, and payroll.component.manage when a recurring allowance changes (the whole company). 400 `reason` LENGTH (3-300), the amounts NEGATIVE or OUT_OF_RANGE, `salary` NO_CHANGE, `allowances` MISSING (details `allowance:<id>`) or TOO_MANY, `allowances[i].id` NOT_PAID_THEN or DUPLICATE, `allowances[i].name_ar` REQUIRED, NOT_ALLOWED, INVALID_VALUE, RESERVED_NAME or ALREADY_PAID; 404 unknown person; 409 `employee_id` OWN_RECORD; 409 `effective_from` MONTH_CLOSED (detail `closed_month:<YYYY-MM>` with the status REVIEWED, APPROVED, LOCKED or SKIPPED), NO_CONTRACT, BEFORE_CONTRACT_START, CONTRACT_ENDED or AFTER_LAST_WORKING_DAY; 409 `expected_version` STALE_VERSION; 409 `keep_later_changes` LATER_PAY_EXISTS (details `later_pay:<date>` SALARY_CHANGE, CONTRACT or ALLOWANCE, each followed by the halalas a month it pays from then on, `later_pay:<date>:<part>` with part BASIC_SALARY, HOUSING_ALLOWANCE, OTHER_ALLOWANCES or ALLOWANCE:<code>); what was not entered for a later date of the same contract follows this one (`moved_later`); 409 `month` PAYROLL_BUSY (try again). With `check` a date in a LOCKED or SKIPPED month is taken: each closed month that owes something gets a correction of its payslip (`differences`), which the next run that pays him pays on lines of its own, once; it is refused as the preview refuses it, with 409 `check` CHANGED when the months owe something else than what was shown, and 409 `effective_from` TOO_MANY_CORRECTIONS. Audited. */
+            /** @description The recorded change, the pay on its first day and the open runs to calculate again. Past months keep their amounts; the month of `effective_from` is paid whole by the new pay. Needs people.employee.write and payroll.run.read, and payroll.component.manage when a recurring allowance changes (the whole company). 400 `reason` LENGTH (3-300), the amounts NEGATIVE or OUT_OF_RANGE, `salary` NO_CHANGE, `allowances` MISSING (details `allowance:<id>`) or TOO_MANY, `allowances[i].id` NOT_PAID_THEN or DUPLICATE, `allowances[i].name_ar` REQUIRED, NOT_ALLOWED, INVALID_VALUE, RESERVED_NAME or ALREADY_PAID; 404 unknown person; 409 `employee_id` OWN_RECORD; 409 `effective_from` MONTH_CLOSED (detail `closed_month:<YYYY-MM>` with the status REVIEWED, APPROVED, LOCKED or SKIPPED), NO_CONTRACT, BEFORE_CONTRACT_START, CONTRACT_ENDED or AFTER_LAST_WORKING_DAY; 409 `expected_version` STALE_VERSION; 409 `keep_later_changes` LATER_PAY_EXISTS (details `later_pay:<date>` SALARY_CHANGE, CONTRACT or ALLOWANCE, each followed by the halalas a month it pays from then on, `later_pay:<date>:<part>` with part BASIC_SALARY, HOUSING_ALLOWANCE, OTHER_ALLOWANCES or ALLOWANCE:<code>); what was not entered for a later date of the same contract follows this one (`moved_later`); 409 `month` PAYROLL_BUSY (try again). With `check` a date in a LOCKED or SKIPPED month is taken: each closed month that owes something gets a correction of its payslip (`differences`), which the next run that pays him pays on lines of its own, once; it is refused as the preview refuses it, with 409 `check` CHANGED when the months owe something else than what was shown, and 409 `effective_from` TOO_MANY_CORRECTIONS. With `kind` or `past_not_paid` also 400 `past_not_paid` NOT_ALLOWED (only with RAISE), `check` NOT_ALLOWED, `past_not_paid.reason` LENGTH, `past_not_paid.agreed_from` NOT_BEFORE; 409 `past_not_paid.agreed_from` BEFORE_CONTRACT_START, `past_not_paid` NO_CLOSED_MONTH (date the raise itself on that day), `effective_from` NOT_FIRST_OPEN_DAY or CORRECTION_SCHEDULED. Audited. */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -45326,6 +45454,37 @@ export interface operations {
             };
         };
     };
+    listRaisesWithoutPastPay: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The raises that this run pays first and whose months before are not paid, with the reason. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RaiseWithoutPastPayList"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     reopenPayrollRun: {
         parameters: {
             query?: never;
@@ -48606,6 +48765,42 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EmploymentEventList"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    notifySalaryChange: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                employee_id: string;
+                event_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PayChangeNotifyInput"];
+            };
+        };
+        responses: {
+            /** @description What came of telling each of them, by employee code. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayChangeToldList"];
                 };
             };
             /** @description Any error, in the standard error format. */

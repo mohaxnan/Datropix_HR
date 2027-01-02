@@ -271,6 +271,7 @@ fn people_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
         .routes(routes!(people::deactivate_employee))
         .routes(routes!(people::link_employee_user))
         .routes(routes!(people::list_employment_events))
+        .routes(routes!(people::notify_salary_change))
         .routes(routes!(people::list_documents, people::create_document))
         .routes(routes!(people::update_document, people::delete_document))
         .routes(routes!(people::list_expiring_documents))
@@ -817,6 +818,7 @@ fn payroll_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
         .routes(routes!(
             payroll_outside_payments::take_back_outside_payments
         ))
+        .routes(routes!(payroll_salary::list_raises_without_past_pay))
         .routes(routes!(payroll_late_joiners::list_payroll_late_joiners))
         .routes(routes!(payroll_late_joiners::decide_payroll_late_joiner))
         .routes(routes!(payroll_late_joiners::take_back_payroll_late_joiner))

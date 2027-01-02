@@ -33,12 +33,14 @@ use payroll::salary::{
     self, EmployeeSalary, EmployeeSalaryChange, EmployeeSalaryChangeInput, LaterSalaryKind,
     SalaryAllowanceInput, SalaryPart,
 };
+use payroll::salary_kinds::{self, RaiseMonthState};
 use payroll::salary_preview::{self, EmployeeSalaryChangePreview, NotCalculatedReason};
 use people::contract_reviews::{
     self, ContractDecisionInput, RenewalInput, ReviewDecision, ReviewSubject,
 };
 use people::contracts::{self, ContractInput, ContractType};
 use people::events::{self, EmploymentEventType};
+use people::pay_changes::{PastNotPaid, SalaryChangeKind};
 use people::probation::NoPauses;
 use uuid::Uuid;
 
@@ -363,6 +365,8 @@ fn filled(now: &EmployeeSalary) -> EmployeeSalaryChangeInput {
         expected_version: now.version.clone(),
         keep_later_changes: false,
         check: None,
+        kind: None,
+        past_not_paid: None,
     }
 }
 
@@ -3101,5 +3105,386 @@ async fn days_between_two_contracts_are_counted_on_the_payslip() {
             (civil(day(2027, 1, 20)), (9, 0), 1)
         ]
     );
+    w.db.drop_database().await;
+}
+
+/// T-0280 S7: agreed from the middle of January and, on purpose, not paid for January and February. March pays it, nothing of it is
+/// a difference, whoever approves March reads why, and a later raise over those months says that it pays this one too.
+#[tokio::test]
+async fn a_raise_can_leave_its_closed_months_unpaid_on_purpose() {
+    let w = world().await;
+    for month in ["2027-01", "2027-02"] {
+        let run = w.calculated(month).await;
+        w.move_to(run, RunStatus::Locked).await;
+    }
+    let over = w.owed(day(2027, 1, 1), 650_000).await.unwrap();
+    assert_eq!(over.months.len(), 2);
+    assert!(over.months.iter().all(|month| !month.raise_left_unpaid));
+
+    let why = "Agreed with him in writing";
+    let past = |agreed: NaiveDate, reason: &str| {
+        Some(PastNotPaid {
+            agreed_from: civil(agreed),
+            reason: reason.to_owned(),
+        })
+    };
+    let mut input = w.form(day(2027, 3, 1)).await;
+    input.basic_salary = Money::from_halalas(700_000);
+    input.kind = Some(SalaryChangeKind::Raise);
+    input.past_not_paid = past(day(2027, 1, 15), why);
+    let refused = async |change: &dyn Fn(&mut EmployeeSalaryChangeInput), wanted| {
+        let mut other = input.clone();
+        change(&mut other);
+        let error = w.change(&other).await.unwrap_err();
+        let detail = &error.details[0];
+        assert_eq!((detail.field.as_str(), detail.code.as_str()), wanted);
+    };
+    refused(&|i| i.kind = None, ("past_not_paid", "NOT_ALLOWED")).await;
+    let correction = Some(SalaryChangeKind::Correction);
+    refused(&|i| i.kind = correction, ("past_not_paid", "NOT_ALLOWED")).await;
+    refused(
+        &|i| i.check = Some("x".to_owned()),
+        ("check", "NOT_ALLOWED"),
+    )
+    .await;
+    let short = past(day(2027, 1, 15), " short     ");
+    refused(
+        &|i| i.past_not_paid = short.clone(),
+        ("past_not_paid.reason", "LENGTH"),
+    )
+    .await;
+    for (agreed, wanted) in [
+        (day(2027, 3, 1), ("past_not_paid.agreed_from", "NOT_BEFORE")),
+        (
+            day(2019, 12, 31),
+            ("past_not_paid.agreed_from", "BEFORE_CONTRACT_START"),
+        ),
+    ] {
+        refused(&|i| i.past_not_paid = past(agreed, why), wanted).await;
+    }
+    let mut late = w.form(day(2027, 4, 1)).await;
+    late.basic_salary = Money::from_halalas(700_000);
+    late.kind = Some(SalaryChangeKind::Raise);
+    late.past_not_paid = past(day(2027, 1, 15), why);
+    let error = w.change(&late).await.unwrap_err();
+    assert_eq!(error.details[0].code, salary_kinds::NOT_FIRST_OPEN_DAY);
+    late.past_not_paid = past(day(2027, 3, 5), why);
+    let error = w.change(&late).await.unwrap_err();
+    assert_eq!(error.details[0].code, salary_kinds::NO_CLOSED_MONTH);
+
+    let saved = w.change(&input).await.unwrap();
+    assert!(saved.differences.is_empty());
+    let audited = "SELECT count(*) FROM audit_events WHERE entity_id = $1 AND action = 'payroll.salary.change' \
+                   AND after_data->'past_not_paid' = '{\"agreed_from\": \"2027-01-15\"}'";
+    assert_eq!(w.sql_i64(audited, saved.salary.contract_id).await, 1);
+    let march = w.calculated("2027-03").await;
+    assert!(w.differences_in(march).await.is_empty());
+    assert_eq!(w.earnings(march).await["BASIC"], 700_000);
+
+    let by = caller(&w.hr);
+    let shown = salary_kinds::list(&w.module, &by, march)
+        .await
+        .unwrap()
+        .items;
+    let [one] = &shown[..] else {
+        panic!("{shown:?}")
+    };
+    assert_eq!(one.employee.id, w.person);
+    assert_eq!(
+        (one.agreed_from, one.effective_from),
+        (civil(day(2027, 1, 15)), civil(day(2027, 3, 1)))
+    );
+    assert_eq!(
+        states(one),
+        [
+            ("2027-01", RaiseMonthState::NotPaid),
+            ("2027-02", RaiseMonthState::NotPaid)
+        ]
+    );
+    assert_eq!(one.not_paid_reason, why);
+    assert_eq!(one.recorded_by.as_ref().map(|who| who.id), Some(w.own));
+    assert_eq!(one.reason.as_deref(), Some(input.reason.as_str()));
+    assert_eq!(one.history_event_id, Some(saved.history_event_id));
+    // Without the right to the employment history: who and when, and why the months are not paid, not why the pay changed.
+    let short = Caller {
+        principal: w.hr,
+        access: &NoHistory,
+    };
+    let short = salary_kinds::list(&w.module, &short, march).await.unwrap();
+    let [less] = &short.items[..] else {
+        panic!("{short:?}")
+    };
+    assert_eq!(less.recorded_by, one.recorded_by);
+    assert_eq!(less.not_paid_reason, why);
+    assert!(less.reason.is_none() && less.history_event_id.is_none());
+    let elsewhere = salary_kinds::list(&w.module, &caller(&w.stranger), march).await;
+    assert_eq!(elsewhere.unwrap_err().code, ErrorCode::NotFound);
+    let ctx = people::Ctx {
+        database: w.db.app_user(),
+        keyring: None,
+        caller: &by,
+    };
+    let line = events::list(&ctx, w.person).await.unwrap().items.remove(0);
+    assert_eq!(line.salary_change_kind, Some(SalaryChangeKind::Raise));
+    assert_eq!(line.past_not_paid, past(day(2027, 1, 15), why));
+
+    let mut over = w.form(day(2027, 1, 1)).await;
+    over.basic_salary = Money::from_halalas(650_000);
+    over.keep_later_changes = true;
+    let over = w.preview_as(&w.hr, w.person, &over).await.unwrap();
+    assert_eq!(over.months.len(), 2);
+    assert!(over.months.iter().all(|month| month.raise_left_unpaid));
+    w.db.drop_database().await;
+}
+
+fn states(raise: &salary_kinds::RaiseWithoutPastPay) -> Vec<(&str, RaiseMonthState)> {
+    let months = raise.months.iter();
+    months.map(|one| (one.month.as_str(), one.state)).collect()
+}
+
+impl World {
+    /// January and February are locked; a raise of his to `basic` is agreed from 15 January and paid from 1 March.
+    async fn months_left_unpaid(&self, basic: i64) -> [Uuid; 2] {
+        let mut runs = [Uuid::nil(); 2];
+        for (run, month) in runs.iter_mut().zip(["2027-01", "2027-02"]) {
+            *run = self.calculated(month).await;
+            self.move_to(*run, RunStatus::Locked).await;
+        }
+        self.leave_unpaid(&self.hr, basic).await;
+        runs
+    }
+
+    async fn leave_unpaid(&self, who: &Principal, basic: i64) {
+        let mut input = self.form(day(2027, 3, 1)).await;
+        input.basic_salary = Money::from_halalas(basic);
+        input.kind = Some(SalaryChangeKind::Raise);
+        input.past_not_paid = Some(PastNotPaid {
+            agreed_from: civil(day(2027, 1, 15)),
+            reason: "Agreed with him in writing".to_owned(),
+        });
+        self.change_as(who, self.person, &input).await.unwrap();
+    }
+
+    async fn left_unpaid(&self, run: Uuid) -> Vec<salary_kinds::RaiseWithoutPastPay> {
+        let list = salary_kinds::list(&self.module, &caller(&self.hr), run).await;
+        list.unwrap().items
+    }
+}
+
+/// T-0280 S7: the first month of the raise is skipped, so the next run is the first to pay it, and only that one names it.
+#[tokio::test]
+async fn a_raise_without_its_past_is_named_by_the_first_run_that_pays_it() {
+    let w = world().await;
+    w.months_left_unpaid(700_000).await;
+    let march = w.run("2027-03").await;
+    assert_eq!(w.left_unpaid(march).await.len(), 1);
+    payroll::month_order::skip(
+        &w.module,
+        &caller(&w.hr),
+        &meta(),
+        march,
+        &PayrollRunSkipInput {
+            reason: "Synthetic: paid outside.".to_owned(),
+            wages_paid_outside: true,
+        },
+    )
+    .await
+    .unwrap();
+    let april = w.calculated("2027-04").await;
+    assert!(w.left_unpaid(march).await.is_empty(), "it pays nobody");
+    let shown = w.left_unpaid(april).await;
+    assert_eq!(shown.len(), 1);
+    assert_eq!(
+        states(&shown[0]),
+        [
+            ("2027-01", RaiseMonthState::NotPaid),
+            ("2027-02", RaiseMonthState::NotPaid)
+        ]
+    );
+    w.move_to(april, RunStatus::Locked).await;
+    let may = w.calculated("2027-05").await;
+    assert!(w.left_unpaid(may).await.is_empty());
+    assert_eq!(w.left_unpaid(april).await.len(), 1);
+    w.db.drop_database().await;
+}
+
+/// T-0280 S7: the months between are named as they are now: opened again, and paid after all by a later raise.
+#[tokio::test]
+async fn the_months_of_a_raise_without_its_past_are_named_as_they_are() {
+    let w = world().await;
+    let [_, february] = w.months_left_unpaid(700_000).await;
+    let march = w.calculated("2027-03").await;
+    let (migrator, app) = (w.db.migrator(), w.db.app_user());
+    let owner = member_with_role(migrator, app, w.tenant, DefaultRole::Owner).await;
+    payroll::reopen::reopen(
+        &w.module,
+        &caller(&owner),
+        &meta(),
+        february,
+        &payroll::reopen::PayrollRunReopenInput {
+            reason: "Synthetic reopen reason".into(),
+            expected_reopen_count: 0,
+            acknowledge_bank_file: false,
+        },
+    )
+    .await
+    .unwrap();
+    let now = w.left_unpaid(march).await;
+    assert_eq!(
+        states(&now[0]),
+        [
+            ("2027-01", RaiseMonthState::NotPaid),
+            ("2027-02", RaiseMonthState::Open)
+        ]
+    );
+
+    // A raise from 1 January: the closed month owes it as a difference, the open one pays it itself, also once it is locked again.
+    let mut later = w.form(day(2027, 1, 1)).await;
+    later.basic_salary = Money::from_halalas(650_000);
+    later.keep_later_changes = true;
+    let shown = w.preview_as(&w.hr, w.person, &later).await.unwrap();
+    assert!(shown.months[0].raise_left_unpaid);
+    later.check = Some(shown.check);
+    w.change(&later).await.unwrap();
+    // It is lower than the raise that was left unpaid: 500 a month of that one stay open (q1108-5).
+    let partly = [
+        ("2027-01", RaiseMonthState::PartlyPaid),
+        ("2027-02", RaiseMonthState::PartlyPaid),
+    ];
+    let both = |raise: &salary_kinds::RaiseWithoutPastPay| -> Vec<_> {
+        let halalas = |amount: Option<Money>| amount.map(Money::halalas);
+        let months = raise.months.iter();
+        months
+            .map(|one| (halalas(one.agreed_amount), halalas(one.paid_amount)))
+            .collect()
+    };
+    let now = w.left_unpaid(march).await;
+    assert_eq!(states(&now[0]), partly);
+    assert_eq!(both(&now[0]), [(Some(700_000), Some(650_000)); 2]);
+    w.calculate(february).await;
+    w.move_to(february, RunStatus::Locked).await;
+    w.calculate(march).await;
+    let now = w.left_unpaid(march).await;
+    assert_eq!(states(&now[0]), partly);
+    assert_eq!(both(&now[0]), [(Some(700_000), Some(650_000)); 2]);
+
+    // So a third raise over them pays only what it adds (q1108-1).
+    let mut third = w.form(day(2027, 1, 1)).await;
+    third.basic_salary = Money::from_halalas(710_000);
+    third.keep_later_changes = true;
+    let shown = w.preview_as(&w.hr, w.person, &third).await.unwrap();
+    assert_eq!(shown.months.len(), 2);
+    assert!(shown.months.iter().all(|month| !month.raise_left_unpaid));
+    third.check = Some(shown.check);
+    w.change(&third).await.unwrap();
+    let now = w.left_unpaid(march).await;
+    assert_eq!(
+        states(&now[0]),
+        [
+            ("2027-01", RaiseMonthState::PaidByLaterChange),
+            ("2027-02", RaiseMonthState::PaidByLaterChange)
+        ]
+    );
+    assert_eq!(both(&now[0]), [(Some(700_000), Some(710_000)); 2]);
+
+    // The differences are taken back: nothing pays January after all, and February keeps what its own run paid.
+    let mut tx = app.begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query(
+        "UPDATE payroll_payslip_corrections SET cancelled_at = now(), cancel_reason = 'MISTAKE' \
+         WHERE contract_pay_change_id IS NOT NULL",
+    )
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(
+        states(&w.left_unpaid(march).await[0]),
+        [("2027-01", RaiseMonthState::NotPaid), partly[1]]
+    );
+    w.db.drop_database().await;
+}
+
+/// T-0280 S7: whoever chose not to pay the past does not approve that run in somebody's place, the account owner excepted; and the
+/// employee himself is not told who chose it.
+#[tokio::test]
+async fn whoever_left_the_past_unpaid_does_not_approve_the_run() {
+    use approvals::{StandInAttempt, StandInGuard};
+
+    let w = world().await;
+    w.months_left_unpaid(700_000).await;
+    let (migrator, app) = (w.db.migrator(), w.db.app_user());
+    let admin = || member_with_role(migrator, app, w.tenant, DefaultRole::HrAdmin);
+    let (chooser, other) = (admin().await, admin().await);
+    let owner = member_with_role(migrator, app, w.tenant, DefaultRole::Owner).await;
+    w.leave_unpaid(&chooser, 710_000).await;
+    w.leave_unpaid(&owner, 720_000).await;
+    let march = w.calculated("2027-03").await;
+    assert_eq!(w.left_unpaid(march).await.len(), 3);
+
+    let asked = async |who: &Principal, run: Uuid| {
+        let mut tx = app.begin_tenant(&w.tenant).await.unwrap();
+        let attempt = StandInAttempt {
+            request_type_code: "payroll_run",
+            entity_ref: Some(run),
+            membership_id: who.membership_id,
+        };
+        let guard = payroll::stand_in::PreparersGuard;
+        guard.check(&mut tx, attempt).await
+    };
+    let refused = asked(&chooser, march).await.unwrap_err();
+    assert_eq!(refused.details[0].code, "PREPARED_THE_RUN");
+    asked(&owner, march).await.unwrap();
+    asked(&other, march).await.unwrap();
+    // The next month pays nothing of that choice.
+    w.move_to(march, RunStatus::Locked).await;
+    let april = w.calculated("2027-04").await;
+    asked(&chooser, april).await.unwrap();
+
+    let mut tx = app.begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query("UPDATE employees SET membership_id = $2 WHERE id = $1")
+        .bind(w.person)
+        .bind(other.membership_id)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let own = salary_kinds::list(&w.module, &caller(&other), march).await;
+    for one in own.unwrap().items {
+        assert!(one.recorded_by.is_none() && one.reason.is_none());
+        assert!(one.history_event_id.is_none() && !one.not_paid_reason.is_empty());
+    }
+    w.db.drop_database().await;
+}
+
+/// T-0280 S7: a correction is of the open payroll month: not of a closed one, whatever was looked at, and not planned ahead.
+#[tokio::test]
+async fn a_correction_starts_in_the_open_month() {
+    let w = world().await;
+    let february = w.calculated("2027-02").await;
+    w.move_to(february, RunStatus::Locked).await;
+    let form = async |from: NaiveDate| {
+        let mut input = w.form(from).await;
+        input.basic_salary = Money::from_halalas(610_000);
+        input.kind = Some(SalaryChangeKind::Correction);
+        input
+    };
+    let mut closed = form(day(2027, 2, 1)).await;
+    closed.check = Some("x".to_owned());
+    for error in [
+        w.change(&closed).await.unwrap_err(),
+        w.preview_as(&w.hr, w.person, &closed).await.unwrap_err(),
+    ] {
+        assert_eq!(error.details[0].code, salary::MONTH_CLOSED);
+    }
+    let error = w.change(&form(day(2027, 4, 1)).await).await.unwrap_err();
+    assert_eq!(error.details[0].code, salary_kinds::CORRECTION_SCHEDULED);
+    w.change(&form(day(2027, 3, 10)).await).await.unwrap();
+
+    // March is closed too: April is the open month now.
+    let march = w.calculated("2027-03").await;
+    w.move_to(march, RunStatus::Locked).await;
+    let mut april = form(day(2027, 4, 1)).await;
+    april.basic_salary = Money::from_halalas(620_000);
+    w.change(&april).await.unwrap();
     w.db.drop_database().await;
 }

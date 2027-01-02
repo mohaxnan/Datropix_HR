@@ -101,6 +101,14 @@ deleted one, with its events oldest first: time, who (his employee record; null 
 - **Later pay** (a later change, contract or allowance): 409 `LATER_PAY_EXISTS` with the amounts it moves (`later[]` of the read has the
   same) until `keep_later_changes`. What was entered for a later date
   stays and is always named, also when it equals the pay before it; the rest follows and is named in `moved_later` (b970-2, q970-12).
+- **The kind** (src/salary_kinds.rs, migration 0171, T-0280 S7): `kind` RAISE or CORRECTION, kept with the change and in the employment history. A correction starts
+  in his open payroll month: 409 MONTH_CLOSED before it, also with `check`, and CORRECTION_SCHEDULED after it. Without a kind everything is as before.
+- **A raise whose closed months are not paid** needs a choice and a reason of its own (`past_not_paid`: `agreed_from`, `reason`); without it they are paid (next
+  point). It is recorded from the first day after his last closed month (409 NOT_FIRST_OPEN_DAY), so the closed months go on reading the pay they had: no changed
+  day, correction or reopening brings it back or takes it away. Whoever approves the first run that pays it (a skipped one pays nobody) reads
+  who, why, and per month whether it is unpaid, open again, skipped, paid by a later change or only partly paid by one (with both amounts): `GET /v1/payroll/runs/{run_id}/raises-without-past-pay`. Whoever chose it
+  does not approve that run in somebody's place, the account owner excepted. A later raise dated in those months pays it too, and its preview says so per month (`raise_left_unpaid`, part
+  of `check`).
 - **Dated in a closed month** (src/salary_preview.rs, T-0280 S7): `POST …/salary-changes/preview` shows what the change would owe per closed
   month and stores nothing. A LOCKED month of his legal entity is worked out at the pay before and at the
   new pay, from the days and minutes of its payslip (after its corrections), with the day rules and formulas its run kept. Typed amounts,

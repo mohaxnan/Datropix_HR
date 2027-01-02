@@ -29,6 +29,7 @@ use people::identity_numbers::{
     DocumentNumberRevealed, IdentityNumberRevealInput, IdentityNumberRevealed,
 };
 use people::org_units::{OrgUnit, OrgUnitInput, OrgUnitList};
+use people::pay_change_notices::{PayChangeNotifyInput, PayChangeToldList};
 use people::payroll_details::{
     PayrollDetails, PayrollDetailsInput, PayrollNumberRevealInput, PayrollNumberRevealed,
 };
@@ -230,6 +231,13 @@ pub struct ExpiringQuery {
 #[into_params(parameter_in = Path)]
 pub struct EmployeePath {
     pub employee_id: Uuid,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Path)]
+pub struct EmploymentEventPath {
+    pub employee_id: Uuid,
+    pub event_id: Uuid,
 }
 
 #[derive(Debug, Deserialize, IntoParams)]
@@ -458,6 +466,32 @@ pub async fn list_employment_events(
     let caller = caller(&state, principal);
     Ok(ApiJson(
         people::events::list(&ctx(&state, &caller), path.employee_id).await?,
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/people/employees/{employee_id}/events/{event_id}/notify",
+    tag = "people",
+    operation_id = "notifySalaryChange",
+    params(EmploymentEventPath),
+    request_body = PayChangeNotifyInput,
+    responses(
+        (status = 200, description = "What came of telling each of them, by employee code.", body = PayChangeToldList),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn notify_salary_change(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<EmploymentEventPath>,
+    ApiJson(input): ApiJson<PayChangeNotifyInput>,
+) -> Result<ApiJson<PayChangeToldList>, ApiError> {
+    let caller = caller(&state, principal);
+    let line = (path.employee_id, path.event_id);
+    Ok(ApiJson(
+        people::pay_change_notices::notify(&ctx(&state, &caller), &meta, line, &input).await?,
     ))
 }
 

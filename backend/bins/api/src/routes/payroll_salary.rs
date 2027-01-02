@@ -1,11 +1,12 @@
 //! The salary of a person on a day, and its change from a date (T-0278 S0): `GET /v1/payroll/employees/{employee_id}/salary`
-//! `POST /v1/payroll/employees/{employee_id}/salary-changes` and its `…/preview` (T-0280 S7). Thin HTTP layer over
-//! `payroll::salary` and `payroll::salary_preview`.
+//! `POST /v1/payroll/employees/{employee_id}/salary-changes` and its `…/preview` (T-0280 S7); `GET /v1/payroll/runs/{run_id}/raises-without-past-pay`.
+//! Thin HTTP layer over `payroll::salary`, `payroll::salary_preview` and `payroll::salary_kinds`.
 
 use axum::extract::State;
 use axum::http::StatusCode;
 use kernel::CivilDate;
 use payroll::salary::{self, EmployeeSalary, EmployeeSalaryChange, EmployeeSalaryChangeInput};
+use payroll::salary_kinds::{self, RaiseWithoutPastPayList};
 use payroll::salary_preview::{self, EmployeeSalaryChangePreview};
 use serde::Deserialize;
 use utoipa::IntoParams;
@@ -14,7 +15,7 @@ use crate::auth::{Authenticated, Meta};
 use crate::error::{ApiError, ErrorResponse};
 use crate::extract::{ApiJson, ApiPath, ApiQuery};
 use crate::routes::AppState;
-use crate::routes::payroll::{PayrollEmployeePath, module};
+use crate::routes::payroll::{PayrollEmployeePath, PayrollRunPath, module};
 
 fn caller(state: &AppState, principal: access::Principal) -> access::Caller<'_> {
     access::Caller {
@@ -99,5 +100,27 @@ pub async fn preview_employee_salary_change(
     let caller = caller(&state, principal);
     Ok(ApiJson(
         salary_preview::preview(&module(&state), &caller, path.employee_id, &input).await?,
+    ))
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/payroll/runs/{run_id}/raises-without-past-pay",
+    tag = "payroll",
+    operation_id = "listRaisesWithoutPastPay",
+    params(PayrollRunPath),
+    responses(
+        (status = 200, description = "The raises that this run pays first and whose months before are not paid, with the reason.", body = RaiseWithoutPastPayList),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn list_raises_without_past_pay(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiPath(path): ApiPath<PayrollRunPath>,
+) -> Result<ApiJson<RaiseWithoutPastPayList>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        salary_kinds::list(&module(&state), &caller, path.run_id).await?,
     ))
 }

@@ -4,9 +4,11 @@
 //! earlier payslip that the run pays or takes back (T-0203), and whoever decided a charge for a custody
 //! item that the run takes, or answered the objection to it (T-0154), and whoever decided that the run pays the month
 //! somebody joined in (T-0280), and whoever recorded a court decision
-//! or a written consent that the run uses (T-0229). Read from the run, its entries, its payslips
+//! or a written consent that the run uses (T-0229). Whoever chose not to pay the closed months of a raise that the run pays first is
+//! kept out too, the account owner excepted: he may decide any run, so no request is stuck by that choice (T-0280). Read from the run, its entries, its payslips
 //! and the audit log, which nobody can edit.
 
+use access::DefaultRole;
 use approvals::{GuardFuture, StandInAttempt, StandInGuard};
 use db::TenantTx;
 use kernel::AppError;
@@ -30,10 +32,15 @@ impl StandInGuard for PreparersGuard {
     fn check<'a>(&'a self, tx: &'a mut TenantTx, attempt: StandInAttempt<'a>) -> GuardFuture<'a> {
         Box::pin(async move {
             // A run nobody can name has preparers nobody can name.
+            let member = attempt.membership_id;
             let prepared = match attempt.entity_ref {
-                Some(run_id) => preparers(tx, run_id)
-                    .await?
-                    .contains(&attempt.membership_id),
+                Some(run_id) => {
+                    preparers(tx, run_id).await?.contains(&member)
+                        || (crate::salary_kinds::choosers_of_run(tx, run_id)
+                            .await?
+                            .contains(&member)
+                            && !is_account_owner(tx, member).await?)
+                }
                 None => true,
             };
             if prepared {
@@ -46,6 +53,13 @@ impl StandInGuard for PreparersGuard {
             Ok(())
         })
     }
+}
+
+/// Does `member` hold the owner role?
+pub(crate) async fn is_account_owner(tx: &mut TenantTx, member: Uuid) -> Result<bool, AppError> {
+    let owner = access::roles::find_role(tx, DefaultRole::Owner.code()).await?;
+    let roles = access::pools::roles_of(tx, member).await?;
+    Ok(owner.is_some_and(|role| roles.contains(&role.id)))
 }
 
 /// The memberships that had a hand in run `run_id`.

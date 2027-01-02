@@ -98,6 +98,9 @@ contract block in `contracts/openapi.yaml`).
 - `ended_allowances` of a row = the recurring allowances the change took away, each with the last day of its own (or null): given back
   from the same date, the allowance ends there again (`LaterPay::taken_away`, migration 0126, q970-14).
 - A history line names the later dates it moved as `later:<date>:<field>`.
+- **Telling people** (src/pay_change_notices.rs, T-0280 S7): `POST …/events/{event_id}/notify` with up to 50 employees, after the paper is added. The notice
+  SALARY_CHANGED is in the app only, once per person and change, without amount, reason or paper; the paper opens with the reader's own rights, and the
+  answer says who has them (`opens_paper`). Nobody tells of his own pay.
 - Nothing after the last day of the contract or of the person is paid or printed (letters, payroll): ending a contract before a
   recorded change needs no other step, and the history says CONTRACT_CHANGE (q970-1, q970-4).
 - The history shows recurring allowances (`allowance:<code>`) only with `payroll.run.read` (q970-5).
