@@ -11,7 +11,8 @@
 //!   gross, the wage due and everything measured on them are the same as when the difference is inside the pay;
 //! - both rules above are the built-in values of [`DayRules`] (T-0251 S1): the run carries what the company
 //!   chose when it was opened, the days of the month as the divisor of the daily wage and the daily wage
-//!   for a month worked in part. Overtime and the Art. 70 penalty cap keep 30 days whatever is chosen;
+//!   for a month worked in part. What the law says holds beside it ([`DayPrice`], T-0286): a day taken off never costs more than
+//!   1 / 30, a day added and an overtime hour never give less, and the Art. 70 penalty cap keeps 30 days;
 //! - a half-day leave (T-0253 S2): unpaid leave and absence are counted in hundredths of a day when a month has
 //!   a half ([`DaysX100`]: 50 for an unpaid half, 50 for an absence of the other half of a leave day). The line is
 //!   the hundredths at the same daily wage, as ONE fraction with ONE rounding, so two halves are a whole day to the
@@ -53,8 +54,8 @@ pub const LEGAL_OVERTIME_PREMIUM_BP: i32 = attendance::policies::LEGAL_PREMIUM_B
 /// A whole wage in basis points.
 const WHOLE_BP: i128 = 10_000;
 
-/// Days of the month the daily wage divides by (Saudi practice, D2): the built-in day basis, and what overtime and
-/// the Art. 70 cap always divide by.
+/// Days of the month the daily wage divides by (Saudi practice, D2): the built-in day basis, and what the least of an overtime
+/// hour and the Art. 70 cap always divide by.
 pub const DAYS_PER_MONTH_BASIS: i128 = 30;
 
 /// The line of the contract's housing allowance.
@@ -292,12 +293,51 @@ pub struct DayRules {
 }
 
 impl DayRules {
-    /// Days the wage of a day divides the monthly wage by in a month of `days_in_period` days.
-    pub fn day_divisor(self, days_in_period: i64) -> i64 {
-        match self.day_basis {
-            DayBasis::Days30 => i64::try_from(DAYS_PER_MONTH_BASIS).unwrap_or(30),
-            DayBasis::CalendarDays => days_in_period.max(1),
+    /// How a day of a month of `days_in_month` days is priced.
+    pub fn day_price(self, days_in_month: i64) -> DayPrice {
+        DayPrice {
+            day_basis: self.day_basis,
+            days_in_month,
         }
+    }
+}
+
+impl Default for DayPrice {
+    /// The built-in basis, for which every month has 30 days.
+    fn default() -> Self {
+        DayRules::default().day_price(30)
+    }
+}
+
+/// What a day of one month costs and gives (T-0286). The law has one day, 1 / 30 of the full wage (ADR-0018): a day taken off never
+/// costs more and a day paid on top never gives less, whatever the company divides its months by.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DayPrice {
+    pub day_basis: DayBasis,
+    /// Days of the calendar month.
+    pub days_in_month: i64,
+}
+
+impl DayPrice {
+    const LAW: i64 = 30;
+
+    /// The days the company divides a month by. A base of an item's own is divided by them, and [`at_its_base`] keeps the result
+    /// within the law.
+    pub fn chosen(self) -> i64 {
+        match self.day_basis {
+            DayBasis::Days30 => 30,
+            DayBasis::CalendarDays => self.days_in_month.max(1),
+        }
+    }
+
+    /// What the full wage is divided by for a day, or the minutes of a day, taken off.
+    pub fn taken_off(self) -> i64 {
+        self.chosen().max(Self::LAW)
+    }
+
+    /// What the full wage is divided by for a day added and for the day of an overtime hour.
+    pub fn added(self) -> i64 {
+        self.chosen().min(Self::LAW)
     }
 }
 
@@ -944,10 +984,19 @@ fn days_of_wage(monthly_wage: i64, days: i64, divisor: i128) -> i64 {
     mul_div(i128::from(monthly_wage), i128::from(days.max(0)), divisor)
 }
 
-/// The line of `days` whole days at the daily wage of the built-in day basis, as [`calculate`] writes it with
-/// that basis (T-0203).
-pub(crate) fn days_line(code: &str, kind: LineKind, monthly_wage: i64, days: i64) -> PayLine {
-    let amount = days_of_wage(monthly_wage, days, DAYS_PER_MONTH_BASIS);
+/// The line of `days` whole days at the daily wage, as [`calculate`] writes it in a month of this `price` (T-0203).
+pub(crate) fn days_line(
+    code: &str,
+    kind: LineKind,
+    monthly_wage: i64,
+    days: i64,
+    price: DayPrice,
+) -> PayLine {
+    let divisor = match kind {
+        LineKind::Deduction => price.taken_off(),
+        LineKind::Earning | LineKind::Employer => price.added(),
+    };
+    let amount = days_of_wage(monthly_wage, days, i128::from(divisor));
     counted(code, kind, amount, days, LineUnit::Days)
 }
 
@@ -977,8 +1026,18 @@ struct PaidPart {
 
 impl PaidPart {
     /// What the proration of `rules` pays of a fixed component in a month of `days_in_month` days with `employed` of them
-    /// inside the employment, `before` days after the month began.
+    /// inside the employment, `before` days after the month began: never less than those days of the calendar (ADR-0018).
     fn of(rules: DayRules, days_in_month: i64, before: i64, employed: i64) -> Self {
+        let counted = Self::counted(rules, days_in_month, before, employed);
+        let by_calendar = Self::counted(DayRules::default(), days_in_month, before, employed);
+        if counted.paid * by_calendar.whole < by_calendar.paid * counted.whole {
+            by_calendar
+        } else {
+            counted
+        }
+    }
+
+    fn counted(rules: DayRules, days_in_month: i64, before: i64, employed: i64) -> Self {
         let from_the_first = employed + before.max(0);
         let whole = match rules.proration {
             Proration::DaysBeforeJoining if employed < days_in_month => {
@@ -993,7 +1052,7 @@ impl PaidPart {
                 };
             }
             Proration::CalendarDays | Proration::DaysBeforeJoining => days_in_month,
-            Proration::DayBasis => rules.day_divisor(days_in_month),
+            Proration::DayBasis => rules.day_price(days_in_month).chosen(),
         };
         // A full month is paid in full whatever it is divided by, and nothing pays more than that.
         let part = |days: i64| {
@@ -1201,14 +1260,17 @@ impl EmployeeMonth {
         for code in codes {
             let (mut amount, mut days) = (0, 0);
             for then in &self.earlier_pay {
-                // Never more days than the month pays.
-                let share = i128::from(then.days.min(part.paid));
+                // What the month pays belongs to all his days alike: where it counts 30 days, or 24, the days before the change
+                // are still no more of it than they are of the calendar (q1056-1).
+                let (days_then, employed) = (i128::from(then.days), i128::from(self.employed_days));
                 let worth = |amount: EarlierAmount| match amount {
-                    EarlierAmount::Monthly(monthly) => {
-                        mul_div(i128::from(monthly), share, i128::from(part.whole))
-                    }
+                    EarlierAmount::Monthly(monthly) => mul_div(
+                        i128::from(monthly),
+                        i128::from(part.paid) * days_then,
+                        i128::from(part.whole) * employed,
+                    ),
                     EarlierAmount::OfFormula(pays) => {
-                        mul_div(i128::from(pays), share, i128::from(part.paid))
+                        mul_div(i128::from(pays), days_then, employed)
                     }
                 };
                 let none = EarlierAmount::Monthly(0);
@@ -1343,9 +1405,18 @@ impl EmployeeMonth {
             .unwrap_or(now)
     }
 
-    /// Days the wage of a day divides the monthly wage by: 30, or the days of the month when the run says so.
+    pub(crate) fn day_price(&self) -> DayPrice {
+        self.rules.day_price(self.days_in_period)
+    }
+
+    /// Days the wage of a day taken off divides the monthly wage by.
     fn day_divisor(&self) -> i128 {
-        i128::from(self.rules.day_divisor(self.days_in_period))
+        i128::from(self.day_price().taken_off())
+    }
+
+    /// Days an overtime hour and a day added divide the monthly wage by.
+    fn added_divisor(&self) -> i128 {
+        i128::from(self.day_price().added())
     }
 
     /// Hours of his day, as a formula reads them: of his hour policy, else of the contract. A contract without hours or days
@@ -1406,7 +1477,9 @@ impl EmployeeMonth {
     /// The month as 30 days, when the run counts it so and it was worked in part.
     pub fn days_of_thirty(&self) -> Option<DaysOfThirty> {
         let part = self.employed_days < self.days_in_period;
-        (part && self.rules.proration == Proration::DaysBeforeJoining).then(|| {
+        // Paid by the calendar where 30 days gave less.
+        let by_thirty = self.paid_part().whole == 30;
+        (part && by_thirty && self.rules.proration == Proration::DaysBeforeJoining).then(|| {
             days_of_thirty(
                 self.days_before_joining,
                 self.employed_days,
@@ -1540,7 +1613,7 @@ impl EmployeeMonth {
         }
         lines.extend(leave_lines);
         lines.extend(differences);
-        if part.paid > 0 {
+        if part.paid > 0 && self.employed_days > 0 {
             lines.extend(self.salary_change_lines(&part));
         }
         lines
@@ -1596,13 +1669,13 @@ impl EmployeeMonth {
             mul_div(
                 amount_bp,
                 i128::from(minutes) * days,
-                DAYS_PER_MONTH_BASIS * day * WHOLE_BP,
+                self.added_divisor() * day * WHOLE_BP,
             )
         };
         let with_premium = wage * WHOLE_BP + basic * i128::from(premium);
         let basis = OvertimeBasis {
             day_rule: self.overtime_day,
-            month_days: i64::try_from(DAYS_PER_MONTH_BASIS).unwrap_or(30),
+            month_days: self.day_price().added(),
             day_minutes: mul_div(day, 1, days),
             monthly_wage,
             monthly_basic,
@@ -1662,9 +1735,9 @@ impl EmployeeMonth {
         ]
     }
 
-    /// The values of a whole formula of overtime for `minutes`. The month has 30 days, as in the frame.
+    /// The values of a whole formula of overtime for `minutes`. The month has the days of the frame.
     fn own_overtime_values(&self, minutes: i64) -> BTreeMap<Variable, Exact> {
-        let month = i64::try_from(DAYS_PER_MONTH_BASIS).unwrap_or(30);
+        let month = self.day_price().added();
         self.overtime_values(minutes)
             .into_iter()
             .chain([
@@ -1781,7 +1854,7 @@ impl EmployeeMonth {
         let exact = |over: i128, under: i128| Exact::new(over, under).unwrap_or(Exact::ZERO);
         // `amount` riyals a month for `minutes`.
         let for_minutes = |amount: Exact, minutes: i64| {
-            let share = exact(i128::from(minutes) * days, DAYS_PER_MONTH_BASIS * day);
+            let share = exact(i128::from(minutes) * days, self.added_divisor() * day);
             amount.times(share)
         };
         let on_top = Exact::from_halalas(self.basic).times(exact(i128::from(premium), WHOLE_BP));
@@ -1871,7 +1944,7 @@ pub fn calculate(input: &EmployeeMonth) -> Calculated {
             days_of_wage(
                 input.wage_of_added_days(),
                 input.days_added,
-                input.day_divisor(),
+                input.added_divisor(),
             ),
             input.days_added,
             LineUnit::Days,
@@ -1964,7 +2037,7 @@ pub fn calculate(input: &EmployeeMonth) -> Calculated {
             Some(base) if line.kind == LineKind::Deduction => at_its_base(
                 line,
                 base,
-                input.rules.day_divisor(input.days_in_period),
+                input.day_price().chosen(),
                 input.hours_taken_off(),
             ),
             _ => line,
@@ -2926,11 +2999,11 @@ mod tests {
         // 13 000.00 SAR by the days of the month.
         // 31 days: day 41 935.48 -> 41 935; half 20 967.74 -> 20 968; two halves 41 936 -> 20 967 + 20 968.
         // 30 days: day 43 333; half 21 667 -> 21 666 + 21 667.
-        // 28 days: day 46 428.57 -> 46 429; half 23 214.29 -> 23 214; two halves 46 428: under the day, untouched.
+        // 28 days: a day taken off never costs more than 1 / 30, so as in 30 days (T-0286).
         for (days, absence, leave, day) in [
             (31, 20_967, 20_968, 41_935),
             (30, 21_666, 21_667, 43_333),
-            (28, 23_214, 23_214, 46_429),
+            (28, 21_666, 21_667, 43_333),
         ] {
             for rules in [CALENDAR, CALENDAR_BY_THE_DAY] {
                 let input = with_same_day(month_of(days, days, rules), 50, 50, 1);
@@ -3010,11 +3083,11 @@ mod tests {
     #[test]
     fn half_a_day_follows_the_day_basis_of_the_run() {
         // (days of the month, half of 1/30, half of 1/the days of the month)
-        // 1 300 000 x 50 / 3000 = 21 666.67; / 3100 = 20 967.74; / 2800 = 23 214.29
+        // 1 300 000 x 50 / 3000 = 21 666.67; / 3100 = 20 967.74; / 2800 would be 23 214.29: never above 1 / 30.
         for (days, thirty, calendar) in [
             (31, 21_667, 20_968),
             (30, 21_667, 21_667),
-            (28, 21_667, 23_214),
+            (28, 21_667, 21_667),
         ] {
             for (rules, half) in [
                 (THIRTY, thirty),
@@ -3181,8 +3254,12 @@ mod tests {
     fn the_built_in_day_rules_are_thirty_days_and_calendar_proration() {
         assert_eq!(DayRules::default(), THIRTY);
         for days in [28, 29, 30, 31] {
-            assert_eq!(THIRTY.day_divisor(days), 30);
-            assert_eq!(CALENDAR.day_divisor(days), days);
+            let all = |rules: DayRules| {
+                let price = rules.day_price(days);
+                (price.chosen(), price.taken_off(), price.added())
+            };
+            assert_eq!(all(THIRTY), (30, 30, 30));
+            assert_eq!(all(CALENDAR), (days, days.max(30), days.min(30)));
         }
         assert_eq!(
             DayBasis::from_db(DayBasis::Days30.as_db()),
@@ -3213,8 +3290,8 @@ mod tests {
             (31, 16, 516_129, 533_333),
             // 15 / 30 either way
             (30, 15, 500_000, 500_000),
-            // 13 / 28 = 4 642.86; 13 / 30 = 4 333.33
-            (28, 13, 464_286, 433_333),
+            // 13 / 28 = 4 642.86; 13 / 30 = 4 333.33 is less, so the calendar counts (ADR-0018)
+            (28, 13, 464_286, 464_286),
         ];
         for (days, employed, by_calendar, by_thirty) in months {
             let basic = |rules| amount_of(&calculate(&month_of(days, employed, rules)), "BASIC");
@@ -3250,17 +3327,18 @@ mod tests {
     }
 
     /// T-0251 S1: the day of absence, unpaid leave and a day taken off by hand cost the wage of a day of the
-    /// run's day basis. Wage 13 000.00.
+    /// run's day basis, never more than 1 / 30; a day added gives never less. Wage 13 000.00.
     #[test]
     fn a_day_not_paid_costs_the_wage_of_a_day_of_the_day_basis() {
-        // (days of the month, 1 / 30, 1 / the days of the month)
-        // 13 000 / 30 = 433.33; / 31 = 419.35; / 28 = 464.29
-        for (days, thirty, calendar) in [
-            (31, 43_333, 41_935),
+        // (days of the month, by the calendar: a day taken off, a day added)
+        // 13 000 / 30 = 433.33; / 31 = 419.35; / 29 = 448.28; / 28 = 464.29
+        for (days, taken_off, added) in [
+            (31, 41_935, 43_333),
             (30, 43_333, 43_333),
+            (29, 43_333, 44_828),
             (28, 43_333, 46_429),
         ] {
-            for (rules, day) in [(THIRTY, thirty), (CALENDAR, calendar)] {
+            for (rules, day, added) in [(THIRTY, 43_333, 43_333), (CALENDAR, taken_off, added)] {
                 let mut input = month_of(days, days, rules);
                 input.absent_days = 1;
                 input.unpaid_leave_days = 1;
@@ -3276,18 +3354,111 @@ mod tests {
                     "UNPAID_LEAVE",
                     SICK_LEAVE_REDUCED,
                     WORK_DAYS_DEDUCTED,
-                    WORK_DAYS_ADDED,
                 ] {
                     assert_eq!(amount_of(&result, code), day, "{code} in {days} days");
                 }
+                assert_eq!(amount_of(&result, WORK_DAYS_ADDED), added, "{days} days");
                 assert_eq!(manual_deductions(&input), day);
             }
         }
     }
 
-    /// T-0251 S1: the minute wage follows the day basis; overtime and the GOSI wage of a part month do not.
+    /// T-0286: the hour of overtime is an hour of the day the company chose, and of 1 / 30 where that gives more. 12 000.00 basic,
+    /// two hours of eight a day at 150 %.
     #[test]
-    fn minutes_follow_the_day_basis_and_overtime_and_gosi_do_not() {
+    fn overtime_follows_the_day_basis_and_never_pays_less_than_by_thirty() {
+        // 12 000 / 30 / 8 = 50.00, x 3 = 150.00; / 29: 155.17; / 28: 160.71; / 31 would be 145.16.
+        for (days, calendar, divisor) in [
+            (28, 16_071, 28),
+            (29, 15_517, 29),
+            (30, 15_000, 30),
+            (31, 15_000, 30),
+        ] {
+            for (rules, paid, divisor) in [(THIRTY, 15_000, 30), (CALENDAR, calendar, divisor)] {
+                let mut input = month_of(days, days, rules);
+                (input.basic, input.housing, input.other) = (1_200_000, 0, 0);
+                input.overtime_minutes = 120;
+                let result = calculate(&input);
+                assert_eq!(amount_of(&result, "OVERTIME"), paid, "{days} {rules:?}");
+                let basis = line_of(&result, "OVERTIME").overtime.as_ref().unwrap();
+                assert_eq!(basis.month_days, divisor);
+            }
+        }
+    }
+
+    /// q1056-1, 9 000.00 after raises from 6 000.00 and 7 500.00: whatever the month is counted as, the days before a raise are
+    /// the same part of what is paid, and a raise on the last day moves the rest.
+    #[test]
+    fn the_days_before_a_raise_are_their_part_of_a_month_counted_otherwise() {
+        let month = |days: i64, before: i64, rules: DayRules, then: &[(i64, i64)]| {
+            let mut input = joiner(days, before, 0, rules);
+            (input.basic, input.housing, input.other) = (900_000, 0, 0);
+            let earlier = then.iter().map(|&(days, basic)| {
+                let pay = EmployeeMonth {
+                    basic,
+                    ..input.clone()
+                };
+                EarlierPay::of(&pay, days)
+            });
+            let earlier = earlier.collect();
+            input.set_earlier_pay(earlier);
+            calculate(&input).gross
+        };
+        let every = [
+            THIRTY,
+            THIRTY_BY_THE_DAY,
+            CALENDAR,
+            CALENDAR_BY_THE_DAY,
+            BEFORE_JOINING,
+        ];
+        for rules in every {
+            // A whole month, raised on the 31st: 30 days of 6 000 and one of 9 000 = 6 096.77.
+            assert_eq!(month(31, 0, rules, &[(30, 600_000)]), 609_677, "{rules:?}");
+            // Two raises, on the 11th and the 21st: 10 x 6 000, 10 x 7 500 and 11 x 9 000 of 31 = 7 548.39.
+            let two = month(31, 0, rules, &[(10, 600_000), (10, 750_000)]);
+            assert!((two - 754_839).abs() <= 1, "{rules:?} {two}");
+        }
+        // Joined on the 2nd, raised on the last day: 29 days of 6 000 and one of 9 000, which is 6 100.00 a month.
+        // 30 of 30 days: 6 100.00. By the calendar, and where 29 of 30 gave less: x 30 / 31 = 5 903.23.
+        let late = |rules| month(31, 1, rules, &[(29, 600_000)]);
+        assert_eq!(late(THIRTY_BY_THE_DAY), 610_000);
+        for rules in [THIRTY, CALENDAR, CALENDAR_BY_THE_DAY, BEFORE_JOINING] {
+            assert!((late(rules) - 590_323).abs() <= 1, "{rules:?}");
+        }
+        // Joined on the 16th of February, raised on the 21st: 5 of 13 days at 6 000, 8 at 9 000 = 7 846.15 a month.
+        // By the calendar x 13 / 28 = 3 642.86; 15 of 30 days = 3 923.08.
+        let february = |rules| month(28, 15, rules, &[(5, 600_000)]);
+        assert!((february(THIRTY) - 364_286).abs() <= 1);
+        assert!((february(THIRTY_BY_THE_DAY) - 364_286).abs() <= 1);
+        assert!((february(BEFORE_JOINING) - 392_308).abs() <= 1);
+    }
+
+    /// Everybody who joins, leaves or does both, in every month: no proration pays less than the days of the calendar (ADR-0018)
+    /// or more than the month.
+    #[test]
+    fn no_part_month_is_paid_less_than_its_days_of_the_calendar() {
+        for rules in [
+            THIRTY,
+            THIRTY_BY_THE_DAY,
+            CALENDAR_BY_THE_DAY,
+            BEFORE_JOINING,
+        ] {
+            for days in 28..=31 {
+                for before in 0..days {
+                    for employed in 1..=(days - before) {
+                        let (paid, whole) = paid_share(rules, days, before, employed);
+                        let at = format!("{rules:?} {before} {employed} of {days}");
+                        assert!(paid * days >= employed * whole, "{at}");
+                        assert!(paid <= whole, "{at}");
+                    }
+                }
+            }
+        }
+    }
+
+    /// T-0251 S1: the minute wage follows the day basis; the GOSI wage of a part month does not. Overtime in 31 days keeps 1 / 30.
+    #[test]
+    fn minutes_follow_the_day_basis_and_gosi_does_not() {
         let with = |rules: DayRules| {
             let mut input = month_of(31, 16, rules);
             input.late_rule = LateRule {
@@ -3348,18 +3519,23 @@ mod tests {
     };
 
     /// What `calculate` paid of a fixed component before this change (main at 340303dff), written out again: the pay of the
-    /// two proration values must not move by a halala.
+    /// two proration values must not move by a halala, but for what the calendar share raises (T-0286).
     fn paid_before_the_change(input: &EmployeeMonth, amount: i64) -> i64 {
         let days = match input.rules.proration {
             Proration::CalendarDays => i128::from(input.days_in_period),
-            Proration::DayBasis => i128::from(input.rules.day_divisor(input.days_in_period)),
+            Proration::DayBasis => i128::from(input.day_price().chosen()),
             Proration::DaysBeforeJoining => unreachable!("new"),
         };
         let employed = i128::from(input.employed_days.max(0));
         if input.employed_days >= input.days_in_period || employed >= days {
             amount
         } else {
-            mul_div(i128::from(amount), employed, days)
+            let by_calendar = mul_div(
+                i128::from(amount),
+                employed,
+                i128::from(input.days_in_period),
+            );
+            mul_div(i128::from(amount), employed, days).max(by_calendar)
         }
     }
 
@@ -3893,8 +4069,15 @@ mod tests {
             ]
         );
         assert_eq!(result.gross, 516_129 + 129_032 + 25_806 + 30_968);
-        // The third value: 15 of 30 days for 15 days before joining, in the same month.
+        // The third value: in the same month 15 of 30 days are less than 16 of 31, so he is paid and shown as by the calendar.
         input.rules = own_lines(BEFORE_JOINING);
+        assert_eq!(calculate(&input), result);
+        assert_eq!(input.days_of_thirty(), None);
+        // In February, 15 of 30 days for 15 days before joining.
+        input = EmployeeMonth {
+            recurring: input.recurring,
+            ..joiner(28, 15, 0, own_lines(BEFORE_JOINING))
+        };
         let result = calculate(&input);
         assert_eq!(result.lines[0].quantity, Some(30));
         assert_eq!(amount_of(&result, JOINER_DIFFERENCE_BASIC), -500_000);
@@ -3918,22 +4101,23 @@ mod tests {
         assert!(stored[0].get("of_code").is_none());
     }
 
-    /// What somebody who joins on the 1st, 2nd, 16th and last day is paid of 30 000.00, under each value.
+    /// What somebody who joins on the 1st, 2nd, 16th and last day is paid of 30 000.00, under each value: never less than by the
+    /// calendar.
     #[test]
     fn the_worked_example_of_the_three_values() {
         // (days, joined on, by the calendar, DAY_BASIS with 30, DAYS_BEFORE_JOINING, its paid days)
         for (days, on, calendar, by_the_day, before_joining, paid_days) in [
             (28, 1, 3_000_000, 3_000_000, 3_000_000, 28),
-            (28, 2, 2_892_857, 2_700_000, 2_900_000, 29),
-            (28, 16, 1_392_857, 1_300_000, 1_500_000, 15),
-            (28, 28, 107_143, 100_000, 300_000, 3),
+            (28, 2, 2_892_857, 2_892_857, 2_900_000, 29),
+            (28, 16, 1_392_857, 1_392_857, 1_500_000, 15),
+            (28, 28, 107_143, 107_143, 300_000, 3),
             (30, 1, 3_000_000, 3_000_000, 3_000_000, 30),
             (30, 2, 2_900_000, 2_900_000, 2_900_000, 29),
             (30, 16, 1_500_000, 1_500_000, 1_500_000, 15),
             (30, 30, 100_000, 100_000, 100_000, 1),
             (31, 1, 3_000_000, 3_000_000, 3_000_000, 31),
-            (31, 2, 2_903_226, 3_000_000, 2_900_000, 29),
-            (31, 16, 1_548_387, 1_600_000, 1_500_000, 15),
+            (31, 2, 2_903_226, 3_000_000, 2_903_226, 30),
+            (31, 16, 1_548_387, 1_600_000, 1_548_387, 16),
             (31, 31, 96_774, 100_000, 100_000, 1),
         ] {
             for rules in [THIRTY, THIRTY_BY_THE_DAY, BEFORE_JOINING] {

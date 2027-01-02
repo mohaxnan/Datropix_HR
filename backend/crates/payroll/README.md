@@ -524,7 +524,7 @@ cost per nationality (`payroll_ticket_costs`).
 - **No policy = the contract**, weekly hours over work days, as before: no amount changes until a company chooses. At most one policy is the default, for whoever was not placed; taking the
   default off it goes back to the contract. The default is not deleted (409 DEFAULT_POLICY). Each number of hours once (HOURS_TAKEN).
 - One policy per employee. Placing him in another takes him out of the first, and `moved` says out of which. `PUT` names who is added and removed, not everybody.
-- **Overtime:** ÷ 30 ÷ the hours of the policy, at most 8, whatever `payroll.overtime_day_hours` says; below `calc::least_overtime` the line is raised (`OvertimeBasis::raised_to`, or `LineFormula::raised_to` with a base).
+- **Overtime:** ÷ the day basis, at most 30, ÷ the hours of the policy, at most 8, whatever `payroll.overtime_day_hours` says; below `calc::least_overtime` the line is raised (`OvertimeBasis::raised_to`, or `LineFormula::raised_to` with a base).
 - **Late, early leave, short hours:** ÷ the longer of the policy and his real day (`EmployeeMonth::hours_taken_off`), so an hour never costs more than he earns in one. His real day is the contract's, not the schedule's. The
   minutes of one day still count up to the contract's day.
 - **Formulas:** `HOURS_IN_DAY` is the policy's hours; on a line taken off, the hours it was divided by.
@@ -843,7 +843,8 @@ numbers and is never logged (the audit row holds counts only).
   that never opens them.
 - Third setting (T-0278 S7, migration 0126): `joiner_difference`, how a payslip shows the days before joining (next section). It
   changes no net. The third `proration`, DAYS_BEFORE_JOINING, is known and calculated but not offered (ADR-0018);
-  `proration_choices[]` of the answer says for each value in which months it pays less than the days of the calendar.
+  `proration_choices[]` of the answer says for each value in which months it pays less than the days of the calendar: none since
+  T-0286, where the calculation raises such a month to its calendar share (`PaidPart::of`).
 - Fourth setting (T-0280 S7, migration 0149): `paid_leave_difference`, the days of annual leave on lines of their own (section "The days of
   annual leave"). It changes no net either.
 - Fifth setting (T-0280 S7, migration 0151): `salary_change_in_month`, what the days before a salary change inside the month are paid
@@ -858,12 +859,14 @@ numbers and is never logged (the audit row holds counts only).
   `payroll_runs_take_settings` / `_keep_settings`; shown as `PayrollRun.day_rules`). A change reaches the runs opened
   after it; an open month and a closed month keep theirs. To calculate an open month with new values, delete the run and
   open it again.
-- What follows the day basis in `calc::calculate`: absence, unpaid leave, the unpaid share of sick days, days added or
-  taken off by hand, and the minute wage (late, early leave, short hours). What never does: overtime (30 days, Art. 107
-  with the ministry's divisor), the Art. 70 penalty cap, and the GOSI wage of a part month (always by the days of the
-  month).
+- What follows the day basis (`calc::DayPrice`, T-0286), for the full wage: a day taken off (absence, unpaid leave, the unpaid share
+  of sick days, days taken off by hand) and the minute wage (late, early leave, short hours) divide by the basis, **at least 30**; a
+  day added and the hour of overtime divide by the basis, **at most 30**. A base of an item's own divides by the basis itself, and
+  the line is then held to the law (`item_base::at_its_base`). What never follows it: the least an overtime hour may pay
+  (`calc::least_overtime`, 1 / 30), the Art. 70 penalty cap, and the GOSI wage of a part month (always by the days of the month).
+- The places outside `calculate` read the rules of their run too: `corrections` (`DayWages`), `sick_review::right_amount`,
+  `attendance_difference` (`Taken::month`) and the payslip's `work_days.day_divisor`.
+- **The built-in rules never move:** `src/saved_amounts.rs` holds some 700 months calculated with the code before T-0286.
 - Offered today: the built-in values only (`OFFERED_DAY_BASES`, `OFFERED_PRORATIONS`; another value = 400 NOT_OFFERED).
-  Before more is offered: (1) the law check of the day basis that the card asks for; (2) the places that price a day
-  outside `calculate` must read the run's rules: `corrections` (`calc::days_line`), `sick_review::right_amount`,
-  `attendance_difference` (`Taken::pay`), `work_days` (`day_divisor` on the payslip). A third basis (working days of the
-  month) is not built: it needs the law check and a source for the work days of a month.
+  More is offered by the next slices of T-0286 and T-0287. A basis of the working days of the month is not built: it needs the law
+  check and a source for the work days of a month.

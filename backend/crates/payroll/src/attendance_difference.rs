@@ -27,7 +27,8 @@ use uuid::Uuid;
 
 use crate::attendance_month::{AttendanceRates, deducted_minutes, late_rule_of, within_the_day};
 use crate::calc::{
-    EARLY_LEAVE, EmployeeMonth, PayLine, SHORT_HOURS, SICK_LEAVE_REDUCED, SickReduction, calculate,
+    DayBasis, DayPrice, DayRules, EARLY_LEAVE, EmployeeMonth, PayLine, SHORT_HOURS,
+    SICK_LEAVE_REDUCED, SickReduction, calculate,
 };
 use crate::entry_ways::OutsideRunAmount;
 use crate::item_base::{ABSENCE, LATE, MISSING_PUNCH, OVERTIME, UNPAID_LEAVE};
@@ -234,6 +235,7 @@ pub(crate) async fn due(
 struct Priced {
     policy: SheetPolicy,
     rates: AttendanceRates,
+    price: DayPrice,
     before: Taken,
     after: Taken,
 }
@@ -245,7 +247,8 @@ impl Priced {
     }
 
     fn all(&self) -> i64 {
-        self.after.pay(&self.policy, &self.rates) - self.before.pay(&self.policy, &self.rates)
+        self.after.pay(&self.policy, &self.rates, self.price)
+            - self.before.pay(&self.policy, &self.rates, self.price)
     }
 
     /// What of it is overtime that its month paid by hand.
@@ -258,7 +261,7 @@ impl Priced {
                 overtime: taken.overtime,
                 ..Taken::default()
             };
-            taken.pay(&self.policy, &self.rates)
+            taken.pay(&self.policy, &self.rates, self.price)
         };
         alone(&self.after) - alone(&self.before)
     }
@@ -274,7 +277,8 @@ async fn priced(
     differences: &[Uuid],
     unpaid_types: &HashSet<String>,
 ) -> Result<Option<Priced>, AppError> {
-    let Some((rates, entered_overtime)) = rates_of(tx, employee, month, version).await? else {
+    let Some((rates, entered_overtime, price)) = rates_of(tx, employee, month, version).await?
+    else {
         return Ok(None);
     };
     let corrected = attendance::sheet::corrected_month(tx, version, employee, differences).await?;
@@ -315,12 +319,13 @@ async fn priced(
     };
     let before = taken(&corrected.before, &lost_before);
     let after = taken(&corrected.after, &lost_after);
-    if moves_an_unknown_base(&policy, &rates, &before, &after) {
+    if moves_an_unknown_base(&policy, &rates, price, &before, &after) {
         return Ok(None);
     }
     Ok(Some(Priced {
         policy,
         rates,
+        price,
         before,
         after,
     }))
@@ -330,13 +335,14 @@ async fn priced(
 fn moves_an_unknown_base(
     policy: &SheetPolicy,
     rates: &AttendanceRates,
+    price: DayPrice,
     before: &Taken,
     after: &Taken,
 ) -> bool {
     // A whole formula of overtime can work for the hours before and not for those after, or the other way round.
     let unknown_overtime = before.overtime != after.overtime
         && [before, after].into_iter().any(|taken| {
-            let month = taken.month(policy, rates);
+            let month = taken.month(policy, rates, price);
             month.overtime_problem(month.overtime_minutes).is_some()
         });
     if unknown_overtime {
@@ -427,11 +433,16 @@ impl Taken {
     }
 
     /// What a full month with these days pays: the arithmetic of every payslip.
-    fn pay(&self, policy: &SheetPolicy, rates: &AttendanceRates) -> i64 {
-        calculate(&self.month(policy, rates)).net
+    fn pay(&self, policy: &SheetPolicy, rates: &AttendanceRates, price: DayPrice) -> i64 {
+        calculate(&self.month(policy, rates, price)).net
     }
 
-    fn month(&self, policy: &SheetPolicy, rates: &AttendanceRates) -> EmployeeMonth {
+    fn month(
+        &self,
+        policy: &SheetPolicy,
+        rates: &AttendanceRates,
+        price: DayPrice,
+    ) -> EmployeeMonth {
         let (late_minutes, minutes) =
             within_the_day(&self.minutes, rates.weekly_hours, rates.work_days_per_week);
         // A month whose pay changed inside it: its days as they were, so that a day costs here what it cost there.
@@ -439,10 +450,16 @@ impl Taken {
             Some((last, earlier)) => (Some(last), earlier),
             None => (None, &[][..]),
         };
-        let days = last.map_or(30, |_| rates.stretches.iter().map(|one| one.days).sum());
+        let employed = last.map(|_| rates.stretches.iter().map(|one| one.days).sum());
+        // By 30 days the length of the month says nothing. By the days of the calendar it is what a day is divided by, also for
+        // somebody who was there for a part of it.
+        let days_in_period = match price.day_basis {
+            DayBasis::Days30 => employed.unwrap_or(30),
+            DayBasis::CalendarDays => price.days_in_month,
+        };
         EmployeeMonth {
-            days_in_period: days,
-            employed_days: days,
+            days_in_period,
+            employed_days: employed.unwrap_or(days_in_period),
             days_before_joining: 0,
             paid_leave_x100: 0,
             earlier_pay: earlier
@@ -482,8 +499,11 @@ impl Taken {
             overtime_day: rates.overtime_day,
             overtime_premium_bp: rates.overtime_premium_bp,
             minutes,
-            // The built-in day rules (T-0251 S1): a difference is priced with 30 days until the settings offer more.
-            rules: crate::calc::DayRules::default(),
+            // What the fixed pay was is the same before and after, so only the price of a day counts here.
+            rules: DayRules {
+                day_basis: price.day_basis,
+                ..DayRules::default()
+            },
         }
     }
 }
@@ -541,9 +561,10 @@ async fn rates_of(
     employee: Uuid,
     month: NaiveDate,
     version: Uuid,
-) -> Result<Option<(AttendanceRates, i64)>, AppError> {
-    let found: Option<(serde_json::Value, Option<i64>)> = sqlx::query_as(
-        "SELECT p.facts->'attendance'->'rates', (p.facts->>'overtime_minutes')::bigint FROM payroll_payslips p \
+) -> Result<Option<(AttendanceRates, i64, DayPrice)>, AppError> {
+    let found: Option<(serde_json::Value, Option<i64>, String, NaiveDate)> = sqlx::query_as(
+        "SELECT p.facts->'attendance'->'rates', (p.facts->>'overtime_minutes')::bigint, \
+         r.day_basis, r.period_end FROM payroll_payslips p \
          JOIN payroll_runs r ON r.tenant_id = p.tenant_id AND r.id = p.run_id \
          WHERE p.tenant_id = $1 AND p.employee_id = $2 AND r.period_start = $3 \
            AND p.facts->'attendance'->'sheets' @> $4 AND p.facts->'attendance'->'rates' IS NOT NULL \
@@ -557,9 +578,13 @@ async fn rates_of(
     .await
     .map_err(query_failed("read the wages of an earlier payslip"))?;
     found
-        .map(|(rates, entered)| {
+        .map(|(rates, entered, day_basis, last)| {
             let rates = serde_json::from_value(rates).map_err(|_| AppError::internal())?;
-            Ok((rates, entered.unwrap_or(0)))
+            let price = DayPrice {
+                day_basis: DayBasis::from_db(&day_basis).ok_or_else(AppError::internal)?,
+                days_in_month: (last - month).num_days() + 1,
+            };
+            Ok((rates, entered.unwrap_or(0), price))
         })
         .transpose()
 }
@@ -837,7 +862,8 @@ pub(crate) fn saved_examples() -> Vec<String> {
                 },
             ),
         ] {
-            let worth = taken.pay(&policy, &rates) - Taken::default().pay(&policy, &rates);
+            let worth = taken.pay(&policy, &rates, DayPrice::default())
+                - Taken::default().pay(&policy, &rates, DayPrice::default());
             rows.push(format!("difference {name} {what} = {worth}"));
         }
     }
@@ -879,7 +905,11 @@ mod tests {
             .collect();
         let unpaid = HashSet::from(["unpaid".to_owned()]);
         let policy = policy(SheetDeductionRule::MinuteRate);
-        Taken::of(&policy, &days, &unpaid, &HashMap::new()).pay(&policy, &RATES)
+        Taken::of(&policy, &days, &unpaid, &HashMap::new()).pay(
+            &policy,
+            &RATES,
+            DayPrice::default(),
+        )
     }
 
     /// T-0285: 70 minutes late, 30 of them free, given back in a month that took them at 12 hours a day: 6 000 / 30 / 12 x 40/60, not 16.67.
@@ -897,8 +927,45 @@ mod tests {
             minutes: vec![[70, 0, 0]],
             ..Taken::default()
         };
-        let gap = |rates| Taken::default().pay(&policy, rates) - late.pay(&policy, rates);
+        let gap = |rates| {
+            Taken::default().pay(&policy, rates, DayPrice::default())
+                - late.pay(&policy, rates, DayPrice::default())
+        };
         assert_eq!((gap(&kept), gap(&RATES)), (1_111, 1_667));
+    }
+
+    /// T-0286: a day given back is what the run of its month took, by the days of the calendar: 6 000 / 31 = 193.55, and in 28 days
+    /// not more than 200.00. The same when his pay changed there, also for somebody who joined inside the month.
+    #[test]
+    fn a_difference_is_priced_with_the_day_basis_of_its_month() {
+        use crate::calc::WageStretch;
+        let policy = policy(SheetDeductionRule::MinuteRate);
+        let gap = |rates: &AttendanceRates, days_in_month: i64| {
+            let price = DayPrice {
+                day_basis: DayBasis::CalendarDays,
+                days_in_month,
+            };
+            let absent = Taken {
+                absent: 1,
+                ..Taken::default()
+            };
+            Taken::default().pay(&policy, rates, price) - absent.pay(&policy, rates, price)
+        };
+        assert_eq!((gap(&RATES, 31), gap(&RATES, 28)), (19_355, 20_000));
+        // Joined on the 16th, 6 000 for ten days and 9 000 for the last six.
+        let stretch = |days: i64, wage: i64| WageStretch {
+            days,
+            monthly_wage: wage,
+            days_wage: wage,
+            monthly_basic: wage,
+        };
+        let changed = AttendanceRates {
+            monthly_wage: 900_000,
+            monthly_basic: 900_000,
+            stretches: vec![stretch(10, 600_000), stretch(6, 900_000)],
+            ..RATES
+        };
+        assert_eq!(gap(&changed, 31), 19_355);
     }
 
     /// A month priced from the basic salary: a day given back is the 166.67 that were taken, not the 200.00 of the full wage.
@@ -931,7 +998,11 @@ mod tests {
         let taken = |status: DayStatus| {
             let days = Days::from([(NaiveDate::from_ymd_opt(2026, 11, 1).unwrap(), day(status))]);
             let policy = policy(SheetDeductionRule::MinuteRate);
-            Taken::of(&policy, &days, &HashSet::new(), &HashMap::new()).pay(&policy, &kept)
+            Taken::of(&policy, &days, &HashSet::new(), &HashMap::new()).pay(
+                &policy,
+                &kept,
+                DayPrice::default(),
+            )
         };
         let gap = taken(DayStatus::Present) - taken(DayStatus::Absent);
         assert_eq!(gap, 16_667);
@@ -954,7 +1025,7 @@ mod tests {
         };
         let policy = policy(SheetDeductionRule::MinuteRate);
         let moves = |rates: &AttendanceRates, before: &Taken, after: &Taken| {
-            moves_an_unknown_base(&policy, rates, before, after)
+            moves_an_unknown_base(&policy, rates, DayPrice::default(), before, after)
         };
         assert!(moves(&unknown, &one, &none));
         assert!(!moves(&unknown, &late, &none));
@@ -994,7 +1065,7 @@ mod tests {
                     overtime,
                     ..Taken::default()
                 };
-                taken.pay(&policy, &kept)
+                taken.pay(&policy, &kept, DayPrice::default())
             };
             assert_eq!(pays(15, 0) - pays(16, 0), 30_000);
             assert_eq!(pays(14, 0) - pays(15, 0), 20_000);
@@ -1018,6 +1089,7 @@ mod tests {
                     overtime_by_hand,
                     ..RATES
                 },
+                price: DayPrice::default(),
                 before: taken(1, before),
                 after: taken(0, after),
             };
@@ -1094,14 +1166,39 @@ mod tests {
         let policy = policy(SheetDeductionRule::MinuteRate);
         // 1000 for 3 hours, 500 for 4; the floor is 35.42 an hour.
         assert_eq!(
-            hours(4).pay(&policy, &kept) - hours(3).pay(&policy, &kept),
+            hours(4).pay(&policy, &kept, DayPrice::default())
+                - hours(3).pay(&policy, &kept, DayPrice::default()),
             -50_000
         );
-        assert!(!moves_an_unknown_base(&policy, &kept, &hours(3), &hours(4)));
-        assert!(moves_an_unknown_base(&policy, &kept, &hours(2), &hours(3)));
-        assert!(moves_an_unknown_base(&policy, &kept, &hours(3), &hours(2)));
+        assert!(!moves_an_unknown_base(
+            &policy,
+            &kept,
+            DayPrice::default(),
+            &hours(3),
+            &hours(4)
+        ));
+        assert!(moves_an_unknown_base(
+            &policy,
+            &kept,
+            DayPrice::default(),
+            &hours(2),
+            &hours(3)
+        ));
+        assert!(moves_an_unknown_base(
+            &policy,
+            &kept,
+            DayPrice::default(),
+            &hours(3),
+            &hours(2)
+        ));
         // No overtime: nothing to work out.
-        assert!(!moves_an_unknown_base(&policy, &kept, &hours(0), &hours(3)));
+        assert!(!moves_an_unknown_base(
+            &policy,
+            &kept,
+            DayPrice::default(),
+            &hours(0),
+            &hours(3)
+        ));
     }
 
     #[test]

@@ -21,7 +21,7 @@ use serde::Serialize;
 use uuid::Uuid;
 
 use crate::calc::{
-    DAYS_PER_MONTH_BASIS, LineKind, LineUnit, PayLine, SICK_LEAVE_REDUCED, counted, mul_div,
+    DayBasis, DayPrice, LineKind, LineUnit, PayLine, SICK_LEAVE_REDUCED, counted, mul_div,
 };
 use crate::corrections::{PayslipCorrectionWaitsFor, month_text, waits_for};
 use crate::item_base::{ItemBase, days_at_their_base};
@@ -69,6 +69,7 @@ type Row = (
     serde_json::Value,
     Option<i64>,
     serde_json::Value,
+    String,
 );
 
 /// The sick days of a payslip below full pay: days × share not paid, and the amount.
@@ -101,6 +102,7 @@ fn right_amount(
     right: &[PayTier],
     wage: Option<i64>,
     base: Option<&ItemBase>,
+    price: DayPrice,
 ) -> Option<i64> {
     if base.is_some_and(|base| base.problem.is_some()) {
         return None;
@@ -117,7 +119,7 @@ fn right_amount(
                 let amount = mul_div(
                     i128::from(wage),
                     i128::from(weight_of(tier)),
-                    DAYS_PER_MONTH_BASIS * i128::from(FULL_PAY_BP),
+                    i128::from(price.taken_off()) * i128::from(FULL_PAY_BP),
                 );
                 let Some(base) = base else { return amount };
                 let line = PayLine {
@@ -130,7 +132,7 @@ fn right_amount(
                         LineUnit::Days,
                     )
                 };
-                days_at_their_base(line, base).amount
+                days_at_their_base(line, base, price).amount
             })
             .sum(),
         None => mul_div(
@@ -155,7 +157,7 @@ pub async fn list(
     caller.require(&mut tx, RUN_READ).await?;
     let rows: Vec<Row> = sqlx::query_as(
         "SELECT p.run_id, p.employee_id, r.period_start, r.period_end, COALESCE(c.created_at, r.locked_at), \
-         COALESCE(c.right_lines, p.lines), c.monthly_wage, p.facts \
+         COALESCE(c.right_lines, p.lines), c.monthly_wage, p.facts, r.day_basis \
          FROM payroll_payslips p JOIN payroll_runs r ON r.tenant_id = p.tenant_id AND r.id = p.run_id \
          LEFT JOIN LATERAL (SELECT k.right_lines, k.monthly_wage, k.created_at FROM payroll_payslip_corrections k \
              WHERE k.tenant_id = p.tenant_id AND k.run_id = p.run_id AND k.employee_id = p.employee_id \
@@ -187,7 +189,7 @@ pub async fn list(
 
     let mut paid = Vec::with_capacity(read.len());
     let mut spans = Vec::with_capacity(read.len());
-    for ((run_id, employee_id, from, to, closed_at, lines, wage, _), facts) in read {
+    for ((run_id, employee_id, from, to, closed_at, lines, wage, _, day_basis), facts) in read {
         let confirmed_at = versions_of(&facts)
             .iter()
             .filter_map(|version| confirmed.get(version).copied())
@@ -205,16 +207,22 @@ pub async fn list(
             closed_at: Some(confirmed_at.unwrap_or(closed_at)),
         });
         let wage = wage.or(employment.as_ref().map(Employment::wage_of_days));
-        paid.push((run_id, employee_id, from, taken(&lines), wage, base));
+        let price = DayPrice {
+            day_basis: DayBasis::from_db(&day_basis).ok_or_else(AppError::internal)?,
+            days_in_month: (to - from).num_days() + 1,
+        };
+        paid.push((run_id, employee_id, from, taken(&lines), wage, base, price));
     }
     let tiers = leave::payroll::sick_reduced_in(&mut tx, &spans).await?;
     let found: Vec<(Uuid, Uuid, NaiveDate, i64, i64)> = paid
         .into_iter()
         .zip(&tiers)
-        .filter_map(|((run_id, employee_id, from, paid, wage, base), right)| {
-            let right = right_amount(paid, right, wage, base.as_ref())?;
-            Some((run_id, employee_id, from, paid.amount, right))
-        })
+        .filter_map(
+            |((run_id, employee_id, from, paid, wage, base, price), right)| {
+                let right = right_amount(paid, right, wage, base.as_ref(), price)?;
+                Some((run_id, employee_id, from, paid.amount, right))
+            },
+        )
         .collect();
 
     let mut people: Vec<Uuid> = found.iter().map(|row| row.1).collect();
@@ -263,7 +271,7 @@ pub(crate) fn saved_examples() -> Vec<String> {
     for (days, pay_bp) in [(3, 7_500), (11, 7_500), (7, 0)] {
         let tiers = [PayTier { days, pay_bp }];
         for (name, base) in [("full wage", None), ("base", Some(&base))] {
-            let right = right_amount(paid, &tiers, Some(1_001_489), base);
+            let right = right_amount(paid, &tiers, Some(1_001_489), base, DayPrice::default());
             rows.push(format!("sick {name} {days} at {pay_bp} = {right:?}"));
         }
     }
@@ -286,24 +294,45 @@ mod tests {
             amount: 50_000,
         };
         let wage = Some(600_000);
-        assert_eq!(right_amount(paid, &[], wage, None), Some(0));
         assert_eq!(
-            right_amount(paid, &[tier(4, 7_500)], wage, None),
+            right_amount(paid, &[], wage, None, DayPrice::default()),
+            Some(0)
+        );
+        assert_eq!(
+            right_amount(paid, &[tier(4, 7_500)], wage, None, DayPrice::default()),
             Some(20_000)
         );
         // Without the wage: the same, from the payslip's own amount.
         assert_eq!(
-            right_amount(paid, &[tier(4, 7_500)], None, None),
+            right_amount(paid, &[tier(4, 7_500)], None, None, DayPrice::default()),
             Some(20_000)
         );
         // The same or more is no case for HR: nothing is taken back.
-        assert_eq!(right_amount(paid, &[tier(10, 7_500)], wage, None), None);
-        assert_eq!(right_amount(paid, &[tier(10, 0)], wage, None), None);
+        assert_eq!(
+            right_amount(paid, &[tier(10, 7_500)], wage, None, DayPrice::default()),
+            None
+        );
+        assert_eq!(
+            right_amount(paid, &[tier(10, 0)], wage, None, DayPrice::default()),
+            None
+        );
         // Typed by hand: no days on the line.
         let typed = Taken {
             weight: 0,
             amount: 0,
         };
-        assert_eq!(right_amount(typed, &[], wage, None), None);
+        assert_eq!(
+            right_amount(typed, &[], wage, None, DayPrice::default()),
+            None
+        );
+        // By the days of the calendar (T-0286): four days at a quarter are a day, 6 000 / 31, and never more than 6 000 / 30.
+        for (days_in_month, amount) in [(31, 19_355), (28, 20_000)] {
+            let price = DayPrice {
+                day_basis: DayBasis::CalendarDays,
+                days_in_month,
+            };
+            let right = right_amount(paid, &[tier(4, 7_500)], wage, None, price);
+            assert_eq!(right, Some(amount));
+        }
     }
 }

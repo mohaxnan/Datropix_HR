@@ -34,8 +34,8 @@ use uuid::Uuid;
 
 use crate::attendance_month::Basis;
 use crate::calc::{
-    self, CORRECTION_ADDED, CORRECTION_DEDUCTED, CorrectedPayslip, EmployeeMonth, LineKind,
-    LineUnit, PayLine, WORK_DAYS_ADDED, WORK_DAYS_DEDUCTED, calculate,
+    self, CORRECTION_ADDED, CORRECTION_DEDUCTED, CorrectedPayslip, DayPrice, EmployeeMonth,
+    LineKind, LineUnit, PayLine, WORK_DAYS_ADDED, WORK_DAYS_DEDUCTED, calculate,
 };
 use crate::correction_pdf;
 use crate::entry_names::{is_remembered, is_reserved_code, listed};
@@ -915,21 +915,23 @@ struct DayWages {
     added: Option<i64>,
     /// What a day of an item is priced from instead of `taken_off`, by its code (T-0280 S3d). None: not known.
     bases: Option<BTreeMap<String, ItemBase>>,
+    /// How the run of that month priced a day.
+    price: DayPrice,
 }
 
 impl DayWages {
     /// The line of `days` whole days typed for `code`. None: a wage it needs is not known.
     fn line(&self, code: &str, kind: LineKind, days: i64) -> Option<PayLine> {
         if code == WORK_DAYS_ADDED {
-            return Some(calc::days_line(code, kind, self.added?, days));
+            return Some(calc::days_line(code, kind, self.added?, days, self.price));
         }
-        let line = calc::days_line(code, kind, self.taken_off?, days);
+        let line = calc::days_line(code, kind, self.taken_off?, days, self.price);
         if !BASE_ITEMS.contains(&code) {
             return Some(line);
         }
         Some(match self.bases.as_ref()?.get(code) {
             Some(base) if base.problem.is_some() => return None,
-            Some(base) => days_at_their_base(line, base),
+            Some(base) => days_at_their_base(line, base, self.price),
             None => line,
         })
     }
@@ -1467,6 +1469,7 @@ async fn build(
         taken_off: monthly_wage.filter(|_| one_wage),
         added: full_wage,
         bases: item_bases_of(payslip, standing),
+        price: run.day_rules.day_price(i64::from(payslip.days_in_period)),
     };
     let right = right_lines(base, calculated, &by_hand, &typed, &wages, from_sheet)?;
     let employee = payslip.employee_id;
@@ -2307,6 +2310,7 @@ pub(crate) fn saved_examples() -> Vec<String> {
             taken_off: Some(1_001_489),
             added: Some(1_043_189),
             bases: Some(bases),
+            price: DayPrice::default(),
         };
         for (code, kind) in [
             (ABSENCE, LineKind::Deduction),
@@ -2513,6 +2517,7 @@ mod tests {
             taken_off: Some(600_000),
             added: Some(660_000),
             bases: Some(BTreeMap::new()),
+            price: DayPrice::default(),
         };
         let right = right_lines(&base, None, &none, &one_day, &full, false).unwrap();
         assert_eq!(net(&right) - net(&base), 20_000);
@@ -2538,6 +2543,35 @@ mod tests {
         };
         let error = right_lines(&base, None, &none, &added, &lower, false).unwrap_err();
         assert_eq!(error.details[0].code, "WAGE_UNKNOWN");
+    }
+
+    /// T-0286: 9 300.00 in a run by the days of the calendar. A day off: / 31 = 300.00, / 28 held to / 30 = 310.00. A day added:
+    /// / 31 raised to / 30 = 310.00, / 28 = 332.14. An absence counted from 6 200.00: / 31 = 200.00, / 28 = 221.43.
+    #[test]
+    fn a_typed_day_is_priced_as_the_run_of_its_month_priced_it() {
+        use crate::saved_amounts::base_of;
+        for (days_in_month, off, added, of_base) in
+            [(31, 30_000, 31_000, 20_000), (28, 31_000, 33_214, 22_143)]
+        {
+            let wages = DayWages {
+                taken_off: Some(930_000),
+                added: Some(930_000),
+                bases: Some(BTreeMap::from([(ABSENCE.to_owned(), base_of(6_200))])),
+                price: DayPrice {
+                    day_basis: calc::DayBasis::CalendarDays,
+                    days_in_month,
+                },
+            };
+            for (code, kind, amount) in [
+                (UNPAID_LEAVE, LineKind::Deduction, off),
+                (WORK_DAYS_DEDUCTED, LineKind::Deduction, off),
+                (WORK_DAYS_ADDED, LineKind::Earning, added),
+                (ABSENCE, LineKind::Deduction, of_base),
+            ] {
+                let line = wages.line(code, kind, 1).unwrap();
+                assert_eq!(line.amount, amount, "{code} {days_in_month}");
+            }
+        }
     }
 
     #[test]
@@ -2699,6 +2733,7 @@ mod tests {
                 LineKind::Deduction,
                 amount * 30,
                 x100 / calc::DAY_X100,
+                DayPrice::default(),
             )
         };
         let shown = figures(&[days(350, 10_000)], &[days(300, 10_000)], &HashMap::new());

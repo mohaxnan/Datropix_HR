@@ -134,10 +134,10 @@ pub mod run_operations;
 pub mod run_people;
 pub mod run_table;
 pub mod runs;
-#[cfg(test)]
-mod saved_amounts;
 pub mod salary;
 pub mod salary_preview;
+#[cfg(test)]
+mod saved_amounts;
 pub mod sending;
 pub mod sick_review;
 pub mod skip_items;

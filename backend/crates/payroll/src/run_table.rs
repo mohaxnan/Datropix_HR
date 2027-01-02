@@ -1070,7 +1070,7 @@ mod tests {
         };
         let (gross, deductions) = (of(LineKind::Earning), of(LineKind::Deduction));
         Payslip {
-            work_days: crate::work_days::work_days(30, 30, true, &[], None),
+            work_days: crate::work_days::work_days(30, 30, true, &[], None, Default::default()),
             id: Uuid::from_u128(100 + n),
             run_id: Uuid::nil(),
             employee_id: Uuid::from_u128(n),

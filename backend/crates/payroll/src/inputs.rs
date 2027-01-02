@@ -554,7 +554,14 @@ mod tests {
             deduction_amount: Money::from_halalas(body.deductions),
             net_amount: Money::from_halalas(body.net),
             employer_contribution: Money::from_halalas(body.employer),
-            work_days: work_days(30, days, true, &body.lines, Some(&employment)),
+            work_days: work_days(
+                30,
+                days,
+                true,
+                &body.lines,
+                Some(&employment),
+                Default::default(),
+            ),
             lines: body.lines,
             facts: PayslipFacts {
                 absent_days: month.absent_days,

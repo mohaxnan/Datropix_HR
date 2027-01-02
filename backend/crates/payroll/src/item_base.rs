@@ -28,8 +28,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use crate::calc::{
-    DAYS_PER_MONTH_BASIS, EARLY_LEAVE, LineUnit, PayLine, SHORT_HOURS, SICK_LEAVE_REDUCED,
-    WHOLE_DAY_BP,
+    DayPrice, EARLY_LEAVE, LineUnit, PayLine, SHORT_HOURS, SICK_LEAVE_REDUCED, WHOLE_DAY_BP,
 };
 use crate::formula::exact::Rounding;
 use crate::formula::{Exact, Formula, Limits, LineProblem, Operator, Part, Variable, in_frame};
@@ -319,11 +318,10 @@ pub(crate) fn at_its_base(
     }
 }
 
-/// [`at_its_base`] for a line of days priced by a thirtieth of the month ([`crate::calc::days_line`]).
-pub(crate) fn days_at_their_base(line: PayLine, base: &ItemBase) -> PayLine {
-    let month = i64::try_from(DAYS_PER_MONTH_BASIS).unwrap_or(30);
+/// [`at_its_base`] for a line of days in a month of this `price` ([`crate::calc::days_line`]).
+pub(crate) fn days_at_their_base(line: PayLine, base: &ItemBase, price: DayPrice) -> PayLine {
     // Days, so the hours of his day say nothing here.
-    at_its_base(line, base, month, Exact::whole(1))
+    at_its_base(line, base, price.chosen(), Exact::whole(1))
 }
 
 pub(crate) fn value_of(variable: Variable, value: Exact) -> LineFormulaValue {

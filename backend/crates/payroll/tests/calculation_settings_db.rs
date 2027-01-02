@@ -16,8 +16,7 @@ use db::testing::TestDb;
 use kernel::{AppError, ErrorCode, FakeClock, TenantContext};
 use payroll::Payroll;
 use payroll::calc::{
-    DayBasis, DayRules, DaysOfThirty, JoinerDifference, PaidLeaveDifference, Proration,
-    SalaryChangeInMonth,
+    DayBasis, DayRules, JoinerDifference, PaidLeaveDifference, Proration, SalaryChangeInMonth,
 };
 use payroll::calculation_settings::{self, CalculationSettings, CalculationSettingsInput};
 use payroll::pay_groups::{PayGroupInput, PayGroupMemberInput, PayGroupRunInput};
@@ -517,7 +516,7 @@ async fn a_run_takes_the_settings_of_its_group_when_opened_and_keeps_them() {
         group_run(&w, branch, "2027-02").await.day_rules,
         by_calendar
     );
-    // One day taken off by hand costs the wage of a day of 28: 6 000 / 28 = 214.29 (it was 200.00 with 30 days).
+    // One day taken off by hand would be 6 000 / 28 = 214.29; it never costs more than 1 / 30 = 200.00 (T-0286).
     payroll::runs::add_entry(
         &w.module,
         &caller(&w.hr),
@@ -544,7 +543,7 @@ async fn a_run_takes_the_settings_of_its_group_when_opened_and_keeps_them() {
     calculate(&w, february.id).await;
     assert_eq!(
         line(&w, february.id, w.old_hand, "WORK_DAYS_DEDUCTED").await,
-        21_429
+        20_000
     );
     assert_eq!(gross(&w, february.id, w.old_hand).await, 600_000);
     w.db.drop_database().await;
@@ -977,10 +976,10 @@ async fn table_of_joiner(w: &World, run: Uuid, employee: Uuid) -> Vec<f64> {
         .collect()
 }
 
-/// T-0278 S7, the third proration as a run carries it (stated by SQL, it is not offered): January has 31 days and he is paid
-/// 15 of 30, whichever way it is shown.
+/// T-0278 S7, the third proration as a run carries it (stated by SQL, it is not offered): January has 31 days, in which 15
+/// of 30 are less than 16 of 31: he is paid and shown by the days of the calendar (T-0286).
 #[tokio::test]
-async fn the_days_before_joining_are_taken_off_thirty_when_a_run_carries_it() {
+async fn a_month_counted_as_thirty_days_pays_a_joiner_no_less_than_the_calendar() {
     let w = world().await;
     let [j1, _] = w.joiners;
     full_pay(&w, j1).await;
@@ -993,36 +992,30 @@ async fn the_days_before_joining_are_taken_off_thirty_when_a_run_carries_it() {
     assert_eq!(
         lines(&slip)[..6],
         [
-            ("BASIC", None, 600_000, Some(30)),
-            ("HOUSING", None, 150_000, Some(30)),
-            ("TRANSPORT", None, 40_000, Some(30)),
-            ("JOINER_DIFFERENCE_BASIC", Some("BASIC"), -300_000, Some(15)),
+            ("BASIC", None, 600_000, Some(31)),
+            ("HOUSING", None, 150_000, Some(31)),
+            ("TRANSPORT", None, 40_000, Some(31)),
+            // 600 000 x 16 / 31 = 309 677, 150 000: 77 419, 40 000: 20 645
+            ("JOINER_DIFFERENCE_BASIC", Some("BASIC"), -290_323, Some(15)),
             (
                 "JOINER_DIFFERENCE_ALLOWANCE",
                 Some("HOUSING"),
-                -75_000,
+                -72_581,
                 Some(15)
             ),
             (
                 "JOINER_DIFFERENCE_ALLOWANCE",
                 Some("TRANSPORT"),
-                -20_000,
+                -19_355,
                 Some(15)
             ),
         ]
     );
-    assert_eq!(slip.gross_amount.halalas(), 395_000);
-    assert_eq!(
-        slip.facts.employment.as_ref().unwrap().days_of_thirty,
-        Some(DaysOfThirty {
-            paid: 15,
-            before_joining: 15,
-            after_leaving: 0
-        })
-    );
+    assert_eq!(slip.gross_amount.halalas(), 407_741);
+    assert_eq!(slip.facts.employment.as_ref().unwrap().days_of_thirty, None);
     assert_eq!(
         (slip.work_days.days_paid, slip.work_days.month_counted_as),
-        (15, Some(30))
+        (16, None)
     );
     // Somebody employed the whole month is paid in full, 31 days of 31.
     let whole = payslip(&w, run.id, w.old_hand).await;

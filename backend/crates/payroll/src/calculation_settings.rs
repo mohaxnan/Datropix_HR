@@ -620,9 +620,10 @@ mod tests {
         }
     }
 
-    /// T-0278 S7: the screen says beside each value where it pays less than the days of the calendar.
+    /// T-0278 S7: the screen says beside each value where it pays less than the days of the calendar. Since T-0286 none does: the
+    /// calculation raises it.
     #[test]
-    fn every_proration_says_in_which_months_it_pays_less() {
+    fn no_proration_pays_less_than_the_days_of_the_calendar() {
         let choices = answer(None, Stated::default(), Stated::default()).proration_choices;
         let said: Vec<_> = choices
             .iter()
@@ -635,13 +636,13 @@ mod tests {
                 (c.proration, c.offered, less, example)
             })
             .collect();
-        let (none, short, long): (&[i64], &[i64], &[i64]) = (&[], &[28, 29], &[31]);
+        let none: &[i64] = &[];
         assert_eq!(
             said,
             [
                 (Proration::CalendarDays, true, (none, none), (16, 31)),
-                (Proration::DayBasis, false, (short, short), (16, 30)),
-                (Proration::DaysBeforeJoining, false, (long, short), (15, 30)),
+                (Proration::DayBasis, false, (none, none), (16, 30)),
+                (Proration::DaysBeforeJoining, false, (none, none), (16, 31)),
             ]
         );
         // By the days of the month a day is the same day.

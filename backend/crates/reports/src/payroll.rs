@@ -551,7 +551,7 @@ mod tests {
             .map(|l| l.amount)
             .sum();
         Payslip {
-            work_days: payroll::work_days::work_days(30, 30, true, &[], None),
+            work_days: payroll::work_days::work_days(30, 30, true, &[], None, Default::default()),
             id: Uuid::from_u128(n + 1000),
             run_id: Uuid::nil(),
             employee_id: Uuid::from_u128(n),

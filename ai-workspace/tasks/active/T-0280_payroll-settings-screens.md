@@ -1146,7 +1146,7 @@ the month owes nothing by itself, but the new pay stays recorded, and a correcti
 | q1057-2 (review of 0152) | the database does not check that `salary_parts` add up to `net_difference`; the service does, before it saves and again before it prints |
 | q1066-3 (closed in #1054) | the group columns BASIC and ALLOWANCES hold the lines that carry a part of them, so the short table adds up to gross; such a line that is asked for as an item leaves its group; the notes stay for item columns only |
 | q1066-4 (closed in #1057) | a correction line with half days carries `wrong_quantity_x100` and `right_quantity_x100` (hundredths of a day), only when the days are not whole |
-| q1056-1 (before DAY_BASIS or DAYS_BEFORE_JOINING are offered) | open: a month with a salary change inside it must be reviewed with these two settings before a company can choose them; until then they are not offered |
+| q1056-1 (before DAY_BASIS or DAYS_BEFORE_JOINING are offered) | built in T-0286 slice A, not reviewed: the days before a salary change are their calendar part of what the month pays, whatever it is counted as |
 | q1056-4 | open, as the review of #1056 states it |
 | s7-idea-1 | open a closed month again although it has an unpaid difference of a raise: it would pay the new wage itself. Needs another trigger than that of 0097 and another key to the payslip |
 
