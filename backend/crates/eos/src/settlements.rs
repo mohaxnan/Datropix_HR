@@ -23,6 +23,7 @@ use db::TenantTx;
 use kernel::{AppError, CivilDate, EmployeeRef, Money, PageInfo, Timestamp};
 use loans::loans::PayoutMethod;
 use payroll::late_joiners::OwedEarlierMonth;
+use payroll::open_differences::OpenDifferenceSum;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sqlx::Row;
@@ -32,6 +33,7 @@ use crate::decision::LOAN_PAYOUT_IN_PAYROLL;
 use crate::earlier_months::{self, AnsweredEarlierMonth, Step, refuse_owed};
 use crate::exit_lines::{self, CompensationBasis, CompensationTerm, SettlementExit};
 use crate::formula_rules::{self, SettlementFormulaKind, SettlementFormulaUse, StatedFormula};
+use crate::open_attendance::{self, UnconfirmedSheet};
 use crate::rule_versions::{self, EosRulesUse, rules_on};
 use crate::rules::{
     EosInput, EosLine, EosLineKind, EosRuleBelowLaw, EosRules, QuantityUnit, TerminationType,
@@ -372,6 +374,14 @@ pub struct Settlement {
     /// The months that were answered in this settlement, oldest first, and those a cancelled one of his answered. Filled where `owed_months` is. Always sent.
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub answered_months: Vec<AnsweredEarlierMonth>,
+    /// Changed attendance days of his that no run has, and what they are worth now (warning ATTENDANCE_DIFFERENCES_OPEN). Nobody pays or
+    /// takes them by himself. Filled where `owed_months` is, except in the answer of that operation; null when there is none. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub attendance_differences: Option<OpenDifferenceSum>,
+    /// Monthly sheets that are still open although a run was sent without them (warning PAID_WITHOUT_SHEET), oldest first. What they will say
+    /// about him is not known yet. Filled where `attendance_differences` is. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub unconfirmed_sheets: Vec<UnconfirmedSheet>,
     /// Sum of the ADDITION `entries`, paid by this settlement. Always sent.
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub additions_total: Money,
@@ -411,7 +421,8 @@ pub struct Settlement {
     /// amounts, and to take the correction its approval is rejected or withdrawn: it is a draft then, to be calculated again; said by the settlement and its document until it is confirmed, not in the list), NET_NEGATIVE, LOANS_IN_PAYROLL, RULES_NEED_VERIFICATION, NO_ANNUAL_LEAVE_TYPE,
     /// CUSTODY_OUTSTANDING (blocks sending), CUSTODY_WAIVED, LOANS_CHANGED, CUSTODY_CHANGED,
     /// ATTENDANCE_DIFFERENCES_OPEN (changed attendance days that no run has: `GET /v1/payroll/open-differences`;
-    /// they are not in `net_amount`), NOTICE_OWED_NOT_DEDUCTED (the worker's notice debt waits for HR's
+    /// they are not in `net_amount`, `attendance_differences` says what they are worth), PAID_WITHOUT_SHEET (`unconfirmed_sheets`: a monthly
+    /// sheet of his is open although his run was sent without it; what it will say is not known; it stops nothing; not in the list), NOTICE_OWED_NOT_DEDUCTED (the worker's notice debt waits for HR's
     /// confirmation), NOTICE_CONFIRMATION_TAKEN_BACK (HR had confirmed that deduction and its amount
     /// changed: blocks sending while a debt is left, until HR deducts it or not on the exit lines),
     /// NOTICE_AND_COMPENSATION_BOTH (blocks sending until HR confirmed it), PAID_BEFORE_LAST_DAY (the
@@ -800,7 +811,7 @@ async fn compute(
     }
     // He may never be in a run again, so whoever settles with him hears of it here (T-0231).
     if payroll::open_differences::waits_for_somebody(tx, employee_id).await? {
-        warnings.push("ATTENDANCE_DIFFERENCES_OPEN");
+        warnings.push(open_attendance::DIFFERENCES_OPEN);
     }
     let service_days = (last_day - facts.hire_date).num_days() + 1;
     let input = EosInput {
@@ -1789,6 +1800,7 @@ pub async fn submit(
     let mut after = load(&mut tx, id).await?.ok_or_else(AppError::internal)?;
     say_no_free_approver(module, &mut tx, &mut after).await?;
     earlier_months::say(&mut tx, &mut after).await?;
+    open_attendance::say(&mut tx, &mut after).await?;
     audit::record(
         &mut tx,
         &Actor::from_principal(&caller.principal),
@@ -2117,6 +2129,7 @@ pub async fn get(module: &Eos, caller: &Caller<'_>, id: Uuid) -> Result<Settleme
     say_rules(&mut tx, &mut found).await?;
     settlement_sheets::say(module, &mut tx, &mut found).await?;
     earlier_months::say(&mut tx, &mut found).await?;
+    open_attendance::say(&mut tx, &mut found).await?;
     tx.commit().await?;
     Ok(found)
 }
@@ -2140,6 +2153,7 @@ pub async fn document(
     say_rules(&mut tx, &mut settlement).await?;
     settlement_sheets::say(module, &mut tx, &mut settlement).await?;
     earlier_months::say(&mut tx, &mut settlement).await?;
+    open_attendance::say(&mut tx, &mut settlement).await?;
     let facts = people::directory::employee_facts(&mut tx, settlement.employee_id)
         .await?
         .ok_or_else(AppError::internal)?;
@@ -2274,6 +2288,8 @@ pub(crate) fn to_settlement(row: &sqlx::postgres::PgRow) -> Result<Settlement, s
         attendance_sheet: SettlementSheet::default(),
         owed_months: Vec::new(),
         answered_months: Vec::new(),
+        attendance_differences: None,
+        unconfirmed_sheets: Vec::new(),
         additions_total: money("additions_total")?,
         deductions_total: money("deductions_total")?,
         net_amount,

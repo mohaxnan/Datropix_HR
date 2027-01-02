@@ -109,9 +109,12 @@ async fn answer_anew(
     input: EarlierMonthAnswerInput,
 ) -> Settlement {
     let read = settlements::get(&w.eos, &caller(&w.hr), id).await.unwrap();
-    let shown = read.answered_months.iter().find(|one| one.month == month);
+    let answered = read.answered_months.iter().find(|one| one.month == month);
+    let owed = read.owed_months.iter().find(|one| one.month == month);
     let input = EarlierMonthAnswerInput {
-        replaces: shown.map(|one| one.id),
+        replaces: answered
+            .map(|one| one.id)
+            .or(owed.and_then(|one| one.decision_id)),
         ..input
     };
     answer(w, &w.hr, (id, month), &input).await.unwrap()
@@ -223,9 +226,17 @@ async fn nothing_is_sent_or_confirmed_while_a_month_is_owed() {
         .await
         .unwrap_err();
     refused(&error, ErrorCode::Conflict, "status", "NOT_DRAFT");
-    let after = answer(&w, &w.hr, (draft.id, "2024-11"), &outside())
+    // q1111-5: nobody takes back what a colleague decided without having seen it.
+    let error = answer(&w, &w.hr, (draft.id, "2024-11"), &outside())
         .await
-        .unwrap();
+        .unwrap_err();
+    refused(
+        &error,
+        ErrorCode::Conflict,
+        "replaces",
+        "ANSWERED_MEANWHILE",
+    );
+    let after = answer_anew(&w, (draft.id, "2024-11"), outside()).await;
     assert!(after.owed_months.is_empty() && !warned(&after, EARLIER_MONTH_OWED));
     approve(&w, request).await.unwrap();
 }
@@ -254,9 +265,7 @@ async fn nothing_is_paid_while_a_month_is_owed() {
     .map(|(field, code)| (field.to_owned(), code.to_owned()));
     assert_eq!(codes(&error), expected);
     for month in ["2026-10", "2026-11"] {
-        answer(&w, &w.hr, (draft.id, month), &outside())
-            .await
-            .unwrap();
+        answer_anew(&w, (draft.id, month), outside()).await;
     }
     let paid = pay().await.unwrap();
     assert!(paid.payment.is_some());
@@ -391,9 +400,7 @@ async fn an_addition_below_what_was_known_is_said_and_stays_once_it_is_sent() {
     let draft = settle(&w, worker, TerminationType::ContractEnd).await;
     let place = (draft.id, "2024-10");
     let bonus = added(&w, draft.id, EntryKind::Addition, 900_000).await;
-    let after = answer(&w, &w.hr, place, &by_entry(Some(bonus)))
-        .await
-        .unwrap();
+    let after = answer_anew(&w, place, by_entry(Some(bonus))).await;
     assert!(!warned(&after, EARLIER_MONTH_PAID_LESS));
     answer(&w, &w.hr, (draft.id, "2024-11"), &outside())
         .await

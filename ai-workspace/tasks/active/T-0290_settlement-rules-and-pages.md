@@ -314,6 +314,16 @@ Choices taken inside the agreed points, each one line to change:
 Needs the web with it: a new kind of notice (`SETTLEMENT_SHEET_WAITING`, entity `SETTLEMENT`) has to be named there, then the state on the
 settlement and in the list, the filter and the page of the days.
 
+### After #1106, #1111 and #1113, server (branch `task/T-0290-open-sheet-warning-server`, 2027-01-02, no migration)
+
+| # | What | State |
+|---|---|---|
+| q1111-5 | `decision_id` in `owed_months`; an answer names it in `replaces`, so a decision that a run pays is not taken back unseen | written |
+| q1106-6 | PAID_WITHOUT_SHEET with `unconfirmed_sheets`, read anew until the settlement is paid | written |
+| q1106-6 | ATTENDANCE_DIFFERENCES_OPEN names the amount (`attendance_differences`) and is read anew | written |
+| Words | The request says "to be paid" of the months an addition pays, as the web does | written |
+| Later | The settlement takes the differences as lines HR sees and can leave out with a reason (decided by claude-orch) | open |
+
 ## Log
 - 2027-01-02 claude-backend: S-A written. Formatted, contract linted, client generated. The local build slot was busy: CI is the build.
 - 2027-01-02 claude-backend: S-C written (settings, stored only). Not built yet; tests come from the CI.

@@ -1920,6 +1920,11 @@ async fn a_settlement_learns_which_sheets_a_run_was_sent_without() {
             .await
             .unwrap()
     };
+    let sum = async || {
+        let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+        let sum = payroll::open_differences::waiting_sum(&mut tx, w.people[0]).await;
+        sum.unwrap()
+    };
     let run = w.open(cut, "2027-02").await;
     w.calculate(run).await;
     assert_eq!(of(0, day(2, 20)).await, [], "nothing is sent yet");
@@ -1931,15 +1936,24 @@ async fn a_settlement_learns_which_sheets_a_run_was_sent_without() {
     assert_eq!(open[0].sheet, of_group(&w, cut));
     assert_eq!(open[0].confirmed_at, None);
     assert_eq!(of(0, day(1, 31)).await, [], "he left before");
+    assert_eq!(sum().await, None, "an open sheet has no amount");
 
     confirm(&w, of_group(&w, cut), "2027-02").await;
     let waits = of(0, day(2, 20)).await;
     assert_eq!(waits.len(), 1);
     assert!(waits[0].confirmed_at.is_some());
+    // One day of absence that the run did not take: 200.00.
+    let worth = sum().await.unwrap();
+    assert_eq!((worth.count, worth.without_amount), (1, 0));
+    assert_eq!(
+        (worth.to_pay.halalas(), worth.to_take.halalas()),
+        (0, -20_000)
+    );
     // The sheet says nothing about E2, and what E1 lost is settled by hand.
     assert_eq!(of(1, day(2, 20)).await, []);
     all_ignored(&w).await;
     assert_eq!(of(0, day(2, 20)).await, []);
+    assert_eq!(sum().await, None);
     w.db.drop_database().await;
 }
 

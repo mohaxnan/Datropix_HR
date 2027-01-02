@@ -56804,6 +56804,16 @@ components:
         attendance_sheet:
           $ref: "#/components/schemas/SettlementSheet"
           description: "The review of his days before the settlement (`…/attendance-sheet`). Always sent."
+        attendance_differences:
+          oneOf:
+            - $ref: "#/components/schemas/OpenDifferenceSum"
+            - type: "null"
+          description: "Changed attendance days of his that no run has, and what they are worth now (warning ATTENDANCE_DIFFERENCES_OPEN). Nobody pays or takes them by himself. Filled where `owed_months` is, except in the answer of that operation; null when there is none. Always sent."
+        unconfirmed_sheets:
+          type: array
+          description: "Monthly sheets that are still open although a run was sent without them (warning PAID_WITHOUT_SHEET), oldest first. What they will say about him is not known yet. Filled where `attendance_differences` is. Always sent."
+          items:
+            $ref: "#/components/schemas/UnconfirmedSheet"
         award_amount:
           $ref: "#/components/schemas/Money"
           description: "The award that is paid: `award_calculated`, or the amount of `award_edit`."
@@ -57060,7 +57070,9 @@ components:
             amounts, and to take the correction its approval is rejected or withdrawn: it is a draft then, to be calculated again; said by the settlement and its document until it is confirmed, not in the list), NET_NEGATIVE, LOANS_IN_PAYROLL, RULES_NEED_VERIFICATION, NO_ANNUAL_LEAVE_TYPE,
             CUSTODY_OUTSTANDING (blocks sending), CUSTODY_WAIVED, LOANS_CHANGED, CUSTODY_CHANGED,
             ATTENDANCE_DIFFERENCES_OPEN (changed attendance days that no run has: see `GET /v1/payroll/open-differences?employee_id=`;
-            they are not in `net_amount`), NOTICE_OWED_NOT_DEDUCTED (the worker's notice debt waits for HR's confirmation),
+            they are not in `net_amount`, `attendance_differences` says what they are worth), PAID_WITHOUT_SHEET (`unconfirmed_sheets`: a
+            monthly sheet of his is open although his run was sent without it; what it will say is not known; it stops nothing; not in the
+            list), NOTICE_OWED_NOT_DEDUCTED (the worker's notice debt waits for HR's confirmation),
             NOTICE_CONFIRMATION_TAKEN_BACK (HR had confirmed that deduction and its amount changed: blocks sending while a
             debt is left, until HR deducts it or not on the exit lines), NOTICE_AND_COMPENSATION_BOTH (blocks sending until
             HR confirmed it), PAID_BEFORE_LAST_DAY (the recorded payment is dated before the last working day),
@@ -57082,10 +57094,34 @@ components:
             EARLIER_MONTH_OWED
             (`owed_months`: blocks sending while nobody decided about one of them, and confirming and paying while one is left), EARLIER_MONTH_PAID_LESS (an
             addition is lower than what a payroll run was to pay for the months it pays: `answered_months`, `run_amount`).
+    UnconfirmedSheet:
+      type: object
+      description: A monthly sheet that is not confirmed, of days a sent run paid without it.
+      required: [ month, legal_entity_id, pay_group_id, run_id, from, to ]
+      properties:
+        month:
+          type: string
+          pattern: "^\\d{4}-\\d{2}$"
+          description: "`YYYY-MM`, of the run and the sheet."
+        legal_entity_id:
+          type: string
+          format: uuid
+        pay_group_id:
+          type: [string, "null"]
+          format: uuid
+          description: "The pay group whose own sheet it is; null = the sheet of the legal entity."
+        run_id:
+          type: string
+          format: uuid
+        from:
+          $ref: "#/components/schemas/CivilDate"
+          description: His days that the run counted, at most up to the last working day.
+        to:
+          $ref: "#/components/schemas/CivilDate"
     OwedEarlierMonth:
       type: object
       description: One month somebody is still owed.
-      required: [ month, closed_run_id, state, amount, run_id ]
+      required: [ month, closed_run_id, state, amount, run_id, decision_id ]
       properties:
         month:
           type: string
@@ -57106,6 +57142,10 @@ components:
           type: [string, "null"]
           format: uuid
           description: "The run whose payslip has it: an open one (DECIDED_NOT_PAID) or the sent one (RUN_NOT_LOCKED). Null when no calculated run does: after he left maybe none ever will."
+        decision_id:
+          type: [string, "null"]
+          format: uuid
+          description: "The decision that a run pays it; null when it is UNDECIDED. An answer of the settlement names it in `replaces`."
     OwedEarlierMonthState:
       type: string
       description: "UNDECIDED: nobody decided. DECIDED_NOT_PAID: a run is to pay it, and no sent, approved or locked run does. RUN_NOT_LOCKED: a run that was sent or approved pays it and can still be sent back; only the payment of the settlement waits until it is locked."
@@ -57176,7 +57216,7 @@ components:
         replaces:
           type: [string, "null"]
           format: uuid
-          description: "The `id` of the answer in `answered_months` that this one replaces; null when the month has none there. Another one is in force by now, or that one is not any more: 409 ANSWERED_MEANWHILE."
+          description: "What this answer replaces: the `id` of the month in `answered_months`, or its `decision_id` in `owed_months` (a run was to pay it); null when nobody decided. Something else stands by now: 409 ANSWERED_MEANWHILE."
       additionalProperties: false
     SettlementAmountChange:
       type: object

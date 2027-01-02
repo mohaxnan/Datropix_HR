@@ -13641,7 +13641,7 @@ export interface components {
             reason: string;
             /**
              * Format: uuid
-             * @description The `id` of the answer in `answered_months` that this one replaces; null when the month has none there. Another one is in force by now, or that one is not any more: 409 ANSWERED_MEANWHILE.
+             * @description What this answer replaces: the `id` of the month in `answered_months`, or its `decision_id` in `owed_months` (a run was to pay it); null when nobody decided. Something else stands by now: 409 ANSWERED_MEANWHILE.
              */
             replaces?: string | null;
         };
@@ -21487,6 +21487,11 @@ export interface components {
              * @description The locked run that has no payslip of him.
              */
             closed_run_id: string;
+            /**
+             * Format: uuid
+             * @description The decision that a run pays it; null when it is UNDECIDED. An answer of the settlement names it in `replaces`.
+             */
+            decision_id: string | null;
             /** @description `YYYY-MM`. */
             month: string;
             /**
@@ -27575,6 +27580,8 @@ export interface components {
             answered_months?: components["schemas"]["AnsweredEarlierMonth"][];
             /** Format: uuid */
             approval_request_id: string | null;
+            /** @description Changed attendance days of his that no run has, and what they are worth now (warning ATTENDANCE_DIFFERENCES_OPEN). Nobody pays or takes them by himself. Filled where `owed_months` is, except in the answer of that operation; null when there is none. Always sent. */
+            attendance_differences?: components["schemas"]["OpenDifferenceSum"] | null;
             /** @description The review of his days before the settlement (`…/attendance-sheet`). Always sent. */
             attendance_sheet?: components["schemas"]["SettlementSheet"];
             /** @description The award that is paid: `award_calculated`, or the amount of `award_edit`. */
@@ -27739,6 +27746,8 @@ export interface components {
             status: components["schemas"]["SettlementStatus"];
             submitted_at: components["schemas"]["Timestamp"] | null;
             termination_type: components["schemas"]["TerminationType"];
+            /** @description Monthly sheets that are still open although a run was sent without them (warning PAID_WITHOUT_SHEET), oldest first. What they will say about him is not known yet. Filled where `attendance_differences` is. Always sent. */
+            unconfirmed_sheets?: components["schemas"]["UnconfirmedSheet"][];
             /**
              * @description Monthly wage the award is based on: the rules' `wage_components` of the last contract and every recurring
              *     allowance of the employee valid on the last working day.
@@ -27757,7 +27766,9 @@ export interface components {
              *     amounts, and to take the correction its approval is rejected or withdrawn: it is a draft then, to be calculated again; said by the settlement and its document until it is confirmed, not in the list), NET_NEGATIVE, LOANS_IN_PAYROLL, RULES_NEED_VERIFICATION, NO_ANNUAL_LEAVE_TYPE,
              *     CUSTODY_OUTSTANDING (blocks sending), CUSTODY_WAIVED, LOANS_CHANGED, CUSTODY_CHANGED,
              *     ATTENDANCE_DIFFERENCES_OPEN (changed attendance days that no run has: see `GET /v1/payroll/open-differences?employee_id=`;
-             *     they are not in `net_amount`), NOTICE_OWED_NOT_DEDUCTED (the worker's notice debt waits for HR's confirmation),
+             *     they are not in `net_amount`, `attendance_differences` says what they are worth), PAID_WITHOUT_SHEET (`unconfirmed_sheets`: a
+             *     monthly sheet of his is open although his run was sent without it; what it will say is not known; it stops nothing; not in the
+             *     list), NOTICE_OWED_NOT_DEDUCTED (the worker's notice debt waits for HR's confirmation),
              *     NOTICE_CONFIRMATION_TAKEN_BACK (HR had confirmed that deduction and its amount changed: blocks sending while a
              *     debt is left, until HR deducts it or not on the exit lines), NOTICE_AND_COMPENSATION_BOTH (blocks sending until
              *     HR confirmed it), PAID_BEFORE_LAST_DAY (the recorded payment is dated before the last working day),
@@ -31076,6 +31087,23 @@ export interface components {
          * @enum {string}
          */
         TypeLifecycle: "DRAFT" | "PUBLISHED";
+        /** @description A monthly sheet that is not confirmed, of days a sent run paid without it. */
+        UnconfirmedSheet: {
+            /** @description His days that the run counted, at most up to the last working day. */
+            from: components["schemas"]["CivilDate"];
+            /** Format: uuid */
+            legal_entity_id: string;
+            /** @description `YYYY-MM`, of the run and the sheet. */
+            month: string;
+            /**
+             * Format: uuid
+             * @description The pay group whose own sheet it is; null = the sheet of the legal entity.
+             */
+            pay_group_id: string | null;
+            /** Format: uuid */
+            run_id: string;
+            to: components["schemas"]["CivilDate"];
+        };
         /** @description A locked payslip that would have been higher (T-0228). */
         UnderpaidSickLeave: {
             /** @description `paid_deduction` − `right_deduction`, always > 0. The correction can differ when something else of the month changed too. */
