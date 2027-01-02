@@ -430,7 +430,7 @@ way HOUSING is worked out is set here (next section).
   hand", outside every total. The approver of the run reads people and sum in the request (`outside_run_people`, `outside_run_total`), those of left-out people too.
 - **Two figures, never set off** (s3m4-1, `columns::OutsideSum`): what is to be paid (`outside_run_total`, `outside_run` of a row and of the summary, `amount` of an item) counts the amounts above zero;
   what was recorded too much (`outside_run_excess`, `excess` of an item) stands beside it without its sign. One amount = one person and one code. Both PDFs, the Excel table and the facts of the
-  request take the first; the request does not say the second. Facts of a run sent before keep the figure they were sent with.
+  request take the first; the request says the second apart, only above zero (`outside_run_excess_people`, `outside_run_excess`). Facts of a run sent before keep the figure they were sent with.
 - **The switch per pay group** (`src/entry_switches.rs`, s3a-5): `enabled` of the group's row, for a ready type and an own name, wins over the company both ways; null = follows. Every place that
   refuses or offers a name takes `EntrySwitches`. Off is refused (`IN_OPEN_RUN`) while an open run it reaches has an amount, so no switch moves an amount and no run is marked.
 - A new reader of `payroll_run_entries` that adds amounts must leave OUTSIDE_RUN out.
