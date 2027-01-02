@@ -643,23 +643,9 @@ fn headers(
         (pick("الرقم الوظيفي", "Employee number"), 16.0),
         (pick("الموظف", "Employee"), 30.0),
     ];
-    fn name_of<'a>(column: &'a RunTableColumn, items: &'a BTreeMap<String, String>) -> &'a str {
-        let code = column.code.as_deref().unwrap_or_default();
-        items.get(code).map_or(code, String::as_str)
-    }
-    let names = |deductions: bool| -> HashSet<&str> {
-        columns
-            .iter()
-            .filter(|column| column.column == RunTableColumnName::Item)
-            .filter(|column| !is_joiner_difference(column.code.as_deref().unwrap_or_default()))
-            .filter(|column| (column.kind == Some(LineKind::Deduction)) == deductions)
-            .map(|column| name_of(column, items))
-            .collect()
-    };
-    let (added, deducted) = (names(false), names(true));
-    let mut seen: HashMap<String, usize> = HashMap::new();
-    for column in columns {
-        let (text, width) = match column.column {
+    // The head of a column that is no item.
+    let fixed = |name: RunTableColumnName| {
+        Some(match name {
             RunTableColumnName::Department => (pick("القسم", "Department"), 24.0),
             RunTableColumnName::JobTitle => (pick("المسمى الوظيفي", "Job title"), 24.0),
             RunTableColumnName::Nationality => (pick("الجنسية", "Nationality"), 18.0),
@@ -692,7 +678,34 @@ fn headers(
                 pick("الفرق عن الشهر السابق", "Change from last month"),
                 20.0,
             ),
-            RunTableColumnName::Item => {
+            RunTableColumnName::Item => return None,
+        })
+    };
+    fn name_of<'a>(column: &'a RunTableColumn, items: &'a BTreeMap<String, String>) -> &'a str {
+        let code = column.code.as_deref().unwrap_or_default();
+        items.get(code).map_or(code, String::as_str)
+    }
+    let names = |deductions: bool| -> HashSet<&str> {
+        columns
+            .iter()
+            .filter(|column| column.column == RunTableColumnName::Item)
+            .filter(|column| !is_joiner_difference(column.code.as_deref().unwrap_or_default()))
+            .filter(|column| (column.kind == Some(LineKind::Deduction)) == deductions)
+            .map(|column| name_of(column, items))
+            .collect()
+    };
+    let (added, deducted) = (names(false), names(true));
+    let heads: HashSet<String> = columns
+        .iter()
+        .filter_map(|column| fixed(column.column))
+        .chain(headers.iter().cloned())
+        .map(|(text, _)| text)
+        .collect();
+    let mut seen: HashMap<String, usize> = HashMap::new();
+    for column in columns {
+        let (text, width) = match fixed(column.column) {
+            Some(head) => head,
+            None => {
                 let code = column.code.as_deref().unwrap_or_default();
                 let name = name_of(column, items);
                 let of = match column.kind {
@@ -702,8 +715,9 @@ fn headers(
                 if is_joiner_difference(code) {
                     // Part of no other column: BASIC and ALLOWANCES are without it.
                     (name.to_owned(), 24.0)
-                } else if added.contains(name) && deducted.contains(name) {
-                    // Only then the name alone does not say which of the two it is.
+                } else if (added.contains(name) && deducted.contains(name)) || heads.contains(name)
+                {
+                    // Only then the name alone does not say what it is: an addition or a deduction, or a column of its own (q1047-6).
                     (format!("{of} {name}"), 20.0)
                 } else {
                     (name.to_owned(), 20.0)
@@ -1373,6 +1387,18 @@ mod tests {
                 "مخالفة مرورية",
             ]
         );
+        // An item of the company that is called like a column of the file.
+        let items = BTreeMap::from([("TOTAL".to_owned(), "مجموع الخصومات".to_owned())]);
+        let named = [
+            item("TOTAL", LineKind::Deduction),
+            column(RunTableColumnName::DeductionsTotal),
+        ];
+        let heads: Vec<String> = headers(&named, &items, true)
+            .into_iter()
+            .skip(2)
+            .map(|(text, _)| text)
+            .collect();
+        assert_eq!(heads, ["من الخصومات: مجموع الخصومات", "مجموع الخصومات"]);
         assert_eq!(texts(&columns[..3]), ["الراتب الأساسي", "بدل", "بدل (2)"]);
     }
 

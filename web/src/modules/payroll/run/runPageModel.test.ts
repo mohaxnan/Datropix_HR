@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { PayrollRun, RunColumn, RunColumns, RunGroupTotals } from '../payrollTypes';
-import { costItems, costOf, costTotals, differsFromRun, inPayOrder, inTab, pageCount, pageNumbers, pageOfRow, pageRows, percentChange, segmentsOf, sheetLookOf, stagesOf } from './runPageModel';
+import { costItems, costOf, costTotals, differsFromRun, inPayOrder, inTab, pageCount, pageNumbers, pageOfRow, pageRows, percentChange, segmentsOf, sheetLookOf, shortSar, stagesOf } from './runPageModel';
 
 const TOTALS: RunGroupTotals = { fixed_pay: 900, additions: 100, gross: 1_000, deductions: 250, net: 750, employer: 80 };
 
@@ -112,5 +112,16 @@ describe('tabs and pages', () => {
     expect(pageNumbers(10, 20)).toEqual([1, null, 9, 10, 11, null, 20]);
     expect(pageNumbers(4, 20)).toEqual([1, 2, 3, 4, 5, null, 20]);
     expect(pageNumbers(20, 20)).toEqual([1, null, 19, 20]);
+  });
+});
+
+describe('a long amount in the report', () => {
+  it('is short from a million riyals on, with one decimal at most', () => {
+    expect(shortSar(99_999_999)).toBeNull();
+    expect(shortSar(100_000_000)).toBe('1.0M');
+    expect(shortSar(123_456_789)).toBe('1.2M');
+    expect(shortSar(123_456_789_000)).toBe('1234.6M');
+    expect(shortSar(-250_000_000)).toBe('-2.5M');
+    expect(shortSar(0)).toBeNull();
   });
 });

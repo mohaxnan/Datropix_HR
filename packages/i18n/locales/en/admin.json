@@ -254,6 +254,10 @@
         "label": "Hours in a day for the overtime rate",
         "desc": "To get the wage of an hour, the monthly wage is divided by 30 days, then by the hours of a day. A longer day means a lower hourly wage."
       },
+      "payroll_overtime_whole_formula": {
+        "label": "Write the whole overtime formula",
+        "desc": "When on, the whole formula of overtime can be written in “Pay components”, for the company or a pay group. When off, only what the hour is worked out from can be changed, and every formula written as a whole stays in force until it is replaced. Changing this setting alone changes nobody's pay."
+      },
       "payroll_attendance_source": {
         "label": "Where does payroll take attendance from?",
         "desc": "Decides where every run takes absence, lateness and overtime from. The default is the confirmed sheet: only what you reviewed and confirmed enters the pay."
@@ -1000,6 +1004,7 @@
       "payroll_late_deduction": "late, deduction, التأخير، الخصم على التأخير",
       "payroll_late_allowance_minutes": "grace, late minutes, السماحية، دقائق السماح",
       "payroll_overtime_day_hours": "overtime, hourly rate, day hours, العمل الإضافي، الأوفر تايم، أجر الساعة، ساعات اليوم",
+      "payroll_overtime_whole_formula": "overtime formula, custom formula, functions, معادلة العمل الإضافي، المعادلة كاملة، دوال",
       "payroll_attendance_source": "attendance source, sheet, كشف الحضور، مصدر الحضور",
       "payroll_early_leave_deduction": "early leave, deduction, الخروج المبكر، خصم",
       "payroll_short_hours_deduction": "short hours, deduction, نقص الساعات، خصم",
@@ -1110,7 +1115,8 @@
       "ramadan": "Ramadan times of work patterns · late minutes in Ramadan",
       "cash_exemption": "Ways of payment when salary payments are recorded",
       "sick_paper": "The question about the sick leave paper",
-      "time_off": "The time-off balance for overtime once it is turned on later. No effect today"
+      "time_off": "The time-off balance for overtime once it is turned on later. No effect today",
+      "overtime_formula": "Writing the overtime formula in the pay components"
     },
     "setup": {
       "title": "Company setup",

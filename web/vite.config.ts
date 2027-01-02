@@ -57,13 +57,46 @@ function startUpReport(): Plugin {
   };
 }
 
+/**
+ * Every lazy `import()` carries the list of the files its page needs, so that the browser fetches them side by side.
+ * With about 120 lazy pages these lists were a third of the entry chunk, and much of them named files that start-up has
+ * already loaded (React, the strings of the shell, the button). Those are left out: asking for them again fetches nothing.
+ */
+const startUpFiles = new Set<string>();
+
+function knowStartUpFiles(): Plugin {
+  return {
+    name: 'datropix-know-start-up-files',
+    apply: 'build',
+    generateBundle: {
+      // Before Vite writes the lists in its own generateBundle.
+      order: 'pre',
+      handler(_options, bundle) {
+        startUpFiles.clear();
+        for (const output of Object.values(bundle)) {
+          if (output.type === 'chunk' && output.isEntry) startUpFiles.add(output.fileName);
+        }
+        // A Set visits what is added while it is walked: the entry, what it imports, and so on.
+        for (const name of startUpFiles) {
+          const chunk = bundle[name];
+          if (chunk?.type === 'chunk') for (const imported of chunk.imports) startUpFiles.add(imported);
+        }
+      },
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [react(), tailwindcss(), startUpReport()],
+  plugins: [react(), tailwindcss(), startUpReport(), knowStartUpFiles()],
   define: { 'import.meta.env.VITE_IDP_ACCOUNT_URL': JSON.stringify(idpAccountUrl) },
   resolve: {
     alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) },
   },
   build: {
+    modulePreload: {
+      // index.html (`html`) keeps its own list: those are the start-up files themselves.
+      resolveDependencies: (_file, deps, { hostType }) => (hostType === 'js' ? deps.filter((dep) => !startUpFiles.has(dep)) : deps),
+    },
     rolldownOptions: {
       output: {
         // T-0134: React (react-dom = ~45 % of the start-up JS) gets its own file. It changes only on a

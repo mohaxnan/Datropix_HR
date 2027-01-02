@@ -4,6 +4,10 @@
 //! types ([`loans::types::chosen_ways`]). Each entry of a run keeps the way it was saved with: a later change of the setting
 //! moves no entry, so no amount changes by itself.
 //!
+//! **Overtime** has the same ways (T-0280 S3o, migration 0146). An entry of it keeps its way like any other; the overtime of the
+//! attendance sheets takes the default of the pay group when the run is calculated ([`sheet_overtime_way`]), and a run that was
+//! sent, or was ever locked, keeps the one it was calculated with.
+//!
 //! **Outside the run.** The entry is recorded and shown ([`OutsideRunAmount`]), and that is all: the calculation leaves it out, so
 //! it is in no line of the payslip, not in gross, net, the bank file, the cost, the reports, or the wage that a limit, the social
 //! insurance or the end of service is counted on. That it was handed over is recorded apart ([`crate::outside_payments`]).
@@ -16,7 +20,10 @@ use loans::types::{WayProblem, chosen_ways};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use crate::calc::{OvertimeBasis, PayLine};
 use crate::entry_names::ready_type;
+use crate::item_base::OVERTIME;
+use crate::item_rules::LineFormula;
 use crate::item_settings::PaymentWay;
 use crate::payslip_pdf::{PayslipLanguage, line_label};
 use crate::runs::{EntryKind, RunEntry};
@@ -142,7 +149,7 @@ impl Ways {
     pub(crate) fn of(&self, kind: EntryKind, code: &str) -> ItemWays {
         self.0
             .get(code)
-            .filter(|_| kind == EntryKind::Addition)
+            .filter(|_| kind != EntryKind::Deduction)
             .copied()
             .unwrap_or_else(|| ItemWays::built_in(kind, code))
     }
@@ -167,24 +174,73 @@ impl Ways {
     }
 }
 
-/// An addition that was recorded in the run and is paid outside it. Not part of the payslip: in no line and no total.
+/// How the overtime of the attendance sheets is paid by this run. `kept`: as it was last calculated.
+pub(crate) async fn sheet_overtime_way(
+    tx: &mut TenantTx,
+    run_id: Uuid,
+    pay_group_id: Uuid,
+    kept: bool,
+) -> Result<EntryPaymentWay, AppError> {
+    if !kept {
+        let ways = Ways::read(tx, Some(pay_group_id)).await?;
+        return Ok(ways.of(EntryKind::Overtime, OVERTIME).default);
+    }
+    let way: String = sqlx::query_scalar(
+        "SELECT sheet_overtime_way FROM payroll_runs WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(run_id)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(query_failed(
+        "read how a run paid the overtime of its sheets",
+    ))?;
+    EntryPaymentWay::from_db(&way).ok_or_else(AppError::internal)
+}
+
+/// An addition that was recorded in the run and is paid outside it, or overtime that is. Not part of the payslip: in no line and
+/// no total.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct OutsideRunAmount {
-    /// The code of the addition.
+    /// The code of the addition; OVERTIME for all hours of this month that are paid by hand; the code of the line of an earlier
+    /// month for a later change of its overtime.
     pub code: String,
     /// Its name when the run was calculated.
     pub name_ar: String,
     /// The Arabic name when there is no English one.
     pub name_en: String,
-    /// Halalas, > 0.
+    /// Halalas. Below zero only for overtime of an earlier month: he got more by hand than is right now.
     pub amount: i64,
+    /// Only with OVERTIME: the minutes. Not sent otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub minutes: Option<i64>,
+    /// Only with OVERTIME: how the hour was priced, as on a line. Not sent otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub overtime: Option<OvertimeBasis>,
+    /// Only with OVERTIME that is not priced from the full wage, as on a line: the rule and its values, for all hours of the month,
+    /// those in the run too. So is its `raised_to`. Not sent otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub formula: Option<LineFormula>,
 }
 
 impl OutsideRunAmount {
-    /// `None` for an entry the run pays.
+    /// The overtime of this month that is paid by hand, from [`crate::calc::EmployeeMonth::overtime_by_hand`].
+    pub(crate) fn of_overtime(line: PayLine) -> Self {
+        OutsideRunAmount {
+            name_ar: line_label(OVERTIME, PayslipLanguage::Ar),
+            name_en: line_label(OVERTIME, PayslipLanguage::En),
+            code: line.code,
+            amount: line.amount,
+            minutes: line.quantity,
+            overtime: line.overtime,
+            formula: line.formula,
+        }
+    }
+
+    /// `None` for an entry the run pays, and for overtime, whose hours are priced together.
     pub(crate) fn of(entry: &RunEntry) -> Option<Self> {
-        if entry.payment_way == EntryPaymentWay::InRun {
+        if entry.payment_way == EntryPaymentWay::InRun || entry.kind == EntryKind::Overtime {
             return None;
         }
         let printed = |language| line_label(&entry.code, language);
@@ -198,6 +254,9 @@ impl OutsideRunAmount {
                 .unwrap_or_else(|| printed(PayslipLanguage::En)),
             name_ar: name_ar.unwrap_or_else(|| printed(PayslipLanguage::Ar)),
             amount: entry.amount.map_or(0, kernel::Money::halalas),
+            minutes: None,
+            overtime: None,
+            formula: None,
         })
     }
 }

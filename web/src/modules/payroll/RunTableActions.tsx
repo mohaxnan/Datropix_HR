@@ -76,7 +76,7 @@ export function RunTableActions({
   onStale: () => void;
   /** Opens the upload of an Excel file with additions and deductions; null = nothing can be entered in this run. */
   onUpload: (() => void) | null;
-  /** Opens the report, which is printed or saved as PDF; null = not for this reader. */
+  /** Opens the report, which who may export prints or saves as PDF; null = not for this reader. */
   onReport: (() => void) | null;
   onBankFile: () => void;
   /** The server keeps notes on the people of a run (T-0280 S5). */
@@ -240,7 +240,7 @@ export function RunTableActions({
             </p>
             {onReport ? (
               <DropdownMenuItem className={inner} onSelect={afterMenu(onReport)}>
-                {ofWhole(t('tools.export.report'))}
+                {ofWhole(t(files.summary ? 'tools.export.report' : 'runPage.report'))}
               </DropdownMenuItem>
             ) : null}
           </>

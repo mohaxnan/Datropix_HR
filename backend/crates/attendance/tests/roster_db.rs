@@ -1181,6 +1181,7 @@ async fn a_team_manager_sees_only_his_team_and_exempt_days_are_not_judged() {
         &EmployeeRuleInput {
             employee_id: w.other_employee,
             punch_exempt: true,
+            deduction_exempt: false,
             ramadan_reduced: false,
             effective_from: civil(2026, 12, 7),
             effective_to: None,
@@ -1195,7 +1196,13 @@ async fn a_team_manager_sees_only_his_team_and_exempt_days_are_not_judged() {
     assert_eq!(exempt.exempt, Some(true));
     assert_eq!(exempt.late_minutes, 0);
     // hr_officer may not manage exemptions.
-    let denied = attendance::rules::list(&w.module, &caller(&w.officer), None).await;
+    let denied = attendance::rules::list(
+        &w.module,
+        &caller(&w.officer),
+        &attendance::rules::RuleFilter::default(),
+        None,
+    )
+    .await;
     assert!(denied.is_ok(), "reading is time.attendance.read");
     let denied = attendance::rules::create(
         &w.module,
@@ -1204,6 +1211,7 @@ async fn a_team_manager_sees_only_his_team_and_exempt_days_are_not_judged() {
         &EmployeeRuleInput {
             employee_id: w.staff_employee,
             punch_exempt: true,
+            deduction_exempt: false,
             ramadan_reduced: false,
             effective_from: civil(2027, 1, 1),
             effective_to: None,
@@ -1235,6 +1243,7 @@ async fn a_rule_from_before_a_locked_month_ends_from_today_on() {
     let meta = RequestMeta::default();
     let details = |from: CivilDate, to: Option<CivilDate>| EmployeeRuleDetails {
         punch_exempt: true,
+        deduction_exempt: None,
         ramadan_reduced: false,
         effective_from: from,
         effective_to: to,
@@ -1246,6 +1255,7 @@ async fn a_rule_from_before_a_locked_month_ends_from_today_on() {
     let input = EmployeeRuleInput {
         employee_id: w.staff_employee,
         punch_exempt: true,
+        deduction_exempt: false,
         ramadan_reduced: false,
         effective_from: begun,
         effective_to: None,
@@ -1330,6 +1340,7 @@ async fn the_rest_of_a_locked_month_keeps_a_rule_that_began_before_today() {
     let input = |employee: Uuid, from: CivilDate| EmployeeRuleInput {
         employee_id: employee,
         punch_exempt: true,
+        deduction_exempt: false,
         ramadan_reduced: false,
         effective_from: from,
         effective_to: None,
@@ -1338,6 +1349,7 @@ async fn the_rest_of_a_locked_month_keeps_a_rule_that_began_before_today() {
     };
     let until = |from: CivilDate, to: CivilDate| EmployeeRuleDetails {
         punch_exempt: true,
+        deduction_exempt: None,
         ramadan_reduced: false,
         effective_from: from,
         effective_to: Some(to),

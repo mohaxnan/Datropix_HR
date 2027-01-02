@@ -1,7 +1,10 @@
 import type { ApiClient } from '@datropix/api-client';
 import type {
+  EmployeeRuleBatchInput,
   EmployeeRuleDetails,
+  EmployeeRuleEndInput,
   EmployeeRuleInput,
+  EmployeeRuleKind,
   RosterChangeInput,
   RosterPublishInput,
   RosterScopeInput,
@@ -78,6 +81,13 @@ export const scheduleApi = {
 
   listRules: (client: ApiClient, employeeId?: string) =>
     client.GET('/v1/time/employee-rules', { params: { query: compact({ employee_id: employeeId }) } }),
+  /** A page of one kind, with where each employee works (T-0284). */
+  listRulesOf: (client: ApiClient, query: { kind: EmployeeRuleKind; limit: number; cursor?: string }) =>
+    client.GET('/v1/time/employee-rules', { params: { query: compact(query) } }),
+  /** The same special case for up to 200 employees; each is answered on its own. */
+  createRules: (client: ApiClient, body: EmployeeRuleBatchInput) => client.POST('/v1/time/employee-rules/batch', { body }),
+  /** Ends up to 200 special cases on a day; each is answered on its own. */
+  endRules: (client: ApiClient, body: EmployeeRuleEndInput) => client.POST('/v1/time/employee-rules/end', { body }),
   createRule: (client: ApiClient, body: EmployeeRuleInput) => client.POST('/v1/time/employee-rules', { body }),
   updateRule: (client: ApiClient, id: string, body: EmployeeRuleDetails) =>
     client.PUT('/v1/time/employee-rules/{rule_id}', { params: { path: { rule_id: id } }, body }),

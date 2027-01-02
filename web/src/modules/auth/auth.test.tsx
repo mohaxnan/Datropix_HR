@@ -269,16 +269,21 @@ describe('tenant select', () => {
 describe('sign out + session end', () => {
   it('sign out → POST /v1/auth/logout with the CSRF header → our signed-out page', async () => {
     window.localStorage.setItem('datropix.until-sign-out.any.member-1', '1');
+    window.sessionStorage.setItem('datropix.this-tab.sent.member-of-another', '1');
     const { requests, user } = renderAt('/', {
       'GET /v1/auth/session': signedIn(),
       'POST /v1/auth/logout': () => new Response(null, { status: 204 }),
     });
     await user.click(await screen.findByRole('button', { name: 'حسابي: شركة تجريبية' }));
+    // What another membership left in this tab is gone once somebody is signed in (q1029-13).
+    expect(window.sessionStorage.getItem('datropix.this-tab.sent.member-of-another')).toBeNull();
+    window.sessionStorage.setItem('datropix.this-tab.sent.mine', '1');
     expect(screen.queryByRole('menuitem', { name: 'تبديل الشركة' })).not.toBeInTheDocument();
     await user.click(await screen.findByRole('menuitem', { name: 'تسجيل الخروج' }));
     expect(await screen.findByRole('heading', { level: 1, name: 'سجّلت خروجك' })).toBeInTheDocument();
     // What was kept for the next visit is not for the next person.
     expect(window.localStorage.getItem('datropix.until-sign-out.any.member-1')).toBeNull();
+    expect(window.sessionStorage.getItem('datropix.this-tab.sent.mine')).toBeNull();
     expect(window.location.pathname).toBe('/auth/signed-out');
     expect(requests.find((r) => r.path === '/v1/auth/logout')?.headers.get('X-CSRF-Token')).toBe('test-session-csrf');
     // GET requests never carry the CSRF header.

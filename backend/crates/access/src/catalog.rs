@@ -167,6 +167,8 @@ pub const METADATA: &[PermissionMeta] = &[
     m("loans.loan.manage", true, true, &["loans.loan.read"]),
     // T-0163 (s392-1): checked per employee (`require_on_employee`); never on one's own loan.
     m("loans.loan.disburse", true, true, &["loans.loan.read"]),
+    // T-0279 S4: per employee as well, never on one's own loan.
+    m("loans.loan.forgive", true, true, &["loans.loan.read"]),
     m("eos.settlement.read", false, true, &[]),
     m(
         "eos.settlement.manage",

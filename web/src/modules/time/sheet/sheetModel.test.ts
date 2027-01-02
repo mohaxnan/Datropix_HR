@@ -69,6 +69,19 @@ describe('the actions of a row (spec §5)', () => {
     expect(isBulkRow(settled)).toBe(false);
   });
 
+  it('on a day exempt from deductions only the facts can be put right, and nothing goes in bulk (T-0284)', () => {
+    const exempt = { deduction_exempt: true, state: 'SETTLED' as const };
+    expect(actionsOf(row('ABSENCE', exempt), ALL)).toEqual(['COMPLETE_TIME', 'RECORD_LEAVE']);
+    expect(actionsOf(row('MISSING_PUNCH', exempt), ALL)).toEqual(['COMPLETE_TIME']);
+    expect(actionsOf(row('POLICY', exempt), ALL)).toEqual([]);
+    expect(actionsOf(row('ABSENCE', { deduction_exempt: true, state: 'DECIDED' }), ALL)).toEqual(['UNDO']);
+    expect((['ABSENCE', 'MISSING_PUNCH', 'POLICY'] as const).some((type) => isBulkRow(row(type, exempt)))).toBe(false);
+    // His overtime and a leave that waits are decided as on every day.
+    expect(actionsOf(row('OVERTIME', { deduction_exempt: true, overtime: overtime(60) }), ALL)).toContain('ACCEPT');
+    expect(isBulkRow(row('OVERTIME', { deduction_exempt: true, overtime: overtime(60) }))).toBe(true);
+    expect(actionsOf(row('LEAVE_PENDING', { deduction_exempt: true }), ALL)).toEqual(['CONFIRM_ABSENCE']);
+  });
+
   it('leaves out what another permission is needed for', () => {
     expect(actionsOf(row('ABSENCE'), NONE)).toEqual(['CONFIRM_ABSENCE', 'EXCUSE']);
     expect(actionsOf(row('MISSING_PUNCH', { day_status: 'PRESENT' }), NONE)).toEqual(['KEEP', 'NOT_WORKED']);

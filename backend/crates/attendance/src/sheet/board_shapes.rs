@@ -112,6 +112,9 @@ pub struct SheetBoardIssue {
     pub short_minutes: i64,
     /// Minutes company policy deducts for this day; 0 once waived.
     pub deducted_minutes: i64,
+    /// He is exempt from attendance deductions on this day (T-0284): it keeps its result and nothing is deducted. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub deduction_exempt: bool,
     /// The month sheet decision in force; the same one the month sheet shows.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub decision: Option<SheetDecision>,

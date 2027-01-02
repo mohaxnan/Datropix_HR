@@ -68,6 +68,13 @@ export function DayStatusBadge({ day }: { day: Pick<AttendanceDay, 'status' | 'l
   );
 }
 
+/** On a day exempt from attendance deductions (T-0284): something was found, and it costs him nothing. */
+export function NoDeductionNote({ day }: { day: Pick<AttendanceDay, 'status' | 'late_minutes' | 'early_leave_minutes' | 'missing_punch' | 'deduction_exempt'> }) {
+  const { t } = useTimeTranslation();
+  const found = day.status === 'ABSENT' || day.late_minutes > 0 || day.early_leave_minutes > 0 || day.missing_punch;
+  return day.deduction_exempt && found ? <span className="block text-xs text-muted-foreground">{t('day.noDeductions')}</span> : null;
+}
+
 export const BUCKET_LOOK: Record<BoardBucket, { tone: Tone; icon: LucideIcon }> = {
   onTime: { tone: 'success', icon: CircleCheckIcon },
   late: { tone: 'warning', icon: TimerIcon },

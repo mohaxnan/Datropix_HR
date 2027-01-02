@@ -23,8 +23,10 @@ export interface PayItemsMock {
   attendance: AttendanceItemsMock;
   /** The company's switch of the minutes, which is a company setting (not read from the settings mock). */
   minutes: Map<string, boolean>;
+  /** `payroll.overtime_whole_formula`; the settings mock tells it here. */
+  wholeFormula: boolean;
 }
-export const createPayItemsMock = (): PayItemsMock => ({ allowances: new Map(), ready: new Map(), settings: new Map(), attendance: new Map(), minutes: new Map([['LATE', true]]) });
+export const createPayItemsMock = (): PayItemsMock => ({ allowances: new Map(), ready: new Map(), settings: new Map(), attendance: new Map(), minutes: new Map([['LATE', true]]), wholeFormula: false });
 
 /** As the server: what a ready allowance or housing is for. */
 const ABOUT: Record<string, readonly [ar: string, en: string]> = {

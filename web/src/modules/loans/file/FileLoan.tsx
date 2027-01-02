@@ -1,5 +1,5 @@
-import { HandCoinsIcon, ListRestartIcon, type LucideIcon, PlusIcon } from 'lucide-react';
-import { type ReactNode, useState } from 'react';
+import { HandCoinsIcon, HandHeartIcon, ListRestartIcon, type LucideIcon, PlusIcon } from 'lucide-react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { RecordPapers } from '@/components/attachments/RecordPapers';
 import { Button } from '@/components/ui/button';
 import { InlineMessage } from '@/components/ui/field';
@@ -9,6 +9,8 @@ import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { RiyalText } from '@/modules/payroll/RiyalText';
 import { LoanDetails } from '@/modules/payroll/run/loans/LoanDetails';
 import { CancelLoanDialog, RescheduleDialog } from '../ChangeDialogs';
+import { ForgiveDialog } from '../ForgiveDialog';
+import { ForgivingFound } from '../ForgivingFound';
 import { LOAN_PAPER_OWNER_TYPE, RequestFilesButton, hasRequestFiles, mayOpenPapers } from '../LoanPapers';
 import { AddToLoanDialog } from '../LoanWords';
 import { loansApi } from '../loansApi';
@@ -22,9 +24,9 @@ import { useLoanTypeName } from '../useLoanTypeName';
 import { useLoansTranslation } from '../useLoansTranslation';
 import { usePayoutRun } from '../usePayoutRun';
 import { Settlements } from './Settlements';
-import { useHolders } from './useHolders';
+import { useHolders, useMayForgive } from './useHolders';
 
-type Dialog = 'disburse' | 'way' | 'reschedule' | 'add' | 'cancel' | 'settle';
+type Dialog = 'disburse' | 'way' | 'reschedule' | 'add' | 'cancel' | 'settle' | 'forgive';
 
 /**
  * One loan in the employee's file (T-0279 S3): the drawer of the payroll run, with what is done only here. That is another
@@ -39,6 +41,11 @@ export function FileLoan({ loan, whose, name, own, known, onLoan, onClose }: { l
   const doneText = useDoneText();
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [notice, setNotice] = useState<{ text: string; tone: 'success' | 'warning' } | null>(null);
+  /** What was done stands at the top of the drawer, and the buttons further down. */
+  const said = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (notice) said.current?.scrollIntoView({ block: 'center' });
+  }, [notice]);
   const [revision, setRevision] = useState(0);
   const holder = useHolders(loan, revision);
   const payoutRun = usePayoutRun(loan, revision);
@@ -48,6 +55,7 @@ export function FileLoan({ loan, whose, name, own, known, onLoan, onClose }: { l
   /** The request the dialog opened with: it keeps its link when it is closed meanwhile, and the server refuses a second payment. */
   const [answering, setAnswering] = useState<LoanChangeRequest | null>(null);
   const allowed = loanActions(loan, { own, can });
+  const mayForgive = useMayForgive(loan, allowed.forgive, revision);
   const manages = known && !own && can(PERMISSION.loansManage);
   const open = loan.status === 'PENDING' || loan.status === 'ACTIVE';
 
@@ -73,6 +81,7 @@ export function FileLoan({ loan, whose, name, own, known, onLoan, onClose }: { l
     { key: 'reschedule', label: t('reschedule.open'), icon: ListRestartIcon, may: known && allowed.reschedule },
     { key: 'add', label: t('words.add'), icon: PlusIcon, may: manages && open },
     { key: 'cancel', label: t('cancel.open'), may: known && allowed.cancel && !(payoutRun?.known && !payoutRun.open) },
+    { key: 'forgive', label: t('forgive.open'), icon: HandHeartIcon, may: known && mayForgive },
   ];
   const offered = actions.filter(({ may }) => may);
   const papers = known && open && (own || mayOpenPapers(can));
@@ -129,7 +138,8 @@ export function FileLoan({ loan, whose, name, own, known, onLoan, onClose }: { l
         whose={
           <>
             {whose}
-            <div role="status" className="empty:hidden">
+            {known && !own && dialog !== 'forgive' ? <ForgivingFound loan={loan} /> : null}
+            <div ref={said} role="status" className="empty:hidden">
               {notice ? (
                 <InlineMessage tone={notice.tone}>
                   <RiyalText>{notice.text}</RiyalText>
@@ -161,8 +171,11 @@ export function FileLoan({ loan, whose, name, own, known, onLoan, onClose }: { l
           answers={answering ?? approved}
           requests={requests.state.status}
           onReadRequests={requests.reload}
-          onSettled={(result, problem) => saved(result.loan, doneText.settled(result, problem, 'here'), problem ? 'warning' : 'success')}
+          onSettled={(result, problem, changed) => saved(result.loan, doneText.settled(result, problem, 'here', changed), problem || changed ? 'warning' : 'success')}
         />
+      ) : null}
+      {dialog === 'forgive' ? (
+        <ForgiveDialog {...dialogProps} requestWaits={approved !== null} onForgiven={(result, changed, held) => saved(result.loan, doneText.forgiven(held, result, changed), changed ? 'warning' : 'success')} />
       ) : null}
     </>
   );

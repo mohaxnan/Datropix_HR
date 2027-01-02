@@ -1219,7 +1219,7 @@ paths:
             type: string
         - name: org_unit_id
           in: query
-          description: "Only these people (T-0280 S6), by their record of today: ids of departments, comma-separated, at most 100; NONE = nobody set one. A department under it is not counted in. This filter and the four below all have to hold, each for one of its values."
+          description: "Only these people (T-0280 S6), by their record of today: ids of departments, comma-separated, at most 100; NONE = nobody set one. A department under it is not counted in. This filter and the six below all have to hold, each for one of its values."
           required: false
           schema:
             type: string
@@ -1247,6 +1247,18 @@ paths:
           required: false
           schema:
             type: string
+        - name: business_unit_id
+          in: query
+          description: "Ids of business units, comma-separated, or NONE (T-0280 S6b)."
+          required: false
+          schema:
+            type: string
+        - name: insurance
+          in: query
+          description: "REGISTERED or NOT_REGISTERED, comma-separated: whether the wage registered at GOSI is recorded in the employee's file (T-0280 S6b)."
+          required: false
+          schema:
+            type: string
         - name: limit
           in: query
           description: Items per page (1-200, default 50).
@@ -1264,7 +1276,7 @@ paths:
             type: string
       responses:
         "200":
-          description: "Whom the group pays in a month, by the rule of the runs, with the department, the group that pays him, his next move and from when he can be moved; or with `who=OTHERS` the other employees of its legal entity, who can be added. Without `month` it is the month the group runs next: that of its open run, else the one after its latest run, else this month. 404 unknown group; 400 `month` INVALID_FORMAT, `q` TOO_LONG, a filter INVALID_VALUE (also a department or a work location the company does not have) or TOO_MANY, `cursor` INVALID_VALUE (the list changed: begin again). MEMBERS needs payroll.run.read or a role in this group; OTHERS needs payroll.run.manage."
+          description: "Whom the group pays in a month, by the rule of the runs, with the department, the group that pays him, his next move and from when he can be moved; or with `who=OTHERS` the other employees of its legal entity, who can be added. Without `month` it is the month the group runs next: that of its open run, else the one after its latest run, else this month. 404 unknown group; 400 `month` INVALID_FORMAT, OUT_OF_RANGE (after the month the group runs next, for a reader with neither payroll.run.manage nor people.employee.read, who also gets no `movable_from` and no `not_movable`: they tell who leaves and when), `q` TOO_LONG, a filter INVALID_VALUE (also a department, a work location or a business unit the company does not have) or TOO_MANY, `cursor` INVALID_VALUE (the list changed: begin again). MEMBERS needs payroll.run.read or a role in this group; OTHERS needs payroll.run.manage."
           content:
             application/json:
               schema:
@@ -1919,6 +1931,8 @@ paths:
         `work.weekly_hours` 1–48 · `payroll.attendance_source` `CONFIRMED_SHEET` | `LIVE` | `NONE` ·
         `payroll.early_leave_deduction` and `payroll.short_hours_deduction` `UNSET` | `NONE` | `MINUTE_RATE` ·
         `payroll.overtime_day_hours` `EIGHT_OR_CONTRACT` (default) | `CONTRACT` (see OvertimeDayRule) ·
+        `payroll.overtime_whole_formula` true | false (default: only what the overtime hour is priced from can be written; a whole
+        formula that is in force stays when it is set to false; T-0280) ·
         `payroll.receipt_reminder_days` 1–30 (default 3) ·
         `payroll.cash_exemption_reference` up to 120 characters and `payroll.cash_exemption_date` `YYYY-MM-DD`, both empty by
         default (with both, payroll offers cash, T-0229) · `leave.sick_paper_less_chosen` true | false (default) ·
@@ -12108,8 +12122,9 @@ paths:
     get:
       tags: [time]
       operationId: listEmployeeRules
-      description: Special cases (exempt from punching, Ramadan reduced hours). Needs `time.attendance.read`;
-        only employees inside the caller's reach.
+      description: |-
+        Special cases (exempt from punching, exempt from attendance deductions, Ramadan reduced hours). Needs
+        `time.attendance.read`; only employees inside the caller's reach. Without `limit` and `cursor` up to 1,000 rows come (T-0284).
       parameters:
         - name: employee_id
           in: query
@@ -12117,6 +12132,33 @@ paths:
           schema:
             type: string
             format: uuid
+        - name: effective_on
+          in: query
+          required: false
+          description: Only the rules that apply on this day (T-0284).
+          schema:
+            $ref: "#/components/schemas/CivilDate"
+        - name: kind
+          in: query
+          required: false
+          description: Only the rules that have this (T-0284).
+          schema:
+            $ref: "#/components/schemas/EmployeeRuleKind"
+        - name: limit
+          in: query
+          required: false
+          description: 1-200.
+          schema:
+            type: integer
+            format: int32
+            maximum: 200
+            minimum: 1
+        - name: cursor
+          in: query
+          required: false
+          description: "`next_cursor` of the page before."
+          schema:
+            type: string
       responses:
         "200":
           description: The rules, newest start first.
@@ -12134,7 +12176,8 @@ paths:
       tags: [time]
       operationId: createEmployeeRule
       description: Needs `time.exemption.manage` on the employee. 409 `from` SHEET_CONFIRMED when the attendance
-        sheet of a changed day is confirmed (T-0149). Audited.
+        sheet of a changed day is confirmed (T-0149). 403 `employee_id` OWN_RECORD when one of the two exemptions is his own (the
+        account owner may; T-0284). Audited.
       requestBody:
         content:
           application/json:
@@ -12154,6 +12197,59 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /v1/time/employee-rules/batch:
+    post:
+      tags: [time]
+      operationId: createEmployeeRules
+      description: |-
+        The same special case for 1-200 employees (T-0284). Needs `time.exemption.manage`; each employee is checked as in
+        `createEmployeeRule` and answered on its own: one refusal does not stop the others. 400 when the rule itself is not valid.
+        Each rule is audited.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EmployeeRuleBatchInput"
+        required: true
+      responses:
+        "200":
+          description: One answer per id, in the order of the call.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmployeeRuleBatchResult"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/time/employee-rules/end:
+    post:
+      tags: [time]
+      operationId: endEmployeeRules
+      description: |-
+        Ends 1-200 special cases on a day (T-0284): only the days after it change. Needs `time.exemption.manage`; each rule is checked
+        as in `updateEmployeeRule` and answered on its own. A rule never gets longer here. Audited.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EmployeeRuleEndInput"
+        required: true
+      responses:
+        "200":
+          description: One answer per id, in the order of the call.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmployeeRuleBatchResult"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/time/employee-rules/{rule_id}:
     put:
       tags: [time]
@@ -12163,7 +12259,8 @@ paths:
         PAST_DATE when one is before today without `time.roster.change_past`; 409 `from` PAYROLL_LOCKED when a payroll
         month from the first of them to yesterday is locked and, for a rule that began before today, also when a later
         one of them is in a locked month; SHEET_CONFIRMED when the attendance sheet of one is
-        confirmed (T-0149). Audited.
+        confirmed (T-0149). 403 `employee_id` OWN_RECORD when one of the two exemptions is his own (the account owner may; T-0284).
+        Audited.
       parameters:
         - name: rule_id
           in: path
@@ -12194,7 +12291,8 @@ paths:
       tags: [time]
       operationId: deleteEmployeeRule
       description: Needs `time.exemption.manage` on the employee. 409 `from` SHEET_CONFIRMED when the attendance
-        sheet of a changed day is confirmed (T-0149). Audited.
+        sheet of a changed day is confirmed (T-0149). 403 `employee_id` OWN_RECORD when one of the two exemptions is his own (the
+        account owner may; T-0284). Audited.
       parameters:
         - name: rule_id
           in: path
@@ -13464,8 +13562,9 @@ paths:
       operationId: setAttendanceItem
       description: |-
         What the company, or one pay group, states about the item from now on; it replaces what was stated. The company writes
-        the base only, the frame around it stays. Needs `payroll.component.manage`. 404 unknown item or pay group. 400 `enabled`
-        NOT_OFFERED; `description` TOO_LONG, INVALID_VALUE or NOT_OFFERED; `base` or `base.<place of the part>` with a FormulaProblemCode. 409 `expected_version` STALE_VERSION. Calculated runs it
+        the base only, the frame around it stays; of overtime the whole formula too, while the setting `payroll.overtime_whole_formula`
+        is on. Whatever a formula gives, overtime is never paid below the law. Needs `payroll.component.manage`. 404 unknown item or pay group. 400 `enabled`,
+        `payment_way` NOT_OFFERED; `default_payment_way` NOT_ALLOWED; `description` TOO_LONG, INVALID_VALUE or NOT_OFFERED; `formula` NOT_OFFERED, NOT_ALLOWED or REQUIRED; `base`, `formula` or either with `.<place of the part>` and a FormulaProblemCode. 409 `expected_version` STALE_VERSION. Calculated runs it
         reaches have to be calculated again; a run that was sent, or was ever locked, keeps what it was calculated with.
         Audited.
       parameters:
@@ -13507,8 +13606,9 @@ paths:
         - payroll
       operationId: checkAttendanceItemBase
       description: |-
-        Looks at a base without saving it: every problem with its place in `base`, and the whole formula with it in words.
-        Needs `payroll.component.manage`. 404 unknown item.
+        Looks at a base, or at a whole formula of overtime, without saving it: every problem with its place in what was sent, and the
+        whole formula in words. Needs `payroll.component.manage`. 404 unknown item. 400 `base` REQUIRED; `formula` NOT_ALLOWED or
+        NOT_OFFERED.
       parameters:
         - name: code
           in: path
@@ -13524,7 +13624,7 @@ paths:
         required: true
       responses:
         "200":
-          description: Every problem of the base, each placed in `base`, and the whole formula in words. Nothing is saved.
+          description: Every problem of the base, or of a whole formula of overtime, each with its place, and the whole formula in words. Nothing is saved.
           content:
             application/json:
               schema:
@@ -14622,6 +14722,7 @@ paths:
             since, or it was closed elsewhere), IN_RUN (a run that was sent holds it; detail `run_month:<YYYY-MM>`),
             OBJECTION_OPEN (SETTLED_OUTSIDE while his objection waits), PAYROLL_BUSY (try again); for a loan
             installment INSTALLMENT_DEDUCTED (a run deducted it), INSTALLMENT_SETTLED (recorded as paid already),
+            INSTALLMENT_FORGIVEN (the company forgave it),
             INSTALLMENT_CHANGED (its amount changed, so record the skipped amount as an early payment on the loan),
             LOAN_REPLANNED (a new plan replaced it, so the same if it is not recorded yet), LOAN_NOT_ACTIVE,
             SKIP_UNDONE.
@@ -15538,6 +15639,35 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
   /v1/payroll/runs/{run_id}/entries-excel/refused:
+    get:
+      tags:
+        - payroll
+      operationId: listRefusedPayrollEntries
+      description: |-
+        The rows that the last saved file of entries of this run did not save, and why: row number, employee number and reason
+        codes, never an amount, a name or a note. Replaced by the next saved file, and empty once the run was locked and 30 days after the file was saved; while it is
+        sent or approved they are not shown. The counts are `last_entry_file` of the run.
+        Needs `payroll.run.edit_amounts`, as the upload. 404 unknown run.
+      parameters:
+        - name: run_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The refused rows of the last saved file.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EntryFileRefusals"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
     post:
       tags:
         - payroll
@@ -17347,6 +17477,7 @@ paths:
               - AWAITING_PAYOUT
               - REPAYING
               - REPAID
+              - FORGIVEN
               - REJECTED
               - CANCELLED
         - name: kind
@@ -17566,6 +17697,7 @@ paths:
               - AWAITING_PAYOUT
               - REPAYING
               - REPAID
+              - FORGIVEN
               - REJECTED
               - CANCELLED
         - name: kind
@@ -18135,6 +18267,37 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/LoanChangeRequest"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/loans/{loan_id}/forgive:
+    post:
+      tags:
+        - loans
+      operationId: forgiveLoan
+      parameters:
+        - name: loan_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ForgiveInput"
+        required: true
+      responses:
+        "200":
+          description: "What is left of the loan is forgiven (T-0279): no longer owed and never paid, so it stands in `forgiven` and not in `repaid`. Always everything that is open. A run that is only calculated lets its installment go and asks for a new calculation; what a run holds that was sent, approved or locked, or whose bank file was exported, is still deducted (`left_in_payroll`) and closes the loan then. The loan is COMPLETED (FORGIVEN, stage FORGIVEN) when nothing is left. Needs `loans.loan.forgive` on the employee, which no ready role holds but the company owner; never one's own loan. 400 `reason` LENGTH (10-300 characters), `loan_id` OWN_LOAN; 409 `status` NOT_DISBURSED (not paid out yet: cancel it) / NOT_ACTIVE (closed) / NOTHING_TO_FORGIVE (runs hold every open installment), `schedule_version` STALE, `change_request_id` APPROVED_REQUEST_OPEN (record or close the approved early payment first), `month` PAYROLL_BUSY (try again), `idempotency_key` KEY_REUSED. Audited without the reason; notice LOAN_FORGIVEN."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LoanForgiving"
         default:
           description: Any error, in the standard error format.
           content:
@@ -25178,7 +25341,13 @@ components:
           description: |-
             `YYYY-MM`: the first month, `month` or later, from which he can be moved: OTHERS into this group, MEMBERS back to the
             default group of the legal entity. Null = not possible (a later move is stored, he leaves before, the group is
-            turned off) or, for the members of the default group, nothing to go back to: ask the other group with OTHERS.
+            turned off) or, for the members of the default group, nothing to go back to: ask the other group with OTHERS. Null too
+            for a reader without payroll.run.manage and people.employee.read, since it tells who leaves and when (q1048-1).
+        not_movable:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/PayGroupNotMovable"
+          description: "Why `movable_from` is null (T-0280 S6b); null too when it is stated, for a member of the default group, who has nothing to go back to, and for a reader who is not told `movable_from`. Always sent."
         next_move:
           oneOf:
             - $ref: "#/components/schemas/PayGroupNextMove"
@@ -25202,6 +25371,15 @@ components:
             - string
             - "null"
           description: "`YYYY-MM`: placed in that group from this month on; null = he was never placed, the default group pays him."
+    PayGroupNotMovable:
+      type: string
+      description: |-
+        Why an employee cannot be moved now. GROUP_OFF = the group is turned off; LATER_MOVE = a move that is stored already
+        comes first (`next_move`); LEAVES_BEFORE = his last day is before the first month that is free.
+      enum:
+        - GROUP_OFF
+        - LATER_MOVE
+        - LEAVES_BEFORE
     PayGroupPersonPage:
       type: object
       required:
@@ -35775,6 +35953,9 @@ components:
         exempt:
           type: [boolean, "null"]
           description: "T-0144: exempt from punching on this day (status NOT_SCHEDULED, never judged)."
+        deduction_exempt:
+          type: [boolean, "null"]
+          description: "T-0284: exempt from attendance deductions on this day: judged as every day, and nothing is deducted for it. Always sent."
         excused_minutes:
           type: [integer, "null"]
           format: int64
@@ -36256,6 +36437,10 @@ components:
           type: integer
           format: int64
           description: Minutes company policy deducts for this day (late / early / short issues); 0 once waived and on other kinds.
+        deduction_exempt:
+          type: boolean
+          description: >-
+            T-0284: he is exempt from attendance deductions on this day. It keeps its result and nothing is deducted for it. Always sent.
         decision:
           oneOf:
             - $ref: "#/components/schemas/SheetDecision"
@@ -36579,6 +36764,12 @@ components:
           type: integer
           format: int64
           description: Late, early-leave and short minutes an approved short absence covers; not in the minutes above (T-0207). Always sent.
+        deduction_exempt_days:
+          type: integer
+          format: int64
+          description: >-
+            T-0284: days of the month on which he is exempt from attendance deductions. Their absences, minutes and missing punches are
+            in the numbers here and cost nothing. Always sent.
         missing_punch_days:
           type: integer
           format: int64
@@ -36684,6 +36875,11 @@ components:
             - $ref: "#/components/schemas/SheetDecision"
             - type: "null"
           description: The decision in force.
+        deduction_exempt:
+          type: boolean
+          description: >-
+            T-0284: he is exempt from attendance deductions on this day. It keeps its result and nothing is deducted for it; its absence
+            and its missing punch need no decision. Always sent.
         excused_minutes:
           type: integer
           format: int64
@@ -37051,6 +37247,10 @@ components:
           description: >-
             PRESENT with a missing punch: somebody settled that he did not work that day (T-0280). It costs the day only where a
             missing punch is deducted. Always sent.
+        deduction_exempt:
+          type: boolean
+          description: >-
+            T-0284: he is exempt from attendance deductions on this day: it keeps its result and nothing is deducted for it. Always sent.
         absence_excused:
           type: boolean
           description: "ABSENT only: the day is paid."
@@ -37302,6 +37502,10 @@ components:
         short_minutes:
           type: integer
           format: int64
+        deduction_exempt:
+          type: boolean
+          description: >-
+            T-0284: you are exempt from attendance deductions on this day. Always sent.
         excused_minutes:
           type: integer
           format: int64
@@ -40262,6 +40466,11 @@ components:
         punch_exempt:
           type: boolean
           description: Days are not judged (no late / absent / overtime).
+        deduction_exempt:
+          type: boolean
+          description: >-
+            T-0284: his days are judged and his overtime counts, and nothing is deducted for lateness, leaving early, short hours, absence or a missing
+            punch. Always sent.
         ramadan_reduced:
           type: boolean
           description: The pattern's Ramadan times apply inside the company's Ramadan dates.
@@ -40275,6 +40484,63 @@ components:
           $ref: "#/components/schemas/EmployeeRuleReason"
         reason_text:
           type: [string, "null"]
+    EmployeeRuleRow:
+      type: object
+      description: A special case in the list, with where the employee works today (T-0284).
+      required: [id, employee_id, punch_exempt, ramadan_reduced, effective_from, effective_to, reason_code,
+        reason_text]
+      properties:
+        id:
+          type: string
+          format: uuid
+        employee_id:
+          type: string
+          format: uuid
+        punch_exempt:
+          type: boolean
+          description: Days are not judged (no late / absent / overtime).
+        deduction_exempt:
+          type: boolean
+          description: >-
+            T-0284: his days are judged and his overtime counts, and nothing is deducted for lateness, leaving early, short hours, absence or a missing
+            punch. Always sent.
+        ramadan_reduced:
+          type: boolean
+          description: The pattern's Ramadan times apply inside the company's Ramadan dates.
+        effective_from:
+          $ref: "#/components/schemas/CivilDate"
+        effective_to:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/CivilDate"
+        reason_code:
+          $ref: "#/components/schemas/EmployeeRuleReason"
+        reason_text:
+          type: [string, "null"]
+        org_unit:
+          description: His org unit; null without one. Always sent.
+          oneOf:
+            - $ref: "#/components/schemas/RowName"
+            - type: "null"
+        job_title:
+          description: The title of his position; null without one. Always sent.
+          oneOf:
+            - $ref: "#/components/schemas/RowName"
+            - type: "null"
+        work_location:
+          description: His work location; null without one. Always sent.
+          oneOf:
+            - $ref: "#/components/schemas/RowName"
+            - type: "null"
+    RowName:
+      type: object
+      description: A name in both languages.
+      required: [name_ar, name_en]
+      properties:
+        name_ar:
+          type: string
+        name_en:
+          type: string
     EmployeeRuleInput:
       type: object
       required: [employee_id, punch_exempt, ramadan_reduced, effective_from, reason_code]
@@ -40284,9 +40550,14 @@ components:
           format: uuid
         punch_exempt:
           type: boolean
+        deduction_exempt:
+          type: boolean
+          description: >-
+            T-0284: his days are judged and his overtime counts, and nothing is deducted for them. 400 EXEMPTION_TWICE together with `punch_exempt`, also when another rule
+            of his has that on one of these days.
         ramadan_reduced:
           type: boolean
-          description: At least one of the two is true.
+          description: At least one of the three is true (400 NOTHING_SET).
         effective_from:
           $ref: "#/components/schemas/CivilDate"
         effective_to:
@@ -40305,6 +40576,11 @@ components:
       properties:
         punch_exempt:
           type: boolean
+        deduction_exempt:
+          type: [boolean, "null"]
+          description: >-
+            T-0284: his days are judged and his overtime counts, and nothing is deducted for them. 400 EXEMPTION_TWICE together with `punch_exempt`, also when another rule
+            of his has that on one of these days. Left out: a stored rule keeps what it has, a new one has it not.
         ramadan_reduced:
           type: boolean
         effective_from:
@@ -40325,7 +40601,88 @@ components:
         items:
           type: array
           items:
-            $ref: "#/components/schemas/EmployeeRule"
+            $ref: "#/components/schemas/EmployeeRuleRow"
+        page:
+          description: T-0284. Always sent.
+          $ref: "#/components/schemas/PageInfo"
+    EmployeeRuleKind:
+      type: string
+      description: |-
+        PUNCH_EXEMPT: his days are not judged. DEDUCTION_EXEMPT: they are, and nothing is deducted. RAMADAN_REDUCED: reduced
+        hours in Ramadan.
+      enum: [PUNCH_EXEMPT, DEDUCTION_EXEMPT, RAMADAN_REDUCED]
+    EmployeeRuleBatchInput:
+      type: object
+      required: [employee_ids, rule]
+      properties:
+        employee_ids:
+          type: array
+          description: 1-200 employees.
+          items:
+            type: string
+            format: uuid
+        rule:
+          $ref: "#/components/schemas/EmployeeRuleDetails"
+      additionalProperties: false
+    EmployeeRuleEndInput:
+      type: object
+      required: [rule_ids, effective_to]
+      properties:
+        rule_ids:
+          type: array
+          description: 1-200 rules.
+          items:
+            type: string
+            format: uuid
+        effective_to:
+          description: The last day on which they apply.
+          $ref: "#/components/schemas/CivilDate"
+      additionalProperties: false
+    EmployeeRuleRefusalCode:
+      type: string
+      description: |-
+        NOT_FOUND: no such employee or rule. OUT_OF_REACH: outside what you may manage, or unknown to you. OWN_RECORD: nobody
+        exempts himself or changes his exemption; the account owner may. DUPLICATE: twice in one
+        call. PAST_NOT_ALLOWED: a day before today changes and you lack `time.roster.change_past` for him. PAYROLL_LOCKED: a changed
+        day is in a locked payroll month. PAYROLL_BUSY: a pay run of his is being calculated right now; try again.
+        SHEET_CONFIRMED: the attendance sheet of a changed day is confirmed. EXEMPTION_TWICE: another rule of his has the other
+        exemption on one of these days. ENDS_BEFORE_IT_BEGINS: the rule begins after the day asked for. ALREADY_ENDED: it
+        ends earlier, or on that day.
+      enum: [NOT_FOUND, OUT_OF_REACH, OWN_RECORD, DUPLICATE, PAST_NOT_ALLOWED, PAYROLL_LOCKED, PAYROLL_BUSY, SHEET_CONFIRMED, EXEMPTION_TWICE, ENDS_BEFORE_IT_BEGINS,
+        ALREADY_ENDED]
+    EmployeeRuleBatchRow:
+      type: object
+      description: The answer for one employee or rule, in the order of the call.
+      required: [id, rule, code]
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: The id as it was sent.
+        rule:
+          description: The rule as it is now; null when it was refused.
+          oneOf:
+            - $ref: "#/components/schemas/EmployeeRule"
+            - type: "null"
+        code:
+          description: Why it was refused; null when it was done.
+          oneOf:
+            - $ref: "#/components/schemas/EmployeeRuleRefusalCode"
+            - type: "null"
+    EmployeeRuleBatchResult:
+      type: object
+      required: [done, refused, results]
+      properties:
+        done:
+          type: integer
+          format: int64
+        refused:
+          type: integer
+          format: int64
+        results:
+          type: array
+          items:
+            $ref: "#/components/schemas/EmployeeRuleBatchRow"
     Shift:
       type: "object"
       required:
@@ -40968,6 +41325,7 @@ components:
         - LOAN_SHIFTED
         - LOAN_CARRIED
         - LOAN_COMPLETED
+        - LOAN_FORGIVEN
         - LOAN_CHANGE_DECIDED
         - LOAN_CONSENT_ASKED
         - LOAN_CONSENT_ANSWERED
@@ -42241,13 +42599,15 @@ components:
     OutsideRunAmount:
       type: object
       description: |-
-        An addition that was recorded in the run and is paid outside it (T-0280). Not part of the payslip: in no line and no
-        total.
+        An addition that was recorded in the run and is paid outside it, or overtime that is (T-0280). Not part of the payslip: in
+        no line and no total.
       required: [ code, name_ar, name_en, amount ]
       properties:
         code:
           type: string
-          description: The code of the addition.
+          description: |-
+            The code of the addition; OVERTIME for all hours of this month that are paid by hand; the code of the line of an earlier
+            month for a later change of its overtime.
         name_ar:
           type: string
           description: Its name when the run was calculated.
@@ -42257,7 +42617,23 @@ components:
         amount:
           type: integer
           format: int64
-          description: Halalas, > 0.
+          description: "Halalas. Below zero only for overtime of an earlier month: he got more by hand than is right now."
+        minutes:
+          type: [integer, "null"]
+          format: int64
+          description: "Only with OVERTIME: the minutes. Not sent otherwise."
+        overtime:
+          oneOf:
+            - $ref: "#/components/schemas/OvertimeBasis"
+              description: "Only with OVERTIME: how the hour was priced, as on a line. Not sent otherwise."
+            - type: "null"
+        formula:
+          oneOf:
+            - $ref: "#/components/schemas/LineFormula"
+              description: |-
+                Only with OVERTIME that is not priced from the full wage, as on a line: the rule and its values, for all hours of the
+                month, those in the run too. So is its `raised_to`. Not sent otherwise.
+            - type: "null"
     RunOutsideItem:
       type: object
       description: |-
@@ -42274,6 +42650,7 @@ components:
           description: The Arabic name when there is no English one.
         amount:
           $ref: "#/components/schemas/Money"
+          description: Below zero when a later change took more overtime back than it gave (T-0280).
         employee_count:
           type: integer
           format: int64
@@ -42523,7 +42900,7 @@ components:
             $ref: "#/components/schemas/FormulaPart"
           description: |-
             What a day or an hour is priced from, as the company writes it. In force here, maybe the company's or the built-in one:
-            the full wage, of a penalty the basic salary.
+            the full wage, of a penalty the basic salary. Empty with `whole_formula`.
         base_inherited:
           type: boolean
           description: "Not stated here: a pay group follows the company, the company the built-in base."
@@ -42532,6 +42909,33 @@ components:
           description: |-
             The whole formula, the base in its frame. Nobody is charged more than the same days or minutes at the full wage, and no
             hour of overtime pays less than the hour of the full wage and half the hour of the basic salary.
+        whole_formula:
+          type: boolean
+          description: |-
+            The company wrote all of `formula` itself and not only a base. Only for OVERTIME. It is in force also while
+            `may_write_formula` is false: switching the setting off changes nobody's pay. Always sent.
+        may_write_formula:
+          type: boolean
+          description: |-
+            Another `formula` can be sent: OVERTIME, while the setting `payroll.overtime_whole_formula` is on. False with
+            `whole_formula` true: show the formula; a `base` with `formula` null can replace it, and null for both takes it
+            back. Always sent.
+        payment_way:
+          $ref: "#/components/schemas/PaymentWay"
+          description: |-
+            How overtime reaches the employee; of the others always IN_RUN. What is paid by hand is in no net pay and no bank file.
+            Always sent, as the next three.
+        payment_way_inherited:
+          type: boolean
+          description: "Of `default_payment_way` too. Not stated here: a pay group follows the company, the company IN_RUN."
+        default_payment_way:
+          $ref: "#/components/schemas/EntryPaymentWay"
+          description: The way of the overtime of the attendance sheets, and of an entry when none is chosen.
+        offered_payment_ways:
+          type: array
+          items:
+            $ref: "#/components/schemas/PaymentWay"
+          description: The ways that can be sent.
     AttendanceItemList:
       type: object
       required:
@@ -42546,9 +42950,18 @@ components:
         base_words:
           $ref: "#/components/schemas/FormulaWords"
           description: "What a base may be made of: the same for every item."
+        formula_words:
+          oneOf:
+            - $ref: "#/components/schemas/FormulaWords"
+              description: |-
+                What the whole formula of overtime may be made of, beside numbers, operators and functions. Null while the setting
+                `payroll.overtime_whole_formula` is off. Always sent.
+            - type: "null"
     AttendanceItemInput:
       type: object
-      description: What the company or the pay group states about the item from now on. It replaces what was stated.
+      description: |-
+        What the company or the pay group states about the item from now on. It replaces what was stated; only `payment_way` stays as it
+        is when it is left out.
       required:
         - expected_version
       properties:
@@ -42569,6 +42982,30 @@ components:
             $ref: "#/components/schemas/FormulaPart"
           description: |-
             At most 60 parts. Null or left out: not stated here, so the base of the company, or the built-in one, is in force.
+        formula:
+          type:
+            - array
+            - "null"
+          items:
+            $ref: "#/components/schemas/FormulaPart"
+          description: |-
+            The whole formula in place of a base: at most 400 parts. NOT_OFFERED where `may_write_formula` is false, but the one that
+            stands here can be sent again. NOT_ALLOWED together with `base`. A formula that is the frame around a base is saved as that
+            base. While a whole formula stands here this field is always said (left out: REQUIRED), so none is removed unsaid.
+            Null takes it back.
+        payment_way:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/PaymentWay"
+          description: |-
+            Left out: as it is now. Null: not stated here any more. Another one than `offered_payment_ways` says is NOT_OFFERED. A change reaches a
+            calculated run with its next calculation, never a run that was sent or locked, and no entry that exists.
+        default_payment_way:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/EntryPaymentWay"
+          description: |-
+            Goes with `payment_way` and is one of its ways (else NOT_ALLOWED). Left out with BOTH: in the run.
         description:
           type:
             - string
@@ -42579,14 +43016,22 @@ components:
       additionalProperties: false
     AttendanceItemCheckInput:
       type: object
-      description: A base to look at without saving it.
-      required:
-        - base
+      description: "A base, or a whole formula, to look at without saving it: one of the two."
       properties:
         base:
-          type: array
+          type:
+            - array
+            - "null"
           items:
             $ref: "#/components/schemas/FormulaPart"
+          description: REQUIRED without `formula`.
+        formula:
+          type:
+            - array
+            - "null"
+          items:
+            $ref: "#/components/schemas/FormulaPart"
+          description: NOT_OFFERED where `may_write_formula` is false, NOT_ALLOWED together with `base`.
       additionalProperties: false
     FormulaCheck:
       type: object
@@ -42968,7 +43413,7 @@ components:
           format: int64
           description: |-
             Halalas, and the amount of the line. Only with housing, when the formula gives less than the contract does for the days of
-            this month: what the contract gives; and with overtime, when the base gives less than the law: what the law gives. Not
+            this month: what the contract gives; and with overtime, when the base or the whole formula gives less than the law: what the law gives. Not
             sent otherwise.
         lowered_to:
           type:
@@ -43360,6 +43805,66 @@ components:
           description: |-
             A deduction that the system may also take by itself: the code of that line, as in EntryName (T-0280). A warning. Not sent
             for any other row.
+    RunEntryFile:
+      type: object
+      description: The last file of entries that was saved in the run.
+      required: [ at, by, saved, already_saved, refused ]
+      properties:
+        at:
+          $ref: "#/components/schemas/Timestamp"
+        by:
+          oneOf:
+            - $ref: "#/components/schemas/EmployeeRef"
+              description: Who saved it, by his employee record today; null when the user has none.
+            - type: "null"
+        saved:
+          type: integer
+          format: int64
+          description: Entries it added.
+        already_saved:
+          type: integer
+          format: int64
+          description: Rows the run already held.
+        refused:
+          type: integer
+          format: int64
+          description: "Rows that were not saved. Which ones: `listRefusedPayrollEntries`, while the run is open."
+    EntryFileRefusals:
+      type: object
+      description: The refused rows of the last saved file of a run.
+      required: [ at, items ]
+      properties:
+        at:
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+              description: |-
+                `last_entry_file.at` of the run; null when no file was saved. Another value than the one shown: a newer file was
+                saved.
+            - type: "null"
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/EntryFileRefusal"
+          description: In the order of the file. Empty when every row was taken, when the run was locked since, and 30 days after the file was saved.
+    EntryFileRefusal:
+      type: object
+      description: One row that was not saved.
+      required: [ row, employee_code, problems ]
+      properties:
+        row:
+          type: integer
+          format: int64
+          description: The row number in Excel (the headers are row 1).
+        employee_code:
+          type: [string, "null"]
+          description: |-
+            As typed in the file; null when the cell was empty or held something that is no employee number, such as a name, an
+            identity number or an IBAN.
+        problems:
+          type: array
+          items:
+            $ref: "#/components/schemas/FieldError"
+          description: Why, as in `problems` of the check.
     EntryFileSaved:
       type: object
       description: What was saved.
@@ -43741,7 +44246,12 @@ components:
         hour_amount:
           type: integer
           format: int64
-          description: What one hour of overtime pays.
+          description: "What one hour of overtime pays. With `whole_formula` an average: the amount of the line over its hours. The formula can pay one hour more than another."
+        whole_formula:
+          type: boolean
+          description: |-
+            The company wrote the whole formula (T-0280): `formula` on the line says how the hours were priced, and the wages here
+            are those of the full and the basic wage, which it may use or not. Not sent otherwise.
         hourly_basic:
           type: integer
           format: int64
@@ -44882,6 +45392,13 @@ components:
             - $ref: "#/components/schemas/RunPaymentSummary"
               description: Who was paid and who is still due (T-0150). Sent for a LOCKED run only.
             - type: "null"
+        last_entry_file:
+          oneOf:
+            - $ref: "#/components/schemas/RunEntryFile"
+              description: |-
+                The last file of entries that was saved in this run (T-0280 S5): when, by whom and the counts; null when none was.
+                Always sent.
+            - type: "null"
         payslips_shared_from:
           oneOf:
             - $ref: "#/components/schemas/CivilDate"
@@ -45937,6 +46454,18 @@ components:
         late_minutes_changed:
           type: boolean
           description: "Late minutes counted today differ from those of the payslip. They are not priced here: type the right amount of LATE when it matters."
+        overtime_by_hand:
+          oneOf:
+            - $ref: "#/components/schemas/OutsideRunAmount"
+              description: |-
+                The overtime of the payslip that is paid by hand (T-0280), with its hours. No correction changes it: the hours typed for
+                OVERTIME are only those paid with the salary. Not sent when there is none.
+            - type: "null"
+        overtime_by_hand_changed:
+          type: boolean
+          description: |-
+            With `start_from` DATA: by the data of today the hours or the amount of `overtime_by_hand` are others. The correction
+            does not settle it. Always sent.
         figures:
           $ref: "#/components/schemas/PayslipCorrectionFigures"
     PayslipCorrectionSettlement:
@@ -45980,6 +46509,21 @@ components:
       enum:
         - NEXT_RUN
         - FINAL_SETTLEMENT
+    PayslipMovedFrom:
+      type: object
+      description: |-
+        The pay group somebody was moved from. All three are null for a reader who may not see that group: he learns only that the
+        person was moved.
+      required: [ id, name_ar, name_en ]
+      properties:
+        id:
+          type: [string, "null"]
+          format: uuid
+        name_ar:
+          type: [string, "null"]
+        name_en:
+          type: [string, "null"]
+          description: Null also when the group has no English name.
     PayslipEmployee:
       type: object
       description: |-
@@ -46038,6 +46582,15 @@ components:
           type:
             - string
             - "null"
+        moved_from_group:
+          oneOf:
+            - $ref: "#/components/schemas/PayslipMovedFrom"
+              description: |-
+                The pay group of his latest payslip in an earlier locked run, when it is another one than this run's (T-0280 S5): he
+                was moved. Only locked months count. An earlier month that is still open, or was reopened, does not, so until it is
+                locked (again) this can name an older group, or be null. Null for everybody else, also when no earlier payslip of
+                him is here. Only in the payslips of a run; every other list sends null.
+            - type: "null"
         identity:
           oneOf:
             - $ref: "#/components/schemas/PayslipEmployeeIdentity"
@@ -46264,8 +46817,8 @@ components:
           items:
             $ref: "#/components/schemas/OutsideRunAmount"
           description: |-
-            Additions recorded in the run and paid by hand outside it (T-0280), one per entry: for information only. They are
-            in no line and no total of this payslip, are printed apart on its PDF. Whether they were handed over says listOutsidePayments.
+            Additions recorded in the run and paid by hand outside it (T-0280), one per entry, and overtime that is: for
+            information only. They are in no line and no total of this payslip, are printed apart on its PDF. Whether they were handed over says listOutsidePayments.
             Not sent when there are none, and for payslips calculated before.
         insurable_wage:
           type:
@@ -46381,6 +46934,32 @@ components:
           type: integer
           format: int64
           description: Approved unpaid leave days in the month (leave).
+    ExemptAttendance:
+      type: object
+      description: >-
+        What attendance found on the days on which a person is exempt from attendance deductions (T-0284): the amount of each is 0.
+      required: [days, absent_x100, late_minutes, early_leave_minutes, short_minutes, missing_punch_days]
+      properties:
+        days:
+          type: integer
+          format: int64
+          description: The days on which something was found.
+        absent_x100:
+          type: integer
+          format: int64
+          description: Absence in hundredths of a day.
+        late_minutes:
+          type: integer
+          format: int64
+        early_leave_minutes:
+          type: integer
+          format: int64
+        short_minutes:
+          type: integer
+          format: int64
+        missing_punch_days:
+          type: integer
+          format: int64
     PayslipAttendance:
       type: object
       description: Where the attendance of a payslip came from and what of it counted (T-0149).
@@ -46414,6 +46993,13 @@ components:
           description: |-
             The sheet does not count him (HR left him out, or he was recorded after the confirmation):
             attendance changed nothing here.
+        exempt:
+          description: >-
+            T-0284: what was counted on his days exempt from attendance deductions. It costs nothing and is in none of the other
+            numbers of the payslip. Not sent when there is none.
+          oneOf:
+            - $ref: "#/components/schemas/ExemptAttendance"
+            - type: "null"
         excused_days:
           type: integer
           format: int64
@@ -46510,6 +47096,10 @@ components:
           description: >-
             The part of the hourly basic wage paid on top for overtime, from his overtime policy (T-0237); 5000 = 50 %,
             also for payslips calculated before policies existed.
+        overtime_by_hand:
+          type: boolean
+          description: |-
+            The overtime of his attendance sheet was paid by hand (T-0280): a later change of it is too. Not sent when it was not.
         bases:
           type: object
           description: >-
@@ -46547,6 +47137,29 @@ components:
                 The base could not be worked out for this person: `monthly` is 0 and means nothing. A later change of such a day or hour
                 is not priced. Not sent otherwise.
             - type: "null"
+        own:
+          oneOf:
+            - $ref: "#/components/schemas/OwnFormula"
+              description: "Only with OVERTIME, where the whole formula is the company's own: `monthly` is 0 and means nothing. Not sent otherwise."
+            - type: "null"
+    OwnFormula:
+      type: object
+      description: A whole formula of overtime with what it needs of one person beside the full wage, the basic salary, the hours and the rate.
+      required:
+        - parts
+        - items
+      properties:
+        parts:
+          type: array
+          items:
+            $ref: "#/components/schemas/FormulaPart"
+        items:
+          type: object
+          description: Code of an allowance it names → its amount for a full month, in riyals and exact, as `monthly`.
+          additionalProperties:
+            type: string
+          propertyNames:
+            type: string
     UnpricedAttendance:
       type: string
       description: Something attendance counted that changed no pay.
@@ -47293,6 +47906,12 @@ components:
           type: integer
           format: int64
           description: "Halalas; below zero = taken from the salary. 0: the change is worth nothing, and no line shows it."
+        by_hand:
+          type: integer
+          format: int64
+          description: |-
+            Halalas: the part for overtime when that month paid it by hand (T-0280). It is not in `amount`, and is shown with the
+            amounts outside the run; below zero = he got more by hand than is right now. Not sent when there is none.
         difference_ids:
           type: array
           items:
@@ -47471,6 +48090,12 @@ components:
           type: integer
           format: int64
           description: Halalas; below zero = taken from the salary.
+        by_hand:
+          type: [integer, "null"]
+          format: int64
+          description: |-
+            Halalas: the part for overtime when that month paid it by hand (T-0280). It is not in `amount`; below zero = he got more
+            by hand than is right now. Not sent when there is none.
     PayslipLanguage:
       type: string
       description: The language of a payslip PDF (same codes as the letters).
@@ -48158,8 +48783,8 @@ components:
             - $ref: "#/components/schemas/EntryPaymentWay"
             - type: "null"
           description: |-
-            An ADDITION with an amount: in the run or outside it (T-0280), one of the ways the item has in the run's pay group
-            (else 409 `payment_way` PAYMENT_WAY_NOT_ALLOWED). Without it the entry takes the default of the item. OUTSIDE_RUN
+            An ADDITION with an amount, or OVERTIME: in the run or outside it (T-0280), one of the ways the item has in the run's
+            pay group (else 409 `payment_way` PAYMENT_WAY_NOT_ALLOWED). Without it the entry takes the default of the item. OUTSIDE_RUN
             for anything else: NOT_ALLOWED.
         reason:
           type:
@@ -48265,7 +48890,7 @@ components:
             - $ref: "#/components/schemas/EntryPaymentWay"
             - type: "null"
           description: |-
-            An ADDITION with an amount: the other way, as in RunEntryInput. Without it the entry keeps its way, also when the
+            An ADDITION with an amount, or OVERTIME: the other way, as in RunEntryInput. Without it the entry keeps its way, also when the
             item lost it since; with another item or in `days` the way has to fit (409 PAYMENT_WAY_NOT_ALLOWED, 400
             NOT_ALLOWED).
         reason:
@@ -49237,6 +49862,12 @@ components:
             - type: "null"
           description: >-
             What it is worth now; below zero = to be taken from the employee. Null while the month of the day has no payslip from its attendance sheet, and always with NOT_PRICED.
+        by_hand:
+          oneOf:
+            - $ref: "#/components/schemas/Money"
+            - type: "null"
+          description: >-
+            The part for overtime when the month of the day paid it by hand (T-0280), in neither `amount` nor a sum; below zero = he got more by hand than is right now. Not sent when there is none.
         overtime_waiting_minutes:
           type: integer
           format: int64
@@ -50133,11 +50764,12 @@ components:
         - RESIGNATION_TIERS
     CompletedVia:
       type: string
-      description: How a completed loan was closed.
+      description: "How a completed loan was closed. FORGIVEN: a part or all of it was forgiven, whatever closed what was left (T-0279)."
       enum:
         - PAYROLL
         - EARLY_SETTLEMENT
         - EOS
+        - FORGIVEN
     DocumentEmployee:
       type: object
       description: The employee block of the settlement document.
@@ -50189,6 +50821,9 @@ components:
         settled_amount:
           $ref: "#/components/schemas/Money"
           description: The amount settled now (to be paid by the employee outside payroll).
+        repeated:
+          type: boolean
+          description: "True when the `idempotency_key` was used before, so this is the payment stored then and nothing was written. Left out otherwise."
     EosLine:
       type: object
       description: One self-describing settlement line (ADR-0005).
@@ -50365,6 +51000,7 @@ components:
         - SCHEDULED
         - DEDUCTED
         - SETTLED
+        - FORGIVEN
         - CANCELLED
     LoanPayoutWay:
       type: string
@@ -50756,6 +51392,9 @@ components:
         - ends_after_exit
         - consent_at
       properties:
+        repeated:
+          type: boolean
+          description: "Only in the answer to a request: true when its `idempotency_key` was used before, so this is the loan stored then, as it is now, and nothing was written. Left out otherwise."
         loan_type:
           oneOf:
             - $ref: "#/components/schemas/LoanTypeRef"
@@ -50919,6 +51558,14 @@ components:
         repaid:
           $ref: "#/components/schemas/Money"
           description: Deducted by payroll or settled.
+        forgiven:
+          $ref: "#/components/schemas/Money"
+          description: "Forgiven by the company (T-0279): no longer owed and never paid, so not in `repaid`. 0 when nothing was. Always sent."
+        open_after_forgiving:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/Money"
+          description: "What is still owed although the rest was forgiven: a payroll run held it then, and deducts it, or gives it back open when it is returned or deleted; then it can be forgiven too. 0 once the loan is closed. Null when nothing was forgiven. Always sent."
         status:
           $ref: "#/components/schemas/LoanStatus"
     LoanConsentState:
@@ -51238,6 +51885,12 @@ components:
             type: string
             format: uuid
           description: "Files with the request, such as an invoice: at most 10, sent before as `unsent` files (registerFile). They become files of the loan of owner type `loan_request_file` and never count as the signed consent: that is a file of owner type `loan_paper`, added to the loan. 400 `file_ids` TOO_MANY; 400 `file_ids[i]` NOT_FOUND, NOT_UPLOADED, HARMFUL or CHECK_FAILED. One still being checked may go along. The preview does not look at them."
+        idempotency_key:
+          type:
+            - string
+            - "null"
+          format: uuid
+          description: "A UUID made once per opened form and sent again with every retry: the request is stored once, and a repeat by the same person answers with the loan as it is now. With other content: 409 `idempotency_key` KEY_REUSED. Without it every request is a new one. The preview ignores it."
       additionalProperties: false
     LoanInstallment:
       type: object
@@ -51502,7 +52155,7 @@ components:
       description: >-
         What the schedule shows: SCHEDULED, IN_RUN (held by a calculated payroll run), DEDUCTED, CARRIED (its
         month passed and payroll could not hold it — Art. 93 half-wage cap), POSTPONED (`postponed_from_month`
-        set), SETTLED_EARLY, SETTLED_EOS, CANCELLED (loan rejected / cancelled), RESCHEDULED (replaced by a new
+        set), SETTLED_EARLY, SETTLED_EOS, FORGIVEN (no longer owed, never paid), CANCELLED (loan rejected / cancelled), RESCHEDULED (replaced by a new
         schedule version).
       enum:
         - SCHEDULED
@@ -51512,6 +52165,7 @@ components:
         - POSTPONED
         - SETTLED_EARLY
         - SETTLED_EOS
+        - FORGIVEN
         - CANCELLED
         - RESCHEDULED
     LoanChangeInput:
@@ -51740,6 +52394,46 @@ components:
         - PAYOUT_DUE_CHANGED
         - GUARANTORS_ADDED
         - DESCRIPTION_ADDED
+        - FORGIVEN
+    LoanForgiving:
+      type: object
+      description: What was forgiven, and the loan after it.
+      required:
+        - forgiven_amount
+        - left_in_payroll
+        - loan
+      properties:
+        forgiven_amount:
+          $ref: "#/components/schemas/Money"
+          description: What was forgiven now.
+        left_in_payroll:
+          $ref: "#/components/schemas/Money"
+          description: "What a payroll run holds: not forgiven, that run deducts it."
+        loan:
+          $ref: "#/components/schemas/Loan"
+        repeated:
+          type: boolean
+          description: "True when the `idempotency_key` was used before, so nothing was forgiven again. Left out otherwise."
+    ForgiveInput:
+      type: object
+      additionalProperties: false
+      required:
+        - reason
+        - schedule_version
+      properties:
+        reason:
+          type: string
+          description: "10–300 characters. It stands in the history of the loan, where the employee reads it. Never logged."
+        schedule_version:
+          type: integer
+          format: int32
+          description: "The loan's `schedule_version` the caller saw (409 STALE otherwise)."
+        idempotency_key:
+          type:
+            - string
+            - "null"
+          format: uuid
+          description: "A UUID made once per opened form and sent again with every retry: it is forgiven once, and a repeat by the same person answers with that amount and the loan as it is now, also when `schedule_version` is another one. With another reason or for another loan: 409 `idempotency_key` KEY_REUSED."
     LoanNextInstallment:
       type: object
       required:
@@ -51854,12 +52548,13 @@ components:
           description: The way when the request states none.
     LoanStage:
       type: string
-      description: "The one vocabulary of a loan's life (spec 13 §1): AWAITING_APPROVAL, AWAITING_PAYOUT (approved, payment not recorded), REPAYING, REPAID, REJECTED, CANCELLED."
+      description: "The one vocabulary of a loan's life (spec 13 §1): AWAITING_APPROVAL, AWAITING_PAYOUT (approved, payment not recorded), REPAYING, REPAID, FORGIVEN (closed, and a part or all of it was forgiven: never REPAID), REJECTED, CANCELLED."
       enum:
         - AWAITING_APPROVAL
         - AWAITING_PAYOUT
         - REPAYING
         - REPAID
+        - FORGIVEN
         - REJECTED
         - CANCELLED
     LoanSummary:
@@ -51901,6 +52596,9 @@ components:
           $ref: "#/components/schemas/Money"
         repaid_total:
           $ref: "#/components/schemas/Money"
+        forgiven_total:
+          $ref: "#/components/schemas/Money"
+          description: Forgiven by the company (T-0279), not part of `repaid_total`. Always sent.
         this_month_total:
           $ref: "#/components/schemas/Money"
           description: Open installments of paid-out loans due in the current month.
@@ -52373,6 +53071,12 @@ components:
         schedule_version:
           type: integer
           format: int32
+        idempotency_key:
+          type:
+            - string
+            - "null"
+          format: uuid
+          description: "A UUID made once per opened form and sent again with every retry: the payment is stored once, and a repeat by the same person answers with its `payment_id` and amount and the loan as it is now, also when `schedule_version` is another one. With other content or for another loan: 409 `idempotency_key` KEY_REUSED. Without it every call is a new payment."
       additionalProperties: false
     QuantityUnit:
       type: string
@@ -56824,6 +57528,9 @@ components:
         repaid:
           $ref: "#/components/schemas/Money"
           description: Deducted by payroll or settled.
+        forgiven:
+          $ref: "#/components/schemas/Money"
+          description: "Forgiven by the company (T-0279) while a payroll run still deducts the rest; not in `repaid`. Always sent."
     LoansReport:
       type: object
       required:

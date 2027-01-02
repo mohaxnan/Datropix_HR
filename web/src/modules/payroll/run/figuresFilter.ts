@@ -8,6 +8,9 @@ const PARAMS = { payment: 'payment', nationality: 'nationality', location: 'loca
 type FigureFact = keyof typeof PARAMS;
 const FACTS = Object.keys(PARAMS) as FigureFact[];
 
+/** As many values of one fact as the server takes; a choice that stands for two ids counts as two. */
+export const MAX_VALUES = 100;
+
 /** What the server knows by an id and not by its name. */
 const ID = { location: 'work_location_id', department: 'org_unit_id', jobTitle: 'job_title_id' } as const;
 const isNamed = (fact: FigureFact): fact is keyof typeof ID => fact in ID;

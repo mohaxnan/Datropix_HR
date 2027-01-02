@@ -169,7 +169,9 @@
     "PUNCH_REMINDER_BEFORE_END": "Reminder: your shift of {{date}} ends soon. Remember to check out.",
     "PUNCH_REMINDER_AFTER_END": "Your shift of {{date}} has ended and you have not checked out. Check out, or request a punch correction if you already left.",
     "EMAIL_DELIVERY_FAILING": "Some e-mails could not be sent. In-app notifications arrive as usual. Open the mail log to see why.",
-    "EMAIL_DELIVERY_FAILING_AUTH": "E-mail sending is paused: the server refused the sign-in. Update the password in the e-mail settings."
+    "EMAIL_DELIVERY_FAILING_AUTH": "E-mail sending is paused: the server refused the sign-in. Update the password in the e-mail settings.",
+    "LOAN_FORGIVEN": "The company forgave what was left of your loan, and the loan is closed. Open it to see the amount and the reason.",
+    "LOAN_FORGIVEN_PART": "The company forgave a part of your loan. What a payroll run already held is still deducted from your salary. Open the loan to see the amounts and the reason."
   },
   "settings": {
     "title": "Alert settings",

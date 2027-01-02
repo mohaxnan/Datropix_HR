@@ -400,6 +400,7 @@ export const AFFECTS: Readonly<Record<string, string>> = {
   'payroll.late_deduction': 'late',
   'payroll.late_allowance_minutes': 'late',
   'payroll.overtime_day_hours': 'overtime_day',
+  'payroll.overtime_whole_formula': 'overtime_formula',
   'payroll.attendance_source': 'sheet_payroll',
   'payroll.early_leave_deduction': 'sheet',
   'payroll.short_hours_deduction': 'sheet',

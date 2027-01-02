@@ -303,7 +303,7 @@ export function RunActions({
   /** The server does not open the request to him: a role in a pay group is offered no link that ends in "no access". */
   const closedRequest = useGroupRights().byRole && returned.kind === 'unreadable';
   const waitsForApproval = run.status === 'REVIEWED' && !stuck && returned.kind !== 'rejected' && returned.kind !== 'loading' && !closedRequest;
-  const calculateWords = busy === 'calculate' ? t('run.calculating') : run.status === 'DRAFT' ? t('run.calculate') : t('run.recalculate');
+  const calculateWords = busy === 'calculate' ? t('run.calculating') : run.status === 'DRAFT' ? t('run.calculate') : t(stuck ? 'run.processAgain' : 'run.recalculate');
   // The one next step of the run: calculate it, send it, open its approval, lock it, pay it.
   let main: ReactNode = null;
   if (maySend) {

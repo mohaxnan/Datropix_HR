@@ -556,11 +556,11 @@ async fn a_type_taken_by_a_request_at_the_same_moment_is_not_deleted() {
     w.db.drop_database().await;
 }
 
-/// Every loan and installment as text, without the columns of 0130, 0132 and 0142.
+/// Every loan and installment as text, without the columns of 0130, 0132, 0142 and 0144.
 async fn fingerprint(db: &TestDb, tenant: &TenantContext) -> Vec<String> {
     let mut tx = db.app_user().begin_tenant(tenant).await.unwrap();
     sqlx::query_scalar(
-        "SELECT (to_jsonb(l) - '{loan_type_id,payout_way,payout_run_id,payout_due_on,guarantor_names}'::text[])::text FROM loans l \
+        "SELECT (to_jsonb(l) - '{loan_type_id,payout_way,payout_run_id,payout_due_on,guarantor_names,idempotency_key,request_hash}'::text[])::text FROM loans l \
          UNION ALL SELECT to_jsonb(i)::text FROM loan_installments i ORDER BY 1",
     )
     .fetch_all(&mut *tx)

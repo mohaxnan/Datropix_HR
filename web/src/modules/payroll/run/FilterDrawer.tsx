@@ -10,7 +10,7 @@ import { SideDrawer } from './SideDrawer';
  * Whom the table, or the figures above it (`title`, `about`), show (T-0278 S4): of one fact any of the ticked values is enough, and everything ticked counts
  * together. It is about all people of the run, not one page of them, and nothing changes before it is applied.
  */
-export function FilterDrawer({ title, about, filters, options, onFilters, checks = [], onClose }: { title?: string; about?: string; filters: Filters; options: FilterOptions; onFilters: (next: Filters) => void; checks?: readonly FilterCheck[]; onClose: () => void }) {
+export function FilterDrawer({ title, about, filters, options, limit, onFilters, checks = [], onClose }: { title?: string; about?: string; filters: Filters; options: FilterOptions; /** As many values of one fact as can be asked for; a choice may hold several, with a comma between them. */ limit?: number; onFilters: (next: Filters) => void; checks?: readonly FilterCheck[]; onClose: () => void }) {
   const { t } = usePayrollTranslation();
   const [wanted, setWanted] = useState(filters);
   const [on, setOn] = useState<ReadonlySet<string>>(() => new Set(checks.filter((check) => check.on).map(({ name }) => name)));
@@ -21,6 +21,9 @@ export function FilterDrawer({ title, about, filters, options, onFilters, checks
   };
   const tick = (fact: FilterFact, value: string, ticked: boolean) =>
     setWanted((prev) => ({ ...prev, [fact]: ticked ? [...(prev[fact] ?? []), value] : (prev[fact] ?? []).filter((one) => one !== value) }));
+  const sizeOf = (value: string) => value.split(',').length;
+  const fits = (fact: FilterFact, value: string) => limit === undefined || (wanted[fact] ?? []).reduce((sum, one) => sum + sizeOf(one), sizeOf(value)) <= limit;
+  const isFull = (fact: FilterFact) => options[fact]?.some(({ value }) => !wanted[fact]?.includes(value) && !fits(fact, value)) ?? false;
   return (
     <SideDrawer
       title={title ?? t('tools.filter.title')}
@@ -54,9 +57,15 @@ export function FilterDrawer({ title, about, filters, options, onFilters, checks
         options[fact]?.length ? (
           <DrawerSection key={fact} title={t(`facts.${fact}`)} startsOpen>
             <div role="group" aria-label={t(`facts.${fact}`)}>
-              {options[fact].map(({ value, label }) => (
-                <CheckRow key={value} name={`filter-${fact}`} label={label} checked={wanted[fact]?.includes(value) ?? false} onChange={(ticked) => tick(fact, value, ticked)} />
-              ))}
+              {isFull(fact) ? (
+                <p role="status" className="text-sm text-muted-foreground">
+                  {t('tools.filter.limit', { max: limit })}
+                </p>
+              ) : null}
+              {options[fact].map(({ value, label }) => {
+                const checked = wanted[fact]?.includes(value) ?? false;
+                return <CheckRow key={value} name={`filter-${fact}`} label={label} checked={checked} fixed={!checked && !fits(fact, value)} onChange={(ticked) => tick(fact, value, ticked)} />;
+              })}
             </div>
           </DrawerSection>
         ) : null,

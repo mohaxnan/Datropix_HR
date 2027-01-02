@@ -2,7 +2,8 @@
 //! OVERTIME line keeps the rule it was priced with ([`crate::calc::OvertimeBasis`]), so nothing has to
 //! be told about a change of the setting. A line from before T-0218 has none: its run is out of date
 //! too, whatever the result of a new calculation is. Since T-0237 the line also keeps the premium of the
-//! employee's overtime policy; a policy that pays another one now makes the run out of date as well.
+//! employee's overtime policy; a policy that pays another one now makes the run out of date as well. Overtime that is paid by hand
+//! ([`crate::entry_ways`]) is priced the same way and read here too.
 
 use std::collections::{HashMap, HashSet};
 
@@ -29,9 +30,11 @@ pub(crate) async fn outdated(tx: &mut TenantTx, runs: &[Uuid]) -> Result<HashSet
                 (l.line->'overtime'->>'premium_bp')::int, r.period_end \
          FROM payroll_payslips p \
          JOIN payroll_runs r ON r.tenant_id = p.tenant_id AND r.id = p.run_id \
-         CROSS JOIN LATERAL jsonb_array_elements(p.lines) AS l(line) \
-         WHERE p.tenant_id = $1 AND p.run_id = ANY($2) AND l.line->>'code' = 'OVERTIME' \
-           AND l.line->>'unit' = 'MINUTES'",
+         CROSS JOIN LATERAL ( \
+             SELECT line FROM jsonb_array_elements(p.lines) AS lines(line) WHERE line->>'unit' = 'MINUTES' \
+             UNION ALL \
+             SELECT one FROM jsonb_array_elements(COALESCE(p.facts->'outside_run', '[]'::jsonb)) AS by_hand(one)) AS l(line) \
+         WHERE p.tenant_id = $1 AND p.run_id = ANY($2) AND l.line->>'code' = 'OVERTIME'",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(runs)

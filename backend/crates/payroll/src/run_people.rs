@@ -32,6 +32,9 @@ pub struct RunPeopleText {
     pub nationality: Option<String>,
     pub payment: Option<String>,
     pub employment_kind: Option<String>,
+    pub business_unit_id: Option<String>,
+    /// REGISTERED, NOT_REGISTERED.
+    pub insurance: Option<String>,
 }
 
 /// What a request calls its filters, for the field of a refusal.
@@ -41,6 +44,8 @@ pub(crate) struct FilterNames {
     pub job_title: &'static str,
     pub payment: &'static str,
     pub employment_kind: &'static str,
+    pub business_unit: &'static str,
+    pub insurance: &'static str,
 }
 
 const SUMMARY_NAMES: FilterNames = FilterNames {
@@ -49,6 +54,8 @@ const SUMMARY_NAMES: FilterNames = FilterNames {
     job_title: "job_title_id",
     payment: "payment",
     employment_kind: "employment_kind",
+    business_unit: "business_unit_id",
+    insurance: "insurance",
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -76,6 +83,9 @@ pub struct RunPeople {
     nationalities: Vec<NationalityIs>,
     payments: Vec<PaidBy>,
     employment_kinds: Vec<EmploymentKind>,
+    business_units: Vec<Option<Uuid>>,
+    /// The wage registered at GOSI is recorded in his file, or is not.
+    insured: Vec<bool>,
 }
 
 impl RunPeople {
@@ -110,6 +120,20 @@ impl RunPeople {
                         .find(|kind| kind.db_value() == value)
                 },
             )?,
+            business_units: values(
+                names.business_unit,
+                text.business_unit_id.as_deref(),
+                id_or_none,
+            )?,
+            insured: values(
+                names.insurance,
+                text.insurance.as_deref(),
+                |value| match value {
+                    "REGISTERED" => Some(true),
+                    "NOT_REGISTERED" => Some(false),
+                    _ => None,
+                },
+            )?,
         })
     }
 
@@ -117,10 +141,14 @@ impl RunPeople {
         *self == RunPeople::default()
     }
 
-    /// The departments and the work places that are asked for.
-    pub(crate) fn places(&self) -> (Vec<Uuid>, Vec<Uuid>) {
+    /// The departments, the work places and the business units that are asked for.
+    pub(crate) fn places(&self) -> (Vec<Uuid>, Vec<Uuid>, Vec<Uuid>) {
         let ids = |list: &[Option<Uuid>]| list.iter().flatten().copied().collect();
-        (ids(&self.departments), ids(&self.locations))
+        (
+            ids(&self.departments),
+            ids(&self.locations),
+            ids(&self.business_units),
+        )
     }
 
     pub(crate) fn has(&self, person: &PayrollRowFacts) -> bool {
@@ -145,6 +173,8 @@ impl RunPeople {
             && one_of(&self.employment_kinds, |kind| {
                 Some(*kind) == person.employment_kind
             })
+            && one_of(&self.business_units, |id| *id == person.business_unit_id)
+            && one_of(&self.insured, |is| *is == person.insurance_registered)
     }
 
     /// Leaves only these people in `calculation`.

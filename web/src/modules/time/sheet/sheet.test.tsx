@@ -2,7 +2,7 @@ import { addDays } from '@datropix/date-utils';
 import { act, screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ROUTES } from '@/app/App';
+import { ROUTES } from '@/app/pages';
 import { PERMISSION, grantedPermissions } from '@/lib/permissions';
 import type { SheetDb } from '@/mocks/sheetHandlers';
 import { storeOvertimeRequest } from '@/mocks/overtimeRequestHandlers';
@@ -396,6 +396,22 @@ describe('several rows at once', () => {
     expect(await screen.findByText('Saved 200')).toBeInTheDocument();
     expect((decisions(setup)[0]!.body as { decisions: unknown[] }).decisions).toHaveLength(200);
   }, 60_000);
+});
+
+describe('a person exempt from attendance deductions (T-0284)', () => {
+  it('nothing waits for a decision; his late day says that nothing is deducted, and cannot be waived', async () => {
+    const setup = setUp();
+    setup.time.deductionExempt = (id) => id === setup.people.employees[1]!.id;
+    setup.drop(1, DAYS[2]!);
+    setup.drop(1, DAYS[3]!, 'IN');
+    setup.punch(1, DAYS[3]!, '08:35', 'IN');
+    const { user } = await open(setup);
+    expect(screen.queryByText('1 row needs a decision')).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Settled by company policy (1)' }));
+    expect(await screen.findByText('Nothing is deducted for attendance: exempt from attendance deductions on this day.')).toBeInTheDocument();
+    expect(screen.queryByText(/^Effect by policy/)).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Waive/ })).toBeNull();
+  });
 });
 
 describe('company policy', () => {

@@ -61,9 +61,12 @@
     "REQUIRED": "This field is required.",
     "NOT_TEMPORARY": "This option is for temporary schedules only.",
     "STANDING_ONLY": "An org unit can only get a standing schedule.",
-    "ONE_FLAG": "Choose \"Exempt from punching\", \"Ramadan reduced hours\" or both.",
+    "ONE_FLAG": "Choose an exemption, \"Ramadan reduced hours\" or both.",
     "CONFLICT": "This conflicts with saved data. Refresh the page and try again.",
-    "SHEET_CONFIRMED": "This change covers a day of a confirmed attendance sheet, so its schedule cannot change. If the pay run of that month was not sent, reopen its sheet first. If it was sent, the sheet stays closed: leave the confirmed days out of this change, and correct a wrong day by a punch, a correction or a leave. It then appears as a difference for a later salary."
+    "SHEET_CONFIRMED": "This change covers a day of a confirmed attendance sheet, so its schedule cannot change. If the pay run of that month was not sent, reopen its sheet first. If it was sent, the sheet stays closed: leave the confirmed days out of this change, and correct a wrong day by a punch, a correction or a leave. It then appears as a difference for a later salary.",
+    "PAYROLL_BUSY": "The pay run of these days is being calculated now. Nothing was saved. Try again shortly.",
+    "EXEMPTION_TWICE": "The employee has another exemption on some of these days. \"Exempt from punching\" and \"Exempt from attendance deductions\" never apply on the same day: end the first one or change the dates.",
+    "OWN_RECORD": "You can't add, change or end an exemption of your own. Ask another administrator."
   },
   "patterns": {
     "title": "Work patterns",
@@ -727,6 +730,8 @@
     },
     "exempt": "Exempt from punching",
     "exemptHelp": "Days aren't judged (no late, absent or overtime, except work on a public holiday when the schedule counts overtime) and show \"Exempt\" on the roster and attendance.",
+    "noDeductions": "Exempt from attendance deductions",
+    "noDeductionsHelp": "Attendance is recorded and overtime counts, but nothing is deducted for lateness, leaving early, short hours, absence or a missing punch. Not together with \"Exempt from punching\".",
     "ramadan": "Ramadan reduced hours",
     "ramadanHelp": "The pattern's Ramadan hours apply during the Ramadan dates.",
     "ramadanDates": "Ramadan dates are set in company settings.",
@@ -753,7 +758,7 @@
     "emptyTitle": "No special cases",
     "empty": "No special cases. Everyone punches in and out.",
     "err": {
-      "oneFlag": "Choose \"Exempt from punching\", \"Ramadan reduced hours\" or both.",
+      "oneFlag": "Choose an exemption, \"Ramadan reduced hours\" or both.",
       "required": "This field is required.",
       "toBeforeFrom": "The end date is before the start date.",
       "text": "Write the details (up to 200 characters).",

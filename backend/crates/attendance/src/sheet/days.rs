@@ -189,6 +189,10 @@ pub struct SheetDay {
     pub excused_minutes: i64,
     /// Overtime minutes an approved request asks for (T-0207), worked or not.
     pub overtime_requested_minutes: Option<i64>,
+    /// Attendance deducts nothing for it (T-0284); the minutes and the status above are as found.
+    pub deduction_exempt: bool,
+    /// He need not punch on it, so it is not judged and has no row. Not known of a confirmed day.
+    pub punch_exempt: bool,
 }
 
 impl From<&ComputedDay> for SheetDay {
@@ -229,6 +233,8 @@ impl From<&ComputedDay> for SheetDay {
             over_cap_minutes: result.over_cap_minutes,
             excused_minutes: if absent { 0 } else { result.excused_minutes },
             overtime_requested_minutes: day.overtime_requested_minutes,
+            deduction_exempt: day.deduction_exempt,
+            punch_exempt: result.exempt,
         }
     }
 }
@@ -248,9 +254,12 @@ impl SheetDay {
     }
 
     /// Somebody may say that he did not work the day of a missing punch (T-0280): a work day on which nothing else is taken
-    /// for the whole day, and no leave stands.
+    /// for the whole day, and no leave stands. Nothing is taken on an exempt day (T-0284).
     pub fn may_be_not_worked(&self) -> bool {
-        self.missing_punch && self.status == DayStatus::Present && self.leave_type_code.is_none()
+        self.missing_punch
+            && self.status == DayStatus::Present
+            && self.leave_type_code.is_none()
+            && !self.deduction_exempt
     }
 
     pub fn facts(&self, item: Decidable) -> Facts {
@@ -277,6 +286,9 @@ impl SheetDay {
 
     /// The minutes company policy deducts (before the monthly late allowance).
     pub fn deducted_minutes(&self, policy: &SheetPolicy) -> i64 {
+        if self.deduction_exempt {
+            return 0;
+        }
         [
             (policy.late_deduction, self.late_minutes),
             (policy.early_leave_deduction, self.early_leave_minutes),
@@ -347,6 +359,7 @@ mod tests {
             result,
             with_absence: None,
             overtime_requested_minutes: None,
+            deduction_exempt: false,
         })
     }
 
@@ -476,6 +489,7 @@ mod tests {
                 },
                 with_absence: None,
                 overtime_requested_minutes: None,
+                deduction_exempt: false,
             })
         };
         assert_eq!(rows(&unscheduled(None, false)), vec![Decidable::NoPattern]);

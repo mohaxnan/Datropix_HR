@@ -318,9 +318,15 @@ pub(crate) fn taken_by_system(
     if code == PENALTY_BY_HAND {
         return Some("DISCIPLINARY_DEDUCTION".to_owned());
     }
-    let named = name_ar.and_then(by_hand_too);
-    named
-        .or_else(|| name_en.and_then(by_hand_too))
+    // A penalty of the company's own is the same as the ready one (q1035-8).
+    let line = |name: &str| {
+        by_hand_too(name).or_else(|| {
+            (ready_named(kind, name) == Some(PENALTY_BY_HAND)).then_some("DISCIPLINARY_DEDUCTION")
+        })
+    };
+    name_ar
+        .and_then(line)
+        .or_else(|| name_en.and_then(line))
         .map(str::to_owned)
 }
 
@@ -1355,6 +1361,15 @@ mod tests {
         assert_eq!(of(Deduction, "غياب مستند", None), None);
         let penalty = taken_by_system(Deduction, PENALTY_BY_HAND, None, None);
         assert_eq!(penalty.as_deref(), Some("DISCIPLINARY_DEDUCTION"));
+        for (ar, en) in [
+            ("خصم جزائي", None),
+            ("حسم جزائي", None),
+            ("بند", Some("penalty deduction")),
+        ] {
+            assert_eq!(of(Deduction, ar, en), penalty, "{ar}");
+            assert_eq!(of(Addition, ar, en), None);
+        }
+        assert_eq!(of(Deduction, "تسوية يدوية", None), None);
         assert!(about_type(PENALTY_BY_HAND).is_some());
         // The text names the other type as the list does.
         let (ar, en) = about_type("DED_READY_ADJUSTMENT").unwrap();

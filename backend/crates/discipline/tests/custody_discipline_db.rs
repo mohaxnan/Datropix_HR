@@ -1427,6 +1427,9 @@ async fn the_company_chooses_what_a_penalty_is_priced_from() {
             expected_version: version,
             enabled: None,
             base: base.map(|base| serde_json::from_value(base).unwrap()),
+            formula: None,
+            payment_way: None,
+            default_payment_way: None,
             description: None,
         };
         let code = "DISCIPLINARY_DEDUCTION";
