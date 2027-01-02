@@ -34,6 +34,7 @@ import {
   formatSar,
   type ItemGroup,
   isChanged,
+  isSalaryChange,
   itemAmounts,
   itemColumns,
   itemKey,
@@ -363,17 +364,20 @@ export function EmployeesTable({
   // An allowance nobody has never takes the plain name from an item people work with.
   const isSpare = (item: (typeof listed)[number]) => !withLine.has(itemKey(item)) && !!everyItem.split?.fixedPay.includes(item);
   const inNameOrder = [...listed.filter((item) => !isSpare(item)), ...listed.filter(isSpare)];
+  /** A salary cut in the run: then the name of an increase is not true of the whole column (q1145-2). */
+  const cuts = new Set(all.flatMap(({ lines }) => lines.filter((line) => isSalaryChange(line) && line.amount > 0).map(({ code }) => code)));
+  const columnLabel = (item: (typeof listed)[number]) => lineLabel(cuts.has(item.code) ? { ...item, amount: 1 } : item);
   /** An addition and a deduction may carry one name: only then does the head of its column say which of the two it is. */
-  const namesOf = (deductions: boolean) => new Set(inNameOrder.filter(({ kind }) => (kind === 'DEDUCTION') === deductions).map((item) => lineLabel(item)));
+  const namesOf = (deductions: boolean) => new Set(inNameOrder.filter(({ kind }) => (kind === 'DEDUCTION') === deductions).map((item) => columnLabel(item)));
   const [earned, deducted] = [namesOf(false), namesOf(true)];
-  const onBothSides = new Set(inNameOrder.filter((item) => earned.has(lineLabel(item)) && deducted.has(lineLabel(item))).map((item) => itemKey(item)));
+  const onBothSides = new Set(inNameOrder.filter((item) => earned.has(columnLabel(item)) && deducted.has(columnLabel(item))).map((item) => itemKey(item)));
   const labelled = (list: ReadonlyArray<readonly [string, string]>) => distinctLabels(list.map(([, label]) => label)).map((label, index) => [list[index]![0], label] as const);
   // Both stand in one band: what is paid out of a type must not have the name of what is taken back.
   const partLabel = (item: string, { loan_type_id: type, name_ar, name_en }: { loan_type_id: string | null; name_ar: string; name_en: string }) =>
     type && item.startsWith('EARNING') ? t('runPage.col.paidOut', { name: pick(name_ar, name_en) }) : pick(name_ar, name_en);
   const itemLabels = new Map([
-    ...labelled(inNameOrder.map((item) => [itemKey(item), lineLabel(item)])),
-    ...labelled(inNameOrder.flatMap((item) => typesOf.get(itemKey(item))?.map((part) => [part.id, partLabel(itemKey(item), part)] as const) ?? [[itemKey(item), lineLabel(item)] as const])).filter(([id]) => loanTypeOf(id)),
+    ...labelled(inNameOrder.map((item) => [itemKey(item), columnLabel(item)])),
+    ...labelled(inNameOrder.flatMap((item) => typesOf.get(itemKey(item))?.map((part) => [part.id, partLabel(itemKey(item), part)] as const) ?? [[itemKey(item), columnLabel(item)] as const])).filter(([id]) => loanTypeOf(id)),
   ]);
   // The grouped table of a wide screen: every item a column, under its band (T-0235). A phone shows the standard columns.
   const grouped = wide && view.layout === 'grouped';
@@ -478,7 +482,7 @@ export function EmployeesTable({
   /** The item columns shown beside a total: none while it is closed, and never on a phone. */
   const shownItems = (group: ItemGroup) => {
     if (!wide || grouped || !opened[group]) return [];
-    const labels = distinctLabels(items[group].map((item) => lineLabel(item)));
+    const labels = distinctLabels(items[group].map((item) => columnLabel(item)));
     // An item that is a column of its own is not shown twice.
     return items[group].map((item, index) => ({ key: itemKey(item), label: labels[index]! })).filter(({ key }) => !visible.some((id) => id === key));
   };
@@ -1271,7 +1275,7 @@ export function EmployeesTable({
         />
       ) : null}
       {parts && !parts.person ? (
-        <TotalPanel run={run} payslips={summed.map(({ payslip }) => payslip)} column={parts.column} columnLabel={parts.label} lineLabel={lineLabel} groups={itemGroups} whole={!partial} onClose={() => setParts(null)} />
+        <TotalPanel run={run} payslips={summed.map(({ payslip }) => payslip)} column={parts.column} columnLabel={parts.label} lineLabel={(line) => lineLabel({ ...line, amount: cuts.has(line.code) ? 1 : 0 })} groups={itemGroups} whole={!partial} onClose={() => setParts(null)} />
       ) : null}
       {parts?.person && partsOf ? (
         <AmountPanel
