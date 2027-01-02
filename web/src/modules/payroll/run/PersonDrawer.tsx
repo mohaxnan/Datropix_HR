@@ -150,15 +150,16 @@ export function PersonDrawer({
       )}
       <PayWarnings payslip={payslip} open={isOpenRun(run)} />
       <BaseProblems payslip={payslip} locked={run.status === 'LOCKED'} />
+      {/* A phone has no column of them: they are not folded away. */}
+      {onNotes ? (
+        <Button type="button" variant="outline" className="w-fit max-md:h-11" aria-haspopup="dialog" onClick={onNotes}>
+          {t('notes.title')} <bdi className="tabular-nums">({notes})</bdi>
+        </Button>
+      ) : null}
       <More key={person.id} onOpen={() => setOpenedFor(person.id)}>
         <Link href={PAYROLL_PATHS.payslip(run.id, person.id)} className="w-fit text-sm text-primary underline-offset-4 hover:underline max-md:py-3">
           {t('panel.payslip')}
         </Link>
-        {onNotes ? (
-          <Button type="button" variant="outline" className="w-fit max-md:h-11" aria-haspopup="dialog" onClick={onNotes}>
-            {t('notes.title')} <bdi className="tabular-nums">({notes})</bdi>
-          </Button>
-        ) : null}
         {onLoans ? (
           <Button type="button" variant="outline" className="w-fit max-md:h-11" aria-haspopup="dialog" onClick={onLoans}>
             {t('runLoans.title')}

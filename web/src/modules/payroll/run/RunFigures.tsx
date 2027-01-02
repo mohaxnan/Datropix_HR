@@ -103,7 +103,7 @@ export function RunFigures({ people, ...props }: FiguresProps & { /** What each 
     </Button>
   ) : null;
   const about = on ? (
-    <div role="status" data-figures-filter="" className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-card bg-muted px-4 py-2.5 text-sm">
+    <div role="status" data-figures-filter="" className="flex min-w-0 grow basis-72 flex-wrap items-center gap-x-4 gap-y-1 rounded-input bg-muted px-4 py-1 text-sm">
       <span className="min-w-0 wrap-anywhere">
         {found ? <strong className="font-semibold">{t('runPage.figures.filtered', { n: found.counts.included, all: summary?.counts.included ?? people?.size ?? 0 })} </strong> : null}
         {chosenText(filters, options, (fact) => t(`facts.${fact}`), t('common.comma')).join(' · ')}
@@ -182,14 +182,17 @@ function Figures({
       </InlineMessage>
     );
   }
+  const filterRow = tool ? (
+    <div className="mb-4 flex flex-wrap items-center gap-3">
+      {tool}
+      {about}
+    </div>
+  ) : null;
   if (part?.failed) {
     return (
       <section aria-label={t('totals.label')} className="mb-8">
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-          <h2 className="text-lg font-semibold">{t('runPage.figures.title')}</h2>
-          {tool}
-        </div>
-        {about}
+        <h2 className="mb-4 text-lg font-semibold">{t('runPage.figures.title')}</h2>
+        {filterRow}
         <InlineMessage tone="danger" role="alert">
           <p>{t('runPage.figures.filterFailed')}</p>
           <Button type="button" size="sm" variant="outline" className="mt-2 max-md:h-11" onClick={part.failed}>
@@ -244,14 +247,9 @@ function Figures({
             <ArrowLeftIcon className="ltr:rotate-180" aria-hidden="true" />
           </Button>
         ) : null}
-        {tool || (cost && !loading) ? (
-          <div className="flex flex-wrap items-center gap-2">
-            {tool}
-            {cost && !loading ? <FigureSwitch wanted={wanted} onWanted={setWanted} /> : null}
-          </div>
-        ) : null}
+        {cost && !loading ? <FigureSwitch wanted={wanted} onWanted={setWanted} /> : null}
       </div>
-      {about}
+      {filterRow}
       {loading ? (
         <Waiting old={old} label={t('totals.splitLoading')} />
       ) : old ? (
