@@ -11,6 +11,7 @@ import { useCustodyTranslation } from '@/modules/custody/useCustodyTranslation';
 import { formatSar } from '@/modules/payroll/payrollModel';
 import { articleOf, formatYears, fractionKey, rateBp, shownWarnings, wagePartsOf, yearsX1000 } from './eosModel';
 import type { Settlement, SettlementStatus, SettlementWagePart } from './eosTypes';
+import { entriesOf, partOf } from './adjust/adjustModel';
 import { RulesBelowLaw } from './RulesBelowLaw';
 import { useEosTranslation } from './useEosTranslation';
 
@@ -76,6 +77,21 @@ function usePartName() {
   return ({ code, name_ar, name_en }: SettlementWagePart) => pick(name_ar ?? '', name_en ?? '') || t(`wagePart.${code}`, { defaultValue: t('wagePart.unnamed') });
 }
 
+/** An amount set by hand: what was calculated and the difference, so that the rows still add up to the net. */
+function EditedRows({ calculated, paid, days }: { calculated: number; paid: number; days?: string }) {
+  const { t } = useEosTranslation();
+  return (
+    <>
+      <Row label={days === undefined ? t('breakdown.awardCalculated') : t('breakdown.leaveCalculated', { days })}>
+        <Money halalas={calculated} />
+      </Row>
+      <Row label={t('breakdown.setByHand')}>
+        <Money halalas={paid - calculated} />
+      </Row>
+    </>
+  );
+}
+
 const PERIOD_CODES = ['EOS_FIRST_PERIOD', 'EOS_LATER_PERIOD'];
 
 /**
@@ -96,6 +112,11 @@ export function EosBreakdown({ settlement, hireDate, print = false }: { settleme
   const wage = wagePartsOf(s);
   const warnings = shownWarnings(s);
   const custody = useCustodyTranslation();
+  const pick = usePick();
+  const award = partOf(s, 'AWARD');
+  const leave = partOf(s, 'LEAVE');
+  // The additions, then the deductions, each in the order they were added.
+  const entries = [...entriesOf(s)].sort((a, b) => Number(a.kind === 'DEDUCTION') - Number(b.kind === 'DEDUCTION'));
   const charged = s.custody.filter((item) => item.charge !== null);
   const waivedCount = s.custody.length - charged.length;
 
@@ -177,14 +198,16 @@ export function EosBreakdown({ settlement, hireDate, print = false }: { settleme
           <Row label={t('breakdown.share')}>
             {share === 'OTHER' ? <bdi dir="ltr">{s.award_fraction}</bdi> : t(`share.${share}`)}
           </Row>
-          <Row label={t('breakdown.awardDue')} strong><Money halalas={s.award_amount} unit /></Row>
+          {award.edit ? <EditedRows calculated={award.calculated} paid={award.paid} /> : null}
+          <Row label={t(award.edit ? 'breakdown.awardSet' : 'breakdown.awardDue')} strong><Money halalas={s.award_amount} unit /></Row>
         </dl>
       </section>
 
       <section aria-labelledby="eos-other" className="break-inside-avoid">
         <h2 id="eos-other" className="mb-2 text-base font-semibold">{t('breakdown.others')}</h2>
         <dl className="divide-y divide-border">
-          <Row label={t('breakdown.leave', { days: formatDaysX100(s.leave_days_x100) })}>
+          {leave.edit ? <EditedRows calculated={leave.calculated} paid={leave.paid} days={formatDaysX100(s.leave_days_x100)} /> : null}
+          <Row label={t(leave.edit ? 'breakdown.leaveSet' : 'breakdown.leave', { days: formatDaysX100(s.leave_days_x100) })}>
             <Money halalas={s.leave_encashment} />
           </Row>
           {wage?.otherLeaveWage && s.leave_days_x100 > 0 ? (
@@ -214,6 +237,19 @@ export function EosBreakdown({ settlement, hireDate, print = false }: { settleme
               <Money halalas={s.notice_owed} negative />
             </Row>
           ) : null}
+          {entries.map((entry) => (
+            <Row
+              key={entry.id}
+              label={
+                <>
+                  {pick(entry.name_ar, entry.name_en ?? '')}
+                  {entry.note ? <span className="block text-xs break-words">{entry.note}</span> : null}
+                </>
+              }
+            >
+              <Money halalas={entry.amount} negative={entry.kind === 'DEDUCTION'} />
+            </Row>
+          ))}
           <Row label={t('breakdown.loans')}>
             {s.loan_deduction > 0 ? <Money halalas={s.loan_deduction} negative /> : t('breakdown.noLoans')}
           </Row>
@@ -263,9 +299,20 @@ export function EosBreakdown({ settlement, hireDate, print = false }: { settleme
                   ? t('exitLines.bothConfirmed')
                   : warning === 'WAGE_CHANGED' && s.status === 'PENDING_APPROVAL'
                     ? t('warning.wageChangedSent')
+                    : warning === 'RULES_CORRECTED' && s.status === 'PENDING_APPROVAL'
+                      ? t('warning.rulesCorrectedSent')
                     : warning === 'ATTENDANCE_DIFFERENCES_OPEN' && s.status === 'CONFIRMED'
                       ? t('warning.differencesAfterConfirmed')
                       : t(`warning.${warning}`, { defaultValue: warning })}
+                {/* Who may act for approvers hands the step to another person there. */}
+                {warning === 'NO_FREE_APPROVER' && s.approval_request_id ? (
+                  <>
+                    {' '}
+                    <Link href={`/requests/${s.approval_request_id}`} className="font-medium underline underline-offset-4">
+                      {t('detail.openRequest')}
+                    </Link>
+                  </>
+                ) : null}
                 {/* The changed days themselves are in payroll's list, for whoever may read payroll (T-0231). */}
                 {warning === 'ATTENDANCE_DIFFERENCES_OPEN' && can(PERMISSION.payrollRunRead) ? (
                   <>

@@ -501,8 +501,8 @@ async fn stored_sheet(
 /// The id of the sheet row of a legal entity and month, created when it is needed first.
 async fn ensure_sheet(tx: &mut TenantTx, entity: Uuid, month: NaiveDate) -> Result<Uuid, AppError> {
     let tenant = *tx.tenant().tenant_id.as_uuid();
+    // No key is named: the one of today is replaced by 0163, and a named key that is gone fails for every sheet.
     sqlx::query(
-        // No key is named: the one of today is replaced by 0163, and a named key that is gone fails for every sheet.
         "INSERT INTO time_sheets (tenant_id, legal_entity_id, month) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING",
     )
     .bind(tenant)

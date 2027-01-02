@@ -10,8 +10,8 @@ import type { PayrollRun } from '../payrollTypes';
 import { Sar } from '../payrollUi';
 import { usePayrollTranslation } from '../usePayrollTranslation';
 import { GroupMenu } from './GroupMenu';
-import { type GroupRow, type StepPeople, alertOf, barOf, byEntity, daysOf, isWeekend, periodOf, startOf, statusOf, stepPeopleOf } from './landingModel';
-import { MonthAlert, PayDate, RunFacts, StartButton, StatusChips, StepAvatar, textLinkClasses, usePeriod } from './parts';
+import { type GroupRow, type StepPeople, alertOf, barOf, byEntity, daysOf, employeesOf, isWeekend, periodOf, startOf, statusOf, stepPeopleOf } from './landingModel';
+import { MonthAlert, PayDate, PayDayChip, RunFacts, StartButton, StatusChips, StepAvatar, textLinkClasses, usePeriod } from './parts';
 import type { GroupTasks } from './useGroupTasks';
 
 declare module 'react' {
@@ -25,7 +25,7 @@ declare module 'react' {
 type RowName = { name: string; beside: string | null };
 
 /** The groups of a month over four weeks: how each stands, the days it pays, and what comes next. On a phone the days are left out. */
-export function Timeline({ rows, month, today, nameOf, entityName, stepPeople, payDates, tasks }: { rows: readonly GroupRow[]; month: string; today: string; nameOf: (row: GroupRow) => RowName; entityName: (id: string) => string; stepPeople: ReadonlyMap<string, StepPeople>; /** The day each group pays. */ payDates: ReadonlyMap<string, string>; tasks: GroupTasks }) {
+export function Timeline({ rows, month, today, nameOf, entityName, stepPeople, people, payDates, tasks }: { rows: readonly GroupRow[]; month: string; today: string; nameOf: (row: GroupRow) => RowName; entityName: (id: string) => string; stepPeople: ReadonlyMap<string, StepPeople>; /** The people of each group; null = not known. */ people: ReadonlyMap<string, number> | null; /** The day each group pays. */ payDates: ReadonlyMap<string, string>; tasks: GroupTasks }) {
   const { t } = usePayrollTranslation();
   const monthLabel = useMonthLabel();
   const period = usePeriod();
@@ -50,7 +50,7 @@ export function Timeline({ rows, month, today, nameOf, entityName, stepPeople, p
             {entityName(entity) === '—' ? null : <h3 className="border-b border-border bg-muted px-3.5 py-2 text-control font-semibold">{entityName(entity)}</h3>}
             <ul className="divide-y divide-border">
               {own.map((row) => (
-                <TimelineRow key={row.group.id} row={row} name={nameOf(row).name} beside={row.group.is_default ? nameOf(row).beside : null} month={month} today={today} days={days} payDate={row.run?.pay_date ?? payDates.get(row.group.id) ?? null} step={stepPeopleOf(row, month, today, stepPeople)} tasks={tasks} />
+                <TimelineRow key={row.group.id} row={row} name={nameOf(row).name} beside={row.group.is_default ? nameOf(row).beside : null} month={month} today={today} days={days} payDate={row.run?.pay_date ?? payDates.get(row.group.id) ?? null} employees={employeesOf(row, people)} step={stepPeopleOf(row, month, today, stepPeople)} tasks={tasks} />
               ))}
             </ul>
           </section>
@@ -60,7 +60,7 @@ export function Timeline({ rows, month, today, nameOf, entityName, stepPeople, p
   );
 }
 
-function TimelineRow({ row, name, beside, month, today, days, payDate, step, tasks }: { row: GroupRow; month: string; today: string; days: readonly string[]; payDate: string | null; /** Whom the step waits for. */ step: StepPeople | null; tasks: GroupTasks } & RowName) {
+function TimelineRow({ row, name, beside, month, today, days, payDate, employees, step, tasks }: { row: GroupRow; month: string; today: string; days: readonly string[]; payDate: string | null; employees: number | null; /** Whom the step waits for. */ step: StepPeople | null; tasks: GroupTasks } & RowName) {
   const { t } = usePayrollTranslation();
   const alertId = useId();
   const { group, run } = row;
@@ -105,20 +105,31 @@ function TimelineRow({ row, name, beside, month, today, days, payDate, step, tas
           // The rest keeps clear of the menu in the corner.
           <div className="h-9 max-md:hidden" />
         )}
+        <PayDayChip row={row} payDate={payDate} month={month} today={today} employees={employees} />
         {run ? <RunFacts run={run} className="md:items-center" /> : null}
-        {run ? (
-          <Button asChild className="max-md:h-11">
-            <Link href={PAYROLL_PATHS.run(run.id)}>
-              {t('landing.open')}
-              {' '}
-              <span className="sr-only">({name})</span>
-            </Link>
-          </Button>
+        {run && status === 'toPay' ? (
+          // Locked: what is left is to pay it; its calculation is only read.
+          <>
+            <StepLink href={PAYROLL_PATHS.payments(run.id)} text={t('landing.payment')} name={name} />
+            <StepLink href={PAYROLL_PATHS.run(run.id)} text={t('landing.calculation')} name={name} second />
+          </>
+        ) : run ? (
+          <StepLink href={PAYROLL_PATHS.run(run.id)} text={t('landing.open')} name={name} />
         ) : (
           <StartButton row={row} name={name} month={month} today={today} alertId={alertId} tasks={tasks} />
         )}
       </div>
     </li>
+  );
+}
+
+function StepLink({ href, text, name, second = false }: { href: string; text: string; name: string; /** Beside the next step. */ second?: boolean }) {
+  return (
+    <Button asChild variant={second ? 'outline' : 'default'} className="max-md:h-11">
+      <Link href={href}>
+        {text} <span className="sr-only">({name})</span>
+      </Link>
+    </Button>
   );
 }
 

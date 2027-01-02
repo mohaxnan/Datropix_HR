@@ -4011,8 +4011,8 @@ async fn a_raise_prices_the_days_again_that_a_salary_settled_before_it() {
     w.db.drop_database().await;
 }
 
-/// 6,000.00 a month, closed with fifteen days taken off by hand and one absence. Then a raise to 7,500.00 from the 16th is saved:
-/// the fifteen days take the lower pay, so the absence costs 250.00 and is worth that when it is given back, whether a salary
+/// 6,000.00 a month, closed with ten days taken off by hand and one absence. Then a raise to 7,500.00 from the 11th is saved:
+/// the ten days take the lower pay, so the absence costs 250.00 and is worth that when it is given back, whether a salary
 /// gives it back after the raise or had given it back at 200.00 before.
 #[tokio::test]
 async fn a_raise_that_splits_a_closed_month_prices_a_day_beside_those_taken_off_by_hand() {
@@ -4028,7 +4028,7 @@ async fn a_raise_that_splits_a_closed_month_prices_a_day_beside_those_taken_off_
             .unwrap();
         confirm(&w).await;
         let november = run_of(&w, MONTH).await;
-        let off = by_hand(w.absent, EntryKind::Deduction, (None, Some(15)));
+        let off = by_hand(w.absent, EntryKind::Deduction, (None, Some(10)));
         payroll::runs::add_entry(&w.module, &owner, &meta(), november, &off)
             .await
             .unwrap();
@@ -4039,12 +4039,12 @@ async fn a_raise_that_splits_a_closed_month_prices_a_day_beside_those_taken_off_
         if given_back_before {
             the_day_is_settled_in_december(&w).await;
         }
-        let (shown, _) = raised_from(&w, w.absent, nov(16), 650_000).await;
+        let (shown, _) = raised_from(&w, w.absent, nov(11), 650_000).await;
         let items = &shown.months[0].items;
-        // Half a month of 1,500.00 more, less 50.00 for the absence.
+        // Twenty of thirty days of 1,500.00 more, less 50.00 for the absence.
         let own = items.iter().filter(|one| one.code != DIFFERENCE);
         let own: i64 = own.map(|one| one.difference.halalas()).sum();
-        assert_eq!(own, 70_000);
+        assert_eq!(own, 95_000);
         let given = items.iter().find(|one| one.code == DIFFERENCE);
         let given = given.map(|one| [one.before, one.now].map(Money::halalas));
         if given_back_before {
