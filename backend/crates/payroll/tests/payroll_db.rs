@@ -1175,6 +1175,9 @@ async fn a_returned_run_is_corrected_and_sent_again_as_a_new_request() {
                 "gross_total": before.gross_total.halalas(),
                 "deduction_total": before.deduction_total.halalas(),
                 "net_total": before.net_total.halalas(),
+                // T-0288 S2c: one of the three is paid nothing, so the others have the whole net.
+                "left_out_people": 1,
+                "paid_net_total": before.net_total.halalas(),
             })
         );
     }

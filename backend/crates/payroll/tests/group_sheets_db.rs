@@ -2345,6 +2345,8 @@ async fn nobody_names_a_reviewer_with_a_right_he_does_not_have() {
     let t = *w.tenant.tenant_id.as_uuid();
     let rights = [
         "platform.role.assign",
+        // To see the group he names somebody for.
+        "payroll.run.read",
         "time.attendance.read",
         "time.sheet.review",
         "time.sheet.manage",
