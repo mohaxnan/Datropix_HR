@@ -1200,6 +1200,32 @@ Branch `task/T-0280-s3m4-paid-by-hand-web`, approved at 0df9febd2 and taken into
 - Checks (2027-01-02): 0df9febd2: whole web suite 5228 passed and 1 failed (a test of the old order, corrected in 78b8588e6). With the rows: whole web suite 5234 passed (287 files), i18n 32 passed, tsc, lint, build with budget and private-paths clean.
 - Pictures (ar 1440 and 390, en 1440): `2027-01-02_paid-by-hand` in the evidence folder.
 
+## S3p web (claude-web, 2027-01-02): the whole pay items page, element by element
+
+Branch `task/T-0280-pay-items-whole-page-web`, on `task/T-0280-joined-0152`; the comparison itself was made on `task/T-0280-joined-0148` (0df9febd2). All five tabs compared with the approved prototype and the private build sheets, by somebody who built only part of them. The tables are private evidence, with claude-orch. Done here, web only:
+
+| # | What |
+|---|---|
+| 1 | The tables scroll inside their card, under a head that stays, in three heights. Replaces the earlier decision (whole length): the approved prototype decides |
+| 2 | Lines nobody needs are gone from the rows ("nobody has it", "not used yet", "no loans"); the formula stands in an attendance row only for who cannot open its form |
+| 3 | Ready additions: expense claim and business trip first, then the rest as before |
+| 4 | The choice of a pay group over the attendance items is always there; without own groups it says that the items hold for everybody |
+| 5 | Short descriptions of overtime and missing punch in the list, the whole rule in their form; card subtitles and some labels in the agreed words |
+| 6 | Looks: badge of a working item, light locked switch, distances, the wage multiple of the loan policy as a plain number |
+| 7 | Commit of its own, `b89136cb7`, in joined-0152 already: the formula field takes the keyboard at once after a choice (keys were lost before), and the tests of this page load its sections before the first test |
+| 8 | demo-n1: the page of the special cases names the third kind too, exempt from attendance deductions |
+| 9 | demo-n2: the employee's file and the drawer of a loan both show the first and last month of the server (q1081-1, -2). The right month for a loan that was forgiven before a month took anything comes from the server |
+| 10 | Review rows q1081-3 to -5: the whole rule of overtime and of a missing punch for readers without the form or without the settings; a number of loans that is not shown to the reader is said; tests for skipped and moved months |
+
+| Row | For | What |
+|---|---|---|
+| s3p-1 | claude-backend, small | Descriptions of six ready deductions (ADVANCE_RECOVERY, DAMAGE_OR_LOSS, TRAFFIC_FINE, PHONE_BILL, PRIOR_OVERPAYMENT, OTHER_DEDUCTION); shorter ones for penalty and manual adjustment |
+| s3p-2 | claude-backend + claude-web | Names of the attendance items in the list, the payslip file and the run table: the prototype decides |
+| s3p-3 | claude-orch | Delete button on ready and used rows, housing switch, whether a switch or the loan policy saves at once, remaining lines under descriptions, the two extra sentences, long texts of two-level loans |
+| s3p-4 | claude-web, small | Ticket family as a switch, titles of some cards, the words of a required field |
+
+Checks: see the daily report `2027-01-02_claude-web_T-0280-pay-items-whole-page.md`.
+
 ## Log
 - 2027-01-02 claude-backend: S5 run table server written with tests (draft PR); see its section for what was run.
 - 2026-12-29 claude-orch: card created after the Owner approved the settings design. Nothing built.
@@ -1289,6 +1315,7 @@ Checked: full web suite 279 files, 5,043 tests; typecheck, lint, build; the orde
   - Who may neither manage runs nor read employee files is not offered a month after the one the group runs next.
   - The link to the additions carries the group, as the one to the deductions.
   - Review rows of #1053 done: who is chosen and not in the list on screen is counted, named and can be left out, and everybody is named before the move (q1053-1); the month limit comes only from the answer that named the month itself, and no month can be asked for before it (-2); the reason names the group it is about (-3). The list says how many of the group are chosen. Checks: payGroups, calcSettings and tools tests, tsc, lint, private paths. Not run: the full suite, CI, a real server.
+- 2027-01-02 claude-web: S3p web built, the whole pay items page compared and the small web differences repaired. Draft PR on `task/T-0280-joined-0152`, waits for one reviewer.
 
 ### S7 (b) web: the days of annual leave in columns of their own (claude-web, 2027-01-02)
 

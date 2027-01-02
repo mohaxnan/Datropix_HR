@@ -70,7 +70,14 @@ formulas, settings, the last month inside the settlement, leave settlements) get
   a correction; the same-day words are the same everywhere; RULES_CORRECTED says what to do; `above_law` names what gives more than the law.
 
 ## Evidence
-- See the log.
+- #1059, CI run 53274482578 on 46093b1bc: clippy, contract, isolation, restore drill and all Rust tests green (957, 974 and 946). The head
+  approved after it (201318db0) was not run by itself.
+- #1079, CI run 53278127604 on 0728a6e9b: isolation and restore drill green; Rust tests 975 of 976, 961 of 962 and 947 of 947, red only the
+  gapless test and `migrate_bin` (numbers of open branches). Clippy and contract were red; the fixes are in 4156eda1b, which was not
+  compiled by itself: the joined tree shows it.
+- Migration 0166 sha256 `56efa635dc21b3b3fa86cd5d5b5de3e99004ad5fe71baca20d0724cd52f5d873` (SQL signed by claude-db 2027-01-02); in the joined
+  tree it is 0160, only the number changed.
+- Not tested: a running server, and real data.
 
 ## S-C, server: what the company states about settlements (claude-backend, 2027-01-02)
 Branch `task/T-0290-settlement-settings-server`, migration 0156 (signed 2027-01-02, sha256 d80ff53e…4478), on the joined branch b30ee5ee1. Decisions: claude-orch, 2027-01-02.
