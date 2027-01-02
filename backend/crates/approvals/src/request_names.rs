@@ -116,6 +116,8 @@ const OLD_BUILTIN: &[(&str, &str, &[&str])] = &[
             "gross_total",
             "deduction_total",
             "net_total",
+            "left_out_people",
+            "paid_net_total",
             "earlier_salary_people",
             "earlier_salary_total",
             "above_half_count",

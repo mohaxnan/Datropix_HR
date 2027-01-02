@@ -221,6 +221,22 @@ pub(crate) async fn reasons_of(
         .collect()
 }
 
+/// Of the calculated run `run_id` with these `payslips`: how many people it leaves out, and the net in halalas of those it pays (= the
+/// summary's `counts.left_out` and `in_run.net`).
+pub(crate) async fn paid_by_run(
+    tx: &mut TenantTx,
+    run_id: Uuid,
+    payslips: &[crate::payslips::Payslip],
+) -> Result<(usize, i64), AppError> {
+    let left_out = reasons_of(tx, run_id).await?;
+    let paid = payslips
+        .iter()
+        .filter(|slip| !left_out.contains_key(&slip.employee_id))
+        .map(|slip| slip.net_amount.halalas())
+        .sum();
+    Ok((left_out.len(), paid))
+}
+
 /// How many people `run_id` leaves out for each reason, in the order of the reasons; a reason nobody has is not
 /// listed (the run summary PDF, T-0244 S9).
 pub(crate) async fn counts_by_reason(

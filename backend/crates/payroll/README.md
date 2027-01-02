@@ -465,6 +465,8 @@ way HOUSING is worked out is set here (next section).
   Excel table (column OUTSIDE_RUN and a note). Whether it was paid is recorded apart (next section).
 - **On paper** (s3f-3): the payslip PDF shows them in a box of its own under the net (`payslip_pdf::outside_inputs`), the summary PDF in a section after the items. Both say "on record, to be paid by
   hand", outside every total. The approver of the run reads people and sum in the request (`outside_run_people`, `outside_run_total`), those of left-out people too.
+- **Whom the run pays, in the request**: `net_total` and `employee_count` are of everybody with a payslip. `left_out_people` and `paid_net_total` (= the summary's `counts.left_out` and
+  `in_run.net`, when it was sent) are in every request of a run; one without them was sent before they existed.
 - **The switch per pay group** (`src/entry_switches.rs`, s3a-5): `enabled` of the group's row, for a ready type and an own name, wins over the company both ways; null = follows. Every place that
   refuses or offers a name takes `EntrySwitches`. Off is refused (`IN_OPEN_RUN`) while an open run it reaches has an amount, so no switch moves an amount and no run is marked.
 - A new reader of `payroll_run_entries` that adds amounts must leave OUTSIDE_RUN out.

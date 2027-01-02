@@ -3152,6 +3152,12 @@ async fn review_once(
         facts["above_half_count"] = json!(above);
         facts["above_half_total"] = json!(above_total);
     }
+    // The totals above are of everybody with a payslip. Whom the run pays, as they are when it is sent: always said, so a request
+    // without the two is one sent before they were (T-0288).
+    let (left_out_people, paid_net) =
+        crate::exclusions::paid_by_run(&mut tx, run_id, &payslips).await?;
+    facts["left_out_people"] = json!(left_out_people);
+    facts["paid_net_total"] = json!(paid_net);
     // Additions to pay by hand outside the run are in none of the totals above (T-0280, q1017-5): the approver is told, also of
     // those of people the run leaves out, as `RunColumns::outside_run_total`.
     let outside = payslips.iter().map(crate::columns::outside_run_of);
