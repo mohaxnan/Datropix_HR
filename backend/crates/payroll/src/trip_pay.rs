@@ -74,25 +74,25 @@ struct Kind {
     release: &'static str,
 }
 
-/// `$from`: the first day a run has to reach.
+/// `$from`: the first day a run has to reach. `$open`: what else keeps a run from paying it.
 macro_rules! kind {
-    (@to_pay $table:literal, $from:literal, $lock:literal) => {
+    (@to_pay $table:literal, $from:literal, $open:literal, $lock:literal) => {
         concat!(
             "SELECT id, employee_id, amount, decided_at, pay_run_id, pay_way FROM ", $table, " \
-             WHERE tenant_id = $1 AND status = 'APPROVED' AND amount > 0 \
+             WHERE tenant_id = $1 AND status = 'APPROVED' AND amount > 0", $open, " \
                AND (pay_run_id = $2 OR (pay_run_id IS NULL AND NOT $3 AND ", $from, " <= $4)) \
              ORDER BY decided_at, id", $lock
         )
     };
-    ($code:expr, $table:literal, $from:literal) => {
+    ($code:expr, $table:literal, $from:literal, $open:literal) => {
         Kind {
             code: $code,
-            read: kind!(@to_pay $table, $from, ""),
-            lock: kind!(@to_pay $table, $from, " FOR UPDATE"),
+            read: kind!(@to_pay $table, $from, $open, ""),
+            lock: kind!(@to_pay $table, $from, $open, " FOR UPDATE"),
             unpaid: concat!(
                 "SELECT DISTINCT t.employee_id FROM ", $table, " t \
                  LEFT JOIN payroll_runs r ON r.tenant_id = t.tenant_id AND r.id = t.pay_run_id \
-                 WHERE t.tenant_id = $1 AND t.employee_id = ANY($2) AND t.status = 'APPROVED' AND t.amount > 0 \
+                 WHERE t.tenant_id = $1 AND t.employee_id = ANY($2) AND t.status = 'APPROVED' AND t.amount > 0", $open, " \
                    AND (t.pay_run_id IS NULL OR r.status <> 'LOCKED')"
             ),
             left: concat!(
@@ -100,7 +100,7 @@ macro_rules! kind {
                         COALESCE(sum(t.amount) FILTER (WHERE t.pay_run_id IS NULL), 0)::bigint, \
                         count(*) FILTER (WHERE r.status <> 'LOCKED') \
                  FROM ", $table, " t LEFT JOIN payroll_runs r ON r.tenant_id = t.tenant_id AND r.id = t.pay_run_id \
-                 WHERE t.tenant_id = $1 AND t.employee_id = $2 AND t.status = 'APPROVED' AND t.amount > 0"
+                 WHERE t.tenant_id = $1 AND t.employee_id = $2 AND t.status = 'APPROVED' AND t.amount > 0", $open
             ),
             carried: concat!(
                 "SELECT id, employee_id, amount, decided_at, pay_run_id, pay_way FROM ", $table, " \
@@ -123,11 +123,17 @@ macro_rules! kind {
     };
 }
 
-const TRIPS: Kind = kind!(BUSINESS_TRIP, "payroll_trips", "first_day");
+const TRIPS: Kind = kind!(
+    BUSINESS_TRIP,
+    "payroll_trips",
+    "first_day",
+    " AND NOT paid_outside_run"
+);
 const TICKETS: Kind = kind!(
     FLIGHT_TICKET,
     "payroll_ticket_requests",
-    "make_date(year, 1, 1)"
+    "make_date(year, 1, 1)",
+    ""
 );
 /// Always in this order, so that two calculations lock the rows in the same one.
 const KINDS: [Kind; 2] = [TRIPS, TICKETS];

@@ -6803,10 +6803,10 @@ export interface paths {
          * @description For yourself: `payroll.trip.request`; for another employee: `payroll.trip.request_on_behalf` covering him. Built-in request type
          *     `business_trip`; who decides is the approval chain of the company.
          *     400 `employee_id` NOT_LINKED; `last_day` BEFORE_FIRST_DAY / TOO_LONG (more than 366 days); `first_day` OUT_OF_RANGE (more than 366
-         *     days from today); `purpose` INVALID_LENGTH. 409 `employee_id` TRIPS_STOPPED (business trips are switched off in the pay items for
-         *     the company or his pay group) / NO_TRIP_POLICY (no trip policy has him); `city_id`
-         *     CITY_NOT_IN_POLICY; `first_day` TRIP_OVERLAPS (another trip of his that waits or is approved has one of the days) /
-         *     NOT_EMPLOYED (he is not employed on every day).
+         *     days from today); `purpose` INVALID_LENGTH; `city_id` NOT_FOUND (no trip city of the company). 409 `employee_id` TRIPS_STOPPED
+         *     (business trips are switched off in the pay items for the company or his pay group); `first_day` TRIP_OVERLAPS (another trip of his
+         *     that waits or is approved has one of the days) / NOT_EMPLOYED (he is not employed on every day). Without a trip policy, or with a
+         *     city his policy does not have, the trip has no amount until HR types it (`setPayrollTripAmount`).
          */
         post: operations["submitPayrollTrip"];
         delete?: never;
@@ -6825,6 +6825,34 @@ export interface paths {
         /** @description `payroll.trip.read` covering the employee, or the caller is a step of the approval chain of the trip (he needs no right for it). 404 for an unknown id. */
         get: operations["getPayrollTrip"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payroll/trips/{trip_id}/amount": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Change what a trip pays, or say that it was paid outside payroll.
+         * @description Needs `payroll.trip.manage` and `payroll.run.read` covering the employee. What is sent replaces what was said before: an `amount` in
+         *     place of the policy's, `paid_outside_run`, and why; no amount and `paid_outside_run` false = as the policy says.
+         *     While the trip waits: any time before the last approval. Whoever changed the amount does not give that approval (409 `member`
+         *     CHANGED_THE_AMOUNT on the decision), the account owner excepted. Approved without an amount: the amount can be typed once, by somebody
+         *     who neither asked for the trip nor decided it, or the account owner. Any approved trip: paid outside payroll, or not after all; it
+         *     comes off an open run, which then asks for a new calculation. The same again changes nothing. Audited.
+         *     400 `amount` OUT_OF_RANGE; `note` INVALID_LENGTH. 403 `trip_id` OWN_RECORD. 409 `status` NOT_OPEN (refused or cancelled) /
+         *     BEING_APPROVED (decided a moment ago: read it again) / IN_PAYROLL / BANK_FILE_EXPORTED (as when it is cancelled); `amount`
+         *     ALREADY_APPROVED; `member` PARTY_TO_THE_TRIP.
+         */
+        put: operations["setPayrollTripAmount"];
         post?: never;
         delete?: never;
         options?: never;
@@ -13896,6 +13924,8 @@ export interface components {
             decision: components["schemas"]["Decision"];
             /** @description 10 to 500 characters. Everybody who may open the request reads it. */
             reason: string;
+            /** @description As in DecisionInput. */
+            seen_amount?: components["schemas"]["Money"] | null;
         };
         /**
          * @description A step decision.
@@ -13911,6 +13941,8 @@ export interface components {
             /** @description Up to 2000 characters. */
             comment?: string | null;
             decision: components["schemas"]["Decision"];
+            /** @description The `amount` the decider saw on a business trip or a flight ticket request; omitted or null: he saw none. Read only when this approval approves such a request: 409 `seen_amount` AMOUNT_CHANGED when it is another one by now. */
+            seen_amount?: components["schemas"]["Money"] | null;
         };
         /**
          * @description What allows a deduction (Labor Law Art. 92), as HR recorded it. The system does not check it and calculates
@@ -24294,9 +24326,11 @@ export interface components {
         /** @description A business trip of one employee to one city (T-0270). */
         PayrollTrip: {
             allowances: components["schemas"]["PayrollTripAllowances"];
-            /** @description While it waits: what it pays if it is approved now, null while `problem` says why not. Frozen at the approval. */
+            /** @description What it pays: the amount HR typed, otherwise `working.total`. While it waits: as of now; the decision sends it as `seen_amount`. From the approval on it stays. Null while `problem` says why. */
             amount: components["schemas"]["Money"] | null;
-            /** @description false: `terms`, `amount` and `payment` are null because the caller is neither the employee nor a step of its approval chain nor holds `payroll.run.read` on him. A list shows a step nothing more than his rights; getPayrollTrip does. */
+            /** @description Null: nobody changed anything. */
+            amount_change: components["schemas"]["PayrollTripAmountChange"] | null;
+            /** @description false: `terms`, `working`, `amount`, `amount_change` and `payment` are null because the caller is neither the employee nor a step of its approval chain nor holds `payroll.run.read` on him. A list shows a step nothing more than his rights; getPayrollTrip does. */
             amounts_shown: boolean;
             /**
              * Format: uuid
@@ -24305,7 +24339,7 @@ export interface components {
             approval_request_id: string | null;
             /**
              * Format: int32
-             * @description From the first day to the last, both counted. For reading only: no amount is worked out from it here.
+             * @description From the first day to the last, both counted. How many are paid: `working`.
              */
             calendar_days: number;
             city: components["schemas"]["TripCity"];
@@ -24316,13 +24350,13 @@ export interface components {
             /** Format: uuid */
             id: string;
             last_day: components["schemas"]["CivilDate"];
+            /** @description The caller has the right to use `setPayrollTripAmount` on this trip as it is now. */
+            may_change_amount: boolean;
             /** @description APPROVED and the caller has the right to cancel it today. The run that carries its amount can still refuse it. */
             may_withdraw: boolean;
-            /** @description With `problem` TRIP_AMOUNT_RULE_OPEN of a waiting trip the allowances that stop the approval; otherwise empty. */
-            open_allowances: components["schemas"]["PayrollTripAllowance"][];
-            /** @description Null while no run carries it: an approved trip with an amount above 0 enters the next calculation of an open run of its first month or a later one. */
+            /** @description Null while no run carries it: an approved trip with an amount above 0 that was not paid outside payroll enters the next calculation of an open run of its first month or a later one. */
             payment: components["schemas"]["PayrollTripPayment"] | null;
-            /** @description PENDING: why it cannot be approved now. APPROVED or WITHDRAWN: his policy changed at the moment of the approval, so there is no amount and nothing is paid. Null: nothing stops it. */
+            /** @description Why there is no amount: the policy gives none and nobody typed one. It stops no approval; nothing is paid until somebody types it. Null: there is an amount, or the trip was never approved. */
             problem: components["schemas"]["PayrollTripProblem"] | null;
             purpose: string;
             /** @description Null: a user without an employee file. */
@@ -24330,10 +24364,12 @@ export interface components {
             /** Format: uuid */
             requested_by_membership_id: string;
             status: components["schemas"]["PayrollTripStatus"];
-            /** @description Null also while the trip waits and `problem` is NO_TRIP_POLICY or CITY_NOT_IN_POLICY, and for a trip that was never approved. */
+            /** @description Null also when no trip policy has him or it does not have the city, and for a trip that was never approved. */
             terms: components["schemas"]["PayrollTripTerms"] | null;
             /** @description WITHDRAWN only. */
             withdrawal: components["schemas"]["PayrollTripWithdrawal"] | null;
+            /** @description How the policy's amount is worked out from `terms`; `working.total` is the proposal. Null with `terms`. */
+            working: components["schemas"]["PayrollTripWorking"] | null;
         };
         /**
          * @description One allowance of a trip policy.
@@ -24346,20 +24382,42 @@ export interface components {
             food: boolean;
             transport: boolean;
         };
+        /** @description What HR said about the amount of a trip, when and why. */
+        PayrollTripAmountChange: {
+            /** @description Typed in place of the policy's amount; null: the amount was left as it is. */
+            amount: components["schemas"]["Money"] | null;
+            at: components["schemas"]["Timestamp"];
+            /** @description Null: a user without an employee file. */
+            by: components["schemas"]["EmployeeRef"] | null;
+            /** Format: uuid */
+            by_membership_id: string;
+            note: string;
+            /** @description He got the amount outside payroll, so no run pays it and no settlement names it. */
+            paid_outside_run: boolean;
+        };
+        /** @description What HR says about the amount of a trip; it replaces what was said before. */
+        PayrollTripAmountInput: {
+            /** @description What the trip pays, 0 to 10,000,000 SAR. Null or omitted: what the policy gives. */
+            amount?: components["schemas"]["Money"] | null;
+            /** @description 3–300 characters; who may see the amount reads it. Required with an amount or `paid_outside_run`, otherwise ignored. */
+            note?: string | null;
+            /** @description He got it outside payroll: no run pays it. */
+            paid_outside_run: boolean;
+        };
         /** @description A city a trip can go to. */
         PayrollTripChoice: {
             city: components["schemas"]["TripCity"];
-            /** @description What the policy pays there; null for a caller who may not see it. */
+            /** @description What the policy pays there for a day; null for a caller who may not see it, and for a city his policy does not have. */
             destination: components["schemas"]["TripDestination"] | null;
+            /** @description His policy has it. false: the trip can be asked for, and HR types what it pays. */
+            in_policy: boolean;
         };
         /** @description What a new trip of one employee can be. */
         PayrollTripForm: {
-            /** @description The cities of his policy, in the order of the policy. */
+            /** @description The cities of his policy, in the order of the policy, then the other trip cities of the company by name. */
             destinations: components["schemas"]["PayrollTripChoice"][];
             employee: components["schemas"]["EmployeeRef"];
-            /** @description The allowances whose amount for several days is not settled yet: a trip that has one of them, where the policy pays more than 0 for it, can be asked for but not approved (TRIP_AMOUNT_RULE_OPEN). */
-            open_allowances: components["schemas"]["PayrollTripAllowance"][];
-            /** @description Null: no trip policy has him, so no trip can be asked for (409 NO_TRIP_POLICY). */
+            /** @description Null: no trip policy has him. He can ask for a trip, and HR types what it pays. */
             policy: components["schemas"]["TripPolicyRef"] | null;
             /** @description Of the policy. */
             stay_basis: components["schemas"]["TripStayBasis"] | null;
@@ -24374,7 +24432,7 @@ export interface components {
             allowances: components["schemas"]["PayrollTripAllowances"];
             /**
              * Format: uuid
-             * @description A city of his trip policy.
+             * @description A trip city of the company.
              */
             city_id: string;
             /**
@@ -24402,6 +24460,19 @@ export interface components {
              */
             total: number;
         };
+        /** @description One allowance of a trip: what the policy has for a day or a night, how many of them, and what that makes. */
+        PayrollTripPart: {
+            allowance: components["schemas"]["PayrollTripAllowance"];
+            /** @description `rate` × `units`. */
+            amount: components["schemas"]["Money"];
+            /** @description Of the policy, for one day or one night. */
+            rate: components["schemas"]["Money"];
+            /**
+             * Format: int32
+             * @description Days, or nights for accommodation that is paid by the night.
+             */
+            units: number;
+        };
         /** @description The run that carries the amount of a business trip or a ticket request. */
         PayrollTripPayment: {
             /** @description `YYYY-MM`. */
@@ -24412,14 +24483,11 @@ export interface components {
             way: components["schemas"]["EntryPaymentWay"];
         };
         /**
-         * @description Why the last approval of a waiting trip is refused now (409 on the decision, field `trip`, with this code).
-         *     NO_TRIP_POLICY: no trip policy has him any more. CITY_NOT_IN_POLICY: his policy no longer has the city.
-         *     TRIP_AMOUNT_RULE_OPEN: how the amount of a chosen allowance follows from the days of the trip is not settled yet
-         *     (`open_allowances` says of which; the 409 names each one in a field `allowance`), so nobody is paid a guessed amount. An allowance
-         *     for which the policy pays 0 stops nothing.
+         * @description Why a trip has no amount. NO_TRIP_POLICY: no trip policy has him. CITY_NOT_IN_POLICY: his policy does not have the city. HR types the
+         *     amount (`setPayrollTripAmount`); it stops no approval.
          * @enum {string}
          */
-        PayrollTripProblem: "NO_TRIP_POLICY" | "CITY_NOT_IN_POLICY" | "TRIP_AMOUNT_RULE_OPEN";
+        PayrollTripProblem: "NO_TRIP_POLICY" | "CITY_NOT_IN_POLICY";
         /**
          * @description PENDING = in approval; CANCELLED = cancelled before it was decided; WITHDRAWN = approved, then cancelled.
          * @enum {string}
@@ -24444,6 +24512,18 @@ export interface components {
         PayrollTripWithdrawInput: {
             /** @description 3–300 characters; the employee can read it. */
             reason: string;
+        };
+        /** @description How the policy's amount of a trip is worked out. */
+        PayrollTripWorking: {
+            /**
+             * Format: int32
+             * @description The days that are paid: those of the trip, at most the travel days of the city in the policy (`terms.destination.travel_days`; 0 = no limit).
+             */
+            counted_days: number;
+            /** @description The chosen allowances, in a fixed order. */
+            parts: components["schemas"]["PayrollTripPart"][];
+            /** @description The parts added. */
+            total: components["schemas"]["Money"];
         };
         /** @description The oldest earlier month of a pay group that is neither LOCKED nor SKIPPED: a new run waits for it. */
         PayrollUnclosedMonth: {
@@ -35460,7 +35540,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The request after the decision. After a step of the request was given away or decided in somebody's place: 409 `member` DECIDES_TWICE (you approved another step of this round or gave it away) or PREPARED_THE_RUN (you prepared or calculated the payroll run). On an end-of-service settlement, always: PREPARED_THE_SETTLEMENT (you set an amount of it or changed its additions and deductions; the account owner may). The last approval of a leave request whose days the balance no longer covers (a holiday edit counted it again): 409 `request_id` INSUFFICIENT_BALANCE. */
+            /** @description The request after the decision. After a step of the request was given away or decided in somebody's place: 409 `member` DECIDES_TWICE (you approved another step of this round or gave it away) or PREPARED_THE_RUN (you prepared or calculated the payroll run). On an end-of-service settlement, always: PREPARED_THE_SETTLEMENT (you set an amount of it or changed its additions and deductions; the account owner may). The last approval of a leave request whose days the balance no longer covers (a holiday edit counted it again): 409 `request_id` INSUFFICIENT_BALANCE. The approval that approves a business trip or a flight ticket request: 409 `seen_amount` AMOUNT_CHANGED (the amount is not the `seen_amount` you sent), 409 `member` CHANGED_THE_AMOUNT (you changed the amount of the trip; the account owner may). */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -49196,6 +49276,8 @@ export interface operations {
                 employee_id?: string;
                 /** @description Page size, 1–200 (default 50). */
                 limit?: number;
+                /** @description true: only approved trips without an amount that were not paid outside payroll. */
+                needs_amount?: boolean;
                 /** @description Part of the employee's name or number, at most 100 characters. */
                 q?: string;
                 status?: "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED" | "WITHDRAWN";
@@ -49290,6 +49372,41 @@ export interface operations {
             };
         };
     };
+    setPayrollTripAmount: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                trip_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PayrollTripAmountInput"];
+            };
+        };
+        responses: {
+            /** @description The trip. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayrollTrip"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     withdrawPayrollTrip: {
         parameters: {
             query?: never;
@@ -49337,7 +49454,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description His trip policy with its cities and amounts, or null when none has him. */
+            /** @description His trip policy, or null when none has him, and the cities a trip can go to. */
             200: {
                 headers: {
                     [name: string]: unknown;

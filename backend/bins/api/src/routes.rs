@@ -684,6 +684,7 @@ fn payroll_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
         ))
         .routes(routes!(payroll_trips::get_payroll_trip_form))
         .routes(routes!(payroll_trips::get_payroll_trip))
+        .routes(routes!(payroll_trips::set_payroll_trip_amount))
         .routes(routes!(payroll_trips::withdraw_payroll_trip))
         .routes(routes!(
             payroll_tickets::list_payroll_tickets,

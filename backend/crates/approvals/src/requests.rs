@@ -1061,13 +1061,41 @@ pub(crate) async fn conclude(
             },
         )
         .await?;
+    let decider = row.actor;
     engine::insert_history(tx, row).await?;
     let now = engine.now();
     match decision {
-        Decision::Approve => engine::advance(engine, tx, request, now).await,
+        Decision::Approve => {
+            engine::advance(engine, tx, request, now).await?;
+            tell_last_approval(engine, tx, request, decider).await
+        }
         Decision::Reject => engine::finish(tx, request, RequestStatus::Rejected, now).await,
         Decision::Return => engine::finish(tx, request, RequestStatus::Returned, now).await,
     }
+}
+
+/// Tells the modules when this approval approved the request: also when it was not the last step, and the others were passed.
+async fn tell_last_approval(
+    engine: &Approvals,
+    tx: &mut TenantTx,
+    request: &RequestRow,
+    decider: Option<Uuid>,
+) -> Result<(), AppError> {
+    let (false, Some(decider)) = (engine.last_approvals.is_empty(), decider) else {
+        return Ok(());
+    };
+    if status_of(tx, request.id).await? != Some(RequestStatus::Approved) {
+        return Ok(());
+    }
+    for told in &engine.last_approvals {
+        let approval = crate::ApprovalGiven {
+            request_type_code: &request.type_code,
+            entity_ref: request.entity_ref,
+            decider,
+        };
+        told.given(tx, approval).await?;
+    }
+    Ok(())
 }
 
 /// The requester cancels an IN_APPROVAL or RETURNED request; HR with

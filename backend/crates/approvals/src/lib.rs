@@ -242,6 +242,21 @@ pub trait StandInGuard: Send + Sync {
     fn check<'a>(&'a self, tx: &'a mut TenantTx, attempt: StandInAttempt<'a>) -> GuardFuture<'a>;
 }
 
+/// An approval that approved the request (q1151-2): codes and ids only.
+#[derive(Debug, Clone, Copy)]
+pub struct ApprovalGiven<'a> {
+    pub request_type_code: &'a str,
+    pub entity_ref: Option<Uuid>,
+    /// Who gave it (also in somebody's place); never the system.
+    pub decider: Uuid,
+}
+
+/// Told of an approval by a person that approved a request, in its transaction, after the engine wrote it. Unlike a [`DecideGuard`] it is
+/// never asked beforehand, so it may write. `Err` refuses the decision with that error.
+pub trait LastApproval: Send + Sync {
+    fn given<'a>(&'a self, tx: &'a mut TenantTx, approval: ApprovalGiven<'a>) -> GuardFuture<'a>;
+}
+
 /// What a module did with its record after the request about it was approved: taken back (T-0230). The
 /// approval itself stays APPROVED, it was; the module alone knows the rest.
 pub trait TakenBack: Send + Sync {
@@ -270,6 +285,8 @@ pub struct Approvals {
     pub stand_in_guards: Vec<Arc<dyn StandInGuard>>,
     /// Asked whenever requests are shown; without one a request never says that it was taken back.
     pub taken_back: Vec<Arc<dyn TakenBack>>,
+    /// Told of each approval by a person that approved a request.
+    pub last_approvals: Vec<Arc<dyn LastApproval>>,
 }
 
 impl Approvals {
@@ -282,6 +299,7 @@ impl Approvals {
             decide_guards: Vec::new(),
             stand_in_guards: Vec::new(),
             taken_back: Vec::new(),
+            last_approvals: Vec::new(),
         }
     }
 
@@ -307,6 +325,12 @@ impl Approvals {
     /// Adds a module that can take back what was approved (wired by the composition root).
     pub fn with_taken_back(mut self, module: Arc<dyn TakenBack>) -> Self {
         self.taken_back.push(module);
+        self
+    }
+
+    /// Adds somebody who is told of the approval that approves a request; the api adds one per decision, with what the approver said.
+    pub fn with_last_approval(mut self, told: Arc<dyn LastApproval>) -> Self {
+        self.last_approvals.push(told);
         self
     }
 
