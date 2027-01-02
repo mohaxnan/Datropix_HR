@@ -1013,7 +1013,7 @@ pub(crate) async fn decide_one(
         // Only now: whoever may not decide it does not learn what it is about.
         let mut alone = crate::bulk::Alone::default();
         if let Some(refusal) = alone.refusal(&mut tx, &request).await? {
-            return Err(refusal.as_error());
+            return Err(refusal.error());
         }
     }
     if request.activation != input.activation {

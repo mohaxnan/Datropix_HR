@@ -108,7 +108,7 @@ impl BulkRefusal {
         }
     }
 
-    pub(crate) fn as_error(self) -> AppError {
+    pub(crate) fn error(self) -> AppError {
         let (code, message) = match self {
             BulkRefusal::CarriesMoney => (
                 "CARRIES_MONEY",
