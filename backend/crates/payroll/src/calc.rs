@@ -2136,6 +2136,7 @@ pub(crate) fn leave_lines(paid_leave_difference: PaidLeaveDifference) -> Vec<Pay
             paid_leave_difference,
             ..DayRules::default()
         },
+        within_the_salary: false,
     })
     .lines
 }
