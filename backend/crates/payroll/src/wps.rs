@@ -151,7 +151,9 @@ pub struct WpsFileInput {
     /// Only the people of this PREPARED transfer of the run (T-0261); not with `employee_ids` (400 `transfer_id` NOT_ALLOWED).
     /// 400 `transfer_id` NOT_IN_RUN; 409 `transfer_id` NOT_PREPARED; whom the file leaves out (`skipped`, with the
     /// reason) leaves the transfer too and is to be paid again, because paying the transfer pays everybody in it; 409
-    /// `people[<employee id>]` with the reason when nobody would be left. Without it, people of a prepared transfer are left out
+    /// `people[<employee id>]` with the reason when nobody would be left. Made again, it pays the same people: 409
+    /// `transfer_id` BANK_FILE_EXPORTED and `people[<employee id>]` with the reason when it would leave somebody out who was in
+    /// the file before (repair his data, or cancel the transfer). Without it, people of a prepared transfer are left out
     /// (IN_TRANSFER).
     #[serde(default)]
     pub transfer_id: Option<Uuid>,
@@ -589,7 +591,7 @@ pub async fn export(
             entity_id: Some(run_id),
             before: None,
             after: Some(json!({
-                "record_count": record_count, "total_amount": total, "skipped": skipped.len(),
+                "transfer_id": input.transfer_id, "record_count": record_count, "total_amount": total, "skipped": skipped.len(),
                 "wage_type": wage_type, "file_reference": reference, "value_date": CivilDate::from_naive(value_date),
             })),
         },
@@ -638,7 +640,8 @@ async fn rows_of_transfer(
 ) -> Result<(Vec<(Uuid, WpsRow)>, Vec<WpsSkipped>, Vec<Uuid>), AppError> {
     let (mut rows, mut skipped, mut runs) = (Vec::new(), Vec::new(), Vec::new());
     let mut left_out = Vec::new();
-    for (run_id, people) in crate::transfers::for_file(tx, run.id, transfer).await? {
+    let (by_run, made_before) = crate::transfers::for_file(tx, run.id, transfer).await?;
+    for (run_id, people) in by_run {
         let of_earlier;
         let its_run = if run_id == run.id {
             run
@@ -654,11 +657,21 @@ async fn rows_of_transfer(
         skipped.extend(left);
         runs.push(run_id);
     }
+    let refused = skipped.iter().map(|one: &WpsSkipped| {
+        field_error(format!("people[{}]", one.employee_id), one.reason.code())
+    });
+    // Who is in it still was in the file before, and the bank may have that one: taken out now he would be open and paid twice (q1153-8).
+    if made_before && !skipped.is_empty() {
+        let mut error = conflict(
+            "The bank file of this transfer was made before and may be at the bank. Made again it must pay the same people.",
+            "transfer_id",
+            crate::reopen::BANK_FILE_EXPORTED,
+        );
+        error.details.extend(refused);
+        return Err(error);
+    }
     // Nobody is left: no file, and the transfer stays as it is.
     if rows.is_empty() {
-        let refused = skipped.iter().map(|one: &WpsSkipped| {
-            field_error(format!("people[{}]", one.employee_id), one.reason.code())
-        });
         return Err(crate::payments::refused_people(refused.collect()));
     }
     // Paying the transfer pays everybody in it: whom its file leaves out is no longer in it, and is open again (q1153-2).

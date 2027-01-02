@@ -33408,7 +33408,7 @@ export interface components {
             language?: null | components["schemas"]["FileLanguage"];
             /**
              * Format: uuid
-             * @description Only the people of this PREPARED transfer of the run (T-0261); not with `employee_ids` (400 `transfer_id` NOT_ALLOWED). 400 `transfer_id` NOT_IN_RUN; 409 `transfer_id` NOT_PREPARED; whom the file leaves out (`skipped`, with the reason) leaves the transfer too and is to be paid again, because paying the transfer pays everybody in it; 409 `people[<employee id>]` with the reason when nobody would be left. Without it, people of a prepared transfer are left out (IN_TRANSFER).
+             * @description Only the people of this PREPARED transfer of the run (T-0261); not with `employee_ids` (400 `transfer_id` NOT_ALLOWED). 400 `transfer_id` NOT_IN_RUN; 409 `transfer_id` NOT_PREPARED; whom the file leaves out (`skipped`, with the reason) leaves the transfer too and is to be paid again, because paying the transfer pays everybody in it; 409 `people[<employee id>]` with the reason when nobody would be left. Made again, it pays the same people: 409 `transfer_id` BANK_FILE_EXPORTED and `people[<employee id>]` with the reason when it would leave somebody out who was in the file before (repair his data, or cancel the transfer). Without it, people of a prepared transfer are left out (IN_TRANSFER).
              */
             transfer_id?: string | null;
             value_date?: null | components["schemas"]["CivilDate"];

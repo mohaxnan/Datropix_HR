@@ -636,6 +636,72 @@ async fn a_transfer_whose_bank_file_was_made_is_cancelled_knowingly() {
     w.db.drop_database().await;
 }
 
+/// E2 was in the first file and has no account any more: a second file without him would leave him open, and the next one would pay him twice.
+#[tokio::test]
+async fn a_file_made_again_leaves_nobody_out_who_was_in_the_first() {
+    use SalaryPaymentWay::WageFile;
+    let mut w = banked().await;
+    with_keys(&mut w).await;
+    bank_registered(&w, E2).await;
+    let run = locked(&w, "2026-10").await;
+    let rows = page(&w, &w.second_hr, run).await;
+    let ask = form(WageFile, targets(&rows, &[E1, E2]), None);
+    let made = create(&w, &w.second_hr, run, &ask).await.unwrap();
+    let id = made.transfer.id;
+    bank_file(&w, &w.hr, run, id).await;
+    // With the same people it is made as often as needed.
+    bank_file(&w, &w.hr, run, id).await;
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query("UPDATE employees SET iban_enc = NULL, iban_bidx = NULL WHERE id = $1")
+        .bind(w.people[E2])
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let input = WpsFileInput {
+        transfer_id: Some(id),
+        ..WpsFileInput::default()
+    };
+    let error = payroll::wps::export(&w.module, &caller(&w.hr), &meta(), run, &input)
+        .await
+        .unwrap_err();
+    let told: Vec<_> = error
+        .details
+        .iter()
+        .map(|d| (d.field.clone(), d.code.clone()))
+        .collect();
+    let person = format!("people[{}]", w.people[E2]);
+    assert_eq!(error.code, ErrorCode::Conflict);
+    assert_eq!(
+        told,
+        [
+            ("transfer_id".to_owned(), "BANK_FILE_EXPORTED".to_owned()),
+            (person, "NO_IBAN".to_owned()),
+        ]
+    );
+    // Each file that was made names its transfer; the refused one is not told.
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let files: Vec<serde_json::Value> = sqlx::query_scalar(
+        "SELECT after_data FROM audit_events WHERE tenant_id = $1 AND action = $2",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(payroll::wps::WPS_EXPORTED.code())
+    .fetch_all(&mut *tx)
+    .await
+    .unwrap();
+    tx.rollback().await.unwrap();
+    assert_eq!(files.len(), 2);
+    for file in &files {
+        assert_eq!(file["transfer_id"], serde_json::json!(id));
+    }
+    // He is in the transfer still: the same version, and paid once with it.
+    let done = pay(&w, &w.second_hr, id, 1).await.unwrap();
+    adds_up(&done.page);
+    assert_eq!((done.transfer.people, done.left_out.len()), (2, 0));
+    at_most_once(&w).await;
+    w.db.drop_database().await;
+}
+
 /// The number, the name of the pay group and the reference; together with the other filters, and the page after.
 #[tokio::test]
 async fn the_log_is_searched() {

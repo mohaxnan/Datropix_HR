@@ -1669,15 +1669,16 @@ pub(crate) async fn lock_for_file(
 }
 
 /// Whose salaries the bank file of a PREPARED transfer pays: run of the payslip → employees. 400 `transfer_id` NOT_IN_RUN;
-/// 409 `transfer_id` NOT_PREPARED. The caller holds the lock of the run.
+/// 409 `transfer_id` NOT_PREPARED. True = its file was made before. The caller holds the lock of the run.
 pub(crate) async fn for_file(
     tx: &mut TenantTx,
     run_id: Uuid,
     transfer_id: Uuid,
-) -> Result<BTreeMap<Uuid, BTreeSet<Uuid>>, AppError> {
+) -> Result<(BTreeMap<Uuid, BTreeSet<Uuid>>, bool), AppError> {
     let tenant = *tx.tenant().tenant_id.as_uuid();
-    let state: Option<String> = sqlx::query_scalar(
-        "SELECT state FROM payroll_transfers WHERE tenant_id = $1 AND id = $2 AND run_id = $3",
+    let found: Option<(String, bool)> = sqlx::query_as(
+        "SELECT state, file_exported_at IS NOT NULL FROM payroll_transfers \
+         WHERE tenant_id = $1 AND id = $2 AND run_id = $3",
     )
     .bind(tenant)
     .bind(transfer_id)
@@ -1685,7 +1686,7 @@ pub(crate) async fn for_file(
     .fetch_optional(&mut **tx)
     .await
     .map_err(query_failed("find the transfer of a bank file"))?;
-    let Some(state) = state else {
+    let Some((state, made_before)) = found else {
         return Err(invalid("transfer_id", "NOT_IN_RUN"));
     };
     if state != PayrollTransferState::Prepared.db_value() {
@@ -1708,7 +1709,7 @@ pub(crate) async fn for_file(
     for (run, employee) in people {
         by_run.entry(run).or_default().insert(employee);
     }
-    Ok(by_run)
+    Ok((by_run, made_before))
 }
 
 /// The bank file of this transfer was made now, without `left_out` (run of the payslip, employee): they leave it. They are stored

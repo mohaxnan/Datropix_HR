@@ -105,3 +105,5 @@ and cancel, and HR can pay a single amount between runs without opening a run, w
   claude-orch: bank, masked account and identity number of each person in the blocks and in a transfer, a notice for wrong check digits of an IBAN, and the history of a
   transfer with its changed days (readable from the audit rows, no migration). Facts: no end date of an insurance registration and no list of banks a file can carry is
   stored; the IBAN of an employee is checked on entry for its shape only, not for its check digits.
+- 2027-01-02 claude-backend: in the same PR as the search: q1153-8 (the bank file of a transfer made again pays the same people or is refused, until his data is repaired
+  or the transfer is cancelled knowingly) and q1153-7 (the audit row of the file names the transfer). No migration.
