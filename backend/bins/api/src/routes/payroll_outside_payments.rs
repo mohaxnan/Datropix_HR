@@ -50,7 +50,7 @@ pub async fn list_outside_payments(
     params(PayrollRunPath),
     request_body = OutsidePaymentInput,
     responses(
-        (status = 200, description = "Records that these amounts were paid by hand: the whole list as it is now. All of them or none. The system sends no money, and no run, payslip or total changes. While a record stands the run is not reopened. Needs payroll.run.pay_outside; nobody records an amount of his own. 404 unknown run; 409 `status` RUN_NOT_LOCKED; the other refusals are in OutsidePaymentInput. Audited.", body = OutsidePayments),
+        (status = 200, description = "Records that these amounts were paid by hand: the whole list as it is now. All of them or none. The system sends no money, and no run, payslip or total changes. While a record stands the run is not reopened. Needs payroll.run.pay_outside; nobody records an amount of his own, the account owner excepted. 404 unknown run; 409 `status` RUN_NOT_LOCKED; the other refusals are in OutsidePaymentInput. Audited.", body = OutsidePayments),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]
@@ -76,7 +76,7 @@ pub async fn record_outside_payments(
     params(PayrollRunPath),
     request_body = OutsidePaymentTakeBackInput,
     responses(
-        (status = 200, description = "Takes records back, with a reason: the whole list as it is now, these amounts due again, the records in `taken_back`. All of them or none. Needs payroll.run.pay_outside; nobody takes back a record of his own amount. 404 unknown run; 409 `status` RUN_NOT_LOCKED; the other refusals are in OutsidePaymentTakeBackInput. Audited.", body = OutsidePayments),
+        (status = 200, description = "Takes records back, with a reason: the whole list as it is now, these amounts due again, the records in `taken_back`. All of them or none. Needs payroll.run.pay_outside; nobody takes back a record of his own amount, the account owner excepted. 404 unknown run; 409 `status` RUN_NOT_LOCKED; the other refusals are in OutsidePaymentTakeBackInput. Audited.", body = OutsidePayments),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]

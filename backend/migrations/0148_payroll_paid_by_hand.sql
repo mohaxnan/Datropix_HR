@@ -92,7 +92,7 @@ CREATE TRIGGER payroll_runs_paid_by_hand BEFORE UPDATE OF status ON payroll_runs
 
 INSERT INTO permissions (code, module, description)
 VALUES ('payroll.run.pay_outside', 'payroll',
-        'Record what was paid by hand outside a locked payroll run, and take it back with a reason (never one''s own)')
+        'Record what was paid by hand outside a locked payroll run, and take it back with a reason (never one''s own, the account owner excepted)')
 ON CONFLICT (code) DO NOTHING;
 
 -- FORCE RLS would hide every row from the migrator; restored in this transaction (pattern of 0033 and 0099).

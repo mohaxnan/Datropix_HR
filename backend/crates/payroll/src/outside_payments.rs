@@ -7,12 +7,13 @@
 //! - **Only a LOCKED run.** Before, an amount can still change and nobody approved it. The day of payment may be earlier. While a
 //!   record stands the run is not reopened ([`crate::reopen`], and a trigger).
 //! - **Taken back** with a reason: the amount is due again and the record stays in the history.
-//! - A right of its own, [`GroupRight::PayOutside`]; nobody records or takes back an amount of his own.
+//! - A right of its own, [`GroupRight::PayOutside`]; nobody records or takes back an amount of his own,
+//!   the account owner excepted.
 //! - Lock order: the run. Every change holds its row lock, so two people wait for each other.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use access::Caller;
+use access::{Caller, DefaultRole};
 use audit::{Action, Actor, AuditEvent, RequestMeta};
 use chrono::{DateTime, Duration, NaiveDate, Utc};
 use db::TenantTx;
@@ -110,9 +111,9 @@ pub struct OutsidePaymentItem {
     pub payment: Option<OutsidePayment>,
     /// The records that were taken back, newest first.
     pub taken_back: Vec<OutsidePayment>,
-    /// Empty for a reader, for his own amount and when there is nothing to do.
+    /// Empty for a reader, for his own amount (the account owner excepted) and when there is nothing to do.
     pub allowed_actions: Vec<OutsidePaymentAction>,
-    /// The caller's own amount: somebody else records it.
+    /// The caller's own amount: somebody else records it, unless he is the account owner.
     pub is_own: bool,
 }
 
@@ -297,6 +298,20 @@ fn not_locked() -> AppError {
     )
 }
 
+/// The employee whose amounts the caller may not touch: himself. Nobody for the account owner.
+async fn barred_from(
+    tx: &mut TenantTx,
+    member: Uuid,
+    own: Option<Uuid>,
+) -> Result<Option<Uuid>, AppError> {
+    if own.is_none() {
+        return Ok(None);
+    }
+    let owner = access::roles::find_role(tx, DefaultRole::Owner.code()).await?;
+    let roles = access::pools::roles_of(tx, member).await?;
+    Ok(own.filter(|_| !owner.is_some_and(|role| roles.contains(&role.id))))
+}
+
 /// The run as it is now. The caller is allowed to see it and the run is LOCKED.
 async fn now(
     tx: &mut TenantTx,
@@ -314,7 +329,9 @@ async fn now(
     if amounts.is_empty() {
         return Ok(answer);
     }
-    let own = people::directory::employee_of_membership(tx, caller.principal.membership_id).await?;
+    let member = caller.principal.membership_id;
+    let own = people::directory::employee_of_membership(tx, member).await?;
+    let barred = barred_from(tx, member, own).await?;
     let records = may_on_run(tx, caller, GroupRight::PayOutside, run.id).await?;
     let stored = stored_of(tx, run.id).await?;
     let members: BTreeSet<Uuid> = stored
@@ -371,7 +388,10 @@ async fn now(
             amount,
             status,
             payment,
-            allowed_actions: action.filter(|_| records && !is_own).into_iter().collect(),
+            allowed_actions: action
+                .filter(|_| records && barred != Some(key.0))
+                .into_iter()
+                .collect(),
             is_own,
         });
     }
@@ -592,6 +612,7 @@ pub async fn record(
             .collect();
         let member = caller.principal.membership_id;
         let own = people::directory::employee_of_membership(&mut tx, member).await?;
+        let barred = barred_from(&mut tx, member, own).await?;
         let (mut wrong, mut refused) = (Vec::new(), Vec::new());
         let mut picked: Vec<(Uuid, &str, i64)> = Vec::with_capacity(input.items.len());
         for (index, one) in input.items.iter().enumerate() {
@@ -600,7 +621,7 @@ pub async fn record(
                 wrong.push(field_error(field, "NOT_IN_RUN"));
                 continue;
             };
-            if own == Some(one.employee_id) {
+            if barred == Some(one.employee_id) {
                 wrong.push(field_error(field, "OWN_AMOUNT"));
             } else if paid.contains(&(one.employee_id, one.code.as_str())) {
                 refused.push(field_error(field, "ALREADY_PAID"));
@@ -692,6 +713,7 @@ pub async fn take_back(
     let by_id: HashMap<Uuid, &Stored> = stored.iter().map(|one| (one.id, one)).collect();
     let member = caller.principal.membership_id;
     let own = people::directory::employee_of_membership(&mut tx, member).await?;
+    let barred = barred_from(&mut tx, member, own).await?;
     let (mut wrong, mut refused) = (Vec::new(), Vec::new());
     let mut picked: Vec<&Stored> = Vec::with_capacity(input.payment_ids.len());
     for (index, id) in input.payment_ids.iter().enumerate() {
@@ -700,7 +722,7 @@ pub async fn take_back(
             wrong.push(field_error(field, "NOT_IN_RUN"));
             continue;
         };
-        if own == Some(one.employee_id) {
+        if barred == Some(one.employee_id) {
             wrong.push(field_error(field, "OWN_AMOUNT"));
             continue;
         }

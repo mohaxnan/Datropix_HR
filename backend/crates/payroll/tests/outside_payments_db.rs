@@ -380,6 +380,32 @@ async fn what_is_refused_stores_nothing() {
     w.db.drop_database().await;
 }
 
+/// The rule of the attendance record: nobody his own, the account owner may.
+#[tokio::test]
+async fn the_account_owner_records_and_takes_back_his_own_amount() {
+    let w = world().await;
+    let run = locked_run(&w).await;
+    w.link(w.people[0], &w.owner).await;
+    let own = list(&w, &w.owner, run).await;
+    let trip = of(&own, w.people[0], TRIP);
+    assert!(trip.is_own);
+    assert_eq!(trip.allowed_actions, [OutsidePaymentAction::Record]);
+
+    let paid = record(&w, &w.owner, run, &form(&w, &[(0, TRIP, 50_000)]))
+        .await
+        .unwrap();
+    let trip = of(&paid, w.people[0], TRIP);
+    assert_eq!(trip.status, OutsidePaymentStatus::Paid);
+    assert_eq!(trip.allowed_actions, [OutsidePaymentAction::TakeBack]);
+    let id = trip.payment.as_ref().unwrap().id;
+    let back = take_back(&w, &w.owner, run, &[id], WHY).await.unwrap();
+    assert_eq!(
+        of(&back, w.people[0], TRIP).status,
+        OutsidePaymentStatus::Due
+    );
+    w.db.drop_database().await;
+}
+
 #[tokio::test]
 async fn two_at_once_record_one_payment() {
     let w = world().await;

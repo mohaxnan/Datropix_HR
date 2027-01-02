@@ -15817,7 +15817,7 @@ paths:
         required: true
       responses:
         "200":
-          description: "Records that these amounts were paid by hand: the whole list as it is now. All of them or none. The system sends no money, and no run, payslip or total changes. While a record stands the run is not reopened. Needs payroll.run.pay_outside; nobody records an amount of his own. 404 unknown run; 409 `status` RUN_NOT_LOCKED; the other refusals are in OutsidePaymentInput. Audited."
+          description: "Records that these amounts were paid by hand: the whole list as it is now. All of them or none. The system sends no money, and no run, payslip or total changes. While a record stands the run is not reopened. Needs payroll.run.pay_outside; nobody records an amount of his own, the account owner excepted. 404 unknown run; 409 `status` RUN_NOT_LOCKED; the other refusals are in OutsidePaymentInput. Audited."
           content:
             application/json:
               schema:
@@ -15848,7 +15848,7 @@ paths:
         required: true
       responses:
         "200":
-          description: "Takes records back, with a reason: the whole list as it is now, these amounts due again, the records in `taken_back`. All of them or none. Needs payroll.run.pay_outside; nobody takes back a record of his own amount. 404 unknown run; 409 `status` RUN_NOT_LOCKED; the other refusals are in OutsidePaymentTakeBackInput. Audited."
+          description: "Takes records back, with a reason: the whole list as it is now, these amounts due again, the records in `taken_back`. All of them or none. Needs payroll.run.pay_outside; nobody takes back a record of his own amount, the account owner excepted. 404 unknown run; 409 `status` RUN_NOT_LOCKED; the other refusals are in OutsidePaymentTakeBackInput. Audited."
           content:
             application/json:
               schema:
@@ -42085,10 +42085,10 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/OutsidePaymentAction"
-          description: "Empty for a reader, for his own amount and when there is nothing to do."
+          description: "Empty for a reader, for his own amount (the account owner excepted) and when there is nothing to do."
         is_own:
           type: boolean
-          description: "The caller's own amount: somebody else records it."
+          description: "The caller's own amount: somebody else records it, unless he is the account owner."
     OutsidePaymentSum:
       type: object
       description: "How many items and their sum."

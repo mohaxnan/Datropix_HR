@@ -216,7 +216,7 @@ pub const PERMISSIONS: &[PermissionDef] = &[
     // T-0280 S3m-3: the roles of `RUN_MANAGE`, which records salaries as paid; migration 0148 gives it to every role that held that one.
     PermissionDef {
         permission: RUN_PAY_OUTSIDE,
-        description: "Record what was paid by hand outside a locked payroll run, and take it back with a reason (never one's own)",
+        description: "Record what was paid by hand outside a locked payroll run, and take it back with a reason (never one's own, the account owner excepted)",
         roles: &[DefaultRole::HrAdmin],
     },
     PermissionDef {
