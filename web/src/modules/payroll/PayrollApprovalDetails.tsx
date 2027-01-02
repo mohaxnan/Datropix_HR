@@ -18,6 +18,7 @@ import type { PaidFigures } from './run/paidFigures';
 import { Sar, useLegalEntities } from './payrollUi';
 import { CarriedSalaries } from './payments/CarriedSalaries';
 import { AllowedByCourt } from './sending/AllowedByCourt';
+import { UnpaidRaisesOfRequest } from './unpaidRaises/UnpaidRaises';
 import { usePayrollTranslation } from './usePayrollTranslation';
 import { useGroupRights } from './groupRights';
 
@@ -205,6 +206,7 @@ function WithRun({ runId, request, facts, complete }: { runId: string; request: 
       {asSent ? <CourtNames runId={run.id} wanted={!!facts.aboveHalf} /> : null}
       {/* Who they are, for whoever may read the run: the request only counts them. */}
       {asSent && facts.earlierPeople ? <CarriedSalaries run={run} readOnly className="mt-4" /> : null}
+      {asSent ? <UnpaidRaisesOfRequest run={run} /> : null}
       {asSent && run.warning_count > 0 ? (
         <InlineMessage tone="warning" className="mt-4">
           {t('run.keptWarnings', { count: run.warning_count })}

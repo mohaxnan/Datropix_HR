@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Link } from '@/app/router';
 import { ApiFailureState, LoadingState } from '@/components/states';
 import { InlineMessage } from '@/components/ui/field';
@@ -9,7 +10,8 @@ import { PEOPLE_PATHS } from '@/modules/people/paths';
 import { useMonthLabel } from '@/modules/time/timeUi';
 import { payrollApi } from '../payrollApi';
 import type { PayrollRun } from '../payrollTypes';
-import { Sar } from '../payrollUi';
+import { Sar, useLineLabel } from '../payrollUi';
+import { RunDrawer } from '../run/RunDrawer';
 import { LineButton, RunLine } from '../run/RunLine';
 import { usePayrollTranslation } from '../usePayrollTranslation';
 import { type UnpaidMonth, type UnpaidRaise, amountsOf, isReplaced, keyOf, movedBy } from './unpaidRaisesModel';
@@ -23,12 +25,12 @@ export function useUnpaidRaises(run: PayrollRun) {
 }
 
 /** On the run page, before it is approved: how many raises were agreed for months that nobody pays. */
-export function UnpaidRaisesLine({ raises, onOpen }: { raises: LoadedUnpaidRaises; onOpen: () => void }) {
+export function UnpaidRaisesLine({ raises, onOpen, deniedSaid = false }: { raises: LoadedUnpaidRaises; onOpen: () => void; /** Where it is decided, a reader who may not read the list is told so. */ deniedSaid?: boolean }) {
   const { t } = usePayrollTranslation();
   const { state, reload } = raises;
   if (state.status === 'loading') return null;
   if (state.status === 'failed') {
-    if (state.failure.kind === 'denied') return null;
+    if (state.failure.kind === 'denied' && !deniedSaid) return null;
     return (
       <RunLine tone="warning" actions={<LineButton onClick={reload}>{t('approval.retry')}</LineButton>}>
         {t('unpaidRaises.unread')}
@@ -41,6 +43,24 @@ export function UnpaidRaisesLine({ raises, onOpen }: { raises: LoadedUnpaidRaise
     <RunLine tone="warning" actions={<LineButton dialog onClick={onOpen}>{t('unpaidRaises.open')}</LineButton>}>
       {t('unpaidRaises.line', { count })}
     </RunLine>
+  );
+}
+
+/** On the request itself, where the run is approved (q1132-1): the same line and panel. */
+export function UnpaidRaisesOfRequest({ run }: { run: PayrollRun }) {
+  const { t } = usePayrollTranslation();
+  const raises = useUnpaidRaises(run);
+  const labelOf = useLineLabel();
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="mt-4 empty:hidden">
+      <UnpaidRaisesLine raises={raises} onOpen={() => setOpen(true)} deniedSaid />
+      {open ? (
+        <RunDrawer title={t('unpaidRaises.title')} onClose={() => setOpen(false)}>
+          <UnpaidRaises raises={raises} labelOf={labelOf} />
+        </RunDrawer>
+      ) : null}
+    </div>
   );
 }
 
@@ -73,7 +93,12 @@ function Raise({ one, replaced, labelOf }: { one: UnpaidRaise; replaced: boolean
   const dates = useDateFormatters();
   // Figures read left to right in Arabic too, as in "edit salary".
   const cell = 'py-1.5 ps-3 text-end rtl:text-start tabular-nums whitespace-nowrap';
-  const nameOf = (field: string) => (field in OWN_LINE ? t(OWN_LINE[field as keyof typeof OWN_LINE]) : labelOf(field.replace(/^allowance:/, '')));
+  const nameOf = (field: string) => {
+    if (field in OWN_LINE) return t(OWN_LINE[field as keyof typeof OWN_LINE]);
+    const code = field.replace(/^allowance:/, '');
+    const own = one.allowance_names?.find((name) => name.code === code);
+    return own ? pick(own.name_ar, own.name_en) : labelOf(code);
+  };
   return (
     <li className="flex flex-col gap-3 rounded-card border border-border bg-card p-4 text-sm" data-unpaid-raise={one.employee.id}>
       <div>
@@ -86,7 +111,8 @@ function Raise({ one, replaced, labelOf }: { one: UnpaidRaise; replaced: boolean
         <p>{t('unpaidRaises.agreed', { date: dates.civil(one.agreed_from) })}</p>
         <p>{t('unpaidRaises.paid', { date: dates.civil(one.effective_from) })}</p>
       </div>
-      {replaced ? <InlineMessage>{t('unpaidRaises.replaced')}</InlineMessage> : null}
+      {/* The list does not know an ordinary change recorded later for the same day: the amounts are only this raise's (q1132-4). */}
+      {replaced ? <InlineMessage>{t('unpaidRaises.replaced')}</InlineMessage> : <p className="text-muted-foreground">{t('unpaidRaises.asRecorded')}</p>}
       <table data-own-rows="" className="w-full">
         <thead className="text-xs text-muted-foreground">
           <tr>

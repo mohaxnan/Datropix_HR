@@ -12,6 +12,8 @@ import { changeSalary, salariesOf, salaryOn } from '@/mocks/salaryChangeMock';
 import { monthOf, shiftMonth } from '@/modules/leave/leaveModel';
 import { PEOPLE_PATHS } from '@/modules/people/paths';
 import { renderScreen } from '@/test/fakeApi';
+import type { ApprovalRequest } from '@/modules/approvals/approvalsTypes';
+import { PayrollApprovalDetails } from '../../PayrollApprovalDetails';
 import { PayrollRunPage } from '../../PayrollRunPage';
 
 // What a salary change is, closed months that are left unpaid on purpose, and who approves the run reading of it (T-0280 S7).
@@ -22,6 +24,7 @@ const HR = grantedPermissions([PERMISSION.employeeRead, PERMISSION.employeeWrite
 const SAVE = 'احفظ التعديل';
 const WHY = 'اتُّفق معه على الصرف من هذا الشهر';
 const LIST = '*/v1/payroll/runs/:run/raises-without-past-pay';
+const PANEL = 'زيادات سُجّلت دون صرفها عن أشهر سابقة';
 const LINE = /^زيادة واحدة يصرفها هذا المسير أول مرة/;
 const plain = (text: string | null | undefined) => (text ?? '').replace(/[\u2066-\u2069\u200e\u200f]/g, '').replace(/\s+/g, ' ');
 
@@ -194,7 +197,7 @@ describe('who approves the run reads of it', () => {
     const { user } = show(api);
     await screen.findByText(LINE);
     await user.click(screen.getByRole('button', { name: 'اعرضها' }));
-    return within(await screen.findByRole('dialog', { name: 'زيادات لا تُصرف عن أشهر سابقة' }));
+    return within(await screen.findByRole('dialog', { name: PANEL }));
   }
 
   it('who, from when it was agreed and paid, what moved, why, and what became of each month', async () => {
@@ -204,7 +207,7 @@ describe('who approves the run reads of it', () => {
     expect(await list.findByText(WHY)).toBeInTheDocument();
     const basic = list.getByRole('row', { name: /^الراتب الأساسي/ });
     expect(plain(basic.textContent)).toContain('9,000.00');
-    expect(list.getByText(/مقفل، وصُرف دون الزيادة\./)).toBeInTheDocument();
+    expect(list.getByText(/مسيره مُرسل للموافقة أو مقفل، ويصرف دون الزيادة\./)).toBeInTheDocument();
     expect(list.getByText(/^تظهر هنا الأشهر التي له فيها مسير في النظام فقط/)).toBeInTheDocument();
     expect(list.getByRole('link', { name: 'افتح سجله الوظيفي' })).toHaveAttribute('href', PEOPLE_PATHS.employeeHistory(api.him.id));
   });
@@ -219,7 +222,7 @@ describe('who approves the run reads of it', () => {
     await panel(api);
     await waitFor(() => expect(document.querySelectorAll('[data-month]')).toHaveLength(2));
     const [part, skipped] = [...document.querySelectorAll('[data-month]')].map((one) => plain(one.textContent));
-    expect(part).toContain('صرف تعديل لاحق جزءًا منه، والباقي لم يُصرف.');
+    expect(part).toContain('يغطي تعديل لاحق جزءًا منه، والباقي لا يُصرف.');
     expect(part).toContain('11,000.00');
     expect(part).toContain('10,500.00');
     expect(skipped).toContain('تُخطّي');
@@ -236,6 +239,8 @@ describe('who approves the run reads of it', () => {
     await user.click(screen.getByRole('button', { name: 'اعرضها' }));
     await waitFor(() => expect(document.querySelectorAll('[data-unpaid-raise]')).toHaveLength(2));
     expect(screen.getAllByText('سُجّل بعدها تعديل آخر لليوم نفسه، وهو الذي يُصرف.')).toHaveLength(1);
+    // The other cannot know of an ordinary change for that day, and says so (q1132-4).
+    expect(screen.getAllByText(/^المبالغ كما سُجّلت في هذه الزيادة/)).toHaveLength(1);
     expect(document.querySelectorAll('[data-unpaid-raise]')[1]!.textContent).toContain('سُجّل بعدها تعديل آخر');
   });
 
@@ -248,5 +253,49 @@ describe('who approves the run reads of it', () => {
     await user.click(within(unread.closest('[data-run-line]') ?? unread.parentElement!).getByRole('button'));
     await waitFor(() => expect(screen.queryByText(/^لم نستطع معرفة هل في هذا المسير زيادات/)).toBeNull());
     expect(screen.queryByText(LINE)).toBeNull();
+  });
+
+  describe('on the request, where it is approved (q1132-1)', () => {
+    function request(api: Api, sentWith = 'req-1') {
+      Object.assign(api.run, { status: 'REVIEWED', approval_request_id: sentWith });
+      const { month, employee_count, gross_total, deduction_total, net_total } = api.run;
+      const facts = { legal_entity_name_ar: 'شركة', month, employee_count, gross_total, deduction_total, net_total };
+      const sent = { id: 'req-1', request_type_code: 'payroll_run', entity_ref: api.run.id, status: 'IN_PROGRESS', facts } as unknown as ApprovalRequest;
+      return renderScreen(<PayrollApprovalDetails request={sent} />, { client: api.client, permissions: HR });
+    }
+
+    it('the same line stands there and opens who, why and the months', async () => {
+      const api = setup();
+      leftUnpaid(api);
+      const { user } = request(api);
+      await screen.findByText(LINE);
+      await user.click(screen.getByRole('button', { name: 'اعرضها' }));
+      const list = within(await screen.findByRole('dialog', { name: PANEL }));
+      expect(await list.findByText(WHY)).toBeInTheDocument();
+      expect(list.getByText(/مسيره مُرسل للموافقة أو مقفل/)).toBeInTheDocument();
+    });
+
+    it.each([500, 403])('a list that cannot be read (%i) is said before he decides', async (status) => {
+      const api = setup([http.get(LIST, () => HttpResponse.json({ error: { code: status === 403 ? 'FORBIDDEN' : 'INTERNAL', message: 'x', request_id: 'r', details: [] } }, { status }))]);
+      request(api);
+      expect(await screen.findByText(/^لم نستطع معرفة هل في هذا المسير زيادات/)).toBeInTheDocument();
+    });
+
+    it('without such a raise nothing is said', async () => {
+      request(setup());
+      await screen.findByRole('link');
+      // The line of a failed read or of a raise would stand by now.
+      await new Promise((done) => setTimeout(done, 300));
+      expect(document.querySelector('[data-run-line]')).toBeNull();
+    });
+
+    it('a run that was sent again with a newer request is not spoken of', async () => {
+      const api = setup();
+      leftUnpaid(api);
+      request(api, 'req-2');
+      await screen.findByRole('link');
+      await new Promise((done) => setTimeout(done, 300));
+      expect(screen.queryByText(LINE)).toBeNull();
+    });
   });
 });
