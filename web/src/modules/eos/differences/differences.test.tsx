@@ -213,7 +213,7 @@ describe('the changed attendance days of a leaver (T-0290)', () => {
     const { user } = w.show();
     await card();
     await send(user);
-    expect(await screen.findByText(/a payroll run with these days is being processed/)).toBeInTheDocument();
+    expect(await screen.findByText(/a payroll run of this employee is being processed/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Go to the attendance differences' })).toBeNull();
   });
 

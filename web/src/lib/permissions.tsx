@@ -105,6 +105,12 @@ export const PERMISSION = {
   tripRequestOnBehalf: 'payroll.trip.request_on_behalf',
   /** Cancel an approved trip of somebody else; one's own needs only `tripRequest`, and only before it begins. */
   tripManage: 'payroll.trip.manage',
+  // Flight tickets (T-0297).
+  ticketRead: 'payroll.ticket.read',
+  ticketRequest: 'payroll.ticket.request',
+  ticketRequestOnBehalf: 'payroll.ticket.request_on_behalf',
+  /** Cancel an approved request of somebody else; one's own needs only `ticketRequest`. */
+  ticketManage: 'payroll.ticket.manage',
   // End of service + loans (T-0122 DRAFT contract, card T-0122w).
   eosRead: 'eos.settlement.read',
   eosManage: 'eos.settlement.manage',

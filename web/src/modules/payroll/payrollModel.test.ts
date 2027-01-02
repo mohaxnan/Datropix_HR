@@ -344,7 +344,7 @@ describe('names of payslip lines (q398-3)', () => {
     // The ready additions have their names where they are offered (T-0280 S3f).
     const names = readFileSync(resolve(__dirname, '../../../../backend/crates/payroll/src/entry_names.rs'), 'utf8').replace(/\bready\(PENALTY_BY_HAND,/, 'ready("DED_READY_PENALTY",');
     const ready = [...names.matchAll(/\bready\(\s*"([A-Z_]+)",\s*"([^"]+)",\s*"([^"]+)",?\s*\)/g)].map(([, code, ar, en]) => ({ code: code!, ar: ar!, en: en! }));
-    expect(ready).toHaveLength(12);
+    expect(ready).toHaveLength(13);
     // The recovery of an advance is a line of the loans module too, so the server has it among its own.
     expect([...[...entries, ...ready].map(({ code }) => code), 'ADVANCE_RECOVERY'].sort()).toEqual([...ENTRY_TYPES.ADDITION, ...ENTRY_TYPES.DEDUCTION].sort());
     // A code that is not in the list shows raw, whatever the text files say (T-0203: CORRECTION_ADDED).

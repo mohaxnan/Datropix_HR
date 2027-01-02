@@ -67,7 +67,8 @@
     "empty": "Every trip shows here once its request is sent.",
     "emptyFiltered": "No trips match",
     "emptyFilteredHint": "Change the employee, the status or the search.",
-    "caption": "Business trips of the employees"
+    "caption": "Business trips of the employees",
+    "noAmount": "Approved, no amount"
   },
   "row": {
     "open": "Open the request of the trip to {{city}}, {{days}}",
@@ -78,16 +79,13 @@
     "withdraw": "Cancel the trip",
     "withdrawOf": "Cancel the trip to {{city}}, {{days}}",
     "withdrawOfStaff": "Cancel {{name}}'s trip to {{city}}, {{days}}",
-    "problem": {
-      "TRIP_AMOUNT_RULE_OPEN": "Cannot get its final approval yet: the rule for the amount is not set. Allowances: {{names}}",
-      "NO_TRIP_POLICY": "Cannot get its final approval yet: the employee is in no trip policy.",
-      "CITY_NOT_IN_POLICY": "Cannot get its final approval yet: the city is not in their policy."
-    },
-    "policyMoved": "No amount: their policy changed at the moment of the approval."
+    "needsAmount": "No amount yet: HR types it.",
+    "amount": "Change the amount",
+    "amountOf": "Change the amount of the trip to {{city}}, {{days}}",
+    "amountOfStaff": "Change the amount of {{name}}'s trip to {{city}}, {{days}}"
   },
   "amount": {
     "hidden": "Amounts are not shown to you",
-    "later": "Set at the approval",
     "expected": "Expected if it is approved now",
     "none": "No amount",
     "noRun": "In no payroll run",
@@ -96,7 +94,9 @@
     "way": {
       "IN_RUN": "In the run of {{month}}, with the salary",
       "OUTSIDE_RUN": "In the run of {{month}}, paid by hand outside it"
-    }
+    },
+    "typed": "Typed by HR and approved with the trip",
+    "paidOutside": "Paid outside payroll, so no payroll run pays it"
   },
   "terms": {
     "title": "What the trip policy says",
@@ -107,8 +107,8 @@
       "PER_DAY": "By day",
       "PER_NIGHT": "By night"
     },
-    "noteNow": "These are the amounts of the policy today as they are written there, not the total the trip pays.",
-    "noteThen": "These are the amounts of the policy at the approval as they were written there, not the total the trip pays."
+    "note": "These are the amounts of the policy for one day, or for one night of accommodation when the stay counts by night. The total shows in the request once it is sent.",
+    "noLimit": "No limit"
   },
   "form": {
     "title": "Ask for a business trip",
@@ -123,7 +123,7 @@
     "first": "First day",
     "last": "Last day",
     "city": "City",
-    "cityHint": "Cities of the policy \"{{name}}\".",
+    "cityHint": "The cities of the policy \"{{name}}\" first, then the others.",
     "chooseCity": "Choose the city",
     "chooseEmployee": "Choose the employee",
     "employeeFirst": "Choose the employee first to see the cities of their policy.",
@@ -136,14 +136,13 @@
     "stopped": "Business trips are off for your pay group, so you cannot ask for a trip. Ask the payroll officer.",
     "stoppedOther": "Business trips are off for the pay group of this employee, so no trip can be asked for. Turn them on in the pay items, or ask the payroll officer to.",
     "manyPeople": "The first 200 employees are listed. For anybody else start from \"New request\" on behalf of the employee.",
-    "noPolicy": "You are in no trip policy, so you cannot ask for a trip. Ask the payroll officer to add you to one.",
-    "noPolicyOther": "This employee is in no trip policy, so no trip can be asked for. Add them to a policy first, or ask the payroll officer to.",
-    "noCity": "Your trip policy has no cities, so you cannot ask for a trip. Ask the payroll officer to add the city.",
-    "noCityOther": "The trip policy of this employee has no cities. Add the city to it first, or ask the payroll officer to.",
-    "open": "The rule for the amount of these allowances is not set yet: {{names}}.",
-    "openMaybe": "The rule for the amount of these allowances is not set yet: {{names}}. That does not stop the approval where the policy pays 0 for them.",
-    "openNext": "You can send the request now: it stays as it is and does not get its final approval until the rule is set. A trip without these allowances can be approved today.",
-    "doubt": "The connection was lost and we don't know whether the request arrived. Look at the list of trips before sending it again; two requests on the same days are not accepted."
+    "noPolicy": "You are in no trip policy. You can send the request, and HR types what the trip pays.",
+    "noPolicyOther": "This employee is in no trip policy. You can send the request, and HR types what the trip pays.",
+    "noCity": "The company has no cities for business trips yet, so you cannot ask for a trip. Ask the payroll officer to add the city.",
+    "doubt": "The connection was lost and we don't know whether the request arrived. Look at the list of trips before sending it again; two requests on the same days are not accepted.",
+    "cityOutside": "This city is not in the employee's policy. You can send the request, and HR types what the trip pays.",
+    "inPolicy": "Cities of the policy",
+    "others": "Other cities"
   },
   "refused": {
     "PURPOSE": "{{min}} to {{max}} characters.",
@@ -151,56 +150,18 @@
     "BEFORE_FIRST_DAY": "The last day cannot be before the first.",
     "TOO_LONG": "The trip is longer than 366 days.",
     "OUT_OF_RANGE": "Choose a first day within 366 days before or after today.",
-    "NO_TRIP_POLICY": "The employee is in no trip policy any more.",
-    "CITY_NOT_IN_POLICY": "This city is not in their policy any more. Choose another one.",
     "TRIP_OVERLAPS": "The employee has another trip that is approved or waiting on one of these days.",
     "NOT_EMPLOYED": "The employee is not employed on every day of this trip.",
-    "TRIPS_STOPPED": "Business trips are off for the employee, so no new request is accepted."
-  },
-  "blocked": {
-    "title": "This trip cannot get its final approval now.",
-    "open": "Allowances that wait for their rule",
-    "toPolicies": "Business trip policies",
-    "stays": "The request stays where it is and is not lost; it can be approved once the reason is gone.",
-    "why": {
-      "TRIP_AMOUNT_RULE_OPEN": "The rule for the amount over the days of a trip is not set yet, and nobody is paid a guessed amount. Allowances that wait for their rule:",
-      "NO_TRIP_POLICY": "The employee is in no trip policy any more, so what the trip pays is not known.",
-      "CITY_NOT_IN_POLICY": "The city of the trip is not in the employee's policy any more, so what the trip pays is not known."
-    },
-    "who": {
-      "approver": "The approver:",
-      "requester": "Who sent the request:",
-      "policies": "Who keeps the trip policies:"
-    },
-    "can": {
-      "approver": {
-        "TRIP_AMOUNT_RULE_OPEN": "approve your step unless it is the last one. At the last: leave it waiting, reject it or return it.",
-        "NO_TRIP_POLICY": "approve your step unless it is the last one. At the last: leave it waiting, reject it or return it.",
-        "CITY_NOT_IN_POLICY": "approve your step unless it is the last one. At the last: leave it waiting, reject it or return it."
-      },
-      "requester": {
-        "TRIP_AMOUNT_RULE_OPEN": "wait, or cancel it and ask for the trip without these allowances; such a trip can be approved today.",
-        "NO_TRIP_POLICY": "wait, or cancel it.",
-        "CITY_NOT_IN_POLICY": "wait, or cancel it and ask for another city of the policy."
-      },
-      "policies": {
-        "TRIP_AMOUNT_RULE_OPEN": "nothing to do now.",
-        "NO_TRIP_POLICY": "add the employee to a policy; then the request can be approved.",
-        "CITY_NOT_IN_POLICY": "add the city to their policy; then the request can be approved."
-      }
-    }
+    "TRIPS_STOPPED": "Business trips are off for the employee, so no new request is accepted.",
+    "NOT_FOUND": "This city is not in the list any more. Choose another one."
   },
   "detail": {
     "title": "Business trip",
     "reading": "Loading the trip…",
     "unavailable": "The trip itself cannot be shown. What you see here is what the request says.",
     "applying": "The decision was made; the trip is updated in a moment.",
-    "effect": "After the approval the days of the trip need no punch, and its amount goes into the payroll run.",
-    "moved": {
-      "NO_TRIP_POLICY": "The trip was approved without an amount: the employee left the trip policy at the moment of the approval, so nothing is paid for it.",
-      "CITY_NOT_IN_POLICY": "The trip was approved without an amount: the city left their policy at the moment of the approval, so nothing is paid for it.",
-      "TRIP_AMOUNT_RULE_OPEN": "The trip was approved without an amount: their policy changed at the moment of the approval, so nothing is paid for it."
-    }
+    "effect": "After the approval the days of the trip need no punch. Its amount is recorded with the payroll run and paid outside the salary, unless the company chose to pay it with the salary.",
+    "effectOutside": "After the approval the days of the trip need no punch. The employee got its amount outside payroll, so no payroll run pays it."
   },
   "withdrawn": {
     "byYou": "You cancelled it on {{date}}.",
@@ -219,10 +180,75 @@
     "told": "The employee is told that it was cancelled.",
     "done": "The trip was cancelled.",
     "refused": {
-      "OWN_RECORD": "Your trip has begun, so you cannot cancel it yourself. Ask HR to.",
+      "OWN_RECORD": "You cannot cancel this trip of yours yourself now. Ask HR to.",
       "NOT_APPROVED": "The trip is not approved any more. Close this window to see its status now.",
       "IN_PAYROLL": "The amount of the trip is in a payroll run that was sent for approval, approved or locked. That run is returned or reopened first, then the trip can be cancelled.",
-      "BANK_FILE_EXPORTED": "The bank file of the run that carries the amount of the trip was exported, so the money may be on its way. The trip cannot be cancelled now."
+      "BANK_FILE_EXPORTED": "The bank file of the run that carries the amount of the trip was exported, so the money may be on its way. The trip cannot be cancelled now.",
+      "IN_SETTLEMENT": "The amount of the trip is in the employee's settlement. Its addition is deleted there or the settlement is cancelled first, then the trip can be cancelled."
+    }
+  },
+  "working": {
+    "title": "How the policy gives this amount",
+    "allowance": "Allowance",
+    "rate": "A day or night",
+    "units": "How many",
+    "days": "Days: {{n}}",
+    "nights": "Nights: {{n}}",
+    "total": "Total by the policy",
+    "limited": "Paid days: {{n}} of {{all}}, because the policy pays this city up to this number of days: {{limit}}.",
+    "notPaid": "This total is not what the trip pays: HR typed another amount.",
+    "noteNow": "By the policy as it is today. If it changes before the approval, the amount changes.",
+    "noteThen": "By the policy as it was at the approval."
+  },
+  "needsAmount": {
+    "title": "This trip has no amount yet.",
+    "toPolicies": "Business trip policies",
+    "why": {
+      "NO_TRIP_POLICY": "The employee is in no trip policy.",
+      "CITY_NOT_IN_POLICY": "The city of the trip is not in the employee's policy."
+    },
+    "waiting": "That does not stop the approval. Nothing is paid for it until HR types the amount, before the approval or after it, or the policy has it before the approval.",
+    "approved": "Nothing is paid for it until HR types the amount."
+  },
+  "change": {
+    "typed": "HR typed the amount of this trip in place of the policy's.",
+    "outside": "HR recorded that the employee got the amount outside payroll, so no payroll run pays it.",
+    "both": "HR typed the amount of this trip and recorded that the employee got it outside payroll, so no payroll run pays it.",
+    "byYou": "Entered by you on {{date}}.",
+    "by": "Entered by {{name}} on {{date}}.",
+    "at": "Entered on {{date}}.",
+    "note": "Reason: {{note}}"
+  },
+  "setAmount": {
+    "title": "Amount of the trip",
+    "save": "Save",
+    "done": "The amount of the trip was saved.",
+    "choose": "What the trip pays",
+    "policy": "What the policy says:",
+    "without": "No amount for now",
+    "typed": "Another amount that I type",
+    "amount": "Amount in SAR",
+    "amountHint": "0 to 10,000,000 SAR.",
+    "wrong": "Enter an amount from 0 to 10,000,000 SAR with at most two decimals.",
+    "outside": "The employee got the amount outside payroll",
+    "outsideOff": "Tick this only if the employee has really got the amount. Then no payroll run pays it.",
+    "outsideOn": "No payroll run pays this trip. If an open run carries it, that run asks to be calculated again.",
+    "note": "Reason",
+    "noteHint": "{{min}} to {{max}} characters. The employee and whoever approves the trip read it.",
+    "stays": "The trip was approved with this amount, so it does not change:",
+    "notApprover": "Whoever types the amount does not give the trip its final approval, except the account owner.",
+    "once": "The amount of an approved trip is typed once and does not change afterwards. Check it before you save.",
+    "back": "The trip goes back to what the policy says, and what was entered before is removed.",
+    "doubt": "The connection was lost and we don't know whether it was saved. Press save again; it is not recorded twice.",
+    "refused": {
+      "OWN_RECORD": "This is your own trip, so you do not change its amount yourself. Ask a colleague who may.",
+      "NOT_OPEN": "This trip is no longer waiting or approved, so its amount does not change. Close this window to see its status now.",
+      "BEING_APPROVED": "The trip was decided a moment ago. Nothing was saved. Close this window to see its status now.",
+      "IN_PAYROLL": "The amount of the trip is in a payroll run that was sent for approval, approved or locked. That run is returned or reopened first, then it can be changed.",
+      "BANK_FILE_EXPORTED": "The bank file of the run that carries the amount of the trip was exported, so the money may be on its way. It cannot be changed now.",
+      "IN_SETTLEMENT": "The amount of the trip is in the employee's settlement. Its addition is deleted there or the settlement is cancelled first, then it can be changed.",
+      "ALREADY_APPROVED": "The trip was approved with its amount, so no other one is typed. Nothing was saved. Close this window to see the amount.",
+      "PARTY_TO_THE_TRIP": "You asked for this trip or decided on it, so somebody else with the right, or the account owner, types its amount."
     }
   }
 }

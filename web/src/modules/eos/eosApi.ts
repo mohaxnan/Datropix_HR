@@ -1,9 +1,10 @@
 import type { SettlementDifferenceInput } from './differences/differencesModel';
+import type { SalaryMonthInput } from './salary/salaryModel';
 import type { ApiClient } from '@datropix/api-client';
 import type { Act } from './attendance/attendanceModel';
 import type { ListQuery } from './list/settlementFilters';
 import type { GroupLeavePayInput, SettlementFormulaInput, SettlementFormulaPreviewInput, SettlementSettingsInput } from './settings/settingsModel';
-import type { EarlierMonthAnswerInput, EntryKind, RecalculateInput, SettlementAmountInput, SettlementCustodyInput, SettlementEntryInput, SettlementEntryUpdate, SettlementExitLinesInput, SettlementInput, SettlementPaymentInput, SettlementPaymentReversalInput, SettlementRemarkInput, SettlementRemarkUpdate } from './eosTypes';
+import type { EarlierMonthAnswerInput, EntryKind, RecalculateInput, SettlementAmountInput, SettlementCustodyInput, SettlementEntryInput, SettlementEntryUpdate, SettlementExitLinesInput, SettlementInput, SettlementPaymentInput, SettlementPaymentReversalInput, SettlementRemarkInput, SettlementRemarkUpdate, SettlementRequestInput } from './eosTypes';
 
 const one = (id: string) => ({ path: { settlement_id: id } });
 
@@ -71,6 +72,8 @@ export const eosApi = {
     client.GET('/v1/eos/settlements/{settlement_id}/items', { params: { ...one(id), query: compact({ kind, q }) } }),
   /** An addition or a deduction of a DRAFT. The same key with the same content is stored once. Every change recalculates. */
   addEntry: (client: ApiClient, id: string, body: SettlementEntryInput) => client.POST('/v1/eos/settlements/{settlement_id}/entries', { params: one(id), body }),
+  /** An addition for each approved trip or ticket request named, all or none. One it has already changes nothing. */
+  takeRequests: (client: ApiClient, id: string, requests: SettlementRequestInput[]) => client.POST('/v1/eos/settlements/{settlement_id}/requests', { params: one(id), body: { requests } }),
   changeEntry: (client: ApiClient, id: string, entryId: string, body: SettlementEntryUpdate) =>
     client.PUT('/v1/eos/settlements/{settlement_id}/entries/{entry_id}', { params: { path: { settlement_id: id, entry_id: entryId } }, body }),
   deleteEntry: (client: ApiClient, id: string, entryId: string, version: number) =>
@@ -81,6 +84,9 @@ export const eosApi = {
   /** Takes one changed attendance day into the draft or leaves it out. The same choice again changes nothing. */
   chooseDifference: (client: ApiClient, id: string, differenceId: string, body: SettlementDifferenceInput) =>
     client.PUT('/v1/eos/settlements/{settlement_id}/attendance-differences/{difference_id}', { params: { path: { settlement_id: id, difference_id: differenceId } }, body }),
+  /** Pays a month of the last salary or leaves it out. The same decision again changes nothing. */
+  decideSalaryMonth: (client: ApiClient, id: string, month: string, body: SalaryMonthInput) =>
+    client.PUT('/v1/eos/settlements/{settlement_id}/salary-months/{month}', { params: { path: { settlement_id: id, month } }, body }),
   addRemark: (client: ApiClient, id: string, body: SettlementRemarkInput) => client.POST('/v1/eos/settlements/{settlement_id}/remarks', { params: one(id), body }),
   changeRemark: (client: ApiClient, id: string, remarkId: string, body: SettlementRemarkUpdate) =>
     client.PUT('/v1/eos/settlements/{settlement_id}/remarks/{remark_id}', { params: { path: { settlement_id: id, remark_id: remarkId } }, body }),

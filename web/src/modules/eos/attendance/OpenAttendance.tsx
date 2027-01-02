@@ -3,6 +3,8 @@ import { useDateFormatters } from '@/lib/date';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { TIME_PATHS } from '@/modules/time/paths';
 import { useDuration, useMonthLabel } from '@/modules/time/timeUi';
+import { useRequestName } from '../adjust/UnpaidRequests';
+import { unpaidOf } from '../adjust/adjustModel';
 import type { Settlement } from '../eosTypes';
 import { Money } from '../eosUi';
 import { useEosTranslation } from '../useEosTranslation';
@@ -66,39 +68,41 @@ export function OpenSheets({ settlement: s }: { settlement: Settlement }) {
   );
 }
 
-/** What can be done about the trips: only a draft takes an addition, and a cancelled settlement pays none. */
-function tripsAdvice({ status }: Settlement, typed: number) {
-  if (status === 'DRAFT') return typed > 0 ? 'tripsDraftOther' : 'tripsDraft';
-  if (status === 'PENDING_APPROVAL') return 'tripsPending';
-  return status === 'CANCELLED' ? 'tripsCancelled' : 'tripsOutside';
+/** What can be done about them: only a draft takes an addition, and a cancelled settlement pays none. */
+function advice({ status }: Settlement, typed: number) {
+  if (status === 'DRAFT') return typed > 0 ? 'unpaidDraftOther' : 'unpaidDraft';
+  if (status === 'PENDING_APPROVAL') return 'unpaidPending';
+  return status === 'CANCELLED' ? 'unpaidCancelled' : 'unpaidOutside';
 }
 
-/** Approved trips that no run pays, each by its days, and what the additions here hold of them: not exactly their sum. */
-export function UnpaidTrips({ settlement: s }: { settlement: Settlement }) {
+/** Approved trips, or tickets, that neither a run nor this settlement pays, each by its days or year, and what was typed here by hand for such. */
+export function UnpaidNote({ settlement: s, kind }: { settlement: Settlement; kind: 'trips' | 'tickets' }) {
   const { t } = useEosTranslation();
-  const dates = useDateFormatters();
-  const sum = s.unpaid_trips;
+  const nameOf = useRequestName();
+  const sum = kind === 'trips' ? s.unpaid_trips : s.unpaid_tickets;
   if (!sum) return null;
   // The additions of a cancelled settlement pay nothing.
   const typed = s.status === 'CANCELLED' ? 0 : sum.by_hand;
   return (
     <div>
       <span className="block">
-        {t('openAttendance.trips', { number: sum.count })} <Money halalas={sum.amount} unit />
+        {t(`openAttendance.${kind}`, { number: sum.count })} <Money halalas={sum.amount} unit />
       </span>
       <ul className="list-disc ps-5">
-        {sum.trips.map((trip) => (
-          <li key={trip.trip_id}>
-            {trip.first_day === trip.last_day ? dates.civil(trip.first_day) : t('openAttendance.days', { from: dates.civil(trip.first_day), to: dates.civil(trip.last_day) })}: <Money halalas={trip.amount} unit />
-          </li>
-        ))}
+        {unpaidOf(s)
+          .filter((one) => (one.kind === 'BUSINESS_TRIP') === (kind === 'trips'))
+          .map((one) => (
+            <li key={one.request_id}>
+              {nameOf(one)}: <Money halalas={one.amount} unit />
+            </li>
+          ))}
       </ul>
       {typed > 0 ? (
         <span className="block">
-          {t('openAttendance.tripsTyped')} <Money halalas={typed} unit />
+          {t(`openAttendance.${kind}Typed`)} <Money halalas={typed} unit />
         </span>
       ) : null}
-      <span className="block">{t(`openAttendance.${tripsAdvice(s, typed)}`)}</span>
+      <span className="block">{t(`openAttendance.${advice(s, typed)}`)}</span>
     </div>
   );
 }

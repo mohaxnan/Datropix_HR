@@ -139,6 +139,8 @@ export interface ApprovalsDb {
   files?: FilesDb;
   /** What stands in the way of the last approval of a request (the modules' guards); unset = nothing. */
   lastApproval?: (request: MockRequest) => { field: string; code: string } | null;
+  /** What a trip or a ticket request pays now: the last approval sends the amount it saw. Undefined: no such request. */
+  amountOf?: (request: MockRequest) => number | null | undefined;
   /** Requests the reader may not approve although they wait for him, by id (q1092-3). */
   refused?: Record<string, NonNullable<ApprovalRequest['approve_refusal']>>;
   /** The employee groups of the company (T-0172, the people mock knows them). Unset = any id is taken. */
@@ -216,6 +218,7 @@ export function createApprovalsDb({ withRequests = true }: { withRequests?: bool
     {
       id: uuid('20000000', 1),
       request_type_id: leave.id,
+      people: [],
       name: 'إجازة طويلة',
       priority: 200,
       condition: asApiObject({ all: [{ field: 'request.days', op: 'gt', value: 5 }] }),
@@ -231,6 +234,7 @@ export function createApprovalsDb({ withRequests = true }: { withRequests?: bool
     {
       id: uuid('20000000', 2),
       request_type_id: leave.id,
+      people: [],
       name: 'المسار العام',
       priority: 100,
       condition: null,
@@ -243,6 +247,7 @@ export function createApprovalsDb({ withRequests = true }: { withRequests?: bool
     {
       id: uuid('20000000', 3),
       request_type_id: letter.id,
+      people: [],
       name: 'Letters',
       priority: 100,
       condition: null,
@@ -605,6 +610,8 @@ function decide(db: ApprovalsDb, request: ApprovalsDb['requests'][number], actor
   if (request.status !== 'IN_APPROVAL' || input.activation !== request.activation) throw new MockError(409, 'CONFLICT');
   const problem = input.decision === 'APPROVE' ? refusalFor(db, request) : null;
   if (problem) throw new MockError(409, 'CONFLICT', [{ field: problem.field, code: problem.code }]);
+  const amount = input.decision === 'APPROVE' && request.current_step === request.steps.length ? db.amountOf?.(request) : undefined;
+  if (amount !== undefined && amount !== (input.seen_amount ?? null)) throw new MockError(409, 'CONFLICT', [{ field: 'seen_amount', code: 'AMOUNT_CHANGED' }]);
   addHistory(db, request, input.decision, actor, at, { comment: input.comment ?? null, ...place });
   if (input.decision === 'APPROVE' && request.current_step! < request.steps.length) {
     activate(db, request, request.current_step! + 1, at);
@@ -869,6 +876,7 @@ function seedType(
     db.chains.push({
       id: uuid('2a000000', n * 10 + index),
       request_type_id: type.id,
+      people: [],
       name: chain.name,
       priority: chain.priority,
       condition: chain.condition ? asApiObject(chain.condition) : null,
@@ -1195,6 +1203,7 @@ export function createApprovalsHandlers(db: ApprovalsDb = createApprovalsDb()): 
             db.chains.push({
               id: next(db, '20000000'),
               request_type_id: type.id,
+              people: [],
               name: chain.name,
               priority: chain.priority,
               condition: chain.condition ? asApiObject(chain.condition) : null,
@@ -1246,6 +1255,7 @@ export function createApprovalsHandlers(db: ApprovalsDb = createApprovalsDb()): 
         const chain: Chain = {
           id: next(db, '20000000'),
           request_type_id: typeId,
+          people: [],
           condition: null,
           ...input,
           version: 1,
@@ -1360,7 +1370,7 @@ export function createApprovalsHandlers(db: ApprovalsDb = createApprovalsDb()): 
     ),
     http.post('*/v1/approvals/requests/:id/decide-for', async ({ request, params }) =>
       guard(async () => {
-        const input = (await request.json()) as { decision: DecisionInput['decision']; activation: number; reason: string };
+        const input = (await request.json()) as DecisionInput & { reason: string };
         const target = find(params.id);
         const approver = standIn(db, target, input);
         mayTakeStep(db, target, db.me);

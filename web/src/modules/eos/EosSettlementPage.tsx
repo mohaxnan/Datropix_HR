@@ -40,6 +40,9 @@ import { sheetRefusal } from './attendance/attendanceModel';
 import { DifferencesSection } from './differences/DifferencesSection';
 import { differenceStop, linesOf } from './differences/differencesModel';
 import { EarlierMonthsSection } from './months/EarlierMonthsSection';
+import { Receipt } from './salary/SalaryLines';
+import { SalarySection } from './salary/SalarySection';
+import { isPayrollBusy, isStuck, salaryStop } from './salary/salaryModel';
 import { additionsOf, monthStop, paidBy, stoppedByMonth } from './months/monthsModel';
 import { EosBreakdown, SettlementStatusBadge, useServiceText } from './eosUi';
 import { EOS_PATHS } from './paths';
@@ -118,6 +121,8 @@ function SettlementView({
   const [sheetBlocked, setSheetBlocked] = useState<ReturnType<typeof sheetRefusal>>(null);
   const [monthBlocked, setMonthBlocked] = useState(false);
   const [differencesBlocked, setDifferencesBlocked] = useState<ReturnType<typeof differenceStop>>(null);
+  const [salaryBlocked, setSalaryBlocked] = useState<ReturnType<typeof salaryStop>>(null);
+  const salaryHeading = useRef<HTMLHeadingElement | null>(null);
   const differencesHeading = useRef<HTMLHeadingElement | null>(null);
   const monthsHeading = useRef<HTMLHeadingElement | null>(null);
   const [wageBlocked, setWageBlocked] = useState<ReturnType<typeof wageRefusal>>(null);
@@ -183,6 +188,7 @@ function SettlementView({
     setSheetBlocked(null);
     setMonthBlocked(false);
     setDifferencesBlocked(null);
+    setSalaryBlocked(null);
     setEditBlocked(false);
     const outcome = await callApi(() => eosApi.submit(client, s.id));
     if (outcome.ok) {
@@ -228,6 +234,11 @@ function SettlementView({
       setDifferencesBlocked(differences);
       return;
     }
+    const salary = salaryStop(outcome.failure);
+    if (salary) {
+      setSalaryBlocked(salary);
+      return;
+    }
     if (isRulesBelowLaw(outcome.failure)) {
       setRulesBlocked(true);
       return;
@@ -257,6 +268,7 @@ function SettlementView({
     setWageBlocked(null);
     setEditBlocked(false);
     setDifferencesBlocked(null);
+    setSalaryBlocked(null);
     setConfirmationOutdated(false);
   }
 
@@ -274,6 +286,7 @@ function SettlementView({
       setFailure(null);
       setEditBlocked(false);
       setDifferencesBlocked(null);
+      setSalaryBlocked(null);
       setNotice(said);
     },
     onReload,
@@ -381,6 +394,15 @@ function SettlementView({
             ) : null}
           </InlineMessage>
         ) : null}
+        {salaryBlocked ? (
+          <InlineMessage tone="danger" role="alert">
+            {/* The refusal stored nothing: which month it is stands on the card only once the draft is calculated again. */}
+            <p>{t(`salary.notSent.${salaryBlocked === 'SALARY_NOT_CALCULATED' && isStuck(s) ? 'repair' : salaryBlocked}`)}</p>
+            <button type="button" className="mt-1 inline-flex min-h-11 items-center underline underline-offset-4" onClick={() => jumpTo(salaryHeading)}>
+              {t('salary.goTo')}
+            </button>
+          </InlineMessage>
+        ) : null}
         {loanBlocked ? (
           <InlineMessage tone="danger" role="alert">
             {t('warning.LOAN_PAYOUT_IN_PAYROLL')}
@@ -453,6 +475,7 @@ function SettlementView({
           onDone={byHand.onDone}
           onReload={onReload}
         />
+        {s.status !== 'CANCELLED' ? <SalarySection {...byHand} headingRef={salaryHeading} /> : null}
         {s.status !== 'CANCELLED' ? <DifferencesSection {...byHand} headingRef={differencesHeading} /> : null}
         {/* The exit lines (T-0152 S2): notice debt, notice pay, Art. 77 compensation, confirmed by HR. */}
         {s.status !== 'CANCELLED' && exitLinesOf(s).shown ? (
@@ -501,7 +524,6 @@ function SettlementView({
         ) : null}
       </div>
 
-      {s.status !== 'CANCELLED' ? <p className="mx-auto mb-4 max-w-3xl text-sm text-muted-foreground print:hidden">{t('detail.lastSalary')}</p> : null}
       {draft ? (
         <InlineMessage tone="warning" role="status" className="mb-4">
           {t('detail.provisional')}
@@ -561,7 +583,7 @@ function SettlementView({
 
         <section aria-labelledby="eos-ack" className="break-inside-avoid text-sm">
           <h2 id="eos-ack" className="mb-2 text-base font-semibold">{t('doc.ackTitle')}</h2>
-          <p className="leading-relaxed">{t('doc.ack', { name })}</p>
+          <Receipt settlement={s} name={name} />
           <div className="mt-8 grid grid-cols-3 gap-6">
             {(['employee', 'hr', 'finance'] as const).map((who) => (
               <div key={who} className="flex flex-col gap-8">
@@ -635,6 +657,8 @@ function TermsDialog({ settlement, onClose, onDone }: { settlement: Settlement; 
   const [type, setType] = useState<TerminationType>(settlement.termination_type);
   const [day, setDay] = useState(settlement.last_working_day);
   const [errors, setErrors] = useState<CalculatorErrors>({});
+  /** Payroll works on a run of his. */
+  const [busy, setBusy] = useState(false);
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<ApiFailure | null>(null);
 
@@ -646,6 +670,7 @@ function TermsDialog({ settlement, onClose, onDone }: { settlement: Settlement; 
     setErrors({});
     setSaving(true);
     setFailure(null);
+    setBusy(false);
     const body = {
       ...(type !== settlement.termination_type ? { termination_type: type } : {}),
       ...(day !== settlement.last_working_day ? { last_working_day: day } : {}),
@@ -661,7 +686,8 @@ function TermsDialog({ settlement, onClose, onDone }: { settlement: Settlement; 
       setErrors(fields);
       return true;
     }
-    setFailure(outcome.failure);
+    if (isPayrollBusy(outcome.failure)) setBusy(true);
+    else setFailure(outcome.failure);
     return false;
   }
 
@@ -676,6 +702,11 @@ function TermsDialog({ settlement, onClose, onDone }: { settlement: Settlement; 
       onSubmit={submit}
       submitLabel={t('terms.submit')}
     >
+      {busy ? (
+        <InlineMessage tone="warning" role="alert">
+          {t('salary.busy')}
+        </InlineMessage>
+      ) : null}
       {settlement.exit ? null : (
         <>
           <Field label={t('calc.type')} required error={errors.termination_type ? t(errors.termination_type) : undefined}>

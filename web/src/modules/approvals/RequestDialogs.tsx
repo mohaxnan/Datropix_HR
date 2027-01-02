@@ -20,6 +20,7 @@ import { FormDialog } from './approvalsUi';
 import { type AnswerErrors, type FormValues, serverAnswerErrors, toAnswers, valuesFromAnswers } from './designer/formModel';
 import { SentForLine } from './forWhom';
 import { LoanPaperLink, RequestFactsLine } from './requestFactsUi';
+import { SeenAmount, useSeenAmount } from './SeenAmount';
 import { type Refusal, refusalOf } from './standIn';
 import { type FactsSource, RecordFacts, UnknownFacts } from './resubmitFacts';
 import { RequestFormFields } from './designer/RequestFormFields';
@@ -164,6 +165,7 @@ export function DecisionDialog({
   /** It stays so when a later try fails for another reason. */
   const [wasRefused, setWasRefused] = useState(false);
   const required = decision !== 'APPROVE';
+  const pays = useSeenAmount(request, decision === 'APPROVE');
   const key = decision === 'APPROVE' ? 'approve' : decision === 'REJECT' ? 'reject' : 'return';
   const confirmKey = decision === 'APPROVE' ? 'confirmApprove' : decision === 'REJECT' ? 'confirmReject' : 'confirmReturn';
 
@@ -179,6 +181,7 @@ export function DecisionDialog({
         decision,
         activation: request.activation,
         comment: comment.trim() || null,
+        ...pays.body,
       }),
     );
     setSaving(false);
@@ -189,6 +192,7 @@ export function DecisionDialog({
     // Somebody who was given the step may still not decide it (T-0206): that is no "changed meanwhile".
     const known = outcome.failure.code === 'CONFLICT' ? refusalOf(outcome.failure, 'you') : null;
     setWasRefused((before) => before || outcome.failure.code === 'CONFLICT' || movedOn(outcome.failure));
+    if (known?.amount) pays.reload();
     if (known && !known.stale) setRefusal(known);
     else if (outcome.failure.code === 'CONFLICT') setRefusal({ key: 'approvals:detail.conflict', at: 'form', stale: true });
     else if (movedOn(outcome.failure)) setRefusal({ key: 'approvals:detail.moved', at: 'form', stale: true });
@@ -205,7 +209,7 @@ export function DecisionDialog({
       hasErrors={!!error}
       onClose={wasRefused ? onStale : onClose}
       hideSubmit={refusal?.stale}
-      submitDisabled={waits}
+      submitDisabled={waits || pays.waits}
       onSubmit={submit}
       submitLabel={t(`decide.${confirmKey}`)}
       submitVariant={decision === 'REJECT' ? 'destructive' : 'default'}
@@ -214,11 +218,12 @@ export function DecisionDialog({
         <MovedOn text={t(refusal.key)} onStale={onStale} />
       ) : refusal ? (
         <InlineMessage tone="warning" role="alert">
-          {t(refusal.key)} {refusal.consent ? <LoanPaperLink request={request} /> : null}
+          {t(refusal.amount && pays.hidden ? 'approvals:decide.amountHidden' : refusal.key)} {refusal.consent ? <LoanPaperLink request={request} /> : null}
         </InlineMessage>
       ) : null}
       <SentForLine request={request} className="text-sm font-medium" />
       {about ?? <RequestFactsLine request={request} className="text-sm font-medium" />}
+      <SeenAmount of={pays} />
       <CommentField
         label={required ? t('decide.commentRequired') : t('decide.commentOptional')}
         hint={required ? t('decide.commentRequiredHint') : undefined}

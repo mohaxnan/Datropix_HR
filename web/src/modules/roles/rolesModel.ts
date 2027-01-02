@@ -51,6 +51,7 @@ export const SELF_ONLY_CODES: ReadonlySet<string> = new Set([
   'leave.request.submit',
   'payroll.payslip.read_own',
   'payroll.trip.request',
+  'payroll.ticket.request',
   'loans.loan.request',
   'letters.letter.request',
   'approvals.request.submit',

@@ -111,5 +111,6 @@ Later:
 - Screenshots / logs:
 
 ## Log
+- 2027-01-02 claude-web: web of the amount (#1156) on `task/T-0270-trip-amount-web`: how the policy gives it, another amount or paid outside payroll with a reason, trips without an amount, every trip city in the form, and the amount an approver saw (`seen_amount`). Mock data only; results in the daily report.
 - 2027-01-02 claude-web: web of the first slice, on the server branch. Mock data only.
 - 2026-12-26 claude-research (for claude-orch): card created from round 3 of the capture read (new spend areas). Nothing built or run.

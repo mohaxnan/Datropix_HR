@@ -9,7 +9,7 @@ import type { PayItem } from '../../payrollTypes';
 import { usePayrollTranslation } from '../../usePayrollTranslation';
 import { changeItem, removeItem } from './itemChanges';
 import { useItemName } from './itemName';
-import { Alert, BUSINESS_TRIP, countIn, useTrouble } from './itemTrouble';
+import { Alert, countIn, offRequests, useTrouble } from './itemTrouble';
 import { type DialogProps, REFUSED } from './useItemForm';
 import { useAtOnce } from './useAtOnce';
 
@@ -95,7 +95,7 @@ export function ItemSwitchDialog({ item: opened, items, stop, atOnce, read, onCl
           ...(item.employee_count ? [t('paySettings.items.switch.keepsAllowance', { n: item.employee_count })] : item.employee_count === 0 ? [t('paySettings.items.switch.nobody')] : []),
           t('paySettings.items.switch.again'),
         ]
-      : [t('paySettings.items.switch.offName'), ...(item.code === BUSINESS_TRIP ? [t('paySettings.items.switch.offTrips')] : []), ...everyone, ...(item.use_count > 0 ? [t('paySettings.items.switch.keepsName', { n: item.use_count })] : []), t('paySettings.items.switch.again')];
+      : [t('paySettings.items.switch.offName'), ...offRequests(item.code).map((key) => t(key)), ...everyone, ...(item.use_count > 0 ? [t('paySettings.items.switch.keepsName', { n: item.use_count })] : []), t('paySettings.items.switch.again')];
 
   return (
     <FormDialog
