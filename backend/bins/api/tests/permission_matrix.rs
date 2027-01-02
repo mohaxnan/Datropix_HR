@@ -388,6 +388,14 @@ const LATE_JOINERS_ELSEWHERE: [(&str, &str); 2] = [
     ),
 ];
 
+/// T-0280 S7 (q1086-7): an answer needs a leaver with a month whose run was locked without him. Every default role (owner and hr_admin
+/// allowed through `eos.settlement.manage`; hr_officer, manager, employee 403), himself and another company (404) are in crates/eos
+/// tests/owed_months.
+const OWED_MONTHS_ELSEWHERE: [(&str, &str); 1] = [(
+    "PUT",
+    "/v1/eos/settlements/{settlement_id}/earlier-months/{month}",
+)];
+
 /// T-0278 S0: a salary change needs the version read just before it, so one body fits one caller only. Every default role
 /// (owner, hr_admin and hr_officer allowed through `people.employee.write` + `payroll.run.read`; manager, employee 403)
 /// and another company (404) are in crates/payroll tests/salary_db.rs.
@@ -7483,6 +7491,7 @@ fn the_matrix_lists_every_documented_operation() {
         .chain(ENTRY_FILE_OWNED.iter())
         .chain(MONTH_ORDER_ELSEWHERE.iter())
         .chain(LATE_JOINERS_ELSEWHERE.iter())
+        .chain(OWED_MONTHS_ELSEWHERE.iter())
         .chain(SALARY_CHANGE_ELSEWHERE.iter())
         .chain(PAY_ITEMS_ELSEWHERE.iter())
         .chain(TICKET_POLICY_ELSEWHERE.iter())

@@ -902,6 +902,7 @@ fn benefit_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
             eos::get_eos_settlement_amount_history,
             eos::set_eos_settlement_amount
         ))
+        .routes(routes!(eos::answer_eos_settlement_month))
         .routes(routes!(eos::add_eos_settlement_remark))
         .routes(routes!(
             eos::change_eos_settlement_remark,
