@@ -83,7 +83,7 @@ pub use month_end::{
 pub use pay::{
     AddedDifference, ChangedDays, CorrectedMonth, OpenDay, PayDays, PayMonth, PaySheet, PayVersion,
     added_differences, confirmations, corrected_month, differences_of, open_days, pay_month,
-    versions_in_force,
+    settled_outside, versions_in_force, versions_of,
 };
 pub use read::{ItemFilter, PeopleFilter, employees, items, sheet};
 pub use ready::{clear_ready, mark_ready, ready_days};
@@ -502,8 +502,8 @@ async fn stored_sheet(
 async fn ensure_sheet(tx: &mut TenantTx, entity: Uuid, month: NaiveDate) -> Result<Uuid, AppError> {
     let tenant = *tx.tenant().tenant_id.as_uuid();
     sqlx::query(
-        "INSERT INTO time_sheets (tenant_id, legal_entity_id, month) VALUES ($1, $2, $3) \
-         ON CONFLICT (tenant_id, legal_entity_id, month) DO NOTHING",
+        // No key is named: the one of today is replaced by 0163, and a named key that is gone fails for every sheet.
+        "INSERT INTO time_sheets (tenant_id, legal_entity_id, month) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING",
     )
     .bind(tenant)
     .bind(entity)

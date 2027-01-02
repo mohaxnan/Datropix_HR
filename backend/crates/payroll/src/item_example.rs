@@ -22,8 +22,10 @@ use crate::item_base::{ABSENCE, LATE, MISSING_PUNCH, OVERTIME, PENALTY, UNPAID_L
 use crate::item_rules::RunRules;
 use crate::item_settings::Names;
 
-/// The most days or hours of an example.
-const MOST: i32 = 31;
+/// The days of the sample month, and the most days of an example: one more would take more than he earns.
+const MONTH_DAYS: i32 = 30;
+/// The most hours of an example.
+const MOST_HOURS: i32 = 31;
 /// The other allowances of the contract, as a line.
 const OTHER: &str = "OTHER";
 /// A sick day paid at 75 % (Art. 117).
@@ -35,10 +37,11 @@ const SICK_TIER_BP: i32 = 2_500;
 #[serde(deny_unknown_fields)]
 pub struct AttendanceItemSample {
     pub basic_salary: Money,
-    /// His allowances, each code once: HOUSING and OTHER of the contract, and allowances in use. At most 50.
+    /// His allowances, each code once: HOUSING (not while it is switched off) and OTHER of the contract, and allowances in use. At
+    /// most 50.
     #[serde(default)]
     pub items: Vec<AttendanceItemSampleAmount>,
-    /// Days, or for LATE, EARLY_LEAVE, SHORT_HOURS and OVERTIME hours.
+    /// Days, at most 30; for LATE, EARLY_LEAVE, SHORT_HOURS and OVERTIME hours, at most 31.
     #[cfg_attr(feature = "openapi", schema(minimum = 1, maximum = 31))]
     pub quantity: i32,
 }
@@ -74,15 +77,25 @@ pub struct AttendanceItemExample {
 
 const MOST_ITEMS: usize = 50;
 
+/// Hours are written for it, not days.
+fn in_hours(code: &str) -> bool {
+    [LATE, EARLY_LEAVE, SHORT_HOURS, OVERTIME].contains(&code)
+}
+
 impl AttendanceItemSample {
-    /// `in_use`: the allowances somebody can have.
-    pub(crate) fn problems(&self, in_use: &BTreeMap<String, bool>) -> Vec<FieldError> {
+    /// `code`: the item the example is of. `in_use`: the allowances somebody can have.
+    pub(crate) fn problems(&self, code: &str, in_use: &BTreeMap<String, bool>) -> Vec<FieldError> {
+        let most = if in_hours(code) {
+            MOST_HOURS
+        } else {
+            MONTH_DAYS
+        };
         let mut problems = Vec::new();
         let in_range = |amount: Money| (0..=MAX_AMOUNT).contains(&amount.halalas());
         if !in_range(self.basic_salary) {
             problems.push(field_error("sample.basic_salary", "OUT_OF_RANGE"));
         }
-        if !(1..=MOST).contains(&self.quantity) {
+        if !(1..=most).contains(&self.quantity) {
             problems.push(field_error("sample.quantity", "OUT_OF_RANGE"));
         }
         if self.items.len() > MOST_ITEMS {
@@ -132,8 +145,8 @@ impl AttendanceItemSample {
             deducted_bp: SICK_TIER_BP,
         };
         EmployeeMonth {
-            days_in_period: 30,
-            employed_days: 30,
+            days_in_period: i64::from(MONTH_DAYS),
+            employed_days: i64::from(MONTH_DAYS),
             days_before_joining: 0,
             paid_leave_x100: 0,
             earlier_pay: Vec::new(),
@@ -189,7 +202,6 @@ impl AttendanceItemSample {
         if !of_run.in_words(names).apply(&mut month).is_empty() {
             return Ok(None);
         }
-        let hours = [LATE, EARLY_LEAVE, SHORT_HOURS, OVERTIME].contains(&code);
         let (amount, limited) = if code == PENALTY {
             // Without a base of its own a penalty is priced from the basic salary.
             let base = match month.bases.get(PENALTY) {
@@ -209,7 +221,7 @@ impl AttendanceItemSample {
         };
         Ok(Some(AttendanceItemExample {
             quantity: self.quantity,
-            unit: if hours {
+            unit: if in_hours(code) {
                 ExampleUnit::Hours
             } else {
                 ExampleUnit::Days
@@ -322,7 +334,20 @@ mod tests {
             ("GONE", false),
         ];
         let in_use = in_use.map(|(code, on)| (code.to_owned(), on)).into();
-        assert!(sample(1).problems(&in_use).is_empty());
+        assert!(sample(1).problems(ABSENCE, &in_use).is_empty());
+        // The whole month is the most: 30 days of it, never more than he earns (q1088-2).
+        for code in BASE_ITEMS {
+            let most = if in_hours(code) { 31 } else { 30 };
+            assert!(sample(most).problems(code, &in_use).is_empty(), "{code}");
+            let more = sample(most + 1).problems(code, &in_use);
+            let more: Vec<_> = more
+                .iter()
+                .map(|p| (p.field.as_str(), p.code.as_str()))
+                .collect();
+            assert_eq!(more, [("sample.quantity", "OUT_OF_RANGE")], "{code}");
+        }
+        let month = of(ABSENCE, 30, &built_in(ABSENCE));
+        assert_eq!((month.amount.halalas(), month.limited), (900_000, false));
         let mut bad = sample(32);
         bad.basic_salary = Money::from_halalas(-1);
         bad.items.push(AttendanceItemSampleAmount {
@@ -334,7 +359,7 @@ mod tests {
             amount: Money::from_halalas(-1),
         });
         let found: Vec<(String, String)> = bad
-            .problems(&in_use)
+            .problems(OVERTIME, &in_use)
             .into_iter()
             .map(|one| (one.field, one.code))
             .collect();

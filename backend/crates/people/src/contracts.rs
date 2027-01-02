@@ -440,13 +440,16 @@ pub async fn update(
     let work_days = input
         .work_days_per_week
         .unwrap_or(before.work_days_per_week);
-    housing_item::refuse_when_off(
-        &mut tx,
-        employee_id,
-        input.end_date.map(|date| date.as_naive()),
-        input.housing_allowance.halalas(),
-    )
-    .await?;
+    let end = input.end_date.map(|date| date.as_naive());
+    // A later end brings the salary changes up to it into force.
+    let planned = match before.end_date.map(|date| date.as_naive()) {
+        Some(old) if end.is_none_or(|end| end > old) => {
+            housing_item::planned_housing(&mut tx, id, old, end).await?
+        }
+        _ => 0,
+    };
+    let housing = input.housing_allowance.halalas().max(planned);
+    housing_item::refuse_when_off(&mut tx, employee_id, end, housing).await?;
     let row = sqlx::query(concat!(
         "UPDATE contracts SET contract_type = $3, start_date = $4, end_date = $5, probation_end_date = $6, \
            weekly_hours = $7, basic_salary = CASE WHEN $14 THEN basic_salary ELSE $8 END, \

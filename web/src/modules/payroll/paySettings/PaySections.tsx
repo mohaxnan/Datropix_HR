@@ -56,7 +56,7 @@ export function SocialInsurancePage({ def }: { def: SectionDef }) {
   const { can } = usePermissions();
   return (
     <>
-      <SettingsHead title={t('paySettings.menu.insurance')} />
+      <SettingsHead title={t('paySettings.menu.insurance')} about={t('paySettings.insuranceAbout')} />
       {def.readCodes.some(can) ? (
         <div className="rounded-card border border-border bg-card p-4 md:p-6">
           <GosiRatesPage def={def} framed />

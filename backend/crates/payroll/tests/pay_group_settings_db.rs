@@ -30,6 +30,7 @@ use uuid::Uuid;
 fn untouched() -> PayGroupSettingsInput {
     PayGroupSettingsInput {
         pay_day: None,
+        cutoff_day: None,
         attendance_source: None,
         payslip_sharing: PayslipSharing {
             enabled: true,
@@ -155,6 +156,8 @@ async fn untouched_a_group_behaves_as_before() {
             pay_group_id: main,
             version: 1,
             pay_day: None,
+            cutoff_day: None,
+            next_window: settings.next_window.clone(),
             attendance_source: None,
             company_attendance_source: SheetAttendanceSource::Live,
             payslip_sharing: untouched().payslip_sharing,

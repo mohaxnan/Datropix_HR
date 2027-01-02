@@ -1348,6 +1348,76 @@ async fn a_contract_is_saved_while_housing_is_switched_off() {
     w.db.drop_database().await;
 }
 
+/// The same with a salary change, which takes other locks first than a contract does (q1088-6).
+#[tokio::test]
+async fn a_salary_change_is_saved_while_housing_is_switched_off() {
+    let w = world().await;
+    let housing = read(&w, Allowance, "HOUSING").await;
+    let (who, first) = (w.people[0], CivilDate::from_ymd(2026, 1, 1).unwrap());
+    let limit = std::time::Duration::from_secs(20);
+    for _ in 0..3 {
+        let both = async {
+            tokio::join!(
+                with_housing(&w, who, first, 1),
+                change(&w, &housing, off(true))
+            )
+        };
+        match tokio::time::timeout(limit, both).await.unwrap() {
+            (Ok(()), refused) => assert_eq!(why(refused)[0], "stopped IN_CONTRACTS"),
+            (Err(error), Ok(_)) => {
+                assert_eq!(why::<()>(Err(error)), ["housing_allowance ITEM_OFF"])
+            }
+            (Err(error), Err(other)) => panic!("{error:?} {other:?}"),
+        }
+        with_housing(&w, who, first, 0).await.unwrap();
+        change(&w, &housing, off(false)).await.unwrap();
+    }
+    w.db.drop_database().await;
+}
+
+/// q1088-3: a contract that ended has a salary change with housing after its end, which nobody is paid, so housing can be switched
+/// off. Made longer up to that change, the contract would bring it into force: refused, however the amounts are sent back.
+#[tokio::test]
+async fn an_ended_contract_made_longer_brings_no_planned_housing_back() {
+    let w = world().await;
+    let by = caller(&w.hr);
+    let ctx = people::Ctx {
+        database: w.db.app_user(),
+        caller: &by,
+        keyring: None,
+    };
+    let who = w.people[0];
+    let day = |month, day| CivilDate::from_ymd(2026, month, day).unwrap();
+    let made = contracts::create(&ctx, &meta(), who, &contract_with(0, None))
+        .await
+        .unwrap();
+    with_housing(&w, who, day(9, 1), 1).await.unwrap();
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query(
+        "UPDATE contracts SET contract_type = 'FIXED', end_date = DATE '2026-07-31' WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(made.id)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let housing = read(&w, Allowance, "HOUSING").await;
+    change(&w, &housing, off(true)).await.unwrap();
+
+    let until =
+        async |end| contracts::update(&ctx, &meta(), who, made.id, &contract_with(0, end)).await;
+    for later in [None, CivilDate::from_ymd(2090, 1, 1)] {
+        let answer = until(later).await;
+        refused(answer, ErrorCode::Conflict, "housing_allowance", "ITEM_OFF");
+    }
+    // An end before the change brings nothing back.
+    until(Some(day(8, 31))).await.unwrap();
+    change(&w, &housing, off(false)).await.unwrap();
+    until(None).await.unwrap();
+    w.db.drop_database().await;
+}
+
 /// While housing is off, nothing old brings it back: an ended contract is not made longer with it, a person who left stays away on
 /// his old file, and the new file he gets gets none (q0162h-3).
 #[tokio::test]
@@ -1586,6 +1656,12 @@ async fn two_people_rights_audit_and_another_company() {
         after.version,
     )
     .await;
+    assert_eq!(answer.unwrap_err().code, ErrorCode::NotFound);
+    // What this company took off its list is not theirs to put back (q1088-7).
+    let gone = read(&w, Addition, "BONUS").await;
+    delete(&w, &gone).await.unwrap();
+    assert!(removed(&w, None).await.contains(&"BONUS".to_owned()));
+    let answer = pay_items::restore(&w.module, &stranger, &meta(), Addition, "BONUS").await;
     assert_eq!(answer.unwrap_err().code, ErrorCode::NotFound);
     w.db.drop_database().await;
 }

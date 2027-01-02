@@ -38,6 +38,9 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2027-01-02 T-0290 S-A (#1059, legal limits of the end-of-service rules, no migration) and T-0291 S-A (#1064, migration 0153, insurance facts of a person): pushed as drafts, not compiled
+  locally, CI run 53268118690 and 53269009793. Traps: the shares of a person come from `payroll::gosi::of_person`, never from `terms_on` alone; people tells payroll of a changed fact through the port
+  `OpenPayRuns`; a change of `gosi_prior_periods` now needs `gosi_change_reason`, so #1064 is released together with its page.
 - 2027-01-02 T-0280 overtime editor (#1039), overtime in the run or by hand (#1042, migration 0146, on top of #1039) and the rest of the run page (#1044, migration 0147, from main): written, NOT compiled,
   they wait for the build slot. Traps: overtime of a month is priced over ALL its hours, by hand = all − what the run pays (`EmployeeMonth::overtime_by_hand`); the sheets' overtime has no entry, so its way is kept in
   `payroll_runs.sheet_overtime_way`; every `PayrollRun { .. }` literal in unit tests needs a new field, also in `reports/src/handover.rs`; a new tenant table goes into `tests/isolation/src/registry.rs`,
@@ -2279,3 +2282,6 @@
 - 2027-01-02 T-0280 S3q pay items page (branch `task/T-0280-s3q-pay-items-server`, #1088, migration 0162). Lessons: (1) a new advisory lock has a place in the order of all locks, also of those a foreign key takes: a payslip waits for its
   person. Open runs first, housing last. (2) No helper function in SQL that `app_user` may execute (catalog guard): one trigger function, and the service runs the same SQL. (3) A mark the release before does not know is cleared wherever the
   state it belongs to changes. (4) `let q = match { .. => query.bind(tx.tenant()..) }` does not compile: bind a copied value.
+- 2027-01-02 T-0288 S1 cut-off day of a pay group (branch `task/T-0288-s1-cutoff-server`, migration 0154). Lessons: (1) "every day counted once" comes from how the days are worked out (the day after the last covered one),
+  not from a check. (2) A ceiling on what attendance takes is set in every place that builds a month of calculation (`within_the_salary`: run, preview, leave lines). (3) "Nothing changes without it" = one stored payslip of everything
+  (`whole_payslip_db.rs`), written by the code before. NEXT: S2 (own sheet of the group, 0163), S2b, S2c, S3.

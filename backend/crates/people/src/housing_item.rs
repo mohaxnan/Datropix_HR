@@ -61,6 +61,30 @@ pub(crate) async fn refuse_when_off(
     }
 }
 
+/// The highest housing amount of the salary changes that start after `after` and, when given, not after `until`: what comes into
+/// force when a contract that ended on `after` is made longer (q1088-3). 0 without one. The caller holds the person.
+pub(crate) async fn planned_housing(
+    tx: &mut TenantTx,
+    contract_id: Uuid,
+    after: NaiveDate,
+    until: Option<NaiveDate>,
+) -> Result<i64, AppError> {
+    sqlx::query_scalar(
+        "SELECT COALESCE(max(p.housing_allowance), 0) FROM contract_pay_changes p \
+         WHERE p.tenant_id = $1 AND p.contract_id = $2 AND p.effective_from > $3 \
+           AND ($4::date IS NULL OR p.effective_from <= $4) \
+           AND NOT EXISTS (SELECT 1 FROM contract_pay_changes l WHERE l.tenant_id = p.tenant_id \
+                 AND l.contract_id = p.contract_id AND l.effective_from = p.effective_from AND l.change_no > p.change_no)",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(contract_id)
+    .bind(after)
+    .bind(until)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(query_failed("read the planned housing of a contract"))
+}
+
 /// How many people have housing today or from a later day on, in a contract that counts. Holds the switch alone until the
 /// transaction ends, so the number stays true. Taken after the open runs ([`hold`]).
 pub async fn people_with_housing(tx: &mut TenantTx) -> Result<i64, AppError> {
