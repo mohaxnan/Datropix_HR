@@ -291,6 +291,12 @@ describe('the pay groups screen (T-0250 S1)', () => {
     const first = await openGroup(api, factory.id);
     expect(await screen.findByText('ليس لهذه المجموعة مسير بعد، فيُعمل بالتغيير من أول مسير يُنشأ لها.')).toBeInTheDocument();
     first.unmount();
+    // An open run takes the salary calculation method when it is calculated again, so nothing is said of it (T-0286).
+    const open = await openGroup(api, defaultGroupOf(api.payroll, LIVE.id).id);
+    await screen.findByRole('heading', { name: 'طريقة احتساب الراتب' });
+    expect(screen.queryByText(/^آخر مسير لهذه المجموعة/)).toBeNull();
+    open.unmount();
+    for (const run of api.payroll.runs) if (run.month === api.thisMonth) run.status = 'REVIEWED';
     await openGroup(api, defaultGroupOf(api.payroll, LIVE.id).id);
     expect(await screen.findByText(`آخر مسير لهذه المجموعة هو مسير ${arMonth(api.thisMonth)}، ويبقى على ما أُنشئ به. يُعمل بالتغيير من مسير ${arMonth(shiftMonth(api.thisMonth, 1))}.`)).toBeInTheDocument();
   });

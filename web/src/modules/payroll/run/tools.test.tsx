@@ -550,7 +550,7 @@ describe('how differences are shown, for the whole pay group (T-0280 S7)', () =>
     await user.click((await leaveIn(drawer)).getByRole('radio', { name: 'في عمود مستقل' }));
     expect((await joinerIn(drawer)).getByRole('radio', { name: 'ضمن الراتب الأساسي والبدلات' })).toBeChecked();
     await user.click(drawer.getByRole('button', { name: 'حفظ التغييرات' }));
-    await waitFor(() => expect(store.saved.map(({ input }) => input)).toEqual([{ day_basis: null, proration: null, joiner_difference: null, paid_leave_difference: 'OWN_LINES' }]));
+    await waitFor(() => expect(store.saved.map(({ input }) => input)).toEqual([{ day_basis: null, proration: null, joiner_difference: null, paid_leave_difference: 'OWN_LINES', expected_version: 0 }]));
   });
 
   it('the standard table does not touch the setting of the group, and says that the choice was not saved', async () => {

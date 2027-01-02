@@ -210,7 +210,7 @@ function CorrectionForm({ run, employeeId, before }: { run: PayrollRun; employee
 
         {refused ? (
           <InlineMessage tone="danger" role="alert">
-            <p>{t(`fix.refused.${refused}`, { month: inTheWay ? monthLabel(inTheWay.month) : '', status: inTheWay ? t(`editSalary.closed.${inTheWay.status}`, { defaultValue: '' }) : '' })}</p>
+            <p>{t(`fix.refused.${refused}`, { month: inTheWay ? monthLabel(inTheWay.month) : '', status: inTheWay ? t(`status.${inTheWay.status}`, { defaultValue: '' }) : '' })}</p>
             {otherStart && otherStart !== draft.start ? (
               <Button type="button" size="sm" variant="outline" className="mt-2" onClick={() => change(withStart(draft, otherStart))}>
                 {t(`fix.start.${otherStart}`)}

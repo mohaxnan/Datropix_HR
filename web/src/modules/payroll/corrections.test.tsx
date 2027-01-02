@@ -247,8 +247,8 @@ describe('a day of the month that a later run settled (T-0286)', () => {
     ]);
 
   it.each([
-    ['draft.start_from', 'DAY_IN_SENT_RUN', { field: 'sent_month:2026-12', code: 'APPROVED' }, /دخل فرقه في مسير ديسمبر 2026، وهو معتمد/],
-    ['status', 'DAY_PRICED', { field: 'priced_month:2026-12', code: 'CALCULATED' }, /ودخل في مسير ديسمبر 2026، وهو محسوب/],
+    ['draft.start_from', 'DAY_IN_SENT_RUN', { field: 'sent_month:2026-12', code: 'APPROVED' }, /دخل فرقه في مسير ديسمبر 2026 \(حالته: معتمد\)/],
+    ['status', 'DAY_PRICED', { field: 'priced_month:2026-12', code: 'CALCULATED' }, /ودخل في مسير ديسمبر 2026 \(حالته: محسوب\)/],
   ])('%s %s names the run and where it stands', async (field, code, run, text) => {
     refusing(409, [{ field, code }, run], () => true).form();
     const said = await screen.findByRole('alert');

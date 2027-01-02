@@ -302,7 +302,7 @@ function CloseDialog({
     >
       {refused ? (
         <InlineMessage tone="warning" role="alert">
-          {t(`fix.refused.${refused}`, { month: inTheWay ? monthLabel(inTheWay.month) : '', status: inTheWay ? t(`editSalary.closed.${inTheWay.status}`, { defaultValue: '' }) : '' })}
+          {t(`fix.refused.${refused}`, { month: inTheWay ? monthLabel(inTheWay.month) : '', status: inTheWay ? t(`status.${inTheWay.status}`, { defaultValue: '' }) : '' })}
         </InlineMessage>
       ) : null}
     </FormDialog>
