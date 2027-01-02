@@ -50,6 +50,7 @@ pub struct MyApprovalCounts {
 }
 
 /// `$1` tenant, `$2` membership, `$3` to `$5` see [`found`], `$6` today (Saudi time). `waits` is a column of `w`.
+/// A row of the system that names somebody gives him no part in the request (T-0236), so it does not count as his decision.
 macro_rules! my_approvals {
     () => {
         concat!(
@@ -60,6 +61,7 @@ macro_rules! my_approvals {
             ", false) AS waits) w \
               WHERE r.tenant_id = $1 AND (w.waits OR EXISTS (SELECT 1 FROM approval_history h \
                 WHERE h.tenant_id = $1 AND h.request_id = r.id AND h.event IN ('APPROVE', 'REJECT', 'RETURN') \
+                  AND h.actor_membership_id IS NOT NULL \
                   AND (h.actor_membership_id = $2 OR h.on_behalf_of_membership_id = $2)))",
             found!()
         )

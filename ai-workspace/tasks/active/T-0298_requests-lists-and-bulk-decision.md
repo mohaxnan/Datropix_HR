@@ -20,6 +20,8 @@ many requests are in each state and are filtered by the server.
 ## Scope
 - In: `decideRequests`, `countMyRequests`, `countAllRequests`, the filters `status` and `state` of `listMyRequests`,
   `bulk_refusal` on the rows of `listApprovalInbox`; contract, client, tests.
+- In, second part (branch task/T-0298-list-additions): `q` in `listMyRequests` and `countMyRequests`, `listMyApprovals` and
+  `countMyApprovals`, a reminder by the sender himself, `attachment_count`, `requester_work`.
 - Out: the web pages; money requests in the bulk call; returning several requests; an "expired" state (we have none).
 
 ## Files / areas locked
@@ -42,6 +44,9 @@ many requests are in each state and are filtered by the server.
 - "Not yours", "unknown" and "decided meanwhile" have one code (NOT_WAITING_FOR_YOU), so the answer tells nobody which
   requests exist.
 - At most 50 at a time.
+- A request number is read from 4 characters on, from its start: fewer would match at random.
+- Only the sender reminds without the right, not the person a request is about: some requests are about him without his part.
+- `requester_work` is withheld from the person a request is about when somebody else sent it.
 
 ## Evidence (filled by owner before moving to review/)
 - Tests written: `approvals_db` (2), `designer_db` (1), `all_requests_db` (counts inside the reach test), `bulk::tests` (2), three rows of
@@ -51,3 +56,5 @@ many requests are in each state and are filtered by the server.
 - 2027-01-02 claude-backend: started from 06ae2c0b5; contract pushed first for the web.
 - 2027-01-02 claude-backend: server and tests written. Open for later: a switch per request type that allows deciding in bulk
   (the spec names it; it needs a column).
+- 2027-01-02 claude-backend: lint (clippy, whole workspace) of the first part ended without a finding. Second part written on top of
+  the stage options (T-0236); no test of it has run yet.
