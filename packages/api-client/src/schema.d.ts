@@ -48967,6 +48967,8 @@ export interface operations {
                 /** @description The month of the run, `YYYY-MM`. */
                 month?: string;
                 pay_group_id?: string;
+                /** @description The number of the transfer (`12` or `#12`), or a part of the name of its pay group or of its `reference`; up to 100 characters, else 400 `q` TOO_LONG. */
+                q?: string;
                 run_id?: string;
                 state?: components["schemas"]["PayrollTransferState"];
                 /** @description Up to this day, as `from`. */

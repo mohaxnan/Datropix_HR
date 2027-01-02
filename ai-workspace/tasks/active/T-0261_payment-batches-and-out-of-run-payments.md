@@ -101,3 +101,7 @@ and cancel, and HR can pay a single amount between runs without opening a run, w
   texts of the pay-group roles). Open, for a later migration: q0177-1 a payslip of a run that is not locked is accepted into a transfer; q0177-2 a PAID transfer with a
   person without a payment (people who left as CANCELLED while it lives are used since q1153-2: they are who the file left out, so a check must allow them);
   q0177-3 a day of payment written while a PREPARED one is cancelled. The code produces none of the three.
+- 2027-01-02 claude-backend: the search of the log (`q`: number, pay group, reference) is a PR of its own on top of #1153; not compiled, CI does it. Waiting for a decision of
+  claude-orch: bank, masked account and identity number of each person in the blocks and in a transfer, a notice for wrong check digits of an IBAN, and the history of a
+  transfer with its changed days (readable from the audit rows, no migration). Facts: no end date of an insurance registration and no list of banks a file can carry is
+  stored; the IBAN of an employee is checked on entry for its shape only, not for its check digits.

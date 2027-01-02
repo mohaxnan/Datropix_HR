@@ -636,6 +636,80 @@ async fn a_transfer_whose_bank_file_was_made_is_cancelled_knowingly() {
     w.db.drop_database().await;
 }
 
+/// The number, the name of the pay group and the reference; together with the other filters, and the page after.
+#[tokio::test]
+async fn the_log_is_searched() {
+    use PayrollTransferState::{Paid, Prepared};
+    use SalaryPaymentWay::{Direct, WageFile};
+    let w = banked().await;
+    let run = locked(&w, "2026-10").await;
+    let rows = page(&w, &w.second_hr, run).await;
+    let first = form(WageFile, targets(&rows, &[E1]), None);
+    create(&w, &w.second_hr, run, &first).await.unwrap();
+    let paid = PayrollTransferPaid {
+        reference: Some("TRX-77_A".into()),
+        ..paid_on(11, 1)
+    };
+    let second = form(Direct, targets(&rows, &[E2]), Some(paid));
+    create(&w, &w.second_hr, run, &second).await.unwrap();
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query("UPDATE payroll_pay_groups SET name_ar = 'رواتب الفرع', name_en = 'Branch pay'")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+
+    let (one, two) = ((1, Prepared), (2, Paid));
+    for (q, found) in [
+        ("1", vec![one]),
+        ("#2", vec![two]),
+        (" trx-77 ", vec![two]),
+        ("الفرع", vec![two, one]),
+        ("branch", vec![two, one]),
+        // No sign of a pattern means anything.
+        ("%", vec![]),
+        ("77__", vec![]),
+        ("#3", vec![]),
+        (" ", vec![two, one]),
+    ] {
+        let filter = TransferFilter {
+            q: Some(q.into()),
+            ..TransferFilter::default()
+        };
+        assert_eq!(log(&w, &w.hr, &filter).await, found, "{q}");
+    }
+    let both = TransferFilter {
+        q: Some("branch".into()),
+        state: Some(Paid),
+        ..TransferFilter::default()
+    };
+    assert_eq!(log(&w, &w.hr, &both).await, [two]);
+    let all = TransferFilter {
+        state: None,
+        ..both
+    };
+    let list = async |cursor| {
+        let page = PageRequest::new(Some(1), cursor).unwrap();
+        transfers::list(&w.module, &caller(&w.hr), &all, &page)
+            .await
+            .unwrap()
+    };
+    let newest = list(None).await;
+    assert_eq!(newest.items[0].number, 2);
+    let next = newest.page.next_cursor().map(str::to_owned);
+    let older = list(next).await;
+    assert_eq!(older.items[0].number, 1);
+    assert!(!older.page.has_more());
+    let long = TransferFilter {
+        q: Some("x".repeat(101)),
+        ..TransferFilter::default()
+    };
+    let page = PageRequest::new(None, None).unwrap();
+    let refusal = transfers::list(&w.module, &caller(&w.hr), &long, &page).await;
+    assert_eq!(refused(refusal), invalid("q TOO_LONG"));
+    w.db.drop_database().await;
+}
+
 /// A role counts in its pay group only, and for what it gives.
 #[tokio::test]
 async fn a_role_in_the_pay_group_is_enough_there_and_nowhere_else() {

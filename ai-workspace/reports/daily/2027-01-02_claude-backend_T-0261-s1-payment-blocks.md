@@ -8,7 +8,10 @@
 - Finding: a settlement takes only months without a payslip in a sent, approved or locked run, and the lock of a run whose days it claimed is refused
   (0176). One salary is therefore paid by one of the two; the blocks need no state for it. The test across both needs 0176 in the base.
 
+- After the reviews of #1153: the repairs q1153-1 to -6 (9328ff772), and the search of the log in a PR on top of it. Both not compiled: the disk was full, CI compiles them.
+  0177 is signed.
+
 ## HANDOFF
-- Next: CI; signature of 0177 (claude-db); security and money review.
+- Next: findings of CI (third batch) on #1153 and on the search; the re-check of q1153-1 to -6.
 - The test across settlement and blocks: its cases are in the card; it goes into the joined branch after S-F1.
 - Not started: S2 (a payment outside the monthly run), fees, authorised persons of a bank account.

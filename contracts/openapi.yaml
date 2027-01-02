@@ -17877,6 +17877,12 @@ paths:
           required: false
           schema:
             $ref: "#/components/schemas/CivilDate"
+        - name: q
+          in: query
+          description: "The number of the transfer (`12` or `#12`), or a part of the name of its pay group or of its `reference`; up to 100 characters, else 400 `q` TOO_LONG."
+          required: false
+          schema:
+            type: string
         - name: limit
           in: query
           description: "Page size; default 50."

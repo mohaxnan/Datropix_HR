@@ -49,6 +49,7 @@ pub const TRANSFER_DAY_CHANGED: Action = Action::new("payroll.transfer.update_da
 /// People one transfer takes.
 pub const MAX_PEOPLE: usize = 5_000;
 const MAX_REFERENCE: usize = 60;
+const MAX_SEARCH: usize = 100;
 
 /// PREPARED: the people are chosen, nothing is paid. PAID. CANCELLED: its salaries are free again.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -307,6 +308,8 @@ pub struct TransferFilter {
     /// Inclusive, on the day it was paid, else the planned day, else the day it was made.
     pub from: Option<CivilDate>,
     pub to: Option<CivilDate>,
+    /// The number of a transfer (with or without `#`), or a part of its pay group's name or of its reference. Up to 100 characters.
+    pub q: Option<String>,
 }
 
 // --- rows ---------------------------------------------------------------------------------------
@@ -424,6 +427,7 @@ struct Wanted<'a> {
     state: Option<PayrollTransferState>,
     from: Option<NaiveDate>,
     to: Option<NaiveDate>,
+    search: Option<&'a str>,
     /// Numbers below this one.
     before: Option<i64>,
     limit: Option<i64>,
@@ -465,6 +469,8 @@ async fn stored(
            AND ($13::date IS NULL \
                 OR COALESCE(t.paid_on, t.planned_on, (t.created_at AT TIME ZONE 'Asia/Riyadh')::date) <= $13) \
            AND ($14::bigint IS NULL OR t.number < $14) \
+           AND ($16::text IS NULL OR t.number = $17 OR strpos(lower(g.name_ar), lower($16)) > 0 \
+                OR strpos(lower(g.name_en), lower($16)) > 0 OR strpos(lower(t.reference), lower($16)) > 0) \
          ORDER BY t.number DESC LIMIT $15::bigint",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
@@ -482,6 +488,8 @@ async fn stored(
     .bind(wanted.to)
     .bind(wanted.before)
     .bind(wanted.limit)
+    .bind(wanted.search)
+    .bind(wanted.search.and_then(number_in))
     .fetch_all(&mut **tx)
     .await
     .map_err(query_failed("read transfers"))?;
@@ -489,6 +497,16 @@ async fn stored(
         .map(to_stored)
         .collect::<Result<Vec<_>, _>>()
         .map_err(query_failed("decode transfers"))
+}
+
+/// The number that somebody searches for: `12` or `#12`.
+fn number_in(search: &str) -> Option<i64> {
+    let digits = search.strip_prefix('#').unwrap_or(search).trim();
+    digits
+        .bytes()
+        .all(|b| b.is_ascii_digit())
+        .then(|| digits.parse().ok())
+        .flatten()
 }
 
 /// The caller's own salary is in the bank file of it: taken out now, it would be open again and sent a second time.
@@ -617,7 +635,7 @@ async fn one(tx: &mut TenantTx, own: Option<Uuid>, id: Uuid) -> Result<Stored, A
 // --- read ---------------------------------------------------------------------------------------
 
 /// Needs `payroll.run.read`, or a role in a pay group: then the transfers of its runs. The newest first, the cancelled ones
-/// too.
+/// too. 400 `q` TOO_LONG.
 pub async fn list(
     module: &Payroll,
     caller: &Caller<'_>,
@@ -625,6 +643,13 @@ pub async fn list(
     page: &PageRequest,
 ) -> Result<PayrollTransferPage, AppError> {
     let month = month_filter("month", filter.month.as_deref())?;
+    let search = trimmed(filter.q.as_deref());
+    if search
+        .as_ref()
+        .is_some_and(|text| text.chars().count() > MAX_SEARCH)
+    {
+        return Err(invalid("q", "TOO_LONG"));
+    }
     let before = page
         .cursor
         .as_deref()
@@ -647,6 +672,7 @@ pub async fn list(
         state: filter.state,
         from: filter.from.map(|day| day.as_naive()),
         to: filter.to.map(|day| day.as_naive()),
+        search: search.as_deref(),
         before,
         limit: Some(i64::from(page.limit) + 1),
         ..Wanted::default()
@@ -1789,6 +1815,15 @@ mod tests {
             one,
             hash_of(run, &form(vec![target(1)], "Synthetic reason"))
         );
+    }
+
+    #[test]
+    fn a_number_is_searched_with_or_without_its_sign() {
+        assert_eq!(number_in("12"), Some(12));
+        assert_eq!(number_in("#12"), Some(12));
+        for other in ["", "#", "TRX-12", "-12", "99999999999999999999"] {
+            assert_eq!(number_in(other), None, "{other}");
+        }
     }
 
     #[test]
