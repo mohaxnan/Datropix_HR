@@ -33,10 +33,10 @@ export function LastEntryFile({ run, file, onUpload }: { run: PayrollRun; file: 
     <section aria-label={t('lastFile.title')} className="mb-3 flex flex-wrap items-center gap-x-2.5 gap-y-1 rounded-card border border-border bg-muted px-4 py-1.5 text-sm">
       <span className="text-muted-foreground">{t('lastFile.title')}</span>
       <Badge tone="success" icon={CheckIcon}>
-        <span className="sr-only">{t('lastFile.accepted')}</span> {file.saved}
+        {t('lastFile.accepted')} <span className="tabular-nums">{file.saved}</span>
       </Badge>
       <Badge tone={file.refused > 0 ? 'danger' : 'muted'} icon={TriangleAlertIcon}>
-        <span className="sr-only">{t('lastFile.refused')}</span> {file.refused}
+        {t('lastFile.refused')} <span className="tabular-nums">{file.refused}</span>
       </Badge>
       <Button type="button" variant="ghost" size="sm" className="ms-auto max-md:h-11" aria-haspopup="dialog" onClick={() => setOpen(true)}>
         {t('lastFile.details')}

@@ -162,6 +162,7 @@ describe('the run summary on the run page (T-0244 S1)', () => {
     // In the middle of the ring and in its list.
     expect(amounts).toHaveLength(2);
     expect(amounts[1]).toHaveTextContent('1.2M');
+    expect(screen.getByText(/^المبالغ المختصرة، مثل 1\.2M/)).toBeInTheDocument();
     await user.click(amounts[1]!);
     expect(await screen.findByRole('tooltip')).toHaveTextContent('1,234,567.89');
     expect(within(screen.getByRole('region', { name: 'طريقة الدفع' })).getByRole('row', { name: /^الإجمالي/ })).toHaveTextContent('2.3M');
@@ -178,7 +179,9 @@ describe('the run summary on the run page (T-0244 S1)', () => {
     expect(within(ring('FIXED_PAY')).getAllByRole('listitem').map((one) => one.textContent!.split(' ')[0])).toEqual(['الأكبر', 'ألف', 'ياء', 'صغير']);
     const pieces = [...ring('FIXED_PAY').querySelectorAll('circle title')].map((title) => ({ text: title.textContent, length: Number(title.parentElement!.getAttribute('stroke-dasharray')!.split(' ')[0]) }));
     expect(pieces.at(-1)!.text).toBe('صغير: 0.01');
-    expect(pieces.at(-1)!.length).toBeGreaterThan(2);
+    expect(pieces.at(-1)!.length).toBeGreaterThan(0.5);
+    // No larger than it takes to be seen: the ring would not be true.
+    expect(pieces.at(-1)!.length).toBeLessThan(1);
   });
 });
 

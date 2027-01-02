@@ -118,7 +118,7 @@ describe('tabs and pages', () => {
 describe('a long amount in the report', () => {
   it('is short from a million riyals on, with one decimal at most', () => {
     expect(shortSar(99_999_999)).toBeNull();
-    expect(shortSar(100_000_000)).toBe('1M');
+    expect(shortSar(100_000_000)).toBe('1.0M');
     expect(shortSar(123_456_789)).toBe('1.2M');
     expect(shortSar(123_456_789_000)).toBe('1234.6M');
     expect(shortSar(-250_000_000)).toBe('-2.5M');

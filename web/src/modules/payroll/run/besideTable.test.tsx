@@ -123,9 +123,9 @@ it('who was moved into the group is marked, with the old group where its name ma
   expect(nameCell(first!.employee_id).getByText('موظف منقول')).toBeVisible();
   expect(nameCell(second!.employee_id).getByText('موظف منقول')).toBeVisible();
   expect(nameCell(third!.employee_id).queryByText('موظف منقول')).toBeNull();
-  expect(await rowNote(user, rowOf(first!.employee_id))).toHaveTextContent('من مجموعة «مجموعة الفروع»');
+  expect(await rowNote(user, rowOf(first!.employee_id))).toHaveTextContent('كان راتبه الأخير في مجموعة «مجموعة الفروع».');
   await user.keyboard('{Escape}');
-  expect(await rowNote(user, rowOf(second!.employee_id))).toHaveTextContent('من مجموعة أخرى');
+  expect(await rowNote(user, rowOf(second!.employee_id))).toHaveTextContent('كان راتبه الأخير في مجموعة أخرى.');
 });
 
 it('an amount closes in the new view and leads back in the old one', async () => {
