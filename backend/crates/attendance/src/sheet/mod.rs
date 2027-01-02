@@ -76,7 +76,7 @@ pub use differences::{
     DIFFERENCE_MOVE, DifferenceFilter, decide_difference, difference, differences, move_difference,
 };
 pub use export::{SheetExport, export_data, record_export};
-pub use list::{confirmed_at, sheets, versions_confirmed_at};
+pub use list::{confirmed_at, confirmed_days, last_confirmed_of, sheets, versions_confirmed_at};
 pub use me::my_month;
 pub use month_end::{
     MONTH_END_JOB, MonthEndHandler, Ran, entities as month_end_entities, run as run_month_end,
@@ -559,7 +559,7 @@ async fn stored_sheet(
 /// The id of the row of a sheet, created when it is needed first.
 async fn ensure_sheet(tx: &mut TenantTx, of: SheetOf, month: NaiveDate) -> Result<Uuid, AppError> {
     let tenant = *tx.tenant().tenant_id.as_uuid();
-    // Either of the two unique keys: of the legal entity, or of the pay group.
+    // No key is named: either of the two unique ones, of the legal entity or of the pay group.
     sqlx::query(
         "INSERT INTO time_sheets (tenant_id, legal_entity_id, month, pay_group_id) VALUES ($1, $2, $3, $4) \
          ON CONFLICT DO NOTHING",

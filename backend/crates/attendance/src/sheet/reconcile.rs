@@ -910,6 +910,21 @@ mod tests {
     }
 
     #[test]
+    fn nothing_of_a_sheet_left_out_reaches_pay_later() {
+        let mut v = version(true);
+        v.left_out = true;
+        let mut stored = known(&day(DayStatus::Present, 0, 0));
+        let late = day(DayStatus::Present, 30, 0);
+        for now in [&late, &day(DayStatus::Absent, 0, 0)] {
+            assert_eq!(verdict(now, &v, &stored, true), Verdict::Nothing);
+            assert_eq!(verdict(now, &v, &Known::default(), true), Verdict::Nothing);
+        }
+        let id = Uuid::from_u128(7);
+        stored.pending = Some((id, late.value()));
+        assert_eq!(verdict(&late, &v, &stored, true), Verdict::Void(id));
+    }
+
+    #[test]
     fn a_day_of_the_same_week_changes_only_its_short_minutes() {
         let v = version(false);
         let stored = known(&day(DayStatus::Present, 0, 0));

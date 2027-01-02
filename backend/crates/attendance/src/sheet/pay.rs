@@ -154,7 +154,7 @@ pub async fn pay_month(
                 left_out,
             });
         }
-        // Recorded after the sheet of his pay group was confirmed.
+        // Recorded after the sheet of his pay group was confirmed: it has to be opened again to count him.
         let of_group = places.groups.iter().find(|group| group.of() == sheet);
         for person in people {
             let paid = of_group.is_some_and(|group| group.people.contains_key(&person.id));

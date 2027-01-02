@@ -198,14 +198,10 @@ pub async fn confirm(
     )
     .await?;
     // Whoever has no confirmed day on it is written down with his days, so that they stand on no other sheet too (q0163-4).
-    let silent: Vec<&Person> = if without_effect {
-        people.iter().collect()
-    } else {
-        excluded.clone()
-    };
+    let silent = |employee| without_effect || records.exclusions.contains_key(&employee);
     scope
         .places
-        .keep(&mut tx, scope.key(), version.id, &silent)
+        .keep(&mut tx, scope.key(), version.id, &people, silent)
         .await?;
     if !without_effect {
         insert_days(&mut tx, version.id, &people, &records).await?;
