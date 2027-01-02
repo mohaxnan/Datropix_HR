@@ -705,7 +705,11 @@ pub fn layout_inputs(
                     json!(money(l.amount)),
                 ];
                 // A payslip from before T-0218 has no figures and prints as it did.
-                row.extend(l.overtime.as_ref().map(|basis| explained(basis, l, ar, header.words)));
+                row.extend(
+                    l.overtime
+                        .as_ref()
+                        .map(|basis| explained(basis, l, ar, header.words)),
+                );
                 Value::Array(row)
             })
             .collect()
@@ -1495,7 +1499,8 @@ mod tests {
         let codes = codes.chain(OLD_WORDS.iter().map(|(code, _)| *code));
         for code in codes
             .chain(OLD_ITEM_NAMES.iter().map(|(code, _, _)| *code))
-            .chain(["BONUS"]) {
+            .chain(["BONUS"])
+        {
             for words in 0..=crate::payslips::PRINTED_WORDS {
                 let header = PayslipHeader { words, ..header() };
                 let today = (
@@ -1531,10 +1536,7 @@ mod tests {
             assert!(ENTRY_LABELS.iter().any(|(entry, _, _)| *entry == code));
         }
         assert_eq!(line_label("BONUS", PayslipLanguage::Ar), "مكافأة");
-        assert_eq!(
-            line_label("OTHER_DEDUCTION", PayslipLanguage::En),
-            "Other"
-        );
+        assert_eq!(line_label("OTHER_DEDUCTION", PayslipLanguage::En), "Other");
         // T-0154: the code the loans crate writes for a salary advance has a label.
         assert_eq!(
             line_label(

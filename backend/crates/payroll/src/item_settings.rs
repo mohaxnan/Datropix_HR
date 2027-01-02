@@ -8,7 +8,8 @@
 //! - way of working out: a formula for an allowance of the company's list and for the contract's housing, for the company or a
 //!   pay group. Additions and deductions are amounts somebody enters. Basic and other allowances are what the contract says
 //!   (409 CONTRACT_ITEM). The amount of housing stays in the contract, and no formula pays less than it ([`crate::item_rules`]).
-//! - switch: the company's. Housing has none: what a contract grants is owed. It is the switch of the item itself ([`crate::pay_items`], with its refusals). A pay
+//! - switch: the company's. It is the switch of the item itself ([`crate::pay_items`], with its refusals); of housing it can be
+//!   switched off only while no contract grants it. An item whose filling page is missing is locked ([`SwitchLock`]). A pay
 //!   group can state its own for an addition or a deduction that is entered, and wins with it ([`crate::entry_switches`]); not
 //!   for an allowance, which stands on the employees' salaries.
 //! - payment way: of an addition in the run, outside it, or both with a default ([`crate::entry_ways`]); everything else is
@@ -45,7 +46,7 @@ use crate::formula::{
 };
 use crate::item_rules::{self, StatedFormulas, in_force, uses};
 use crate::pay_items::{
-    self, PayItem, PayItemCalculation, PayItemKind, PayItemPatch, PayItemSource,
+    self, PayItem, PayItemCalculation, PayItemKind, PayItemPatch, PayItemSource, SwitchLock,
 };
 use crate::runs::EntryKind;
 use crate::{COMPONENT_MANAGE, Payroll, RUN_READ, conflict, field_error, invalid, query_failed};
@@ -133,8 +134,11 @@ pub struct PayItemSetting {
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub formula: Option<ItemFormula>,
     /// `enabled` can be changed here: by the company, and for an addition or a deduction by a pay group too. Where a pay group
-    /// cannot, send null. Not for housing, which the contract owes: the company sends true.
+    /// cannot, send null. False also while `switch_lock` says why: send `enabled` as it is.
     pub may_switch: bool,
+    /// Why it cannot be switched off here (409 `stopped` SWITCH_LOCKED). Null: nothing locks it. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub switch_lock: Option<SwitchLock>,
     /// The ways that can be chosen; another one is refused (400 NOT_OFFERED).
     pub offered_payment_ways: Vec<PaymentWay>,
     /// As `offered_payment_ways`.
@@ -372,9 +376,9 @@ fn has_formula(item: &PayItem) -> bool {
         && (item.source != PayItemSource::Contract || item.code == HOUSING)
 }
 
-/// Whether the company, or this pay group, has a switch of the item.
-fn may_switch(item: &PayItem, pay_group_id: Option<Uuid>) -> bool {
-    item.source != PayItemSource::Contract
+/// Whether the company, or this pay group, has a switch of the item. It may be locked ([`SwitchLock`]).
+fn has_switch(item: &PayItem, pay_group_id: Option<Uuid>) -> bool {
+    (item.source != PayItemSource::Contract || item.code == HOUSING)
         && (pay_group_id.is_none() || item.kind != PayItemKind::Allowance)
 }
 
@@ -408,12 +412,14 @@ fn answer(
         PayItemKind::Allowance | PayItemKind::Deduction => ItemWays::BUILT_IN,
     };
     let paid = own.ways.or(company.ways).unwrap_or(built_in);
+    let enabled = own.enabled.unwrap_or(item.stopped_at.is_none());
+    let switch_lock = SwitchLock::of(item.kind, &item.code, enabled);
     PayItemSetting {
         kind: item.kind,
         code: item.code.clone(),
         pay_group_id,
         version: own.version,
-        enabled: own.enabled.unwrap_or(item.stopped_at.is_none()),
+        enabled,
         enabled_inherited: pay_group_id.is_some() && own.enabled.is_none(),
         payment_way: paid.way,
         payment_way_inherited: own.ways.is_none(),
@@ -424,7 +430,8 @@ fn answer(
             sentence: sentence(&parts, &item.code, names),
             parts,
         }),
-        may_switch: may_switch(item, pay_group_id),
+        may_switch: has_switch(item, pay_group_id) && switch_lock.is_none(),
+        switch_lock,
         offered_payment_ways: offered_payment_ways(item.kind).to_vec(),
         offered_calculations: offered_calculations(item),
     }
@@ -714,7 +721,8 @@ fn circle_in(
 /// 400: `enabled` REQUIRED (company; pay group where it has a switch and does not say true, false or null) or NOT_OFFERED (pay group); `payment_way`, `calculation` NOT_OFFERED;
 /// `default_payment_way` NOT_ALLOWED; `formula` REQUIRED or NOT_ALLOWED; `formula` or `formula.<place of the part>` with a [`ProblemCode`], and for CIRCLE one `circle:<code>` for each
 /// item, and `pay_group:<id>` when the circle is in a group the company's setting reaches.
-/// 409: `code` CONTRACT_ITEM (not for housing, except when it is switched off) or NAME_JOINED; `expected_version` STALE_VERSION; `stopped` IN_OPEN_RUN or [`IN_FORMULA`].
+/// 409: `code` CONTRACT_ITEM (not for housing) or NAME_JOINED; `expected_version` STALE_VERSION; `stopped` IN_OPEN_RUN, [`pay_items::IN_CONTRACTS`] (housing),
+/// [`pay_items::SWITCH_LOCKED`] or [`IN_FORMULA`].
 /// Audited.
 pub async fn set(
     module: &Payroll,
@@ -731,6 +739,9 @@ pub async fn set(
     caller.require(&mut tx, COMPONENT_MANAGE).await?;
     known_group(&mut tx, pay_group_id).await?;
     hold_allowance_codes(&mut tx).await?;
+    if kind == PayItemKind::Allowance && code == HOUSING {
+        people::housing_item::hold(&mut tx).await?;
+    }
     lock_open_runs(&mut tx).await?;
     let item = pay_items::item(module, &mut tx, kind, code).await?;
     if item.source == PayItemSource::Contract && !has_formula(&item) {
@@ -777,10 +788,15 @@ pub async fn set(
         };
         item = pay_items::update_in(module, &mut tx, caller, meta, (kind, code), &patch).await?;
     }
-    // The switch of a pay group stands in its own row; the company's never does.
-    let switch = input.enabled.flatten().filter(|_| pay_group_id.is_some());
-    let switched = own.enabled != switch;
+    // The switch of a pay group stands in its own row; of the company only that housing is off, which was written above.
+    let switch = match pay_group_id {
+        Some(_) => input.enabled.flatten(),
+        None if item.source == PayItemSource::Contract => item.stopped_at.map(|_| false),
+        None => None,
+    };
+    let switched = pay_group_id.is_some() && own.enabled != switch;
     if switched && was.enabled && !switch.unwrap_or(item.stopped_at.is_none()) {
+        pay_items::refuse_locked(was.switch_lock, "stopped")?;
         pay_items::refuse_in_open_run(&mut tx, &item, pay_group_id).await?;
     }
     let moved = own.calculation != input.calculation || own.formula != input.formula;
@@ -818,10 +834,10 @@ fn offered(
 ) -> Result<Option<ItemWays>, AppError> {
     match (pay_group_id, input.enabled) {
         (None, None | Some(None)) => return Err(invalid("enabled", "REQUIRED")),
-        (Some(_), None) if may_switch(item, pay_group_id) => {
+        (Some(_), None) if has_switch(item, pay_group_id) => {
             return Err(invalid("enabled", "REQUIRED"));
         }
-        (Some(_), Some(Some(_))) if !may_switch(item, pay_group_id) => {
+        (Some(_), Some(Some(_))) if !has_switch(item, pay_group_id) => {
             return Err(invalid("enabled", NOT_OFFERED));
         }
         _ => {}

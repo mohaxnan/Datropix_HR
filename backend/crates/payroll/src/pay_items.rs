@@ -15,10 +15,19 @@
 //! **Names.** A calculation writes the allowance names of the day on the payslip (`PayslipFacts::component_names`), as it does
 //! with typed names. A rename marks the calculated open runs that use the item; what was sent or locked never changes.
 //!
+//! **Housing.** Its amounts are in the contracts, so its switch is refused while anybody has one there (409 [`IN_CONTRACTS`] with
+//! the number), and while it is off no contract gets one (`people::housing_item`). It stands on the company's setting (0162).
+//!
+//! **Ready items off the list** (0162). A ready item nobody used can be taken off the list. It is then off as well, so everything
+//! that refuses an item that is off refuses it, and it waits in [`PayItemList::removed_items`] to be put back. Its names stay, for
+//! what was printed.
+//!
+//! **Locked.** Nothing in the program fills [`NOT_FILLED`] yet: one that is on stays as it is ([`SwitchLock`]).
+//!
 //! Rights: read `payroll.run.read`, change `payroll.component.manage`. Changes are audited with the old and the new values; of
 //! HR's note on a legal basis only that it changed. Nothing of it is logged.
 //!
-//! Lock order: allowance codes, open runs, the item.
+//! Lock order: allowance codes, the switch of housing, open runs, the item.
 
 use std::collections::BTreeMap;
 
@@ -53,10 +62,24 @@ use crate::{COMPONENT_MANAGE, Payroll, RUN_READ, conflict, field_error, invalid,
 pub const PAY_ITEM_CREATED: Action = Action::new("payroll.pay_item.create");
 pub const PAY_ITEM_UPDATED: Action = Action::new("payroll.pay_item.update");
 pub const PAY_ITEM_DELETED: Action = Action::new("payroll.pay_item.delete");
+pub const PAY_ITEM_RESTORED: Action = Action::new("payroll.pay_item.restore");
 
 /// 409 detail code (field `stopped`): an open run has an amount of the item. One more detail for each such run: field
 /// `open_run:<run id>`, code = its month (`YYYY-MM`).
 pub const IN_OPEN_RUN: &str = "IN_OPEN_RUN";
+
+/// 409 detail code (field `stopped`): housing stands in the contract of somebody. One more detail: field `employee_count`, code = how
+/// many people have it today or from a later day on.
+pub const IN_CONTRACTS: &str = "IN_CONTRACTS";
+/// 409 detail code (field `stopped` or `code`): see [`SwitchLock`].
+pub const SWITCH_LOCKED: &str = "SWITCH_LOCKED";
+/// 409 detail code (field `code`): the item was used. More details: `employee_count` and `run_count` (not sent when it is 0) with
+/// the number as code, and `instead` with [`SWITCH_OFF`] while it can be switched off.
+pub const ITEM_USED: &str = "ITEM_USED";
+pub const SWITCH_OFF: &str = "SWITCH_OFF";
+
+/// The ready additions another part of the program is to fill, and none does yet: expense claims and business trips.
+const NOT_FILLED: [&str; 2] = ["ADD_READY_EXPENSE_CLAIM", "ADD_READY_BUSINESS_TRIP"];
 
 /// Longest description, in characters (migration 0129 CHECK).
 pub(crate) const MAX_DESCRIPTION: usize = 500;
@@ -113,7 +136,7 @@ impl PayItemKind {
 pub enum PayItemSource {
     /// Part of every contract: read only here.
     Contract,
-    /// Every company has it: never deleted, and its names stay.
+    /// Every company has it: its names stay, and one nobody used can be taken off the list and put back.
     Ready,
     /// Added by the company.
     Company,
@@ -157,6 +180,23 @@ impl PayItemCalculation {
             "FORMULA" => Some(PayItemCalculation::Formula),
             _ => None,
         }
+    }
+}
+
+/// Why an item that is on cannot be switched off.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema), schema(as = PayItemSwitchLock))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum SwitchLock {
+    /// The page that is to fill the item is not there yet, so its switch would do nothing.
+    NotFilled,
+}
+
+impl SwitchLock {
+    /// Of an item that is on, or off, for the company or a pay group.
+    pub(crate) fn of(kind: PayItemKind, code: &str, on: bool) -> Option<Self> {
+        (on && kind == PayItemKind::Addition && NOT_FILLED.contains(&code))
+            .then_some(SwitchLock::NotFilled)
     }
 }
 
@@ -217,6 +257,12 @@ pub struct PayItem {
     /// Since when it is off. Null: in use.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub stopped_at: Option<Timestamp>,
+    /// Why it cannot be switched off (409 SWITCH_LOCKED) nor taken off the list. Null: it can, by the other rules. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub switch_lock: Option<SwitchLock>,
+    /// The company took this ready item off its list: only [`every_item_of`] gives it.
+    #[serde(skip)]
+    pub(crate) removed: bool,
     /// Sent back as `expected_version`. 0: nothing was changed about a ready item yet (and for BASIC, always). HOUSING and OTHER have the
     /// version of their setting.
     pub version: i32,
@@ -255,8 +301,28 @@ pub struct PayItemList {
     /// Allowances, additions, deductions; in each BASIC, TRANSPORT, HOUSING and COMMISSION_ALLOWANCE, the
     /// other ready ones, then the company's by Arabic name.
     pub items: Vec<PayItem>,
+    /// The ready items the company took off the list: `restorePayItem` puts one back. In the order of the ready list. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub removed_items: Vec<RemovedPayItem>,
     /// The caller may add, change and delete.
     pub may_change: bool,
+}
+
+/// A ready item the company took off its list.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct RemovedPayItem {
+    pub kind: PayItemKind,
+    pub code: String,
+    pub name_ar: String,
+    /// Null: no English name, the Arabic one is shown.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub name_en: Option<String>,
+    /// What it is for, in our words. Null: the name says it.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub description_ar: Option<String>,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub description_en: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -339,9 +405,10 @@ pub async fn list(
     let mut items = Vec::new();
     for one in PayItemKind::ALL {
         if kind.is_none_or(|kind| kind == one) {
-            items.extend(items_of(module, &mut tx, one).await?);
+            items.extend(every_item_of(module, &mut tx, one).await?);
         }
     }
+    let (removed, mut items): (Vec<_>, Vec<_>) = items.into_iter().partition(|item| item.removed);
     if let Some(group) = pay_group_id {
         let stated = stated_by_group(&mut tx, group).await?;
         for item in &mut items {
@@ -360,7 +427,19 @@ pub async fn list(
             item.legal_basis_note = None;
         }
     }
-    Ok(PayItemList { items, may_change })
+    let removed = removed.into_iter().map(|item| RemovedPayItem {
+        kind: item.kind,
+        code: item.code,
+        name_ar: item.name_ar,
+        name_en: item.name_en,
+        description_ar: item.ready_description_ar,
+        description_en: item.ready_description_en,
+    });
+    Ok(PayItemList {
+        items,
+        removed_items: removed.collect(),
+        may_change,
+    })
 }
 
 /// (kind, code) → (the switch the group states, the version of its setting).
@@ -385,7 +464,8 @@ async fn stated_by_group(
 
 /// Needs `payroll.component.manage`. Refusals: 400 `name_ar` / `name_en` REQUIRED, INVALID_VALUE, TOO_LONG, RESERVED_NAME;
 /// `description`, `legal_basis_note` TOO_LONG; `legal_basis` REQUIRED or NOT_ALLOWED. 409 `name_ar` NAME_TAKEN (the company has
-/// the name in this kind, in any spelling, maybe switched off) or LISTED_NAME (a ready type has it). Audited.
+/// the name in this kind, in any spelling, maybe switched off) or LISTED_NAME (a ready type has it; when the company took it off its
+/// list one more detail, field `removed_item`, code = its code: put it back instead). Audited.
 pub async fn create(
     module: &Payroll,
     caller: &Caller<'_>,
@@ -409,7 +489,7 @@ pub async fn create(
     let code = match input.kind.entry() {
         None => {
             let (name_ar, name_en) = allowance_names(&input.name_ar, input.name_en.as_deref())?;
-            let items = items_of(module, &mut tx, PayItemKind::Allowance).await?;
+            let items = every_item_of(module, &mut tx, PayItemKind::Allowance).await?;
             refuse_taken(&items, None, &name_ar)?;
             let known: Vec<Known> = components::known_allowances(&mut tx).await?;
             let code = fresh_code(&name_ar, &known)?;
@@ -432,12 +512,13 @@ pub async fn create(
             let (ar, en) = (Some(input.name_ar.as_str()), input.name_en.as_deref());
             let own = entry_names::has_own(&mut tx, kind, ar).await?;
             let name = item_of(kind, None, ar, en, own).map_err(AppError::validation)?;
-            let EntryItem::Name { name_ar, name_en } = name else {
-                return Err(conflict(
-                    "This is the name of a type every company has.",
-                    "name_ar",
-                    "LISTED_NAME",
-                ));
+            let (name_ar, name_en) = match name {
+                EntryItem::Name { name_ar, name_en } => (name_ar, name_en),
+                EntryItem::Code(code) => {
+                    let items = every_item_of(module, &mut tx, input.kind).await?;
+                    let gone = items.iter().find(|item| item.code == code && item.removed);
+                    return Err(listed_name(gone));
+                }
             };
             let taken: bool = sqlx::query_scalar(
                 "SELECT EXISTS (SELECT 1 FROM payroll_entry_names \
@@ -485,8 +566,8 @@ pub async fn create(
 }
 
 /// Needs `payroll.component.manage`. 404 unknown item; 400 as [`create`]; 409 `code` CONTRACT_ITEM or NAME_JOINED,
-/// `expected_version` STALE_VERSION, `name_ar` NAME_TAKEN or LISTED_NAME, `stopped` [`IN_OPEN_RUN`] or
-/// [`crate::item_settings::IN_FORMULA`]. Audited.
+/// `expected_version` STALE_VERSION, `name_ar` NAME_TAKEN or LISTED_NAME, `stopped` [`IN_OPEN_RUN`], [`SWITCH_LOCKED`],
+/// [`IN_CONTRACTS`] (housing) or [`crate::item_settings::IN_FORMULA`]. Audited.
 pub async fn update(
     module: &Payroll,
     caller: &Caller<'_>,
@@ -517,12 +598,16 @@ pub(crate) async fn update_in(
     }
     let wanted = Wanted::of(&before, patch)?;
     if wanted.stopped && before.stopped_at.is_none() {
+        refuse_locked(before.switch_lock, "stopped")?;
+        if before.source == PayItemSource::Contract {
+            refuse_in_contracts(tx).await?;
+        }
         refuse_in_open_run(tx, &before, None).await?;
         refuse_in_formula(tx, &before, "stopped").await?;
     }
     let ready_type = before.source == PayItemSource::Ready && kind != PayItemKind::Allowance;
     let changed = match kind.entry() {
-        None if describes => describe_contract_item(tx, &before, &wanted).await?,
+        None if describes => change_contract_item(tx, &before, &wanted).await?,
         None => change_allowance(module, tx, caller, &before, &wanted, patch).await?,
         Some(_) if ready_type => {
             if patch.name_ar.is_some() || patch.name_en.is_some() {
@@ -548,9 +633,9 @@ pub(crate) async fn update_in(
     Ok(after)
 }
 
-/// Needs `payroll.component.manage`. Deletes an item nobody ever used. 404 unknown item; 409 `code` CONTRACT_ITEM,
-/// READY_ITEM, NAME_JOINED, ITEM_USED (switch it off instead) or [`crate::item_settings::IN_FORMULA`], `expected_version`
-/// STALE_VERSION. Audited.
+/// Needs `payroll.component.manage`. Deletes an item nobody ever used; a ready one is taken off the list ([`restore`] puts it
+/// back). 404 unknown item; 409 `code` CONTRACT_ITEM, READY_ITEM (one of the two fixed ready allowances), NAME_JOINED,
+/// [`SWITCH_LOCKED`], [`ITEM_USED`] with the numbers, or [`crate::item_settings::IN_FORMULA`]; `expected_version` STALE_VERSION. Audited.
 pub async fn delete(
     module: &Payroll,
     caller: &Caller<'_>,
@@ -564,42 +649,25 @@ pub async fn delete(
     if before.source == PayItemSource::Contract {
         return Err(contract_item());
     }
-    if before.source == PayItemSource::Ready {
+    if kind == PayItemKind::Allowance && components::ready_allowance(code).is_some_and(|r| r.fixed)
+    {
         return Err(conflict(
             "Every company has this item. Switch it off instead.",
             "code",
             "READY_ITEM",
         ));
     }
-    // An allowance whose employee row was deleted can still stand on payslips.
-    let on_payslips = kind == PayItemKind::Allowance && on_a_payslip(&mut tx, code).await?;
-    if before.use_count > 0 || on_payslips {
-        return Err(used());
+    refuse_locked(before.switch_lock, "code")?;
+    let uses = Uses::of(&mut tx, &before).await?;
+    if before.use_count > 0 || uses != Uses::default() {
+        return Err(used(&before, uses));
     }
     refuse_in_formula(&mut tx, &before, "code").await?;
-    let id = id_of(&mut tx, &before).await?;
-    let query = match kind {
-        PayItemKind::Allowance => {
-            sqlx::query("DELETE FROM payroll_allowances WHERE tenant_id = $1 AND code = $2")
-        }
-        _ => sqlx::query("DELETE FROM payroll_entry_names WHERE tenant_id = $1 AND code = $2"),
+    let id = if before.source == PayItemSource::Ready {
+        take_off_the_list(&mut tx, caller, &before).await?
+    } else {
+        delete_own(&mut tx, &before).await?
     };
-    query
-        .bind(tx.tenant().tenant_id.as_uuid())
-        .bind(code)
-        .execute(&mut *tx)
-        .await
-        .map_err(|error| {
-            // The database's own word on it: used meanwhile, or another name was joined into this one.
-            let held = error
-                .as_database_error()
-                .is_some_and(|e| e.code().as_deref() == Some("23503"));
-            if held {
-                used()
-            } else {
-                query_failed("delete pay item")(error)
-            }
-        })?;
     write_audit(
         &mut tx,
         caller,
@@ -610,6 +678,119 @@ pub async fn delete(
     .await?;
     tx.commit().await?;
     Ok(())
+}
+
+/// Needs `payroll.component.manage`. Puts a ready item back on the list, switched on, with the description the company gave it. 404
+/// when it is not one the company took off. Audited.
+pub async fn restore(
+    module: &Payroll,
+    caller: &Caller<'_>,
+    meta: &RequestMeta,
+    kind: PayItemKind,
+    code: &str,
+) -> Result<PayItem, AppError> {
+    let mut tx = begin_change(module, caller).await?;
+    hold_allowance_codes(&mut tx).await?;
+    let items = every_item_of(module, &mut tx, kind).await?;
+    if !items.iter().any(|item| item.code == code && item.removed) {
+        return Err(AppError::not_found());
+    }
+    let query = match kind.entry() {
+        None => sqlx::query(
+            "UPDATE payroll_allowances SET removed_at = NULL, stopped_at = NULL \
+             WHERE tenant_id = $1 AND code = $2 AND $3::text IS NULL",
+        ),
+        Some(_) => sqlx::query(
+            "UPDATE payroll_ready_entry_types SET removed_at = NULL, stopped_at = NULL \
+             WHERE tenant_id = $1 AND code = $2 AND kind = $3",
+        ),
+    };
+    query
+        .bind(tx.tenant().tenant_id.as_uuid())
+        .bind(code)
+        .bind(kind.entry().map(EntryKind::db_value))
+        .execute(&mut *tx)
+        .await
+        .map_err(query_failed("put a ready item back"))?;
+    let after = item(module, &mut tx, kind, code).await?;
+    let event = (PAY_ITEM_RESTORED, None, Some(shown(&after)));
+    record(&mut tx, caller, meta, &after, event).await?;
+    tx.commit().await?;
+    Ok(after)
+}
+
+/// A ready item that stays in the code: off, and not in the list. What was set about it goes, as with a deleted item; its
+/// description stays for [`restore`]. The id of its row.
+async fn take_off_the_list(
+    tx: &mut TenantTx,
+    caller: &Caller<'_>,
+    item: &PayItem,
+) -> Result<Uuid, AppError> {
+    let query = match item.kind.entry() {
+        None => sqlx::query_scalar(
+            "INSERT INTO payroll_allowances AS a (tenant_id, code, name_ar, name_en, stopped_at, removed_at, \
+             created_by_membership_id) VALUES ($1, $2, $3, $4, now(), now(), $5) \
+             ON CONFLICT (tenant_id, code) DO UPDATE SET stopped_at = COALESCE(a.stopped_at, now()), removed_at = now() \
+             RETURNING id",
+        )
+        .bind(tx.tenant().tenant_id.as_uuid())
+        .bind(&item.code)
+        .bind(&item.name_ar)
+        .bind(&item.name_en),
+        Some(kind) => sqlx::query_scalar(
+            "INSERT INTO payroll_ready_entry_types AS t (tenant_id, code, kind, stopped_at, removed_at, \
+             created_by_membership_id) VALUES ($1, $2, $3, now(), now(), $4) \
+             ON CONFLICT (tenant_id, kind, code) DO UPDATE SET stopped_at = COALESCE(t.stopped_at, now()), removed_at = now() \
+             RETURNING id",
+        )
+        .bind(tx.tenant().tenant_id.as_uuid())
+        .bind(&item.code)
+        .bind(kind.db_value()),
+    };
+    let id = query
+        .bind(caller.principal.membership_id)
+        .fetch_one(&mut **tx)
+        .await
+        .map_err(query_failed("take a ready item off the list"))?;
+    // A pay group that had switched it on would go on offering it.
+    sqlx::query(
+        "DELETE FROM payroll_item_settings WHERE tenant_id = $1 AND item_kind = $2 AND item_code = $3",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(item.kind.as_db())
+    .bind(&item.code)
+    .execute(&mut **tx)
+    .await
+    .map_err(query_failed("forget the settings of a ready item"))?;
+    Ok(id)
+}
+
+/// Deletes an item of the company; the id it had.
+async fn delete_own(tx: &mut TenantTx, item: &PayItem) -> Result<Uuid, AppError> {
+    let id = id_of(tx, item).await?;
+    let query = match item.kind {
+        PayItemKind::Allowance => {
+            sqlx::query("DELETE FROM payroll_allowances WHERE tenant_id = $1 AND code = $2")
+        }
+        _ => sqlx::query("DELETE FROM payroll_entry_names WHERE tenant_id = $1 AND code = $2"),
+    };
+    query
+        .bind(tx.tenant().tenant_id.as_uuid())
+        .bind(&item.code)
+        .execute(&mut **tx)
+        .await
+        .map_err(|error| {
+            // The database's own word on it: used meanwhile, or another name was joined into this one.
+            let held = error
+                .as_database_error()
+                .is_some_and(|e| e.code().as_deref() == Some("23503"));
+            if held {
+                used(item, Uses::default())
+            } else {
+                query_failed("delete pay item")(error)
+            }
+        })?;
+    Ok(id)
 }
 
 // --- changes -------------------------------------------------------------------------------------
@@ -633,6 +814,9 @@ async fn hold(
     expected_version: i32,
 ) -> Result<PayItem, AppError> {
     hold_allowance_codes(tx).await?;
+    if kind == PayItemKind::Allowance && code == HOUSING {
+        people::housing_item::hold(tx).await?;
+    }
     lock_open_runs(tx).await?;
     if kind != PayItemKind::Allowance {
         lock_names(tx, &[code]).await?;
@@ -663,12 +847,12 @@ fn contract_item() -> AppError {
     )
 }
 
-/// Housing and the other allowances of the contract: nothing but their description is changed here.
+/// Housing and the other allowances of the contract: nothing but their description is changed here, and the switch of housing.
 fn takes_description(item: &PayItem) -> bool {
     item.source == PayItemSource::Contract && DESCRIBED.contains(&item.code.as_str())
 }
 
-/// Nothing but the description differs. What a page sends that saves every field may be sent along.
+/// Nothing but the description differs, and for housing its switch. What a page sends that saves every field may be sent along.
 fn only_describes(item: &PayItem, patch: &PayItemPatch) -> bool {
     let same = |sent: &Option<String>, has: Option<&str>| {
         sent.as_deref()
@@ -676,13 +860,14 @@ fn only_describes(item: &PayItem, patch: &PayItemPatch) -> bool {
     };
     same(&patch.name_ar, Some(&item.name_ar))
         && same(&patch.name_en, item.name_en.as_deref())
-        && patch.stopped != Some(true)
+        && (patch.stopped != Some(true) || item.code == HOUSING)
         && patch.legal_basis.is_none()
         && patch.legal_basis_note.is_none()
 }
 
-/// The company's description of housing or the other allowances, on its setting (0134): they have no row of their own.
-async fn describe_contract_item(
+/// The company's description of housing or the other allowances (0134) and the switch of housing (0162), on its setting: they have
+/// no row of their own. On is not stored.
+async fn change_contract_item(
     tx: &mut TenantTx,
     before: &PayItem,
     wanted: &Wanted,
@@ -691,16 +876,20 @@ async fn describe_contract_item(
         return Ok(false);
     }
     sqlx::query(
-        "INSERT INTO payroll_item_settings (tenant_id, item_kind, item_code, description) VALUES ($1, $2, $3, $4) \
-         ON CONFLICT ON CONSTRAINT payroll_item_settings_scope DO UPDATE SET description = EXCLUDED.description",
+        "INSERT INTO payroll_item_settings AS s (tenant_id, item_kind, item_code, description, enabled, switched_at) \
+         VALUES ($1, $2, $3, $4, CASE WHEN $5 THEN false END, CASE WHEN $5 THEN now() END) \
+         ON CONFLICT ON CONSTRAINT payroll_item_settings_scope DO UPDATE SET description = EXCLUDED.description, \
+             enabled = EXCLUDED.enabled, \
+             switched_at = CASE WHEN s.enabled IS DISTINCT FROM EXCLUDED.enabled THEN now() ELSE s.switched_at END",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(before.kind.as_db())
     .bind(&before.code)
     .bind(&wanted.description)
+    .bind(wanted.stopped)
     .execute(&mut **tx)
     .await
-    .map_err(query_failed("describe an item of the contract"))?;
+    .map_err(query_failed("change an item of the contract"))?;
     Ok(true)
 }
 
@@ -752,6 +941,34 @@ pub(crate) async fn refuse_in_open_run(
     Err(error)
 }
 
+/// 409 [`SWITCH_LOCKED`] for an item that is on and cannot be taken out of use. `field`: what the caller tried.
+pub(crate) fn refuse_locked(lock: Option<SwitchLock>, field: &str) -> Result<(), AppError> {
+    match lock {
+        None => Ok(()),
+        Some(SwitchLock::NotFilled) => Err(conflict(
+            "The page that fills this item is not there yet, so it cannot be switched off.",
+            field,
+            SWITCH_LOCKED,
+        )),
+    }
+}
+
+/// 409 [`IN_CONTRACTS`] while anybody has housing in his contract, today or from a later day on.
+async fn refuse_in_contracts(tx: &mut TenantTx) -> Result<(), AppError> {
+    let people = people::housing_item::people_with_housing(tx).await?;
+    if people == 0 {
+        return Ok(());
+    }
+    let mut error = conflict(
+        "There are employees with a housing allowance in their contract. Take it out there first.",
+        "stopped",
+        IN_CONTRACTS,
+    );
+    let count = field_error("employee_count", &people.to_string());
+    error.details.push(count);
+    Err(error)
+}
+
 /// Writes an allowance; false when nothing differs.
 async fn change_allowance(
     module: &Payroll,
@@ -786,7 +1003,7 @@ async fn change_allowance(
         return Ok(false);
     }
     if name_ar != before.name_ar {
-        let items = items_of(module, tx, PayItemKind::Allowance).await?;
+        let items = every_item_of(module, tx, PayItemKind::Allowance).await?;
         refuse_taken(&items, Some(&before.code), &name_ar)?;
     }
     sqlx::query(
@@ -940,32 +1157,78 @@ fn name_taken() -> AppError {
     )
 }
 
-fn used() -> AppError {
-    conflict(
+/// 409 LISTED_NAME, and which item to put back when the company took the one with this name off its list.
+fn listed_name(removed: Option<&PayItem>) -> AppError {
+    let mut error = conflict(
+        "This is the name of a type every company has.",
+        "name_ar",
+        "LISTED_NAME",
+    );
+    let removed = removed.map(|item| field_error("removed_item", &item.code));
+    error.details.extend(removed);
+    error
+}
+
+/// Who and what used an item, ever.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, sqlx::FromRow)]
+struct Uses {
+    employees: i64,
+    runs: i64,
+}
+
+impl Uses {
+    /// Entries of every run, the allowances written for employees (ended and later ones too), the salary changes that took one
+    /// away, and the lines of payslips: what is gone from the first three can still stand on a payslip.
+    async fn of(tx: &mut TenantTx, item: &PayItem) -> Result<Self, AppError> {
+        sqlx::query_as(
+            "WITH used AS ( \
+               SELECT employee_id, run_id FROM payroll_run_entries WHERE tenant_id = $1 AND code = $2 AND kind = $3 \
+               UNION SELECT employee_id, NULL::uuid FROM payroll_pay_components \
+                 WHERE tenant_id = $1 AND code = $2 AND $3::text IS NULL \
+               UNION SELECT c.employee_id, NULL::uuid FROM contract_pay_changes p \
+                 JOIN contracts c ON c.tenant_id = p.tenant_id AND c.id = p.contract_id \
+                 WHERE p.tenant_id = $1 AND p.ended_allowances ? $2 AND $3::text IS NULL \
+               UNION SELECT employee_id, run_id FROM payroll_payslips \
+                 WHERE tenant_id = $1 AND lines @> jsonb_build_array(jsonb_build_object('code', $2::text))) \
+             SELECT count(DISTINCT employee_id) AS employees, count(DISTINCT run_id) AS runs FROM used",
+        )
+        .bind(tx.tenant().tenant_id.as_uuid())
+        .bind(&item.code)
+        .bind(item.kind.entry().map(EntryKind::db_value))
+        .fetch_one(&mut **tx)
+        .await
+        .map_err(query_failed("count the uses of a pay item"))
+    }
+}
+
+/// See [`ITEM_USED`].
+fn used(item: &PayItem, uses: Uses) -> AppError {
+    let mut error = conflict(
         "This item was used. Switch it off instead of deleting it.",
         "code",
-        "ITEM_USED",
-    )
+        ITEM_USED,
+    );
+    for (field, count) in [("employee_count", uses.employees), ("run_count", uses.runs)] {
+        if count > 0 {
+            error.details.push(field_error(field, &count.to_string()));
+        }
+    }
+    if item.stopped_at.is_none() {
+        error.details.push(field_error("instead", SWITCH_OFF));
+    }
+    error
 }
 
 /// 409 when another allowance than `own` has this name, with or without the Arabic article.
 fn refuse_taken(items: &[PayItem], own: Option<&str>, name_ar: &str) -> Result<(), AppError> {
-    let taken = items.iter().any(|item| {
+    let taken = items.iter().find(|item| {
         Some(item.code.as_str()) != own && is_same_allowance(&item.code, &item.name_ar, name_ar)
     });
-    if taken { Err(name_taken()) } else { Ok(()) }
-}
-
-async fn on_a_payslip(tx: &mut TenantTx, code: &str) -> Result<bool, AppError> {
-    sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM payroll_payslips \
-         WHERE tenant_id = $1 AND lines @> jsonb_build_array(jsonb_build_object('code', $2::text)))",
-    )
-    .bind(tx.tenant().tenant_id.as_uuid())
-    .bind(code)
-    .fetch_one(&mut **tx)
-    .await
-    .map_err(query_failed("look for an allowance on payslips"))
+    match taken {
+        None => Ok(()),
+        Some(item) if item.removed => Err(listed_name(Some(item))),
+        Some(_) => Err(name_taken()),
+    }
 }
 
 // --- audit ---------------------------------------------------------------------------------------
@@ -1066,7 +1329,19 @@ pub(crate) async fn in_use(module: &Payroll, tx: &mut TenantTx) -> Result<Vec<Pa
     Ok(items)
 }
 
+/// The items in the company's list, switched off or not.
 pub(crate) async fn items_of(
+    module: &Payroll,
+    tx: &mut TenantTx,
+    kind: PayItemKind,
+) -> Result<Vec<PayItem>, AppError> {
+    let mut items = every_item_of(module, tx, kind).await?;
+    items.retain(|item| !item.removed);
+    Ok(items)
+}
+
+/// [`items_of`] and the ready items the company took off its list.
+async fn every_item_of(
     module: &Payroll,
     tx: &mut TenantTx,
     kind: PayItemKind,
@@ -1084,6 +1359,7 @@ pub(crate) async fn items_of(
         if let Some(runs) = open.remove(&(kind, item.code.clone())) {
             item.open_runs = runs;
         }
+        item.switch_lock = SwitchLock::of(kind, &item.code, item.stopped_at.is_none());
     }
     Ok(items)
 }
@@ -1125,6 +1401,8 @@ fn blank(kind: PayItemKind, source: PayItemSource, code: &str, name_ar: &str) ->
         ready_description_en: about.map(|(_, en)| en.to_owned()),
         calculation: PayItemCalculation::FixedAmount,
         stopped_at: None,
+        switch_lock: None,
+        removed: false,
         version: 0,
         use_count: 0,
         employee_count: None,
@@ -1147,6 +1425,7 @@ struct AllowanceRow {
     name_en: Option<String>,
     description: Option<String>,
     stopped_at: Option<DateTime<Utc>>,
+    removed_at: Option<DateTime<Utc>>,
     version: i32,
     use_count: i64,
     employee_count: i64,
@@ -1167,12 +1446,13 @@ async fn since_the_start(tx: &mut TenantTx) -> Result<Timestamp, AppError> {
     .map_err(query_failed("read since when payroll is there"))
 }
 
-/// (code, description, version) of the company's setting of each of [`DESCRIBED`].
+/// (code, description, version, since when it is off) of the company's setting of each of [`DESCRIBED`].
 async fn contract_settings(
     tx: &mut TenantTx,
-) -> Result<Vec<(String, Option<String>, i32)>, AppError> {
+) -> Result<Vec<(String, Option<String>, i32, Option<DateTime<Utc>>)>, AppError> {
     sqlx::query_as(
-        "SELECT item_code, description, version FROM payroll_item_settings \
+        "SELECT item_code, description, version, \
+                CASE WHEN NOT enabled THEN COALESCE(switched_at, updated_at) END FROM payroll_item_settings \
          WHERE tenant_id = $1 AND item_kind = 'ALLOWANCE' AND item_code = ANY($2) AND pay_group_id IS NULL",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
@@ -1184,7 +1464,8 @@ async fn contract_settings(
 
 async fn allowances(tx: &mut TenantTx, today: NaiveDate) -> Result<Vec<PayItem>, AppError> {
     let rows: Vec<AllowanceRow> = sqlx::query_as(
-        "SELECT a.code, a.name_ar, a.name_en, a.description, a.stopped_at, a.version, count(c.id) AS use_count, \
+        "SELECT a.code, a.name_ar, a.name_en, a.description, a.stopped_at, a.removed_at, a.version, \
+                count(c.id) AS use_count, \
                 count(DISTINCT c.employee_id) FILTER (WHERE c.effective_to IS NULL OR c.effective_to >= $2) \
                     AS employee_count \
          FROM payroll_allowances a \
@@ -1211,6 +1492,11 @@ async fn allowances(tx: &mut TenantTx, today: NaiveDate) -> Result<Vec<PayItem>,
     let to_item = |row: AllowanceRow, source| PayItem {
         name_en: row.name_en,
         description: row.description,
+        // An amount written for somebody puts it back among those that are off: it is in use.
+        removed: row.removed_at.is_some()
+            && row.stopped_at.is_some()
+            && source == PayItemSource::Ready
+            && row.use_count == 0,
         stopped_at: row.stopped_at.map(Timestamp::from_datetime),
         version: row.version,
         use_count: row.use_count,
@@ -1245,8 +1531,9 @@ async fn allowances(tx: &mut TenantTx, today: NaiveDate) -> Result<Vec<PayItem>,
         own.into_iter()
             .map(|row| to_item(row, PayItemSource::Company)),
     );
-    for (code, description, version) in contract_settings(tx).await? {
+    for (code, description, version, off) in contract_settings(tx).await? {
         if let Some(item) = items.iter_mut().find(|item| item.code == code) {
+            item.stopped_at = off.map(Timestamp::from_datetime);
             item.description = description;
             item.version = version;
         }
@@ -1272,9 +1559,11 @@ async fn allowances(tx: &mut TenantTx, today: NaiveDate) -> Result<Vec<PayItem>,
     Ok(items)
 }
 
+/// Code, description, since when it is off and off the list, version, entries, newest month.
 type ReadyRow = (
     String,
     Option<String>,
+    Option<DateTime<Utc>>,
     Option<DateTime<Utc>>,
     Option<i32>,
     i64,
@@ -1288,7 +1577,7 @@ async fn ready_types(
 ) -> Result<Vec<PayItem>, AppError> {
     let codes: Vec<&str> = listed(entry).to_vec();
     let rows: Vec<ReadyRow> = sqlx::query_as(
-        "SELECT l.code, t.description, t.stopped_at, t.version, count(e.id), max(r.period_start) \
+        "SELECT l.code, t.description, t.stopped_at, t.removed_at, t.version, count(e.id), max(r.period_start) \
          FROM UNNEST($3::text[]) AS l (code) \
          LEFT JOIN payroll_ready_entry_types t ON t.tenant_id = $1 AND t.kind = $2 AND t.code = l.code \
          LEFT JOIN payroll_run_entries e ON e.tenant_id = $1 AND e.kind = $2 AND e.code = l.code \
@@ -1308,7 +1597,8 @@ async fn ready_types(
         .into_iter()
         .filter_map(|code| {
             let (ar, en) = label(code)?;
-            let (_, description, stopped_at, version, use_count, last) = rows.remove(code)?;
+            let (_, description, stopped_at, removed_at, version, use_count, last) =
+                rows.remove(code)?;
             // Not touched yet, and the company has the same addition under a name of its own.
             if version.is_none() && use_count == 0 && own_instead.contains(code) {
                 return None;
@@ -1316,6 +1606,7 @@ async fn ready_types(
             Some(PayItem {
                 name_en: Some(en.to_owned()),
                 description,
+                removed: removed_at.is_some() && stopped_at.is_some() && use_count == 0,
                 stopped_at: stopped_at.map(Timestamp::from_datetime),
                 version: version.unwrap_or(0),
                 use_count,
