@@ -251,8 +251,9 @@ describe('the employee file', () => {
     const api = setup();
     await api.calculate();
     const { user, dialog } = await openDialog(api, 'Add amount');
-    expect(await within(dialog).findByText('It enters after the run is recalculated.')).toBeInTheDocument();
     await user.type(within(dialog).getByLabelText(/^Type/), 'Bonus');
+    // Said once it is known how the item is paid (q1063-5).
+    expect(await within(dialog).findByText('It enters after the run is recalculated.')).toBeInTheDocument();
     await user.type(within(dialog).getByLabelText(/Amount in SAR/), '200');
     await confirmWith(user, within(dialog), 'Save addition');
     expect(await screen.findByText("Item saved, but it isn't in the net yet.")).toBeInTheDocument();
