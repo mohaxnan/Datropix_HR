@@ -29,6 +29,9 @@ const FEW_ITEMS = 8;
 type Section = PayItem['section'];
 const sorted = ({ name_ar, name_en }: PayItem) => (name_en ?? name_ar).toLowerCase();
 const byNameDown = (a: PayItem, b: PayItem) => (sorted(a) < sorted(b) ? 1 : sorted(a) > sorted(b) ? -1 : 0);
+/** What comes from another part of the company stands before what is a matter of pay alone. */
+const FIRST: readonly string[] = ['ADD_READY_EXPENSE_CLAIM', 'ADD_READY_BUSINESS_TRIP'];
+const byFirst = (a: PayItem, b: PayItem) => FIRST.toReversed().indexOf(b.code) - FIRST.toReversed().indexOf(a.code);
 type Task = { what: 'off' | 'on' | 'delete'; item: PayItem } | { what: 'join'; item: PayItem; /** The one that is meant already. */ into?: string };
 export type Said = { tone: 'success' | 'warning'; text: string };
 
@@ -192,8 +195,8 @@ export function ItemsCard({ tasks, kind, section, add = false, group, onGroupGon
   const mine = items.filter((item) => item.section === section);
   const [asked, setAsked] = useState<{ item: PayItem; state: GroupState; to: GroupSwitch; /** The pay group it was asked about. */ of: string } | null>(null);
   const searched = mine.filter(({ source }) => source === 'COMPANY').length > FEW_ITEMS;
-  // Joined for good stands last. The fixed card has the order of the server, the others that of the English names from Z to A, ready and own together.
-  const found = (searched ? mine.filter((item) => nameContains(item, nameKey(search))) : mine).toSorted((a, b) => Number(a.joined_into !== null) - Number(b.joined_into !== null) || (section === 'FIXED' ? 0 : byNameDown(a, b)));
+  // Joined for good stands last. The fixed card has the order of the server, the others that of the English names from Z to A, ready and own together, after the two of `FIRST`.
+  const found = (searched ? mine.filter((item) => nameContains(item, nameKey(search))) : mine).toSorted((a, b) => Number(a.joined_into !== null) - Number(b.joined_into !== null) || (section === 'FIXED' ? 0 : byFirst(a, b) || byNameDown(a, b)));
   const card = kind === 'ALLOWANCE' ? section : kind;
   const title = t(`paySettings.items.card.${card}`);
 
@@ -202,8 +205,8 @@ export function ItemsCard({ tasks, kind, section, add = false, group, onGroupGon
   function use(item: PayItem): string | null {
     if (item.source === 'CONTRACT') return null;
     if (item.joined_into) return t('join.wentInto', { name: items.find(({ code }) => code === item.joined_into)?.name_ar ?? t('join.another') });
-    if (item.kind === 'ALLOWANCE') return item.employee_count ? t('paySettings.items.employees', { n: item.employee_count }) : t('paySettings.items.noEmployees');
-    return item.last_month ? t('names.usedPhone', { n: item.use_count, month: monthLabel(item.last_month) }) : t('names.notUsed');
+    if (item.kind === 'ALLOWANCE') return item.employee_count ? t('paySettings.items.employees', { n: item.employee_count }) : null;
+    return item.last_month ? t('names.usedPhone', { n: item.use_count, month: monthLabel(item.last_month) }) : null;
   }
 
   const rows = found.map((item): ItemRow => {
@@ -312,7 +315,7 @@ export function ItemsCard({ tasks, kind, section, add = false, group, onGroupGon
           {searched ? (
             <Input type="search" className="max-w-sm max-md:h-11" aria-label={t('names.search')} placeholder={t('names.search')} value={search} onChange={(event) => setSearch(event.target.value)} />
           ) : null}
-          {rows.length > 0 ? <ItemsTable label={title} rows={rows} basis={kind === 'ALLOWANCE'} /> : <p role="status" className="text-sm text-muted-foreground">{t('paySettings.items.noneFound')}</p>}
+          {rows.length > 0 ? <ItemsTable label={title} rows={rows} basis={kind === 'ALLOWANCE'} height={kind === 'DEDUCTION' ? 'short' : 'normal'} /> : <p role="status" className="text-sm text-muted-foreground">{t('paySettings.items.noneFound')}</p>}
           {kind === 'DEDUCTION' ? <p className="max-w-prose text-sm text-muted-foreground">{t('names.basis')}</p> : null}
         </>
       )}

@@ -16,7 +16,7 @@ import { FactStrips } from '../SettingsHead';
 import { ENTITY_FIELDS, type EntityDrafts, type EntityField, changedFields, isInherited, keepingOnly, ownFields, saveEntityPolicy, statedWith } from './entityPolicy';
 import { useItemName } from './itemName';
 import { useTrouble } from './itemTrouble';
-import { LOAN_FIELDS } from './loanPolicy';
+import { LOAN_FIELDS, wageOption } from './loanPolicy';
 
 const MOST_WAGES = LOAN_FIELDS[0].max;
 const keyOf = (field: EntityField) => `loans.${field}`;
@@ -179,7 +179,7 @@ function Form({ entity, policy, onPolicy, onTyped, onBusy, onSaved }: Props & { 
           <Select {...props} name={keyOf(field)} value={String(value)} disabled={saving} onChange={({ target }) => onChange(target.value)}>
             {options.map((option) => (
               <option key={option} value={option}>
-                {formatSettingValue(ta, keyOf(field), option)}
+                {wageOption(ta, keyOf(field), option)}
               </option>
             ))}
           </Select>

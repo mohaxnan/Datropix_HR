@@ -47,3 +47,8 @@ export type SettlementExit = Schemas['SettlementExit'];
 export type SettlementExitLinesInput = Schemas['SettlementExitLinesInput'];
 /** One part of the monthly wage of a settlement (T-0280 S4a). */
 export type SettlementWagePart = Schemas['SettlementWagePart'];
+/** The payment HR recorded, the wrong records that were taken back, and what is sent for each (T-0290 W4). */
+export type SettlementPayment = Schemas['SettlementPayment'];
+export type SettlementPaymentReversal = Schemas['SettlementPaymentReversal'];
+export type SettlementPaymentInput = Schemas['SettlementPaymentInput'];
+export type SettlementPaymentReversalInput = Schemas['SettlementPaymentReversalInput'];

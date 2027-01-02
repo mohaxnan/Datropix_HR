@@ -12,7 +12,7 @@ import { usePayrollTranslation } from '../../usePayrollTranslation';
 import { SavedMonths } from './PastMonths';
 import { recordedOf } from './pastModel';
 import type { LaterSalary, Salary, SalaryChange, SalaryPreview } from './salaryApi';
-import { type EffectLine, type NewPart, type Part, type Terms, changedParts, effectsOf, newTotal } from './salaryModel';
+import { type EffectLine, type NewPart, type Part, type Terms, beforeTheDate, changedParts, effectsOf, newTotal } from './salaryModel';
 
 // What stands around the fields of "edit salary": before and after, what it does to the months, what is recorded for later.
 
@@ -87,10 +87,10 @@ export function BeforeAfter({ parts, was, on }: { parts: readonly NewPart[]; was
 }
 
 /** Of a change that starts in a closed month: its payslips stay, and what an open run pays is said without a first month. */
-function afterPast(lines: readonly EffectLine[], parts: readonly NewPart[]): EffectLine[] {
+function afterPast(lines: readonly EffectLine[], parts: readonly NewPart[], month: string): EffectLine[] {
   const changed = changedParts(parts).map(({ key }) => key);
   if (changed.length === 0) return [...lines];
-  return [{ key: 'past' }, ...lines.flatMap((line) => (line.key === 'before' ? [{ key: 'inRun', parts: changed }] : ['after', 'same', 'firstFor'].includes(line.key) ? [] : [line]))];
+  return [{ key: 'past' }, ...lines.flatMap((line) => (line.key === 'before' ? [{ key: 'inRun', parts: changed }] : ['after', 'same', 'firstFor'].includes(line.key) || (line.key === 'someDays' && line.month !== month) ? [] : [line]))];
 }
 
 /** Which months the new amounts reach, by the rules of the server. `terms` undefined = still being read. */
@@ -100,7 +100,8 @@ export function Effects({ salary, parts, run, terms, past }: { /** It starts in 
   const monthLabel = useMonthLabel();
   const partName = usePartName();
   const all = terms === undefined ? [] : effectsOf(salary, parts, run, terms);
-  const lines = past ? afterPast(all, parts) : all;
+  const lines = past ? afterPast(all, parts, run.month) : all;
+  const split = beforeTheDate(salary, parts, run, terms);
   const nameOf = (key: string) => parts.filter((part) => part.key === key).map(partName).join('');
   return (
     <InlineMessage className="flex flex-col gap-1.5">
@@ -119,8 +120,7 @@ export function Effects({ salary, parts, run, terms, past }: { /** It starts in 
           </p>
         ))
       )}
-      {/* As the pay group of this run chose it; a run from before the choice pays the whole month. */}
-      <p>{t(run.day_rules?.salary_change_in_month === 'FROM_ITS_DAY' ? 'editSalary.effect.fromDay' : 'editSalary.effect.whole')}</p>
+      {split ? <p>{t(`editSalary.effect.${split}`, { run: monthLabel(run.month), date: dates.civil(salary.on) })}</p> : null}
     </InlineMessage>
   );
 }

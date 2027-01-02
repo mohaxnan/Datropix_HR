@@ -185,16 +185,42 @@ describe('before it is saved', () => {
     expect(cells('allowance:TRANSPORT')).toEqual(['500.00', 'يتوقف']);
     expect(cells('total')).toEqual(['11,000.00', '11,500.50']);
     expect(form.getByText(/^أول شهر يُصرف بالراتب الجديد: .+، وهو شهر هذا المسير\.$/)).toBeInTheDocument();
-    expect(form.getByText(/في آخر يوم مدفوع للموظف فيه، ولا يُقسم بين راتبين/)).toBeInTheDocument();
+    // No day of the month is before its first one.
+    expect(form.queryByText(/لا يُقسم بين راتبين/)).toBeNull();
     expect(form.getByText('يلزم حساب المسير من جديد ليدخل فيه الراتب الجديد.')).toBeInTheDocument();
   });
 
-  it('says that the days before the date keep the old salary, where the pay group chose that', async () => {
+  const DAYS_BEFORE = /^الأيام التي قبل .+ في مسير .+ هذا تُصرف بالراتب السابق\.$/;
+  const fromItsDay = (api: Api) => (api.run.day_rules = { ...api.run.day_rules!, salary_change_in_month: 'FROM_ITS_DAY' });
+
+  it('a run that pays from its day: the days before the date keep the old salary, and only a date inside its month has some', async () => {
     const api = setup();
-    api.run.day_rules = { ...api.run.day_rules!, salary_change_in_month: 'FROM_ITS_DAY' };
-    const { form } = await open(api);
-    expect(form.getByText(/تُصرف الأيام التي قبل التاريخ بالراتب السابق/)).toBeInTheDocument();
+    fromItsDay(api);
+    const { user, form } = await open(api);
+    await raise(user, form);
+    expect(form.queryByText(DAYS_BEFORE)).toBeNull();
+    at(form, addDays(api.run.period_start, 9));
+    expect(await form.findByText(DAYS_BEFORE)).toBeInTheDocument();
+    at(form, api.next);
+    await waitFor(() => expect(form.queryByText(DAYS_BEFORE)).toBeNull());
     expect(form.queryByText(/لا يُقسم بين راتبين/)).toBeNull();
+  });
+
+  it('another amount later in the month: some days may be paid with it, before and after it is saved', async () => {
+    const api = setup();
+    fromItsDay(api);
+    api.other(addDays(api.run.period_start, 19), { basic_salary: 1_100_000 });
+    calculate(api.db, api.run);
+    const { user, form } = await open(api);
+    at(form, addDays(api.run.period_start, 9));
+    await form.findByLabelText(/^الراتب الأساسي/);
+    await raise(user, form, '9500');
+    expect(await form.findByText(/^الراتب الأساسي: قد يُصرف المبلغ الجديد لبعض أيام .+ فقط/)).toBeInTheDocument();
+    expect(form.queryByText(/لا تتغير بهذا التعديل|لا يتغير به أي شهر/)).toBeNull();
+    await user.click(form.getByRole('checkbox', { name: /^أبقِ المسجَّل/ }));
+    await save(user, form);
+    await gone();
+    expect(await screen.findByText(/أعد حساب المسير: قد يدخل فيه لبعض أيام الشهر فقط\.$/)).toBeInTheDocument();
   });
 
   it('refuses 12,50, an empty reason and a form without a change, and sends nothing', async () => {
@@ -433,7 +459,7 @@ describe('the server refuses', () => {
     await raise(user, form);
     sendRun(api.db, api.run);
     await save(user, form);
-    expect(await form.findByText(/^مسير .+ أُرسل للاعتماد، فلا يتغير\. اختر تاريخًا بعد ذلك الشهر\.$/)).toBeInTheDocument();
+    expect(await form.findByText(/^مسير .+ أُرسل للاعتماد ولم يُقفل بعد\. أقفله أو أعده أولًا، أو اختر تاريخًا بعد ذلك الشهر\.$/)).toBeInTheDocument();
     expect(form.getByLabelText(/^الراتب الأساسي/)).toHaveValue('9000');
     expect(await form.findByText(/^أقرب تاريخ ممكن/)).toBeInTheDocument();
   });

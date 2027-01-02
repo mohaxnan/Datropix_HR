@@ -24,14 +24,18 @@ export interface ItemRow {
 const cell = cn(tdClasses, 'align-middle max-sm:px-2');
 const head = cn(thClasses, 'max-sm:px-2');
 
-/** The rows of one card. On a narrow screen what stands in the hidden columns stands under the name. */
-export function ItemsTable({ label, rows, basis = false, state = true }: { label: string; rows: readonly ItemRow[]; /** Without it nothing is said of on and off. */ state?: boolean; /** With the column "worked out from". */ basis?: boolean }) {
+/** How high a table may be before it scrolls in its own box, under its head. */
+const HEIGHT = { short: 'md:max-h-91', normal: 'md:max-h-100', tall: 'md:max-h-125' } as const;
+
+/** The rows of one card. On a narrow screen what stands in the hidden columns stands under the name, and the page scrolls. */
+export function ItemsTable({ label, rows, height = 'normal', basis = false, state = true }: { label: string; rows: readonly ItemRow[]; height?: keyof typeof HEIGHT; /** Without it nothing is said of on and off. */ state?: boolean; /** With the column "worked out from". */ basis?: boolean }) {
   const { t } = usePayrollTranslation();
   return (
-    <TableRegion label={label}>
+    // The padding keeps what has the focus clear of the head.
+    <TableRegion label={label} className={cn('md:scroll-pt-14', HEIGHT[height])}>
       <table className="w-full text-sm">
         <caption className="sr-only">{label}</caption>
-        <thead className="bg-muted">
+        <thead className="bg-muted md:sticky md:top-0 md:z-1">
           <tr>
             <th scope="col" className={head}>{t('paySettings.items.col.name')}</th>
             {state ? <th scope="col" className={head}>{t('paySettings.items.col.state')}</th> : null}
@@ -64,7 +68,7 @@ export function ItemsTable({ label, rows, basis = false, state = true }: { label
                   {row.state === 'unknown' ? (
                     <span className="text-muted-foreground">{row.stateText ?? t('paySettings.items.state.unknown')}</span>
                   ) : (
-                    <Badge tone={row.state === 'on' ? 'muted' : 'danger'}>{row.stateText ?? t(`paySettings.items.state.${row.state}`)}</Badge>
+                    <Badge tone={row.state === 'on' ? 'active' : 'danger'}>{row.stateText ?? t(`paySettings.items.state.${row.state}`)}</Badge>
                   )}
                 </td>
               ) : null}
@@ -92,10 +96,10 @@ export function RowSwitch({ on, label, onPress }: { on: boolean; label: string; 
       title={onPress ? undefined : label}
       disabled={!onPress}
       onClick={onPress}
-      className="inline-flex size-9 shrink-0 items-center justify-center rounded-input outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50 max-md:size-11"
+      className="inline-flex size-9 shrink-0 items-center justify-center rounded-input outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed max-md:size-11"
     >
-      <span aria-hidden="true" className={cn('flex h-4.5 w-8 items-center rounded-badge border px-0.5', on ? 'justify-end border-primary bg-primary' : 'justify-start border-input bg-muted')}>
-        <span className={cn('size-3 rounded-badge', on ? 'bg-primary-foreground' : 'bg-muted-foreground')} />
+      <span aria-hidden="true" className={cn('flex h-4.5 w-8 items-center rounded-badge border px-0.5', !onPress ? 'border-border bg-border' : on ? 'border-primary bg-primary' : 'border-input bg-muted', on ? 'justify-end' : 'justify-start')}>
+        <span className={cn('size-3 rounded-badge', !onPress ? 'bg-card' : on ? 'bg-primary-foreground' : 'bg-muted-foreground')} />
       </span>
     </button>
   );

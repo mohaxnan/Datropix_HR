@@ -95,7 +95,7 @@ export function columnRule(id: ColumnId, rules: DayRules, allowance?: 'amount' |
       return ['insurance.both'];
     default:
       // The monthly allowances follow the same function as the basic pay, unless a formula gives the amount.
-      if (allowance === 'formula') return ['allowance.formula'];
+      if (allowance === 'formula') return ['allowance.formula', ...fromItsDay(rules, 'allowance.changeColumn', inRun('SALARY_CHANGE_ALLOWANCE'))];
       if (!allowance) return [];
       return [
         'allowance.full',

@@ -9,6 +9,7 @@ import { useApiClient } from '@/lib/api';
 import { useApiLoad } from '@/lib/apiResult';
 import { useDateFormatters } from '@/lib/date';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
+import { ExitCasesLink } from '@/modules/eos/exit/ExitCasesLink';
 import { useMyEmployee } from '@/modules/time/timeUi';
 import { DecisionPapers, papersOfSavedContract } from '../job/DecisionPapers';
 import { PEOPLE_PATHS } from '../paths';
@@ -59,7 +60,7 @@ export function ContractReviewsPage() {
 
   return (
     <>
-      <PageHeader title={t('review.title')} subtitle={subtitle} />
+      <PageHeader title={t('review.title')} subtitle={subtitle} actions={<ExitCasesLink missing />} />
       <p className="mb-4 max-w-prose text-sm text-muted-foreground">{t('review.nothingAlone')}</p>
       <div className="mb-4 flex flex-wrap items-end gap-4">
         <Field label={t('review.window.label')} className="w-full sm:w-64">

@@ -128,6 +128,8 @@ export const laterShown = (later: readonly LaterSalary[]) => later.filter(({ amo
 /** What decides the last paid day of a month: his last working day, and his contracts. */
 export interface Terms {
   lastDay: string | null;
+  /** The day he joined, where it is known. */
+  hired?: string | null;
   contracts: ReadonlyArray<{ id: string; start_date: string; end_date?: string | null; created_at: string }>;
 }
 
@@ -172,6 +174,41 @@ function whyNot(salary: Salary, { key, allowance }: Part, terms: Terms, month: s
   return entered.length > 0 ? { kind: 'entered', date: entered.at(-1)!.effective_from } : null;
 }
 
+/** The run as far as its rule for a salary change inside its month goes; a run from before the choice pays the whole month. */
+type OfRun = Pick<PayrollRun, 'month' | 'day_rules'>;
+const paysFromItsDay = ({ day_rules }: OfRun) => day_rules?.salary_change_in_month === 'FROM_ITS_DAY';
+
+/** In force on a day of the month that is paid, though perhaps not on the last one. */
+function onSomeDay(salary: Salary, { key, allowance }: Part, terms: Terms, month: string): boolean {
+  const { first } = monthDays(month);
+  const last = paidBy(terms, month)?.day;
+  for (let day = salary.on > first ? salary.on : first; last && day <= last; day = addDays(day, 1)) {
+    const running = terms.contracts.filter((one) => one.start_date <= day && (!one.end_date || one.end_date >= day));
+    const paying = running.sort((a, b) => b.start_date.localeCompare(a.start_date) || b.created_at.localeCompare(a.created_at))[0];
+    // A day between two contracts is not paid, its allowances included.
+    if (!paying) continue;
+    if (allowance) {
+      if (!allowance.effective_to || allowance.effective_to >= day) return true;
+      continue;
+    }
+    const part = LATER_PART[key as keyof typeof LATER_PART];
+    const entered = salary.later.some(({ kind, effective_from, amounts }) => kind === 'SALARY_CHANGE' && effective_from <= day && amounts.some((one) => one.part === part));
+    if (paying.id === salary.contract_id && !entered) return true;
+  }
+  return false;
+}
+
+/**
+ * Whether a month pays the new amount. `maybe`: only some of its days have it, and a month pays them by themselves where its run pays a
+ * change from its day. That is known for this run alone; of other months the web does not know it, and says no more than that.
+ */
+export type Reach = 'yes' | 'maybe' | 'no';
+function reach(salary: Salary, part: Part, terms: Terms, month: string, run: OfRun): Reach {
+  if (!whyNot(salary, part, terms, month)) return 'yes';
+  if (month === run.month && !paysFromItsDay(run)) return 'no';
+  return onSomeDay(salary, part, terms, month) ? 'maybe' : 'no';
+}
+
 /** A sentence of `editSalary.effect.*`; `parts` are named where it is shown. */
 export interface EffectLine {
   key: string;
@@ -194,15 +231,31 @@ function grouped<T>(items: ReadonlyArray<readonly [PartKey, T]>): Array<[PartKey
 
 export const changedParts = (parts: readonly NewPart[]) => parts.filter(({ amount, next }) => next !== amount);
 
-/** Whether this run pays anything of the change; true while it is not known. */
-export const countsInRun = (salary: Salary, parts: readonly NewPart[], run: Pick<PayrollRun, 'month'>, terms: Terms | null | undefined) =>
-  !terms || (run.month >= monthOf(salary.on) && changedParts(parts).some((part) => whyNot(salary, part, terms, run.month) === null));
+/** Whether this run pays anything of the change; yes while it is not known. */
+export function countsInRun(salary: Salary, parts: readonly NewPart[], run: OfRun, terms: Terms | null | undefined): Reach {
+  if (!terms) return 'yes';
+  if (run.month < monthOf(salary.on)) return 'no';
+  const all = changedParts(parts).map((part) => reach(salary, part, terms, run.month, run));
+  return all.includes('yes') ? 'yes' : all.includes('maybe') ? 'maybe' : 'no';
+}
+
+/**
+ * What happens to the days of this run's month before the date: `whole`, they are paid at the new pay as well; `daysBefore`, at the
+ * old one. Null where there is nothing to say: another month, no paid day before the date, or a run that pays nothing of the change.
+ */
+export function beforeTheDate(salary: Salary, parts: readonly NewPart[], run: OfRun, terms: Terms | null | undefined): 'whole' | 'daysBefore' | null {
+  const contract = terms?.contracts.find(({ id }) => id === salary.contract_id);
+  if (!terms || !contract || run.month !== monthOf(salary.on) || countsInRun(salary, parts, run, terms) === 'no') return null;
+  const first = [monthDays(run.month).first, contract.start_date, terms.hired ?? ''].reduce((last, one) => (one > last ? one : last));
+  if (salary.on <= first) return null;
+  return paysFromItsDay(run) ? 'daysBefore' : 'whole';
+}
 
 /**
  * What the change does to the months, each changed amount by itself: which month is the first paid with it, which amounts no month
  * pays, and what of it this run pays. `terms` null = they could not be read, and nothing is claimed.
  */
-export function effectsOf(salary: Salary, parts: readonly NewPart[], run: Pick<PayrollRun, 'month' | 'status'>, terms: Terms | null): EffectLine[] {
+export function effectsOf(salary: Salary, parts: readonly NewPart[], run: OfRun & Pick<PayrollRun, 'status'>, terms: Terms | null): EffectLine[] {
   const changed = changedParts(parts);
   const start = monthOf(salary.on);
   const calculate = { key: run.status === 'DRAFT' ? 'draft' : 'calculate' };
@@ -212,32 +265,40 @@ export function effectsOf(salary: Salary, parts: readonly NewPart[], run: Pick<P
   // After the last date that is recorded every month is paid as the one before it.
   const dates = [salary.on, terms.lastDay, ...salary.later.map((one) => one.effective_from), ...terms.contracts.flatMap((one) => [one.start_date, one.end_date])];
   const end = shiftMonth(monthOf(dates.reduce<string>((last, one) => (one && one > last ? one : last), salary.on)), 1);
-  const firstOf = (part: Part) => {
-    for (let month = start; month <= end; month = shiftMonth(month, 1)) if (!whyNot(salary, part, terms, month)) return month;
+  /** The first month that pays the part, or that may pay it for some days. */
+  const firstOf = (part: Part): { month: string; sure: boolean } | null => {
+    for (let month = start; month <= end; month = shiftMonth(month, 1)) {
+      const found = reach(salary, part, terms, month, run);
+      if (found !== 'no') return { month, sure: found === 'yes' };
+    }
     return null;
   };
   const first = changed.map((part) => [part.key, firstOf(part)] as const);
-  const here = run.month >= start ? changed.map((part) => [part.key, whyNot(salary, part, terms, run.month)] as const) : [];
-  const inRun = here.flatMap(([key, why]) => (why ? [] : [key]));
+  const here = run.month >= start ? changed.map((part) => [part.key, reach(salary, part, terms, run.month, run), whyNot(salary, part, terms, run.month)] as const) : [];
+  const inRun = here.flatMap(([key, found]) => (found === 'yes' ? [key] : []));
   const whole = inRun.length === changed.length;
 
   const lines: EffectLine[] = [];
   const months = grouped(first);
-  if (months.length === 1 && months[0]![1]) {
-    const month = months[0]![1];
+  if (months.length === 1 && months[0]![1]?.sure) {
+    const { month } = months[0]![1];
     lines.push({ key: month === run.month ? 'same' : whole && month < run.month ? 'before' : 'after', month });
   } else {
-    for (const [keys, month] of months) if (month) lines.push({ key: 'firstFor', parts: keys, month });
-    const never = changed.flatMap((part) => (first.some(([key, month]) => key === part.key && !month) ? [[part.key, whyNot(salary, part, terms, start)!] as const] : []));
+    for (const [keys, found] of months) if (found) lines.push({ key: found.sure ? 'firstFor' : 'someDays', parts: keys, month: found.month });
+    const never = changed.flatMap((part) => (first.some(([key, found]) => key === part.key && !found) ? [[part.key, whyNot(salary, part, terms, start)!] as const] : []));
     for (const [keys, why] of grouped(never)) lines.push({ key: `never.${why.kind}`, parts: keys, date: why.date });
   }
   if (run.month < start) return [...lines, { key: 'notThis' }];
   if (inRun.length > 0 && !lines.some(({ key }) => key === 'same' || key === 'before')) lines.push({ key: 'inRun', parts: inRun });
+  const some = here.flatMap(([key, found]) => (found === 'maybe' ? [key] : []));
+  const unsaid = some.filter((key) => !first.some(([one, found]) => one === key && found?.month === run.month));
+  if (unsaid.length > 0) lines.push({ key: 'someDays', parts: unsaid, month: run.month });
   // An amount that no month pays was said already.
-  const waiting = here.flatMap(([key, why]) => (why && first.some(([one, month]) => one === key && month) ? [[key, why] as const] : []));
+  const waiting = here.flatMap(([key, found, why]) => (found === 'no' && why && first.some(([one, of]) => one === key && of) ? [[key, why] as const] : []));
   for (const [keys, why] of grouped(waiting)) lines.push({ key: `notInRun.${why.kind}`, parts: keys, date: why.date });
   if (inRun.length > 0) return [...lines, calculate];
-  return [...lines, { key: 'runSame' }, ...(run.status === 'DRAFT' ? [] : [{ key: 'calculateAnyway' }])];
+  const again = run.status === 'DRAFT' ? [] : [{ key: 'calculateAnyway' }];
+  return some.length > 0 ? [...lines, ...again] : [...lines, { key: 'runSame' }, ...again];
 }
 
 export type FieldKey = PartKey | 'effective_from' | 'reason' | 'keep_later_changes';

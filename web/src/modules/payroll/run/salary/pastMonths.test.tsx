@@ -218,7 +218,7 @@ describe('the correction that a salary change made', () => {
   it('says why it is there and the wage for social insurance; taken back, the new salary stays', async () => {
     const api = made();
     const { user } = renderScreen(<PayslipPage runId={api.closed.id} employeeId={api.him.id} />, { client: api.client, permissions: HR });
-    const card = within(await screen.findByRole('article'));
+    const card = within(await screen.findByRole('article', { name: /^تصحيح \d/ }));
     expect(card.getByText('بسبب تعديل راتب يبدأ في شهر مقفل')).toBeInTheDocument();
     await user.click(card.getByRole('button', { name: 'إلغاء التصحيح' }));
     const dialog = within(await screen.findByRole('dialog'));
@@ -236,7 +236,7 @@ describe('the correction that a salary change made', () => {
       ],
     });
     const { user } = renderScreen(<PayslipPage runId={api.closed.id} employeeId={api.him.id} />, { client: api.client, permissions: HR });
-    await user.click(within(await screen.findByRole('article')).getByRole('button', { name: 'إلغاء التصحيح' }));
+    await user.click(within(await screen.findByRole('article', { name: /^تصحيح \d/ })).getByRole('button', { name: 'إلغاء التصحيح' }));
     await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'نعم، ألغِ التصحيح' }));
     expect(await screen.findByText(/حُسب يوم متغيّر من هذا الشهر بالراتب الذي في هذا التصحيح، ودخل في مسير نوفمبر 2026، وهو أُرسل للاعتماد/)).toBeInTheDocument();
   });
@@ -247,8 +247,8 @@ describe('the correction that a salary change made', () => {
     fix.rightLines = fix.wrongLines;
     fix.salary_change!.outside_run = { minutes: 600, before: 50_000, now: 56_250, difference: 6_250 };
     renderScreen(<PayslipPage runId={api.closed.id} employeeId={api.him.id} />, { client: api.client, permissions: HR });
-    const card = await screen.findByRole('article');
-    expect(plain(card.textContent)).toMatch(/وقت إضافي يُدفع يدويًا: .*62\.50/);
+    const card = await screen.findByRole('article', { name: /^تصحيح \d/ });
+    expect(plain(card.textContent)).toMatch(/عمل إضافي يُدفع يدويًا: .*62\.50/);
     expect(within(card).getByText('ينتظر')).toBeInTheDocument();
   });
 });
