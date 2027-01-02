@@ -15,7 +15,7 @@ import { type EffectLine, type PartKey, type Typed, changedParts, countsInRun, e
 const CASES = 6_000;
 const START = '2027-01';
 const MONTHS = Array.from({ length: 14 }, (_, index) => shiftMonth(START, index));
-const DAYS = ['2027-01-01', '2027-01-11', '2027-02-01', '2027-02-10', '2027-02-15', '2027-02-28', '2027-03-01', '2027-03-20', '2027-04-01', '2027-05-05', '2027-06-30'];
+const DAYS = ['2027-01-01', '2027-01-11', '2027-01-31', '2027-02-01', '2027-02-10', '2027-02-15', '2027-02-28', '2027-03-01', '2027-03-20', '2027-04-01', '2027-05-05', '2027-06-30'];
 const CODES = ['TRANSPORT', 'PHONE'];
 const OWN = ['basic_salary', 'housing_allowance', 'other_allowances'] as const;
 
@@ -105,7 +105,7 @@ function person(random: Dice) {
   const base = people.contracts.get(id)![0]!;
   const contract = (no: number, start_date: string, end_date: string | null): Contract => ({ ...base, id: `c-${no}`, start_date, end_date, created_at: `2020-01-0${no}T00:00:00Z`, basic_salary: random.one([800_000, 850_000]), pay_is_dated: false });
   const shape = random.below(5);
-  const cut = random.one(DAYS.slice(3));
+  const cut = random.one(DAYS.slice(4));
   const contracts =
     shape < 2
       ? [contract(1, '2020-01-05', null)]
@@ -117,10 +117,10 @@ function person(random: Dice) {
           : // One that began later and may end while the older one goes on.
             [contract(1, '2020-01-05', null), contract(2, cut, random.one([null, addDays(cut, 40)]))];
   people.contracts.set(id, contracts);
-  (him as { end_date?: string | null }).end_date = random.chance(0.25) ? random.one([...DAYS.slice(5), '2027-04-18']) : null;
+  (him as { end_date?: string | null }).end_date = random.chance(0.25) ? random.one([...DAYS.slice(6), '2027-04-18']) : null;
   for (const [index, code] of CODES.entries()) {
     // One after the other, each with a begin and perhaps an end.
-    let from = random.one(['2020-01-05', '2020-01-05', ...DAYS.slice(1, 5)]);
+    let from = random.one(['2020-01-05', '2020-01-05', ...DAYS.slice(1, 6)]);
     for (let no = 0; no < 1 + random.below(2); no++) {
       const last = random.chance(0.5) ? addDays(from, random.one([3, 20, 45, 2_600])) : null;
       db.components.push({ id: `a-${index}-${no}`, employee_id: id, code, name_ar: code, name_en: code, amount: random.one([30_000, 50_000]), effective_from: from, effective_to: last, created_at: '2020-01-01T00:00:00Z' } as PayComponent);
@@ -201,7 +201,9 @@ describe('the sentences about the months agree with what the months pay', () => 
         const pays = (key: PartKey, at: number) => (before[at]!.get(key) ?? 0) !== (after[at]!.get(key) ?? 0);
         const someDay = (key: PartKey, at: number) => daysBefore[at]!.some((pay, day) => (pay.get(key) ?? 0) !== (daysAfter[at]![day]!.get(key) ?? 0));
         // The rule is known for this run only; a day that is paid apart in another month is a "perhaps".
-        const reached = (key: PartKey, at: number) => (pays(key, at) ? true : someDay(key, at) && (MONTHS[at] !== run.month || fromItsDay) ? 'maybe' : false);
+        // From a 31st on, the 30 days before it can be all that the month pays.
+        const apart = (at: number) => MONTHS[at] !== run.month || fromItsDay;
+        const reached = (key: PartKey, at: number) => (pays(key, at) ? (apart(at) && salary.on === `${MONTHS[at]}-31` ? 'maybe' : true) : someDay(key, at) && apart(at) ? 'maybe' : false);
         const first = new Map(
           changed.map((key) => {
             const at = MONTHS.findIndex((_, index) => reached(key, index) !== false);

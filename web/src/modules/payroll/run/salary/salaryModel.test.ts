@@ -179,6 +179,29 @@ describe('which months the new amounts reach', () => {
       expect(before(joined, fromDay, terms({ contracts: [{ id: 'c-1', start_date: joined, created_at: '2020-01-01T00:00:00Z' }] }))).toBeNull();
       expect(before('2026-12-10', fromDay, null)).toBeNull();
     });
+
+    it('from a 31st on it may pay nothing of it: the 30 days before can be the whole month', () => {
+      const some = { key: 'someDays', parts: ['basic_salary'], month: '2026-12' };
+      expect(said(on('2026-12-31'), raised, terms())).toEqual({ lines: [some, { key: 'calculateAnyway' }], counts: 'maybe', before: 'daysBefore' });
+      expect(said(on('2026-12-30'), raised, terms())).toMatchObject({ lines: [{ key: 'same', month: '2026-12' }, { key: 'calculate' }], counts: 'yes' });
+      // Paid whole, its last day says what it pays; of another month the rule is not known.
+      expect(said(on('2026-12-31'), raised, terms(), run)).toMatchObject({ lines: [{ key: 'same', month: '2026-12' }, { key: 'calculate' }], counts: 'yes' });
+      expect(said(on('2026-12-31'), raised, terms(), { ...run, month: '2027-01' }).lines[0]).toEqual(some);
+    });
+
+    it('days without a contract before the date are paid at the new pay: nothing is said of the days before', () => {
+      const gap = (ended: string) => terms({ contracts: [{ id: 'c-1', start_date: '2026-12-11', end_date: null, created_at: '2026-01-01T00:00:00Z' }, { id: 'c-0', start_date: '2025-12-20', end_date: ended, created_at: '2025-01-01T00:00:00Z' }] });
+      expect(said(on('2026-12-20'), raised, gap('2026-12-05'))).toMatchObject({ counts: 'yes', before: null });
+      expect(said(on('2026-12-20'), raised, gap('2026-12-10'))).toMatchObject({ counts: 'yes', before: 'daysBefore' });
+      // He joined on the day the contract starts: the days before are not his.
+      expect(said(on('2026-12-20'), raised, { ...gap('2026-12-05'), contracts: gap('').contracts.slice(0, 1), hired: '2026-12-11' })).toMatchObject({ before: 'daysBefore' });
+    });
+
+    it('his contracts could not be read: the run may pay it, and an earlier run does not', () => {
+      const parts = newParts(on('2026-12-10'), raised);
+      expect(countsInRun(on('2026-12-10'), parts, fromDay, null)).toBe('maybe');
+      expect(countsInRun(on('2026-12-10'), parts, { ...fromDay, month: '2026-11' }, null)).toBe('no');
+    });
   });
 
   it('claims nothing without a change, or while his contracts cannot be read', () => {

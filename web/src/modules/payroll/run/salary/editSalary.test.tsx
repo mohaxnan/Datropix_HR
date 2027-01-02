@@ -461,7 +461,7 @@ describe('the server refuses', () => {
     await save(user, form);
     expect(await form.findByText(/^مسير .+ أُرسل للاعتماد ولم يُقفل بعد\. أقفله أو أعده أولًا، أو اختر تاريخًا بعد ذلك الشهر\.$/)).toBeInTheDocument();
     expect(form.getByLabelText(/^الراتب الأساسي/)).toHaveValue('9000');
-    expect(await form.findByText(/^أقرب تاريخ ممكن/)).toBeInTheDocument();
+    expect(await form.findByText(/وما بعده يدخل الراتب الجديد في المسيرات المفتوحة/)).toBeInTheDocument();
   });
 
   it('somebody else saved first: says what changed, keeps what was typed, and saves over it on the next press', async () => {

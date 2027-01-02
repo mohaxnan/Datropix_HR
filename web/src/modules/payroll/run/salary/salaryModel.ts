@@ -185,7 +185,7 @@ function onSomeDay(salary: Salary, { key, allowance }: Part, terms: Terms, month
   for (let day = salary.on > first ? salary.on : first; last && day <= last; day = addDays(day, 1)) {
     const running = terms.contracts.filter((one) => one.start_date <= day && (!one.end_date || one.end_date >= day));
     const paying = running.sort((a, b) => b.start_date.localeCompare(a.start_date) || b.created_at.localeCompare(a.created_at))[0];
-    // A day between two contracts is not paid, its allowances included.
+    // A day without a contract is paid at the pay of the month's last day, which is the answer of `whyNot`.
     if (!paying) continue;
     if (allowance) {
       if (!allowance.effective_to || allowance.effective_to >= day) return true;
@@ -204,8 +204,10 @@ function onSomeDay(salary: Salary, { key, allowance }: Part, terms: Terms, month
  */
 export type Reach = 'yes' | 'maybe' | 'no';
 function reach(salary: Salary, part: Part, terms: Terms, month: string, run: OfRun): Reach {
-  if (!whyNot(salary, part, terms, month)) return 'yes';
-  if (month === run.month && !paysFromItsDay(run)) return 'no';
+  const whole = month === run.month && !paysFromItsDay(run);
+  // From a 31st on, the days before it can be all that a month of 30 days pays (B3).
+  if (!whyNot(salary, part, terms, month)) return !whole && salary.on === `${month}-31` ? 'maybe' : 'yes';
+  if (whole) return 'no';
   return onSomeDay(salary, part, terms, month) ? 'maybe' : 'no';
 }
 
@@ -231,10 +233,10 @@ function grouped<T>(items: ReadonlyArray<readonly [PartKey, T]>): Array<[PartKey
 
 export const changedParts = (parts: readonly NewPart[]) => parts.filter(({ amount, next }) => next !== amount);
 
-/** Whether this run pays anything of the change; yes while it is not known. */
+/** Whether this run pays anything of the change; perhaps, while his contracts are not known. */
 export function countsInRun(salary: Salary, parts: readonly NewPart[], run: OfRun, terms: Terms | null | undefined): Reach {
-  if (!terms) return 'yes';
   if (run.month < monthOf(salary.on)) return 'no';
+  if (!terms) return 'maybe';
   const all = changedParts(parts).map((part) => reach(salary, part, terms, run.month, run));
   return all.includes('yes') ? 'yes' : all.includes('maybe') ? 'maybe' : 'no';
 }
@@ -242,12 +244,15 @@ export function countsInRun(salary: Salary, parts: readonly NewPart[], run: OfRu
 /**
  * What happens to the days of this run's month before the date: `whole`, they are paid at the new pay as well; `daysBefore`, at the
  * old one. Null where there is nothing to say: another month, no paid day before the date, or a run that pays nothing of the change.
+ * Null as well when a day before it has no contract: it is paid at the new pay, whatever the others are paid at (B4).
  */
 export function beforeTheDate(salary: Salary, parts: readonly NewPart[], run: OfRun, terms: Terms | null | undefined): 'whole' | 'daysBefore' | null {
   const contract = terms?.contracts.find(({ id }) => id === salary.contract_id);
   if (!terms || !contract || run.month !== monthOf(salary.on) || countsInRun(salary, parts, run, terms) === 'no') return null;
   const first = [monthDays(run.month).first, contract.start_date, terms.hired ?? ''].reduce((last, one) => (one > last ? one : last));
   if (salary.on <= first) return null;
+  const begin = [monthDays(run.month).first, terms.hired ?? ''].reduce((last, one) => (one > last ? one : last));
+  for (let day = begin; day < salary.on; day = addDays(day, 1)) if (!terms.contracts.some((one) => one.start_date <= day && (!one.end_date || one.end_date >= day))) return null;
   return paysFromItsDay(run) ? 'daysBefore' : 'whole';
 }
 
