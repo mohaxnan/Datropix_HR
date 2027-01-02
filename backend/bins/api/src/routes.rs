@@ -261,6 +261,8 @@ fn company_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
         .routes(routes!(approvals::cancel_request))
         .routes(routes!(approvals::resubmit_request))
         .routes(routes!(approvals::list_inbox))
+        .routes(routes!(approvals::list_my_approvals))
+        .routes(routes!(approvals::count_my_approvals))
         .routes(routes!(approvals::list_history))
         .routes(routes!(
             approvals::list_delegations,

@@ -6800,6 +6800,21 @@ fn approval_cases(fixture: &Fixture) -> Vec<Case> {
             None,
             EVERYONE,
         ),
+        // T-0298: each reads only what waits for him or what he decided; tested in crates/approvals.
+        case(
+            "GET",
+            "/v1/approvals/my-approvals",
+            "/v1/approvals/my-approvals".into(),
+            None,
+            EVERYONE,
+        ),
+        case(
+            "GET",
+            "/v1/approvals/my-approvals/counts",
+            "/v1/approvals/my-approvals/counts".into(),
+            None,
+            EVERYONE,
+        ),
         case(
             "GET",
             "/v1/approvals/history",

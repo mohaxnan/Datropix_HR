@@ -1,7 +1,7 @@
 //! Reminding the approver (card T-0206, slice 2): one APPROVAL_REMINDER notice to whoever a request
 //! waits for now.
 //!
-//! - By a press ([`remind`]): whoever reads the request under `approvals.request.read`.
+//! - By a press ([`remind`]): whoever sent the request (T-0298), or reads it under `approvals.request.read`.
 //! - By itself ([`before_limit`]): the daily scan, the company's number of days before the time limit of
 //!   the step (`approvals.remind_before_days`, 0 = off), once per approver.
 //!
@@ -45,8 +45,8 @@ pub struct RequestReminder {
     pub recipient_count: i64,
 }
 
-/// Tells whoever request `id` waits for, now. 403 without `approvals.request.read`, 404 when the request
-/// is out of its reach or unknown (the two are not told apart). 409 `status` NOT_WAITING; `reminder`
+/// Tells whoever request `id` waits for, now. Whoever sent the request needs no permission (T-0298). Anybody else:
+/// 403 without `approvals.request.read`, 404 when the request is out of its reach or unknown (the two are not told apart). 409 `status` NOT_WAITING; `reminder`
 /// ALREADY_SENT_TODAY; `assignee` NOBODY_TO_REMIND (nobody, or only the caller himself). Audited.
 pub async fn remind(
     engine: &Approvals,
@@ -59,16 +59,23 @@ pub async fn remind(
         .begin_tenant(&caller.principal.tenant)
         .await?;
     require_module_access(&mut tx, caller).await?;
-    let grants = caller.grants(&mut tx, REQUEST_READ).await?;
     // The lock: two presses at once, the second sees the notice of the first; and no decision between.
-    let request = engine::load(&mut tx, id, true)
-        .await?
-        .ok_or_else(AppError::not_found)?;
-    let target = subject_target(engine, &mut tx, &request).await?;
-    if !grants.covers(&caller.principal, &target) {
-        return Err(AppError::not_found());
-    }
-    let sent = match press_on(engine, &mut tx, caller.principal.membership_id, &request).await? {
+    let found = engine::load(&mut tx, id, true).await?;
+    let me = caller.principal.membership_id;
+    let request = match found {
+        Some(request) if request.requester == me => request,
+        // The right is asked before anything is said about the request: 403 tells nobody whether it exists.
+        found => {
+            let grants = caller.grants(&mut tx, REQUEST_READ).await?;
+            let request = found.ok_or_else(AppError::not_found)?;
+            let target = subject_target(engine, &mut tx, &request).await?;
+            if !grants.covers(&caller.principal, &target) {
+                return Err(AppError::not_found());
+            }
+            request
+        }
+    };
+    let sent = match press_on(engine, &mut tx, me, &request).await? {
         Pressed::Sent(sent) => sent,
         Pressed::AlreadyToday => return Err(already_sent()),
         Pressed::NotWaiting => {

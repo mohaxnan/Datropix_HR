@@ -229,7 +229,7 @@ pub async fn record_export(
                 "overdue": filter.overdue,
                 "from": filter.from,
                 "to": filter.to,
-                "searched": search_text(filter)?.is_some(),
+                "searched": search_text(filter.q.as_deref())?.is_some(),
                 "row_count": row_count,
             })),
         },
@@ -262,8 +262,9 @@ struct Found {
     created_at: DateTime<Utc>,
 }
 
-fn search_text(filter: &OverviewFilter) -> Result<Option<&str>, AppError> {
-    let text = filter.q.as_deref().map(str::trim).filter(|q| !q.is_empty());
+/// What was typed in a search field; `None` = nothing. 400 `q` TOO_LONG.
+pub(crate) fn search_text(q: Option<&str>) -> Result<Option<&str>, AppError> {
+    let text = q.map(str::trim).filter(|q| !q.is_empty());
     if text.is_some_and(|text| text.chars().count() > Q_MAX) {
         return Err(AppError::validation(vec![field_error("q", "TOO_LONG")]));
     }
@@ -278,7 +279,7 @@ async fn open(
 ) -> Result<Search, AppError> {
     require_module_access(tx, caller).await?;
     let grants = caller.grants(tx, REQUEST_READ).await?;
-    let text = search_text(filter)?;
+    let text = search_text(filter.q.as_deref())?;
     if filter
         .from
         .zip(filter.to)

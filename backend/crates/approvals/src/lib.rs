@@ -38,6 +38,7 @@ pub mod fact_catalog;
 pub mod form;
 pub mod kinds;
 pub mod money;
+pub mod my_approvals;
 mod names;
 mod notices;
 pub mod org;

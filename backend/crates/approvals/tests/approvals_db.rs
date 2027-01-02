@@ -2617,8 +2617,12 @@ async fn my_requests_are_filtered_and_counted_by_state() {
     let (engine, me) = (w.engine(), w.caller(w.employee));
     let ids = async |status, state, limit| {
         let page = PageRequest::new(Some(limit), None).unwrap();
-        let filter = MyRequestsFilter { status, state };
-        let found = approvals::requests::list_mine_of(&engine, &me, filter, &page)
+        let filter = MyRequestsFilter {
+            q: None,
+            status,
+            state,
+        };
+        let found = approvals::requests::list_mine_of(&engine, &me, &filter, &page)
             .await
             .unwrap();
         found.items.iter().map(|item| item.id).collect::<Vec<_>>()
@@ -2634,7 +2638,9 @@ async fn my_requests_are_filtered_and_counted_by_state() {
     assert!(ids(returned, closed, 50).await.is_empty());
     assert_eq!(ids(None, None, 50).await.len(), 5);
 
-    let counts = approvals::requests::count_mine(&engine, &me).await.unwrap();
+    let counts = approvals::requests::count_mine(&engine, &me, None)
+        .await
+        .unwrap();
     let expected = approvals::counts::RequestStatusCounts {
         all: 5,
         in_approval: 2,
@@ -2645,8 +2651,174 @@ async fn my_requests_are_filtered_and_counted_by_state() {
     };
     assert_eq!(counts, expected);
     // Each reads only his own.
-    let other = approvals::requests::count_mine(&engine, &w.caller(w.manager))
+    let other = approvals::requests::count_mine(&engine, &w.caller(w.manager), None)
         .await
         .unwrap();
     assert_eq!(other, approvals::counts::RequestStatusCounts::default());
+}
+
+/// T-0298: a request is found by its type and by its number, and the counts follow the search.
+#[tokio::test]
+async fn my_requests_are_searched_by_type_and_number() {
+    let w = World::new().await;
+    w.request_type(
+        "leave",
+        vec![(0, None, vec![manager_step(1, 2, OnTimeout::Escalate)])],
+    )
+    .await;
+    let first = w.submit(w.employee, "leave", json!({})).await.unwrap().id;
+    let second = w.submit(w.employee, "leave", json!({})).await.unwrap().id;
+    let (engine, me) = (w.engine(), w.caller(w.employee));
+    let page = PageRequest::new(None, None).unwrap();
+    let text = first.to_string();
+    let number = text[text.len() - 8..].to_uppercase();
+    for (q, expected) in [
+        ("synthetic REQ", vec![second, first]),
+        (" تجريبي ", vec![second, first]),
+        ("  ", vec![second, first]),
+        (number.as_str(), vec![first]),
+        // Too short for a number: read as words only.
+        (&number[..3], vec![]),
+        // Nothing typed is a pattern.
+        ("%", vec![]),
+    ] {
+        let filter = MyRequestsFilter {
+            q: Some(q.into()),
+            ..MyRequestsFilter::default()
+        };
+        let found = approvals::requests::list_mine_of(&engine, &me, &filter, &page)
+            .await
+            .unwrap();
+        let ids: Vec<_> = found.items.iter().map(|item| item.id).collect();
+        assert_eq!(ids, expected, "{q}");
+        let counts = approvals::requests::count_mine(&engine, &me, Some(q))
+            .await
+            .unwrap();
+        assert_eq!(counts.all, i64::try_from(expected.len()).unwrap(), "{q}");
+    }
+    let long = "a".repeat(101);
+    let refused = approvals::requests::count_mine(&engine, &me, Some(&long))
+        .await
+        .unwrap_err();
+    assert_eq!(refused.code, ErrorCode::ValidationFailed);
+    assert_eq!(refused.details[0].code, "TOO_LONG");
+}
+
+/// T-0298: an approver finds what waits for him and what was decided by him or in his name, and nobody else's.
+#[tokio::test]
+async fn my_approvals_hold_what_waits_and_what_i_decided() {
+    use approvals::my_approvals::{MyApprovalsFilter, counts, list};
+
+    let w = World::new().await;
+    let two = vec![
+        manager_step(1, 2, OnTimeout::Escalate),
+        manager_step(2, 2, OnTimeout::Escalate),
+    ];
+    w.request_type("leave", vec![(0, None, two)]).await;
+    let mut sent = Vec::new();
+    for decision in [
+        Some(Decision::Approve),
+        Some(Decision::Reject),
+        Some(Decision::Return),
+        None,
+    ] {
+        let request = w.submit(w.employee, "leave", json!({})).await.unwrap();
+        if let Some(decision) = decision {
+            w.decide(w.manager, request.id, decision, request.activation)
+                .await
+                .unwrap();
+        }
+        sent.push(request.id);
+    }
+    // His own never waits for him and is no approval of his.
+    w.submit(w.manager, "leave", json!({})).await.unwrap();
+
+    let engine = w.engine();
+    let ids = async |who, filter: MyApprovalsFilter, limit| {
+        let page = PageRequest::new(Some(limit), None).unwrap();
+        let found = list(&engine, &w.caller(who), &filter, &page).await.unwrap();
+        found
+            .items
+            .iter()
+            .map(|item| (item.request.id, item.waiting))
+            .collect::<Vec<_>>()
+    };
+    let all = || MyApprovalsFilter::default();
+    let waiting = |waiting| MyApprovalsFilter {
+        waiting: Some(waiting),
+        ..all()
+    };
+    let status = |status| MyApprovalsFilter {
+        status: Some(status),
+        ..all()
+    };
+    let (approved, rejected, returned, open) = (sent[0], sent[1], sent[2], sent[3]);
+    let rest = [(returned, false), (rejected, false), (approved, false)];
+    assert_eq!(
+        ids(w.manager, all(), 50).await,
+        [&[(open, true)], &rest[..]].concat()
+    );
+    assert_eq!(ids(w.manager, all(), 1).await, [(open, true)]);
+    assert_eq!(ids(w.manager, waiting(true), 50).await, [(open, true)]);
+    assert_eq!(ids(w.manager, waiting(false), 50).await, rest);
+    assert_eq!(
+        ids(w.manager, status(RequestStatus::InApproval), 50).await,
+        [(open, true), (approved, false)]
+    );
+    assert_eq!(
+        ids(w.manager, status(RequestStatus::Rejected), 50).await,
+        [(rejected, false)]
+    );
+    let counted = counts(&engine, &w.caller(w.manager), None).await.unwrap();
+    assert_eq!(counted.waiting, 1);
+    let states = approvals::counts::RequestStatusCounts {
+        all: 4,
+        in_approval: 2,
+        approved: 0,
+        rejected: 1,
+        returned: 1,
+        cancelled: 0,
+    };
+    assert_eq!(counted.states, states);
+    let nothing = counts(&engine, &w.caller(w.manager), Some("nothing like it"))
+        .await
+        .unwrap();
+    assert_eq!((nothing.waiting, nothing.states.all), (0, 0));
+
+    // The second step waits for the next manager; the requester and a stranger have none.
+    assert!(
+        ids(w.manager2, waiting(true), 50)
+            .await
+            .contains(&(approved, true))
+    );
+    for nobody in [w.employee, w.other] {
+        assert!(ids(nobody, all(), 50).await.is_empty());
+        let counted = counts(&engine, &w.caller(nobody), None).await.unwrap();
+        assert_eq!((counted.waiting, counted.states.all), (0, 0));
+    }
+
+    // What a delegate decides is an approval of both.
+    approvals::delegations::create(
+        &engine,
+        &w.caller(w.manager),
+        &RequestMeta::default(),
+        &DelegationInput {
+            from_membership_id: None,
+            to_membership_id: w.other.membership_id,
+            request_type_id: None,
+            starts_on: CivilDate::from_ymd(2026, 12, 13).unwrap(),
+            ends_on: CivilDate::from_ymd(2026, 12, 20).unwrap(),
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(ids(w.other, all(), 50).await, [(open, true)]);
+    let now = approvals::requests::get(&engine, &w.caller(w.other), open)
+        .await
+        .unwrap();
+    w.decide(w.other, open, Decision::Reject, now.request.activation)
+        .await
+        .unwrap();
+    assert_eq!(ids(w.other, all(), 50).await, [(open, false)]);
+    assert_eq!(ids(w.manager, all(), 1).await, [(open, false)]);
 }

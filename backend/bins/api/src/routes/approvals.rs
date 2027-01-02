@@ -20,6 +20,7 @@ use approvals::designer::{
     RequestForm, RequestFormInput,
 };
 use approvals::fact_catalog::ConditionFactCatalogue;
+use approvals::my_approvals::{MyApprovalCounts, MyApprovalPage, MyApprovalsFilter};
 use approvals::overview::{OverviewFilter, RequestOverviewPage};
 use approvals::remind::RequestReminder;
 use approvals::requests::{
@@ -199,12 +200,42 @@ pub struct HistoryQuery {
 #[into_params(parameter_in = Query)]
 #[serde(deny_unknown_fields)]
 pub struct MyRequestsQuery {
+    /// Part of the name of the request type, the number of the request (its last 8 characters, or the first 4 or more of them), or part of the name or employee code of the person it is about or of the one who sent it (at most 100 characters; longer: 400 `q` TOO_LONG).
+    pub q: Option<String>,
     /// Only requests in this state.
     #[param(inline)]
     pub status: Option<RequestStatus>,
     /// OPEN: waiting for a decision or sent back to you. CLOSED: approved, rejected or cancelled. With `status`, both must hold.
     #[param(inline)]
     pub state: Option<RequestState>,
+    /// Page size, 1–200 (default 50).
+    #[param(minimum = 1, maximum = 200)]
+    pub limit: Option<u32>,
+    /// `page.next_cursor` of the previous page; omit for the first page.
+    pub cursor: Option<String>,
+}
+
+/// [`MyRequestsQuery`] and [`MyApprovalsQuery`] without pages and state.
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(deny_unknown_fields)]
+pub struct MySearchQuery {
+    /// Part of the name of the request type, the number of the request (its last 8 characters, or the first 4 or more of them), or part of the name or employee code of the person it is about or of the one who sent it (at most 100 characters; longer: 400 `q` TOO_LONG).
+    pub q: Option<String>,
+}
+
+/// The caller's approvals.
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(deny_unknown_fields)]
+pub struct MyApprovalsQuery {
+    /// Part of the name of the request type, the number of the request (its last 8 characters, or the first 4 or more of them), or part of the name or employee code of the person it is about or of the one who sent it (at most 100 characters; longer: 400 `q` TOO_LONG).
+    pub q: Option<String>,
+    /// Only requests in this state.
+    #[param(inline)]
+    pub status: Option<RequestStatus>,
+    /// true: only what waits for your decision now. false: only what does not. With `status`, both must hold.
+    pub waiting: Option<bool>,
     /// Page size, 1–200 (default 50).
     #[param(minimum = 1, maximum = 200)]
     pub limit: Option<u32>,
@@ -824,13 +855,14 @@ pub async fn list_my_requests(
 ) -> Result<ApiJson<RequestPage>, ApiError> {
     let page = PageRequest::new(query.limit, query.cursor)?;
     let filter = MyRequestsFilter {
+        q: query.q,
         status: query.status,
         state: query.state,
     };
     let requests = approvals::requests::list_mine_of(
         &engine(&state),
         &caller(&state, principal),
-        filter,
+        &filter,
         &page,
     )
     .await?;
@@ -842,17 +874,23 @@ pub async fn list_my_requests(
     path = "/v1/approvals/requests/counts",
     tag = "approvals",
     operation_id = "countMyRequests",
+    params(MySearchQuery),
     responses(
-        (status = 200, description = "How many of your own requests are in each state (`listMyRequests`).", body = RequestStatusCounts),
+        (status = 200, description = "How many of your own requests that fit `q` are in each state (`listMyRequests`).", body = RequestStatusCounts),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]
 pub async fn count_my_requests(
     State(state): State<AppState>,
     Authenticated(principal): Authenticated,
+    ApiQuery(query): ApiQuery<MySearchQuery>,
 ) -> Result<ApiJson<RequestStatusCounts>, ApiError> {
-    let counts =
-        approvals::requests::count_mine(&engine(&state), &caller(&state, principal)).await?;
+    let counts = approvals::requests::count_mine(
+        &engine(&state),
+        &caller(&state, principal),
+        query.q.as_deref(),
+    )
+    .await?;
     Ok(ApiJson(counts))
 }
 
@@ -1021,7 +1059,7 @@ pub async fn get_request(
     operation_id = "remindRequestApprover",
     params(RequestPath),
     responses(
-        (status = 200, description = "Whoever the request waits for was told again (APPROVAL_REMINDER). Needs `approvals.request.read`; 404 for an unknown request and for one out of your reach. At most once a day (Saudi time) for a request, whoever presses, the automatic reminder included: 409 `reminder` ALREADY_SENT_TODAY. 409 `status` NOT_WAITING; `assignee` NOBODY_TO_REMIND (nobody, or only you). Audited.", body = RequestReminder),
+        (status = 200, description = "Whoever the request waits for was told again (APPROVAL_REMINDER). For a request you sent yourself no permission is needed; any other needs `approvals.request.read`; 404 for an unknown request and for one out of your reach. At most once a day (Saudi time) for a request, whoever presses, the automatic reminder included: 409 `reminder` ALREADY_SENT_TODAY. 409 `status` NOT_WAITING; `assignee` NOBODY_TO_REMIND (nobody, or only you). Audited.", body = RequestReminder),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]
@@ -1240,6 +1278,59 @@ pub async fn list_inbox(
     let requests =
         approvals::requests::inbox(&engine(&state), &caller(&state, principal), &page).await?;
     Ok(ApiJson(requests))
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/approvals/my-approvals",
+    tag = "approvals",
+    operation_id = "listMyApprovals",
+    params(MyApprovalsQuery),
+    responses(
+        (status = 200, description = "Requests that wait for your decision (`listApprovalInbox`) and those on which a step was decided by you or in your name, newest first.", body = MyApprovalPage),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn list_my_approvals(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiQuery(query): ApiQuery<MyApprovalsQuery>,
+) -> Result<ApiJson<MyApprovalPage>, ApiError> {
+    let page = PageRequest::new(query.limit, query.cursor)?;
+    let filter = MyApprovalsFilter {
+        q: query.q,
+        status: query.status,
+        waiting: query.waiting,
+    };
+    let found =
+        approvals::my_approvals::list(&engine(&state), &caller(&state, principal), &filter, &page)
+            .await?;
+    Ok(ApiJson(found))
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/approvals/my-approvals/counts",
+    tag = "approvals",
+    operation_id = "countMyApprovals",
+    params(MySearchQuery),
+    responses(
+        (status = 200, description = "How many requests of `listMyApprovals` that fit `q` wait for you, and how many are in each state.", body = MyApprovalCounts),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn count_my_approvals(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiQuery(query): ApiQuery<MySearchQuery>,
+) -> Result<ApiJson<MyApprovalCounts>, ApiError> {
+    let counts = approvals::my_approvals::counts(
+        &engine(&state),
+        &caller(&state, principal),
+        query.q.as_deref(),
+    )
+    .await?;
+    Ok(ApiJson(counts))
 }
 
 #[utoipa::path(

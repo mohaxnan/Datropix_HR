@@ -1122,6 +1122,13 @@ async fn a_request_takes_its_files_and_only_the_right_people_open_them() {
     let here = |status: &str| (REQUEST_OWNER_TYPE.to_owned(), request.id, status.to_owned());
     assert_eq!(w.file(good).await, here("CLEAN"));
     assert_eq!(w.file(checking).await, here("QUARANTINED"));
+    // The list says how many there are (T-0298).
+    let page = kernel::PageRequest::new(None, None).unwrap();
+    let mine = approvals::requests::list_mine(&w.engine(), &w.caller(w.employee), &page)
+        .await
+        .unwrap();
+    let listed = mine.items.iter().find(|item| item.id == request.id);
+    assert_eq!(listed.map(|item| item.attachment_count), Some(2));
     // One file never answers two requests.
     assert_eq!(refused(json!({"f1": [good]})).await, on_f1("NOT_FOUND"));
 

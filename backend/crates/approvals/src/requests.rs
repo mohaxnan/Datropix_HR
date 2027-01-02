@@ -54,20 +54,26 @@ pub(crate) fn return_is_final(request_type_code: &str) -> bool {
 }
 
 /// The rule of [`inbox`] on `approval_requests r`: `$1` tenant, `$2` membership, `$3` today
-/// (Saudi civil date, for delegation windows).
+/// (Saudi civil date, for delegation windows), or another parameter for it.
 macro_rules! waiting_for_membership {
     () => {
+        crate::requests::waiting_for_membership!("$3")
+    };
+    ($today:literal) => {
+        concat!(
         "r.tenant_id = $1 AND r.status = 'IN_APPROVAL' \
          AND r.requester_membership_id <> $2 AND r.subject_membership_id IS DISTINCT FROM $2 \
          AND (r.assignee_membership_id = $2 \
               OR r.assignee_membership_id IN (SELECT d.from_membership_id FROM approval_delegations d \
                    WHERE d.tenant_id = $1 AND d.to_membership_id = $2 AND d.revoked_at IS NULL \
-                     AND d.starts_on <= $3 AND d.ends_on >= $3 \
+                     AND d.starts_on <= ", $today, " AND d.ends_on >= ", $today, " \
                      AND (d.request_type_id IS NULL OR d.request_type_id = r.request_type_id)) \
               OR r.assignee_role_code IN (SELECT mr.role_code FROM membership_roles mr \
                    WHERE mr.tenant_id = $1 AND mr.membership_id = $2))"
+        )
     };
 }
+pub(crate) use waiting_for_membership;
 
 macro_rules! history_columns {
     () => {
@@ -345,6 +351,9 @@ pub struct ApprovalRequest {
     /// waits for you. Left out otherwise.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub bulk_refusal: Option<crate::bulk::BulkRefusal>,
+    /// How many files are attached to the request itself.
+    #[serde(default)]
+    pub attachment_count: i64,
 }
 
 /// One history row.
@@ -416,10 +425,14 @@ pub struct RequestDetail {
     /// When the approver was last reminded; null = never (T-0206).
     #[serde(default)]
     pub last_reminded_at: Option<Timestamp>,
-    /// You may remind him now (`POST …/remind`): `approvals.request.read` covers the subject, the request
-    /// waits for somebody else and no reminder went out today.
+    /// You may remind him now (`POST …/remind`): you sent the request or `approvals.request.read` covers the
+    /// subject, the request waits for somebody else and no reminder went out today.
     #[serde(default)]
     pub can_remind: bool,
+    /// Where the one who sent it works today. Null when he has no employee record, and for the person the
+    /// request is about when somebody else sent it (T-0298).
+    #[serde(default)]
+    pub requester_work: Option<crate::org::RequesterWork>,
     /// The step waits for a person or role that is not you, and `approvals.request.act_for` covers the
     /// subject: you may give it to somebody else or decide it in his place (T-0206). The server may still
     /// refuse, with the reason.
@@ -1628,13 +1641,18 @@ pub async fn get(
         last_reminded,
         me,
         saudi_date(engine.now()),
-    ) && {
+    ) && (request.requester == me || {
         let target = subject_target(engine, &mut tx, &request).await?;
         caller
             .access
             .grants(&mut tx, &caller.principal, REQUEST_READ)
             .await?
             .covers(&caller.principal, &target)
+    });
+    let requester_work = if request.subject_membership == Some(me) && request.requester != me {
+        None
+    } else {
+        engine.org.work_of(&mut tx, request.requester).await?
     };
     let can_cancel = may_cancel(engine, &mut tx, caller, &request).await?;
     let can_resubmit = may_resubmit(engine, &mut tx, caller, &request).await?;
@@ -1658,6 +1676,7 @@ pub async fn get(
         can_approve,
         last_reminded_at: last_reminded.map(Timestamp::from),
         can_remind,
+        requester_work,
         can_act_for,
         // The rule of `decide` is one for all three decisions.
         can_return: can_decide,
@@ -1797,16 +1816,18 @@ impl RequestState {
 }
 
 /// Which of his own requests the caller wants; unset = all. Both set: both hold.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct MyRequestsFilter {
+    /// See [`Found`].
+    pub q: Option<String>,
     pub status: Option<RequestStatus>,
     pub state: Option<RequestState>,
 }
 
 impl MyRequestsFilter {
     /// The states that fit; `None` = every one.
-    fn statuses(self) -> Option<Vec<&'static str>> {
-        if self == MyRequestsFilter::default() {
+    fn statuses(&self) -> Option<Vec<&'static str>> {
+        if self.status.is_none() && self.state.is_none() {
             return None;
         }
         let all = [
@@ -1829,31 +1850,91 @@ impl MyRequestsFilter {
     }
 }
 
+/// What a search in the lists of one person looks for: text in the type's names, the number of a request (the last 8
+/// characters of its id, whole or its first 4 or more), or the people of the request. Nothing typed = every row.
+pub(crate) struct Found {
+    text: Option<String>,
+    people: Option<Vec<Uuid>>,
+}
+
+/// The fewest characters that are read as the start of a request number.
+const NUMBER_MIN: usize = 4;
+
+impl Found {
+    pub(crate) async fn by(
+        engine: &Approvals,
+        tx: &mut TenantTx,
+        q: Option<&str>,
+    ) -> Result<Self, AppError> {
+        let text = crate::overview::search_text(q)?;
+        let people = match text {
+            Some(text) => Some(engine.org.matching(tx, text).await?),
+            None => None,
+        };
+        Ok(Found {
+            text: text.map(str::to_lowercase),
+            people,
+        })
+    }
+
+    pub(crate) fn text(&self) -> Option<&str> {
+        self.text.as_deref()
+    }
+
+    /// The typed text when it may be a number.
+    pub(crate) fn number(&self) -> Option<&str> {
+        self.text()
+            .filter(|text| text.chars().count() >= NUMBER_MIN)
+    }
+
+    pub(crate) fn people(&self) -> Option<&[Uuid]> {
+        self.people.as_deref()
+    }
+}
+
+/// The rows a [`Found`] leaves, on `approval_requests r` and its type `t`: `$3` text, `$4` number, `$5` people.
+macro_rules! found {
+    () => {
+        " AND ($3::text IS NULL OR strpos(lower(t.name_ar), $3) > 0 OR strpos(lower(t.name_en), $3) > 0 \
+               OR starts_with(right(r.id::text, 8), $4::text) \
+               OR r.subject_ref = ANY($5::uuid[]) OR r.requester_membership_id = ANY($5))"
+    };
+}
+pub(crate) use found;
+
 /// The caller's own requests, newest first.
 pub async fn list_mine(
     engine: &Approvals,
     caller: &Caller<'_>,
     page: &PageRequest,
 ) -> Result<RequestPage, AppError> {
-    list_mine_of(engine, caller, MyRequestsFilter::default(), page).await
+    list_mine_of(engine, caller, &MyRequestsFilter::default(), page).await
 }
 
-/// How many of the caller's own requests are in each state: those of [`list_mine`].
+/// How many of the caller's own requests that fit `q` are in each state: those of [`list_mine_of`].
 pub async fn count_mine(
     engine: &Approvals,
     caller: &Caller<'_>,
+    q: Option<&str>,
 ) -> Result<crate::counts::RequestStatusCounts, AppError> {
     let mut tx = engine
         .database
         .begin_tenant(&caller.principal.tenant)
         .await?;
     crate::require_module_access(&mut tx, caller).await?;
-    let rows: Vec<(String, i64)> = sqlx::query_as(
-        "SELECT r.status, count(*) FROM approval_requests r \
-         WHERE r.tenant_id = $1 AND r.requester_membership_id = $2 GROUP BY r.status",
-    )
+    let found = Found::by(engine, &mut tx, q).await?;
+    let rows: Vec<(String, i64)> = sqlx::query_as(concat!(
+        "SELECT r.status, count(*) FROM approval_requests r JOIN approval_request_types t \
+            ON t.tenant_id = r.tenant_id AND t.id = r.request_type_id \
+         WHERE r.tenant_id = $1 AND r.requester_membership_id = $2",
+        found!(),
+        " GROUP BY r.status"
+    ))
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(caller.principal.membership_id)
+    .bind(found.text())
+    .bind(found.number())
+    .bind(found.people())
     .fetch_all(&mut *tx)
     .await
     .map_err(query_failed("count my requests"))?;
@@ -1865,7 +1946,7 @@ pub async fn count_mine(
 pub async fn list_mine_of(
     engine: &Approvals,
     caller: &Caller<'_>,
-    filter: MyRequestsFilter,
+    filter: &MyRequestsFilter,
     page: &PageRequest,
 ) -> Result<RequestPage, AppError> {
     let after = page.cursor.as_deref().map(cursor::decode).transpose()?;
@@ -1874,18 +1955,23 @@ pub async fn list_mine_of(
         .begin_tenant(&caller.principal.tenant)
         .await?;
     crate::require_module_access(&mut tx, caller).await?;
+    let found = Found::by(engine, &mut tx, filter.q.as_deref()).await?;
     let rows = sqlx::query(concat!(
         "SELECT ",
         request_columns!(),
         " FROM approval_requests r JOIN approval_request_types t \
             ON t.tenant_id = r.tenant_id AND t.id = r.request_type_id \
-          WHERE r.tenant_id = $1 AND r.requester_membership_id = $2 \
-            AND ($3::timestamptz IS NULL OR (r.created_at, r.id) < ($3, $4)) \
-            AND ($6::text[] IS NULL OR r.status = ANY($6)) \
-          ORDER BY r.created_at DESC, r.id DESC LIMIT $5"
+          WHERE r.tenant_id = $1 AND r.requester_membership_id = $2",
+        found!(),
+        " AND ($6::timestamptz IS NULL OR (r.created_at, r.id) < ($6, $7)) \
+            AND ($9::text[] IS NULL OR r.status = ANY($9)) \
+          ORDER BY r.created_at DESC, r.id DESC LIMIT $8"
     ))
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(caller.principal.membership_id)
+    .bind(found.text())
+    .bind(found.number())
+    .bind(found.people())
     .bind(after.map(|(at, _)| at))
     .bind(after.map(|(_, id)| id))
     .bind(i64::from(page.limit) + 1)
@@ -1934,18 +2020,43 @@ pub async fn inbox(
     .await
     .map_err(query_failed("list inbox"))?;
     let mut requests = request_page(&rows, page.limit)?;
-    let me = caller.principal.membership_id;
-    let mut alone = crate::bulk::Alone::default();
-    for (view, row) in requests.items.iter_mut().zip(&rows) {
-        let request = engine::to_row(row)?;
-        view.bulk_refusal = alone.refusal(&mut tx, &request).await?;
-        view.approve_refusal =
-            crate::stand_in::approve_refusal(engine, &mut tx, &request, me, true).await?;
-    }
+    let waiting = rows.iter().map(|_| true);
+    fill_refusals(
+        engine,
+        &mut tx,
+        caller,
+        requests.items.iter_mut(),
+        &rows,
+        waiting,
+    )
+    .await?;
     crate::names::fill(engine, &mut tx, &mut requests.items, &mut []).await?;
     crate::shares::band(engine, &mut tx, caller, &mut requests.items).await?;
     tx.commit().await?;
     Ok(requests)
+}
+
+/// Says on the requests that wait for the caller (`waiting`, by row) why he may not approve them or not decide them with others.
+pub(crate) async fn fill_refusals<'a>(
+    engine: &Approvals,
+    tx: &mut TenantTx,
+    caller: &Caller<'_>,
+    views: impl Iterator<Item = &'a mut ApprovalRequest>,
+    rows: &[sqlx::postgres::PgRow],
+    waiting: impl Iterator<Item = bool>,
+) -> Result<(), AppError> {
+    let me = caller.principal.membership_id;
+    let mut alone = crate::bulk::Alone::default();
+    for ((view, row), waiting) in views.zip(rows).zip(waiting) {
+        if !waiting {
+            continue;
+        }
+        let request = engine::to_row(row)?;
+        view.bulk_refusal = alone.refusal(tx, &request).await?;
+        view.approve_refusal =
+            crate::stand_in::approve_refusal(engine, tx, &request, me, true).await?;
+    }
+    Ok(())
 }
 
 /// How many requests wait for one user (the [`inbox`] rule) and how many of them are past the
@@ -2516,7 +2627,10 @@ async fn record(
     .map(|_| ())
 }
 
-fn request_page(rows: &[sqlx::postgres::PgRow], limit: u32) -> Result<RequestPage, AppError> {
+pub(crate) fn request_page(
+    rows: &[sqlx::postgres::PgRow],
+    limit: u32,
+) -> Result<RequestPage, AppError> {
     let limit = usize::try_from(limit).unwrap_or(usize::MAX);
     let has_more = rows.len() > limit;
     let requests = rows
@@ -2565,6 +2679,7 @@ pub(crate) fn to_api(request: &RequestRow) -> ApprovalRequest {
         taken_back_at: None,
         approve_refusal: None,
         bulk_refusal: None,
+        attachment_count: 0,
     }
 }
 
