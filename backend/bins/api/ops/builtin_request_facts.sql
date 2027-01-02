@@ -125,7 +125,7 @@ WITH record AS (
                coalesce((n.left_out ->> 'overtime_approved_minutes')::bigint + (n.left_out ->> 'overtime_waiting_minutes')::bigint, 0) AS of_sheet,
                q.of_months, q.said
         FROM (SELECT coalesce(sum((o ->> 'overtime_unpaid_minutes')::bigint), 0)::bigint AS of_months,
-                     coalesce(bool_or(o ->> 'attendance' IN ('LEFT_OUT', 'NOT_REVIEWED')), false) AS said
+                     coalesce(bool_or(o ->> 'attendance' IN ('LEFT_OUT', 'NOT_REVIEWED', 'RECORDS')), false) AS said
               FROM jsonb_array_elements(coalesce(s.calculation -> 'salary', '[]')) AS o WHERE (o ->> 'counts')::boolean) AS q
         LEFT JOIN LATERAL (
             SELECT CASE WHEN x.last_day = s.last_working_day AND x.decided_at <= s.submitted_at THEN x.left_out END AS left_out

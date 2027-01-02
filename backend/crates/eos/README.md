@@ -171,18 +171,27 @@ Data comes only through `people::payroll` (contract), `leave::payroll::annual_av
   choice that leaves out an allowance somebody has is saved and marked (`below_full_wage`, `left_out[].held`) until a lawyer answered whether it
   may be paid. Allowances are named by item code: HOUSING and OTHER of the contract have no row of their own.
 
-## The attendance sheet of a settlement (T-0290 S-SHEET, migration 0170)
+## The attendance sheet of a settlement (T-0290 S-SHEET, migration 0170; T-0326, migration 0190)
 
-- `settlement_sheets` (`…/settlements/{id}/attendance-sheet`, table `eos_settlement_sheets`): HR asks for the last days of a leaver to be
-  reviewed; whoever confirms attendance confirms them or dismisses the request with a reason, then it can be asked for again. It is a record of
-  the settlement: the last salary takes its days from the monthly sheet.
+- `settlement_sheets` (`…/settlements/{id}/attendance-sheet`, table `eos_settlement_sheets`): the last days of a leaver, decided by whoever
+  confirms attendance. Two ways out, and after either the settlement goes on: **confirmed**, the last salary counts what these days add and take;
+  **dismissed** with a reason, nothing of them counts. It is a record of the settlement and confirms no day for a payroll run.
+- What is left out is kept (`left_out`: days and minutes, no amount) and said in every state of the settlement (ATTENDANCE_LEFT_OUT). Overtime
+  in no amount is said too (`overtime_unpaid_minutes`, ATTENDANCE_OVERTIME_UNPAID): the receipt must not say that he got everything. Who
+  dismisses says that he saw it. Until the settlement is sent it can be paid as overtime in his open run of the month, or as an addition of the
+  draft; once it is confirmed no run and no payslip correction pays it.
+- Asked for by HR, or by the system while `final_needs_sheet` is on: when a settlement is made, when a recalculation finds days that fit no
+  decision, and, when the condition is turned on, for the drafts that exist (`settlement_sheet_job`, 25 a run, repeatable).
 - The days come from `payroll::for_settlement::unreviewed_days`: up to the last working day, those no confirmed monthly sheet has (of the
   group or of the legal entity) and no locked run paid. None = nothing to review. A sheet that waits for its approval is not confirmed, one
   that did not know him covers nothing of his, and a run locked before its last day paid only the days before the lock.
 - Warnings ATTENDANCE_SHEET_MISSING and ATTENDANCE_SHEET_CHANGED; with the company's condition on, each refuses sending (409). After that a
   changed day takes nothing back: the settlement says it until it is paid.
-- Nobody confirms his own days or a request he made himself (PREPARED_THE_SHEET), the account owner excepted. When nobody else can (NO_SHEET_REVIEWER), the request is handed to one member who
-  may read the leaver's attendance.
+- Who decides: `time.sheet.confirm` over the person, or the attendance reviewer his pay group names. Never his own days, and not whoever asked or
+  whose change made the system ask (PREPARED_THE_SHEET), the account owner excepted. When nobody else can (NO_SHEET_REVIEWER), the request is
+  handed to one member who may read the leaver's attendance. Whoever dismissed does not approve the settlement (`settlement_makers`).
+- `settlement_sheet_list` (`GET /v1/eos/settlement-sheets`): one row per settlement; readers of settlements see all, a reviewer those he reaches.
+- A dismissal from before 0190 kept no days and meant "not now": it shows as NOT_ASKED.
 
 ## The list and its file (T-0290 S-D, migration 0157)
 
