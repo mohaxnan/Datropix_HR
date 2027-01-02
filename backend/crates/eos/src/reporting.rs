@@ -95,8 +95,11 @@ pub async fn liabilities(
     let available = leave::payroll::annual_days_for(tx, &ids, as_of).await?;
     // The formulas of each pay group, by the same functions a settlement uses. Nothing more is read while no group states one.
     let (groups, stated) = if any_stated(tx).await? {
-        let people: Vec<(Uuid, Uuid)> =
-            employed.iter().map(|e| (e.id, e.legal_entity_id)).collect();
+        let now: Vec<(Uuid, Uuid)> = employed.iter().map(|e| (e.id, e.legal_entity_id)).collect();
+        let people: Vec<(Uuid, Uuid)> = people::entities::entities_on(tx, &now, as_of)
+            .await?
+            .into_iter()
+            .collect();
         let groups = payroll::pay_groups::of_people_on(tx, as_of, &people).await?;
         let mut ids: Vec<Uuid> = groups.values().copied().collect();
         ids.sort_unstable();

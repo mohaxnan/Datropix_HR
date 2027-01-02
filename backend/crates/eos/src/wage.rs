@@ -120,14 +120,22 @@ impl LastWage {
     }
 }
 
-/// The last wage on `on` of everybody of the legal entity, or of `only` one. Who has no contract on that day is left out.
+/// The last wage on `on` of everybody who is now of the legal entity, or of `only` one. Who has no contract on that day is left out.
+/// The formulas are those of the group he was in on `on`, of his legal entity of that day: a move since changes no wage.
 pub(crate) async fn last_wages(
     tx: &mut TenantTx,
     legal_entity_id: Uuid,
     on: NaiveDate,
     only: Option<Uuid>,
 ) -> Result<HashMap<Uuid, LastWage>, AppError> {
-    let paid = people::payroll::employees_for_period(tx, legal_entity_id, on, on, only).await?;
+    let mut paid = people::payroll::employees_for_period(tx, legal_entity_id, on, on, only).await?;
+    let now: Vec<(Uuid, Uuid)> = paid.iter().map(|e| (e.id, e.legal_entity_id)).collect();
+    let then = people::entities::entities_on(tx, &now, on).await?;
+    for employee in &mut paid {
+        if let Some(entity) = then.get(&employee.id) {
+            employee.legal_entity_id = *entity;
+        }
+    }
     let mut full = payroll::full_month::full_month_pay(tx, &paid, on).await?;
     let days = payroll::components::last_paid_days(&paid, on);
     let entered = payroll::components::recurring_on(tx, &days).await?;
