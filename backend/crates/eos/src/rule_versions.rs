@@ -23,6 +23,8 @@ const REASON_LENGTH: std::ops::RangeInclusive<usize> = 10..=500;
 pub(crate) struct InForce {
     /// The version, or its newest correction.
     pub id: Uuid,
+    /// Is it a correction?
+    pub corrected: bool,
     pub from: NaiveDate,
     pub rules: EosRules,
     pub needs_verification: bool,
@@ -52,8 +54,8 @@ fn read_rules(value: serde_json::Value) -> Result<(EosRules, bool), AppError> {
 /// The rules in force on `on`: the latest version starting on or before it (the oldest one when every version starts later), as
 /// its newest correction says.
 pub(crate) async fn rules_on(tx: &mut TenantTx, on: NaiveDate) -> Result<InForce, AppError> {
-    let row: Option<(Uuid, NaiveDate, serde_json::Value, bool)> = sqlx::query_as(
-        "SELECT COALESCE(c.id, r.id), r.effective_from, COALESCE(c.rules, r.rules), \
+    let row: Option<(Uuid, bool, NaiveDate, serde_json::Value, bool)> = sqlx::query_as(
+        "SELECT COALESCE(c.id, r.id), c.id IS NOT NULL, r.effective_from, COALESCE(c.rules, r.rules), \
            COALESCE(c.needs_verification, r.needs_verification) \
          FROM eos_rules r LEFT JOIN LATERAL (SELECT o.id, o.rules, o.needs_verification FROM eos_rule_corrections o \
            WHERE o.tenant_id = r.tenant_id AND o.rules_id = r.id ORDER BY o.seq DESC LIMIT 1) c ON true \
@@ -66,10 +68,11 @@ pub(crate) async fn rules_on(tx: &mut TenantTx, on: NaiveDate) -> Result<InForce
     .fetch_optional(&mut **tx)
     .await
     .map_err(query_failed("read eos rules"))?;
-    let (id, from, value, verify) = row.ok_or_else(AppError::internal)?;
+    let (id, corrected, from, value, verify) = row.ok_or_else(AppError::internal)?;
     let (rules, completed) = read_rules(value)?;
     Ok(InForce {
         id,
+        corrected,
         from,
         rules,
         needs_verification: verify || completed,
@@ -137,6 +140,7 @@ pub(crate) async fn all(tx: &mut TenantTx) -> Result<Vec<EosRulesVersion>, AppEr
             id,
             effective_from: CivilDate::from_naive(from),
             below_law: rules.below_legal_minimum(),
+            above_law: rules.above_legal_minimum(),
             rules,
             needs_verification: verify || completed,
             created_at: Timestamp::from_datetime(created),
@@ -192,10 +196,10 @@ async fn uses(tx: &mut TenantTx) -> Result<HashMap<Uuid, EosRulesUse>, AppError>
 }
 
 /// What is corrected and why, as sent. `None` = a new version.
-pub(crate) fn correction<'a>(
+pub(crate) fn correction(
     replaces_id: Option<Uuid>,
-    reason: Option<&'a str>,
-) -> Result<Option<(Uuid, &'a str)>, AppError> {
+    reason: Option<&str>,
+) -> Result<Option<(Uuid, &str)>, AppError> {
     let reason = reason.map(str::trim).filter(|text| !text.is_empty());
     match (replaces_id, reason) {
         (None, None) => Ok(None),

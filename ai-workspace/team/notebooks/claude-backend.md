@@ -38,6 +38,11 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2027-01-02 T-0290 rules of the end of service (#1059, #1079, migration 0166). A version is corrected in `eos_rule_corrections`, never changed; read rules only through
+  `rule_versions::rules_on` (in force) or `used` (what a settlement was calculated with). Traps: a settlement already sent is compared with its own rules, never with today's;
+  only a rejected or withdrawn approval makes it a draft again, a returned one does not; a field that is `Option` with `skip_serializing_if` is nullable AND optional in the
+  contract; a CHECK with `BETWEEN` inside an AND prints other brackets after a restore (the restore drill is red): write `>= AND <=`; every struct literal in unit tests of
+  `correction_pdf.rs` needs a new field too.
 - 2027-01-02 T-0280 overtime editor (#1039), overtime in the run or by hand (#1042, migration 0146, on top of #1039) and the rest of the run page (#1044, migration 0147, from main): written, NOT compiled,
   they wait for the build slot. Traps: overtime of a month is priced over ALL its hours, by hand = all − what the run pays (`EmployeeMonth::overtime_by_hand`); the sheets' overtime has no entry, so its way is kept in
   `payroll_runs.sheet_overtime_way`; every `PayrollRun { .. }` literal in unit tests needs a new field, also in `reports/src/handover.rs`; a new tenant table goes into `tests/isolation/src/registry.rs`,

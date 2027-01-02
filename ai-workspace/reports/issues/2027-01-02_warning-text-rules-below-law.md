@@ -26,7 +26,12 @@ Compare `rules_effective_from` with `last_working_day`:
 ## Corrections of a version (migration 0166)
 - New warning `RULES_CORRECTED`. A draft: "The rules version used was corrected since. Recalculate to take the correction." /
   «صُحّحت نسخة القواعد المستخدمة بعد الحساب. أعد الحساب لتؤخذ النسخة المصححة.» One already sent: "The rules version used was
-  corrected after this settlement was sent. Its amounts did not change." / «صُحّحت نسخة القواعد المستخدمة بعد إرسال هذه التسوية.
-  لم تتغير مبالغها.»
+  corrected after this settlement was sent. Its amounts did not change. To take the correction, reject it: it becomes a draft and
+  can be calculated again." / «صُحّحت نسخة القواعد المستخدمة بعد إرسال هذه التسوية. لم تتغير مبالغها. لتطبيق النسخة المصححة ارفضها:
+  تصبح مسودة ويمكن إعادة حسابها.» A request that is only returned keeps the settlement sent.
 - Before a correction is saved, say from `used_by` of the version how many settlements were calculated with it, and that the
   ones sent, confirmed and paid keep their amounts.
+- `above_law` of a version names the values that give more than the law. When the correction lowers one of them (for the
+  resignation parts and the awards: changes it), say so beside those numbers: "This value gives more than the Labour Law asks for.
+  The correction lowers it." / «هذه القيمة أعلى من الحد الأدنى في نظام العمل، والتصحيح يخفضها.»
+- The liability report has `rules_version_id` and `rules_corrected`; its file names the articles of `below_law`.
