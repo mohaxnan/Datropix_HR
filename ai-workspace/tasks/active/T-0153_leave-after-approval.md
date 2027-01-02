@@ -118,3 +118,7 @@ Branch `task/T-0153-late-paid-leave-web`, on the late leave page (#1161) and thi
 - No amount reads "check by hand", in the row, the dialogs, the sums and the settlement. With only such rows there is no sum of 0.
 - Title, line on the payroll page, month check and every text of `LATE_UNPAID_LEAVE` in the settlement speak of leave, unpaid or paid.
 - Tests: 289 of the late leave page, the waiting differences and the settlements, 3 of them corrected afterwards and run again (44 passed); i18n 33; tsc, eslint. Pictures in Arabic at 1440 and 390 on mock data. Not run: full suite, build, CI, a real server.
+
+### Days that a final settlement already counted, web (claude-web, 2027-01-02)
+
+Branch `task/T-0153-settled-words-web`, draft PR #1192 on the fourth batch. Texts and tests for 409 `settlement: SETTLED`, and `PAYROLL_LOCKED` worded for both causes. Checks: see the PR.
