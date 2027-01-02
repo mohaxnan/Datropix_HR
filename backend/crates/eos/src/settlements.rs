@@ -21,7 +21,6 @@ use std::collections::BTreeMap;
 use chrono::{DateTime, Datelike, Months, NaiveDate, Utc};
 use db::TenantTx;
 use kernel::{AppError, CivilDate, Money, PageInfo, PageRequest, Timestamp};
-use payroll::open_differences::OpenDifferenceSum;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sqlx::Row;
@@ -325,10 +324,6 @@ pub struct Settlement {
     /// the last working day is not the one it was calculated with: recalculate. Once sent only an amount entered in the contract or the
     /// allowances counts, not a formula changed since; its approval then sends it back to DRAFT).
     pub warnings: Vec<String>,
-    /// How many changed attendance days of his no run has now, and what they are worth where that is known (T-0293). They are not in
-    /// `net_amount`. Only when one settlement is read and it is not confirmed yet; not sent when there are none.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub attendance_differences: Option<OpenDifferenceSum>,
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub approval_request_id: Option<Uuid>,
     #[cfg_attr(feature = "openapi", schema(required = true))]
@@ -900,18 +895,14 @@ pub(crate) async fn wage_changed(tx: &mut TenantTx, s: &Settlement) -> Result<bo
     })
 }
 
-/// Says on a settlement that is read and not confirmed yet what moved since: [`WAGE_CHANGED`], and the attendance days nobody settled.
-async fn say_what_changed(tx: &mut TenantTx, s: &mut Settlement) -> Result<(), AppError> {
+/// Says [`WAGE_CHANGED`] on a settlement that is read and not confirmed yet.
+async fn say_wage_changed(tx: &mut TenantTx, s: &mut Settlement) -> Result<(), AppError> {
     let open = matches!(
         s.status,
         SettlementStatus::Draft | SettlementStatus::PendingApproval
     );
     if open && !s.warnings.iter().any(|w| w == WAGE_CHANGED) && wage_changed(tx, s).await? {
         s.warnings.push(WAGE_CHANGED.to_owned());
-    }
-    if open {
-        s.attendance_differences =
-            payroll::open_differences::sum_of_person(tx, s.employee_id).await?;
     }
     Ok(())
 }
@@ -1778,7 +1769,7 @@ pub async fn get(module: &Eos, caller: &Caller<'_>, id: Uuid) -> Result<Settleme
         .await?;
     caller.require(&mut tx, SETTLEMENT_READ).await?;
     let mut found = load(&mut tx, id).await?.ok_or_else(AppError::not_found)?;
-    say_what_changed(&mut tx, &mut found).await?;
+    say_wage_changed(&mut tx, &mut found).await?;
     tx.commit().await?;
     Ok(found)
 }
@@ -1859,7 +1850,7 @@ pub async fn document(
         .await?;
     caller.require(&mut tx, SETTLEMENT_READ).await?;
     let mut settlement = load(&mut tx, id).await?.ok_or_else(AppError::not_found)?;
-    say_what_changed(&mut tx, &mut settlement).await?;
+    say_wage_changed(&mut tx, &mut settlement).await?;
     let facts = people::directory::employee_facts(&mut tx, settlement.employee_id)
         .await?
         .ok_or_else(AppError::internal)?;
@@ -1972,7 +1963,6 @@ fn to_settlement(row: &sqlx::postgres::PgRow) -> Result<Settlement, sqlx::Error>
         rules_effective_from: CivilDate::from_naive(calculation.rules_effective_from),
         rules_below_law: calculation.rules_below_law,
         warnings: row.try_get("warnings")?,
-        attendance_differences: None,
         approval_request_id: row.try_get("approval_request_id")?,
         note: row.try_get("note")?,
         calculated_at: Timestamp::from_datetime(calculated),

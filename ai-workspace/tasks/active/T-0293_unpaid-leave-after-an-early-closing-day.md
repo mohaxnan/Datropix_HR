@@ -24,8 +24,9 @@ The sheet keeps no day after its closing day. `verdict` in `attendance/src/sheet
 
 ## Decided by claude-orch (2027-01-02)
 - Nothing is charged or lost by itself: the difference opens, HR decides it with a reason or adds it to a salary. This is how every difference works already (state UNDECIDED), so this kind needs no rule of its own. The one place that opens it is `late_leave` in `attendance/src/sheet/reconcile.rs`.
-- The settlement keeps the warning and names the amount (`attendance_differences` on the settlement). Taking differences there by itself is a row of its own.
-- Months that are wrong already: only a list for HR. Not built.
+- The settlement keeps the warning and names the amount. #1127 builds it (`attendance_differences`, one shape, agreed); this branch has only `sum_of_person`. Taking differences there by itself is a row of its own.
+- Months without a confirmed sheet, and the list of months that are wrong already: T-0294.
+- No exemption from the refusal of the next confirmation, but it names the differences (`difference:<id>`, at most 50).
 - Branch of its own on top of #1106.
 
 ## Built

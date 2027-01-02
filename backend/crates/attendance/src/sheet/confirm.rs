@@ -345,6 +345,9 @@ pub(super) async fn require_everyone(
     }
 }
 
+/// How many waiting differences a refusal names at most.
+const NAMED_DIFFERENCES: i64 = 50;
+
 /// 409 `ITEMS_OPEN` while something must be decided first.
 async fn refuse_open(
     tx: &mut TenantTx,
@@ -353,23 +356,24 @@ async fn refuse_open(
     records: &Records,
     without_effect: bool,
 ) -> Result<(), AppError> {
-    let waiting: Option<(NaiveDate, Option<Uuid>)> = sqlx::query_as(
-        "SELECT s.month, s.pay_group_id FROM time_sheet_differences d \
+    let waiting: Vec<(NaiveDate, Option<Uuid>, Uuid)> = sqlx::query_as(
+        "SELECT s.month, s.pay_group_id, d.id FROM time_sheet_differences d \
          JOIN time_sheet_versions v ON v.tenant_id = d.tenant_id AND v.id = d.version_id \
          JOIN time_sheets s ON s.tenant_id = v.tenant_id AND s.id = v.sheet_id \
          WHERE d.tenant_id = $1 AND d.status = 'PENDING' AND s.legal_entity_id = $2 AND s.month < $3 \
            AND ($4::uuid[] IS NULL OR d.employee_id = ANY($4)) AND d.employee_id <> ALL($5) \
-         ORDER BY s.month, s.pay_group_id NULLS FIRST LIMIT 1",
+         ORDER BY s.month, s.pay_group_id NULLS FIRST, d.work_date, d.id LIMIT $6",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(scope.entity)
     .bind(scope.month)
     .bind(scope.places.of_group())
     .bind(scope.places.not_here())
-    .fetch_optional(&mut **tx)
+    .bind(NAMED_DIFFERENCES)
+    .fetch_all(&mut **tx)
     .await
     .map_err(query_failed("check differences of earlier months"))?;
-    if let Some((month, group)) = waiting {
+    if let Some((month, group, _)) = waiting.first() {
         let mut error = conflict(
             "differences",
             "ITEMS_OPEN",
@@ -377,10 +381,14 @@ async fn refuse_open(
         );
         // The reviewer of a group does not see the sheet of the legal entity or of another group: somebody else settles it (q1104-1).
         let sheet = match group {
-            Some(group) => format!("sheet:{}/{group}", month_text(month)),
-            None => format!("sheet:{}", month_text(month)),
+            Some(group) => format!("sheet:{}/{group}", month_text(*month)),
+            None => format!("sheet:{}", month_text(*month)),
         };
         error.details.push(crate::field_error(sheet, "ITEMS_OPEN"));
+        // Which ones: whoever may read them opens each by its id (T-0293).
+        let each = waiting.iter().map(|(.., id)| format!("difference:{id}"));
+        let each = each.map(|field| crate::field_error(field, "ITEMS_OPEN"));
+        error.details.extend(each);
         return Err(error);
     }
     let counts = counts_of(people, records);

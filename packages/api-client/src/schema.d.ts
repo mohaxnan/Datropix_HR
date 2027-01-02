@@ -9851,7 +9851,8 @@ export interface paths {
          *     records who and when, and tells the employees. Refusals, in this order: 403 `employees` OUT_OF_REACH; 409 `month`
          *     ALREADY_CONFIRMED (the sheet says by whom and when); 409 `month` NOT_OVER (possible from the day after `closes_on`);
          *     409 `without_effect` HAS_PUNCHES; 409 `facts_key` SHEET_CHANGED (the numbers changed since they were read: show the new
-         *     ones and ask again); 409 ITEMS_OPEN with field `differences` (differences of earlier months wait) or `items` (a row that
+         *     ones and ask again); 409 ITEMS_OPEN with field `differences` (differences of earlier months wait; more details name the oldest
+         *     sheet, `sheet:<YYYY-MM>` or `sheet:<YYYY-MM>/<pay group>`, and up to 50 of them, `difference:<id>`) or `items` (a row that
          *     must be decided is open, or any row while `time.sheet_open_exceptions` is STOP). `without_effect` confirms a month
          *     without any punch with no effect on pay and needs a reason. Audited without the reason. It changes no pay by itself.
          *
@@ -26527,11 +26528,6 @@ export interface components {
         Settlement: {
             /** Format: uuid */
             approval_request_id: string | null;
-            /**
-             * @description How many changed attendance days of his no run has now, and what they are worth where that is known (T-0293). They are
-             *     not in `net_amount`. Only when one settlement is read and it is not confirmed yet; not sent when there are none.
-             */
-            attendance_differences?: components["schemas"]["OpenDifferenceSum"] | null;
             award_amount: components["schemas"]["Money"];
             /** @description The fraction applied ("1/1", "1/3", "0/1", …). */
             award_fraction: string;

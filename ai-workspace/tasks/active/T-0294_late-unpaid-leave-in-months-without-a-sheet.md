@@ -1,0 +1,29 @@
+# T-0294 — Unpaid leave approved after the lock, in months paid without a confirmed sheet
+
+- **Status:** design, waits for claude-orch
+- **Agent role:** claude-backend (server), claude-web (page)
+- **Found by:** T-0293; the rule is on `main`
+
+## Goal
+A month paid with the source LIVE or NONE has no sheet, so a late unpaid leave opens no difference. HR must see every such salary, with the amount, and decide. Nothing is taken by itself.
+
+## Found by reading the code, no test yet
+- The run counts the unpaid leave approved when it is calculated (`leave::payroll::unpaid_days_x100`). No later run looks back.
+- HR can take it today: a correction of the payslip that starts from the data of today. What is missing is that somebody hears of it.
+- `payroll/src/sick_review.rs` is the same kind of list for sick leave.
+
+## Design
+1. One list for HR: locked payslips that took another number of unpaid leave days than is right today. `GET /v1/payroll/late-unpaid-leave`, right `payroll.run.read`, in pages.
+2. What was taken: the days of the payslip, or of its last correction that stands. So a corrected month leaves the list, and nothing counts twice.
+3. What is right: the unpaid leave approved today inside the days the run counted for him.
+4. It covers payslips with the source LIVE and NONE, and days of a confirmed sheet that nobody judged and that have no difference. That second part is the months that are wrong already.
+5. A day with a difference, in any state, is not listed: the sheet settles it.
+6. Each row: the run, the month, the employee, the days taken, the days that are right, the amount, and who pays it once it is corrected.
+7. The amount is the daily wage of that payslip times the days. The preview of the correction has the figures that count.
+8. HR decides per row: correct the payslip (exists, with consent), or leave it with a reason. Leaving is stored with who and when, for exactly these days; another leave opens the row again. This needs one small table: a migration.
+9. The month check of the next run names how many rows are open and their sum. It stops nothing. The settlement of a leaver counts them too.
+10. Tests: LIVE and NONE, 600.00 once; corrected, gone; left with a reason, gone; one more day, back; an old month with an early closing day; a day with a difference, not listed; a month of another company, not seen.
+
+## Needs
+- A migration number for point 8, and a yes that HR may leave a row.
+- A half day counts 50 hundredths here, as in the run.

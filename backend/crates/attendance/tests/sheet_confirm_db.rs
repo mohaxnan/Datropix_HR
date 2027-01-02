@@ -805,6 +805,17 @@ async fn a_person_left_out_gets_his_days_as_differences() {
         detail(&error),
         (ErrorCode::Conflict, "differences", "ITEMS_OPEN")
     );
+    // It names every one that waits (T-0293).
+    let mut named: Vec<String> = error
+        .details
+        .iter()
+        .filter_map(|one| one.field.strip_prefix("difference:").map(str::to_owned))
+        .collect();
+    let mut expected: Vec<String> = waiting(&w).await.iter().map(|d| d.id.to_string()).collect();
+    named.sort();
+    expected.sort();
+    assert!(!expected.is_empty());
+    assert_eq!(named, expected);
     w.db.drop_database().await;
 }
 
