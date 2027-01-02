@@ -23070,7 +23070,11 @@ export interface components {
              * @description The `version` that was read.
              */
             expected_version: number;
-            /** @description Needed with FORMULA (REQUIRED), NOT_ALLOWED without it. At most 400 parts. */
+            /**
+             * @description Needed with FORMULA (REQUIRED), NOT_ALLOWED without it. At most 400 parts.
+             *     The item's own code in it means the amount entered for the employee, as FIXED_AMOUNT does, and cannot loop. Items that use
+             *     each other in a circle are refused (CIRCLE).
+             */
             formula?: components["schemas"]["FormulaPart"][] | null;
             /** @description For an addition also OUTSIDE_RUN or BOTH. Entries that exist keep their way. */
             payment_way?: components["schemas"]["PaymentWay"] | null;

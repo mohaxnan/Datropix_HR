@@ -170,6 +170,8 @@ pub struct PayItemSettingInput {
     #[serde(default)]
     pub calculation: Option<PayItemCalculation>,
     /// Needed with FORMULA (REQUIRED), NOT_ALLOWED without it. At most 400 parts.
+    /// The item's own code in it means the amount entered for the employee, as FIXED_AMOUNT does, and cannot loop. Items that use
+    /// each other in a circle are refused (CIRCLE).
     #[serde(default)]
     pub formula: Option<Vec<Part>>,
 }
