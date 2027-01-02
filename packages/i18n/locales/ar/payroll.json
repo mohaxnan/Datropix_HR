@@ -6184,6 +6184,16 @@
     "HOUSING": "بدل السكن",
     "TRANSPORT": "بدل النقل"
   },
+  "oldestLine": {
+    "OTHER_DEDUCTION": "حسم آخر",
+    "WORK_DAYS_DEDUCTED": "حسم أيام عمل",
+    "ABSENCE": "حسم الغياب",
+    "SICK_LEAVE_REDUCED": "حسم الإجازة المرضية",
+    "LATE": "حسم التأخير",
+    "EARLY_LEAVE": "حسم الخروج المبكر",
+    "SHORT_HOURS": "حسم نقص الساعات",
+    "CUSTODY_DAMAGE": "حسم تلف أو فقد عهدة"
+  },
   "oldItemLine": {
     "OVERTIME": "العمل الإضافي",
     "UNPAID_LEAVE": "إجازة بدون راتب",

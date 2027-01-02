@@ -5788,6 +5788,16 @@
     "HOUSING": "Housing allowance",
     "TRANSPORT": "Transport allowance"
   },
+  "oldestLine": {
+    "OTHER_DEDUCTION": "Other deduction",
+    "WORK_DAYS_DEDUCTED": "Work days deducted",
+    "ABSENCE": "Absence",
+    "SICK_LEAVE_REDUCED": "Sick leave deduction",
+    "LATE": "Late arrival",
+    "EARLY_LEAVE": "Early leave",
+    "SHORT_HOURS": "Short hours",
+    "CUSTODY_DAMAGE": "Charge for a damaged or lost custody item"
+  },
   "oldItemLine": {
     "OVERTIME": "Overtime",
     "UNPAID_LEAVE": "Unpaid leave",

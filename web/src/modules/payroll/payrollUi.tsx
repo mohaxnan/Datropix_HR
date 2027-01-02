@@ -24,7 +24,7 @@ import { useMonthLabel } from '@/modules/time/timeUi';
 import { entryRefusalOf } from './entryMonth';
 import { useGroupRights } from './groupRights';
 import { payrollApi } from './payrollApi';
-import { formatHours, formatSar, isKnownLineCode, readableCode } from './payrollModel';
+import { formatHours, formatSar, isKnownLineCode, isSystemLine, readableCode } from './payrollModel';
 import type { PayLine, PayrollRun, Payslip, RunEntry, RunStatus } from './payrollTypes';
 import { isCorrected } from './runEntries';
 import { usePayrollTranslation } from './usePayrollTranslation';
@@ -100,9 +100,15 @@ export function useLineLabel(names: readonly Payslip['component_names'][number][
     if (code === 'PAID_LEAVE_ALLOWANCE' && of_code) return t('onLeave', { name: labelOf(of_code) });
     const frozen = facts?.component_names?.find((name) => name.code === code);
     if (frozen) return pick(frozen.name_ar, frozen.name_en);
-    if (facts && (facts.words ?? 0) < 2 && isRenamedLine(code)) return t(`oldLine.${code}`);
     const own = names.find((name) => name.code === code);
-    if (facts && (facts.words ?? 0) < 3 && !own && isRenamedItem(code)) return t(`oldItemLine.${code}`);
+    if (facts) {
+      const words = facts.words ?? 0;
+      if (words < 2 && isRenamedLine(code)) return t(`oldLine.${code}`);
+      // A component of the company goes before an entry type of that code, never before a line the system writes.
+      if (own && !isSystemLine(code)) return pick(own.name_ar, own.name_en);
+      if (words < 1 && isRewordedLine(code)) return t(`oldestLine.${code}`);
+      if (words < 3 && isRenamedItem(code)) return t(`oldItemLine.${code}`);
+    }
     // An ordinary allowance of the company that also has a name here: the company's own name goes first.
     if (isKnownLineCode(code) && !(own && code === 'TRANSPORT')) return t(`line.${code}`);
     return own ? pick(own.name_ar, own.name_en) : readableCode(code);
@@ -112,6 +118,10 @@ export function useLineLabel(names: readonly Payslip['component_names'][number][
 
 /** What payslips calculated before T-0280 S3c call by another name (server: `payslip_pdf::OLD_NAMES`). */
 const isRenamedLine = (code: string): code is 'BASIC' | 'HOUSING' | 'TRANSPORT' => ['BASIC', 'HOUSING', 'TRANSPORT'].includes(code);
+
+/** Those calculated before T-0278 S10 (server: `payslip_pdf::OLD_WORDS`). */
+const REWORDED = ['OTHER_DEDUCTION', 'WORK_DAYS_DEDUCTED', 'ABSENCE', 'SICK_LEAVE_REDUCED', 'LATE', 'EARLY_LEAVE', 'SHORT_HOURS', 'CUSTODY_DAMAGE'] as const;
+const isRewordedLine = (code: string): code is (typeof REWORDED)[number] => (REWORDED as readonly string[]).includes(code);
 
 /** And what those calculated before T-0280 S3q do (server: `payslip_pdf::OLD_ITEM_NAMES`). */
 const RENAMED_ITEMS = [

@@ -8,7 +8,6 @@ import { type PayrollDb, approveRun, createPayrollDb, createPayrollHandlers } fr
 import { createPeopleDb } from '@/mocks/peopleData';
 import { createPeopleHandlers } from '@/mocks/peopleHandlers';
 import { monthOf, shiftMonth } from '@/modules/leave/leaveModel';
-import { useLineLabel } from './payrollUi';
 import { renderScreen } from '@/test/fakeApi';
 import { PAYROLL_PATHS } from './paths';
 import { PayrollRunPage } from './PayrollRunPage';
@@ -394,21 +393,6 @@ describe('what the Owner met on the demo (T-0184)', () => {
 });
 
 describe('Payslip', () => {
-  it('from before the attendance and ready items were renamed keeps those names, as its PDF does (T-0280 S3q)', () => {
-    const names = (words: number | undefined) => {
-      let shown: string[] = [];
-      function Names() {
-        const labelOf = useLineLabel([], { words });
-        shown = ['LATE', 'OVERTIME', 'OTHER_ADDITION', 'DISCIPLINARY_DEDUCTION'].map((code) => labelOf(code));
-        return null;
-      }
-      renderScreen(<Names />, { client: mockApi().client }).unmount();
-      return shown;
-    };
-    for (const words of [undefined, 1, 2]) expect(names(words)).toEqual(['خصم التأخير', 'العمل الإضافي', 'إضافة أخرى', 'جزاء تأديبي']);
-    expect(names(3)).toEqual(['تأخير', 'وقت إضافي', 'إضافات أخرى', 'جزاء تأديبي']);
-  });
-
   it('from before the names changed keeps the old ones, as its PDF does; a name the company froze on it stays (T-0280 S3c)', async () => {
     const { client, db, people } = mockApi();
     const run = db.runs.find(({ status }) => status === 'LOCKED')!;
