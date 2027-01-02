@@ -9,7 +9,7 @@ import { useApiClient } from '@/lib/api';
 import { type ApiFailure, callApi, useApiLoad } from '@/lib/apiResult';
 import { FilterTabs, FormDialog, TableRegion } from '@/modules/approvals/approvalsUi';
 import { useMonthLabel } from '@/modules/time/timeUi';
-import { nameContains, nameKey, nameProblem } from './entryName';
+import { nameContains, nameKey, nameProblem, takenAlready } from './entryName';
 import { PAYROLL_PATHS } from './paths';
 import { payrollApi } from './payrollApi';
 import { ENTRY_TYPES, entryServerErrors } from './payrollModel';
@@ -337,6 +337,7 @@ function EditNameDialog({
   const [nameAr, setNameAr] = useState(name.name_ar);
   const [nameEn, setNameEn] = useState(name.name_en ?? '');
   const [basis, setBasis] = useState(() => basisOf(name));
+  const double = name.kind === 'DEDUCTION' ? takenAlready(nameAr, nameEn) : null;
   const [errors, setErrors] = useState<{ name?: string; name_en?: string; note?: string }>({});
   const [taken, setTaken] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -439,6 +440,7 @@ function EditNameDialog({
           />
         )}
       </Field>
+      {double ? <InlineMessage tone="warning" role="status">{t(`names.twice.${double}`)}</InlineMessage> : null}
       {name.kind === 'DEDUCTION' ? (
         <BasisFields
           values={basis}

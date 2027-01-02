@@ -769,10 +769,10 @@ Branch `task/T-0280-s3m-pay-items-words-web` on #1031. Decided by claude-orch 20
 
 | Row | What | State |
 |---|---|---|
-| 1 | An own deduction may be called absence or social insurance; the form and the entry in the run warn that the system takes this already | built; needs the server of S3l (#1035) |
+| 1 | An own deduction may be called absence or social insurance; the form and the entry in the run warn that the system may take this already | built; needs the server of S3l (#1035) |
 | 2 | The insurance rates have a page and a menu entry of their own (`/admin/settings/social-insurance`); `?tab=insurance` leads there, and so does the setup step that asks for the rates | built |
 | 3 | The overtime table has no state column | built |
-| 4 | One Arabic name for the full wage, «كامل الراتب»; titles of the loan type form and of the trip form | built; the names the server sends come with S3l (the two allowance names: asked) |
+| 4 | One Arabic name for the full wage, «كامل الراتب»; titles of the loan type form and of the trip form | built; the full wage of the server comes with S3l, the two allowance names with its next migration (s3l-1) |
 | 5 | "-" only for an allowance without a description; order of the rows by English name from Z to A, ready and own together; the three values of the loan policy in one line on a wide screen | built |
 | 6 | The browser tab is named "tab - page" (`usePageTitle`), on every page with the head of the payroll settings | built |
 | q1031-7 | "If one of these changes in his attendance of this month" in both texts | built |

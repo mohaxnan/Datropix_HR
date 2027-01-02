@@ -911,8 +911,8 @@
     "link": "Change or stop your company's names",
     "linkNew": "(opens in a new window)",
     "twice": {
-      "ABSENCE": "The system deducts absence by itself. If you enter it under this item too, the employee could be charged twice.",
-      "INSURANCE": "The system deducts social insurance by itself. If you enter it under this item too, the employee could be charged twice."
+      "ABSENCE": "The system may deduct absence by itself. If you enter it under this item too, the employee could be charged twice.",
+      "INSURANCE": "The system may deduct social insurance by itself. If you enter it under this item too, the employee could be charged twice."
     }
   },
   "carried": {

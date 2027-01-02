@@ -144,7 +144,7 @@ describe('the name of an addition or a deduction', () => {
     await refusedWith('', /هذا الحقل مطلوب/);
     await refusedWith('--', /لا رموزًا فقط/);
     await refusedWith('س'.repeat(61), /60 حرفًا كحد أقصى/);
-    await refusedWith('الغياب', /بند يحسبه النظام بنفسه، مثل الغياب والتأخير وقسط السلفة والتأمينات/);
+    await refusedWith('التأخير', /بند يحسبه النظام بنفسه، مثل التأخير وقسط السلفة/);
     await waitFor(() => expect(type).toHaveFocus());
     expect(api.db.entries).toHaveLength(0);
   });

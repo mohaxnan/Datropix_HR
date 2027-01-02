@@ -127,7 +127,7 @@ describe("the page of the company's names", () => {
     await user.clear(nameField());
     await user.click(save);
     expect(await screen.findByText('هذا الحقل مطلوب.')).toBeInTheDocument();
-    await user.type(nameField(), 'غياب');
+    await user.type(nameField(), 'تأخير');
     await user.click(save);
     expect(await screen.findByText(/هذا اسم بند يحسبه النظام بنفسه/)).toBeInTheDocument();
     await user.clear(nameField());

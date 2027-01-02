@@ -27,7 +27,7 @@ export function TypeAbout({ type }: { type: LoanType }) {
   const count = type.loan_count === null ? null : type.loan_count > 0 ? t('paySettings.loans.types.count', { n: type.loan_count }) : t('paySettings.loans.types.none');
   return (
     <>
-      {about ? <bdi className="block wrap-anywhere whitespace-pre-line">{about}</bdi> : <span className="block max-lg:hidden">-</span>}
+      {about ? <bdi className="block wrap-anywhere whitespace-pre-line">{about}</bdi> : null}
       {count ? <span className="block text-muted-foreground">{count}</span> : null}
     </>
   );

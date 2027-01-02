@@ -144,8 +144,8 @@ describe('adding', () => {
   });
 
   it.each([
-    ['خصم الغياب', 'Days', /النظام يخصم الغياب بنفسه.*مرتين/],
-    ['اشتراك شهري', 'GOSI', /النظام يخصم التأمينات بنفسه.*مرتين/],
+    ['خصم الغياب', 'Days', /قد يخصم النظام الغياب بنفسه.*مرتين/],
+    ['اشتراك شهري', 'GOSI', /قد يخصم النظام التأمينات بنفسه.*مرتين/],
   ])('a deduction may be called «%s» (%s), with a warning', async (arabic, english, text) => {
     const { user } = await open('deductions', setup());
     await user.click(screen.getByRole('link', { name: 'إضافة: الخصومات' }));
