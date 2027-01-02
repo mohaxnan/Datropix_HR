@@ -44,6 +44,8 @@
   the scratchpad folder is shared by parallel agents, so logs go in a subfolder; look at `df` before each cargo run.
   Days and minutes are priced from `EmployeeMonth::wage_of_days`, never from `monthly_wage`; a variable is offered only when a run has a real value for it; a code
   of an allowance is random and only the server gives it (tests that need a fixed code insert the item by SQL).
+- 2027-01-02 T-0279 S3 payout in the request: what a request states about the payout follows the rights of the later change (`start_of`), so a
+  client shows the fields by `LoanPreview.payout`; `require_on_employee` answers 403 out of scope, 404 only for another company.
 - 2027-01-01 T-0279 S4 own types of loan, server (branch `task/T-0279-s4-loan-types-server`, migration 0130). Traps: the rule of a loan is its `kind`,
   never its type's name or id; a raw `INSERT INTO loans` needs no type (trigger `loans_give_type`); the payout ways are stored and read by nobody
   until S5; the policy of loans is one row per key in `tenant_settings`, so "per legal entity" is its own slice (S4b in the card).

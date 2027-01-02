@@ -7,7 +7,7 @@ use loans::additions::{self, LoanAdditionField, LoanAdditionInput};
 use loans::run_payout::{self, LoanPayoutWayInput};
 use loans::settlements::{self, LoanSettlementFiles, SETTLEMENT_OWNER_TYPE};
 use loans::timeline::LoanTimelineEntry;
-use loans::types::{self, LoanPayoutWay, LoanTypeInput};
+use loans::types::{self, LoanPayoutWay, LoanType, LoanTypeInput};
 
 fn adds(guarantors: Option<&str>, note: Option<&str>) -> LoanAdditionInput {
     LoanAdditionInput {
@@ -321,12 +321,15 @@ async fn a_settlement_keeps_its_notes_its_file_and_who_recorded_it() {
     }
     let seen = settlements::list(&w.loans, &caller(&reader), loan.id).await;
     assert_eq!(seen.unwrap().items[1].file_count, 1);
-    for who in [&other_hr, &elsewhere] {
+    for (who, wanted) in [
+        (&other_hr, ErrorCode::Forbidden),
+        (&elsewhere, ErrorCode::NotFound),
+    ] {
         let unseen = settlements::list(&w.loans, &caller(who), loan.id).await;
-        assert_eq!(unseen.unwrap_err().code, ErrorCode::NotFound);
+        assert_eq!(unseen.unwrap_err().code, wanted);
+        let refused = add(&w, who, loan.id, &adds(None, Some("x"))).await;
+        assert_eq!(refused.unwrap_err().code, wanted);
     }
-    let refused = add(&w, &other_hr, loan.id, &adds(None, Some("x"))).await;
-    assert_eq!(refused.unwrap_err().code, ErrorCode::NotFound);
     let refused = add(&w, &w.hr, loan.id, &adds(None, Some("Too late"))).await;
     assert_eq!(
         first(&refused.unwrap_err()),
@@ -435,21 +438,25 @@ async fn a_request_may_state_the_monthly_amount() {
     w.db.drop_database().await;
 }
 
-/// The day a loan is to be paid by hand: kept, moved, taken away, and never with the run.
-#[tokio::test]
-async fn a_payout_by_hand_has_its_due_date() {
-    let w = world().await;
-    let both = LoanTypeInput {
+async fn both_ways(w: &World, default: LoanPayoutWay) -> LoanType {
+    let input = LoanTypeInput {
         kind: None,
         name_ar: "سلفة تجريبية".into(),
         name_en: "Synthetic loan".into(),
         description: None,
         payout_ways: Some(vec![LoanPayoutWay::Outside, LoanPayoutWay::InRun]),
-        default_payout: Some(LoanPayoutWay::Outside),
+        default_payout: Some(default),
     };
-    let both = types::create(&w.loans, &caller(&w.hr), &meta(), &both)
+    types::create(&w.loans, &caller(&w.hr), &meta(), &input)
         .await
-        .unwrap();
+        .unwrap()
+}
+
+/// The day a loan is to be paid by hand: kept, moved, taken away, and never with the run.
+#[tokio::test]
+async fn a_payout_by_hand_has_its_due_date() {
+    let w = world().await;
+    let both = both_ways(&w, LoanPayoutWay::Outside).await;
     let wanted = LoanInput {
         kind: both.kind,
         loan_type_id: Some(both.id),
@@ -476,7 +483,7 @@ async fn a_payout_by_hand_has_its_due_date() {
     assert_eq!(set(by_hand, None).await.unwrap(), Some(day));
     assert_eq!(set(by_hand, Some(None)).await.unwrap(), None);
     for (way, due, wanted) in [
-        (by_hand, civil(2026, 1, 1), "OUT_OF_RANGE"),
+        (by_hand, civil(2024, 6, 1), "OUT_OF_RANGE"),
         (by_hand, civil(2029, 6, 1), "OUT_OF_RANGE"),
         (LoanPayoutWay::InRun, day, "NOT_ALLOWED"),
     ] {
@@ -508,5 +515,177 @@ async fn a_payout_by_hand_has_its_due_date() {
             ]
         );
     }
+    w.db.drop_database().await;
+}
+
+/// Who may change the payout later says it with the request; the employee for himself and the officer do not, and the preview tells
+/// each of them. Nothing is paid by it.
+#[tokio::test]
+async fn a_request_says_how_and_when_it_is_paid_out() {
+    let w = world().await;
+    let both = both_ways(&w, LoanPayoutWay::InRun).await;
+    let day = civil(2026, 12, 20);
+    let wanted =
+        |who: Option<Uuid>, way: Option<LoanPayoutWay>, due: Option<CivilDate>| LoanInput {
+            kind: both.kind,
+            loan_type_id: Some(both.id),
+            payout_way: way,
+            payout_due_on: due,
+            ..input(who, 60_000, 3, "2027-03")
+        };
+    let senior = Some(w.senior);
+    let (by_hand, in_run) = (Some(LoanPayoutWay::Outside), Some(LoanPayoutWay::InRun));
+    let ask = async |who: &Principal, input: &LoanInput| {
+        loans::loans::request(&w.loans, &caller(who), &meta(), input).await
+    };
+    let seen = async |who: &Principal, input: &LoanInput| {
+        loans::loans::preview(&w.loans, &caller(who), input)
+            .await
+            .unwrap()
+            .payout
+    };
+
+    let choice = seen(&w.hr, &wanted(senior, None, None)).await.unwrap();
+    assert_eq!(choice.default_payout, LoanPayoutWay::InRun);
+    assert_eq!(choice.payout_ways.len(), 2);
+    assert_eq!(seen(&w.officer, &wanted(senior, None, None)).await, None);
+    assert_eq!(seen(&w.staff, &wanted(None, None, None)).await, None);
+
+    for (who, input, code, field, reason) in [
+        // The employee himself, and HR for himself.
+        (
+            &w.staff,
+            wanted(None, by_hand, Some(day)),
+            ErrorCode::ValidationFailed,
+            "payout_way",
+            "OWN_LOAN",
+        ),
+        (
+            &w.staff,
+            wanted(None, None, Some(day)),
+            ErrorCode::ValidationFailed,
+            "payout_due_on",
+            "OWN_LOAN",
+        ),
+        (
+            &w.hr,
+            wanted(None, in_run, None),
+            ErrorCode::ValidationFailed,
+            "payout_way",
+            "OWN_LOAN",
+        ),
+        (
+            &w.hr,
+            wanted(senior, by_hand, None),
+            ErrorCode::ValidationFailed,
+            "payout_due_on",
+            "REQUIRED",
+        ),
+        (
+            &w.hr,
+            wanted(senior, in_run, Some(day)),
+            ErrorCode::ValidationFailed,
+            "payout_due_on",
+            "NOT_ALLOWED",
+        ),
+        (
+            &w.hr,
+            wanted(senior, None, Some(day)),
+            ErrorCode::ValidationFailed,
+            "payout_due_on",
+            "NOT_ALLOWED",
+        ),
+        (
+            &w.hr,
+            wanted(senior, by_hand, Some(civil(2029, 6, 1))),
+            ErrorCode::ValidationFailed,
+            "payout_due_on",
+            "OUT_OF_RANGE",
+        ),
+    ] {
+        let refused = ask(who, &input).await.unwrap_err();
+        assert_eq!(first(&refused), (code, reason), "{field}");
+        assert_eq!(refused.details[0].field, field);
+    }
+    let refused = ask(&w.officer, &wanted(senior, by_hand, Some(day))).await;
+    assert_eq!(refused.unwrap_err().code, ErrorCode::Forbidden);
+    // The ready type of the company is paid by hand only.
+    let ready = LoanInput {
+        loan_type_id: None,
+        ..wanted(senior, in_run, None)
+    };
+    let refused = ask(&w.hr, &ready).await.unwrap_err();
+    assert_eq!(
+        first(&refused),
+        (ErrorCode::ValidationFailed, "NOT_ALLOWED")
+    );
+
+    // A past day is a due date too. The loan waits for its approval, unpaid.
+    let past = civil(2026, 11, 20);
+    let loan = ask(&w.hr, &wanted(senior, by_hand, Some(past)))
+        .await
+        .unwrap();
+    assert_eq!(
+        (loan.payout_way, loan.payout_due_on, loan.stage),
+        (
+            LoanPayoutWay::Outside,
+            Some(past),
+            LoanStage::AwaitingApproval
+        )
+    );
+    assert!(loan.disbursement.is_none());
+    let silent = ask(&w.officer, &wanted(senior, None, None)).await.unwrap();
+    assert_eq!(
+        (silent.payout_way, silent.payout_due_on),
+        (LoanPayoutWay::InRun, None)
+    );
+    w.db.drop_database().await;
+}
+
+/// A file sent before the request goes with it and becomes a paper of the loan; somebody else's does not, and then nothing is written.
+#[tokio::test]
+async fn a_request_takes_its_papers_along() {
+    let w = world().await;
+    let unsent = async |by: &Principal| -> Uuid {
+        let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+        let id: Uuid = sqlx::query_scalar(
+            "INSERT INTO files (tenant_id, owner_type, owner_id, file_name, content_type, size_bytes, sha256, \
+             uploaded_by_membership_id) VALUES ($1, 'unsent', gen_random_uuid(), 'synthetic-paper.pdf', \
+             'application/pdf', 10, sha256('synthetic'::bytea), $2) RETURNING id",
+        )
+        .bind(w.tenant.tenant_id.as_uuid())
+        .bind(by.membership_id)
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+        paper_is(&w, id, "QUARANTINED").await;
+        id
+    };
+    let (mine, his) = (unsent(&w.staff).await, unsent(&w.hr).await);
+    let with = |papers: Vec<Uuid>| LoanInput {
+        paper_file_ids: papers,
+        ..input(None, 60_000, 3, "2027-03")
+    };
+    let ask = async |input: &LoanInput| {
+        loans::loans::request(&w.loans, &caller(&w.staff), &meta(), input).await
+    };
+    let refused = ask(&with(vec![mine, his])).await.unwrap_err();
+    assert_eq!(refused.details[0].field, "paper_file_ids[1]");
+    assert_eq!(first(&refused), (ErrorCode::ValidationFailed, "NOT_FOUND"));
+    let refused = ask(&with(vec![Uuid::now_v7(); 11])).await.unwrap_err();
+    assert_eq!(first(&refused), (ErrorCode::ValidationFailed, "TOO_MANY"));
+    let loan = ask(&with(vec![mine])).await.unwrap();
+    assert_eq!(loan.file_count, 1);
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let owner: (String, Uuid) =
+        sqlx::query_as("SELECT owner_type, owner_id FROM files WHERE tenant_id = $1 AND id = $2")
+            .bind(w.tenant.tenant_id.as_uuid())
+            .bind(mine)
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+    assert_eq!(owner, (PAPER_OWNER_TYPE.to_owned(), loan.id));
+    drop(tx);
     w.db.drop_database().await;
 }

@@ -198,6 +198,15 @@ State:
 - [ ] The employee's money movements: the rows of his loans are complete in `listLoans` (`created_at`, `payout_due_on`,
       `disbursement.paid_on`, type, `principal`, `payout_way`, `stage`). Not built, a slice of its own: movements that are no loan, and the export.
 
+- [x] The request itself takes the way of payout, its due date (by hand) and the papers, from who may change them later; the preview says who may.
+      Written without a build.
+
+Different from the reference on purpose (claude-orch 2027-01-02, for the Owner in one line each):
+- **No payment date in the request.** There the form of a new loan takes the day it was paid, when it is paid outside the run. Here the payment is
+  recorded after the approval, with the payout: no money goes out before somebody approved it.
+- **A due date only for a payout by hand.** There the form asks for it with both ways. Here a loan paid with the run is always paid by the
+  employee's next run, so a date would say nothing, or change which run pays it.
+
 Review of #1030 (approved on reading at f0fd834bc):
 - [x] q1030-1: the approval of a loan carries `monthly_amount`, the largest installment: facts, catalog, money facts, the printed paper, the
       operator's check, with tests. Left for claude-web: the screen's words for this fact (`approvals.json`) say "New monthly installment", which is

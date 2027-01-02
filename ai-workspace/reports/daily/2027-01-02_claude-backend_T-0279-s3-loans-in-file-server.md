@@ -7,7 +7,9 @@ Branch `task/T-0279-s3-loans-in-file-server`, draft PR #1030, migration 0142.
   every step in the history, what a month took before and after a new plan, the figures the list needs, the monthly amount in the request, the due
   date of a payout by hand.
 - The database refuses another guarantor or description for every user.
-- Tests: `backend/crates/eos/tests/loan_file/mod.rs` (6), two unit tests, permission matrix, isolation registry and seed.
+- The request takes the way of payout, its due date by hand (now also a past one) and its papers; no SQL change. Two differences from the
+  reference on purpose are on the card.
+- Tests: `backend/crates/eos/tests/loan_file/mod.rs` (8), two unit tests, permission matrix, isolation registry and seed.
 
 ## Checks
 - Format, client generation and its typecheck, private paths: fine. Web typecheck: fails in the loan mocks only (the number of months is optional

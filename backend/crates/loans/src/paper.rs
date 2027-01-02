@@ -7,6 +7,7 @@
 //! `loans.loan.manage` removes a wrong one, never on his own loan. The papers of a closed loan stay.
 
 use access::{AccessDenied, Caller, Permission};
+use audit::RequestMeta;
 use db::TenantTx;
 use files::{FileAction, FileOwner, OwnerFuture};
 use kernel::{AppError, ErrorCode};
@@ -14,14 +15,42 @@ use uuid::Uuid;
 
 use crate::loans::{Loan, LoanStatus};
 use crate::{
-    LOAN_DISBURSE, LOAN_MANAGE, LOAN_READ, LOAN_REQUEST_ON_BEHALF, conflict, query_failed,
-    require_on_employee,
+    LOAN_DISBURSE, LOAN_MANAGE, LOAN_READ, LOAN_REQUEST_ON_BEHALF, conflict, field_error,
+    query_failed, require_on_employee,
 };
 
 /// The `owner_type` of these files. Stored with every file: never changes.
 pub const PAPER_OWNER_TYPE: &str = "loan_paper";
 /// 409 detail code: the loan is repaid, was refused or cancelled.
 pub const LOAN_CLOSED: &str = "LOAN_CLOSED";
+
+/// The new loan takes over the files its sender sent before it (T-0279 S3). 400 `paper_file_ids[i]` with `NOT_FOUND`,
+/// `NOT_UPLOADED`, `HARMFUL` or `CHECK_FAILED` for a file that cannot go with it.
+pub(crate) async fn take(
+    tx: &mut TenantTx,
+    caller: &Caller<'_>,
+    meta: &RequestMeta,
+    loan_id: Uuid,
+    file_ids: &[Uuid],
+) -> Result<(), AppError> {
+    if file_ids.is_empty() {
+        return Ok(());
+    }
+    let by = &caller.principal;
+    let refused =
+        files::lifecycle::set_of_record(tx, by, meta, PAPER_OWNER_TYPE, loan_id, file_ids).await?;
+    let mut problems = Vec::new();
+    for (index, id) in file_ids.iter().enumerate() {
+        if let Some(file) = refused.iter().find(|file| file.file_id == *id) {
+            problems.push(field_error(format!("paper_file_ids[{index}]"), file.reason));
+        }
+    }
+    if problems.is_empty() {
+        Ok(())
+    } else {
+        Err(AppError::validation(problems))
+    }
+}
 
 /// Registered in `api::file_owners()`.
 #[derive(Debug, Clone, Copy, Default)]

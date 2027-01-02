@@ -3165,6 +3165,9 @@ export interface paths {
          *     `loan_type_id` NOT_FOUND, `kind` OTHER_KIND (not the kind of the type); 409 `loan_type_id` TYPE_STOPPED. The
          *     company's loan policy: 400 `principal` BELOW_MIN / ABOVE_MAX, `installment_count` ABOVE_MAX; 409 `eligibility`
          *     with one code for each rule that is not met (an ADVANCE while `loans.advance_enabled` is off: ADVANCE_DISABLED).
+         *     The payout (T-0279 S3), only from who holds `loans.loan.disburse` or `loans.loan.manage` on the employee (403), never for
+         *     oneself (400 OWN_LOAN): 400 `payout_way` NOT_ALLOWED; `payout_due_on` REQUIRED, NOT_ALLOWED, OUT_OF_RANGE. A loan is never
+         *     paid by its request: the payment is recorded after the approval.
          *     Audited.
          */
         post: operations["requestLoan"];
@@ -17831,6 +17834,12 @@ export interface components {
             monthly_amount?: null | components["schemas"]["Money"];
             /** @description The description, up to 500 characters. Never changed after the request is sent: `addToLoan`. */
             note?: string | null;
+            /** @description Papers of the loan, at most 10 files, sent before as `unsent` files (registerFile). They become its files of owner type `loan_paper`. 400 `paper_file_ids` TOO_MANY; 400 `paper_file_ids[i]` NOT_FOUND, NOT_UPLOADED, HARMFUL or CHECK_FAILED. One still being checked may go along. The preview does not look at them. */
+            paper_file_ids?: string[];
+            /** @description The day it is to be paid by hand, at most two years before or after today. Needed when the request states `payout_way` OUTSIDE, not allowed when it is paid with the run. The same senders as `payout_way`. The payment itself is recorded after the approval (`disburseLoan`). */
+            payout_due_on?: null | components["schemas"]["CivilDate"];
+            /** @description How it is to be paid out (T-0279 S3): one of the preview's `payout.payout_ways`. Left out: the default of the type. Only from who may change it later (`changeLoanPayoutWay`), never for oneself. */
+            payout_way?: null | components["schemas"]["LoanPayoutWay"];
             /** @description Halalas, 100 … 1 000 000 000. */
             principal: components["schemas"]["Money"];
         };
@@ -17909,6 +17918,13 @@ export interface components {
             items: components["schemas"]["Loan"][];
             page: components["schemas"]["PageInfo"];
         };
+        /** @description What the sender of a request may say about the payout. */
+        LoanPayoutChoice: {
+            /** @description The way when the request states none. */
+            default_payout: components["schemas"]["LoanPayoutWay"];
+            /** @description What `payout_way` takes: the ways of the type, and OUTSIDE for an employee who is known to leave. */
+            payout_ways: components["schemas"]["LoanPayoutWay"][];
+        };
         /** @description One correction of the payout record: the complete corrected values and why. */
         LoanPayoutCorrection: {
             corrected_at: components["schemas"]["Timestamp"];
@@ -17933,7 +17949,7 @@ export interface components {
         LoanPayoutWay: "IN_RUN" | "OUTSIDE";
         /** @description How the loan is paid out. */
         LoanPayoutWayInput: {
-            /** @description Only with OUTSIDE: the day it is to be paid by hand, from the day of the request on, at most two years ahead (T-0279 S3). Left out: stays as it is; null: none. 400 NOT_ALLOWED with IN_RUN, OUT_OF_RANGE. */
+            /** @description Only with OUTSIDE: the day it is to be paid by hand, at most two years before or after today, so it may be past (T-0279 S3). Left out: stays as it is; null: none. 400 NOT_ALLOWED with IN_RUN, OUT_OF_RANGE. */
             payout_due_on?: null | components["schemas"]["CivilDate"];
             /** @description One of the loan's `payout_ways`. */
             payout_way: components["schemas"]["LoanPayoutWay"];
@@ -17969,6 +17985,8 @@ export interface components {
              */
             installment_share_bp: number | null;
             other_active: components["schemas"]["OtherActiveLoan"][];
+            /** @description What the sender may say about the payout (T-0279 S3). Left out for who may not: the employee for himself, and who may neither pay out nor manage his loans. */
+            payout?: null | components["schemas"]["LoanPayoutChoice"];
             schedule: components["schemas"]["PlannedInstallment"][];
         };
         LoanRow: {
