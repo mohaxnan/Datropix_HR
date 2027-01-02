@@ -47,6 +47,9 @@ pub struct Liability {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Liabilities {
     pub rules_effective_from: NaiveDate,
+    /// That version, or its newest correction.
+    pub rules_version_id: Uuid,
+    pub rules_corrected: bool,
     /// The rules version is seeded data not yet verified against the law.
     pub rules_need_verification: bool,
     /// The values in that version below the legal minimum (T-0290).
@@ -71,7 +74,8 @@ pub async fn liabilities(
         from: rules_effective_from,
         rules,
         needs_verification: rules_need_verification,
-        ..
+        id: rules_version_id,
+        corrected: rules_corrected,
     } = rules_on(tx, as_of).await?;
     let entities: BTreeSet<Uuid> = employees.iter().map(|e| e.legal_entity_id).collect();
     let mut wages: HashMap<Uuid, LastWage> = HashMap::new();
@@ -124,6 +128,8 @@ pub async fn liabilities(
     }
     Ok(Liabilities {
         rules_effective_from,
+        rules_version_id,
+        rules_corrected,
         rules_need_verification,
         below_law: rules.below_legal_minimum(),
         items,

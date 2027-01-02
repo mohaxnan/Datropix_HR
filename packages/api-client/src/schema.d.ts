@@ -14804,10 +14804,17 @@ export interface components {
              * @description Rows whose wage is missing (NO_CONTRACT); the totals leave them out.
              */
             missing_wage_count: number;
+            /** @description `rules_version_id` is a correction. Always sent. */
+            rules_corrected?: boolean;
             /** @description The EOS rules version used. */
             rules_effective_from: components["schemas"]["CivilDate"];
             /** @description The rules are seeded values not yet verified against the law. */
             rules_need_verification: boolean;
+            /**
+             * Format: uuid
+             * @description That version in `GET /v1/eos/rules`, or the correction of it that is in force. Always sent.
+             */
+            rules_version_id?: string;
             total: components["schemas"]["Money"];
         };
         EosLiabilityRow: {
@@ -14958,14 +14965,19 @@ export interface components {
         /** @description One rules version, or a correction of one. */
         EosRulesVersion: {
             /**
+             * @description The values in `rules` that give more than the Labour Law asks for, named as in `below_law`; empty = none. A correction that
+             *     lowers one of them takes something the company had given: say so before it is saved, beside `used_by`. Always sent.
+             */
+            above_law?: string[];
+            /**
              * @description What in `rules` gives the employee less than the Labour Law; empty = nothing. Only a version saved before these
              *     limits were checked has any: it stays as it was saved and in force until a correction or a later version.
              */
             below_law: components["schemas"]["EosRuleBelowLaw"][];
-            correction_reason?: string;
+            correction_reason?: string | null;
             created_at: components["schemas"]["Timestamp"];
             /** @description Who wrote the correction. Not sent for a version, nor for a user without an employee record. */
-            created_by?: components["schemas"]["EmployeeRef"];
+            created_by?: components["schemas"]["EmployeeRef"] | null;
             effective_from: components["schemas"]["CivilDate"];
             /** Format: uuid */
             id: string;
@@ -14975,12 +14987,12 @@ export interface components {
              * Format: uuid
              * @description The correction that replaced this one. Not sent for what is in force from its day, and only that can be corrected.
              */
-            replaced_by_id?: string;
+            replaced_by_id?: string | null;
             /**
              * Format: uuid
              * @description A correction: what it replaced, a version or an earlier correction of the same day.
              */
-            replaces_id?: string;
+            replaces_id?: string | null;
             rules: components["schemas"]["EosRules"];
             /** @description The settlements calculated with it, to show before it is corrected. Always sent. */
             used_by?: components["schemas"]["EosRulesUse"];
@@ -26450,7 +26462,7 @@ export interface components {
              * @description That version in `GET /v1/eos/rules`, or the correction of it that was used. Not sent when it was calculated before versions
              *     could be corrected: the version of that day was used.
              */
-            rules_version_id?: string;
+            rules_version_id?: string | null;
             service: components["schemas"]["ServicePeriod"];
             /**
              * Format: int32
@@ -26474,8 +26486,8 @@ export interface components {
              * @description LOAN_PAYOUT_IN_PAYROLL (a salary that is not paid yet pays him a loan; blocks sending, T-0279 S5),
              *     NO_CONTRACT (blocks sending), RULES_BELOW_LAW (`rules_below_law`: blocks sending until a lawful rules version applies
              *     to the last working day, then recalculate; one that starts on that very day is corrected), RULES_CORRECTED (the version
-             *     used was corrected after the calculation: a draft takes the correction at its next calculation, one already sent keeps its
-             *     amounts; said by the settlement and its document until it is confirmed, not in the list), NET_NEGATIVE, LOANS_IN_PAYROLL, RULES_NEED_VERIFICATION, NO_ANNUAL_LEAVE_TYPE,
+             *     used was corrected after the calculation: a draft takes the correction at its next calculation; one already sent keeps its
+             *     amounts, and to take the correction its approval is rejected or withdrawn: it is a draft then, to be calculated again; said by the settlement and its document until it is confirmed, not in the list), NET_NEGATIVE, LOANS_IN_PAYROLL, RULES_NEED_VERIFICATION, NO_ANNUAL_LEAVE_TYPE,
              *     CUSTODY_OUTSTANDING (blocks sending), CUSTODY_WAIVED, LOANS_CHANGED, CUSTODY_CHANGED,
              *     ATTENDANCE_DIFFERENCES_OPEN (changed attendance days that no run has: see `GET /v1/payroll/open-differences?employee_id=`;
              *     they are not in `net_amount`), NOTICE_OWED_NOT_DEDUCTED (the worker's notice debt waits for HR's confirmation),
@@ -35105,7 +35117,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The settlement, recalculated and PENDING_APPROVAL (a person confirms it in the approvals inbox). Nothing is sent and nothing of the recalculation is stored when it is refused: 409 `custody` CUSTODY_OUTSTANDING; `wage` NO_CONTRACT (no contract covers his last working day) or FORMULA_STOPPED (a formula of his pay cannot be worked out for him); `rules` RULES_BELOW_LAW (a value in the rules version of his last working day is below the legal minimum: the values, their articles and what to do in the message; when that version starts on the last working day itself no new version can help, T-0290); `exit_lines` CONFIRMATION_OUTDATED (an amount HR confirmed on the exit lines changed since, or an earlier change took the notice deduction back and HR has not answered, warning NOTICE_CONFIRMATION_TAKEN_BACK: recalculate, read the new amounts, set the exit lines again); `exit_lines` NOTICE_AND_COMPENSATION_BOTH (both lines, not confirmed); NOT_DRAFT. */
+            /** @description The settlement, recalculated and PENDING_APPROVAL (a person confirms it in the approvals inbox). Nothing is sent and nothing of the recalculation is stored when it is refused: 409 `custody` CUSTODY_OUTSTANDING; `wage` NO_CONTRACT (no contract covers his last working day) or FORMULA_STOPPED (a formula of his pay cannot be worked out for him); `rules` RULES_BELOW_LAW (a value in the rules version of his last working day is below the legal minimum: the values, their articles and what to do in the message; when that version starts on the last working day itself it is corrected for that day, T-0290); `exit_lines` CONFIRMATION_OUTDATED (an amount HR confirmed on the exit lines changed since, or an earlier change took the notice deduction back and HR has not answered, warning NOTICE_CONFIRMATION_TAKEN_BACK: recalculate, read the new amounts, set the exit lines again); `exit_lines` NOTICE_AND_COMPENSATION_BOTH (both lines, not confirmed); NOT_DRAFT. */
             200: {
                 headers: {
                     [name: string]: unknown;
