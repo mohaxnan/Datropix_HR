@@ -136,23 +136,28 @@ async fn a_sheet_is_confirmed_once_everything_is_decided() {
         .await
         .unwrap_err();
     assert_eq!(detail(&error), (Conflict, "month", "NOT_OVER"));
-    let no_effect = async |reason: Option<&str>| {
+    let no_effect = async |who: &Principal, reason: Option<&str>| {
         let input = SheetConfirmInput {
             facts_key: key.clone(),
             without_effect: true,
             left_out: false,
             reason: reason.map(str::to_owned),
         };
-        confirm_input(&w, &w.hr, w.entity, MONTH, &input)
+        confirm_input(&w, who, w.entity, MONTH, &input)
             .await
             .unwrap_err()
     };
     assert_eq!(
-        detail(&no_effect(None).await),
+        detail(&no_effect(&w.hr, None).await),
         (ValidationFailed, "reason", "REQUIRED")
     );
+    // HR stands on the sheet, and nobody takes his own days out of pay: told before anything about the punches.
     assert_eq!(
-        detail(&no_effect(Some(REASON)).await),
+        detail(&no_effect(&w.hr, Some(REASON)).await),
+        (Forbidden, "without_effect", "OWN_RECORD")
+    );
+    assert_eq!(
+        detail(&no_effect(&w.owner, Some(REASON)).await),
         (Conflict, "without_effect", "HAS_PUNCHES")
     );
     assert_eq!(

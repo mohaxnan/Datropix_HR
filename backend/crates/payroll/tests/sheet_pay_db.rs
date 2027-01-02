@@ -443,6 +443,21 @@ fn refusal(error: &AppError) -> Vec<(&str, &str)> {
         .collect()
 }
 
+/// The sheet of the run is open. With it the mark of whom that is about, for whoever sends the run without them (T-0288 S2d).
+fn not_confirmed(error: &AppError, why: &str) {
+    let found = refusal(error);
+    assert_eq!(
+        found.first(),
+        Some(&("run", "ATTENDANCE_NOT_CONFIRMED")),
+        "{why}"
+    );
+    let about: Vec<&str> = found[1..]
+        .iter()
+        .map(|(field, _)| field.split_once(':').map_or(*field, |(name, _)| name))
+        .collect();
+    assert_eq!(about, ["unconfirmed_people", "unconfirmed_check"], "{why}");
+}
+
 fn by_hand(
     employee_id: Uuid,
     kind: EntryKind,
@@ -900,7 +915,7 @@ async fn a_run_pays_what_the_confirmed_sheet_says() {
     assert_eq!(line(&trial, "OVERTIME"), None);
     assert_eq!(block(&w, run).await.state, RunAttendanceState::Open);
     let error = send(&w, run).await.unwrap_err();
-    assert_eq!(refusal(&error), [("run", "ATTENDANCE_NOT_CONFIRMED")]);
+    not_confirmed(&error, "");
 
     confirm(&w).await;
     assert_eq!(block(&w, run).await.state, RunAttendanceState::Changed);
@@ -976,6 +991,7 @@ async fn a_run_pays_what_the_confirmed_sheet_says() {
         .await
         .unwrap();
     let error = send(&w, run).await.unwrap_err();
+    // The run used the sheet, so nobody in it is without attendance.
     assert_eq!(refusal(&error), [("run", "ATTENDANCE_NOT_CONFIRMED")]);
     confirm(&w).await;
     let error = send(&w, run).await.unwrap_err();
@@ -1562,7 +1578,7 @@ async fn who_moved_in_the_month_is_paid_from_both_sheets() {
     let run = run_for(&w, new_entity, MONTH).await;
     assert_eq!(block(&w, run).await.state, RunAttendanceState::Open);
     let error = send(&w, run).await.unwrap_err();
-    assert_eq!(refusal(&error), [("run", "ATTENDANCE_NOT_CONFIRMED")]);
+    not_confirmed(&error, "");
 
     confirm(&w).await;
     calculate(&w, run).await;
@@ -3575,11 +3591,7 @@ async fn stays_a_trial(w: &World, run: Uuid, why: &str) {
     let trial = payslip(w, run, w.absent).await;
     assert!(warns(&trial, "ATTENDANCE_NOT_CONFIRMED"), "{why}");
     let error = send(w, run).await.unwrap_err();
-    assert_eq!(
-        refusal(&error),
-        [("run", "ATTENDANCE_NOT_CONFIRMED")],
-        "{why}"
-    );
+    not_confirmed(&error, why);
     let stored = payroll::runs::get(&w.module, &caller(&w.hr), run)
         .await
         .unwrap();
@@ -3601,7 +3613,7 @@ async fn a_run_is_not_sent_before_the_chain_approved_the_sheet() {
     let first = review_of(&w).await.expect("sent for review");
     // A run calculated before the confirmation is not sent either, without a new calculation.
     let error = send(&w, run).await.unwrap_err();
-    assert_eq!(refusal(&error), [("run", "ATTENDANCE_NOT_CONFIRMED")]);
+    not_confirmed(&error, "");
     stays_a_trial(&w, run, "in review").await;
     // The trial already shows the days the reviewers read: one absent day of 200.00.
     let trial = payslip(&w, run, w.absent).await;
@@ -3652,7 +3664,7 @@ async fn without_the_review_setting_one_confirmation_lets_the_run_through() {
     let w = world().await;
     let run = run_of(&w, MONTH).await;
     let error = send(&w, run).await.unwrap_err();
-    assert_eq!(refusal(&error), [("run", "ATTENDANCE_NOT_CONFIRMED")]);
+    not_confirmed(&error, "");
 
     confirm(&w).await;
     assert_eq!(review_of(&w).await, None);
