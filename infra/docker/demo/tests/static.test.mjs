@@ -380,3 +380,75 @@ test('modules seed: idempotent (looked up by name before create) and synthetic (
   // perf.yml runs it twice on a fresh database and requires the second run to create nothing.
   assert.match(perfCode, /second seed run is not idempotent/);
 });
+
+// T-0292 -------------------------------------------------------------------------------------------------------------
+// The real keycloak-setup.mjs against a stub Keycloak that refuses what `refuse(username, attempt)` says.
+async function runSetup(passwords, refuse) {
+  const { mkdtempSync, writeFileSync, rmSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { createServer } = await import('node:http');
+  const { execFile } = await import('node:child_process');
+  const tmp = mkdtempSync(join(tmpdir(), 'demo-setup-'));
+  const envFile = join(tmp, 'demo.env');
+  const { DEMO_USERS } = await import('../demo-users.mjs');
+  const env = { DEMO_KC_ADMIN_PASSWORD: 'x', ...Object.fromEntries(DEMO_USERS.map((u) => [u.password, 'A'.repeat(24)])), ...passwords };
+  writeFileSync(envFile, Object.entries(env).map(([k, v]) => `${k}=${v}\n`).join(''));
+  const sent = {};
+  const server = createServer(async (request, response) => {
+    let body = '';
+    for await (const chunk of request) body += chunk;
+    const reply = (status, json, headers = {}) => { response.writeHead(status, { 'content-type': 'application/json', ...headers }); response.end(JSON.stringify(json)); };
+    const path = request.url.split('?')[0];
+    if (path.endsWith('/token')) return reply(200, { access_token: 't' });
+    if (path.endsWith('/client-secret')) return reply(200, { value: 's' });
+    if (path.endsWith('/clients')) return reply(200, [{ id: 'c' }]);
+    if (path.endsWith('/users') && request.method === 'POST') {
+      const user = JSON.parse(body);
+      (sent[user.username] ??= []).push(user.credentials[0].value);
+      const error = refuse(user.username, sent[user.username].length);
+      if (error) return reply(400, { error, error_description: 'refused' });
+      return reply(201, {}, { location: `http://kc/users/id-${user.username}` });
+    }
+    return reply(200, path.endsWith('/users') ? [] : {});
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  try {
+    const result = await new Promise((resolve) => {
+      execFile(process.execPath, [join(dir, 'keycloak-setup.mjs'), envFile, `http://127.0.0.1:${server.address().port}`, 'http://localhost:5180'],
+        (error, stdout, stderr) => resolve({ code: error?.code ?? 0, stdout, stderr }));
+    });
+    const saved = Object.fromEntries(readFileSync(envFile, 'utf8').split('\n').filter(Boolean).map((l) => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)]));
+    return { ...result, sent, saved };
+  } finally {
+    server.closeAllConnections();
+    server.close();
+    rmSync(tmp, { recursive: true, force: true });
+  }
+}
+const BLACKLISTED = 'invalidPasswordBlacklistedMessage';
+
+test('a generated password the blacklist filter refuses by chance is drawn again, saved, and never printed', async () => {
+  const r = await runSetup({}, (username, attempt) => (username === 'tenant.admin' && attempt <= 2 ? BLACKLISTED : null));
+  assert.equal(r.code, 0, r.stderr);
+  assert.equal(r.sent['tenant.admin'].length, 3);
+  assert.equal(new Set(r.sent['tenant.admin']).size, 3);
+  assert.match(r.sent['tenant.admin'][2], /^[A-Za-z0-9]{24}$/);
+  assert.equal(r.saved.DEMO_TENANT_ADMIN_PASSWORD, r.sent['tenant.admin'][2]);
+  assert.equal(r.saved.DEMO_EMPLOYEE_PASSWORD, 'A'.repeat(24)); // the others keep theirs
+  assert.equal(r.stdout.split('\n').filter((l) => /_sub=id-/.test(l)).length, 6);
+  for (const password of r.sent['tenant.admin']) assert.ok(!`${r.stdout}${r.stderr}`.includes(password));
+});
+
+test('a chosen password is never replaced, another refusal is never retried, and a constant refusal ends', async () => {
+  const chosen = await runSetup({ DEMO_TENANT_ADMIN_PASSWORD: 'password1234' }, () => BLACKLISTED);
+  assert.equal(chosen.code, 1);
+  assert.equal(chosen.saved.DEMO_TENANT_ADMIN_PASSWORD, 'password1234');
+  assert.match(chosen.stderr, /choose another DEMO_TENANT_ADMIN_PASSWORD/);
+  const short = await runSetup({}, () => 'invalidPasswordMinLengthMessage');
+  assert.equal(short.code, 1);
+  assert.equal(short.sent['tenant.admin'].length, 1);
+  assert.match(short.stderr, /HTTP 400 \(invalidPasswordMinLengthMessage\)/);
+  const always = await runSetup({}, () => BLACKLISTED);
+  assert.equal(always.code, 1);
+  assert.equal(always.sent['tenant.admin'].length, 5);
+});

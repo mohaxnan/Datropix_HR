@@ -109,6 +109,7 @@ Docker Desktop needs at least 3 GB for its VM (Settings → Resources) when noth
 | `compose.yml` | the containers (every password `${VAR:?}`: no default password) |
 | `compose.theme.yml` | overlay mounting the login theme; added by `demo-up.sh` only if the theme folder exists |
 | `keycloak-setup.mjs` | creates the six Keycloak users, writes the `datropix-api` / `datropix-provisioning` client secrets into `.env` (Node built-in fetch, never prints secrets) |
+| `keycloak-password.mjs` | T-0292: draws a new generated password when Keycloak's blacklist filter refuses one by chance (about 1 in 2,200); a value that does not look generated is never replaced |
 | `demo-users.mjs` | the six synthetic users (one list for the two Keycloak scripts) |
 | `keycloak-realm-upgrade.mjs` | T-0162: rebuilds realm `datropix` when its file changed since the last set-up (backup, users back with their ids); loopback Keycloak only |
 | `tests/realm-upgrade.live.mjs` | live check of the upgrade, run by CI job `keycloak-live` |

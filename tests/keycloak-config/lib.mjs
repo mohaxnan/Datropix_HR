@@ -113,22 +113,28 @@ export async function api(method, path, body, { token, raw = false } = {}) {
 export const strongPassword = () => `Kct-${randomBytes(12).toString('base64url')}-9a`;
 
 // Create a synthetic user (e-mail on a reserved .invalid domain) with a password; returns { id, username, password }.
+// Keycloak's blacklist is a Bloom filter: it refuses about 1 in 2,200 random passwords that are not on the list (card
+// T-0292). Only that refusal draws a new password; every returned password is one the filter accepts.
 export async function createUser(realm, { prefix = 'kct', emailVerified = true, requiredActions = [] } = {}) {
   const username = `${prefix}-${randomBytes(4).toString('hex')}`;
-  const password = strongPassword();
-  const res = await api('POST', `/realms/${realm}/users`, {
-    username,
-    email: `${username}@kct.datropix.invalid`,
-    firstName: 'Test',
-    lastName: 'User',
-    enabled: true,
-    emailVerified,
-    requiredActions,
-    credentials: [{ type: 'password', value: password, temporary: false }],
-  }, { raw: true });
-  if (res.status !== 201) throw new Error(`create user: HTTP ${res.status} ${(await res.text()).slice(0, 200)}`);
-  const id = res.headers.get('location').split('/').pop();
-  return { id, username, password };
+  for (let draw = 1; ; draw += 1) {
+    const password = strongPassword();
+    const res = await api('POST', `/realms/${realm}/users`, {
+      username,
+      email: `${username}@kct.datropix.invalid`,
+      firstName: 'Test',
+      lastName: 'User',
+      enabled: true,
+      emailVerified,
+      requiredActions,
+      credentials: [{ type: 'password', value: password, temporary: false }],
+    }, { raw: true });
+    if (res.status === 201) return { id: res.headers.get('location').split('/').pop(), username, password };
+    const text = await res.text();
+    if (draw === 5 || res.status !== 400 || !text.includes('invalidPasswordBlacklistedMessage')) {
+      throw new Error(`create user: HTTP ${res.status} ${text.slice(0, 200)}`);
+    }
+  }
 }
 
 // ---- Minimal browser: cookie jar + form parsing, enough to drive Keycloak's login pages. ----

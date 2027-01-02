@@ -7,7 +7,7 @@ import { createServer } from 'node:http';
 import { execFileSync } from 'node:child_process';
 import {
   KC, MAILPIT, TENANT, PLATFORM, STACK, COMPOSE_FILE, ENV_FILE, api, createUser, Browser, formAction, formFields,
-  pageKind, errorText, totp, authUrl, loadRealmFile, resolvePlaceholders, strongPassword, sleep, freshTotpWindow,
+  pageKind, errorText, totp, authUrl, loadRealmFile, resolvePlaceholders, sleep, freshTotpWindow,
 } from './lib.mjs';
 
 const API_REDIRECT = 'http://localhost:5173/auth/callback';
@@ -26,6 +26,9 @@ async function user(realm, opts) {
   created.push([realm, u.id]);
   return u;
 }
+
+// A new password the blacklist filter is known to accept (createUser draws until it does).
+const acceptedPassword = async () => (await user(TENANT)).password;
 
 async function clientId(realm, cid) {
   return (await api('GET', `/realms/${realm}/clients?clientId=${encodeURIComponent(cid)}`))[0];
@@ -348,7 +351,7 @@ test('KC-7 password policy enforced live: < 12, > 64, blacklisted, = username ar
   assert.equal((await set(`A${'b'.repeat(64)}`)).status, 400);
   assert.equal((await set('Password1234')).status, 400, 'blacklist is case-insensitive');
   assert.equal((await set(u.username)).status, 400);
-  assert.equal((await set(strongPassword())).status, 204);
+  assert.equal((await set(await acceptedPassword())).status, 204);
 });
 
 test('KC-7 Argon2id with at least the OWASP minimum parameters', async () => {
@@ -737,7 +740,7 @@ test('KC-7 password reset: generic answer, link TTL <= 30 min, OTP kept; back-ch
     assert.equal(pageKind(r.body), 'update-password', 'reset link leads to the new-password form');
     const f = formFields(r.body);
     facts.resetLogoutSessionsCheckbox = 'logout-sessions' in f ? 'present (default on)' : 'absent';
-    const newPw = strongPassword();
+    const newPw = await acceptedPassword();
     r = await b.go(formAction(r.body), { method: 'POST', form: { ...f, 'password-new': newPw, 'password-confirm': newPw } });
     await sleep(2000);
     const creds = (await api('GET', `/realms/${TENANT}/users/${u.id}/credentials`)).map((c) => c.type).sort();
@@ -804,7 +807,7 @@ test('KC-10 baseline: provisioning = users only, events-reader = events only, lo
   assert.equal(await st(ev, 'GET', `/realms/${TENANT}/users?max=1`), 403);
   // Residual R3, verified on 26.8.2: manage-users also allows credential writes. Recorded, not asserted as safe.
   const u = await user(TENANT);
-  facts.provisioningCanResetPassword = (await st(prov, 'PUT', `/realms/${TENANT}/users/${u.id}/reset-password`, { type: 'password', value: strongPassword(), temporary: false })) === 204;
+  facts.provisioningCanResetPassword = (await st(prov, 'PUT', `/realms/${TENANT}/users/${u.id}/reset-password`, { type: 'password', value: await acceptedPassword(), temporary: false })) === 204;
   const lc = await fetch(`${KC}/realms/${TENANT}/protocol/openid-connect/token`, { method: 'POST', body: new URLSearchParams({ grant_type: 'client_credentials', client_id: 'datropix-api', client_secret: await clientSecret(TENANT, 'datropix-api') }) });
   assert.ok([400, 401].includes(lc.status), 'login client has no service account');
 });
@@ -856,7 +859,7 @@ test('KC-7 invite e-mail (D4.5): accepted on datropix-invite with the invite red
     else break;
   }
   assert.equal(pageKind(r.body), 'update-password', 'the link leads to the set-password form');
-  const pw = strongPassword();
+  const pw = await acceptedPassword();
   r = await b.go(formAction(r.body), { method: 'POST', form: { ...formFields(r.body), 'password-new': pw, 'password-confirm': pw }, stopAt: ORIGIN });
   const end = r.status >= 300 && r.status < 400 ? r.location : (/href="([^"]*\/invite\/accept[^"]*)"/.exec(r.body)?.[1] ?? '').replace(/&amp;/g, '&');
   assert.equal(end, inviteRedirect, `the actions end at the invite page (HTTP ${r.status})`);

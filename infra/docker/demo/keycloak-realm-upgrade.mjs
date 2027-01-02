@@ -25,6 +25,7 @@ import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { DEMO_LAST_NAME, DEMO_USERS, demoEmail } from './demo-users.mjs';
+import { keycloakError, withAcceptedPassword } from './keycloak-password.mjs';
 
 const REALM = 'datropix';
 const FINGERPRINT_FILE = 'realm-datropix.sha256';
@@ -125,14 +126,14 @@ class Keycloak {
     this.token = (await response.json()).access_token;
   }
 
-  // Status only on errors: Keycloak error bodies can echo input.
+  // Status and error code only on errors: Keycloak error bodies can echo input.
   async call(method, path, body, okStatuses = [200, 201, 204]) {
     const response = await fetch(`${this.base}/admin/realms${path}`, {
       method,
       headers: { authorization: `Bearer ${this.token}`, ...(body ? { 'content-type': 'application/json' } : {}) },
       body: body ? JSON.stringify(body) : undefined,
     });
-    if (!okStatuses.includes(response.status)) throw new Error(`${method} ${path.split('?')[0]}: HTTP ${response.status}`);
+    if (!okStatuses.includes(response.status)) throw await keycloakError(method, path, response);
     const text = await response.text();
     return { status: response.status, json: text ? JSON.parse(text) : null };
   }
@@ -218,9 +219,13 @@ export async function upgrade(options) {
     });
     if (imported.json?.added !== keep.length) throw new Error(`partialImport added ${imported.json?.added} of ${keep.length} users`);
     for (const user of keep) {
-      const password = env[user.password];
-      if (!password) throw new Error(`${user.password} missing in ${options.envFile}`);
-      await keycloak.call('PUT', `/${REALM}/users/${user.id}/reset-password`, { type: 'password', value: password, temporary: false });
+      if (!env[user.password]) throw new Error(`${user.password} missing in ${options.envFile}`);
+      await withAcceptedPassword({
+        envFile: options.envFile,
+        name: user.password,
+        value: env[user.password],
+        send: (password) => keycloak.call('PUT', `/${REALM}/users/${user.id}/reset-password`, { type: 'password', value: password, temporary: false }),
+      });
       const read = await keycloak.call('GET', `/${REALM}/users/${user.id}`);
       if (read.json?.username !== user.username) throw new Error(`user ${user.username}: id ${user.id} not found after import`);
     }

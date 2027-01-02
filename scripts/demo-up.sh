@@ -145,7 +145,8 @@ fi
 umask 077
 mkdir -p "$state"
 touch "$env_file"
-# 24 chars [A-Za-z0-9] (~142 bits): within the realm policy (12..64), no shell/URL special characters.
+# 24 chars [A-Za-z0-9] (~142 bits): within the realm policy (12..64), no shell/URL special characters. The policy's
+# blacklist filter refuses about 1 in 2,200 of them by chance: keycloak-setup.mjs then draws a new one (T-0292).
 gen() { LC_ALL=C tr -dc 'A-Za-z0-9' </dev/urandom | head -c 24; }
 set_if_missing() {
   if ! grep -Eq "^$1=.+" "$env_file"; then
