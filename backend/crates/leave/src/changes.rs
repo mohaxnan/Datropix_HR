@@ -656,18 +656,19 @@ pub(crate) fn closed_by_a_locked_run(leave_type: &LeaveType) -> bool {
 
 /// The pay runs with a changed day. 409 [`cancel::SETTLED`] when a final settlement counted the leave. Sick leave of a locked run
 /// has no list on which HR would see the difference, so its days
-/// there do not change (409 [`PAYROLL_LOCKED`]).
+/// there do not change (409 [`PAYROLL_LOCKED`]). With `hold` no settlement of his is sent until the transaction ends.
 pub(crate) async fn pay_runs_of(
     leave: &Leave,
     tx: &mut TenantTx,
     employee: &EmployeeFacts,
     leave_type: &LeaveType,
     outcome: &Outcome,
+    hold: bool,
 ) -> Result<Vec<LeavePayRun>, AppError> {
     let Some(days) = outcome.touched else {
         return Ok(Vec::new());
     };
-    cancel::refuse_settled(leave, tx, employee, leave_type, days.0, false).await?;
+    cancel::refuse_settled(leave, tx, employee, leave_type, days.0, hold).await?;
     let runs = cancel::runs_of(leave, tx, employee, days, false).await?;
     if closed_by_a_locked_run(leave_type) && cancel::any_locked(&runs) {
         return Err(conflict(
@@ -692,13 +693,14 @@ struct Plan {
     private: bool,
 }
 
-/// Opens leave `id` for the caller, holds it and checks the change.
+/// Opens leave `id` for the caller, holds it and checks the change. `hold`: the settlements too, for it is being sent.
 async fn plan(
     leave: &Leave,
     tx: &mut TenantTx,
     caller: &Caller<'_>,
     id: Uuid,
     input: &LeaveChangeInput,
+    hold: bool,
 ) -> Result<Plan, AppError> {
     // Somebody who may send no change at all hears nothing of the leave.
     let submits = holds(tx, caller, REQUEST_SUBMIT).await?;
@@ -767,7 +769,7 @@ async fn plan(
         .ok_or_else(AppError::internal)?;
     let outcome = outcome(tx, &employee, &request, &leave_type, input.kind, dates).await?;
     check(tx, &employee, &request, &leave_type, &outcome, None).await?;
-    let pay_runs = pay_runs_of(leave, tx, &employee, &leave_type, &outcome).await?;
+    let pay_runs = pay_runs_of(leave, tx, &employee, &leave_type, &outcome, hold).await?;
     Ok(Plan {
         employee,
         leave: request,
@@ -791,7 +793,7 @@ pub async fn preview(
         .database
         .begin_tenant(&caller.principal.tenant)
         .await?;
-    let plan = plan(leave, &mut tx, caller, id, input).await?;
+    let plan = plan(leave, &mut tx, caller, id, input, false).await?;
     let today = leave.today();
     let counted = (plan.leave_type.balance_rule != BalanceRule::None).then_some(&plan.leave_type);
     // As in the preview of a direct take-back: sick leave that is still to come is looked at on its first day.
@@ -862,7 +864,7 @@ pub(crate) async fn send(
         .database
         .begin_tenant(&caller.principal.tenant)
         .await?;
-    let plan = plan(leave, &mut tx, caller, id, input).await?;
+    let plan = plan(leave, &mut tx, caller, id, input, true).await?;
     if reason.is_none()
         && (input.kind == LeaveChangeKind::Cancel || plan.sender == Sender::OnBehalf)
     {

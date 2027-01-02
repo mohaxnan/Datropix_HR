@@ -2395,3 +2395,6 @@
   from data that is empty now.
 - 2027-01-02 T-0278 pay of earlier months in the salary band (branch `task/T-0278-run-columns-server`, #1198, not compiled). Lesson: how a stored payslip is shown can change "from now on" without a migration and without a
   date: let the calculation write a mark into the line (absent = as before), and give the page the mark, not the rule. NEXT: first CI, money review, merge together with #1196.
+- 2027-01-02 T-0153 leave and final settlement (branches `task/T-0153-leave-after-settlement`, `task/T-0153-settlement-and-open-leave`). Lessons: (1) runtime roles never get INSERT on `id` (SQL-8): write the row, take the id, link the approval
+  after it. (2) A query text is a literal inside the call: `if hold { query_as(HOLD) } else { query_as(READ) }`, never `query_as(if ..)`. (3) A row lock protects nothing while the row does not exist: hold the person. (4) A probe of a foreign key needs a parent that no
+  unique index refuses first. NEXT: first CI compile of the second branch, money review of q1190-9.
