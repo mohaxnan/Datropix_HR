@@ -256,6 +256,7 @@ mod tests {
             employer_contribution_total: zero,
             warning_count: 0,
             needs_recalculation: false,
+            recalculation: None,
             calculated_at: None,
             reviewed_at: None,
             approved_at: None,

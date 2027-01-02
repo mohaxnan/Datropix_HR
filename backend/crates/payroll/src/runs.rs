@@ -169,6 +169,18 @@ impl RunStatus {
     }
 }
 
+/// How sure it is that a run has to be calculated again (T-0290).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum Recalculation {
+    /// Something the calculation used is another one now: sending is refused (409 `run` ENTRIES_CHANGED).
+    Needed,
+    /// Something was decided after the calculation that may have moved the pay of somebody. It can be sent: the pay is checked then,
+    /// and 409 `run` INPUTS_CHANGED names whose pay is different. When nobody's is, it goes out as it is.
+    Possible,
+}
+
 /// A payroll run with its totals.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -205,8 +217,11 @@ pub struct PayrollRun {
     /// changed: the totals are out of date and the run cannot be sent for approval until it is
     /// calculated again. False is no promise: the inputs are checked when the run is sent and locked (T-0217). Also true
     /// once something was decided after the calculation that may move the pay of somebody in it: a penalty or an objection, a
-    /// leave, a custody charge, a loan, a contract, a new pay item (T-0290).
+    /// leave, a custody charge, a loan, a contract, a new pay item (T-0290). `recalculation` tells the two apart.
     pub needs_recalculation: bool,
+    /// Why `needs_recalculation` is true; null while it is false.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub recalculation: Option<Recalculation>,
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub calculated_at: Option<Timestamp>,
     #[cfg_attr(feature = "openapi", schema(required = true))]
@@ -751,14 +766,22 @@ async fn flag_outdated(tx: &mut TenantTx, runs: &mut [PayrollRun]) -> Result<(),
         .filter(|run| run.status == RunStatus::Calculated && !run.needs_recalculation)
         .map(|run| run.id)
         .collect();
-    let outdated = outdated(tx, &calculated).await?;
+    let needed = other_rules(tx, &calculated).await?;
+    let possible = crate::changed_since::outdated(tx, &calculated).await?;
     for run in runs {
-        run.needs_recalculation |= outdated.contains(&run.id);
+        run.recalculation = if run.needs_recalculation || needed.contains(&run.id) {
+            Some(Recalculation::Needed)
+        } else if possible.contains(&run.id) {
+            Some(Recalculation::Possible)
+        } else {
+            None
+        };
+        run.needs_recalculation = run.recalculation.is_some();
     }
     Ok(())
 }
 
-/// The runs among `calculated` that [`flag_outdated`] is about.
+/// The runs among `calculated` that [`flag_outdated`] is about, of both kinds.
 pub(crate) async fn outdated(
     tx: &mut TenantTx,
     calculated: &[Uuid],
@@ -768,23 +791,7 @@ pub(crate) async fn outdated(
     Ok(found)
 }
 
-/// Is `run` marked, or calculated by rules that are no longer those of the company? What only MAY have moved its pay
-/// ([`crate::changed_since`]) is left to the second calculation, which names the people.
-async fn surely_outdated(tx: &mut TenantTx, run: &PayrollRun) -> Result<bool, AppError> {
-    if !run.needs_recalculation {
-        return Ok(false);
-    }
-    let marked: bool = sqlx::query_scalar(
-        "SELECT needs_recalculation FROM payroll_runs WHERE tenant_id = $1 AND id = $2",
-    )
-    .bind(tx.tenant().tenant_id.as_uuid())
-    .bind(run.id)
-    .fetch_one(&mut **tx)
-    .await
-    .map_err(query_failed("read the mark of a run"))?;
-    Ok(marked || !other_rules(tx, &[run.id]).await?.is_empty())
-}
-
+/// The runs among `calculated` whose rules are no longer those of the company.
 async fn other_rules(tx: &mut TenantTx, calculated: &[Uuid]) -> Result<HashSet<Uuid>, AppError> {
     let mut found = crate::overtime::outdated(tx, calculated).await?;
     found.extend(attendance_month::outdated(tx, calculated).await?);
@@ -899,6 +906,8 @@ fn to_run(row: &sqlx::postgres::PgRow) -> Result<PayrollRun, sqlx::Error> {
         employer_contribution_total: money("employer_contribution_total")?,
         warning_count: row.try_get("warning_count")?,
         needs_recalculation: row.try_get("needs_recalculation")?,
+        // Filled by [`flag_outdated`].
+        recalculation: None,
         calculated_at: at("calculated_at")?,
         reviewed_at: at("reviewed_at")?,
         approved_at: at("approved_at")?,
@@ -3255,7 +3264,8 @@ async fn review_once(
     crate::trial::refuse_sending(&run)?;
     let mark = audit::trail::mark(&mut tx).await?;
     let unconfirmed = attendance_month::gate(&mut tx, &run, accepts.unconfirmed).await?;
-    if surely_outdated(&mut tx, &run).await? {
+    // What only may have moved the pay is left to the second calculation below, which names the people.
+    if run.recalculation == Some(Recalculation::Needed) {
         return Err(entries_changed());
     }
     let repeats_accepted =

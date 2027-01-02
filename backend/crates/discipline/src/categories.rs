@@ -385,7 +385,7 @@ async fn refuse_same_names(
     );
     error
         .details
-        .extend(rest.iter().map(|field| field_error(field, "DUPLICATE")));
+        .extend(rest.iter().map(|field| field_error(*field, "DUPLICATE")));
     Err(error)
 }
 

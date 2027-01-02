@@ -1482,6 +1482,10 @@ async fn a_penalty_approved_after_the_calculation_asks_for_another_one() {
     let asks = async || {
         let run = payroll::runs::get(&w.payroll, &hr, december).await.unwrap();
         assert_eq!(run.status, payroll::runs::RunStatus::Calculated);
+        assert_ne!(
+            run.recalculation,
+            Some(payroll::runs::Recalculation::Needed)
+        );
         run.needs_recalculation
     };
     assert!(!asks().await);

@@ -1683,7 +1683,7 @@ pub async fn get(
         || request.subject_membership == Some(me)
         || can_decide
         || acted_on(&mut tx, id, me).await?
-        || waited_for(engine, &mut tx, &request, me).await?;
+        || was_asked_at_the_end(&mut tx, &request, me).await?;
     let (answers, form_fields) = match request.form_version {
         Some(version) => {
             let fields =
@@ -1823,7 +1823,7 @@ pub async fn reader_of(
             .await?
             .is_some()
         || acted_on(&mut tx, id, me).await?
-        || waited_for(engine, &mut tx, &request, me).await?;
+        || was_asked_at_the_end(&mut tx, &request, me).await?;
     let mut view = to_api(&request);
     if !involved {
         withhold_pay(engine, &mut tx, caller, &request, &mut view).await?;
@@ -1925,7 +1925,7 @@ pub(crate) async fn sees_answers(
         || authority(engine, tx, request, &caller.principal, engine.now())
             .await?
             .is_some()
-        || waited_for(engine, tx, request, me).await?;
+        || was_asked_at_the_end(tx, request, me).await?;
     if request.requester == me || decider {
         return Ok(true);
     }
@@ -2602,11 +2602,10 @@ async fn holds_role_for(
     .map_err(query_failed("check role holder"))
 }
 
-/// Was it `member`'s turn when the module of the record closed the request ([`cancel_by_module`], T-0290)? He had been asked, so he
-/// still opens it and reads why it is over. The step is resolved as it would be today; never the requester or the subject, and
-/// nobody of a later step. A request that its requester took back is not meant.
-async fn waited_for(
-    engine: &Approvals,
+/// Was `member` asked to decide when the module of the record closed the request ([`cancel_by_module`], T-0290)? He still opens it
+/// and reads why it is over. Asked is who got the notice of the last activation, so a later change of a manager or of a role moves
+/// nothing. A request that its requester took back is not meant.
+async fn was_asked_at_the_end(
     tx: &mut TenantTx,
     request: &RequestRow,
     member: Uuid,
@@ -2614,39 +2613,16 @@ async fn waited_for(
     if request.status != RequestStatus::Cancelled || request.module.is_none() {
         return Ok(false);
     }
-    let step: Option<i32> = sqlx::query_scalar(
-        "SELECT step FROM approval_history WHERE tenant_id = $1 AND request_id = $2 AND event = 'CANCEL' \
-           AND reason IS NOT NULL AND step IS NOT NULL ORDER BY occurred_at DESC LIMIT 1",
+    let closed: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM approval_history WHERE tenant_id = $1 AND request_id = $2 AND event = 'CANCEL' \
+           AND reason IS NOT NULL AND step IS NOT NULL)",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(request.id)
-    .fetch_optional(&mut **tx)
+    .fetch_one(&mut **tx)
     .await
-    .map_err(query_failed("find the step a request was closed at"))?;
-    let spec = step
-        .and_then(|step| usize::try_from(step - 1).ok())
-        .and_then(|index| request.steps.get(index));
-    let Some(spec) = spec else {
-        return Ok(false);
-    };
-    let parties = engine::parties(
-        engine,
-        tx,
-        request.requester,
-        request.subject_ref,
-        request.subject_membership,
-    )
-    .await?;
-    if parties.is_excluded(member) {
-        return Ok(false);
-    }
-    match engine::resolve(engine, tx, &parties, spec).await?.assignee {
-        Assignee::Member(assigned) => Ok(assigned == member),
-        Assignee::Role(code) => {
-            let subject = engine.org.subject(tx, request.subject_ref).await?;
-            holds_role_for(tx, member, &code, subject.as_ref()).await
-        }
-    }
+    .map_err(query_failed("find whether a module closed a request"))?;
+    Ok(closed && crate::notices::was_asked(tx, request, member).await?)
 }
 
 /// Did `member` decide on the request, or did a step pass through him? He then keeps seeing it with its
