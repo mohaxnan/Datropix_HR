@@ -943,6 +943,29 @@ async fn sheet_days(w: &World, of: SheetOf, month: &str) -> (NaiveDate, NaiveDat
     (read.from.as_naive(), read.to.as_naive())
 }
 
+fn span_days(first: NaiveDate, last: NaiveDate) -> Vec<NaiveDate> {
+    first.iter_days().take_while(|day| *day <= last).collect()
+}
+
+/// The days somebody has to review for his settlement when `last` was his last working day (T-0290), read in April.
+async fn to_review(w: &World, person: usize, last: NaiveDate) -> Vec<NaiveDate> {
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let found = payroll::for_settlement::unreviewed_days(
+        &mut tx,
+        &leave::calendar::LeaveCalendar,
+        (w.people[person], last),
+        "2027-04-01T09:00:00Z".parse().unwrap(),
+        false,
+    )
+    .await
+    .unwrap();
+    found
+        .days
+        .iter()
+        .map(|day| day.work_date.as_naive())
+        .collect()
+}
+
 /// The group is paid here from February on. Until its run is open January can still be paid to the 25th; with it no run can count January
 /// any more, so the sheet of January goes to its last day: an absence on the 28th is seen, and every day stands on one sheet. A sheet of
 /// January confirmed to the 25th before that stops the run of February, which would leave the days after it on none.
@@ -958,7 +981,11 @@ async fn the_days_before_the_first_run_of_a_group_stand_on_its_sheet() {
     assert_eq!(sheet_days(&w, of, "2027-01").await, (day(1, 1), day(1, 25)));
     confirm(&w, of, "2027-02").await;
     confirm(&w, of, "2027-01").await;
+    let left_over = span_days(day(1, 26), day(1, 31));
+    assert_eq!(to_review(&w, 0, day(2, 10)).await, left_over);
     let run = w.open(cut, "2027-02").await;
+    // The sheet of January keeps what it was confirmed with: whoever leaves now has these days on none.
+    assert_eq!(to_review(&w, 0, day(2, 10)).await, left_over);
     w.calculate(run).await;
     let error = payroll::runs::review(&w.module, &caller(&w.hr), &meta(), run)
         .await
@@ -971,7 +998,13 @@ async fn the_days_before_the_first_run_of_a_group_stand_on_its_sheet() {
 
     reopen(&w, of, "2027-01").await;
     assert_eq!(sheet_days(&w, of, "2027-01").await, (day(1, 1), day(1, 31)));
+    assert_eq!(
+        to_review(&w, 0, day(2, 10)).await,
+        span_days(day(1, 1), day(1, 31)),
+        "each of them once"
+    );
     confirm(&w, of, "2027-01").await;
+    assert!(to_review(&w, 0, day(2, 10)).await.is_empty());
     assert_eq!(
         confirmed_days(&w, 0).await,
         [
