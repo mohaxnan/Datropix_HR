@@ -700,7 +700,12 @@ exemption from before a locked month cannot be ended. A case that also holds red
 | W10 | Previous and next person in every drawer of one person, in the order of the table; whoever is left out is passed by, except in his own tab | built |
 | W7 | The days, insurance, payment and company cost cells open a drawer of that part; a cell of 0.00 does not open yet | built |
 | B1, q1033-1 to -5 | The change from last month belongs to the person on screen, and somebody without a payslip then has nothing to compare with; the cell drawers say when the run does not pay him; the remembered order stands in the address from the start; the way back after a session that ended or into another company has none of it; a second tab brings nothing back after the sign-out; tests for each | built |
-| Next | W8, W11, W9, W13; notes, bank filter and the filter of the figures after the server part. Cells of 0.00 that open come with them. The chosen columns stay out of the address on purpose | open |
+| W8 | Whoever joined in the month of the run is marked as new beside his name | built |
+| W11 | The payslip opens beside the table: both sides, net, payment, PDF, previous and next; a preview until the run is approved | built |
+| W9 | Coming back to the page reads the run once more; when somebody changed it meanwhile the page says so and offers to refresh; closed = not said again for that change | built |
+| W13 | A left-out person can be moved to another pay group from the month after the run on, for who manages runs of the whole company | built |
+| 0.00 | Cells of 0.00 open in the new table. The left and right arrow keys reach them, the Tab key passes them by; previous and next go through everybody in the order of the table | built |
+| Next | Notes (W12), prints, bank filter and the filter of the figures after the server part. The chosen columns stay out of the address on purpose | open |
 
 ## Log
 - 2026-12-29 claude-orch: card created after the Owner approved the settings design. Nothing built.
@@ -749,3 +754,4 @@ exemption from before a locked month cannot be ended. A case that also holds red
 - 2027-01-02 claude-web: S4c web part built: loan policy and types per legal entity, and the two missing settlement texts. Draft PR, waits for the S4c server branch, #1012 and review.
 - 2027-01-02 claude-web: S6, review of #1026: B1 (overtime on a public holiday stays), q1026-1 to -6, -8, -9 and W4 built; q1026-7 is in T-0284. From the re-check of #1016, built here too: q1016-9 with one legal entity that has its own loan setting, turning a type off for the company says that it keeps its own; q1016-10 a maximum made its own is no longer held as own when the company goes to "no limit".
 - 2027-01-02 claude-web: S5 web part 2 built (W2, W10, W7), branch `task/T-0280-s5-run-table-web-2`. Draft PR on main, waits for one reviewer.
+- 2027-01-02 claude-web: S5 web part 3 built (W8, W9, W11, W13, cells of 0.00), branch `task/T-0280-s5-run-table-web-3` on top of #1033. Draft PR, waits for one reviewer.
