@@ -1383,14 +1383,16 @@ pub const TENANT_TABLES: &[TenantTable] = &[
              SELECT v.tenant_id, v.id, e.id, v.closed_through, v.closed_through FROM v, employees e LIMIT 1"
         ),
     },
-    // T-0288 S2d: somebody paid before the version was confirmed.
+    // T-0288 S2d: somebody paid before the version in force was confirmed (a fresh employee: one row per person and version).
     TenantTable {
         name: "time_sheet_unpaid_people",
-        insert: concat!(
-            sheet_version_cte!(),
-            " INSERT INTO time_sheet_unpaid_people (tenant_id, version_id, employee_id) \
-             SELECT v.tenant_id, v.id, e.id FROM v, employees e LIMIT 1"
-        ),
+        insert: "WITH e AS (INSERT INTO employees (tenant_id, employee_code, first_name_ar, family_name_ar, first_name_en, \
+                 family_name_en, nationality, gender, hire_date, legal_entity_id) \
+                 SELECT $1, 'FU' || left(md5(random()::text), 20), 'أ', 'ب', 'A', 'B', 'SAU', 'MALE', DATE '2026-01-01', id \
+                 FROM legal_entities LIMIT 1 RETURNING tenant_id, id) \
+                 INSERT INTO time_sheet_unpaid_people (tenant_id, version_id, employee_id) \
+                 SELECT e.tenant_id, s.current_version_id, e.id FROM time_sheets s, e \
+                 WHERE s.current_version_id IS NOT NULL LIMIT 1",
     },
     TenantTable {
         name: "time_sheet_versions",
@@ -2075,12 +2077,12 @@ pub async fn insert_platform_rows(pool: &PgPool, tenant: Uuid, user: Uuid, membe
         "INSERT INTO time_sheet_people (tenant_id, version_id, employee_id, first_day, last_day) \
          SELECT $1, v.id, e.id, DATE '2026-03-02', DATE '2026-03-31' \
          FROM time_sheet_versions v JOIN employees e ON e.tenant_id = v.tenant_id WHERE v.tenant_id = $1",
+        "UPDATE time_sheets SET current_version_id = \
+         (SELECT id FROM time_sheet_versions WHERE tenant_id = $1) WHERE tenant_id = $1",
         // T-0288 S2d: and he was paid before it was confirmed.
         "INSERT INTO time_sheet_unpaid_people (tenant_id, version_id, employee_id) \
          SELECT $1, v.id, e.id \
          FROM time_sheet_versions v JOIN employees e ON e.tenant_id = v.tenant_id WHERE v.tenant_id = $1",
-        "UPDATE time_sheets SET current_version_id = \
-         (SELECT id FROM time_sheet_versions WHERE tenant_id = $1) WHERE tenant_id = $1",
         "INSERT INTO time_sheet_differences (tenant_id, version_id, employee_id, work_date, cause, day_after) \
          SELECT $1, v.id, e.id, DATE '2026-03-10', 'LEAVE', '{\"status\": \"ON_LEAVE\"}' \
          FROM time_sheet_versions v JOIN employees e ON e.tenant_id = v.tenant_id WHERE v.tenant_id = $1",
