@@ -5988,6 +5988,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/payroll/runs/{run_id}/raises-without-past-pay": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description For whoever approves the run (T-0280 S7): the raises that were agreed from a closed month, are paid from a day of the month of
+         *     this run on, and are not paid for the closed months between, with the reason somebody gave for it. Two for the same day are both
+         *     here, and the one that was recorded later is paid. Needs `payroll.run.read`, or a role in the run's pay group. 404 unknown run.
+         */
+        get: operations["listRaisesWithoutPastPay"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/payroll/runs/{run_id}/reopen": {
         parameters: {
             query?: never;
@@ -14454,7 +14475,11 @@ export interface components {
             housing_allowance: components["schemas"]["Money"];
             /** @description What was entered for a later date stays, and this change is paid only until then; the rest follows. Needed when `later` is not empty. */
             keep_later_changes?: boolean;
+            /** @description What it is; kept with the change. A CORRECTION starts in his open payroll month: 409 `effective_from` MONTH_CLOSED before it, also with `check`, and CORRECTION_SCHEDULED after it. Null = not said. */
+            kind?: components["schemas"]["SalaryChangeKind"] | null;
             other_allowances: components["schemas"]["Money"];
+            /** @description Only of a RAISE that was agreed from a closed month and is not paid for it. `effective_from` is then the first day after his last closed month (`earliest_change`). Without it a raise dated in closed months is paid for them (`check`). */
+            past_not_paid?: components["schemas"]["PastNotPaid"] | null;
             /** @description 3-300 characters; kept in the employment history and the audit. */
             reason: string;
         };
@@ -14699,8 +14724,12 @@ export interface components {
             file_count?: number;
             /** Format: uuid */
             id: string;
+            /** @description Of a raise that was agreed from an earlier day than `effective_date` and whose months between are not paid. Left out otherwise. */
+            past_not_paid?: components["schemas"]["PastNotPaid"] | null;
             /** @description Why, when the line comes from a dated employment change or a salary change from a date; null otherwise. */
             reason?: string | null;
+            /** @description Of a salary change: a raise, or the correction of an amount that was entered wrong. Left out when nobody said. */
+            salary_change_kind?: components["schemas"]["SalaryChangeKind"] | null;
             /**
              * Format: int64
              * @description Papers nobody can open: harmful, or the check could not be done.
@@ -21253,6 +21282,13 @@ export interface components {
          * @enum {string}
          */
         PaidLeaveDifference: "IN_PAY" | "OWN_LINES";
+        /** @description A raise that was agreed from an earlier day than it is paid from. The closed months between keep what they paid, and nothing that is worked out for them later brings the raise back; only another raise dated in those months pays it, and its preview says so (`raise_left_unpaid`). */
+        PastNotPaid: {
+            /** @description The day it was agreed from, before the first day it is paid. */
+            agreed_from: components["schemas"]["CivilDate"];
+            /** @description Why the months between are not paid, 10-300 characters after trimming. */
+            reason: string;
+        };
         /**
          * @description FIXED = clock-time periods; OPEN = hours only (no lateness, only missing hours).
          * @enum {string}
@@ -24571,6 +24607,33 @@ export interface components {
          * @enum {string}
          */
         QuantityUnit: "DAYS" | "DAYS_X100";
+        /** @description A raise that a run pays first and that was agreed from an earlier day, without its past. */
+        RaiseWithoutPastPay: {
+            agreed_from: components["schemas"]["CivilDate"];
+            /** @description What changed, as in the employment history. */
+            changes: components["schemas"]["FieldChange"][];
+            /** @description The first day it is paid. */
+            effective_from: components["schemas"]["CivilDate"];
+            employee: components["schemas"]["EmployeeRef"];
+            /**
+             * Format: uuid
+             * @description Its line in the employment history, where the paper of the decision is.
+             */
+            history_event_id: string;
+            /** @description The closed months since `agreed_from` that paid him without it (`YYYY-MM`). */
+            months: string[];
+            /** @description Why they are not paid. */
+            not_paid_reason: string;
+            /** @description Why the pay changed. */
+            reason: string;
+            recorded_at: components["schemas"]["Timestamp"];
+            /** @description Null for a user without an employee record. */
+            recorded_by: components["schemas"]["EmployeeRef"] | null;
+        };
+        RaiseWithoutPastPayList: {
+            /** @description By employee code, then as they were recorded: of two for one day the later one is paid, and both are here. */
+            items: components["schemas"]["RaiseWithoutPastPay"][];
+        };
         ReachChange: {
             code: string;
             from: components["schemas"]["GrantReach"];
@@ -26591,6 +26654,11 @@ export interface components {
          * @enum {string}
          */
         SalaryChangeInMonth: "WHOLE_MONTH" | "FROM_ITS_DAY";
+        /**
+         * @description What a salary change is: RAISE = his pay changes from a day on; CORRECTION = an amount was entered wrong.
+         * @enum {string}
+         */
+        SalaryChangeKind: "RAISE" | "CORRECTION";
         /** @description An open run that pays him in the month of the change or later. */
         SalaryChangeRun: {
             month: string;
@@ -26638,6 +26706,8 @@ export interface components {
             outside_run?: components["schemas"]["OutsideRunDifference"] | null;
             /** @description True when the month was paid with other amounts than the pay that is recorded today gives. The raise does not settle that gap, a correction of the payslip does. Always sent. */
             paid_differs?: boolean;
+            /** @description An earlier raise was agreed for that month and, on purpose, not paid for it (`past_not_paid`), so `difference` pays that one too. Always sent. */
+            raise_left_unpaid?: boolean;
             /** Format: uuid */
             run_id: string;
         };
@@ -41676,7 +41746,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The recorded change, the pay on its first day and the open runs to calculate again. Past months keep their amounts; the month of `effective_from` is paid whole by the new pay. Needs people.employee.write and payroll.run.read, and payroll.component.manage when a recurring allowance changes (the whole company). 400 `reason` LENGTH (3-300), the amounts NEGATIVE or OUT_OF_RANGE, `salary` NO_CHANGE, `allowances` MISSING (details `allowance:<id>`) or TOO_MANY, `allowances[i].id` NOT_PAID_THEN or DUPLICATE, `allowances[i].name_ar` REQUIRED, NOT_ALLOWED, INVALID_VALUE, RESERVED_NAME or ALREADY_PAID; 404 unknown person; 409 `employee_id` OWN_RECORD; 409 `effective_from` MONTH_CLOSED (detail `closed_month:<YYYY-MM>` with the status REVIEWED, APPROVED, LOCKED or SKIPPED), NO_CONTRACT, BEFORE_CONTRACT_START, CONTRACT_ENDED or AFTER_LAST_WORKING_DAY; 409 `expected_version` STALE_VERSION; 409 `keep_later_changes` LATER_PAY_EXISTS (details `later_pay:<date>` SALARY_CHANGE, CONTRACT or ALLOWANCE, each followed by the halalas a month it pays from then on, `later_pay:<date>:<part>` with part BASIC_SALARY, HOUSING_ALLOWANCE, OTHER_ALLOWANCES or ALLOWANCE:<code>); what was not entered for a later date of the same contract follows this one (`moved_later`); 409 `month` PAYROLL_BUSY (try again). With `check` a date in a LOCKED or SKIPPED month is taken: each closed month that owes something gets a correction of its payslip (`differences`), which the next run that pays him pays on lines of its own, once; it is refused as the preview refuses it, with 409 `check` CHANGED when the months owe something else than what was shown, and 409 `effective_from` TOO_MANY_CORRECTIONS. Audited. */
+            /** @description The recorded change, the pay on its first day and the open runs to calculate again. Past months keep their amounts; the month of `effective_from` is paid whole by the new pay. Needs people.employee.write and payroll.run.read, and payroll.component.manage when a recurring allowance changes (the whole company). 400 `reason` LENGTH (3-300), the amounts NEGATIVE or OUT_OF_RANGE, `salary` NO_CHANGE, `allowances` MISSING (details `allowance:<id>`) or TOO_MANY, `allowances[i].id` NOT_PAID_THEN or DUPLICATE, `allowances[i].name_ar` REQUIRED, NOT_ALLOWED, INVALID_VALUE, RESERVED_NAME or ALREADY_PAID; 404 unknown person; 409 `employee_id` OWN_RECORD; 409 `effective_from` MONTH_CLOSED (detail `closed_month:<YYYY-MM>` with the status REVIEWED, APPROVED, LOCKED or SKIPPED), NO_CONTRACT, BEFORE_CONTRACT_START, CONTRACT_ENDED or AFTER_LAST_WORKING_DAY; 409 `expected_version` STALE_VERSION; 409 `keep_later_changes` LATER_PAY_EXISTS (details `later_pay:<date>` SALARY_CHANGE, CONTRACT or ALLOWANCE, each followed by the halalas a month it pays from then on, `later_pay:<date>:<part>` with part BASIC_SALARY, HOUSING_ALLOWANCE, OTHER_ALLOWANCES or ALLOWANCE:<code>); what was not entered for a later date of the same contract follows this one (`moved_later`); 409 `month` PAYROLL_BUSY (try again). With `check` a date in a LOCKED or SKIPPED month is taken: each closed month that owes something gets a correction of its payslip (`differences`), which the next run that pays him pays on lines of its own, once; it is refused as the preview refuses it, with 409 `check` CHANGED when the months owe something else than what was shown, and 409 `effective_from` TOO_MANY_CORRECTIONS. With `kind` or `past_not_paid` also 400 `past_not_paid` NOT_ALLOWED (only with RAISE), `check` NOT_ALLOWED, `past_not_paid.reason` LENGTH, `past_not_paid.agreed_from` NOT_BEFORE; 409 `past_not_paid.agreed_from` BEFORE_CONTRACT_START, `past_not_paid` NO_CLOSED_MONTH (date the raise itself on that day), `effective_from` NOT_FIRST_OPEN_DAY or CORRECTION_SCHEDULED. Audited. */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -45185,6 +45255,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listRaisesWithoutPastPay: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The raises that this run pays first and whose closed months before are not paid, with the reason. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RaiseWithoutPastPayList"];
                 };
             };
             /** @description Any error, in the standard error format. */
