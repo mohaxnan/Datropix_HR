@@ -821,7 +821,7 @@ Merge order: after #1028 and #1023.
 - `last_entry_file` of a run: `{ at, by, saved, already_saved, refused }` or null, in every answer that holds a run. `by` is an employee (number and names), null for a user without an employee record.
 - `GET /v1/payroll/runs/{run_id}/entries-excel/refused`: `{ at, items: [{ row, employee_code, problems }] }`; `problems` as in the check, so the page has the words already. Right: as the upload, because a refused
   row can name somebody of another group.
-- Kept in `payroll_run_entry_files` (migration 0147, claude-db sign-off pending): one row per run, no amount, name or note. What was typed as employee number and does not look like one is not kept: names, ten digits or more, IBANs (q1044-2). Replaced by the next
+- Kept in `payroll_run_entry_files` (migration 0147, signed off by claude-db): one row per run, no amount, name or note. What was typed as employee number and does not look like one is not kept: names, ten digits or more, IBANs (q1044-2). Replaced by the next
   saved file, emptied at the lock, at a reopening (q1044-4) and by the job `payroll.run.refused_rows_expire` after 30 days (q1044-3; the counts stay), deleted with the run or its skip. Shown only while the run is open.
 - A file sent again saves nothing and leaves the record as it was. A file with only refused rows is refused as before (NOTHING_TO_SAVE), so it is no "last file".
 - B1 of the review: a queued lock empties the rows as `app_worker`, which had SELECT only, so it failed. 0147 grants `UPDATE (refused_rows)`; tested through the queue. q1044-5: `saved_at` is the clock, not the start of the transaction.
