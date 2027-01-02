@@ -167,6 +167,8 @@ describe('the way in the form of an entry', () => {
     const { user } = api.show();
     const form = await openAdd(api, user);
     await form.findByRole('radio', { name: OUT });
+    // The names of the whole word are read a moment after the typing: the item loses the way after that, not before.
+    await waitFor(() => expect(api.asked.at(-1)).toContain(encodeURIComponent('مكافأة')));
     await api.ways({ payment_way: 'IN_RUN' });
     await submit(user, form);
     expect(await form.findByText(/^لم تعد طريقة الدفع هذه متاحة لهذا البند/)).toBeInTheDocument();
