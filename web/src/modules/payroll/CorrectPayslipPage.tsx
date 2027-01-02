@@ -232,6 +232,7 @@ function CorrectionForm({ run, employeeId, before }: { run: PayrollRun; employee
             <SheetNote preview={shown} run={run} />
             <ByHandNote preview={shown} />
             {shown.late_minutes_changed ? <InlineMessage tone="warning">{t('fix.lateChanged')}</InlineMessage> : null}
+            {shown.insurance_fact_changed ? <InlineMessage tone="info">{t('fix.insuranceFact')}</InlineMessage> : null}
             <Values
               preview={shown}
               draft={draft}

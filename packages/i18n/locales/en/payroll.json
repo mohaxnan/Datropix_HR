@@ -1433,7 +1433,8 @@
       "none": "This payslip has no overtime to be paid by hand.",
       "typeRest": "If you type the hours of overtime here, type only those paid with the salary.",
       "changed": "By the data of today the hours paid by hand, or their amount, are not those of the payslip. This correction does not settle that difference."
-    }
+    },
+    "insuranceFact": "The employee’s GOSI details for this month have changed since his payslip was calculated, so the GOSI shares are different."
   },
   "hist": {
     "title": "Previous salaries",
@@ -3911,6 +3912,13 @@
         "HAZARDS_ONLY": "He has no share and the company has only the occupational hazards share: his file says that he is a pensioner, and he has reached the pension age used in the calculation.",
         "noShare": "He has no share, because the rate set for non-Saudis takes nothing from him.",
         "open": "GOSI details in his file"
+      },
+      "branches": "Shares by branch",
+      "branch": {
+        "title": "Branch",
+        "ANNUITIES": "Annuities",
+        "SANED": "SANED (unemployment)",
+        "HAZARDS": "Occupational hazards"
       }
     },
     "calculatedNet": "Calculated net:"

@@ -150,6 +150,16 @@ export function createSettingsHandlers({ loans, payItems }: { /** Reads the loan
     max_wage: 4500000,
     needs_verification: true,
     note: null,
+    // What the rates of a Saudi are made of; the other one was entered without a split.
+    ...(regime === 'NON_SAUDI'
+      ? {}
+      : {
+          branches: [
+            { branch: 'ANNUITIES' as const, employee_rate_bp: 900, employer_rate_bp: 900 },
+            { branch: 'SANED' as const, employee_rate_bp: 75, employer_rate_bp: 75 },
+            { branch: 'HAZARDS' as const, employee_rate_bp: 0, employer_rate_bp: 200 },
+          ],
+        }),
     created_at: '2026-01-01T00:00:00Z',
   }));
   return [

@@ -330,6 +330,27 @@ export function Insurance({ payslip, establishment }: { payslip: Payslip; establ
       ) : (
         <p className="mt-2 text-sm text-muted-foreground">{t('person.insurance.none')}</p>
       )}
+      {insurance?.branches?.length ? (
+        <table className="mt-3 w-full text-sm">
+          <caption className="mb-1 text-start font-semibold">{t('person.insurance.branches')}</caption>
+          <thead className="text-muted-foreground">
+            <tr>
+              <th scope="col" className="py-1 text-start font-normal">{t('person.insurance.branch.title')}</th>
+              <th scope="col" className="py-1 text-end font-normal">{t('person.insurance.employee')}</th>
+              <th scope="col" className="py-1 text-end font-normal">{t('person.insurance.employer')}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {insurance.branches.map((one) => (
+              <tr key={one.branch} className="border-t border-border">
+                <th scope="row" className="py-1 text-start font-normal">{t(`person.insurance.branch.${one.branch}`)}</th>
+                <td className="py-1 text-end"><Sar halalas={one.employee_share} /></td>
+                <td className="py-1 text-end"><Sar halalas={one.employer_share} /></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : null}
       <div className="mt-3 empty:hidden">
         <InsuranceBasis payslip={payslip} />
       </div>

@@ -124,6 +124,20 @@ export function GosiRatesPage({ def, framed = false }: ViewProps) {
                   <dt className="text-muted-foreground">{t('hub.gosi.col.wage')}</dt>
                   <dd>{t('hub.gosi.wage_range', { min: formatSar(rate.min_wage), max: formatSar(rate.max_wage) })}</dd>
                 </div>
+                {rate.branches?.length ? (
+                  <div className="flex flex-wrap gap-2 sm:col-span-2">
+                    <dt className="text-muted-foreground">{t('hub.gosi.col.branches')}</dt>
+                    <dd>
+                      <ul className="flex flex-col gap-1">
+                        {rate.branches.map((one) => (
+                          <li key={one.branch}>
+                            {t('hub.gosi.branch.line', { branch: t(`hub.gosi.branch.${one.branch}`), employee: percentOf(one.employee_rate_bp), employer: percentOf(one.employer_rate_bp) })}
+                          </li>
+                        ))}
+                      </ul>
+                    </dd>
+                  </div>
+                ) : null}
                 {rate.note ? (
                   <div className="flex flex-wrap gap-2 sm:col-span-2">
                     <dt className="text-muted-foreground">{t('hub.gosi.col.note')}</dt>

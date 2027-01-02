@@ -22,6 +22,7 @@ const rate = (more: Partial<Schemas['GosiRate']> = {}): Schemas['GosiRate'] => (
   created_at: '2026-01-01T00:00:00Z',
   ...more,
 });
+const NO_SPLIT = { ANNUITIES: { employee: '', employer: '' }, SANED: { employee: '', employer: '' }, HAZARDS: { employee: '', employer: '' } };
 const MAY = ['payroll.run.read', 'payroll.component.manage'];
 
 function open(answer: 'ok' | 'lost' | 'lostSaved' | 'duplicate' | 'arrivedLate' = 'ok', codes = MAY, locked: string[] = []) {
@@ -156,6 +157,33 @@ describe('a new version of the insurance rates', () => {
     expect(at('')).toBeNull();
   });
 
+  it('takes the two rates by branch, and only when they add up', async () => {
+    const { sent, user } = open();
+    const dialog = await fill(user);
+    await user.click(dialog.getByRole('checkbox', { name: /بحسب الفرع/ }));
+    await user.click(save(dialog));
+    expect(dialog.getByText(/أدخل نسبة فرع واحد على الأقل/)).toBeInTheDocument();
+    for (const [name, value] of [['المعاشات: حصة الموظف', '9.5'], ['المعاشات: حصة صاحب العمل', '9'], ['ساند (التعطل عن العمل): حصة الموظف', '٠٫٧٥'], ['ساند (التعطل عن العمل): حصة صاحب العمل', '0.75'], ['الأخطار المهنية: حصة صاحب العمل', '1']] as const) {
+      await user.type(dialog.getByRole('textbox', { name: new RegExp(`^${name.replace(/[()]/g, '\\$&')}`) }), value);
+    }
+    await user.click(save(dialog));
+    const hazards = dialog.getByRole('textbox', { name: /^الأخطار المهنية: حصة صاحب العمل/ });
+    expect(dialog.getByText(/مجموع الفروع لا يساوي/)).toBeInTheDocument();
+    expect(sent).toHaveLength(0);
+    await user.clear(hazards);
+    await user.type(hazards, '2');
+    await user.click(save(dialog));
+    expect(await screen.findByText(/^حُفظ إصدار/)).toBeInTheDocument();
+    expect(sent[0]).toMatchObject({
+      branches: [
+        { branch: 'ANNUITIES', employee_rate_bp: 950, employer_rate_bp: 900 },
+        { branch: 'SANED', employee_rate_bp: 75, employer_rate_bp: 75 },
+        { branch: 'HAZARDS', employee_rate_bp: 0, employer_rate_bp: 200 },
+      ],
+    });
+    expect(screen.getByText(/^المعاشات: الموظف 9\.5.*صاحب العمل 9/)).toBeInTheDocument();
+  });
+
   it('is offered only to who may change the pay components', async () => {
     open('ok', ['payroll.run.read']);
     expect(await screen.findAllByText('سعودي (النظام الجديد)')).not.toHaveLength(0);
@@ -163,7 +191,7 @@ describe('a new version of the insurance rates', () => {
   });
 
   it('checks the limits before it is sent', () => {
-    const values = { regime: 'NON_SAUDI', effective_from: '2027-01-01', employee_rate_bp: '0', employer_rate_bp: '2', min_wage: '0', max_wage: '45,000', note: '' } as const;
+    const values = { regime: 'NON_SAUDI', effective_from: '2027-01-01', employee_rate_bp: '0', employer_rate_bp: '2', min_wage: '0', max_wage: '45,000', note: '', split: false, branches: NO_SPLIT } as const;
     expect(readGosiRate(values).input).toMatchObject({ employee_rate_bp: 0, employer_rate_bp: 200, min_wage: 0, max_wage: 4_500_000, note: null });
     expect(readGosiRate({ ...values, employee_rate_bp: '100.01', max_wage: '0' }).errors).toEqual({ employee_rate_bp: 'share', max_wage: 'amount' });
     expect(readGosiRate({ ...values, min_wage: '50000' }).errors).toEqual({ min_wage: 'order' });
