@@ -538,9 +538,11 @@ mod tests {
             approvals::REQUEST_REJECTED,
             approvals::REQUEST_CANCELLED,
         ] {
+            // T-0236: what a path does after the approval.
+            let after = approvals::after_actions::AFTER_ACTIONS;
             let mut expected: Vec<&JobKind> = decided.iter().collect();
             if event == approvals::REQUEST_APPROVED {
-                expected.push(&approvals::after_actions::AFTER_ACTIONS);
+                expected.push(&after);
             }
             assert_eq!(registry.subscribers(&event), expected, "{}", event.as_str());
         }
