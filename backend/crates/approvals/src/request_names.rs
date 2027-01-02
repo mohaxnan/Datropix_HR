@@ -30,6 +30,7 @@ const OLD_BUILTIN: &[(&str, &str, &[&str])] = &[
             "end_date_before",
             "end_date_after",
             "return_date",
+            "pay_may_differ",
         ],
     ),
     (

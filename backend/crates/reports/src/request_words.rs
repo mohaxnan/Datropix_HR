@@ -65,6 +65,7 @@ pub(crate) const FACTS: &[(&str, &str, &str, Kind)] = &[
     ("end_date_before", "آخر يوم في الإجازة قبل التعديل", "Last day of the leave before the change", Kind::Day),
     ("end_date_after", "آخر يوم في الإجازة بعد التعديل", "Last day of the leave after the change", Kind::Day),
     ("return_date", "أول يوم عمل بعد العودة", "First day back at work", Kind::Day),
+    ("pay_may_differ", "في التعديل يوم من شهر أُقفل مسيره، وقد يختلف راتبه عن الصحيح", "A changed day is in a locked pay run: its pay may be wrong", Kind::YesNo),
     ("allowances", "البدلات المطلوبة", "Allowances asked for", Kind::Code),
     ("work_date", "اليوم المطلوب تصحيحه", "Day to correct", Kind::Day),
     ("from_time", "من الساعة", "From", Kind::Time),

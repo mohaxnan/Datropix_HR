@@ -621,7 +621,8 @@ pub const BUILTIN_FACTS: &[(&str, &[FactDef])] = &[
             fact("notice_shortfall_days", Number),
         ],
     ),
-    // A change of an approved leave (T-0153). `days` = the dates the leave grows or shrinks by.
+    // A change of an approved leave (T-0153). `days` = the dates the leave grows or shrinks by. `pay_may_differ` = a changed
+    // day was in a locked pay run when the change was sent.
     (
         "leave_change",
         &[
@@ -636,6 +637,7 @@ pub const BUILTIN_FACTS: &[(&str, &[FactDef])] = &[
             fact("end_date_before", Date),
             fact("end_date_after", Date),
             fact("return_date", Date),
+            fact("pay_may_differ", FactValueType::YesNo),
         ],
     ),
 ];
