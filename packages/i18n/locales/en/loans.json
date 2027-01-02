@@ -68,7 +68,7 @@
   "request": {
     "title": "Request a loan",
     "titleFor": "Loan for an employee",
-    "hint": "Set the type, the amount, the number of installments and the first month. The request goes straight to approval.",
+    "hint": "Set the type, the amount, the installments and the first month. The request goes straight to approval.",
     "submit": "Send request",
     "employee": "Employee",
     "pickEmployee": "Pick an employee",
@@ -84,7 +84,8 @@
     "firstMonth": "First month to deduct",
     "note": "Note",
     "noteHint": "Optional, up to {{max}} characters.",
-    "plan": "{{count}} installments from {{from}} to {{to}}, each",
+    "plan_one": "1 installment in {{from}}:",
+    "plan_other": "{{count}} installments from {{from}} to {{to}}, each",
     "planLast": "and the last one",
     "planEmpty": "Enter the amount and the number of installments to see the plan.",
     "error": {
@@ -98,7 +99,9 @@
       "notLinked": "Your account is not linked to an employee record.",
       "typeStopped": "The company turned this type off. Pick another one.",
       "typeGone": "This type is not there any more. Pick another one.",
-      "typeChanged": "This type has changed. Pick the type again."
+      "typeChanged": "This type has changed. Pick the type again.",
+      "monthlyAbove": "The installment is more than the loan.",
+      "monthlySmall": "The installment is too small: it needs more months than are allowed."
     },
     "titleForName": "Request a loan on behalf of {{name}}",
     "policy": {
@@ -113,6 +116,38 @@
       "PROBATION": "No loan can be requested during probation.",
       "ADVANCE_DISABLED": "This type is not open for requests now. Pick another one.",
       "ABOVE": "The amount is above the limit of the company's loan policy."
+    },
+    "monthly": "Monthly installment (SAR)",
+    "monthlyHint": "The number of months follows from it, and the last month takes what is left.",
+    "by": {
+      "title": "How are the installments worked out?",
+      "count": "By number of months",
+      "amount": "By amount per month"
+    },
+    "payout": {
+      "usual": "{{way}} (usual for this type)",
+      "dueHint": "The day the loan is to be paid by hand. The payment itself is recorded after the request is approved.",
+      "later": "Once the amount and the installments are written, how and when it is paid out is asked here.",
+      "now": "Choose the day it is to be paid out, then send the request.",
+      "wayGone": "This way is no longer offered for the type. Choose another."
+    },
+    "files": {
+      "field": "Files of the request",
+      "optional": "Optional, 10 files at most. A signed consent to the deduction is added to the loan itself after the request is sent.",
+      "tooMany": "Attach 10 files at most.",
+      "gone": "One of the files is no longer there. Remove it and attach it again.",
+      "uploading": "Wait until the files are uploaded.",
+      "not_uploaded": "One of the files was not uploaded. Upload it again or remove it.",
+      "unusable": "One of the files did not pass the check. Remove it or attach another.",
+      "of": "Files of the request: {{kind}}, {{name}}",
+      "about": "Files that came with the loan request. They do not count as a signed consent to the deduction.",
+      "noAccess": "You see only how many files there are. The employee and HR can open them."
+    },
+    "lost": {
+      "notSaved": "The server did not answer, and we checked that the request was not sent. You can send it again.",
+      "unknown": "The server did not answer, and we do not know whether the request was sent. Look at the employee's loans before a new request: nothing is sent from here until we know.",
+      "look": "Check whether it was sent",
+      "cannotRead": "The server did not answer, and you may not see this employee's loans, so we cannot check whether the request was sent. Ask whoever manages the loans before you send again: there could be two requests."
     }
   },
   "detail": {
@@ -154,7 +189,7 @@
     "answers": "This payment closes the employee's approved request of {{date}}.",
     "unread": "The employee's requests could not be read, so an early payment cannot be recorded now. There may be an approved request that the payment must close.",
     "readAgain": "Read the requests again",
-    "donePart": "A payment of {{amount}} SAR is recorded. {{remaining}} SAR is left, as the schedule below shows.",
+    "donePart": "A payment of {{amount}} SAR is recorded. {{remaining}} SAR is left, as the loan schedule shows.",
     "part": {
       "all": "All that is left outside calculated payroll runs",
       "part": "A part of it"
@@ -163,7 +198,11 @@
       "FEWER_INSTALLMENTS": "Fewer installments of the same amount",
       "SMALLER_INSTALLMENTS": "The same number at a lower amount"
     },
-    "reading": "Reading the employee's requests: a payment is recorded on the approved request if there is one."
+    "reading": "Reading the employee's requests and payments: a payment is recorded on the approved request if there is one.",
+    "attaching": "Uploading the file…",
+    "recorded": "The payment is recorded. Its file is being uploaded.",
+    "unreadAll": "The employee's requests and payments could not be read, so an early payment cannot be recorded now. There may be an approved request that the payment must close.",
+    "readAll": "Read them again"
   },
   "conflict": {
     "PAYROLL_BUSY": "Another change is being saved right now, so this change was not saved. Wait a moment, then try again.",
@@ -252,7 +291,13 @@
       },
       "startsAfter": "Installments start only after the month of the payroll run that pays this loan. If the first month shown is not after that month, the months move later.",
       "startsAfterMonth": "Installments start only after {{month}}, the month of the payroll run that pays this loan. The months shown are those requested, and they move later when the payout is recorded."
-    }
+    },
+    "due": "Due date of the payment",
+    "dueHint": "Optional. The day the loan is to be paid by hand.",
+    "dueRange": "Choose a day from two years before today to two years after.",
+    "dueDone": "The due date of the payout was saved.",
+    "dueNone": "The due date of the payout was removed.",
+    "notPaid": "Not paid yet"
   },
   "awaitingPayout": {
     "staff": "The loan is approved but its payout is not recorded yet. Pay the employee outside the system, then record the payout here. No installment is deducted from salary before that.",
@@ -330,7 +375,10 @@
     "WAY_NOT_AWAITING": "This loan is paid out or closed, so how it is paid out did not change.",
     "WAY_NOT_ALLOWED": "The type of this loan no longer allows this way, so the change was not saved. Choose from the ways shown now.",
     "BANK_FILE_EXPORTED": "The bank file of the payroll run that pays this loan was exported, so the bank may have paid it and this change was not saved. Record the payment of that salary if the employee received it.",
-    "CORRECT_PAID_IN_RUN": "This loan was paid with a salary, so its payout is not corrected here. Undo the payment record of that salary, then record it again."
+    "CORRECT_PAID_IN_RUN": "This loan was paid with a salary, so its payout is not corrected here. Undo the payment record of that salary, then record it again.",
+    "LOAN_CLOSED": "This loan is closed, so nothing is added to it.",
+    "ALREADY_ADDED": "This text was added to the loan before.",
+    "TOO_MANY_ADDITIONS": "This loan has as many additions as it can take."
   },
   "cancel": {
     "open": "Cancel the loan",
@@ -478,7 +526,13 @@
     "PAYOUT_SET_IN_RUN": "How it is paid out changed: with the payroll run.",
     "PAYOUT_SET_OUTSIDE": "How it is paid out changed: by hand, outside the system.",
     "PAYOUT_UNDONE": "The payment record of the {{month}} salary, which paid this loan ({{amount}} SAR), was undone. The loan waits for its payout again.",
-    "OTHER": "Another change to the loan was recorded."
+    "OTHER": "Another change to the loan was recorded.",
+    "GUARANTORS_ADDED": "Guarantors were added: {{text}}",
+    "DESCRIPTION_ADDED": "The description was extended: {{text}}",
+    "installment": "The monthly installment was {{before}} SAR and is now {{after}} SAR.",
+    "PAYOUT_DUE_CHANGED": "The due date of the payout changed from {{before}} to {{after}}.",
+    "dueSet": "The due date of the payout was set: {{after}}.",
+    "dueGone": "The due date of the payout was removed; it was {{before}}."
   },
   "correct": {
     "open": "Correct the payout record",
@@ -737,5 +791,101 @@
     "noAnswer": "No answer yet",
     "saidNo": "Said no",
     "openLoan": "Open the loan"
+  },
+  "inFile": {
+    "title": "Loans",
+    "about": "The employee's loans: what was paid to him, what he repaid and what is left.",
+    "new": "Add loan",
+    "caption": "Loans of {{name}}",
+    "emptyTitle": "This employee has no loans",
+    "empty": "Every loan of his is listed here once it is requested.",
+    "requested": "The loan request was sent for approval.",
+    "col": {
+      "kind": "Type",
+      "amount": "Amount",
+      "repaid": "Paid",
+      "rest": "Left",
+      "monthly": "Monthly installment",
+      "first": "First month",
+      "last": "Last month",
+      "way": "How it is paid out",
+      "status": "Status",
+      "actions": "Actions"
+    },
+    "edit": "Edit {{name}}",
+    "view": "View {{name}}",
+    "ownerUnknown": "We couldn't check that these are not your own loans, so they cannot be edited now.",
+    "retry": "Try again",
+    "noRight": "You can read the loans here but not change them, because you do not have the right to manage loans.",
+    "held": {
+      "open": "In a run that is not sent yet",
+      "sent": "In a run that was sent",
+      "unknown": "In a payroll run"
+    },
+    "closedMeanwhile": "The loan is not being repaid any more, or your permissions changed, so its schedule cannot be changed from here.",
+    "saved": "The loan schedule was saved.",
+    "savedHeld": "The loan schedule was saved. An installment was in a payroll run that is not sent yet: calculate that run again to include the change.",
+    "payouts": {
+      "title": "Loans paid out to him",
+      "caption": "Loans paid out to {{name}}",
+      "added": "Added on",
+      "paidOn": "Paid on",
+      "total": "Amount",
+      "way": "How",
+      "waits": "Not paid out yet",
+      "paid": "Paid out"
+    },
+    "actions": {
+      "title": "Actions on the loan",
+      "first": "Save or discard the changes of the schedule first."
+    },
+    "papers": "Signed papers",
+    "settlements": {
+      "add": "Add early payment",
+      "emptyTitle": "No early payments",
+      "empty": "What the employee pays back outside payroll is recorded here.",
+      "list": "Early payments",
+      "of": "Payment of {{amount}} SAR on {{date}}",
+      "paidOn": "Paid on",
+      "method": "How",
+      "reference": "Reference number",
+      "effect": "Effect on the schedule",
+      "all": "Everything left outside payroll runs was paid",
+      "note": "Notes",
+      "by": "Recorded by {{name}} on {{date}}",
+      "on": "Recorded on {{date}}",
+      "file": "File of the payment",
+      "addFile": "Add file",
+      "audience": "Opened by the employee and by whoever manages, pays out or requests loans for him.",
+      "fileHint": "Optional. A picture or PDF of up to 10 MB.",
+      "fileFailed": "The payment was recorded, but the file was not uploaded: {{why}}",
+      "fileMaybe": "The payment was recorded, and its file may not have been uploaded.",
+      "fileLost": "The payment was recorded, but its file was not uploaded: the window was closed before we knew.",
+      "addFileHere": "If it is not there, add it from the payment itself.",
+      "addFileInFile": "Add it in the employee's file: open the loan in the pay tab, then “Early payments”."
+    }
+  },
+  "words": {
+    "guarantors": "Names of guarantors",
+    "guarantorsHint": "Separate the names with commas, 500 characters or fewer.",
+    "description": "Description",
+    "none": "The request names no guarantor.",
+    "add": "Add guarantor or description",
+    "addTitle": "Add to the loan",
+    "addAbout": "What the request said does not change. What you add is kept with your name and the date, and cannot be edited afterwards.",
+    "moreGuarantors": "More guarantors",
+    "moreDescription": "More description",
+    "one": "Write a guarantor or a description.",
+    "addedBy": "Added by {{name}} on {{date}}",
+    "addedOn": "Added on {{date}}",
+    "save": "Add",
+    "done": "Added to the loan.",
+    "read": "The employee can read this."
+  },
+  "lost": {
+    "notSaved": "The server did not answer, and we checked that nothing was recorded. You can try again.",
+    "moved": "The server did not answer, and the schedule of the loan changed after you sent. Close this window and read the schedule before you try again.",
+    "unknown": "The server did not answer, and we do not know whether what you sent was recorded. Nothing is sent again until we know.",
+    "look": "Check whether it was recorded"
   }
 }

@@ -3,9 +3,10 @@ import { Button } from '@/components/ui/button';
 import { InlineMessage } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import { FormDialog } from '@/modules/approvals/approvalsUi';
-import { InstallmentPicker, ReasonField, Refused } from './ChangeFields';
+import { DoubtNote, InstallmentPicker, ReasonField, Refused } from './ChangeFields';
 import { goToPapers } from './LoanConsent';
 import { loansApi } from './loansApi';
+import { lookAtSchedule } from './lostAnswer';
 import { type ChangeField, type PayoutRun, checkReason, closedFor, freeInstallments } from './loansModel';
 import type { Loan } from './loanTypes';
 import { PlanFields, PlanPreview, usePlan } from './ReschedulePlan';
@@ -69,7 +70,7 @@ export function PostponeDialog({
   const client = useApiClient();
   const [picked, setPicked] = useState<number[]>([]);
   const [reason, setReason] = useState('');
-  const { saving, errors, setErrors, refused, failure, save } = useLoanSave<ChangeField>({ fields: ['reason', 'installment_seqs'], onRefused });
+  const { saving, errors, setErrors, refused, failure, doubt, closing, save } = useLoanSave<ChangeField>({ fields: ['reason', 'installment_seqs'], onRefused });
   // The loan may have been read again meanwhile: only what is still free is sent.
   const free = freeInstallments(loan).map((item) => item.seq);
   const seqs = picked.filter((seq) => free.includes(seq));
@@ -84,6 +85,7 @@ export function PostponeDialog({
     return save(
       () => loansApi.postpone(client, loan.id, body),
       (next) => onSaved(next, seqs),
+      () => lookAtSchedule(client, loan),
     );
   }
 
@@ -94,10 +96,12 @@ export function PostponeDialog({
       saving={saving}
       failure={failure}
       hasErrors={Object.keys(errors).length > 0}
-      onClose={onClose}
+      onClose={closing(onClose)}
       onSubmit={submit}
-      submitLabel={t('postpone.confirm')}
+      submitLabel={t(doubt === 'unknown' ? 'lost.look' : 'postpone.confirm')}
+      submitDisabled={doubt === 'moved'}
     >
+      <DoubtNote of={doubt} busy={saving} />
       <InstallmentPicker loan={loan} value={seqs} error={errors.installment_seqs} onChange={setPicked} />
       <ReasonField value={reason} error={errors.reason} required onChange={setReason} />
       <Refused
@@ -117,7 +121,7 @@ export function RescheduleDialog({ loan, onClose, onSaved, onRefused }: DialogPr
   const client = useApiClient();
   const plan = usePlan(loan);
   const [reason, setReason] = useState('');
-  const { saving, errors, setErrors, refused, failure, save } = useLoanSave<ChangeField>({
+  const { saving, errors, setErrors, refused, failure, doubt, closing, save } = useLoanSave<ChangeField>({
     fields: ['installment_count', 'monthly_amount', 'from_month', 'reason'],
     onRefused,
   });
@@ -139,6 +143,7 @@ export function RescheduleDialog({ loan, onClose, onSaved, onRefused }: DialogPr
     return save(
       () => loansApi.reschedule(client, loan.id, { ...body, reason: reason.trim(), schedule_version: loan.schedule_version }),
       onSaved,
+      () => lookAtSchedule(client, loan),
     );
   }
 
@@ -149,11 +154,13 @@ export function RescheduleDialog({ loan, onClose, onSaved, onRefused }: DialogPr
       saving={saving}
       failure={failure}
       hasErrors={Object.keys(errors).length > 0}
-      onClose={onClose}
+      onClose={closing(onClose)}
       onSubmit={submit}
-      submitLabel={ready ? t('reschedule.confirm') : t('plan.show')}
+      submitLabel={doubt === 'unknown' ? t('lost.look') : ready ? t('reschedule.confirm') : t('plan.show')}
+      submitDisabled={doubt === 'moved'}
       wide
     >
+      <DoubtNote of={doubt} busy={saving} />
       <PlanFields plan={plan} errors={errors} />
       {plan.preview ? <PlanPreview preview={plan.preview} /> : null}
       {needsConsent && !refused ? (
