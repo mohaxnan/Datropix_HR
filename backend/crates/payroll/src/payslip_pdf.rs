@@ -17,7 +17,7 @@ use uuid::Uuid;
 use crate::calc::{
     JOINER_DIFFERENCE_ALLOWANCE, JOINER_DIFFERENCE_BASIC, LineKind, LineUnit, OvertimeBasis,
     PAID_LEAVE_ALLOWANCE, PAID_LEAVE_BASIC, PayLine, SALARY_CHANGE_ALLOWANCE, SALARY_CHANGE_BASIC,
-    is_salary_change,
+    is_salary_change, is_salary_cut,
 };
 use crate::columns::OutsideSum;
 use crate::entry_ways::OutsideRunAmount;
@@ -204,11 +204,9 @@ fn line_name(line: &PayLine, header: &PayslipHeader, language: PayslipLanguage) 
         // The days before a salary change, of which allowance (T-0280 S7).
         (None, _, _) if line.code == SALARY_CHANGE_ALLOWANCE => {
             let of = label_of(line.component(), header, language);
-            match language {
-                PayslipLanguage::Ar => format!("{CHANGE_AR}: {of}"),
-                PayslipLanguage::En => format!("{CHANGE_EN}: {of}"),
-            }
+            format!("{}: {of}", change_name(is_salary_cut(line), language))
         }
+        (None, _, _) if is_salary_cut(line) => change_name(true, language).to_owned(),
         // The days of annual leave, of which allowance (T-0280 S7).
         (None, _, _) if line.code == PAID_LEAVE_ALLOWANCE => {
             let of = label_of(line.component(), header, language);
@@ -228,8 +226,48 @@ const JOINER_EN: &str = "New joiner proration";
 /// The same of the days before a salary change inside the month, and of the allowances in the days of annual leave.
 const CHANGE_AR: &str = "تسوية زيادة الرواتب بأثر رجعي";
 const CHANGE_EN: &str = "Retroactive salary increase adjustment";
+/// The same when the pay went down ([`is_salary_cut`]); of the allowances together in [`CUT_ALLOWANCES`].
+const CUT_AR: &str = "تسوية تغيير الراتب";
+const CUT_EN: &str = "Salary change adjustment";
+const CUT_ALLOWANCES: (&str, &str) = (
+    "تسوية تغيير الراتب: البدلات",
+    "Salary change adjustment: allowances",
+);
 const LEAVE_AR: &str = "بدلات تداخل الإجازات";
 const LEAVE_EN: &str = "Overlapping leave allowances";
+
+/// What the line of the basic pay before a salary change is called.
+pub(crate) fn change_name(cut: bool, language: PayslipLanguage) -> &'static str {
+    match (cut, language) {
+        (true, PayslipLanguage::Ar) => CUT_AR,
+        (true, PayslipLanguage::En) => CUT_EN,
+        (false, PayslipLanguage::Ar) => CHANGE_AR,
+        (false, PayslipLanguage::En) => CHANGE_EN,
+    }
+}
+
+/// The name of each code of a salary change that is a cut in one of `lines`: a column of several people takes it over the name of a
+/// raise (q1145-2), as on the screen.
+pub(crate) fn cut_names<'a>(lines: impl Iterator<Item = &'a PayLine>) -> Vec<PayComponentName> {
+    let codes: std::collections::BTreeSet<&str> = lines
+        .filter(|line| is_salary_cut(line))
+        .map(|line| line.code.as_str())
+        .collect();
+    codes
+        .into_iter()
+        .map(|code| {
+            let (name_ar, name_en) = match code {
+                SALARY_CHANGE_ALLOWANCE => CUT_ALLOWANCES,
+                _ => (CUT_AR, CUT_EN),
+            };
+            PayComponentName {
+                code: code.to_owned(),
+                name_ar: name_ar.to_owned(),
+                name_en: name_en.to_owned(),
+            }
+        })
+        .collect()
+}
 
 /// [`label_of`] with the company's component names given (also the payroll report, T-0168).
 pub(crate) fn label_with(
@@ -2195,6 +2233,38 @@ mod tests {
         for code in [PAID_LEAVE_BASIC, PAID_LEAVE_ALLOWANCE] {
             assert!(crate::entry_names::is_reserved_code(code));
         }
+    }
+
+    /// q1145-2: the days before a cut are above zero, and are not called an increase.
+    #[test]
+    fn a_salary_cut_is_not_called_an_increase() {
+        use PayslipLanguage::{Ar, En};
+        let named = |line: &PayLine| [Ar, En].map(|language| line_name(line, &header(), language));
+        let basic = line(SALARY_CHANGE_BASIC, LineKind::Earning, 150_000);
+        let mut housing = line(SALARY_CHANGE_ALLOWANCE, LineKind::Earning, 50_000);
+        housing.of_code = Some("HOUSING".to_owned());
+        assert_eq!(
+            named(&basic),
+            ["تسوية تغيير الراتب", "Salary change adjustment"]
+        );
+        assert_eq!(
+            named(&housing),
+            [
+                "تسوية تغيير الراتب: بدل سكن",
+                "Salary change adjustment: Housing"
+            ]
+        );
+        let raise = line(SALARY_CHANGE_BASIC, LineKind::Earning, -150_000);
+        assert_eq!(named(&raise), [CHANGE_AR, CHANGE_EN]);
+
+        // One cut among raises names the column; each code for itself.
+        let names = cut_names([&raise, &basic].into_iter());
+        assert_eq!(names.len(), 1);
+        assert_eq!(names[0].name_ar, "تسوية تغيير الراتب");
+        let names = cut_names([&raise, &housing].into_iter());
+        assert_eq!(names.len(), 1);
+        assert_eq!(names[0].name_ar, "تسوية تغيير الراتب: البدلات");
+        assert!(cut_names(std::iter::once(&raise)).is_empty());
     }
 
     /// The difference lines carry the names of the screen, and a payslip of any age prints them.
