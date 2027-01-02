@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { InlineMessage } from '@/components/ui/field';
 import { cn } from '@/lib/utils';
+import { InsuranceBasis } from './InsuranceBasis';
 import { CarriedForwardSection, DamageLineNote } from '../CarriedForward';
 import { DeleteEntryDialog, EntryDialog } from '../EntryDialog';
 import { EntryFilesButton, EntryFilesDialog } from '../EntryFiles';
@@ -136,6 +137,12 @@ export function AmountDrawer({
         ]
       : []),
     ...(quantity?.rate_bp != null ? [{ label: t('drawer.rate'), value: <bdi dir="ltr">{(quantity.rate_bp / 100).toFixed(2)}%</bdi> }] : []),
+    ...(line.code === 'GOSI_EMPLOYEE' && !withheld && payslip.social_insurance
+      ? [
+          ...(payslip.social_insurance.insurable_wage === null ? [] : [{ label: t('person.insurance.wage'), value: <Sar halalas={payslip.social_insurance.insurable_wage} unit /> }]),
+          { label: t('person.insurance.employer'), value: <Sar halalas={payslip.social_insurance.employer_share} unit /> },
+        ]
+      : []),
     ...(stopped || sourceless || withheld || mixed ? [] : [{ label: t('drawer.source'), value: t(source === 'entered' ? 'drawer.byHand' : `panel.source.${source}`) }]),
   ];
   const whose = <PersonHead name={person.name} code={person.code} job={person.job} />;
@@ -170,6 +177,7 @@ export function AmountDrawer({
       {lines.length > 0 && line.code === 'LOAN_PAYOUT' ? <InlineMessage>{t(run.is_trial ? 'runLoans.payout.trial' : 'runLoans.payout.about')}</InlineMessage> : null}
       {lines.map((one, index) => (one.overtime ? <OvertimeSteps key={index} line={one} basis={one.overtime} /> : null))}
       {lines.map((one, index) => (one.formula ? <LineFormula key={index} basis={one.formula} code={one.code} /> : null))}
+      {line.code === 'GOSI_EMPLOYEE' && !withheld ? <InsuranceBasis payslip={payslip} /> : null}
       <StoppedNote payslip={payslip} code={line.code} />
       {entries.map((entry) => (
         <div key={entry.id} className="flex flex-col gap-2 text-sm" data-entry={entry.id}>

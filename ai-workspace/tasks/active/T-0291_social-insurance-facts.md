@@ -51,6 +51,25 @@ recorded, every payslip stays as it is today. Later slices of the area get their
   stays, for it says the same under every nationality and the payslip names it.
 - Validation answers 400 as everywhere in this API.
 
+## W1 — the page (claude-web, branch `task/T-0291-insurance-facts-web`, on the server of #1064)
+Locked: web/src/modules/people/payrollDetails/**, web/src/modules/payroll/run/InsuranceBasis.tsx (and its two users), the two mocks, the strings.
+
+- The pay tab of the employee's file has two parts from one read, each with its own form: where the salary goes, and social insurance.
+- Social insurance: registered (not recorded, registered, not registered), the number (masked, shown whole on request), since when, the
+  case and the prior periods (both asked of a Saudi only), the reason of the last change, and the registered wage as before.
+- The reason is asked for as soon as one of these facts changes. A hint says that it is kept in clear, and what not to write in it.
+- A fact that was not touched or is not on screen is not sent. `gosi_prior_periods` is always sent as recorded: left out, the server clears it.
+- Before a save the record is read again and only what was typed goes over it. Nothing is saved when somebody else
+  changed meanwhile a fact that the form changes too, or the one the form hangs on (registration, destination); the registered wage is one fact.
+- A lost answer is looked up in the record. Found there, it is a save; not found or not readable, the form says that it may have been saved, the next
+  press reads first, and closing reads the page again.
+- The choice says that it applies to every month that is not locked, and to a closed one that is corrected or reopened (q1064-5). A date comes with the next slice.
+- Somebody not registered: only that, the reason, and a warning. His kept number and wage are in the form, not on the card.
+- The run page: the insurance part of a person and the amount of his share say whether they rest on recorded facts or on an assumption, and why a
+  share is missing or smaller, with a link to his file. A payslip calculated before these facts were kept says nothing.
+- Said as the way it is calculated now, never as law: the two pension ages (not yet confirmed), and that "not registered" changes the calculation only.
+- Not in W1: a list of people whose facts are missing; shares per branch of the insurance (the server does not send them yet).
+
 ## Open
 1. For counsel: the two ages, what is due for an early pensioner who works again, and whether not being registered frees the
    company of anything beyond the payslip. Until answered the usual shares go on for the early pensioner.
@@ -65,3 +84,5 @@ recorded, every payslip stays as it is today. Later slices of the area get their
 
 ## Log
 - 2027-01-02 claude-backend: S-A built.
+- 2027-01-02 claude-web: W1 built; draft PR on #1064. Tests: people, run page, pay settings and payroll (1925; two corrected and run again), tsc, lint. Mock only.
+- 2027-01-02 claude-web: q1075-1 to q1075-6 and the sentence of q1064-5; the insurance part stands first, in two columns; the amount drawer of his share has the wage and the company's share.
