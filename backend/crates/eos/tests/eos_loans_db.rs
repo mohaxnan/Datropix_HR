@@ -1511,7 +1511,23 @@ async fn a_correction_names_the_newest_version_of_its_day_and_a_reason() {
         .await
         .unwrap();
     assert_eq!(again.replaces_id, Some(stored.id));
-    assert_eq!(of_day(&w, day).await.len(), 3);
+    let generous = EosRules {
+        first_rate_bp: 6_000,
+        ..default_rules()
+    };
+    corrected(&w, day, again.id, generous).await.unwrap();
+    let all = of_day(&w, day).await;
+    assert_eq!(all.len(), 4);
+    assert!(all[2].above_law.is_empty());
+    assert_eq!(all[3].above_law, ["first_rate_bp"]);
+    // The liability report names the correction it counts with (q1079-2).
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let report = eos::reporting::liabilities(&mut tx, &[], date(2026, 2, 1))
+        .await
+        .unwrap();
+    tx.rollback().await.unwrap();
+    assert_eq!(report.rules_version_id, all[3].id);
+    assert!(report.rules_corrected);
 }
 
 /// q1059-9: a settlement already sent keeps the version it was calculated with, its amounts and its wage base, also when a

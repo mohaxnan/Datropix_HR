@@ -9,7 +9,7 @@ use eos::rules::EosRuleBelowLaw;
 use eos::settlements::{FORMULA_STOPPED, ServicePeriod};
 use kernel::{AppError, CivilDate, Money};
 use serde::Serialize;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use uuid::Uuid;
 
 use crate::xlsx::{Cell, Sheet, column};
@@ -49,6 +49,12 @@ pub struct EosLiabilityReport {
     pub as_of: CivilDate,
     /// The EOS rules version used.
     pub rules_effective_from: CivilDate,
+    /// That version in `GET /v1/eos/rules`, or the correction of it that is in force. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub rules_version_id: Uuid,
+    /// `rules_version_id` is a correction. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub rules_corrected: bool,
     /// The rules are seeded values not yet verified against the law.
     pub rules_need_verification: bool,
     /// The values in that version below the legal minimum, each with its article (T-0290). Always sent; empty = none.
@@ -145,6 +151,8 @@ async fn build(opened: &mut Opened, filter: &ReportFilter) -> Result<EosLiabilit
     Ok(EosLiabilityReport {
         as_of: CivilDate::from_naive(as_of),
         rules_effective_from: CivilDate::from_naive(liabilities.rules_effective_from),
+        rules_version_id: liabilities.rules_version_id,
+        rules_corrected: liabilities.rules_corrected,
         rules_need_verification: liabilities.rules_need_verification,
         below_law: liabilities.below_law,
         award_total: sum(|r| r.award),
@@ -164,6 +172,19 @@ fn notes(report: &EosLiabilityReport) -> Vec<String> {
         notes.push(format!(
             "قواعد الحساب السارية من {} بانتظار التحقق القانوني. استخدم الأرقام للتقدير فقط.",
             report.rules_effective_from
+        ));
+    }
+    if !report.below_law.is_empty() {
+        let articles: BTreeSet<&str> = report
+            .below_law
+            .iter()
+            .map(|b| b.article.as_str())
+            .collect();
+        let articles: Vec<&str> = articles.into_iter().collect();
+        notes.push(format!(
+            "في نسخة القواعد السارية من {} قيم أقل من الحد الأدنى في نظام العمل (المواد: {})، والأرقام محسوبة بها.",
+            report.rules_effective_from,
+            articles.join("، ")
         ));
     }
     if report.missing_wage_count > 0 {
@@ -271,6 +292,8 @@ mod tests {
         EosLiabilityReport {
             as_of: day,
             rules_effective_from: CivilDate::from_ymd(2025, 2, 18).unwrap(),
+            rules_version_id: Uuid::nil(),
+            rules_corrected: false,
             rules_need_verification,
             below_law: Vec::new(),
             award_total: Money::from_halalas(0),
@@ -323,6 +346,26 @@ mod tests {
         };
         assert!(words.contains("لا يوجد عقد سارٍ") && words.contains("؛ لا يوجد نوع إجازة سنوية"));
         assert!(!words.contains('_'), "no raw code: {words}");
+    }
+
+    /// q1079-1: the file says it as the screen does, each article once.
+    #[test]
+    fn rules_below_the_law_are_said_in_the_file() {
+        let one = |field: &str, article: &str| EosRuleBelowLaw {
+            field: field.to_owned(),
+            article: article.to_owned(),
+        };
+        let low = EosLiabilityReport {
+            below_law: vec![
+                one("first_rate_bp", "84"),
+                one("wage_components", "84"),
+                one("leave_days_per_month", "111"),
+            ],
+            ..report(false, &[])
+        };
+        let notes = notes(&low);
+        assert_eq!(notes.len(), 1);
+        assert!(notes[0].contains("2025-02-18") && notes[0].contains("(المواد: 111، 84)"));
     }
 
     /// q1006-8, q1006-9: who is counted with the amount entered, and a past date with the formulas of today.

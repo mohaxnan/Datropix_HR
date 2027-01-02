@@ -88,7 +88,7 @@ pub const NO_CONTRACT: &str = "NO_CONTRACT";
 /// checked, is below the legal minimum ([`Settlement::rules_below_law`], T-0290).
 pub const RULES_BELOW_LAW: &str = "RULES_BELOW_LAW";
 /// Warning on one that is read and not confirmed yet: the rules version it was calculated with was corrected since (T-0290). A
-/// draft takes the correction at its next calculation; one already sent keeps its amounts, and its approver knows.
+/// draft takes the correction at its next calculation; one already sent keeps its amounts, and its approver knows: rejected or withdrawn it is a draft again.
 pub const RULES_CORRECTED: &str = "RULES_CORRECTED";
 
 macro_rules! settlement_columns {
@@ -378,8 +378,8 @@ pub struct Settlement {
     /// LOAN_PAYOUT_IN_PAYROLL (a salary that is not paid yet pays him a loan; blocks sending, T-0279 S5),
     /// NO_CONTRACT (blocks sending), RULES_BELOW_LAW (`rules_below_law`: blocks sending until a lawful rules version applies
     /// to the last working day, then recalculate; one that starts on that very day is corrected), RULES_CORRECTED (the version
-    /// used was corrected after the calculation: a draft takes the correction at its next calculation, one already sent keeps its
-    /// amounts; said by the settlement and its document until it is confirmed, not in the list), NET_NEGATIVE, LOANS_IN_PAYROLL, RULES_NEED_VERIFICATION, NO_ANNUAL_LEAVE_TYPE,
+    /// used was corrected after the calculation: a draft takes the correction at its next calculation; one already sent keeps its
+    /// amounts, and to take the correction its approval is rejected or withdrawn: it is a draft then, to be calculated again; said by the settlement and its document until it is confirmed, not in the list), NET_NEGATIVE, LOANS_IN_PAYROLL, RULES_NEED_VERIFICATION, NO_ANNUAL_LEAVE_TYPE,
     /// CUSTODY_OUTSTANDING (blocks sending), CUSTODY_WAIVED, LOANS_CHANGED, CUSTODY_CHANGED,
     /// ATTENDANCE_DIFFERENCES_OPEN (changed attendance days that no run has: `GET /v1/payroll/open-differences`;
     /// they are not in `net_amount`), NOTICE_OWED_NOT_DEDUCTED (the worker's notice debt waits for HR's
@@ -549,6 +549,10 @@ pub struct EosRulesVersion {
     /// What in `rules` gives the employee less than the Labour Law; empty = nothing. Only a version saved before these
     /// limits were checked has any: it stays as it was saved and in force until a correction or a later version.
     pub below_law: Vec<EosRuleBelowLaw>,
+    /// The values in `rules` that give more than the Labour Law asks for, named as in `below_law`; empty = none. A correction that
+    /// lowers one of them takes something the company had given: say so before it is saved, beside `used_by`. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub above_law: Vec<String>,
     pub created_at: Timestamp,
     /// A correction: what it replaced, a version or an earlier correction of the same day.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -706,6 +710,7 @@ async fn compute(
         from: rules_from,
         rules,
         needs_verification,
+        ..
     } = rules_on(tx, last_day).await?;
     let rules_below_law = rules.below_legal_minimum();
     let mut warnings = Vec::new();
