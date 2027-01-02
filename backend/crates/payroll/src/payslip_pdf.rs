@@ -388,6 +388,30 @@ fn detail(line: &PayLine, language: PayslipLanguage) -> String {
 fn explained(basis: &OvertimeBasis, line: &PayLine, ar: bool) -> Value {
     let pick = |a: &'static str, e: &'static str| if ar { a } else { e };
     let sar = |halalas: i64| ltr(&documents::format_money(halalas));
+    let title = pick("كيف حُسب العمل الإضافي", "How the overtime was calculated");
+    let rounded = pick(
+        "المبالغ هنا مقرّبة للعرض، وقد تختلف عن مبلغ البند بهللات قليلة.",
+        "The amounts here are rounded for reading and can differ from the item's amount by a few halalas.",
+    );
+    if let Some(rule) = line.formula.as_ref().filter(|_| basis.whole_formula) {
+        // The company's own formula: its words and its values, not the steps of the built-in hour (T-0280).
+        let mut steps = vec![if ar {
+            rule.sentence.ar.clone()
+        } else {
+            rule.sentence.en.clone()
+        }];
+        steps.extend(rule.values.iter().map(|used| {
+            let name = if ar { &used.name_ar } else { &used.name_en };
+            format!("{name}: {}", ltr(&used.value))
+        }));
+        let result = if rule.raised_to.is_some() {
+            pick("رُفع إلى الحد الأدنى النظامي", "Raised to the legal minimum")
+        } else {
+            pick("المبلغ", "Amount")
+        };
+        steps.push(format!("{result} =\u{a0}{}", sar(line.amount)));
+        return json!({ "title": title, "steps": steps, "notes": [rounded] });
+    }
     let days = days_word(basis.month_days, ar);
     let day = hours_word(basis.day_minutes, ar);
     let (wage, basic) = (sar(basis.hourly_wage), sar(basis.hourly_basic));
@@ -439,7 +463,7 @@ fn explained(basis: &OvertimeBasis, line: &PayLine, ar: bool) -> Value {
         OvertimeDayRule::Contract => pick("ساعات يوم العقد كما هي", "the contract's day as it is"),
     };
     json!({
-        "title": pick("كيف حُسب العمل الإضافي", "How the overtime was calculated"),
+        "title": title,
         "steps": steps,
         "notes": [
             format!(
@@ -449,10 +473,7 @@ fn explained(basis: &OvertimeBasis, line: &PayLine, ar: bool) -> Value {
                     "Hours of a day by the company setting at the time"
                 )
             ),
-            pick(
-                "المبالغ هنا مقرّبة للعرض، وقد تختلف عن مبلغ البند بهللات قليلة.",
-                "The amounts here are rounded for reading and can differ from the item's amount by a few halalas."
-            ),
+            rounded,
         ],
     })
 }
@@ -1194,8 +1215,51 @@ mod tests {
             hourly_basic: 5_000,
             premium_bp: 5_000,
             hour_amount: 9_521,
+            whole_formula: false,
         });
         overtime
+    }
+
+    /// Two hours by the company's own formula: its words and values are printed, and no step of the built-in hour.
+    #[test]
+    fn a_whole_formula_of_overtime_prints_its_own_words() {
+        let mut own = overtime();
+        if let Some(basis) = own.overtime.as_mut() {
+            basis.whole_formula = true;
+        }
+        own.formula = Some(crate::item_rules::LineFormula {
+            sentence: crate::formula::Sentence {
+                ar: "عدد الساعات × 100".to_owned(),
+                en: "Number of hours × 100".to_owned(),
+            },
+            values: vec![crate::item_rules::LineFormulaValue {
+                name_ar: "عدد الساعات".to_owned(),
+                name_en: "Number of hours".to_owned(),
+                value: "2".to_owned(),
+            }],
+            raised_to: None,
+            lowered_to: None,
+        });
+        let steps = |own: &PayLine, ar: bool| {
+            explained(own.overtime.as_ref().unwrap(), own, ar)["steps"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|step| step.as_str().unwrap().to_owned())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            steps(&own, false),
+            [
+                "Number of hours × 100".to_owned(),
+                format!("Number of hours: {}", ltr("2")),
+                format!("Amount =\u{a0}{}", ltr("190.42")),
+            ]
+        );
+        if let Some(rule) = own.formula.as_mut() {
+            rule.raised_to = Some(19_042);
+        }
+        assert!(steps(&own, true)[2].starts_with("رُفع إلى الحد الأدنى النظامي"));
     }
 
     fn header() -> PayslipHeader {

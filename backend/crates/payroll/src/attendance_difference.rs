@@ -222,7 +222,7 @@ async fn priced(
     differences: &[Uuid],
     unpaid_types: &HashSet<String>,
 ) -> Result<Option<Priced>, AppError> {
-    let Some(rates) = rates_of(tx, employee, month, version).await? else {
+    let Some((rates, entered_overtime)) = rates_of(tx, employee, month, version).await? else {
         return Ok(None);
     };
     let corrected = attendance::sheet::corrected_month(tx, version, employee, differences).await?;
@@ -251,11 +251,19 @@ async fn priced(
         if !switches.absence() {
             taken.absent = 0;
         }
+        // A whole formula can pay the eleventh hour another way than the first: with the hours typed into that run.
+        if rates
+            .bases
+            .get(OVERTIME)
+            .is_some_and(|base| base.own.is_some())
+        {
+            taken.overtime += entered_overtime;
+        }
         taken
     };
     let before = taken(&corrected.before, &lost_before);
     let after = taken(&corrected.after, &lost_after);
-    if moves_an_unknown_base(&rates, &before, &after) {
+    if moves_an_unknown_base(&policy, &rates, &before, &after) {
         return Ok(None);
     }
     Ok(Some(Priced {
@@ -267,7 +275,21 @@ async fn priced(
 }
 
 /// Something between the two moved whose base was not worked out for that month: its worth is not known, never 0.
-fn moves_an_unknown_base(rates: &AttendanceRates, before: &Taken, after: &Taken) -> bool {
+fn moves_an_unknown_base(
+    policy: &SheetPolicy,
+    rates: &AttendanceRates,
+    before: &Taken,
+    after: &Taken,
+) -> bool {
+    // A whole formula of overtime can work for the hours before and not for those after, or the other way round.
+    let unknown_overtime = before.overtime != after.overtime
+        && [before, after].into_iter().any(|taken| {
+            let month = taken.month(policy, rates);
+            month.overtime_problem(month.overtime_minutes).is_some()
+        });
+    if unknown_overtime {
+        return true;
+    }
     let minutes = |taken: &Taken, which: usize| -> i64 {
         taken.minutes.iter().map(|minutes| minutes[which]).sum()
     };
@@ -352,9 +374,13 @@ impl Taken {
 
     /// What a full month with these days pays: the arithmetic of every payslip.
     fn pay(&self, policy: &SheetPolicy, rates: &AttendanceRates) -> i64 {
+        calculate(&self.month(policy, rates)).net
+    }
+
+    fn month(&self, policy: &SheetPolicy, rates: &AttendanceRates) -> EmployeeMonth {
         let (late_minutes, minutes) =
             within_the_day(&self.minutes, rates.weekly_hours, rates.work_days_per_week);
-        calculate(&EmployeeMonth {
+        EmployeeMonth {
             days_in_period: 30,
             employed_days: 30,
             days_before_joining: 0,
@@ -392,8 +418,7 @@ impl Taken {
             minutes,
             // The built-in day rules (T-0251 S1): a difference is priced with 30 days until the settings offer more.
             rules: crate::calc::DayRules::default(),
-        })
-        .net
+        }
     }
 }
 
@@ -450,9 +475,9 @@ async fn rates_of(
     employee: Uuid,
     month: NaiveDate,
     version: Uuid,
-) -> Result<Option<AttendanceRates>, AppError> {
-    let rates: Option<serde_json::Value> = sqlx::query_scalar(
-        "SELECT p.facts->'attendance'->'rates' FROM payroll_payslips p \
+) -> Result<Option<(AttendanceRates, i64)>, AppError> {
+    let found: Option<(serde_json::Value, Option<i64>)> = sqlx::query_as(
+        "SELECT p.facts->'attendance'->'rates', (p.facts->>'overtime_minutes')::bigint FROM payroll_payslips p \
          JOIN payroll_runs r ON r.tenant_id = p.tenant_id AND r.id = p.run_id \
          WHERE p.tenant_id = $1 AND p.employee_id = $2 AND r.period_start = $3 \
            AND p.facts->'attendance'->'sheets' @> $4 AND p.facts->'attendance'->'rates' IS NOT NULL \
@@ -465,10 +490,12 @@ async fn rates_of(
     .fetch_optional(&mut **tx)
     .await
     .map_err(query_failed("read the wages of an earlier payslip"))?;
-    rates
-        .map(serde_json::from_value)
+    found
+        .map(|(rates, entered)| {
+            let rates = serde_json::from_value(rates).map_err(|_| AppError::internal())?;
+            Ok((rates, entered.unwrap_or(0)))
+        })
         .transpose()
-        .map_err(|_| AppError::internal())
 }
 
 /// The differences a payslip of another run settles.
@@ -719,6 +746,7 @@ mod tests {
                 lowered_to: None,
             },
             problem: None,
+            own: None,
         };
         let rates = AttendanceRates {
             bases: BTreeMap::from([(ABSENCE.to_owned(), base)]),
@@ -751,9 +779,75 @@ mod tests {
             minutes: vec![[40, 0, 0]],
             ..Taken::default()
         };
-        assert!(moves_an_unknown_base(&unknown, &one, &none));
-        assert!(!moves_an_unknown_base(&unknown, &late, &none));
-        assert!(!moves_an_unknown_base(&rates, &one, &none));
+        let policy = policy(SheetDeductionRule::MinuteRate);
+        let moves = |rates: &AttendanceRates, before: &Taken, after: &Taken| {
+            moves_an_unknown_base(&policy, rates, before, after)
+        };
+        assert!(moves(&unknown, &one, &none));
+        assert!(!moves(&unknown, &late, &none));
+        assert!(!moves(&rates, &one, &none));
+    }
+
+    /// 1000 ÷ (HOURS − 2): it works for every month but one of two hours, and a difference to or from that one is not known.
+    #[test]
+    fn a_whole_formula_of_overtime_prices_the_hours_before_and_after() {
+        use crate::formula::{Exact, Operator, Part, Sentence, Variable};
+        use crate::item_base::{ItemBase, OwnFormula};
+        use crate::item_rules::LineFormula;
+        let op = |name| Part::Operator { name };
+        let number = |value: &str| Part::Number {
+            value: value.to_owned(),
+        };
+        let parts = vec![
+            number("1000"),
+            op(Operator::DividedBy),
+            Part::Open,
+            Part::Variable {
+                key: Variable::Hours.key().to_owned(),
+            },
+            op(Operator::Minus),
+            number("2"),
+            Part::Close,
+        ];
+        let base = ItemBase {
+            monthly: Exact::ZERO,
+            rule: LineFormula {
+                sentence: Sentence {
+                    ar: String::new(),
+                    en: String::new(),
+                },
+                values: Vec::new(),
+                raised_to: None,
+                lowered_to: None,
+            },
+            problem: None,
+            own: Some(OwnFormula {
+                parts,
+                items: BTreeMap::from([("PHONE".to_owned(), Exact::new(1, 3).unwrap())]),
+            }),
+        };
+        let rates = AttendanceRates {
+            bases: BTreeMap::from([(OVERTIME.to_owned(), base)]),
+            ..RATES
+        };
+        let kept: AttendanceRates =
+            serde_json::from_value(serde_json::to_value(&rates).unwrap()).unwrap();
+        assert_eq!(rates, kept);
+        let hours = |hours: i64| Taken {
+            overtime: hours * 60,
+            ..Taken::default()
+        };
+        let policy = policy(SheetDeductionRule::MinuteRate);
+        // 1000 for 3 hours, 500 for 4; the floor is 35.42 an hour.
+        assert_eq!(
+            hours(4).pay(&policy, &kept) - hours(3).pay(&policy, &kept),
+            -50_000
+        );
+        assert!(!moves_an_unknown_base(&policy, &kept, &hours(3), &hours(4)));
+        assert!(moves_an_unknown_base(&policy, &kept, &hours(2), &hours(3)));
+        assert!(moves_an_unknown_base(&policy, &kept, &hours(3), &hours(2)));
+        // No overtime: nothing to work out.
+        assert!(!moves_an_unknown_base(&policy, &kept, &hours(0), &hours(3)));
     }
 
     #[test]

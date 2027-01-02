@@ -1257,6 +1257,12 @@ async fn build(
             month.overtime_premium_bp = basis.premium_bp;
         }
         apply_to_month(&mut month, &typed);
+        if month.overtime_problem(month.overtime_minutes).is_some() {
+            return Err(draft_conflict(
+                crate::item_rules::FORMULA_STOPPED,
+                "The formula of overtime cannot be worked out for these hours. Type other hours, or start from what was paid.",
+            ));
+        }
         monthly_wage = Some(month.wage_of_days());
         full_wage = Some(month.monthly_wage());
         let mut lines = calculate(&month).lines;

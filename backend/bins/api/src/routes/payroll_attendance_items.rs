@@ -103,7 +103,7 @@ pub async fn set_attendance_item(
     params(AttendanceItemPath),
     request_body = AttendanceItemCheckInput,
     responses(
-        (status = 200, description = "Every problem of the base, each placed in `base`, and the whole formula in words. Nothing is saved.", body = FormulaCheck),
+        (status = 200, description = "Every problem of the base, or of a whole formula of overtime, each with its place, and the whole formula in words. Nothing is saved.", body = FormulaCheck),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]

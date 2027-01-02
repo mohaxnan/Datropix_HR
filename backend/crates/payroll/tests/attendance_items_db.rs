@@ -83,6 +83,7 @@ async fn set(w: &World, scope: Option<Uuid>, base: Option<Vec<Part>>) -> Attenda
         expected_version: item(w, UNPAID_LEAVE, scope).await.version,
         enabled: None,
         base,
+        formula: None,
     };
     attendance_items::set(
         &w.module,
@@ -271,6 +272,7 @@ async fn a_switch_is_offered_only_where_it_works_and_an_approved_month_keeps_it(
             expected_version: item(&w, code, scope).await.version,
             enabled: Some(enabled),
             base: None,
+            formula: None,
         };
         attendance_items::set(&w.module, &caller(&w.hr), &meta(), code, scope, &input).await
     };
@@ -363,6 +365,7 @@ async fn what_cannot_be_a_base_is_refused_and_an_allowance_in_it_stays() {
             expected_version: version,
             enabled: None,
             base: Some(base),
+            formula: None,
         };
         attendance_items::set(&w.module, &who, &meta(), UNPAID_LEAVE, scope, &input).await
     };
@@ -387,7 +390,10 @@ async fn what_cannot_be_a_base_is_refused_and_an_allowance_in_it_stays() {
     ] {
         let parts = base(parts);
         refused(send(None, 0, parts.clone()).await, invalid, field, code);
-        let input = AttendanceItemCheckInput { base: parts };
+        let input = AttendanceItemCheckInput {
+            base: Some(parts),
+            formula: None,
+        };
         let checked = attendance_items::check(&w.module, &who, UNPAID_LEAVE, &input)
             .await
             .unwrap();
@@ -469,6 +475,7 @@ async fn overtime_follows_its_base_and_a_penalty_marks_no_run() {
             expected_version: item(&w, code, scope).await.version,
             enabled: None,
             base,
+            formula: None,
         };
         attendance_items::set(&w.module, &caller(&w.hr), &meta(), code, scope, &input)
             .await
@@ -509,5 +516,269 @@ async fn overtime_follows_its_base_and_a_penalty_marks_no_run() {
     };
     let kept: Vec<&String> = rules.as_object().unwrap().keys().collect();
     assert_eq!(kept, ["OVERTIME"]);
+    w.db.drop_database().await;
+}
+
+/// HOURS × HOURS × 100 ÷ (HOURS − 1): 450 for three hours, 400 for two, and nothing that can be worked out for one.
+fn own_formula() -> Vec<Part> {
+    let op = |name: &str| json!({"type": "OPERATOR", "name": name});
+    let number = |value: &str| json!({"type": "NUMBER", "value": value});
+    base(json!([
+        var("HOURS"),
+        op("TIMES"),
+        var("HOURS"),
+        op("TIMES"),
+        number("100"),
+        op("DIVIDED_BY"),
+        {"type": "OPEN"},
+        var("HOURS"),
+        op("MINUS"),
+        number("1"),
+        {"type": "CLOSE"}
+    ]))
+}
+
+async fn whole_formula_setting(w: &World, on: bool) {
+    let change = tenancy::settings::SettingChange {
+        key: tenancy::settings::OVERTIME_WHOLE_FORMULA.to_owned(),
+        value: Some(on.into()),
+    };
+    tenancy::settings::update_settings(w.db.app_user(), &caller(&w.hr), &meta(), &[change])
+        .await
+        .unwrap();
+}
+
+/// [`on_leave`] with three hours of overtime of E1 in January: 131.25 as it is built in.
+async fn with_overtime() -> (World, Uuid, Uuid) {
+    let w = on_leave().await;
+    let default = w.default_group().await;
+    let run = w.open(default, "2027-01").await;
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query(
+        "INSERT INTO payroll_run_entries (tenant_id, run_id, employee_id, kind, code, overtime_minutes) \
+         VALUES ($1, $2, $3, 'OVERTIME', 'OVERTIME', 180)",
+    )
+    .bind(*w.tenant.tenant_id.as_uuid())
+    .bind(run)
+    .bind(w.people[0])
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    (w, default, run)
+}
+
+async fn overtime_of(w: &World, run: Uuid) -> PayLine {
+    let lines = slip(w, run, 0).await.lines;
+    lines.into_iter().find(|l| l.code == "OVERTIME").unwrap()
+}
+
+/// What `scope` states about overtime from now on.
+async fn write_overtime(
+    w: &World,
+    scope: Option<Uuid>,
+    base: Option<Vec<Part>>,
+    formula: Option<Vec<Part>>,
+) -> Result<AttendanceItem, kernel::AppError> {
+    let input = AttendanceItemInput {
+        expected_version: item(w, "OVERTIME", scope).await.version,
+        enabled: None,
+        base,
+        formula,
+    };
+    attendance_items::set(
+        &w.module,
+        &caller(&w.hr),
+        &meta(),
+        "OVERTIME",
+        scope,
+        &input,
+    )
+    .await
+}
+
+#[tokio::test]
+async fn the_whole_formula_of_overtime_waits_for_the_setting_and_changes_no_pay_before() {
+    let (w, default, run) = with_overtime().await;
+    let invalid = ErrorCode::ValidationFailed;
+    let who = caller(&w.hr);
+    w.calculate(run).await;
+    let before = slip(&w, run, 0).await;
+    assert_eq!(overtime_of(&w, run).await.amount, 13_125);
+
+    // Off at the start.
+    let overtime = item(&w, "OVERTIME", None).await;
+    assert!(!overtime.may_write_formula && !overtime.whole_formula);
+    let words = async || {
+        let list = attendance_items::list(&w.module, &who, None).await.unwrap();
+        list.formula_words
+    };
+    assert_eq!(words().await, None);
+    let check = async |code: &str, base, formula| {
+        let input = AttendanceItemCheckInput { base, formula };
+        attendance_items::check(&w.module, &who, code, &input).await
+    };
+    let own = || Some(own_formula());
+    for scope in [None, Some(default)] {
+        let refusal = write_overtime(&w, scope, None, own()).await;
+        refused(refusal, invalid, "formula", "NOT_OFFERED");
+    }
+    let refusal = check("OVERTIME", None, own()).await;
+    refused(refusal, invalid, "formula", "NOT_OFFERED");
+
+    // On: it can be written, and as long as nobody does, every payslip stays.
+    whole_formula_setting(&w, true).await;
+    assert!(!w.run(run).await.needs_recalculation);
+    w.calculate(run).await;
+    assert_eq!(whole(&slip(&w, run, 0).await), whole(&before));
+    let offered = words().await.unwrap();
+    let keys: Vec<&str> = offered.variables.iter().map(|v| v.key.key()).collect();
+    assert_eq!(
+        keys,
+        [
+            "FULL_PACKAGE",
+            "BASIC_SALARY",
+            "DAYS_IN_MONTH",
+            "HOURS_IN_DAY",
+            "RATE",
+            "HOURS"
+        ]
+    );
+    assert_eq!((offered.max_parts, offered.max_depth), (400, 12));
+    assert!(offered.items.iter().any(|item| item.code == "TRANSPORT"));
+    for code in BASE_ITEMS {
+        let may = item(&w, code, None).await.may_write_formula;
+        assert_eq!(may, code == "OVERTIME", "{code}");
+    }
+    let refusal = check("ABSENCE", None, own()).await;
+    refused(refusal, invalid, "formula", "NOT_OFFERED");
+    let refusal = check("OVERTIME", None, None).await;
+    refused(refusal, invalid, "base", "REQUIRED");
+    let refusal = write_overtime(&w, None, Some(basic()), own()).await;
+    refused(refusal, invalid, "formula", "NOT_ALLOWED");
+    for (part, code) in [
+        (var("NO_SUCH"), "UNKNOWN_VARIABLE"),
+        (var("WORKING_DAYS"), "VARIABLE_NOT_ALLOWED"),
+        (json!({"type": "ITEM", "code": "NOT_THERE"}), "UNKNOWN_ITEM"),
+    ] {
+        let wrong = base(json!([part]));
+        let refusal = write_overtime(&w, None, None, Some(wrong.clone())).await;
+        refused(refusal, invalid, "formula.0", code);
+        let checked = check("OVERTIME", None, Some(wrong)).await.unwrap();
+        assert!(!checked.valid && checked.problems[0].code.code() == code);
+    }
+    let checked = check("OVERTIME", None, own()).await.unwrap();
+    assert!(checked.valid);
+    assert_eq!(
+        checked.sentence.en,
+        "Number of hours × Number of hours × 100 ÷ (Number of hours − 1)"
+    );
+
+    // The formula that is shown, saved as it is: a base, and the same pay.
+    let shown = item(&w, "OVERTIME", None).await.formula.parts;
+    let saved = write_overtime(&w, None, None, Some(shown)).await.unwrap();
+    assert!(!saved.whole_formula && !saved.base_inherited);
+    assert_eq!(saved.base, base(json!([var("FULL_PACKAGE")])));
+    w.calculate(run).await;
+    assert_eq!(whole(&slip(&w, run, 0).await), whole(&before));
+
+    // His own, and the pay group over it.
+    let saved = write_overtime(&w, None, None, own()).await.unwrap();
+    assert!(saved.whole_formula && saved.base.is_empty());
+    assert_eq!(saved.formula.parts, own_formula());
+    assert!(w.run(run).await.needs_recalculation);
+    w.calculate(run).await;
+    let line = overtime_of(&w, run).await;
+    assert_eq!(line.amount, 45_000);
+    assert!(line.overtime.unwrap().whole_formula);
+    let of_group = item(&w, "OVERTIME", Some(default)).await;
+    assert!(of_group.whole_formula && of_group.base_inherited);
+    let low = base(json!([{"type": "NUMBER", "value": "1"}]));
+    write_overtime(&w, Some(default), None, Some(low))
+        .await
+        .unwrap();
+    w.calculate(run).await;
+    let line = overtime_of(&w, run).await;
+    assert_eq!(line.amount, 13_125);
+    assert_eq!(line.formula.unwrap().raised_to, Some(13_125));
+    w.db.drop_database().await;
+}
+
+#[tokio::test]
+async fn switching_the_setting_off_keeps_the_formula_that_is_in_force() {
+    let (w, _, run) = with_overtime().await;
+    whole_formula_setting(&w, true).await;
+    write_overtime(&w, None, None, Some(own_formula()))
+        .await
+        .unwrap();
+    w.calculate(run).await;
+    let on = slip(&w, run, 0).await;
+    assert_eq!(overtime_of(&w, run).await.amount, 45_000);
+
+    whole_formula_setting(&w, false).await;
+    assert!(!w.run(run).await.needs_recalculation);
+    w.calculate(run).await;
+    assert_eq!(whole(&slip(&w, run, 0).await), whole(&on));
+    // The answer says that it is in force and that no other one can be written.
+    let shown = item(&w, "OVERTIME", None).await;
+    assert!(shown.whole_formula && !shown.may_write_formula);
+    assert_eq!(shown.formula.parts, own_formula());
+    let again = write_overtime(&w, None, None, Some(own_formula()))
+        .await
+        .unwrap();
+    assert_eq!(again, shown);
+    let another = base(json!([var("HOURS")]));
+    refused(
+        write_overtime(&w, None, None, Some(another)).await,
+        ErrorCode::ValidationFailed,
+        "formula",
+        "NOT_OFFERED",
+    );
+    w.db.drop_database().await;
+}
+
+#[tokio::test]
+async fn a_base_replaces_the_whole_formula_while_the_setting_is_off_and_a_locked_month_keeps_it() {
+    let (w, default, run) = with_overtime().await;
+    whole_formula_setting(&w, true).await;
+    write_overtime(&w, None, None, Some(own_formula()))
+        .await
+        .unwrap();
+    let later = w.open(default, "2027-02").await;
+    w.calculate(later).await;
+    whole_formula_setting(&w, false).await;
+    locked(&w, run).await;
+    let approved = overtime_of(&w, run).await;
+    assert_eq!(approved.amount, 45_000);
+
+    let full = base(json!([var("FULL_PACKAGE")]));
+    let replaced = write_overtime(&w, None, Some(full.clone()), None)
+        .await
+        .unwrap();
+    assert!(!replaced.whole_formula && !replaced.may_write_formula);
+    assert_eq!(replaced.base, full);
+    assert!(w.run(later).await.needs_recalculation);
+    assert!(!w.run(run).await.needs_recalculation);
+    assert_eq!(overtime_of(&w, run).await, approved);
+
+    // A correction of the locked month still asks its formula: two hours are 400.00, and one hour cannot be worked out.
+    let correct = async |minutes: i32| {
+        let draft = PayslipCorrectionDraft {
+            start_from: Some(PayslipCorrectionStart::Data),
+            lines: Some(vec![PayslipCorrectedLine {
+                code: "OVERTIME".into(),
+                days: None,
+                minutes: Some(minutes),
+                amount: None,
+            }]),
+            ..Default::default()
+        };
+        corrections::preview(&w.module, &caller(&w.hr), run, w.people[0], &draft).await
+    };
+    let two = correct(120).await.unwrap();
+    assert_eq!(two.figures.net_difference.halalas(), -5_000);
+    let one = correct(60).await.unwrap_err();
+    assert_eq!(one.code, ErrorCode::Conflict);
+    assert_eq!(one.details[0].code, "FORMULA_STOPPED");
     w.db.drop_database().await;
 }

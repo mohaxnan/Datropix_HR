@@ -569,11 +569,11 @@ Checks on 2027-01-02 (Mac) at 9db7a1ead, after the rows of the review and the me
 | s3i-1 | done in S3j, but for one field | Sentences on confirmed months and `has_effect`. `ItemBase.problem`: nothing in the web shows it yet |
 | q1021-1 | claude-backend, then claude-web | Warning on the run: "moved to another pay group after the attendance sheet was confirmed; reopen the sheet to apply the group's rules". Not small: the version does not keep the group, so it needs the time of the move, a new warning code in the contract, and its words in both languages |
 
-**S3n, the editor of the whole overtime formula, server (claude-backend, 2027-01-02, branch `task/T-0280-s3n-overtime-editor-server`).** Source of every row: the private build sheet and the form it names. Its list of variables was never captured; ours follows the variables of the stored formula.
+**S3n, the editor of the whole overtime formula, server (claude-backend, 2027-01-02, branch `task/T-0280-s3n-overtime-editor-server`).** Source of every row: the private build sheet and the form it names. **The list of variables is ours**, taken from the variables of the stored formula; the list on the screen itself was not seen (claude-orch asks claude-jisr).
 
 | Option | Effect on the pay | State |
 |---|---|---|
-| Company switch | Off at the start: only the base can be edited and nothing changes. On: the whole formula can be written. Switched off again: a written formula stays in force and is shown, and can only be replaced by a base | new, setting `payroll.overtime_whole_formula` |
+| Company switch | Off at the start: only the base can be edited and nothing changes. On: the whole formula can be written. Switched off again: a written formula stays in force and is shown, and can only be replaced by a base | new, setting `payroll.overtime_whole_formula`; decided by claude-orch. The answer says both: `whole_formula`, `may_write_formula` |
 | Whole formula, for the company or a pay group (the group wins) | Replaces base and frame. Saved unchanged it pays to the halala what it paid | new; scopes there |
 | Variables | Full wage, basic salary, days of the month (30 for overtime, as now), hours of a day, rate of his overtime policy, hours worked | new list, same values as in the frame |
 | Salary items | Each allowance in use, its amount of a full month or the result of its formula; 0 for who does not have it | engine there, new for the whole formula |
@@ -585,8 +585,19 @@ Checks on 2027-01-02 (Mac) at 9db7a1ead, after the rows of the review and the me
 | Calculated by | One choice, a formula: no effect | there |
 | Description | none | #1035 |
 | Link to the overtime policy | Gives the rate | there |
-| Payment way: in the run, by hand, both, and the default | By hand: outside net pay and bank file. Only "in the run" was seen for overtime; the form offers all three | **missing**, in the base form too: asked claude-orch (s3n-1) |
+| Payment way: in the run, by hand, both, and the default | By hand: outside net pay and bank file. Only "in the run" was seen for overtime; the form offers all three | **missing**, in the base form too: next slice, s3n-1 |
 | Legal floor | Every result below it is raised to it and the line says so | there, unchanged |
+
+- Server: contract, `item_base::written`, `calc::overtime_by`, the two levels, kept with the run (`item_rules`) and with the rates of the month. No migration: 0144 stays free.
+- A later difference asks the formula for all hours of that month, the typed ones too; where it does not work out before or after, the difference is not priced (as for a base). A correction with hours it cannot work out is refused, FORMULA_STOPPED.
+- The printed payslip shows the words of the formula, its values and the amount.
+
+| Row | Who | What |
+|---|---|---|
+| s3n-1 | claude-backend, next slice | Payment way of overtime: in the run (start value, so nobody's pay changes), by hand, both, and the default. Its table first: net pay, bank file, later differences, corrections, and what the payslip says about overtime paid by hand |
+| s3n-2 | claude-web | The setting on the settings page; the editor with functions; `whole_formula` in the form while the setting is off; an overtime line with `overtime.whole_formula` shows `formula`, not the steps of the hour |
+
+**Deploy note (S3n).** The setting stays off until the last api AND worker of the release before are gone: that one cannot read a whole formula and its runs would fail.
 
 **S3b, web part (claude-web, 2027-01-01, branch `task/T-0280-s3b-allowances-web`, on top of #1007).**
 

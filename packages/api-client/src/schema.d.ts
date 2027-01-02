@@ -4050,8 +4050,9 @@ export interface paths {
         get?: never;
         /**
          * @description What the company, or one pay group, states about the item from now on; it replaces what was stated. The company writes
-         *     the base only, the frame around it stays. Needs `payroll.component.manage`. 404 unknown item or pay group. 400 `enabled`
-         *     NOT_OFFERED; `base` or `base.<place of the part>` with a FormulaProblemCode. 409 `expected_version` STALE_VERSION. Calculated runs it
+         *     the base only, the frame around it stays; of overtime the whole formula too, while the setting `payroll.overtime_whole_formula`
+         *     is on. Whatever a formula gives, overtime is never paid below the law. Needs `payroll.component.manage`. 404 unknown item or pay group. 400 `enabled`
+         *     NOT_OFFERED; `formula` NOT_OFFERED or NOT_ALLOWED; `base`, `formula` or either with `.<place of the part>` and a FormulaProblemCode. 409 `expected_version` STALE_VERSION. Calculated runs it
          *     reaches have to be calculated again; a run that was sent, or was ever locked, keeps what it was calculated with.
          *     Audited.
          */
@@ -4073,8 +4074,9 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * @description Looks at a base without saving it: every problem with its place in `base`, and the whole formula with it in words.
-         *     Needs `payroll.component.manage`. 404 unknown item.
+         * @description Looks at a base, or at a whole formula of overtime, without saving it: every problem with its place in what was sent, and the
+         *     whole formula in words. Needs `payroll.component.manage`. 404 unknown item. 400 `base` REQUIRED; `formula` NOT_ALLOWED or
+         *     NOT_OFFERED.
          */
         post: operations["checkAttendanceItemBase"];
         delete?: never;
@@ -8537,6 +8539,8 @@ export interface paths {
          *     `work.weekly_hours` 1–48 · `payroll.attendance_source` `CONFIRMED_SHEET` | `LIVE` | `NONE` ·
          *     `payroll.early_leave_deduction` and `payroll.short_hours_deduction` `UNSET` | `NONE` | `MINUTE_RATE` ·
          *     `payroll.overtime_day_hours` `EIGHT_OR_CONTRACT` (default) | `CONTRACT` (see OvertimeDayRule) ·
+         *     `payroll.overtime_whole_formula` true | false (default: only what the overtime hour is priced from can be written; a whole
+         *     formula that is in force stays when it is set to false; T-0280) ·
          *     `payroll.receipt_reminder_days` 1–30 (default 3) ·
          *     `payroll.cash_exemption_reference` up to 120 characters and `payroll.cash_exemption_date` `YYYY-MM-DD`, both empty by
          *     default (with both, payroll offers cash, T-0229) · `leave.sick_paper_less_chosen` true | false (default) ·
@@ -10758,7 +10762,7 @@ export interface components {
         AttendanceItem: {
             /**
              * @description What a day or an hour is priced from, as the company writes it. In force here, maybe the company's or the built-in one:
-             *     the full wage, of a penalty the basic salary.
+             *     the full wage, of a penalty the basic salary. Empty with `whole_formula`.
              */
             base: components["schemas"]["FormulaPart"][];
             /** @description Not stated here: a pay group follows the company, the company the built-in base. */
@@ -10794,6 +10798,11 @@ export interface components {
             may_switch: boolean;
             /** @description `enabled: true` can be sent here as well: wherever `may_switch` is true. */
             may_switch_on: boolean;
+            /**
+             * @description Another `formula` can be sent: OVERTIME, while the setting `payroll.overtime_whole_formula` is on. False with
+             *     `whole_formula` true: show the formula; a `base` can replace it, or null for both takes it back. Always sent.
+             */
+            may_write_formula?: boolean;
             name_ar: string;
             name_en: string;
             /**
@@ -10812,10 +10821,18 @@ export interface components {
              * @description Sent back as `expected_version`. 0: nothing is stated here yet.
              */
             version: number;
+            /**
+             * @description The company wrote all of `formula` itself and not only a base. Only for OVERTIME. It is in force also while
+             *     `may_write_formula` is false: switching the setting off changes nobody's pay. Always sent.
+             */
+            whole_formula?: boolean;
         };
-        /** @description A base to look at without saving it. */
+        /** @description A base, or a whole formula, to look at without saving it: one of the two. */
         AttendanceItemCheckInput: {
-            base: components["schemas"]["FormulaPart"][];
+            /** @description REQUIRED without `formula`. */
+            base?: components["schemas"]["FormulaPart"][] | null;
+            /** @description NOT_OFFERED where `may_write_formula` is false, NOT_ALLOWED together with `base`. */
+            formula?: components["schemas"]["FormulaPart"][] | null;
         };
         /** @description What the company or the pay group states about the item from now on. It replaces what was stated. */
         AttendanceItemInput: {
@@ -10828,10 +10845,17 @@ export interface components {
              * @description The `version` that was read.
              */
             expected_version: number;
+            /**
+             * @description The whole formula in place of a base: at most 400 parts. NOT_OFFERED where `may_write_formula` is false, but the one that
+             *     stands here can be sent again. NOT_ALLOWED together with `base`. A formula that is the frame around a base is saved as that
+             *     base.
+             */
+            formula?: components["schemas"]["FormulaPart"][] | null;
         };
         AttendanceItemList: {
             /** @description What a base may be made of: the same for every item. */
             base_words: components["schemas"]["FormulaWords"];
+            formula_words?: components["schemas"]["FormulaWords"] | null;
             /** @description Always all of them, in the order to show them. */
             items: components["schemas"]["AttendanceItem"][];
         };
@@ -16136,6 +16160,7 @@ export interface components {
         ItemBase: {
             /** @description The base for a full month, in riyals and exact: a whole number, or a fraction such as `10000/3`. */
             monthly: string;
+            own?: components["schemas"]["OwnFormula"] | null;
             problem?: components["schemas"]["FormulaStopReason"] | null;
             rule: components["schemas"]["LineFormula"];
         };
@@ -17588,7 +17613,7 @@ export interface components {
             /**
              * Format: int64
              * @description Halalas, and the amount of the line. Only with housing, when the formula gives less than the contract does for the days of
-             *     this month: what the contract gives; and with overtime, when the base gives less than the law: what the law gives. Not
+             *     this month: what the contract gives; and with overtime, when the base or the whole formula gives less than the law: what the law gives. Not
              *     sent otherwise.
              */
             raised_to?: number | null;
@@ -19321,7 +19346,7 @@ export interface components {
             day_rule: components["schemas"]["OvertimeDayRule"];
             /**
              * Format: int64
-             * @description What one hour of overtime pays.
+             * @description What one hour of overtime pays. With `whole_formula`: the amount of the line over its hours.
              */
             hour_amount: number;
             /**
@@ -19354,6 +19379,11 @@ export interface components {
              * @description The part of the hourly basic wage paid on top, in basis points: 5000 = 50 %.
              */
             premium_bp: number;
+            /**
+             * @description The company wrote the whole formula (T-0280): `formula` on the line says how the hours were priced, and the wages here
+             *     are those of the full and the basic wage, which it may use or not. Not sent otherwise.
+             */
+            whole_formula?: boolean;
         };
         /** @description What must be true of the day before overtime can be asked for. Either one means only after the day. */
         OvertimeConditions: {
@@ -19678,6 +19708,14 @@ export interface components {
             attendance: components["schemas"]["OverviewAttendance"];
             leave: components["schemas"]["OverviewLeave"];
             status: null | components["schemas"]["PresenceStatus"];
+        };
+        /** @description A whole formula of overtime with what it needs of one person beside the full wage, the basic salary, the hours and the rate. */
+        OwnFormula: {
+            /** @description Code of an allowance it names → its amount for a full month, in riyals and exact, as `monthly`. */
+            items: {
+                [key: string]: string;
+            };
+            parts: components["schemas"]["FormulaPart"][];
         };
         /** @description The `page` object of every list response. */
         PageInfo: {
@@ -38185,7 +38223,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Every problem of the base, each placed in `base`, and the whole formula in words. Nothing is saved. */
+            /** @description Every problem of the base, or of a whole formula of overtime, each with its place, and the whole formula in words. Nothing is saved. */
             200: {
                 headers: {
                     [name: string]: unknown;

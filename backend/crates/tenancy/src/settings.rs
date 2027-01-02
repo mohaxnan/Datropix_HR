@@ -161,6 +161,9 @@ pub const LATE_ALLOWANCE_MINUTES_RANGE: (i64, i64) = (0, 600);
 /// How many hours a day has when the overtime hour is priced (T-0218): `EIGHT_OR_CONTRACT` (default)
 /// or `CONTRACT`. See [`OvertimeDayRule`].
 pub const OVERTIME_DAY_HOURS: &str = "payroll.overtime_day_hours";
+/// Whether the whole formula of overtime can be written (T-0280 S3n): false (default), only what its hour is priced from. It
+/// opens the writing alone: a formula that is in force stays when it is switched off.
+pub const OVERTIME_WHOLE_FORMULA: &str = "payroll.overtime_whole_formula";
 /// Days after a recorded salary payment before the employee who has not answered is reminded, once (T-0150).
 pub const RECEIPT_REMINDER_DAYS: &str = "payroll.receipt_reminder_days";
 /// 1 to 30 days.
@@ -555,6 +558,13 @@ pub const SETTINGS: &[SettingDef] = &[
                 ],
             )
         },
+    },
+    SettingDef {
+        key: OVERTIME_WHOLE_FORMULA,
+        group: SettingGroup::Payroll,
+        value_type: ValueType::Boolean,
+        default: || json!(false),
+        check: boolean,
     },
     SettingDef {
         key: RECEIPT_REMINDER_DAYS,
@@ -1568,6 +1578,12 @@ pub async fn sheet_review_by_chain(tx: &mut TenantTx) -> Result<bool, AppError> 
 pub async fn sick_paper_less_chosen(tx: &mut TenantTx) -> Result<bool, AppError> {
     let stored = load_stored(tx).await?;
     Ok(effective(&stored, SICK_PAPER_LESS_CHOSEN).as_bool() == Some(true))
+}
+
+/// See [`OVERTIME_WHOLE_FORMULA`].
+pub async fn overtime_whole_formula(tx: &mut TenantTx) -> Result<bool, AppError> {
+    let stored = load_stored(tx).await?;
+    Ok(effective(&stored, OVERTIME_WHOLE_FORMULA).as_bool() == Some(true))
 }
 
 /// See [`LEAVE_HALF_DAY_ENABLED`].
@@ -2912,6 +2928,8 @@ mod tests {
                 Err("INVALID_VALUE"),
             ),
             (SICK_PAPER_LESS_CHOSEN, json!("yes"), Err("INVALID_VALUE")),
+            (OVERTIME_WHOLE_FORMULA, json!(true), Ok(())),
+            (OVERTIME_WHOLE_FORMULA, json!("yes"), Err("INVALID_VALUE")),
             (ANNUAL_AVAILABILITY, json!("ACCRUED"), Ok(())),
             (BALANCE_YEAR, json!("CUSTOM"), Ok(())),
             (BALANCE_YEAR, json!("FISCAL"), Err("INVALID_VALUE")),

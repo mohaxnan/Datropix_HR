@@ -455,6 +455,10 @@ way HOUSING is worked out is set here (next section).
 - **Overtime** (OVERTIME, T-0280 S3h, migration 0139, an ADDITION row): base over the hour of the full wage, plus the premium of his overtime policy on the basic hour, which the base does not
   change. Floor (Art. 107): hour of the full wage + 50 % of the basic hour, with a day of at most 8 hours also where the company divides by the contract's day; below it the line is raised
   (`LineFormula::raised_to`, `calc::overtime_at`). Built in, the full wage is paid as before, without this floor for the contract's day. The base reads the full wage also in a month worked in part.
+- **The whole formula of overtime** (T-0280 S3n, no migration): while the company setting `payroll.overtime_whole_formula` is on (off at the start), OVERTIME takes `formula` in place of `base`, for
+  the company or a pay group, stored in the same place (`item_base::written` tells the two apart). It names the full wage, the basic salary, the days of the month (30), the hours of a day, the rate, the hours and
+  every allowance in use, with all functions of the engine. Same floor and `raised_to`. A result that cannot be worked out for the hours of this month stops the line (`EmployeeMonth::overtime_problem`).
+  Switching the setting off changes no pay: the formula stays in force, and a base can replace it. `ItemBase::own` keeps it with the rates of the month, so a later difference asks it for all hours of that month.
 - **Penalties** (DISCIPLINARY_DEDUCTION, every penalty that takes money): built in is the BASIC salary. No run reads it and no change marks one. `full_month::PenaltyWages` answers the discipline
   module (port `discipline::PenaltyWage`, wired by the api) when a violation is previewed or recorded, with the group and the amounts of the day it occurred, at most the full wage; the amount is frozen
   there. The caps of a month stay counted on the basic salary (`calc::monthly_penalty_cap`).
