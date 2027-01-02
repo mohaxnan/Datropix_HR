@@ -1,4 +1,4 @@
-import { addDays } from '@datropix/date-utils';
+import { addDays, instantToCivilDate } from '@datropix/date-utils';
 import { type ApiFailure } from '@/lib/apiResult';
 import { NOTES_MAX, SERVER_CODE } from './disciplineModel';
 import type { ViolationReport, ViolationReportInput, ViolationReportStatus, ViolationReportUpdate, ViolationSeverity } from './disciplineTypes';
@@ -47,8 +47,17 @@ export function validateReport(values: ReportFormValues, today: string): { error
   };
 }
 
-export function validateReportUpdate(values: Pick<ReportFormValues, 'occurred_on' | 'occurred_time' | 'description'>, today: string) {
-  const { errors, body } = checkFacts(values, today);
+/** The 30 days of a report count from the day it was sent, also when it is corrected later. */
+export const sentOn = (report: Pick<ViolationReport, 'created_at'>): string => instantToCivilDate(report.created_at);
+
+/** The words for a date that is refused count from today in a new report, from its own day in one that is corrected. */
+const OF_CORRECTION: Record<string, string> = { 'record.error.future': 'report.error.afterSent', 'report.error.tooOld': 'report.error.tooOldWhenSent' };
+const asCorrection = (errors: ReportErrors): ReportErrors =>
+  errors.occurred_on ? { ...errors, occurred_on: OF_CORRECTION[errors.occurred_on] ?? errors.occurred_on } : errors;
+
+export function validateReportUpdate(values: Pick<ReportFormValues, 'occurred_on' | 'occurred_time' | 'description'>, reportedOn: string) {
+  const { errors: found, body } = checkFacts(values, reportedOn);
+  const errors = asCorrection(found);
   return { errors, body: Object.keys(errors).length > 0 ? null : body };
 }
 
@@ -67,6 +76,9 @@ export function reportRefusal(failure: ApiFailure): ReportErrors {
   }
   return errors;
 }
+
+/** The same for a report that is corrected. */
+export const correctionRefusal = (failure: ApiFailure): ReportErrors => asCorrection(reportRefusal(failure));
 
 /** PENDING is also the state of a report returned to who sent it: only `can_edit` tells him so. */
 export const reportState = (report: Pick<ViolationReport, 'status' | 'can_edit'>): ViolationReportStatus | 'RETURNED' => (report.can_edit ? 'RETURNED' : report.status);

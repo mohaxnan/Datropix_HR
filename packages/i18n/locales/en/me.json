@@ -194,7 +194,8 @@
     "exempted": "The company exempted you from this penalty on {{date}}.",
     "shared": "What was written about it",
     "files": "Files of the violation",
-    "filesHelp": "The company lets you see them."
+    "filesHelp": "The company lets you see them.",
+    "rightsKept": "You were exempted from the penalty, and the amount deducted before that stays deducted. You can object to it."
   },
   "loans": {
     "unknown": "We could not check whether a loan of yours waits for your answer.",

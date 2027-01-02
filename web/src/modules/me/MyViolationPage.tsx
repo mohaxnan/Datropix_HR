@@ -18,7 +18,9 @@ import {
   caseStage,
   employeeActions,
   moneyState,
+  objectionStep,
   stageDeadline,
+  staysTaken,
   textError,
 } from '@/modules/discipline/caseModel';
 import { CaseTimeline, Countdown, StageBadge } from '@/modules/discipline/caseUi';
@@ -115,7 +117,8 @@ function MyCase({ v, events, onChanged }: { v: MyViolation; events: readonly Vio
   const penaltyLabel = usePenaltyLabel();
   const [open, setOpen] = useState<EmployeeAction | null>(null);
   const stage = caseStage(v, today);
-  const due = stageDeadline(stage, v);
+  const mayObject = objectionStep(v, today, staysTaken(v) > 0) === 'open';
+  const due = mayObject ? v.objection_deadline : stageDeadline(stage, v);
   const actions = employeeActions(v, today);
   const money = takesMoney(v.penalty.kind);
   const amount = v.status === 'APPROVED' ? v.effective_amount : v.deduction_amount;
@@ -125,10 +128,14 @@ function MyCase({ v, events, onChanged }: { v: MyViolation; events: readonly Vio
 
   let moneyLine: string | null = null;
   if (money && v.exempted_at) {
-    const stays = v.deducted_amount - (v.refunded_amount ?? 0) - (v.refund_due ?? 0);
-    if (v.refund_due) moneyLine = t('disc.money.refund', { amount: formatSar(v.refund_due) });
-    else if (v.refunded_amount) moneyLine = t('disc.money.refunded', { amount: formatSar(v.refunded_amount) });
-    else moneyLine = stays > 0 ? t('disc.money.stays', { amount: formatSar(stays) }) : t('disc.money.nothing');
+    const stays = staysTaken(v);
+    // One part may come back and the rest stay: each is said.
+    const lines = [
+      v.refund_due ? t('disc.money.refund', { amount: formatSar(v.refund_due) }) : null,
+      v.refunded_amount ? t('disc.money.refunded', { amount: formatSar(v.refunded_amount) }) : null,
+      stays > 0 ? t('disc.money.stays', { amount: formatSar(stays) }) : null,
+    ].filter((line) => line !== null);
+    moneyLine = lines.length > 0 ? lines.join(' ') : t('disc.money.nothing');
   } else if (money && v.status === 'APPROVED') {
     if (state.key === 'refund') moneyLine = t('disc.money.refund', { amount: formatSar(state.amount ?? 0) });
     else if (state.key === 'on_hold') moneyLine = t('disc.money.held');
@@ -177,8 +184,9 @@ function MyCase({ v, events, onChanged }: { v: MyViolation; events: readonly Vio
             <p>{t('disc.rightsS1', { date: dates.civil(v.statement_due_on) })}</p>
           </Box>
         ) : null}
-        {stage === 'S3' && v.objection_deadline ? (
+        {mayObject && v.objection_deadline ? (
           <Box title={t('disc.rights')} tone="info">
+            {v.exempted_at ? <p className="mb-1">{t('disc.rightsKept')}</p> : null}
             <p>{t('disc.rightsS3', { date: dates.civil(v.objection_deadline) })}</p>
           </Box>
         ) : null}
@@ -202,7 +210,7 @@ function MyCase({ v, events, onChanged }: { v: MyViolation; events: readonly Vio
             ) : null}
           </Box>
         ) : null}
-        {stage === 'S6' ? <InlineMessage tone="success">{t('disc.accepted')}</InlineMessage> : null}
+        {v.objection_status === 'ACCEPTED' ? <InlineMessage tone="success">{t('disc.accepted')}</InlineMessage> : null}
         {v.objection_status === 'REJECTED' || v.objection_status === 'AMENDED' ? <InlineMessage tone="info">{t('disc.court')}</InlineMessage> : null}
         {stage === 'S3' && v.acknowledged_at ? <p className="text-xs text-muted-foreground">{t('disc.ack.done', { date: dates.instant(v.acknowledged_at) })}</p> : null}
         {actions.length > 0 ? (

@@ -28,8 +28,11 @@ export type CaseFields = Pick<
   | 'effective_amount'
   | 'deduct_month'
 > & {
-  /** S9 (T-0299): exempted from the penalty. The record of HR has it in its log entry. */
+  /** S9 (T-0299): exempted from the penalty. */
   exempted_at?: string | null;
+  /** The employee's view: paid back, or owed to him, after an objection or an exemption. */
+  refund_due?: number;
+  refunded_amount?: number;
 };
 
 export function caseStage(v: CaseFields, today: string): Stage {
@@ -57,6 +60,23 @@ export function caseStage(v: CaseFields, today: string): Stage {
     default:
       return 'S2';
   }
+}
+
+/** Nobody has to act on the penalty any more: he was exempted from it, or his objection was accepted. */
+export const isLifted = (v: Pick<CaseFields, 'exempted_at' | 'objection_status'>): boolean => !!v.exempted_at || v.objection_status === 'ACCEPTED';
+
+/** What payroll took and nothing gives back, in the employee's own view. */
+export const staysTaken = (v: CaseFields): number => Math.max(0, v.deducted_amount - (v.refunded_amount ?? 0) - (v.refund_due ?? 0));
+
+/**
+ * The objection, also beside an exemption (S9): money that stays taken can still be objected to until the deadline, as the
+ * server allows it. `moneyStays`: whether the exemption left money taken; it counts only for an exempted case.
+ */
+export function objectionStep(v: CaseFields, today: string, moneyStays: boolean): 'open' | 'submitted' | null {
+  if (v.status !== 'APPROVED') return null;
+  if (v.objection_status === 'SUBMITTED') return 'submitted';
+  if (v.objection_status || v.objection_deadline === null || today > v.objection_deadline) return null;
+  return !v.exempted_at || moneyStays ? 'open' : null;
 }
 
 /** The 5 steps of the stepper: recorded → statement → decision → objection → final. */
@@ -133,10 +153,19 @@ export interface MoneyState {
  * The money after an exemption, from the exemption itself: what it gives back, what stays taken, or nothing at all.
  * Never worked out from the penalty: only the server knows what an objection had given back before.
  */
-export function exemptedMoney(exemption: Pick<ViolationExemption, 'refund_due' | 'refunded_amount' | 'taken_money' | 'taken_amount'>): MoneyState {
-  if (exemption.refund_due > 0) return { key: 'refund', amount: exemption.refund_due };
-  if (exemption.taken_money === 'KEEP') return { key: 'exempted_kept', amount: exemption.taken_amount };
-  if (exemption.refunded_amount > 0) return { key: 'exempted_refunded', amount: exemption.refunded_amount };
+export function exemptedMoney(
+  exemption: Pick<ViolationExemption, 'refund_due' | 'refunded_amount' | 'taken_money' | 'taken_amount' | 'exempted_at'>,
+  objection: Pick<Objection, 'refund_due' | 'refunded_amount' | 'decided_at'> | null = null,
+): MoneyState {
+  // An objection gives money back apart from the exemption; each amount stands in one of the two only.
+  const due = exemption.refund_due + (objection?.refund_due ?? 0);
+  if (due > 0) return { key: 'refund', amount: due };
+  // What an earlier objection gave back is not in `taken_amount` any more; a later one takes from it.
+  const later = objection?.decided_at && Date.parse(objection.decided_at) > Date.parse(exemption.exempted_at) ? objection.refunded_amount : 0;
+  const kept = exemption.taken_money === 'KEEP' ? exemption.taken_amount - later : 0;
+  if (kept > 0) return { key: 'exempted_kept', amount: kept };
+  const back = exemption.refunded_amount + later;
+  if (back > 0) return { key: 'exempted_refunded', amount: back };
   return { key: 'exempted' };
 }
 
@@ -181,6 +210,10 @@ export type EmployeeAction = 'statement' | 'acknowledge' | 'object' | 'withdraw'
 
 /** What the employee can do now, primary first (one primary at a time, spec 09 §8). */
 export function employeeActions(v: CaseFields, today: string): EmployeeAction[] {
+  if (v.exempted_at) {
+    const step = objectionStep(v, today, staysTaken(v) > 0);
+    return step === 'open' ? ['object'] : step === 'submitted' ? ['withdraw'] : [];
+  }
   switch (caseStage(v, today)) {
     case 'S1':
       return ['statement'];

@@ -11,7 +11,7 @@ import { textareaClasses } from './CaseDialogs';
 import { disciplineApi } from './disciplineApi';
 import { NOTES_MAX } from './disciplineModel';
 import type { ViolationReport } from './disciplineTypes';
-import { REPORT_WINDOW_DAYS, type ReportErrors, type ReportFormValues, earliestReport, reportRefusal, validateReport, validateReportUpdate } from './reportModel';
+import { REPORT_WINDOW_DAYS, type ReportErrors, type ReportFormValues, correctionRefusal, earliestReport, reportRefusal, sentOn, validateReport, validateReportUpdate } from './reportModel';
 import { useDisciplineTranslation } from './useDisciplineTranslation';
 import { FilesField, SeverityField, TimeField, TypeSelect, filesError, filesRefusal, useDropForeignType, useHeldFiles, useTypesFor } from './ViolationFormParts';
 
@@ -20,15 +20,17 @@ function FactFields({
   values,
   errors,
   onChange,
+  reportedOn,
   children,
 }: {
   values: Pick<ReportFormValues, 'occurred_on' | 'occurred_time' | 'description'>;
   errors: ReportErrors;
   onChange: (key: 'occurred_on' | 'occurred_time' | 'description', value: string) => void;
+  /** The day the report is made, or was: its 30 days count from it. */
+  reportedOn: string;
   children?: ReactNode;
 }) {
   const { t } = useDisciplineTranslation();
-  const today = useTodayCivilDate();
   const err = (key: keyof ReportFormValues) => (errors[key] ? t(errors[key]!, { days: REPORT_WINDOW_DAYS }) : undefined);
   return (
     <>
@@ -39,8 +41,8 @@ function FactFields({
               {...control}
               type="date"
               name="occurred_on"
-              min={earliestReport(today)}
-              max={today}
+              min={earliestReport(reportedOn)}
+              max={reportedOn}
               value={values.occurred_on}
               onChange={(event) => onChange('occurred_on', event.target.value)}
             />
@@ -134,7 +136,7 @@ export function ReportDialog({ onClose, onCreated }: { onClose: () => void; onCr
           )}
         </Field>
       </div>
-      <FactFields values={values} errors={errors} onChange={set}>
+      <FactFields values={values} errors={errors} onChange={set} reportedOn={today}>
         <SeverityField value={values.severity} rule={rule} onChange={(value) => set('severity', value)} />
       </FactFields>
       <FilesField held={files.held} required={rule?.attachments_required === true} error={files.error ? t(files.error) : undefined} onChange={files.change} />
@@ -148,7 +150,7 @@ const COMMENT_MAX = 2000;
 export function CorrectReportDialog({ report, onClose, onSent }: { report: ViolationReport; onClose: () => void; onSent: () => void }) {
   const { t } = useDisciplineTranslation();
   const client = useApiClient();
-  const today = useTodayCivilDate();
+  const reportedOn = sentOn(report);
   const [values, setValues] = useState({ occurred_on: report.occurred_on, occurred_time: report.occurred_time ?? '', description: report.description });
   const [comment, setComment] = useState('');
   const [errors, setErrors] = useState<ReportErrors>({});
@@ -157,7 +159,7 @@ export function CorrectReportDialog({ report, onClose, onSent }: { report: Viola
   const [savedOnly, setSavedOnly] = useState(false);
 
   async function submit() {
-    const { errors: next, body } = validateReportUpdate(values, today);
+    const { errors: next, body } = validateReportUpdate(values, reportedOn);
     setErrors(next);
     if (!body || !report.approval_request_id) return true;
     setSaving(true);
@@ -166,7 +168,7 @@ export function CorrectReportDialog({ report, onClose, onSent }: { report: Viola
     const saved = await callApi(() => disciplineApi.updateReport(client, report.id, body));
     if (!saved.ok) {
       setSaving(false);
-      const refused = reportRefusal(saved.failure);
+      const refused = correctionRefusal(saved.failure);
       setErrors(refused);
       if (Object.keys(refused).length > 0) return true;
       setFailure(saved.failure);
@@ -200,7 +202,7 @@ export function CorrectReportDialog({ report, onClose, onSent }: { report: Viola
           {t('report.savedNotSent')}
         </InlineMessage>
       ) : null}
-      <FactFields values={values} errors={errors} onChange={(key, value) => setValues((current) => ({ ...current, [key]: value }))} />
+      <FactFields values={values} errors={errors} onChange={(key, value) => setValues((current) => ({ ...current, [key]: value }))} reportedOn={reportedOn} />
       <Field label={t('report.comment')} hint={t('report.commentHint')}>
         {(control) => <textarea {...control} name="comment" rows={2} maxLength={COMMENT_MAX} className={textareaClasses} value={comment} onChange={(event) => setComment(event.target.value)} />}
       </Field>

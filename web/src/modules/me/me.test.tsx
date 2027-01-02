@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '@/app/App';
 import { isSelfServiceOnly } from '@/lib/selfService';
 import { createCustodyDb, createCustodyHandlers } from '@/mocks/custodyHandlers';
-import { createDisciplineDb, createDisciplineHandlers, decideObjection, fileObjection } from '@/mocks/disciplineHandlers';
+import { createDisciplineDb, createDisciplineHandlers, decideObjection, exemptMock, fileObjection } from '@/mocks/disciplineHandlers';
 import { createLettersDb, createLettersHandlers } from '@/mocks/lettersHandlers';
 import { type MeDb, createMeDb, createMeHandlers, summaryOf } from '@/mocks/meHandlers';
 import { createMockApiClient } from '@/mocks/mockApiClient';
@@ -428,6 +428,33 @@ describe('My violation page (spec 09 §8)', () => {
     await user.click(within(dialog).getByRole('button', { name: 'إرسال الاعتراض' }));
     expect(await screen.findByText(/^انتهت مهلة الاعتراض في/)).toBeInTheDocument();
     expect(decided.objection_id).toBeNull();
+  });
+
+  it('exempted with the money kept: I may still object until the deadline, withdraw, and read what comes back (q1184-2)', async () => {
+    const { client, discipline } = mockApi();
+    const decided = discipline.violations[0]!;
+    Object.assign(decided, {
+      penalty: { kind: 'DEDUCTION', deduction_bp: 2_500, suspension_days: null },
+      deduction_amount: 6_250,
+      effective_amount: 6_250,
+      deducted_amount: 6_250,
+      deduction_status: 'DEDUCTED',
+    });
+    discipline.me = null;
+    exemptMock(discipline, decided, { reason: 'A reason of the company.', taken_money: 'KEEP' });
+    const { user, unmount } = renderScreen(<MyViolationPage id={decided.id} />, { client, locale: 'en' });
+    expect(await screen.findByText('You were exempted from the penalty')).toBeInTheDocument();
+    expect(screen.getByText(/You can file one written objection until/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'File an objection' }));
+    const dialog = await screen.findByRole('dialog', { name: 'File an objection' });
+    await user.type(within(dialog).getByLabelText(/^Objection text/), 'Please pay it back.');
+    await user.click(within(dialog).getByRole('button', { name: 'Send objection' }));
+    expect(await screen.findByRole('button', { name: 'Withdraw objection' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'File an objection' })).toBeNull();
+    unmount();
+    decideObjection(discipline, discipline.objections.find((o) => o.violation_id === decided.id)!, { outcome: 'AMENDED', amended_amount: 2_500, reason: 'Partly right.' });
+    renderScreen(<MyViolationPage id={decided.id} />, { client, locale: 'en' });
+    expect(await screen.findByText(/SAR 37\.50 will be refunded.*SAR 25\.00 was deducted before the exemption and stays deducted/)).toBeInTheDocument();
   });
 
   it('after an amended answer: the reasons, the refund line and the labour-court note (check 5)', async () => {

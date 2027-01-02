@@ -20,7 +20,7 @@ import { PAYROLL_PATHS } from '@/modules/payroll/paths';
 import { formatSar } from '@/modules/payroll/payrollModel';
 import { useEmployeeDirectory } from '@/modules/time/timeUi';
 import { AnswerObjectionDialog, CancelViolationDialog } from './CaseDialogs';
-import { type Stage, caseStage, decisionDueOn, exemptedMoney, moneyState } from './caseModel';
+import { caseStage, decisionDueOn, exemptedMoney, isLifted, moneyState, objectionStep, type Stage } from './caseModel';
 import { CaseStepper, CaseTimeline, Countdown, MoneyChip, OverdueChip, StageBadge } from './caseUi';
 import { disciplineApi } from './disciplineApi';
 import { isDismissal, takesMoney } from './disciplineModel';
@@ -192,7 +192,7 @@ function CaseView({
   if (log.state.status === 'ready') lastLog.current = log.state.data;
   const detail = log.state.status === 'failed' ? null : lastLog.current;
   const entry = detail?.entry ?? null;
-  const v = { ...violation, exempted_at: entry?.exempted_at ?? null };
+  const v = violation;
   const [tab, setTab] = useState<CaseTab>(() => (EVENT_ANCHORS.includes(window.location.hash) ? 'events' : 'case'));
   const objectionId = v.objection_id;
   const objection = useApiLoad<Objection | null>(
@@ -205,7 +205,12 @@ function CaseView({
 
   const stage = caseStage(v, today);
   const obj: Objection | null = objection.state.status === 'ready' ? objection.state.data : null;
-  const money = detail?.exemption && takesMoney(v.penalty.kind) ? exemptedMoney(detail.exemption) : moneyState(v, obj?.refund_due);
+  const exemption = detail?.exemption ?? null;
+  const lifted = isLifted(v);
+  const objectionNow = objectionStep(v, today, exemption?.taken_money === 'KEEP');
+  // What became of money that was taken is known from the exemption and the answered objection only: nothing is said before both are read.
+  const moneyUnknown = !!v.exempted_at && v.deducted_amount > 0 && (!exemption || (!!v.objection_id && !obj));
+  const money = moneyUnknown ? null : exemption && takesMoney(v.penalty.kind) ? exemptedMoney(exemption, obj) : moneyState(v, obj?.refund_due);
   const employee = entry?.employee ?? directory.byId.get(v.employee_id);
   const employeeName = employee ? pick(employee.full_name_ar, employee.full_name_en) : t('common.unknownEmployee');
   const decisionDue = decisionDueOn(v);
@@ -216,11 +221,11 @@ function CaseView({
   const actions: Array<{ key: string; label: string; run: () => void; href?: string }> = [];
   if ((stage === 'S1' || stage === 'S2') && v.approval_request_id)
     actions.push({ key: 'request', label: t('case.openRequest'), run: () => undefined, href: `/requests/${v.approval_request_id}` });
-  if (stage === 'S4' && obj && can(PERMISSION.disciplineObjectionDecide)) actions.push({ key: 'answer', label: t('obj.answer'), run: () => setDialog('answer') });
+  if (objectionNow === 'submitted' && obj && can(PERMISSION.disciplineObjectionDecide)) actions.push({ key: 'answer', label: t('obj.answer'), run: () => setDialog('answer') });
   if ((stage === 'S1' || stage === 'S2') && mayRecord && v.approval_request_id) actions.push({ key: 'cancel', label: t('cancel.action'), run: () => setDialog('cancel') });
   actions.push({ key: 'print', label: t('case.print'), run: () => window.print() });
 
-  const clock = clockLine(stage, v, decisionDue, obj);
+  const clock = clockLine(stage, objectionNow, v, decisionDue, obj);
   const occurredAt = entry?.occurred_time;
   const facts: Array<[string, ReactNode]> = [
     ...(entry ? [[t('detail.number'), <Ltr key="n">{entry.number}</Ltr>] as [string, ReactNode]] : []),
@@ -266,9 +271,10 @@ function CaseView({
     if (!v.exempted_at && v.effective_amount !== v.deduction_amount) moneyRows.push([t('case.effective'), <Money key="ef" halalas={v.effective_amount} unit />]);
     moneyRows.push([t('detail.dailyWage'), <Money key="w" halalas={v.daily_wage} unit />]);
     if (v.deducted_amount > 0) moneyRows.push([t('case.deducted'), <Money key="dd" halalas={v.deducted_amount} unit />]);
-    if (v.deduct_month) moneyRows.push([t('detail.deductMonth'), <Ltr key="dm">{v.deduct_month}</Ltr>]);
+    // Exempted before anything was taken: there is no month any more.
+    if (v.deduct_month && !(v.exempted_at && v.deducted_amount === 0)) moneyRows.push([t('detail.deductMonth'), <Ltr key="dm">{v.deduct_month}</Ltr>]);
   }
-  moneyRows.push([t('col.money'), <MoneyChip key="chip" money={money} />]);
+  if (money) moneyRows.push([t('col.money'), <MoneyChip key="chip" money={money} />]);
 
   const actionMenu = (
     <DropdownMenu>
@@ -350,8 +356,8 @@ function CaseView({
         ) : null}
         {stage === 'S1' ? <InlineMessage tone="info">{t('inbox.windowOpen', { date: dates.civil(v.statement_due_on ?? today) })}</InlineMessage> : null}
         {stage === 'S2' && decisionDue ? <p className="text-xs text-muted-foreground">{t('case.decisionDueNote')}</p> : null}
-        {v.status === 'APPROVED' && isDismissal(v.penalty.kind) ? <InlineMessage tone="warning">{t('detail.dismissalNote')}</InlineMessage> : null}
-        <WarningsList warnings={v.warnings} />
+        {v.status === 'APPROVED' && !lifted && isDismissal(v.penalty.kind) ? <InlineMessage tone="warning">{t('detail.dismissalNote')}</InlineMessage> : null}
+        <WarningsList warnings={lifted ? v.warnings.filter((code) => code !== 'DISMISSAL_NEEDS_EOS') : v.warnings} />
         <FilterTabs<CaseTab>
           label={t('detail.tabs')}
           tabs={[
@@ -362,11 +368,19 @@ function CaseView({
           onChange={setTab}
         />
         <div hidden={tab !== 'case'} className="flex flex-col gap-4">
-        {detail?.exemption ? <ExemptionSection exemption={detail.exemption} /> : null}
+        {exemption ? <ExemptionSection exemption={exemption} /> : null}
+        {v.statement_submitted_at ? (
+          <InlineMessage tone="info" className="flex flex-wrap items-center gap-3">
+            <span className="flex-1">{t('case.statementGiven', { date: dates.instant(v.statement_submitted_at) })}</span>
+            <Button type="button" size="sm" variant="outline" onClick={() => setTab('events')}>
+              {t('case.statementRead')}
+            </Button>
+          </InlineMessage>
+        ) : null}
         <div className="grid gap-4 md:grid-cols-2">
           <Section id="penalty" title={t('case.penaltyMoney')}>
             <Facts rows={moneyRows} />
-            <MoneyNotes money={money.key} refund={money.amount ?? 0} />
+            {money ? <MoneyNotes money={money.key} refund={money.amount ?? 0} /> : null}
           </Section>
           <Section id="facts" title={t('case.facts')}>
             <Facts rows={facts} />
@@ -376,7 +390,8 @@ function CaseView({
           id="notes"
           title={
             <>
-              {t('detail.notes')} <span className="font-normal text-muted-foreground">{t(detail?.shared_with_employee ? 'case.notesShared' : 'case.notesHrOnly')}</span>
+              {t('detail.notes')}{' '}
+              {detail ? <span className="font-normal text-muted-foreground">{t(detail.shared_with_employee ? 'case.notesShared' : 'case.notesHrOnly')}</span> : null}
             </>
           }
           aside={
@@ -444,7 +459,7 @@ function CaseView({
         </Section>
         </div>
       </div>
-      <NoticeForm violation={v} stage={stage} employeeName={employeeName} />
+      <NoticeForm violation={v} stage={stage} mayObject={objectionNow === 'open'} employeeName={employeeName} />
       {dialog === 'answer' && obj ? (
         <AnswerObjectionDialog
           objection={obj}
@@ -492,11 +507,11 @@ function CaseView({
 }
 
 /** The legal clock of the current stage ("Last date to impose the penalty: …"). */
-function clockLine(stage: Stage, v: Violation, decisionDue: string | null, objection: Objection | null): { key: string; date: string } | null {
+function clockLine(stage: Stage, objectionNow: ReturnType<typeof objectionStep>, v: Violation, decisionDue: string | null, objection: Objection | null): { key: string; date: string } | null {
   if (stage === 'S1' && v.statement_due_on) return { key: 'case.statementDue', date: v.statement_due_on };
   if (stage === 'S2' && decisionDue) return { key: 'case.decisionDue', date: decisionDue };
-  if (stage === 'S3' && v.objection_deadline) return { key: 'case.objectionDue', date: v.objection_deadline };
-  if (stage === 'S4' && objection) return { key: 'case.answerDue', date: objection.answer_due_on };
+  if (objectionNow === 'open' && v.objection_deadline) return { key: 'case.objectionDue', date: v.objection_deadline };
+  if (objectionNow === 'submitted' && objection) return { key: 'case.answerDue', date: objection.answer_due_on };
   return null;
 }
 
@@ -568,20 +583,23 @@ function ObjectionBody({ violation, objection }: { violation: Violation; objecti
  * The printable notice (A4, for the registered-mail path — R-DP-06, spec 09 §3 [A3]): only on paper. No
  * investigation notes; the charge before a decision, the decision and objection rights after it.
  */
-function NoticeForm({ violation: v, stage, employeeName }: { violation: Violation; stage: Stage; employeeName: string }) {
+function NoticeForm({ violation: v, stage, mayObject, employeeName }: { violation: Violation; stage: Stage; mayObject: boolean; employeeName: string }) {
   const { t } = useDisciplineTranslation();
   const dates = useDateFormatters();
   const typeName = useTypeName();
   const penaltyLabel = usePenaltyLabel();
   const decided = v.status === 'APPROVED';
+  /** The penalty does not hold any more: the paper must not read as a decision to punish. */
+  const fallen = v.exempted_at ? 'exempted' : isLifted(v) ? 'cancelled' : null;
   return (
     <article className="hidden text-sm print:block" aria-hidden="true">
-      <h1 className="mb-4 text-lg font-semibold">{decided ? t('print.decisionTitle') : t('print.chargeTitle')}</h1>
+      <h1 className="mb-4 text-lg font-semibold">{t(fallen ? `print.${fallen}Title` : decided ? 'print.decisionTitle' : 'print.chargeTitle')}</h1>
       <p className="mb-2">{t('print.to', { name: employeeName })}</p>
       <p className="mb-2">{t('print.charge', { type: typeName(v), date: dates.civil(v.occurred_on) })}</p>
-      <p className="mb-2">{t('print.penalty', { penalty: penaltyLabel(v.penalty) })}</p>
+      <p className="mb-2">{t(fallen ? 'print.penaltyBefore' : 'print.penalty', { penalty: penaltyLabel(v.penalty) })}</p>
+      {v.exempted_at ? <p className="mb-2">{t('print.exempted', { date: dates.instant(v.exempted_at) })}</p> : fallen ? <p className="mb-2">{t('print.cancelled')}</p> : null}
       {!decided && v.statement_due_on ? <p className="mb-2">{t('print.statementUntil', { date: dates.civil(v.statement_due_on) })}</p> : null}
-      {decided && v.objection_deadline ? <p className="mb-2">{t('print.objectionUntil', { date: dates.civil(v.objection_deadline) })}</p> : null}
+      {decided && v.objection_deadline && (!fallen || mayObject) ? <p className="mb-2">{t('print.objectionUntil', { date: dates.civil(v.objection_deadline) })}</p> : null}
       <p className="mb-8 text-xs">{t(`stage.hr.${stage}`)}</p>
       <p>{t('print.received')}</p>
     </article>

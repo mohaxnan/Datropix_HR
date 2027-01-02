@@ -357,7 +357,9 @@
     "objectionDue": "Last day to object: {{date}}",
     "answerDue": "Answer the objection by: {{date}}",
     "decisionDueNote": "Shown for guidance: 30 days after the investigation ends (Art. 69), from the later of the statement date and the end of the statement window.",
-    "notesShared": "(the employee sees it too)"
+    "notesShared": "(the employee sees it too)",
+    "statementGiven": "The employee gave a statement on {{date}}.",
+    "statementRead": "Read the statement"
   },
   "inbox": {
     "windowOpen": "The employee's statement window is open until {{date}}. You can reject now; approval waits for the statement or the end of the window."
@@ -437,7 +439,12 @@
     "penalty": "Penalty: {{penalty}}",
     "statementUntil": "You may give a written statement until {{date}}.",
     "objectionUntil": "You may object in writing until {{date}} (public holidays not counted).",
-    "received": "Received by: ____________   Date: ____________"
+    "received": "Received by: ____________   Date: ____________",
+    "exemptedTitle": "Notice of an exemption from a penalty",
+    "cancelledTitle": "Notice that a penalty was cancelled after the objection",
+    "penaltyBefore": "The penalty that was decided: {{penalty}}",
+    "exempted": "You were exempted from this penalty on {{date}}.",
+    "cancelled": "The objection was accepted and this penalty no longer holds."
   },
   "sheet": {
     "title": "Penalties",
@@ -515,7 +522,7 @@
     },
     "choiceHint": {
       "KEEP": "Nothing of it is paid back.",
-      "REFUND": "SAR {{amount}} is added to the next payroll."
+      "REFUND": "SAR {{amount}} is added to the next payroll the employee is part of."
     },
     "rest": "The rest of the penalty (SAR {{amount}}) was not deducted yet, and won't be.",
     "reason": "Reason for the exemption",
@@ -533,7 +540,7 @@
       "KEEP": "It stays deducted",
       "REFUND": "Paid back to the employee"
     },
-    "takenChoice": "Decision about it",
+    "takenChoice": "Decided about it at the exemption",
     "refundDue": "To be paid back in a coming payroll",
     "refunded": "Paid back",
     "err": {
@@ -607,7 +614,9 @@
     "savedNotSent": "The correction was saved, but the report was not sent yet. Try to send it again.",
     "error": {
       "tooOld": "A violation of more than {{days}} days ago can't be reported.",
-      "own": "You can't report yourself."
+      "own": "You can't report yourself.",
+      "afterSent": "This date is after the day the report was sent.",
+      "tooOldWhenSent": "A violation of more than {{days}} days before the report was sent can't be reported."
     }
   },
   "rule": {

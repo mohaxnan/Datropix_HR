@@ -12,7 +12,7 @@ import { createPeopleHandlers } from '@/mocks/peopleHandlers';
 import { RequestDetailPage } from '@/modules/approvals/RequestDetailPage';
 import { renderScreen } from '@/test/fakeApi';
 import { ReportPage, ReportsPage } from './ReportPages';
-import { earliestReport, reportRefusal, validateReport } from './reportModel';
+import { earliestReport, reportRefusal, sentOn, validateReport, validateReportUpdate } from './reportModel';
 
 vi.setConfig({ testTimeout: 25_000 });
 
@@ -50,6 +50,17 @@ describe('the report form', () => {
     expect(validateReport({ ...values, occurred_on: '2026-11-19' }, today).errors.occurred_on).toBe('report.error.tooOld');
     expect(validateReport({ ...values, occurred_on: '2026-12-21' }, today).errors.occurred_on).toBe('record.error.future');
     expect(validateReport({ ...values, description: ' ' }, today).errors.description).toBe('form.required');
+  });
+
+  it('a correction counts the 30 days from the day the report was sent, in Riyadh (q1184-3)', () => {
+    // 22:00 UTC is already the next day in Riyadh.
+    const reportedOn = sentOn({ created_at: '2026-12-31T22:00:00Z' });
+    expect(reportedOn).toBe('2027-01-01');
+    const on = (occurred_on: string) => validateReportUpdate({ occurred_on, occurred_time: '', description: 'x' }, reportedOn).errors.occurred_on;
+    expect(on('2026-12-05')).toBeUndefined();
+    expect(on('2026-12-02')).toBeUndefined();
+    expect(on('2026-12-01')).toBe('report.error.tooOldWhenSent');
+    expect(on('2027-01-02')).toBe('report.error.afterSent');
   });
 
   it('puts the refusals of the server on the fields', () => {

@@ -145,6 +145,8 @@ function myViolationHandlers(db: MeDb): RequestHandler[] {
       if (!v) return notFound();
       if (v.status !== 'APPROVED' || v.objection_id) return conflict('objection', 'ALREADY_OBJECTED');
       if (!v.objection_deadline || db.discipline.today > v.objection_deadline) return conflict('objection_deadline', 'OBJECTION_DEADLINE_PASSED');
+      const exemption = db.discipline.exemptions.get(v.id);
+      if (exemption && exemption.taken_money !== 'KEEP') return conflict('status', 'ALREADY_EXEMPTED');
       const { text } = (await request.json()) as { text: string };
       return HttpResponse.json(fileObjection(db.discipline, v.id, text), { status: 201 });
     }),
