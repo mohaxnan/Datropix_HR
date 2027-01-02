@@ -88,7 +88,7 @@ export function payslipColumns(payslip: Pick<Payslip, 'lines' | 'gross_amount' |
     if (group) out[group] += line.amount;
     else if (line.kind === 'EMPLOYER') out.employerGosi += line.amount;
     else if (line.kind === 'DEDUCTION') out.gosi += line.amount;
-    else if (line.code === 'BASIC') out.basic += line.amount;
+    else if (isBasicPay(line)) out.basic += line.amount;
     else out.overtime += line.amount;
   }
   return out;
@@ -97,10 +97,17 @@ export function payslipColumns(payslip: Pick<Payslip, 'lines' | 'gross_amount' |
 /** The two total columns of the run table that open into one column per item (T-0180). */
 export type ItemGroup = 'allowances' | 'deductions';
 
+/** The basic pay: also its days of annual leave, and what a joiner is not paid of it, where the run shows them apart. Every other fixed item is an allowance. */
+const BASIC_PAY: ReadonlySet<string> = new Set(['BASIC', 'PAID_LEAVE_BASIC', 'JOINER_DIFFERENCE_BASIC']);
+export const isBasicPay = ({ code, of_code }: Pick<PayLine, 'code'> & Partial<Pick<PayLine, 'of_code'>>): boolean => of_code === 'BASIC' || BASIC_PAY.has(code);
+
+/** The days of annual leave shown apart are still that pay (`changed_codes` in payslips.rs): a month of leave is no cut of it. */
+export const comparedCode = ({ code, of_code }: Pick<PayLine, 'code' | 'of_code'>): string => ((code === 'PAID_LEAVE_BASIC' || code === 'PAID_LEAVE_ALLOWANCE') && of_code) || code;
+
 /** The total column a line is counted in, or null when the line has a column of its own. */
 export function itemGroupOf(line: Pick<PayLine, 'code' | 'kind'>): ItemGroup | null {
   if (line.kind === 'DEDUCTION') return line.code === 'GOSI_EMPLOYEE' ? null : 'deductions';
-  return line.kind === 'EARNING' && line.code !== 'BASIC' && line.code !== 'OVERTIME' ? 'allowances' : null;
+  return line.kind === 'EARNING' && !isBasicPay(line) && line.code !== 'OVERTIME' ? 'allowances' : null;
 }
 
 /** Two codes may carry one name and one code may be paid and deducted: only both together are one item. */

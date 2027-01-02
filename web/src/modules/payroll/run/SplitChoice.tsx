@@ -1,10 +1,11 @@
 import { useId, useState } from 'react';
 import { ApiFailureState, LoadingState } from '@/components/states';
 import { useApiClient } from '@/lib/api';
-import { useApiLoad } from '@/lib/apiResult';
+import { callApi, useApiLoad } from '@/lib/apiResult';
 import { type ChangeOutcome, calcSettingsApi, changeSettings } from '../calcSettings/calcSettingsApi';
 import { type Setting, hasChoice, isInherited, offeredOf, valueOf } from '../calcSettings/calcSettingsModel';
 import { useValueText } from '../calcSettings/calcSettingsUi';
+import { isUnsure } from '../correctionModel';
 import { usePayrollTranslation } from '../usePayrollTranslation';
 import { DrawerSection } from './drawerParts';
 
@@ -15,8 +16,10 @@ type Split = (typeof SPLITS)[number];
 /** The choices of one pay group, until they are saved with the rest of the drawer. `groupId` null = not this reader's to change. */
 export function useSplitChoice(groupId: string | null) {
   const client = useApiClient();
-  const { state, reload } = useApiLoad(async () => (groupId ? await calcSettingsApi.read(client, groupId) : { data: null, response: new Response() }), [client, groupId]);
+  const { state, reload, setData } = useApiLoad(async () => (groupId ? await calcSettingsApi.read(client, groupId) : { data: null, response: new Response() }), [client, groupId]);
   const [wanted, setWanted] = useState<Partial<Record<Split, string>>>({});
+  /** A save had no answer: whether the group has the choice is not known until another one is answered. */
+  const [lost, setLost] = useState(false);
   const settings = state.status === 'ready' ? state.data : null;
   const changed = settings ? SPLITS.filter((split) => wanted[split] !== undefined && wanted[split] !== valueOf(settings, split)) : [];
   return {
@@ -26,11 +29,24 @@ export function useSplitChoice(groupId: string | null) {
     valueOf: (split: Split) => wanted[split] ?? (settings ? valueOf(settings, split) : ''),
     choose: (split: Split, value: string) => setWanted((prev) => ({ ...prev, [split]: value })),
     changed: changed.length > 0,
+    lost,
     /** Only the choices made here change what the group states. null = saved. */
     save: async (): Promise<Extract<ChangeOutcome, { ok: false }> | null> => {
-      if (!groupId || changed.length === 0) return null;
-      const outcome = await changeSettings(client, groupId, Object.fromEntries(changed.map((split) => [split, wanted[split]!])));
-      return outcome.ok ? null : outcome;
+      // After a lost answer everything chosen is sent, also what looks like the value in force: that may have changed.
+      const sent = lost ? SPLITS.filter((split) => wanted[split] !== undefined) : changed;
+      if (!groupId || sent.length === 0) return null;
+      const outcome = await changeSettings(client, groupId, Object.fromEntries(sent.map((split) => [split, wanted[split]!])));
+      if (outcome.ok) {
+        setLost(false);
+        return null;
+      }
+      if (!outcome.unread && isUnsure(outcome.failure)) {
+        setLost(true);
+        // What holds now, without taking the choice off the screen; when it cannot be read, what was read before stays.
+        const now = await callApi(() => calcSettingsApi.read(client, groupId));
+        if (now.ok) setData(now.data);
+      }
+      return outcome;
     },
   };
 }

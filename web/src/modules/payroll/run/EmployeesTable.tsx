@@ -561,7 +561,8 @@ export function EmployeesTable({
   /** Amounts are entered in it by hand. */
   const isOwn = (id: ColumnId) => !old && isItemColumn(id) && byHand.has(id);
   const byFormula = new Set<string>(all.flatMap(({ lines }) => lines.filter((line) => line.formula).map((line) => itemKey(line))));
-  const ruleOf = (id: ColumnId) => (wide ? columnRule(id, run.day_rules, monthly.has(id) ? (byFormula.has(id) ? 'formula' : 'amount') : undefined) : []);
+  const codes = new Set(all.flatMap(({ lines }) => lines.map(({ code }) => code)));
+  const ruleOf = (id: ColumnId) => (wide ? columnRule(id, run.day_rules, monthly.has(id) ? (byFormula.has(id) ? 'formula' : 'amount') : undefined, (code) => codes.has(code)) : []);
   /** The sign is no part of the name that is read with every cell of the column. */
   const headName = (id: ColumnId) => (ruleOf(id).length > 0 ? labelOf(id) : undefined);
   const explained = (id: ColumnId, name: ReactNode) => {

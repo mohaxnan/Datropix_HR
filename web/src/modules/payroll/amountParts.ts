@@ -1,5 +1,5 @@
 import { isAllowance } from './groupedTable';
-import { itemGroupOf, itemKey, withName } from './payrollModel';
+import { isBasicPay, itemGroupOf, itemKey, withName } from './payrollModel';
 import type { PayLine, Payslip, RunColumnGroup, RunTableColumn, TableColumnName } from './payrollTypes';
 import { type ColumnId, isItemColumn } from './tableView';
 
@@ -23,7 +23,7 @@ export function linesOf(lines: readonly PayLine[], column: string, groups?: Item
     if (column === 'gross') return line.kind === 'EARNING';
     if (column === 'deductionTotal') return line.kind === 'DEDUCTION';
     if (column === 'gosi') return line.kind === 'DEDUCTION' && itemGroupOf(line) === null;
-    if (column === 'basic') return line.kind === 'EARNING' && line.code === 'BASIC';
+    if (column === 'basic') return line.kind === 'EARNING' && isBasicPay(line);
     return column === 'overtime' && line.kind === 'EARNING' && line.code === 'OVERTIME';
   });
 }

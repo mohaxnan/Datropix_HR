@@ -605,6 +605,41 @@ describe('how differences are shown, for the whole pay group (T-0280 S7)', () =>
     expect(screen.queryByText(DROPPED)).toBeNull();
   });
 
+  it('after a lost answer every way out says so, and the old value can be saved (q1066-2)', async () => {
+    let lose = true;
+    const api = setup({
+      extra: () => [
+        http.put('*/v1/payroll/pay-groups/:id/calculation-settings', async ({ request, params }) => {
+          if (!lose) return undefined;
+          // Saved, and the answer is lost.
+          calcSettingsOf(api.db).groups.set(String(params.id), { day_basis: null, proration: null, joiner_difference: null, ...((await request.clone().json()) as object) });
+          return HttpResponse.error();
+        }),
+      ],
+    });
+    const NOT_KNOWN = /^لم يصل رد على حفظ طريقة عرض الفروق، فلا نعرف هل حُفظت/;
+    const { user } = api.show(OFFICER);
+    await table();
+    const drawer = await drawerOf(user);
+    await user.click(await (await joinerIn(drawer)).findByRole('radio', { name: 'في عمود مستقل' }));
+    await user.click(drawer.getByRole('button', { name: 'حفظ التغييرات' }));
+    expect(await drawer.findByText(/لا نعرف هل حُفظت طريقة عرض الفروق/)).toBeVisible();
+    await user.click(drawer.getByRole('button', { name: 'إلغاء' }));
+    expect(await screen.findByText(NOT_KNOWN)).toBeVisible();
+
+    // The group has the new value now; lost once more on the way back, then the old one is sent and answered.
+    const again = await drawerOf(user);
+    await user.click(await (await joinerIn(again)).findByRole('radio', { name: 'ضمن الراتب الأساسي والبدلات' }));
+    await user.click(again.getByRole('button', { name: 'حفظ التغييرات' }));
+    expect(await again.findByText(/لا نعرف هل حُفظت طريقة عرض الفروق/)).toBeVisible();
+    await waitFor(() => expect(again.getByRole('button', { name: 'حفظ التغييرات' })).toBeEnabled());
+    lose = false;
+    await user.click(again.getByRole('button', { name: 'حفظ التغييرات' }));
+    expect(await screen.findByText(/^حُفظت طريقة عرض الفروق للمجموعة/)).toBeVisible();
+    expect(screen.queryByText(NOT_KNOWN)).toBeNull();
+    expect(calcSettingsOf(api.db).saved.map(({ input }) => input.joiner_difference)).toEqual(['IN_PAY']);
+  });
+
   it('is not there for who may not change the settings of the group, and nothing is asked', async () => {
     let asked = 0;
     const api = setup({ extra: () => [http.get('*/v1/payroll/pay-groups/:id/calculation-settings', () => { asked += 1; return undefined; })] });

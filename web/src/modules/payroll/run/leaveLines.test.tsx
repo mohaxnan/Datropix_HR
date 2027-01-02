@@ -10,7 +10,9 @@ import { monthOf } from '@/modules/leave/leaveModel';
 import { renderScreen } from '@/test/fakeApi';
 import { PayrollRunPage } from '../PayrollRunPage';
 import { formatSar } from '../payrollModel';
+import type { RunColumn } from '../payrollTypes';
 import { PayslipPage } from '../PayslipPage';
+import { inPayOrder } from './runPageModel';
 
 // The days of annual leave in columns of their own (T-0280 S7 b).
 vi.setConfig({ testTimeout: 40_000 });
@@ -67,6 +69,28 @@ describe('the days of annual leave, shown apart', () => {
     const drawer = within(await screen.findByRole('dialog', { name: ALLOWANCES }));
     expect(drawer.getByText('3.5 يوم')).toBeInTheDocument();
     expect(drawer.getByText('الإجازة السنوية: بدل سكن')).toBeInTheDocument();
+  });
+
+  it('names the source of a sum from one place, and none for a sum from several (q1066-7)', async () => {
+    const { client, run, who, slip } = setup('OWN_LINES');
+    // One of the allowances is a component of his, not of the contract.
+    slip.lines.find(({ code }) => code === 'PAID_LEAVE_ALLOWANCE')!.of_code = 'FUEL';
+    const { user } = renderScreen(<PayrollRunPage runId={run.id} />, { client, permissions });
+    await table();
+    const open = async (code: string) => {
+      const sum = slip.lines.filter((line) => line.code === code).reduce((all, { amount }) => all + amount, 0);
+      await user.click(within(document.querySelector<HTMLElement>(`tr[data-employee="${who}"]`)!).getByRole('button', { name: new RegExp(formatSar(sum).replace('.', '\\.')) }));
+      return within(await screen.findByRole('dialog'));
+    };
+    expect((await open('PAID_LEAVE_ALLOWANCE')).queryByText('المصدر')).toBeNull();
+    await user.keyboard('{Escape}');
+    expect((await open('PAID_LEAVE_BASIC')).getByText('المصدر')).toBeInTheDocument();
+  });
+
+  it('the summary and the report have them where the table has them (q1066-5)', () => {
+    const column = (code: string) => ({ code, kind: 'EARNING', group: 'FIXED_PAY', name_ar: code, name_en: code }) as RunColumn;
+    const order = inPayOrder(['JOINER_DIFFERENCE_ALLOWANCE', 'PAID_LEAVE_ALLOWANCE', 'FUEL', 'PAID_LEAVE_BASIC', 'JOINER_DIFFERENCE_BASIC', 'HOUSING', 'BASIC'].map(column));
+    expect(order.map(({ code }) => code)).toEqual(['BASIC', 'PAID_LEAVE_BASIC', 'JOINER_DIFFERENCE_BASIC', 'HOUSING', 'FUEL', 'PAID_LEAVE_ALLOWANCE', 'JOINER_DIFFERENCE_ALLOWANCE']);
   });
 
   it('no column of them while they are in the pay', async () => {

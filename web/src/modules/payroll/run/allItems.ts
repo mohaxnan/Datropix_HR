@@ -2,7 +2,7 @@ import type { GroupedItems } from '../groupedTable';
 import { ENTRY_TYPES, type RunItem, itemKey } from '../payrollModel';
 import type { EntryKind, RunColumn } from '../payrollTypes';
 import type { TableDesign } from '../tableView';
-import { type PayPlace, payPlaceOf } from './runPageModel';
+import { type PayPlace, apartPlace, payPlaceOf } from './runPageModel';
 
 // Every pay item of the company as a column of the run, also when nobody has it this month (T-0278 S8): the server lists
 // those nobody has (`items_nobody_has`, S11), for everybody who reads the run.
@@ -70,12 +70,7 @@ function fixedPay(found: readonly RunItem[], printed: readonly RunColumn[], nobo
   const taken = new Set(placed.map(({ place }) => place));
   // Not when the run has the code already, in whatever group.
   const usual = FIXED_PAY.filter((code) => !taken.has(code) && !columns.has(`EARNING:${code}`)).map((code) => ({ item: { code, kind: 'EARNING' as const }, place: code }));
-  const at = ({ item, place }: { item: RunItem; place: string }) => {
-    if (item.code === 'PAID_LEAVE_BASIC') return 0.3;
-    if (item.code === 'JOINER_DIFFERENCE_BASIC') return 0.5;
-    if (item.code === 'PAID_LEAVE_ALLOWANCE') return 8;
-    return item.code.startsWith('JOINER_DIFFERENCE') ? 9 : PAY_PLACES[design][place]!;
-  };
+  const at = ({ item, place }: { item: RunItem; place: string }) => apartPlace(item.code) ?? PAY_PLACES[design][place]!;
   return [...placed, ...usual].sort((a, b) => at(a) - at(b)).map(({ item }) => item);
 }
 

@@ -3,7 +3,7 @@ import { todayCivilDate } from '@datropix/date-utils';
 import { http, HttpResponse, type RequestHandler } from 'msw';
 import { monthOf, shiftMonth } from '@/modules/leave/leaveModel';
 import { isAllowance } from '@/modules/payroll/groupedTable';
-import { ENTRY_TYPES, OTHER_ENTRY_CODE, isOtherEntryCode } from '@/modules/payroll/payrollModel';
+import { comparedCode, ENTRY_TYPES, OTHER_ENTRY_CODE, isOtherEntryCode } from '@/modules/payroll/payrollModel';
 import type {
   CarriedLine,
   ComparisonItem,
@@ -1432,7 +1432,12 @@ export function createPayrollHandlers(db: PayrollDb): RequestHandler[] {
       const items: ComparisonItem[] = [...ids].map((id) => {
         const a = before.find((slip) => slip.employee_id === id);
         const b = now.find((slip) => slip.employee_id === id);
-        const codes = (slip?: Payslip) => new Map(slip?.lines.map((line) => [line.code, line.amount]) ?? []);
+        // As `changed_codes` in payslips.rs.
+        const codes = (slip?: Payslip) => {
+          const sums = new Map<string, number>();
+          for (const line of slip?.lines ?? []) sums.set(comparedCode(line), (sums.get(comparedCode(line)) ?? 0) + line.amount);
+          return sums;
+        };
         const [ca, cb] = [codes(a), codes(b)];
         const changed = [...new Set([...ca.keys(), ...cb.keys()])].filter((code) => ca.get(code) !== cb.get(code)).sort();
         return {
