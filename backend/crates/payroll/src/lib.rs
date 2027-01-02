@@ -102,6 +102,7 @@ pub mod item_base;
 pub mod item_rules;
 pub mod item_settings;
 pub(crate) mod item_switches;
+pub mod late_joiners;
 mod legal_limits;
 pub mod month;
 pub mod month_order;

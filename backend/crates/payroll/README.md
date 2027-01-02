@@ -138,6 +138,17 @@ deleted one, with its events oldest first: time, who (his employee record; null 
   is owed, never for himself, and the paying run still needs its approval, where he counts as a maker.
 - **Two closed runs of one month that paid him** (no run is made so today): his pay group of the month names one of them, so the other refuses the
   raise (409 `effective_from` NOT_IN_RUN) instead of counting it twice. Way out: a later date, or a correction of the payslip by hand.
+- **Somebody who joined in a month whose run was locked without him** (src/late_joiners.rs, migration 0167, T-0280 S7): the first run that
+  covers him proposes that month, one month back and no more: `GET /v1/payroll/runs/{run_id}/late-joiners`. The amount is what the locked run would have
+  paid: its day rules, the formulas it kept, his days and his pay. The days and minutes of a confirmed attendance sheet count; without one nothing is taken off, and
+  `attendance` NO_SHEET says it. Overtime and additions are entered in the open run. No loan, penalty or limit, and no share of social insurance: the insurable
+  wage is named and reported by hand. Nobody is paid before somebody decides: until then his payslip has the warning JOINED_IN_CLOSED_MONTH, which does
+  not keep the run from being sent; once that run is locked the proposal is gone. PAY (with the `check` of what was shown) is paid once by the
+  next run that covers him, on lines EARLIER_MONTH_PAY with `earlier_month`: one for each part of his pay where that run shows the days before joining on lines of
+  their own, else one ("other earnings" in the bank file; no wage of this month for the limits of deductions). PAID_OTHERWISE needs a reason and pays nothing; it is the only
+  answer where the month cannot be worked out, and where he was in another legal entity, which owes it to him itself. Either is taken back, with a
+  reason, until a run that pays it is sent. A deleted run leaves it owed. While a decision stands the locked run is not reopened (409 `run` RUN_HAS_LATE_JOINERS,
+  and a trigger). Nobody decides about himself, and who decided PAY does not approve the paying run in somebody's place.
 - `expected_version` belongs to one date: read the salary again when the date changes.
 - Rights: `people.employee.write` + `payroll.run.read`, and `payroll.component.manage` when an allowance changes, company-wide. Never
   one's own (409 `OWN_RECORD`).

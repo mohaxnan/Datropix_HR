@@ -385,7 +385,8 @@ pub struct PayLine {
     /// GOSI_EMPLOYER, WORK_DAYS_ADDED, WORK_DAYS_DEDUCTED (days entered by hand, T-0198d), CORRECTION_ADDED,
     /// CORRECTION_DEDUCTED (the difference of a corrected earlier payslip, one line per correction, T-0203),
     /// SALARY_HELD (what a court hold keeps back, T-0244), LOAN_PAYOUT (a loan paid out with the run, one line per loan
-    /// with the name of its type; no wage, T-0279 S5), or the code of a one-off
+    /// with the name of its type; no wage, T-0279 S5), EARLIER_MONTH_PAY (the pay of the month he joined in, whose run was locked
+    /// without him; see `earlier_month`; T-0280 S7), or the code of a one-off
     /// entry. SICK_LEAVE_REDUCED comes once per sick-pay tier of the month (T-0169).
     pub code: String,
     pub kind: LineKind,
@@ -423,6 +424,9 @@ pub struct PayLine {
     /// other line.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub correction: Option<CorrectedPayslip>,
+    /// Only with EARLIER_MONTH_PAY: which month this is the pay of (T-0280 S7). Not sent for any other line.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub earlier_month: Option<EarlierMonthPay>,
     /// Only with JOINER_DIFFERENCE_BASIC and JOINER_DIFFERENCE_ALLOWANCE (T-0278 S7), PAID_LEAVE_BASIC and PAID_LEAVE_ALLOWANCE
     /// SALARY_CHANGE_BASIC and SALARY_CHANGE_ALLOWANCE (T-0280 S7): the code of the earning the line belongs to. All lines of
     /// one earning together are what is paid of it. Not
@@ -442,6 +446,26 @@ impl PayLine {
     pub fn component(&self) -> &str {
         self.of_code.as_deref().unwrap_or(&self.code)
     }
+
+    /// The money belongs to an earlier month, which the line names: it is pay of that month, not of this one, and its name is
+    /// that of the line, not of its code.
+    pub fn is_of_another_month(&self) -> bool {
+        self.correction.is_some() || self.earlier_month.is_some()
+    }
+}
+
+/// The month an EARLIER_MONTH_PAY line pays (T-0280 S7): he joined in it, and its run was locked without him.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct EarlierMonthPay {
+    /// The decision to pay it (`PayrollLateJoiner.decision.id`).
+    pub id: Uuid,
+    /// `YYYY-MM`.
+    pub month: String,
+    /// The code of the basic salary or of the allowance this line is for, in a run whose `day_rules.joiner_difference` is OWN_LINES.
+    /// Not sent when one line pays the whole month.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub part: Option<String>,
 }
 
 /// The corrected payslip whose difference a line pays or takes (T-0203).
@@ -832,13 +856,18 @@ pub fn wage_due(result: &Calculated) -> i64 {
 }
 
 /// [`wage_due`] of a stored payslip. What a corrected earlier payslip brings is wage of that month, not of
-/// this one (T-0203), and a loan paid out with the run is no wage (T-0279 S5).
+/// this one (T-0203), so is the month he joined in, and a loan paid out with the run is no wage (T-0279 S5).
 pub(crate) fn wage_due_of(gross: i64, lines: &[PayLine]) -> i64 {
     let of_other_months_or_not_earned: i64 = lines
         .iter()
         .filter(|l| match l.kind {
             LineKind::Earning => {
-                l.code == CORRECTION_ADDED || l.code == loans::run_payout::LINE_CODE
+                let codes = [
+                    CORRECTION_ADDED,
+                    crate::late_joiners::LINE_CODE,
+                    loans::run_payout::LINE_CODE,
+                ];
+                codes.contains(&l.code.as_str())
             }
             LineKind::Deduction => NOT_EARNED.contains(&l.code.as_str()),
             LineKind::Employer => false,
@@ -917,6 +946,7 @@ pub(crate) fn line(code: &str, kind: LineKind, amount: i64) -> PayLine {
         name_en: None,
         overtime: None,
         correction: None,
+        earlier_month: None,
         of_code: None,
         formula: None,
     }

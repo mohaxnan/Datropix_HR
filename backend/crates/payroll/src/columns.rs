@@ -646,6 +646,7 @@ mod tests {
                     name_en: None,
                     overtime: None,
                     correction: None,
+                    earlier_month: None,
                     of_code: None,
                     formula: None,
                 })
@@ -742,6 +743,7 @@ mod tests {
             ),
             ("CORRECTION_ADDED", Earning, false, &none, Addition),
             ("LOAN_PAYOUT", Earning, false, &components, Addition),
+            ("EARLIER_MONTH_PAY", Earning, false, &none, Addition),
             ("DISCIPLINARY_REFUND", Earning, false, &none, Addition),
             ("NAME_X", Earning, true, &components, Addition),
             ("TRANSPORT", Deduction, true, &components, Taken),

@@ -2532,6 +2532,9 @@ pub(crate) async fn calculate_up_to(
     // gets what the loans, the penalties and the custody charges left of the budget.
     let mut corrections =
         crate::corrections::owed_for_run(tx, run_id, &ids, from, basis.sent_at).await?;
+    // T-0280 S7: the month somebody joined in, whose run was locked without him. What nobody decided about is only said.
+    let mut late = crate::late_joiners::owed_for_run(tx, run_id, &ids, from, basis.sent_at).await?;
+    let undecided = crate::late_joiners::undecided(tx, &run).await?;
 
     sqlx::query("DELETE FROM payroll_payslips WHERE tenant_id = $1 AND run_id = $2")
         .bind(tx.tenant().tenant_id.as_uuid())
@@ -2564,6 +2567,11 @@ pub(crate) async fn calculate_up_to(
         );
         facts.carried_forward.extend(corrected.carried);
         facts.outside_run.extend(corrected.outside_run);
+        let late = late.remove(&employee.id);
+        if month.is_none() {
+            let owed = late.iter().map(crate::late_joiners::LateJoinerPay::carried);
+            facts.carried_forward.extend(owed);
+        }
         let mut warnings: Vec<&str> = Vec::new();
         for (code, amount) in &loans.carried {
             facts.carried_forward.push(CarriedLine {
@@ -2651,6 +2659,11 @@ pub(crate) async fn calculate_up_to(
                 for line in corrected.lines {
                     result.add(line);
                 }
+                for line in
+                    late.map_or_else(Vec::new, |pay| pay.lines(run.day_rules.joiner_difference))
+                {
+                    result.add(line);
+                }
                 if let (Some(order), Some(own)) = (held.get(&employee.id), own.get(&employee.id)) {
                     let decision = decisions.get(&employee.id);
                     warnings.extend(crate::holds::withhold(*order, own, &mut result, decision));
@@ -2680,6 +2693,9 @@ pub(crate) async fn calculate_up_to(
                 (result.lines.clone(), Some(result))
             }
         };
+        if undecided.contains(&employee.id) {
+            warnings.push(crate::late_joiners::WARNING);
+        }
         if month_read.partial {
             warnings.push("ATTENDANCE_PARTIAL");
         }

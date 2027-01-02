@@ -5381,6 +5381,75 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/payroll/runs/{run_id}/late-joiners": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description Who joined in the month before this run, when the run of that month was locked already and so has no payslip of him (T-0280 S7).
+         *     One month back and no more. Each with what that run would have paid him, by its day rules and formulas, from his days and his
+         *     pay. The days of a confirmed attendance sheet count; without one nothing is taken off for attendance (`attendance`). Overtime
+         *     and additions are not in it: enter them in this run. Nobody is paid before somebody decides; until then his payslip has the
+         *     warning JOINED_IN_CLOSED_MONTH. Needs `payroll.run.read`, or a role in the run's pay group. 404 unknown run.
+         */
+        get: operations["listPayrollLateJoiners"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payroll/runs/{run_id}/late-joiners/{employee_id}/decision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description PAY: the next run that covers him pays the amount that was shown, once, on lines of its own (EARLIER_MONTH_PAY). PAID_OTHERWISE: he
+         *     was paid in another way, or nothing is owed, with a reason; no run pays it. Needs `payroll.run.edit_amounts`, or a role in the run's
+         *     pay group that gives it. Nobody decides about himself: 403 `employee_id` OWN_PAYSLIP. Whoever decides PAY does not approve the run
+         *     that pays it in somebody's place. 404 unknown run. 400 `check` REQUIRED (PAY), `reason` LENGTH (PAID_OTHERWISE) or NOT_ALLOWED (PAY). 409 `status` TRIAL_RUN or
+         *     RUN_NOT_OPEN; `employee_id` NOT_A_LATE_JOINER; `decision` DECIDED (somebody decided already) or CANNOT_BE_WORKED_OUT (with
+         *     `problem`: only PAID_OTHERWISE is possible); `check` CHANGED (another amount now: read the list again). Later runs that are
+         *     calculated ask for a new calculation. While a decision stands the locked run is not reopened. Audited, without the reason.
+         */
+        post: operations["decidePayrollLateJoiner"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payroll/runs/{run_id}/late-joiners/{employee_id}/take-back": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description Takes the decision back, with a reason: the month is proposed again while this run is open. Needs and refuses what the decision
+         *     does; 404 also when nothing is decided; 400 `reason` LENGTH; 409 `status` IN_SENT_RUN when a run that was sent, approved or locked
+         *     pays it, `check` CHANGED when somebody else took it back and decided again meanwhile. Audited, without the reason.
+         */
+        post: operations["takeBackPayrollLateJoiner"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/payroll/runs/{run_id}/lock": {
         parameters: {
             query?: never;
@@ -11560,7 +11629,7 @@ export interface components {
             /**
              * @description The payslip line code it would have been: LOAN_INSTALLMENT, SALARY_ADVANCE,
              *     DISCIPLINARY_DEDUCTION, SUSPENSION_UNPAID, CUSTODY_DAMAGE, or DISCIPLINARY_REFUND (an addition owed to the
-             *     employee, carried when he has no contract in the run).
+             *     employee, carried when he has no contract in the run), or EARLIER_MONTH_PAY (the month he joined in, carried in the same case).
              */
             code: string;
             /**
@@ -13138,6 +13207,18 @@ export interface components {
             /** Format: int32 */
             manager_level: number | null;
             role_code: string | null;
+        };
+        /** @description The month an EARLIER_MONTH_PAY line pays (T-0280 S7): he joined in it, and its run was locked without him. */
+        EarlierMonthPay: {
+            /**
+             * Format: uuid
+             * @description The decision to pay it (`PayrollLateJoiner.decision.id`).
+             */
+            id: string;
+            /** @description `YYYY-MM`. */
+            month: string;
+            /** @description The code of the basic salary or of the allowance this line is for, in a run whose `day_rules.joiner_difference` is OWN_LINES. Not sent when one line pays the whole month. */
+            part?: string | null;
         };
         /** @description The outcome of an early settlement. */
         EarlySettlement: {
@@ -16811,6 +16892,61 @@ export interface components {
          * @enum {string}
          */
         LateCountsFrom: "PERIOD_START" | "AFTER_GRACE";
+        /**
+         * @description What of his attendance is in the amount. SHEET: the days of the confirmed attendance sheet of that month. NO_SHEET: no confirmed sheet has his days, so nothing is taken off for attendance. NOT_USED: the locked run took no attendance at all.
+         * @enum {string}
+         */
+        LateJoinerAttendance: "SHEET" | "NO_SHEET" | "NOT_USED";
+        /** @description What HR decided. */
+        LateJoinerDecided: {
+            /** @description False once that run is sent, approved or locked. */
+            can_take_back: boolean;
+            decided_at: components["schemas"]["Timestamp"];
+            /** @description Null for a user without an employee record. */
+            decided_by: components["schemas"]["EmployeeRef"] | null;
+            decision: components["schemas"]["LateJoinerDecision"];
+            /** Format: uuid */
+            id: string;
+            /**
+             * Format: uuid
+             * @description The run whose payslip has it, also while it is open. Null before one is calculated, and for PAID_OTHERWISE.
+             */
+            paid_in_run_id: string | null;
+            /** @description Of PAID_OTHERWISE; else null. */
+            reason: string | null;
+        };
+        /**
+         * @description PAY: the next run that covers him pays it. PAID_OTHERWISE: he was paid in another way, or nothing is owed, and no run pays it.
+         * @enum {string}
+         */
+        LateJoinerDecision: "PAY" | "PAID_OTHERWISE";
+        LateJoinerDecisionInput: {
+            /** @description Of PAY: the `check` that was shown (else 400 REQUIRED). Another one now: 409 `check` CHANGED. */
+            check?: string | null;
+            decision: components["schemas"]["LateJoinerDecision"];
+            /** @description Of PAID_OTHERWISE, 10–300 characters after trimming (400 `reason` LENGTH); with PAY: 400 `reason` NOT_ALLOWED. */
+            reason?: string | null;
+        };
+        /** @description A part of the amount. */
+        LateJoinerItem: {
+            /** @description Above 0. */
+            amount: components["schemas"]["Money"];
+            /** @description As on a payslip. BASIC and every allowance have the days before joining and the days of annual leave in them. */
+            code: string;
+            /** @description EARNING adds to the amount, DEDUCTION takes off it. */
+            kind: components["schemas"]["LineKind"];
+            name_ar: string;
+            name_en: string;
+        };
+        /**
+         * @description Why the month is not worked out; only PAID_OTHERWISE can be decided then. OTHER_LEGAL_ENTITY: the locked run is of another legal entity, which owes him the month. NO_CONTRACT: no contract covers that month. FORMULA_STOPPED: a formula of his pay cannot be worked out. NOTHING_TO_PAY: nothing is left to pay.
+         * @enum {string}
+         */
+        LateJoinerProblem: "OTHER_LEGAL_ENTITY" | "NO_CONTRACT" | "FORMULA_STOPPED" | "NOTHING_TO_PAY";
+        LateJoinerTakeBackInput: {
+            /** @description Why, 10–300 characters after trimming (400 `reason` LENGTH). */
+            reason: string;
+        };
         /** @description A run of a later month that the deletion touches. */
         LaterRun: {
             /** Format: uuid */
@@ -21322,12 +21458,15 @@ export interface components {
              *     GOSI_EMPLOYER, WORK_DAYS_ADDED, WORK_DAYS_DEDUCTED (days entered by hand, T-0198d), CORRECTION_ADDED,
              *     CORRECTION_DEDUCTED (the difference of a corrected earlier payslip, one line per correction, T-0203),
              *     SALARY_HELD (what a court hold keeps back, T-0244), LOAN_PAYOUT (a loan paid out with the run, one line per loan
-             *     with the name of its type; no wage, T-0279 S5), or the code of a one-off
+             *     with the name of its type; no wage, T-0279 S5), EARLIER_MONTH_PAY (the pay of the month he joined in, whose run was locked
+             *     without him; see `earlier_month`; T-0280 S7), or the code of a one-off
              *     entry. SICK_LEAVE_REDUCED comes once per sick-pay tier of the month (T-0169).
              */
             code: string;
             /** @description Only with CORRECTION_ADDED and CORRECTION_DEDUCTED: whose difference this is (T-0203). Not sent for any other line. */
             correction?: components["schemas"]["CorrectedPayslip"] | null;
+            /** @description Only with EARLIER_MONTH_PAY: which month this is the pay of (T-0280 S7). Not sent for any other line. */
+            earlier_month?: components["schemas"]["EarlierMonthPay"] | null;
             formula?: components["schemas"]["LineFormula"] | null;
             kind: components["schemas"]["LineKind"];
             /**
@@ -21636,6 +21775,41 @@ export interface components {
             /** @description A Saudi IBAN (SA + 22 digits, valid check digits); spaces allowed on input. null clears it. */
             payroll_iban: string | null;
         };
+        /** @description One person who joined in the month before the run, which was locked without him. */
+        PayrollLateJoiner: {
+            /** @description Null when the month is not worked out. */
+            attendance: components["schemas"]["LateJoinerAttendance"] | null;
+            /** @description Send it back with PAY: what is paid is what is shown here. Null once it is decided, and with a `problem`. */
+            check: string | null;
+            /**
+             * Format: uuid
+             * @description The locked run that would have paid him.
+             */
+            closed_run_id: string;
+            /** @description Null while nobody decided. */
+            decision: components["schemas"]["LateJoinerDecided"] | null;
+            /**
+             * Format: int64
+             * @description The days of that month he was employed. 0 with OTHER_LEGAL_ENTITY.
+             */
+            employed_days: number;
+            employee: components["schemas"]["EmployeeRef"];
+            /** @description The wage social insurance is counted on in that month; null without it. No share is taken: the company reports it by hand. */
+            insurable_wage: components["schemas"]["Money"] | null;
+            /** @description Empty when the month is not worked out. */
+            items: components["schemas"]["LateJoinerItem"][];
+            joined_on: components["schemas"]["CivilDate"];
+            /** @description `YYYY-MM`. */
+            month: string;
+            /** @description Why PAY cannot be decided; null when it can, and once it is decided. */
+            problem: components["schemas"]["LateJoinerProblem"] | null;
+            /** @description What the locked run would have paid him, without social insurance. 0 when the month is not worked out. */
+            total: components["schemas"]["Money"];
+        };
+        PayrollLateJoinerList: {
+            /** @description By the day they joined. Those nobody decided about only while the run is open; none for a trial run. */
+            items: components["schemas"]["PayrollLateJoiner"][];
+        };
         /** @description What stops or spoils a salary of one legal entity and month, as of now. */
         PayrollMonthCheck: {
             /**
@@ -21915,6 +22089,12 @@ export interface components {
              * @description Files of these entries, also those still being checked.
              */
             files: number;
+            /**
+             * Format: int64
+             * @description People for whom the run pays the month they joined in, whose run was locked without them: it is owed again
+             *     (T-0280 S7). Always sent.
+             */
+            late_joiners?: number;
             /**
              * @description The runs of later months, not locked, with a payslip of somebody for whom something becomes
              *     free: oldest first. A CALCULATED one must be calculated again; one that was sent or approved is
@@ -22260,6 +22440,8 @@ export interface components {
              *     exit case that is confirmed, a resignation that was approved, a decided end of his contract or a settlement that was sent), has no contract, his consent is missing or the salary is below zero. The next run tries again, T-0279 S5).
              *     FORMULA_STOPPED (the formula of an allowance cannot be worked out for this employee: `facts.formula_stops` says
              *     which and why; the run cannot be sent, T-0280).
+             *     JOINED_IN_CLOSED_MONTH (he joined in the month before, whose run was locked without him, and nobody decided whether this
+             *     run pays it: `GET /v1/payroll/runs/{run_id}/late-joiners`, T-0280 S7).
              */
             warnings: string[];
             /**
@@ -42561,6 +42743,109 @@ export interface operations {
             };
         };
     };
+    listPayrollLateJoiners: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Those nobody decided about, while the run is open, and those with a decision. None for a trial run. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayrollLateJoinerList"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    decidePayrollLateJoiner: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                employee_id: string;
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LateJoinerDecisionInput"];
+            };
+        };
+        responses: {
+            /** @description The person with the decision. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayrollLateJoiner"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    takeBackPayrollLateJoiner: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                employee_id: string;
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LateJoinerTakeBackInput"];
+            };
+        };
+        responses: {
+            /** @description The whole list as it is now. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayrollLateJoinerList"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     lockPayrollRun: {
         parameters: {
             query?: never;
@@ -43350,7 +43635,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The run, CALCULATED again with `needs_recalculation` and one more `reopen_count` (T-0244 S2): calculate it, send it as a new approval request through the company's chain, then lock it again. Its payslips are not shown to the employees until then. Needs `payroll.run.reopen`, which no default role holds. 400 `reason` LENGTH (10-500 characters); 404 unknown run; 409 `expected_reopen_count` STALE_VERSION (read the run again); 409 `status` RUN_NOT_LOCKED; 409 `acknowledge_bank_file` BANK_FILE_EXPORTED (its bank file was exported after the last lock: send `acknowledge_bank_file: true` and say in the reason what happens to that file); 409 `run` RUN_HAS_PAYMENTS (a payment of it is recorded, or something was paid with it), RUN_PAID_BY_HAND (an amount outside it is recorded as paid by hand: take that record back first), RUN_HAS_CORRECTIONS (a payslip of it was corrected; for each salary change that left a difference there also the detail `salary_change:<YYYY-MM-DD>` with UNPAID or SETTLED: an unpaid one can be taken back in the corrections of the payslip), LATER_RUN_SENT (a later run of the legal entity was sent for approval) or RUN_SETTLED_DEDUCTIONS (its lock deducted loan installments, penalties or custody charges for good): the run stays locked, correct a payslip instead. Every later open run asks for a new calculation. The payslips of the locked version are kept (listReopenedPayslips). Audited with the reason. */
+            /** @description The run, CALCULATED again with `needs_recalculation` and one more `reopen_count` (T-0244 S2): calculate it, send it as a new approval request through the company's chain, then lock it again. Its payslips are not shown to the employees until then. Needs `payroll.run.reopen`, which no default role holds. 400 `reason` LENGTH (10-500 characters); 404 unknown run; 409 `expected_reopen_count` STALE_VERSION (read the run again); 409 `status` RUN_NOT_LOCKED; 409 `acknowledge_bank_file` BANK_FILE_EXPORTED (its bank file was exported after the last lock: send `acknowledge_bank_file: true` and say in the reason what happens to that file); 409 `run` RUN_HAS_PAYMENTS (a payment of it is recorded, or something was paid with it), RUN_PAID_BY_HAND (an amount outside it is recorded as paid by hand: take that record back first), RUN_HAS_CORRECTIONS (a payslip of it was corrected; for each salary change that left a difference there also the detail `salary_change:<YYYY-MM-DD>` with UNPAID or SETTLED: an unpaid one can be taken back in the corrections of the payslip), RUN_HAS_LATE_JOINERS (the pay of somebody who joined in its month and has no payslip in it was decided: take that decision back first), LATER_RUN_SENT (a later run of the legal entity was sent for approval) or RUN_SETTLED_DEDUCTIONS (its lock deducted loan installments, penalties or custody charges for good): the run stays locked, correct a payslip instead. Every later open run asks for a new calculation. The payslips of the locked version are kept (listReopenedPayslips). Audited with the reason. */
             200: {
                 headers: {
                     [name: string]: unknown;

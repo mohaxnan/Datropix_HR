@@ -249,7 +249,7 @@ fn old_insurable_wage(payslip: &Payslip, terms: Option<GosiTerms>) -> Option<i64
     let wage: i64 = payslip
         .lines
         .iter()
-        .filter(|line| line.kind == LineKind::Earning && line.correction.is_none())
+        .filter(|line| line.kind == LineKind::Earning && !line.is_of_another_month())
         .filter(|line| ["BASIC", "HOUSING"].contains(&line.component()))
         .map(|line| line.amount)
         .sum();
@@ -426,6 +426,8 @@ pub struct Payslip {
     /// contract, his consent is missing or the salary is below zero. The next run tries again, T-0279 S5).
     /// FORMULA_STOPPED (the formula of an allowance cannot be worked out for this employee: `facts.formula_stops` says which
     /// and why; the run cannot be sent, T-0280).
+    /// JOINED_IN_CLOSED_MONTH (he joined in the month before, whose run was locked without him, and nobody decided whether this
+    /// run pays it: `GET /v1/payroll/runs/{run_id}/late-joiners`, T-0280 S7).
     pub warnings: Vec<String>,
     /// The company's names of the line codes that are this employee's own pay components or free names
     /// (the names the PDF prints). Filled when ONE payslip is read; always empty in the list of a run.
@@ -483,13 +485,13 @@ pub fn free_names(payslips: &[Payslip]) -> BTreeMap<String, PayComponentName> {
     names
 }
 
-/// [`free_names`] of single lines. The name of a correction line carries its month (T-0203): it is the name of
+/// [`free_names`] of single lines. The name of a line that pays an earlier month carries the month (T-0203): it is the name of
 /// that line, not of its code.
 pub(crate) fn free_names_of_lines<'a>(
     lines: impl Iterator<Item = &'a PayLine>,
 ) -> BTreeMap<String, PayComponentName> {
     let mut names: BTreeMap<String, PayComponentName> = BTreeMap::new();
-    for line in lines.filter(|line| line.correction.is_none()) {
+    for line in lines.filter(|line| !line.is_of_another_month()) {
         let Some(name_ar) = &line.name_ar else {
             continue;
         };
@@ -1825,6 +1827,7 @@ mod tests {
             name_en: None,
             overtime: None,
             correction: None,
+            earlier_month: None,
             of_code: None,
             formula: None,
         }];
@@ -1841,6 +1844,7 @@ mod tests {
                 name_en: None,
                 overtime: None,
                 correction: None,
+                earlier_month: None,
                 of_code: None,
                 formula: None,
             });

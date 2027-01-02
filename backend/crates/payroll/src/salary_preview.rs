@@ -488,7 +488,7 @@ fn check_of(
 /// The lines a run pays the difference on: one for the basic salary and one for each allowance that rose, and one for what is
 /// priced from the wage (overtime, added days). What the days and minutes taken off cost more comes off that one, then off the
 /// largest: a line that pays is never below zero. Together they are the difference of the month.
-fn parts_of(items: &[SalaryDifferenceItem]) -> Vec<SalaryPartOwed> {
+pub(crate) fn parts_of(items: &[SalaryDifferenceItem]) -> Vec<SalaryPartOwed> {
     let mut parts = Vec::new();
     let mut rest = 0;
     for item in items {
