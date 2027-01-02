@@ -14,6 +14,8 @@ vi.setConfig({ testTimeout: 25_000 });
 
 const HR = grantedPermissions([PERMISSION.employeeRead, PERMISSION.disciplineRead, PERMISSION.disciplineRecord]);
 
+const READER = grantedPermissions([PERMISSION.employeeRead, PERMISSION.disciplineRead]);
+
 /** One violation that HR has to tell the employee of. */
 function setup({ nobody = false, extra = [] }: { nobody?: boolean; extra?: RequestHandler[] } = {}) {
   const people = createPeopleDb({ count: 8 });
@@ -52,6 +54,23 @@ describe('HR tells the employee of a violation (T-0327)', () => {
     expect(one.violation.told_at).not.toBeNull();
     await waitFor(() => expect(screen.queryByRole('button', { name: 'The employee was told' })).toBeNull());
     expect(violationsOf(one.db, one.employee.id)).toHaveLength(1);
+  });
+
+  it('asks only who may record it to tell him, and nobody after the last day', async () => {
+    const one = setup();
+    one.db.readsOnly = true;
+    const { unmount } = renderScreen(<ViolationPage id={one.violation.id} />, { client: one.client, permissions: READER, locale: 'en' });
+    expect(await screen.findByText(/HR still has to tell him/)).toBeInTheDocument();
+    expect(screen.queryByText(/record it here/)).toBeNull();
+    unmount();
+
+    for (const [days, words] of [[-30, /Tell him, then record it here/], [-31, /the last date to tell him has passed/]] as const) {
+      const late = setup();
+      late.violation.discovered_on = addDays(late.db.today, days);
+      const view = open(late);
+      expect(await screen.findByText(words)).toBeInTheDocument();
+      view.unmount();
+    }
   });
 
   it('makes it plain when nobody has the task', async () => {
@@ -104,6 +123,33 @@ describe('the penalties in the file of an employee', () => {
     expect(within(row).getByRole('cell', { name: one.people.employees[3]!.full_name_en })).toBeInTheDocument();
     expect(within(row).getByText('Expired')).toBeInTheDocument();
     expect(await screen.findByText(/By category: Working hours \(2\)/)).toBeInTheDocument();
+  });
+
+  it('a later page of the log that fails is said, and can be read again', async () => {
+    let fails = true;
+    const one = setup();
+    const second = record(one.db, { employee_id: one.employee.id, violation_code: 'absence_one_day', occurred_on: addDays(one.db.today, -3), investigation_notes: 'x' });
+    const paged = (path: string, lastId: string) =>
+      http.get(path, async ({ request }) => {
+        const url = new URL(request.url);
+        const later = url.searchParams.get('cursor') === 'next';
+        if (path.endsWith('log') && later && fails) return HttpResponse.json({ error: { code: 'INTERNAL', message: 'x', request_id: 'r', details: [] } }, { status: 500 });
+        url.searchParams.delete('cursor');
+        const answer = await createMockApiClient(createDisciplineHandlers(one.db)).GET(path.slice(1) as '/v1/discipline/log', { params: { query: Object.fromEntries(url.searchParams) as never } });
+        const items = (answer.data!.items as Array<{ id: string }>).filter(({ id }) => (id === lastId) === later);
+        return HttpResponse.json({ ...answer.data, items, page: { has_more: !later, next_cursor: later ? null : 'next' } });
+      });
+    const client = createMockApiClient([paged('*/v1/discipline/log', one.violation.id), paged('*/v1/discipline/violations', one.violation.id), ...createPeopleHandlers(one.people), ...createDisciplineHandlers(one.db)]);
+    const { user } = renderScreen(<EmployeeDisciplineTab employeeId={one.employee.id} />, { client, permissions: HR, locale: 'en' });
+    const table = await screen.findByRole('table', { name: 'Employee violations' });
+    expect(await within(table).findByRole('cell', { name: String((second as { number?: number }).number ?? 2) })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /more/i }));
+    expect(await screen.findByText(/who reported them could not be loaded/)).toBeInTheDocument();
+    expect(within(table).getAllByRole('cell', { name: 'Not loaded' })).toHaveLength(2);
+    fails = false;
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(within(table).queryByText('Not loaded')).toBeNull());
+    expect(within(table).getByRole('cell', { name: '1' })).toBeInTheDocument();
   });
 
   it('stay readable when the log cannot be read', async () => {

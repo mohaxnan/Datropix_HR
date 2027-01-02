@@ -74,3 +74,11 @@ reason; HR may tell the employee instead of the system.
 - Pictures in Arabic at 1440 and 390 against mock data: no sideways overflow, no errors in the console.
 - Not checked: build and the size of the route table (disk short), a real server, CI, English pictures.
 - Rows left: cancelling or changing a decided one, and the layout of the case page.
+
+### Repairs after the review of the web part (#1204, q1204-1 to -8)
+- -1: only who may record it is asked to tell him; everybody else reads that HR still has to; after the last day, that only cancelling or
+  rejecting is left. -2: the event is "told of the violation" in both languages. -3: a rule that is not known is not said to do without words.
+- -4: the severities are read once for the list of requests. -5: the printed paper says from when his days count.
+- -6: a later page of the log that fails is said, with a retry, and its rows read "Not loaded". -7: the rule has its own sentence when the
+  severities cannot be read. -8: the unused words are gone; the names of the severities in a condition come from the server.
+- Checked after the repairs: full web suite 6463 passed, typecheck, eslint on the changed files, i18n. Pictures were not taken again.

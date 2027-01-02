@@ -58,6 +58,8 @@ export interface DisciplineDb {
   tellByTask: boolean;
   /** Nobody gets the task to tell an employee. */
   nobodyToTell: boolean;
+  /** The reader may only read the violations: he is not asked to tell anybody. */
+  readsOnly?: boolean;
   violations: Violation[];
   objections: Objection[];
   /** Case events per violation id (the timeline). */
@@ -781,7 +783,7 @@ export function createDisciplineHandlers(db: DisciplineDb): RequestHandler[] {
         exemption: db.exemptions.get(violation.id) ?? null,
         shared_with_employee: facts.share,
         report_id: facts.report_id,
-        can_tell: violation.status === 'PENDING_APPROVAL' && untold(violation) && violation.employee_id !== db.me,
+        can_tell: violation.status === 'PENDING_APPROVAL' && untold(violation) && violation.employee_id !== db.me && !db.readsOnly,
         can_exempt: exemptable,
         exempt_taken_amount: exemptable ? takenOf(db, violation) : 0,
       };

@@ -212,7 +212,7 @@ describe('Violations list and detail', () => {
     await user.click(await screen.findByRole('button', { name: /^Statements and actions \(\d+\)$/ }));
     const timeline = await screen.findByRole('region', { name: 'Timeline' });
     expect(within(timeline).getByText('Violation recorded')).toBeInTheDocument();
-    expect(within(timeline).getByText('Employee notified of the charge')).toBeInTheDocument();
+    expect(within(timeline).getByText('Employee told of the violation')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: /Actions/ }));
     expect(await screen.findByRole('menuitem', { name: 'Open the approval request' })).toHaveAttribute('href', `/requests/${pending.approval_request_id}`);
     // A reader can't cancel.

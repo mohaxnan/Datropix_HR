@@ -191,7 +191,8 @@
     "emptyTitle": "No violations",
     "empty": "No violation has been recorded for this employee.",
     "reportedBy": "Reported by: {{name}}",
-    "logFailed": "The numbers of the violations and who reported them could not be loaded."
+    "logFailed": "The numbers of the violations and who reported them could not be loaded.",
+    "notRead": "Not loaded"
   },
   "detail": {
     "back": "Back to violations",
@@ -310,7 +311,7 @@
   },
   "event": {
     "RECORDED": "Violation recorded",
-    "CHARGE_NOTIFIED": "Employee notified of the charge",
+    "CHARGE_NOTIFIED": "Employee told of the violation",
     "STATEMENT_SUBMITTED": "Employee gave a statement",
     "DECIDED": "Decision made",
     "DECISION_NOTIFIED": "Employee notified of the decision",
@@ -451,16 +452,14 @@
     "cancelledTitle": "Notice that a penalty was cancelled after the objection",
     "penaltyBefore": "The penalty that was decided: {{penalty}}",
     "exempted": "You were exempted from this penalty on {{date}}.",
-    "cancelled": "The objection was accepted and this penalty no longer holds."
+    "cancelled": "The objection was accepted and this penalty no longer holds.",
+    "statementWhenTold": "Your time for a written statement starts on the day you are told of the violation."
   },
   "sheet": {
     "title": "Penalties",
     "print": "Print penalty sheet"
   },
   "severity": {
-    "LOW": "Low",
-    "MEDIUM": "Medium",
-    "HIGH": "High",
     "none": "Not stated",
     "label": "Severity"
   },
@@ -681,7 +680,7 @@
     "switchOffInstead": "Switch it off",
     "chooseCategory": "Choose a category",
     "reasonRequired": "Not recorded without a written reason",
-    "reasonMark": "Needs a written reason"
+    "severitiesFailed": "The severities could not be loaded. This rule keeps its own unless you change it."
   },
   "categories": {
     "title": "Violation categories",
@@ -730,7 +729,9 @@
       "VIOLATION_NOT_PENDING": "This case was decided or cancelled, so telling him can no longer be recorded.",
       "DISCOVERED_OVER_30_DAYS_AGO": "More than 30 days have passed since the violation was discovered, so the employee can no longer be told of it (Labour Law Art. 69). Cancel the case or reject its request.",
       "OWN_VIOLATION_RECORD": "You can't record this on your own employee record."
-    }
+    },
+    "waitingForHr": "The employee was not told of this violation yet. HR still has to tell him.",
+    "tooLate": "The employee was not told of this violation, and the last date to tell him has passed. The case can only be cancelled or its request rejected."
   },
   "severities": {
     "title": "Severities",

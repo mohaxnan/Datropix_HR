@@ -224,6 +224,8 @@ function CaseView({
   // Null notes are his own record, which never shows them, or a violation that was recorded without words.
   const own = me.state.status === 'ready' ? me.state.data.employee_id === v.employee_id : null;
   const untold = isUntold(v);
+  // Only who may record it is asked to tell him, and nobody once the last day for it is over.
+  const tellingWords = today > tellBy(v) ? 'telling.tooLate' : entry?.telling === 'NOBODY_TO_TELL' ? 'telling.nobody' : detail?.can_tell ? 'telling.waiting' : 'telling.waitingForHr';
   // The server takes no file from him on his own record either.
   const mayAddFiles = mayRecord && (v.investigation_notes !== null || own === false) && !v.exempted_at && (v.status === 'PENDING_APPROVAL' || v.status === 'APPROVED');
   const actions: Array<{ key: string; label: string; run: () => void; href?: string }> = [];
@@ -371,8 +373,8 @@ function CaseView({
         <CaseStepper stage={stage} />
         {stage === 'S0' ? (
           <InlineMessage tone="warning">
-            <p className="font-medium">{t(entry?.telling === 'NOBODY_TO_TELL' ? 'telling.nobody' : 'telling.waiting')}</p>
-            {entry?.telling === 'NOBODY_TO_TELL' ? <p className="mt-1">{t('telling.nobodyHow')}</p> : null}
+            <p className="font-medium">{t(tellingWords)}</p>
+            {tellingWords === 'telling.nobody' ? <p className="mt-1">{t('telling.nobodyHow')}</p> : null}
             <p className="mt-1">{t('telling.until')}</p>
           </InlineMessage>
         ) : null}
@@ -647,6 +649,7 @@ function NoticeForm({ violation: v, stage, mayObject, employeeName }: { violatio
       <p className="mb-2">{t(fallen ? 'print.penaltyBefore' : 'print.penalty', { penalty: penaltyLabel(v.penalty) })}</p>
       {v.exempted_at ? <p className="mb-2">{t('print.exempted', { date: dates.instant(v.exempted_at) })}</p> : fallen ? <p className="mb-2">{t('print.cancelled')}</p> : null}
       {!decided && v.statement_due_on ? <p className="mb-2">{t('print.statementUntil', { date: dates.civil(v.statement_due_on) })}</p> : null}
+      {stage === 'S0' ? <p className="mb-2">{t('print.statementWhenTold')}</p> : null}
       {decided && v.objection_deadline && (!fallen || mayObject) ? <p className="mb-2">{t('print.objectionUntil', { date: dates.civil(v.objection_deadline) })}</p> : null}
       {/* The paper that tells him does not say that he was not told. */}
       <p className="mb-8 text-xs">{stage === 'S0' ? null : t(`stage.hr.${stage}`)}</p>

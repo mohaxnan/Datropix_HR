@@ -198,7 +198,7 @@ export function RuleDrawer({
           </div>
         </fieldset>
 
-        <Field label={t('severity.label')} hint={t(severities.state.status === 'failed' ? 'severities.failed' : 'rule.severityHint')} error={err('severity')}>
+        <Field label={t('severity.label')} hint={t(severities.state.status === 'failed' ? 'rule.severitiesFailed' : 'rule.severityHint')} error={err('severity')}>
           {(control) => (
             <Select {...control} name="severity" value={values.severity} onChange={(event) => set('severity', event.target.value)}>
               <option value="">{t('severity.none')}</option>

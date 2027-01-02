@@ -1,5 +1,5 @@
 import { screen, waitFor, within } from '@testing-library/react';
-import { http, type RequestHandler } from 'msw';
+import { HttpResponse, http, type RequestHandler } from 'msw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { PERMISSION, grantedPermissions } from '@/lib/permissions';
 import { MOCK_MANAGER, assignMock, createApprovalsDb, createApprovalsHandlers } from '@/mocks/approvalsHandlers';
@@ -142,6 +142,24 @@ describe('the reports', () => {
     expect(await screen.findByText('The report was sent for approval again.')).toBeInTheDocument();
     expect(db.reports[0]!.description).toBe('Smoked in the corridor.');
     expect(request.status).toBe('IN_APPROVAL');
+  });
+
+  it('a corrected one whose rule is not offered any more: not said to be optional, and the refusal stands at the field (q1204-3)', async () => {
+    const one = mockApi([
+      http.put('*/v1/discipline/reports/:id', () =>
+        HttpResponse.json({ error: { code: 'VALIDATION_FAILED', message: 'x', request_id: 'r', details: [{ field: 'description', code: 'REQUIRED' }] } }, { status: 400 }),
+      ),
+    ]);
+    const reported = one.report();
+    one.db.types.find(({ code }) => code === 'smoking_in_banned_area')!.active = false;
+    Object.assign(one.approvals.requests.find(({ id }) => id === reported.approval_request_id)!, { status: 'RETURNED' });
+    const { user } = renderScreen(<ReportPage id={reported.id} />, { client: one.client, permissions: MANAGER, locale: 'en' });
+    await user.click(await screen.findByRole('button', { name: 'Correct and send again' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Correct the report and send it again' });
+    await user.clear(within(dialog).getByLabelText(/^What happened/));
+    expect(within(dialog).queryByText(/^Optional for this violation/)).toBeNull();
+    await user.click(within(dialog).getByRole('button', { name: 'Save and send again' }));
+    expect(await within(dialog).findByText('This field is required.')).toBeInTheDocument();
   });
 
   it('says so when the report does not exist for the reader', async () => {

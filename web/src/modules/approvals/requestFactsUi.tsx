@@ -1,4 +1,4 @@
-import { Fragment, type ReactNode, Suspense, lazy } from 'react';
+import { Fragment, type ReactNode, Suspense, createContext, lazy, useContext, useMemo } from 'react';
 import { Link, navigate } from '@/app/router';
 import { Button } from '@/components/ui/button';
 import { InlineMessage } from '@/components/ui/field';
@@ -15,7 +15,7 @@ import { lettersApi } from '@/modules/letters/lettersApi';
 import { loansApi } from '@/modules/loans/loansApi';
 import { LOANS_PATHS } from '@/modules/loans/paths';
 import type { LoanConsentCheck, LoanStage } from '@/modules/loans/loanTypes';
-import { useSeverities } from '@/modules/discipline/severities';
+import { type SeverityRead, useSeverities } from '@/modules/discipline/severities';
 import { formatSar } from '@/modules/payroll/payrollModel';
 import { useDuration, useMonthLabel } from '@/modules/time/timeUi';
 import type { ApprovalRequest } from './approvalsTypes';
@@ -91,10 +91,32 @@ function ViolationName({ id, reported = false }: { id: string; reported?: boolea
 
 const READS_SEVERITIES = [PERMISSION.disciplineRead, PERMISSION.disciplineRecord, PERMISSION.disciplineReport] as const;
 
+const SharedSeverities = createContext<SeverityRead | undefined>(undefined);
+
+/** Around a list of requests: the severities are read once for all of its rows, with the first that names one (q1204-4). */
+export function SeveritiesOnce({ children }: { children: ReactNode }) {
+  const client = useApiClient();
+  const read = useMemo<SeverityRead>(() => {
+    let held: ReturnType<SeverityRead> | null = null;
+    return () => {
+      if (held) return held;
+      const asked = disciplineApi.listSeverities(client);
+      held = asked;
+      // A failed reading is not kept: a row that comes later asks again.
+      const forget = () => {
+        held = null;
+      };
+      void asked.then(({ data }) => (data ? undefined : forget()), forget);
+      return asked;
+    };
+  }, [client]);
+  return <SharedSeverities.Provider value={read}>{children}</SharedSeverities.Provider>;
+}
+
 /** In the words of the company, for who may read them; the report names it for everybody else. */
 function SeverityName({ code }: { code: string }) {
   const { t } = useApprovalsTranslation();
-  const severities = useSeverities();
+  const severities = useSeverities(useContext(SharedSeverities));
   return <>{severities.state.status === 'failed' ? t('fact.noName') : severities.name(code)}</>;
 }
 

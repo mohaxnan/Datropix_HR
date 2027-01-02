@@ -43,7 +43,6 @@ const CODES = {
     'DEFER_PROMOTION',
   ],
   occurrence: ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10'],
-  severity: ['LOW', 'MEDIUM', 'HIGH'],
   terminationType: [
     'CONTRACT_END',
     'EMPLOYER_TERMINATION',

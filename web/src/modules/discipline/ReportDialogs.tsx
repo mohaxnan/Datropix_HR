@@ -10,7 +10,7 @@ import { EmployeeSelect, useEmployeeDirectory } from '@/modules/time/timeUi';
 import { textareaClasses } from './CaseDialogs';
 import { disciplineApi } from './disciplineApi';
 import { NOTES_MAX } from './disciplineModel';
-import type { ViolationReport } from './disciplineTypes';
+import type { ViolationReport, ViolationType } from './disciplineTypes';
 import { REPORT_WINDOW_DAYS, type ReportErrors, type ReportFormValues, correctionRefusal, earliestReport, reportRefusal, sentOn, validateReport, validateReportUpdate } from './reportModel';
 import { useDisciplineTranslation } from './useDisciplineTranslation';
 import { FilesField, SeverityField, TimeField, TypeSelect, asksReason, filesError, filesRefusal, useDropForeignType, useHeldFiles, useTypesFor } from './ViolationFormParts';
@@ -21,7 +21,7 @@ function FactFields({
   errors,
   onChange,
   reportedOn,
-  reasonRequired,
+  rule,
   children,
 }: {
   values: Pick<ReportFormValues, 'occurred_on' | 'occurred_time' | 'description'>;
@@ -29,7 +29,8 @@ function FactFields({
   onChange: (key: 'occurred_on' | 'occurred_time' | 'description', value: string) => void;
   /** The day the report is made, or was: its 30 days count from it. */
   reportedOn: string;
-  reasonRequired: boolean;
+  /** The rule that was reported, as far as it is known here: only a known one is said to do without words. */
+  rule: ViolationType | undefined;
   children?: ReactNode;
 }) {
   const { t } = useDisciplineTranslation();
@@ -53,7 +54,7 @@ function FactFields({
         <TimeField value={values.occurred_time} error={err('occurred_time')} onChange={(value) => onChange('occurred_time', value)} />
         {children}
       </div>
-      <Field label={t('report.description')} hint={t(reasonRequired ? 'report.descriptionHint' : 'report.descriptionHintOptional', { max: NOTES_MAX })} required={reasonRequired} error={err('description')}>
+      <Field label={t('report.description')} hint={t(asksReason(rule) || !rule ? 'report.descriptionHint' : 'report.descriptionHintOptional', { max: NOTES_MAX })} required={asksReason(rule)} error={err('description')}>
         {(control) => (
           <textarea
             {...control}
@@ -138,7 +139,7 @@ export function ReportDialog({ onClose, onCreated }: { onClose: () => void; onCr
           )}
         </Field>
       </div>
-      <FactFields values={values} errors={errors} onChange={set} reportedOn={today} reasonRequired={asksReason(rule)}>
+      <FactFields values={values} errors={errors} onChange={set} reportedOn={today} rule={rule}>
         <SeverityField value={values.severity} rule={rule} error={errors.severity ? t(errors.severity) : undefined} onChange={(value) => set('severity', value)} />
       </FactFields>
       <FilesField held={files.held} required={rule?.attachments_required === true} error={files.error ? t(files.error) : undefined} onChange={files.change} />
@@ -160,11 +161,11 @@ export function CorrectReportDialog({ report, onClose, onSent }: { report: Viola
   const [failure, setFailure] = useState<ApiFailure | null>(null);
   const types = useTypesFor(report.employee.id);
   // A rule that is not offered any more is not known here: the server then says whether it asks for words.
-  const reasonRequired = asksReason(types.items.find((type) => type.code === report.violation_code));
+  const rule = types.items.find((type) => type.code === report.violation_code);
   const [savedOnly, setSavedOnly] = useState(false);
 
   async function submit() {
-    const { errors: next, body } = validateReportUpdate(values, reportedOn, reasonRequired);
+    const { errors: next, body } = validateReportUpdate(values, reportedOn, asksReason(rule));
     setErrors(next);
     if (!body || !report.approval_request_id) return true;
     setSaving(true);
@@ -207,7 +208,7 @@ export function CorrectReportDialog({ report, onClose, onSent }: { report: Viola
           {t('report.savedNotSent')}
         </InlineMessage>
       ) : null}
-      <FactFields values={values} errors={errors} onChange={(key, value) => setValues((current) => ({ ...current, [key]: value }))} reportedOn={reportedOn} reasonRequired={reasonRequired} />
+      <FactFields values={values} errors={errors} onChange={(key, value) => setValues((current) => ({ ...current, [key]: value }))} reportedOn={reportedOn} rule={rule} />
       <Field label={t('report.comment')} hint={t('report.commentHint')}>
         {(control) => <textarea {...control} name="comment" rows={2} maxLength={COMMENT_MAX} className={textareaClasses} value={comment} onChange={(event) => setComment(event.target.value)} />}
       </Field>

@@ -1626,11 +1626,6 @@
       "sheetEffect": {
         "LEFT_OUT": "Leave all of it out of pay"
       },
-      "severity": {
-        "LOW": "Low",
-        "MEDIUM": "Medium",
-        "HIGH": "High"
-      },
       "lockedPay": {
         "MAY_DIFFER": "The salary of a locked month may not match the leave"
       }

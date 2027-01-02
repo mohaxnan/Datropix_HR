@@ -7,6 +7,8 @@ import type { ViolationSeverity, ViolationSeverityLevel } from './disciplineType
 
 // How serious a violation can be, in the words and the order of the company (T-0327). Nothing is deleted: what is not wanted is switched off.
 
+export type SeverityRead = () => ReturnType<typeof disciplineApi.listSeverities>;
+
 export interface SeverityChange extends CategoryNames {
   active: boolean;
   position?: number;
@@ -29,10 +31,11 @@ export function rankOf(items: readonly ViolationSeverityLevel[], code: string): 
   return at === 0 ? 'lowest' : at === items.length - 1 ? 'highest' : 'middle';
 }
 
-export function useSeverities() {
+/** `read`: where many names stand in one list, all of them share one reading of it. */
+export function useSeverities(read?: SeverityRead) {
   const client = useApiClient();
   const pick = usePick();
-  const { state, reload, setData } = useApiLoad(() => disciplineApi.listSeverities(client), [client]);
+  const { state, reload, setData } = useApiLoad(() => (read ? read() : disciplineApi.listSeverities(client)), [client, read]);
   const items: readonly ViolationSeverityLevel[] = state.status === 'ready' ? state.data.items : [];
   return {
     state,

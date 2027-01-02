@@ -66,7 +66,6 @@ const CODE_WORDS: Readonly<Record<string, keyof typeof FACT_CODES>> = {
   'letter.letter_type': 'letterType',
   'letter.language': 'letterLanguage',
   'discipline_penalty.penalty_kind': 'penaltyKind',
-  'violation_report.severity': 'severity',
   'leave_change.kind': 'leaveChange',
 };
 

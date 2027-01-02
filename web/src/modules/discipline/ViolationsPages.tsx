@@ -1,5 +1,5 @@
 import { GavelIcon, PlusIcon, PrinterIcon } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, navigate } from '@/app/router';
 import { ApiFailureState, EmptyState, LoadingState } from '@/components/states';
 import { Button } from '@/components/ui/button';
@@ -26,9 +26,9 @@ export { ViolationsPage } from './ViolationLogPage';
 /**
  * The employee's penalty sheet (profile tab, spec 09 §6.3): table on wide screens, cards at phone width. Each row:
  * number, type, date, who reported it, stage badge + countdown, penalty + amount, money chip. Number and reporter come from
- * the log (T-0327); `log` is null where it could not be read.
+ * the log (T-0327); `missing` stands where it does not have a violation: still on its way, or not read.
  */
-function ViolationsTable({ items, log, caption }: { items: readonly Violation[]; log: ReadonlyMap<string, ViolationLogEntry> | null; caption: string }) {
+function ViolationsTable({ items, log, missing, caption }: { items: readonly Violation[]; log: ReadonlyMap<string, ViolationLogEntry>; missing: string; caption: string }) {
   const { t } = useDisciplineTranslation();
   const dates = useDateFormatters();
   const today = useTodayCivilDate();
@@ -39,7 +39,7 @@ function ViolationsTable({ items, log, caption }: { items: readonly Violation[];
   const rows = items.map((violation) => {
     const stage = caseStage(violation, today);
     const due = stageDeadline(stage, violation);
-    return { violation, entry: log?.get(violation.id), stage, due, money: moneyState(violation), label: typeName(violation) };
+    return { violation, entry: log.get(violation.id), stage, due, money: moneyState(violation), label: typeName(violation) };
   });
   const link = (id: string, label: string) => (
     <Link href={DISCIPLINE_PATHS.violation(id)} className="text-primary underline-offset-4 hover:underline">
@@ -93,12 +93,12 @@ function ViolationsTable({ items, log, caption }: { items: readonly Violation[];
               {rows.map(({ violation, entry, stage, due, money, label }) => {
                 return (
                   <tr key={violation.id} className="border-t border-border">
-                    <td className={tdClasses}>{entry ? <Ltr>{entry.number}</Ltr> : '—'}</td>
+                    <td className={tdClasses}>{entry ? <Ltr>{entry.number}</Ltr> : missing}</td>
                     <th scope="row" className={thClasses}>
                       {link(violation.id, label)}
                     </th>
                     <td className={tdClasses}>{dates.civil(violation.occurred_on)}</td>
-                    <td className={tdClasses}>{entry ? reporterOf(entry) : '—'}</td>
+                    <td className={tdClasses}>{entry ? reporterOf(entry) : missing}</td>
                     <td className={tdClasses}>
                       <StageBadge stage={stage} />
                       {entry?.state === 'EXPIRED' ? (
@@ -143,6 +143,19 @@ export function EmployeeDisciplineTab({ employeeId }: { employeeId: string }) {
   const categories = useCategories();
   const byCategory = log.state.status === 'ready' ? (log.state.data.by_category ?? []) : [];
   const [recording, setRecording] = useState(false);
+  const { loadMore } = log;
+  const behind = list.items.length > log.items.length && log.hasMore && !log.loadingMore && !log.moreFailure;
+  useEffect(() => {
+    if (behind) void loadMore();
+  }, [behind, loadMore]);
+  const logFailed = (retry: () => void) => (
+    <InlineMessage tone="warning" role="alert" className="flex flex-wrap items-center gap-3">
+      <span className="flex-1">{t('tab.logFailed')}</span>
+      <Button type="button" size="sm" variant="outline" onClick={retry}>
+        {t('detail.retry')}
+      </Button>
+    </InlineMessage>
+  );
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center gap-3 print:hidden">
@@ -173,25 +186,15 @@ export function EmployeeDisciplineTab({ employeeId }: { employeeId: string }) {
         <EmptyState icon={GavelIcon} title={t('tab.emptyTitle')} description={t('tab.empty')} />
       ) : (
         <>
-          {log.state.status === 'failed' ? (
-            <InlineMessage tone="warning" role="alert" className="flex flex-wrap items-center gap-3">
-              <span className="flex-1">{t('tab.logFailed')}</span>
-              <Button type="button" size="sm" variant="outline" onClick={log.reload}>
-                {t('detail.retry')}
-              </Button>
-            </InlineMessage>
-          ) : null}
+          {log.state.status === 'failed' ? logFailed(log.reload) : null}
           {byCategory.length > 0 ? (
             <p className="text-sm text-muted-foreground">
               {t('log.byCategory')} {byCategory.map(({ category, count }) => `${category === null ? t('log.ruleGone') : categories.name(category)} (${count})`).join(' · ')}
             </p>
           ) : null}
-          <ViolationsTable items={list.items} log={log.state.status === 'ready' ? entries : null} caption={t('tab.caption')} />
-          <LoadMore hasMore={list.hasMore} loading={list.loadingMore} failure={list.moreFailure} onClick={() => {
-              void list.loadMore();
-              if (log.hasMore) void log.loadMore();
-            }}
-          />
+          <ViolationsTable items={list.items} log={entries} missing={log.state.status === 'failed' || log.moreFailure ? t('tab.notRead') : '…'} caption={t('tab.caption')} />
+          {log.moreFailure ? logFailed(() => void log.loadMore()) : null}
+          <LoadMore hasMore={list.hasMore} loading={list.loadingMore} failure={list.moreFailure} onClick={() => void list.loadMore()} />
         </>
       )}
       {recording ? (
