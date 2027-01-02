@@ -4,7 +4,7 @@ Date:      2027-01-02   Time: 13:45
 Severity:  P3 (minor)
 Phase:     Phase 1
 Related:   T-0292 (PR #1089, row q1089-1)
-Status:    OPEN (follow-up PR by claude-devops after #1089)
+Status:    IN PROGRESS (branch task/T-0292-env-file-writers; resolved when it merges)
 
 ## Description
 Three scripts write their gitignored env file in a way that can lose passwords when the disk is full. PR #1089 repaired the same fault

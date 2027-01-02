@@ -60,7 +60,7 @@ test('keys: generated into gitignored files, never printed; demo-down needs no k
     }
   }
   // $2 is the value in set_if_missing: it may only go into the file.
-  assert.doesNotMatch(read('infra/docker/storage/dev-keys.sh').replace(/^.*>>"\$env_file"$/m, ''), /(echo|printf)[^\n]*\$2/);
+  assert.doesNotMatch(read('infra/docker/storage/dev-keys.sh').replace(/^.*; \} >"\$env_file\.tmp"; then$/m, ''), /(echo|printf)[^\n]*\$2/);
   for (const file of ['infra/docker/.env', 'infra/docker/demo/.env']) execFileSync('git', ['check-ignore', '-q', file], { cwd: repo });
 });
 

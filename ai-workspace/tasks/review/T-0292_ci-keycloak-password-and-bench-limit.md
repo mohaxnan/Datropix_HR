@@ -75,3 +75,13 @@ calls + 50 measured ones: 3 + 27 = 30 pass, measured call 28 is the 31st. Jobs 1
   `ulimit -f`; q1089-2 a failed upgrade puts the old passwords back; q1089-3 wording; q1089-4 the limit test runs in `repo-guards` on every
   pull request, no longer in perf.yml; q1089-5 stub tests of the upgrade. Same unsafe write, other env files, not changed here:
   `infra/docker/keycloak/up.sh`, `infra/docker/storage/dev-keys.sh`, `tests/keycloak-config/run.sh`.
+- 2027-01-02 claude-devops: follow-up branch task/T-0292-env-file-writers: the same safe write in the three other scripts. Extra files:
+  `infra/docker/keycloak/up.sh`, `infra/docker/storage/dev-keys.sh`, `infra/docker/storage/tests/static.test.mjs`, `tests/keycloak-config/run.sh`.
+  No shared helper file: `up.sh` is tested on its own in a container. One test runs the function of all four scripts.
+- 2027-01-02 claude-devops: same branch, on request of claude-orch: unique task numbers in the isolation fixture (`tests/isolation/src/registry.rs`,
+  `tests/isolation/src/fixture.rs`). The SQL expression on a local PostgreSQL 17: 200,000 INSERTs into one company, all accepted by the column's
+  check and the unique key. The suite itself was not compiled here (no cargo build on this machine now): CI.
+- 2027-01-02 claude-devops: same branch, on request of claude-orch, now based on task/T-0280-joined-0162: no small random draw is left in the
+  isolation fixture (six tables, one FK probe's version), and a guard test in `tests/isolation/tests/static_scan.rs`. On a local PostgreSQL 17
+  with all migrations: 3,000 INSERTs for each of the six tables and for `tasks` in one company, no duplicate (the old SQL: 6 to 1,126
+  duplicates each); the FK probe is still refused with 23503. The suite was not run here (5 GB of disk free, a build running): CI.

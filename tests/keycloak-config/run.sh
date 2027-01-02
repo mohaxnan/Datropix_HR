@@ -31,9 +31,13 @@ touch "$env_file"
 set_if_missing() {
   local name="$1" value="$2"
   if ! grep -Eq "^${name}=.+" "$env_file"; then
-    grep -Ev "^${name}=$" "$env_file" >"$env_file.tmp" || true
+    # The whole new file beside the old one, then a rename: a failed write (disk full) leaves the old file whole.
+    if ! { awk -v empty="$name=" '$0 != empty' "$env_file" && printf '%s=%s\n' "$name" "$value"; } >"$env_file.tmp"; then
+      rm -f "$env_file.tmp"
+      echo "$env_file could not be written (disk full?); it is unchanged" >&2
+      exit 1
+    fi
     mv "$env_file.tmp" "$env_file"
-    printf '%s=%s\n' "$name" "$value" >>"$env_file"
   fi
 }
 set_if_missing KCT_ADMIN_PASSWORD "$(gen)"

@@ -1,6 +1,7 @@
-import { addDays, daysBetween, isCivilDate } from '@datropix/date-utils';
+import { daysBetween, isCivilDate } from '@datropix/date-utils';
 import type { Schemas } from '@datropix/api-client';
 import type { ApiFailure } from '@/lib/apiResult';
+import type { Settlement } from '../eosTypes';
 
 // An exit case (T-0290 W6): why and when an employee leaves. The rules are the server's (`eos/src/exit_rules.rs`); what is
 // checked here only says it before sending.
@@ -9,6 +10,7 @@ export type ExitCase = Schemas['ExitCase'];
 export type ExitCaseInput = Schemas['ExitCaseInput'];
 export type ExitCasePatch = Schemas['ExitCasePatch'];
 export type ExitCancelReason = Schemas['ExitCancelReason'];
+export type ExitCloseReason = Schemas['ExitCloseReason'];
 export type ExitCaseStatus = Schemas['ExitCaseStatus'];
 export type ExitReason = Schemas['ExitLegalReason'];
 export type ExitInitiator = Schemas['ExitInitiatedBy'];
@@ -138,7 +140,7 @@ export function fieldsOf(reason: ExitReason) {
 }
 
 /** Characters as the server counts them. */
-const length = (text: string) => [...text.trim()].length;
+export const length = (text: string) => [...text.trim()].length;
 
 export function typeErrors(values: ExitValues): ExitErrors {
   const errors: ExitErrors = {};
@@ -325,19 +327,32 @@ export function stagesOf(c: ExitCase, paid: boolean | undefined, active: boolean
 export const percentOf = (stages: readonly Stage[]) => Math.round((100 * stages.filter(({ done }) => done).length) / stages.length);
 export const unknownOf = (stages: readonly Stage[]) => stages.filter(({ done }) => done === undefined);
 
+/** Nothing is left between the two: confirmed, and paid or with nothing to pay (`is_settled` on the server). */
+const isSettled = (s: Pick<Settlement, 'status' | 'payment' | 'net_amount'>) => s.status === 'CONFIRMED' && (!!s.payment || s.net_amount === 0);
+
 /**
- * Whether the payment of a case is recorded; undefined = not known. Only a confirmed settlement is ever paid, so before
- * that the answer is known without reading the settlement.
+ * Whether the dues of a case are settled; undefined = not known. A completed case is, however it closed. Only a confirmed
+ * settlement is ever paid, so before that the answer is known without reading the settlement.
  */
-export function paymentOf(c: ExitCase, settlement: { payment?: unknown } | null | undefined): boolean | undefined {
-  if (settlement) return !!settlement.payment;
+export function paymentOf(c: ExitCase, settlement: Pick<Settlement, 'status' | 'payment' | 'net_amount'> | null | undefined): boolean | undefined {
+  if (c.status === 'COMPLETED') return true;
+  if (c.employee_owes) return false;
+  if (settlement) return isSettled(settlement);
   return c.settlement_status === 'CONFIRMED' ? undefined : false;
 }
 
-/** The last day is in the week of today (Sunday to Saturday), and the case is still open. */
-export function leavesThisWeek(c: ExitCase, today: string): boolean {
-  const sunday = addDays(today, -new Date(`${today}T00:00:00Z`).getUTCDay());
-  return isOpen(c.status) && c.last_working_day >= sunday && c.last_working_day <= addDays(sunday, 6);
+/**
+ * Why somebody closes a confirmed case by hand: the employee `owes`, so no payment will close it; or it is `settled` and was
+ * left open. null = it closes by itself.
+ */
+export function closing(c: ExitCase, paid: boolean | undefined): 'owes' | 'settled' | null {
+  if (c.status !== 'IN_PROGRESS') return null;
+  return c.employee_owes ? 'owes' : paid ? 'settled' : null;
 }
+export const CLOSE_REASONS = ['RECEIVED', 'WAIVED', 'OTHER'] as const satisfies readonly ExitCloseReason[];
+export const CLOSE_NOTE_MIN = 10;
+export const CLOSE_NOTE_MAX = 500;
+const CLOSE_REFUSALS = ['SELF_EXIT_CASE', 'NOTHING_OWED'];
+export const closeRefusal = (failure: ApiFailure): string | null => CLOSE_REFUSALS.find((code) => hasCode(failure, code)) ?? null;
 
 export const isOpen = (status: ExitCaseStatus) => status === 'DRAFT' || status === 'IN_PROGRESS';

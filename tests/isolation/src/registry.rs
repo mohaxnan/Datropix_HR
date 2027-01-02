@@ -31,10 +31,22 @@ macro_rules! employee_cte {
     };
 }
 
-/// T-0148: a random task number `TSK-2026-NNNNNN` (an SQL expression).
+/// T-0292: the number at the end of `tag` (an SQL expression). `World::next_tag` counts it up, so no two rows of a world
+/// have the same one. For a unique day, year or version: a draw from a small range meets itself now and then, and
+/// the seed then fails with 23505. Every use counts from the same start, so two fixtures of one table cannot meet.
+macro_rules! tag_number {
+    () => {
+        "substring(tag FROM '[0-9]+$')::int"
+    };
+}
+
+/// T-0148: a task number that no other task of the world has (an SQL expression, `TSK-NNNN-NNNNNN`): the clock in
+/// microseconds, which moves on between two INSERTs, in the ten digits the column allows (they repeat after 2.7
+/// hours). Two random numbers were once equal in CI. `TSK-9999-999999` never comes out: it is the task of `fixture.rs`.
 macro_rules! task_number {
     () => {
-        "'TSK-2026-' || lpad((100000 + floor(random() * 899999))::int::text, 6, '0')"
+        "'TSK-' || overlay(lpad(((extract(epoch FROM clock_timestamp()) * 1000000)::bigint % 9999999999)::text, 10, '0') \
+         PLACING '-' FROM 5 FOR 0)"
     };
 }
 
@@ -496,7 +508,9 @@ pub const TENANT_TABLES: &[TenantTable] = &[
         name: "public.leave_holidays",
         insert: with_params!(
             "INSERT INTO leave_holidays (tenant_id, holiday_date, code, name_ar, name_en) \
-             SELECT tenant_id, DATE '2030-01-01' + (('x' || left(md5(tag), 6))::bit(24)::int % 3000), 'QA', \
+             SELECT tenant_id, DATE '2030-01-01' + ",
+            tag_number!(),
+            ", 'QA', \
                     'عطلة', marker FROM p"
         ),
     },
@@ -1068,7 +1082,9 @@ pub const TENANT_TABLES: &[TenantTable] = &[
         insert: with_params!(
             "INSERT INTO payroll_gosi_rates (tenant_id, regime, effective_from, employee_rate_bp, employer_rate_bp, \
              max_wage, note) \
-             SELECT tenant_id, 'NON_SAUDI', DATE '2030-01-01' + (('x' || left(md5(tag), 6))::bit(24)::int % 3000), \
+             SELECT tenant_id, 'NON_SAUDI', DATE '2030-01-01' + ",
+            tag_number!(),
+            ", \
              0, 200, 4500000, marker FROM p"
         ),
     },
@@ -1367,7 +1383,9 @@ pub const TENANT_TABLES: &[TenantTable] = &[
         name: "public.eos_rules",
         insert: with_params!(
             " INSERT INTO eos_rules (tenant_id, effective_from, rules) \
-             SELECT tenant_id, DATE '2030-01-01' + (('x' || left(md5(tag), 6))::bit(24)::int % 3000), \
+             SELECT tenant_id, DATE '2030-01-01' + ",
+            tag_number!(),
+            ", \
              jsonb_build_object('note', marker) FROM p"
         ),
     },
@@ -1376,7 +1394,9 @@ pub const TENANT_TABLES: &[TenantTable] = &[
         name: "public.eos_rule_corrections",
         insert: with_params!(
             ", v AS (INSERT INTO eos_rules (tenant_id, effective_from, rules) \
-                    SELECT tenant_id, DATE '2040-01-01' + (('x' || left(md5(tag), 6))::bit(24)::int % 3000), '{}' FROM p \
+                    SELECT tenant_id, DATE '2030-01-01' + ",
+            tag_number!(),
+            ", '{}' FROM p \
                     RETURNING tenant_id, id) \
              INSERT INTO eos_rule_corrections (tenant_id, rules_id, seq, rules, reason, created_by_membership_id) \
              SELECT v.tenant_id, v.id, 1, jsonb_build_object('note', p.marker), 'Synthetic reason', m.id FROM v, p, \
@@ -1817,7 +1837,9 @@ pub const TENANT_TABLES: &[TenantTable] = &[
         name: "public.custody_undertakings",
         insert: with_params!(
             " INSERT INTO custody_undertakings (tenant_id, version, text_ar, text_en, created_by_membership_id) \
-             SELECT tenant_id, 100 + floor(random() * 90000)::integer, marker || ' undertaking', marker || ' undertaking', \
+             SELECT tenant_id, 100 + ",
+            tag_number!(),
+            ", marker || ' undertaking', marker || ' undertaking', \
              membership_id FROM p"
         ),
     },
@@ -1945,7 +1967,9 @@ pub const TENANT_TABLES: &[TenantTable] = &[
         name: "public.task_counters",
         insert: with_params!(
             " INSERT INTO task_counters (tenant_id, year, last_value) \
-             SELECT tenant_id, 2000 + floor(random() * 7999)::int, 1 FROM p"
+             SELECT tenant_id, 2000 + ",
+            tag_number!(),
+            ", 1 FROM p"
         ),
     },
     TenantTable {
@@ -4646,7 +4670,7 @@ pub const FK_PROBES: &[FkProbe] = &[
         constraint: "public.custody_undertakings.custody_undertakings_created_by_fk",
         target: FkTarget::Membership,
         statement: "INSERT INTO custody_undertakings (tenant_id, version, text_ar, text_en, created_by_membership_id) \
-                    VALUES ($2, 100 + floor(random() * 90000)::integer, 'probe text ar', 'probe text en', $1::uuid)",
+                    VALUES ($2, 100000, 'probe text ar', 'probe text en', $1::uuid)",
     },
     FkProbe {
         constraint: "public.custody_requests.custody_requests_employee_fk",
