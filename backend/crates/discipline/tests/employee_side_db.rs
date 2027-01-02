@@ -2559,7 +2559,7 @@ async fn the_audit_log_does_not_tell_the_person_a_report_is_about() {
     };
     let everything = audit::AuditFilter::default;
     let whole = read(&w.hr, everything(), 200).await;
-    assert!(whole.page.next_cursor.is_none());
+    assert!(!whole.page.has_more());
     for (who, report, request) in &reported {
         let names = |event: &audit::AuditEventView| {
             let text = serde_json::to_string(event).unwrap();
