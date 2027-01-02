@@ -1,4 +1,4 @@
--- 0169 — T-0270 slice 1: a business trip is asked for, approved, and paid by hand or with a payroll run.
+-- 0173 — T-0270 slice 1: a business trip is asked for, approved, and paid by hand or with a payroll run.
 --
 -- (1) payroll_trips (new): one trip of one employee to one city (payroll_trip_cities, 0136), its days, what it is for and which
 --     allowances it has; approval through approval_requests. On approval what his trip policy said (`terms`) and the amount are
@@ -8,18 +8,23 @@
 --     cancelled once, and a run takes a trip or lets it go only while it is DRAFT or CALCULATED and no trial (as loans, 0132).
 -- (2) time_trip_days (new): the days of an APPROVED trip, for attendance: no punch is asked for on them. Cancelling the trip
 --     deletes the row.
--- (3) time_sheet_differences: + cause BUSINESS_TRIP (a trip was approved or cancelled after the sheet was confirmed).
+-- (3) time_sheet_differences: + cause BUSINESS_TRIP (a trip was approved or cancelled after the sheet was confirmed). The list keeps
+--     PAID_BEFORE of 0172, so this file runs after it.
 -- (4) permissions payroll.trip.read, request, request_on_behalf, manage. Every role that holds the same right on loans gets it,
 --     with the same reach. The company can take it away from a role. Pattern of 0148.
 --
 -- No existing row of another table changes. Expand only: the release before runs on it and neither reads nor writes the new
--- tables; it cannot delete a run that carries a trip (foreign key, 23503). Rollback: put back the causes of 0064 (only without
+-- tables; it cannot delete a run that carries a trip (foreign key, 23503). Rollback: put back the causes of 0172 (only without
 -- such a difference), drop both tables and the function, delete the rows of the four codes; lost are the trips.
+--
+-- DEPLOY: at a quiet time; it holds role_permissions and time_sheet_differences exclusively for a moment and reads the second one
+-- whole. Tell the companies: a role of their own that holds a right on loans gets the same right on trips, seeing and cancelling
+-- included.
 --
 -- `purpose` and `withdraw_reason` are free text under RLS: never logged, never in a notice or an audit row.
 --
--- Written by claude-backend (card T-0270; 0169 given by claude-orch: 0163 to 0168 belong to open branches, so the gapless test
--- stays red until they merge), claude-db sign-off pending.
+-- Written by claude-backend (card T-0270; 0173 given by claude-orch: 0163 to 0172 belong to open branches, so the gapless test
+-- stays red until they merge; it was 0169 before), claude-db sign-off pending.
 
 -- (1) ---------------------------------------------------------------------------------------------------------------
 
@@ -170,7 +175,7 @@ GRANT DELETE ON time_trip_days TO app_user;
 ALTER TABLE time_sheet_differences
     DROP CONSTRAINT time_sheet_differences_cause_check,
     ADD CONSTRAINT time_sheet_differences_cause_check CHECK (cause IN ('PUNCH', 'CORRECTION', 'LEAVE', 'HOLIDAY',
-        'AFTER_CLOSE', 'EXCLUSION', 'EMPLOYMENT', 'SHORT_ABSENCE', 'OVERTIME_REQUEST', 'BUSINESS_TRIP'));
+        'AFTER_CLOSE', 'EXCLUSION', 'EMPLOYMENT', 'SHORT_ABSENCE', 'OVERTIME_REQUEST', 'PAID_BEFORE', 'BUSINESS_TRIP'));
 
 -- (4) ---------------------------------------------------------------------------------------------------------------
 

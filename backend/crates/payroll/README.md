@@ -572,7 +572,7 @@ cost per nationality (`payroll_ticket_costs`).
   whoever leaves stays until he is taken out.
 - One change of policies and cities per company at a time (advisory lock). Cities are added and listed, not renamed or deleted.
 
-## Business trips (src/trips.rs, src/trip_amount.rs, src/trip_pay.rs, T-0270, migration 0169)
+## Business trips (src/trips.rs, src/trip_amount.rs, src/trip_pay.rs, T-0270, migration 0173)
 `/v1/payroll/trips` (`payroll.trip.read`, `.request`, `.request_on_behalf`, `.manage`). Who decides is the chain of the built-in type `business_trip`; a step of it opens the trip without a right on it.
 - **The rule of the amount is open.** `trip_amount::part` has one line per allowance and each answers `None` until it is known how the amount follows from the days. The last approval of a trip with such an
   amount above 0 is refused (409 `trip` TRIP_AMOUNT_RULE_OPEN, one `allowance` per open one). An answer changes one line there and its test.

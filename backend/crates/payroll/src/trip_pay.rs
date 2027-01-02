@@ -1,4 +1,4 @@
-//! How the amount of an approved business trip reaches the employee (T-0270, migration 0169): as the ready addition
+//! How the amount of an approved business trip reaches the employee (T-0270, migration 0173): as the ready addition
 //! [`BUSINESS_TRIP`] of his payslip, in the salary or by hand outside the run, as the item says in the pay group of the run
 //! ([`crate::entry_ways`]).
 //!

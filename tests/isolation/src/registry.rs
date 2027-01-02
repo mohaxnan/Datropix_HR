@@ -1046,7 +1046,7 @@ pub const TENANT_TABLES: &[TenantTable] = &[
              SELECT t.tenant_id, t.id, e.id FROM t, e"
         ),
     },
-    // T-0270 (0169): a trip, and the days of one of the fixture's trips that has none yet.
+    // T-0270 (0173): a trip, and the days of one of the fixture's trips that has none yet.
     TenantTable {
         name: "public.payroll_trips",
         insert: with_params!(
@@ -3237,7 +3237,7 @@ pub const FK_PROBES: &[FkProbe] = &[
                     SELECT $2, t.id, $1::uuid FROM payroll_trip_policies t WHERE t.tenant_id = $2 \
                     AND $3::uuid IS NOT NULL ORDER BY t.id LIMIT 1",
     },
-    // T-0270 (0169): a trip of B's employee, to B's city, asked for by B's member; its approval request, who cancelled it and the
+    // T-0270 (0173): a trip of B's employee, to B's city, asked for by B's member; its approval request, who cancelled it and the
     // run that carries it (the fixture has an approved trip with an amount); the days of B's employee and of B's trip.
     FkProbe {
         constraint: "public.payroll_trips.payroll_trips_employee_fk",

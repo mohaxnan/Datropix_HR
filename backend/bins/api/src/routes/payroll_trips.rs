@@ -1,4 +1,4 @@
-//! Business trips (T-0270, migration 0169): `/v1/payroll/trips`. Thin HTTP layer over `payroll::trips`.
+//! Business trips (T-0270, migration 0173): `/v1/payroll/trips`. Thin HTTP layer over `payroll::trips`.
 
 use axum::extract::State;
 use axum::http::StatusCode;

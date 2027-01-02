@@ -1,4 +1,4 @@
-//! Business trips (T-0270 slice 1, migration 0169): an employee, or HR for him, asks for a trip to one city. Asking writes the trip
+//! Business trips (T-0270 slice 1, migration 0173): an employee, or HR for him, asks for a trip to one city. Asking writes the trip
 //! and its approvals request (type [`APPROVAL_TYPE_CODE`]) in one transaction; who decides is the approval chain of the company, and
 //! the decision comes back through [`crate::decision`].
 //!
@@ -58,7 +58,7 @@ pub const WITHDRAWN: Action = Action::new("payroll.trip.withdraw");
 pub const IN_PAYROLL: &str = "IN_PAYROLL";
 
 const ENTITY_TYPE: &str = "payroll_trip";
-/// Most days of one trip (migration 0169 CHECK), and how far from today it can start.
+/// Most days of one trip (migration 0173 CHECK), and how far from today it can start.
 const MAX_DAYS: i64 = 366;
 const RECORD_STATE_CHANGED: EventType = EventType::from_static("record.state_changed");
 

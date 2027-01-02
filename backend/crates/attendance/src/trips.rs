@@ -1,4 +1,4 @@
-//! The days of approved business trips (T-0270, migration 0169). The trip itself, its request and its amount belong to payroll;
+//! The days of approved business trips (T-0270, migration 0173). The trip itself, its request and its amount belong to payroll;
 //! here are only its days: no punch is asked for on them, as for somebody who is exempt ([`crate::book`]).
 //!
 //! A row exists from the approval on and goes when the trip is cancelled. A confirmed sheet stays as it was confirmed: what

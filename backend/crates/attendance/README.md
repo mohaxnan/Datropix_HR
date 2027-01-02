@@ -15,7 +15,7 @@ monthly attendance sheet with its daily issues board. Migrations 0019, 0033, 003
 | `corrections`, `decision` | a correction request and the worker job that applies the approval (also of a short absence and of an overtime request) |
 | `short_absence` | hours away inside a work day: ask, look ahead, take back (below) |
 | `overtime_request` | overtime asked for before or after the work (below) |
-| `trips` | the days of approved business trips (T-0270, migration 0169): no punch is asked for on them, as for an exempt employee; the trip itself belongs to payroll |
+| `trips` | the days of approved business trips (T-0270, migration 0173): no punch is asked for on them, as for an exempt employee; the trip itself belongs to payroll |
 | `outside` | punches outside every punch window: listed for HR, used for a day only after HR accepts them (below) |
 | `half_leave` | a half-day leave on a judged day: `day_leave` is the one question every reader of approved leave asks (below) |
 | `sheet` | the monthly sheet (below) |

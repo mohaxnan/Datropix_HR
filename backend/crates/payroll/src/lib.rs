@@ -206,7 +206,7 @@ const EVERYONE: &[DefaultRole] = &[
 ];
 
 /// Every permission this crate checks, with its default roles (OWNER holds every permission). The
-/// descriptions equal the catalog rows of migrations 0020, 0099, 0104, 0148 and 0169.
+/// descriptions equal the catalog rows of migrations 0020, 0099, 0104, 0148 and 0173.
 pub const PERMISSIONS: &[PermissionDef] = &[
     PermissionDef {
         permission: RUN_READ,
@@ -255,7 +255,7 @@ pub const PERMISSIONS: &[PermissionDef] = &[
         description: "View and download one's own payslips of locked payroll runs",
         roles: EVERYONE,
     },
-    // T-0270: the roles of the same rights on loans; migration 0169 gives them to every role that held those.
+    // T-0270: the roles of the same rights on loans; migration 0173 gives them to every role that held those.
     PermissionDef {
         permission: TRIP_READ,
         description: "View business trips of people in scope",

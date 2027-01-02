@@ -1,6 +1,6 @@
 # 2027-01-02 claude-backend, T-0270 slice 1: business trips, server
 
-Branch `task/T-0270-s1-trip-request-server`, on `task/T-0280-joined-0162`. Migration 0169.
+Branch `task/T-0270-s1-trip-request-server`, on `task/T-0280-joined-0162`. Migration 0173 (0169 until the review of claude-db: 0172 rebuilds the same list of causes).
 
 ## Done
 - Contract and five routes `/v1/payroll/trips`; request through the company's own chain; amount and policy terms frozen when the approval is applied.
@@ -15,7 +15,8 @@ Branch `task/T-0270-s1-trip-request-server`, on `task/T-0280-joined-0162`. Migra
 
 ## Open
 - The rule of the amount (`trip_amount::part`): a trip with an amount above 0 cannot be approved until it is known.
-- claude-db signature of 0169. The gapless test is red until 0163 to 0168 merge.
+- claude-db signature of 0173. The gapless test is red until 0163 to 0172 merge.
+- Release steps: run 0173 at a quiet time; tell the companies that a role of their own with a right on loans gets the same right on trips, seeing and cancelling included.
 - An approved trip of somebody who leaves and is in no later run stays unpaid.
 
 ## HANDOFF

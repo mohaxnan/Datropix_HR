@@ -1,4 +1,4 @@
-//! Business trips (T-0270, migration 0169): the request and its approval chain, the amount that is not settled yet, how an approved
+//! Business trips (T-0270, migration 0173): the request and its approval chain, the amount that is not settled yet, how an approved
 //! amount reaches a payroll run once, cancelling, rights and tenant isolation. What a trip does to attendance is in
 //! tests/sheet_pay_db.rs. While the rule of the amount is open no approval writes one, so the tests of the money write an approved
 //! trip as the decision job would. Synthetic data only.

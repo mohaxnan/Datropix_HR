@@ -447,7 +447,7 @@ FROM payroll_trip_policies p JOIN payroll_trip_cities c ON c.tenant_id = p.tenan
 INSERT INTO payroll_trip_policy_employees (tenant_id, policy_id, employee_id)
 SELECT p.tenant_id, p.id, e.id
 FROM payroll_trip_policies p JOIN employees e ON e.tenant_id = p.tenant_id WHERE p.tenant_id = :'tenant'::uuid;
--- T-0270 (migration 0169): a business trip of every employee; the worker approves them at the end of this file.
+-- T-0270 (migration 0173): a business trip of every employee; the worker approves them at the end of this file.
 INSERT INTO payroll_trips (tenant_id, employee_id, city_id, first_day, last_day, purpose, accommodation, transport, food,
                            requested_by_membership_id)
 SELECT e.tenant_id, e.id, c.id, DATE '2026-03-10', DATE '2026-03-12', 'Synthetic trip', true, true, false,

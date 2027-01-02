@@ -698,7 +698,7 @@ pub const TENANT_TABLES: &[TenantTable] = &[
                  INSERT INTO payroll_trip_policy_employees (tenant_id, policy_id, employee_id) \
                  SELECT p.tenant_id, p.id, e.id FROM p, e",
     },
-    // T-0270 (0169): a trip, and the days of one of the seed trips that has none yet (one row a trip at most).
+    // T-0270 (0173): a trip, and the days of one of the seed trips that has none yet (one row a trip at most).
     TenantTable {
         name: "payroll_trips",
         insert: "INSERT INTO payroll_trips (tenant_id, employee_id, city_id, first_day, last_day, purpose, accommodation, \
