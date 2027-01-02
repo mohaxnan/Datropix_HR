@@ -3,7 +3,8 @@
 //! The engine already keeps out the sender and the employee himself. Asked on every approval: on the ordinary path, in somebody's
 //! place, and before a step is given away.
 //!
-//! The account owner is excepted: he is the approver when there is nobody else.
+//! The account owner is excepted: he is the approver when there is nobody else. So no request is stuck: when nobody of a step may
+//! approve it, it can be handed to another person or decided in their place, and the settlement says so ([`NO_FREE_APPROVER`]).
 
 use access::DefaultRole;
 use approvals::requests::Decision;
@@ -17,6 +18,9 @@ use crate::{APPROVAL_TYPE_CODE, conflict, query_failed};
 
 /// 409 `member`: he had a hand in the amounts of this settlement.
 pub const PREPARED_THE_SETTLEMENT: &str = "PREPARED_THE_SETTLEMENT";
+
+/// Warning on a settlement that waits for people who all had a hand in its amounts.
+pub const NO_FREE_APPROVER: &str = "NO_FREE_APPROVER";
 
 /// The guard of `eos_settlement` requests (wired in bins/api and in [`crate::Eos::new`]).
 #[derive(Debug, Clone, Copy, Default)]
@@ -59,7 +63,9 @@ async fn refuse_maker(
         return Ok(());
     }
     Err(conflict(
-        "Whoever set an amount of a settlement or changed its additions and deductions cannot approve it.",
+        "Whoever set an amount of a settlement or changed its additions and deductions cannot approve it. Another approver of this \
+         step decides it. Is there none, somebody who may act for approvers hands the step to another person, or the account owner \
+         decides it in the approver's place.",
         "member",
         PREPARED_THE_SETTLEMENT,
     ))

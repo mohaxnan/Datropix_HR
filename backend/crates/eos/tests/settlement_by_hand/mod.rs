@@ -17,6 +17,10 @@ use super::*;
 
 const FACT_CHECK: &str = include_str!("../../../../bins/api/ops/builtin_request_facts.sql");
 
+fn warned(s: &Settlement, code: &str) -> bool {
+    s.warnings.iter().any(|w| w == code)
+}
+
 fn sar(halalas: i64) -> Money {
     Money::from_halalas(halalas)
 }
@@ -793,9 +797,72 @@ async fn whoever_touched_the_amounts_does_not_approve_them() {
         .await
         .unwrap_err();
     prepared(error);
+    let read = settlements::get(&w.eos, &hr, second.id).await.unwrap();
+    assert!(!warned(&read, "NO_FREE_APPROVER"), "others of the role may");
     approvals::requests::decide(engine, &caller(&other), &meta(), request, &input)
         .await
         .unwrap();
+
+    // Everybody of the role had a hand in it: the sending says so, and the step still goes on both ways.
+    let admins = [&w.hr, &edited, &added, &deleted, &other];
+    for (code, by_owner) in [("S710", true), ("S711", false)] {
+        let worker = employee(&w, code, "INDEFINITE").await;
+        let third = settle(&w, worker, TerminationType::ContractEnd).await;
+        for admin in admins {
+            let bonus = entry(&w, third.id, EntryKind::Addition, 1_000).await;
+            amounts::add_entry(&w.eos, &caller(admin), &meta(), third.id, &bonus)
+                .await
+                .unwrap();
+        }
+        let sent = settlements::submit(&w.eos, &hr, &meta(), third.id)
+            .await
+            .unwrap();
+        assert!(warned(&sent, "NO_FREE_APPROVER"));
+        let request = sent.approval_request_id.unwrap();
+        let owner = caller(&w.owner);
+        let seen = approvals::requests::get(engine, &owner, request)
+            .await
+            .unwrap();
+        let activation = seen.request.activation;
+        let error = approvals::requests::decide(
+            engine,
+            &caller(&edited),
+            &meta(),
+            request,
+            &approve(activation),
+        )
+        .await
+        .unwrap_err();
+        prepared(error);
+        if by_owner {
+            let input = DecideForInput {
+                decision: Decision::Approve,
+                activation,
+                reason: reason.to_owned(),
+            };
+            decide_for(engine, &owner, &meta(), request, &input)
+                .await
+                .unwrap();
+        } else {
+            let input = HandOverInput {
+                to_membership_id: w.officer.membership_id,
+                activation,
+                reason: reason.to_owned(),
+            };
+            hand_over(engine, &owner, &meta(), request, &input)
+                .await
+                .unwrap();
+            let read = settlements::get(&w.eos, &hr, third.id).await.unwrap();
+            assert!(!warned(&read, "NO_FREE_APPROVER"));
+            let seen = approvals::requests::get(engine, &owner, request)
+                .await
+                .unwrap();
+            let input = approve(seen.request.activation);
+            approvals::requests::decide(engine, &caller(&w.officer), &meta(), request, &input)
+                .await
+                .unwrap();
+        }
+    }
 }
 
 /// q1076-3: an addition that is also a monthly amount of his stands twice while the run of a month he worked in is open. It is said
