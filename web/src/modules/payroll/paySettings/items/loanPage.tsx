@@ -5,6 +5,7 @@ import { Link, useLocationSearch } from '@/app/router';
 import { buttonVariants } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { usePayrollTranslation } from '../../usePayrollTranslation';
+import { useSettingsGroup } from '../settingsGroup';
 import { NEW_ITEM, loanTypeHref } from './itemPaths';
 
 /**
@@ -33,10 +34,11 @@ export function InPlaceOfTab({ children }: { children: ReactNode }) {
 /** "Add a loan type" in the head of the card. */
 export function AddTypeLink() {
   const { t } = usePayrollTranslation();
+  const { keep } = useSettingsGroup();
   const { action } = useContext(LoanPlaces);
   return action
     ? createPortal(
-        <Link href={loanTypeHref(NEW_ITEM)} data-form-of={NEW_ITEM} className={cn(buttonVariants({ variant: 'outline' }), 'max-md:h-11')}>
+        <Link href={keep(loanTypeHref(NEW_ITEM))} data-form-of={NEW_ITEM} className={cn(buttonVariants({ variant: 'outline' }), 'max-md:h-11')}>
           <PlusIcon aria-hidden="true" />
           {t('paySettings.loans.types.add')}
         </Link>,

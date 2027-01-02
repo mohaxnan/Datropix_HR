@@ -99,12 +99,12 @@ function Group({ id }: { id: string }) {
 
   return (
     <>
-      <SettingsHead first={ownPagesOnly} title={named ? t('paySettings.group.title', { group: named }) : t('paySettings.group.untitled')} />
+      <SettingsHead first={ownPagesOnly} title={named ? t('paySettings.group.title', { group: named }) : t('paySettings.group.untitled')} part={t(`paySettings.part.${part}`)} />
       {state.status === 'failed' ? (
         <ApiFailureState failure={state.failure} onRetry={reload} />
       ) : (
         <div className="mx-auto flex max-w-248 flex-col gap-6 lg:flex-row lg:gap-17.5">
-          <nav ref={strip} aria-label={t('paySettings.group.parts')} className="shrink-0 overflow-x-auto lg:w-45 lg:overflow-visible">
+          <nav ref={strip} aria-label={t('paySettings.group.parts')} className="shrink-0 overflow-x-auto lg:sticky lg:top-6 lg:w-45 lg:self-start lg:overflow-visible">
             <ul className="flex lg:flex-col lg:border-s lg:border-border">
               {PAY_GROUP_PARTS.filter((one) => shown[one]).map((one) => (
                 <li key={one} className="shrink-0">
