@@ -239,7 +239,7 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
   Object.assign(unpaid, { status: 'CONFIRMED', submitted_at: unpaid.created_at, confirmed_at: unpaid.created_at });
   const rejected = addMockSettlement(eos, { employee_id: people.employees[3]!.id, termination_type: 'RESIGNATION', last_working_day: people.today });
   rejected.approval_request_id = seedRejectedSettlement(approvals, rejected.id, 'رصيد الإجازة لا يطابق آخر كشف. راجعه ثم أرسل التسوية من جديد.');
-  // T-0290 S-G: what HR did by hand to the draft that came back: a lower award with its reason, an addition, a deduction, a remark.
+  // T-0290 S-G: what HR did by hand to the draft that came back: a lower leave balance pay with its reason, an addition, a deduction, a remark.
   eos.files = files;
   const hand = { created_at: rejected.created_at, created_by: null, version: 1, file_count: 0, unusable_file_count: 0 };
   eos.byHand.set(rejected.id, {
@@ -249,8 +249,8 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
     ],
     remarks: [{ ...hand, id: 'b6000000-0000-4000-8000-0000000000d1', body: 'راجعنا رصيد الإجازة مع الموظف.' }],
     edits: [
-      { part: 'AWARD', amount: rejected.award_amount, calculated: rejected.award_amount, is_calculated: true, reason: null, by: null, at: rejected.created_at },
-      { part: 'AWARD', amount: Math.max(0, rejected.award_amount - 100_000), calculated: rejected.award_amount, is_calculated: false, reason: 'صُرف جزء منها مقدمًا بسند موقّع', by: null, at: rejected.created_at },
+      { part: 'LEAVE', amount: rejected.leave_encashment, calculated: rejected.leave_encashment, is_calculated: true, reason: null, by: null, at: rejected.created_at },
+      { part: 'LEAVE', amount: rejected.leave_encashment - 100_000, calculated: rejected.leave_encashment, is_calculated: false, reason: 'أيام أخذها ولم تُسجّل بعد', by: null, at: rejected.created_at },
     ],
   });
   recalculateMockSettlement(eos, rejected);
