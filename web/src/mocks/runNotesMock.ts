@@ -23,7 +23,8 @@ const keyOf = (run: string, employee: string) => `${run} ${employee}`;
 export const noteCount = (db: PayrollDb, run: string, employee: string) => (runNotesOf(db).own === employee ? 0 : (runNotesOf(db).notes.get(keyOf(run, employee))?.length ?? 0));
 
 const error = (status: number, code: string, details: Array<{ field: string; code: string }> = []) => HttpResponse.json({ error: { code, message: 'mock', request_id: 'mock-request', details } }, { status });
-const ME = { id: '30000000-0000-4000-8000-000000000001', employee_code: 'E1001', full_name_ar: 'أحمد المثالي', full_name_en: 'Ahmad Almithali' };
+/** Who writes the notes of the mock. */
+export const NOTE_WRITER = { id: '30000000-0000-4000-8000-000000000001', employee_code: 'E1001', full_name_ar: 'أحمد المثالي', full_name_en: 'Ahmad Almithali' };
 
 export function runNotesHandlers(db: PayrollDb): RequestHandler[] {
   const store = runNotesOf(db);
@@ -54,7 +55,7 @@ export function runNotesHandlers(db: PayrollDb): RequestHandler[] {
       const code = wrong(text);
       if (code) return error(400, 'VALIDATION_FAILED', [{ field: 'text', code }]);
       if (at.notes.length >= 100) return error(409, 'CONFLICT', [{ field: 'text', code: 'TOO_MANY' }]);
-      const note: Note = { id: `b0000000-0000-4000-8000-${String(store.nextId++).padStart(12, '0')}`, text, created_by: ME, created_at: new Date().toISOString(), updated_by: null, updated_at: null, version: 1, may_change: true };
+      const note: Note = { id: `b0000000-0000-4000-8000-${String(store.nextId++).padStart(12, '0')}`, text, created_by: NOTE_WRITER, created_at: new Date().toISOString(), updated_by: null, updated_at: null, version: 1, may_change: true };
       store.notes.set(at.key, [note, ...at.notes]);
       return HttpResponse.json(note, { status: 201 });
     }),
@@ -67,7 +68,7 @@ export function runNotesHandlers(db: PayrollDb): RequestHandler[] {
       const code = wrong(text);
       if (code) return error(400, 'VALIDATION_FAILED', [{ field: 'text', code }]);
       if (note.version !== expected_version) return error(409, 'CONFLICT', [{ field: 'expected_version', code: 'STALE_VERSION' }]);
-      Object.assign(note, { text, version: note.version + 1, updated_by: ME, updated_at: new Date().toISOString() });
+      Object.assign(note, { text, version: note.version + 1, updated_by: NOTE_WRITER, updated_at: new Date().toISOString() });
       return HttpResponse.json(note);
     }),
     http.delete(`${path}/:noteId`, ({ params, request }) => {

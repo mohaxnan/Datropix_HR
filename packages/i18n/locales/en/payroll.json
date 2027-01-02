@@ -3282,8 +3282,8 @@
       "own": "Custom",
       "keys": "The left and right arrow keys move between the cells of an employee, those of 0.00 included. Enter opens the cell.",
       "moved": "Moved employee",
-      "movedFrom": "His last salary was in the group “{{group}}”.",
-      "movedNoName": "His last salary was in another group."
+      "movedFrom": "His last salary before this run was in the group “{{group}}”.",
+      "movedNoName": "His last salary before this run was in another group."
     },
     "tabs": {
       "label": "Who the table shows",

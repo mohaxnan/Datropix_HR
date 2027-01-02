@@ -898,5 +898,6 @@ Merge order: after #1028 and #1023.
   - How the days before joining are shown (in the pay, or in a column of their own) is chosen per pay group in the customise drawer of the run table, by who may change the settings of the group. It holds from the next run and changes no figure.
   - s6b-2: the page of the calculation settings shows the choice and sends it back; before, each save cleared what the group had stated.
   - The heads of the table "item by item" are the name of the item alone; only a name that is both an addition and a deduction says which of the two it is.
+  - From the re-check of #1049: q1049-8 (a colleague's note with the same words is never taken for the one that was sent, with a test) and q1049-9 ("before this run" in the words of the moved sign).
   - A phone has no customise drawer: there the choice is on the page of the calculation settings.
   - Checks: focused tests, tsc, lint, private paths. Not run: the full suite, CI, a real server.
