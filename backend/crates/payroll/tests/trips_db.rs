@@ -910,6 +910,35 @@ async fn a_trip_named_by_a_settlement_is_paid_there_only() {
     w.db.drop_database().await;
 }
 
+/// Whoever runs the payroll he is in himself reads that his pay changed, not that a settlement pays his trip: it may be a draft he knows
+/// nothing of. His colleague reads why.
+#[tokio::test]
+async fn a_refused_run_does_not_tell_its_sender_of_his_own_settlement() {
+    let mut w = world().await;
+    let settlements = Arc::new(Settlements::default());
+    w.module = w.module.clone().with_leavers(settlements.clone());
+    let (_, city) = policy(&w, &w.people, [50_000, 20_000, 10_000]).await;
+    let run = w.open(w.default_group().await, "2027-01").await;
+    approved(&w, 1, city, (day(1, 5), day(1, 6)), 9_000).await;
+    let himself = member(&w, DefaultRole::HrAdmin).await;
+    w.link(w.people[1], &himself).await;
+    for (who, why) in [(&himself, "PAY_CHANGED"), (&w.hr, "SETTLED_BY_HAND")] {
+        let settle = |settled| *settlements.0.lock().unwrap() = settled;
+        settle(HashMap::new());
+        w.calculate(run).await;
+        settle([(w.people[1], day(1, 31).as_naive())].into());
+        let sent = payroll::runs::review(&w.module, &caller(who), &meta(), run).await;
+        let codes: Vec<String> = sent
+            .unwrap_err()
+            .details
+            .into_iter()
+            .map(|one| one.code)
+            .collect();
+        assert_eq!(codes, ["INPUTS_CHANGED", why]);
+    }
+    w.db.drop_database().await;
+}
+
 async fn switch(w: &World, group: Option<Uuid>, on: Option<bool>) -> Result<(), AppError> {
     let (by, kind) = (caller(&w.hr), PayItemKind::Addition);
     let now = item_settings::get(&w.module, &by, kind, TRIP, group)
