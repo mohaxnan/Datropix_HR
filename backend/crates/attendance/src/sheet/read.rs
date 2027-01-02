@@ -91,63 +91,74 @@ pub(super) fn pending_leave_on(
 /// The rows of one person, oldest day first; none when he is left out of the sheet.
 pub(super) fn lines_of<'a>(person: &'a Person, records: &'a Records) -> Vec<Line<'a>> {
     let employee = person.facts.id;
-    let mut lines = Vec::new();
     if records.exclusions.contains_key(&employee) {
-        return lines;
+        return Vec::new();
     }
-    for day in records.days.get(&employee).into_iter().flatten() {
-        for item in Decidable::ALL {
-            // An approved short absence that settled the day stays in the list, without minutes.
-            let excused = item == Decidable::Policy && day.excused_minutes > 0;
-            if !day.has(item) && !excused {
-                continue;
-            }
-            let item_type = match item {
-                Decidable::Absence if pending_leave_on(records, employee, day.date).is_some() => {
-                    SheetItemType::LeavePending
-                }
-                Decidable::Absence => SheetItemType::Absence,
-                Decidable::MissingPunch => SheetItemType::MissingPunch,
-                Decidable::Overtime => SheetItemType::Overtime,
-                Decidable::NoPattern => SheetItemType::NoPattern,
-                Decidable::Policy => SheetItemType::Policy,
-            };
-            // Nothing is deducted for an exempt day, so its absence and its missing punch ask nobody (T-0284). A leave that waits may
-            // still cost something.
-            let costs_nothing = day.deduction_exempt
-                && matches!(
-                    item_type,
-                    SheetItemType::Absence | SheetItemType::MissingPunch
-                );
-            let settled = costs_nothing
-                || item == Decidable::Policy
-                || (item == Decidable::Overtime && day.overtime_accepted_by_pattern);
-            let state = if records.decision(employee, day, item).is_some() {
-                SheetItemState::Decided
-            } else if settled || records.frozen {
-                SheetItemState::Settled
-            } else {
-                SheetItemState::Open
-            };
-            lines.push(Line {
+    let days = records.days.get(&employee).into_iter().flatten();
+    days.flat_map(|day| {
+        rows_of_day(employee, day, records).into_iter().map(
+            move |(item_type, state, day_changed)| Line {
                 person,
                 day,
                 item_type,
                 state,
-                day_changed: records.day_changed(employee, day, item),
-            });
+                day_changed,
+            },
+        )
+    })
+    .collect()
+}
+
+/// The rows of one day of `employee`: type, state, and whether the day changed since the answer.
+pub(super) fn rows_of_day(
+    employee: Uuid,
+    day: &SheetDay,
+    records: &Records,
+) -> Vec<(SheetItemType, SheetItemState, bool)> {
+    let mut rows = Vec::new();
+    for item in Decidable::ALL {
+        // An approved short absence that settled the day stays in the list, without minutes.
+        let excused = item == Decidable::Policy && day.excused_minutes > 0;
+        if !day.has(item) && !excused {
+            continue;
         }
-        if records.corrections.contains_key(&(employee, day.date)) {
-            lines.push(Line {
-                person,
-                day,
-                item_type: SheetItemType::CorrectionPending,
-                state: SheetItemState::Open,
-                day_changed: false,
-            });
-        }
+        let item_type = match item {
+            Decidable::Absence if pending_leave_on(records, employee, day.date).is_some() => {
+                SheetItemType::LeavePending
+            }
+            Decidable::Absence => SheetItemType::Absence,
+            Decidable::MissingPunch => SheetItemType::MissingPunch,
+            Decidable::Overtime => SheetItemType::Overtime,
+            Decidable::NoPattern => SheetItemType::NoPattern,
+            Decidable::Policy => SheetItemType::Policy,
+        };
+        // Nothing is deducted for an exempt day, so its absence and its missing punch ask nobody (T-0284). A leave that waits may
+        // still cost something.
+        let costs_nothing = day.deduction_exempt
+            && matches!(
+                item_type,
+                SheetItemType::Absence | SheetItemType::MissingPunch
+            );
+        let settled = costs_nothing
+            || item == Decidable::Policy
+            || (item == Decidable::Overtime && day.overtime_accepted_by_pattern);
+        let state = if records.decision(employee, day, item).is_some() {
+            SheetItemState::Decided
+        } else if settled || records.frozen {
+            SheetItemState::Settled
+        } else {
+            SheetItemState::Open
+        };
+        rows.push((item_type, state, records.day_changed(employee, day, item)));
     }
-    lines
+    if records.corrections.contains_key(&(employee, day.date)) {
+        rows.push((
+            SheetItemType::CorrectionPending,
+            SheetItemState::Open,
+            false,
+        ));
+    }
+    rows
 }
 
 /// The judged month of one person with the decisions applied.

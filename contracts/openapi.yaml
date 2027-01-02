@@ -476,6 +476,148 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /v1/eos/settlements/{settlement_id}/attendance-sheet:
+    get:
+      tags:
+        - eos
+      operationId: getEosSettlementAttendance
+      parameters:
+        - name: settlement_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: "The review of his last days: which days, who can confirm them, every request. Needs `eos.settlement.read`, or, once it was asked for, the right to decide it; no amount is in it. 404 unknown."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SettlementAttendance"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    post:
+      tags:
+        - eos
+      operationId: askEosSettlementAttendance
+      parameters:
+        - name: settlement_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: "Asked for; whoever can confirm it is told. Needs `eos.settlement.manage`. 400 `settlement_id` OWN_SETTLEMENT (the account owner excepted); 404 unknown; 409 `status` NOT_DRAFT, `state` SHEET_PENDING (it waits already), NOTHING_TO_REVIEW (no day is left to review, or the days of today are confirmed)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SettlementAttendance"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/eos/settlements/{settlement_id}/attendance-sheet/confirm:
+    post:
+      tags:
+        - eos
+      operationId: confirmEosSettlementAttendance
+      parameters:
+        - name: settlement_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SettlementSheetConfirmInput"
+        required: true
+      responses:
+        "200":
+          description: "The days are confirmed for this settlement; no day is confirmed for pay by it. Needs `time.sheet.confirm` covering the leaver, or that the sheet was handed to the caller; never for his own (400 `settlement_id` OWN_SETTLEMENT, the account owner excepted). 404 unknown; 409 `status` NOT_OPEN (the settlement is decided), `state` NOT_PENDING, `days` NOT_OVER (the last working day is not over), `days_key` DAYS_CHANGED."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SettlementAttendance"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/eos/settlements/{settlement_id}/attendance-sheet/dismiss:
+    post:
+      tags:
+        - eos
+      operationId: dismissEosSettlementAttendance
+      parameters:
+        - name: settlement_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SettlementSheetDismissInput"
+        required: true
+      responses:
+        "200":
+          description: "Dismissed with the reason; it can be asked for again. Needs `time.sheet.confirm` covering the leaver, or that the sheet was handed to the caller; never for his own (400 `settlement_id` OWN_SETTLEMENT, the account owner excepted). 400 `reason` LENGTH; 404 unknown; 409 `status` NOT_OPEN, `state` NOT_PENDING."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SettlementAttendance"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/eos/settlements/{settlement_id}/attendance-sheet/hand-over:
+    post:
+      tags:
+        - eos
+      operationId: handOverEosSettlementAttendance
+      parameters:
+        - name: settlement_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SettlementSheetHandOverInput"
+        required: true
+      responses:
+        "200":
+          description: "The person may decide this one and is told. Needs `eos.settlement.manage`, and only while nobody but the leaver can confirm it (`no_reviewer`; 409 `state` HAS_REVIEWER). 400 `settlement_id` OWN_SETTLEMENT (the account owner excepted), `employee_id` NOT_FOUND, IS_LEAVER, NO_USER, CANNOT_READ (he may not read the attendance of the leaver); 404 unknown; 409 `status` NOT_OPEN, `state` NOT_PENDING."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SettlementAttendance"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/eos/settlements/{settlement_id}/remarks:
     post:
       tags:
@@ -17713,7 +17855,7 @@ paths:
         required: true
       responses:
         "200":
-          description: "Saved; everything as it is now. Needs `eos.rule.manage`. No settlement changes by it: see `not_in_effect`."
+          description: "Saved; everything as it is now. Needs `eos.rule.manage`. From now on a settlement is sent only with a confirmed attendance sheet when `final_needs_sheet` is set; one that was sent goes on."
           content:
             application/json:
               schema:
@@ -17866,6 +18008,12 @@ paths:
           required: false
           schema:
             type: boolean
+        - name: attendance_sheet
+          in: query
+          description: "The state of the attendance sheet: one or more of NOT_ASKED, PENDING, CONFIRMED, DISMISSED, separated by commas (400 `attendance_sheet` INVALID_VALUE). Omitted = every state."
+          required: false
+          schema:
+            type: string
         - name: legal_entity_id
           in: query
           required: false
@@ -18020,6 +18168,12 @@ paths:
           required: false
           schema:
             type: boolean
+        - name: attendance_sheet
+          in: query
+          description: "The state of the attendance sheet: one or more of NOT_ASKED, PENDING, CONFIRMED, DISMISSED, separated by commas (400 `attendance_sheet` INVALID_VALUE). Omitted = every state."
+          required: false
+          schema:
+            type: string
         - name: legal_entity_id
           in: query
           required: false
@@ -26204,6 +26358,69 @@ components:
           description: Of them, whose address is suppressed (in-app only).
         last_24h:
           $ref: "#/components/schemas/EmailDayCounts"
+    LeaverDay:
+      type: object
+      description: "A day of a leaver that no confirmed monthly sheet has."
+      required:
+        - work_date
+        - day_status
+        - check_in
+        - check_out
+        - late_minutes
+        - early_leave_minutes
+        - short_minutes
+        - excused_minutes
+        - overtime_minutes
+        - deduction_exempt
+        - items
+      properties:
+        check_in:
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+            - type: "null"
+        check_out:
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+            - type: "null"
+        day_status:
+          $ref: "#/components/schemas/DayStatus"
+        deduction_exempt:
+          type: boolean
+          description: "He is exempt from attendance deductions on this day."
+        early_leave_minutes:
+          type: integer
+          format: int64
+        excused_minutes:
+          type: integer
+          format: int64
+          description: "Covered by an approved short absence; not in the minutes above."
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/LeaverDayItem"
+          description: "What the monthly sheet asks about the day, and whether it is answered there. Empty on an ordinary day."
+        late_minutes:
+          type: integer
+          format: int64
+        overtime_minutes:
+          type: integer
+          format: int64
+        short_minutes:
+          type: integer
+          format: int64
+        work_date:
+          $ref: "#/components/schemas/CivilDate"
+    LeaverDayItem:
+      type: object
+      description: "What stands on one of his days, as on the monthly sheet."
+      required:
+        - type
+        - state
+      properties:
+        state:
+          $ref: "#/components/schemas/SheetItemState"
+        type:
+          $ref: "#/components/schemas/SheetItemType"
     PayGroup:
       type: object
       description: A pay group of a legal entity.
@@ -27194,6 +27411,186 @@ components:
           type: string
           pattern: '^\d{4}-\d{2}$'
           description: "`YYYY-MM`: the oldest month somebody is placed in the group for that has no run of it, skipped ones counted as runs and trial runs not. The group runs or skips it under `POST /v1/payroll/pay-groups/{id}/runs`."
+    SettlementAttendance:
+      type: object
+      description: "The attendance sheet of one settlement. No amount is in it."
+      required:
+        - settlement_id
+        - employee
+        - last_working_day
+        - state
+        - changed
+        - required
+        - satisfied
+        - days
+        - days_over
+        - days_key
+        - requests
+        - waits_for
+        - no_reviewer
+        - may_ask
+        - may_decide
+        - may_hand_over
+      properties:
+        changed:
+          type: boolean
+          description: "As [`SettlementSheet`], each day compared."
+        days:
+          type: array
+          items:
+            $ref: "#/components/schemas/LeaverDay"
+          description: "The days to review, oldest first: those no confirmed monthly sheet has and no locked run paid, from the month before the one of the last working day on. Empty when his pay group takes nothing from attendance."
+        days_key:
+          type: string
+          description: "Sent back with the confirmation: it confirms what was shown."
+        days_over:
+          type: boolean
+          description: "The last working day is over. Before that the sheet can be asked for, not confirmed."
+        employee:
+          oneOf:
+            - $ref: "#/components/schemas/EmployeeRef"
+            - type: "null"
+        last_working_day:
+          $ref: "#/components/schemas/CivilDate"
+        may_ask:
+          type: boolean
+        may_decide:
+          type: boolean
+          description: "The caller may confirm or dismiss it."
+        may_hand_over:
+          type: boolean
+          description: "The caller may hand it to somebody: nobody else can confirm it."
+        no_reviewer:
+          type: boolean
+          description: "It is PENDING and nobody but the leaver can confirm it."
+        requests:
+          type: array
+          items:
+            $ref: "#/components/schemas/SettlementSheetRequest"
+          description: "Every request, the newest first."
+        required:
+          type: boolean
+          description: "The company sends a settlement only with a confirmed sheet (`final_needs_sheet`)."
+        satisfied:
+          type: boolean
+          description: "Nothing is missing: the days of today are confirmed, or there is none to review."
+        settlement_id:
+          type: string
+          format: uuid
+        state:
+          $ref: "#/components/schemas/SettlementSheetState"
+        waits_for:
+          type: array
+          items:
+            $ref: "#/components/schemas/EmployeeRef"
+          description: "Who can confirm it now, without the caller; empty unless it is PENDING. Users without an employee record are missing."
+    SettlementSheet:
+      type: object
+      description: "The attendance sheet on the settlement and in the list."
+      required:
+        - state
+        - changed
+      properties:
+        changed:
+          type: boolean
+          description: "It is confirmed, and the days are not those of today. In the list only another last working day counts: what changed in a day is said by the settlement itself and by its attendance sheet."
+        state:
+          $ref: "#/components/schemas/SettlementSheetState"
+          description: "Of the newest request."
+    SettlementSheetConfirmInput:
+      type: object
+      description: "Confirms the days that were shown."
+      required:
+        - days_key
+      properties:
+        days_key:
+          type: string
+          description: "`days_key` as it was read: 409 DAYS_CHANGED when a day changed since."
+      additionalProperties: false
+    SettlementSheetDismissInput:
+      type: object
+      required:
+        - reason
+      properties:
+        reason:
+          type: string
+          description: "3–500 characters (LENGTH). Whoever asked reads it."
+      additionalProperties: false
+    SettlementSheetHandOverInput:
+      type: object
+      required:
+        - employee_id
+      properties:
+        employee_id:
+          type: string
+          format: uuid
+          description: "Who shall decide it: an active user who may read the attendance of the leaver (CANNOT_READ), not the leaver himself (IS_LEAVER)."
+      additionalProperties: false
+    SettlementSheetRequest:
+      type: object
+      description: "One request and what became of it."
+      required:
+        - id
+        - state
+        - asked_at
+        - asked_by
+        - handed_to
+        - decided_at
+        - decided_by
+        - last_day
+        - day_count
+        - reason
+      properties:
+        asked_at:
+          $ref: "#/components/schemas/Timestamp"
+        asked_by:
+          oneOf:
+            - $ref: "#/components/schemas/EmployeeRef"
+            - type: "null"
+          description: "Null for a user without an employee record, as everywhere here."
+        day_count:
+          type:
+            - integer
+            - "null"
+          format: int32
+          description: "How many days were confirmed; null unless it is confirmed."
+        decided_at:
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+            - type: "null"
+        decided_by:
+          oneOf:
+            - $ref: "#/components/schemas/EmployeeRef"
+            - type: "null"
+        handed_to:
+          oneOf:
+            - $ref: "#/components/schemas/EmployeeRef"
+            - type: "null"
+          description: "Whom it was handed to, because nobody else could confirm it."
+        id:
+          type: string
+          format: uuid
+        last_day:
+          oneOf:
+            - $ref: "#/components/schemas/CivilDate"
+            - type: "null"
+          description: "The last working day it was confirmed for; null unless it is confirmed."
+        reason:
+          type:
+            - string
+            - "null"
+          description: "Why it was dismissed."
+        state:
+          $ref: "#/components/schemas/SettlementSheetState"
+          description: "Never NOT_ASKED."
+    SettlementSheetState:
+      type: string
+      description: "Where the attendance sheet of a settlement stands. NOT_ASKED: nobody asked for it. PENDING: it waits for whoever confirms it. CONFIRMED. DISMISSED: refused with a reason; it can be asked for again."
+      enum:
+        - NOT_ASKED
+        - PENDING
+        - CONFIRMED
+        - DISMISSED
     SuppressionReason:
       type: string
       description: Why a member is not mailed. PERMANENT_REFUSAL = the mail server refused the address for good (a new login e-mail lifts it); HR_MARKED = HR marked the member.
@@ -42647,6 +43044,8 @@ components:
         employee id; the minutes are the company settings `time.punch_reminder.*`). Attendance sheet (T-0278):
         ATTENDANCE_SHEET_REMINDER (to whoever can confirm the monthly attendance sheet of a legal entity: payroll waits for it;
         at most once per Saudi day; `entity_type` ATTENDANCE_SHEET, `period` = the month, `legal_entity` = whose sheet).
+        SETTLEMENT_SHEET_WAITING (to whoever can confirm the last days of a leaver before his settlement, or to the one it was handed to:
+        `entity_type` SETTLEMENT, `entity_id` = the settlement; open its attendance sheet, T-0290).
       enum:
         - APPROVAL_WAITING
         - REQUEST_APPROVED
@@ -42710,12 +43109,14 @@ components:
         - EMAIL_DELIVERY_FAILING
         - PUNCH_REMINDER
         - ATTENDANCE_SHEET_REMINDER
+        - SETTLEMENT_SHEET_WAITING
     NotificationEntityType:
       type: string
       description: The kind of record `entity_id` points to (the screen the UI opens). SCHEDULE = a roster
         publish batch (T-0144; the employee opens `/me/schedule`). ATTENDANCE_SHEET = his month (`period`);
         for ATTENDANCE_SHEET_REMINDER it is the sheet of the legal entity.
         EMAIL_SENDING = the company's e-mail sending (`entity_id` = the company; the UI opens the e-mail log).
+        SETTLEMENT = an end-of-service settlement (the UI opens its attendance sheet).
       enum:
         - APPROVAL_REQUEST
         - HR_LETTER
@@ -42733,6 +43134,7 @@ components:
         - CUSTODY_REQUEST
         - CUSTODY_DAMAGE_CASE
         - EMAIL_SENDING
+        - SETTLEMENT
     NotificationParams:
       type: object
       description: The few values the UI needs to write the sentence; null when they do not apply to the kind.
@@ -55654,6 +56056,9 @@ components:
         additions_total:
           $ref: "#/components/schemas/Money"
           description: "Sum of the ADDITION `entries`, paid by this settlement. Always sent."
+        attendance_sheet:
+          $ref: "#/components/schemas/SettlementSheet"
+          description: "The review of his days before the settlement (`…/attendance-sheet`). Always sent."
         award_amount:
           $ref: "#/components/schemas/Money"
           description: "The award that is paid: `award_calculated`, or the amount of `award_edit`."
@@ -55912,6 +56317,10 @@ components:
             hand in its amounts: hand the step to another person, or the account owner decides it; also in the answer of the sending, not
             in the list), GROUP_FORMULA_RAISED (a formula of his pay group gives him less than the rules of the company: he is paid by
             the rules), GROUP_FORMULA_STOPPED (one cannot be worked out for him: the rules pay). Neither stops anything; see `formulas`.
+            ATTENDANCE_SHEET_MISSING (days up to the last working day were not reviewed), ATTENDANCE_SHEET_CHANGED (they are not as they
+            were when they were confirmed): each blocks sending while the company asks for the sheet (`final_needs_sheet`); once it was sent
+            it is only said, the second one until it is paid. NO_SHEET_REVIEWER (the sheet waits, and nobody but the leaver can
+            confirm it: hand it to somebody). These three are said by the settlement and its document, not in the list.
     SettlementAmountChange:
       type: object
       description: "One row of the history of an amount."
@@ -57086,7 +57495,9 @@ components:
             what is paid at the end of service.
         final_needs_sheet:
           type: boolean
-          description: A confirmed attendance sheet is a condition of the final settlement.
+          description: |-
+            The days up to the last working day must be confirmed (`/v1/eos/settlements/{settlement_id}/attendance-sheet`) before the
+            settlement can be sent (409 otherwise). Off: the settlement only says that they were not reviewed.
         groups:
           type: array
           items:

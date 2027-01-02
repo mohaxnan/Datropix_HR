@@ -331,6 +331,27 @@ const REMIND_ONCE: [(&str, &str); 3] = [
     ("POST", "/v1/approvals/requests/{request_id}/decide-for"),
 ];
 
+/// T-0290 S-SHEET: each succeeds once per settlement (asked for, then decided, or handed over while nobody can confirm it), so no
+/// second role could get a 2xx here. Who may is tested in crates/eos tests/settlement_sheet.
+const SETTLEMENT_SHEET_ONCE: [(&str, &str); 4] = [
+    (
+        "POST",
+        "/v1/eos/settlements/{settlement_id}/attendance-sheet",
+    ),
+    (
+        "POST",
+        "/v1/eos/settlements/{settlement_id}/attendance-sheet/confirm",
+    ),
+    (
+        "POST",
+        "/v1/eos/settlements/{settlement_id}/attendance-sheet/dismiss",
+    ),
+    (
+        "POST",
+        "/v1/eos/settlements/{settlement_id}/attendance-sheet/hand-over",
+    ),
+];
+
 /// T-0278: the reminder needs a company that pays from the confirmed sheet (the fixture pays from the live days: 409).
 /// Every default role: `only_the_payroll_manager_reminds_about_the_attendance_sheet` below; the rest of its rules in
 /// crates/payroll tests/attendance_reminder_db.rs.
@@ -3891,6 +3912,13 @@ fn eos_loans_cases(fixture: &Fixture) -> Vec<Case> {
             "GET",
             "/v1/eos/settlements/{settlement_id}/amounts",
             format!("/v1/eos/settlements/{draft}/amounts"),
+            None,
+            HR,
+        ),
+        case(
+            "GET",
+            "/v1/eos/settlements/{settlement_id}/attendance-sheet",
+            format!("/v1/eos/settlements/{draft}/attendance-sheet"),
             None,
             HR,
         ),
@@ -7473,6 +7501,7 @@ fn the_matrix_lists_every_documented_operation() {
         .chain(EXIT_PLAN_OWNED.iter())
         .chain(SHEET_ONCE.iter())
         .chain(REMIND_ONCE.iter())
+        .chain(SETTLEMENT_SHEET_ONCE.iter())
         .chain(SHEET_REMINDER_ELSEWHERE.iter())
         .chain(EMAIL_TEST_NEEDS_SERVER.iter())
         .chain(EMAIL_NEEDS_ROW.iter())

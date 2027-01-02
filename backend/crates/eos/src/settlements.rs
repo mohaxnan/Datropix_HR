@@ -40,6 +40,7 @@ use crate::settlement_formulas;
 use crate::settlement_makers::NO_FREE_APPROVER;
 use crate::settlement_payments::{self, SettlementPayment, SettlementPaymentReversal};
 use crate::settlement_remarks::SettlementRemark;
+use crate::settlement_sheets::{self, SettlementSheet};
 use crate::wage::{SettlementWagePart, last_wages};
 use crate::{
     APPROVAL_TYPE_CODE, Eos, RULE_MANAGE, SETTLEMENT_MANAGE, SETTLEMENT_READ, conflict,
@@ -358,6 +359,9 @@ pub struct Settlement {
     /// Remarks of HR (`POST …/remarks`), in the order they were written. Always sent.
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub remarks: Vec<SettlementRemark>,
+    /// The review of his last days (`GET …/attendance-sheet`). Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub attendance_sheet: SettlementSheet,
     /// Sum of the ADDITION `entries`, paid by this settlement. Always sent.
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub additions_total: Money,
@@ -412,6 +416,10 @@ pub struct Settlement {
     /// the step to another person, or the account owner decides it; also in the answer of the sending, not in the list),
     /// GROUP_FORMULA_RAISED (a formula of his pay group gives him less than the rules of the company: he is paid by the rules),
     /// GROUP_FORMULA_STOPPED (one cannot be worked out for him: the rules pay). Neither stops anything; see `formulas`.
+    /// ATTENDANCE_SHEET_MISSING (days up to the last working day were not reviewed), ATTENDANCE_SHEET_CHANGED (they are not as they were
+    /// when they were confirmed): each blocks sending while the company asks for the sheet (`final_needs_sheet`); once it was sent it
+    /// is only said, the second one until it is paid. NO_SHEET_REVIEWER (the sheet waits, and nobody but the leaver can confirm
+    /// it: hand it to somebody). These three are said by the settlement and its document, not in the list.
     pub warnings: Vec<String>,
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub approval_request_id: Option<Uuid>,
@@ -1505,15 +1513,20 @@ async fn recalculate_with(
     load(tx, current.id).await?.ok_or_else(AppError::internal)
 }
 
-/// The settlement row-locked (404), 409 NOT_DRAFT unless DRAFT.
-pub(crate) async fn lock_draft(tx: &mut TenantTx, id: Uuid) -> Result<Settlement, AppError> {
+/// The settlement row-locked (404).
+pub(crate) async fn lock(tx: &mut TenantTx, id: Uuid) -> Result<Settlement, AppError> {
     sqlx::query("SELECT id FROM eos_settlements WHERE tenant_id = $1 AND id = $2 FOR UPDATE")
         .bind(tx.tenant().tenant_id.as_uuid())
         .bind(id)
         .execute(&mut **tx)
         .await
         .map_err(query_failed("lock settlement"))?;
-    let current = load(tx, id).await?.ok_or_else(AppError::not_found)?;
+    load(tx, id).await?.ok_or_else(AppError::not_found)
+}
+
+/// [`lock`], 409 NOT_DRAFT unless DRAFT.
+pub(crate) async fn lock_draft(tx: &mut TenantTx, id: Uuid) -> Result<Settlement, AppError> {
+    let current = lock(tx, id).await?;
     if current.status != SettlementStatus::Draft {
         return Err(conflict(
             "Only a draft settlement can change.",
@@ -1723,6 +1736,7 @@ pub async fn submit(
             NOTICE_AND_COMPENSATION_BOTH,
         ));
     }
+    settlement_sheets::refuse_without(module, &mut tx, &fresh).await?;
     let mut facts = settlement_amounts::facts_of(&fresh);
     facts.insert(
         "termination_type".to_owned(),
@@ -2080,6 +2094,7 @@ pub async fn get(module: &Eos, caller: &Caller<'_>, id: Uuid) -> Result<Settleme
     say_open_run(&mut tx, &mut found).await?;
     say_no_free_approver(module, &mut tx, &mut found).await?;
     say_rules(&mut tx, &mut found).await?;
+    settlement_sheets::say(module, &mut tx, &mut found).await?;
     tx.commit().await?;
     Ok(found)
 }
@@ -2101,6 +2116,7 @@ pub async fn document(
     say_open_run(&mut tx, &mut settlement).await?;
     say_no_free_approver(module, &mut tx, &mut settlement).await?;
     say_rules(&mut tx, &mut settlement).await?;
+    settlement_sheets::say(module, &mut tx, &mut settlement).await?;
     let facts = people::directory::employee_facts(&mut tx, settlement.employee_id)
         .await?
         .ok_or_else(AppError::internal)?;
@@ -2150,6 +2166,7 @@ pub(crate) async fn load(tx: &mut TenantTx, id: Uuid) -> Result<Option<Settlemen
         let one = std::slice::from_mut(settlement);
         settlement_payments::fill(tx, one).await?;
         settlement_amounts::fill(tx, one).await?;
+        settlement_sheets::fill(tx, one).await?;
     }
     Ok(found)
 }
@@ -2231,6 +2248,7 @@ pub(crate) fn to_settlement(row: &sqlx::postgres::PgRow) -> Result<Settlement, s
         payment_methods: Vec::new(),
         entries: Vec::new(),
         remarks: Vec::new(),
+        attendance_sheet: SettlementSheet::default(),
         additions_total: money("additions_total")?,
         deductions_total: money("deductions_total")?,
         net_amount,

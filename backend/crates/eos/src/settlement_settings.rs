@@ -43,8 +43,7 @@ pub enum SettlementSettingName {
 }
 
 /// Saved and read by nothing yet.
-const NOT_IN_EFFECT: [SettlementSettingName; 4] = [
-    SettlementSettingName::FinalNeedsSheet,
+const NOT_IN_EFFECT: [SettlementSettingName; 3] = [
     SettlementSettingName::LeaveNeedsSheet,
     SettlementSettingName::AdvanceMinDays,
     SettlementSettingName::LeavePayBasis,
@@ -132,7 +131,8 @@ pub struct GroupLeavePay {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct SettlementSettings {
-    /// A confirmed attendance sheet is a condition of the final settlement.
+    /// A settlement is sent for its approval only with a confirmed attendance sheet (409 ATTENDANCE_SHEET_MISSING / _CHANGED). Off: it
+    /// says that the sheet is missing and is sent all the same.
     pub final_needs_sheet: bool,
     /// A confirmed attendance sheet is a condition of the leave settlement.
     pub leave_needs_sheet: bool,
@@ -281,6 +281,11 @@ async fn may_change(tx: &mut TenantTx, caller: &Caller<'_>) -> Result<bool, AppE
         Err(error) if error.code == ErrorCode::Forbidden => Ok(false),
         Err(error) => Err(error),
     }
+}
+
+/// A settlement is sent only with a confirmed attendance sheet ([`crate::settlement_sheets`]).
+pub(crate) async fn needs_sheet(tx: &mut TenantTx) -> Result<bool, AppError> {
+    Ok(company(tx).await?.0)
 }
 
 /// Everything as it is now. The caller is allowed to read it.

@@ -112,7 +112,7 @@ async fn stored_agrees(w: &World, settlement: Uuid) {
     }
 }
 
-async fn became_employee(w: &World, employee: Uuid, principal: &Principal) {
+pub(super) async fn became_employee(w: &World, employee: Uuid, principal: &Principal) {
     let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
     sqlx::query("UPDATE employees SET membership_id = $2 WHERE id = $1")
         .bind(employee)
