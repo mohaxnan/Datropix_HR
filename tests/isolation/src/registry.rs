@@ -1156,6 +1156,18 @@ pub const TENANT_TABLES: &[TenantTable] = &[
              SELECT g.tenant_id, g.id, p.membership_id, 'RUN_VIEWER', p.membership_id FROM g, p"
         ),
     },
+    // T-0288 (0154): the last day counted in one month of a new pay group of a new legal entity.
+    TenantTable {
+        name: "public.payroll_pay_group_windows",
+        insert: with_params!(
+            employee_cte!(),
+            ", g AS (INSERT INTO payroll_pay_groups (tenant_id, legal_entity_id, name_ar) \
+                    SELECT l.tenant_id, l.id, left('Synthetic ' || p.marker, 100) FROM l, p \
+                    RETURNING tenant_id, id) \
+             INSERT INTO payroll_pay_group_windows (tenant_id, pay_group_id, month, ends_on) \
+             SELECT g.tenant_id, g.id, DATE '2030-01-01', DATE '2030-01-25' FROM g"
+        ),
+    },
     // T-0251 S1 (0114): what a new pay group of a new legal entity states about the payroll calculation.
     TenantTable {
         name: "public.payroll_calculation_settings",
@@ -3140,6 +3152,12 @@ pub const FK_PROBES: &[FkProbe] = &[
         statement: "INSERT INTO payroll_pay_group_managers (tenant_id, pay_group_id, membership_id, role, \
                     created_by_membership_id) SELECT $2, g.id, $3, 'RUN_VIEWER', $1::uuid FROM payroll_pay_groups g \
                     WHERE g.tenant_id = $2 ORDER BY g.id LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.payroll_pay_group_windows.payroll_pay_group_windows_group_fk",
+        target: FkTarget::PayGroup,
+        statement: "INSERT INTO payroll_pay_group_windows (tenant_id, pay_group_id, month, ends_on) \
+                    SELECT $2, $1::uuid, DATE '2041-01-01', DATE '2041-01-25' WHERE $3::uuid IS NOT NULL",
     },
     // T-0283: a destination of B's trip policy and in B's city; an employee in B's policy, and B's employee. The employee
     // next to B's policy is a new one: nobody has two policies.

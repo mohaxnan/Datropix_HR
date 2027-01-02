@@ -2292,3 +2292,6 @@
   only on the page. (2) Allowances are chosen by item code, not by id: HOUSING and OTHER of the contract have no row. NEXT: S-D, the list (migration 0157).
 - 2027-01-02 T-0290 S-D list of settlements (branch `task/T-0290-settlement-list-server`, migration 0157). Lessons: (1) a list ordered by people: take the ids in order from `people` and join them
   WITH ORDINALITY; the place moves when somebody new comes, so the cursor looks it up again. (2) A query parameter that becomes a list is a comma-separated string: a client's repeated parameter is no list here.
+- 2027-01-02 T-0288 S1 cut-off day of a pay group (branch `task/T-0288-s1-cutoff-server`, migration 0154). Lessons: (1) "every day counted once" comes from how the days are worked out (the day after the last covered one),
+  not from a check. (2) A ceiling on what attendance takes is set in every place that builds a month of calculation (`within_the_salary`: run, preview, leave lines). (3) "Nothing changes without it" = one stored payslip of everything
+  (`whole_payslip_db.rs`), written by the code before. NEXT: S2 (own sheet of the group, 0163), S2b, S2c, S3.

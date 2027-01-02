@@ -3073,7 +3073,7 @@ async fn the_database_changes_an_added_difference_in_two_ways_only() {
     let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
     sqlx::query(
         "INSERT INTO time_sheets (tenant_id, legal_entity_id, month) VALUES ($1, $2, DATE '2027-01-01') \
-         ON CONFLICT (tenant_id, legal_entity_id, month) DO NOTHING",
+         ON CONFLICT DO NOTHING",
     )
     .bind(w.tenant.tenant_id.as_uuid())
     .bind(w.entity)
