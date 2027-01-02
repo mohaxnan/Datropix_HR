@@ -128,3 +128,6 @@ T-0251 S1, T-0280, T-0287, ADR-0018
 ## Evidence (q1085-3 and slice B)
 - q1085-3, #1094: two saved rows moved on purpose, 676 equal; 11 tests and clippy of payroll and files pass. No database tests, no CI run.
 - Slice B, draft PR #1100: format and clippy of the workspace passed in CI run 53286025448 at `fb180df97`. Rows q1094-5 and -6 of the last look at #1094 are done here.
+- CI run 53287422356 at `f19306387`, with the database: shards 1019 of 1021, 990 of 995 and 990 of 990; the reds are repaired in `46ae98203`, but for the migration order test, which waits for 0163.
+- `46ae98203`: approved subject to CI. Its own tree has had no run; it was linted inside `task/T-0287-joined-check-server`, clean.
+- Rows q1100-1 to -4 of that review are in the branch of T-0287.

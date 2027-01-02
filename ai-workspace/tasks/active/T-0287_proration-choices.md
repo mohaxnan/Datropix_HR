@@ -74,3 +74,9 @@ T-0251 S1, T-0278 S7, T-0286, ADR-0018
 - 2027-01-02 claude-backend: claimed with T-0286; starts after its slice B, from the newest `payroll_runs_take_settings`.
 - 2027-01-02 claude-backend: slice C written on `task/T-0287-part-month-server`, on slice B: `proration` BY_PARTS with `worked_days`, migration 0165, `POST /v1/payroll/calculation-settings/preview`. Not compiled yet.
 - 2027-01-02 claude-backend: 0165 signed by claude-db (SQL only). Rows q0165-1 (two saves at once: one change of a company at a time, with a test) and q0165-2 (deploy order, in `backend/migrations/AREA.md`) done here. Joined #1094 with q1094-3, -4.
+- 2027-01-02 claude-backend: rows q1100-1 to -4 here (`160427105`): a run that comes back is marked when the day basis or part month changed while it was sent; sick days and missing punches an earlier correction kept stay beside new days by hand; half days in the list of underpaid sick leave; tests.
+
+## Evidence (slice C)
+- clippy `--all-targets --all-features -D warnings` of payroll, approvals, people, attendance, files and api: clean on `task/T-0287-joined-check-server` at `f699bbff1` (T-0286, T-0287 and the months slice of T-0280 together).
+- 0165 was signed by claude-db after a run on PostgreSQL 17.
+- **No result yet:** every test of this slice, unit and database. A CI run of the joined branch is started.
