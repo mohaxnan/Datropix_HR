@@ -731,6 +731,14 @@ pub async fn reopen(
             "The pay run of this month was already sent. Changes become differences of the next month.",
         ));
     }
+    let waiting = waiting_of(&mut tx, version.id).await?;
+    if !locks.in_settlement(&mut tx, &waiting).await?.is_empty() {
+        return Err(conflict(
+            "differences",
+            "IN_SETTLEMENT",
+            "A final settlement was sent with a difference of this sheet. Have the settlement returned to draft first.",
+        ));
+    }
     if difference_settled(&mut tx, version.id).await? {
         return Err(conflict(
             "differences",
@@ -759,6 +767,18 @@ pub async fn reopen(
         at: Timestamp::from_datetime(at),
         review_request_id: None,
     })
+}
+
+/// The differences of `version` that nobody decided; reopening its sheet closes them.
+async fn waiting_of(tx: &mut TenantTx, version: Uuid) -> Result<Vec<Uuid>, AppError> {
+    sqlx::query_scalar(
+        "SELECT id FROM time_sheet_differences WHERE tenant_id = $1 AND version_id = $2 AND status = 'PENDING'",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(version)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read waiting differences"))
 }
 
 /// A difference of `version` was already settled: its days cannot count in the sheet again.

@@ -151,6 +151,7 @@ pub mod salary_preview;
 #[cfg(test)]
 mod saved_amounts;
 pub mod sending;
+pub mod settlement_differences;
 mod sheet_places;
 pub mod sick_review;
 pub mod skip_items;

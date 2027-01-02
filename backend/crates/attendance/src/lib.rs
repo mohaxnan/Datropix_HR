@@ -629,6 +629,17 @@ pub trait PayrollLocks: Send + Sync {
         Box::pin(async { Ok(sheet::DifferenceHolder::Free) })
     }
 
+    /// Those of `differences` that a final settlement has which was sent or confirmed (T-0290): until it is a draft again, nobody decides
+    /// them on their sheet and the sheet is not reopened. It claims them under the lock of their legal entity, which the caller holds. None
+    /// unless the implementation knows settlements.
+    fn in_settlement<'a>(
+        &'a self,
+        _tx: &'a mut TenantTx,
+        _differences: &'a [Uuid],
+    ) -> CalendarFuture<'a, Vec<Uuid>> {
+        Box::pin(async { Ok(Vec::new()) })
+    }
+
     /// The days `from..=to` (None = open) of `employee` are judged or deducted by another rule from now on: every calculated pay
     /// run of his with one of them has to be calculated again (T-0284). 409 `PAYROLL_BUSY` (field `month`) while one is being
     /// processed; the transaction stays usable then. A run that was sent is not touched.
