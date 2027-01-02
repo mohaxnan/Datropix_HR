@@ -163,6 +163,8 @@
     "title": "Tasks after the approval",
     "text": "These tasks are created automatically when the request is approved.",
     "none": "No tasks are linked to this request.",
+    "withheld": "This list isn't shown to you in full.",
+    "doer_later": "Assigned when the task opens",
     "loading": "Loading tasks",
     "after_another": "Opens when an earlier task is done",
     "conditional": "Opens when an earlier task is done, depending on its answer",

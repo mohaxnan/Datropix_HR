@@ -26,6 +26,8 @@ export interface CompanyTasksDb {
   gone: Set<string>;
   /** False: every call needs a right the reader does not have. */
   manages: boolean;
+  /** Requests whose list is not whole for the reader, with the company tasks left out. */
+  withheld: Map<string, readonly string[]>;
 }
 
 const HR_ADMIN: Role = { id: '6a000000-0000-4000-8000-000000000009', code: 'hr_admin', name_ar: 'مدير الموارد البشرية', name_en: 'HR administrator' };
@@ -77,6 +79,7 @@ export function createCompanyTasksDb(approvals: ApprovalsDb, tasks?: StoredCompa
     paths: new Map(tasks ? [] : approvals.chains.slice(0, 2).map((chain, index) => [chain.id, { ids: index === 0 ? [7, 8].map(companyTaskId) : [companyTaskId(8)], version: 1 }])),
     gone: new Set(tasks ? [] : [MOCK_MANAGER]),
     manages: true,
+    withheld: new Map(),
   };
 }
 
@@ -251,7 +254,7 @@ export function createCompanyTasksHandlers(db: CompanyTasksDb): RequestHandler[]
     http.get('*/v1/approvals/requests/:id/tasks-after-approval', ({ params }) => {
       const request = db.approvals.requests.find((one) => one.id === params.id);
       if (!request) return problem(404, 'NOT_FOUND');
-      if (request.status !== 'IN_APPROVAL') return HttpResponse.json({ waiting: false, items: [] } satisfies Schemas['UpcomingTasks']);
+      if (request.status !== 'IN_APPROVAL') return HttpResponse.json({ waiting: false, withheld: false, items: [] } satisfies Schemas['UpcomingTasks']);
       const fill = (text: string, name?: string) => text.replaceAll('{employee}', name ?? '').trim();
       const ofType = (db.rules?.rules ?? [])
         .filter((rule) => rule.enabled && rule.event_code === 'REQUEST_APPROVED')
@@ -261,7 +264,8 @@ export function createCompanyTasksHandlers(db: CompanyTasksDb): RequestHandler[]
           const title = fill(line.title ?? '', request.subject?.full_name_ar);
           return { title_ar: title, title_en: title, title_key: null, origin: 'TYPE', doer: doerOf(db, line.assignee), due_days: line.due?.days ?? 3, after_another: line.after != null, conditional: line.after != null && line.condition != null };
         });
-      const ofPath = opensFor(db, request).map(
+      const leftOut = db.withheld.get(request.id);
+      const ofPath = opensFor(db, request).filter((task) => !leftOut?.includes(task.id)).map(
         (task): Schemas['UpcomingTask'] => ({
           title_ar: fill(task.name_ar, request.subject?.full_name_ar),
           title_en: fill(task.name_en, request.subject?.full_name_en),
@@ -273,7 +277,9 @@ export function createCompanyTasksHandlers(db: CompanyTasksDb): RequestHandler[]
           conditional: false,
         }),
       );
-      return HttpResponse.json({ waiting: true, items: [...ofType, ...ofPath] } satisfies Schemas['UpcomingTasks']);
+      // Without the right on tasks: which role gets it, not who is missing.
+      const items = [...ofType, ...ofPath].map((item) => (item.doer.missing && !db.manages ? { ...item, doer: { ...item.doer, person: null } } : item));
+      return HttpResponse.json({ waiting: true, withheld: leftOut !== undefined, items } satisfies Schemas['UpcomingTasks']);
     }),
   ];
 }

@@ -298,6 +298,19 @@ describe('The tasks of an approval path', () => {
     expect(all.sent[1]?.body).toMatchObject({ version: 0 });
   });
 
+  it('keeps the task that was chosen when a new one is written (q1172-2)', async () => {
+    const all = setup();
+    const { user } = openPaths(all);
+    await user.click(await screen.findByRole('button', { name: 'Edit the tasks of "إجازة طويلة"' }));
+    const drawer = screen.getByRole('dialog', { name: 'Tasks after the approval' });
+    const choice = within(drawer).getByLabelText('Task');
+    await waitFor(() => expect(choice).toBeEnabled());
+    await user.selectOptions(choice, 'Transfer the loan amount');
+    await user.click(within(drawer).getByRole('button', { name: 'New task' }));
+    await user.keyboard('{Escape}');
+    expect(await screen.findByRole('button', { name: 'Remove "Transfer the loan amount"' })).toBeInTheDocument();
+  });
+
   it('never writes over the tasks somebody else set meanwhile', async () => {
     const all = setup();
     const { user } = openPaths(all);
@@ -324,12 +337,35 @@ describe('A request that waits', () => {
   it('names the tasks its approval will open, for whom, and who gets one when its assignee has left', async () => {
     const { client, approvals } = setup();
     const request = approvals.requests.find((one) => one.status === 'IN_APPROVAL' && one.request_type_id === approvals.types[0]!.id)!;
-    renderScreen(<RequestDetailPage id={request.id} />, { client, locale: 'en', permissions: grantedPermissions([]) });
+    renderScreen(<RequestDetailPage id={request.id} />, { client, locale: 'en', permissions: grantedPermissions(['tasks.rule.manage']) });
     const section = await screen.findByRole('region', { name: 'Tasks after the approval' });
     expect(await within(section).findByText('Tell the front desk')).toBeInTheDocument();
     expect(section).toHaveTextContent('These tasks are created automatically when the request is approved.');
     expect(section).toHaveTextContent(/The task opens for whoever holds the role "HR administrator"/);
     expect(within(section).queryByRole('link')).toBeNull();
+  });
+
+  it('tells a reader without the right only that the list is not whole, and which role gets a task', async () => {
+    const { client, approvals, db } = setup((one) => {
+      one.manages = false;
+      for (const path of one.paths.values()) path.ids = [companyTaskId(8), companyTaskId(5)];
+    });
+    const request = approvals.requests.find((one) => one.status === 'IN_APPROVAL' && one.request_type_id === approvals.types[0]!.id)!;
+    db.withheld.set(request.id, [companyTaskId(5)]);
+    const open = () => renderScreen(<RequestDetailPage id={request.id} />, { client, locale: 'en', permissions: grantedPermissions([]) });
+    const first = open();
+    const section = await screen.findByRole('region', { name: 'Tasks after the approval' });
+    const task = (await within(section).findByText('Tell the front desk')).closest('li');
+    expect(task).toHaveTextContent('HR administrator');
+    expect(task).not.toHaveTextContent(/not available|left|assigned yet/i);
+    expect(section).toHaveTextContent("This list isn't shown to you in full.");
+    expect(section).not.toHaveTextContent('Transfer the loan amount');
+    first.unmount();
+
+    db.withheld.set(request.id, [companyTaskId(5), companyTaskId(8)]);
+    open();
+    expect(await screen.findByText("This list isn't shown to you in full.")).toBeInTheDocument();
+    expect(screen.queryByText('No tasks are linked to this request.')).toBeNull();
   });
 
   it('says it when nothing follows, and nothing at all once it was decided', async () => {

@@ -120,6 +120,12 @@ function ChainTasksDrawer({ path, onClose, onSaved, onReload }: { path: ChainTas
     setChoice('');
   }
 
+  /** The task that was chosen goes into the list first, or the new one would take its place (q1172-2). */
+  function startNew() {
+    if (chosen) put(chosen);
+    if (result.length < PATH_MAX) setAdding(true);
+  }
+
   async function save(): Promise<boolean> {
     setFailure(null);
     setSaving(true);
@@ -236,7 +242,7 @@ function ChainTasksDrawer({ path, onClose, onSaved, onReload }: { path: ChainTas
                 <PlusIcon aria-hidden="true" />
                 {t('path.add')}
               </Button>
-              <Button type="button" size="sm" variant="ghost" onClick={() => setAdding(true)}>
+              <Button type="button" size="sm" variant="ghost" onClick={startNew}>
                 {t('path.new')}
               </Button>
             </div>

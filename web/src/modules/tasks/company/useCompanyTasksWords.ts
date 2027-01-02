@@ -35,6 +35,11 @@ export function useCompanyTasksWords() {
       if (doer.role) return ofTasks('people.pool', { role: role(doer.role) });
       return doer.person ? member(doer.person) : ofTasks(`rule.who.${doer.kind}`);
     },
+    /** For a reader without the right to manage tasks: who gets the task, never that somebody is missing or why. */
+    receiver: (doer: TaskDoer): string | null => {
+      const target = doer.missing ? (doer.stand_in ?? doer.role) : null;
+      return target ? ofTasks('people.pool', { role: role(target) }) : doer.missing ? t('coming.doer_later') : null;
+    },
     /** Nobody would do it today, and who gets it instead. */
     missing: (doer: TaskDoer): string | null => {
       if (!doer.missing) return null;
