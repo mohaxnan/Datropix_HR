@@ -24,15 +24,18 @@ export function partOf(path: string): PayPart | null {
   return slug === 'pay-components' ? 'components' : slug === 'eos' ? 'eos' : slug === 'social-insurance' ? 'insurance' : slug === 'payroll' ? 'attendance' : null;
 }
 
-/** The payroll entries this reader may open. A part without a page (electronic payment) has no entry. */
-export function payItems(can: (code: string) => boolean): MenuItem[] {
+/**
+ * The payroll entries this reader may open. A part without a page (electronic payment) has no entry. `byRole`: he is a payroll
+ * manager of a pay group and nothing more, and reads the social insurance of its people.
+ */
+export function payItems(can: (code: string) => boolean, byRole = false): MenuItem[] {
   const any = (card: HubCard) => sectionDef(card)?.readCodes.some(can) ?? false;
   return [
     ...(can(PERMISSION.payrollRunRead) ? [{ key: 'groups', href: PAYROLL_PATHS.payGroups, part: 'groups' as const }] : []),
     // Who may read the loan policy and nothing else of payroll has it there.
     ...(any('PAY_COMPONENTS') || any('LOANS') ? [{ key: 'components', href: `${S}/pay-components`, part: 'components' as const }] : []),
     ...(any('EOS') ? [{ key: 'eos', href: `${S}/eos`, part: 'eos' as const }] : []),
-    ...(any('PAY_COMPONENTS') ? [{ key: 'insurance', href: `${S}/social-insurance`, part: 'insurance' as const }] : []),
+    ...(any('PAY_COMPONENTS') || byRole ? [{ key: 'insurance', href: `${S}/social-insurance`, part: 'insurance' as const }] : []),
     ...(any('PAYROLL') ? [{ key: 'attendancePolicies', href: `${S}/payroll`, part: 'attendance' as const }] : []),
   ];
 }

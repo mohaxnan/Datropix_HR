@@ -10,13 +10,18 @@ import { type ApiFailure, callApi, isUnsure, useApiLoad } from '@/lib/apiResult'
 import { useDateFormatters } from '@/lib/date';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { useMoney } from '../ContractDialog';
+import { mayCorrect } from '@/modules/payroll/correctionModel';
+import { PAYROLL_PATHS } from '@/modules/payroll/paths';
+import { useMonthLabel } from '@/modules/time/timeUi';
 import { FormDialog } from '../FormDialog';
 import { PEOPLE_PATHS } from '../paths';
 import { DetailList, Ltr, masked } from '../peopleUi';
 import { usePeopleTranslation } from '../usePeopleTranslation';
 import { ReasonField } from '../reviews/ReasonField';
 import {
+  DATED_VALUES,
   DESTINATION_FIELDS,
+  type DatedFacts,
   type DetailsPart,
   type DetailsErrors,
   type ValueField,
@@ -30,20 +35,27 @@ import {
   type SalaryDestination,
   accountGap,
   asksCase,
+  asksFrom,
+  changesFacts,
   changesShares,
   detailsServerErrors,
   detailsValues,
   droppedNumber,
+  errorFieldOf,
+  fromHint,
   gosiParts,
+  heldToday,
   isAssumed,
   isOnFile,
   isOvertaken,
   lastFour,
+  laterFacts,
   maskedNumber,
   needsReason,
   overFresh,
   priorOf,
   registeredOf,
+  timelineOf,
   toDetailsInput,
   validateDetails,
 } from './payrollDetailsModel';
@@ -52,6 +64,13 @@ const load = (client: ReturnType<typeof useApiClient>, employeeId: string) =>
   client.GET('/v1/people/employees/{employee_id}/payroll-details', { params: { path: { employee_id: employeeId } } });
 const save = (client: ReturnType<typeof useApiClient>, employeeId: string, body: PayrollDetailsInput) =>
   client.PUT('/v1/people/employees/{employee_id}/payroll-details', { params: { path: { employee_id: employeeId } }, body });
+
+/** What a save did; `locked` = the closed months from the first one that reads otherwise on. */
+interface SavedNotice {
+  part: DetailsPart;
+  text: string;
+  locked: NonNullable<PayrollDetails['gosi_locked_months']>;
+}
 
 /**
  * Where the salary of one employee goes (bank account in the Kingdom, payroll card, account abroad or cash) and, in a part of
@@ -64,13 +83,14 @@ export function PayrollDetailsSection({ employeeId, saudi }: { employeeId: strin
   const { can } = usePermissions();
   const details = useApiLoad(() => load(client, employeeId), [client, employeeId]);
   const [editing, setEditing] = useState<DetailsPart | null>(null);
-  const [notice, setNotice] = useState<{ part: DetailsPart; text: string } | null>(null);
+  const [notice, setNotice] = useState<SavedNotice | null>(null);
   // A new read drops every number shown whole (the view remounts).
   const [revision, setRevision] = useState(0);
   const mayWrite = can(PERMISSION.employeeWrite);
   const mayReveal = can(PERMISSION.payrollDetailsReveal);
   const ready = details.state.status === 'ready' ? details.state.data : null;
   const head = {
+    employeeId,
     onEdit:
       mayWrite && ready
         ? (part: DetailsPart) => {
@@ -108,7 +128,7 @@ export function PayrollDetailsSection({ employeeId, saudi }: { employeeId: strin
             details.setData(saved);
             setRevision((value) => value + 1);
             setEditing(null);
-            setNotice({ part: editing, text: t(editing === 'destination' ? 'payrollDetails.saved' : recalculates ? 'payrollDetails.insurance.savedShares' : 'payrollDetails.insurance.saved') });
+            setNotice({ part: editing, text: t(editing === 'destination' ? 'payrollDetails.saved' : recalculates ? 'payrollDetails.insurance.savedShares' : 'payrollDetails.insurance.saved'), locked: saved.gosi_locked_months ?? [] });
           }}
         />
       ) : null}
@@ -116,7 +136,7 @@ export function PayrollDetailsSection({ employeeId, saudi }: { employeeId: strin
   );
 }
 
-function Part({ part, onEdit, notice, children }: { part: DetailsPart; onEdit: ((part: DetailsPart) => void) | null; notice: { part: DetailsPart; text: string } | null; children: ReactNode }) {
+function Part({ part, employeeId, onEdit, notice, children }: { part: DetailsPart; employeeId: string; onEdit: ((part: DetailsPart) => void) | null; notice: SavedNotice | null; children: ReactNode }) {
   const { t } = usePeopleTranslation();
   const own = part === 'destination' ? 'payrollDetails' : 'payrollDetails.insurance';
   const id = `payroll-details-${part}`;
@@ -141,8 +161,76 @@ function Part({ part, onEdit, notice, children }: { part: DetailsPart; onEdit: (
       <div role="status" aria-live="polite" className="empty:hidden">
         {notice?.part === part ? <InlineMessage tone="success">{notice.text}</InlineMessage> : null}
       </div>
+      {notice?.part === part && notice.locked.length > 0 ? <LockedMonths months={notice.locked} employeeId={employeeId} /> : null}
       {children}
     </section>
+  );
+}
+
+/** The closed months from the first one the saved facts change: each stays as it was paid. Whether its shares differ, its correction says. */
+function LockedMonths({ months, employeeId }: { months: SavedNotice['locked']; employeeId: string }) {
+  const { t } = usePeopleTranslation();
+  const monthLabel = useMonthLabel();
+  const { can } = usePermissions();
+  const corrects = mayCorrect({ can });
+  return (
+    <InlineMessage tone="warning">
+      <p>{t('payrollDetails.insurance.locked')}</p>
+      <ul className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
+        {months.map(({ run_id, month }) => (
+          <li key={run_id}>
+            {corrects ? (
+              <Link href={PAYROLL_PATHS.correct(run_id, employeeId)} className="font-medium underline underline-offset-4">
+                {t('payrollDetails.insurance.correctMonth', { month: monthLabel(month) })}
+              </Link>
+            ) : (
+              monthLabel(month)
+            )}
+          </li>
+        ))}
+      </ul>
+    </InlineMessage>
+  );
+}
+
+/** «مسجل — متقاعد»: what one entry of the timeline says; and from when it holds. */
+function useDatedWords() {
+  const { t } = usePeopleTranslation();
+  const monthLabel = useMonthLabel();
+  return {
+    facts: ({ gosi_registered, gosi_case }: Pick<DatedFacts, 'gosi_registered' | 'gosi_case'>) =>
+      [t(`payrollDetails.registered.${registeredOf(gosi_registered)}`), ...(gosi_registered !== false && gosi_case ? [t(`payrollDetails.case.${gosi_case}`)] : [])].join(' · '),
+    month: (day: string) => monthLabel(day.slice(0, 7)),
+    from: (day: string | null) => (day === null ? t('payrollDetails.from.BEGINNING') : t('payrollDetails.from.month', { month: monthLabel(day.slice(0, 7)) })),
+  };
+}
+
+/** His registration and case over the months, when they do not simply hold for all of them. */
+function InsuranceTimeline({ timeline }: { timeline: readonly DatedFacts[] }) {
+  const { t } = usePeopleTranslation();
+  const words = useDatedWords();
+  const id = useId();
+  const first = timeline[0]?.applies_from;
+  if (!timeline.some(({ applies_from }) => applies_from)) return null;
+  return (
+    <div className="flex flex-col gap-2">
+      <h3 id={id} className="text-sm font-medium">
+        {t('payrollDetails.insurance.timeline')}
+      </h3>
+      <ol aria-labelledby={id} className="flex flex-col gap-1 text-sm">
+        {first ? (
+          <li className="text-muted-foreground">
+            {t('payrollDetails.from.before', { month: words.month(first) })}: {t('payrollDetails.registered.UNKNOWN')}
+          </li>
+        ) : null}
+        {timeline.map((one) => (
+          <li key={one.applies_from ?? ''} className={one.holds_today ? 'font-medium' : undefined} aria-current={one.holds_today ? 'date' : undefined}>
+            {words.from(one.applies_from)}: {words.facts(one)}
+            {one.holds_today ? <span className="text-muted-foreground"> ({t('payrollDetails.insurance.today')})</span> : null}
+          </li>
+        ))}
+      </ol>
+    </div>
   );
 }
 
@@ -277,20 +365,25 @@ function InsuranceView({ details, employeeId, saudi, mayReveal }: { details: Pay
     const value = details[field];
     return { label: t(`payrollDetails.field.${field}`), value: value === null ? null : money(value) };
   };
+  const timeline = timelineOf(details);
+  const today = heldToday(details);
+  // Registered from a later month: his number and date are shown already.
+  const off = today.gosi_registered === false && details.gosi_registered === false;
   const reason = details.gosi_change_reason ? [{ label: t('payrollDetails.field.gosi_last_reason'), value: details.gosi_change_reason }] : [];
   return (
     <div className="flex flex-col gap-4">
       {/* The answer everything below hangs on, on a row of its own. What is kept of somebody not registered is in the form. */}
-      <DetailList columns={2} items={[{ label: t('payrollDetails.field.gosi_registered'), value: t(`payrollDetails.registered.${registeredOf(details.gosi_registered)}`) }]} />
+      <DetailList columns={2} items={[{ label: t('payrollDetails.field.gosi_registered'), value: t(`payrollDetails.registered.${registeredOf(today.gosi_registered)}`) }]} />
+      <InsuranceTimeline timeline={timeline} />
       <DetailList
         columns={2}
         items={
-          details.gosi_registered === false
+          off
             ? reason
             : [
                 { label: t('payrollDetails.field.gosi_number'), value: details.gosi_number_masked ? <RevealNumber employeeId={employeeId} field="GOSI_NUMBER" value={details.gosi_number_masked} mayReveal={mayReveal} /> : null },
                 { label: t('payrollDetails.field.gosi_registered_on'), value: details.gosi_registered_on ? dates.civil(details.gosi_registered_on) : null },
-                ...(saudi || details.gosi_case ? [{ label: t('payrollDetails.field.gosi_case'), value: t(`payrollDetails.case.${details.gosi_case ?? 'UNKNOWN'}`) }] : []),
+                ...(today.gosi_registered !== false && (saudi || today.gosi_case) ? [{ label: t('payrollDetails.field.gosi_case'), value: t(`payrollDetails.case.${today.gosi_case ?? 'UNKNOWN'}`) }] : []),
                 // Which law he is under is a question about a Saudi only.
                 ...(saudi ? [{ label: t('payrollDetails.field.gosi_prior_periods'), value: t(`payrollDetails.prior.${priorOf(details.gosi_prior_periods)}`) }] : []),
                 ...(details.gosi_registered_basic !== null ? [wage('gosi_registered_basic'), wage('gosi_registered_housing'), wage('gosi_registered_commission')] : []),
@@ -300,10 +393,10 @@ function InsuranceView({ details, employeeId, saudi, mayReveal }: { details: Pay
               ]
         }
       />
-      {details.gosi_registered === false ? (
+      {today.gosi_registered === false ? (
         <InlineMessage tone="warning">{t('payrollDetails.insurance.noShare')}</InlineMessage>
       ) : isAssumed(details, saudi) ? (
-        <InlineMessage tone="info">{t(details.gosi_registered == null ? 'payrollDetails.insurance.assumed' : 'payrollDetails.insurance.assumedLaw')}</InlineMessage>
+        <InlineMessage tone="info">{t(today.gosi_registered == null ? 'payrollDetails.insurance.assumed' : 'payrollDetails.insurance.assumedLaw')}</InlineMessage>
       ) : null}
     </div>
   );
@@ -355,6 +448,8 @@ function DetailsDialog({
   const [failure, setFailure] = useState<ApiFailure | null>(null);
   /** What happened to the save, where the failure alone does not say it. */
   const [refused, setRefused] = useState<'unread' | 'changed' | 'changedAfterLost' | 'busy' | 'unknown' | null>(null);
+  /** The first days of later facts the server asks about; the choice stands in the form. */
+  const [later, setLater] = useState<readonly string[]>([]);
   const destination = values.salary_destination;
   const shown = DESTINATION_FIELDS[destination];
   const money = useMoney();
@@ -370,8 +465,11 @@ function DetailsDialog({
   const legacyDropped = values.legacy_total !== null && !anyPart && !values.gosi_registered_wage_on.trim();
 
   function set(field: ValueField, value: string) {
-    setValues((prev) => ({ ...prev, [field]: value }));
-    if (errors[field]) setErrors((prev) => ({ ...prev, [field]: undefined }));
+    const dated = DATED_VALUES.includes(field);
+    setValues((prev) => ({ ...prev, [field]: value, ...(dated ? { gosi_later_facts: null } : {}) }));
+    if (dated) setLater([]);
+    const at = dated ? 'gosi_applies_from' : errorFieldOf(field);
+    if (errors[at] || errors[errorFieldOf(field)]) setErrors((prev) => ({ ...prev, [at]: undefined, [errorFieldOf(field)]: undefined }));
   }
 
   async function submit(): Promise<boolean> {
@@ -432,6 +530,13 @@ function DetailsDialog({
       setRefused('busy');
       return false;
     }
+    const asked = laterFacts(outcome.failure.details);
+    if (asked) {
+      // What is there is kept unless he says otherwise.
+      setLater(asked);
+      setValues((prev) => ({ ...prev, gosi_later_facts: 'KEEP' }));
+      return false;
+    }
     const fieldErrors = detailsServerErrors(outcome.failure.details, part);
     setErrors(fieldErrors);
     setFailure(outcome.failure);
@@ -445,7 +550,7 @@ function DetailsDialog({
     field: ValueField,
     { hint, type = 'text', ltr = true, inputMode, max }: TextOptions = {},
   ) => (
-    <Field key={field} label={t(`payrollDetails.field.${field}`)} hint={hint} error={errors[field] ? t(errors[field]!) : undefined}>
+    <Field key={field} label={t(`payrollDetails.field.${field}`)} hint={hint} error={errors[errorFieldOf(field)] ? t(errors[errorFieldOf(field)]!) : undefined}>
       {(control) => (
         <Input
           {...control}
@@ -533,7 +638,7 @@ function DetailsDialog({
         </>
       ) : (
         <>
-          <InsuranceFacts values={values} details={details} saudi={saudi} errors={errors} text={text} set={set} onClear={(clear) => setValues((prev) => ({ ...prev, clear_gosi_number: clear }))} />
+          <InsuranceFacts values={values} details={details} saudi={saudi} errors={errors} text={text} set={set} later={later} onLater={(choice) => setValues((prev) => ({ ...prev, gosi_later_facts: choice }))} onClear={(clear) => setValues((prev) => ({ ...prev, clear_gosi_number: clear }))} />
           <fieldset className="flex flex-col gap-4" aria-describedby={wageHint}>
             <legend className="mb-1 text-sm font-medium">{t('payrollDetails.gosiWage')}</legend>
             <p id={wageHint} className="text-sm text-muted-foreground">
@@ -572,6 +677,8 @@ function InsuranceFacts({
   errors,
   text,
   set,
+  later,
+  onLater,
   onClear,
 }: {
   values: DetailsValues;
@@ -580,9 +687,12 @@ function InsuranceFacts({
   errors: DetailsErrors;
   text: (field: ValueField, options?: TextOptions) => ReactNode;
   set: (field: ValueField, value: string) => void;
+  later: readonly string[];
+  onLater: (choice: NonNullable<DetailsValues['gosi_later_facts']>) => void;
   onClear: (clear: boolean) => void;
 }) {
   const { t } = usePeopleTranslation();
+  const words = useDatedWords();
   const numberWords = useNumberWords();
   const onFile = details.gosi_number_masked;
   const registered = values.gosi_registered;
@@ -601,7 +711,7 @@ function InsuranceFacts({
   );
   return (
     <>
-      {choice('gosi_registered', REGISTERED.map((one) => [one, t(`payrollDetails.registered.${one}`)] as const), `${t(`payrollDetails.registeredHint.${registered}`)} ${t('payrollDetails.insurance.whichMonths')}`)}
+      {choice('gosi_registered', REGISTERED.map((one) => [one, t(`payrollDetails.registered.${one}`)] as const), t(`payrollDetails.registeredHint.${registered}`))}
       {registered === 'YES' ? (
         <>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -626,6 +736,26 @@ function InsuranceFacts({
         <p className="text-sm text-muted-foreground">{t('payrollDetails.insurance.kept')}</p>
       ) : null}
       {asksCase(values, details, saudi) ? choice('gosi_case', [['', t('payrollDetails.case.UNKNOWN')] as const, ...GOSI_CASES.map((one) => [one, t(`payrollDetails.case.${one}`)] as const)], t(`payrollDetails.caseHint.${values.gosi_case === 'PENSIONER' ? 'PENSIONER' : 'other'}`)) : null}
+      {asksFrom(values, details) ? (
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <Field
+            label={t('payrollDetails.field.gosi_applies_from')}
+            hint={t(`payrollDetails.from.hint.${fromHint(values, details)}`)}
+            error={errors.gosi_applies_from && values.gosi_from !== 'MONTH' ? t(errors.gosi_applies_from) : undefined}
+          >
+            {(control) => (
+              <Select {...control} name="gosi_from" value={values.gosi_from} onChange={(event) => set('gosi_from', event.target.value)}>
+                {/* Nothing is chosen for him: from the beginning reaches every month that is not locked. */}
+                <option value="RECORDED">{changesFacts(values, details) ? t('payrollDetails.from.choose') : t('payrollDetails.from.RECORDED', { from: words.from(details.gosi_applies_from ?? null) })}</option>
+                <option value="BEGINNING">{t('payrollDetails.from.BEGINNING')}</option>
+                <option value="MONTH">{t('payrollDetails.from.MONTH')}</option>
+              </Select>
+            )}
+          </Field>
+          {values.gosi_from === 'MONTH' ? text('gosi_from_month', { type: 'month' }) : null}
+        </div>
+      ) : null}
+      {later.length > 0 ? <LaterFacts days={later} timeline={timelineOf(details)} value={values.gosi_later_facts} onChange={onLater} /> : null}
       {saudi ? choice('gosi_prior_periods', (['DERIVE', 'YES', 'NO'] as const).map((one) => [one, t(`payrollDetails.prior.${one}`)] as const), t('payrollDetails.hint.prior')) : null}
       {needsReason(values, details) ? (
         <>
@@ -641,5 +771,39 @@ function InsuranceFacts({
         </>
       ) : null}
     </>
+  );
+}
+
+/** The server found facts that begin later and asks what becomes of them: nothing is stored until this is answered. */
+function LaterFacts({ days, timeline, value, onChange }: { days: readonly string[]; timeline: readonly DatedFacts[]; value: DetailsValues['gosi_later_facts']; onChange: (choice: NonNullable<DetailsValues['gosi_later_facts']>) => void }) {
+  const { t } = usePeopleTranslation();
+  const words = useDatedWords();
+  const id = useId();
+  return (
+    <div role="alert">
+      <InlineMessage tone="warning">
+        <fieldset aria-describedby={id} className="flex flex-col gap-2">
+          <legend className="font-medium">{t('payrollDetails.later.title')}</legend>
+          <ul id={id} className="list-disc ps-5">
+            {days.map((day) => {
+              const one = timeline.find(({ applies_from }) => applies_from === day);
+              return (
+                <li key={day}>
+                  {words.from(day)}
+                  {one ? `: ${words.facts(one)}` : null}
+                </li>
+              );
+            })}
+          </ul>
+          {(['KEEP', 'DROP'] as const).map((choice) => (
+            <label key={choice} className="flex min-h-(--control-height) items-center gap-2 max-md:min-h-11">
+              <input type="radio" name="gosi_later_facts" className="size-4 accent-primary" checked={value === choice} onChange={() => onChange(choice)} />
+              {t(`payrollDetails.later.${choice}`, { month: words.month(days[0]!) })}
+            </label>
+          ))}
+          <p>{t('payrollDetails.later.again')}</p>
+        </fieldset>
+      </InlineMessage>
+    </div>
   );
 }

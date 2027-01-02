@@ -2429,3 +2429,12 @@
 - A dialog whose title must have the focus needs `onOpenAutoFocus`; an effect alone loses to the first button.
 - A new item of the group menu changes `groupRights.test.tsx`; a new `may_change_*` flag needs its `false` in `groupRoleMock.ts`.
 - Do not edit files while a long test run is going: it reads the changed ones.
+- Insurance facts: `gosi_registered` of the details is the latest recorded, maybe ahead. Ask `heldToday()` for what holds today (`payrollDetailsModel.ts`).
+
+## 2027-01-02 — T-0291 S-B: the employees and their social insurance (branch `task/T-0291-insurance-people-web`)
+- A searched list with pages: `paySettings/useSearchedPages.ts`. Give it the call and what else the list depends on; do not copy the paging again.
+- A row is one employee in one pay group: key `rowKey`, two rows of one person are told apart by their month.
+- `tools.filter.title` says "filter the run": a list of settings needs its own word.
+- The demo of the mock shows cases through `showInsuranceCases`; tests use `over` of the mock.
+- What a rate version says on a day: `versionOn()` in `GosiRateDialog.tsx`; a ready version carries the commission of the one before it, so never read it from "the newest entered".
+- A setting a payroll manager of one group may read needs two entries: `payItems(can, byRole)` and, for an employee without settings, `navModel.ts`.

@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { InlineMessage } from '@/components/ui/field';
 import { cn } from '@/lib/utils';
-import { InsuranceBasis } from './InsuranceBasis';
+import { InsuranceBasis, WageCommission } from './InsuranceBasis';
 import { CarriedForwardSection, DamageLineNote } from '../CarriedForward';
 import { DeleteEntryDialog, EntryDialog } from '../EntryDialog';
 import { EntryFilesButton, EntryFilesDialog } from '../EntryFiles';
@@ -177,7 +177,12 @@ export function AmountDrawer({
       {lines.length > 0 && line.code === 'LOAN_PAYOUT' ? <InlineMessage>{t(run.is_trial ? 'runLoans.payout.trial' : 'runLoans.payout.about')}</InlineMessage> : null}
       {lines.map((one, index) => (one.overtime ? <OvertimeSteps key={index} line={one} basis={one.overtime} /> : null))}
       {lines.map((one, index) => (one.formula ? <LineFormula key={index} basis={one.formula} code={one.code} /> : null))}
-      {line.code === 'GOSI_EMPLOYEE' && !withheld ? <InsuranceBasis payslip={payslip} /> : null}
+      {line.code === 'GOSI_EMPLOYEE' && !withheld ? (
+        <>
+          <WageCommission halalas={payslip.facts.insurable_commission} />
+          <InsuranceBasis payslip={payslip} />
+        </>
+      ) : null}
       <StoppedNote payslip={payslip} code={line.code} />
       {entries.map((entry) => (
         <div key={entry.id} className="flex flex-col gap-2 text-sm" data-entry={entry.id}>

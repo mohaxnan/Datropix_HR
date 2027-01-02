@@ -44,7 +44,7 @@ import { type MockPlace, paymentHandlers, paymentOfSlip, trackRun } from './paym
 import { type ReopenMock, createReopenHandlers, createReopenMock } from './payrollReopenHandlers';
 import { createCalcSettingsHandlers, dayRulesOf } from './calcSettingsMock';
 import { writeDatesAtLock } from './payGroupPageMock';
-import { createPayGroupHandlers, defaultGroupOf, groupIdOfRun, payGroupsOf, refuseAfterUnrunMonth, runGroupFields, runPaysEmployee } from './payGroupsMock';
+import { createPayGroupHandlers, defaultGroupOf, groupIdOfRun, groupOfEmployee, payGroupsOf, refuseAfterUnrunMonth, runGroupFields, runPaysEmployee } from './payGroupsMock';
 import { createTrialHandlers } from './payrollTrialHandlers';
 import { type EntryHistoryMock, createEntryHistoryMock, entryHistoryHandlers, noteEntry, reasonProblem } from './payrollEntryHistoryMock';
 import { createPayrollExportHandlers, paidTo, peopleShares } from './payrollExportMock';
@@ -57,6 +57,7 @@ import { mask, storedDetails } from './payrollDetailsMock';
 import { type PayItemsMock, allowanceNamed, allowanceStopped, createPayItemsMock, hasAllowanceCode, hasOwnInstead, itemsNobodyHas, payItemHandlers, readyStopped } from './payItemHandlers';
 import { type TicketsMock, createTicketsMock, ticketPolicyHandlers } from './ticketPolicyHandlers';
 import { type HoursMock, createHoursMock, hourPolicyHandlers } from './hourPolicyHandlers';
+import { type InsurancePeopleMock, createInsurancePeopleMock, insurancePeopleHandlers } from './insurancePeopleMock';
 import { type TripsMock, createTripsMock, tripPeople, tripPolicyHandlers } from './tripPolicyHandlers';
 import { listedName, matchKey, nameRefusal, printedName, takenBySystem } from './entryNames';
 import { asApiObject } from '@/modules/approvals/approvalsTypes';
@@ -104,6 +105,7 @@ export interface PayrollDb {
   tickets: TicketsMock;
   trips: TripsMock;
   hours: HoursMock;
+  insurance: InsurancePeopleMock;
   /** false: nobody has a punch in any month, so every payslip carries NO_ATTENDANCE_RECORDED (T-0182). */
   attendanceRecorded: boolean;
   /** Where the runs take attendance from, and what the sheet pays (T-0149). */
@@ -212,7 +214,7 @@ export function createPayrollDb({
   withRuns = true,
   files = null,
 }: { people?: PeopleDb; today?: string; withRuns?: boolean; files?: FilesDb | null } = {}): PayrollDb {
-  const db: PayrollDb = { files, people, components: [], runs: [], entries: [], entryKeys: new Map(), bulkKeys: new Map(), entryNames: [], payItems: createPayItemsMock(), tickets: createTicketsMock(), trips: createTripsMock(), hours: createHoursMock(), attendanceRecorded: true, fixes: [], attendance: createAttendanceMock(), payslips: new Map(), tracked: new Set(), places: new Map(), paymentKeys: new Map(), cashExempt: false, law: createLawMock(), carried: new Map(), unpaid: new Map(), today, seq: 0, history: createEntryHistoryMock(), reopen: createReopenMock(), outside: createOutsideMock(), annualLeave: new Map(people.employees.slice(2, 3).map(({ id }) => [id, 350])) };
+  const db: PayrollDb = { files, people, components: [], runs: [], entries: [], entryKeys: new Map(), bulkKeys: new Map(), entryNames: [], payItems: createPayItemsMock(), tickets: createTicketsMock(), trips: createTripsMock(), hours: createHoursMock(), insurance: createInsurancePeopleMock(), attendanceRecorded: true, fixes: [], attendance: createAttendanceMock(), payslips: new Map(), tracked: new Set(), places: new Map(), paymentKeys: new Map(), cashExempt: false, law: createLawMock(), carried: new Map(), unpaid: new Map(), today, seq: 0, history: createEntryHistoryMock(), reopen: createReopenMock(), outside: createOutsideMock(), annualLeave: new Map(people.employees.slice(2, 3).map(({ id }) => [id, 350])) };
   people.employees.forEach((employee, i) => {
     if (i % 2 === 0) {
       db.components.push({
@@ -376,6 +378,16 @@ function insuranceOf(db: PayrollDb, { id, nationality, birth_date }: PeopleDb['e
   const born = birth_date?.gregorian;
   const ofAge = born ? `${Number(born.slice(0, 4)) + 60}${born.slice(4)}` <= from : false;
   return ofAge ? { gosi_basis, gosi_reduction: 'HAZARDS_ONLY' } : { gosi_basis: 'ASSUMED' };
+}
+
+/** The shares of a Saudi by branch: the annuities take what the rounding of the others leaves. */
+function branchesOf(wage: number, employee: number, employer: number): Schemas['PayslipInsuranceBranch'][] {
+  const [saned, hazards] = [round((wage * 75) / 10_000), round((wage * 200) / 10_000)];
+  return [
+    { branch: 'ANNUITIES', employee_share: employee - saned, employer_share: employer - saned - hazards },
+    { branch: 'SANED', employee_share: saned, employer_share: saned },
+    { branch: 'HAZARDS', employee_share: 0, employer_share: hazards },
+  ];
 }
 
 export function calculate(db: PayrollDb, run: PayrollRun) {
@@ -542,7 +554,7 @@ export function calculate(db: PayrollDb, run: PayrollRun) {
       deduction_amount: deductions,
       net_amount: gross - deductions,
       employer_contribution: employer,
-      ...(insured ? { social_insurance: { insurable_wage: gosiWage, employee_share: ownShare, employer_share: employer, total: ownShare + employer } } : {}),
+      ...(insured ? { social_insurance: { insurable_wage: gosiWage, employee_share: ownShare, employer_share: employer, total: ownShare + employer, ...(pays ? { branches: branchesOf(gosiWage, ownShare, employer) } : {}) } } : {}),
       ...heldAmountField(lines),
       lines,
       facts: { absent_days: 0, late_minutes: 0, unpaid_leave_days: 0, overtime_minutes: overtimeMinutes, attendance_computed_to: null, words: 3, carried_forward: carried, attendance: attended.facts, ...insurance, ...(sources.length > 0 ? { sources } : {}), ...(stops.length > 0 ? { formula_stops: stops } : {}), ...(outside.length > 0 ? { outside_run: outside } : {}) },
@@ -1368,6 +1380,7 @@ export function createPayrollHandlers(db: PayrollDb): RequestHandler[] {
     ...ticketPolicyHandlers(db.tickets, () => db.people.employees),
     ...tripPolicyHandlers(db.trips, () => tripPeople(db.people)),
     ...hourPolicyHandlers(db.hours, () => tripPeople(db.people)),
+    ...insurancePeopleHandlers(db.people, db.insurance, { month: db.today.slice(0, 7), contractOf: (id) => contractOf(db, id), groupOf: (id) => groupOfEmployee(db, id, db.people.employees.find((one) => one.id === id)?.legal_entity_id ?? '', db.today.slice(0, 7)) }),
     http.get('*/v1/payroll/entry-names', ({ request }) => {
       const query = new URL(request.url).searchParams;
       const kind = query.get('kind');

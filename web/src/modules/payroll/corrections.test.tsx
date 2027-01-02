@@ -70,6 +70,20 @@ const SAVE = 'احفظ التصحيح';
 const typeReason = (user: ReturnType<typeof renderScreen>['user']) => user.type(screen.getByLabelText(/سبب التصحيح/), REASON);
 
 describe('correcting a locked payslip (T-0203)', () => {
+  it.each([true, false])('says when his insurance facts of that month have changed: %s (T-0291)', async (insurance_fact_changed) => {
+    const inner = setup();
+    const api = setup([
+      http.post('*/v1/payroll/runs/:run/payslips/:employee/corrections/preview', async ({ request }) => {
+        const body = (await request.clone().json()) as Parameters<typeof payrollApi.previewCorrection>[3];
+        const answer = await payrollApi.previewCorrection(inner.client, inner.locked.id, inner.person.id, body);
+        return HttpResponse.json({ ...answer.data, insurance_fact_changed });
+      }),
+    ]);
+    api.form();
+    await screen.findByRole('heading', { name: 'ما في القسيمة والصحيح' });
+    expect(screen.queryAllByText(/^بيانات الموظف في التأمينات لهذا الشهر غير التي/)).toHaveLength(insurance_fact_changed ? 1 : 0);
+  });
+
   it('offers to start from the payslip when a formula cannot be worked out with the data of today', async () => {
     const api = setup();
     api.repair();
