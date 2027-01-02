@@ -1,19 +1,23 @@
-import { PencilIcon, PlusIcon, Trash2Icon } from 'lucide-react';
+import { PencilIcon, Trash2Icon } from 'lucide-react';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
-import { useLocationSearch } from '@/app/router';
+import { Link, useLocationSearch } from '@/app/router';
 import { ApiFailureState, LoadingState } from '@/components/states';
-import { Button } from '@/components/ui/button';
+import { Button, buttonVariants } from '@/components/ui/button';
 import { InlineMessage } from '@/components/ui/field';
+import { cn } from '@/lib/utils';
 import type { LoanType } from '@/modules/loans/loanTypes';
 import type { SettingView } from '@/modules/settings/settingsModel';
 import { usePayrollTranslation } from '../../usePayrollTranslation';
-import { LoanTypeDeleteDialog, LoanTypeFormDialog, LoanTypeSwitchDialog } from './LoanTypeDialogs';
+import { LoanTypeDeleteDialog, LoanTypeSwitchDialog } from './LoanTypeDialogs';
+import { LoanTypePage } from './LoanTypePage';
 import { useItemName } from './itemName';
+import { NEW_ITEM, loanTypeHref } from './itemPaths';
 import { type ItemRow, ItemsTable, RowSwitch } from './itemsUi';
+import { AddTypeLink, InPlaceOfTab, useAskedType, useBackFromPage } from './loanPage';
 import { ADVANCE_KEY } from './loanPolicy';
 import { useLoanTypes } from './loanTypeChanges';
 
-type Task = { what: 'add' } | { what: 'edit' | 'off' | 'on' | 'delete'; type: LoanType };
+type Task = { what: 'off' | 'on' | 'delete'; type: LoanType };
 type Said = { tone: 'success' | 'warning'; text: string };
 
 /** What a type is, and how many loans have it. */
@@ -37,13 +41,12 @@ export function LoanTypes({ settings, onSettings, perEntity }: { settings: Setti
   const { state, reload, setData, read } = useLoanTypes();
   const [task, setTask] = useState<Task | null>(null);
   const [said, setSaid] = useState<Said | null>(null);
+  const [opened, setOpened] = useState<{ asked: string; type: LoanType | null } | null>(null);
   const saidRef = useRef<HTMLDivElement>(null);
   const table = useRef<HTMLDivElement>(null);
+  const asked = useAskedType();
+  useBackFromPage(asked, said, saidRef, () => setSaid(null));
   const ready = state.status === 'ready';
-  // The row may be gone, and the button that had the focus with it.
-  useEffect(() => {
-    if (said) saidRef.current?.focus();
-  }, [said]);
   // From the search of the settings: to the switch of the ready advance.
   useEffect(() => {
     if (ready && focusKey === ADVANCE_KEY) table.current?.querySelector<HTMLElement>('[data-item="ADVANCE"] [role="switch"]')?.focus();
@@ -69,7 +72,7 @@ export function LoanTypes({ settings, onSettings, perEntity }: { settings: Setti
 
   const rows = types.map((type): ItemRow => {
     const name = nameOf(type);
-    const button = (what: 'edit' | 'delete', icon: ReactNode) => (
+    const button = (what: 'delete', icon: ReactNode) => (
       <Button type="button" variant="ghost" size="icon" className="max-md:size-11" title={t(`paySettings.items.act.${what}`)} onClick={() => open({ what, type })}>
         {icon}
         <span className="sr-only">
@@ -87,13 +90,22 @@ export function LoanTypes({ settings, onSettings, perEntity }: { settings: Setti
       actions: mayChange ? (
         <>
           {!type.ready && type.loan_count === 0 ? button('delete', <Trash2Icon aria-hidden="true" />) : null}
-          {button('edit', <PencilIcon aria-hidden="true" />)}
+          <Link href={loanTypeHref(type.id)} data-form-of={type.id} title={t('paySettings.items.act.edit')} className={cn(buttonVariants({ variant: 'ghost', size: 'icon' }), 'max-md:size-11')}>
+            <PencilIcon aria-hidden="true" />
+            <span className="sr-only">
+              {t('paySettings.items.act.edit')}: {name}
+            </span>
+          </Link>
           <RowSwitch on={type.offered} label={t('paySettings.items.use', { name })} onPress={() => open({ what: type.offered ? 'off' : 'on', type })} />
         </>
       ) : undefined,
     };
   });
 
+  /** The type of the address; what is typed stays when it is gone from the list meanwhile. */
+  const found = types.find(({ id }) => id === asked);
+  if (mayChange && asked && opened?.asked !== asked && (asked === NEW_ITEM || found)) setOpened({ asked, type: found ?? null });
+  const page = asked && opened?.asked === asked ? opened : null;
   const close = () => setTask(null);
   const gone = (type: LoanType) => () => finish(t('paySettings.items.done.gone', { name: nameOf(type) }), (before) => before.filter(({ id }) => id !== type.id), 'warning');
   return (
@@ -101,26 +113,25 @@ export function LoanTypes({ settings, onSettings, perEntity }: { settings: Setti
       <div ref={saidRef} role="status" aria-live="polite" tabIndex={-1} className="outline-none empty:hidden">
         {said ? <InlineMessage tone={said.tone}>{said.text}</InlineMessage> : null}
       </div>
-      {mayChange ? (
-        <Button type="button" variant="outline" className="self-end max-md:h-11" onClick={() => open({ what: 'add' })}>
-          <PlusIcon aria-hidden="true" />
-          {t('paySettings.loans.types.add')}
-        </Button>
-      ) : null}
+      {asked && !page ? <InlineMessage tone="warning">{t('paySettings.loans.types.notHere')}</InlineMessage> : null}
+      {mayChange ? <AddTypeLink /> : null}
       <div ref={table}>
         <ItemsTable label={t('paySettings.items.tab.loans')} rows={rows} />
       </div>
-      {task?.what === 'add' || task?.what === 'edit' ? (
-        <LoanTypeFormDialog
-          type={task.what === 'edit' ? task.type : null}
-          types={types}
-          perEntity={perEntity}
-          read={read}
-          onClose={close}
-          onGone={task.what === 'edit' ? gone(task.type) : close}
-          onSaved={(after) => finish(t(task.what === 'edit' ? 'paySettings.items.done.saved' : 'paySettings.items.done.added', { name: nameOf(after) }), put(after))}
-        />
-      ) : task?.what === 'off' || task?.what === 'on' ? (
+      {page ? (
+        <InPlaceOfTab>
+          <LoanTypePage
+            key={asked}
+            type={page.type}
+            types={types}
+            perEntity={perEntity}
+            read={read}
+            onGone={page.type ? gone(page.type) : () => undefined}
+            onSaved={(after) => finish(t(page.type ? 'paySettings.items.done.saved' : 'paySettings.items.done.added', { name: nameOf(after) }), put(after))}
+          />
+        </InPlaceOfTab>
+      ) : null}
+      {task?.what === 'off' || task?.what === 'on' ? (
         <LoanTypeSwitchDialog
           type={task.type}
           stop={task.what === 'off'}

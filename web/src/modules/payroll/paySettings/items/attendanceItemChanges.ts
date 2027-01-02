@@ -7,7 +7,7 @@ import { payrollApi } from '../../payrollApi';
 import type { AttendanceItem } from '../../payrollTypes';
 import { isUnsure, says } from './itemChanges';
 
-// The deductions attendance and leave work out, for the company or one pay group (T-0280 S3d, server: `payroll::attendance_items`).
+// What attendance, leave and violations work out, for the company or one pay group (T-0280 S3d, server: `payroll::attendance_items`).
 
 /** What is stated about an item here; null: nothing, so the company's (or the built-in value) is in force. */
 export interface Stated {
@@ -72,18 +72,6 @@ export async function changeAttendanceItem(client: ApiClient, item: AttendanceIt
 export function useAttendanceItems(group: string) {
   const client = useApiClient();
   return useApiLoad(() => payrollApi.attendanceItems(client, group || null), [client, group]);
-}
-
-/** What the company does with each, read while a pay group is shown; undefined: not read, or not needed. */
-export function useCompanySwitches(group: string): ((code: string) => boolean | undefined) | undefined {
-  const client = useApiClient();
-  const { state } = useApiLoad<AttendanceItem[] | null>(async () => {
-    if (!group) return { data: null, response: new Response() };
-    const { data, ...answer } = await payrollApi.attendanceItems(client, null);
-    return { ...answer, data: data?.items };
-  }, [client, group]);
-  const items = state.status === 'ready' ? state.data : null;
-  return items ? (code) => items.find((one) => one.code === code)?.enabled : undefined;
 }
 
 /** Where the runs of the group take attendance from: what it chose, else what the company did. Undefined while it is not known. */

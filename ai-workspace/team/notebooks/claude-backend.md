@@ -749,13 +749,7 @@
   a run that was never sent, with a preview (the same work, rolled back); `release_run` in loans and discipline frees what it held and names the
   people; later CALCULATED runs with them get `needs_recalculation`. `reviewed_at` and `approval_request_id` are never cleared; the trigger also looks
   for the approval request. Payslip corrections are freed as well (`corrections::held_by_run`). Not compiled locally.
-- 2026-12-17 IN REVIEW T-0223 follow-up (branch task/T-0223-busy-company, worktree `.claude/worktrees/T-0223b`, no migration): the look before a
-  payroll run is sent or locked counts only what may move its pay (`payroll/src/inputs.rs`: `NO_INPUT_ACTIONS`, `pay_moved_since`).
-  RULE: whoever makes the calculation read something new takes its audit action out of that list (T-0149 part 3: `time.sheet.*` is not in it).
-- 2026-12-17 IN REVIEW T-0226 server, points 1, 3, 4 (branch task/T-0226-server, worktree `.claude/worktrees/t0226s`; the card is on the web branch, PR #513).
-  `components::code_for` gives an allowance its code: the one the company uses for that name, else `PAY_` + hash of the name (the same after a deletion).
   `entry_import/workbook.rs` has a Hours column (`Cell::Time` = whole minutes). Not compiled locally. Point 2 (delete a run) follows with migration 0058.
-  LESSONS: check the GRANTs before promising "no migration" (0020 gives no DELETE on `payroll_runs`); Excel turns a typed 2.5 into a date in some
   languages, so a column for hours is a text column.
 >>=======
   migration 0055 became 0054.
@@ -773,11 +767,6 @@
   LESSONS: a new built-in request type needs entries in `approvals::money`, `request_names`, `approvals_db.rs`, `money_types.rs`,
   `ops/builtin_request_facts.sql` and one request in the permission matrix fixture; a new cause or notice kind also in the contract;
   a new company setting is listed by name twice in `tenancy_db.rs`.
-- 2026-12-17 IN REVIEW T-0210 server of slice 3 (branch …-s3 on top of s2, worktree `.claude/worktrees/t0210-s3`, migration 0053): `people::drafts` (one sealed
-  JSON per row, `version`, ends after 30 days, job `people.employee_drafts.clean`) and `reports::person_summary` (PDF of chosen parts).
-  `employees::create_in` and `contracts::create_in` = create inside the caller's transaction.
-  LESSONS: a new tenant table needs an entry in `db/tests/common` (length + seed), `tests/isolation` registry (table + each foreign key) and the
-  restore drill seed; a very long shell command is refused on Windows: write the script with the Write tool; `python -` and `cat >>` wait forever.
 - 2026-12-16 IN REVIEW T-0210 server of slice 2, the employee list (branch …-s2 on top of s1, worktree `.claude/worktrees/t0210-s2`):
   `people::employees::matching` is the ONE query of the list and of its Excel file (`reports::employee_list`). A new column = the field in
   `EmployeeSummary` + a line in `columns!`. The chosen view lives in the browser, like the payroll run's columns.

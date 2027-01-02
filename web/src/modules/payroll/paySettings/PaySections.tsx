@@ -9,11 +9,9 @@ import { usePayrollTranslation } from '../usePayrollTranslation';
 import { ExemptTab } from './exempt/ExemptTab';
 import { ExpensesTab } from './expenses/ExpensesTab';
 import { AllowancesTab } from './items/AllowancesTab';
-import { AttendanceAdditions } from './items/AttendanceItems';
-import { DeductionsTab } from './items/DeductionsTab';
+import { AttendanceTab } from './items/AttendanceTab';
 import { mayReadSettings } from './items/companySettings';
 import { LoansTab } from './items/LoansTab';
-import { VariableTab } from './items/VariableTab';
 import { SettingsHead } from './SettingsHead';
 
 // The payroll sections of the settings (`/admin/settings/…`) as pages of the payroll settings (T-0280 S1): the pages of
@@ -37,20 +35,15 @@ export function PayComponentsPage({ def }: { def: SectionDef }) {
   const tab: ComponentTab | undefined = tabs.find((one) => one === wanted) ?? tabs[0];
   const head = <SettingsHead title={t('paySettings.menu.components')} tab={tab} tabs={tabs.map((key) => ({ key, label: t(`paySettings.items.tab.${key}`), href: `/admin/settings/pay-components?tab=${key}` }))} />;
   if (tab === 'allowances') return <AllowancesTab head={head} />;
-  if (tab === 'additions') return <VariableTab key={tab} kind="ADDITION" head={head} before={<AttendanceAdditions />} />;
+  if (tab === 'loans') return <LoansTab head={head} />;
+  if (tab === 'additions') return <AttendanceTab key={tab} kind="ADDITION" head={head} />;
   if (tab === 'deductions') {
-    return <DeductionsTab head={head} first={insurance ? <Insurance def={def} asked /> : null} last={insurance ? null : <Insurance def={def} />} />;
+    return <AttendanceTab key={tab} kind="DEDUCTION" head={head} first={insurance ? <Insurance def={def} asked /> : null} last={insurance ? null : <Insurance def={def} />} />;
   }
   return (
     <>
       {head}
-      {tab === undefined ? (
-        <DeniedState />
-      ) : tab === 'loans' ? (
-        <LoansTab />
-      ) : (
-        <ExpensesTab />
-      )}
+      {tab === undefined ? <DeniedState /> : <ExpensesTab />}
     </>
   );
 }

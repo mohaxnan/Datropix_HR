@@ -9,6 +9,7 @@ import { BasisFields } from '../../NameBasis';
 import type { PayItem, PayItemKind } from '../../payrollTypes';
 import { usePayrollTranslation } from '../../usePayrollTranslation';
 import { SettingsCard, SettingsHead } from '../SettingsHead';
+import { ItemPaymentFields } from './ItemPaymentFields';
 import { ItemValueFields, useSettableGroups } from './ItemValueFields';
 import type { ItemTasks } from './ItemsCard';
 import { LeaveQuestion } from './LeaveQuestion';
@@ -47,7 +48,7 @@ export function ItemFormPage({ asked, ...props }: Props & { asked: string }) {
     const found = asked === NEW_ITEM ? null : items.find((item) => item.code === asked && !item.joined_into && (item.source !== 'CONTRACT' || isHousing(item)));
     if (found !== undefined) setOpened(found);
   }
-  if (opened !== undefined) return kind === 'ALLOWANCE' ? <AllowanceForm opened={opened} {...props} /> : <EnteredForm opened={opened} {...props} />;
+  if (opened !== undefined) return kind === 'ALLOWANCE' ? <AllowanceForm opened={opened} {...props} /> : kind === 'ADDITION' ? <AdditionForm opened={opened} {...props} /> : <EnteredForm opened={opened} {...props} />;
   return (
     <>
       <FormHead kind={kind} title={t(asked === NEW_ITEM ? `paySettings.items.form.add.${kind}` : `paySettings.items.form.editOne.${kind}`)} />
@@ -88,7 +89,14 @@ function AllowanceForm(props: FormOf) {
   return <ItemForm {...props} item={item} setItem={setItem} value={value} />;
 }
 
-/** An addition or a deduction is an amount written in the run: there is nothing else to read. */
+/** An addition is an amount written in the run: how it is paid is chosen with it. */
+function AdditionForm(props: FormOf) {
+  const [item, setItem] = useState(props.opened);
+  const value = useItemValue(item, props.tasks.items, 'ADDITION');
+  return <ItemForm {...props} item={item} setItem={setItem} value={value} />;
+}
+
+/** A deduction is an amount written in the run: there is nothing else to read. */
 function EnteredForm(props: FormOf) {
   const [item, setItem] = useState(props.opened);
   return <ItemForm {...props} item={item} setItem={setItem} />;
@@ -203,7 +211,7 @@ function ItemForm({ kind, opened, tasks, onCode, item, setItem, value }: FormOf 
           ) : null}
           {item && named ? <p className="text-sm text-muted-foreground">{t('paySettings.items.form.renameEffect')}</p> : null}
         </SettingsCard>
-        {value ? <ItemValueFields item={item} value={value} groups={groups} disabled={saving} /> : null}
+        {!value ? null : kind === 'ADDITION' ? <ItemPaymentFields item={item} value={value} groups={groups} disabled={saving} /> : <ItemValueFields item={item} value={value} groups={groups} disabled={saving} />}
         {item ? null : <p className="text-sm text-muted-foreground">{t(`paySettings.items.form.next.${kind}`)}</p>}
       </form>
     </>

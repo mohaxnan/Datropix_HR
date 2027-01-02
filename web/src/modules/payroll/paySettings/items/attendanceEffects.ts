@@ -5,8 +5,7 @@ import { type Switched, isSwitched } from './attendanceRules';
 
 type Translate = ReturnType<typeof usePayrollTranslation>['t'];
 
-/** Only lateness and absence are taken from any source of attendance, the others from the confirmed sheet alone. */
-export const reaches = (code: Switched | 'ABSENCE', source: unknown) => (code === 'LATE' || code === 'ABSENCE' ? source !== 'NONE' : source === 'CONFIRMED_SHEET');
+/** Why nothing is taken although it is on (`has_effect`): only lateness and absence are taken from any source of attendance. */
 export const reachesNot = (code: Switched | 'ABSENCE') => (code === 'LATE' || code === 'ABSENCE' ? 'paySettings.items.waits.source' : 'paySettings.items.waits.sheet');
 
 export interface SwitchChange {
@@ -18,25 +17,23 @@ export interface SwitchChange {
   group: string | null;
   /** The group gives up its own switch. */
   asCompany?: boolean;
+  /** False: nothing is taken from attendance for it here (`has_effect`); a server that does not say it is not read as that. */
+  hasEffect: boolean | undefined;
   /** Where the runs take attendance from; undefined: not known. */
   source: unknown;
 }
 
 /**
- * The switch of a pay group, or that of absence. A confirmed sheet keeps the rule of the company it was confirmed with;
- * only a switch the group states itself goes over it (server: `attendance_month`). So the setting of today never says that
- * nobody's pay changes, unless nothing is taken from attendance for this kind at all.
+ * The switch of a pay group, or that of absence. A confirmed sheet keeps what the company and the group said when it was
+ * confirmed, for minutes and missing punches (server: `attendance::sheet::switches`).
  */
-export function switchEffects(t: Translate, { code, was, on, group, asCompany, source }: SwitchChange): string[] {
+export function switchEffects(t: Translate, { code, was, on, group, asCompany, hasEffect, source }: SwitchChange): string[] {
   const turn = (key: string, names: Record<string, string> = {}) => t(`paySettings.items.turn.${key}`, names);
-  const idle = source !== undefined && !reaches(code, source);
-  const bySheet = group !== null && isSwitched(code) && !idle;
-  const stops = was || (bySheet && !asCompany) ? [turn('offEffect.stays')] : bySheet ? [] : [turn('offEffect.nothing')];
   return [
-    ...(on === undefined ? [] : on ? [turn(code)] : stops),
-    ...(idle ? [t(reachesNot(code))] : []),
+    ...(on === undefined ? [] : [turn(on ? code : was ? 'offEffect.stays' : 'offEffect.nothing')]),
+    ...(hasEffect !== false ? [] : [t(reachesNot(code)), ...(group === null ? [t('paySettings.items.waits.groups')] : [])]),
     group === null ? turn('everyone') : asCompany ? turn(on === undefined ? 'asCompanyUnknown' : on ? 'asCompanyOn' : 'asCompanyOff', { group }) : turn('onlyGroup', { group }),
-    ...(bySheet && source !== 'LIVE' ? [turn(asCompany ? 'asCompanySheet' : 'onlyGroupSheet')] : []),
+    ...(isSwitched(code) && hasEffect !== false && source !== 'LIVE' ? [turn('confirmedSheet')] : []),
     turn('reach.runs'),
   ];
 }

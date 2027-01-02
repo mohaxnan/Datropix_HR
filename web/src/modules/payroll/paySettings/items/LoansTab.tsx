@@ -1,5 +1,5 @@
 import { HistoryIcon } from 'lucide-react';
-import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react';
+import { type FormEvent, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocationSearch } from '@/app/router';
 import { ApiFailureState, DeniedState, LoadingState, SaveFailureMessage } from '@/components/states';
 import { Button } from '@/components/ui/button';
@@ -23,14 +23,33 @@ import { entityHistory, scopesOf } from './entityPolicy';
 import { useItemName } from './itemName';
 import { LeaveQuestion } from './LeaveQuestion';
 import { LoanTypes } from './LoanTypes';
+import { NEW_ITEM } from './itemPaths';
+import { LoanPlaces, useAskedType } from './loanPage';
 import { ADVANCE_KEY, checkPolicy, LOAN_FIELDS, REACHES_RUNNING, type LoanDrafts, type LoanField, type LoanKey, savedText } from './loanPolicy';
 
 /** The rules that stand over the table; the others have a card of their own. */
 const MAIN: readonly LoanKey[] = ['loans.max_wage_multiple', 'loans.wage_basis', 'loans.one_active'];
 const HISTORY_KEYS = [...LOAN_FIELDS.map(({ key }) => key as string), ADVANCE_KEY];
 
+/** The loans tab, or in its place the page of one type of loan. `head` goes with the tab. */
+export function LoansTab({ head }: { head: ReactNode }) {
+  const [page, setPage] = useState<HTMLElement | null>(null);
+  const [action, setAction] = useState<HTMLElement | null>(null);
+  const [open, onPage] = useState(false);
+  const places = useMemo(() => ({ page, action, onAction: setAction, onPage }), [page, action]);
+  return (
+    <LoanPlaces value={places}>
+      <div ref={setPage} className="flex flex-col empty:hidden" />
+      <div hidden={open}>
+        {head}
+        <Loans />
+      </div>
+    </LoanPlaces>
+  );
+}
+
 /** The rules for new loan requests, and the types of loan there are. */
-export function LoansTab() {
+function Loans() {
   const { t } = usePayrollTranslation();
   const client = useApiClient();
   const scopes = useApiLoad(() => loansApi.policyEntities(client), [client]);
@@ -291,7 +310,10 @@ function LoansCard({ entities, onEntity, settings, onSettings, typed, onTyped }:
   const focusKey = new URLSearchParams(useLocationSearch()).get('focus');
   const [history, setHistory] = useState(false);
   // As the page opened: saving does not take the choice away. The search of the settings looks for a value of the company.
-  const [scopes] = useState(() => scopesOf(entities, focusKey !== null && HISTORY_KEYS.includes(focusKey)));
+  // The names of a type are the company's too.
+  const asked = useAskedType();
+  const { onAction } = useContext(LoanPlaces);
+  const [scopes] = useState(() => scopesOf(entities, (focusKey !== null && HISTORY_KEYS.includes(focusKey)) || (asked !== null && asked !== NEW_ITEM)));
   const [chosen, setChosen] = useState(scopes.first);
   /** Where he wants to go while something is not saved; undefined = nowhere. */
   const [wanted, setWanted] = useState<string | null>();
@@ -313,10 +335,13 @@ function LoansCard({ entities, onEntity, settings, onSettings, typed, onTyped }:
       title={t('paySettings.items.tab.loans')}
       about={t('paySettings.loans.kindsAbout')}
       action={
-        <Button type="button" variant="outline" className="max-md:h-11" onClick={() => setHistory(true)}>
-          <HistoryIcon aria-hidden="true" />
-          {ta('settings.history')}
-        </Button>
+        <div className="flex flex-wrap items-center gap-3">
+          <Button type="button" variant="outline" className="max-md:h-11" onClick={() => setHistory(true)}>
+            <HistoryIcon aria-hidden="true" />
+            {ta('settings.history')}
+          </Button>
+          <span ref={onAction} className="empty:hidden" />
+        </div>
       }
     >
       {scopes.entities.length > 0 && choices > 1 ? (

@@ -4,28 +4,28 @@ import { Button } from '@/components/ui/button';
 import { Field, InlineMessage, Select } from '@/components/ui/field';
 import { usePayrollTranslation } from '../../usePayrollTranslation';
 import { AttendanceItemPage } from './AttendanceItemPage';
-import { AttendanceDeductions } from './AttendanceItems';
+import { AttendanceAdditions, AttendanceDeductions } from './AttendanceItems';
 import { useSettableGroups } from './ItemValueFields';
 import type { Said } from './ItemsCard';
 import { VariableTab } from './VariableTab';
-import { deductionsHref, isAttendanceItem } from './itemPaths';
+import { type AttendanceKind, attendanceKind, groupItemsHref, isAttendanceItem } from './itemPaths';
 
 /**
- * The deductions: those attendance works out, for the company or the pay group of `&group=`, and those somebody enters by hand.
- * `&item=` opens the form of one in their place. A group wins over the company for what is set for it.
+ * The additions or the deductions: those attendance works out, for the company or the pay group of `&group=`, and those somebody
+ * enters by hand. `&item=` opens the form of one in their place. A group wins over the company for what is set for it.
  */
-export function DeductionsTab({ head, first, last }: { head: ReactNode; /** Cards before and after the lists. */ first: ReactNode; last: ReactNode }) {
+export function AttendanceTab({ kind, head, first, last }: { kind: AttendanceKind; head: ReactNode; /** Cards before and after the lists. */ first?: ReactNode; last?: ReactNode }) {
   const { t } = usePayrollTranslation();
   const groups = useSettableGroups();
   const asked = new URLSearchParams(useLocationSearch());
   const inAddress = asked.get('group');
   const item = asked.get('item');
-  // The forms of the other deductions have no group in their address: the one chosen here stays for the way back.
+  // The forms of the other items have no group in their address: the one chosen here stays for the way back.
   const [chosen, setChosen] = useState(inAddress ?? '');
   if (inAddress !== null && inAddress !== chosen) setChosen(inAddress);
   const [said, setSaid] = useState<Said | null>(null);
   const [left, setLeft] = useState<string | null>(null);
-  const opened = isAttendanceItem(item) ? item : null;
+  const opened = isAttendanceItem(item) && attendanceKind(item) === kind ? item : null;
   useEffect(() => {
     if (!item) return;
     setSaid(null);
@@ -41,8 +41,8 @@ export function DeductionsTab({ head, first, last }: { head: ReactNode; /** Card
     setLeft(null);
     setChosen('');
     if (!inUse) setSaid((now) => now ?? { tone: 'warning', text: t('paySettings.items.amount.notHere') });
-    navigate(deductionsHref(''), { replace: true });
-  }, [inAddress, known, settable, inUse, t]);
+    navigate(groupItemsHref(kind, ''), { replace: true });
+  }, [inAddress, known, settable, inUse, kind, t]);
 
   // A form opened straight from its address may come before the groups, and says itself when the group is not there.
   if (opened) return <AttendanceItemPage key={`${opened} ${inAddress ?? ''}`} code={opened} group={inAddress ?? ''} groups={groups} onSaid={setSaid} />;
@@ -52,7 +52,7 @@ export function DeductionsTab({ head, first, last }: { head: ReactNode; /** Card
     setSaid(null);
     setLeft(null);
     setChosen(id);
-    navigate(deductionsHref(id), { replace: true });
+    navigate(groupItemsHref(kind, id), { replace: true });
   }
 
   const scope = groups.failed ? (
@@ -83,16 +83,18 @@ export function DeductionsTab({ head, first, last }: { head: ReactNode; /** Card
     </p>
   ) : undefined;
 
+  const FromAttendance = kind === 'ADDITION' ? AttendanceAdditions : AttendanceDeductions;
   return (
     <VariableTab
-      kind="DEDUCTION"
+      kind={kind}
       head={head}
       scope={scope}
-      oneList={group !== ''}
+      group={group ? { id: group, name: groups.nameOf(group) ?? '' } : undefined}
+      onGroupGone={groups.reload}
       before={
         <>
           {first}
-          <AttendanceDeductions group={group} groupName={groups.nameOf(group) ?? ''} said={said} onSaid={setSaid} returnTo={left} onGone={groups.reload} />
+          <FromAttendance group={group} groupName={groups.nameOf(group) ?? ''} said={said} onSaid={setSaid} returnTo={left} onGone={groups.reload} />
         </>
       }
       after={last}

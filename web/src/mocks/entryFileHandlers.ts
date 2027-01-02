@@ -2,6 +2,8 @@ import { http, HttpResponse, type RequestHandler } from 'msw';
 import type { EntryFileCheck, EntryFileRow } from '@/modules/payroll/useEntryFile';
 import type { EntryKind, PayrollRun, RunEntry, RunEntryInput } from '@/modules/payroll/payrollTypes';
 import { listedName, matchKey, nameRefusal, printedName } from './entryNames';
+import { waysOfItem } from './formulaMock';
+import { groupIdOfRun } from './payGroupsMock';
 import type { PayrollDb } from './payrollHandlers';
 import type { Employee } from '@/modules/people/peopleTypes';
 
@@ -75,7 +77,7 @@ const meaning = (employeeId: string, kind: EntryKind, name: string, value: numbe
 function judge(db: PayrollDb, run: PayrollRun, rules: Rules, lines: Array<{ row: number; cells: Map<string, string>; typed: string }>): Judged[] {
   const entries = db.entries.filter((entry) => entry.run_id === run.id);
   const nameOf = (entry: RunEntry) => (entry.kind === 'OVERTIME' ? '' : (entry.name_ar ?? printedName(entry.code).name_ar));
-  const stored = new Set(entries.map((entry) => meaning(entry.employee_id, entry.kind, nameOf(entry), entry.amount ?? entry.overtime_minutes ?? 0, entry.note)));
+  const stored = new Map(entries.map((entry) => [meaning(entry.employee_id, entry.kind, nameOf(entry), entry.amount ?? entry.overtime_minutes ?? 0, entry.note), entry.payment_way ?? 'IN_RUN'] as const));
   const named = new Set(entries.map((entry) => meaning(entry.employee_id, entry.kind, nameOf(entry), 0, '')));
   const inFile = new Set<string>();
   return lines.map(({ row, cells, typed }) => {
@@ -120,6 +122,7 @@ function judge(db: PayrollDb, run: PayrollRun, rules: Rules, lines: Array<{ row:
       amount: typeof amount === 'number' ? amount : null,
       overtime_minutes: typeof minutes === 'number' ? minutes : null,
       note: cell('note') || null,
+      payment_way: kind === 'ADDITION' && known ? waysOfItem(db, known.code, groupIdOfRun(db, run)).default : 'IN_RUN',
       same_name_in_run: false,
       problems: [],
     };
@@ -129,7 +132,8 @@ function judge(db: PayrollDb, run: PayrollRun, rules: Rules, lines: Array<{ row:
     const said = meaning(employee!.id, kind!, shown.name_ar, value, shown.note);
     if (inFile.has(said)) return refused([{ field: 'row', code: 'REPEATED_IN_FILE' }]);
     inFile.add(said);
-    if (stored.has(said)) return { shown: { ...shown, status: 'ALREADY_SAVED' }, typed, ready: null };
+    const saved = stored.get(said);
+    if (saved) return { shown: { ...shown, status: 'ALREADY_SAVED', payment_way: saved }, typed, ready: null };
     shown.same_name_in_run = named.has(meaning(employee!.id, kind!, shown.name_ar, 0, ''));
     const ready: RunEntryInput = overtime
       ? { employee_id: employee!.id, kind: kind!, overtime_minutes: value, note: shown.note }
@@ -151,6 +155,7 @@ function result(judged: Judged[]): EntryFileCheck {
     refused: count('REFUSED'),
     already_saved: count('ALREADY_SAVED'),
     ready_additions: sum('ADDITION'),
+    ready_outside_run: judged.reduce((total, { shown, ready: input }) => total + (input && shown.payment_way === 'OUTSIDE_RUN' ? (shown.amount ?? 0) : 0), 0),
     ready_deductions: sum('DEDUCTION'),
     ready_overtime_minutes: ready.reduce((total, input) => total + (input.overtime_minutes ?? 0), 0),
     check: ready.length > 0 ? hash.toString(16).padStart(64, '0') : null,

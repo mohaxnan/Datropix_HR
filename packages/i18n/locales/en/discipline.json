@@ -54,7 +54,8 @@
     "DISCOVERED_OVER_30_DAYS_AGO": "More than 30 days have passed since the violation was discovered; check whether the penalty may still be applied.",
     "DISMISSAL_NEEDS_EOS": "The penalty is dismissal: ending the contract and the end-of-service settlement are a separate step.",
     "TABLE_NEEDS_VERIFICATION": "This violation comes from the default table and has not been reviewed yet; check the penalty before approving.",
-    "other": "System notice: {{code}}"
+    "other": "System notice: {{code}}",
+    "PENALTY_BASE_NOT_WORKED_OUT": "The day wage could not be worked out from the base the company chose for this employee, so the penalty was worked out from the basic salary."
   },
   "category": {
     "WORK_HOURS": "Working hours",

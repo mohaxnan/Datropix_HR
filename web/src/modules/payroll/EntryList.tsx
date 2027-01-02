@@ -8,6 +8,7 @@ import { useDateFormatters } from '@/lib/date';
 import { PRIOR_OVERPAYMENT } from './payrollModel';
 import type { EntrySource, PayrollRun, RunEntry } from './payrollTypes';
 import { CorrectedNote, EntryValue, useLineLabel } from './payrollUi';
+import { OutsideMark } from './OutsideRun';
 import { usePayrollTranslation } from './usePayrollTranslation';
 
 /** The button that opens the edit of one entry. A server before #450 sends no `version`: nothing to press. */
@@ -58,7 +59,7 @@ export function EditEntryDialog({
       fixedKind
       editing={entry}
       title={() => t('edit.title', { type: lineLabel(entry) })}
-      description={run.status === 'DRAFT' ? undefined : t('edit.hint')}
+      description={(pays) => (run.status === 'DRAFT' || pays === 'OUTSIDE' ? undefined : t('edit.hint'))}
       submitLabel={() => t('edit.save')}
       source={source}
       name={name}
@@ -111,7 +112,7 @@ export function EntryList({ run, items, entries, isNew, editable, kinds = false,
           <li key={entry.id} className="flex flex-col gap-2 py-3 text-sm">
             <div>
               <p className="font-semibold wrap-anywhere">
-                {lineLabel(entry)} {kinds && entry.kind !== 'OVERTIME' ? <span className="font-normal text-muted-foreground">({t(`kind.${entry.kind}`)})</span> : null}
+                {lineLabel(entry)} {kinds && entry.kind !== 'OVERTIME' ? <span className="font-normal text-muted-foreground">({t(`kind.${entry.kind}`)})</span> : null} <OutsideMark entry={entry} />
               </p>
               <p className="tabular-nums">
                 <EntryValue entry={entry} />

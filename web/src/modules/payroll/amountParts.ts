@@ -71,6 +71,7 @@ const API_COLUMNS: Partial<Record<Exclude<ColumnId, `${string}:${string}`>, Tabl
   gosi: 'GOSI',
   net: 'NET',
   diff: 'DIFFERENCE',
+  outsideRun: 'OUTSIDE_RUN',
 };
 
 /**

@@ -6,7 +6,7 @@ import { payGroupsOf } from './payGroupsMock';
 import type { PayrollDb } from './payrollHandlers';
 
 /**
- * The deductions attendance and leave work out (T-0280 S3d, backend `attendance_items.rs`): what each is priced from and its
+ * What attendance, leave and violations work out (T-0280 S3d, S3h, backend `attendance_items.rs`): what each is priced from and its
  * switch, for the company and each pay group. The run of the mock does not use them. Synthetic data only.
  */
 
@@ -26,6 +26,8 @@ const NAMES: Record<string, [string, string]> = {
   EARLY_LEAVE: ['خصم الخروج المبكر', 'Early leave'],
   SHORT_HOURS: ['خصم نقص الساعات', 'Short hours'],
   MISSING_PUNCH: ['خصم البصمة الناقصة', 'Missing punch'],
+  DISCIPLINARY_DEDUCTION: ['جزاء تأديبي', 'Disciplinary penalty'],
+  OVERTIME: ['العمل الإضافي', 'Overtime'],
 };
 const SETTINGS: Record<string, string> = { LATE: 'payroll.late_deduction', EARLY_LEAVE: 'payroll.early_leave_deduction', SHORT_HOURS: 'payroll.short_hours_deduction', MISSING_PUNCH: 'payroll.missing_punch_deduction' };
 
@@ -34,13 +36,22 @@ const open: FormulaPart = { type: 'OPEN' };
 const close: FormulaPart = { type: 'CLOSE' };
 const by: FormulaPart = { type: 'OPERATOR', name: 'DIVIDED_BY' };
 const times: FormulaPart = { type: 'OPERATOR', name: 'TIMES' };
-const WHOLE: FormulaPart[] = [variable('FULL_PACKAGE')];
+const plus: FormulaPart = { type: 'OPERATOR', name: 'PLUS' };
+const minus: FormulaPart = { type: 'OPERATOR', name: 'MINUS' };
+const one: FormulaPart = { type: 'NUMBER', value: '1' };
+/** Built in: the full wage; of a penalty the basic salary. */
+const builtIn = (code: string): FormulaPart[] => [variable(code === 'DISCIPLINARY_DEDUCTION' ? 'BASIC_SALARY' : 'FULL_PACKAGE')];
+const LOCKED = ['UNPAID_LEAVE', 'SICK_LEAVE_REDUCED', 'DISCIPLINARY_DEDUCTION', 'OVERTIME'];
 
 /** As `item_base::whole`: the base between brackets in the frame of the item. */
 function whole(code: string, base: readonly FormulaPart[]): FormulaPart[] {
   const day = [open, open, ...base, close, by, variable('DAYS_IN_MONTH'), close];
-  if (code === 'ABSENCE' || code === 'MISSING_PUNCH' || code === 'UNPAID_LEAVE') return [...day, times, variable('DAYS')];
+  if (code === 'ABSENCE' || code === 'MISSING_PUNCH' || code === 'UNPAID_LEAVE' || code === 'DISCIPLINARY_DEDUCTION') return [...day, times, variable('DAYS')];
   if (code === 'SICK_LEAVE_REDUCED') return [open, ...day, times, variable('VALUE'), close, times, variable('MULTIPLIER')];
+  if (code === 'OVERTIME') {
+    const byHour = [by, variable('DAYS_IN_MONTH'), by, variable('HOURS_IN_DAY'), close];
+    return [open, open, open, ...base, close, ...byHour, plus, open, variable('RATE'), minus, one, close, times, open, variable('BASIC_SALARY'), by, variable('DAYS_IN_MONTH'), close, by, variable('HOURS_IN_DAY'), close, times, variable('HOURS')];
+  }
   return [open, ...day, by, variable('HOURS_IN_DAY'), close, times, variable('HOURS')];
 }
 
@@ -59,13 +70,15 @@ export function attendanceItemHandlers(db: PayrollDb, allowances: () => PayItem[
   const view = (code: string, group: string): AttendanceItem => {
     const company = attendance.get(code)?.get('');
     const own = attendance.get(code)?.get(group);
-    const base = own?.base ?? company?.base ?? WHOLE;
-    const leave = code === 'UNPAID_LEAVE' || code === 'SICK_LEAVE_REDUCED';
+    const base = own?.base ?? company?.base ?? builtIn(code);
+    const maySwitch = !LOCKED.includes(code) && (group !== '' || code === 'ABSENCE');
+    const groups = payGroupsOf(db);
+    const source = groups.settings.get(group)?.attendance_source ?? groups.companySource;
+    const fromSheet = code === 'EARLY_LEAVE' || code === 'SHORT_HOURS' || code === 'MISSING_PUNCH';
     const formula = whole(code, base);
     return {
       code,
-      // Overtime and penalties are not in this mock yet (card rows s3h-3, s3i-1).
-      kind: 'DEDUCTION',
+      kind: code === 'OVERTIME' ? 'ADDITION' : 'DEDUCTION',
       name_ar: NAMES[code]![0],
       name_en: NAMES[code]![1],
       pay_group_id: group || null,
@@ -74,10 +87,9 @@ export function attendanceItemHandlers(db: PayrollDb, allowances: () => PayItem[
       base_inherited: !own?.base,
       enabled: own?.enabled ?? company?.enabled ?? (code in SETTINGS ? minutes.get(code) === true : true),
       enabled_inherited: own?.enabled == null,
-      may_switch: !leave && (group !== '' || code === 'ABSENCE'),
-      // The minutes of a sheet are counted by the company's switch only.
-      may_switch_on: !leave && (code === 'ABSENCE' || (group !== '' && code === 'MISSING_PUNCH')),
-      has_effect: true,
+      may_switch: maySwitch,
+      may_switch_on: maySwitch,
+      has_effect: source === 'CONFIRMED_SHEET' || LOCKED.includes(code) || (source === 'LIVE' && !fromSheet),
       setting_key: SETTINGS[code] ?? null,
       formula: { parts: formula, sentence: sentence(db, code, formula, nameOf) },
     };
@@ -100,7 +112,7 @@ export function attendanceItemHandlers(db: PayrollDb, allowances: () => PayItem[
       const input = (await request.json()) as AttendanceItemInput;
       const now = view(code, group);
       if (now.version !== input.expected_version) return refused(409, { field: 'expected_version', code: 'STALE_VERSION' });
-      if (input.enabled != null && !(input.enabled ? now.may_switch_on : now.may_switch)) return refused(400, { field: 'enabled', code: 'NOT_OFFERED' });
+      if (input.enabled != null && !now.may_switch) return refused(400, { field: 'enabled', code: 'NOT_OFFERED' });
       const base = (input.base as FormulaPart[] | null | undefined) ?? null;
       const found = base ? problems(base) : [];
       if (found.length > 0) return refused(400, ...found.map(({ code: problem, at }) => ({ field: at === null ? 'base' : `base.${at}`, code: problem })));
@@ -111,7 +123,7 @@ export function attendanceItemHandlers(db: PayrollDb, allowances: () => PayItem[
       if (!same) {
         scopes.set(group, { version: now.version + 1, base, enabled });
         attendance.set(code, scopes);
-        for (const run of db.runs) if (run.status === 'CALCULATED' && (!group || run.pay_group_id === group)) run.needs_recalculation = true;
+        if (code !== 'DISCIPLINARY_DEDUCTION') for (const run of db.runs) if (run.status === 'CALCULATED' && (!group || run.pay_group_id === group)) run.needs_recalculation = true;
       }
       return HttpResponse.json(view(code, group));
     }),

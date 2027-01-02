@@ -10,20 +10,22 @@ import type { EntryKind, EntryName, EntryNameList } from './payrollTypes';
 interface Answer {
   kind: EntryKind;
   q: string;
+  group: string | undefined;
   /** null = the names could not be read. */
   list: EntryNameList | null;
 }
 
-async function read(client: ApiClient, kind: EntryKind, q: string): Promise<Answer> {
-  const outcome = await callApi(() => payrollApi.entryNames(client, kind, q));
-  return { kind, q, list: outcome.ok ? outcome.data : null };
+async function read(client: ApiClient, kind: EntryKind, q: string, group: string | undefined): Promise<Answer> {
+  const outcome = await callApi(() => payrollApi.entryNames(client, kind, q, group));
+  return { kind, q, group, list: outcome.ok ? outcome.data : null };
 }
 
 /**
  * What to offer while HR types: the names the company remembers, then the listed types, for ONE kind.
  * The listed types need no answer from the server, so the field works at once and without it.
+ * `group`: the pay group of the run, whose way of paying each addition comes with its name.
  */
-export function useEntryNames(kind: EntryKind, typed: string, labelOf: (code: string) => string) {
+export function useEntryNames(kind: EntryKind, typed: string, labelOf: (code: string) => string, group?: string) {
   const client = useApiClient();
   const [answer, setAnswer] = useState<Answer | null>(null);
   const q = typed.trim();
@@ -36,14 +38,14 @@ export function useEntryNames(kind: EntryKind, typed: string, labelOf: (code: st
     let active = true;
     // Debounced: typing a word sends one request.
     const timer = window.setTimeout(
-      () => void read(client, kind, q).then((next) => (active ? setAnswer(next) : undefined)),
+      () => void read(client, kind, q, group).then((next) => (active ? setAnswer(next) : undefined)),
       q ? 250 : 0,
     );
     return () => {
       active = false;
       window.clearTimeout(timer);
     };
-  }, [client, kind, q, asks, visit]);
+  }, [client, kind, q, group, asks, visit]);
 
   useEffect(() => {
     const onVisibility = () => (document.visibilityState === 'visible' ? setVisit((n) => n + 1) : undefined);
@@ -51,7 +53,7 @@ export function useEntryNames(kind: EntryKind, typed: string, labelOf: (code: st
     return () => document.removeEventListener('visibilitychange', onVisibility);
   }, []);
 
-  const current = answer?.kind === kind && answer.list ? { q: answer.q, list: answer.list } : null;
+  const current = answer?.kind === kind && answer.group === group && answer.list ? { q: answer.q, list: answer.list } : null;
   /** The server answered for exactly this text. */
   const settled = current !== null && current.q === q;
   const key = nameKey(q);
@@ -63,6 +65,10 @@ export function useEntryNames(kind: EntryKind, typed: string, labelOf: (code: st
   return {
     items: settled ? offered : offered.filter((item) => nameContains(item, key)),
     settled,
+    /** The server did not say: only the listed types are offered. */
+    failed: answer !== null && answer.kind === kind && answer.q === q && answer.group === group && answer.list === null,
+    /** Reads the names again: what was known of one is no longer so. */
+    again: () => setVisit((n) => n + 1),
     /** The same name exists for the other kind: the two stay apart. */
     otherKind: settled ? current.list.other_kind : null,
   };

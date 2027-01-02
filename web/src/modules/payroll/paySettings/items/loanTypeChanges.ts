@@ -7,6 +7,9 @@ import type { LoanPayoutWay, LoanType, LoanTypeEntityInput, LoanTypeInput, LoanT
 import { callDelete } from '../../payrollApi';
 import { type Outcome, isUnsure, says } from './itemChanges';
 
+/** How the money of a loan can reach the employee, in the order of the page. */
+export const PAYOUT_WAYS: readonly LoanPayoutWay[] = ['IN_RUN', 'OUTSIDE'];
+
 // Changes of the company's types of loan (T-0279 S4, server: `loans::types`). A save without an answer is looked up, as for
 // the pay items.
 
