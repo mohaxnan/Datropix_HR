@@ -2337,3 +2337,6 @@
   of today when it is written. (4) Join first, then one `cargo clippy --keep-going`: it lists every error of all branches in one round. (5) Without `--locked --workspace` from `backend` nothing is said about `tests/isolation`: it is a workspace of its own.
   NEXT: the CI run of `task/T-0290-second-server-batch`, then q1142-8 and q1128-3.
 - utoipa leaves a field with `#[serde(skip_deserializing)]` out of the schema although the answer sends it. Use `serde(default, deserialize_with = …)` and `schema(required = true)`. Clippy does not see it; the contract job does.
+- 2027-01-02 T-0209 company tasks and the tasks of an approval path (branch `task/T-0209-company-tasks-server`, migration 0179). Lessons: (1) "a new kind of rule" = a row in `task_rules` under a private
+  event that the release before never asks for; the engine, its log and its once-per-request key come for free. (2) A forecast that calls the engine's own functions cannot say something else than what opens.
+  (3) `task_rules` is listed in `rules::list`: every new kind must be left out there and in `update`. NEXT: build turn, signature of 0179, CI.

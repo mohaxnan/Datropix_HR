@@ -25689,6 +25689,254 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  # --- the company's tasks and the tasks of an approval path (T-0209, T-0236) -----------------
+  /v1/company-tasks:
+    get:
+      tags: [tasks]
+      operationId: listCompanyTasks
+      description: >-
+        Needs `tasks.rule.manage`. Every task of the company, those that are off included: by module in the
+        order of the codes, then by Arabic name. The first read gives the company a few ready tasks as
+        examples (`ready_made`), done by the HR admins: it changes, switches off or removes them like its own,
+        and a removed one does not come back.
+      responses:
+        "200":
+          description: Every task of the company.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CompanyTaskList"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    post:
+      tags: [tasks]
+      operationId: createCompanyTask
+      description: >-
+        Needs `tasks.rule.manage`. A new task, on from the start. 400 every problem: `name_ar` / `name_en`
+        (3–200 characters) REQUIRED, TOO_SHORT, TOO_LONG, UNKNOWN_PLACEHOLDER (only `{employee}`,
+        `{record_number}` and `{date}` may stand in braces; `{employee}` becomes the name of whom the request
+        is about); `details` TOO_LONG (4000); `due_days` OUT_OF_RANGE (0–365, 3 when left out);
+        `assignee.kind` NOT_ALLOWED (only PERSON or ROLE); `assignee.membership_id` / `assignee.role_id`
+        REQUIRED, NOT_FOUND, NOT_ALLOWED (the id of the other kind); `assignee.membership_id` HAS_LEFT (his
+        last working day has passed). Audited.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CompanyTaskInput"
+        required: true
+      responses:
+        "201":
+          description: The new task.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CompanyTask"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/company-tasks/{task_id}:
+    put:
+      tags: [tasks]
+      operationId: updateCompanyTask
+      description: >-
+        Needs `tasks.rule.manage`. The new content of a task, the checks as on create; an assignee who has
+        left meanwhile may stay as he is. Counts for every approval path that opens the task, for the tasks
+        opened from now on: a task that is open keeps its words and who does it. `version` is required (400
+        `version` REQUIRED); 409 `version` STATE_CHANGED when it is stale. 404 unknown or removed. Audited.
+      parameters:
+        - name: task_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CompanyTaskInput"
+        required: true
+      responses:
+        "200":
+          description: The changed task.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CompanyTask"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    delete:
+      tags: [tasks]
+      operationId: removeCompanyTask
+      description: >-
+        Needs `tasks.rule.manage`. Takes a task off the list for good; the tasks it opened stay. 409 `task`
+        IN_USE while an approval path opens it, also a draft path (`used_by` names them): take it off the path
+        first, or switch the task off. 409 `version` STATE_CHANGED when `version` is stale; 404 unknown or
+        removed. Audited.
+      parameters:
+        - name: task_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: version
+          in: query
+          description: The `version` the person saw.
+          required: true
+          schema:
+            type: integer
+            format: int32
+      responses:
+        "204":
+          description: Removed.
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/company-tasks/{task_id}/active:
+    post:
+      tags: [tasks]
+      operationId: setCompanyTaskActive
+      description: >-
+        Needs `tasks.rule.manage`. Switches a task off or on. Off: it stays on its approval paths and opens
+        nothing until it is on again; the tasks it opened stay. 409 `version` STATE_CHANGED; 404 unknown or
+        removed. Audited.
+      parameters:
+        - name: task_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CompanyTaskActiveInput"
+        required: true
+      responses:
+        "200":
+          description: "The task, on or off."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CompanyTask"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/approvals/request-types/{request_type_id}/chain-tasks:
+    get:
+      tags: [tasks]
+      operationId: listChainTasks
+      description: >-
+        Needs `tasks.rule.manage`. Every approval path of a request type with the tasks it opens after the
+        approval, in the order of `listApprovalChains`. They open beside the tasks the rules of the type open
+        (`listTaskRules`). A path that belongs to a pay group is not listed and has no tasks of its own. 404
+        unknown type.
+      parameters:
+        - name: request_type_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Every approval path of the type with its tasks.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChainTasksList"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/approvals/chains/{chain_id}/tasks:
+    put:
+      tags: [tasks]
+      operationId: setChainTasks
+      description: >-
+        Needs `tasks.rule.manage`. Gives an approval path all its tasks at once, in order; an empty list =
+        none. Counts for the requests approved from now on, also those that wait on this path already. All
+        tasks of a path open together at the approval, once per request, and end with the request when it is
+        taken back. 400 `task_ids` TOO_MANY (20), `task_ids[i]` DUPLICATE or NOT_FOUND. 409 `version`
+        STATE_CHANGED when somebody else changed the tasks of this path. 404 unknown path. Audited.
+      parameters:
+        - name: chain_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChainTasksInput"
+        required: true
+      responses:
+        "200":
+          description: The path with its new tasks.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChainTasks"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/approvals/requests/{request_id}/tasks-after-approval:
+    get:
+      tags: [tasks]
+      operationId: getTasksAfterApproval
+      description: >-
+        For whoever may open the request (`getRequest`: the same 403 and 404). The tasks that open
+        once the request is approved, and for whom: those of its type, then those of its approval path. A
+        forecast on the data of today: what is changed before the approval counts. `waiting` false with no
+        items when the request does not wait for approval; once it is approved its tasks are read from the
+        task pages.
+      parameters:
+        - name: request_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: "What the approval will open, and for whom."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UpcomingTasks"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   # --- files (T-0111) ------------------------------------------------------------------------
   /v1/files:
     get:
@@ -66177,6 +66425,230 @@ components:
           format: int32
           description: The other published plans that fit him too and were not chosen.
     # --- end exit plans ------------------------------------------------------------------------
+    # --- the company's tasks (T-0209, T-0236) --------------------------------------------------
+    CompanyTaskModule:
+      type: string
+      description: The group a task of the company is listed under. GENERAL = none of the others.
+      enum: [GENERAL, LEAVE, ATTENDANCE, PAYROLL, LOANS, EXPENSES, TRIPS, TICKETS, VISAS, LETTERS, CUSTODY, DISCIPLINE,
+             INSURANCE, OFFBOARDING]
+    TaskDoer:
+      type: object
+      description: >-
+        Who does a task, and what happens when he is not there. A named person who has left (his access is off, or his
+        last working day has passed) gets no task: it opens in the pool of `stand_in`, the HR admins, or the owners
+        when no HR admin is active. The log of the rules then says ASSIGNEE_FALLBACK. A role that nobody active holds
+        keeps its task in the pool (`missing` true, `stand_in` null).
+      required: [kind, person, role, missing, stand_in]
+      properties:
+        kind:
+          $ref: "#/components/schemas/TaskAssigneeKind"
+        person:
+          description: The person, when he is known now. Null for a role and for LAST_APPROVER.
+          oneOf:
+            - $ref: "#/components/schemas/TaskMember"
+            - type: "null"
+        role:
+          oneOf:
+            - $ref: "#/components/schemas/TaskRoleRef"
+            - type: "null"
+        missing:
+          type: boolean
+          description: Nobody would do it today.
+        stand_in:
+          description: The role whose members get the task instead.
+          oneOf:
+            - $ref: "#/components/schemas/TaskRoleRef"
+            - type: "null"
+    CompanyTaskUse:
+      type: object
+      description: An approval path that opens the task.
+      required: [chain_id, chain_name, chain_active, request_type_id, request_type_name_ar, request_type_name_en]
+      properties:
+        chain_id:
+          type: string
+          format: uuid
+        chain_name:
+          type: string
+        chain_active:
+          type: boolean
+          description: The path is in use (not a draft).
+        request_type_id:
+          type: string
+          format: uuid
+        request_type_name_ar:
+          type: string
+        request_type_name_en:
+          type: string
+    CompanyTask:
+      type: object
+      description: One named task of the company.
+      required: [id, module, name_ar, name_en, details, due_days, assignee, active, ready_made, used_by, updated_at, version]
+      properties:
+        id:
+          type: string
+          format: uuid
+        module:
+          $ref: "#/components/schemas/CompanyTaskModule"
+        name_ar:
+          type: string
+          description: Also the title of the tasks it opens.
+        name_en:
+          type: string
+        details:
+          type: [string, "null"]
+          description: What to do; whoever gets the task reads it.
+        due_days:
+          type: integer
+          format: int32
+          description: Due so many days after the approval.
+        assignee:
+          $ref: "#/components/schemas/TaskDoer"
+        active:
+          type: boolean
+          description: "Off: it stays on its paths and opens nothing."
+        ready_made:
+          type: boolean
+          description: One of the examples the company started with.
+        used_by:
+          type: array
+          description: The approval paths that open it.
+          items:
+            $ref: "#/components/schemas/CompanyTaskUse"
+        updated_at:
+          $ref: "#/components/schemas/Timestamp"
+        version:
+          type: integer
+          format: int32
+    CompanyTaskList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          description: By module, in the order of its codes, then by name.
+          items:
+            $ref: "#/components/schemas/CompanyTask"
+    CompanyTaskInput:
+      type: object
+      description: A new task, or the new content of one (`version` is required then). `assignee.kind` is PERSON or ROLE.
+      required: [module, name_ar, name_en, assignee]
+      properties:
+        module:
+          $ref: "#/components/schemas/CompanyTaskModule"
+        name_ar:
+          type: string
+        name_en:
+          type: string
+        details:
+          type: [string, "null"]
+        due_days:
+          type: [integer, "null"]
+          format: int32
+        assignee:
+          $ref: "#/components/schemas/TaskAssigneeSpec"
+        version:
+          type: [integer, "null"]
+          format: int32
+      additionalProperties: false
+    CompanyTaskActiveInput:
+      type: object
+      required: [active, version]
+      properties:
+        active:
+          type: boolean
+        version:
+          type: integer
+          format: int32
+      additionalProperties: false
+    ChainTasks:
+      type: object
+      description: An approval path with the tasks it opens after the approval.
+      required: [chain_id, chain_name, chain_active, tasks, version]
+      properties:
+        chain_id:
+          type: string
+          format: uuid
+        chain_name:
+          type: string
+        chain_active:
+          type: boolean
+          description: The path is in use (not a draft).
+        tasks:
+          type: array
+          description: In the order they were given; one that is off opens nothing.
+          items:
+            $ref: "#/components/schemas/CompanyTask"
+        version:
+          type: integer
+          format: int32
+          description: Of the tasks of this path, not of the path. 0 = nobody ever gave it tasks.
+    ChainTasksList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          description: Every path of the type, in the order the paths are tried.
+          items:
+            $ref: "#/components/schemas/ChainTasks"
+    ChainTasksInput:
+      type: object
+      description: All tasks of a path, in order; empty = none.
+      required: [task_ids, version]
+      properties:
+        task_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+        version:
+          type: integer
+          format: int32
+          description: The `version` the person saw (0 for a path that never had tasks).
+      additionalProperties: false
+    UpcomingTaskOrigin:
+      type: string
+      description: TYPE = a rule of the request type; CHAIN = the approval path of this request.
+      enum: [TYPE, CHAIN]
+    UpcomingTask:
+      type: object
+      description: One task that comes after the approval.
+      required: [title_ar, title_en, title_key, origin, doer, due_days, after_another, conditional]
+      properties:
+        title_ar:
+          type: string
+        title_en:
+          type: string
+          description: The same as `title_ar` for a rule of the type, whose tasks have one title.
+        title_key:
+          type: [string, "null"]
+          description: The translated title of a ready rule, as on a task; show it instead when it is set.
+        origin:
+          $ref: "#/components/schemas/UpcomingTaskOrigin"
+        doer:
+          $ref: "#/components/schemas/TaskDoer"
+        due_days:
+          type: integer
+          format: int32
+          description: Due so many days after it opens.
+        after_another:
+          type: boolean
+          description: It opens when an earlier task of this list is done, not with the approval.
+        conditional:
+          type: boolean
+          description: Whether it opens depends on the answer of that task.
+    UpcomingTasks:
+      type: object
+      required: [waiting, items]
+      properties:
+        waiting:
+          type: boolean
+          description: "The request waits for approval. False: `items` is empty."
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/UpcomingTask"
+    # --- end the company's tasks ---------------------------------------------------------------
     TaskRuleRunOutcome:
       type: string
       enum: [MATCHED, NOT_MATCHED]
