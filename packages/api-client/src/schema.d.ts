@@ -30717,7 +30717,9 @@ export interface components {
              *     the month was not calculated again: check whether his salary, leave or attendance of that month changed since; it stops nothing.
              *     Said by the settlement and its document while it waits for approval, kept once it is confirmed; in the list only then).
              *     LEAVE_WAITING (`open_leaves`: a leave is not final yet; `held_x100` says what the paid balance lacks because of it. Decide it first,
-             *     or send the settlement with its `id` in `seen_open_leaves`; not in the list).
+             *     or send the settlement with its `id` in `seen_open_leaves`; not in the list), LEAVE_BALANCE_CHANGED (not confirmed yet, and his
+             *     annual leave balance on the last working day is not the one it was calculated with, for example because a leave that waited was
+             *     refused: recalculate. Its approval sends it back to DRAFT then; in the list only after that).
              */
             warnings: string[];
         };

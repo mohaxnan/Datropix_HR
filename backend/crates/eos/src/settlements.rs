@@ -298,6 +298,9 @@ pub struct Settlement {
     pub leave_days_x100: i64,
     /// The pay of the leave balance that is paid: `leave_calculated`, or the amount of `leave_edit`.
     pub leave_encashment: Money,
+    /// The days the encashment was paid on, as calculated (`Calculation::leave_days_exact`).
+    #[serde(skip)]
+    pub(crate) leave_days_exact: Option<i64>,
     /// Calculated from the leave balance, by the rules or by the formula of his pay group when that is more. Always sent.
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub leave_calculated: Money,
@@ -539,7 +542,9 @@ pub struct Settlement {
     /// not calculated again: check whether his salary, leave or attendance of that month changed since; it stops nothing. Said by the settlement
     /// and its document while it waits for approval, kept once it is confirmed; in the list only then).
     /// LEAVE_WAITING (`open_leaves`: a leave is not final yet; `held_x100` says what the paid balance lacks because of it. Decide it first, or
-    /// send the settlement with its `id` in `seen_open_leaves`; not in the list).
+    /// send the settlement with its `id` in `seen_open_leaves`; not in the list), LEAVE_BALANCE_CHANGED (not confirmed yet, and his annual leave
+    /// balance on the last working day is not the one it was calculated with, for example because a leave that waited was refused:
+    /// recalculate. Its approval sends it back to DRAFT then; in the list only after that).
     pub warnings: Vec<String>,
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub approval_request_id: Option<Uuid>,
@@ -2459,6 +2464,7 @@ pub(crate) fn to_settlement(row: &sqlx::postgres::PgRow) -> Result<Settlement, s
             .map_or(award_amount, Money::from_halalas),
         award_edit: None,
         leave_days_x100: calculation.leave_days_x100,
+        leave_days_exact: calculation.leave_days_exact,
         leave_encashment,
         leave_calculated: calculation
             .leave_calculated
