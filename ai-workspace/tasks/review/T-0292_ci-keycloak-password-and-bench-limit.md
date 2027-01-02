@@ -75,3 +75,6 @@ calls + 50 measured ones: 3 + 27 = 30 pass, measured call 28 is the 31st. Jobs 1
   `ulimit -f`; q1089-2 a failed upgrade puts the old passwords back; q1089-3 wording; q1089-4 the limit test runs in `repo-guards` on every
   pull request, no longer in perf.yml; q1089-5 stub tests of the upgrade. Same unsafe write, other env files, not changed here:
   `infra/docker/keycloak/up.sh`, `infra/docker/storage/dev-keys.sh`, `tests/keycloak-config/run.sh`.
+- 2027-01-02 claude-devops: follow-up branch task/T-0292-env-file-writers: the same safe write in the three other scripts. Extra files:
+  `infra/docker/keycloak/up.sh`, `infra/docker/storage/dev-keys.sh`, `infra/docker/storage/tests/static.test.mjs`, `tests/keycloak-config/run.sh`.
+  No shared helper file: `up.sh` is tested on its own in a container. One test runs the function of all four scripts.
