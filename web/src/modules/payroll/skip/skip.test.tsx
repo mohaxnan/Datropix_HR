@@ -133,7 +133,7 @@ describe('skipping a payroll month (T-0244 S5)', () => {
   });
 
   it.each([
-    [[{ field: 'status', code: 'WAS_SENT' }], /أُرسل هذا المسير للاعتماد من قبل/],
+    [[{ field: 'status', code: 'WAS_SENT' }], /أُرسل هذا المسير للموافقة من قبل/],
     [[{ field: 'status', code: 'RUN_NOT_OPEN' }], /لم يعد المسير مفتوحًا/],
     [[{ field: 'status', code: 'TRIAL_RUN' }], /هذا مسير تجريبي لمراجعة الأرقام فقط/],
   ])('409 %j: a plain sentence', async (details, sentence) => {
@@ -364,7 +364,7 @@ describe('the skip safeguards (T-0244 S5, 0105)', () => {
   });
 
   it.each([
-    [[{ field: 'item', code: 'IN_RUN' }, { field: 'run_month:2027-01', code: 'REVIEWED' }], /وقد أُرسل للاعتماد، فلا يمكن إغلاقه الآن/],
+    [[{ field: 'item', code: 'IN_RUN' }, { field: 'run_month:2027-01', code: 'REVIEWED' }], /وقد أُرسل للموافقة، فلا يمكن إغلاقه الآن/],
     [[{ field: 'item', code: 'NOT_WAITING' }], /خصمه مسير بعد ذلك، أو أغلقه شخص آخر/],
     [[{ field: 'item', code: 'INSTALLMENT_DEDUCTED' }], /فقد خُصم مرتين: سجّل المبلغ سدادًا مبكرًا من صفحة السلفة/],
     [[{ field: 'item', code: 'INSTALLMENT_SETTLED' }], /سُجّل هذا القسط مدفوعًا من قبل، فلن يخصمه أي مسير/],

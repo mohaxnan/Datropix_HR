@@ -20,7 +20,7 @@ import type { useLegalEntities } from '../payrollUi';
 import { maySkip } from '../skip/skipModel';
 import { TrialBadge } from '../trial/TrialUi';
 import { usePayrollTranslation } from '../usePayrollTranslation';
-import { GROUP_STATES, type GroupRow, type GroupState, type RowAlert, type RowStatus, type StepPeople, monthSteps, startOf, statusOf } from './landingModel';
+import { GROUP_STATES, type GroupRow, type GroupState, type RowAlert, type RowStatus, type StepPeople, daysToPay, monthSteps, startOf, statusOf } from './landingModel';
 import type { GroupTasks } from './useGroupTasks';
 
 export const textLinkClasses = cn('cursor-pointer rounded-input underline underline-offset-4 hover:no-underline', focusRingClasses);
@@ -82,6 +82,14 @@ export function PayDate({ date }: { date: string | null | undefined }) {
   const { t } = usePayrollTranslation();
   const day = useDayLabel();
   return date ? <span className="block text-xs font-normal text-muted-foreground">{t('paySettings.payDay.on', { date: day(date) })}</span> : null;
+}
+
+/** The pay day is near, or over, and the month is not finished. */
+export function PayDayChip({ row, payDate, month, today, employees }: { row: GroupRow; payDate: string | null; month: string; today: string; /** The people it pays; null = not known. */ employees: number | null }) {
+  const { t } = usePayrollTranslation();
+  const left = daysToPay(row, payDate, month, today, employees);
+  if (left === null) return null;
+  return <span className={badgeVariants({ tone: left < 0 ? 'danger' : left === 0 ? 'success' : 'warning' })}>{left === 0 ? t('landing.payDay.today') : t(left < 0 ? 'landing.payDay.late' : 'landing.payDay.left', { count: Math.abs(left) })}</span>;
 }
 
 /** What else is worth knowing of a run in a list: why its month was skipped, who is still due, whose pay needs a look. */

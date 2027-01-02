@@ -1000,7 +1000,7 @@ Branch `task/T-0280-s3o-overtime-payment-way-web`: main (ee3a66cb0) with #1046 m
 | s3o-6 | Later changes of hours paid by hand: shown apart in the salary that takes them, in the run's attendance and in the open differences; below zero it is said that more is on record by hand than is due | built |
 | s3o-7 | Correction of a payslip: the hours paid by hand are shown, and only those paid with the salary can be typed; when there are none, overtime is not offered. It is said when the data of today give other hours by hand | built |
 | s3o-8 | The upload of entries: overtime takes the default way. The sum "to pay by hand" counts amounts alone, because hours have none before the calculation | as the contract has it |
-| s3o-9 | Who has his right in one pay group alone cannot read the ways of overtime, so he cannot choose | open, issue `2027-01-02_overtime-ways-unreadable-for-group-rights.md` |
+| s3o-9 | Who has his right in one pay group alone cannot read the ways of overtime, so he cannot choose | done with #1069: the ways come beside the names (`overtime_ways`) |
 
 - Nothing says that an amount was paid: that comes with "paid by hand" (S3m-4).
 - Checks (2027-01-02): Whole web suite 5094 passed (282 files), i18n 32 passed, tsc, lint, build with budget and private-paths clean.
@@ -1080,6 +1080,39 @@ Not in this slice, on purpose:
 | s3m-5 | claude-backend, when wanted | A list of what is due by hand over all months; the employee's own view; the payslip PDF says "to be paid by hand" also after it was |
 
 Checks: see the daily report `2027-01-02_claude-backend_T-0280-s3m3-paid-by-hand-server.md`.
+
+## S3m-4 web (claude-web, 2027-01-02): paid by hand
+
+Branch `task/T-0280-s3m4-paid-by-hand-web`, approved at 0df9febd2 and taken into `task/T-0280-joined-0148`; the rows of the review on `task/T-0280-s3m4-rows-web`, on the contract of #1069.
+
+| # | What | State |
+|---|---|---|
+| s3m-4 | Page "amounts paid by hand" of a locked run: who is due what, what was paid, on which day, by whom; one or several recorded at once with the day and an optional reference; taken back with a reason. A lost answer is looked up, not sent again | built |
+| s3m-4 | The state stands in the run, the person, the payslip on screen for HR and the page of payments too; with a link where the run is locked | built |
+| s3m-4 | Right `payroll.run.pay_outside` in roles and in a pay group, names of the two ready additions, refusal RUN_PAID_BY_HAND at reopening with a link | built |
+| q1047-4 | The way is said before saving: form, typed name, preview of a file | done |
+| q1047-5 | The printed payslip is the server's; the employee's own view shows no paid state, because the server does not send it to him | done |
+| q1047-7 | An amount below zero is "nothing to pay": no button, in no total. It is said that the system does not deduct it by itself | done |
+| q1063-1 | The drawer says it too when the ways cannot be read; an entry that keeps its own way says which (it said only where it goes) | done |
+| q1063-2 to -4 | Words: both are counted; the sheet; the minimum that counts | done |
+| q1063-5 | Nothing is said of the net while the ways are on their way, so an empty form says nothing of it | done |
+| s3m4-1 | What is to be paid by hand counts the amounts above zero alone, one amount per person and code; the excess stands beside it: run, report, person, payslip, table, approval (two new facts) | done, needs #1069 |
+| s3m4-2 | Refused as already paid or changed, and the list could not be read after it: that is said, nothing is offered, and closing reads the page anew | done |
+| s3m4-3 | A chosen amount whose allowed action changed is out of the choice; taking back holds only the records that were chosen | done |
+| s3m4-4 | Sent again and not recorded as paid in the answer: the number is said, not "payment recorded" | done |
+| s3m4-5 | Two comments joined | done |
+
+- No record proves that the earlier month was paid, so the text of a negative amount says "worked out to pay by hand", not "paid".
+- Checks (2027-01-02): 0df9febd2: whole web suite 5228 passed and 1 failed (a test of the old order, corrected in 78b8588e6). With the rows: whole web suite 5234 passed (287 files), i18n 32 passed, tsc, lint, build with budget and private-paths clean.
+- Pictures (ar 1440 and 390, en 1440): `2027-01-02_paid-by-hand` in the evidence folder.
+
+## S3m-4 web (claude-web, 2027-01-02): paid by hand
+
+
+| # | What | State |
+|---|---|---|
+| s3m4-5 | Two comments joined | done |
+
 
 ### S7 server: what of the salary is shown apart (claude-backend, 2027-01-02)
 
@@ -1177,28 +1210,11 @@ For the web: `salary_change.outside_run` of a correction, `paid_differs` and `ou
 
 ## S3m-4 web (claude-web, 2027-01-02): paid by hand
 
-Branch `task/T-0280-s3m4-paid-by-hand-web`, approved at 0df9febd2 and taken into `task/T-0280-joined-0148`; the rows of the review on `task/T-0280-s3m4-rows-web`, on the contract of #1069.
 
 | # | What | State |
 |---|---|---|
-| s3m-4 | Page "amounts paid by hand" of a locked run: who is due what, what was paid, on which day, by whom; one or several recorded at once with the day and an optional reference; taken back with a reason. A lost answer is looked up, not sent again | built |
-| s3m-4 | The state stands in the run, the person, the payslip on screen for HR and the page of payments too; with a link where the run is locked | built |
-| s3m-4 | Right `payroll.run.pay_outside` in roles and in a pay group, names of the two ready additions, refusal RUN_PAID_BY_HAND at reopening with a link | built |
-| q1047-4 | The way is said before saving: form, typed name, preview of a file | done |
-| q1047-5 | The printed payslip is the server's; the employee's own view shows no paid state, because the server does not send it to him | done |
-| q1047-7 | An amount below zero is "nothing to pay": no button, in no total. It is said that the system does not deduct it by itself | done |
-| q1063-1 | The drawer says it too when the ways cannot be read; an entry that keeps its own way says which (it said only where it goes) | done |
-| q1063-2 to -4 | Words: both are counted; the sheet; the minimum that counts | done |
-| q1063-5 | Nothing is said of the net while the ways are on their way, so an empty form says nothing of it | done |
-| s3m4-1 | What is to be paid by hand counts the amounts above zero alone, one amount per person and code; the excess stands beside it: run, report, person, payslip, table, approval (two new facts) | done, needs #1069 |
-| s3m4-2 | Refused as already paid or changed, and the list could not be read after it: that is said, nothing is offered, and closing reads the page anew | done |
-| s3m4-3 | A chosen amount whose allowed action changed is out of the choice; taking back holds only the records that were chosen | done |
-| s3m4-4 | Sent again and not recorded as paid in the answer: the number is said, not "payment recorded" | done |
 | s3m4-5 | Two comments joined | done |
 
-- No record proves that the earlier month was paid, so the text of a negative amount says "worked out to pay by hand", not "paid".
-- Checks (2027-01-02): 0df9febd2: whole web suite 5228 passed and 1 failed (a test of the old order, corrected in 78b8588e6). With the rows: whole web suite 5234 passed (287 files), i18n 32 passed, tsc, lint, build with budget and private-paths clean.
-- Pictures (ar 1440 and 390, en 1440): `2027-01-02_paid-by-hand` in the evidence folder.
 
 ## S3p web (claude-web, 2027-01-02): the whole pay items page, element by element
 
@@ -1335,3 +1351,14 @@ Branch `task/T-0280-s7b-paid-leave-lines-web`, on #1053 and on the server of #10
   - q1066-5: the summary and the report put these lines where the table puts them (`apartPlace`).
   - q1066-6: a column of its own is named only when somebody in the run has such a line.
   - q1066-7: the picture of the amount was taken again; a test for a sum of one source and of several.
+
+### The run page and the page before it, second look (claude-web, 2027-01-02)
+
+Branch `task/T-0280-run-page-whole-web`, on `task/T-0280-joined-0150` and `task/T-0280-s3m4-rows-web`. Draft PR, waits for CI and one reviewer. No change of the server and of no figure.
+
+- Table, new look: the sign of more stands only beside an amount, a 0.00 still opens; a loan paid out stands with the loans, and the total of the additions, which holds it, says so; the paid days are the number; the last row is "Total" with the number of people under it. The old look is unchanged.
+- Filter: every part with more than twelve choices has a search.
+- Months and groups: a chip in the row when the pay day is in three days or less, today, or over, as long as the month is not finished or a locked run is not paid (`daysToPay`); a month without a run only when it has people to pay, an earlier one only when the server names it as never run; a locked run that waits for its payment leads to the payment first, in both views and on the page of the group; the page of a group leads to the other groups.
+- Sending: the dialog says whom the run pays, the net they get and how many are left out, all from the summary of this calculation (`paidFiguresOf`). While that is read or failed it says so and the run cannot be sent; a reader who is not told who is left out reads that the figures are of the whole run. The words of the run page are the button's ("for consent").
+- Repaired after the review of #1084: q1084-1 to -5 and -7; of -6 the words on the run page.
+- Open, each a part of its own: approving on the run page, payment by way of payment, undoing a skipped month from the lists, the cut-off day (T-0288), one word for approval in the whole payroll area.

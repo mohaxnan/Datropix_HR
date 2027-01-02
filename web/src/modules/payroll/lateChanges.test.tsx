@@ -52,7 +52,7 @@ type User = ReturnType<Awaited<ReturnType<typeof setup>>['show']>['user'];
 
 async function send(user: User) {
   await user.click(await screen.findByRole('button', { name: 'إرسال المسير للموافقة' }));
-  await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'نعم، أرسل للاعتماد' }));
+  await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'نعم، أرسل للموافقة' }));
 }
 
 async function lock(user: User) {
@@ -79,7 +79,7 @@ describe('sending a run whose pay changed', () => {
 
     // One line on the page; who and why in its panel.
     const alert = await screen.findByRole('alert');
-    expect(alert).toHaveTextContent('لم يُرسل المسير للاعتماد. تغيّر راتب موظف واحد بعد آخر حساب.');
+    expect(alert).toHaveTextContent('لم يُرسل المسير للموافقة. تغيّر راتب موظف واحد بعد آخر حساب.');
     expect(screen.queryByRole('dialog')).toBeNull();
     await waitFor(() => expect(alert).toHaveFocus());
     expect(api.run.status).toBe('CALCULATED');
@@ -93,7 +93,7 @@ describe('sending a run whose pay changed', () => {
     // One button on the page, in the line.
     expect(screen.getAllByRole('button', { name: 'أعد الحساب' })).toHaveLength(1);
     await user.click(within(alert).getByRole('button', { name: 'أعد الحساب' }));
-    const title = await screen.findByText('أُعيد الحساب. راجع ما تغيّر قبل إرسال المسير للاعتماد.');
+    const title = await screen.findByText('أُعيد الحساب. راجع ما تغيّر قبل إرسال المسير للموافقة.');
     expect(api.netNow()).toBe(api.net + 30_000);
     expect(title.closest('[role=status]')).toHaveFocus();
     const row = (await openLine(user, 'التفاصيل')).getByText(/^الصافي كان/);
@@ -101,7 +101,7 @@ describe('sending a run whose pay changed', () => {
     await closePanel(user);
 
     await send(user);
-    expect(await screen.findByText('أُرسل المسير للاعتماد.')).toBeInTheDocument();
+    expect(await screen.findByText('أُرسل المسير للموافقة.')).toBeInTheDocument();
     expect(screen.queryByText(/^الصافي كان/)).toBeNull();
     expect(api.run.status).toBe('REVIEWED');
   });
@@ -114,14 +114,14 @@ describe('sending a run whose pay changed', () => {
     await screen.findByRole('button', { name: 'إرسال المسير للموافقة' });
     await api.raise();
     await send(user);
-    const alert = await screen.findByText(/^لم يُرسل المسير للاعتماد/);
+    const alert = await screen.findByText(/^لم يُرسل المسير للموافقة/);
     // The page learns of the newer calculation, and of a change after it, from its next answer.
     elsewhere = true;
     api.run.calculated_at = '2099-01-01T00:00:00Z';
     api.run.needs_recalculation = true;
     await user.click(screen.getByRole('button', { name: 'أعد الحساب' }));
     await waitFor(() => expect(alert).not.toBeInTheDocument());
-    expect(screen.queryByText(/^لم يُرسل المسير للاعتماد/)).toBeNull();
+    expect(screen.queryByText(/^لم يُرسل المسير للموافقة/)).toBeNull();
   });
 
   it('the payslips cannot be read: the calculation still counts, and the words say what is missing', async () => {
@@ -141,7 +141,7 @@ describe('sending a run whose pay changed', () => {
     const { user } = api.show();
     await send(user);
     await user.click(within(await screen.findByRole('alert')).getByRole('button', { name: 'أعد الحساب' }));
-    await screen.findByText('أُعيد الحساب. راجع ما تغيّر قبل إرسال المسير للاعتماد.');
+    await screen.findByText('أُعيد الحساب. راجع ما تغيّر قبل إرسال المسير للموافقة.');
     expect((await openLine(user, 'التفاصيل')).getByText('تعذّر عرض الفرق لكل موظف. راجع الأرقام في الجدول.')).toBeInTheDocument();
     expect(api.run.needs_recalculation).toBe(false);
   });
@@ -222,11 +222,11 @@ describe('somebody saves changes while the run is checked', () => {
     const { user } = api.show();
     await send(user);
     const dialog = within(await screen.findByRole('dialog'));
-    expect(await dialog.findByRole('alert')).toHaveTextContent(/^تتغيّر الآن بيانات تؤثر في رواتب هذا المسير، فلم يُرسل للاعتماد/);
+    expect(await dialog.findByRole('alert')).toHaveTextContent(/^تتغيّر الآن بيانات تؤثر في رواتب هذا المسير، فلم يُرسل للموافقة/);
     expect(dialog.getAllByRole('alert')).toHaveLength(1);
     expect(api.run).toMatchObject({ status: 'CALCULATED', needs_recalculation: false });
-    await user.click(dialog.getByRole('button', { name: 'نعم، أرسل للاعتماد' }));
-    expect(await screen.findByText('أُرسل المسير للاعتماد.')).toBeInTheDocument();
+    await user.click(dialog.getByRole('button', { name: 'نعم، أرسل للموافقة' }));
+    expect(await screen.findByText('أُرسل المسير للموافقة.')).toBeInTheDocument();
     expect(api.run.status).toBe('REVIEWED');
   });
 

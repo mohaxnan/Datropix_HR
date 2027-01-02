@@ -842,7 +842,7 @@ describe('a run that pays nobody (T-0250 S1)', () => {
     await screen.findByRole('heading', { level: 1 });
     const notes = await openNotes(user);
     expect(notes.getByText(NOBODY)).toBeInTheDocument();
-    expect(notes.getByText(/ليس له خطوة صرف ولا ملف بنك\. أرسله للاعتماد وأقفله كأي مسير، ليمكن إنشاء مسير الشهر التالي لمجموعته\./)).toBeInTheDocument();
+    expect(notes.getByText(/ليس له خطوة صرف ولا ملف بنك\. أرسله للموافقة وأقفله كأي مسير، ليمكن إنشاء مسير الشهر التالي لمجموعته\./)).toBeInTheDocument();
     await closePanel(user);
     // Its own list in the path, not the default group's.
     expect(await screen.findByRole('link', { name: FACTORY })).toHaveAttribute('href', PAYROLL_PATHS.groupRuns(run.pay_group_id!));
