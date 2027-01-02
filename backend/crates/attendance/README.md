@@ -15,6 +15,7 @@ monthly attendance sheet with its daily issues board. Migrations 0019, 0033, 003
 | `corrections`, `decision` | a correction request and the worker job that applies the approval (also of a short absence and of an overtime request) |
 | `short_absence` | hours away inside a work day: ask, look ahead, take back (below) |
 | `overtime_request` | overtime asked for before or after the work (below) |
+| `trips` | the days of approved business trips (T-0270, migration 0173): no punch is asked for on them, as for an exempt employee; the trip itself belongs to payroll |
 | `outside` | punches outside every punch window: listed for HR, used for a day only after HR accepts them (below) |
 | `half_leave` | a half-day leave on a judged day: `day_leave` is the one question every reader of approved leave asks (below) |
 | `sheet` | the monthly sheet (below) |
@@ -259,6 +260,8 @@ same pattern and plan again, and a day that had no work plan, are left alone. No
   reason. The decision stays (`decided_at` orders the pricing); `expected_month` = the month the person saw (409 `STALE_VERSION`). Payroll
   answers through `PayrollLocks::difference_holder` whether a payslip holds it (409 `IN_RUN`, `ALREADY_PAID`) and holds every run of the
   legal entity from the earlier month on that is not locked. The database allows these two changes of an ADDED row and nothing else.
+- One that a sent settlement has (`PayrollLocks::in_settlement`, T-0290) is neither decided nor moved, and its sheet is not reopened: 409
+  IN_SETTLEMENT. The confirmed settlement writes the decision (`sheet::settle_in_settlement`): SETTLED_OUTSIDE, or IGNORED when HR left it out.
 - `difference` reads one by id with the reach of the list: 404 for an unknown id and for one out of reach.
 - Not a difference by themselves: a changed org unit or Ramadan date.
 - `reports::month_sheet` makes the PDF and the Excel file from `sheet::export_data`.

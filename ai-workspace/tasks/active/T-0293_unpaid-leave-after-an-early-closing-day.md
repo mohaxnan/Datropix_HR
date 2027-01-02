@@ -1,6 +1,6 @@
 # T-0293 — Unpaid leave on days after an early closing day is never taken
 
-- **Status:** in progress; q1137-1 written, not compiled; re-check by the reviewer of #1137
+- **Status:** in progress; approved by reading (q1137-1, -6); clippy clean with the batch; no test run yet
 - **Agent role:** claude-backend
 - **Found by:** the re-check of T-0288 S2d; the rule is on `main` too
 

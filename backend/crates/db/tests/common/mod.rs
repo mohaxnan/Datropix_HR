@@ -698,6 +698,19 @@ pub const TENANT_TABLES: &[TenantTable] = &[
                  INSERT INTO payroll_trip_policy_employees (tenant_id, policy_id, employee_id) \
                  SELECT p.tenant_id, p.id, e.id FROM p, e",
     },
+    // T-0270 (0173): a trip, and the days of the seed trip, which has its one row already (see OWN_INSERT_REFUSED).
+    TenantTable {
+        name: "payroll_trips",
+        insert: "INSERT INTO payroll_trips (tenant_id, employee_id, city_id, first_day, last_day, purpose, accommodation, \
+                 transport, food, requested_by_membership_id) SELECT $1, e.id, c.id, DATE '2030-01-01', DATE '2030-01-03', \
+                 left('qa ' || $2::text, 300), true, false, true, $3 FROM employees e, payroll_trip_cities c LIMIT 1",
+    },
+    TenantTable {
+        name: "time_trip_days",
+        insert: "INSERT INTO time_trip_days (tenant_id, employee_id, trip_id, first_day, last_day) \
+                 SELECT $1, t.employee_id, t.id, t.first_day, t.last_day FROM payroll_trips t \
+                 WHERE $2::uuid IS NOT NULL AND $3::uuid IS NOT NULL LIMIT 1",
+    },
     // T-0288 (0154): a month of its own for each row, as a group has one window a month.
     TenantTable {
         name: "payroll_pay_group_windows",
@@ -1042,6 +1055,23 @@ pub const TENANT_TABLES: &[TenantTable] = &[
                  SELECT tenant_id, id, 'RESIGNATION', DATE '2026-12-31', 2557, 100, 0, 0, 0, 0, '{}' FROM e RETURNING tenant_id, id) \
                  INSERT INTO eos_settlement_sheets (tenant_id, settlement_id, asked_by_membership_id) \
                  SELECT s.tenant_id, s.id, $3 FROM s",
+    },
+    // T-0290 (0174): what a DRAFT settlement does with a changed attendance day, both of a new employee.
+    TenantTable {
+        name: "payroll_settlement_differences",
+        insert: "WITH e AS (INSERT INTO employees (tenant_id, employee_code, first_name_ar, family_name_ar, first_name_en, \
+                 family_name_en, nationality, gender, hire_date, legal_entity_id) \
+                 SELECT $1, 'fsd_' || left(md5($2::text), 10), 'أ', 'ب', 'Fixture', 'Employee', 'SAU', 'MALE', \
+                 DATE '2020-01-01', id FROM legal_entities LIMIT 1 RETURNING tenant_id, id), \
+                 s AS (INSERT INTO eos_settlements (tenant_id, employee_id, termination_type, last_working_day, service_days, \
+                 wage_base, award_amount, leave_encashment, loan_deduction, net_amount, calculation) \
+                 SELECT tenant_id, id, 'RESIGNATION', DATE '2026-12-31', 2557, 100, 0, 0, 0, 0, '{}' FROM e RETURNING tenant_id, id), \
+                 d AS (INSERT INTO time_sheet_differences (tenant_id, version_id, employee_id, work_date, cause, day_after) \
+                 SELECT e.tenant_id, t.current_version_id, e.id, t.month + 12, 'PUNCH', '{}' FROM e, \
+                 (SELECT current_version_id, month FROM time_sheets WHERE current_version_id IS NOT NULL LIMIT 1) t RETURNING id) \
+                 INSERT INTO payroll_settlement_differences (tenant_id, settlement_id, difference_id, employee_id, choice, facts_digest, \
+                 chosen_by_membership_id) \
+                 SELECT s.tenant_id, s.id, d.id, e.id, 'TAKE', repeat('0', 64), $3 FROM e, s, d",
     },
     // T-0152 S2 (0118): the one payment of a CONFIRMED settlement. The seeded settlement is paid already and a
     // statement cannot confirm another one, so the own-tenant insert meets the one-per-settlement key
@@ -1961,6 +1991,14 @@ pub async fn insert_platform_rows(pool: &PgPool, tenant: Uuid, user: Uuid, membe
          WHERE p.tenant_id = $1 AND c.tenant_id = $1",
         "INSERT INTO payroll_trip_policy_employees (tenant_id, policy_id, employee_id) \
          SELECT $1, p.id, e.id FROM payroll_trip_policies p, employees e WHERE p.tenant_id = $1 AND e.tenant_id = $1 LIMIT 1",
+        // T-0270: a trip of that employee, and its days.
+        "INSERT INTO payroll_trips (tenant_id, employee_id, city_id, first_day, last_day, purpose, accommodation, transport, \
+         food, requested_by_membership_id) \
+         SELECT $1, e.id, c.id, DATE '2030-02-01', DATE '2030-02-01', 'Synthetic trip', true, true, true, $3 \
+         FROM (SELECT id FROM employees WHERE tenant_id = $1 LIMIT 1) e, payroll_trip_cities c \
+         WHERE c.tenant_id = $1",
+        "INSERT INTO time_trip_days (tenant_id, employee_id, trip_id, first_day, last_day) \
+         SELECT tenant_id, employee_id, id, first_day, last_day FROM payroll_trips WHERE tenant_id = $1 LIMIT 1",
         // T-0288: one month of the default pay group ends earlier.
         "INSERT INTO payroll_pay_group_windows (tenant_id, pay_group_id, month, ends_on) \
          SELECT $1, id, DATE '2030-01-01', DATE '2030-01-20' FROM payroll_pay_groups WHERE tenant_id = $1 AND is_default LIMIT 1",
@@ -2025,17 +2063,6 @@ pub async fn insert_platform_rows(pool: &PgPool, tenant: Uuid, user: Uuid, membe
         // T-0290 S-SHEET (0170): its attendance sheet was asked for.
         "INSERT INTO eos_settlement_sheets (tenant_id, settlement_id, asked_by_membership_id) \
          SELECT tenant_id, id, $3 FROM eos_settlements WHERE tenant_id = $1",
-        // T-0152 S2 (0118): that settlement confirmed and paid (a payment exists only for a CONFIRMED one).
-        "UPDATE eos_settlements SET status = 'PENDING_APPROVAL' WHERE tenant_id = $1",
-        "UPDATE eos_settlements SET status = 'CONFIRMED', confirmed_at = now() WHERE tenant_id = $1",
-        "INSERT INTO eos_settlement_payments (tenant_id, settlement_id, amount, paid_on, method, reference, \
-         recorded_by_membership_id) \
-         SELECT tenant_id, id, net_amount, DATE '2026-12-31', 'BANK_TRANSFER', 'TRX-1', $3 \
-         FROM eos_settlements WHERE tenant_id = $1",
-        // T-0152 (0123): that payment reversed.
-        "INSERT INTO eos_settlement_payment_reversals (tenant_id, settlement_id, payment_id, reason, idempotency_key, \
-         reversed_by_membership_id) SELECT tenant_id, settlement_id, id, 'Synthetic reason', gen_random_uuid(), $3 \
-         FROM eos_settlement_payments WHERE tenant_id = $1",
         // T-0152: an exit case of each employee, with its history row.
         "INSERT INTO exit_cases (tenant_id, employee_id, initiated_by, legal_reason, notice_date, last_working_day, \
          notice_required_days, notice_given_days, created_by_membership_id) \
@@ -2200,6 +2227,22 @@ pub async fn insert_platform_rows(pool: &PgPool, tenant: Uuid, user: Uuid, membe
         "INSERT INTO time_sheet_differences (tenant_id, version_id, employee_id, work_date, cause, day_after) \
          SELECT $1, v.id, e.id, DATE '2026-03-10', 'LEAVE', '{\"status\": \"ON_LEAVE\"}' \
          FROM time_sheet_versions v JOIN employees e ON e.tenant_id = v.tenant_id WHERE v.tenant_id = $1",
+        // T-0290 (0174): the draft settlement of that person leaves it out.
+        "INSERT INTO payroll_settlement_differences (tenant_id, settlement_id, difference_id, employee_id, choice, reason, facts_digest, \
+         chosen_by_membership_id) \
+         SELECT $1, s.id, d.id, d.employee_id, 'LEAVE_OUT', 'Synthetic reason', repeat('0', 64), $3 FROM time_sheet_differences d \
+         JOIN eos_settlements s ON s.tenant_id = d.tenant_id AND s.employee_id = d.employee_id WHERE d.tenant_id = $1",
+        // T-0152 S2 (0118): that settlement confirmed and paid (a payment exists only for a CONFIRMED one).
+        "UPDATE eos_settlements SET status = 'PENDING_APPROVAL' WHERE tenant_id = $1",
+        "UPDATE eos_settlements SET status = 'CONFIRMED', confirmed_at = now() WHERE tenant_id = $1",
+        "INSERT INTO eos_settlement_payments (tenant_id, settlement_id, amount, paid_on, method, reference, \
+         recorded_by_membership_id) \
+         SELECT tenant_id, id, net_amount, DATE '2026-12-31', 'BANK_TRANSFER', 'TRX-1', $3 \
+         FROM eos_settlements WHERE tenant_id = $1",
+        // T-0152 (0123): that payment reversed.
+        "INSERT INTO eos_settlement_payment_reversals (tenant_id, settlement_id, payment_id, reason, idempotency_key, \
+         reversed_by_membership_id) SELECT tenant_id, settlement_id, id, 'Synthetic reason', gen_random_uuid(), $3 \
+         FROM eos_settlement_payments WHERE tenant_id = $1",
         "INSERT INTO time_sheet_events (tenant_id, sheet_id, kind, version_id, actor_membership_id) \
          SELECT $1, sheet_id, 'CONFIRMED', id, $3 FROM time_sheet_versions WHERE tenant_id = $1",
         // T-0150: last, the run is locked; its payslip was recorded as paid, and that was undone.
