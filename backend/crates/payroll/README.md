@@ -575,7 +575,7 @@ difference, the reason. Spec and reasons: card T-0203, slice 1.
   column and without its difference says so in a note.
 
 ## The days of annual leave (src/calc.rs, T-0280 S7)
-- `day_rules.paid_leave_difference`, company and pay group, kept by the run as `joiner_difference`. `IN_PAY` (built in): the leave is
+- `day_rules.paid_leave_difference`, company and pay group; the run takes it at its opening and keeps it, the same way as `joiner_difference`. `IN_PAY` (built in): the leave is
   inside each fixed component. `OWN_LINES`: each component is without those days, and after the fixed lines come `PAID_LEAVE_BASIC` and one
   `PAID_LEAVE_ALLOWANCE` per allowance, above zero; `of_code` names the component. Lines only: no total moves by a halala.
 - Which days: approved requests of the type `annual` at full pay, calendar days, inside the month and the employment
