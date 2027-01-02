@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // The page table is a file of its own (`pages.tsx`): what is seen when it does not come, and who never asks for it (q1052-1, -3).
@@ -26,11 +26,12 @@ afterEach(() => {
   window.history.replaceState(null, '', '/');
 });
 
-async function start(path: string) {
+async function start(path: string, signedIn = true) {
   window.history.replaceState(null, '', path);
-  const [{ App }, { AppProviders }, { createI18n }, { healthyApiClient }] = await Promise.all([import('./App'), import('./providers'), import('./i18n'), import('@/test/apiStub')]);
+  const [{ App }, { AppProviders }, { createI18n }, { createStubApiClient, healthyApiClient, jsonResponse }] = await Promise.all([import('./App'), import('./providers'), import('./i18n'), import('@/test/apiStub')]);
+  const nobody = () => createStubApiClient(() => jsonResponse(401, { error: { code: 'UNAUTHENTICATED', message: 'x', request_id: 'r-1', details: [] } }));
   render(
-    <AppProviders i18n={createI18n()} apiClient={healthyApiClient()}>
+    <AppProviders i18n={createI18n()} apiClient={signedIn ? healthyApiClient() : nobody()}>
       <App />
     </AppProviders>,
   );
@@ -57,9 +58,12 @@ describe('the page table', () => {
     ['/auth/signed-out', 0],
     // The session opens here: its page comes next.
     ['/auth/callback', 1],
-  ])('is asked for at %s: %i', async (path, times) => {
-    await start(path);
-    await waitFor(() => expect(document.body.textContent).not.toBe(''));
+  ])('without a session is asked for at %s: %i', async (path, times) => {
+    await start(path, false);
+    // The page itself stands there: nothing moves on from it any more.
+    await screen.findByRole('heading', { level: 1 }, { timeout: 4000 });
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(window.location.pathname).toBe(path);
     expect(asked).toBe(times);
   });
 });
