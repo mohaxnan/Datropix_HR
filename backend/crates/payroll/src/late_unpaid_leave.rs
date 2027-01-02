@@ -467,21 +467,20 @@ async fn find(tx: &mut TenantTx, scope: Scope) -> Result<Vec<Found>, AppError> {
     Ok(found)
 }
 
+/// Employee and day.
+type Days = HashSet<(Uuid, NaiveDate)>;
+
 /// The days that attendance settles, of some payslips.
 #[derive(Debug, Default)]
 struct Settled {
-    differences: HashSet<(Uuid, NaiveDate)>,
+    differences: Days,
     /// None = that sheet is not in force.
-    sheets: BTreeMap<(SheetOf, NaiveDate), Option<HashSet<(Uuid, NaiveDate)>>>,
+    sheets: BTreeMap<(SheetOf, NaiveDate), Option<Days>>,
 }
 
 impl Settled {
     /// What the sheets of a payslip judged; None while one of them is open.
-    fn judged(
-        &self,
-        facts: &PayslipFacts,
-        month: NaiveDate,
-    ) -> Option<Vec<&HashSet<(Uuid, NaiveDate)>>> {
+    fn judged(&self, facts: &PayslipFacts, month: NaiveDate) -> Option<Vec<&Days>> {
         sheets_of(facts)
             .map(|of| self.sheets.get(&(of, month)).and_then(Option::as_ref))
             .collect()

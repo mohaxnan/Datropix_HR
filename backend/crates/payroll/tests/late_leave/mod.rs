@@ -250,14 +250,16 @@ async fn days_after_an_old_closing_day_are_listed_until_they_are_differences() {
         else {
             break;
         };
+        let id = one.difference_id;
+        let read = sheet::difference(&w.time, &owner, id).await.unwrap();
         let input = SheetDifferenceInput {
             action: SheetDifferenceAction::Ignore,
             accepted_minutes: None,
             reason: Some(REASON.to_owned()),
-            facts_key: one.facts_key.clone(),
+            facts_key: read.facts_key,
             salary_month: None,
         };
-        sheet::decide_difference(&w.time, &owner, &meta(), one.id, &input)
+        sheet::decide_difference(&w.time, &owner, &meta(), id, &input)
             .await
             .unwrap();
     }
