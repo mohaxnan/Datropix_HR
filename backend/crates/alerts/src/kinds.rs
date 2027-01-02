@@ -155,10 +155,13 @@ pub enum NotificationKind {
     /// Payroll waits for the monthly attendance sheet of `legal_entity_id` and `period` (T-0278): to whoever can
     /// confirm it, at most once per Saudi day. A sheet its approval chain reviews: APPROVAL_REMINDER instead.
     AttendanceSheetReminder,
+    /// A colleague tells you that the pay of `employee` changes from `due_date` on (T-0280): never the amount, the reason or the paper,
+    /// which open with your own rights. `state` = OWN: it is your own pay. In-app only, once per change.
+    SalaryChanged,
 }
 
 impl NotificationKind {
-    pub const ALL: [NotificationKind; 62] = [
+    pub const ALL: [NotificationKind; 63] = [
         NotificationKind::ApprovalWaiting,
         NotificationKind::RequestApproved,
         NotificationKind::RequestRejected,
@@ -221,6 +224,7 @@ impl NotificationKind {
         NotificationKind::EmailDeliveryFailing,
         NotificationKind::PunchReminder,
         NotificationKind::AttendanceSheetReminder,
+        NotificationKind::SalaryChanged,
     ];
 
     pub const fn db_value(self) -> &'static str {
@@ -287,6 +291,7 @@ impl NotificationKind {
             NotificationKind::EmailDeliveryFailing => "EMAIL_DELIVERY_FAILING",
             NotificationKind::PunchReminder => "PUNCH_REMINDER",
             NotificationKind::AttendanceSheetReminder => "ATTENDANCE_SHEET_REMINDER",
+            NotificationKind::SalaryChanged => "SALARY_CHANGED",
         }
     }
 
@@ -394,7 +399,8 @@ pub struct NotificationParams {
     /// CUSTODY_REQUEST_WAITING / _CLOSED: the day wanted, CUSTODY_RETURN_*: the expected return;
     /// VIOLATION_RECORDED: the last day of the statement window; OBJECTION_*: the answer deadline;
     /// LEAVE_CANCELLED: the first day of the leave; APPROVAL_REMINDER: the time limit of the step;
-    /// SHORT_ABSENCE_WITHDRAWN: the day of the absence; OVERTIME_REQUEST_WITHDRAWN: the day of the overtime.
+    /// SHORT_ABSENCE_WITHDRAWN: the day of the absence; OVERTIME_REQUEST_WITHDRAWN: the day of the overtime;
+    /// SALARY_CHANGED: the first day of the new pay.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub due_date: Option<CivilDate>,
     /// Scan alerts: the lead-days threshold reached (0 = the date has come).
@@ -428,7 +434,7 @@ pub struct NotificationParams {
     pub given_to_employee_id: Option<Uuid>,
     /// EMAIL_DELIVERY_FAILING: AUTH_FAILED (sending is paused: the server refused the sign-in) or
     /// FAILING (recent mails failed; T-0173 E10). SALARY_SHEET_RECORDED, ATTENDANCE_DIFFERENCE_ADDED: ASK_HR = questions go
-    /// to HR, there is no payslip to open; left out = the payslip answers them.
+    /// to HR, there is no payslip to open; left out = the payslip answers them. SALARY_CHANGED: OWN = it is the reader's own pay.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub state: Option<String>,
 }

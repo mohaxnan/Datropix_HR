@@ -6027,6 +6027,49 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /v1/people/employees/{employee_id}/events/{event_id}/notify:
+    post:
+      tags:
+        - people
+      operationId: notifySalaryChange
+      description: |-
+        Tells colleagues, or the employee himself, that his pay changed (T-0280 S7): `event_id` = the SALARY_CHANGE line of his
+        employment history, after its paper was added (`/v1/files`, owner type `employment_event_paper`). Each of them gets the notice
+        SALARY_CHANGED in the app, once per change, without an amount, the reason or the paper: these open with the reader's own
+        rights, and `opens_paper` says who has them. Needs `people.employee.read` and `people.employee.write`. 404 no such line of this
+        employee; 400 `employee_ids` LENGTH or NOT_FOUND; 409 `employee_id` OWN_RECORD.
+      parameters:
+        - name: employee_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: event_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PayChangeNotifyInput"
+        required: true
+      responses:
+        "200":
+          description: "What came of telling each of them, by employee code."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PayChangeToldList"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/people/employees/{employee_id}/contact:
     get:
       tags:
@@ -42509,6 +42552,8 @@ components:
         employee id; the minutes are the company settings `time.punch_reminder.*`). Attendance sheet (T-0278):
         ATTENDANCE_SHEET_REMINDER (to whoever can confirm the monthly attendance sheet of a legal entity: payroll waits for it;
         at most once per Saudi day; `entity_type` ATTENDANCE_SHEET, `period` = the month, `legal_entity` = whose sheet).
+        Salary change (T-0280): SALARY_CHANGED (to whom a colleague chose to tell: the pay of `employee` changes from `due_date` on;
+        `state` = OWN to the employee himself; in-app only, once per change, never an amount; `entity_type` EMPLOYEE).
       enum:
         - APPROVAL_WAITING
         - REQUEST_APPROVED
@@ -42572,6 +42617,7 @@ components:
         - EMAIL_DELIVERY_FAILING
         - PUNCH_REMINDER
         - ATTENDANCE_SHEET_REMINDER
+        - SALARY_CHANGED
     NotificationEntityType:
       type: string
       description: The kind of record `entity_id` points to (the screen the UI opens). SCHEDULE = a roster
@@ -46287,6 +46333,42 @@ components:
       enum:
         - RAISE
         - CORRECTION
+    PayChangeNotifyInput:
+      type: object
+      required: [ employee_ids ]
+      properties:
+        employee_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+          description: "Who is told, 1-50 employees; the employee himself may be one of them."
+      additionalProperties: false
+    PayChangeToldState:
+      type: string
+      description: >-
+        What came of telling one person. TOLD: he has the notice now. TOLD_BEFORE: he was told of this change before, so nothing new. NO_USER: he has no user that can sign in here, so nobody told him.
+      enum: [ TOLD, TOLD_BEFORE, NO_USER ]
+    PayChangeTold:
+      type: object
+      required: [ employee, state, opens_paper ]
+      properties:
+        employee:
+          $ref: "#/components/schemas/EmployeeRef"
+        state:
+          $ref: "#/components/schemas/PayChangeToldState"
+        opens_paper:
+          type: boolean
+          description: "He may open the history of the employee and the paper of this change today (`people.employee.read`). The notice itself gives nobody that right."
+    PayChangeToldList:
+      type: object
+      required: [ items ]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/PayChangeTold"
+          description: By employee code.
     PastNotPaid:
       type: object
       description: >-

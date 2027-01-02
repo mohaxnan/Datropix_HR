@@ -271,6 +271,7 @@ fn people_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
         .routes(routes!(people::deactivate_employee))
         .routes(routes!(people::link_employee_user))
         .routes(routes!(people::list_employment_events))
+        .routes(routes!(people::notify_salary_change))
         .routes(routes!(people::list_documents, people::create_document))
         .routes(routes!(people::update_document, people::delete_document))
         .routes(routes!(people::list_expiring_documents))

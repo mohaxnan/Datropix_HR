@@ -5275,7 +5275,8 @@ fn people_cases(fixture: &Fixture) -> Vec<Case> {
         body,
         allowed: HR,
     };
-    let mut cases = vec![
+    let mut cases =
+        vec![
         case(
             "GET",
             "/v1/people/employees",
@@ -5401,6 +5402,13 @@ fn people_cases(fixture: &Fixture) -> Vec<Case> {
             "/v1/people/employees/{employee_id}/events",
             format!("/v1/people/employees/{employee}/events"),
             None,
+        ),
+        // T-0280 S7: no such line of his, so 404 with the rights.
+        case(
+            "POST",
+            "/v1/people/employees/{employee_id}/events/{event_id}/notify",
+            format!("/v1/people/employees/{employee}/events/{}/notify", Uuid::nil()),
+            Some(json!({"employee_ids": [employee]})),
         ),
         case(
             "GET",
