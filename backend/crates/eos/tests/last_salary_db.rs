@@ -18,13 +18,16 @@ use eos::settlements::{self, RecalculateInput, Settlement, SettlementInput, Sett
 use jobs::{Registry as JobRegistry, Retry, Worker, WorkerConfig};
 use kernel::{AppError, CivilDate, ErrorCode, FakeClock, Money, TenantContext};
 use payroll::Payroll;
+use payroll::calc::PayLine;
 use payroll::carry::SalaryCarryInput;
 use payroll::holds::{SalaryHoldDebtKind, SalaryHoldInput, SalaryHoldReasonCode};
 use payroll::last_salary::{
     SettlementSalaryDecision, SettlementSalaryMonth, SettlementSalaryMonthInput,
     SettlementSalaryMonthState as State, SettlementSalaryProblem as Problem,
 };
+use payroll::pay_group_settings::{self, PayGroupSettingsInput};
 use payroll::payments::{self, SalaryPaymentStatus, SalaryPaymentTarget};
+use payroll::payslips::PayComponentName;
 use payroll::runs::{EntryKind, PayrollRun, PayrollRunInput, RunEntryInput};
 use serde_json::Value;
 use uuid::Uuid;
@@ -358,6 +361,40 @@ async fn charge(w: &World, employee: Uuid, amount: i64) -> Uuid {
     id
 }
 
+/// A loan of three instalments of 500.00 from February on, paid out long ago.
+async fn loan(w: &World, employee: Uuid) -> Uuid {
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let id: Uuid = sqlx::query_scalar(
+        "INSERT INTO loans (tenant_id, employee_id, kind, principal, installment_count, first_month) \
+         VALUES ($1, $2, 'LOAN', 150000, 3, DATE '2027-02-01') RETURNING id",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(employee)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    for planned in loans::schedule::plan(150_000, 3, day(2, 1)) {
+        sqlx::query(
+            "INSERT INTO loan_installments (tenant_id, loan_id, seq, due_month, amount) VALUES ($1, $2, $3, $4, $5)",
+        )
+        .bind(w.tenant.tenant_id.as_uuid())
+        .bind(id)
+        .bind(planned.seq)
+        .bind(planned.due_month)
+        .bind(planned.amount)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    }
+    sqlx::query("UPDATE loans SET status = 'ACTIVE', decided_at = now() WHERE id = $1")
+        .bind(id)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    id
+}
+
 /// Approved unpaid leave.
 async fn unpaid_leave(w: &World, employee: Uuid, from: NaiveDate, to: NaiveDate) {
     let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
@@ -386,9 +423,19 @@ async fn entry(
     amount: i64,
 ) {
     let input = RunEntryInput {
+        code: Some(code.into()),
+        ..entry_of(employee, kind, amount)
+    };
+    payroll::runs::add_entry(&w.payroll, &caller(&w.hr), &meta(), run, &input)
+        .await
+        .unwrap();
+}
+
+fn entry_of(employee: Uuid, kind: EntryKind, amount: i64) -> RunEntryInput {
+    RunEntryInput {
         employee_id: employee,
         kind,
-        code: Some(code.into()),
+        code: None,
         name_ar: None,
         name_en: None,
         amount: Some(Money::from_halalas(amount)),
@@ -399,10 +446,7 @@ async fn entry(
         consent_on: None,
         payment_way: None,
         reason: None,
-    };
-    payroll::runs::add_entry(&w.payroll, &caller(&w.hr), &meta(), run, &input)
-        .await
-        .unwrap();
+    }
 }
 
 // --- the settlement ------------------------------------------------------------------------------
@@ -493,6 +537,14 @@ async fn same_as_run(w: &World, s: &Settlement, run: Uuid) {
     };
     assert_eq!(serde_json::to_value(&one.lines).unwrap(), lines, "{last}");
     assert_eq!((one.amount, one.counts, one.problem), (net, true, None));
+    let slip = payroll::payslips::get(&w.payroll, &caller(&w.hr), run, employee)
+        .await
+        .unwrap();
+    assert_eq!(
+        (&one.component_names, one.words),
+        (&slip.component_names, slip.facts.words),
+        "the lines are named as on the payslip"
+    );
     assert_eq!(paid(s), (net, 0));
     let sums = (s.net_amount, s.award_amount, s.leave_encashment);
     assert_eq!(
@@ -532,6 +584,16 @@ async fn the_salary_is_that_of_a_run() {
         5_000,
     )
     .await;
+    // One with a name of its own.
+    let gift = RunEntryInput {
+        code: None,
+        name_ar: Some("هدية تجريبية".into()),
+        name_en: Some("Synthetic gift".into()),
+        ..entry_of(one, EntryKind::Addition, 7_000)
+    };
+    payroll::runs::add_entry(&w.payroll, &caller(&w.hr), &meta(), february, &gift)
+        .await
+        .unwrap();
     penalty(&w, one, 200_000).await;
     charge(&w, one, 30_000).await;
     let order = SalaryHoldInput {
@@ -549,6 +611,8 @@ async fn the_salary_is_that_of_a_run() {
     let part = draft(&w, one, day(2, 20)).await;
     let feb = month(&part, "2027-02");
     assert!(feb.held_amount.halalas() > 0, "{feb:?}");
+    let named = |one: &PayComponentName| one.name_en == "Synthetic gift";
+    assert!(feb.component_names.iter().any(named), "{feb:?}");
     assert!(
         feb.kept_back.halalas() > 0,
         "the limits of a month: {feb:?}"
@@ -557,6 +621,60 @@ async fn the_salary_is_that_of_a_run() {
         assert!(feb.lines.iter().any(|line| line.code == code), "{code}");
     }
     same_as_run(&w, &part, february).await;
+    w.db.drop_database().await;
+}
+
+/// q1138-1: the group counts attendance to the 20th. Unpaid leave of 25 February is March's, as in the runs, and in no month twice.
+#[tokio::test]
+async fn a_day_after_the_cut_off_is_counted_once() {
+    let w = world().await;
+    let (one, owner) = (w.people[0], caller(&w.owner));
+    let groups = payroll::pay_groups::list(&w.payroll, &owner, Some(w.entity))
+        .await
+        .unwrap();
+    let group = groups.items.iter().find(|g| g.is_default).unwrap().id;
+    let now = pay_group_settings::get(&w.payroll, &owner, group)
+        .await
+        .unwrap();
+    let input = PayGroupSettingsInput {
+        pay_day: now.pay_day,
+        cutoff_day: Some(Some(20)),
+        attendance_source: now.attendance_source,
+        payslip_sharing: now.payslip_sharing,
+        expected_version: now.version,
+    };
+    pay_group_settings::set(&w.payroll, &owner, &meta(), group, &input)
+        .await
+        .unwrap();
+    let february = open(&w, "2027-02").await;
+    unpaid_leave(&w, one, day(2, 25), day(2, 25)).await;
+
+    let s = draft(&w, one, day(3, 31)).await;
+    let leave = |lines: &[PayLine]| {
+        lines
+            .iter()
+            .filter(|line| line.code == "UNPAID_LEAVE")
+            .count()
+    };
+    let (feb, mar) = (month(&s, "2027-02"), month(&s, "2027-03"));
+    assert_eq!(
+        (leave(&feb.lines), leave(&mar.lines)),
+        (0, 1),
+        "{feb:?} {mar:?}"
+    );
+
+    // The runs say the same once he has left: February, then March.
+    left(&w, one, day(3, 31)).await;
+    calculate(&w, february).await;
+    let (net, lines) = payslip(&w, february, one).await.unwrap();
+    assert_eq!(serde_json::to_value(&feb.lines).unwrap(), lines);
+    assert_eq!(feb.amount, net);
+    locked(&w, february).await;
+    let march = open(&w, "2027-03").await;
+    calculate(&w, march).await;
+    let (net, lines) = payslip(&w, march, one).await.unwrap();
+    assert_eq!(serde_json::to_value(&mar.lines).unwrap(), lines);
+    assert_eq!(mar.amount, net);
     w.db.drop_database().await;
 }
 
@@ -664,6 +782,101 @@ async fn a_month_is_paid_once() {
     assert_eq!(number(&w, FINE, fine).await, 10_000);
     const DAMAGE: &str = "SELECT deducted_total FROM custody_damage_cases WHERE id = $1 AND status = 'RECOVERED' AND held_amount = 0";
     assert_eq!(number(&w, DAMAGE, damage).await, 15_000);
+    w.db.drop_database().await;
+}
+
+/// q1138-2: the open run held an instalment when the settlement was drafted. The settlement takes the whole loan and is confirmed, whether or
+/// not the run is calculated in between.
+#[tokio::test]
+async fn an_instalment_of_the_open_run_goes_with_the_settlement() {
+    let w = world().await;
+    let february = open(&w, "2027-02").await;
+    let people = [(w.people[0], false), (w.people[1], true)];
+    let loans = [loan(&w, w.people[0]).await, loan(&w, w.people[1]).await];
+    const HELD: &str =
+        "SELECT count(*) FROM loan_installments WHERE loan_id = $1 AND payroll_run_id IS NOT NULL";
+    const DONE: &str = "SELECT count(*) FROM loan_installments i JOIN loans l ON l.id = i.loan_id \
+         WHERE l.id = $1 AND l.status = 'COMPLETED' AND i.status = 'SETTLED' AND i.eos_settlement_id IS NOT NULL";
+    calculate(&w, february).await;
+    for ((employee, between), loan) in people.into_iter().zip(loans) {
+        assert_eq!(number(&w, HELD, loan).await, 1);
+        let s = draft(&w, employee, day(2, 20)).await;
+        assert_eq!(s.loan_deduction.halalas(), 150_000, "between: {between}");
+        assert!(!says(&s, "LOANS_IN_PAYROLL"));
+        let feb = month(&s, "2027-02");
+        assert!(feb.counts);
+        assert!(
+            feb.lines.iter().all(|line| line.code != "LOAN_INSTALLMENT"),
+            "the loan is in one place only: {feb:?}"
+        );
+        assert_eq!(number(&w, HELD, loan).await, 1, "a draft frees nothing");
+        let sent = submit(&w, s.id).await.unwrap();
+        assert_eq!(number(&w, HELD, loan).await, 0);
+        if between {
+            calculate(&w, february).await;
+            assert_eq!(number(&w, HELD, loan).await, 0);
+        }
+        answer(&w, sent.approval_request_id.unwrap(), Decision::Approve).await;
+        let done = read(&w, s.id).await;
+        assert_eq!(
+            done.status,
+            SettlementStatus::Confirmed,
+            "{:?}",
+            done.warnings
+        );
+        assert_eq!(number(&w, DONE, loan).await, 3);
+    }
+    locked(&w, february).await;
+    w.db.drop_database().await;
+}
+
+/// q1138-3: February was skipped and March has its run. February is calculated, sent and confirmed all the same, and stays skipped; to take the
+/// skip back for good is refused as before.
+#[tokio::test]
+async fn a_skipped_month_before_an_open_run_is_settled() {
+    let w = world().await;
+    let (one, hr) = (w.people[0], caller(&w.hr));
+    let february = open(&w, "2027-02").await;
+    let skip = payroll::month_order::PayrollRunSkipInput {
+        reason: "Synthetic reason of a skip".into(),
+        wages_paid_outside: true,
+    };
+    payroll::month_order::skip(&w.payroll, &hr, &meta(), february, &skip)
+        .await
+        .unwrap();
+    let march = open(&w, "2027-03").await;
+    calculate(&w, march).await;
+
+    let s = draft(&w, one, day(3, 31)).await;
+    let feb = month(&s, "2027-02");
+    assert_eq!((feb.state, feb.problem), (State::Skipped, None));
+    assert!(feb.amount > 0);
+    let pay = saying(SettlementSalaryDecision::Pay, feb.amount);
+    let s = decide(&w.eos, &hr, &meta(), (s.id, "2027-02"), &pay)
+        .await
+        .unwrap();
+    assert!(month(&s, "2027-02").counts && month(&s, "2027-03").counts);
+    let sent = submit(&w, s.id).await.unwrap();
+    answer(&w, sent.approval_request_id.unwrap(), Decision::Approve).await;
+    let done = read(&w, s.id).await;
+    assert_eq!(
+        done.status,
+        SettlementStatus::Confirmed,
+        "{:?}",
+        done.warnings
+    );
+    const SKIPPED: &str = "SELECT count(*) FROM payroll_runs WHERE id = $1 AND status = 'SKIPPED'";
+    assert_eq!(number(&w, SKIPPED, february).await, 1);
+
+    // Kept to the end of a transaction, the same change is refused by the database.
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query("UPDATE payroll_runs SET status = 'DRAFT', skipped_at = NULL, skip_reason = NULL WHERE id = $1")
+        .bind(february)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    assert!(tx.commit().await.is_err());
+    assert_eq!(number(&w, SKIPPED, february).await, 1);
     w.db.drop_database().await;
 }
 

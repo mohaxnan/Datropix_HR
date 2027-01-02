@@ -30,6 +30,12 @@ pub const IN_SENT_RUN: &str = "SALARY_IN_SENT_RUN";
 pub const NOT_CALCULATED: &str = "SALARY_NOT_CALCULATED";
 /// Warning: a run paid days after the last working day. It stops nothing.
 pub const PAID_TOO_LONG: &str = "SALARY_PAID_TOO_LONG";
+/// Warning: a part of a month that is paid here is paid by hand, and no run lists it any more. It stops nothing.
+pub const PART_BY_HAND: &str = "SALARY_PART_BY_HAND";
+/// Warning: penalties or custody charges found no room in a month that is paid here; they stay open. It stops nothing.
+pub const DEDUCTIONS_LEFT: &str = "SALARY_DEDUCTIONS_LEFT";
+/// Warning: the bank file of a run that was reopened had the month. It stops nothing.
+pub const BANK_FILE_EXPORTED: &str = "SALARY_BANK_FILE_EXPORTED";
 /// Warning and 409 `salary_months`: a month is not worth what it was calculated with. Recalculate and read it again.
 pub const CHANGED: &str = "SALARY_CHANGED";
 
@@ -57,6 +63,7 @@ pub(crate) async fn months_of(
 
 pub(crate) fn warnings_of(months: &[KeptSalaryMonth]) -> Vec<&'static str> {
     let any = |state| months.iter().any(|one| one.month.state == state);
+    let counting = || months.iter().map(|one| &one.month).filter(|one| one.counts);
     [
         (any(SettlementSalaryMonthState::RunNotLocked), IN_SENT_RUN),
         (
@@ -64,6 +71,18 @@ pub(crate) fn warnings_of(months: &[KeptSalaryMonth]) -> Vec<&'static str> {
             NOT_CALCULATED,
         ),
         (any(SettlementSalaryMonthState::PaidTooLong), PAID_TOO_LONG),
+        (
+            counting().any(|one| one.outside_amount.halalas() > 0),
+            PART_BY_HAND,
+        ),
+        (
+            counting().any(|one| one.kept_back.halalas() > 0),
+            DEDUCTIONS_LEFT,
+        ),
+        (
+            counting().any(|one| one.bank_file_exported),
+            BANK_FILE_EXPORTED,
+        ),
     ]
     .into_iter()
     .filter_map(|(yes, warning)| yes.then_some(warning))

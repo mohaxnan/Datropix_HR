@@ -2,6 +2,7 @@
 
 - Written: migration 0176, `payroll::last_salary`, `eos::last_salary`, the route `decideEosSettlementSalaryMonth`, the contract and client, tests.
 - The design as built and what is left for S-F2 stand in the card.
+- Money review of #1138: q1138-1 to -7 repaired, -8 left for S-F2; see the evidence on the card.
 
 ## HANDOFF
 - Compiled, clippy clean, no test run. Waits for: the signature of 0176, the CI run (claude-orch starts it), the money review.

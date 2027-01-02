@@ -12,14 +12,18 @@
 --     salary would be paid twice. The module leaves him out and looks again; this also stops the release before.
 -- (4) discipline_violations: `deducted_by_settlement_id`, the settlement that took the penalty, or the last part of it. A penalty is now deducted by a run or by
 --     a settlement; until now only by a run.
--- (5) app_worker may take back a skip of a run: the approval calculates the months again, each in a savepoint that it undoes.
+-- (5) A skipped month is calculated for the settlement in a savepoint that is undone, with its run open there. 0110 refuses that at once when
+--     the pay group has a run of a later month. That refusal now comes at the end of the transaction (constraint trigger
+--     `payroll_runs_skip_kept`), which an undone savepoint never reaches; whoever keeps the change is refused as before, and the api still answers
+--     first. Skipping a month is judged at once, as before. app_worker may write the two columns of a skip, for the same calculation at the approval.
 --
 -- Expand only. Every settlement keeps its amounts to the halala: both sums are 0. The release before neither reads nor writes the new columns and
 -- table. If it recalculates a draft that pays a salary, its net does not meet the new rule and the statement is refused: no wrong amount is
 -- stored. If its worker confirms one, the penalties and custody charges of those months stay open; so a settlement with a salary is sent only once api
 -- and worker run the release.
--- Rollback: recalculate or cancel drafts with such sums. Then drop the triggers of (2) and (3), their functions, the table, the key and the two
--- columns, and restore the rule and the function of 0174. The column of (4) and its rule stay while a penalty names a settlement.
+-- Rollback: put `payroll_runs_check_skip` of 0110 back and drop the constraint trigger of (5) with its function. Recalculate or cancel drafts with
+-- such sums. Then drop the triggers of (2) and (3), their functions, the table, the key and the two columns, and restore the rule and the function
+-- of 0174. The column of (4) and its rule stay while a penalty names a settlement.
 --
 -- Written by claude-backend (card T-0290; 0176 given by claude-orch: 0175 belongs to an open branch, so the gapless test stays red until it
 -- merges). The sign-off stands on the card.
@@ -209,5 +213,70 @@ COMMENT ON COLUMN discipline_violations.deducted_by_settlement_id IS
 GRANT UPDATE (deducted_by_settlement_id) ON discipline_violations TO app_user, app_worker;
 
 -- (5) ---------------------------------------------------------------------------------------------------------------
+
+-- As 0110 (its rule per pay group stays); taking a skip back is judged by the trigger below.
+CREATE OR REPLACE FUNCTION payroll_runs_check_skip() RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = pg_catalog, public, pg_temp
+AS $fn$
+BEGIN
+    IF OLD.status = 'SKIPPED' AND NEW.status = 'SKIPPED' THEN
+        IF (to_jsonb(NEW) - 'updated_at') IS DISTINCT FROM (to_jsonb(OLD) - 'updated_at') THEN
+            RAISE EXCEPTION 'a skipped payroll run cannot change' USING ERRCODE = '23514';
+        END IF;
+        RETURN NEW;
+    END IF;
+    IF NOT ((OLD.status IN ('DRAFT', 'CALCULATED') AND NEW.status = 'SKIPPED')
+            OR (OLD.status = 'SKIPPED' AND NEW.status = 'DRAFT')) THEN
+        RAISE EXCEPTION 'payroll run status cannot move from % to %', OLD.status, NEW.status
+            USING ERRCODE = '23514';
+    END IF;
+    IF (NEW.legal_entity_id, NEW.period_start, NEW.period_end)
+       IS DISTINCT FROM (OLD.legal_entity_id, OLD.period_start, OLD.period_end) THEN
+        RAISE EXCEPTION 'a payroll run keeps its legal entity and month' USING ERRCODE = '23514';
+    END IF;
+    IF NEW.status = 'SKIPPED' AND EXISTS (SELECT 1 FROM payroll_runs later
+                WHERE later.tenant_id = OLD.tenant_id AND later.legal_entity_id = OLD.legal_entity_id
+                  AND later.pay_group_id = OLD.pay_group_id AND later.period_start > OLD.period_start) THEN
+        RAISE EXCEPTION 'a payroll month with a later run cannot be skipped' USING ERRCODE = '23514';
+    END IF;
+    IF NEW.status = 'SKIPPED' THEN
+        IF OLD.reviewed_at IS NOT NULL
+           OR OLD.approval_request_id IS NOT NULL
+           OR NEW.approval_request_id IS NOT NULL
+           OR EXISTS (SELECT 1 FROM approval_requests a
+                       WHERE a.tenant_id = OLD.tenant_id AND a.entity_ref = OLD.id) THEN
+            RAISE EXCEPTION 'a payroll run that was sent for approval is never skipped' USING ERRCODE = '23514';
+        END IF;
+        IF EXISTS (SELECT 1 FROM payroll_run_entries e WHERE e.tenant_id = OLD.tenant_id AND e.run_id = OLD.id)
+           OR EXISTS (SELECT 1 FROM payroll_payslips p WHERE p.tenant_id = OLD.tenant_id AND p.run_id = OLD.id) THEN
+            RAISE EXCEPTION 'a payroll run with entries or payslips cannot be skipped' USING ERRCODE = '23514';
+        END IF;
+        NEW.skipped_at := now();
+    END IF;
+    RETURN NEW;
+END
+$fn$;
+REVOKE ALL ON FUNCTION payroll_runs_check_skip() FROM PUBLIC;
+
+CREATE FUNCTION payroll_runs_skip_kept() RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = pg_catalog, public, pg_temp
+AS $fn$
+BEGIN
+    IF EXISTS (SELECT 1 FROM payroll_runs AS r
+               JOIN payroll_runs AS later ON later.tenant_id = r.tenant_id AND later.legal_entity_id = r.legal_entity_id
+                                         AND later.pay_group_id = r.pay_group_id AND later.period_start > r.period_start
+               WHERE r.tenant_id = NEW.tenant_id AND r.id = NEW.id AND r.status <> 'SKIPPED') THEN
+        RAISE EXCEPTION 'a skipped payroll month with a later run cannot be taken back' USING ERRCODE = '23514';
+    END IF;
+    RETURN NULL;
+END
+$fn$;
+REVOKE ALL ON FUNCTION payroll_runs_skip_kept() FROM PUBLIC;
+CREATE CONSTRAINT TRIGGER payroll_runs_skip_kept AFTER UPDATE ON payroll_runs
+    DEFERRABLE INITIALLY DEFERRED
+    FOR EACH ROW WHEN (OLD.status = 'SKIPPED' AND NEW.status <> 'SKIPPED')
+    EXECUTE FUNCTION payroll_runs_skip_kept();
 
 GRANT UPDATE (skipped_at, skip_reason) ON payroll_runs TO app_worker;

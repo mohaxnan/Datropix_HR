@@ -28,10 +28,16 @@ pub struct Outstanding {
     pub active_loans: i64,
 }
 
-pub async fn outstanding_of(tx: &mut TenantTx, employee_id: Uuid) -> Result<Outstanding, AppError> {
+/// `settled`: the open runs whose month the settlement pays itself. What they hold is free, for they no longer have him once it is sent
+/// (T-0290, q1138-2).
+pub async fn outstanding_of(
+    tx: &mut TenantTx,
+    employee_id: Uuid,
+    settled: &[Uuid],
+) -> Result<Outstanding, AppError> {
     let row: (Option<i64>, Option<i64>, i64) = sqlx::query_as(
-        "SELECT SUM(i.amount) FILTER (WHERE i.payroll_run_id IS NULL)::bigint, \
-                SUM(i.amount) FILTER (WHERE i.payroll_run_id IS NOT NULL)::bigint, \
+        "SELECT SUM(i.amount) FILTER (WHERE i.payroll_run_id IS NULL OR i.payroll_run_id = ANY($3))::bigint, \
+                SUM(i.amount) FILTER (WHERE i.payroll_run_id <> ALL($3))::bigint, \
                 COUNT(DISTINCT l.id) \
          FROM loans l LEFT JOIN loan_installments i \
               ON i.tenant_id = l.tenant_id AND i.loan_id = l.id AND i.status = 'SCHEDULED' \
@@ -40,6 +46,7 @@ pub async fn outstanding_of(tx: &mut TenantTx, employee_id: Uuid) -> Result<Outs
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(employee_id)
+    .bind(settled)
     .fetch_one(&mut **tx)
     .await
     .map_err(query_failed("read outstanding loans"))?;
@@ -68,7 +75,7 @@ pub async fn lock_outstanding_of(
     .execute(&mut **tx)
     .await
     .map_err(query_failed("lock outstanding loans"))?;
-    outstanding_of(tx, employee_id).await
+    outstanding_of(tx, employee_id, &[]).await
 }
 
 /// Settles the employee's free installments with settlement `eos_id`; returns the settled amount.

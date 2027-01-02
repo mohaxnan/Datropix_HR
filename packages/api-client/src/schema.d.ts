@@ -28954,7 +28954,9 @@ export interface components {
              *     SALARY_IN_SENT_RUN (`salary_months`, RUN_NOT_LOCKED: that run pays the month, this settlement does not), SALARY_NOT_CALCULATED (a month
              *     that is not left out has a `problem`: blocks sending), SALARY_PAID_TOO_LONG (`salary_months`, PAID_TOO_LONG: nothing is taken back by itself;
              *     enter it as a deduction), SALARY_CHANGED (a month was worth something else when it was approved, so it went back to
-             *     DRAFT: read the months and send it again).
+             *     DRAFT: read the months and send it again), SALARY_PART_BY_HAND (`outside_amount` of a month this settlement pays: HR pays it by hand, for
+             *     no run lists it any more), SALARY_DEDUCTIONS_LEFT (`kept_back` of such a month: penalties or custody charges stay open, and no later
+             *     run takes them), SALARY_BANK_FILE_EXPORTED (`bank_file_exported`). The last three stop nothing.
              */
             warnings: string[];
         };
@@ -29611,6 +29613,10 @@ export interface components {
             attendance: components["schemas"]["SettlementSalaryAttendance"];
             /** @description The last day whose attendance counts; before `to` when his pay group closes attendance earlier. Null when attendance counts for nothing. */
             attendance_to: components["schemas"]["CivilDate"] | null;
+            /** @description The run of the month was locked once and its bank file was exported, then it was reopened: make sure that the bank did not pay him. */
+            bank_file_exported: boolean;
+            /** @description The company's names of the codes in `lines` that are its own, as they were at the calculation: a sent settlement keeps them. */
+            component_names: components["schemas"]["PayComponentName"][];
             /** @description The `amount` is in `net_amount`. */
             counts: boolean;
             /** @description What somebody decided; null when nobody did. */
@@ -29623,7 +29629,8 @@ export interface components {
             kept_back: components["schemas"]["Money"];
             /**
              * @description The lines as on a payslip of that month, with absence, lateness, overtime, unpaid leave, social insurance, penalties, custody charges and
-             *     court holds. Loan installments are not here: the settlement takes the whole loan in its own `lines`.
+             *     court holds; also the employer's share of the social insurance (EMPLOYER), which is no part of `amount`. Loan installments are not
+             *     here: the settlement takes the whole loan in its own `lines`.
              */
             lines: components["schemas"]["PayLine"][];
             /** @description `YYYY-MM`. */
@@ -29652,6 +29659,11 @@ export interface components {
             state: components["schemas"]["SettlementSalaryMonthState"];
             /** @description The last day that is paid, at most the last working day. With PAID_TOO_LONG the last day of the month the run paid. */
             to: components["schemas"]["CivilDate"];
+            /**
+             * Format: int32
+             * @description The words of ours the other lines are named with: `words` of the facts of a payslip.
+             */
+            words: number;
         };
         /** @description What the settlement does with one month of `salary_months`. */
         SettlementSalaryMonthInput: {

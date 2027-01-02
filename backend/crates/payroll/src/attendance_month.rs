@@ -375,6 +375,9 @@ pub(crate) struct Leaver {
     pub employee: Uuid,
     /// His last working day, or the last day of the month when that is earlier.
     pub last_day: NaiveDate,
+    /// It is the month of his last working day. Only that one counts attendance past its cut-off day: what is after the cut-off of an earlier
+    /// month is counted by the next one, as in runs.
+    pub is_last: bool,
     /// The attendance sheet of the settlement is confirmed for the days of today: an open monthly sheet counts as it stands, with the
     /// overtime the reviewer saw. Else nothing of an open sheet counts.
     pub reviewed: bool,
@@ -612,7 +615,10 @@ pub(crate) async fn read(
     (basis, reading, switches): (Basis, Reading, Switches),
 ) -> Result<RunMonth, AppError> {
     let (from, to) = run.attendance_window.days();
-    let to = basis.leaver.map_or(to, |leaver| leaver.last_day);
+    let to = match basis.leaver {
+        Some(leaver) if leaver.is_last => leaver.last_day,
+        _ => to,
+    };
     let ids: Vec<Uuid> = people.iter().map(|person| person.id).collect();
     attendance::ensure_setup(tx).await?;
     let today = module.today();

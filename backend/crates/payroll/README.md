@@ -278,7 +278,9 @@ sent or locked run has are paid by the settlement. There is no second arithmetic
 alone and as if he had left, in a savepoint that is undone. A rule added to a run is therefore in the settlement too. What a run settles besides
 its own month (a correction, an earlier month, a trip, a given-back penalty) must be added to `only_a_run_pays`, else the settlement pays it and
 the run pays it again. From the sending on the days stand in `payroll_settled_days`: `pay_groups::crew` leaves him out of their months and the
-database refuses to lock a run that has him. Lock order: settlement, sheets, open runs (`FOR UPDATE NOWAIT`), loans, payslips, claim.
+database refuses to lock a run that has him. Only the month of the last working day counts attendance past the cut-off day (`Leaver::is_last`);
+an earlier month stops at it, for the next one starts after it. The sending also frees the loan instalments the open runs of these months hold
+(`runs_of`), since the settlement takes the whole loan. Lock order: settlement, sheets, open runs (`FOR UPDATE NOWAIT`), loans, payslips, claim.
 
 ## What the law asks for before a salary is cut (src/deduction_limit.rs, src/sending.rs, T-0229, migration 0060)
 - **Half of the wage due (Art. 93).** Every calculation stores `facts.deduction_limit` (wage due, half, taken, social insurance). Typed entries are
