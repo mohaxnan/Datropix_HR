@@ -1099,7 +1099,11 @@ fn workplace_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> 
             discipline::list_violation_types,
             discipline::create_violation_type
         ))
-        .routes(routes!(discipline::update_violation_type))
+        .routes(routes!(
+            discipline::update_violation_type,
+            discipline::delete_violation_type
+        ))
+        .routes(routes!(discipline::reset_violation_type))
         .routes(routes!(discipline::preview_penalty))
         .routes(routes!(
             discipline::list_violations,

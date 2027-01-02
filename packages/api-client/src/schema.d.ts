@@ -1908,7 +1908,7 @@ export interface paths {
         get?: never;
         put: operations["updateViolationType"];
         post?: never;
-        delete?: never;
+        delete: operations["deleteViolationType"];
         options?: never;
         head?: never;
         patch?: never;
@@ -32965,7 +32965,7 @@ export interface components {
         /** @description A new violation type. */
         ViolationTypeInput: {
             active: boolean;
-            /** @description Whom it applies to; omitted or null: stays as it is. */
+            /** @description Whom it applies to; all empty = everyone; omitted or null: stays as it is. 400 `applies_to.<field>[i]` NOT_FOUND for a role or a group that does not exist. */
             applies_to?: components["schemas"]["Audience"] | null;
             /** @description Omitted or null: stays as it is. */
             attachments_required?: boolean | null;
@@ -32977,7 +32977,7 @@ export interface components {
             name_ar: string;
             /** @description 1–300 characters. */
             name_en: string;
-            /** @description 1 to 10 steps, the 1st occurrence first; the last one applies to every later occurrence. */
+            /** @description 1 to 10 steps (else 400 `penalties` MUST_HAVE_1_TO_10_STEPS), the 1st occurrence first; the last one applies to every later occurrence. */
             penalties: components["schemas"]["Penalty"][];
             /** @description Omitted or null: stays as it is. */
             severity?: components["schemas"]["ViolationSeverity"] | null;
@@ -33005,7 +33005,7 @@ export interface components {
         /** @description The editable part of a violation type (full replacement). */
         ViolationTypeUpdate: {
             active: boolean;
-            /** @description Whom it applies to; omitted or null: stays as it is. */
+            /** @description Whom it applies to; all empty = everyone; omitted or null: stays as it is. 400 `applies_to.<field>[i]` NOT_FOUND for a role or a group that does not exist. */
             applies_to?: components["schemas"]["Audience"] | null;
             /** @description Omitted or null: stays as it is. */
             attachments_required?: boolean | null;
@@ -33015,7 +33015,7 @@ export interface components {
             name_ar: string;
             /** @description 1–300 characters. */
             name_en: string;
-            /** @description 1 to 10 steps, the 1st occurrence first; the last one applies to every later occurrence. */
+            /** @description 1 to 10 steps (else 400 `penalties` MUST_HAVE_1_TO_10_STEPS), the 1st occurrence first; the last one applies to every later occurrence. */
             penalties: components["schemas"]["Penalty"][];
             /** @description Omitted or null: stays as it is. */
             severity?: components["schemas"]["ViolationSeverity"] | null;
@@ -37940,7 +37940,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The updated violation type (recorded violations keep their penalty). */
+            /** @description The updated violation type (recorded violations keep their penalty). It is no longer `needs_verification`, unless only `active` changed. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -37948,6 +37948,35 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ViolationType"];
                 };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    deleteViolationType: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                violation_code: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted. Needs `discipline.rule.manage`. 409 `violation_code` NOT_A_COMPANY_RULE for a rule of the law's schedule (switch it off, change or reset it), IN_USE when a violation or a report names it (switch it off). */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Any error, in the standard error format. */
             default: {

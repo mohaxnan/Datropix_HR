@@ -28,7 +28,7 @@ use crate::violations::{
 };
 use crate::{
     Discipline, MODULE, VIOLATION_RECORD, VIOLATION_REPORT, conflict, ensure_setup, field_error,
-    holds_on, query_failed, require_on_employee,
+    holds_on, invalid, query_failed, require_on_employee,
 };
 
 /// The approvals request type of a report.
@@ -342,7 +342,10 @@ pub async fn create(
         return Err(AppError::validation(problems));
     }
     ensure_setup(&mut tx).await?;
-    let rule = active_rule(&mut tx, &input.violation_code).await?;
+    let rule = active_rule(module, &mut tx, &input.violation_code, employee.id).await?;
+    if rule.attachments_required && files.is_empty() {
+        return Err(invalid("attachment_file_ids", "REQUIRED"));
+    }
     let severity = input.severity.or(rule.severity);
     let tenant = *tx.tenant().tenant_id.as_uuid();
     let id: Uuid = sqlx::query_scalar(

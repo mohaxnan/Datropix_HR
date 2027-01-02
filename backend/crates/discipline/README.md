@@ -1,7 +1,7 @@
 # discipline (layer 3, module `discipline`) — T-0124
 
 Discipline (الجزاءات): the violation and penalty table of the work regulation as data, recorded violations with the
-investigation, the penalty proposed by the table for the occurrence (180-day look-back, capped at the 4th step),
+investigation, the penalty proposed by the table for the occurrence (180-day look-back, capped at the last step of the rule),
 approval through the approvals engine, and the payroll deduction of approved money penalties.
 
 - `rules` — pure: penalty steps + validation (≤ 5 days' wage, suspension ≤ 5 days), money from the monthly base
@@ -28,6 +28,9 @@ approval through the approvals engine, and the payroll deduction of approved mon
   What no run took is given up (`payroll::waive`); a calculated run lets go and is calculated again, a sent run
   refuses (IN_RUN); what locked runs took is kept or paid back as chosen, without what an objection gives back
   already, once, through `DISCIPLINARY_REFUND`. Payroll comes in through the port `PenaltyRuns`.
+- `audience` — T-0299: whom a rule applies to (the `approvals` audience), asked when a violation is recorded, previewed or
+  reported. A rule has 1 to 10 steps, each the law's or the company's own (`types::reset` goes back to the law's); the
+  legal limits of a step hold for both.
 - `reports` — T-0299: what a manager reported (`discipline.violation.report`), approved by its own request `violation_report`
   before it is a violation. The person it is about learns nothing of it until then, in the approvals neither
   (`subject_told: false`). Returned, who sent it changes it; approved, the worker records the violation in his name.

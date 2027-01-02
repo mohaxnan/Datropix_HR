@@ -1,7 +1,7 @@
 //! Recorded violations (card T-0124). HR records a violation of an employee with the investigation
 //! notes (Labour Law Art. 71); the table proposes the penalty of the occurrence — the earlier
 //! APPROVED penalties of the same type notified in the 180 days up to the occurrence date count
-//! (Art. 68, T-0128), capped at the 4th step. A violation discovered more than 30 days ago is
+//! (Art. 68, T-0128), capped at the last step of the rule. A violation discovered more than 30 days ago is
 //! refused (Art. 69). The penalty and the money it takes (from the basic salary on the
 //! occurrence date, or the base the company chose, [`crate::PenaltyWage`]) are frozen and sent for approval in ONE transaction (approvals type
 //! `discipline_penalty`). The decision job applies the decision; an approved money penalty is then
@@ -124,7 +124,7 @@ pub struct PenaltyProposal {
     /// Earlier APPROVED penalties of the same type whose notification date (else decision date)
     /// lies in the 180 days up to `occurred_on` (Labour Law Art. 68).
     pub prior_count: i32,
-    /// 1–4 (the 4th step applies to every later occurrence).
+    /// 1–10: the step of the rule that applies (its last one for every later occurrence).
     pub occurrence: i32,
     pub penalty: Penalty,
     /// The monthly base / 30 on `occurred_on` (0 without a contract). The base is the basic salary, or for a penalty that takes
@@ -477,18 +477,27 @@ fn check_dates(
     discovered
 }
 
-/// The active rule `code`, or the refusal of `violation_code`.
-pub(crate) async fn active_rule(tx: &mut TenantTx, code: &str) -> Result<ViolationType, AppError> {
+/// The active rule `code` that applies to `employee`, held until the commit, or the refusal of `violation_code`.
+pub(crate) async fn active_rule(
+    module: &Discipline,
+    tx: &mut TenantTx,
+    code: &str,
+    employee: Uuid,
+) -> Result<ViolationType, AppError> {
+    crate::types::keep(tx, code).await?;
     let rule = find(tx, code)
         .await?
         .ok_or_else(|| invalid("violation_code", "UNKNOWN"))?;
     if !rule.active {
         return Err(invalid("violation_code", "INACTIVE"));
     }
+    if !crate::audience::applies(module, tx, &rule, employee).await? {
+        return Err(invalid("violation_code", "NOT_FOR_EMPLOYEE"));
+    }
     Ok(rule)
 }
 
-/// [`propose_by`] with the active rule `code`.
+/// [`propose_by`] with rule `code`, for demo data: whether it is active and applies to him is not asked.
 pub(crate) async fn propose(
     tx: &mut TenantTx,
     wage: &dyn PenaltyWage,
@@ -496,7 +505,9 @@ pub(crate) async fn propose(
     code: &str,
     facts: &Facts,
 ) -> Result<PenaltyProposal, AppError> {
-    let rule = active_rule(tx, code).await?;
+    let rule = find(tx, code)
+        .await?
+        .ok_or_else(|| invalid("violation_code", "UNKNOWN"))?;
     propose_by(tx, wage, employee, &rule, facts).await
 }
 
@@ -531,7 +542,7 @@ pub(crate) async fn propose_by(
     .fetch_one(&mut **tx)
     .await
     .map_err(query_failed("count prior violations"))?;
-    let occurrence = occurrence(prior);
+    let occurrence = occurrence(prior, violation_type.penalties.len());
     let index = usize::try_from(occurrence - 1).unwrap_or(0);
     let penalty = *violation_type
         .penalties
@@ -614,7 +625,8 @@ pub async fn preview(
         notes: None,
     };
     let wage = module.penalty_wage.as_ref();
-    let proposal = propose(&mut tx, wage, &employee, &input.violation_code, &facts).await?;
+    let rule = active_rule(module, &mut tx, &input.violation_code, employee.id).await?;
+    let proposal = propose_by(&mut tx, wage, &employee, &rule, &facts).await?;
     tx.commit().await?;
     Ok(proposal)
 }
@@ -670,7 +682,10 @@ pub async fn record(
         return Err(AppError::validation(problems));
     }
     ensure_setup(&mut tx).await?;
-    let rule = active_rule(&mut tx, &input.violation_code).await?;
+    let rule = active_rule(module, &mut tx, &input.violation_code, employee.id).await?;
+    if rule.attachments_required && files.is_empty() {
+        return Err(invalid("attachment_file_ids", "REQUIRED"));
+    }
     let new = NewCase {
         employee: &employee,
         severity: input.severity.or(rule.severity),

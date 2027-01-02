@@ -21985,11 +21985,30 @@ paths:
         required: true
       responses:
         "200":
-          description: The updated violation type (recorded violations keep their penalty).
+          description: The updated violation type (recorded violations keep their penalty). It is no longer `needs_verification`, unless only `active` changed.
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ViolationType"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    delete:
+      tags:
+        - discipline
+      operationId: deleteViolationType
+      parameters:
+        - name: violation_code
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: "Deleted. Needs `discipline.rule.manage`. 409 `violation_code` NOT_A_COMPANY_RULE for a rule of the law's schedule (switch it off, change or reset it), IN_USE when a violation or a report names it (switch it off)."
         default:
           description: Any error, in the standard error format.
           content:
@@ -64112,7 +64131,7 @@ components:
           oneOf:
             - $ref: "#/components/schemas/Audience"
             - type: "null"
-          description: "Whom it applies to; omitted or null: stays as it is."
+          description: "Whom it applies to; all empty = everyone; omitted or null: stays as it is. 400 `applies_to.<field>[i]` NOT_FOUND for a role or a group that does not exist."
         active:
           type: boolean
         category:
@@ -64133,7 +64152,7 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/Penalty"
-          description: "1 to 10 steps, the 1st occurrence first; the last one applies to every later occurrence."
+          description: "1 to 10 steps (else 400 `penalties` MUST_HAVE_1_TO_10_STEPS), the 1st occurrence first; the last one applies to every later occurrence."
       additionalProperties: false
     ViolationTypeList:
       type: object
@@ -64168,7 +64187,7 @@ components:
           oneOf:
             - $ref: "#/components/schemas/Audience"
             - type: "null"
-          description: "Whom it applies to; omitted or null: stays as it is."
+          description: "Whom it applies to; all empty = everyone; omitted or null: stays as it is. 400 `applies_to.<field>[i]` NOT_FOUND for a role or a group that does not exist."
         active:
           type: boolean
         category:
@@ -64185,7 +64204,7 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/Penalty"
-          description: "1 to 10 steps, the 1st occurrence first; the last one applies to every later occurrence."
+          description: "1 to 10 steps (else 400 `penalties` MUST_HAVE_1_TO_10_STEPS), the 1st occurrence first; the last one applies to every later occurrence."
       additionalProperties: false
     KindOrigin:
       type: string
