@@ -38,7 +38,7 @@ const CODES = {
     'WITHHOLD_RAISE',
     'DEFER_PROMOTION',
   ],
-  occurrence: ['1', '2', '3', '4'],
+  occurrence: ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10'],
   terminationType: [
     'CONTRACT_END',
     'EMPLOYER_TERMINATION',

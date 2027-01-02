@@ -121,7 +121,7 @@ function myViolationHandlers(db: MeDb): RequestHandler[] {
   return [
     http.get('*/v1/me/violations/:id', ({ params }) => {
       const v = mine(params.id);
-      return v ? HttpResponse.json(toMyViolation(v)) : notFound();
+      return v ? HttpResponse.json(toMyViolation(db.discipline, v)) : notFound();
     }),
     http.get('*/v1/me/violations/:id/timeline', ({ params }) => {
       const v = mine(params.id);
@@ -132,13 +132,13 @@ function myViolationHandlers(db: MeDb): RequestHandler[] {
       if (!v) return notFound();
       const { text } = (await request.json()) as { text: string };
       const problem = submitStatement(db.discipline, v, text);
-      return problem ? conflict('statement_due_on', problem) : HttpResponse.json(toMyViolation(v));
+      return problem ? conflict('statement_due_on', problem) : HttpResponse.json(toMyViolation(db.discipline, v));
     }),
     http.post('*/v1/me/violations/:id/acknowledge', ({ params }) => {
       const v = mine(params.id);
       if (!v) return notFound();
       acknowledge(db.discipline, v);
-      return HttpResponse.json(toMyViolation(v));
+      return HttpResponse.json(toMyViolation(db.discipline, v));
     }),
     http.post('*/v1/me/violations/:id/objection', async ({ params, request }) => {
       const v = mine(params.id);
@@ -206,7 +206,7 @@ export function createMeHandlers(db: MeDb): RequestHandler[] {
       const status = url.searchParams.get('status');
       const mine = db.discipline.violations
         .filter((v) => v.employee_id === db.employeeId && (!status || v.status === status))
-        .map(toMyViolation);
+        .map((v) => toMyViolation(db.discipline, v));
       return HttpResponse.json(page(mine, url));
     }),
     ...myViolationHandlers(db),

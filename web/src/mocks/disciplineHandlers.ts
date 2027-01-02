@@ -10,12 +10,21 @@ import type {
   Violation,
   ViolationEvent,
   ViolationEventKind,
+  ViolationExemption,
+  ViolationExemptionInput,
   ViolationInput,
+  ViolationLogDetail,
+  ViolationLogEntry,
+  ViolationReport,
+  ViolationReportInput,
+  ViolationReportUpdate,
+  ViolationSeverity,
   ViolationTimeline,
   ViolationType,
   ViolationTypeInput,
   ViolationTypeUpdate,
 } from '@/modules/discipline/disciplineTypes';
+import { type FilesDb, fileCounts, takeFiles } from './filesHandlers';
 import { type PeopleDb, createPeopleDb } from './peopleData';
 
 /**
@@ -45,6 +54,28 @@ export interface DisciplineDb {
   events: Map<string, ViolationEvent[]>;
   today: string;
   seq: number;
+  /** What the log knows beside the violation itself (T-0299). */
+  log: Map<string, LogFacts>;
+  exemptions: Map<string, ViolationExemption>;
+  reports: ViolationReport[];
+  files?: FilesDb;
+  /** The employee of the signed-in person: nobody exempts or reports himself. */
+  me: string | null;
+  /** Who reports and records in the mock. */
+  reporter: string | null;
+  /** The reader holds the right to exempt. */
+  mayExempt: boolean;
+  /** Opens the approval request of a report; null = none in this mock. */
+  openRequest?: (report: ViolationReport) => string;
+}
+
+interface LogFacts {
+  number: number;
+  severity: ViolationSeverity | null;
+  occurred_time: string | null;
+  share: boolean;
+  reporter: string | null;
+  report_id: string | null;
 }
 
 const warning: Penalty = { kind: 'WRITTEN_WARNING', deduction_bp: null, suspension_days: null };
@@ -53,7 +84,29 @@ const suspension = (days: number): Penalty => ({ kind: 'SUSPENSION', deduction_b
 const dismissal: Penalty = { kind: 'DISMISSAL_WITHOUT_AWARD', deduction_bp: null, suspension_days: null };
 
 function type(n: number, code: string, category: string, name_ar: string, name_en: string, penalties: Penalty[], needs_verification = false): ViolationType {
-  return { id: uuid('d0000000', n), code, category, name_ar, name_en, penalties, active: true, needs_verification, updated_at: T0 };
+  return withSources({
+    id: uuid('d0000000', n),
+    number: n,
+    code,
+    category,
+    name_ar,
+    name_en,
+    penalties,
+    active: true,
+    needs_verification,
+    updated_at: T0,
+    source: 'LAW',
+    law_penalties: penalties,
+    severity: null,
+    attachments_required: false,
+    applies_to: {},
+  });
+}
+
+const samePenalty = (a: Penalty | undefined, b: Penalty) => !!a && a.kind === b.kind && a.deduction_bp === b.deduction_bp && a.suspension_days === b.suspension_days;
+
+function withSources(kind: ViolationType): ViolationType {
+  return { ...kind, step_sources: kind.penalties.map((penalty, index) => (samePenalty(kind.law_penalties?.[index], penalty) ? 'LAW' : 'OWN')) };
 }
 
 export function proposalFor(db: DisciplineDb, input: PenaltyPreviewInput): PenaltyProposal | null {
@@ -72,7 +125,7 @@ export function proposalFor(db: DisciplineDb, input: PenaltyPreviewInput): Penal
       notified <= input.occurred_on
     );
   }).length;
-  const occurrence = Math.min(prior + 1, 4);
+  const occurrence = Math.min(prior + 1, kind.penalties.length);
   const penalty = kind.penalties[occurrence - 1] ?? kind.penalties[kind.penalties.length - 1]!;
   const daily = Math.round(MOCK_BASIC / 30);
   const amount =
@@ -97,7 +150,7 @@ export function proposalFor(db: DisciplineDb, input: PenaltyPreviewInput): Penal
   };
 }
 
-function record(db: DisciplineDb, input: ViolationInput): Violation {
+export function record(db: DisciplineDb, input: ViolationInput, from?: ViolationReport): Violation {
   const proposal = proposalFor(db, input)!;
   const kind = db.types.find((candidate) => candidate.code === input.violation_code)!;
   const money = proposal.penalty.kind === 'DEDUCTION' || proposal.penalty.kind === 'SUSPENSION';
@@ -143,6 +196,14 @@ function record(db: DisciplineDb, input: ViolationInput): Violation {
     decision_due_on: addDays(addDays(db.today, STATEMENT_WINDOW_DAYS), 30),
   };
   db.violations.push(violation);
+  db.log.set(violation.id, {
+    number: db.log.size + 1,
+    severity: input.severity ?? kind.severity ?? null,
+    occurred_time: input.occurred_time ?? null,
+    share: input.share_with_employee === true,
+    reporter: from?.reported_by?.id ?? db.reporter,
+    report_id: from?.id ?? null,
+  });
   db.events.set(violation.id, [event('RECORDED', violation.created_at), event('CHARGE_NOTIFIED', violation.created_at)]);
   return violation;
 }
@@ -230,6 +291,171 @@ export function decideObjection(db: DisciplineDb, objection: Objection, input: O
   addEvent(db, violation.id, event('OBJECTION_ANSWERED', at, input.outcome, input.reason));
 }
 
+const refOf = (db: DisciplineDb, id: string | null) => {
+  const found = db.people.employees.find((employee) => employee.id === id);
+  return found ? { id: found.id, employee_code: found.employee_code, full_name_ar: found.full_name_ar, full_name_en: found.full_name_en } : null;
+};
+
+function logEntry(db: DisciplineDb, v: Violation): ViolationLogEntry {
+  const facts = db.log.get(v.id)!;
+  const exemption = db.exemptions.get(v.id);
+  const owner = facts.report_id ?? v.id;
+  return {
+    id: v.id,
+    number: facts.number,
+    employee: refOf(db, v.employee_id)!,
+    job_title_ar: 'محاسب',
+    job_title_en: 'Accountant',
+    violation_code: v.violation_code,
+    violation_name_ar: v.violation_name_ar,
+    violation_name_en: v.violation_name_en,
+    category: db.types.find((candidate) => candidate.code === v.violation_code)?.category ?? null,
+    severity: facts.severity,
+    occurred_on: v.occurred_on,
+    occurred_time: facts.occurred_time,
+    created_at: v.created_at,
+    reporter: refOf(db, facts.reporter),
+    occurrence: v.occurrence,
+    prior_count: v.prior_count,
+    penalty: v.penalty,
+    status: v.status,
+    state: exemption || v.objection_status === 'ACCEPTED' ? 'EXEMPTED' : v.status === 'PENDING_APPROVAL' || v.objection_status === 'SUBMITTED' ? 'OPEN' : 'CLOSED',
+    deduction_status: v.deduction_status,
+    deduction_amount: v.deduction_amount,
+    deducted_amount: v.deducted_amount,
+    objection_status: v.objection_status,
+    exempted_at: exemption?.exempted_at ?? null,
+    attachment_count: fileCounts(db.files, 'discipline_violation', owner).file_count,
+    attachment_owner_id: owner,
+  };
+}
+
+const SEVERITY_RANK: Record<ViolationSeverity, number> = { LOW: 1, MEDIUM: 2, HIGH: 3 };
+
+/** The log with the filters and the order of the question; `counts` leaves the state out, like the server. */
+function logOf(db: DisciplineDb, query: URLSearchParams) {
+  const asked = (name: string) => query.get(name) ?? '';
+  const q = asked('q').toLowerCase();
+  const fits = db.violations
+    .map((v) => logEntry(db, v))
+    .filter(
+      (e) =>
+        (!q || [e.employee.full_name_ar, e.employee.full_name_en, e.employee.employee_code].some((text) => text.toLowerCase().includes(q)) || String(e.number) === q) &&
+        (!asked('category') || e.category === asked('category')) &&
+        (!asked('severity') || e.severity === asked('severity')) &&
+        (!asked('employee_id') || e.employee.id === asked('employee_id')) &&
+        (!asked('from') || e.occurred_on >= asked('from')) &&
+        (!asked('to') || e.occurred_on <= asked('to')),
+    );
+  const turn = asked('order') === 'ASC' ? 1 : -1;
+  const compare: Record<string, (a: ViolationLogEntry, b: ViolationLogEntry) => number> = {
+    OCCURRED_ON: (a, b) => a.occurred_on.localeCompare(b.occurred_on) * turn,
+    NAME_AR: (a, b) => a.employee.full_name_ar.localeCompare(b.employee.full_name_ar, 'ar') * turn,
+    NAME_EN: (a, b) => a.employee.full_name_en.localeCompare(b.employee.full_name_en) * turn,
+    SEVERITY: (a, b) => (!a.severity || !b.severity ? Number(!a.severity) - Number(!b.severity) : (SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity]) * turn),
+  };
+  const by = compare[asked('sort')];
+  const sorted = fits.sort((a, b) => (by?.(a, b) ?? 0) || (a.number - b.number) * turn);
+  const count = (state: string) => fits.filter((e) => e.state === state).length;
+  return {
+    counts: { open: count('OPEN'), closed: count('CLOSED'), exempted: count('EXEMPTED'), all: fits.length },
+    items: sorted.filter((e) => !asked('state') || e.state === asked('state')),
+  };
+}
+
+/** What payroll has taken and no objection gave back. */
+const takenOf = (db: DisciplineDb, v: Violation) => v.deducted_amount - (db.objections.find((o) => o.id === v.objection_id)?.refund_due ?? 0);
+
+/** Exempts somebody (T-0299), in the order of the server's refusals; an error code pair or the exemption. */
+export function exemptMock(db: DisciplineDb, v: Violation, input: ViolationExemptionInput): ViolationExemption | { status: number; field: string; code: string } {
+  if (v.employee_id === db.me) return { status: 403, field: 'employee_id', code: 'OWN_VIOLATION_EXEMPTION' };
+  if (db.exemptions.has(v.id)) return { status: 409, field: 'status', code: 'ALREADY_EXEMPTED' };
+  if (v.status !== 'APPROVED') return { status: 409, field: 'status', code: 'NOT_APPROVED' };
+  if (v.objection_status === 'SUBMITTED') return { status: 409, field: 'objection_id', code: 'OBJECTION_OPEN' };
+  const reason = input.reason.trim();
+  if (reason.length < 10 || reason.length > 300) return { status: 400, field: 'reason', code: 'INVALID_LENGTH' };
+  const taken = takenOf(db, v);
+  if (taken > 0 && !input.taken_money) return { status: 409, field: 'taken_money', code: 'REQUIRED' };
+  if (taken === 0 && input.taken_money) return { status: 400, field: 'taken_money', code: 'NOT_ALLOWED' };
+  const given_up = Math.max(0, v.effective_amount - v.deducted_amount);
+  const exemption: ViolationExemption = {
+    violation_id: v.id,
+    reason,
+    exempted_at: `${db.today}T10:30:00Z`,
+    exempted_by: refOf(db, db.reporter),
+    given_up_amount: given_up,
+    taken_amount: taken,
+    taken_money: taken > 0 ? input.taken_money! : null,
+    refund_due: input.taken_money === 'REFUND' ? taken : 0,
+    refunded_amount: 0,
+    run_to_recalculate_id: v.deduction_status === 'IN_PAYROLL' ? v.payroll_run_id : null,
+  };
+  db.exemptions.set(v.id, exemption);
+  if (given_up > 0) v.deduction_status = 'CANCELLED';
+  addEvent(db, v.id, event('EXEMPTED', exemption.exempted_at, null, reason));
+  return exemption;
+}
+
+/** A manager's report (T-0299): no violation yet, and the employee is told nothing. */
+export function reportMock(db: DisciplineDb, input: ViolationReportInput, reporter: string | null = db.reporter): ViolationReport {
+  const kind = db.types.find((candidate) => candidate.code === input.violation_code)!;
+  const report: ViolationReport = {
+    id: uuid('d4000000', ++db.seq),
+    number: db.reports.length + 1,
+    employee: refOf(db, input.employee_id)!,
+    violation_code: kind.code,
+    violation_name_ar: kind.name_ar,
+    violation_name_en: kind.name_en,
+    category: kind.category,
+    severity: input.severity ?? kind.severity ?? null,
+    occurred_on: input.occurred_on,
+    occurred_time: input.occurred_time ?? null,
+    description: input.description,
+    status: 'PENDING',
+    approval_request_id: null,
+    reported_by: refOf(db, reporter),
+    created_at: `${db.today}T07:30:00Z`,
+    decided_at: null,
+    violation_id: null,
+    violation_number: null,
+    attachment_count: 0,
+    can_edit: false,
+  };
+  report.approval_request_id = db.openRequest?.(report) ?? uuid('d5000000', db.seq);
+  db.reports.push(report);
+  return report;
+}
+
+/** The path of a report ended: approved, it is recorded as a violation, and the employee is told now. */
+export function closeReportMock(db: DisciplineDb, report: ViolationReport, status: 'APPROVED' | 'REJECTED' | 'CANCELLED'): void {
+  Object.assign(report, { status, decided_at: `${db.today}T09:30:00Z`, can_edit: false });
+  if (status !== 'APPROVED') return;
+  const violation = record(
+    db,
+    { employee_id: report.employee.id, violation_code: report.violation_code, occurred_on: report.occurred_on, occurred_time: report.occurred_time, severity: report.severity, investigation_notes: report.description },
+    report,
+  );
+  Object.assign(report, { violation_id: violation.id, violation_number: db.log.get(violation.id)!.number });
+}
+
+const reportView = (db: DisciplineDb, report: ViolationReport): ViolationReport => ({ ...report, attachment_count: fileCounts(db.files, 'discipline_violation', report.id).file_count });
+
+/** Who may open, add and remove the files of a violation or a report, as the server answers. */
+export function linkDisciplineFiles(db: DisciplineDb, files: FilesDb): void {
+  db.files = files;
+  files.modules.discipline_violation = (id, action) => {
+    const violation = db.violations.find((v) => v.id === id || db.log.get(v.id)?.report_id === id);
+    const report = db.reports.find((candidate) => candidate.id === id);
+    if (!violation && !report) return { status: 404 };
+    if (action === 'open') return null;
+    const closed = { status: 409, field: 'owner_id', code: 'VIOLATION_CLOSED' } as const;
+    if (!violation) return report!.can_edit ? null : closed;
+    if (violation.employee_id === db.me) return { status: 403 };
+    const open = violation.status === 'PENDING_APPROVAL' || (action !== 'remove' && violation.status === 'APPROVED' && !db.exemptions.has(violation.id));
+    return open ? null : closed;
+  };
+}
+
 /** Seeds: 4 types (one needing verification) + employee 1 late twice (one approved, one pending), employee 2 absent once (approved). */
 export function createDisciplineDb({
   people = createPeopleDb(),
@@ -240,6 +466,12 @@ export function createDisciplineDb({
     people,
     today,
     seq: 0,
+    log: new Map(),
+    exemptions: new Map(),
+    reports: [],
+    me: null,
+    reporter: people.employees[3]?.id ?? null,
+    mayExempt: true,
     violations: [],
     objections: [],
     events: new Map(),
@@ -264,9 +496,21 @@ export function createDisciplineDb({
 }
 
 /** One violation as the employee sees it (T-0131 / T-0142): no investigation notes, warnings or HR links. */
-export function toMyViolation(v: Violation): MyViolation {
+export function toMyViolation(db: DisciplineDb, v: Violation): MyViolation {
   const mine: Record<string, unknown> = { ...v };
   for (const hrOnly of ['investigation_notes', 'warnings', 'approval_request_id', 'payroll_run_id', 'decision_due_on', 'waived_at', 'waive_reason']) delete mine[hrOnly];
+  const facts = db.log.get(v.id)!;
+  const exemption = db.exemptions.get(v.id);
+  const objection = db.objections.find((candidate) => candidate.id === v.objection_id);
+  Object.assign(mine, {
+    number: facts.number,
+    occurred_time: facts.occurred_time,
+    exempted_at: exemption?.exempted_at ?? null,
+    shared_reason: facts.share ? v.investigation_notes : null,
+    attachment_owner_id: facts.share ? (facts.report_id ?? v.id) : null,
+    refund_due: (exemption?.refund_due ?? 0) + (objection?.refund_due ?? 0),
+    refunded_amount: (exemption?.refunded_amount ?? 0) + (objection?.refunded_amount ?? 0),
+  } satisfies Partial<MyViolation>);
   return mine as unknown as MyViolation;
 }
 
@@ -316,11 +560,35 @@ function error(status: number, code: string, details: Array<{ field: string; cod
 
 export function createDisciplineHandlers(db: DisciplineDb): RequestHandler[] {
   return [
-    http.get('*/v1/discipline/violation-types', () => HttpResponse.json({ items: db.types })),
+    http.get('*/v1/discipline/violation-types', ({ request }) => {
+      const employee = new URL(request.url).searchParams.get('employee_id');
+      const applies = (kind: ViolationType) => !kind.applies_to?.exclude?.includes(employee!) && (!kind.applies_to?.include?.length || kind.applies_to.include.includes(employee!));
+      return HttpResponse.json({ items: employee ? db.types.filter((kind) => kind.active && applies(kind)) : db.types });
+    }),
+    http.post('*/v1/discipline/violation-types/:code/reset', async ({ params, request }) => {
+      const index = db.types.findIndex((candidate) => candidate.code === String(params.code));
+      const kind = db.types[index];
+      if (!kind) return error(404, 'NOT_FOUND');
+      if (kind.source !== 'LAW') return error(409, 'CONFLICT', [{ field: 'violation_code', code: 'NOT_A_LAW_RULE' }]);
+      const { occurrence } = (await request.json()) as { occurrence?: number | null };
+      const law = kind.law_penalties ?? [];
+      if (occurrence && !law[occurrence - 1]) return error(400, 'VALIDATION_FAILED', [{ field: 'occurrence', code: 'OUT_OF_RANGE' }]);
+      const penalties = occurrence ? kind.penalties.map((penalty, at) => (at === occurrence - 1 ? law[at]! : penalty)) : law;
+      db.types[index] = withSources({ ...kind, penalties });
+      return HttpResponse.json(db.types[index]);
+    }),
     http.post('*/v1/discipline/violation-types', async ({ request }) => {
       const input = (await request.json()) as ViolationTypeInput;
       if (db.types.some((candidate) => candidate.code === input.code)) return error(409, 'CONFLICT', [{ field: 'code', code: 'DUPLICATE' }]);
-      const created = { ...type(db.types.length + 1, input.code, input.category, input.name_ar, input.name_en, input.penalties), active: input.active };
+      const created = withSources({
+        ...type(db.types.length + 1, input.code, input.category, input.name_ar, input.name_en, input.penalties),
+        active: input.active,
+        source: 'OWN',
+        law_penalties: [],
+        severity: input.severity ?? null,
+        attachments_required: input.attachments_required ?? false,
+        applies_to: input.applies_to ?? {},
+      });
       db.types.push(created);
       return HttpResponse.json(created, { status: 201 });
     }),
@@ -328,7 +596,10 @@ export function createDisciplineHandlers(db: DisciplineDb): RequestHandler[] {
       const existing = db.types.find((candidate) => candidate.code === String(params.code));
       if (!existing) return error(404, 'NOT_FOUND');
       const input = (await request.json()) as ViolationTypeUpdate;
-      Object.assign(existing, input, { needs_verification: false, updated_at: T0 });
+      if (input.penalties.length < 1 || input.penalties.length > 10) return error(400, 'VALIDATION_FAILED', [{ field: 'penalties', code: 'OUT_OF_RANGE' }]);
+      // What is left out or null stays as it is.
+      const stated = Object.fromEntries(Object.entries(input).filter(([, value]) => value !== null));
+      Object.assign(existing, withSources({ ...existing, ...stated, needs_verification: false, updated_at: T0 }));
       return HttpResponse.json(existing);
     }),
     http.post('*/v1/discipline/violations/preview', async ({ request }) => {
@@ -352,7 +623,84 @@ export function createDisciplineHandlers(db: DisciplineDb): RequestHandler[] {
       // Labour Law Art. 69 (T-0128): no charge for a violation discovered more than 30 days ago.
       if (input.discovered_on && input.discovered_on < addDays(db.today, -30))
         return error(422, 'VALIDATION_FAILED', [{ field: 'discovered_on', code: 'DISCOVERED_OVER_30_DAYS_AGO' }]);
-      return HttpResponse.json(record(db, input), { status: 201 });
+      const ids = input.attachment_file_ids ?? [];
+      if (db.types.find((candidate) => candidate.code === input.violation_code)?.attachments_required && ids.length === 0)
+        return error(400, 'VALIDATION_FAILED', [{ field: 'attachment_file_ids', code: 'REQUIRED' }]);
+      const violation = record(db, input);
+      if (db.files) takeFiles(db.files, 'discipline_violation', violation.id, ids);
+      return HttpResponse.json(violation, { status: 201 });
+    }),
+    http.get('*/v1/discipline/log', ({ request }) => {
+      const query = new URL(request.url).searchParams;
+      const { items, counts } = logOf(db, query);
+      const start = Number(query.get('cursor') ?? 0);
+      const end = start + Number(query.get('limit') ?? 50);
+      const more = end < items.length;
+      return HttpResponse.json({ items: items.slice(start, end), counts, total: items.length, page: { has_more: more, next_cursor: more ? String(end) : null } });
+    }),
+    http.get('*/v1/discipline/log/:id', ({ params, request }) => {
+      const violation = db.violations.find((candidate) => candidate.id === String(params.id));
+      if (!violation) return error(404, 'NOT_FOUND');
+      const { items } = logOf(db, new URL(request.url).searchParams);
+      const at = items.findIndex((entry) => entry.id === violation.id);
+      const facts = db.log.get(violation.id)!;
+      const exemptable = db.mayExempt && violation.employee_id !== db.me && violation.status === 'APPROVED' && !['SUBMITTED', 'ACCEPTED'].includes(violation.objection_status ?? '') && !db.exemptions.has(violation.id);
+      const detail: ViolationLogDetail = {
+        entry: logEntry(db, violation),
+        position: at < 0 ? null : { number: at + 1, total: items.length, previous_id: items[at - 1]?.id ?? null, next_id: items[at + 1]?.id ?? null },
+        exemption: db.exemptions.get(violation.id) ?? null,
+        shared_with_employee: facts.share,
+        report_id: facts.report_id,
+        can_exempt: exemptable,
+        exempt_taken_amount: exemptable ? takenOf(db, violation) : 0,
+      };
+      return HttpResponse.json(detail);
+    }),
+    http.post('*/v1/discipline/violations/:id/exemption', async ({ params, request }) => {
+      const violation = db.violations.find((candidate) => candidate.id === String(params.id));
+      if (!violation) return error(404, 'NOT_FOUND');
+      const answer = exemptMock(db, violation, (await request.json()) as ViolationExemptionInput);
+      if ('code' in answer) return error(answer.status, answer.status === 403 ? 'FORBIDDEN' : answer.status === 409 ? 'CONFLICT' : 'VALIDATION_FAILED', [{ field: answer.field, code: answer.code }]);
+      return HttpResponse.json(answer, { status: 201 });
+    }),
+    http.get('*/v1/discipline/reports', ({ request }) => {
+      const query = new URL(request.url).searchParams;
+      const items = [...db.reports]
+        .reverse()
+        .filter(
+          (report) =>
+            (!query.get('status') || report.status === query.get('status')) &&
+            (!query.get('employee_id') || report.employee.id === query.get('employee_id')) &&
+            (query.get('mine') !== 'true' || report.reported_by?.id === db.reporter),
+        );
+      return HttpResponse.json({ items: items.map((report) => reportView(db, report)), page: { has_more: false, next_cursor: null } });
+    }),
+    http.post('*/v1/discipline/reports', async ({ request }) => {
+      const input = (await request.json()) as ViolationReportInput;
+      const refused = (field: string, code: string) => error(400, 'VALIDATION_FAILED', [{ field, code }]);
+      if (input.employee_id === db.me) return refused('employee_id', 'OWN_VIOLATION_RECORD');
+      const kind = db.types.find((candidate) => candidate.code === input.violation_code);
+      if (!kind) return refused('violation_code', 'UNKNOWN');
+      if (!kind.active) return refused('violation_code', 'INACTIVE');
+      if (input.occurred_on > db.today) return refused('occurred_on', 'IN_THE_FUTURE');
+      if (input.occurred_on < addDays(db.today, -30)) return refused('occurred_on', 'TOO_FAR_BACK');
+      const ids = input.attachment_file_ids ?? [];
+      if (kind.attachments_required && ids.length === 0) return refused('attachment_file_ids', 'REQUIRED');
+      const report = reportMock(db, input);
+      if (db.files) takeFiles(db.files, 'discipline_violation', report.id, ids);
+      return HttpResponse.json(reportView(db, report), { status: 201 });
+    }),
+    http.get('*/v1/discipline/reports/:id', ({ params }) => {
+      const report = db.reports.find((candidate) => candidate.id === String(params.id));
+      return report ? HttpResponse.json(reportView(db, report)) : error(404, 'NOT_FOUND');
+    }),
+    http.put('*/v1/discipline/reports/:id', async ({ params, request }) => {
+      const report = db.reports.find((candidate) => candidate.id === String(params.id));
+      if (!report) return error(404, 'NOT_FOUND');
+      if (!report.can_edit) return error(409, 'CONFLICT', [{ field: 'status', code: 'NOT_RETURNED' }]);
+      const input = (await request.json()) as ViolationReportUpdate;
+      Object.assign(report, { occurred_on: input.occurred_on, occurred_time: input.occurred_time ?? null, description: input.description });
+      return HttpResponse.json(reportView(db, report));
     }),
     http.get('*/v1/discipline/violations/:id', ({ params }) => {
       const violation = db.violations.find((candidate) => candidate.id === String(params.id));

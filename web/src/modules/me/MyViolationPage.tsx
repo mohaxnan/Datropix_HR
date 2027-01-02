@@ -1,6 +1,7 @@
 import { ArrowRightIcon, ChevronDownIcon, SearchXIcon } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { Link, usePathname } from '@/app/router';
+import { Attachments } from '@/components/attachments';
 import { PageHeader } from '@/components/common/PageHeader';
 import { ApiFailureState, EmptyState, LoadingState } from '@/components/states';
 import { Button } from '@/components/ui/button';
@@ -22,7 +23,7 @@ import {
 } from '@/modules/discipline/caseModel';
 import { CaseTimeline, Countdown, StageBadge } from '@/modules/discipline/caseUi';
 import { takesMoney } from '@/modules/discipline/disciplineModel';
-import type { MyViolation, ViolationEvent, ViolationTimeline } from '@/modules/discipline/disciplineTypes';
+import { type MyViolation, VIOLATION_FILES, type ViolationEvent, type ViolationTimeline } from '@/modules/discipline/disciplineTypes';
 import { Money, usePenaltyLabel, useTypeName } from '@/modules/discipline/disciplineUi';
 import { useDisciplineTranslation } from '@/modules/discipline/useDisciplineTranslation';
 import { NotFoundPage } from '@/modules/home/NotFoundPage';
@@ -118,12 +119,17 @@ function MyCase({ v, events, onChanged }: { v: MyViolation; events: readonly Vio
   const actions = employeeActions(v, today);
   const money = takesMoney(v.penalty.kind);
   const amount = v.status === 'APPROVED' ? v.effective_amount : v.deduction_amount;
-  const state = moneyState(v);
+  const state = moneyState(v, v.refund_due);
   const answer = answerOf(events);
   const month = v.deduct_month ?? '';
 
   let moneyLine: string | null = null;
-  if (money && v.status === 'APPROVED') {
+  if (money && v.exempted_at) {
+    const stays = v.deducted_amount - (v.refunded_amount ?? 0) - (v.refund_due ?? 0);
+    if (v.refund_due) moneyLine = t('disc.money.refund', { amount: formatSar(v.refund_due) });
+    else if (v.refunded_amount) moneyLine = t('disc.money.refunded', { amount: formatSar(v.refunded_amount) });
+    else moneyLine = stays > 0 ? t('disc.money.stays', { amount: formatSar(stays) }) : t('disc.money.nothing');
+  } else if (money && v.status === 'APPROVED') {
     if (state.key === 'refund') moneyLine = t('disc.money.refund', { amount: formatSar(state.amount ?? 0) });
     else if (state.key === 'on_hold') moneyLine = t('disc.money.held');
     else if (state.key === 'deducted') moneyLine = t('disc.money.did', { month });
@@ -140,11 +146,13 @@ function MyCase({ v, events, onChanged }: { v: MyViolation; events: readonly Vio
           {due && stage !== 'S2' ? <Countdown today={today} due={due} /> : null}
         </p>
         <Box title={t('disc.what')}>
-          <p>{t('disc.occurred', { date: dates.civil(v.occurred_on) })}</p>
-          <p>{t('disc.occurrence', { n: v.occurrence })}</p>
+          {v.number ? <p>{t('disc.number', { n: v.number })}</p> : null}
+          <p>{v.occurred_time ? t('disc.occurredAt', { date: dates.civil(v.occurred_on), time: v.occurred_time }) : t('disc.occurred', { date: dates.civil(v.occurred_on) })}</p>
+          {/* `occurrence` is the step of the rule and stops at its last one. */}
+          <p>{t('disc.occurrence', { n: v.prior_count + 1 })}</p>
           <p className="mt-2 font-medium">
-            {v.status === 'PENDING_APPROVAL' ? t('disc.proposed', { penalty: penaltyLabel(v.penalty) }) : t('disc.penalty', { penalty: penaltyLabel(v.penalty) })}
-            {money && amount > 0 ? (
+            {t(v.exempted_at ? 'disc.exemptedFrom' : v.status === 'PENDING_APPROVAL' ? 'disc.proposed' : 'disc.penalty', { penalty: penaltyLabel(v.penalty) })}
+            {money && amount > 0 && !v.exempted_at ? (
               <>
                 {' '}
                 (<Money halalas={amount} unit />)
@@ -153,6 +161,17 @@ function MyCase({ v, events, onChanged }: { v: MyViolation; events: readonly Vio
           </p>
           {moneyLine ? <p className="mt-1 text-muted-foreground">{moneyLine}</p> : null}
         </Box>
+        {v.exempted_at ? <InlineMessage tone="success">{t('disc.exempted', { date: dates.instant(v.exempted_at) })}</InlineMessage> : null}
+        {v.shared_reason ? (
+          <Box title={t('disc.shared')}>
+            <p className="whitespace-pre-wrap break-words">{v.shared_reason}</p>
+          </Box>
+        ) : null}
+        {v.attachment_owner_id ? (
+          <div className="rounded-card border border-border bg-card p-4">
+            <Attachments ownerType={VIOLATION_FILES} ownerId={v.attachment_owner_id} title={t('disc.files')} help={t('disc.filesHelp')} readOnly />
+          </div>
+        ) : null}
         {stage === 'S1' && v.statement_due_on ? (
           <Box title={t('disc.rights')} tone="info">
             <p>{t('disc.rightsS1', { date: dates.civil(v.statement_due_on) })}</p>

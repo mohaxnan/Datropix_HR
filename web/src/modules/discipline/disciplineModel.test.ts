@@ -72,10 +72,22 @@ describe('validateType', () => {
 });
 
 describe('validateViolation', () => {
-  const base = { employee_id: 'e', violation_code: 'late', occurred_on: '2026-12-10', discovered_on: '', investigation_notes: ' said sorry ' };
+  const base = { employee_id: 'e', violation_code: 'late', occurred_on: '2026-12-10', discovered_on: '', occurred_time: '', severity: '' as const, share: false, investigation_notes: ' said sorry ' };
 
   it('builds the body (no discovery date = null)', () => {
-    expect(validateViolation(base, TODAY).body).toEqual({ ...base, discovered_on: null, investigation_notes: 'said sorry' });
+    expect(validateViolation(base, TODAY).body).toEqual({
+      employee_id: 'e',
+      violation_code: 'late',
+      occurred_on: '2026-12-10',
+      discovered_on: null,
+      investigation_notes: 'said sorry',
+      share_with_employee: false,
+    });
+    expect(validateViolation({ ...base, occurred_time: '08:30', severity: 'HIGH', share: true }, TODAY).body).toMatchObject({
+      occurred_time: '08:30',
+      severity: 'HIGH',
+      share_with_employee: true,
+    });
   });
 
   it('checks the dates and the notes', () => {

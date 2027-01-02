@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
-import { Field, InlineMessage, Input, Select } from '@/components/ui/field';
+import { noUnsentFiles } from '@/components/attachments';
+import { Field, InlineMessage, Input } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
-import { type ApiFailure, type CallOutcome, callApi, useApiLoad } from '@/lib/apiResult';
+import { type ApiFailure, type CallOutcome, callApi } from '@/lib/apiResult';
 import { useTodayCivilDate } from '@/lib/date';
-import { FormDialog } from '@/modules/approvals/approvalsUi';
+import { CheckboxField, FormDialog } from '@/modules/approvals/approvalsUi';
 import { EmployeeSelect, useEmployeeDirectory } from '@/modules/time/timeUi';
 import { disciplineApi } from './disciplineApi';
 import {
@@ -19,7 +20,8 @@ import {
   validateViolation,
 } from './disciplineModel';
 import type { PenaltyProposal, Violation } from './disciplineTypes';
-import { Money, WarningsList, useOccurrenceLabel, usePenaltyLabel, useTypeName } from './disciplineUi';
+import { Money, WarningsList, useOccurrenceLabel, usePenaltyLabel } from './disciplineUi';
+import { FilesField, SeverityField, TimeField, TypeSelect, filesError, filesRefusal, useDropForeignType, useHeldFiles, useTypesFor } from './ViolationFormParts';
 import { useDisciplineTranslation } from './useDisciplineTranslation';
 
 const SERVER_FIELD: Record<string, keyof ViolationFormValues> = {
@@ -27,6 +29,7 @@ const SERVER_FIELD: Record<string, keyof ViolationFormValues> = {
   violation_code: 'violation_code',
   occurred_on: 'occurred_on',
   discovered_on: 'discovered_on',
+  occurred_time: 'occurred_time',
   investigation_notes: 'investigation_notes',
 };
 
@@ -57,26 +60,31 @@ export function RecordViolationDialog({
   const { t } = useDisciplineTranslation();
   const client = useApiClient();
   const today = useTodayCivilDate();
-  const typeName = useTypeName();
   const directory = useEmployeeDirectory({ activeOnly: true });
-  const types = useApiLoad(() => disciplineApi.listTypes(client), [client]);
-  const activeTypes = types.state.status === 'ready' ? types.state.data.items.filter((type) => type.active) : [];
   const [values, setValues] = useState<ViolationFormValues>({
     employee_id: employeeId ?? '',
     violation_code: '',
     occurred_on: today,
     discovered_on: '',
+    occurred_time: '',
+    severity: '',
     investigation_notes: '',
+    share: false,
   });
+  const types = useTypesFor(values.employee_id);
+  const rule = types.items.find((type) => type.code === values.violation_code);
+  const files = useHeldFiles(noUnsentFiles);
   const [errors, setErrors] = useState<Errors<keyof ViolationFormValues>>({});
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<ApiFailure | null>(null);
   const [confirming, setConfirming] = useState(false);
-  const set = (key: keyof ViolationFormValues, value: string) => {
+  const set = <K extends keyof ViolationFormValues>(key: K, value: ViolationFormValues[K]) => {
     setConfirming(false);
     setValues((current) => ({ ...current, [key]: value }));
   };
   const err = (key: keyof ViolationFormValues) => (errors[key] ? t(errors[key]!, { days: DISCOVERY_WINDOW_DAYS }) : undefined);
+
+  useDropForeignType(types, values.violation_code, () => set('violation_code', ''));
 
   /**
    * The discovery date is checked as soon as it is typed (Art. 69: more than 30 days ago is refused by
@@ -98,7 +106,9 @@ export function RecordViolationDialog({
   async function submit() {
     const { errors: next, body } = validateViolation(values, today);
     setErrors(next);
-    if (!body) {
+    const wrongFiles = filesError(files.held, rule?.attachments_required === true);
+    files.setError(wrongFiles);
+    if (!body || wrongFiles) {
       setConfirming(false);
       return true;
     }
@@ -109,7 +119,7 @@ export function RecordViolationDialog({
     }
     setSaving(true);
     setFailure(null);
-    const outcome = await callApi(() => disciplineApi.record(client, body));
+    const outcome = await callApi(() => disciplineApi.record(client, { ...body, ...(files.ids.length > 0 ? { attachment_file_ids: files.ids } : {}) }));
     setSaving(false);
     if (outcome.ok) {
       onCreated(outcome.data);
@@ -120,7 +130,12 @@ export function RecordViolationDialog({
       const key = SERVER_FIELD[detail.field];
       if (key) fields[key] = SERVER_CODE[detail.code] ?? 'form.invalid';
     }
-    if (Object.keys(fields).length > 0) {
+    // INACTIVE of the rule is not INACTIVE of the person.
+    if (outcome.failure.details.some(({ field, code }) => field === 'violation_code' && code === 'INACTIVE')) fields.violation_code = 'record.error.typeInactive';
+    const refusedFiles = filesRefusal(outcome.failure);
+    files.setError(refusedFiles);
+    if (Object.keys(fields).length > 0 || refusedFiles) {
+      setConfirming(false);
       setErrors(fields);
       return true;
     }
@@ -134,7 +149,7 @@ export function RecordViolationDialog({
       description={t('record.hint')}
       saving={saving}
       failure={failure}
-      hasErrors={Object.keys(errors).length > 0}
+      hasErrors={Object.keys(errors).length > 0 || !!files.error}
       onClose={onClose}
       onSubmit={submit}
       submitLabel={confirming ? t('record.confirmSubmit') : t('record.submit')}
@@ -162,14 +177,7 @@ export function RecordViolationDialog({
           error={err('violation_code')}
         >
           {(control) => (
-            <Select {...control} name="violation_code" value={values.violation_code} onChange={(event) => set('violation_code', event.target.value)}>
-              <option value="">{types.state.status === 'loading' ? t('common.loading') : t('record.pickType')}</option>
-              {activeTypes.map((type) => (
-                <option key={type.code} value={type.code}>
-                  {typeName(type)}
-                </option>
-              ))}
-            </Select>
+            <TypeSelect control={control} employeeId={values.employee_id} types={types} value={values.violation_code} onChange={(code) => set('violation_code', code)} />
           )}
         </Field>
         <Field label={t('record.occurredOn')} required error={err('occurred_on')}>
@@ -191,6 +199,8 @@ export function RecordViolationDialog({
             />
           )}
         </Field>
+        <TimeField value={values.occurred_time} error={err('occurred_time')} onChange={(value) => set('occurred_time', value)} />
+        <SeverityField value={values.severity} rule={rule} onChange={(value) => set('severity', value)} />
       </div>
       <Field label={t('record.notes')} hint={t('record.notesHint', { max: NOTES_MAX })} required error={err('investigation_notes')}>
         {(control) => (
@@ -205,6 +215,11 @@ export function RecordViolationDialog({
           />
         )}
       </Field>
+      <FilesField held={files.held} required={rule?.attachments_required === true} error={files.error ? t(files.error) : undefined} onChange={files.change} />
+      <div>
+        <CheckboxField name="share" label={t('record.share')} checked={values.share} onChange={(checked) => set('share', checked)} />
+        <p className="text-xs text-muted-foreground">{t('record.shareHint')}</p>
+      </div>
       <ProposalPreview values={values} today={today} />
       {confirming ? (
         <InlineMessage tone="warning" role="alert">
@@ -250,7 +265,7 @@ function ProposalPreview({ values, today }: { values: ViolationFormValues; today
           {t('record.proposed')} {penaltyLabel(proposal.penalty)}
         </p>
         <p>
-          {occurrenceLabel(proposal.occurrence)}
+          {occurrenceLabel(proposal.prior_count + 1)}
           {' — '}
           {proposal.prior_count === 0 ? t('record.noPrior') : t('record.prior', { count: proposal.prior_count })}
         </p>

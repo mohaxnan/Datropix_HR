@@ -144,7 +144,9 @@
     "tasks_task_close_unproven": "إغلاق المهام دون إثبات",
     "tasks_template_manage": "إدارة قوالب المهام",
     "tasks_rule_manage": "إدارة المهام التلقائية",
-    "privacy_hold_manage": "وضع التجميد النظامي على البيانات الشخصية ورفعه"
+    "privacy_hold_manage": "وضع التجميد النظامي على البيانات الشخصية ورفعه",
+    "discipline_violation_report": "الإبلاغ عن مخالفة موظف لتُعتمد قبل تسجيلها",
+    "discipline_violation_exempt": "إعفاء موظف من جزاء معتمد"
   },
   "type": {
     "label": "النوع",

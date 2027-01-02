@@ -1158,7 +1158,7 @@
       "warnings": "To review before approval",
       "loan_change_kind": "Requested change",
       "violation_code": "Violation",
-      "occurrence": "Occurrence",
+      "occurrence": "Step in the penalty table",
       "penalty_kind": "Penalty",
       "deduction_amount": "Deduction",
       "termination_type": "Reason for leaving",
@@ -1278,10 +1278,16 @@
         "DEFER_PROMOTION": "Defer promotion"
       },
       "occurrence": {
-        "1": "1st time",
-        "2": "2nd time",
-        "3": "3rd time",
-        "4": "4th time or more"
+        "1": "Step 1",
+        "2": "Step 2",
+        "3": "Step 3",
+        "4": "Step 4",
+        "5": "Step 5",
+        "6": "Step 6",
+        "7": "Step 7",
+        "8": "Step 8",
+        "9": "Step 9",
+        "10": "Step 10"
       },
       "terminationType": {
         "EMPLOYER_TERMINATION": "Terminated by the employer",

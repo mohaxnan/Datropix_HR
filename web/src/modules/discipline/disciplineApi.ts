@@ -1,9 +1,14 @@
 import type { ApiClient } from '@datropix/api-client';
+import type { LogQuery } from './logModel';
 import type {
   ObjectionDecisionInput,
   ObjectionStatus,
   PenaltyPreviewInput,
+  ViolationExemptionInput,
   ViolationInput,
+  ViolationReportInput,
+  ViolationReportStatus,
+  ViolationReportUpdate,
   ViolationStatus,
   ViolationTypeInput,
   ViolationTypeUpdate,
@@ -19,6 +24,26 @@ function compact<T extends object>(query: T): T {
 export const disciplineApi = {
   /** The violation table (seeded from the model work regulation on first use). */
   listTypes: (client: ApiClient) => client.GET('/v1/discipline/violation-types'),
+  /** Only the active ones that apply to this employee: for recording or reporting one. */
+  listTypesFor: (client: ApiClient, employeeId: string) =>
+    client.GET('/v1/discipline/violation-types', { params: { query: { employee_id: employeeId } } }),
+  /** The law's penalties of a rule again, all of them. */
+  resetType: (client: ApiClient, code: string) =>
+    client.POST('/v1/discipline/violation-types/{violation_code}/reset', { params: { path: { violation_code: code } }, body: {} }),
+  log: (client: ApiClient, query: LogQuery, cursor?: string) =>
+    client.GET('/v1/discipline/log', { params: { query: compact({ ...query, limit: DISCIPLINE_PAGE_SIZE, cursor }) } }),
+  /** One violation of the log and its place in the list with the same filters. */
+  logEntry: (client: ApiClient, id: string, query: LogQuery) =>
+    client.GET('/v1/discipline/log/{violation_id}', { params: { path: { violation_id: id }, query } }),
+  exempt: (client: ApiClient, id: string, body: ViolationExemptionInput) =>
+    client.POST('/v1/discipline/violations/{violation_id}/exemption', { params: { path: { violation_id: id } }, body }),
+  listReports: (client: ApiClient, query: { status?: ViolationReportStatus; mine?: boolean; cursor?: string } = {}) =>
+    client.GET('/v1/discipline/reports', { params: { query: compact({ limit: DISCIPLINE_PAGE_SIZE, ...query }) } }),
+  getReport: (client: ApiClient, id: string) => client.GET('/v1/discipline/reports/{report_id}', { params: { path: { report_id: id } } }),
+  createReport: (client: ApiClient, body: ViolationReportInput) => client.POST('/v1/discipline/reports', { body }),
+  /** Only while it is returned to who sent it; it is then sent again through its request. */
+  updateReport: (client: ApiClient, id: string, body: ViolationReportUpdate) =>
+    client.PUT('/v1/discipline/reports/{report_id}', { params: { path: { report_id: id } }, body }),
   createType: (client: ApiClient, body: ViolationTypeInput) => client.POST('/v1/discipline/violation-types', { body }),
   /** Recorded violations keep their frozen penalty: an edit only changes the future. */
   updateType: (client: ApiClient, code: string, body: ViolationTypeUpdate) =>

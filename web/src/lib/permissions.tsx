@@ -129,6 +129,10 @@ export const PERMISSION = {
   custodyDamageManage: 'custody.damage.manage',
   disciplineRead: 'discipline.violation.read',
   disciplineRecord: 'discipline.violation.record',
+  /** Report a violation of the team: it becomes one only after approval (T-0299). */
+  disciplineReport: 'discipline.violation.report',
+  /** Exempt an employee from a penalty, never oneself (T-0299). */
+  disciplineExempt: 'discipline.violation.exempt',
   disciplineRuleManage: 'discipline.rule.manage',
   /** Answer employees' objections to penalties (T-0142, Labour Law Art. 72). */
   disciplineObjectionDecide: 'discipline.objection.decide',

@@ -33,6 +33,7 @@ const STAGE_LOOK: Record<Stage, { tone: Tone; icon: LucideIcon }> = {
   S6: { tone: 'success', icon: Undo2Icon },
   S7: { tone: 'muted', icon: CircleXIcon },
   S8: { tone: 'muted', icon: CircleMinusIcon },
+  S9: { tone: 'success', icon: Undo2Icon },
 };
 
 /** The case stage (spec 09 §0.1): icon + words; `employee` = the words the employee reads (`me.disc.stage.*`). */
@@ -68,6 +69,9 @@ const MONEY_LOOK: Record<MoneyKey, { tone: Tone; icon: LucideIcon }> = {
   on_hold: { tone: 'warning', icon: PauseCircleIcon },
   refund: { tone: 'info', icon: Undo2Icon },
   cancelled: { tone: 'muted', icon: CircleMinusIcon },
+  exempted: { tone: 'muted', icon: CircleMinusIcon },
+  exempted_kept: { tone: 'warning', icon: BadgeCheckIcon },
+  exempted_refunded: { tone: 'success', icon: Undo2Icon },
 };
 
 /** Money status chip (payroll truth, spec 09 §0.1). */
@@ -122,7 +126,7 @@ export function CaseStepper({ stage }: { stage: Stage }) {
       </p>
       <ol className="hidden flex-wrap items-center gap-x-2 gap-y-1 text-sm sm:flex">
         {STEPPER.map((key, index) => {
-          const done = index < current || (index === current && stage === 'S5') || (index === current && stage === 'S6');
+          const done = index < current || (index === current && stage === 'S5') || (index === current && (stage === 'S6' || stage === 'S9'));
           const now = index === current && !done;
           const Icon = done ? CircleCheckIcon : now ? CircleDotIcon : CircleIcon;
           const state = done ? t('step.done') : now ? (ended ? t('step.stopped') : t('step.current')) : t('step.upcoming');

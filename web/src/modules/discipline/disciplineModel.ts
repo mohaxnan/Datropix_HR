@@ -1,6 +1,7 @@
 import { addDays } from '@datropix/date-utils';
 import { toLatinDigits } from '@/lib/digits';
-import type { Penalty, PenaltyKind, ViolationInput, ViolationType, ViolationTypeInput } from './disciplineTypes';
+import { isClock } from './logModel';
+import type { Penalty, PenaltyKind, ViolationInput, ViolationSeverity, ViolationType, ViolationTypeInput } from './disciplineTypes';
 
 /** Contract limits (T-0124 `ViolationTypeInput`, `ViolationInput`, `Penalty`). */
 export const NAME_MAX = 300;
@@ -150,7 +151,13 @@ export interface ViolationFormValues {
   violation_code: string;
   occurred_on: string;
   discovered_on: string;
+  /** '' = not given. */
+  occurred_time: string;
+  /** '' = the one of the rule. */
+  severity: ViolationSeverity | '';
   investigation_notes: string;
+  /** He may read the notes and open the files. */
+  share: boolean;
 }
 
 const isCivil = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value);
@@ -186,6 +193,7 @@ export function validateViolation(values: ViolationFormValues, today: string): {
     else if (isCivil(values.occurred_on) && values.discovered_on < values.occurred_on) errors.discovered_on = 'record.error.beforeOccurred';
     else if (discoveredTooLate(values.discovered_on, today)) errors.discovered_on = 'record.error.discoveredTooLate';
   }
+  if (values.occurred_time && !isClock(values.occurred_time)) errors.occurred_time = 'record.error.time';
   const notes = values.investigation_notes.trim();
   if (!notes) errors.investigation_notes = 'form.required';
   else if (notes.length > NOTES_MAX) errors.investigation_notes = 'form.tooLong';
@@ -198,6 +206,9 @@ export function validateViolation(values: ViolationFormValues, today: string): {
       occurred_on: values.occurred_on,
       discovered_on: values.discovered_on || null,
       investigation_notes: notes,
+      ...(values.occurred_time ? { occurred_time: values.occurred_time } : {}),
+      ...(values.severity ? { severity: values.severity } : {}),
+      share_with_employee: values.share,
     },
   };
 }
@@ -210,6 +221,7 @@ export const SERVER_CODE: Record<string, string> = {
   BEFORE_OCCURRED_ON: 'record.error.beforeOccurred',
   DISCOVERED_OVER_30_DAYS_AGO: 'record.error.discoveredTooLate',
   INACTIVE: 'record.error.inactive',
+  NOT_FOR_EMPLOYEE: 'record.error.notForEmployee',
   OWN_VIOLATION_RECORD: 'record.error.ownRecord',
   TOO_LONG: 'form.tooLong',
   INVALID_LENGTH: 'form.tooLong',

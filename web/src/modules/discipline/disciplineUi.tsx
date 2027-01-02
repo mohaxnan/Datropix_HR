@@ -1,18 +1,21 @@
 import {
   BadgeCheckIcon,
   BanknoteIcon,
+  ChevronDownIcon,
+  ChevronUpIcon,
   CircleAlertIcon,
   CircleCheckIcon,
   CircleMinusIcon,
   CircleXIcon,
   ClockIcon,
+  EqualIcon,
   type LucideIcon,
   TriangleAlertIcon,
 } from 'lucide-react';
 import { Badge, usePick } from '@/modules/approvals/approvalsUi';
 import { formatSar } from '@/modules/payroll/payrollModel';
 import { penaltyText } from './disciplineModel';
-import type { DeductionStatus, Penalty, ViolationStatus } from './disciplineTypes';
+import type { DeductionStatus, Penalty, ViolationLogState, ViolationSeverity, ViolationStatus } from './disciplineTypes';
 import { useDisciplineTranslation } from './useDisciplineTranslation';
 
 export const thClasses = 'px-3 py-2.5 text-start font-medium';
@@ -79,10 +82,53 @@ export function usePenaltyLabel() {
   };
 }
 
-/** "1st time" … "4th time or more". */
+/**
+ * Which time it is, from `prior_count + 1`: the `occurrence` of the server is the step of the rule and stops at its last.
+ * "1st time" … "10th time", then "Time 11".
+ */
 export function useOccurrenceLabel() {
   const { t } = useDisciplineTranslation();
-  return (occurrence: number) => t(`occurrence.${Math.min(Math.max(occurrence, 1), 4)}`);
+  return (occurrence: number) => t(`occurrence.${occurrence}`, { defaultValue: t('occurrence.more', { n: occurrence }) });
+}
+
+/** The name of a category; one the company wrote itself is shown as it is. */
+export function useCategoryName() {
+  const { t } = useDisciplineTranslation();
+  return (category: string) => t(`category.${category}`, { defaultValue: category });
+}
+
+const SEVERITY_LOOK: Record<ViolationSeverity, { tone: Tone; icon: LucideIcon }> = {
+  LOW: { tone: 'muted', icon: ChevronDownIcon },
+  MEDIUM: { tone: 'warning', icon: EqualIcon },
+  HIGH: { tone: 'danger', icon: ChevronUpIcon },
+};
+
+/** How serious it is: shape and word; nothing stated is said as such. */
+export function SeverityBadge({ severity }: { severity: ViolationSeverity | null | undefined }) {
+  const { t } = useDisciplineTranslation();
+  if (!severity) return <span className="text-muted-foreground">{t('severity.none')}</span>;
+  const look = SEVERITY_LOOK[severity];
+  return (
+    <Badge tone={look.tone} icon={look.icon}>
+      {t(`severity.${severity}`)}
+    </Badge>
+  );
+}
+
+const LOG_STATE_LOOK: Record<ViolationLogState, { tone: Tone; icon: LucideIcon }> = {
+  OPEN: { tone: 'info', icon: ClockIcon },
+  CLOSED: { tone: 'success', icon: CircleCheckIcon },
+  EXEMPTED: { tone: 'muted', icon: CircleMinusIcon },
+};
+
+export function LogStateBadge({ state }: { state: ViolationLogState }) {
+  const { t } = useDisciplineTranslation();
+  const look = LOG_STATE_LOOK[state];
+  return (
+    <Badge tone={look.tone} icon={look.icon}>
+      {t(`log.state.${state}`)}
+    </Badge>
+  );
 }
 
 /** A violation type's name in the active language (the other language when one is missing). */

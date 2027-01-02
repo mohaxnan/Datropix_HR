@@ -36,3 +36,21 @@ export const PENALTY_KINDS: readonly PenaltyKind[] = [
 
 /** Warning codes the server attaches to a proposal / a violation. */
 export const KNOWN_WARNINGS = ['NO_CONTRACT', 'DISCOVERED_OVER_30_DAYS_AGO', 'DISMISSAL_NEEDS_EOS', 'TABLE_NEEDS_VERIFICATION', 'PENALTY_BASE_NOT_WORKED_OUT'] as const;
+
+/** T-0299: the log, exemptions, reports and the sources of a rule. */
+export type ViolationSeverity = Schemas['ViolationSeverity'];
+export type ViolationLogState = Schemas['ViolationLogState'];
+export type ViolationLogEntry = Schemas['ViolationLogEntry'];
+export type ViolationLogPage = Schemas['ViolationLogPage'];
+export type ViolationLogDetail = Schemas['ViolationLogDetail'];
+export type ViolationExemption = Schemas['ViolationExemption'];
+export type ViolationExemptionInput = Schemas['ViolationExemptionInput'];
+export type TakenMoney = Schemas['TakenMoney'];
+export type ViolationReport = Schemas['ViolationReport'];
+export type ViolationReportStatus = Schemas['ViolationReportStatus'];
+export type ViolationReportInput = Schemas['ViolationReportInput'];
+export type ViolationReportUpdate = Schemas['ViolationReportUpdate'];
+
+export const SEVERITIES: readonly ViolationSeverity[] = ['LOW', 'MEDIUM', 'HIGH'];
+/** The files of a violation, and of the report it came from, are kept under this kind of record. */
+export const VIOLATION_FILES = 'discipline_violation';
