@@ -43,6 +43,7 @@ pub(crate) fn person(days: i64, before: i64, employed: i64) -> EmployeeMonth {
         days_before_joining: before,
         paid_leave_x100: 0,
         earlier_pay: Vec::new(),
+        days_before: Vec::new(),
         basic: 741_137,
         housing: 185_319,
         other: 33_333,
@@ -119,6 +120,7 @@ fn with_off(month: &mut EmployeeMonth, off: &str) {
                 employer_rate_bp: 1_175,
                 min_wage: 40_000,
                 max_wage: 4_500_000,
+                commission: 0,
             });
         }
     }
