@@ -17,9 +17,10 @@ use attendance::corrections::CorrectionInput;
 use attendance::patterns::WorkPatternInput;
 use attendance::rules::{EmployeeRuleInput, RuleReason};
 use attendance::sheet::{
-    self, FactDays, PeopleFilter, SheetConfirmInput, SheetDifferenceAction, SheetDifferenceCause,
-    SheetDifferenceInput, SheetDifferenceStatus, SheetEventKind, SheetItemType, SheetPayRunState,
-    SheetReopenInput, SheetStatus, TimeSheet,
+    self, FactDays, ItemFilter, PeopleFilter, SheetConfirmInput, SheetDecisionCode,
+    SheetDecisionInput, SheetDifferenceAction, SheetDifferenceCause, SheetDifferenceInput,
+    SheetDifferenceStatus, SheetEventKind, SheetItemType, SheetPayRunState, SheetReopenInput,
+    SheetStatus, TimeSheet,
 };
 use attendance::shifts::ShiftAssignmentInput;
 use audit::RequestMeta;
@@ -1636,6 +1637,86 @@ async fn overtime_accepted_before_the_day_changed_does_not_count_in_the_year() {
     assert_eq!(this_year().await, 60);
     manual_punch(&w, w.staff_employee, PunchDirection::Out, instant(4, 19, 0)).await;
     assert_eq!(this_year().await, 0, "q410-3: the answer ended");
+    w.db.drop_database().await;
+}
+
+/// T-0284: a month confirmed while he was exempt from punching keeps what was decided on it, and counts none of it until the
+/// exemption is taken back.
+#[tokio::test]
+async fn decisions_wait_while_he_is_exempt_from_punching() {
+    let w = world().await;
+    let he = w.staff_employee;
+    settle(&w).await;
+    for (day, item, decision) in [
+        (2, SheetItemType::Policy, SheetDecisionCode::Waived),
+        (3, SheetItemType::MissingPunch, SheetDecisionCode::NotWorked),
+    ] {
+        let item = row(&w, &w.owner, he, day, item).await.unwrap();
+        let decision = SheetDecisionInput {
+            reason: Some(REASON.into()),
+            ..answer(&item, decision)
+        };
+        decide(&w, &w.owner, vec![decision]).await.unwrap();
+    }
+    let before = person(&w, &w.owner, he).await.totals;
+    // An hour over on Sunday 6 December, whose row says what was accepted in the year: the hour of November.
+    let december = |hour| instant(30, hour, 0) + chrono::Duration::days(6);
+    manual_punch(&w, he, PunchDirection::In, december(8)).await;
+    manual_punch(&w, he, PunchDirection::Out, december(18)).await;
+    let this_year = async || {
+        let filter = ItemFilter {
+            employee_id: Some(he),
+            item_type: Some(SheetItemType::Overtime),
+            ..ItemFilter::default()
+        };
+        let owner = caller(&w.owner);
+        sheet::items(
+            &w.module,
+            &owner,
+            w.entity,
+            "2026-12",
+            &filter,
+            &page(10, None),
+        )
+        .await
+        .unwrap()
+        .items
+        .remove(0)
+        .overtime
+        .unwrap()
+        .accepted_this_year_minutes
+    };
+    assert_eq!(this_year().await, 60);
+
+    let rule = EmployeeRuleInput {
+        employee_id: he,
+        punch_exempt: true,
+        deduction_exempt: false,
+        ramadan_reduced: false,
+        effective_from: CivilDate::from_naive(nov(1)),
+        effective_to: Some(CivilDate::from_naive(nov(30))),
+        reason_code: RuleReason::Field,
+        reason_text: None,
+    };
+    let (owner, meta) = (caller(&w.owner), RequestMeta::default());
+    let rule = attendance::rules::create(&w.module, &owner, &meta, &rule)
+        .await
+        .unwrap();
+    let exempt = person(&w, &w.owner, he).await.totals;
+    assert_ne!(exempt, before);
+    assert_eq!(this_year().await, 0);
+    confirm(&w, &w.owner).await.unwrap();
+    assert_eq!(person(&w, &w.owner, he).await.totals, exempt);
+    assert_eq!(this_year().await, 0);
+
+    reopen(&w, &w.owner).await.unwrap();
+    attendance::rules::delete(&w.module, &owner, &meta, rule.id)
+        .await
+        .unwrap();
+    assert_eq!(person(&w, &w.owner, he).await.totals, before);
+    confirm(&w, &w.owner).await.unwrap();
+    assert_eq!(person(&w, &w.owner, he).await.totals, before);
+    assert_eq!(this_year().await, 60);
     w.db.drop_database().await;
 }
 
