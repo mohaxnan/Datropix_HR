@@ -421,7 +421,7 @@ async fn a_change_after_the_sending_is_said_until_it_is_paid() {
         method: PayoutMethod::BankTransfer,
         reference: Some("TRF-9".to_owned()),
         method_reason: None,
-        note: None,
+        payee_note: None,
         idempotency_key: Uuid::now_v7(),
     };
     settlement_payments::record(&w.eos, &caller(&w.hr), &meta(), id, &paid)
