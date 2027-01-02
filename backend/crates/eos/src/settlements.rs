@@ -34,6 +34,7 @@ use crate::rules::{
     calculate as calculate_award,
 };
 use crate::settlement_amounts::{self, ByHand, SettlementEdit, SettlementEntry, refuse_own};
+use crate::settlement_makers::NO_FREE_APPROVER;
 use crate::settlement_payments::{self, SettlementPayment, SettlementPaymentReversal};
 use crate::settlement_remarks::SettlementRemark;
 use crate::wage::{SettlementWagePart, last_wages};
@@ -367,7 +368,8 @@ pub struct Settlement {
     /// hand was made for another calculated amount: blocks sending until an amount is saved again), ENTRY_IN_OPEN_RUN (the same
     /// addition or deduction also stands for him in a payroll run that is not locked, as an entry or as a monthly amount of his: he
     /// would get or lose it twice. Worked out anew when the settlement or its document is read, until it is confirmed; in the list as
-    /// of its calculation).
+    /// of its calculation), NO_FREE_APPROVER (it waits for its approval, and everybody it waits for had a hand in its amounts: hand
+    /// the step to another person, or the account owner decides it; also in the answer of the sending, not in the list).
     pub warnings: Vec<String>,
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub approval_request_id: Option<Uuid>,
@@ -973,6 +975,24 @@ async fn say_open_run(tx: &mut TenantTx, s: &mut Settlement) -> Result<(), AppEr
     Ok(())
 }
 
+/// Says on a settlement that waits for its approval that everybody it waits for had a hand in its amounts.
+async fn say_no_free_approver(
+    module: &Eos,
+    tx: &mut TenantTx,
+    s: &mut Settlement,
+) -> Result<(), AppError> {
+    let Some(request) = s
+        .approval_request_id
+        .filter(|_| s.status == SettlementStatus::PendingApproval)
+    else {
+        return Ok(());
+    };
+    if approvals::stand_in::nobody_may_approve(&module.approvals, tx, request).await? {
+        s.warnings.push(NO_FREE_APPROVER.to_owned());
+    }
+    Ok(())
+}
+
 /// Says [`WAGE_CHANGED`] on a settlement that is read and not confirmed yet.
 async fn say_wage_changed(tx: &mut TenantTx, s: &mut Settlement) -> Result<(), AppError> {
     let open = matches!(
@@ -1546,7 +1566,8 @@ pub async fn submit(
     .execute(&mut *tx)
     .await
     .map_err(query_failed("submit settlement"))?;
-    let after = load(&mut tx, id).await?.ok_or_else(AppError::internal)?;
+    let mut after = load(&mut tx, id).await?.ok_or_else(AppError::internal)?;
+    say_no_free_approver(module, &mut tx, &mut after).await?;
     audit::record(
         &mut tx,
         &Actor::from_principal(&caller.principal),
@@ -1870,6 +1891,7 @@ pub async fn get(module: &Eos, caller: &Caller<'_>, id: Uuid) -> Result<Settleme
     let mut found = load(&mut tx, id).await?.ok_or_else(AppError::not_found)?;
     say_wage_changed(&mut tx, &mut found).await?;
     say_open_run(&mut tx, &mut found).await?;
+    say_no_free_approver(module, &mut tx, &mut found).await?;
     tx.commit().await?;
     Ok(found)
 }
@@ -1889,6 +1911,7 @@ pub async fn document(
     let mut settlement = load(&mut tx, id).await?.ok_or_else(AppError::not_found)?;
     say_wage_changed(&mut tx, &mut settlement).await?;
     say_open_run(&mut tx, &mut settlement).await?;
+    say_no_free_approver(module, &mut tx, &mut settlement).await?;
     let facts = people::directory::employee_facts(&mut tx, settlement.employee_id)
         .await?
         .ok_or_else(AppError::internal)?;
