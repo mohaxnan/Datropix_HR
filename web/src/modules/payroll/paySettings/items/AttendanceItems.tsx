@@ -328,7 +328,13 @@ function Frame({
           onSaved={(item) => {
             setAsked(null);
             if (list.state.status === 'ready') list.setData({ ...list.state.data, items: list.state.data.items.map((one) => (one.code === item.code ? item : one)) });
-            onSaid({ tone: 'success', text: t(item.enabled ? 'paySettings.items.turn.onDone' : 'paySettings.items.turn.offDone', { name: t(`line.${item.code as Switched}`) }) });
+            const name = t(`line.${item.code as Switched}`);
+            onSaid({
+              tone: 'success',
+              text: group
+                ? t(item.enabled ? 'paySettings.items.groupSwitch.onDone' : 'paySettings.items.groupSwitch.offDone', { name, group: groupName })
+                : t(item.enabled ? 'paySettings.items.turn.onDone' : 'paySettings.items.turn.offDone', { name }),
+            });
           }}
         />
       ) : null}

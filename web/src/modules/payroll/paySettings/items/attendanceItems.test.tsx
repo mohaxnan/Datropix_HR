@@ -91,7 +91,7 @@ describe('the list for the company and a pay group', () => {
     const question = within(await screen.findByRole('dialog'));
     expect(question.getByText(/يسري على مجموعة الرواتب «الفروع» وحدها/)).toBeInTheDocument();
     await user.click(question.getByRole('button', { name: 'إيقاف' }));
-    await screen.findByText('أُوقف «خصم التأخير».');
+    await screen.findByText('أُوقف «خصم التأخير» لمجموعة الرواتب «الفروع».');
     expect(row('LATE').getByText('غير نشط')).toBeInTheDocument();
     expect(api.writes).toEqual([{ path: 'LATE', group: api.shops.id, body: { expected_version: 1, base: [BASIC], enabled: false } }]);
   });
@@ -115,7 +115,7 @@ describe('the list for the company and a pay group', () => {
     const question = within(await screen.findByRole('dialog'));
     expect(question.getByText(/قُرر في كشف الحضور المؤكد أن الموظف لم يعمل يومها/)).toBeInTheDocument();
     await user.click(question.getByRole('button', { name: 'تفعيل' }));
-    await screen.findByText('فُعّل «خصم البصمة الناقصة».');
+    await screen.findByText('فُعّل «خصم البصمة الناقصة» لمجموعة الرواتب «الفروع».');
     expect(api.writes).toEqual([{ path: 'MISSING_PUNCH', group: api.shops.id, body: { expected_version: 0, base: null, enabled: true } }]);
     expect(row('MISSING_PUNCH').getByRole('link', { name: /تعديل/ })).toHaveAttribute('href', expect.stringContaining('item=MISSING_PUNCH'));
   });
@@ -130,7 +130,7 @@ describe('the list for the company and a pay group', () => {
     await user.click(question.getByRole('button', { name: 'تفعيل' }));
     expect(await question.findByRole('alert')).toHaveTextContent('غيّر هذا البند قبلك');
     await user.click(question.getByRole('button', { name: 'تفعيل' }));
-    await screen.findByText('فُعّل «خصم البصمة الناقصة».');
+    await screen.findByText('فُعّل «خصم البصمة الناقصة» لمجموعة الرواتب «الفروع».');
     expect(api.writes.at(-1)?.body).toEqual({ expected_version: 1, base: [BASIC], enabled: true });
   });
 
@@ -168,7 +168,7 @@ describe('minutes, which a pay group turns on by itself too', () => {
     expect(question.getByText(/«الفروع» وحدها/)).toBeInTheDocument();
     expect(question.getByText(/الشهر الذي أُكد كشفه يبقى على ما أُكد به/)).toBeInTheDocument();
     await user.click(question.getByRole('button', { name: 'تفعيل' }));
-    await screen.findByText('فُعّل «خصم الخروج المبكر».');
+    await screen.findByText('فُعّل «خصم الخروج المبكر» لمجموعة الرواتب «الفروع».');
     expect(api.writes).toEqual([{ path: 'EARLY_LEAVE', group: api.shops.id, body: { expected_version: 0, base: null, enabled: true } }]);
   });
 

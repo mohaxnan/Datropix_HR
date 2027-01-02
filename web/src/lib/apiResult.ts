@@ -65,7 +65,7 @@ export type LoadState<T> =
  * Loads data for a screen: `loading` → `ready` | `failed`, with `reload()` for the retry button
  * and `setData()` to show a saved result without refetching. A response that arrives after the
  * inputs changed (or the screen left) is dropped, and so is what a `setData` of earlier inputs is given: a late answer
- * about one thing never stands under another.
+ * about one thing never stands under another. `setData` says whether it was taken.
  */
 export function useApiLoad<T>(load: () => Promise<ClientResult<T>>, deps: DependencyList) {
   const [state, setState] = useState<LoadState<T>>({ status: 'loading' });
@@ -95,6 +95,13 @@ export function useApiLoad<T>(load: () => Promise<ClientResult<T>>, deps: Depend
   }, [...deps, attempt]);
 
   const reload = useCallback(() => setAttempt((n) => n + 1), []);
-  const setData = useCallback((data: T) => (current.current === inputs ? setState({ status: 'ready', data }) : undefined), [inputs]);
+  const setData = useCallback(
+    (data: T) => {
+      if (current.current !== inputs) return false;
+      setState({ status: 'ready', data });
+      return true;
+    },
+    [inputs],
+  );
   return { state, reload, setData };
 }

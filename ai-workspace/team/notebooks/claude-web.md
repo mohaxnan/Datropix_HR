@@ -2360,3 +2360,11 @@
 - A drawer with previous and next: whatever it reads or keeps of one person needs `key={employee id}` on that part. Not on the whole drawer, or the button just pressed loses the focus.
 - `lib/personalParams.ts`: a page names the address keys that belong to the person; the way back after sign-in drops them.
 - `run/rowKeys.ts`: a cell that opens but is no Tab stop must carry `data-amount` or `data-cell-button`, or the arrows miss it.
+
+## 2027-01-02 — T-0280 S3n: whole overtime formula (branch `task/T-0280-s3n-overtime-editor-web`)
+- `FormulaField whole`: functions, commas and comparisons; `type(draft, text, true)` in `formulaModel.ts`. Letters are taken only while they can still become a function name.
+- With `whole_formula` the answer has an empty `base` and no frame: the sentence of a base written in its place comes from the base check.
+- `formula: NOT_OFFERED` at saving means that the company switched the writing off meanwhile, not a mistake in the formula.
+- `useApiLoad`: a `setData` belongs to the inputs it was made for and does nothing after they change. Keep it in the dependencies of a callback.
+- Pictures with the keyboard: after a choice in a list wait until the field has the focus again, or the first keys are lost.
+- zsh: `$C:refs/...` applies the modifier `:r`; write `${C}:refs/...`.
