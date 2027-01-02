@@ -8,6 +8,8 @@ export const TIME_PATHS = {
   employeeMonth: (employeeId: string, month?: string) =>
     `/time/attendance?employee=${encodeURIComponent(employeeId)}${month ? `&month=${encodeURIComponent(month)}` : ''}`,
   punches: '/time/punches',
+  /** The punches outside every punch window (T-0255), of one person and some days when given. */
+  outsidePunches: (query: { employee: string; from: string; to: string }) => `/time/punches?${new URLSearchParams({ view: 'outside', ...query }).toString()}`,
   /** Short absences (T-0207): one's own, or one employee's (`employee`). `ask` opens the form, `date` is its day. */
   shortAbsences: ({ employee, date, ask }: { employee?: string; date?: string; ask?: boolean } = {}) => {
     const query = new URLSearchParams({
@@ -109,6 +111,15 @@ export function readShortAbsencesQuery(search: string): { employee: string | nul
   const params = new URLSearchParams(search);
   const employee = params.get('employee') ?? '';
   return { employee: UUID.test(employee) ? employee : null, date: readRosterLink(search).date, ask: params.get('ask') === '1' };
+}
+
+/** `?view=outside&employee=…&from=…&to=…` of the punches page (invalid values are ignored; the days only as a pair). */
+export function readPunchesQuery(search: string): { outside: boolean; employee: string | null; days: { from: string; to: string } | null } {
+  const params = new URLSearchParams(search);
+  const employee = params.get('employee') ?? '';
+  const [from, to] = [params.get('from') ?? '', params.get('to') ?? ''];
+  const valid = [from, to].every((day) => /^\d{4}-\d{2}-\d{2}$/.test(day) && isCivilDate(day)) && from <= to;
+  return { outside: params.get('view') === 'outside', employee: UUID.test(employee) ? employee : null, days: valid ? { from, to } : null };
 }
 
 /** `?employee=…&month=…` of the attendance page (invalid values are ignored). */
