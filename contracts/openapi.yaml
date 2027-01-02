@@ -1276,7 +1276,7 @@ paths:
             type: string
       responses:
         "200":
-          description: "Whom the group pays in a month, by the rule of the runs, with the department, the group that pays him, his next move and from when he can be moved; or with `who=OTHERS` the other employees of its legal entity, who can be added. Without `month` it is the month the group runs next: that of its open run, else the one after its latest run, else this month. 404 unknown group; 400 `month` INVALID_FORMAT, `q` TOO_LONG, a filter INVALID_VALUE (also a department, a work location or a business unit the company does not have) or TOO_MANY, `cursor` INVALID_VALUE (the list changed: begin again). MEMBERS needs payroll.run.read or a role in this group; OTHERS needs payroll.run.manage."
+          description: "Whom the group pays in a month, by the rule of the runs, with the department, the group that pays him, his next move and from when he can be moved; or with `who=OTHERS` the other employees of its legal entity, who can be added. Without `month` it is the month the group runs next: that of its open run, else the one after its latest run, else this month. 404 unknown group; 400 `month` INVALID_FORMAT, OUT_OF_RANGE (after the month the group runs next, for a reader with neither payroll.run.manage nor people.employee.read, who also gets no `movable_from` and no `not_movable`: they tell who leaves and when), `q` TOO_LONG, a filter INVALID_VALUE (also a department, a work location or a business unit the company does not have) or TOO_MANY, `cursor` INVALID_VALUE (the list changed: begin again). MEMBERS needs payroll.run.read or a role in this group; OTHERS needs payroll.run.manage."
           content:
             application/json:
               schema:
@@ -25102,12 +25102,13 @@ components:
           description: |-
             `YYYY-MM`: the first month, `month` or later, from which he can be moved: OTHERS into this group, MEMBERS back to the
             default group of the legal entity. Null = not possible (a later move is stored, he leaves before, the group is
-            turned off) or, for the members of the default group, nothing to go back to: ask the other group with OTHERS.
+            turned off) or, for the members of the default group, nothing to go back to: ask the other group with OTHERS. Null too
+            for a reader without payroll.run.manage and people.employee.read, since it tells who leaves and when (q1048-1).
         not_movable:
           oneOf:
             - type: "null"
             - $ref: "#/components/schemas/PayGroupNotMovable"
-          description: "Why `movable_from` is null (T-0280 S6b); null too when it is stated, and for a member of the default group, who has nothing to go back to. Always sent."
+          description: "Why `movable_from` is null (T-0280 S6b); null too when it is stated, for a member of the default group, who has nothing to go back to, and for a reader who is not told `movable_from`. Always sent."
         next_move:
           oneOf:
             - $ref: "#/components/schemas/PayGroupNextMove"

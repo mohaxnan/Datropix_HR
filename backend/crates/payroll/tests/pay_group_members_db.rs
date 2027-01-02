@@ -227,6 +227,76 @@ async fn from_when_somebody_can_be_moved_is_what_placing_answers() {
     w.db.drop_database().await;
 }
 
+/// q1048-1, q1048-2: who leaves, and when, is told to who may move people or read their files, not to a reader of one group.
+#[tokio::test]
+async fn who_leaves_is_told_only_to_who_may_know_it() {
+    let w = world().await;
+    let (main, a) = (w.default_group().await, group(&w, "أ").await);
+    for person in &w.people[..2] {
+        move_to(&w, a, *person, "2027-01", None).await.unwrap();
+    }
+    // January of both groups is open and E1 leaves in it: no month is left to move him in.
+    w.open(a, "2027-01").await;
+    w.open(main, "2027-01").await;
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query("UPDATE employees SET status = 'INACTIVE', end_date = '2027-01-20' WHERE id = $1")
+        .bind(w.people[0])
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let shown =
+        |page: &PayGroupPersonPage| -> Vec<(String, Option<String>, Option<PayGroupNotMovable>)> {
+            page.items
+                .iter()
+                .map(|one| {
+                    let code = one.employee.employee_code.clone();
+                    (code, one.movable_from.clone(), one.not_movable)
+                })
+                .collect()
+        };
+    let leaves = Some(PayGroupNotMovable::LeavesBefore);
+    let next = PayGroupMemberFilter::default;
+    let page = read(&w, &w.hr, a, next()).await.unwrap();
+    assert_eq!(page.month, "2027-01");
+    assert_eq!(
+        shown(&page),
+        [
+            ("E1".to_owned(), None, leaves),
+            ("E2".to_owned(), Some("2027-02".to_owned()), None),
+        ]
+    );
+    let page = read(&w, &w.hr, a, in_month("2027-02")).await.unwrap();
+    assert_eq!(codes(&page), ["E2"]);
+
+    let reader = member(&w, DefaultRole::Employee).await;
+    let input = PayGroupManagersInput {
+        managers: vec![PayGroupManagerInput {
+            membership_id: reader.membership_id,
+            role: GroupRole::PayrollAdmin,
+        }],
+        expected_version: 1,
+    };
+    set_managers(&w.module, &caller(&w.owner), &meta(), a, &input)
+        .await
+        .unwrap();
+    for filter in [next(), in_month("2027-01")] {
+        let page = read(&w, &reader, a, filter).await.unwrap();
+        assert_eq!(
+            shown(&page),
+            [("E1".to_owned(), None, None), ("E2".to_owned(), None, None)]
+        );
+    }
+    assert!(read(&w, &reader, a, in_month("2026-12")).await.is_ok());
+    refused(
+        read(&w, &reader, a, in_month("2027-02")).await,
+        ErrorCode::ValidationFailed,
+        "month",
+        "OUT_OF_RANGE",
+    );
+    w.db.drop_database().await;
+}
+
 #[tokio::test]
 async fn search_and_pages() {
     let w = world().await;
