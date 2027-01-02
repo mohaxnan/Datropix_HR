@@ -21,6 +21,7 @@ import { linkDamageFiles, seedDamage } from './custodyDamageMock';
 import { createCustodyDb, createCustodyHandlers } from './custodyHandlers';
 import { departmentHeadFor } from './departmentHeads';
 import { seedDrafts } from './draftHandlers';
+import { seedDisciplineDemo, seedReports } from './disciplineDemo';
 import { createDisciplineDb, createDisciplineHandlers } from './disciplineHandlers';
 import { configuredEmailDb, createEmailHandlers, demoEmailLog } from './emailHandlers';
 import { differenceLine } from './settlementDifferencesMock';
@@ -200,6 +201,10 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
   linkDamageFiles(custody, files);
   seedDamage(custody, people.employees[1]!.id);
   const discipline = createDisciplineDb({ people });
+  seedDisciplineDemo(discipline, files);
+  // The signed-in person reports; the request of a report is his.
+  discipline.reporter = people.employees[0]!.id;
+  seedReports(discipline, approvals, files);
   // A penalty in the run, with its record behind the amount (T-0278 S3).
   const penalty = discipline.violations.find((one) => one.deduction_status === 'DEDUCTED');
   if (penalty) payroll.history.sources.set(penalty.employee_id, [{ code: 'DISCIPLINARY_DEDUCTION', record_kind: 'VIOLATION', record_id: penalty.id, amount: penalty.effective_amount }]);

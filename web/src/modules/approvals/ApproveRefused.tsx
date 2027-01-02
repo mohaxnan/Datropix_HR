@@ -5,9 +5,9 @@ import { LEAVE_LIMITS } from './standIn';
 import { useApprovalsTranslation } from './useApprovalsTranslation';
 
 /** The reasons the server gives that have a sentence of their own here; any other is shown in its own (English) words. */
-const KNOWN: readonly string[] = ['PREPARED_THE_SETTLEMENT', 'PREPARED_THE_RUN', 'DECIDES_TWICE', 'LATER_STEP', 'CONSENT_REQUIRED', 'CONSENT_REFUSED', 'INSUFFICIENT_BALANCE', 'LEAVE_CHANGED', 'LEAVE_OVERLAPS', 'PAYROLL_LOCKED', 'LEAVE_LIMIT', 'STATEMENT_WINDOW_OPEN', 'DECISION_TOO_LATE', 'INACTIVE', 'EARLIER_MONTH_UNDECIDED', 'EARLIER_MONTH_NOT_PAID', 'CHANGED_THE_AMOUNT', 'NO_TICKET_POLICY', 'TICKET_BY_CONTRACT_OPEN', 'TOO_MANY_FAMILY_MEMBERS', 'NO_TICKET_COST'];
+const KNOWN: readonly string[] = ['PREPARED_THE_SETTLEMENT', 'PREPARED_THE_RUN', 'DECIDES_TWICE', 'LATER_STEP', 'CONSENT_REQUIRED', 'CONSENT_REFUSED', 'INSUFFICIENT_BALANCE', 'LEAVE_CHANGED', 'LEAVE_OVERLAPS', 'PAYROLL_LOCKED', 'LEAVE_LIMIT', 'STATEMENT_WINDOW_OPEN', 'DECISION_TOO_LATE', 'REPORTED_OVER_30_DAYS_AGO', 'REPORT_RULE_INACTIVE', 'REPORT_EMPLOYEE_INACTIVE', 'INACTIVE', 'EARLIER_MONTH_UNDECIDED', 'EARLIER_MONTH_NOT_PAID', 'CHANGED_THE_AMOUNT', 'NO_TICKET_POLICY', 'TICKET_BY_CONTRACT_OPEN', 'TOO_MANY_FAMILY_MEMBERS', 'NO_TICKET_COST'];
 /** Time does not run back: nothing but rejecting remains, and the reason says so. */
-const FOR_GOOD = 'DECISION_TOO_LATE';
+const FOR_GOOD: readonly string[] = ['DECISION_TOO_LATE', 'REPORTED_OVER_30_DAYS_AGO'];
 
 /** The step waits for the reader and he may not approve it: why, how it goes on, and what he may still do (q1092-3). */
 export function ApproveRefused({ request, mayReturn, compact = false }: { request: ApprovalRequest; mayReturn: boolean; compact?: boolean }) {
@@ -20,10 +20,10 @@ export function ApproveRefused({ request, mayReturn, compact = false }: { reques
     <>
       <p className="font-medium">{t('cannotApprove.title')}</p>
       <p>
-        {known ? t(`cannotApprove.why.${code}`) : <bdi lang="en">{refusal.message}</bdi>} {refusal.code === FOR_GOOD ? null : t(`cannotApprove.next.${refusal.next}`)}{' '}
+        {known ? t(`cannotApprove.why.${code}`) : <bdi lang="en">{refusal.message}</bdi>} {FOR_GOOD.includes(refusal.code) ? null : t(`cannotApprove.next.${refusal.next}`)}{' '}
         {refusal.code === 'CONSENT_REQUIRED' ? <LoanPaperLink request={request} /> : null}
       </p>
-      {refusal.code === FOR_GOOD ? null : <p>{t(mayReturn ? 'cannotApprove.rejectOrReturn' : 'cannotApprove.reject')}</p>}
+      {FOR_GOOD.includes(refusal.code) ? null : <p>{t(mayReturn ? 'cannotApprove.rejectOrReturn' : 'cannotApprove.reject')}</p>}
     </>
   );
   return compact ? <div className="max-w-80 text-xs text-muted-foreground">{text}</div> : <InlineMessage tone="info">{text}</InlineMessage>;

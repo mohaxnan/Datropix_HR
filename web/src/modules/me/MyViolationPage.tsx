@@ -1,6 +1,7 @@
 import { ArrowRightIcon, ChevronDownIcon, SearchXIcon } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { Link, usePathname } from '@/app/router';
+import { Attachments } from '@/components/attachments';
 import { PageHeader } from '@/components/common/PageHeader';
 import { ApiFailureState, EmptyState, LoadingState } from '@/components/states';
 import { Button } from '@/components/ui/button';
@@ -17,12 +18,14 @@ import {
   caseStage,
   employeeActions,
   moneyState,
+  objectionStep,
   stageDeadline,
+  staysTaken,
   textError,
 } from '@/modules/discipline/caseModel';
 import { CaseTimeline, Countdown, StageBadge } from '@/modules/discipline/caseUi';
 import { takesMoney } from '@/modules/discipline/disciplineModel';
-import type { MyViolation, ViolationEvent, ViolationTimeline } from '@/modules/discipline/disciplineTypes';
+import { type MyViolation, VIOLATION_FILES, type ViolationEvent, type ViolationTimeline } from '@/modules/discipline/disciplineTypes';
 import { Money, usePenaltyLabel, useTypeName } from '@/modules/discipline/disciplineUi';
 import { useDisciplineTranslation } from '@/modules/discipline/useDisciplineTranslation';
 import { NotFoundPage } from '@/modules/home/NotFoundPage';
@@ -114,16 +117,26 @@ function MyCase({ v, events, onChanged }: { v: MyViolation; events: readonly Vio
   const penaltyLabel = usePenaltyLabel();
   const [open, setOpen] = useState<EmployeeAction | null>(null);
   const stage = caseStage(v, today);
-  const due = stageDeadline(stage, v);
+  const mayObject = objectionStep(v, today, staysTaken(v) > 0) === 'open';
+  const due = mayObject ? v.objection_deadline : stageDeadline(stage, v);
   const actions = employeeActions(v, today);
   const money = takesMoney(v.penalty.kind);
   const amount = v.status === 'APPROVED' ? v.effective_amount : v.deduction_amount;
-  const state = moneyState(v);
+  const state = moneyState(v, v.refund_due);
   const answer = answerOf(events);
   const month = v.deduct_month ?? '';
 
   let moneyLine: string | null = null;
-  if (money && v.status === 'APPROVED') {
+  if (money && v.exempted_at) {
+    const stays = staysTaken(v);
+    // One part may come back and the rest stay: each is said.
+    const lines = [
+      v.refund_due ? t('disc.money.refund', { amount: formatSar(v.refund_due) }) : null,
+      v.refunded_amount ? t('disc.money.refunded', { amount: formatSar(v.refunded_amount) }) : null,
+      stays > 0 ? t('disc.money.stays', { amount: formatSar(stays) }) : null,
+    ].filter((line) => line !== null);
+    moneyLine = lines.length > 0 ? lines.join(' ') : t('disc.money.nothing');
+  } else if (money && v.status === 'APPROVED') {
     if (state.key === 'refund') moneyLine = t('disc.money.refund', { amount: formatSar(state.amount ?? 0) });
     else if (state.key === 'on_hold') moneyLine = t('disc.money.held');
     else if (state.key === 'deducted') moneyLine = t('disc.money.did', { month });
@@ -140,11 +153,13 @@ function MyCase({ v, events, onChanged }: { v: MyViolation; events: readonly Vio
           {due && stage !== 'S2' ? <Countdown today={today} due={due} /> : null}
         </p>
         <Box title={t('disc.what')}>
-          <p>{t('disc.occurred', { date: dates.civil(v.occurred_on) })}</p>
-          <p>{t('disc.occurrence', { n: v.occurrence })}</p>
+          {v.number ? <p>{t('disc.number', { n: v.number })}</p> : null}
+          <p>{v.occurred_time ? t('disc.occurredAt', { date: dates.civil(v.occurred_on), time: v.occurred_time }) : t('disc.occurred', { date: dates.civil(v.occurred_on) })}</p>
+          {/* `occurrence` is the step of the rule and stops at its last one. */}
+          <p>{t('disc.occurrence', { n: v.prior_count + 1 })}</p>
           <p className="mt-2 font-medium">
-            {v.status === 'PENDING_APPROVAL' ? t('disc.proposed', { penalty: penaltyLabel(v.penalty) }) : t('disc.penalty', { penalty: penaltyLabel(v.penalty) })}
-            {money && amount > 0 ? (
+            {t(v.exempted_at ? 'disc.exemptedFrom' : v.status === 'PENDING_APPROVAL' ? 'disc.proposed' : 'disc.penalty', { penalty: penaltyLabel(v.penalty) })}
+            {money && amount > 0 && !v.exempted_at ? (
               <>
                 {' '}
                 (<Money halalas={amount} unit />)
@@ -153,13 +168,25 @@ function MyCase({ v, events, onChanged }: { v: MyViolation; events: readonly Vio
           </p>
           {moneyLine ? <p className="mt-1 text-muted-foreground">{moneyLine}</p> : null}
         </Box>
+        {v.exempted_at ? <InlineMessage tone="success">{t('disc.exempted', { date: dates.instant(v.exempted_at) })}</InlineMessage> : null}
+        {v.shared_reason ? (
+          <Box title={t('disc.shared')}>
+            <p className="whitespace-pre-wrap break-words">{v.shared_reason}</p>
+          </Box>
+        ) : null}
+        {v.attachment_owner_id ? (
+          <div className="rounded-card border border-border bg-card p-4">
+            <Attachments ownerType={VIOLATION_FILES} ownerId={v.attachment_owner_id} title={t('disc.files')} help={t('disc.filesHelp')} readOnly />
+          </div>
+        ) : null}
         {stage === 'S1' && v.statement_due_on ? (
           <Box title={t('disc.rights')} tone="info">
             <p>{t('disc.rightsS1', { date: dates.civil(v.statement_due_on) })}</p>
           </Box>
         ) : null}
-        {stage === 'S3' && v.objection_deadline ? (
+        {mayObject && v.objection_deadline ? (
           <Box title={t('disc.rights')} tone="info">
+            {v.exempted_at ? <p className="mb-1">{t('disc.rightsKept')}</p> : null}
             <p>{t('disc.rightsS3', { date: dates.civil(v.objection_deadline) })}</p>
           </Box>
         ) : null}
@@ -183,7 +210,7 @@ function MyCase({ v, events, onChanged }: { v: MyViolation; events: readonly Vio
             ) : null}
           </Box>
         ) : null}
-        {stage === 'S6' ? <InlineMessage tone="success">{t('disc.accepted')}</InlineMessage> : null}
+        {v.objection_status === 'ACCEPTED' ? <InlineMessage tone="success">{t('disc.accepted')}</InlineMessage> : null}
         {v.objection_status === 'REJECTED' || v.objection_status === 'AMENDED' ? <InlineMessage tone="info">{t('disc.court')}</InlineMessage> : null}
         {stage === 'S3' && v.acknowledged_at ? <p className="text-xs text-muted-foreground">{t('disc.ack.done', { date: dates.instant(v.acknowledged_at) })}</p> : null}
         {actions.length > 0 ? (

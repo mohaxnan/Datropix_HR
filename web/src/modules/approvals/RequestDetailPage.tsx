@@ -20,6 +20,7 @@ import { TripApprovalDetails } from '@/modules/trips/TripApprovalDetails';
 import { TRIP_TYPE_CODE } from '@/modules/trips/tripTypes';
 import { RequestTasks } from '@/modules/tasks/RequestTasks';
 import { UpcomingTasks } from '@/modules/tasks/company/UpcomingTasks';
+import { ReportApprovalDetails } from '@/modules/discipline/ReportApprovalDetails';
 import { PayrollApprovalDetails, isPayrollApproval } from '@/modules/payroll/PayrollApprovalDetails';
 import { listOfOpened } from './allRequests';
 import { AwayApprover } from './AwayApprover';
@@ -167,6 +168,7 @@ export function RequestDetailPage({ id }: { id: string }) {
       {isTrip ? <TripApprovalDetails request={request} employeeName={request.subject ? person(request.subject) : t('fact.noName')} /> : null}
       {isTicket ? <TicketApprovalDetails request={request} employeeName={request.subject ? person(request.subject) : t('fact.noName')} /> : null}
       {isPayrollApproval(request) ? <PayrollApprovalDetails request={request} /> : null}
+      {request.request_type_code === 'violation_report' && request.entity_ref ? <ReportApprovalDetails request={request} /> : null}
       <AnswersSection
         fields={state.data.form_fields}
         answers={state.data.answers as Record<string, unknown> | null}
@@ -179,12 +181,13 @@ export function RequestDetailPage({ id }: { id: string }) {
           typeName={typeName}
           withheld={state.data.facts_withheld === true}
           // A form's answers are shown above and its facts are copies of them; the payroll run, the short absence, the
-          // overtime request, the business trip and the flight tickets have their own cards.
+          // overtime request, the business trip, the flight tickets and the reported violation have their own cards.
           showFacts={
             !isPayrollApproval(request) &&
             !isShortAbsenceApproval(request) &&
             !isLeaveChangeApproval(request) &&
             !isOvertimeRequestApproval(request) &&
+            request.request_type_code !== 'violation_report' &&
             !isTrip &&
             !isTicket &&
             (isBuiltInType(request.request_type_code) || state.data.form_fields.length === 0)

@@ -47,7 +47,14 @@
     "1": "1st time",
     "2": "2nd time",
     "3": "3rd time",
-    "4": "4th time or more"
+    "4": "4th time",
+    "5": "5th time",
+    "6": "6th time",
+    "7": "7th time",
+    "8": "8th time",
+    "9": "9th time",
+    "10": "10th time",
+    "more": "Time {{n}}"
   },
   "warning": {
     "NO_CONTRACT": "The employee had no contract in force on the violation date, so no amount is calculated.",
@@ -57,14 +64,9 @@
     "other": "System notice: {{code}}",
     "PENALTY_BASE_NOT_WORKED_OUT": "The day wage could not be worked out from the base the company chose for this employee, so the penalty was worked out from the basic salary."
   },
-  "category": {
-    "WORK_HOURS": "Working hours",
-    "WORK_ORGANISATION": "Work organisation",
-    "BEHAVIOUR": "Conduct"
-  },
   "table": {
     "title": "Violations and penalties table",
-    "subtitle": "The penalty of each violation by how often it is repeated within 180 days.",
+    "subtitle": "The penalty of each violation by how often it was repeated within 180 days. The last step counts for every later time.",
     "caption": "Violations and penalties table",
     "add": "Add a violation",
     "needsVerification": "Some rows come from the model regulation and nobody has reviewed them yet. Check each row and save it before relying on it.",
@@ -81,16 +83,15 @@
     "saved": "“{{name}}” was saved.",
     "addTitle": "Add a violation to the table",
     "editTitle": "Edit violation",
-    "dialogHint": "Set the penalty for each time the violation is repeated. The 4th step applies to every later time too.",
+    "dialogHint": "Set the penalty for each time the violation is repeated.",
     "editNote": "Editing does not change the penalty of violations already recorded.",
     "field": {
       "name_ar": "Name in Arabic",
       "name_en": "Name in English",
       "code": "Code",
-      "codeHint": "Lower-case letters, digits and underscores, e.g. late_15_min.",
+      "codeHint": "Filled in from the English name; you may change it: small letters, digits and underscores.",
       "codeFixed": "The code does not change once saved.",
-      "category": "Section",
-      "categoryHint": "For example WORK_HOURS or BEHAVIOUR.",
+      "category": "Category",
       "steps": "Penalty by repetition",
       "percent": "Deduction, % of a day's wage (time {{n}})",
       "percentHint": "100 = a full day's wage, up to 500 (five days).",
@@ -100,7 +101,7 @@
     },
     "error": {
       "code": "The code starts with a lower-case letter and has only lower-case letters, digits and underscores.",
-      "category": "The section uses capital letters, digits and underscores, e.g. WORK_HOURS.",
+      "category": "This category was deleted. Choose another one.",
       "deduction": "The percentage is between 0.01 and 500 (five days' wage at most).",
       "suspension": "Suspension days are a whole number from 1 to 5.",
       "duplicate": "Another row already has this code."
@@ -139,8 +140,26 @@
       "beforeOccurred": "The discovery date is before the violation date.",
       "inactive": "The employee is not active.",
       "ownRecord": "You can't record a violation on your own employee record. Ask another HR colleague.",
-      "discoveredTooLate": "More than {{days}} days have passed since the violation was discovered, so no penalty may be imposed (Labour Law Art. 69). Correct the discovery date if it is wrong."
-    }
+      "discoveredTooLate": "More than {{days}} days have passed since the violation was discovered, so no penalty may be imposed (Labour Law Art. 69). Correct the discovery date if it is wrong.",
+      "time": "Enter the time as hours and minutes, e.g. 08:30.",
+      "files": "Attach at least one file.",
+      "filesUploading": "Wait until the files are uploaded.",
+      "filesNotUploaded": "A file was not uploaded. Try again or remove it.",
+      "filesUnusable": "A file can't be used. Remove it.",
+      "notForEmployee": "This violation does not apply to this employee.",
+      "typeInactive": "This violation was switched off in the table."
+    },
+    "time": "Time",
+    "timeHint": "Optional.",
+    "severity": "Severity",
+    "severityByRule": "As in the table: {{severity}}",
+    "severityNone": "Not stated",
+    "share": "Show the employee the investigation record and the attachments",
+    "shareHint": "Otherwise the employee sees only the violation, its date and its penalty.",
+    "files": "Attachments",
+    "filesRequired": "This violation can't be recorded without an attachment.",
+    "filesOptional": "Optional, up to {{max}} files.",
+    "pickEmployeeFirst": "Choose the employee first"
   },
   "col": {
     "employee": "Employee",
@@ -186,13 +205,32 @@
     "penalty": "Penalty",
     "amount": "Deduction amount",
     "dailyWage": "Daily wage",
-    "deduction": "Salary deduction",
     "deductMonth": "Deducted from the month of",
     "recordedAt": "Recorded at",
     "decidedAt": "Decided at",
     "notes": "Investigation record",
     "notesHidden": "The investigation record is hidden from you because this violation concerns you.",
-    "frozen": "The penalty stays as recorded, even if the table changes later."
+    "frozen": "The penalty stays as recorded, even if the table changes later.",
+    "number": "Violation number",
+    "place": "{{n}} of {{total}}",
+    "previous": "Previous violation",
+    "next": "Next violation",
+    "notInList": "This violation is outside the current filter.",
+    "tabs": "Sections of the violation",
+    "tabCase": "Violation",
+    "tabEvents": "Statements and actions ({{n}})",
+    "tabEventsPlain": "Statements and actions",
+    "category": "Category",
+    "time": "Time",
+    "reporter": "Reported by",
+    "job": "Job title",
+    "report": "Report",
+    "openReport": "Open the original report",
+    "files": "Attachments",
+    "filesEmployee": "The employee can read the investigation record and the attachments.",
+    "filesHidden": "The employee sees neither the investigation record nor the attachments.",
+    "logFailed": "The number, place and attachments of the violation could not be loaded.",
+    "retry": "Try again"
   },
   "stage": {
     "hr": {
@@ -203,7 +241,8 @@
       "S5": "Final",
       "S6": "Penalty cancelled after objection",
       "S7": "Penalty not approved",
-      "S8": "Cancelled"
+      "S8": "Cancelled",
+      "S9": "Exempted from the penalty"
     },
     "employee": {
       "S1": "Waiting for your statement",
@@ -213,7 +252,8 @@
       "S5": "Final",
       "S6": "Penalty cancelled",
       "S7": "Penalty not approved",
-      "S8": "Cancelled"
+      "S8": "Cancelled",
+      "S9": "You were exempted from the penalty"
     }
   },
   "overdue": "Answer overdue",
@@ -228,7 +268,10 @@
     "cancelled": "Cancelled",
     "onHoldNote": "This penalty won't be deducted until the objection is answered.",
     "refundNote": "SAR {{amount}} will be refunded in the next payroll.",
-    "capped": "Deductions in one month can't exceed 5 days' wage, so the rest may be deducted in a later month."
+    "capped": "Deductions in one month can't exceed 5 days' wage, so the rest may be deducted in a later month.",
+    "exempted": "Nothing will be deducted",
+    "exempted_kept": "SAR {{amount}} was deducted before the exemption and stays deducted",
+    "exempted_refunded": "SAR {{amount}} refunded"
   },
   "days": {
     "left_one": "{{count}} day left",
@@ -265,7 +308,8 @@
     "OBJECTION_SUBMITTED": "Employee filed an objection",
     "OBJECTION_WITHDRAWN": "Employee withdrew the objection",
     "OBJECTION_UNANSWERED": "Objection answer deadline passed",
-    "OBJECTION_ANSWERED": "Objection answered"
+    "OBJECTION_ANSWERED": "Objection answered",
+    "EXEMPTED": "Employee exempted from the penalty"
   },
   "outcome": {
     "APPROVED": "penalty approved",
@@ -307,7 +351,10 @@
     "decisionDue": "Last date to impose the penalty: {{date}}",
     "objectionDue": "Last day to object: {{date}}",
     "answerDue": "Answer the objection by: {{date}}",
-    "decisionDueNote": "Shown for guidance: 30 days after the investigation ends (Art. 69), from the later of the statement date and the end of the statement window."
+    "decisionDueNote": "Shown for guidance: 30 days after the investigation ends (Art. 69), from the later of the statement date and the end of the statement window.",
+    "notesShared": "(the employee sees it too)",
+    "statementGiven": "The employee gave a statement on {{date}}.",
+    "statementRead": "Read the statement"
   },
   "inbox": {
     "windowOpen": "The employee's statement window is open until {{date}}. You can reject now; approval waits for the statement or the end of the window."
@@ -387,10 +434,247 @@
     "penalty": "Penalty: {{penalty}}",
     "statementUntil": "You may give a written statement until {{date}}.",
     "objectionUntil": "You may object in writing until {{date}} (public holidays not counted).",
-    "received": "Received by: ____________   Date: ____________"
+    "received": "Received by: ____________   Date: ____________",
+    "exemptedTitle": "Notice of an exemption from a penalty",
+    "cancelledTitle": "Notice that a penalty was cancelled after the objection",
+    "penaltyBefore": "The penalty that was decided: {{penalty}}",
+    "exempted": "You were exempted from this penalty on {{date}}.",
+    "cancelled": "The objection was accepted and this penalty no longer holds."
   },
   "sheet": {
     "title": "Penalties",
     "print": "Print penalty sheet"
+  },
+  "severity": {
+    "LOW": "Low",
+    "MEDIUM": "Medium",
+    "HIGH": "High",
+    "none": "Not stated",
+    "label": "Severity"
+  },
+  "log": {
+    "title": "Violation log",
+    "reportedSoFar": "Violations recorded so far: {{n}}. Penalties follow the company's table.",
+    "rulesLink": "Violations and penalties table",
+    "pages": "Violation pages",
+    "tabLog": "Violation log",
+    "tabReports": "Reports",
+    "state": {
+      "ALL": "All",
+      "OPEN": "Open",
+      "CLOSED": "Closed",
+      "EXEMPTED": "Exempted"
+    },
+    "why": {
+      "PENDING": "Penalty awaiting approval",
+      "OBJECTION": "Objection under review",
+      "APPROVED": "Penalty approved",
+      "REJECTED": "Penalty not approved",
+      "CANCELLED": "Case cancelled",
+      "EXEMPTED": "Exempted from the penalty",
+      "OBJECTION_ACCEPTED": "Objection accepted"
+    },
+    "search": "Search",
+    "searchPlaceholder": "Employee name or number, or violation number",
+    "filter": "Filter",
+    "filterCount": "Filter ({{n}})",
+    "clear": "Clear the filter",
+    "category": "Category",
+    "anyCategory": "All categories",
+    "anySeverity": "Any severity",
+    "from": "Occurred from",
+    "to": "Occurred until",
+    "wrongOrder": "The start date is after the end date.",
+    "sortedAsc": "sorted ascending",
+    "sortedDesc": "sorted descending",
+    "col": {
+      "number": "Number",
+      "createdAt": "Recorded on",
+      "employee": "Employee",
+      "violation": "Violation",
+      "occurredOn": "Occurred on",
+      "severity": "Severity",
+      "reporter": "Reported by",
+      "penalty": "Penalty",
+      "state": "State"
+    },
+    "noReporter": "Unknown",
+    "reducedAmount": "Reduced after the objection",
+    "takenBefore": "SAR {{amount}} was deducted before that",
+    "file": "Attachments: {{n}}"
+  },
+  "exempt": {
+    "action": "Exempt from the penalty",
+    "title": "Exempt {{name}} from the penalty",
+    "hint": "The violation stays in the log as “exempted”. An exemption can't be undone.",
+    "submit": "Exempt",
+    "notTaken": "Nothing was deducted from the salary yet, and nothing will be.",
+    "inRun": "The amount is in a calculated payroll that was not paid yet. The exemption takes it out, and the payroll has to be calculated again.",
+    "question": "SAR {{amount}} was deducted from the salary. What should happen to it?",
+    "choice": {
+      "KEEP": "It stays deducted",
+      "REFUND": "Pay it back to the employee"
+    },
+    "choiceHint": {
+      "KEEP": "Nothing of it is paid back.",
+      "REFUND": "SAR {{amount}} is added to the next payroll the employee is part of."
+    },
+    "rest": "The rest of the penalty (SAR {{amount}}) was not deducted yet, and won't be.",
+    "reason": "Reason for the exemption",
+    "reasonHint": "{{min}} to {{max}} characters. The employee doesn't see it.",
+    "done": "The employee was exempted from the penalty.",
+    "doneRun": "The employee was exempted from the penalty. The payroll that held the amount has to be calculated again.",
+    "openRun": "Open the payroll",
+    "section": "Exemption",
+    "at": "Exempted on",
+    "by": "Exempted by",
+    "byUnknown": "Unknown",
+    "givenUp": "Not deducted, and won't be",
+    "taken": "Deducted before the exemption",
+    "takenMoney": {
+      "KEEP": "It stays deducted",
+      "REFUND": "Paid back to the employee"
+    },
+    "takenChoice": "Decided about it at the exemption",
+    "refundDue": "To be paid back in a coming payroll",
+    "refunded": "Paid back",
+    "err": {
+      "choose": "Choose what happens to the deducted amount.",
+      "reason": "Write the reason in {{min}} to {{max}} characters.",
+      "own": "You can't exempt yourself from a penalty.",
+      "notApproved": "Only an approved penalty can be exempted. One that was not approved is rejected, or its case cancelled.",
+      "already": "The employee was already exempted from this penalty.",
+      "objection": "There is an open objection to this penalty. Answer the objection first.",
+      "inRun": "The amount is in a payroll that was sent for approval. Take that payroll back first, then exempt the employee.",
+      "busy": "The payroll that holds the amount is being calculated. Try again in a moment.",
+      "takenNow": "The deducted amount changed while this window was open. Choose what happens to it.",
+      "takenNoMore": "Nothing of this penalty is deducted any more. Check, then confirm the exemption.",
+      "changed": "This violation changed meanwhile and can no longer be exempted."
+    }
+  },
+  "report": {
+    "action": "Report a violation",
+    "listTitle": "Violation reports",
+    "explain": "A report records no violation. It is approved first; then the violation is recorded, the employee is told and can give a statement, and the penalty gets an approval of its own.",
+    "mine": "Only those I sent",
+    "emptyTitle": "No reports",
+    "empty": "Reports you sent, and those about people whose violations you record, appear here.",
+    "emptyFiltered": "No reports match this filter",
+    "state": {
+      "PENDING": "Waiting for approval",
+      "RETURNED": "Returned to you",
+      "APPROVED": "Recorded as a violation",
+      "REJECTED": "Rejected",
+      "CANCELLED": "Cancelled"
+    },
+    "col": {
+      "number": "Report number",
+      "sentAt": "Sent at",
+      "employee": "Employee",
+      "violation": "Violation",
+      "occurredOn": "Occurred on",
+      "severity": "Severity",
+      "reporter": "Reported by",
+      "state": "State"
+    },
+    "back": "Back to the reports",
+    "notFoundTitle": "Report not found",
+    "notFound": "The link may be wrong, or you may not be allowed to see it.",
+    "decidedAt": "Decided at",
+    "description": "What happened",
+    "descriptionHint": "Describe what you saw, up to {{max}} characters.",
+    "facts": "Details of the report",
+    "meaning": {
+      "PENDING": "No violation is recorded yet and the employee was told nothing. If the report is approved, the violation is recorded and the employee is told and can give a statement; the penalty is then approved or rejected on its own.",
+      "RETURNED": "The reviewer asked for a correction. Correct the details or the attachments, then send the report again.",
+      "APPROVED": "The report was approved and recorded as violation number {{n}}. That approves no penalty: the penalty has an approval of its own, after the employee was heard.",
+      "REJECTED": "The report was rejected and no violation was recorded.",
+      "CANCELLED": "The report was cancelled and no violation was recorded."
+    },
+    "openViolation": "Open violation number {{n}}",
+    "openRequest": "Open the approval request",
+    "sent": "The report was sent for approval.",
+    "sentAgain": "The report was sent for approval again.",
+    "correct": "Correct and send again",
+    "notOpen": "The details of a report are open to who sent it, who approves it and who records the employee's violations.",
+    "title": "Report a violation",
+    "hint": "The report goes for approval. Before that no violation is recorded and the employee is told nothing.",
+    "submit": "Send the report",
+    "typesFailed": "The violations table could not be loaded. Close this window and try again.",
+    "correctTitle": "Correct the report and send it again",
+    "correctHint": "The employee and the violation don't change. If one of them is wrong, cancel the request and send a new report.",
+    "sendAgain": "Save and send again",
+    "comment": "Comment for the reviewer",
+    "commentHint": "Optional.",
+    "savedNotSent": "The correction was saved, but the report was not sent yet. Try to send it again.",
+    "error": {
+      "tooOld": "A violation of more than {{days}} days ago can't be reported.",
+      "own": "You can't report yourself.",
+      "afterSent": "This date is after the day the report was sent.",
+      "tooOldWhenSent": "A violation of more than {{days}} days before the report was sent can't be reported."
+    }
+  },
+  "rule": {
+    "search": "Search the violations",
+    "searchPlaceholder": "Words or number of the violation",
+    "categories": "Categories of violations",
+    "count": "{{name}} ({{on}} of {{total}} on)",
+    "noneFound": "No violation matches this search",
+    "on": "On",
+    "switch": "Switch on “{{name}}”",
+    "switchedOn": "“{{name}}” was switched on.",
+    "switchedOff": "“{{name}}” was switched off and is not offered for recording or reporting.",
+    "source": {
+      "LAW": "From the model regulation",
+      "OWN": "Added by the company"
+    },
+    "ownStep": "The company's own penalty",
+    "moreSteps": "More steps: {{n}}",
+    "fromLaw": "Number {{n}} · from the model regulation",
+    "fromCompany": "Number {{n}} · added by the company",
+    "previous": "Previous",
+    "next": "Next",
+    "saveFirst": "Save the change before you move on.",
+    "save": "Save",
+    "lastCounts": "The last step counts for every later time.",
+    "asLaw": "As the regulation: {{penalty}}",
+    "own": "The company's own penalty",
+    "penalty": "Penalty (time {{n}})",
+    "addStep": "Add a step",
+    "removeStep": "Remove the last step",
+    "maxSteps": "Up to {{max}} steps.",
+    "severityHint": "Taken over when a violation is recorded, unless another is stated.",
+    "filesRequired": "Not recorded without an attachment",
+    "appliesTo": "Applies to",
+    "everyone": "All employees",
+    "monthsInvalid": "Enter the months as a number from 1 to 600.",
+    "reset": "Back to the penalties of the regulation",
+    "resetHint": "All penalties of this violation are replaced by these. Recorded violations don't change.",
+    "resetSubmit": "Replace",
+    "remove": "Delete the violation",
+    "removeTitle": "Delete “{{name}}”",
+    "removeHint": "It is taken out of the company's table for good. Approval conditions that use this violation no longer apply.",
+    "removeSubmit": "Delete",
+    "removed": "“{{name}}” was deleted.",
+    "inUse": "It can't be deleted, because a recorded violation or a report names it. You can switch it off, so that it is no longer offered.",
+    "inUseOff": "It can't be deleted, because a recorded violation or a report names it. It is switched off, so it is not offered.",
+    "switchOffInstead": "Switch it off",
+    "chooseCategory": "Choose a category"
+  },
+  "categories": {
+    "title": "Violation categories",
+    "hint": "The names the violations stand under in the table and in the log. A category with violations can't be deleted: move them to another one first.",
+    "close": "Close",
+    "rules": "Violations: {{n}}",
+    "rename": "Rename",
+    "remove": "Delete",
+    "add": "Add a category",
+    "newTitle": "New category",
+    "renameTitle": "Rename the category",
+    "name_ar": "Name in Arabic",
+    "name_en": "Name in English",
+    "removeTitle": "Delete the category “{{name}}”",
+    "removeHint": "No violation is in this category.",
+    "inUse": "A violation was added to this category, so it can't be deleted."
   }
 }

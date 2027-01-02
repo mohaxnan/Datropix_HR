@@ -148,7 +148,9 @@
     "tasks_task_close_unproven": "Close tasks without proof",
     "tasks_template_manage": "Manage task templates",
     "tasks_rule_manage": "Manage automatic tasks",
-    "privacy_hold_manage": "Place and lift legal holds on personal data"
+    "privacy_hold_manage": "Place and lift legal holds on personal data",
+    "discipline_violation_report": "Report an employee's violation, to be approved before it is recorded",
+    "discipline_violation_exempt": "Exempt an employee from an approved penalty"
   },
   "type": {
     "label": "Type",

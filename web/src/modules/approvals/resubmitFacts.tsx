@@ -1,7 +1,9 @@
 import { useId } from 'react';
+import { Link } from '@/app/router';
 import { LoadingState } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { InlineMessage } from '@/components/ui/field';
+import { DISCIPLINE_PATHS } from '@/modules/discipline/paths';
 import type { ApprovalRequest, RequestType } from './approvalsTypes';
 import { RequestFactsList } from './requestFactsUi';
 import { useApprovalsTranslation } from './useApprovalsTranslation';
@@ -46,10 +48,31 @@ const AFTER_CANCEL = [
   'eos_settlement',
 ] as const;
 
+/** A returned report of a violation is corrected on its own page, which also sends it again (T-0299). */
+function ReportAgain({ request, id }: { request: ApprovalRequest; id: string }) {
+  const { t } = useApprovalsTranslation();
+  return (
+    <>
+      <div className="rounded-card border border-border p-4">
+        <RequestFactsList request={request} />
+      </div>
+      <InlineMessage tone="info">
+        <p>{t('resubmit.report')}</p>
+        <p className="mt-2">
+          <Link href={DISCIPLINE_PATHS.report(id)} className="font-medium underline underline-offset-4">
+            {t('resubmit.openReport')}
+          </Link>
+        </p>
+      </InlineMessage>
+    </>
+  );
+}
+
 /** The facts of a built-in request, read only, and the way to correct them. */
 export function RecordFacts({ request, mayCancel }: { request: ApprovalRequest; mayCancel: boolean }) {
   const { t } = useApprovalsTranslation();
   const id = useId();
+  if (request.request_type_code === 'violation_report' && request.entity_ref) return <ReportAgain request={request} id={request.entity_ref} />;
   const after = AFTER_CANCEL.find((code) => code === request.request_type_code);
   return (
     <section aria-labelledby={id} className="flex flex-col gap-3">

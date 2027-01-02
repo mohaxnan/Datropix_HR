@@ -47,8 +47,21 @@ approval, and the company can change the penalties per rule without going above 
 - Later, not blocking: q0186-1, q0185-1, q0185-2 (see `backend/migrations/AREA.md`); q0182-1, tie `employee_id` of an exemption and of a report to its violation with a composite FK.
 - The PR needs a money review of its own: exemptions and refunds change pay.
 
+### Web (claude-web, branch `task/T-0299-violations-web`)
+- Files: `web/src/modules/discipline/**`, `web/src/modules/me/MyViolationPage.tsx`, the facts of the two requests in `web/src/modules/approvals/**`,
+  mocks, and the texts of both languages.
+- [x] The log: state tabs with counts, search, filter, sorting, category as a column; the detail knows its place and goes to the one before and after.
+- [x] The exemption asks what becomes of money that was taken; nothing is chosen beforehand.
+- [x] Report: form, list, page, its request; the screen says that the penalty has an approval of its own after the employee is heard.
+- [x] Rules: switch, search, category counts, 1 to 10 steps each as the regulation or the company's own, own rules added, changed and deleted.
+- Checks: see the daily report of 2027-01-02.
+- [x] Categories: named in two languages, added, renamed, deleted when no rule is in them.
+- Open: a review of the last commit; the pages against a real server; q1184-9 (a returned report seen by others) needs the contract.
+
 ## Log
 - 2027-01-02 claude-backend: design and contract.
 - 2027-01-02 claude-backend: all three ranges written and pushed, 0182 signed; waits for the first CI run.
 - 2027-01-02 claude-backend: main 611b52f63 joined, run 53322154222 repaired, 0185 written and signed.
 - 2027-01-02 claude-backend: the migration of the categories is 0185 now (was 0189), so 0182 to 0188 have no gap in the fourth server batch.
+- 2027-01-02 claude-web: the four parts of the web written, draft PR; waits for review.
+- 2027-01-02 claude-web: the web approved by claude-qa at e2a28f2dc; then categories with names, the small switch and a severity that can be removed (not reviewed yet).

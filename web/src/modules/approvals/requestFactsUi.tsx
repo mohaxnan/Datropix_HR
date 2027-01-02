@@ -74,12 +74,15 @@ function useFactText() {
   };
 }
 
-/** The violation's own name (never its code), for a reader of the violations. */
-function ViolationName({ id }: { id: string }) {
+/** The violation's own name (never its code): of the recorded one, for a reader of the violations, or of a report, for who has a part in it. */
+function ViolationName({ id, reported = false }: { id: string; reported?: boolean }) {
   const { t } = useApprovalsTranslation();
   const client = useApiClient();
   const pick = usePick();
-  const { state } = useApiLoad(() => disciplineApi.get(client, id), [client, id]);
+  const { state } = useApiLoad<{ violation_name_ar: string | null; violation_name_en: string | null }>(
+    () => (reported ? disciplineApi.getReport(client, id) : disciplineApi.get(client, id)),
+    [client, id, reported],
+  );
   if (state.status === 'loading') return <span className="text-muted-foreground">{t('fact.loading')}</span>;
   if (state.status === 'failed') return <>{t('fact.noName')}</>;
   return <>{pick(state.data.violation_name_ar ?? '', state.data.violation_name_en ?? '') || t('fact.noName')}</>;
@@ -90,6 +93,7 @@ function Value({ row, request }: { row: FactRow; request: ApprovalRequest }) {
   const text = useFactText();
   const permissions = usePermissions();
   if (row.value.kind !== 'violation') return <>{text(row.value)}</>;
+  if (request.request_type_code === 'violation_report') return request.entity_ref ? <ViolationName id={request.entity_ref} reported /> : <>{t('fact.noName')}</>;
   return request.entity_ref && permissions.can(PERMISSION.disciplineRead) ? <ViolationName id={request.entity_ref} /> : <>{t('fact.noName')}</>;
 }
 

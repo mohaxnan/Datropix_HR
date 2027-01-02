@@ -154,6 +154,12 @@ const ViolationsPage = lazy(() =>
 const ViolationRoutePage = lazy(() =>
   import('@/modules/discipline/ViolationsPages').then((module) => ({ default: module.ViolationRoutePage })),
 );
+const ViolationReportsPage = lazy(() =>
+  import('@/modules/discipline/ReportPages').then((module) => ({ default: module.ReportsPage })),
+);
+const ViolationReportRoutePage = lazy(() =>
+  import('@/modules/discipline/ReportPages').then((module) => ({ default: module.ReportRoutePage })),
+);
 const ObjectionsPage = lazy(() =>
   import('@/modules/discipline/ObjectionsPage').then((module) => ({ default: module.ObjectionsPage })),
 );
@@ -324,6 +330,7 @@ export const ROUTES: Readonly<Record<string, ComponentType>> = {
   '/custody/mine': MyCustodyPage,
   '/discipline': ViolationsPage,
   '/discipline/violations': ViolationsPage,
+  '/discipline/reports': ViolationReportsPage,
   '/discipline/table': ViolationTypesPage,
   '/discipline/objections': ObjectionsPage,
   '/letters': MyLettersPage,
@@ -364,6 +371,7 @@ const PREFIX_ROUTES: ReadonlyArray<{ prefix: string; page: ComponentType }> = [
   { prefix: '/custody/assets/', page: CustodyAssetRoutePage },
   { prefix: '/custody/damage-cases/', page: DamageCaseRoutePage },
   { prefix: '/discipline/violations/', page: ViolationRoutePage },
+  { prefix: '/discipline/reports/', page: ViolationReportRoutePage },
   { prefix: '/admin/settings/', page: SettingsRoutePage },
   { prefix: '/admin/roles/', page: RolesRoutePage },
   { prefix: '/admin/users/', page: UserAccessRoutePage },

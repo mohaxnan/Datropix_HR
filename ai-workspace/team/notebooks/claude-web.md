@@ -2511,3 +2511,17 @@
 - The mock's leave codes are upper case (`ANNUAL`), the server's lower case: never compare with a code in a screen.
 - 2027-01-02: late leave page holds unpaid and paid leave (T-0153). `days` can be empty; `amount` null means "check by hand"; the way of a paid day comes from `paidWay` (`lateLeaveModel.ts`).
 - 2027-01-02: settlement cards (`FormulaCard.tsx`). `seen` holds what the card was opened on: an unchanged card follows a newer state, a changed one keeps what was typed. The rules of the company are shown as a formula but are not an own one until saved.
+
+## 2027-01-02 — T-0299: violations, reports and rules (branch `task/T-0299-violations-web`)
+- `occurrence` is the step of the rule, `prior_count + 1` is which time it is: never show one for the other.
+- "Exempted" and "cancelled" are two states with two words. An exempted violation is never called cancelled.
+- What an exemption does to the money is decided by the server (409 `taken_money` REQUIRED): `exemptModel.ts`. The question never has a default.
+- Switching a rule sends the rule as it came with the other `active`, or the server takes it for reviewed (`disciplineApi.switchType`).
+- A call that answers 204 has no `data`: `callApi` takes it for a failure unless the api file gives one.
+- `LeaveAudienceFields` serves "applies to" of a rule too; everyone is sent as `{}`, null would leave it as it was.
+- The demo of the mock: `mocks/disciplineDemo.ts`; tests use the plain `createDisciplineDb`.
+
+## 2027-01-02 — T-0299: after the review
+- Names of violation categories come from the server (`discipline/categories.ts`); a rule may carry a code without a name, then the code is shown.
+- "Exempted" does not end the objection when the money was kept: ask `objectionStep` in `caseModel.ts`, never the stage alone.
+- A hidden word after a button's text gives a name without the space ("RenameConduct"): use `aria-label`.

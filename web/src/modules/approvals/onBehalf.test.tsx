@@ -38,6 +38,7 @@ const STAFF_ONLY = [
   ['payroll_run', 'payroll'],
   ['eos_settlement', 'eos'],
   ['discipline_penalty', 'discipline'],
+  ['violation_report', 'discipline'],
 ] as const;
 const OWN_PAGES = ['/leave/mine', '/time/attendance', '/time/short-absences?ask=1', '/letters/mine', '/loans/mine'];
 const BASE = [PERMISSION.employeeRead, PERMISSION.approvalsSubmit, PERMISSION.approvalsSubmitOnBehalf];

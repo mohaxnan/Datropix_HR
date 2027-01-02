@@ -133,7 +133,10 @@
       "will": "Will be deducted from {{month}} pay",
       "did": "Deducted from {{month}} pay",
       "held": "On hold until your objection is answered",
-      "refund": "SAR {{amount}} will be refunded in your next pay"
+      "refund": "SAR {{amount}} will be refunded in your next pay",
+      "stays": "Nothing more will be deducted. SAR {{amount}} was deducted before the exemption and stays deducted.",
+      "nothing": "Nothing will be deducted from you.",
+      "refunded": "SAR {{amount}} was paid back to you."
     },
     "rights": "Your rights",
     "rightsS1": "You may give your statement before a decision. The penalty won't be approved before {{date}} unless you send it earlier.",
@@ -184,7 +187,15 @@
     "err": {
       "required": "Write the text before sending.",
       "tooLong": "The text is too long."
-    }
+    },
+    "number": "Violation number: {{n}}.",
+    "occurredAt": "Date of the violation: {{date}} at {{time}}.",
+    "exemptedFrom": "The penalty you were exempted from: {{penalty}}",
+    "exempted": "The company exempted you from this penalty on {{date}}.",
+    "shared": "What was written about it",
+    "files": "Files of the violation",
+    "filesHelp": "The company lets you see them.",
+    "rightsKept": "You were exempted from the penalty, and the amount deducted before that stays deducted. You can object to it."
   },
   "loans": {
     "unknown": "We could not check whether a loan of yours waits for your answer.",
