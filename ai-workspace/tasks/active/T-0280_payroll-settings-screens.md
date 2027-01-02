@@ -984,6 +984,15 @@ For the web: a `PUT` of the calculation settings replaces every value, so send `
 **A raise inside the open month.** A setting of its own, today's rule at the start (the whole month at the new pay). The other way: the days before it at the old
 pay, on a line of its own: old less new for those days, by the same share as for a joiner; below zero for a raise, above for a cut. Joined and raised in one month:
 the days before joining first.
+Built, migration 0151: `day_rules.salary_change_in_month` (WHOLE_MONTH / FROM_ITS_DAY) of the company and of a pay group, kept by the run. Lines SALARY_CHANGE_BASIC and
+SALARY_CHANGE_ALLOWANCE (`of_code`). Chosen by us and open to correction: absence and other days taken off after a raise are priced from the average wage of the month, after a cut
+from the new wage; overtime and social insurance follow the pay of the last day, as before; another contract or an allowance that starts inside the month counts as such a
+change too. Release step: FROM_ITS_DAY is chosen only after the last api and worker of the release before are gone. For the web: a `PUT` of the calculation settings sends
+`salary_change_in_month` as it was read.
+
+**(c) part 1 is built, without a migration:** `POST /v1/payroll/employees/{employee_id}/salary-changes/preview` shows what each closed month owes and stores nothing; saving into a
+closed month is still refused. Insurable wage before and now per month; SKIPPED, NO_RUN, NOT_PAID and OTHER_LEGAL_ENTITY months are named. The days and minutes are those of the
+payslip, the pay before is what is recorded today. Part 2 stores and pays it: migration 0153.
 
 **(d) Joined in a month that is closed.**
 
