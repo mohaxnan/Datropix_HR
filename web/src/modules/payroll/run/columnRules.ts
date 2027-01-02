@@ -95,6 +95,8 @@ export function columnRule(id: ColumnId, rules: DayRules, allowance?: 'amount' |
       return ['change.allowances', ...daysBefore(rules), 'change.formula'];
     // `late_joiners.rs`: a month whose run was locked without him.
     case 'EARNING:EARLIER_MONTH_PAY':
+    case 'EARNING:EARLIER_MONTH_PAY/BASIC':
+    case 'EARNING:EARLIER_MONTH_PAY/ALLOWANCES':
       return ['earlierMonth'];
     // `calculate` in calc.rs; what a legal limit moves on: `carried_forward`.
     case 'net':

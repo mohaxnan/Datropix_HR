@@ -38,6 +38,7 @@ import {
   itemAmounts,
   itemColumns,
   itemKey,
+  partOf,
   payslipColumns,
   warningText,
 } from '../payrollModel';
@@ -370,7 +371,12 @@ export function EmployeesTable({
   const inNameOrder = [...listed.filter((item) => !isSpare(item)), ...listed.filter(isSpare)];
   /** A salary cut in the run: then the name of an increase is not true of the whole column (q1145-2). */
   const cuts = new Set(all.flatMap(({ lines }) => lines.filter((line) => isSalaryChange(line) && line.amount > 0).map(({ code }) => code)));
-  const columnLabel = (item: (typeof listed)[number]) => lineLabel(cuts.has(item.code) ? { ...item, amount: 1 } : item);
+  /** What a part of an item is called, the server says. */
+  const printedOf = new Map(printed.map((column) => [itemKey(column), column]));
+  const columnLabel = (item: (typeof listed)[number]) => {
+    const part = partOf(item) && printedOf.get(itemKey(item));
+    return part ? pick(part.name_ar, part.name_en) : lineLabel(cuts.has(item.code) ? { ...item, amount: 1 } : item);
+  };
   /** An addition and a deduction may carry one name: only then does the head of its column say which of the two it is. */
   const namesOf = (deductions: boolean) => new Set(inNameOrder.filter(({ kind }) => (kind === 'DEDUCTION') === deductions).map((item) => columnLabel(item)));
   const [earned, deducted] = [namesOf(false), namesOf(true)];
@@ -596,13 +602,14 @@ export function EmployeesTable({
   const pinned = scrolls ? 'sticky start-0 z-10 border-e border-border' : '';
 
   const sortable = (by: SortBy, label: ReactNode) => (wide ? <SortButton by={by} sort={sort} onSort={onSort} quiet={grouped}>{label}</SortButton> : label);
-  /** Why a column holds what it holds; on a phone the heads are off the screen. */
-  const monthly = new Set<string>((split?.fixedPay ?? []).filter(isAllowance).map((item) => itemKey(item)));
+  /** The allowances of the salary: how one is worked out stands in the drawer of its amount, not in the head. */
+  const monthly = new Set<string>((split?.fixedPay ?? []).filter((item) => isAllowance(item) && !partOf(item)).map((item) => itemKey(item)));
   /** Amounts are entered in it by hand. */
   const isOwn = (id: ColumnId) => !old && isItemColumn(id) && byHand.has(id);
-  const byFormula = new Set<string>(all.flatMap(({ lines }) => lines.filter((line) => line.formula).map((line) => itemKey(line))));
   const codes = new Set(all.flatMap(({ lines }) => lines.map(({ code }) => code)));
-  const ruleOf = (id: ColumnId) => (wide ? columnRule(id, run.day_rules, monthly.has(id) ? (byFormula.has(id) ? 'formula' : 'amount') : undefined, (code) => codes.has(code)) : []);
+  const hasCode = (code: string) => codes.has(code);
+  /** Why a column of the new look holds what it holds; on a phone the heads are off the screen. */
+  const ruleOf = (id: ColumnId) => (wide && !old ? columnRule(id, run.day_rules, undefined, hasCode) : []);
   /** The sign is no part of the name that is read with every cell of the column. */
   const headName = (id: ColumnId) => (ruleOf(id).length > 0 ? labelOf(id) : undefined);
   const explained = (id: ColumnId, name: ReactNode) => {
@@ -610,8 +617,8 @@ export function EmployeesTable({
     if (rule.length === 0) return name;
     return (
       <span className="inline-flex items-center gap-1 align-middle">
-        <ColumnInfo label={labelOf(id)} rule={rule} />
         {name}
+        <ColumnInfo label={labelOf(id)} rule={rule} />
       </span>
     );
   };
@@ -738,7 +745,7 @@ export function EmployeesTable({
     return (
       <>
         <span className="flex items-center gap-1.5">
-          <PersonButton id={rowNameId(id)} name={name} onOpen={() => setPanel({ id, name })} />
+          <PersonButton id={rowNameId(id)} name={name} quiet={isNotPaid(payslip)} onOpen={() => setPanel({ id, name })} />
           <RowNote name={name} notes={notesOf(payslip)} />
           {!old && joinedNow(payslip) ? (
             <Badge tone="info" icon={UserPlusIcon}>
@@ -1065,7 +1072,7 @@ export function EmployeesTable({
                       if (id === 'outsideRun') return outsideCell(payslip, person, 'changes');
                       if (id === 'deductionTotal') return totalCell(id, ['DEDUCTION']);
                       if (isTotalColumn(id)) return totalCell(id, id === addsTo ? ['ADDITION', 'OVERTIME'] : []);
-                      if (notPaid && id === 'net') return <NoPay>{leftOutBadge(payslip.employee_id)}</NoPay>;
+                      if (notPaid && id === 'net') return leftOutBadge(payslip.employee_id) ?? <NoPay />;
                       if (notPaid && isItemColumn(id)) {
                         // What was entered after the calculation is never hidden by the dash.
                         const kind = byHand.get(id)?.kind;
@@ -1192,7 +1199,7 @@ export function EmployeesTable({
                       if (notPaid && !isItemColumn(id) && !isGroup(id) && id !== 'overtime') {
                         return (
                           <td key={id} className={moneyClasses}>
-                            <NoPay>{id === 'net' ? leftOutBadge(payslip.employee_id) : null}</NoPay>
+                            {(id === 'net' && leftOutBadge(payslip.employee_id)) || <NoPay />}
                           </td>
                         );
                       }
@@ -1234,8 +1241,8 @@ export function EmployeesTable({
                             <PickOne person={person} picking={picking}>
                               {who(row)}
                               {notPaid ? null : <PhoneNet halalas={columns.net} />}
-                              {/* Without the net column its sign stands here. */}
-                              {visible.includes('net') ? null : leftOutBadge(payslip.employee_id)}
+                              {/* Without the net column its sign stands here; on a phone that column is off the screen. */}
+                              {visible.includes('net') && (wide || !notPaid) ? null : leftOutBadge(payslip.employee_id)}
                             </PickOne>
                             <RunRowMenu
                               employeeId={payslip.employee_id}
@@ -1392,6 +1399,11 @@ export function EmployeesTable({
           payslip={amountSlip}
           item={amount.item}
           changes={changes}
+          rule={
+            !old && monthly.has(amount.item)
+              ? columnRule(amount.item as ColumnId, run.day_rules, amountSlip.lines.some((line) => line.formula && itemKey(line) === amount.item) ? 'formula' : 'amount', hasCode)
+              : []
+          }
           label={amount.label}
           lineLabel={lineLabel}
           before={old ? (withItem[place - 1] ?? null) : neighbour(amount.id, -1)}

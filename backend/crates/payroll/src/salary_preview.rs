@@ -233,7 +233,7 @@ pub struct RecordedSalaryDifference {
 }
 
 /// [`SalaryPartOwed`] of overtime, added days and whatever else is priced from the wage.
-const DAYS_AND_HOURS: &str = "DAYS_AND_HOURS";
+pub(crate) const DAYS_AND_HOURS: &str = "DAYS_AND_HOURS";
 
 /// A month of a locked run as it was paid.
 struct ClosedMonth {

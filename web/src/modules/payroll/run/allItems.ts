@@ -75,7 +75,7 @@ function fixedPay(found: readonly RunItem[], printed: readonly RunColumn[], nobo
   const taken = new Set(placed.map(({ place }) => place));
   // Not when the run has the code already, in whatever group.
   const usual = FIXED_PAY.filter((code) => !taken.has(code) && !columns.has(`EARNING:${code}`)).map((code) => ({ item: { code, kind: 'EARNING' as const }, place: code }));
-  const at = ({ item, place }: { item: RunItem; place: string }) => apartPlace(item.code) ?? PAY_PLACES[design][place]!;
+  const at = ({ item, place }: { item: RunItem; place: string }) => apartPlace(item) ?? PAY_PLACES[design][place]!;
   return [...placed, ...usual].sort((a, b) => at(a) - at(b)).map(({ item }) => item);
 }
 

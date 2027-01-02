@@ -15,7 +15,7 @@ import { todayCivilDate } from '@datropix/date-utils';
 import { PayrollRunPage } from '../PayrollRunPage';
 import { formatSar } from '../payrollModel';
 import { inPayOrder, percentChange } from './runPageModel';
-import { closePanel, filterBy, openFilters, openNotes, openSheetState, openSummary, pickPeople, rowNote, runAction, runActions, showNet } from './runPageTestKit';
+import { closePanel, filterBy, findReport, openFilters, openNotes, openSheetState, openSummary, pickPeople, rowNote, runAction, runActions, showNet } from './runPageTestKit';
 
 // The run page as approved for T-0278 S2: head, stages, figures, both looks of the table, tabs and pages.
 vi.setConfig({ testTimeout: 40_000 });
@@ -716,7 +716,7 @@ describe('the two looks of the page', () => {
     expect(shownPeople()).toEqual(people);
     expect(await footer()).toHaveTextContent(total);
     await user.click(screen.getByRole('button', { name: 'ملخص المسير' }));
-    expect(await screen.findByRole('dialog', { name: / — / })).toBeInTheDocument();
+    expect(await findReport()).toBeInTheDocument();
     await closePanel(user);
     unmount();
 

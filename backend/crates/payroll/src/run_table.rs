@@ -27,7 +27,7 @@ use crate::calc::{
     LineKind, PayLine, is_joiner_difference, is_paid_leave, is_part_of_component, is_salary_change,
     is_salary_cut,
 };
-use crate::columns::{Groups, OutsideSum, RunColumnGroup};
+use crate::columns::{Groups, OutsideSum, RunColumnGroup, RunColumnPart, part_name};
 use crate::group_rights::{GroupRight, on_run};
 use crate::loan_columns::{is_of_loans, paid_out_name, rest_name};
 use crate::payslip_pdf::{PayslipLanguage, PayslipPdf, change_name, month_name};
@@ -61,7 +61,7 @@ pub enum RunTableColumnName {
     WorkDays,
     /// The line BASIC with the lines that carry a part of it (`is_part_of_component`: JOINER_DIFFERENCE_BASIC,
     /// PAID_LEAVE_BASIC, SALARY_CHANGE_BASIC). One of those that is asked for as an ITEM too is still
-    /// counted here, as an allowance is in ALLOWANCES.
+    /// counted here, as an allowance is in ALLOWANCES. So is a line with `column_part` BASIC (T-0278).
     Basic,
     /// Every earning that is neither in BASIC nor overtime, with the lines that carry a part of an allowance
     /// (JOINER_DIFFERENCE_ALLOWANCE, PAID_LEAVE_ALLOWANCE, SALARY_CHANGE_ALLOWANCE) under the rule of BASIC.
@@ -107,11 +107,15 @@ pub struct RunTableColumn {
     /// As `loan_type_id`, for the part without a loan type. Default false; never both.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub loan_type_rest: bool,
+    /// Only with an ITEM: the `part` of the `RunColumn`. Without it the column without a part, never the whole code, so that no
+    /// amount is in two columns (T-0278).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub part: Option<RunColumnPart>,
 }
 
 impl RunTableColumn {
     /// The part of a loan item that is asked for: of a type, or `Some(None)` the one without a type.
-    fn part(&self) -> Option<Option<Uuid>> {
+    fn loan_part(&self) -> Option<Option<Uuid>> {
         match self.loan_type_id {
             None => self.loan_type_rest.then_some(None),
             id => Some(id),
@@ -142,7 +146,14 @@ impl RunTableColumn {
             None if self.loan_type_rest => {
                 format!("{}:rest", self.code.as_deref().unwrap_or_default())
             }
-            None => self.code.clone().unwrap_or_default(),
+            None => {
+                let code = self.code.as_deref().unwrap_or_default();
+                match self.part {
+                    Some(RunColumnPart::Basic) => format!("{code}:BASIC"),
+                    Some(RunColumnPart::Allowances) => format!("{code}:ALLOWANCES"),
+                    None => code.to_owned(),
+                }
+            }
         }
     }
 }
@@ -151,7 +162,8 @@ impl RunTableColumn {
 /// (the run was calculated again since the table was read); 400 `employee_ids` OUT_OF_RANGE, `employee_ids[n]`
 /// NOT_IN_RUN / DUPLICATE, `columns` OUT_OF_RANGE, `columns[n]` NOT_IN_RUN (no such item in the run) / NOT_ALLOWED
 /// (ITEM without `code` and `kind`, of kind EMPLOYER, or either of them with another column; `loan_type_id` or `loan_type_rest`
-/// with anything but an item of a loan, or both) / DUPLICATE.
+/// with anything but an item of a loan, or both; `part` with anything but ITEM) / DUPLICATE. An item with a `part` the run does not
+/// have is NOT_IN_RUN, and so is one without it when all its lines have one.
 #[derive(Debug, Clone, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(deny_unknown_fields)]
@@ -338,6 +350,12 @@ async fn prepare(
         let name = rest_name(name, ar);
         items.insert(column.name_key(), name);
     }
+    for column in input.columns.iter().filter(|column| column.part.is_some()) {
+        let code = column.code.as_deref().unwrap_or_default();
+        let name = items.get(code).map_or(code, String::as_str);
+        let name = part_name(name, column.part, ar);
+        items.insert(column.name_key(), name);
+    }
     let names = module
         .attendance
         .approvals
@@ -471,24 +489,28 @@ fn check_columns(
     columns: &[RunTableColumn],
     groups: &Groups,
 ) -> Result<(), AppError> {
-    let items: HashSet<(LineKind, &str)> = payslips
+    let items: HashSet<(LineKind, &str, Option<RunColumnPart>)> = payslips
         .iter()
         .flat_map(|slip| &slip.lines)
-        .map(|line| (line.kind, line.code.as_str()))
+        .map(|line| (line.kind, line.code.as_str(), line.column_part))
         .collect();
     let mut seen: HashSet<&RunTableColumn> = HashSet::new();
     let mut problems = Vec::new();
     for (index, column) in columns.iter().enumerate() {
         let is_item = column.column == RunTableColumnName::Item;
         let code = match (is_item, &column.code, column.kind) {
-            (false, None, None) => None,
+            (false, None, None) if column.part.is_none() => None,
             (true, Some(_), Some(LineKind::Employer)) => Some("NOT_ALLOWED"),
-            (true, Some(code), Some(kind)) if items.contains(&(kind, code.as_str())) => None,
+            (true, Some(code), Some(kind))
+                if items.contains(&(kind, code.as_str(), column.part)) =>
+            {
+                None
+            }
             (true, Some(_), Some(_)) => Some("NOT_IN_RUN"),
             _ => Some("NOT_ALLOWED"),
         };
         let code = code.or_else(|| {
-            let part = column.part()?;
+            let part = column.loan_part()?;
             let of_loans = is_item
                 && is_of_loans(
                     column.code.as_deref().unwrap_or_default(),
@@ -523,11 +545,9 @@ fn counts_in(line: &PayLine, column: &RunTableColumn, groups: &Groups) -> bool {
     let earning = line.kind == LineKind::Earning;
     let deduction = line.kind == LineKind::Deduction;
     match column.column {
-        RunTableColumnName::Basic => earning && line.component() == "BASIC",
+        RunTableColumnName::Basic => earning && line.is_basic_pay(),
         RunTableColumnName::Overtime => earning && code == "OVERTIME",
-        RunTableColumnName::Allowances => {
-            earning && line.component() != "BASIC" && code != "OVERTIME"
-        }
+        RunTableColumnName::Allowances => earning && !line.is_basic_pay() && code != "OVERTIME",
         RunTableColumnName::Gosi => deduction && code == "GOSI_EMPLOYEE",
         RunTableColumnName::Deductions => deduction && code != "GOSI_EMPLOYEE",
         RunTableColumnName::FixedPayTotal => {
@@ -537,7 +557,9 @@ fn counts_in(line: &PayLine, column: &RunTableColumn, groups: &Groups) -> bool {
             earning && groups.of_line(line) == RunColumnGroup::Addition
         }
         RunTableColumnName::Item => {
-            column.kind == Some(line.kind) && column.code.as_deref() == Some(code)
+            column.kind == Some(line.kind)
+                && column.code.as_deref() == Some(code)
+                && column.part == line.column_part
         }
         _ => false,
     }
@@ -557,12 +579,13 @@ fn amount(slip: &Payslip, column: &RunTableColumn, groups: &Groups) -> Option<i6
         | RunTableColumnName::Gosi
         | RunTableColumnName::FixedPayTotal
         | RunTableColumnName::AdditionsTotal => Some(sum_of(slip, column, groups)),
-        RunTableColumnName::Item if column.part().is_some() => groups
+        RunTableColumnName::Item if column.loan_part().is_some() => groups
             .loan_types
             .of_slip(slip)
             .into_iter()
             .find(|part| {
-                column.code.as_ref() == Some(&part.code) && column.part() == Some(part.loan_type_id)
+                column.code.as_ref() == Some(&part.code)
+                    && column.loan_part() == Some(part.loan_type_id)
             })
             .map(|part| part.amount.halalas()),
         RunTableColumnName::Item => slip
@@ -700,7 +723,11 @@ fn band_of(column: &RunTableColumn, groups: &Groups) -> Band {
         }
         C::Item => {
             let kind = column.kind.unwrap_or(LineKind::Earning);
-            Band::Group(groups.get(column.code.as_deref().unwrap_or_default(), kind))
+            Band::Group(groups.get(
+                column.code.as_deref().unwrap_or_default(),
+                kind,
+                column.part,
+            ))
         }
     }
 }
@@ -1186,6 +1213,7 @@ mod tests {
             overtime: None,
             correction: None,
             earlier_month: None,
+            column_part: None,
             of_code: None,
             formula: None,
         }
@@ -1275,6 +1303,7 @@ mod tests {
             kind: None,
             loan_type_id: None,
             loan_type_rest: false,
+            part: None,
         }
     }
 
@@ -1285,6 +1314,7 @@ mod tests {
             kind: Some(kind),
             loan_type_id: None,
             loan_type_rest: false,
+            part: None,
         }
     }
 
@@ -1836,5 +1866,114 @@ mod tests {
             assert_eq!(cells[..2], groups_alone);
             assert!(cells[2..].iter().all(|amount| *amount != 0));
         }
+    }
+
+    /// T-0278: the basic salary and the allowances of earlier months, each in one column of the file, and the file of a payslip
+    /// calculated before as it was.
+    #[test]
+    fn the_pay_of_earlier_months_has_a_column_for_each_part() {
+        use crate::columns::tests::{as_before, of_earlier_months};
+        use RunColumnPart::{Allowances, Basic};
+        let (pay, raise) = ("EARLIER_MONTH_PAY", "CORRECTION_ADDED");
+        let of = |code: &str, part| RunTableColumn {
+            part,
+            ..item(code, LineKind::Earning)
+        };
+        let cells = |slip: &Payslip, columns: &[RunTableColumn]| -> Vec<i64> {
+            let groups = Groups::of(std::slice::from_ref(slip), &HashSet::new());
+            check_columns(std::slice::from_ref(slip), columns, &groups).unwrap();
+            let cells = columns
+                .iter()
+                .map(|one| amount(slip, one, &groups).unwrap());
+            cells.collect()
+        };
+        let totals = [
+            column(RunTableColumnName::FixedPayTotal),
+            column(RunTableColumnName::AdditionsTotal),
+            column(RunTableColumnName::Gross),
+            column(RunTableColumnName::Basic),
+            column(RunTableColumnName::Allowances),
+            column(RunTableColumnName::Overtime),
+            column(RunTableColumnName::Net),
+        ];
+        let now = of_earlier_months();
+        let items = [
+            item("BASIC", LineKind::Earning),
+            item("HOUSING", LineKind::Earning),
+            of(raise, Some(Basic)),
+            of(raise, Some(Allowances)),
+            of(pay, Some(Basic)),
+            of(pay, Some(Allowances)),
+            item("OVERTIME", LineKind::Earning),
+            of(raise, None),
+        ];
+        let own = cells(&now, &items);
+        assert_eq!(
+            own,
+            [600_000, 150_000, 70_000, 10_000, 200_001, 50_005, 7, 9_400]
+        );
+        let sums = cells(&now, &totals);
+        assert_eq!(sums[0], own[..6].iter().sum::<i64>());
+        assert_eq!(sums[1], own[6..].iter().sum::<i64>());
+        assert_eq!(sums[2], own.iter().sum::<i64>());
+        assert_eq!(sums[3], 600_000 + 70_000 + 200_001);
+        assert_eq!(sums[3] + sums[4] + sums[5], sums[2]);
+        assert_eq!(sums[6], sums[2] - 30_000);
+
+        let groups = Groups::of(std::slice::from_ref(&now), &HashSet::new());
+        let named = bands(&items, &groups, false);
+        assert_eq!(
+            named,
+            [
+                ("Employee".to_owned(), 2),
+                ("Fixed pay".to_owned(), 6),
+                ("Additions".to_owned(), 2)
+            ]
+        );
+
+        // As before: one column of each code, among the additions, and no part to ask for.
+        let old = as_before(&now);
+        assert_eq!(
+            cells(&old, &[of(raise, None), of(pay, None)]),
+            [89_400, 250_006]
+        );
+        let before = cells(&old, &totals);
+        assert_eq!(before[..2], [750_000, 7 + 89_400 + 250_006]);
+        assert_eq!((before[2], before[6]), (sums[2], sums[6]));
+        assert_eq!(before[3], 600_000);
+
+        let refused = |slip: &Payslip, columns: &[RunTableColumn]| {
+            let groups = Groups::of(std::slice::from_ref(slip), &HashSet::new());
+            let error = check_columns(std::slice::from_ref(slip), columns, &groups).unwrap_err();
+            refusal(error)
+        };
+        let at = |n: usize, code: &str| (format!("columns[{n}]"), code.to_owned());
+        assert_eq!(
+            refused(&old, &[of(pay, Some(Basic))]),
+            [at(0, "NOT_IN_RUN")]
+        );
+        let total_of_part = RunTableColumn {
+            part: Some(Basic),
+            ..column(RunTableColumnName::Gross)
+        };
+        // Every line of this code has a part: without one there is no such column, and never the whole.
+        assert_eq!(
+            refused(
+                &now,
+                &[
+                    of(pay, None),
+                    total_of_part,
+                    of(raise, Some(Basic)),
+                    of(raise, Some(Basic)),
+                    of("HOUSING", Some(Allowances)),
+                ]
+            ),
+            [
+                at(0, "NOT_IN_RUN"),
+                at(1, "NOT_ALLOWED"),
+                at(3, "DUPLICATE"),
+                at(4, "NOT_IN_RUN")
+            ]
+        );
     }
 }

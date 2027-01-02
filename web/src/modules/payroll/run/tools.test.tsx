@@ -15,7 +15,7 @@ import { PayrollRunPage } from '../PayrollRunPage';
 import { formatSar } from '../payrollModel';
 import type { RunComparison } from '../payrollTypes';
 import { DEFAULT_VIEW, loadView, saveView as storeView } from '../tableView';
-import { customise, exportChoices, exportTable, filterBy, openFilters, openSummary, openUpload, saveView, toggleColumns } from './runPageTestKit';
+import { customise, exportChoices, exportTable, filterBy, findReport, loadReport, openFilters, openSummary, openUpload, saveView, toggleColumns } from './runPageTestKit';
 
 // The tools of the run page (T-0278 S4): customise, filter, the differences, the files, the report, and what is never hidden.
 vi.setConfig({ testTimeout: 40_000 });
@@ -424,8 +424,9 @@ describe('the report', () => {
   it('opened by its link it is there at once, and closes to the run', async () => {
     const api = setup();
     window.history.replaceState(null, '', `/payroll/runs/${api.run.id}?report`);
+    await loadReport();
     const { user } = api.show();
-    expect(await screen.findByRole('dialog', { name: / — / })).toBeInTheDocument();
+    expect(await findReport()).toBeInTheDocument();
     await user.keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(window.location.search).toBe('');
