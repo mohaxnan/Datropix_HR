@@ -3,6 +3,7 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogDescription, DialogFooter, DialogTitle, DrawerContent } from '@/components/ui/dialog';
 import { Field, Input, Select } from '@/components/ui/field';
 import { NationalitySelect } from '@/modules/people/NationalitySelect';
+import { SHEET_STATES } from '../attendance/attendanceModel';
 import { useEosTranslation } from '../useEosTranslation';
 import { PlaceFilters } from './PlaceFilters';
 import { PAYMENTS, type SettlementFilters, withoutPanel } from './settlementFilters';
@@ -33,6 +34,18 @@ export function SettlementFiltersPanel({ filters, onApply, onClose }: { filters:
                 {PAYMENTS.map((key) => (
                   <option key={key} value={key}>
                     {t(`list.payment.${key}`)}
+                  </option>
+                ))}
+              </Select>
+            )}
+          </Field>
+          <Field label={t('attendance.title')} hint={draft.attendance === 'NOT_ASKED' ? t('attendance.notAskedHint') : undefined}>
+            {(control) => (
+              <Select {...control} name="attendance" value={draft.attendance} onChange={(event) => set({ attendance: event.target.value as SettlementFilters['attendance'] })}>
+                <option value="">{t('exit.filter.all')}</option>
+                {SHEET_STATES.map((key) => (
+                  <option key={key} value={key}>
+                    {t(`attendance.badge.${key}`)}
                   </option>
                 ))}
               </Select>

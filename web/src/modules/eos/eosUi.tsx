@@ -12,6 +12,7 @@ import { formatSar } from '@/modules/payroll/payrollModel';
 import { articleOf, formatYears, fractionKey, rateBp, shownWarnings, wagePartsOf, yearsX1000 } from './eosModel';
 import type { Settlement, SettlementStatus, SettlementWagePart } from './eosTypes';
 import { entriesOf, partOf } from './adjust/adjustModel';
+import { SHEET_WARNINGS } from './attendance/attendanceModel';
 import { RulesBelowLaw } from './RulesBelowLaw';
 import { useEosTranslation } from './useEosTranslation';
 
@@ -110,7 +111,8 @@ export function EosBreakdown({ settlement, hireDate, print = false }: { settleme
   const negative = s.net_amount < 0;
   const partName = usePartName();
   const wage = wagePartsOf(s);
-  const warnings = shownWarnings(s);
+  // Those about the last days stand on their own card.
+  const warnings = shownWarnings(s).filter((code) => !SHEET_WARNINGS.includes(code));
   const custody = useCustodyTranslation();
   const pick = usePick();
   const award = partOf(s, 'AWARD');

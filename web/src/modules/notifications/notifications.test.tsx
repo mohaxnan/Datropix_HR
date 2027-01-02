@@ -100,6 +100,9 @@ describe('notification model', () => {
     const sheet = { kind: 'ATTENDANCE_SHEET_REMINDER', entity_type: 'ATTENDANCE_SHEET' } as const;
     expect(href({ ...sheet, params: { period: '2026-11', legal_entity_id: 'le1' } })).toBe('/time/sheet?entity=le1&month=2026-11');
     expect(href({ ...sheet, params: { period: '2026-11' } })).toBe('/time/sheet?month=2026-11');
+    // T-0290: to who reviews the last days of a leaver, never to the settlement itself.
+    expect(href({ kind: 'SETTLEMENT_SHEET_WAITING', entity_type: 'SETTLEMENT', entity_id: 's1', employee: null })).toBe('/eos/settlements/s1/attendance');
+    expect(sentenceKey(notification({ kind: 'SETTLEMENT_SHEET_WAITING', entity_type: 'SETTLEMENT', employee: null }))).toEqual({ key: 'kind.SETTLEMENT_SHEET_WAITING' });
     // T-0184: the schedule and the loan notices go to the employee himself.
     expect(href({ kind: 'SCHEDULE_PUBLISHED', entity_type: 'SCHEDULE' }, true)).toBe('/me/schedule');
     expect(href({ kind: 'LOAN_DISBURSED', entity_type: 'LOAN', entity_id: 'l1' }, true)).toBe('/loans/mine');

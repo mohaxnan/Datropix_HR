@@ -33,10 +33,13 @@ import {
 import type { Settlement, SettlementDocument, TerminationType } from './eosTypes';
 import { PaymentBadge, PaymentSection } from './payment/PaymentSection';
 import { SentBack } from './SentBack';
+import { AttendanceCard } from './attendance/AttendanceCard';
+import { sheetRefusal } from './attendance/attendanceModel';
 import { EosBreakdown, SettlementStatusBadge, useServiceText } from './eosUi';
 import { EOS_PATHS } from './paths';
 import { useEosTranslation } from './useEosTranslation';
 import { useOwnSettlement } from './useOwnSettlement';
+import { useSettlementNow } from './useSettlementNow';
 
 /**
  * `/eos/settlements/<id>` — one settlement: status and actions (recalculate / change terms, send for
@@ -46,22 +49,23 @@ import { useOwnSettlement } from './useOwnSettlement';
 export function EosSettlementPage({ id }: { id: string }) {
   const client = useApiClient();
   const load = useApiLoad(() => eosApi.document(client, id), [client, id]);
-  const [local, setLocal] = useState<Settlement | null>(null);
+  const now = useSettlementNow(load.state.status === 'ready' ? load.state.data.settlement : null);
   // Nobody prepares, changes or sends his own settlement: what is offered waits until that is known.
   const own = useOwnSettlement(load.state.status === 'ready' ? load.state.data.settlement.employee_id : null);
 
   if (load.state.status === 'loading' || (load.state.status === 'ready' && own === 'unknown')) return <LoadingState lines={10} />;
   if (load.state.status === 'failed') return <ApiFailureState failure={load.state.failure} onRetry={load.reload} />;
   const doc = load.state.data;
-  const settlement = local && local.id === doc.settlement.id ? local : doc.settlement;
   return (
     <SettlementView
       doc={doc}
-      settlement={settlement}
+      settlement={now.settlement ?? doc.settlement}
+      rest={now.rest}
       own={own === 'own'}
-      onChange={setLocal}
+      onRead={now.read}
+      onChanged={now.changed}
       onReload={() => {
-        setLocal(null);
+        now.forget();
         load.reload();
       }}
     />
@@ -71,15 +75,22 @@ export function EosSettlementPage({ id }: { id: string }) {
 function SettlementView({
   doc,
   settlement,
+  rest,
   own,
-  onChange,
+  onRead,
+  onChanged,
   onReload,
 }: {
   doc: SettlementDocument;
   settlement: Settlement;
+  /** What is worked out at reading is known, is being read after a change, or could not be read. */
+  rest: 'known' | 'reading' | 'unread';
   /** It is the reader's own, and he is not the account owner. */
   own: boolean;
-  onChange: (settlement: Settlement) => void;
+  /** It was read on its own. */
+  onRead: (settlement: Settlement) => void;
+  /** It is the answer of a change, which does not say everything: it is read again. */
+  onChanged: (settlement: Settlement) => void;
   onReload: () => void;
 }) {
   const { t } = useEosTranslation();
@@ -98,6 +109,7 @@ function SettlementView({
   const [loanBlocked, setLoanBlocked] = useState(false);
   const [rulesBlocked, setRulesBlocked] = useState(false);
   const [editBlocked, setEditBlocked] = useState(false);
+  const [sheetBlocked, setSheetBlocked] = useState<ReturnType<typeof sheetRefusal>>(null);
   const [wageBlocked, setWageBlocked] = useState<ReturnType<typeof wageRefusal>>(null);
   const custodyHeading = useRef<HTMLHeadingElement | null>(null);
   // The exit lines (T-0152 S2): why sending stopped, a change not saved yet, and what the last save changed.
@@ -131,7 +143,7 @@ function SettlementView({
     }
     setNotice(null);
     setExitNotice('notDraft');
-    onChange(fresh.data);
+    onRead(fresh.data);
     requestAnimationFrame(jumpToExitLines);
   }
 
@@ -158,11 +170,12 @@ function SettlementView({
     setLoanBlocked(false);
     setRulesBlocked(false);
     setWageBlocked(null);
+    setSheetBlocked(null);
     setEditBlocked(false);
     const outcome = await callApi(() => eosApi.submit(client, s.id));
     if (outcome.ok) {
       setBusy(false);
-      onChange(outcome.data);
+      onChanged(outcome.data);
       setNotice(t('detail.submitted'));
       return;
     }
@@ -170,7 +183,7 @@ function SettlementView({
       // The server's custody list is the truth: reload it, then take HR to the section.
       const fresh = await callApi(() => eosApi.get(client, s.id));
       setBusy(false);
-      if (fresh.ok) onChange(fresh.data);
+      if (fresh.ok) onRead(fresh.data);
       setCustodyBlocked(true);
       requestAnimationFrame(jumpToCustody);
       return;
@@ -193,6 +206,11 @@ function SettlementView({
       setRulesBlocked(true);
       return;
     }
+    const sheet = sheetRefusal(outcome.failure);
+    if (sheet) {
+      setSheetBlocked(sheet);
+      return;
+    }
     if (isLoanPayoutInPayroll(outcome.failure)) {
       setLoanBlocked(true);
       return;
@@ -207,7 +225,7 @@ function SettlementView({
 
   /** It was calculated again: what was said about the old amounts is over. */
   function recalculated(next: Settlement) {
-    onChange(next);
+    onChanged(next);
     setExitBlocked(null);
     setExitNotice(null);
     setWageBlocked(null);
@@ -222,9 +240,9 @@ function SettlementView({
       setNotice(null);
       setExitNotice(null);
     },
-    onChange,
+    onChange: onRead,
     onDone: (next: Settlement, said: string) => {
-      onChange(next);
+      onChanged(next);
       setFailure(null);
       setEditBlocked(false);
       setNotice(said);
@@ -267,6 +285,14 @@ function SettlementView({
           </div>
         </div>
         <Notice text={notice} />
+        {rest === 'unread' ? (
+          <InlineMessage tone="warning" role="alert">
+            {t('detail.unread')}{' '}
+            <button type="button" className="inline-flex min-h-11 items-center underline underline-offset-4" onClick={() => onChanged(s)}>
+              {t('sentBack.retry')}
+            </button>
+          </InlineMessage>
+        ) : null}
         {failure ? <SaveFailureMessage failure={failure} /> : null}
         {custodyBlocked ? (
           <InlineMessage tone="danger" role="alert">
@@ -297,6 +323,14 @@ function SettlementView({
           <InlineMessage tone="danger" role="alert">
             {/* A draft from before says which value only once it is calculated again. */}
             {t(s.warnings.includes('RULES_BELOW_LAW') ? 'rulesBelowLaw.refused' : 'rulesBelowLaw.refusedRecalculate')}
+          </InlineMessage>
+        ) : null}
+        {sheetBlocked ? (
+          <InlineMessage tone="danger" role="alert">
+            <p>{t(`attendance.sending.${sheetBlocked}`)}</p>
+            <Link href={EOS_PATHS.attendance(s.id)} className="mt-1 inline-flex min-h-11 items-center underline underline-offset-4">
+              {t('attendance.open')}
+            </Link>
           </InlineMessage>
         ) : null}
         {loanBlocked ? (
@@ -348,14 +382,15 @@ function SettlementView({
           settlement={s}
           name={name}
           onOpen={() => setNotice(null)}
-          onChange={onChange}
+          onChange={onRead}
           onDone={(next, said) => {
-            onChange(next);
+            onChanged(next);
             setFailure(null);
             setNotice(said);
           }}
           onReload={onReload}
         />
+        <AttendanceCard settlement={s} rest={rest} />
         {/* The exit lines (T-0152 S2): notice debt, notice pay, Art. 77 compensation, confirmed by HR. */}
         {s.status !== 'CANCELLED' && exitLinesOf(s).shown ? (
           <EosExitLinesSection
@@ -368,7 +403,7 @@ function SettlementView({
             onDirtyChange={setExitDirty}
             onNotDraft={showAsItStands}
             onSaved={(next, changed) => {
-              onChange(next);
+              onChanged(next);
               setExitBlocked(null);
               setFailure(null);
               setNotice(changed ? null : t('exitLines.saved'));
@@ -385,7 +420,7 @@ function SettlementView({
             editable={editable}
             headingRef={custodyHeading}
             onSaved={(next) => {
-              onChange(next);
+              onChanged(next);
               setCustodyBlocked(false);
               setFailure(null);
               setNotice(t('custody.saved'));
@@ -515,7 +550,7 @@ function SettlementView({
           settlement={s}
           onClose={() => setDialog(null)}
           onDone={(next) => {
-            onChange(next);
+            onChanged(next);
             setDialog(null);
             setNotice(t('detail.cancelled'));
           }}
