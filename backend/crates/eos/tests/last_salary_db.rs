@@ -1238,8 +1238,14 @@ async fn a_leave_that_was_settled_is_not_taken_back() {
     w.db.drop_database().await;
 }
 
-/// His next annual leave request, waiting in an approval. Returns (leave, approval request).
-async fn waiting_leave(w: &World, employee: Uuid, from: NaiveDate, to: NaiveDate) -> (Uuid, Uuid) {
+/// A leave request of his of the type `code`, waiting in an approval. Returns (leave, approval request).
+async fn waiting_leave(
+    w: &World,
+    employee: Uuid,
+    code: &str,
+    from: NaiveDate,
+    to: NaiveDate,
+) -> (Uuid, Uuid) {
     let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
     let made = sqlx::query_as(
         "WITH t AS (INSERT INTO approval_request_types (tenant_id, code, name_ar, name_en) \
@@ -1250,7 +1256,7 @@ async fn waiting_leave(w: &World, employee: Uuid, from: NaiveDate, to: NaiveDate
          INSERT INTO leave_requests (tenant_id, employee_id, leave_type_id, leave_type_code, start_date, end_date, \
            days, pay_breakdown, approval_request_id) \
          SELECT $1, $2, l.id, l.code, $3, $4, $4 - $3 + 1, '[]', a.id FROM a, \
-           (SELECT id, code FROM leave_types WHERE tenant_id = $1 AND code = 'annual' ORDER BY effective_from DESC LIMIT 1) AS l \
+           (SELECT id, code FROM leave_types WHERE tenant_id = $1 AND code = $6 ORDER BY effective_from DESC LIMIT 1) AS l \
          RETURNING id, approval_request_id",
     )
     .bind(w.tenant.tenant_id.as_uuid())
@@ -1258,6 +1264,7 @@ async fn waiting_leave(w: &World, employee: Uuid, from: NaiveDate, to: NaiveDate
     .bind(from)
     .bind(to)
     .bind(w.hr.membership_id)
+    .bind(code)
     .fetch_one(&mut *tx)
     .await
     .unwrap();
@@ -1280,22 +1287,41 @@ async fn write(w: &World, statement: &'static str, id: Uuid) {
 const APPROVED_IN_CHAIN: &str = "UPDATE approval_requests SET status = 'APPROVED', current_step = NULL, \
      assignee_role_code = NULL, decided_at = now() WHERE tenant_id = $1 AND id = $2";
 
-/// A leave that waits is named with the days the balance lacks, and the settlement is sent only by who names it (q1190-5).
+const REFUSED_IN_CHAIN: &str = "UPDATE approval_requests SET status = 'REJECTED', current_step = NULL, \
+     assignee_role_code = NULL, decided_at = now() WHERE tenant_id = $1 AND id = $2";
+const REFUSED: &str = "UPDATE leave_requests SET status = 'REJECTED', decided_at = now() WHERE tenant_id = $1 AND id = $2";
+
+/// A leave that waits is named, and the settlement is sent only by who names it (q1190-5). One that holds days of the balance is
+/// decided first, whoever names it (q1190-9).
 #[tokio::test]
 async fn a_waiting_leave_is_named_before_the_settlement_is_sent() {
     let w = world().await;
     let (one, hr) = (w.people[0], caller(&w.hr));
     let free = draft(&w, one, day(2, 20)).await;
     assert!(free.open_leaves.is_empty() && !says(&free, LEAVE_WAITING));
+    let (leave, request) = waiting_leave(&w, one, "unpaid", day(2, 3), day(2, 4)).await;
     // After his last day: the paid balance has less all the same.
-    let (leave, request) = waiting_leave(&w, one, day(3, 1), day(3, 2)).await;
+    let (holds, of_holds) = waiting_leave(&w, one, "annual", day(3, 1), day(3, 2)).await;
     let s = again(&w, free.id).await;
-    let named = &s.open_leaves[0];
-    assert_eq!(s.open_leaves.len(), 1);
-    assert_eq!((named.id, named.leave_request_id), (leave, leave));
-    assert_eq!(named.approval_request_id, Some(request));
-    assert_eq!((named.days_x100, named.held_x100), (200, 200));
-    assert!(!named.decided && named.change.is_none());
+    let named: Vec<_> = s
+        .open_leaves
+        .iter()
+        .map(|open| {
+            (
+                open.id,
+                open.leave_request_id,
+                open.days_x100,
+                open.held_x100,
+            )
+        })
+        .collect();
+    assert_eq!(named, [(leave, leave, 200, 0), (holds, holds, 200, 200)]);
+    assert_eq!(s.open_leaves[0].approval_request_id, Some(request));
+    assert!(
+        s.open_leaves
+            .iter()
+            .all(|open| !open.decided && open.change.is_none())
+    );
     assert!(says(&s, LEAVE_WAITING) && says(&read(&w, s.id).await, LEAVE_WAITING));
     assert_eq!(free.leave_days_x100 - s.leave_days_x100, 200);
 
@@ -1305,6 +1331,26 @@ async fn a_waiting_leave_is_named_before_the_settlement_is_sent() {
         };
         settlements::submit_with(&w.eos, &hr, &meta(), s.id, &input).await
     };
+    for seen in [Vec::new(), vec![leave, holds]] {
+        refused(
+            send(seen).await,
+            ErrorCode::Conflict,
+            "open_leaves",
+            "OPEN_LEAVES_HOLD_BALANCE",
+        );
+    }
+    write(&w, REFUSED_IN_CHAIN, of_holds).await;
+    refused(
+        send(vec![leave, holds]).await,
+        ErrorCode::Conflict,
+        "open_leaves",
+        "LEAVE_NOT_APPLIED",
+    );
+    write(&w, REFUSED, holds).await;
+    // The refusal gave the days back: the settlement is calculated again before it is sent.
+    assert!(says(&read(&w, s.id).await, BALANCE_CHANGED));
+    let s = again(&w, s.id).await;
+    assert_eq!(s.leave_days_x100, free.leave_days_x100);
     for seen in [Vec::new(), vec![request]] {
         refused(
             send(seen).await,
@@ -1333,7 +1379,7 @@ async fn an_approved_leave_is_applied_before_the_settlement_is_sent() {
     let w = world().await;
     let (one, hr) = (w.people[0], caller(&w.hr));
     let s = draft(&w, one, day(2, 20)).await;
-    let (leave, request) = waiting_leave(&w, one, day(3, 1), day(3, 2)).await;
+    let (leave, request) = waiting_leave(&w, one, "annual", day(3, 1), day(3, 2)).await;
     write(&w, APPROVED_IN_CHAIN, request).await;
     assert!(read(&w, s.id).await.open_leaves[0].decided);
     let seen = SettlementSubmitInput {
@@ -1352,56 +1398,64 @@ async fn an_approved_leave_is_applied_before_the_settlement_is_sent() {
     w.db.drop_database().await;
 }
 
-const REFUSED_IN_CHAIN: &str = "UPDATE approval_requests SET status = 'REJECTED', current_step = NULL, \
-     assignee_role_code = NULL, decided_at = now() WHERE tenant_id = $1 AND id = $2";
-const REFUSED: &str = "UPDATE leave_requests SET status = 'REJECTED', decided_at = now() WHERE tenant_id = $1 AND id = $2";
+/// HR gives him two days of annual leave by hand.
+const TWO_DAYS_MORE: &str = "INSERT INTO leave_balances (tenant_id, employee_id, leave_type_code, adjustment_x100) \
+     VALUES ($1, $2, 'annual', 200) ON CONFLICT (tenant_id, employee_id, leave_type_code) \
+     DO UPDATE SET adjustment_x100 = leave_balances.adjustment_x100 + 200";
 
-/// HR went on with a waiting leave. Refused before the settlement is approved, its days are owed again and the settlement comes
-/// back, whether or not the refusal was applied yet; still waiting, nothing moved and it is confirmed (q1190-7).
+/// The balance was corrected between the sending and the approval: the settlement comes back, and the next one pays the days. With
+/// nothing moved it is confirmed, also while a leave that holds no days still waits (q1190-7).
 #[tokio::test]
-async fn a_refused_leave_brings_the_settlement_back() {
+async fn a_moved_leave_balance_brings_the_settlement_back() {
     let w = world().await;
     let hr = caller(&w.hr);
-    for (one, refused_in_chain, applied) in [
-        (w.people[0], true, true),
-        (w.people[1], true, false),
-        (w.people[2], false, false),
-    ] {
-        let (leave, request) = waiting_leave(&w, one, day(3, 1), day(3, 2)).await;
-        let s = draft(&w, one, day(2, 20)).await;
-        let seen = SettlementSubmitInput {
-            seen_open_leaves: vec![leave],
-        };
-        let sent = settlements::submit_with(&w.eos, &hr, &meta(), s.id, &seen)
-            .await
-            .unwrap();
-        assert!(!says(&sent, BALANCE_CHANGED));
-        if refused_in_chain {
-            write(&w, REFUSED_IN_CHAIN, request).await;
-        }
-        if applied {
-            write(&w, REFUSED, leave).await;
-            assert!(says(&read(&w, s.id).await, BALANCE_CHANGED));
-        }
-        answer(&w, sent.approval_request_id.unwrap(), Decision::Approve).await;
-        let after = read(&w, s.id).await;
-        if !refused_in_chain {
-            assert_eq!(after.status, SettlementStatus::Confirmed);
-            assert!(!says(&after, BALANCE_CHANGED));
-            continue;
-        }
-        assert_eq!(after.status, SettlementStatus::Draft);
-        assert!(says(&after, BALANCE_CHANGED), "{:?}", after.warnings);
-        if !applied {
-            write(&w, REFUSED, leave).await;
-        }
-        let fresh = again(&w, s.id).await;
-        assert!(!says(&fresh, BALANCE_CHANGED));
-        assert_eq!(fresh.leave_days_x100 - s.leave_days_x100, 200);
-        let sent = submit(&w, s.id).await.unwrap();
-        answer(&w, sent.approval_request_id.unwrap(), Decision::Approve).await;
-        assert_eq!(read(&w, s.id).await.status, SettlementStatus::Confirmed);
-    }
+    let (one, two) = (w.people[0], w.people[1]);
+    let s = draft(&w, one, day(2, 20)).await;
+    let sent = submit(&w, s.id).await.unwrap();
+    assert!(!says(&sent, BALANCE_CHANGED));
+    write(&w, TWO_DAYS_MORE, one).await;
+    assert!(says(&read(&w, s.id).await, BALANCE_CHANGED));
+    answer(&w, sent.approval_request_id.unwrap(), Decision::Approve).await;
+    let back = read(&w, s.id).await;
+    assert_eq!(back.status, SettlementStatus::Draft);
+    assert!(says(&back, BALANCE_CHANGED), "{:?}", back.warnings);
+    let fresh = again(&w, s.id).await;
+    assert!(!says(&fresh, BALANCE_CHANGED));
+    assert_eq!(fresh.leave_days_x100 - s.leave_days_x100, 200);
+    let sent = submit(&w, s.id).await.unwrap();
+    answer(&w, sent.approval_request_id.unwrap(), Decision::Approve).await;
+    assert_eq!(read(&w, s.id).await.status, SettlementStatus::Confirmed);
+
+    let (leave, _) = waiting_leave(&w, two, "unpaid", day(2, 3), day(2, 4)).await;
+    let s = draft(&w, two, day(2, 20)).await;
+    let seen = SettlementSubmitInput {
+        seen_open_leaves: vec![leave],
+    };
+    let sent = settlements::submit_with(&w.eos, &hr, &meta(), s.id, &seen)
+        .await
+        .unwrap();
+    answer(&w, sent.approval_request_id.unwrap(), Decision::Approve).await;
+    let after = read(&w, s.id).await;
+    assert_eq!(after.status, SettlementStatus::Confirmed);
+    assert!(!says(&after, BALANCE_CHANGED));
+    w.db.drop_database().await;
+}
+
+/// Sent before the rule about the days a leave holds: one that still waits at the approval brings the settlement back, although the
+/// balance is the same (q1190-9).
+#[tokio::test]
+async fn a_leave_that_holds_days_stops_the_approval() {
+    let w = world().await;
+    let one = w.people[0];
+    let s = draft(&w, one, day(2, 20)).await;
+    let sent = submit(&w, s.id).await.unwrap();
+    waiting_leave(&w, one, "annual", day(3, 1), day(3, 2)).await;
+    write(&w, TWO_DAYS_MORE, one).await;
+    assert!(!says(&read(&w, s.id).await, BALANCE_CHANGED));
+    answer(&w, sent.approval_request_id.unwrap(), Decision::Approve).await;
+    let back = read(&w, s.id).await;
+    assert_eq!(back.status, SettlementStatus::Draft);
+    assert!(says(&back, BALANCE_CHANGED), "{:?}", back.warnings);
     w.db.drop_database().await;
 }
 
