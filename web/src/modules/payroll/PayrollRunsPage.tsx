@@ -28,6 +28,8 @@ import { UnderpaidSickLine } from './UnderpaidSickLeave';
 import { usePayrollTranslation } from './usePayrollTranslation';
 import { WaitingMoneyLines } from './waiting/OpenSalaries';
 import { RolesGate, useGroupRights } from './groupRights';
+import '@/modules/payroll/words/run';
+import '@/modules/payroll/words/work';
 
 const NO_GROUPS: PayGroup[] = [];
 const NO_RUNS: PayrollRun[] = [];

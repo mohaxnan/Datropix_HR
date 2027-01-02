@@ -47,6 +47,10 @@ direction and the digits used by `Intl` formatters. No logic beyond that.
      Synchronous → the first paint after the `LoadingState` is already translated (no raw keys); the shell never
      imports the hook. Guard: `web/src/app/lazyNamespace.test.tsx`.
   Only strings the shell itself shows (nav labels, top bar, states) go to `common`.
+- **Payroll words:** add them to `payroll.json` as to any file. The web loads that file in parts
+  (`web/src/modules/payroll/words/table.ts`, T-0280): a new group is in `base`, which every payroll screen has. A big
+  group of one area goes into the table, under `work`, `run` or `settings`; then `words.test.ts` says which pages need
+  `import '@/modules/payroll/words/<part>'`. `payrollResources` (the whole file) is for tests and mock data only.
 - **Add a locale:** a product decision (ADR) — touches `SUPPORTED_LOCALES`, `directionOf`, `intlLocaleTag`, every
   JSON file and the web language switcher.
 

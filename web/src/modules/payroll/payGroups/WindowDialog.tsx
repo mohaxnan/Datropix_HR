@@ -13,6 +13,7 @@ import { windowDays, windowRefusal } from './cutoffModel';
 import type { GroupSettings } from './groupSettingsModel';
 import { payGroupsApi } from './payGroupsApi';
 import { isStale, isUnknown } from './teamModel';
+import '@/modules/payroll/words/work';
 
 interface Props {
   settings: GroupSettings;

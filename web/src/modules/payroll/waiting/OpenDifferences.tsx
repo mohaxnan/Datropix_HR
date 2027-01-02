@@ -33,6 +33,7 @@ import {
   sideOf,
   stepOf,
 } from './waitingModel';
+import '@/modules/payroll/words/work';
 
 /** How many, and the two sums: for the employees and against them are never set off against each other. */
 export function DifferenceSums({ sum }: { sum: OpenDifferenceSum }) {

@@ -22,6 +22,7 @@ import { RequestLoanDialog } from '../RequestLoanDialog';
 import { useLoanTypeName } from '../useLoanTypeName';
 import { useLoansTranslation } from '../useLoansTranslation';
 import { FileLoan } from './FileLoan';
+import '@/modules/payroll/words/run';
 
 /** Whose file it is. */
 export type FilePerson = Pick<DirectoryEmployee, 'id' | 'full_name_ar' | 'full_name_en' | 'employee_code'> & { active: boolean };

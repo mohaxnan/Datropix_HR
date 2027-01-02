@@ -27,6 +27,8 @@ import { PAYROLL_PATHS } from '../paths';
 import { useLegalEntities } from '../payrollUi';
 import { usePayrollTranslation } from '../usePayrollTranslation';
 import { type FirstChoices, saveFirstChoices, sourceOf } from './firstChoices';
+import '@/modules/payroll/words/settings';
+import '@/modules/payroll/words/work';
 
 const FORM_ID = 'new-pay-group';
 
