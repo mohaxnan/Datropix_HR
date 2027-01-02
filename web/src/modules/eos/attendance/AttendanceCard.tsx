@@ -1,7 +1,10 @@
 import { useState } from 'react';
 import { Link } from '@/app/router';
 import { InlineMessage } from '@/components/ui/field';
+import { useApiClient } from '@/lib/api';
+import { useApiLoad } from '@/lib/apiResult';
 import { useDuration } from '@/modules/time/timeUi';
+import { eosApi } from '../eosApi';
 import type { Settlement } from '../eosTypes';
 import { EOS_PATHS } from '../paths';
 import { useEosTranslation } from '../useEosTranslation';
@@ -57,11 +60,21 @@ export function AttendanceCard({
       {unpaid > 0 ? (
         <InlineMessage tone="warning">
           <p>{t('attendance.overtimeUnpaid.text', { time: duration(unpaid) })}</p>
-          {overtimeWays(s).map((key) => (
-            <p key={key}>{t(`attendance.overtimeUnpaid.${key}`)}</p>
-          ))}
+          {s.status === 'DRAFT' ? <DraftWays settlement={s} /> : <Ways of={overtimeWays(s, null)} />}
         </InlineMessage>
       ) : null}
     </section>
   );
+}
+
+/** In a draft something can still be done, and what it is depends on where his pay group takes attendance from: only the sheet says that. */
+function DraftWays({ settlement: s }: { settlement: Settlement }) {
+  const client = useApiClient();
+  const { state } = useApiLoad(() => eosApi.attendance(client, s.id), [client, s.id, s.calculated_at]);
+  return <Ways of={overtimeWays(s, state.status === 'ready' ? state.data.attendance_source : null)} />;
+}
+
+function Ways({ of: ways }: { of: ReturnType<typeof overtimeWays> }) {
+  const { t } = useEosTranslation();
+  return ways.map((key) => <p key={key}>{t(`attendance.overtimeUnpaid.${key}`)}</p>);
 }

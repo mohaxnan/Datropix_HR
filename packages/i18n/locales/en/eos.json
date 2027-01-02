@@ -334,7 +334,8 @@
     "ackHandMonth": "{{month}} ({{amount}} SAR)",
     "ackOutside": "It does not cover the additions that are paid by hand outside this settlement: {{items}}.",
     "ackOutsideOne": "{{name}} ({{amount}} SAR)",
-    "ackOvertime": "It does not cover overtime recorded for me that this settlement does not count: {{time}}."
+    "ackOvertime": "It does not cover overtime recorded for me that this settlement does not count: {{time}}.",
+    "ackAdditions": "Additions are listed separately in this settlement."
   },
   "exitLines": {
     "title": "Exit amounts",
@@ -1352,12 +1353,18 @@
       "title": "Ask for a review of the attendance of {{name}}?",
       "text": "Whoever can confirm this attendance is notified. You cannot confirm what you asked for yourself, unless you are the account owner.",
       "submit": "Ask for the review",
-      "done": "The attendance review was asked for."
+      "done": "The attendance review was asked for.",
+      "allInSheet": "The monthly sheet has all of these days by now. If you ask again, they count as the monthly sheet has them, and the settlement can no longer go on without them."
     },
     "confirm": {
       "open": "Confirm the days",
       "title": "Confirm the last days of {{name}}?",
-      "text": "You confirm that you reviewed the days shown, for this settlement. If his pay group is paid by the monthly sheet and that sheet is not confirmed, the salary in the settlement counts with these days, and overtime nobody answered counts as accepted. If it is paid by the attendance records, the settlement does not count overtime by itself. This confirms no day for a payroll run and changes no attendance.",
+      "text": "You confirm that you reviewed the days shown, for this settlement. This confirms no day for a payroll run and changes no attendance.",
+      "by": {
+        "CONFIRMED_SHEET": "While the monthly sheet is not confirmed, the salary in the settlement counts with these days, and overtime nobody answered counts as accepted.",
+        "LIVE": "His pay group is paid by the attendance records without a confirmation. Confirming accepts no overtime: only overtime entered by hand in the payroll run of the month counts.",
+        "NONE": "The pay of his pay group does not depend on attendance, so confirming changes no amount."
+      },
       "submit": "Confirm",
       "done": "The days were confirmed for this settlement. While it is a draft, recalculate it so that its amounts follow."
     },
@@ -1369,7 +1376,11 @@
       "hint": "{{min}} to {{max}} characters. Whoever reads the settlement can read it.",
       "length": "Write {{min}} to {{max}} characters.",
       "overtime": "These days have overtime. Approved: {{approved}}. Not answered: {{waiting}}.",
-      "overtimeHow": "The settlement does not count it if you go on. If his pay group is paid by the monthly sheet, confirm the days instead and it counts. If overtime is entered by hand in his pay group, enter it in his open payroll run of that month while the settlement is a draft; without an open run, this settlement does not count it. Once the settlement is confirmed, no payroll run and no correction of a payslip pays it.",
+      "overtimeBy": {
+        "CONFIRMED_SHEET": "If you go on, the settlement does not count it. If you confirm the days instead, it counts.",
+        "LIVE": "The settlement does not count it, also when the days are confirmed: only overtime entered by hand in his open payroll run of the month counts.",
+        "NONE": "The settlement does not count it, also when the days are confirmed."
+      },
       "tick": "I know that the settlement does not count this overtime",
       "tickNeeded": "Tick this to go on without these days.",
       "submit": "Go on without them",
@@ -1428,9 +1439,9 @@
     "overtimeUnpaid": {
       "text": "Overtime recorded for him that this settlement does not count: {{time}}.",
       "undecided": "Confirming the days can still bring it into the amounts. Decide the review first, then enter by hand only what is still named here. Once the settlement is confirmed, no payroll run and no correction of a payslip pays it.",
-      "bySheet": "If his pay group is paid by the monthly sheet: while the settlement is a draft, ask for the review again, have the days confirmed, then recalculate. The settlement then counts it.",
-      "byHand": "If overtime is entered by hand in his pay group: enter it in his open payroll run of that month, then recalculate. Without an open run, this settlement does not count it.",
-      "records": "His pay group is paid by the attendance records, and overtime is entered by hand: enter it in his open payroll run of that month, then recalculate. Without an open run, this settlement does not count it.",
+      "bySheet": "To have it counted while the settlement is a draft: ask for the review again, have the days confirmed, then recalculate.",
+      "monthly": "Part of it is in a month whose attendance nobody confirmed. Once its monthly sheet is confirmed, recalculate and the settlement counts what was accepted.",
+      "byHand": "His pay group is paid by the attendance records, and overtime is entered by hand: enter it in his open payroll run of that month, then recalculate. Without an open run, this settlement does not count it.",
       "pending": "It can be counted only while the settlement is a draft, so the settlement has to go back to draft first.",
       "after": "Once the settlement is confirmed, no payroll run and no correction of a payslip pays it.",
       "closed": "No payroll run and no correction of a payslip pays it any more. The receipt says that this settlement does not count it."

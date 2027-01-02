@@ -25,18 +25,25 @@ export type Act = { kind: 'ask' } | { kind: 'confirm' } | { kind: 'dismiss'; rea
 export const overtimeOf = (totals: Pick<SheetTotals, 'overtime_approved_minutes' | 'overtime_waiting_minutes'>): number => totals.overtime_approved_minutes + totals.overtime_waiting_minutes;
 
 /**
- * What can still be done about overtime the settlement does not count, by where the settlement and its sheet stand. Never "add it here":
- * an addition typed by hand is not tied to the overtime, so nobody would know that it was paid. Nothing was settled by a cancelled one.
+ * What is said about overtime the settlement does not count, by where the settlement and its sheet stand and where the pay group takes
+ * attendance from (`source`; null = not read yet or not readable: then no way is promised). Never "add it here": an addition typed by hand
+ * is not tied to the overtime, so nobody would know that it was paid. Nothing was settled by a cancelled one.
  */
-export function overtimeWays({ status, attendance_sheet: sheet, salary_months }: Pick<Settlement, 'status' | 'attendance_sheet' | 'salary_months'>): Array<'undecided' | 'bySheet' | 'byHand' | 'records' | 'pending' | 'after' | 'closed'> {
+export function overtimeWays(
+  { status, attendance_sheet: sheet, salary_months }: Pick<Settlement, 'status' | 'attendance_sheet' | 'salary_months'>,
+  source: SettlementAttendance['attendance_source'] | null,
+): Array<'undecided' | 'bySheet' | 'monthly' | 'byHand' | 'pending' | 'after' | 'closed'> {
   if (status === 'CANCELLED') return [];
   if (status === 'PENDING_APPROVAL') return ['pending', 'after'];
   if (status !== 'DRAFT') return ['closed'];
-  const months = (salary_months ?? []).filter((one) => one.counts && one.overtime_unpaid_minutes > 0);
-  // Paid by the records: confirming the days brings no overtime in.
-  if (months.length > 0 && months.every((one) => one.attendance === 'RECORDS')) return ['records', 'after'];
-  if (!sheet || sheet.changed || (sheet.state !== 'CONFIRMED' && sheet.state !== 'DISMISSED')) return ['undecided'];
-  return sheet.state === 'DISMISSED' ? ['bySheet', 'byHand', 'after'] : ['byHand', 'after'];
+  // Confirming the days brings no overtime in.
+  if (source === 'LIVE') return ['byHand', 'after'];
+  if (source !== 'CONFIRMED_SHEET') return ['after'];
+  if (sheet?.state === 'DISMISSED' && !sheet.changed) return ['bySheet', 'after'];
+  if (sheet?.state !== 'CONFIRMED' || sheet.changed) return ['undecided'];
+  // An earlier month is not in the sheet of the settlement.
+  const earlier = (salary_months ?? []).some((one) => one.counts && one.overtime_unpaid_minutes > 0 && one.attendance === 'NOT_REVIEWED');
+  return earlier ? ['monthly', 'after'] : ['after'];
 }
 
 /** `now` is what `act` asked for, seen from how it stood `before`. */

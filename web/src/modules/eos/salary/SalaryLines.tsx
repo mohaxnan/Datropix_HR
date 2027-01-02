@@ -70,6 +70,8 @@ export function Receipt({ settlement: s, name }: { settlement: Settlement; name:
     ...(byHand.length > 0 ? [t('doc.ackByHand', { months: list(byHand) })] : []),
     ...(outside.length > 0 ? [t('doc.ackOutside', { items: list(outside) })] : []),
     ...(unpaid > 0 ? [t('doc.ackOvertime', { time: duration(unpaid) })] : []),
+    // One of them may have been typed for it: what it pays is not known here.
+    ...(unpaid > 0 && entriesOf(s).some((entry) => entry.kind === 'ADDITION') ? [t('doc.ackAdditions')] : []),
   ];
   return <p className="leading-relaxed">{but.length === 0 ? t('doc.ack', { name }) : [t('doc.ackListed', { name }), ...but].join(' ')}</p>;
 }

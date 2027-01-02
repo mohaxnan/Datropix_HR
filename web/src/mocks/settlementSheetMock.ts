@@ -14,6 +14,8 @@ export interface MockSheet {
   requests: Array<SheetRequest & { days_key?: string; /** What a dismissal left out. */ left_out?: SettlementAttendance['left_out'] }>;
   /** Employees who can confirm his attendance. */
   reviewers: string[];
+  /** Where his pay group takes attendance from; the monthly sheet when it is not given. */
+  source?: SettlementAttendance['attendance_source'];
   waiting?: SettlementAttendance['waiting_requests'];
   differences?: SettlementAttendance['differences'];
 }
@@ -55,9 +57,11 @@ const isOpen = (s: Settlement) => s.status === 'DRAFT' || s.status === 'PENDING_
 function standing(db: EosDb, s: Settlement) {
   const sheet = db.sheets.get(s.id) ?? { days: [], requests: [], reviewers: [] };
   const newest = sheet.requests[0];
-  const state = !newest || (newest.state === 'PENDING' && !isOpen(s)) ? 'NOT_ASKED' : newest.state;
+  // A dismissal without its last day is from before it meant to go on without the days.
+  const state = !newest || (newest.state === 'PENDING' && !isOpen(s)) || (newest.state === 'DISMISSED' && !newest.last_day) ? 'NOT_ASKED' : newest.state;
   const decided = state === 'CONFIRMED' || state === 'DISMISSED';
-  const changed = decided && newest?.days_key !== keyOf(s, sheet);
+  // A decided day that a confirmed monthly sheet has by now is gone from here, and that is no change.
+  const changed = decided && (newest?.last_day !== s.last_working_day || (sheet.days.length > 0 && newest?.days_key !== keyOf(s, sheet)));
   const asker = newest?.asked_by?.id ?? null;
   const pending = state === 'PENDING';
   const could = pending ? [...new Set([...sheet.reviewers, ...(newest?.handed_to ? [newest.handed_to.id] : [])])].filter((id) => id !== s.employee_id && id !== asker) : [];
@@ -66,6 +70,9 @@ function standing(db: EosDb, s: Settlement) {
     /** He confirms attendance of the leaver, or it was handed to him. */
     reaches: sheet.requests.length > 0 && !!db.me && db.me !== s.employee_id && (sheet.reviewers.includes(db.me) || newest?.handed_to?.id === db.me) } as const;
 }
+
+/** Days nobody decided, or a dismissal to take back: also one whose days a confirmed monthly sheet has by now. */
+const canBeAsked = (now: ReturnType<typeof standing>) => !now.pending && (!now.satisfied || (now.state === 'DISMISSED' && (now.newest?.day_count ?? 0) > 0));
 
 /** What the list and the settlement say of it. */
 export function sheetOf(db: EosDb, s: Settlement): Settlement['attendance_sheet'] {
@@ -100,6 +107,7 @@ export function createSettlementSheetHandlers(db: EosDb): RequestHandler[] {
     return {
       settlement_id: s.id,
       kind: 'FINAL',
+      attendance_source: now.sheet.source ?? 'CONFIRMED_SHEET',
       pay_group: null,
       from: now.sheet.days[0]?.work_date ?? s.last_working_day,
       left_out: sheetOf(db, s)!.left_out,
@@ -115,7 +123,7 @@ export function createSettlementSheetHandlers(db: EosDb): RequestHandler[] {
       days: now.sheet.days,
       days_key: keyOf(s, now.sheet),
       days_over: s.last_working_day < db.loans.today,
-      may_ask: db.rights.manage && !own && s.status === 'DRAFT' && !now.pending && !now.satisfied,
+      may_ask: db.rights.manage && !own && s.status === 'DRAFT' && canBeAsked(now),
       may_decide: now.decides,
       may_hand_over: db.rights.manage && nobody && !own,
       no_reviewer: nobody,
@@ -168,9 +176,10 @@ export function createSettlementSheetHandlers(db: EosDb): RequestHandler[] {
     }),
     on('', (s) => {
       if (s.status !== 'DRAFT') return refuse(409, 'status', 'NOT_DRAFT');
-      const { sheet, pending, satisfied } = standing(db, s);
-      if (pending) return refuse(409, 'state', 'SHEET_PENDING');
-      if (satisfied) return refuse(409, 'state', 'NOTHING_TO_REVIEW');
+      const now = standing(db, s);
+      const { sheet } = now;
+      if (now.pending) return refuse(409, 'state', 'SHEET_PENDING');
+      if (!canBeAsked(now)) return refuse(409, 'state', 'NOTHING_TO_REVIEW');
       db.seq += 1;
       const id = `d7000000-0000-4000-8000-${db.seq.toString(16).padStart(12, '0')}`;
       sheet.requests.unshift({ id, state: 'PENDING', asked_at: at(), asked_by: person(db, db.me), by_system: false, decided_at: null, decided_by: null, handed_to: null, reason: null, day_count: null, last_day: null });
