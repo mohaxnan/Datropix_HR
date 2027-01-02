@@ -17,11 +17,13 @@ use uuid::Uuid;
 use crate::ReportFile;
 use crate::xlsx::{Cell, Sheet, column, render};
 
+// The words of the page: `paySettings.insurance` of packages/i18n/locales/ar/payroll.json. A change there is made here too.
+
 const fn regime_ar(regime: GosiRegime) -> &'static str {
     match regime {
-        GosiRegime::SaudiLegacy => "سعودي (النظام السابق)",
-        GosiRegime::SaudiNew => "سعودي (النظام الجديد)",
-        GosiRegime::NonSaudi => "غير سعودي (أخطار مهنية)",
+        GosiRegime::SaudiLegacy => "نظام التأمينات الاجتماعية القديم",
+        GosiRegime::SaudiNew => "نظام التأمينات الاجتماعية الجديد",
+        GosiRegime::NonSaudi => "غير سعودي",
     }
 }
 
@@ -29,7 +31,7 @@ const fn registered_ar(registered: Option<bool>) -> &'static str {
     match registered {
         Some(true) => "مسجل",
         Some(false) => "غير مسجل",
-        None => "لم يُحدَّد",
+        None => "غير محدد في ملفه",
     }
 }
 
@@ -37,14 +39,14 @@ const fn case_ar(case: Option<GosiCase>) -> &'static str {
     match case {
         Some(GosiCase::Active) => "مشترك",
         Some(GosiCase::Pensioner) => "متقاعد",
-        None => "لم يُحدَّد",
+        None => "غير محددة في ملفه",
     }
 }
 
 const fn basis_ar(basis: GosiBasis) -> &'static str {
     match basis {
-        GosiBasis::Recorded => "مسجّل في ملفه",
-        GosiBasis::Assumed => "مفترض",
+        GosiBasis::Recorded => "ما هو مسجل في ملفه",
+        GosiBasis::Assumed => "فيه ما هو مفترض",
     }
 }
 
@@ -57,15 +59,15 @@ const fn reduction_ar(reduction: GosiReduction) -> &'static str {
 
 const fn issue_ar(issue: InsuranceIssue) -> &'static str {
     match issue {
-        InsuranceIssue::RegistrationAssumed => "لم يُحدَّد هل هو مسجل في التأمينات",
-        InsuranceIssue::RegimeAssumed => "النظام مختار من تاريخ التعيين",
-        InsuranceIssue::PensionAge => "بلغ سن التقاعد ولم تُحدَّد حالته",
-        InsuranceIssue::PensionerUsualShares => "متقاعد وتُحسب له الحصص المعتادة",
-        InsuranceIssue::GccUnverified => "خليجي يُحسب كغير السعودي، ولم يُتحقق من نسبته",
-        InsuranceIssue::NoBirthDate => "لا يوجد تاريخ ميلاد",
-        InsuranceIssue::WageDiffers => "الأجر المسجل في التأمينات يختلف عن العقد",
-        InsuranceIssue::NoContract => "لا يوجد عقد في هذا الشهر",
-        InsuranceIssue::NoRate => "لا توجد نسبة سارية",
+        InsuranceIssue::RegistrationAssumed => "التسجيل غير محدد",
+        InsuranceIssue::RegimeAssumed => "النظام مفترض",
+        InsuranceIssue::PensionAge => "بلغ سن التقاعد",
+        InsuranceIssue::PensionerUsualShares => "متقاعد بالحصص المعتادة",
+        InsuranceIssue::GccUnverified => "خليجي لم يُتحقق منه",
+        InsuranceIssue::NoBirthDate => "بلا تاريخ ميلاد",
+        InsuranceIssue::WageDiffers => "الأجر المسجل مختلف",
+        InsuranceIssue::NoContract => "بلا عقد",
+        InsuranceIssue::NoRate => "لا نسبة سارية",
     }
 }
 
@@ -144,24 +146,24 @@ fn sheet(rows: &[InsurancePerson], legal_entities: &HashMap<Uuid, (String, Strin
             column("الرقم الوظيفي", 12.0),
             column("الموظف", 30.0),
             column("الاسم بالإنجليزية", 30.0),
-            column("رقم الهوية", 14.0),
+            column("الهوية/الإقامة", 16.0),
             column("الكيان النظامي", 26.0),
             column("الشهر", 10.0),
             column("الجنسية", 10.0),
             column("العمر", 8.0),
-            column("التسجيل", 14.0),
-            column("الحالة", 14.0),
-            column("النظام", 26.0),
-            column("أساس الحساب", 16.0),
+            column("التسجيل في التأمينات", 20.0),
+            column("حالته في التأمينات", 20.0),
+            column("نظام التأمينات", 30.0),
+            column("أساس الحساب", 20.0),
             column("ما لا يُحسب", 22.0),
-            column("الأجر الخاضع للاشتراك", 20.0),
+            column("الأجر الخاضع للتأمينات", 20.0),
             column("العمولة الثابتة المحسوبة ضمنه", 20.0),
             column("نسبة الموظف", 14.0),
-            column("نسبة المنشأة", 14.0),
-            column("المجموع", 12.0),
+            column("نسبة صاحب العمل", 16.0),
+            column("الإجمالي", 12.0),
             column("حصة الموظف", 14.0),
             column("حصة المنشأة", 14.0),
-            column("ملاحظات", 60.0),
+            column("المشكلات", 60.0),
             column("مصدر الأرقام", 28.0),
         ],
         rows,
