@@ -3628,6 +3628,14 @@ fn eos_loans_cases(fixture: &Fixture) -> Vec<Case> {
             None,
             HR,
         ),
+        // T-0290 S-D.
+        case(
+            "GET",
+            "/v1/eos/settlements/xlsx",
+            "/v1/eos/settlements/xlsx?status=DRAFT,CONFIRMED&sort=EMPLOYEE".into(),
+            None,
+            ADMINS,
+        ),
         case(
             "POST",
             "/v1/eos/settlements",

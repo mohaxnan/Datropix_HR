@@ -15,6 +15,7 @@
 //! - [`exit_lines`] / [`settlement_payments`] — T-0152 S2 (migration 0118): the notice pay, the
 //!   notice owed and the Art. 77 compensation on the settlement, and the one recorded payment of a
 //!   CONFIRMED settlement;
+//! - [`settlement_list`] — the list: search, filters, order, and its rows for the Excel file (T-0290);
 //! - [`decision`] — the worker job that applies the approval decision: CONFIRMED (and the loans
 //!   settled) or back to DRAFT;
 //! - [`resignations`] / [`resignation_decision`] — the employee's own resignation request (T-0257,
@@ -36,6 +37,7 @@ pub mod reporting;
 pub mod resignation_decision;
 pub mod resignations;
 pub mod rules;
+pub mod settlement_list;
 pub mod settlement_payments;
 pub mod settlements;
 pub mod wage;
@@ -55,6 +57,8 @@ use people::directory::PeopleDirectory;
 pub const SETTLEMENT_READ: Permission = Permission::new("eos.settlement.read");
 /// Calculate settlements, send them for confirmation, cancel drafts.
 pub const SETTLEMENT_MANAGE: Permission = Permission::new("eos.settlement.manage");
+/// Take the list of settlements out as a file (T-0290, migration 0157).
+pub const SETTLEMENT_EXPORT: Permission = Permission::new("eos.settlement.export");
 /// Manage the end-of-service rules.
 pub const RULE_MANAGE: Permission = Permission::new("eos.rule.manage");
 /// View exit cases (T-0152).
@@ -73,6 +77,11 @@ pub const PERMISSIONS: &[PermissionDef] = &[
     PermissionDef {
         permission: SETTLEMENT_MANAGE,
         description: "Calculate end-of-service settlements and send them for confirmation",
+        roles: &[DefaultRole::HrAdmin],
+    },
+    PermissionDef {
+        permission: SETTLEMENT_EXPORT,
+        description: "Take the list of end-of-service settlements out as an Excel file",
         roles: &[DefaultRole::HrAdmin],
     },
     PermissionDef {

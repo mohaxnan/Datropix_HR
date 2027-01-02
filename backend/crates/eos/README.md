@@ -65,6 +65,17 @@ Data comes only through `people::payroll` (contract), `leave::payroll::annual_av
 - Not yet: the screen, a request sent by HR for somebody else, papers, a company list of reasons, telling HR that a
   case was opened.
 
+## The list and its file (T-0290 S-D, migration 0157)
+
+- `settlement_list` (`GET /v1/eos/settlements`, `eos.settlement.read`): search, filters, order, `total`. Who matches comes from
+  `people::insights::ids_among`, in the order of the employee numbers; the rest is one statement. A cursor is the sort key and
+  the id of the last row, so it belongs to the same filters and order.
+- `GET /v1/eos/settlements/xlsx` (`reports::settlement_list`, `eos.settlement.export` beside the right to read): the same rows,
+  at most 5000, audited.
+- Overdue (`is_overdue`, and the same rule in SQL): past `due_by`, something owed, no live payment, not cancelled. Without an
+  exit case there is no `due_by`, so never overdue.
+- Every settlement names its employee, who recorded and took back payments, and `payment_methods`, the ways it may be paid in.
+
 ## Settlement exit lines and the payment record (T-0152 slice 2, migration 0118)
 
 - `exit_lines` (pure): one notice day = 1/30 of the actual wage (BASIC + HOUSING + OTHER, `EXIT_WAGE_COMPONENTS`, and the recurring allowances);

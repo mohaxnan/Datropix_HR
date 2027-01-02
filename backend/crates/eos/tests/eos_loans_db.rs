@@ -19,9 +19,8 @@ use chrono::{NaiveDate, TimeZone, Utc};
 use db::testing::TestDb;
 use eos::Eos;
 use eos::rules::{TerminationType, default_rules};
-use eos::settlements::{
-    EosRulesInput, RecalculateInput, SettlementFilter, SettlementInput, SettlementStatus,
-};
+use eos::settlement_list::SettlementFilter;
+use eos::settlements::{EosRulesInput, RecalculateInput, SettlementInput, SettlementStatus};
 use jobs::{Registry as JobRegistry, Retry, Worker, WorkerConfig};
 use kernel::{CivilDate, ErrorCode, FakeClock, Money, PageRequest, TenantContext};
 use loans::Loans;
@@ -741,12 +740,13 @@ async fn loans_payroll_and_end_of_service_end_to_end() {
     assert!(!document.is_draft);
     assert_eq!(document.employee.employee_code, "SAU02");
     assert_eq!(document.legal_entity.name_en, "Synthetic Co");
-    let listed = eos::settlements::list(
+    let listed = eos::settlement_list::list(
         &w.eos,
         &hr,
-        SettlementFilter {
+        &SettlementFilter {
             employee_id: Some(w.junior),
-            status: Some(SettlementStatus::Confirmed),
+            status: vec![SettlementStatus::Confirmed],
+            ..SettlementFilter::default()
         },
         &page,
     )

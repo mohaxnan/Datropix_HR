@@ -2264,3 +2264,5 @@
   read its own exit code, not that of `tail`. (2) A helper for sqlx takes `sql: &'static str`. (3) Before a new refusal, look what the lock does: it calculates again and refuses with INPUTS_CHANGED.
 - 2027-01-02 T-0280 S3l gaps of the pay items (#1035, no migration), S6b settings of a pay group (branch `task/T-0280-s6b-group-settings-server`, no migration). Lessons: (1) a plan card can be wrong about today: the hours of a day
   come from the contract, not from one company number (s6b-4). (2) A list that says "not possible" says why in the same answer. NEXT: rows s6b-1 to s6b-4.
+- 2027-01-02 T-0290 S-D list of settlements (branch `task/T-0290-settlement-list-server`, migration 0157). Lessons: (1) a list ordered by people: take the ids in order from `people` and join them
+  WITH ORDINALITY; the place moves when somebody new comes, so the cursor looks it up again. (2) A query parameter that becomes a list is a comma-separated string: a client's repeated parameter is no list here.

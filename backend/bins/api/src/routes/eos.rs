@@ -9,18 +9,20 @@ use std::sync::Arc;
 use access::Caller;
 use axum::extract::State;
 use axum::http::StatusCode;
+use axum::response::Response;
 use eos::Eos;
 use eos::exit_cases::{
     ExitCancelInput, ExitCase, ExitCaseFilter, ExitCaseInput, ExitCasePage, ExitCasePatch,
     ExitCaseStatus, ExitConfirmInput,
 };
+use eos::settlement_list::{SettlementFilter, SettlementOrder, SettlementSort, parse_statuses};
 use eos::settlement_payments::{SettlementPaymentInput, SettlementPaymentReversalInput};
 use eos::settlements::{
     EosRulesInput, EosRulesList, EosRulesVersion, RecalculateInput, Settlement,
-    SettlementCustodyInput, SettlementDocument, SettlementExitLinesInput, SettlementFilter,
-    SettlementInput, SettlementPage, SettlementStatus,
+    SettlementCustodyInput, SettlementDocument, SettlementExitLinesInput, SettlementInput,
+    SettlementPage,
 };
-use kernel::{PageRequest, SystemClock};
+use kernel::{CivilDate, PageRequest, SystemClock};
 use serde::Deserialize;
 use utoipa::IntoParams;
 use uuid::Uuid;
@@ -29,6 +31,7 @@ use crate::auth::{Authenticated, Meta};
 use crate::error::{ApiError, ErrorResponse};
 use crate::extract::{ApiJson, ApiPath, ApiQuery};
 use crate::routes::AppState;
+use crate::routes::reports::{XlsxWorkbook, xlsx_attachment};
 
 fn caller(state: &AppState, principal: access::Principal) -> Caller<'_> {
     Caller {
@@ -52,13 +55,97 @@ pub struct SettlementPath {
 #[serde(deny_unknown_fields)]
 pub struct SettlementQuery {
     pub employee_id: Option<Uuid>,
+    /// One or more of DRAFT, PENDING_APPROVAL, CONFIRMED, CANCELLED, separated by commas (400 `status` INVALID_VALUE). Omitted = every
+    /// state.
+    pub status: Option<String>,
+    /// Part of the name or the employee number (at most 100 characters, TOO_LONG).
+    pub q: Option<String>,
+    /// True: with a recorded payment. False: without one.
+    pub paid: Option<bool>,
+    /// True: the dues were to be paid before today (`due_by`, Art. 88), something is owed and no payment is recorded. False: all others.
+    pub overdue: Option<bool>,
+    pub legal_entity_id: Option<Uuid>,
+    /// The unit and every unit below it.
+    pub org_unit_id: Option<Uuid>,
+    pub work_location_id: Option<Uuid>,
+    pub position_id: Option<Uuid>,
+    /// Country code of three letters.
+    pub nationality: Option<String>,
+    /// Last working day on or after this day (`YYYY-MM-DD`).
+    #[param(value_type = Option<String>, format = Date)]
+    pub last_day_from: Option<CivilDate>,
+    /// Last working day on or before this day (`YYYY-MM-DD`); 400 BEFORE_FROM.
+    #[param(value_type = Option<String>, format = Date)]
+    pub last_day_to: Option<CivilDate>,
+    /// Default CREATED. EMPLOYEE: by employee number.
     #[param(inline)]
-    pub status: Option<SettlementStatus>,
+    pub sort: Option<SettlementSort>,
+    /// Default DESC.
+    #[param(inline)]
+    pub order: Option<SettlementOrder>,
     /// Page size, 1–200 (default 50).
     #[param(minimum = 1, maximum = 200)]
     pub limit: Option<u32>,
-    /// `page.next_cursor` of the previous page; omit for the first page.
+    /// `page.next_cursor` of the previous page, with the same filters, sort and order; omit for the first page.
     pub cursor: Option<String>,
+}
+
+/// The filters and the order of the list, for its file.
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(deny_unknown_fields)]
+pub struct SettlementFileQuery {
+    pub employee_id: Option<Uuid>,
+    /// One or more of DRAFT, PENDING_APPROVAL, CONFIRMED, CANCELLED, separated by commas (400 `status` INVALID_VALUE). Omitted = every
+    /// state.
+    pub status: Option<String>,
+    /// Part of the name or the employee number (at most 100 characters, TOO_LONG).
+    pub q: Option<String>,
+    /// True: with a recorded payment. False: without one.
+    pub paid: Option<bool>,
+    /// True: the dues were to be paid before today (`due_by`, Art. 88), something is owed and no payment is recorded. False: all others.
+    pub overdue: Option<bool>,
+    pub legal_entity_id: Option<Uuid>,
+    /// The unit and every unit below it.
+    pub org_unit_id: Option<Uuid>,
+    pub work_location_id: Option<Uuid>,
+    pub position_id: Option<Uuid>,
+    /// Country code of three letters.
+    pub nationality: Option<String>,
+    /// Last working day on or after this day (`YYYY-MM-DD`).
+    #[param(value_type = Option<String>, format = Date)]
+    pub last_day_from: Option<CivilDate>,
+    /// Last working day on or before this day (`YYYY-MM-DD`); 400 BEFORE_FROM.
+    #[param(value_type = Option<String>, format = Date)]
+    pub last_day_to: Option<CivilDate>,
+    /// Default CREATED. EMPLOYEE: by employee number.
+    #[param(inline)]
+    pub sort: Option<SettlementSort>,
+    /// Default DESC.
+    #[param(inline)]
+    pub order: Option<SettlementOrder>,
+}
+
+/// The filter of either query.
+macro_rules! settlement_filter {
+    ($query:expr) => {
+        SettlementFilter {
+            employee_id: $query.employee_id,
+            status: parse_statuses($query.status.as_deref())?,
+            q: $query.q,
+            paid: $query.paid,
+            overdue: $query.overdue,
+            legal_entity_id: $query.legal_entity_id,
+            org_unit_id: $query.org_unit_id,
+            work_location_id: $query.work_location_id,
+            position_id: $query.position_id,
+            nationality: $query.nationality,
+            last_day_from: $query.last_day_from,
+            last_day_to: $query.last_day_to,
+            sort: $query.sort.unwrap_or_default(),
+            order: $query.order.unwrap_or_default(),
+        }
+    };
 }
 
 #[utoipa::path(
@@ -111,7 +198,7 @@ pub async fn create_eos_rules_version(
     operation_id = "listEosSettlements",
     params(SettlementQuery),
     responses(
-        (status = 200, description = "Settlements, newest first.", body = SettlementPage),
+        (status = 200, description = "The settlements the filters find, newest first unless `sort` or `order` says otherwise.", body = SettlementPage),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]
@@ -121,14 +208,34 @@ pub async fn list_eos_settlements(
     ApiQuery(query): ApiQuery<SettlementQuery>,
 ) -> Result<ApiJson<SettlementPage>, ApiError> {
     let page = PageRequest::new(query.limit, query.cursor)?;
-    let filter = SettlementFilter {
-        employee_id: query.employee_id,
-        status: query.status,
-    };
+    let filter = settlement_filter!(query);
     let caller = caller(&state, principal);
     Ok(ApiJson(
-        eos::settlements::list(&module(&state), &caller, filter, &page).await?,
+        eos::settlement_list::list(&module(&state), &caller, &filter, &page).await?,
     ))
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/eos/settlements/xlsx",
+    tag = "eos",
+    operation_id = "exportEosSettlements",
+    params(SettlementFileQuery),
+    responses(
+        (status = 200, description = "The same settlements in the same order as an Excel workbook (attachment, not cached): no notes, payment references or reasons. Needs `eos.settlement.read` and `eos.settlement.export`. 400 `last_day_from` TOO_MANY_ROWS above 5000 settlements. Audited.", content_type = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", body = XlsxWorkbook),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn export_eos_settlements(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiQuery(query): ApiQuery<SettlementFileQuery>,
+) -> Result<Response, ApiError> {
+    let filter = settlement_filter!(query);
+    let caller = caller(&state, principal);
+    let file = reports::settlement_list::export(&module(&state), &caller, &meta, &filter).await?;
+    xlsx_attachment(&file.file_name, file.bytes)
 }
 
 #[utoipa::path(

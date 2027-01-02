@@ -2202,6 +2202,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/eos/settlements/xlsx": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["exportEosSettlements"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/exit-plan-match": {
         parameters: {
             query?: never;
@@ -25692,6 +25708,8 @@ export interface components {
              *     who ended it, and only the case records that.
              */
             due_by?: components["schemas"]["CivilDate"] | null;
+            /** @description The employee's number and names. */
+            employee?: components["schemas"]["EmployeeRef"];
             /** Format: uuid */
             employee_id: string;
             /**
@@ -25750,6 +25768,11 @@ export interface components {
             notice_pay?: components["schemas"]["Money"];
             /** @description The recorded payment (`POST …/payment`); absent while it is not paid, also after the payment was reversed. */
             payment?: components["schemas"]["SettlementPayment"] | null;
+            /**
+             * @description The ways the company may record this payment in: BANK_TRANSFER, and CASH while it recorded its exemption from paying
+             *     wages through a bank. Offer no other one. Always sent.
+             */
+            payment_methods?: components["schemas"]["PayoutMethod"][];
             /**
              * @description Payment records that were wrong and were taken back (`POST …/payment/reversal`), oldest first. None of them
              *     counts as paid. Always sent.
@@ -25886,6 +25909,11 @@ export interface components {
         SettlementPage: {
             items: components["schemas"]["Settlement"][];
             page: components["schemas"]["PageInfo"];
+            /**
+             * Format: int64
+             * @description How many settlements the filter finds, on every page.
+             */
+            total?: number;
         };
         /** @description The payment of a settlement, as HR recorded it. */
         SettlementPayment: {
@@ -25899,6 +25927,8 @@ export interface components {
             paid_on: components["schemas"]["CivilDate"];
             payee_note: string | null;
             recorded_at: components["schemas"]["Timestamp"];
+            /** @description Who recorded it. Absent for a user without an employee record. */
+            recorded_by?: components["schemas"]["EmployeeRef"];
             /** Format: uuid */
             recorded_by_membership_id: string;
             /** @description The transfer or cheque number. */
@@ -25940,6 +25970,8 @@ export interface components {
             /** @description Why the record was wrong, as HR typed it. */
             reason: string;
             reversed_at: components["schemas"]["Timestamp"];
+            /** @description Who took it back. Absent for a user without an employee record. */
+            reversed_by?: components["schemas"]["EmployeeRef"];
             /** Format: uuid */
             reversed_by_membership_id: string;
         };
@@ -34043,12 +34075,37 @@ export interface operations {
     listEosSettlements: {
         parameters: {
             query?: {
-                /** @description `page.next_cursor` of the previous page; omit for the first page. */
+                /** @description `page.next_cursor` of the previous page, with the same filters, sort and order; omit for the first page. */
                 cursor?: string;
                 employee_id?: string;
+                /** @description Last working day on or after this day (`YYYY-MM-DD`). */
+                last_day_from?: string;
+                /** @description Last working day on or before this day (`YYYY-MM-DD`); 400 BEFORE_FROM. */
+                last_day_to?: string;
+                legal_entity_id?: string;
                 /** @description Page size, 1–200 (default 50). */
                 limit?: number;
-                status?: "DRAFT" | "PENDING_APPROVAL" | "CONFIRMED" | "CANCELLED";
+                /** @description Country code of three letters. */
+                nationality?: string;
+                /** @description Default DESC. */
+                order?: "ASC" | "DESC";
+                /** @description The unit and every unit below it. */
+                org_unit_id?: string;
+                /** @description True: the dues were to be paid before today (`due_by`, Art. 88), something is owed and no payment is recorded. False: all others. */
+                overdue?: boolean;
+                /** @description True: with a recorded payment. False: without one. */
+                paid?: boolean;
+                position_id?: string;
+                /** @description Part of the name or the employee number (at most 100 characters, TOO_LONG). */
+                q?: string;
+                /** @description Default CREATED. EMPLOYEE: by employee number. */
+                sort?: "CREATED" | "LAST_WORKING_DAY" | "NET_AMOUNT" | "EMPLOYEE";
+                /**
+                 * @description One or more of DRAFT, PENDING_APPROVAL, CONFIRMED, CANCELLED, separated by commas (400 `status` INVALID_VALUE). Omitted = every
+                 *     state.
+                 */
+                status?: string;
+                work_location_id?: string;
             };
             header?: never;
             path?: never;
@@ -34056,7 +34113,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Settlements, newest first. */
+            /** @description The settlements the filters find, newest first unless `sort` or `order` says otherwise. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -34395,6 +34452,63 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Settlement"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    exportEosSettlements: {
+        parameters: {
+            query?: {
+                employee_id?: string;
+                /** @description Last working day on or after this day (`YYYY-MM-DD`). */
+                last_day_from?: string;
+                /** @description Last working day on or before this day (`YYYY-MM-DD`); 400 BEFORE_FROM. */
+                last_day_to?: string;
+                legal_entity_id?: string;
+                /** @description Country code of three letters. */
+                nationality?: string;
+                /** @description Default DESC. */
+                order?: "ASC" | "DESC";
+                /** @description The unit and every unit below it. */
+                org_unit_id?: string;
+                /** @description True: the dues were to be paid before today (`due_by`, Art. 88), something is owed and no payment is recorded. False: all others. */
+                overdue?: boolean;
+                /** @description True: with a recorded payment. False: without one. */
+                paid?: boolean;
+                position_id?: string;
+                /** @description Part of the name or the employee number (at most 100 characters, TOO_LONG). */
+                q?: string;
+                /** @description Default CREATED. EMPLOYEE: by employee number. */
+                sort?: "CREATED" | "LAST_WORKING_DAY" | "NET_AMOUNT" | "EMPLOYEE";
+                /**
+                 * @description One or more of DRAFT, PENDING_APPROVAL, CONFIRMED, CANCELLED, separated by commas (400 `status` INVALID_VALUE). Omitted = every
+                 *     state.
+                 */
+                status?: string;
+                work_location_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The same settlements in the same order as an Excel workbook (attachment, not cached): no notes, payment references or reasons. Needs `eos.settlement.read` and `eos.settlement.export`. 400 `last_day_from` TOO_MANY_ROWS above 5000 settlements. Audited. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": components["schemas"]["XlsxWorkbook"];
                 };
             };
             /** @description Any error, in the standard error format. */

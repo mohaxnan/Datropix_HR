@@ -20,7 +20,8 @@ use std::collections::BTreeMap;
 
 use chrono::{DateTime, Datelike, Months, NaiveDate, Utc};
 use db::TenantTx;
-use kernel::{AppError, CivilDate, Money, PageInfo, PageRequest, Timestamp};
+use kernel::{AppError, CivilDate, EmployeeRef, Money, PageInfo, Timestamp};
+use loans::loans::PayoutMethod;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sqlx::Row;
@@ -89,6 +90,7 @@ macro_rules! settlement_columns {
          contract_compensation, exit_case_id"
     };
 }
+pub(crate) use settlement_columns;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -210,6 +212,9 @@ pub struct SettlementCustodyInput {
 pub struct Settlement {
     pub id: Uuid,
     pub employee_id: Uuid,
+    /// The employee's number and names.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub employee: Option<EmployeeRef>,
     pub termination_type: TerminationType,
     pub last_working_day: CivilDate,
     pub status: SettlementStatus,
@@ -291,6 +296,10 @@ pub struct Settlement {
     /// None of them counts as paid. Always sent since migration 0123.
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub payment_reversals: Vec<SettlementPaymentReversal>,
+    /// The ways the company may record this payment in: BANK_TRANSFER, and CASH while it recorded its exemption from paying
+    /// wages through a bank. Offer no other one. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub payment_methods: Vec<PayoutMethod>,
     /// award + leave encashment + notice pay + compensation − loan deduction − custody deduction −
     /// notice owed (may be negative: the employee owes the rest; see `loan_uncovered`).
     pub net_amount: Money,
@@ -330,6 +339,9 @@ pub struct Settlement {
 pub struct SettlementPage {
     pub items: Vec<Settlement>,
     pub page: PageInfo,
+    /// How many settlements the filter finds, on every page.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub total: i64,
 }
 
 /// What HR says about the exit lines of a draft settlement. Replaces what was said before.
@@ -418,13 +430,6 @@ pub struct SettlementInput {
 pub struct RecalculateInput {
     pub termination_type: Option<TerminationType>,
     pub last_working_day: Option<CivilDate>,
-}
-
-/// The list filter.
-#[derive(Debug, Clone, Copy, Default)]
-pub struct SettlementFilter {
-    pub employee_id: Option<Uuid>,
-    pub status: Option<SettlementStatus>,
 }
 
 /// The employee block of the settlement document.
@@ -1742,69 +1747,6 @@ pub async fn get(module: &Eos, caller: &Caller<'_>, id: Uuid) -> Result<Settleme
     Ok(found)
 }
 
-/// Needs `eos.settlement.read`. Newest first.
-pub async fn list(
-    module: &Eos,
-    caller: &Caller<'_>,
-    filter: SettlementFilter,
-    page: &PageRequest,
-) -> Result<SettlementPage, AppError> {
-    let after = page.cursor.as_deref().map(decode_cursor).transpose()?;
-    let mut tx = module
-        .database
-        .begin_tenant(&caller.principal.tenant)
-        .await?;
-    caller.require(&mut tx, SETTLEMENT_READ).await?;
-    let (after_at, after_id) = after.unzip();
-    let rows = sqlx::query(concat!(
-        "SELECT ",
-        settlement_columns!(),
-        " FROM eos_settlements WHERE tenant_id = $1 \
-           AND ($2::uuid IS NULL OR employee_id = $2) AND ($3::text IS NULL OR status = $3) \
-           AND ($4::timestamptz IS NULL OR (created_at, id) < ($4, $5)) \
-         ORDER BY created_at DESC, id DESC LIMIT $6"
-    ))
-    .bind(tx.tenant().tenant_id.as_uuid())
-    .bind(filter.employee_id)
-    .bind(filter.status.map(SettlementStatus::db_value))
-    .bind(after_at)
-    .bind(after_id)
-    .bind(i64::from(page.limit) + 1)
-    .fetch_all(&mut *tx)
-    .await
-    .map_err(query_failed("list settlements"))?;
-    let mut items = rows
-        .iter()
-        .map(to_settlement)
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(query_failed("decode settlement"))?;
-    settlement_payments::fill(&mut tx, &mut items).await?;
-    tx.commit().await?;
-    let limit = usize::try_from(page.limit).unwrap_or(usize::MAX);
-    let page = if items.len() > limit {
-        items.truncate(limit);
-        match items.last() {
-            Some(last) => PageInfo::more(format!(
-                "{}_{}",
-                last.created_at.as_datetime().timestamp_micros(),
-                last.id.simple()
-            ))
-            .map_err(|_| AppError::internal())?,
-            None => PageInfo::last(),
-        }
-    } else {
-        PageInfo::last()
-    };
-    Ok(SettlementPage { items, page })
-}
-
-fn decode_cursor(cursor: &str) -> Result<(DateTime<Utc>, Uuid), AppError> {
-    let bad = || invalid("cursor", "INVALID_VALUE");
-    let (micros, id) = cursor.split_once('_').ok_or_else(bad)?;
-    let at = DateTime::from_timestamp_micros(micros.parse().map_err(|_| bad())?).ok_or_else(bad)?;
-    Ok((at, Uuid::try_parse(id).map_err(|_| bad())?))
-}
-
 /// Needs `eos.settlement.read`. 404 unknown. The data of the printable settlement (names of the
 /// employee and the employer included; never logged).
 pub async fn document(
@@ -1870,7 +1812,7 @@ pub(crate) async fn load(tx: &mut TenantTx, id: Uuid) -> Result<Option<Settlemen
     Ok(found)
 }
 
-fn to_settlement(row: &sqlx::postgres::PgRow) -> Result<Settlement, sqlx::Error> {
+pub(crate) fn to_settlement(row: &sqlx::postgres::PgRow) -> Result<Settlement, sqlx::Error> {
     let decode = |what: &str| sqlx::Error::Decode(what.to_owned().into());
     let termination: String = row.try_get("termination_type")?;
     let status: String = row.try_get("status")?;
@@ -1893,6 +1835,7 @@ fn to_settlement(row: &sqlx::postgres::PgRow) -> Result<Settlement, sqlx::Error>
     Ok(Settlement {
         id: row.try_get("id")?,
         employee_id: row.try_get("employee_id")?,
+        employee: None,
         termination_type: TerminationType::from_db(&termination)
             .ok_or_else(|| decode("termination type"))?,
         last_working_day: CivilDate::from_naive(last),
@@ -1925,6 +1868,7 @@ fn to_settlement(row: &sqlx::postgres::PgRow) -> Result<Settlement, sqlx::Error>
         due_by: calculation.exit.map(|exit| exit.due_by),
         payment: None,
         payment_reversals: Vec::new(),
+        payment_methods: Vec::new(),
         net_amount,
         exit_case_id: row.try_get("exit_case_id")?,
         lines: calculation.lines,

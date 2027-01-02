@@ -192,6 +192,14 @@ pub(crate) const CODES: &[(&str, &str, &str, &str)] = &[
     ("termination_type", "CLOSURE", "إغلاق المنشأة أو إنهاء النشاط", "Closure or end of the activity"),
 ];
 
+/// The Arabic word of a code of `fact`; the code itself when it has none.
+pub(crate) fn code_ar(fact: &str, code: &'static str) -> &'static str {
+    CODES
+        .iter()
+        .find(|(of, one, _, _)| *of == fact && *one == code)
+        .map_or(code, |(_, _, ar, _)| ar)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
