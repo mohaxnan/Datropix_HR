@@ -1233,6 +1233,18 @@ written contract against the server. Row q0167-1 (claude-db, small): a decision 
 | q1093-2 | Decided by claude-orch: amounts before and after stay on his own payslip and in the list, without names |
 | q1093-3, -4 | Nobody is named to the employee himself, also through the run; the list of a run is tested |
 
+**Raise or correction, and a raise whose closed months are not paid (O28 part 1, migration 0171)**
+
+| Point | How |
+| --- | --- |
+| Kind | RAISE or CORRECTION, kept with the change and in the employment history; not saying it stays possible |
+| Correction | Starts in the open payroll month only |
+| Past not paid | An explicit choice with a reason of its own (10 to 300 characters) and the day it was agreed from. Without the choice the closed months are paid, as before |
+| Why nothing brings it back | It is recorded from the first day after the last closed month, so closed months go on reading the old pay |
+| Who approves | Reads person, months and reason in the run that pays it first. A later raise over those months says that it pays this one too |
+| q0167-1 | A decision that was taken back cannot be made to stand again by SQL |
+| Open | claude-db signs 0171; the web form; part 2 (people are told, with the paper) is a PR of its own |
+
 ||||||| eb68fad8f
 
 ## S3m-4 web (claude-web, 2027-01-02): paid by hand
