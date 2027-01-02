@@ -18,6 +18,10 @@
 //! [`settlements::WAGE_CHANGED`], so nobody is settled with a wage that left out an allowance. A formula changed
 //! since does not: a settlement keeps its rules once sent (ADR-0018, point 7).
 //!
+//! And for the annual leave balance it pays (T-0153 q1190-7): another one than at submit sends it back to DRAFT with
+//! [`open_leaves::BALANCE_CHANGED`]. It can be corrected by hand since. A leave that is still open does the same with
+//! [`open_leaves::LEAVE_WAITING`]; only a settlement sent before open leaves stopped the sending has one.
+//!
 //! And for months still owed from before (T-0280 S7): while one is left the settlement goes back to DRAFT with
 //! [`crate::earlier_months::EARLIER_MONTH_OWED`].
 //!
@@ -38,7 +42,7 @@ use uuid::Uuid;
 
 use crate::earlier_months::{self, EARLIER_MONTH_OWED};
 use crate::settlements::{self, SettlementStatus};
-use crate::{Eos, MODULE, exit_close, last_salary, settlement_differences};
+use crate::{Eos, MODULE, exit_close, last_salary, open_leaves, settlement_differences};
 
 /// The job every approvals decision event is fanned out to.
 pub const DECISION_JOB: JobKind = JobKind::from_static("eos.settlement.decided");
@@ -192,6 +196,12 @@ pub async fn apply(module: &Eos, job: &JobContext) -> Result<Applied, JobFailure
         {
             next = SettlementStatus::Draft;
             warning = Some(settlements::WAGE_CHANGED);
+        } else if let Some(code) = open_leaves::stops_confirming(&mut tx, &settlement)
+            .await
+            .map_err(|_| JobFailure::retry("read the leaves failed"))?
+        {
+            next = SettlementStatus::Draft;
+            warning = Some(code);
         }
     }
     if next == SettlementStatus::Confirmed {
