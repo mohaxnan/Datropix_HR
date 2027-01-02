@@ -588,11 +588,11 @@ impl Taken {
             None => (None, &[][..]),
         };
         let employed = last.map(|_| rates.stretches.iter().map(|one| one.days).sum());
-        // By a fixed number of days the length of the month says nothing. By the days of the calendar it is what a day is divided by, also for
-        // somebody who was there for a part of it.
+        // With a change of pay inside it the month is the one it was, so that somebody who was there for a part of it gets back no
+        // more than that part was paid (q1085-3); by the days of the calendar a day is divided by it too. Otherwise a month of 30.
         let days_in_period = match price.day_basis {
-            DayBasis::Days30 | DayBasis::Days24 | DayBasis::Days26 => employed.unwrap_or(30),
-            DayBasis::CalendarDays => price.days_in_month,
+            DayBasis::Days30 | DayBasis::Days24 | DayBasis::Days26 if employed.is_none() => 30,
+            _ => price.days_in_month,
         };
         EmployeeMonth {
             days_in_period,
@@ -999,6 +999,11 @@ pub(crate) fn saved_examples() -> Vec<String> {
         stretches: Vec::new(),
         overtime_by_hand: false,
     };
+    // A month of 31 days.
+    let price = DayPrice {
+        day_basis: DayBasis::Days30,
+        days_in_month: 31,
+    };
     let mut rows = Vec::new();
     for (name, rates) in [
         ("full wage", plain.clone()),
@@ -1032,6 +1037,8 @@ pub(crate) fn saved_examples() -> Vec<String> {
         for (what, taken) in [
             ("absent 1", days(1, 0)),
             ("absent 5 unpaid 3", days(5, 3)),
+            // All the days of the joiner.
+            ("absent 16", days(16, 0)),
             ("absent 31", days(31, 0)),
             (
                 "sick 4",
@@ -1049,8 +1056,8 @@ pub(crate) fn saved_examples() -> Vec<String> {
                 },
             ),
         ] {
-            let worth = taken.pay(&policy, &rates, DayPrice::default())
-                - Taken::default().pay(&policy, &rates, DayPrice::default());
+            let worth =
+                taken.pay(&policy, &rates, price) - Taken::default().pay(&policy, &rates, price);
             rows.push(format!("difference {name} {what} = {worth}"));
         }
     }
@@ -1281,6 +1288,42 @@ mod tests {
             };
             assert_eq!(beside(0) - beside(1), 30_000);
         }
+    }
+
+    /// q1085-3: joined on the 16th of a month of 31 days, 6 000 for nine days and 9 000 for the last seven, which pay
+    /// (9 x 6 000 + 7 x 9 000) / 31 = 3 774.19. All of them absent took that much and no more (16 days at a thirtieth are
+    /// 3 900.00), so that is what giving them back is worth. One day stays 200.00, and a whole month its whole pay.
+    #[test]
+    fn a_joiner_with_a_raise_gets_back_no_more_than_his_days_were_paid() {
+        use crate::calc::WageStretch;
+        let stretch = |days: i64, wage: i64| WageStretch {
+            days,
+            monthly_wage: wage,
+            days_wage: wage,
+            monthly_basic: wage,
+        };
+        let policy = policy(SheetDeductionRule::MinuteRate);
+        let gap = |first: i64, last: i64, absent: i64| {
+            let rates = AttendanceRates {
+                monthly_wage: 900_000,
+                monthly_basic: 900_000,
+                stretches: vec![stretch(first, 600_000), stretch(last, 900_000)],
+                ..RATES
+            };
+            let price = DayPrice {
+                day_basis: DayBasis::Days30,
+                days_in_month: 31,
+            };
+            let away = Taken {
+                absent,
+                ..Taken::default()
+            };
+            Taken::default().pay(&policy, &rates, price) - away.pay(&policy, &rates, price)
+        };
+        assert_eq!(gap(9, 7, 16), 377_419);
+        assert_eq!(gap(9, 7, 1), 20_000);
+        // 15 x 6 000 + 16 x 9 000 of 31.
+        assert!((gap(15, 16, 31) - 754_839).abs() <= 1);
     }
 
     /// An absence given back and two hours of overtime more: the day in the salary, the hours by hand.
