@@ -552,7 +552,9 @@ fn paid_differs(closed: &ClosedMonth, before: &WorkedOut, known: &[Known]) -> bo
         .filter(|one| one.code == OVERTIME)
         .map(|one| one.amount)
         .sum();
-    other_amount || gone || by_hand != was_by_hand
+    // After a correction nobody knows whether the hours that were paid by hand were paid again.
+    let as_first_paid = closed.lines == closed.payslip.lines;
+    other_amount || gone || (as_first_paid && by_hand != was_by_hand)
 }
 
 /// An amount that somebody typed in a correction, and no count of days or minutes.
