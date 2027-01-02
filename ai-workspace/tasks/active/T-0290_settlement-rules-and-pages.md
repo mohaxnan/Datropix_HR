@@ -198,6 +198,11 @@ Open rows:
      `overdue` (open, past `due_by`, and not settled: a case of somebody who owes the company is not late). All three are filters, and
      the counts follow them. `sort` also takes NAME_AR, NAME_EN and PROGRESS: done tasks of the plan over all of them, cases without
      tasks last either way.
+   - Review of #1125: (q1125-1) the warning PAYMENT_OVERDUE follows the rule of `overdue`, in the case as in the list. (q1125-2) the pay
+     group is looked up with his legal entity of the last working day, in the list and for the amounts of the settlement. (q1125-4)
+     nothing to do: an employee cannot be without an English name (required, not empty, since 0015). (q1125-5) decided by claude-orch:
+     who may read all exit cases sees the group's name. Open: q1125-3, a task finished between two pages of the order by progress can
+     skip a case or show it twice.
 5. Later, a slice of its own: documents of the case, and undoing a completed case beyond the undone payment.
 6. Waits for T-0152 S4: a filter by the state of his access, because no case closes the access yet.
 

@@ -819,6 +819,56 @@ async fn days_judged_after_the_closing_day_are_not_reviewed_again() {
     assert_eq!(dates(&read(&w, &w.hr, id).await.unwrap()), december);
 }
 
+/// q1127-2: he moved to another legal entity on the 25th. The sheet of the first one was confirmed to the 20th and its other days were
+/// judged later: those are his to the 24th, and nobody looked at the days of the second one.
+#[tokio::test]
+async fn days_judged_by_the_legal_entity_he_left_are_his_until_he_moved() {
+    let w = world().await;
+    let worker = employee(&w, "S946", "INDEFINITE").await;
+    let t = *w.tenant.tenant_id.as_uuid();
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let other: Uuid = sqlx::query_scalar(
+        "INSERT INTO legal_entities (tenant_id, name_ar, name_en) VALUES ($1, 'منشأة أخرى', 'Other') RETURNING id",
+    )
+    .bind(t)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    // As `people::employees::update` writes a move.
+    sqlx::query(
+        "INSERT INTO employment_events (tenant_id, employee_id, event_type, effective_date, changes) \
+         VALUES ($1, $2, 'TRANSFER', DATE '2026-11-25', jsonb_build_array(jsonb_build_object('field', 'legal_entity_id', \
+         'before', $3::uuid, 'after', $4::uuid)))",
+    )
+    .bind(t)
+    .bind(worker)
+    .bind(w.entity)
+    .bind(other)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query("UPDATE employees SET legal_entity_id = $2 WHERE id = $1")
+        .bind(worker)
+        .bind(other)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let closed = (day(2026, 11, 1), day(2026, 11, 20));
+    let sheet = sheet_of(&w, closed, None, &[(worker, true)]).await;
+    run(
+        &w,
+        "UPDATE time_sheets SET later_days_version_id = current_version_id WHERE tenant_id = $1 AND id = $2",
+        sheet,
+    )
+    .await;
+    let id = settle(&w, worker, TerminationType::ContractEnd).await.id;
+    assert_eq!(
+        dates(&read(&w, &w.hr, id).await.unwrap()),
+        every_day(day(2026, 11, 25), day(2026, 12, 10))
+    );
+}
+
 /// q1113-10: his days stand on a sheet that waits for its approval, and he belongs to another one meanwhile. Nobody confirmed them.
 #[tokio::test]
 async fn days_of_a_sheet_under_review_are_shown_when_he_is_on_it_no_more() {
