@@ -7893,7 +7893,10 @@ async fn a_column_of_loans_is_told_apart_by_loan_type() {
         panic!("{by_hand:?}")
     };
     assert_eq!((rest.loan_type_id, rest.amount), (None, by_hand.amount));
-    assert_eq!(rest.name_ar, by_hand.name_ar);
+    assert_eq!(
+        rest.name_en,
+        format!("{} (without a loan type)", by_hand.name_en)
+    );
     assert!(of("BASIC").loan_types.is_empty());
     for row in &read.rows {
         let sum: i64 = row.loan_types.iter().map(|one| one.amount.halalas()).sum();
@@ -7916,6 +7919,7 @@ async fn a_column_of_loans_is_told_apart_by_loan_type() {
         .position(|row| row[0] == Data::String("Employee number".to_owned()))
         .unwrap();
     assert_eq!(rows[head][3], Data::String("Synthetic car loan".to_owned()));
+    assert_eq!(rows[head][4], Data::String(rest.name_en.clone()));
     let cells = [500.0, 200.0, 15.0].map(Data::Float);
     assert_eq!(rows[head + 1][2..5], cells);
     assert_eq!(rows[head + 2][2..5], cells, "the total row");
