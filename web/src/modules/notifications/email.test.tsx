@@ -330,7 +330,7 @@ describe('my email choices page (S5)', () => {
     expect(screen.getByRole('radio', { name: /^فوراً/ })).toBeChecked();
     expect(screen.getByRole('radio', { name: 'لغة الشركة' })).toBeChecked();
     // The worker sends the digests: no way of sending says that it starts later.
-    expect(screen.queryByText(/قريباً/)).toBeNull();
+    expect(screen.queryByText(/بالوصول/)).toBeNull();
 
     await user.click(screen.getByRole('switch', { name: 'قرب انتهاء مستند' }));
     await user.click(screen.getByRole('radio', { name: /^ملخص يومي/ }));

@@ -220,11 +220,14 @@ function check(db: PoliciesDb, body: TimePolicyInput, employees: readonly Employ
 
 /** The start day of the whole lateness as the server stores it (attendance `ExcuseRules::dated`). */
 function dated(asked: ExcuseRules, before: ExcuseRules | null): ExcuseRules {
-  const { whole_lateness_from: day, whole_lateness_before: _ignored, ...rules } = asked;
+  // What is sent as the earlier times is not read.
+  const rules: ExcuseRules = { ...asked };
+  delete rules.whole_lateness_from;
+  delete rules.whole_lateness_before;
   const today = todayCivilDate();
   const was = before?.whole_lateness_over_grace ? before.whole_lateness_from : null;
   const earlier = before?.whole_lateness_before ?? [];
-  const from = rules.whole_lateness_over_grace ? (day ?? was ?? today) : null;
+  const from = rules.whole_lateness_over_grace ? (asked.whole_lateness_from ?? was ?? today) : null;
   const periods = from
     ? earlier.filter((one) => one.from < from).map((one) => ({ from: one.from, to: one.to < from ? one.to : addDays(from, -1) }))
     : [...earlier, ...(was && was < today ? [{ from: was, to: addDays(today, -1) }] : [])];
