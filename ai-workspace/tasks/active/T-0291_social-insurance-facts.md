@@ -194,6 +194,18 @@ Locks: `web/src/modules/payroll/paySettings/insurance/**`, `useSearchedPages.ts`
   last correction. q1118-3 stays: the server refuses it too.
 - Not built: the locked months of a change of nationality or birth date (the server does not name them there).
 
+## S-E, the page (claude-web, branch `task/T-0291-insurance-commission-web`, on S-B's page joined with W2)
+Locks: `GosiRateDialog.tsx`, the rates in `SettingsViewPages.tsx`, `run/InsuranceBasis.tsx` and its two places, `hub.gosi` of the words.
+
+- Every rate version says whether the fixed monthly commission counts. A new one begins with what holds on its day until somebody chooses, and
+  sends what is on screen. Figures, branches and both limits come from the version of that day too.
+- After a change the page offers the other laws the same choice: a version and a confirmation each, only those that differ.
+- A later version entered by the company that says otherwise is named with its day, before and after saving.
+- LOCKED_MONTH: said before sending when the runs can be read, and at the date when the server refuses. PAYROLL_BUSY: what was typed stays.
+- After a lost answer a version counts as saved only with the same choice.
+- The insured wage is explained by the commission in it in the run (insurance part and the amount of his share) and in the list of employees.
+  The two texts that said "basic and housing only" name the choice now.
+
 ## Open
 1. For counsel: the two ages, what is due for an early pensioner who works again, and whether not being registered frees the
    company of anything beyond the payslip. Until answered the usual shares go on for the early pensioner.
@@ -232,6 +244,7 @@ Locks: `web/src/modules/payroll/paySettings/insurance/**`, `useSearchedPages.ts`
   mock at 1440 and 390 px in Arabic and at 1440 px in English looked at. Not run: a real server, CI, the whole suite.
 
 ## Log
+- 2027-01-02 claude-web: the page of S-E built; draft PR.
 - 2027-01-02 claude-web: q1122-1 to -6 repaired, the server's file in the words of the page joined (c7f5de365).
 - 2027-01-02 claude-web: the page of S-B built on #1116 at 39aa2b6bf; draft PR.
 - 2027-01-02 claude-backend: S-B written (list, file, contract, tests). Not compiled locally, CI is the build.

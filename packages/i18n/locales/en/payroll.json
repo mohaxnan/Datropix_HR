@@ -3941,7 +3941,8 @@
         "ANNUITIES": "Annuities",
         "SANED": "SANED (unemployment)",
         "HAZARDS": "Occupational hazards"
-      }
+      },
+      "commission": "The wage includes a fixed monthly commission. For a full month it is"
     },
     "calculatedNet": "Calculated net:"
   },
@@ -4601,7 +4602,7 @@
         "expenses": "Other expenses"
       },
       "about": {
-        "FIXED": "A permanent part of the wage protection system. The insurance wage is the basic salary with the housing allowance only.",
+        "FIXED": "A permanent part of the wage protection system. The insurance wage is the basic salary with the housing allowance, and the fixed commission if your company chose that in the contribution rates.",
         "REMAINING": "By role or policy. They are part of the wage protection system and not of social insurance.",
         "ADDITION": "Based on performance, sales or special occasions",
         "DEDUCTION": "Individual or custom deductions, entered by hand"
@@ -5676,7 +5677,6 @@
         "entity": "Legal entity",
         "shares": "Contribution in the run of {{month}}",
         "fromPayslip": "The regime, what it was calculated on, the rates and the amounts are those of the payslip. Registration, status and issues are of the file today, which may have changed since.",
-        "commission": "The wage includes a fixed monthly commission. For a full month it is",
         "rates": "Rates of the employer and the employee",
         "branch": "Branch",
         "total": "Total"
@@ -5770,7 +5770,7 @@
       "employee": "The employee’s share of social insurance is one of the deductions, so it is not in this figure although the company pays it over."
     },
     "insurable": {
-      "wage": "The basic salary and the housing allowance, between the lowest and the highest wage of social insurance. For part of a month, by the days employed in it."
+      "wage": "The basic salary and the housing allowance, with the fixed commission if your company chose that, between the lowest and the highest wage of social insurance. For part of a month, by the days employed in it."
     },
     "outsideRun": {
       "what": "Additions and overtime of the run that the company pays by hand. They are not in the net, in any total or in the bank file.",

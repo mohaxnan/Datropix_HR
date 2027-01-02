@@ -14,7 +14,7 @@ import { useRuleValueName } from '@/modules/eos/useRuleValueName';
 import { EosRuleDialog } from './EosRuleDialog';
 import { replacedBy, standing } from './eosRulesModel';
 import { CorrectedBy, percentOf, RulesText } from './eosRulesText';
-import { GosiRateDialog } from './GosiRateDialog';
+import { type CommissionChoice, GosiRateDialog, REGIMES, choiceEnds, versionOn } from './GosiRateDialog';
 import { type SectionDef, rememberRecent } from './settingsSections';
 import { SectionHeader, SectionLinks } from './settingsUi';
 
@@ -48,6 +48,10 @@ export function GosiRatesPage({ def, framed = false }: ViewProps) {
   const { state, reload, setData } = useApiLoad(() => client.GET('/v1/payroll/gosi-rates'), [client]);
   const [adding, setAdding] = useState(false);
   const [added, setAdded] = useState<string | null>(null);
+  /** The choice on the commission that was just saved for one scheme: the others can have it too, each as a version of its own. */
+  const [choice, setChoice] = useState<Omit<CommissionChoice, 'regime'> | null>(null);
+  const [start, setStart] = useState<CommissionChoice>();
+  const others = choice && state.status === 'ready' ? REGIMES.filter((regime) => (versionOn(state.data.items, regime, choice.effective_from)?.counts_commission ?? choice.counts_commission) !== choice.counts_commission) : [];
   useEffect(() => rememberRecent('SOCIAL_INSURANCE'), []);
 
   return (
@@ -65,6 +69,8 @@ export function GosiRatesPage({ def, framed = false }: ViewProps) {
             className="max-md:h-11"
             onClick={() => {
               setAdded(null);
+              setChoice(null);
+              setStart(undefined);
               setAdding(true);
             }}
           >
@@ -80,15 +86,50 @@ export function GosiRatesPage({ def, framed = false }: ViewProps) {
           </InlineMessage>
         ) : null}
       </div>
+      {choice && others.length > 0 && !adding ? (
+        <InlineMessage tone="info" className="mb-4 flex flex-col items-start gap-2.5">
+          <p>{t(`hub.gosi.commission.${choice.counts_commission ? 'othersOff' : 'othersOn'}`, { date: dates.civil(choice.effective_from) })}</p>
+          <div className="flex flex-wrap gap-2">
+            {others.map((regime) => (
+              <Button
+                key={regime}
+                type="button"
+                variant="outline"
+                size="sm"
+                className="max-md:h-11"
+                onClick={() => {
+                  setStart({ ...choice, regime });
+                  setAdding(true);
+                }}
+              >
+                {t('hub.gosi.commission.addFor', { regime: t(`hub.gosi.regime.${regime}`) })}
+              </Button>
+            ))}
+            <Button type="button" variant="ghost" size="sm" className="max-md:h-11" onClick={() => setChoice(null)}>
+              {t('hub.gosi.commission.leave')}
+            </Button>
+          </div>
+        </InlineMessage>
+      ) : null}
       {adding && state.status === 'ready' ? (
         <GosiRateDialog
+          start={start}
           rates={state.data.items}
           today={today}
           onClose={() => setAdding(false)}
           onFresh={(items) => setData({ items })}
           onSaved={(items, saved) => {
             setAdding(false);
-            setAdded(t('hub.gosi.add.saved', { regime: t(`hub.gosi.regime.${saved.regime}`), date: dates.civil(saved.effective_from) }));
+            const ends = choiceEnds(items ?? state.data.items, saved);
+            setAdded(
+              [
+                t('hub.gosi.add.saved', { regime: t(`hub.gosi.regime.${saved.regime}`), date: dates.civil(saved.effective_from) }),
+                ends ? t(`hub.gosi.commission.${ends.counts_commission ? 'laterOn' : 'laterOff'}`, { date: dates.civil(ends.effective_from) }) : '',
+              ]
+                .join(' ')
+                .trim(),
+            );
+            if (versionOn(state.data.items, saved.regime, saved.effective_from)?.counts_commission !== saved.counts_commission) setChoice({ effective_from: saved.effective_from, counts_commission: saved.counts_commission });
             if (items) setData({ items });
             else reload();
           }}
@@ -123,6 +164,10 @@ export function GosiRatesPage({ def, framed = false }: ViewProps) {
                 <div className="flex flex-wrap gap-2">
                   <dt className="text-muted-foreground">{t('hub.gosi.col.wage')}</dt>
                   <dd>{t('hub.gosi.wage_range', { min: formatSar(rate.min_wage), max: formatSar(rate.max_wage) })}</dd>
+                </div>
+                <div className="flex flex-wrap gap-2 sm:col-span-2">
+                  <dt className="text-muted-foreground">{t('hub.gosi.col.commission')}</dt>
+                  <dd>{t(`hub.gosi.commission.${rate.counts_commission ? 'counts' : 'countsNot'}`)}</dd>
                 </div>
                 {rate.branches?.length ? (
                   <div className="flex flex-wrap gap-2 sm:col-span-2">

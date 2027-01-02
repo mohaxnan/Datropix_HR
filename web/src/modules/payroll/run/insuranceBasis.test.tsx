@@ -41,6 +41,17 @@ describe('what his insurance rests on, in the run page (T-0291)', () => {
     expect(screen.queryByRole('table')).toBeNull();
   });
 
+  it('explains the insured wage by the fixed commission in it, and says nothing when none counted', () => {
+    const client = createMockApiClient([]);
+    const open = (facts: Partial<Payslip['facts']>) =>
+      renderScreen(<Insurance payslip={{ ...slip(facts, { social_insurance: nothing }), employee_id: 'e1' } as Payslip} establishment={undefined} />, { client, permissions: grantedPermissions([]) });
+    const first = open({ insurable_commission: 150_000 });
+    expect(screen.getByText(/عمولة شهرية ثابتة، قدرها عن شهر كامل/)).toHaveTextContent('1,500.00');
+    first.unmount();
+    open({});
+    expect(screen.queryByText(/عمولة/)).toBeNull();
+  });
+
   it('links to the facts in his file for who may open it, and only for him', () => {
     const payslip = { ...slip({ gosi_basis: 'RECORDED', gosi_reduction: 'NOT_REGISTERED' }), employee_id: 'e1' } as Payslip;
     const client = createMockApiClient([]);

@@ -9,6 +9,7 @@ import { useMonthLabel } from '@/modules/time/timeUi';
 import { useRecordRights } from '../../groupRights';
 import { Sar } from '../../payrollUi';
 import type { InsurancePerson } from '../../payrollTypes';
+import { WageCommission } from '../../run/InsuranceBasis';
 import { FactRows, PersonHead, SideDrawer } from '../../run/SideDrawer';
 import { usePayrollTranslation } from '../../usePayrollTranslation';
 import { byWeight, percent, registeredOf, sourceOf, toneOf } from './insuranceModel';
@@ -85,12 +86,7 @@ export function InsurancePersonDrawer({ person, entity, ratesHref, onClose }: { 
             { label: t('person.insurance.employer'), value: money(person.employer_share) },
           ]}
         />
-        {/* For a full month and before the limits: an explanation of the wage, not a part of a sum. */}
-        {commission === null ? null : (
-          <p className="text-sm text-muted-foreground">
-            {say('details.commission')} <Sar halalas={commission} unit />
-          </p>
-        )}
+        <WageCommission halalas={commission} />
         <TableRegion label={say('details.rates')}>
           <table className="w-full text-sm">
             <caption className="sr-only">{say('details.rates')}</caption>

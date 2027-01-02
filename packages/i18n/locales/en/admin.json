@@ -1167,7 +1167,8 @@
         "employer": "Employer share",
         "wage": "Contribution wage",
         "note": "Source",
-        "branches": "By branch"
+        "branches": "By branch",
+        "commission": "Fixed monthly commission"
       },
       "wage_range": "{{min}} – {{max}}",
       "verify": "Check with GOSI",
@@ -1198,18 +1199,33 @@
           "duplicateUnread": "This scheme has a version from that date, and we could not read the list to see its figures. It may be yours, arrived late. Save again before you choose another date.",
           "branchShare": "Enter a rate from 0 to 100 for each branch, with at most two decimals, or leave it empty.",
           "branchEmpty": "Enter the rate of at least one branch, or turn off the split by branch.",
-          "branchSum": "The branches do not add up to the employee and employer shares entered above."
+          "branchSum": "The branches do not add up to the employee and employer shares entered above.",
+          "lockedMonth": "How the commission counts does not change in a locked month. Choose a date after the last locked month, or put the commission back as it was."
         },
         "locked": "This date reaches runs that are locked, the latest that of {{month}}. They stay as they are; this version will not correct them.",
         "split": "Enter the two rates by branch as well",
         "splitHint": "So that the share of each branch is shown in the details of an employee. It cannot be added to a version after it is saved.",
-        "splitTitle": "Rates by branch"
+        "splitTitle": "Rates by branch",
+        "commission": "The fixed monthly commission counts in the contribution wage",
+        "commissionHint": "This is the fixed commission allowance that an employee is paid every month, counted with the basic salary and the housing allowance. A commission entered in the run of one month never counts.",
+        "commissionLocked": "This version changes how the commission counts in locked months, the latest {{month}}, and will not be accepted. Choose a date after them, or put the commission back as it was.",
+        "busy": "The version was not saved, because a run is being calculated, checked or locked now. What you typed is still here. Try again in a moment."
       },
       "branch": {
         "ANNUITIES": "Annuities",
         "SANED": "SANED (unemployment)",
         "HAZARDS": "Occupational hazards",
         "line": "{{branch}}: employee {{employee}}, employer {{employer}}"
+      },
+      "commission": {
+        "counts": "Counts in the contribution wage",
+        "countsNot": "Does not count in the contribution wage",
+        "laterOn": "From {{date}} a version that your company entered before begins, and the fixed commission counts in it.",
+        "laterOff": "From {{date}} a version that your company entered before begins, and the fixed commission does not count in it.",
+        "othersOff": "Your choice on the commission holds for the scheme you saved only. On {{date}} the fixed commission does not count in the contribution wage of the schemes below. Add a version for each to count it there too.",
+        "othersOn": "Your choice on the commission holds for the scheme you saved only. On {{date}} the fixed commission still counts in the contribution wage of the schemes below. Add a version for each to stop it there too.",
+        "addFor": "Version for “{{regime}}”",
+        "leave": "Leave the others as they are"
       }
     },
     "eos": {

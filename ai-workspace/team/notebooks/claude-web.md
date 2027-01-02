@@ -2427,3 +2427,5 @@
 - A row is one employee in one pay group: key `rowKey`, two rows of one person are told apart by their month.
 - `tools.filter.title` says "filter the run": a list of settings needs its own word.
 - The demo of the mock shows cases through `showInsuranceCases`; tests use `over` of the mock.
+- What a rate version says on a day: `versionOn()` in `GosiRateDialog.tsx`; a ready version carries the commission of the one before it, so never read it from "the newest entered".
+- A setting a payroll manager of one group may read needs two entries: `payItems(can, byRole)` and, for an employee without settings, `navModel.ts`.

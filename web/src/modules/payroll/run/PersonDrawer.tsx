@@ -26,7 +26,7 @@ import type { UncalculatedChanges } from '../runEntries';
 import type { TableDesign } from '../tableView';
 import { usePayrollTranslation } from '../usePayrollTranslation';
 import type { DrawerPerson } from './AmountDrawer';
-import { InsuranceBasis } from './InsuranceBasis';
+import { InsuranceBasis, WageCommission } from './InsuranceBasis';
 import { type RunMonth, panelMonth } from './runMonth';
 import { Establishment, NoValue } from './NoValue';
 import { PersonHead, SideDrawer, Steps } from './SideDrawer';
@@ -351,7 +351,8 @@ export function Insurance({ payslip, establishment }: { payslip: Payslip; establ
           </tbody>
         </table>
       ) : null}
-      <div className="mt-3 empty:hidden">
+      <div className="mt-3 flex flex-col gap-3 empty:hidden">
+        <WageCommission halalas={payslip.facts.insurable_commission} />
         <InsuranceBasis payslip={payslip} />
       </div>
     </section>
