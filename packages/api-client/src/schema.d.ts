@@ -1962,6 +1962,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/eos/exit-cases/{case_id}/close": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["closeExitCase"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/eos/exit-cases/{case_id}/confirm": {
         parameters: {
             query?: never;
@@ -2050,6 +2066,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/eos/settlement-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getSettlementSettings"];
+        put: operations["setSettlementSettings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/eos/settlement-settings/groups/{pay_group_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["setGroupLeavePay"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/eos/settlements": {
         parameters: {
             query?: never;
@@ -2075,6 +2123,22 @@ export interface paths {
         };
         get: operations["getEosSettlement"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/eos/settlements/{settlement_id}/amounts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getEosSettlementAmountHistory"];
+        put: operations["setEosSettlementAmount"];
         post?: never;
         delete?: never;
         options?: never;
@@ -2130,6 +2194,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/eos/settlements/{settlement_id}/entries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["addEosSettlementEntry"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/eos/settlements/{settlement_id}/entries/{entry_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["changeEosSettlementEntry"];
+        post?: never;
+        delete: operations["deleteEosSettlementEntry"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/eos/settlements/{settlement_id}/exit-lines": {
         parameters: {
             query?: never;
@@ -2139,6 +2235,22 @@ export interface paths {
         };
         get?: never;
         put: operations["resolveEosSettlementExitLines"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/eos/settlements/{settlement_id}/items": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listEosSettlementItems"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -2194,6 +2306,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/eos/settlements/{settlement_id}/remarks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["addEosSettlementRemark"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/eos/settlements/{settlement_id}/remarks/{remark_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["changeEosSettlementRemark"];
+        post?: never;
+        delete: operations["deleteEosSettlementRemark"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/eos/settlements/{settlement_id}/submit": {
         parameters: {
             query?: never;
@@ -2204,6 +2348,22 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["submitEosSettlement"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/eos/settlements/xlsx": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["exportEosSettlements"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -15070,6 +15230,11 @@ export interface components {
             cancel_note: string | null;
             cancel_reason: components["schemas"]["ExitCancelReason"] | null;
             cancelled_at: components["schemas"]["Timestamp"] | null;
+            close_note?: string | null;
+            /** @description What became of the amount the employee owed; only for a case closed by hand. */
+            close_reason?: components["schemas"]["ExitCloseReason"] | null;
+            /** @description When it closed; absent unless it is COMPLETED. */
+            completed_at?: components["schemas"]["Timestamp"] | null;
             confirmed_at: components["schemas"]["Timestamp"] | null;
             /** @description The worker's written consent (mutual agreement; an early release from his notice). */
             consent_on: components["schemas"]["CivilDate"] | null;
@@ -15081,6 +15246,8 @@ export interface components {
             due_by: components["schemas"]["CivilDate"];
             /** Format: uuid */
             employee_id: string;
+            /** @description What the employee owes the company: the net of his CONFIRMED settlement is below 0. Such a case does not close by itself (warning EMPLOYEE_OWES); somebody closes it by hand. Absent when he owes nothing. */
+            employee_owes?: components["schemas"]["Money"] | null;
             /** @description The history, oldest first; empty in lists. */
             events: components["schemas"]["ExitCaseEvent"][];
             /** Format: uuid */
@@ -15138,18 +15305,40 @@ export interface components {
              * @description Who takes over his team and roles on the last day (slice 4); null = his own manager.
              */
             takeover_employee_id: string | null;
+            /** @description Absent when its exit opened no tasks, and in the answer of a change. */
+            tasks?: components["schemas"]["ExitTaskProgress"] | null;
+            /** @description When something last happened to it: the newest row of its history. */
+            updated_at: components["schemas"]["Timestamp"];
             /**
              * Format: int32
              * @description Send it back with every change (409 STALE_VERSION when another change came first).
              */
             version: number;
-            /** @description NO_CONTRACT, MONTHLY_PAY_ASSUMED, JOB_SEARCH_DAY, NOTICE_PAY_OWED, NOTICE_OWED_BY_EMPLOYEE, RELEASED_BY_CONSENT, NOTICE_AND_COMPENSATION_BOTH, OBJECTION_DATE_MISSING, CONSENT_DATE_MISSING, ART87_CASE_MISSING, PAYMENT_OVERDUE, ONLY_ADMIN, LOAN_PAYOUT_IN_PAYROLL (the case is confirmed, and a payroll run that was sent or locked, or whose bank file was exported, pays him a loan: send the run back, or record the payment of that salary, before his settlement is sent) (more may come: show an unknown code as it is). */
+            /** @description NO_CONTRACT, MONTHLY_PAY_ASSUMED, JOB_SEARCH_DAY, NOTICE_PAY_OWED, NOTICE_OWED_BY_EMPLOYEE, RELEASED_BY_CONSENT, NOTICE_AND_COMPENSATION_BOTH, OBJECTION_DATE_MISSING, CONSENT_DATE_MISSING, ART87_CASE_MISSING, PAYMENT_OVERDUE, EMPLOYEE_OWES, ONLY_ADMIN, LOAN_PAYOUT_IN_PAYROLL (the case is confirmed, and a payroll run that was sent or locked, or whose bank file was exported, pays him a loan: send the run back, or record the payment of that salary, before his settlement is sent) (more may come: show an unknown code as it is). */
             warnings: string[];
             /** @description Art. 79 bis: the last day the worker may withdraw (unless accepted before). Null unless a resignation. */
             withdrawal_open_until: components["schemas"]["CivilDate"] | null;
         };
+        /**
+         * @description How many cases are in each group, under every filter of the list except `status` and `group`. A case whose last day is this week is
+         *     also counted in the group of its state.
+         */
+        ExitCaseCounts: {
+            /** Format: int64 */
+            cancelled: number;
+            /** Format: int64 */
+            completed: number;
+            /** Format: int64 */
+            last_day_this_week: number;
+            /** Format: int64 */
+            under_way: number;
+            /** Format: int64 */
+            waiting_to_start: number;
+        };
         /** @description One row of a case's history. */
         ExitCaseEvent: {
+            /** @description His number and names. Absent for the system and for a user without an employee record. */
+            actor?: components["schemas"]["EmployeeRef"] | null;
             /**
              * Format: uuid
              * @description Who did it; null = the system.
@@ -15162,8 +15351,11 @@ export interface components {
             id: string;
             kind: components["schemas"]["ExitCaseEventKind"];
         };
-        /** @enum {string} */
-        ExitCaseEventKind: "CREATED" | "CHANGED" | "CONFIRMED" | "CANCELLED";
+        /**
+         * @description COMPLETED = the case closed; REOPENED = the payment it had closed on was undone.
+         * @enum {string}
+         */
+        ExitCaseEventKind: "CREATED" | "CHANGED" | "CONFIRMED" | "CANCELLED" | "COMPLETED" | "REOPENED";
         /** @description A new exit case. */
         ExitCaseInput: {
             /** @description Default END_OF_LAST_DAY. */
@@ -15198,8 +15390,14 @@ export interface components {
             takeover_employee_id?: string | null;
         };
         ExitCasePage: {
+            counts: components["schemas"]["ExitCaseCounts"];
             items: components["schemas"]["ExitCase"][];
             page: components["schemas"]["PageInfo"];
+            /**
+             * Format: int64
+             * @description Cases under all filters, on every page together.
+             */
+            total: number;
         };
         /** @description A change of an open case: only the fields sent change; a nullable field sent as null is cleared. */
         ExitCasePatch: {
@@ -15227,8 +15425,27 @@ export interface components {
              */
             version: number;
         };
-        /** @enum {string} */
+        /**
+         * @description COMPLETED = closed: its settlement is paid, or there was nothing to pay, or somebody closed it because the employee owed the company (`close_reason`). It is IN_PROGRESS again when that payment is undone.
+         * @enum {string}
+         */
         ExitCaseStatus: "DRAFT" | "IN_PROGRESS" | "COMPLETED" | "CANCELLED";
+        /** @description Close a case whose employee owes the company. */
+        ExitCloseInput: {
+            /** @description 10–500 characters (LENGTH): what was received, waived or agreed. */
+            note: string;
+            reason: components["schemas"]["ExitCloseReason"];
+            /**
+             * Format: int32
+             * @description The version read.
+             */
+            version: number;
+        };
+        /**
+         * @description What became of the amount the employee owed: RECEIVED by the company, WAIVED, or OTHER.
+         * @enum {string}
+         */
+        ExitCloseReason: "RECEIVED" | "WAIVED" | "OTHER";
         /** @description Confirm a DRAFT case. */
         ExitConfirmInput: {
             /** Format: int32 */
@@ -15315,6 +15532,16 @@ export interface components {
             status: components["schemas"]["ExitPlanStatus"];
             /** Format: int32 */
             version: number;
+        };
+        /** @description The tasks that were opened for an exit, as its plan stood then. */
+        ExitTaskProgress: {
+            /** Format: int64 */
+            done: number;
+            /**
+             * Format: int64
+             * @description Every task of the plan, those that open later included. Without the cancelled ones and the steps that open none.
+             */
+            total: number;
         };
         /** @description A document in the expiry list (no number). */
         ExpiringDocument: {
@@ -16014,6 +16241,48 @@ export interface components {
          * @enum {string}
          */
         GroupKind: "DYNAMIC" | "STATIC";
+        /** @description What leave pay is counted on in one pay group. */
+        GroupLeavePay: {
+            /** @description The pay group is on. */
+            active: boolean;
+            /** @description BASIC_PLUS: what counts beside the basic salary. Empty with FULL. */
+            allowances: components["schemas"]["LeavePayAllowance"][];
+            /** @description FULL while the group states nothing. */
+            basis: components["schemas"]["LeavePayBasis"];
+            /**
+             * @description True when somebody has an allowance of `left_out` (`held`): his leave pay would be below the full wage that the law asks for. Say
+             *     it wherever the choice is shown. Whether it may be paid like this has no legal answer yet.
+             */
+            below_full_wage: boolean;
+            is_default: boolean;
+            /** @description BASIC_PLUS: the allowances that are in use, or that somebody has, and do not count. */
+            left_out: components["schemas"]["LeavePayAllowance"][];
+            /** Format: uuid */
+            legal_entity_id: string;
+            name_ar: string;
+            name_en: string | null;
+            /** Format: uuid */
+            pay_group_id: string;
+            /**
+             * Format: int32
+             * @description Sent back as `expected_version`. 0: the group states nothing.
+             */
+            version: number;
+        };
+        /** @description What leave pay is counted on in the group from now on. */
+        GroupLeavePayInput: {
+            /**
+             * @description BASIC_PLUS: 1-200 item codes of allowances (REQUIRED: the basic salary alone is never leave pay; TOO_MANY). `[n]` NOT_FOUND,
+             *     DUPLICATE, or STOPPED for one that is off and was not chosen before. FULL: none (NOT_ALLOWED).
+             */
+            allowance_codes: string[];
+            basis: components["schemas"]["LeavePayBasis"];
+            /**
+             * Format: int32
+             * @description The `version` that was read: 409 STALE_VERSION when somebody saved meanwhile.
+             */
+            expected_version: number;
+        };
         /** @description Every group of the company, by Arabic name. */
         GroupList: {
             items: components["schemas"]["GroupSummary"][];
@@ -17185,6 +17454,25 @@ export interface components {
          * @enum {string}
          */
         LeavePaper: "ATTACHED" | "BEING_CHECKED" | "UNUSABLE";
+        /** @description An allowance by its item code. */
+        LeavePayAllowance: {
+            /** @description HOUSING and OTHER are the two of the contract. */
+            code: string;
+            /**
+             * @description Somebody has it, today or from a later day on. False: it is only switched on. Always true for HOUSING and OTHER, which are not
+             *     counted here.
+             */
+            held: boolean;
+            name_ar: string;
+            /** @description Null: no English name, the Arabic one is shown. */
+            name_en: string | null;
+        };
+        /**
+         * @description What the pay of a leave is counted on. FULL: the basic salary and every allowance, what the law asks for. BASIC_PLUS: the
+         *     basic salary and the allowances named.
+         * @enum {string}
+         */
+        LeavePayBasis: "FULL" | "BASIC_PLUS";
         /** @description A pay run with a day of the leave. */
         LeavePayRun: {
             /** Format: uuid */
@@ -26289,9 +26577,16 @@ export interface components {
         };
         /** @description A settlement. */
         Settlement: {
+            /** @description Sum of the ADDITION `entries`, paid by this settlement. Always sent. */
+            additions_total?: components["schemas"]["Money"];
             /** Format: uuid */
             approval_request_id: string | null;
+            /** @description The award that is paid: `award_calculated`, or the amount of `award_edit`. */
             award_amount: components["schemas"]["Money"];
+            /** @description What the law and the rules of the company give, calculated. Always sent. */
+            award_calculated?: components["schemas"]["Money"];
+            /** @description Somebody set another amount for the award (`PUT …/amounts`). Absent: nobody did. Show both amounts beside each other. */
+            award_edit?: components["schemas"]["SettlementEdit"] | null;
             /** @description The fraction applied ("1/1", "1/3", "0/1", …). */
             award_fraction: string;
             calculated_at: components["schemas"]["Timestamp"];
@@ -26301,6 +26596,11 @@ export interface components {
              *     (indefinite contract) or the wage of the rest of the term (fixed term), at least two months' wage. Always sent.
              */
             compensation?: components["schemas"]["Money"];
+            /**
+             * @description The law's compensation (Art. 77), also while `contract_compensation` is paid instead. Absent for every other type, and while a
+             *     settlement calculated by an earlier release pays the contract's amount.
+             */
+            compensation_calculated?: components["schemas"]["Money"] | null;
             confirmed_at: components["schemas"]["Timestamp"] | null;
             /** @description The compensation the contract fixes, typed by HR; absent = the law's amount is calculated. */
             contract_compensation?: components["schemas"]["Money"] | null;
@@ -26311,13 +26611,22 @@ export interface components {
             custody_deduction: components["schemas"]["Money"];
             /** @description Why un-returned, uncharged custody is waived (set by HR, audited); null = not waived. */
             custody_override_reason: string | null;
+            /** @description Sum of the DEDUCTION `entries`, deducted by this settlement. Always sent. */
+            deductions_total?: components["schemas"]["Money"];
             /**
              * @description Art. 88: the last day to pay the dues (`exit.due_by`). Absent without an exit case: the deadline depends on
              *     who ended it, and only the case records that.
              */
             due_by?: components["schemas"]["CivilDate"] | null;
+            /** @description The employee's number and names. */
+            employee?: components["schemas"]["EmployeeRef"] | null;
             /** Format: uuid */
             employee_id: string;
+            /**
+             * @description Additions and deductions somebody added by hand (`POST …/entries`), in the order they were added. They are not in `lines`.
+             *     Always sent.
+             */
+            entries?: components["schemas"]["SettlementEntry"][];
             /**
              * @description What the settlement read of its exit case when calculated: who owed the notice, the days, the wage of the
              *     notice lines. Absent for a settlement without an exit case.
@@ -26328,12 +26637,21 @@ export interface components {
             /** Format: uuid */
             id: string;
             last_working_day: components["schemas"]["CivilDate"];
+            /** @description Calculated from the leave balance. Always sent. */
+            leave_calculated?: components["schemas"]["Money"];
             /**
              * Format: int64
              * @description Unused annual leave on the last working day, hundredths of a day, as the balance shows it. The leave encashment is paid on these days before they are cut to a hundredth (the leave line can be a few halalas above days x rate) and rounded once, on the money.
              */
             leave_days_x100: number;
+            /** @description As `award_edit`, for the leave balance. */
+            leave_edit?: components["schemas"]["SettlementEdit"] | null;
+            /** @description The pay of the leave balance that is paid: `leave_calculated`, or the amount of `leave_edit`. */
             leave_encashment: components["schemas"]["Money"];
+            /**
+             * @description The calculated lines. With an edited amount AWARD_EDITED / LEAVE_EDITED (EARNING or DEDUCTION) carry the difference to the
+             *     calculated one. The lines and `entries` together are the net.
+             */
             lines: components["schemas"]["EosLine"][];
             /**
              * @description Information only (spec 13 §7, T-0163): the part of `loan_deduction` the settlement covers
@@ -26351,8 +26669,8 @@ export interface components {
             /** @description Installments a calculated payroll run already holds (deducted by that run, not here). */
             loans_in_payroll: components["schemas"]["Money"];
             /**
-             * @description award + leave encashment + notice pay + compensation − loan deduction − custody deduction − notice owed
-             *     (may be negative: the employee owes the rest; see `loan_uncovered`).
+             * @description award + leave encashment + notice pay + compensation + additions − loan deduction − custody deduction −
+             *     notice owed − deductions (may be negative: the employee owes the rest; see `loan_uncovered`).
              */
             net_amount: components["schemas"]["Money"];
             note: string | null;
@@ -26375,10 +26693,17 @@ export interface components {
             /** @description The recorded payment (`POST …/payment`); absent while it is not paid, also after the payment was reversed. */
             payment?: components["schemas"]["SettlementPayment"] | null;
             /**
+             * @description The ways the company may record this payment in: BANK_TRANSFER, and CASH while it recorded its exemption from paying
+             *     wages through a bank. Offer no other one. Always sent.
+             */
+            payment_methods?: components["schemas"]["PayoutMethod"][];
+            /**
              * @description Payment records that were wrong and were taken back (`POST …/payment/reversal`), oldest first. None of them
              *     counts as paid. Always sent.
              */
             payment_reversals?: components["schemas"]["SettlementPaymentReversal"][];
+            /** @description Remarks of HR (`POST …/remarks`), in the order they were written. Always sent. */
+            remarks?: components["schemas"]["SettlementRemark"][];
             /**
              * @description The values in that version below the legal minimum, each with its article, as calculated (warning RULES_BELOW_LAW,
              *     T-0290). Not sent when none is; a draft from before gets it with its next calculation.
@@ -26418,10 +26743,63 @@ export interface components {
              *     FORMULA_STOPPED (a formula of his wage cannot be worked out for him: the amount entered stands in for it, blocks sending),
              *     WAGE_CHANGED (not confirmed yet, and the wage of the last working day is not the one it was calculated with:
              *     recalculate. Once sent only an amount entered in the contract or the allowances counts, not a formula changed since;
-             *     its approval then sends it back to DRAFT; said by the settlement and its document, not in the list).
+             *     its approval then sends it back to DRAFT; said by the settlement and its document, not in the list),
+             *     EDIT_OUTDATED (an amount set by hand was made for another calculated amount: blocks sending until an amount is saved again),
+             *     ENTRY_IN_OPEN_RUN (the same addition or deduction also stands for him in a payroll run that is not locked, as an entry or as a
+             *     monthly amount of his: he would get or lose it twice. Worked out anew when the settlement or its document is read, until it is
+             *     confirmed; in the list as of its calculation), NO_FREE_APPROVER (it waits for its approval, and everybody it waits for had a
+             *     hand in its amounts: hand the step to another person, or the account owner decides it; also in the answer of the sending, not
+             *     in the list).
              */
             warnings: string[];
         };
+        /** @description One row of the history of an amount. */
+        SettlementAmountChange: {
+            /** @description What was paid from then on. */
+            amount: components["schemas"]["Money"];
+            at: components["schemas"]["Timestamp"];
+            /** @description Null for the first row and for a user without an employee record. */
+            by: components["schemas"]["EmployeeRef"] | null;
+            /** @description What was calculated at that moment. */
+            calculated: components["schemas"]["Money"];
+            /** @description The amount is the calculated one: the first row of each part, which the system made, and every row that went back to it. */
+            is_calculated: boolean;
+            part: components["schemas"]["SettlementAmountPart"];
+            /** @description Null for the first row, and for the compensation, which is typed without one. */
+            reason: string | null;
+        };
+        SettlementAmountHistory: {
+            /** @description By part, in each the oldest first. A part nobody ever set by hand has no row. */
+            items: components["schemas"]["SettlementAmountChange"][];
+        };
+        /** @description Another amount for the award or the leave balance, or back to the calculated one. */
+        SettlementAmountInput: {
+            /**
+             * @description The amount is below the calculated one and the caller was told by how much. Without it: 409 `amount` BELOW_CALCULATED.
+             * @default false
+             */
+            accept_below_calculated: boolean;
+            /**
+             * @description Halalas 0 – 100 000 000 000 (OUT_OF_RANGE); null = back to the calculated amount. The calculated amount itself is the same as
+             *     null.
+             */
+            amount?: components["schemas"]["Money"] | null;
+            /** @description AWARD or LEAVE (COMPENSATION: NOT_ALLOWED, it is typed on the exit lines). */
+            part: components["schemas"]["SettlementAmountPart"];
+            /** @description 10–500 characters (LENGTH). */
+            reason: string;
+            /**
+             * @description `award_calculated` / `leave_calculated` the caller saw: 409 AMOUNTS_CHANGED when it is not today's. Nothing is stored then:
+             *     recalculate and look again.
+             */
+            seen_calculated: components["schemas"]["Money"];
+        };
+        /**
+         * @description The amounts somebody can set by hand: AWARD (`award_amount`), LEAVE (`leave_encashment`), COMPENSATION (`compensation`, the amount
+         *     the contract fixes, Art. 77: only in the history, it is typed on the exit lines).
+         * @enum {string}
+         */
+        SettlementAmountPart: "AWARD" | "LEAVE" | "COMPENSATION";
         /** @description How HR resolves the un-returned custody of a draft settlement. Replaces the previous resolution. */
         SettlementCustodyInput: {
             /** @description Items deducted from the settlement at the value HR enters (at most 100). */
@@ -26443,6 +26821,83 @@ export interface components {
             is_draft: boolean;
             legal_entity: components["schemas"]["DocumentEntity"];
             settlement: components["schemas"]["Settlement"];
+        };
+        /** @description The amount somebody set instead of the calculated one. */
+        SettlementEdit: {
+            /** @description What is paid. */
+            amount: components["schemas"]["Money"];
+            /** @description By how much it is below today's calculated amount, in halalas; 0 when it is not below. Never call the lower amount the legal one. */
+            below_calculated: components["schemas"]["Money"];
+            edited_at: components["schemas"]["Timestamp"];
+            /** @description Null for a user without an employee record. */
+            edited_by: components["schemas"]["EmployeeRef"] | null;
+            /** @description What was calculated when it was saved. */
+            made_for: components["schemas"]["Money"];
+            /** @description The calculated amount is another one now (warning EDIT_OUTDATED, blocks sending): save an amount again. */
+            outdated: boolean;
+            reason: string;
+        };
+        /** @description An addition or a deduction somebody added by hand. */
+        SettlementEntry: {
+            /** @description Halalas, > 0: `kind` gives the direction. */
+            amount: components["schemas"]["Money"];
+            /** @description An item of the payroll list. */
+            code: string;
+            created_at: components["schemas"]["Timestamp"];
+            /** @description Who added it; null for a user without an employee record. */
+            created_by: components["schemas"]["EmployeeRef"] | null;
+            /**
+             * Format: int64
+             * @description Files that can be opened or are still being checked (`/v1/files`, owner type `eos_settlement_entry`).
+             */
+            file_count: number;
+            /** Format: uuid */
+            id: string;
+            /** @description ADDITION or DEDUCTION. */
+            kind: components["schemas"]["EntryKind"];
+            /** @description Its name when it was added. */
+            name_ar: string;
+            /** @description Null: no English name, show the Arabic one. */
+            name_en: string | null;
+            note: string | null;
+            /**
+             * Format: int64
+             * @description Files that nobody can open: refused as harmful, or the check could not be done. Not in `file_count`.
+             */
+            unusable_file_count: number;
+            /**
+             * Format: int32
+             * @description Send it as `expected_version` to change or delete it.
+             */
+            version: number;
+        };
+        /** @description A new addition or deduction. */
+        SettlementEntryInput: {
+            /** @description Halalas 1 – 100 000 000 000 (OUT_OF_RANGE). */
+            amount: components["schemas"]["Money"];
+            /** @description `code` of an offered item. NOT_FOUND, NAME_STOPPED when it is off for his pay group. */
+            code: string;
+            /**
+             * Format: uuid
+             * @description A UUID made once per opened form and sent again with every retry: stored once. With other content: 409 KEY_REUSED.
+             */
+            idempotency_key: string;
+            /** @description ADDITION or DEDUCTION (OVERTIME: NOT_ALLOWED). */
+            kind: components["schemas"]["EntryKind"];
+            /** @description Up to 500 characters (TOO_LONG). */
+            note?: string | null;
+        };
+        /** @description Replaces the amount and the note of an entry. Its item stays: delete it and add another one. */
+        SettlementEntryUpdate: {
+            /** @description Halalas 1 – 100 000 000 000 (OUT_OF_RANGE). */
+            amount: components["schemas"]["Money"];
+            /**
+             * Format: int32
+             * @description `version` of the entry as it was read: 409 STALE_VERSION when somebody changed it since.
+             */
+            expected_version: number;
+            /** @description Up to 500 characters (TOO_LONG); null or absent = no note. */
+            note?: string | null;
         };
         /** @description What the settlement keeps of its exit case, frozen with the amounts. */
         SettlementExit: {
@@ -26516,6 +26971,11 @@ export interface components {
         SettlementPage: {
             items: components["schemas"]["Settlement"][];
             page: components["schemas"]["PageInfo"];
+            /**
+             * Format: int64
+             * @description How many settlements the filter finds, on every page.
+             */
+            total?: number;
         };
         /** @description The payment of a settlement, as HR recorded it. */
         SettlementPayment: {
@@ -26529,6 +26989,8 @@ export interface components {
             paid_on: components["schemas"]["CivilDate"];
             payee_note: string | null;
             recorded_at: components["schemas"]["Timestamp"];
+            /** @description Who recorded it. Absent for a user without an employee record. */
+            recorded_by?: components["schemas"]["EmployeeRef"] | null;
             /** Format: uuid */
             recorded_by_membership_id: string;
             /** @description The transfer or cheque number. */
@@ -26570,6 +27032,8 @@ export interface components {
             /** @description Why the record was wrong, as HR typed it. */
             reason: string;
             reversed_at: components["schemas"]["Timestamp"];
+            /** @description Who took it back. Absent for a user without an employee record. */
+            reversed_by?: components["schemas"]["EmployeeRef"] | null;
             /** Format: uuid */
             reversed_by_membership_id: string;
         };
@@ -26589,6 +27053,93 @@ export interface components {
             payment_id: string;
             /** @description Why the record is wrong, 10–300 characters (REQUIRED, LENGTH). */
             reason: string;
+        };
+        /** @description A remark. */
+        SettlementRemark: {
+            body: string;
+            created_at: components["schemas"]["Timestamp"];
+            /** @description Who wrote it; null for a user without an employee record. */
+            created_by: components["schemas"]["EmployeeRef"] | null;
+            /**
+             * Format: int64
+             * @description Files that can be opened or are still being checked (`/v1/files`, owner type `eos_settlement_remark`).
+             */
+            file_count: number;
+            /** Format: uuid */
+            id: string;
+            /**
+             * Format: int64
+             * @description Files that nobody can open: refused as harmful, or the check could not be done. Not in `file_count`.
+             */
+            unusable_file_count: number;
+            /**
+             * Format: int32
+             * @description Send it as `expected_version` to change or delete it.
+             */
+            version: number;
+        };
+        /** @description A new remark. */
+        SettlementRemarkInput: {
+            /** @description 1–1000 characters (LENGTH). */
+            body: string;
+            /**
+             * Format: uuid
+             * @description A UUID made once per opened form and sent again with every retry: stored once. With other content: 409 KEY_REUSED.
+             */
+            idempotency_key: string;
+        };
+        SettlementRemarkUpdate: {
+            /** @description 1–1000 characters (LENGTH). */
+            body: string;
+            /**
+             * Format: int32
+             * @description `version` of the remark as it was read: 409 STALE_VERSION when somebody changed it since.
+             */
+            expected_version: number;
+        };
+        /**
+         * @description A setting of this module.
+         * @enum {string}
+         */
+        SettlementSettingName: "FINAL_NEEDS_SHEET" | "LEAVE_NEEDS_SHEET" | "ADVANCE_MIN_DAYS" | "LEAVE_PAY_BASIS";
+        /** @description What the company states about settlements. */
+        SettlementSettings: {
+            /**
+             * Format: int32
+             * @description From how many days of leave on an employee may ask for his leave pay in advance, 1-31; null = no minimum. Never a condition of
+             *     what is paid at the end of service.
+             */
+            advance_min_days: number | null;
+            /** @description A confirmed attendance sheet is a condition of the final settlement. */
+            final_needs_sheet: boolean;
+            /** @description Every pay group, by legal entity, the default one first; also those turned off. */
+            groups: components["schemas"]["GroupLeavePay"][];
+            /** @description A confirmed attendance sheet is a condition of the leave settlement. */
+            leave_needs_sheet: boolean;
+            /** @description The caller may change them. */
+            may_change: boolean;
+            /** @description The settings that are saved and have NO EFFECT yet: show each of them as coming, never as active. */
+            not_in_effect: components["schemas"]["SettlementSettingName"][];
+            /**
+             * Format: int32
+             * @description Of the three above, sent back as `expected_version`. 0: nothing was stated yet.
+             */
+            version: number;
+        };
+        /** @description The three company-wide settings from now on. */
+        SettlementSettingsInput: {
+            /**
+             * Format: int32
+             * @description 1-31 (OUT_OF_RANGE), or null for no minimum.
+             */
+            advance_min_days: number | null;
+            /**
+             * Format: int32
+             * @description The `version` that was read: 409 STALE_VERSION when somebody saved meanwhile.
+             */
+            expected_version: number;
+            final_needs_sheet: boolean;
+            leave_needs_sheet: boolean;
         };
         /** @enum {string} */
         SettlementStatus: "DRAFT" | "PENDING_APPROVAL" | "CONFIRMED" | "CANCELLED";
@@ -32047,7 +32598,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The request after your decision in the approver's place; both names stand in its history. Needs `approvals.request.act_for`; 404 for an unknown request and for one out of your reach; 403 `member` OWN_REQUEST for a request you sent or that is about you. 400 `reason` LENGTH (10 to 500 characters; everybody who may open the request reads it). 409 `member` DECIDES_TWICE (you approved another step of this round or gave it away), LATER_STEP (a later step waits for that person alone), PREPARED_THE_RUN (prepared or calculated the payroll run); `assignee` SEVERAL_APPROVERS (the step waits for a role and another person in it can decide), WAITS_FOR_YOU; without a field: no longer waiting, or changed since you opened it. The absent approver is told (APPROVAL_STEP_TAKEN). Audited with both people and the reason. */
+            /** @description The request after your decision in the approver's place; both names stand in its history. Needs `approvals.request.act_for`; 404 for an unknown request and for one out of your reach; 403 `member` OWN_REQUEST for a request you sent or that is about you. 400 `reason` LENGTH (10 to 500 characters; everybody who may open the request reads it). 409 `member` DECIDES_TWICE (you approved another step of this round or gave it away), LATER_STEP (a later step waits for that person alone), PREPARED_THE_RUN (prepared or calculated the payroll run), PREPARED_THE_SETTLEMENT (set an amount of the settlement or changed its additions and deductions; the account owner may); `assignee` SEVERAL_APPROVERS (the step waits for a role and another person in it can decide; not when a rule of the request lets none of them approve it), WAITS_FOR_YOU; without a field: no longer waiting, or changed since you opened it. The absent approver is told (APPROVAL_STEP_TAKEN). Audited with both people and the reason. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -32082,7 +32633,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The request after the decision. After a step of the request was given away or decided in somebody's place: 409 `member` DECIDES_TWICE (you approved another step of this round or gave it away) or PREPARED_THE_RUN (you prepared or calculated the payroll run). The last approval of a leave request whose days the balance no longer covers (a holiday edit counted it again): 409 `request_id` INSUFFICIENT_BALANCE. */
+            /** @description The request after the decision. After a step of the request was given away or decided in somebody's place: 409 `member` DECIDES_TWICE (you approved another step of this round or gave it away) or PREPARED_THE_RUN (you prepared or calculated the payroll run). On an end-of-service settlement, always: PREPARED_THE_SETTLEMENT (you set an amount of it or changed its additions and deductions; the account owner may). The last approval of a leave request whose days the balance no longer covers (a holiday edit counted it again): 409 `request_id` INSUFFICIENT_BALANCE. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -32117,7 +32668,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The step now waits for the person you named, with a new time limit; he is told. Needs `approvals.request.act_for`; 404 for an unknown request and for one out of your reach; 403 `member` OWN_REQUEST for a request you sent or that is about you. 400 `reason` LENGTH (10 to 500 characters; everybody who may open the request reads it); `to_membership_id` YOURSELF, SAME_PERSON, NOT_FOUND, CANNOT_DECIDE (he holds no role). 409 `member` OWN_REQUEST (he sent it or it is about him). 409 `member` DECIDES_TWICE (approved another step of this round or gave it away), LATER_STEP (a later step waits for that person alone), PREPARED_THE_RUN (prepared or calculated the payroll run); `assignee` SEVERAL_APPROVERS (the step waits for a role and another person in it can decide), WAITS_FOR_YOU; without a field: no longer waiting, or changed since you opened it. The absent approver is told (APPROVAL_STEP_TAKEN). Giving a step away counts like deciding it: the same three codes under the field `caller` are about you. Audited with both people and the reason. */
+            /** @description The step now waits for the person you named, with a new time limit; he is told. Needs `approvals.request.act_for`; 404 for an unknown request and for one out of your reach; 403 `member` OWN_REQUEST for a request you sent or that is about you. 400 `reason` LENGTH (10 to 500 characters; everybody who may open the request reads it); `to_membership_id` YOURSELF, SAME_PERSON, NOT_FOUND, CANNOT_DECIDE (he holds no role). 409 `member` OWN_REQUEST (he sent it or it is about him). 409 `member` DECIDES_TWICE (approved another step of this round or gave it away), LATER_STEP (a later step waits for that person alone), PREPARED_THE_RUN (prepared or calculated the payroll run), PREPARED_THE_SETTLEMENT (set an amount of the settlement or changed its additions and deductions; the account owner may); `assignee` SEVERAL_APPROVERS (the step waits for a role and another person in it can decide; not when a rule of the request lets none of them approve it), WAITS_FOR_YOU; without a field: no longer waiting, or changed since you opened it. The absent approver is told (APPROVAL_STEP_TAKEN). Giving a step away counts like deciding it: the same three codes under the field `caller` are about you. Audited with both people and the reason. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -34330,12 +34881,38 @@ export interface operations {
     listExitCases: {
         parameters: {
             query?: {
-                /** @description `page.next_cursor` of the previous page; omit for the first page. */
+                /** @description `page.next_cursor` of the previous page, with the same filters, sort and order; omit for the first page. */
                 cursor?: string;
                 employee_id?: string;
+                /** @description One or more, separated by commas; a case in any of them is listed: LAST_DAY_THIS_WEEK (the last working day is in this week of the company, not cancelled), WAITING_TO_START (DRAFT), UNDER_WAY (IN_PROGRESS), COMPLETED, CANCELLED. 400 INVALID_VALUE. */
+                group?: string;
+                /** @description Who ended it: one or more of EMPLOYEE, EMPLOYER, BOTH, NONE, separated by commas. 400 INVALID_VALUE. */
+                initiated_by?: string;
+                /** @description Last working day on or after this day (`YYYY-MM-DD`). */
+                last_day_from?: string;
+                /** @description Last working day on or before this day (`YYYY-MM-DD`); 400 BEFORE_FROM. */
+                last_day_to?: string;
+                /** @description Where he is now, or was when he left. */
+                legal_entity_id?: string;
+                /** @description One or more legal reasons (`ExitCase.legal_reason`), separated by commas. 400 INVALID_VALUE. */
+                legal_reason?: string;
                 /** @description Page size, 1–200 (default 50). */
                 limit?: number;
+                /** @description Default DESC. */
+                order?: "ASC" | "DESC";
+                /** @description The unit and every unit below it. */
+                org_unit_id?: string;
+                position_id?: string;
+                /** @description Part of the name or the employee number (at most 100 characters, TOO_LONG). */
+                q?: string;
+                /** @description State of the settlement the case shows: one or more of NONE (there is none yet), DRAFT, PENDING_APPROVAL, CONFIRMED, CANCELLED, separated by commas. 400 INVALID_VALUE. */
+                settlement?: string;
+                /** @description Default CREATED. */
+                sort?: "CREATED" | "LAST_WORKING_DAY";
+                /** @description HR: opened by HR. RESIGNATION: by the employee's own resignation request. */
+                source?: "HR" | "RESIGNATION";
                 status?: "DRAFT" | "IN_PROGRESS" | "COMPLETED" | "CANCELLED";
+                work_location_id?: string;
             };
             header?: never;
             path?: never;
@@ -34343,7 +34920,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Exit cases, newest first (no internal reason, no history). */
+            /** @description Exit cases, newest first unless `sort` says otherwise (no internal reason, no history), with how many there are in each group. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -34478,6 +35055,41 @@ export interface operations {
         };
         responses: {
             /** @description The case CANCELLED, its settlement draft too (409 AFTER_LAST_DAY, ALREADY_ACCEPTED, WITHDRAWAL_CLOSED, SETTLEMENT_PENDING, SETTLEMENT_CONFIRMED). The case of an approved resignation request is cancelled only as WITHDRAWN with a note (400 `note` REQUIRED), at any time; another reason: 409 `reason` RESIGNATION_APPROVED_NEEDS_CASE. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExitCase"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    closeExitCase: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExitCloseInput"];
+            };
+        };
+        responses: {
+            /** @description The case COMPLETED by hand, because the employee owes the company: the net of his confirmed settlement is below 0 (`employee_owes`), so no payment will close it. Every other case closes by itself, when its payment is recorded or when its settlement is confirmed with nothing to pay, and opens again when that payment is undone. A case that is settled and still open (the release before this one did not close it) is taken too. 400 `note` LENGTH; 403 `employee_id` SELF_EXIT_CASE; 409 `version` STALE_VERSION, `status` NOT_OPEN, `settlement` NOTHING_OWED. Needs eos.exit.manage. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -34690,15 +35302,137 @@ export interface operations {
             };
         };
     };
+    getSettlementSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What the company states about settlements, and what leave pay is counted on in each pay group. Needs `eos.settlement.read`. `not_in_effect` names what is saved without an effect yet. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettlementSettings"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    setSettlementSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SettlementSettingsInput"];
+            };
+        };
+        responses: {
+            /** @description Saved; everything as it is now. Needs `eos.rule.manage`. No settlement changes by it: see `not_in_effect`. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettlementSettings"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    setGroupLeavePay: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pay_group_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GroupLeavePayInput"];
+            };
+        };
+        responses: {
+            /** @description Saved; everything as it is now. Needs `eos.rule.manage`. A choice below the full wage is saved and marked (`below_full_wage`). Nobody's pay changes by it: see `not_in_effect`. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettlementSettings"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     listEosSettlements: {
         parameters: {
             query?: {
-                /** @description `page.next_cursor` of the previous page; omit for the first page. */
+                /** @description `page.next_cursor` of the previous page, with the same filters, sort and order; omit for the first page. */
                 cursor?: string;
                 employee_id?: string;
+                /** @description Last working day on or after this day (`YYYY-MM-DD`). */
+                last_day_from?: string;
+                /** @description Last working day on or before this day (`YYYY-MM-DD`); 400 BEFORE_FROM. */
+                last_day_to?: string;
+                legal_entity_id?: string;
                 /** @description Page size, 1–200 (default 50). */
                 limit?: number;
-                status?: "DRAFT" | "PENDING_APPROVAL" | "CONFIRMED" | "CANCELLED";
+                /** @description Country code of three letters. */
+                nationality?: string;
+                /** @description Default DESC. */
+                order?: "ASC" | "DESC";
+                /** @description The unit and every unit below it. */
+                org_unit_id?: string;
+                /** @description True: the dues were to be paid before today (`due_by`, Art. 88), something is owed and no payment is recorded. False: all others. */
+                overdue?: boolean;
+                /** @description True: with a recorded payment. False: without one. */
+                paid?: boolean;
+                position_id?: string;
+                /** @description Part of the name or the employee number (at most 100 characters, TOO_LONG). */
+                q?: string;
+                /** @description Default CREATED. EMPLOYEE: by employee number. */
+                sort?: "CREATED" | "LAST_WORKING_DAY" | "NET_AMOUNT" | "EMPLOYEE";
+                /**
+                 * @description One or more of DRAFT, PENDING_APPROVAL, CONFIRMED, CANCELLED, separated by commas (400 `status` INVALID_VALUE). Omitted = every
+                 *     state.
+                 */
+                status?: string;
+                work_location_id?: string;
             };
             header?: never;
             path?: never;
@@ -34706,7 +35440,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Settlements, newest first. */
+            /** @description The settlements the filters find, newest first unless `sort` or `order` says otherwise. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -34771,6 +35505,72 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description The settlement. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Settlement"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getEosSettlementAmountHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                settlement_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Every amount of the award, the leave balance and the compensation that somebody set by hand, with what was calculated, who, when and why; the first row of each is the calculated amount. Needs eos.settlement.read. 404 unknown. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettlementAmountHistory"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    setEosSettlementAmount: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                settlement_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SettlementAmountInput"];
+            };
+        };
+        responses: {
+            /** @description The DRAFT recalculated with the amount set for the award or the leave balance, or with the calculated one again (`amount` null). It may be below the calculated legal amount: say so before sending it, with the difference, and send `accept_below_calculated`. 400 `settlement_id` OWN_SETTLEMENT (the account owner excepted); 400 `reason` LENGTH (10 to 500), `amount` OUT_OF_RANGE / NOTHING_TO_UNDO, `part` NOT_ALLOWED; 404 unknown; 409 `status` NOT_DRAFT, `seen_calculated` AMOUNTS_CHANGED, `amount` BELOW_CALCULATED (nothing is stored). */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -34887,6 +35687,112 @@ export interface operations {
             };
         };
     };
+    addEosSettlementEntry: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                settlement_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SettlementEntryInput"];
+            };
+        };
+        responses: {
+            /** @description The DRAFT recalculated with the addition or deduction: paid or taken with this settlement only, no part of any wage. 400 `settlement_id` OWN_SETTLEMENT (the account owner excepted); 400 `code` NOT_FOUND / NAME_STOPPED / RESERVED_CODE, `kind` NOT_ALLOWED, `amount` OUT_OF_RANGE, `note` TOO_LONG, `entries` TOO_MANY (50); 404 unknown; 409 `status` NOT_DRAFT, `idempotency_key` KEY_REUSED. The same key and content again changes nothing. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Settlement"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    changeEosSettlementEntry: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                entry_id: string;
+                settlement_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SettlementEntryUpdate"];
+            };
+        };
+        responses: {
+            /** @description The DRAFT recalculated with the changed amount and note. 400 `settlement_id` OWN_SETTLEMENT (the account owner excepted); 400 `amount` OUT_OF_RANGE, `note` TOO_LONG; 404 unknown; 409 `status` NOT_DRAFT, `expected_version` STALE_VERSION. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Settlement"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    deleteEosSettlementEntry: {
+        parameters: {
+            query: {
+                /** @description Its `version` as it was read. Another one now: 409 `expected_version` STALE_VERSION and nothing changes. */
+                expected_version: number;
+            };
+            header?: never;
+            path: {
+                entry_id: string;
+                settlement_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The DRAFT recalculated without it. Its files go with it. 400 `settlement_id` OWN_SETTLEMENT (the account owner excepted); 404 unknown; 409 `status` NOT_DRAFT, `expected_version` STALE_VERSION. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Settlement"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     resolveEosSettlementExitLines: {
         parameters: {
             query?: never;
@@ -34909,6 +35815,42 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Settlement"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listEosSettlementItems: {
+        parameters: {
+            query: {
+                /** @description ADDITION or DEDUCTION (OVERTIME: 400 `kind` NOT_ALLOWED). */
+                kind: "ADDITION" | "DEDUCTION" | "OVERTIME";
+                /** @description Part of a name or a code. Omitted = every item. */
+                q?: string;
+            };
+            header?: never;
+            path: {
+                settlement_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The additions or deductions this settlement can take: the items of the payroll list as the pay group of his last month uses them. Needs eos.settlement.manage. 404 unknown; 400 `kind` NOT_ALLOWED (OVERTIME), `q` TOO_LONG. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EntryNameList"];
                 };
             };
             /** @description Any error, in the standard error format. */
@@ -34972,7 +35914,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The settlement without a payment: the wrong record is kept under `payment_reversals` with who, when and why, and the right payment can be recorded. Corrects the record only: no money moves, the settlement stays CONFIRMED. 400 `reason` REQUIRED / LENGTH, `settlement_id` OWN_SETTLEMENT, `payment_id` NOT_FOUND (no payment of this settlement); 409 `payment_id` ALREADY_REVERSED, `idempotency_key` KEY_REUSED. */
+            /** @description The settlement without a payment: the wrong record is kept under `payment_reversals` with who, when and why, and the right payment can be recorded. Corrects the record only: no money moves, the settlement stays CONFIRMED. 400 `reason` REQUIRED / LENGTH, `settlement_id` OWN_SETTLEMENT, `payment_id` NOT_FOUND (no payment of this settlement); 409 `payment_id` ALREADY_REVERSED, OTHER_OPEN_CASE (the exit case closed on this payment cannot open again while the employee has another open one), `idempotency_key` KEY_REUSED. The exit case of the settlement is IN_PROGRESS again. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -35027,6 +35969,112 @@ export interface operations {
             };
         };
     };
+    addEosSettlementRemark: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                settlement_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SettlementRemarkInput"];
+            };
+        };
+        responses: {
+            /** @description The DRAFT with the remark. It changes no amount. 400 `settlement_id` OWN_SETTLEMENT (the account owner excepted); 400 `body` LENGTH, `remarks` TOO_MANY (50); 404 unknown; 409 `status` NOT_DRAFT, `idempotency_key` KEY_REUSED. The same key and text again changes nothing. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Settlement"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    changeEosSettlementRemark: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                remark_id: string;
+                settlement_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SettlementRemarkUpdate"];
+            };
+        };
+        responses: {
+            /** @description The DRAFT with the changed remark. 400 `settlement_id` OWN_SETTLEMENT (the account owner excepted); 400 `body` LENGTH; 404 unknown; 409 `status` NOT_DRAFT, `expected_version` STALE_VERSION. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Settlement"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    deleteEosSettlementRemark: {
+        parameters: {
+            query: {
+                /** @description Its `version` as it was read. Another one now: 409 `expected_version` STALE_VERSION and nothing changes. */
+                expected_version: number;
+            };
+            header?: never;
+            path: {
+                remark_id: string;
+                settlement_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The DRAFT without the remark. Its files go with it. 400 `settlement_id` OWN_SETTLEMENT (the account owner excepted); 404 unknown; 409 `status` NOT_DRAFT, `expected_version` STALE_VERSION. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Settlement"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     submitEosSettlement: {
         parameters: {
             query?: never;
@@ -35038,13 +36086,70 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The settlement, recalculated and PENDING_APPROVAL (a person confirms it in the approvals inbox). Nothing is sent and nothing of the recalculation is stored when it is refused: 409 `custody` CUSTODY_OUTSTANDING; `wage` NO_CONTRACT (no contract covers his last working day) or FORMULA_STOPPED (a formula of his pay cannot be worked out for him); `rules` RULES_BELOW_LAW (a value in the rules version of his last working day is below the legal minimum: the values, their articles and what to do in the message; when that version starts on the last working day itself no new version can help, T-0290); `exit_lines` CONFIRMATION_OUTDATED (an amount HR confirmed on the exit lines changed since, or an earlier change took the notice deduction back and HR has not answered, warning NOTICE_CONFIRMATION_TAKEN_BACK: recalculate, read the new amounts, set the exit lines again); `exit_lines` NOTICE_AND_COMPENSATION_BOTH (both lines, not confirmed); NOT_DRAFT. */
+            /** @description The settlement, recalculated and PENDING_APPROVAL (a person confirms it in the approvals inbox). Nothing is sent and nothing of the recalculation is stored when it is refused: 409 `custody` CUSTODY_OUTSTANDING; `wage` NO_CONTRACT (no contract covers his last working day) or FORMULA_STOPPED (a formula of his pay cannot be worked out for him); `rules` RULES_BELOW_LAW (a value in the rules version of his last working day is below the legal minimum: the values, their articles and what to do in the message; when that version starts on the last working day itself no new version can help, T-0290); `exit_lines` CONFIRMATION_OUTDATED (an amount HR confirmed on the exit lines changed since, or an earlier change took the notice deduction back and HR has not answered, warning NOTICE_CONFIRMATION_TAKEN_BACK: recalculate, read the new amounts, set the exit lines again); `exit_lines` NOTICE_AND_COMPENSATION_BOTH (both lines, not confirmed); `award` / `leave` EDIT_OUTDATED (set by hand for another calculated amount); NOT_DRAFT. 400 `settlement_id` OWN_SETTLEMENT: nobody sends his own, the account owner excepted. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["Settlement"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    exportEosSettlements: {
+        parameters: {
+            query?: {
+                employee_id?: string;
+                /** @description Last working day on or after this day (`YYYY-MM-DD`). */
+                last_day_from?: string;
+                /** @description Last working day on or before this day (`YYYY-MM-DD`); 400 BEFORE_FROM. */
+                last_day_to?: string;
+                legal_entity_id?: string;
+                /** @description Country code of three letters. */
+                nationality?: string;
+                /** @description Default DESC. */
+                order?: "ASC" | "DESC";
+                /** @description The unit and every unit below it. */
+                org_unit_id?: string;
+                /** @description True: the dues were to be paid before today (`due_by`, Art. 88), something is owed and no payment is recorded. False: all others. */
+                overdue?: boolean;
+                /** @description True: with a recorded payment. False: without one. */
+                paid?: boolean;
+                position_id?: string;
+                /** @description Part of the name or the employee number (at most 100 characters, TOO_LONG). */
+                q?: string;
+                /** @description Default CREATED. EMPLOYEE: by employee number. */
+                sort?: "CREATED" | "LAST_WORKING_DAY" | "NET_AMOUNT" | "EMPLOYEE";
+                /**
+                 * @description One or more of DRAFT, PENDING_APPROVAL, CONFIRMED, CANCELLED, separated by commas (400 `status` INVALID_VALUE). Omitted = every
+                 *     state.
+                 */
+                status?: string;
+                work_location_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The same settlements in the same order as an Excel workbook (attachment, not cached): no notes, payment references or reasons. Needs `eos.settlement.read` and `eos.settlement.export`. 400 `last_day_from` TOO_MANY_ROWS above 5000 settlements. Audited. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": components["schemas"]["XlsxWorkbook"];
                 };
             };
             /** @description Any error, in the standard error format. */
@@ -46634,7 +47739,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The employee's open exit case with its history (404 when there is none). */
+            /** @description The employee's open exit case, else the completed one he left with, with its history (404 when there is none). */
             200: {
                 headers: {
                     [name: string]: unknown;

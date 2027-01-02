@@ -9,18 +9,29 @@ use std::sync::Arc;
 use access::Caller;
 use axum::extract::State;
 use axum::http::StatusCode;
+use axum::response::Response;
 use eos::Eos;
 use eos::exit_cases::{
-    ExitCancelInput, ExitCase, ExitCaseFilter, ExitCaseInput, ExitCasePage, ExitCasePatch,
-    ExitCaseStatus, ExitConfirmInput,
+    ExitCancelInput, ExitCase, ExitCaseInput, ExitCasePatch, ExitCaseStatus, ExitConfirmInput,
+    ExitTaskProgress,
 };
+use eos::exit_close::ExitCloseInput;
+use eos::exit_list::{self, ExitCaseFilter, ExitCasePage, ExitCaseSort, ExitCaseSource};
+use eos::settlement_amounts::{
+    SettlementAmountHistory, SettlementAmountInput, SettlementEntryInput, SettlementEntryUpdate,
+};
+use eos::settlement_list::{SettlementFilter, SettlementOrder, SettlementSort, parse_statuses};
 use eos::settlement_payments::{SettlementPaymentInput, SettlementPaymentReversalInput};
+use eos::settlement_remarks::{SettlementRemarkInput, SettlementRemarkUpdate};
+use eos::settlement_settings::{GroupLeavePayInput, SettlementSettings, SettlementSettingsInput};
 use eos::settlements::{
     EosRulesInput, EosRulesList, EosRulesVersion, RecalculateInput, Settlement,
-    SettlementCustodyInput, SettlementDocument, SettlementExitLinesInput, SettlementFilter,
-    SettlementInput, SettlementPage, SettlementStatus,
+    SettlementCustodyInput, SettlementDocument, SettlementExitLinesInput, SettlementInput,
+    SettlementPage,
 };
-use kernel::{PageRequest, SystemClock};
+use kernel::{CivilDate, PageRequest, SystemClock};
+use payroll::entry_names::EntryNameList;
+use payroll::runs::EntryKind;
 use serde::Deserialize;
 use utoipa::IntoParams;
 use uuid::Uuid;
@@ -29,6 +40,7 @@ use crate::auth::{Authenticated, Meta};
 use crate::error::{ApiError, ErrorResponse};
 use crate::extract::{ApiJson, ApiPath, ApiQuery};
 use crate::routes::AppState;
+use crate::routes::reports::{XlsxWorkbook, xlsx_attachment};
 
 fn caller(state: &AppState, principal: access::Principal) -> Caller<'_> {
     Caller {
@@ -52,13 +64,97 @@ pub struct SettlementPath {
 #[serde(deny_unknown_fields)]
 pub struct SettlementQuery {
     pub employee_id: Option<Uuid>,
+    /// One or more of DRAFT, PENDING_APPROVAL, CONFIRMED, CANCELLED, separated by commas (400 `status` INVALID_VALUE). Omitted = every
+    /// state.
+    pub status: Option<String>,
+    /// Part of the name or the employee number (at most 100 characters, TOO_LONG).
+    pub q: Option<String>,
+    /// True: with a recorded payment. False: without one.
+    pub paid: Option<bool>,
+    /// True: the dues were to be paid before today (`due_by`, Art. 88), something is owed and no payment is recorded. False: all others.
+    pub overdue: Option<bool>,
+    pub legal_entity_id: Option<Uuid>,
+    /// The unit and every unit below it.
+    pub org_unit_id: Option<Uuid>,
+    pub work_location_id: Option<Uuid>,
+    pub position_id: Option<Uuid>,
+    /// Country code of three letters.
+    pub nationality: Option<String>,
+    /// Last working day on or after this day (`YYYY-MM-DD`).
+    #[param(value_type = Option<String>, format = Date)]
+    pub last_day_from: Option<CivilDate>,
+    /// Last working day on or before this day (`YYYY-MM-DD`); 400 BEFORE_FROM.
+    #[param(value_type = Option<String>, format = Date)]
+    pub last_day_to: Option<CivilDate>,
+    /// Default CREATED. EMPLOYEE: by employee number.
     #[param(inline)]
-    pub status: Option<SettlementStatus>,
+    pub sort: Option<SettlementSort>,
+    /// Default DESC.
+    #[param(inline)]
+    pub order: Option<SettlementOrder>,
     /// Page size, 1–200 (default 50).
     #[param(minimum = 1, maximum = 200)]
     pub limit: Option<u32>,
-    /// `page.next_cursor` of the previous page; omit for the first page.
+    /// `page.next_cursor` of the previous page, with the same filters, sort and order; omit for the first page.
     pub cursor: Option<String>,
+}
+
+/// The filters and the order of the list, for its file.
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(deny_unknown_fields)]
+pub struct SettlementFileQuery {
+    pub employee_id: Option<Uuid>,
+    /// One or more of DRAFT, PENDING_APPROVAL, CONFIRMED, CANCELLED, separated by commas (400 `status` INVALID_VALUE). Omitted = every
+    /// state.
+    pub status: Option<String>,
+    /// Part of the name or the employee number (at most 100 characters, TOO_LONG).
+    pub q: Option<String>,
+    /// True: with a recorded payment. False: without one.
+    pub paid: Option<bool>,
+    /// True: the dues were to be paid before today (`due_by`, Art. 88), something is owed and no payment is recorded. False: all others.
+    pub overdue: Option<bool>,
+    pub legal_entity_id: Option<Uuid>,
+    /// The unit and every unit below it.
+    pub org_unit_id: Option<Uuid>,
+    pub work_location_id: Option<Uuid>,
+    pub position_id: Option<Uuid>,
+    /// Country code of three letters.
+    pub nationality: Option<String>,
+    /// Last working day on or after this day (`YYYY-MM-DD`).
+    #[param(value_type = Option<String>, format = Date)]
+    pub last_day_from: Option<CivilDate>,
+    /// Last working day on or before this day (`YYYY-MM-DD`); 400 BEFORE_FROM.
+    #[param(value_type = Option<String>, format = Date)]
+    pub last_day_to: Option<CivilDate>,
+    /// Default CREATED. EMPLOYEE: by employee number.
+    #[param(inline)]
+    pub sort: Option<SettlementSort>,
+    /// Default DESC.
+    #[param(inline)]
+    pub order: Option<SettlementOrder>,
+}
+
+/// The filter of either query.
+macro_rules! settlement_filter {
+    ($query:expr) => {
+        SettlementFilter {
+            employee_id: $query.employee_id,
+            status: parse_statuses($query.status.as_deref())?,
+            q: $query.q,
+            paid: $query.paid,
+            overdue: $query.overdue,
+            legal_entity_id: $query.legal_entity_id,
+            org_unit_id: $query.org_unit_id,
+            work_location_id: $query.work_location_id,
+            position_id: $query.position_id,
+            nationality: $query.nationality,
+            last_day_from: $query.last_day_from,
+            last_day_to: $query.last_day_to,
+            sort: $query.sort.unwrap_or_default(),
+            order: $query.order.unwrap_or_default(),
+        }
+    };
 }
 
 #[utoipa::path(
@@ -106,12 +202,93 @@ pub async fn create_eos_rules_version(
 
 #[utoipa::path(
     get,
+    path = "/v1/eos/settlement-settings",
+    tag = "eos",
+    operation_id = "getSettlementSettings",
+    responses(
+        (status = 200, description = "What the company states about settlements, and what leave pay is counted on in each pay group. Needs `eos.settlement.read`. `not_in_effect` names what is saved without an effect yet.", body = SettlementSettings),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn get_settlement_settings(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+) -> Result<ApiJson<SettlementSettings>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        eos::settlement_settings::get(&module(&state), &caller).await?,
+    ))
+}
+
+#[utoipa::path(
+    put,
+    path = "/v1/eos/settlement-settings",
+    tag = "eos",
+    operation_id = "setSettlementSettings",
+    request_body = SettlementSettingsInput,
+    responses(
+        (status = 200, description = "Saved; everything as it is now. Needs `eos.rule.manage`. No settlement changes by it: see `not_in_effect`.", body = SettlementSettings),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn set_settlement_settings(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiJson(input): ApiJson<SettlementSettingsInput>,
+) -> Result<ApiJson<SettlementSettings>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        eos::settlement_settings::set(&module(&state), &caller, &meta, &input).await?,
+    ))
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Path)]
+pub struct GroupLeavePayPath {
+    pub pay_group_id: Uuid,
+}
+
+#[utoipa::path(
+    put,
+    path = "/v1/eos/settlement-settings/groups/{pay_group_id}",
+    tag = "eos",
+    operation_id = "setGroupLeavePay",
+    params(GroupLeavePayPath),
+    request_body = GroupLeavePayInput,
+    responses(
+        (status = 200, description = "Saved; everything as it is now. Needs `eos.rule.manage`. A choice below the full wage is saved and marked (`below_full_wage`). Nobody's pay changes by it: see `not_in_effect`.", body = SettlementSettings),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn set_group_leave_pay(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<GroupLeavePayPath>,
+    ApiJson(input): ApiJson<GroupLeavePayInput>,
+) -> Result<ApiJson<SettlementSettings>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        eos::settlement_settings::set_group(
+            &module(&state),
+            &caller,
+            &meta,
+            path.pay_group_id,
+            &input,
+        )
+        .await?,
+    ))
+}
+
+#[utoipa::path(
+    get,
     path = "/v1/eos/settlements",
     tag = "eos",
     operation_id = "listEosSettlements",
     params(SettlementQuery),
     responses(
-        (status = 200, description = "Settlements, newest first.", body = SettlementPage),
+        (status = 200, description = "The settlements the filters find, newest first unless `sort` or `order` says otherwise.", body = SettlementPage),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]
@@ -121,14 +298,34 @@ pub async fn list_eos_settlements(
     ApiQuery(query): ApiQuery<SettlementQuery>,
 ) -> Result<ApiJson<SettlementPage>, ApiError> {
     let page = PageRequest::new(query.limit, query.cursor)?;
-    let filter = SettlementFilter {
-        employee_id: query.employee_id,
-        status: query.status,
-    };
+    let filter = settlement_filter!(query);
     let caller = caller(&state, principal);
     Ok(ApiJson(
-        eos::settlements::list(&module(&state), &caller, filter, &page).await?,
+        eos::settlement_list::list(&module(&state), &caller, &filter, &page).await?,
     ))
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/eos/settlements/xlsx",
+    tag = "eos",
+    operation_id = "exportEosSettlements",
+    params(SettlementFileQuery),
+    responses(
+        (status = 200, description = "The same settlements in the same order as an Excel workbook (attachment, not cached): no notes, payment references or reasons. Needs `eos.settlement.read` and `eos.settlement.export`. 400 `last_day_from` TOO_MANY_ROWS above 5000 settlements. Audited.", content_type = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", body = XlsxWorkbook),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn export_eos_settlements(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiQuery(query): ApiQuery<SettlementFileQuery>,
+) -> Result<Response, ApiError> {
+    let filter = settlement_filter!(query);
+    let caller = caller(&state, principal);
+    let file = reports::settlement_list::export(&module(&state), &caller, &meta, &filter).await?;
+    xlsx_attachment(&file.file_name, file.bytes)
 }
 
 #[utoipa::path(
@@ -265,6 +462,307 @@ pub async fn resolve_eos_settlement_exit_lines(
     ))
 }
 
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(deny_unknown_fields)]
+pub struct SettlementItemQuery {
+    /// ADDITION or DEDUCTION (OVERTIME: 400 `kind` NOT_ALLOWED).
+    #[param(inline)]
+    pub kind: EntryKind,
+    /// Part of a name or a code. Omitted = every item.
+    pub q: Option<String>,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Path)]
+pub struct SettlementEntryPath {
+    pub settlement_id: Uuid,
+    pub entry_id: Uuid,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Path)]
+pub struct SettlementRemarkPath {
+    pub settlement_id: Uuid,
+    pub remark_id: Uuid,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(deny_unknown_fields)]
+pub struct PartVersionQuery {
+    /// Its `version` as it was read. Another one now: 409 `expected_version` STALE_VERSION and nothing changes.
+    pub expected_version: i32,
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/eos/settlements/{settlement_id}/items",
+    tag = "eos",
+    operation_id = "listEosSettlementItems",
+    params(SettlementPath, SettlementItemQuery),
+    responses(
+        (status = 200, description = "The additions or deductions this settlement can take: the items of the payroll list as the pay group of his last month uses them. Needs eos.settlement.manage. 404 unknown; 400 `kind` NOT_ALLOWED (OVERTIME), `q` TOO_LONG.", body = EntryNameList),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn list_eos_settlement_items(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiPath(path): ApiPath<SettlementPath>,
+    ApiQuery(query): ApiQuery<SettlementItemQuery>,
+) -> Result<ApiJson<EntryNameList>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        eos::settlement_amounts::offered(
+            &module(&state),
+            &caller,
+            path.settlement_id,
+            query.kind,
+            query.q.as_deref(),
+        )
+        .await?,
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/eos/settlements/{settlement_id}/entries",
+    tag = "eos",
+    operation_id = "addEosSettlementEntry",
+    params(SettlementPath),
+    request_body = SettlementEntryInput,
+    responses(
+        (status = 200, description = "The DRAFT recalculated with the addition or deduction: paid or taken with this settlement only, no part of any wage. 400 `settlement_id` OWN_SETTLEMENT (the account owner excepted); 400 `code` NOT_FOUND / NAME_STOPPED / RESERVED_CODE, `kind` NOT_ALLOWED, `amount` OUT_OF_RANGE, `note` TOO_LONG, `entries` TOO_MANY (50); 404 unknown; 409 `status` NOT_DRAFT, `idempotency_key` KEY_REUSED. The same key and content again changes nothing.", body = Settlement),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn add_eos_settlement_entry(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<SettlementPath>,
+    ApiJson(input): ApiJson<SettlementEntryInput>,
+) -> Result<ApiJson<Settlement>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        eos::settlement_amounts::add_entry(
+            &module(&state),
+            &caller,
+            &meta,
+            path.settlement_id,
+            &input,
+        )
+        .await?,
+    ))
+}
+
+#[utoipa::path(
+    put,
+    path = "/v1/eos/settlements/{settlement_id}/entries/{entry_id}",
+    tag = "eos",
+    operation_id = "changeEosSettlementEntry",
+    params(SettlementEntryPath),
+    request_body = SettlementEntryUpdate,
+    responses(
+        (status = 200, description = "The DRAFT recalculated with the changed amount and note. 400 `settlement_id` OWN_SETTLEMENT (the account owner excepted); 400 `amount` OUT_OF_RANGE, `note` TOO_LONG; 404 unknown; 409 `status` NOT_DRAFT, `expected_version` STALE_VERSION.", body = Settlement),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn change_eos_settlement_entry(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<SettlementEntryPath>,
+    ApiJson(input): ApiJson<SettlementEntryUpdate>,
+) -> Result<ApiJson<Settlement>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        eos::settlement_amounts::change_entry(
+            &module(&state),
+            &caller,
+            &meta,
+            (path.settlement_id, path.entry_id),
+            &input,
+        )
+        .await?,
+    ))
+}
+
+#[utoipa::path(
+    delete,
+    path = "/v1/eos/settlements/{settlement_id}/entries/{entry_id}",
+    tag = "eos",
+    operation_id = "deleteEosSettlementEntry",
+    params(SettlementEntryPath, PartVersionQuery),
+    responses(
+        (status = 200, description = "The DRAFT recalculated without it. Its files go with it. 400 `settlement_id` OWN_SETTLEMENT (the account owner excepted); 404 unknown; 409 `status` NOT_DRAFT, `expected_version` STALE_VERSION.", body = Settlement),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn delete_eos_settlement_entry(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<SettlementEntryPath>,
+    ApiQuery(query): ApiQuery<PartVersionQuery>,
+) -> Result<ApiJson<Settlement>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        eos::settlement_amounts::delete_entry(
+            &module(&state),
+            &caller,
+            &meta,
+            (path.settlement_id, path.entry_id),
+            query.expected_version,
+        )
+        .await?,
+    ))
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/eos/settlements/{settlement_id}/amounts",
+    tag = "eos",
+    operation_id = "getEosSettlementAmountHistory",
+    params(SettlementPath),
+    responses(
+        (status = 200, description = "Every amount of the award, the leave balance and the compensation that somebody set by hand, with what was calculated, who, when and why; the first row of each is the calculated amount. Needs eos.settlement.read. 404 unknown.", body = SettlementAmountHistory),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn get_eos_settlement_amount_history(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiPath(path): ApiPath<SettlementPath>,
+) -> Result<ApiJson<SettlementAmountHistory>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        eos::settlement_amounts::history(&module(&state), &caller, path.settlement_id).await?,
+    ))
+}
+
+#[utoipa::path(
+    put,
+    path = "/v1/eos/settlements/{settlement_id}/amounts",
+    tag = "eos",
+    operation_id = "setEosSettlementAmount",
+    params(SettlementPath),
+    request_body = SettlementAmountInput,
+    responses(
+        (status = 200, description = "The DRAFT recalculated with the amount set for the award or the leave balance, or with the calculated one again (`amount` null). It may be below the calculated legal amount: say so before sending it, with the difference, and send `accept_below_calculated`. 400 `settlement_id` OWN_SETTLEMENT (the account owner excepted); 400 `reason` LENGTH (10 to 500), `amount` OUT_OF_RANGE / NOTHING_TO_UNDO, `part` NOT_ALLOWED; 404 unknown; 409 `status` NOT_DRAFT, `seen_calculated` AMOUNTS_CHANGED, `amount` BELOW_CALCULATED (nothing is stored).", body = Settlement),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn set_eos_settlement_amount(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<SettlementPath>,
+    ApiJson(input): ApiJson<SettlementAmountInput>,
+) -> Result<ApiJson<Settlement>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        eos::settlement_amounts::set_amount(
+            &module(&state),
+            &caller,
+            &meta,
+            path.settlement_id,
+            &input,
+        )
+        .await?,
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/eos/settlements/{settlement_id}/remarks",
+    tag = "eos",
+    operation_id = "addEosSettlementRemark",
+    params(SettlementPath),
+    request_body = SettlementRemarkInput,
+    responses(
+        (status = 200, description = "The DRAFT with the remark. It changes no amount. 400 `settlement_id` OWN_SETTLEMENT (the account owner excepted); 400 `body` LENGTH, `remarks` TOO_MANY (50); 404 unknown; 409 `status` NOT_DRAFT, `idempotency_key` KEY_REUSED. The same key and text again changes nothing.", body = Settlement),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn add_eos_settlement_remark(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<SettlementPath>,
+    ApiJson(input): ApiJson<SettlementRemarkInput>,
+) -> Result<ApiJson<Settlement>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        eos::settlement_remarks::add(&module(&state), &caller, &meta, path.settlement_id, &input)
+            .await?,
+    ))
+}
+
+#[utoipa::path(
+    put,
+    path = "/v1/eos/settlements/{settlement_id}/remarks/{remark_id}",
+    tag = "eos",
+    operation_id = "changeEosSettlementRemark",
+    params(SettlementRemarkPath),
+    request_body = SettlementRemarkUpdate,
+    responses(
+        (status = 200, description = "The DRAFT with the changed remark. 400 `settlement_id` OWN_SETTLEMENT (the account owner excepted); 400 `body` LENGTH; 404 unknown; 409 `status` NOT_DRAFT, `expected_version` STALE_VERSION.", body = Settlement),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn change_eos_settlement_remark(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<SettlementRemarkPath>,
+    ApiJson(input): ApiJson<SettlementRemarkUpdate>,
+) -> Result<ApiJson<Settlement>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        eos::settlement_remarks::change(
+            &module(&state),
+            &caller,
+            &meta,
+            (path.settlement_id, path.remark_id),
+            &input,
+        )
+        .await?,
+    ))
+}
+
+#[utoipa::path(
+    delete,
+    path = "/v1/eos/settlements/{settlement_id}/remarks/{remark_id}",
+    tag = "eos",
+    operation_id = "deleteEosSettlementRemark",
+    params(SettlementRemarkPath, PartVersionQuery),
+    responses(
+        (status = 200, description = "The DRAFT without the remark. Its files go with it. 400 `settlement_id` OWN_SETTLEMENT (the account owner excepted); 404 unknown; 409 `status` NOT_DRAFT, `expected_version` STALE_VERSION.", body = Settlement),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn delete_eos_settlement_remark(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<SettlementRemarkPath>,
+    ApiQuery(query): ApiQuery<PartVersionQuery>,
+) -> Result<ApiJson<Settlement>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        eos::settlement_remarks::delete(
+            &module(&state),
+            &caller,
+            &meta,
+            (path.settlement_id, path.remark_id),
+            query.expected_version,
+        )
+        .await?,
+    ))
+}
+
 #[utoipa::path(
     post,
     path = "/v1/eos/settlements/{settlement_id}/payment",
@@ -305,7 +803,7 @@ pub async fn record_eos_settlement_payment(
     params(SettlementPath),
     request_body = SettlementPaymentReversalInput,
     responses(
-        (status = 200, description = "The settlement without a payment: the wrong record is kept under `payment_reversals` with who, when and why, and the right payment can be recorded. Corrects the record only: no money moves, the settlement stays CONFIRMED. 400 `reason` REQUIRED / LENGTH, `settlement_id` OWN_SETTLEMENT, `payment_id` NOT_FOUND (no payment of this settlement); 409 `payment_id` ALREADY_REVERSED, `idempotency_key` KEY_REUSED.", body = Settlement),
+        (status = 200, description = "The settlement without a payment: the wrong record is kept under `payment_reversals` with who, when and why, and the right payment can be recorded. Corrects the record only: no money moves, the settlement stays CONFIRMED. 400 `reason` REQUIRED / LENGTH, `settlement_id` OWN_SETTLEMENT, `payment_id` NOT_FOUND (no payment of this settlement); 409 `payment_id` ALREADY_REVERSED, OTHER_OPEN_CASE (the exit case closed on this payment cannot open again while the employee has another open one), `idempotency_key` KEY_REUSED. The exit case of the settlement is IN_PROGRESS again.", body = Settlement),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]
@@ -336,7 +834,7 @@ pub async fn reverse_eos_settlement_payment(
     operation_id = "submitEosSettlement",
     params(SettlementPath),
     responses(
-        (status = 200, description = "The settlement, recalculated and PENDING_APPROVAL (a person confirms it in the approvals inbox). Nothing is sent and nothing of the recalculation is stored when it is refused: 409 `custody` CUSTODY_OUTSTANDING; `wage` NO_CONTRACT (no contract covers his last working day) or FORMULA_STOPPED (a formula of his pay cannot be worked out for him); `rules` RULES_BELOW_LAW (a value in the rules version of his last working day is below the legal minimum: the values, their articles and what to do in the message; when that version starts on the last working day itself no new version can help, T-0290); `exit_lines` CONFIRMATION_OUTDATED (an amount HR confirmed on the exit lines changed since, or an earlier change took the notice deduction back and HR has not answered, warning NOTICE_CONFIRMATION_TAKEN_BACK: recalculate, read the new amounts, set the exit lines again); `exit_lines` NOTICE_AND_COMPENSATION_BOTH (both lines, not confirmed); NOT_DRAFT.", body = Settlement),
+        (status = 200, description = "The settlement, recalculated and PENDING_APPROVAL (a person confirms it in the approvals inbox). Nothing is sent and nothing of the recalculation is stored when it is refused: 409 `custody` CUSTODY_OUTSTANDING; `wage` NO_CONTRACT (no contract covers his last working day) or FORMULA_STOPPED (a formula of his pay cannot be worked out for him); `rules` RULES_BELOW_LAW (a value in the rules version of his last working day is below the legal minimum: the values, their articles and what to do in the message; when that version starts on the last working day itself no new version can help, T-0290); `exit_lines` CONFIRMATION_OUTDATED (an amount HR confirmed on the exit lines changed since, or an earlier change took the notice deduction back and HR has not answered, warning NOTICE_CONFIRMATION_TAKEN_BACK: recalculate, read the new amounts, set the exit lines again); `exit_lines` NOTICE_AND_COMPENSATION_BOTH (both lines, not confirmed); `award` / `leave` EDIT_OUTDATED (set by hand for another calculated amount); NOT_DRAFT. 400 `settlement_id` OWN_SETTLEMENT: nobody sends his own, the account owner excepted.", body = Settlement),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]
@@ -418,10 +916,41 @@ pub struct ExitCaseQuery {
     #[param(inline)]
     pub status: Option<ExitCaseStatus>,
     pub employee_id: Option<Uuid>,
+    /// One or more, separated by commas; a case in any of them is listed: LAST_DAY_THIS_WEEK (the last working day is in this week of the company, not cancelled), WAITING_TO_START (DRAFT), UNDER_WAY (IN_PROGRESS), COMPLETED, CANCELLED. 400 INVALID_VALUE.
+    pub group: Option<String>,
+    /// Part of the name or the employee number (at most 100 characters, TOO_LONG).
+    pub q: Option<String>,
+    /// Last working day on or after this day (`YYYY-MM-DD`).
+    #[param(value_type = Option<String>, format = Date)]
+    pub last_day_from: Option<CivilDate>,
+    /// Last working day on or before this day (`YYYY-MM-DD`); 400 BEFORE_FROM.
+    #[param(value_type = Option<String>, format = Date)]
+    pub last_day_to: Option<CivilDate>,
+    /// One or more legal reasons (`ExitCase.legal_reason`), separated by commas. 400 INVALID_VALUE.
+    pub legal_reason: Option<String>,
+    /// Who ended it: one or more of EMPLOYEE, EMPLOYER, BOTH, NONE, separated by commas. 400 INVALID_VALUE.
+    pub initiated_by: Option<String>,
+    /// State of the settlement the case shows: one or more of NONE (there is none yet), DRAFT, PENDING_APPROVAL, CONFIRMED, CANCELLED, separated by commas. 400 INVALID_VALUE.
+    pub settlement: Option<String>,
+    /// HR: opened by HR. RESIGNATION: by the employee's own resignation request.
+    #[param(inline)]
+    pub source: Option<ExitCaseSource>,
+    /// Where he is now, or was when he left.
+    pub legal_entity_id: Option<Uuid>,
+    /// The unit and every unit below it.
+    pub org_unit_id: Option<Uuid>,
+    pub work_location_id: Option<Uuid>,
+    pub position_id: Option<Uuid>,
+    /// Default CREATED.
+    #[param(inline)]
+    pub sort: Option<ExitCaseSort>,
+    /// Default DESC.
+    #[param(inline)]
+    pub order: Option<SettlementOrder>,
     /// Page size, 1–200 (default 50).
     #[param(minimum = 1, maximum = 200)]
     pub limit: Option<u32>,
-    /// `page.next_cursor` of the previous page; omit for the first page.
+    /// `page.next_cursor` of the previous page, with the same filters, sort and order; omit for the first page.
     pub cursor: Option<String>,
 }
 
@@ -432,7 +961,7 @@ pub struct ExitCaseQuery {
     operation_id = "listExitCases",
     params(ExitCaseQuery),
     responses(
-        (status = 200, description = "Exit cases, newest first (no internal reason, no history).", body = ExitCasePage),
+        (status = 200, description = "Exit cases, newest first unless `sort` says otherwise (no internal reason, no history), with how many there are in each group.", body = ExitCasePage),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]
@@ -444,12 +973,44 @@ pub async fn list_exit_cases(
     let page = PageRequest::new(query.limit, query.cursor)?;
     let filter = ExitCaseFilter {
         status: query.status,
+        groups: exit_list::parse_groups(query.group.as_deref())?,
         employee_id: query.employee_id,
+        q: query.q,
+        last_day_from: query.last_day_from,
+        last_day_to: query.last_day_to,
+        legal_reasons: exit_list::parse_legal_reasons(query.legal_reason.as_deref())?,
+        initiated_by: exit_list::parse_initiators(query.initiated_by.as_deref())?,
+        settlement: exit_list::parse_settlement(query.settlement.as_deref())?,
+        source: query.source,
+        legal_entity_id: query.legal_entity_id,
+        org_unit_id: query.org_unit_id,
+        work_location_id: query.work_location_id,
+        position_id: query.position_id,
+        sort: query.sort.unwrap_or_default(),
+        order: query.order.unwrap_or_default(),
     };
     let caller = caller(&state, principal);
-    Ok(ApiJson(
-        eos::exit_cases::list(&module(&state), &caller, filter, &page).await?,
-    ))
+    let mut found = exit_list::list(&module(&state), &caller, &filter, &page).await?;
+    with_tasks(&state, &caller, &mut found.items).await?;
+    Ok(ApiJson(found))
+}
+
+/// Adds how far the tasks of the cases are. The caller may read the cases.
+async fn with_tasks(
+    state: &AppState,
+    caller: &Caller<'_>,
+    cases: &mut [ExitCase],
+) -> Result<(), ApiError> {
+    let ids: Vec<Uuid> = cases.iter().map(|case| case.id).collect();
+    let tasks = super::tasks::module(state);
+    let progress = tasks::runs::progress_of_sources(&tasks, &caller.principal.tenant, &ids).await?;
+    for case in cases {
+        case.tasks = progress.get(&case.id).map(|of| ExitTaskProgress {
+            done: of.done,
+            total: of.total,
+        });
+    }
+    Ok(())
 }
 
 #[utoipa::path(
@@ -491,9 +1052,9 @@ pub async fn get_exit_case(
     ApiPath(path): ApiPath<ExitCasePath>,
 ) -> Result<ApiJson<ExitCase>, ApiError> {
     let caller = caller(&state, principal);
-    Ok(ApiJson(
-        eos::exit_cases::get(&module(&state), &caller, path.case_id).await?,
-    ))
+    let mut found = eos::exit_cases::get(&module(&state), &caller, path.case_id).await?;
+    with_tasks(&state, &caller, std::slice::from_mut(&mut found)).await?;
+    Ok(ApiJson(found))
 }
 
 #[utoipa::path(
@@ -572,13 +1133,38 @@ pub async fn cancel_exit_case(
 }
 
 #[utoipa::path(
+    post,
+    path = "/v1/eos/exit-cases/{case_id}/close",
+    tag = "eos",
+    operation_id = "closeExitCase",
+    params(ExitCasePath),
+    request_body = ExitCloseInput,
+    responses(
+        (status = 200, description = "The case COMPLETED by hand, because the employee owes the company: the net of his confirmed settlement is below 0 (`employee_owes`), so no payment will close it. Every other case closes by itself, when its payment is recorded or when its settlement is confirmed with nothing to pay, and opens again when that payment is undone. A case that is settled and still open (the release before this one did not close it) is taken too. 400 `note` LENGTH; 403 `employee_id` SELF_EXIT_CASE; 409 `version` STALE_VERSION, `status` NOT_OPEN, `settlement` NOTHING_OWED. Needs eos.exit.manage.", body = ExitCase),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn close_exit_case(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<ExitCasePath>,
+    ApiJson(input): ApiJson<ExitCloseInput>,
+) -> Result<ApiJson<ExitCase>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        eos::exit_close::close(&module(&state), &caller, &meta, path.case_id, &input).await?,
+    ))
+}
+
+#[utoipa::path(
     get,
     path = "/v1/people/employees/{employee_id}/exit-case",
     tag = "eos",
     operation_id = "getEmployeeExitCase",
     params(ExitEmployeePath),
     responses(
-        (status = 200, description = "The employee's open exit case with its history (404 when there is none).", body = ExitCase),
+        (status = 200, description = "The employee's open exit case, else the completed one he left with, with its history (404 when there is none).", body = ExitCase),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]

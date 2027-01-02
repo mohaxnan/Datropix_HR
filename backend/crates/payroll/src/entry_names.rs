@@ -678,6 +678,25 @@ pub async fn suggest(
     q: Option<&str>,
     pay_group_id: Option<Uuid>,
 ) -> Result<EntryNameList, AppError> {
+    let mut tx = module
+        .database()
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    // The names are those of the company, without a person: enough to write entries in one pay group.
+    groups_with(&mut tx, caller, GroupRight::EditAmounts).await?;
+    known_group(&mut tx, pay_group_id).await?;
+    let found = offered(&mut tx, kind, q, pay_group_id).await?;
+    tx.commit().await?;
+    Ok(found)
+}
+
+/// What [`suggest`] answers, in the caller's transaction and without a permission check. The caller knows the pay group.
+pub(crate) async fn offered(
+    tx: &mut TenantTx,
+    kind: EntryKind,
+    q: Option<&str>,
+    pay_group_id: Option<Uuid>,
+) -> Result<EntryNameList, AppError> {
     let other_kind = match kind {
         EntryKind::Addition => EntryKind::Deduction,
         EntryKind::Deduction => EntryKind::Addition,
@@ -688,17 +707,10 @@ pub async fn suggest(
         return Err(invalid("q", "TOO_LONG"));
     }
     let keys = spellings(&q);
-    let mut tx = module
-        .database()
-        .begin_tenant(&caller.principal.tenant)
-        .await?;
-    // The names are those of the company, without a person: enough to write entries in one pay group.
-    groups_with(&mut tx, caller, GroupRight::EditAmounts).await?;
-    known_group(&mut tx, pay_group_id).await?;
-    let ways = Ways::read(&mut tx, pay_group_id).await?;
-    let off = stopped_types(&mut tx).await?;
-    let switches = EntrySwitches::read(&mut tx, pay_group_id).await?;
-    let own_instead = own_instead(&mut tx).await?;
+    let ways = Ways::read(tx, pay_group_id).await?;
+    let off = stopped_types(tx).await?;
+    let switches = EntrySwitches::read(tx, pay_group_id).await?;
+    let own_instead = own_instead(tx).await?;
     let is_off = |kind: EntryKind, code: &str| {
         let of_company = off.contains(&(kind.db_value().to_owned(), code.to_owned()));
         switches.is_off(kind, code, of_company) || own_instead.contains(code)
@@ -735,7 +747,7 @@ pub async fn suggest(
     .bind(&keys)
     .bind(MAX_SUGGESTIONS)
     .bind(pay_group_id)
-    .fetch_all(&mut *tx)
+    .fetch_all(&mut **tx)
     .await
     .map_err(query_failed("suggest entry names"))?;
     items.extend(remembered.into_iter().map(|r| remembered_entry(kind, r)));
@@ -756,12 +768,11 @@ pub async fn suggest(
         .bind(other_kind.db_value())
         .bind(&keys)
         .bind(pay_group_id)
-        .fetch_optional(&mut *tx)
+        .fetch_optional(&mut **tx)
         .await
         .map_err(query_failed("find the name in the other kind"))?
         .map(|r| remembered_entry(other_kind, r))
     };
-    tx.commit().await?;
     Ok(EntryNameList {
         items: items
             .into_iter()

@@ -273,7 +273,17 @@ mod tests {
             "eos_settlement",
             "eos.settlement.read",
             true,
-            &["net_amount"],
+            &[
+                "net_amount",
+                "award_below_calculated",
+                "leave_below_calculated",
+                "award_calculated",
+                "award_edited",
+                "leave_calculated",
+                "leave_edited",
+                "settlement_additions",
+                "settlement_deductions",
+            ],
         ),
         (
             "loan",
