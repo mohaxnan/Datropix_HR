@@ -91,3 +91,5 @@ T-0251 S1, T-0278 S7, T-0286, ADR-0018
   those days does not reach it by absence alone. **Open row** (claude-orch, 2027-01-02: no second count now). In a run with a cut-off day, days of the month before count toward it as well.
 - q1134-2: `offered` of a proration looks at the day basis beside it. `offered_prorations` stays the list of what exists to choose.
 - q1134-3, q1134-4: the text of `day_divisor`; tests of a raise, absence, formulas and a change of the worked days alone. **Not run yet.**
+- The next batch head, with these rows, #1136, #1140 and the repaired 0172: clippy of the workspace (all targets, all features, `-D warnings`) and format clean at `78500343a`. Signatures of 0163 to 0172 agree. No test has run on it.
+- CI run 53299754261 is finished: shards 1054 of 1058, 1018 of 1022 and 1020 of 1022, every red explained and repaired in that head. Batch run 53301825044: isolation and lint passed; the contract check and the restore drill were red and are repaired.
