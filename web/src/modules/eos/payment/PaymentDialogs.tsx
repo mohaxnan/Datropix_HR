@@ -38,6 +38,7 @@ export function RecordPaymentDialog({ settlement: s, name, onClose, onRead, onDo
   const set = (change: Partial<PaymentValues>) => setValues((current) => ({ ...current, ...change }));
   const err = (key: keyof PaymentValues) => (errors[key] ? t(errors[key]) : undefined);
   const cash = values.method === 'CASH';
+  const methods = s.payment_methods ?? PAYMENT_METHODS;
 
   function submit() {
     const checked = validatePayment(values, today);
@@ -75,11 +76,11 @@ export function RecordPaymentDialog({ settlement: s, name, onClose, onRead, onDo
             {t('payment.beforeLastDay', { date: dates.civil(s.last_working_day) })}
           </InlineMessage>
         ) : null}
-        <Field label={t('payment.methodLabel')} hint={cash ? t('payment.cashHint') : undefined} required error={err('method')}>
+        <Field label={t('payment.methodLabel')} hint={cash ? t('payment.cashHint') : methods.includes('CASH') ? undefined : t('payment.cashNotOffered')} required error={err('method')}>
           {(control) => (
             <Select {...control} name="method" value={values.method} onChange={(event) => set({ method: event.target.value as PaymentValues['method'] })}>
               <option value="">{t('payment.pickMethod')}</option>
-              {PAYMENT_METHODS.map((method) => (
+              {methods.map((method) => (
                 <option key={method} value={method}>
                   {t(`payment.method.${method}`)}
                 </option>
@@ -87,7 +88,7 @@ export function RecordPaymentDialog({ settlement: s, name, onClose, onRead, onDo
             </Select>
           )}
         </Field>
-        {errors.method === 'payment.error.CASH_NOT_EXEMPT' && maySettings ? (
+        {(errors.method === 'payment.error.CASH_NOT_EXEMPT' || !methods.includes('CASH')) && maySettings ? (
           <p className="text-sm">
             <Link href="/admin/settings/payroll?focus=payroll.cash_exemption_reference" className="underline underline-offset-4">
               {t('payment.toExemption')}

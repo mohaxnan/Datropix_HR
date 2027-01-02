@@ -25,7 +25,7 @@ export function isPayrollApproval(request: { request_type_code: string }): boole
 }
 
 /** What the request itself says: it was true at the moment of sending, and every reader of the request has it. */
-function submittedFacts(request: ApprovalRequest) {
+export function submittedFacts(request: ApprovalRequest) {
   const { rows } = readFacts(request.request_type_code, request.facts);
   const value = <K extends FactRow['value']['kind']>(key: string, kind: K) => {
     const found = rows.find((row) => row.key === key)?.value;
@@ -52,6 +52,26 @@ function submittedFacts(request: ApprovalRequest) {
 }
 
 type Facts = ReturnType<typeof submittedFacts>;
+type Item = { label: string; value: ReactNode; strong?: boolean };
+type T = ReturnType<typeof usePayrollTranslation>['t'];
+
+const count = (n: number) => <span className="tabular-nums">{n}</span>;
+
+/** From whom more than half is taken by a court decision. */
+export const courtItems = (facts: Facts, t: T): Item[] => [
+  ...(facts.aboveHalf ? [{ label: t('allowed.count'), value: count(facts.aboveHalf), strong: true }] : []),
+  ...(facts.aboveHalfTotal ? [{ label: t('allowed.total'), value: <Sar halalas={facts.aboveHalfTotal} unit /> }] : []),
+];
+
+/** After the net and apart from it: the approver sees that more money goes out than the net. */
+export const besideNetItems = (facts: Facts, t: T): Item[] => [
+  ...(facts.earlierPeople ? [{ label: t('approval.earlierPeople'), value: count(facts.earlierPeople) }] : []),
+  ...(facts.earlierTotal ? [{ label: t('approval.earlierTotal'), value: <Sar halalas={facts.earlierTotal} unit /> }] : []),
+  ...(facts.outsidePeople ? [{ label: t('approval.outsidePeople'), value: count(facts.outsidePeople) }] : []),
+  ...(facts.outsideTotal || (facts.outsidePeople && facts.outsideTotal === 0) ? [{ label: t('approval.outsideTotal'), value: <Sar halalas={facts.outsideTotal} unit /> }] : []),
+  ...(facts.excessPeople ? [{ label: t('approval.excessPeople'), value: count(facts.excessPeople) }] : []),
+  ...(facts.excessTotal ? [{ label: t('approval.excessTotal'), value: <Sar halalas={facts.excessTotal} unit /> }] : []),
+];
 
 /** What the run may add to the request: only what is certain to be what was sent. */
 type FromRun = Partial<Pick<PayrollRun, 'month' | 'employee_count' | 'gross_total' | 'deduction_total' | 'net_total'>>;
@@ -180,7 +200,7 @@ function WithRun({ runId, request, facts, complete }: { runId: string; request: 
 }
 
 /** Who they are: the request only counts them. */
-function CourtNames({ runId, wanted }: { runId: string; wanted: boolean }) {
+export function CourtNames({ runId, wanted }: { runId: string; wanted: boolean }) {
   const { t } = usePayrollTranslation();
   const client = useApiClient();
   const { state, reload } = useApiLoad(() => payrollApi.sendingStops(client, runId), [client, runId]);
@@ -206,22 +226,15 @@ function Figures({ facts, run, entity: fromRun }: { facts: Facts; run: FromRun |
   const month = facts.month ?? run?.month ?? null;
   const employees = facts.employees ?? run?.employee_count ?? null;
   const net = facts.net ?? run?.net_total ?? null;
-  const items: Array<{ label: string; value: ReactNode; strong?: boolean }> = [
+  const items: Item[] = [
     ...(entity ? [{ label: t('col.entity'), value: entity }] : []),
     ...(month ? [{ label: t('col.month'), value: monthLabel(month) }] : []),
     ...(employees !== null ? [{ label: t('totals.employees'), value: <span className="tabular-nums">{employees}</span> }] : []),
     ...(gross !== null ? [{ label: t('totals.gross'), value: <Sar halalas={gross} unit /> }] : []),
     ...(deductions !== null ? [{ label: t('totals.deductions'), value: <Sar halalas={deductions} unit /> }] : []),
-    ...(facts.aboveHalf ? [{ label: t('allowed.count'), value: <span className="tabular-nums">{facts.aboveHalf}</span>, strong: true }] : []),
-    ...(facts.aboveHalfTotal ? [{ label: t('allowed.total'), value: <Sar halalas={facts.aboveHalfTotal} unit /> }] : []),
+    ...courtItems(facts, t),
     ...(net !== null ? [{ label: t('totals.net'), value: <Sar halalas={net} unit />, strong: true }] : []),
-    // After the net and apart from it: the approver sees that more money goes out than the net.
-    ...(facts.earlierPeople ? [{ label: t('approval.earlierPeople'), value: <span className="tabular-nums">{facts.earlierPeople}</span> }] : []),
-    ...(facts.earlierTotal ? [{ label: t('approval.earlierTotal'), value: <Sar halalas={facts.earlierTotal} unit /> }] : []),
-    ...(facts.outsidePeople ? [{ label: t('approval.outsidePeople'), value: <span className="tabular-nums">{facts.outsidePeople}</span> }] : []),
-    ...(facts.outsideTotal || (facts.outsidePeople && facts.outsideTotal === 0) ? [{ label: t('approval.outsideTotal'), value: <Sar halalas={facts.outsideTotal} unit /> }] : []),
-    ...(facts.excessPeople ? [{ label: t('approval.excessPeople'), value: <span className="tabular-nums">{facts.excessPeople}</span> }] : []),
-    ...(facts.excessTotal ? [{ label: t('approval.excessTotal'), value: <Sar halalas={facts.excessTotal} unit /> }] : []),
+    ...besideNetItems(facts, t),
   ];
   return (
     <dl className="grid grid-cols-1 gap-x-8 gap-y-4 sm:grid-cols-2 lg:grid-cols-3">

@@ -125,13 +125,14 @@ pub struct PayslipFacts {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub outside_run: Vec<OutsideRunAmount>,
     /// Which words of ours the payslip is printed with: 0 (not sent) = «حسم», as payslips calculated before T-0278 S10 were
-    /// printed and stay; 1 = «خصم»; 2 = also the names of basic, housing and transport since T-0280 S3c.
+    /// printed and stay; 1 = «خصم»; 2 = also the names of basic, housing and transport since T-0280 S3c; 3 = also
+    /// those of the attendance items and of the ready additions and deductions since T-0280 S3q.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub words: u8,
 }
 
 /// [`PayslipFacts::words`] of a payslip calculated now.
-pub(crate) const PRINTED_WORDS: u8 = 2;
+pub(crate) const PRINTED_WORDS: u8 = 3;
 
 /// The words the lines of `payslips` are named with together: the oldest of theirs, those of today without a payslip (q1009-2).
 pub fn words_of(payslips: &[Payslip]) -> u8 {

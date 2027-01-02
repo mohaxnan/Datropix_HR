@@ -9,6 +9,8 @@
   Outside my zone → issue in reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2027-01-02, T-0280 S3q: settings of pay items save at once. `useAtOnce(atOnce, submit)` sends without showing the dialog and shows it only when the change did not end well. `InfoMark` (`components/ui/info-mark.tsx`) holds what a list does not say; its popover has the role dialog, so a test must name the dialog it wants.
+  A payslip with `facts.words` below 3 has the old names (`oldItemLine.*`). A field that asks the server about a formula must stay mounted while the formula is wrong for a moment, or what was typed is lost.
 - 2027-01-02, run page as a whole: `LOAN_PAYOUT` is an addition for the server and stands in the band of the loans in the new table only (`isPayout` in `groupedTable.ts`). `daysToPay` (`landing/landingModel.ts`) says nothing for a month that is finished, nor for an older month that was never run.
   The mock has no pay day: set `groupSettingsOf(db, group).pay_day`. Words of the send flow say «للموافقة» like the button; most other payroll texts still say «للاعتماد» (open decision). Pictures of later states of a run: change the mock module in the browser with `page.route`, not in the repo.
 - 2027-01-02, T-0285: hour rate policies (`payroll/paySettings/hours/`). Send of a group of people only what changes (added, removed), not the list: it survives a change of somebody else and can be sent twice. What stands in `frame.head` of `SettingsSectionPage` stays mounted while the settings load; `frame.denied` replaces the denied state for a page that shows something of its own.
@@ -2412,4 +2414,10 @@
 - Amounts by hand: `byHandSums` (`overtimeHours.ts`) gives what is to be paid and the excess; never add them with their signs.
 - A choice in a list is kept with the state it was made for (`stateOfItem`), or a list read again turns it into another action.
 - Tests that fail only when the machine is loaded (load above 60) pass with `--maxWorkers=3`; run them again alone before looking for a fault.
+
+## 2027-01-02 — T-0280: run page as a whole, deciding on it, months page
+- A net beside a number of people paid comes from `paidFiguresOf` (`run/paidFigures.ts`, shown by `PaidFacts.tsx`), never from `run.net_total` or from the facts of the request: both hold the left-out people.
+- A decision is stored when the server answers; the run follows later by a job. `run/useDecision.ts` closes the question at once and reads on.
+- The month check can find nobody stopped and the month still cannot be sent: read `month_notes` too.
+- In the mock a request is assigned to the owner role: set `assignee_membership_id` to let the reader decide; an empty `approvals.onClosed` plays the job that has not run.
 - Insurance facts: `gosi_registered` of the details is the latest recorded, maybe ahead. Ask `heldToday()` for what holds today (`payrollDetailsModel.ts`).

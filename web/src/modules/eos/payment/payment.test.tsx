@@ -98,7 +98,8 @@ describe('the payment of a settlement (T-0290 W4)', () => {
   });
 
   it('checks the form in Arabic, and cash is refused without the exemption', async () => {
-    const { open, settlement } = await confirmed({ locale: 'ar' });
+    const { open, settlement, db } = await confirmed({ locale: 'ar' });
+    db.cashExempt = true;
     const { user } = open();
     await user.click(await screen.findByRole('button', { name: 'سجّل الصرف' }));
     await press(user, 'احفظ سجل الصرف');
@@ -106,6 +107,7 @@ describe('the payment of a settlement (T-0290 W4)', () => {
     await user.type(screen.getByLabelText(/تاريخ الصرف/), addDays(TODAY, -10));
     expect(screen.getByText(/هذا التاريخ قبل آخر يوم عمل للموظف/)).toBeInTheDocument();
     await user.selectOptions(screen.getByLabelText(/طريقة الصرف/), 'CASH');
+    db.cashExempt = false;
     await user.type(screen.getByLabelText(/لماذا لم يُصرف عن طريق البنك/), 'لا حساب بنكي للموظف');
     await press(user, 'احفظ سجل الصرف');
     expect(await screen.findByText(/لا يمكن تسجيل الصرف نقدًا/)).toBeInTheDocument();
@@ -228,15 +230,13 @@ describe('the payment of a settlement (T-0290 W4)', () => {
     expect(screen.queryByText('The payment was recorded.')).toBeNull();
   });
 
-  it('cash refused: who may change the settings gets the way to the exemption, nobody else (q1065-5)', async () => {
+  it('cash is not offered without the exemption: who may change the settings gets the way to the exemption, nobody else (q1065-5)', async () => {
     for (const [permissions, links] of [[grantedPermissions([PERMISSION.eosRead, PERMISSION.eosManage, PERMISSION.settingsUpdate]), 1], [MANAGE, 0]] as const) {
       const { open } = await confirmed({ permissions });
       const { user, unmount } = open();
       const dialog = await fill(user);
-      await user.selectOptions(within(dialog).getByLabelText(/Payment method/), 'CASH');
-      await user.type(within(dialog).getByLabelText(/Why it was not paid/), 'He has no bank account');
-      await press(user, 'Save the payment record');
-      expect(await screen.findByText(/Cash cannot be recorded/)).toBeInTheDocument();
+      expect(within(dialog).queryByRole('option', { name: 'Cash' })).toBeNull();
+      expect(within(dialog).getByText(/Cash is not offered, because the company has not recorded its exemption/)).toBeInTheDocument();
       expect(screen.queryAllByRole('link', { name: 'Open the exemption setting' })).toHaveLength(links);
       unmount();
     }
