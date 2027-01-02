@@ -15,7 +15,7 @@ import { OutsideOvertimeSteps } from '../OutsideRun';
 import { OvertimeSteps } from '../OvertimeExplanation';
 import { outsideOvertime } from '../overtimeHours';
 import { LineFormula, StoppedNote } from '../formula/LineFormula';
-import { PRIOR_OVERPAYMENT, carriedOf, formatHours, formatSar, isSalaryChange, itemKey, pricedAfterChange } from '../payrollModel';
+import { PRIOR_OVERPAYMENT, carriedOf, codeOfKey, formatHours, formatSar, isSalaryChange, itemKey, pricedAfterChange } from '../payrollModel';
 import type { PayLine, Payslip, RunEntry } from '../payrollTypes';
 import { CorrectedNote, Sar, type NamedLine, entryText, quantityText } from '../payrollUi';
 import { usePayrollTranslation } from '../usePayrollTranslation';
@@ -96,8 +96,7 @@ export function AmountDrawer({
   }, [removed]);
 
   const lines = payslip.lines.filter((line) => itemKey(line) === item);
-  const at = item.indexOf(':');
-  const line: Pick<PayLine, 'code' | 'kind'> = { kind: item.slice(0, at) as PayLine['kind'], code: item.slice(at + 1) };
+  const line: Pick<PayLine, 'code' | 'kind'> = { kind: item.slice(0, item.indexOf(':')) as PayLine['kind'], code: codeOfKey(item) };
   const amount = lines.reduce((sum, one) => sum + one.amount, 0);
   const mine = items.filter((entry) => entry.employee_id === person.id);
   const entries = entriesOfLine(line, mine);

@@ -2,10 +2,13 @@
 
 **Done:** see "The rest of the run table" in the card. Branch `task/T-0278-run-table-rest`.
 
-**Checked:** typecheck, lint of the run folder, 2506 tests of the payroll folder, the tests of the texts, build in its budgets. Seen in a browser with mock data: Arabic 1440 and 390, English 1440.
+**Second part:** side-by-side comparison with the approved prototype and the repairs from it, the branch of #1198 joined with its web side, and the steady report test.
 
-**Not run:** full web suite, CI, a real server. The greyed name was tested, not looked at: the mock run leaves nobody out.
+**Checked:** on the joined state typecheck, lint of the run folder, of the payroll files beside it and of the mock, 2516 tests of the payroll folder, 37 of the texts, build in its budgets. Seen in a browser with mock data and somebody left out: Arabic 1440 and 390, English 1440.
+
+**Not run:** full web suite, CI, a real server. The columns of earlier months were tested, not looked at with real data.
 
 ## HANDOFF
-- The two requests to the server are in the card; the columns for the pay of earlier months wait for them.
+- #1196 and #1198 merge together: this branch holds both.
+- Next: the base of a day's wage in the violation drawer, when T-0327 is in main (`Violation.monthly_base`, `base_items`).
 - Open questions: what the second document number is, and whether attendance items among the additions ever have an amount.

@@ -179,6 +179,18 @@ describe('who is shown', () => {
     expect(buttons()[0]).toHaveTextContent('الراتب الأساسي');
   });
 
+  it('on a phone his tag stands under his name, where his net would be', async () => {
+    vi.spyOn(window, 'matchMedia').mockImplementation((query) => ({ matches: false, media: query, addEventListener: () => {}, removeEventListener: () => {} }) as unknown as MediaQueryList);
+    const api = setup();
+    const slip = api.slips()[1]!;
+    leaveOut(api.db, api.run.id, slip.employee_id, 'NO_CONTRACT');
+    api.show();
+    await table();
+    const name = () => document.querySelector<HTMLElement>(`tr[data-employee="${slip.employee_id}"] th`)!;
+    await waitFor(() => expect(name()).toHaveTextContent('مستبعد'));
+    expect(name()).not.toHaveTextContent('الصافي');
+  });
+
   it('the last row says whose amounts it holds: of those found, also the left-out ones, and only them in their tab', async () => {
     const api = setup();
     const out = api.slips()[1]!;

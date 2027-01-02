@@ -2535,3 +2535,5 @@
 - The mock of work patterns (`storedPattern`) gives a field that was left out its default, like the server: a lost field shows in the mock too.
 - The flexible start closes both punch windows later and never opens the check-out window later (`punchWindows`). With several periods a day no single clock time holds.
 - Two pieces can build the same field under two names, and git joins the parts that do not touch: after such a join take the whole file of one side and search for the other name.
+- A `lazy()` part opened for the first time in a test file is loaded inside the one second of `findBy`, and goes red on a busy machine. The helper that opens it imports the part first (`openSummary` in `run/runPageTestKit.ts`).
+- A column of the run table is known by `itemKey` (kind, code, part, and after a colon the type of loan). Take a key apart only with `codeOfKey`, `wholeItem` and `loanTypeOf`.

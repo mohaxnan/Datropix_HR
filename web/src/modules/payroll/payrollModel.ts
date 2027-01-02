@@ -99,7 +99,11 @@ export type ItemGroup = 'allowances' | 'deductions';
 
 /** The basic pay: also its days of annual leave, what a joiner is not paid of it, and what the days before a salary change move, where the run shows them apart. Every other fixed item is an allowance. */
 const BASIC_PAY: ReadonlySet<string> = new Set(['BASIC', 'PAID_LEAVE_BASIC', 'JOINER_DIFFERENCE_BASIC', 'SALARY_CHANGE_BASIC']);
-export const isBasicPay = ({ code, of_code }: Pick<PayLine, 'code'> & Partial<Pick<PayLine, 'of_code'>>): boolean => of_code === 'BASIC' || BASIC_PAY.has(code);
+export const isBasicPay = (line: Pick<PayLine, 'code'> & Partial<Pick<PayLine, 'of_code'>> & Parted): boolean => line.of_code === 'BASIC' || partOf(line) === 'BASIC' || BASIC_PAY.has(line.code);
+
+/** A line of a payslip, or a column of the run: one code may have a column for the basic salary and one for the allowances of earlier months (T-0278). */
+export type Parted = Partial<Pick<PayLine, 'column_part'>> & Partial<Pick<RunColumn, 'part'>>;
+export const partOf = ({ column_part, part }: Parted): RunColumn['part'] => column_part ?? part ?? null;
 
 /** Shown apart, the days of annual leave and those before a salary change are still that pay (`changed_codes` in payslips.rs): a month of leave is no cut of it. */
 const SAME_PAY: ReadonlySet<string> = new Set(['PAID_LEAVE_BASIC', 'PAID_LEAVE_ALLOWANCE', 'SALARY_CHANGE_BASIC', 'SALARY_CHANGE_ALLOWANCE']);
@@ -111,17 +115,20 @@ const isCounted = ({ code, kind, unit }: Pick<PayLine, 'code' | 'kind' | 'unit'>
 export const pricedAfterChange = (all: readonly PayLine[], of: readonly PayLine[] = all): boolean => all.some(isSalaryChange) && of.some(isCounted);
 
 /** The total column a line is counted in, or null when the line has a column of its own. */
-export function itemGroupOf(line: Pick<PayLine, 'code' | 'kind'>): ItemGroup | null {
+export function itemGroupOf(line: Pick<PayLine, 'code' | 'kind'> & Parted): ItemGroup | null {
   if (line.kind === 'DEDUCTION') return line.code === 'GOSI_EMPLOYEE' ? null : 'deductions';
   return line.kind === 'EARNING' && !isBasicPay(line) && line.code !== 'OVERTIME' ? 'allowances' : null;
 }
 
 /** Two codes may carry one name and one code may be paid and deducted: only both together are one item. */
-export function itemKey(line: Pick<PayLine, 'code' | 'kind'>): string {
-  return `${line.kind}:${line.code}`;
+export function itemKey(line: Pick<PayLine, 'code' | 'kind'> & Parted): string {
+  const part = partOf(line);
+  return `${line.kind}:${line.code}${part ? `/${part}` : ''}`;
 }
+/** The code in the key of an item. */
+export const codeOfKey = (key: string): string => key.slice(key.indexOf(':') + 1).split('/')[0]!;
 
-export type RunItem = Pick<PayLine, 'code' | 'kind' | 'name_ar' | 'name_en'>;
+export type RunItem = Pick<PayLine, 'code' | 'kind' | 'name_ar' | 'name_en' | 'column_part'>;
 
 /**
  * The items that occur in the payslips, per total column, in the order of the run's `columns`. They
@@ -129,7 +136,7 @@ export type RunItem = Pick<PayLine, 'code' | 'kind' | 'name_ar' | 'name_en'>;
  */
 export function itemColumns(
   payslips: ReadonlyArray<Pick<Payslip, 'lines'>>,
-  order: ReadonlyArray<Pick<RunColumn, 'code' | 'kind'>>,
+  order: ReadonlyArray<Pick<RunColumn, 'code' | 'kind'> & Parted>,
 ): Record<ItemGroup, RunItem[]> {
   const sorted = runItems(payslips, order);
   return {
@@ -149,7 +156,7 @@ type NamedLine = Pick<PayLine, 'name_ar' | 'name_en' | 'of_code'>;
 /** Every item that occurs in the payslips, each once, in the order of the run's `columns` (the others after them). */
 export function runItems(
   payslips: ReadonlyArray<Pick<Payslip, 'lines'>>,
-  order: ReadonlyArray<Pick<RunColumn, 'code' | 'kind'>>,
+  order: ReadonlyArray<Pick<RunColumn, 'code' | 'kind'> & Parted>,
 ): RunItem[] {
   const items = new Map<string, RunItem>();
   for (const line of payslips.flatMap((payslip) => payslip.lines)) {

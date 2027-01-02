@@ -1,5 +1,6 @@
 import type { Schemas } from '@datropix/api-client';
 import { isTrial } from '../trial/trialModel';
+import { itemKey } from '../payrollModel';
 import type { PayrollRun, RunAttendance, RunColumn, RunColumns, RunGroupTotals } from '../payrollTypes';
 
 // What the run page shows around its table (T-0278 S2): stages, the attendance chip, tabs, pages and the breakdown of a
@@ -42,8 +43,20 @@ const PLACE: Readonly<Record<string, PayPlace>> = { BASIC: 'BASIC', HOUSING: 'HO
 export const payPlaceOf = ({ code, name_ar: ar, name_en: en }: Pick<RunColumn, 'code' | 'name_ar' | 'name_en'>): PayPlace =>
   PLACE[code] ?? (/نقل|مواصلات/.test(ar) || /transport/i.test(en) ? 'TRANSPORT' : /اتصال|جوال|هاتف/.test(ar) || /phone|mobile|communication/i.test(en) ? 'PHONE' : 'OWN');
 
-/** Where the days shown apart stand among the places of a look, which are whole numbers from the basic pay (0) on: those of the basic pay beside it, those of the allowances after them all. The joiner's difference first, then the leave, then the change of pay. */
-export const apartPlace = (code: string): number | undefined => ({ JOINER_DIFFERENCE_BASIC: 0.3, PAID_LEAVE_BASIC: 0.5, SALARY_CHANGE_BASIC: 0.7, JOINER_DIFFERENCE_ALLOWANCE: 8, PAID_LEAVE_ALLOWANCE: 9, SALARY_CHANGE_ALLOWANCE: 10 })[code];
+/** Where the days shown apart stand among the places of a look, which are whole numbers from the basic pay (0) on: those of the basic pay beside it, those of the allowances after them all. The joiner's difference first, then what he is paid of earlier months, the leave, the change of pay, and last the raises of earlier months. */
+const APART_PLACE: Readonly<Record<string, number>> = {
+  'EARNING:JOINER_DIFFERENCE_BASIC': 0.3,
+  'EARNING:EARLIER_MONTH_PAY/BASIC': 0.4,
+  'EARNING:PAID_LEAVE_BASIC': 0.5,
+  'EARNING:SALARY_CHANGE_BASIC': 0.7,
+  'EARNING:CORRECTION_ADDED/BASIC': 0.8,
+  'EARNING:JOINER_DIFFERENCE_ALLOWANCE': 8,
+  'EARNING:EARLIER_MONTH_PAY/ALLOWANCES': 8.5,
+  'EARNING:PAID_LEAVE_ALLOWANCE': 9,
+  'EARNING:SALARY_CHANGE_ALLOWANCE': 10,
+  'EARNING:CORRECTION_ADDED/ALLOWANCES': 11,
+};
+export const apartPlace = (item: Parameters<typeof itemKey>[0]): number | undefined => APART_PLACE[itemKey(item)];
 
 /**
  * The columns with the salary items as people read them: basic, housing, transport, phone, the company's own, and "other"
@@ -52,7 +65,7 @@ export const apartPlace = (code: string): number | undefined => ({ JOINER_DIFFER
  */
 export function inPayOrder(columns: readonly RunColumn[]): RunColumn[] {
   const isPay = ({ group }: RunColumn) => group === 'FIXED_PAY';
-  const at = (column: RunColumn) => apartPlace(column.code) ?? PAY_ORDER.indexOf(payPlaceOf(column));
+  const at = (column: RunColumn) => apartPlace(column) ?? PAY_ORDER.indexOf(payPlaceOf(column));
   const pay = columns.filter(isPay).sort((a, b) => at(a) - at(b));
   return columns.map((column) => (isPay(column) ? pay.shift()! : column));
 }
@@ -132,6 +145,16 @@ export function percentChange(now: number, before: number | null | undefined): s
   return tenths === 0 ? text : `${tenths > 0 ? '+' : '\u2212'}${text}`;
 }
 
+const OF_EARLIER_MONTHS: ReadonlySet<string> = new Set(['EARLIER_MONTH_PAY', 'CORRECTION_ADDED']);
+const isOfEarlierMonths = ({ code, kind, amount }: RunColumn) => kind === 'EARNING' && amount !== 0 && OF_EARLIER_MONTHS.has(code);
+/** This run has pay of earlier months in its salary and allowances. */
+export const hasParts = (columns: readonly RunColumn[]): boolean => columns.some((column) => isOfEarlierMonths(column) && !!column.part);
+/**
+ * The last run has that pay among the additions, as every run calculated before the lines had a part (q1198-3): its salary
+ * and its additions are then no measure for those of a run that has parts.
+ */
+export const keepsThemInAdditions = (columns: readonly RunColumn[]): boolean => !hasParts(columns) && columns.some(isOfEarlierMonths);
+
 /** One coloured piece of the bar: a part of the equation, or one item of the run. */
 export type Segment = { key: string; amount: number } & ({ part: Exclude<Part, Result> } | { item: RunColumns['columns'][number] });
 
@@ -148,7 +171,7 @@ export function segmentsOf(part: Part, columns: Pick<RunColumns, 'columns'>, tot
   }
   return columns.columns
     .filter((item) => item.group === PARTS[part][0] && item.amount !== 0)
-    .map((item) => ({ key: `${item.kind}:${item.code}`, item, amount: item.amount }));
+    .map((item) => ({ key: itemKey(item), item, amount: item.amount }));
 }
 
 /** `/columns` and the run are two answers: true when they are not about the same calculation. */

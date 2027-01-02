@@ -38,6 +38,7 @@ import {
   itemAmounts,
   itemColumns,
   itemKey,
+  partOf,
   payslipColumns,
   warningText,
 } from '../payrollModel';
@@ -370,7 +371,12 @@ export function EmployeesTable({
   const inNameOrder = [...listed.filter((item) => !isSpare(item)), ...listed.filter(isSpare)];
   /** A salary cut in the run: then the name of an increase is not true of the whole column (q1145-2). */
   const cuts = new Set(all.flatMap(({ lines }) => lines.filter((line) => isSalaryChange(line) && line.amount > 0).map(({ code }) => code)));
-  const columnLabel = (item: (typeof listed)[number]) => lineLabel(cuts.has(item.code) ? { ...item, amount: 1 } : item);
+  /** What a part of an item is called, the server says. */
+  const printedOf = new Map(printed.map((column) => [itemKey(column), column]));
+  const columnLabel = (item: (typeof listed)[number]) => {
+    const part = partOf(item) && printedOf.get(itemKey(item));
+    return part ? pick(part.name_ar, part.name_en) : lineLabel(cuts.has(item.code) ? { ...item, amount: 1 } : item);
+  };
   /** An addition and a deduction may carry one name: only then does the head of its column say which of the two it is. */
   const namesOf = (deductions: boolean) => new Set(inNameOrder.filter(({ kind }) => (kind === 'DEDUCTION') === deductions).map((item) => columnLabel(item)));
   const [earned, deducted] = [namesOf(false), namesOf(true)];
@@ -597,7 +603,7 @@ export function EmployeesTable({
 
   const sortable = (by: SortBy, label: ReactNode) => (wide ? <SortButton by={by} sort={sort} onSort={onSort} quiet={grouped}>{label}</SortButton> : label);
   /** Why a column of the new look holds what it holds; on a phone the heads are off the screen. */
-  const monthly = new Set<string>((split?.fixedPay ?? []).filter(isAllowance).map((item) => itemKey(item)));
+  const monthly = new Set<string>((split?.fixedPay ?? []).filter((item) => isAllowance(item) && !partOf(item)).map((item) => itemKey(item)));
   /** Amounts are entered in it by hand. */
   const isOwn = (id: ColumnId) => !old && isItemColumn(id) && byHand.has(id);
   const byFormula = new Set<string>(all.flatMap(({ lines }) => lines.filter((line) => line.formula).map((line) => itemKey(line))));
@@ -1192,7 +1198,7 @@ export function EmployeesTable({
                       if (notPaid && !isItemColumn(id) && !isGroup(id) && id !== 'overtime') {
                         return (
                           <td key={id} className={moneyClasses}>
-                            <NoPay>{id === 'net' ? leftOutBadge(payslip.employee_id) : null}</NoPay>
+                            {(id === 'net' && leftOutBadge(payslip.employee_id)) || <NoPay />}
                           </td>
                         );
                       }
@@ -1234,8 +1240,8 @@ export function EmployeesTable({
                             <PickOne person={person} picking={picking}>
                               {who(row)}
                               {notPaid ? null : <PhoneNet halalas={columns.net} />}
-                              {/* Without the net column its sign stands here. */}
-                              {visible.includes('net') ? null : leftOutBadge(payslip.employee_id)}
+                              {/* Without the net column its sign stands here; on a phone that column is off the screen. */}
+                              {visible.includes('net') && (wide || !notPaid) ? null : leftOutBadge(payslip.employee_id)}
                             </PickOne>
                             <RunRowMenu
                               employeeId={payslip.employee_id}

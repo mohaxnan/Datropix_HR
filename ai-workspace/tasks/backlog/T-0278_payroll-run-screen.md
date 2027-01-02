@@ -419,11 +419,21 @@ Branch `task/T-0278-run-table-parity` on `task/T-0285-second-web-batch`. Web onl
 Branch `task/T-0278-run-table-rest` on main `96ddad4d1`. Web only, no change of the contract.
 - **Violation in the run.** The drawer of the amount has a card for each violation: its part of the amount, the penalty, a day's wage, the amount of the penalty, and, where they differ, what an objection left and
   what locked runs took before. The record of the violation shows the same (`ViolationCards.tsx`, `violationModel.ts`). Who may not read violations sees the amount alone. Every amount is the server's.
-- **People left out** have a greyed name beside their dashes.
+- **People left out** have a greyed name beside their dashes. Their tag stands alone where the net would be; on a phone under the name, where that column is off the screen.
+- **Compared side by side with the approved prototype:** the sign of a heading stands after its name and only in the new look; one violation is one box ("calculated on: the penalty rules"), several have
+  heading and button inside their own. What differs still is listed outside the repo.
+- **Pay of earlier months (with #1198, joined here).** A column is known by kind, code and part (`itemKey`: `EARNING:CORRECTION_ADDED/BASIC`), also in the saved view and in the columns sent for a file
+  (`RunTableColumn.part`). `isBasicPay` counts the part BASIC. Order: the joiner's difference, earlier months, leave, change of pay, raises of earlier months. Payslips calculated before keep one column
+  among the additions.
+- **Against the last run (q1198-3).** When this run has such a part, the columns of the last run are read too. If that run still has the pay among its additions, the salary and the additions show no
+  percentage and say why; deductions, net and cost are compared as before. Until it is read, and when it cannot be, these two show none either.
+- **A test that was red once in CI** ("the report names them under its cost too"): the report is a part the page loads when it is first asked for, and that load counted against the one second of `findBy`.
+  `openSummary` loads the part first. The page has no fault: with the part 2.5 s late the same error came, and the dialog opened once it was there.
 - **Already there:** the question before sending is a drawer with the facts of the run; the number of the ID or iqama is a column that can be added.
 - **Not built:** tags of employees (the server has none), a second document number, attendance items among the additions (open questions).
 
 ### Asked of the server (rights and routes as today, `payroll.run.read`)
+Request 1 is built in #1198; request 2 is on `task/T-0327-violations-second-part` and not used here yet.
 1. `getPayrollRunColumns`, pay of earlier months in the salary and the allowances. `RunColumn.part: "BASIC" | "ALLOWANCES" | null` (not required), so that one code can have two columns:
    - `EARLIER_MONTH_PAY` by `earlier_month.part`; a line without a part stays one column with `part` null and group ADDITION.
    - `CORRECTION_ADDED` with `correction.salary_part` (a raise dated in a closed month): BASIC or ALLOWANCES in group FIXED_PAY. `DAYS_AND_HOURS`, and a correction without a part, stay as now with `part` null.
@@ -435,6 +445,7 @@ Branch `task/T-0278-run-table-rest` on main `96ddad4d1`. Web only, no change of 
 
 ## Evidence (filled by owner before moving to review/)
 - The rest of the run table, 2027-01-02: typecheck, lint, build and 2506 tests of the payroll folder pass; mock data only, no real server, no CI yet.
+- The same with #1198 joined, 2027-01-02: typecheck, lint, build in its budgets, 2516 tests of the payroll folder and 37 of the texts pass. Looked at with mock data: Arabic 1440 and 390, English 1440. No real server, no CI yet.
 - S13, 2027-01-02: with the base joined, typecheck and build in its budgets pass, 2432 tests of the payroll folder and the lazy words pass; lint and the 34 tests of the words passed before the join. Looked at with mock data in a browser: Arabic 1440, 1920 and 390, English 1440. Not checked: a real server, CI, a screen reader.
 - S13, review of #1177 (claude-qa): q1177-1 to -4 repaired: no attendance bar where the group or the company takes no attendance, a condition in the sentence of an existing run, a total that is not 0 keeps its band, the words about the people of the group, and a line with a retry where the days could not be read. Typecheck, lint of the touched files, 34 tests of the words and 236 of the touched folders pass. No full payroll suite, build or browser after it.
 **S1 (2026-12-29, claude-web):** web unit suite, full run: 3561 passed, 6 failed (menu names and places, generated login CSS); fixed, and
@@ -582,6 +593,7 @@ S11 (2027-01-01):
 - 2027-01-01 claude-web: S12 (the bank's name of Saudi IBANs) built on `task/T-0278-s12-bank-names`. Not reviewed yet.
 - 2027-01-02 claude-web: S13 built on `task/T-0278-run-table-parity`, draft PR on the second web batch. Not reviewed yet.
 - 2027-01-02 claude-web: the rest of the run table built on `task/T-0278-run-table-rest`; two requests to the server in its section. Not reviewed yet.
+- 2027-01-02 claude-web: side-by-side comparison, the web side of #1198 and a steady report test added on the same branch, which now holds #1198. Not reviewed yet.
 ||||||| 96ddad4d1
 - 2027-01-02 claude-backend: pay of earlier months in the salary band, server (`task/T-0278-run-columns-server`, PR #1198, no migration: the calculation marks the line with `column_part`, 0192 not used).
   `RunColumn.part`, `RunTableColumn.part`; `fixed_pay`, `allowances`, `additions` and the file columns BASIC and ALLOWANCES follow. Runs calculated before keep their columns. Merge it with the web side
