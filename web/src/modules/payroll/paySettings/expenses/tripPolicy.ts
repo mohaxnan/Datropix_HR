@@ -133,7 +133,7 @@ export function checkDraft(draft: TripDraft): TripErrors {
   const places = new Map<string, Partial<Record<PlaceField, string>>>();
   for (const place of draft.places) {
     const wrong: Partial<Record<PlaceField, string>> = {};
-    if (!place.city) wrong.city = 'form.required';
+    if (!place.city) wrong.city = 'paySettings.items.required';
     if (readDays(place.days) === null) wrong.days = 'paySettings.expenses.trip.place.daysWrong';
     for (const field of AMOUNTS) if (readAmount(place[field]) === null) wrong[field] = 'paySettings.expenses.cost.invalid';
     if (Object.keys(wrong).length > 0) places.set(place.key, wrong);

@@ -157,7 +157,7 @@ export function useItemForm({
       } else if ((field === 'name_ar' || field === 'name_en') && code === 'NOT_ALLOWED') found[field] = 'paySettings.items.form.readyName';
       else if (field === 'name_ar' && code === 'LISTED_NAME') found.name_ar = 'names.listedName';
       else if (field === 'name_ar' || field === 'name_en') {
-        const key = { REQUIRED: 'form.required', TOO_LONG: most === MAX_ENTRY_NAME ? 'entries.error.nameLong' : 'form.tooLong', INVALID_VALUE: 'entries.error.nameSymbols', RESERVED_NAME: 'entries.error.nameReserved' }[code];
+        const key = { REQUIRED: 'paySettings.items.required', TOO_LONG: most === MAX_ENTRY_NAME ? 'entries.error.nameLong' : 'form.tooLong', INVALID_VALUE: 'entries.error.nameSymbols', RESERVED_NAME: 'entries.error.nameReserved' }[code];
         if (key) found[field] = key;
       } else if (field === 'description' && code === 'TOO_LONG') found.description = 'paySettings.items.form.descriptionLong';
       else if (field === 'legal_basis' && code === 'REQUIRED') found.basis = 'paySettings.items.form.basisMissing';

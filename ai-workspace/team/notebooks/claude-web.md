@@ -2535,3 +2535,14 @@
 - The mock of work patterns (`storedPattern`) gives a field that was left out its default, like the server: a lost field shows in the mock too.
 - The flexible start closes both punch windows later and never opens the check-out window later (`punchWindows`). With several periods a day no single clock time holds.
 - Two pieces can build the same field under two names, and git joins the parts that do not touch: after such a join take the whole file of one side and search for the other name.
+
+## 2027-01-02 — T-0280: pay components step by step (branch `task/T-0280-pay-items-rest`)
+- `useSettingsGroup()` also says `inSetup`. Links inside the pay components go through `keep`, or `stay` when the address names its group itself; else a form opened in a step leads out of the set-up.
+- `useSavedPart().put` saves a value as it is chosen; with it `SaveLine` takes `atOnce`. Do not disable the control while it saves: it would lose the focus.
+- The mock gives every legal entity a main group, so "one group alone" needs its own answer for `GET /v1/payroll/pay-groups`.
+- A new worktree has no `packages/design-tokens/dist`: run `npm run tokens` in `web` before the dev server.
+
+## 2027-01-02 — T-0280: allowances in settlement formulas (branch `task/T-0280-pay-items-web2`)
+- `words.items` has only the allowances in use. The switched-off ones of saved versions come as `items_off` with the formulas; `useOffAllowances` gives them already with the mark in the name: give them as `known.items`, and the field marks them as ITEM_OFF.
+- An unchanged saved formula with such a one is no mistake: no red, no preview request (the server refuses it).
+- In the mock `partsOf('#HOUSING')` is an allowance; `off` lists those switched off.

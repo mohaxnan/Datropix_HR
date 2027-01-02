@@ -1,6 +1,6 @@
 import { http, HttpResponse, type RequestHandler } from 'msw';
 import type { Schemas } from '@datropix/api-client';
-import { type FormulaKind, type FormulaSample, type FormulaVersion, type GroupFormulas, type GroupLeavePay, type GroupLeavePayInput, type SettlementFormulaBase, type SettlementFormulaInput, type SettlementFormulaPreview, type SettlementFormulaPreviewInput, type SettlementSettingName, type SettlementSettings, type SettlementSettingsInput, versionOn, versionsOf } from '@/modules/eos/settings/settingsModel';
+import { type FormulaKind, type FormulaSample, type FormulaVersion, type GroupFormulas, type GroupLeavePay, type GroupLeavePayInput, type SettlementFormulaBase, type SettlementFormulaInput, type SettlementFormulaPreview, type SettlementFormulaPreviewInput, type SettlementSettingName, type SettlementSettings, type SettlementSettingsInput, allowancesOf, versionOn, versionsOf } from '@/modules/eos/settings/settingsModel';
 import { type FormulaPart, problemsOf } from '@/modules/payroll/formula/formulaModel';
 import { FULL_WAGE, STOPPED, evaluate, refused, sentence, variable } from './formulaMock';
 
@@ -20,6 +20,8 @@ export interface SettlementSettingsDb {
   leavePay: Map<string, { basis: GroupLeavePay['basis']; codes: string[]; version: number }>;
   /** Every allowance of the company that is in use or that somebody has. */
   allowances: Allowance[];
+  /** Those of them that are switched off: a formula that names one stays, a new version cannot. */
+  off: string[];
   versions: Map<string, FormulaVersion[]>;
   /** What the rules of the company give above the law: days of a month of leave, and the share of the first years. */
   rules: { leaveDays: number; firstRate: string };
@@ -40,6 +42,7 @@ export function createSettlementSettingsDb(given: Partial<SettlementSettingsDb> 
       { code: 'HOUSING', name_ar: 'بدل السكن', name_en: 'Housing allowance', held: true },
       { code: 'TRANSPORT', name_ar: 'بدل النقل', name_en: 'Transport allowance', held: true },
     ],
+    off: [],
     versions: new Map(),
     rules: { leaveDays: 30, firstRate: '0.5' },
     mayChange: true,
@@ -81,9 +84,9 @@ const SIGNS: Record<string, FormulaPart> = {
   ')': { type: 'CLOSE' },
   ',': { type: 'COMMA' },
 };
-/** "LEAVE_WAGE / 30" as parts; everything is set apart by a space. */
+/** "LEAVE_WAGE / 30 + #HOUSING" as parts; everything is set apart by a space, and # is before the code of an allowance. */
 export const partsOf = (text: string): FormulaPart[] =>
-  text.split(' ').map((word) => SIGNS[word] ?? (/^\d/.test(word) ? { type: 'NUMBER', value: word } : WORDS.some(({ key }) => key === word) ? ({ type: 'VARIABLE', key: word } as FormulaPart) : ({ type: 'FUNCTION', name: word } as FormulaPart)));
+  text.split(' ').map((word) => SIGNS[word] ?? (word.startsWith('#') ? { type: 'ITEM', code: word.slice(1) } : /^\d/.test(word) ? { type: 'NUMBER', value: word } : WORDS.some(({ key }) => key === word) ? ({ type: 'VARIABLE', key: word } as FormulaPart) : ({ type: 'FUNCTION', name: word } as FormulaPart)));
 
 const LAW = { leaveDays: 30, firstRate: '0.5' };
 function rulesAs(kind: FormulaKind, { leaveDays, firstRate }: SettlementSettingsDb['rules']): FormulaPart[] {
@@ -97,8 +100,9 @@ function rulesAs(kind: FormulaKind, { leaveDays, firstRate }: SettlementSettings
   return partsOf(texts[kind]);
 }
 
-const inWords = (parts: FormulaPart[]) => ({ parts, sentence: sentence(null, '', parts, () => ({ name_ar: '', name_en: '' }), WORDS) });
-const wordsOf = (kind: FormulaKind) => ({ variables: KINDS[kind].names.map((name) => WORDS.find(({ key }) => key === name)!), items: [], max_parts: 400, max_depth: 12 });
+const itemsOf = (db: SettlementSettingsDb, off: boolean) => db.allowances.filter(({ code }) => db.off.includes(code) === off).map(({ code, name_ar, name_en }) => ({ code, name_ar, name_en: name_en ?? name_ar }));
+const inWords = (db: SettlementSettingsDb, parts: FormulaPart[]) => ({ parts, sentence: sentence(null, '', parts, (code) => [...itemsOf(db, false), ...itemsOf(db, true)].find((one) => one.code === code) ?? { name_ar: '', name_en: '' }, WORDS) });
+const wordsOf = (db: SettlementSettingsDb, kind: FormulaKind) => ({ variables: KINDS[kind].names.map((name) => WORDS.find(({ key }) => key === name)!), items: itemsOf(db, false), max_parts: 400, max_depth: 12 });
 const exampleOf = (kind: FormulaKind): FormulaSample => ({ monthly_wage: 1_000_000, basic_salary: 700_000, service_days: 2_555, leave_days_x100: kind === 'LEAVE_BALANCE' ? 1_500 : 0, fixed_term: false, remaining_contract_days: 0 });
 
 /** The halalas it gives, or why it gives none. */
@@ -114,7 +118,8 @@ function amountOf(parts: readonly FormulaPart[], sample: FormulaSample): { amoun
     FIXED_TERM_CONTRACT: Number(sample.fixed_term ?? false),
     REMAINING_CONTRACT_DAYS: sample.remaining_contract_days ?? 0,
   };
-  const { value, stop } = evaluate(parts, (part) => (part.type === 'VARIABLE' ? (values[part.key] ?? 0) : 0));
+  const allowance = (code: string) => (sample.allowances?.find((one) => one.code === code)?.amount ?? 0) / 100;
+  const { value, stop } = evaluate(parts, (part) => (part.type === 'VARIABLE' ? (values[part.key] ?? 0) : part.type === 'ITEM' ? allowance(part.code) : 0));
   const problem = stop ?? (value < 0 ? 'BELOW_ZERO' : null);
   return problem ? { amount: null, problem } : { amount: Math.round(value * 100), problem: null };
 }
@@ -122,20 +127,24 @@ function amountOf(parts: readonly FormulaPart[], sample: FormulaSample): { amoun
 const ROUNDING = 2;
 /** The first fixed case in which `parts` give less than `least`; `worked`: only where they give an amount. */
 function tooLow(kind: FormulaKind, parts: readonly FormulaPart[], least: readonly FormulaPart[], worked: boolean): SettlementFormulaPreview['below_law'] {
+  const codes = allowancesOf(parts);
   for (const service_days of [364, 731, 1_826, 2_555, 3_650, 7_300]) {
     for (const [monthly_wage, basic_salary] of [[400_000, 400_000], [1_000_000, 250_000]] as const) {
-      const sample: FormulaSample = { ...exampleOf(kind), monthly_wage, basic_salary, service_days, ...(kind === 'LEAVE_BALANCE' ? { leave_days_x100: 2_100 } : {}) };
-      const given = amountOf(parts, sample);
-      const due = amountOf(least, sample).amount ?? 0;
-      if (given.amount === null ? !worked : given.amount + ROUNDING < due) return { sample, amount: given.amount, problem: given.problem, least: due };
+      // With none of the allowances the formula names, and with each of them alone.
+      for (const allowances of [[], ...codes.map((code) => [{ code, amount: monthly_wage - basic_salary }])]) {
+        const sample: FormulaSample = { ...exampleOf(kind), monthly_wage, basic_salary, service_days, allowances, ...(kind === 'LEAVE_BALANCE' ? { leave_days_x100: 2_100 } : {}) };
+        const given = amountOf(parts, sample);
+        const due = amountOf(least, sample).amount ?? 0;
+        if (given.amount === null ? !worked : given.amount + ROUNDING < due) return { sample, amount: given.amount, problem: given.problem, least: due };
+      }
     }
   }
   return null;
 }
 
 function look(db: SettlementSettingsDb, { formula: kind, parts, sample: asked }: SettlementFormulaPreviewInput): SettlementFormulaPreview {
-  const problems = problemsOf(parts, { words: wordsOf(kind), own: null, items: new Map() }).map((one) => ({ ...one, items: [], text_ar: one.code, text_en: one.code }));
-  const { sentence: said } = inWords(parts);
+  const problems = problemsOf(parts, { words: wordsOf(db, kind), own: null, items: new Map(itemsOf(db, true).map((one) => [one.code, one])) }).map((one) => ({ ...one, items: [], text_ar: one.code, text_en: one.code }));
+  const { sentence: said } = inWords(db, parts);
   if (problems.length > 0) return { valid: false, problems, sentence: said, below_law: null, below_rules: null, example: null };
   const rules = rulesAs(kind, db.rules);
   const sample = asked ?? exampleOf(kind);
@@ -169,7 +178,7 @@ function formulasOf(db: SettlementSettingsDb, group: Group): GroupFormulas {
 
 /** Saved as somebody else would, or before the test. */
 export function addFormulaVersion(db: SettlementSettingsDb, groupId: string, { formula, effective_from, parts }: Pick<SettlementFormulaInput, 'formula' | 'effective_from' | 'parts'>) {
-  const version: FormulaVersion = { id: `f0f0f0f0-0000-4000-8000-${String(++db.seq).padStart(12, '0')}`, formula, effective_from, stated: parts ? inWords(parts) : null, in_force: false, last: true, replaced: false, created_at: new Date().toISOString(), created_by: null };
+  const version: FormulaVersion = { id: `f0f0f0f0-0000-4000-8000-${String(++db.seq).padStart(12, '0')}`, formula, effective_from, stated: parts ? inWords(db, parts) : null, in_force: false, last: true, replaced: false, created_at: new Date().toISOString(), created_by: null };
   db.versions.set(groupId, [...(db.versions.get(groupId) ?? []), version]);
 }
 
@@ -186,8 +195,10 @@ export function createSettlementSettingsHandlers(db: SettlementSettingsDb): Requ
   const forbidden = () => HttpResponse.json({ error: { code: 'FORBIDDEN', message: 'mock', request_id: 'mock-request', details: [] } }, { status: 403 });
   const stale = (field: string) => refused(409, { field, code: 'STALE_VERSION' });
   const groupOf = (id: unknown) => db.groups().find((group) => group.id === id);
+  const namedOff = () => itemsOf(db, true).filter(({ code }) => [...db.versions.values()].some((versions) => versions.some(({ stated }) => allowancesOf(stated?.parts ?? []).includes(code))));
   const all = () => ({
-    formulas: ALL.map((kind): SettlementFormulaBase => ({ formula: kind, article: KINDS[kind].article, words: wordsOf(kind), rules_formula: inWords(rulesAs(kind, db.rules)), sample: exampleOf(kind) })),
+    ...(namedOff().length > 0 ? { items_off: namedOff() } : {}),
+    formulas: ALL.map((kind): SettlementFormulaBase => ({ formula: kind, article: KINDS[kind].article, words: wordsOf(db, kind), rules_formula: inWords(db, rulesAs(kind, db.rules)), sample: exampleOf(kind) })),
     groups: db.groups().map((group) => formulasOf(db, group)),
     in_effect: true,
     may_change: db.mayChange,

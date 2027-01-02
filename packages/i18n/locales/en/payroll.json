@@ -5282,8 +5282,8 @@
         }
       },
       "pay": {
-        "title": "Payment way",
-        "question": "Choose how the amount of this addition reaches the employee.",
+        "title": "Choose the payment way",
+        "question": "It decides how the amount of this addition reaches the employee.",
         "ways": "Ways that can be used",
         "scopeHint": "Choose a pay group to pay it this addition in another way than the rest of the company.",
         "forGroup": "Payment way of this group",
@@ -5314,7 +5314,7 @@
             "none": "No answer came from the server, so we do not know whether the payment way of “{{name}}” was saved. Open it and check."
           }
         },
-        "questionOvertime": "Choose how the pay of overtime reaches the employee.",
+        "questionOvertime": "It decides how the pay of overtime reaches the employee.",
         "noteOvertime": "Hours of the attendance sheet take the default way when the run is calculated. Hours entered before keep their way; change it by editing that entry while the run is open.",
         "aboutOvertime": {
           "IN_RUN": "The pay of the hours is added to the salary of the employee in the run.",
@@ -5370,7 +5370,8 @@
         },
         "about": "Made-up numbers that are not saved, for a month of 30 days and 48 hours in 6 days a week.",
         "aboutSick": "Made-up numbers that are not saved, for a month of 30 days. The sick days are of the part paid at 75%."
-      }
+      },
+      "required": "This field is required"
     },
     "loans": {
       "policy": "General loan policy",
@@ -5582,7 +5583,7 @@
       "saving": "Saving…",
       "ticket": {
         "title": "Flight ticket",
-        "about": "A travel ticket every year or by the contract, with its cost set for each nationality.",
+        "about": "Set up travel tickets for the employees, every year or by the contract, with the cost of a ticket for each nationality.",
         "settings": "Ticket settings",
         "requests": "Tickets of the employees",
         "later": "Paying tickets by the contract comes later: this choice is only saved for now, and nothing is paid by it.",
@@ -5749,6 +5750,7 @@
       "location": "Location",
       "area": "Area",
       "allUnits": "All departments",
+      "allAreas": "All areas",
       "allLocations": "All locations",
       "since": "Exempt since {{from}}",
       "until": "Exempt until {{to}}",
@@ -6063,7 +6065,32 @@
         "NEXT_MONTH_COUNTED": "The next month of one of its people was counted in a run of another group from a different day. Choose a last day that leaves no days between the two periods and repeats none."
       }
     },
-    "companyRules": "The company's rules and their versions"
+    "companyRules": "The company's rules and their versions",
+    "setup": {
+      "open": "Set up step by step",
+      "title": "Set up pay components",
+      "steps": "Steps of the set-up",
+      "confirm": "Confirm",
+      "step": {
+        "allowances": "Allowances",
+        "loans": "Loans",
+        "additions": "Variable pay",
+        "deductions": "Deductions"
+      },
+      "head": {
+        "allowances": "Start with the allowances",
+        "loans": "Add a loan",
+        "additions": "Add variable rewards and one-time payments",
+        "deductions": "Deductions"
+      },
+      "about": {
+        "allowances": "Add the fixed allowances your company pays, such as housing and transport.",
+        "loans": "Money the company helps an employee with, paid back or not.",
+        "additions": "What is paid for attendance, for performance or on special occasions.",
+        "deductions": "Everything taken from a salary: social insurance, attendance, violations and loan repayments."
+      },
+      "saved": "Each change is saved in its step and does not wait for “Confirm”."
+    }
   },
   "unread": {
     "done": "I have read this",
@@ -6382,6 +6409,7 @@
     "DAMAGE_OR_LOSS": "Damage or loss of company property",
     "OTHER_DEDUCTION": "Other deduction"
   },
+  "oldKpiLine": "KPI bonus",
   "outsideRun": {
     "title": "To pay by hand outside the run",
     "note": "Not part of the net pay. Its payment is recorded after the run is locked.",

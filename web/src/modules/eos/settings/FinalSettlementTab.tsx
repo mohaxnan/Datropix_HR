@@ -11,6 +11,7 @@ import { FormulaCard } from './FormulaCard';
 import { Folded, GroupSelect, SwitchCard } from './SettingParts';
 import { type FormulaKind, type GroupFormulas, type SettlementFormulaBase, groupOf, versionOn, versionsOf } from './settingsModel';
 import { useGroupChoice } from './useGroupChoice';
+import { useOffAllowances } from './useOffAllowances';
 import { useSettings } from './useSettings';
 
 /** The approved design has one card for the award: that of a resignation stands closed under the others. */
@@ -51,10 +52,12 @@ function Formulas() {
   const choice = useGroupChoice('eos');
   const day = useTodayCivilDate();
   const [saving, setSaving] = useState(false);
+  const offOf = useOffAllowances();
   if (state.status === 'loading') return <LoadingState lines={8} />;
   if (state.status === 'failed') return <ApiFailureState failure={state.failure} onRetry={reload} headingLevel={2} />;
   const { formulas, groups, in_effect, may_change } = state.data;
   const group = groupOf(groups, choice.asked);
+  const off = offOf(state.data);
   if (groups.length === 0) return <EmptyState headingLevel={2} title={t('settings.noGroups')} />;
   const today = (kind: FormulaKind) => (group ? versionOn(versionsOf(group, kind), day)?.stated : null);
   const cardOf = (base: SettlementFormulaBase, of: GroupFormulas) => (
@@ -62,6 +65,7 @@ function Formulas() {
       key={`${of.pay_group_id}-${base.formula}`}
       base={base}
       group={of}
+      off={off}
       mayChange={may_change}
       disabled={saving}
       onSaving={setSaving}
