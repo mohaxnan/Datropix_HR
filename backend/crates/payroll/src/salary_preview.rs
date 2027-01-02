@@ -5,9 +5,12 @@
 //!   twice from what its payslip counted, at the pay before and at the new pay; the difference is what he is owed.
 //! - **What the payslip counted stays:** its days and minutes ([`as_paid`]), the day rules and the formulas of the run, the
 //!   overtime hour as it was priced. Amounts that somebody typed, loans, penalties and the differences of other months do
-//!   not move. Social insurance is not in the sum: only the wage it is counted on is named, before and now.
+//!   not move. A changed day of the month that a later salary settled is worked out again too ([`at_new_pay`]), and one that
+//!   changes later is priced at the new pay ([`RaisedRates`]). Social insurance is not in the
+//!   sum: only the wage it is counted on is named, before and now.
 //! - **Overtime that was paid by hand** follows the wage too. No run pays it, so it is shown beside the sum
-//!   ([`OutsideRunDifference`]) and HR pays it by hand.
+//!   ([`OutsideRunDifference`]) and HR pays it by hand. The days whose change HR settled outside payroll are named too
+//!   (`days_settled_outside`): what they are worth more is settled there.
 //! - **Before** is the pay that is recorded today, not what was paid: a month where the two differ says so, and the raise
 //!   does not settle that gap.
 //! - **The months that are not worked out** are named with the reason ([`NotCalculatedReason`]).
@@ -31,11 +34,14 @@ use people::pay_changes::{PayAmounts, Recorded};
 use serde::Serialize;
 use uuid::Uuid;
 
-use crate::attendance_month::Basis;
+use crate::attendance_difference::{
+    NotPriced, Repriced, at_new_pay, is_line_code, line_code, name_lines,
+};
+use crate::attendance_month::{Basis, RaisedRates};
 use crate::calc::{
     Calculated, DAY_X100, EARLY_LEAVE, EmployeeMonth, LateRule, LineKind, PayLine, SHORT_HOURS,
     SICK_LEAVE_REDUCED, SickReduction, WORK_DAYS_ADDED, WORK_DAYS_DEDUCTED, calculate,
-    days_x100_of,
+    days_x100_of, line,
 };
 use crate::components::{Known, known_allowances};
 use crate::corrections::{
@@ -62,6 +68,9 @@ pub const TOO_MANY_CLOSED_MONTHS: &str = "TOO_MANY_CLOSED_MONTHS";
 pub const LOWERED_IN_CLOSED_MONTH: &str = "LOWERED_IN_CLOSED_MONTH";
 /// 409 detail code (field `effective_from`): his last month is closed, so no run can pay him the difference.
 pub const LAST_MONTH_CLOSED: &str = "LAST_MONTH_CLOSED";
+/// 409 detail code (field `effective_from`, with `closed_month:<YYYY-MM>`): a salary settled a changed day of that month, and its
+/// payslip does not name the sheet the day was changed on.
+pub const CHANGED_DAY_UNKNOWN: &str = "CHANGED_DAY_UNKNOWN";
 
 /// What the deductions of social insurance are called on a payslip.
 const GOSI_EMPLOYEE: &str = "GOSI_EMPLOYEE";
@@ -94,7 +103,8 @@ pub struct NotCalculatedMonth {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct SalaryDifferenceItem {
-    /// The earning or the deduction. What belongs to an earning (the days before joining) is counted in it.
+    /// The earning or the deduction; ATTENDANCE_DIFFERENCE_<year>_<month> is what later salaries settled for changed days of
+    /// this month. What belongs to an earning (the days before joining) is counted in it.
     pub code: String,
     pub kind: LineKind,
     /// As the payslip of the month prints it.
@@ -112,6 +122,7 @@ pub struct SalaryDifferenceItem {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct OutsideRunDifference {
+    /// The minutes of the month itself. 0 when only hours that changed after the month was closed were paid by hand.
     pub minutes: i64,
     /// At the pay that is recorded before the change.
     pub before: Money,
@@ -119,6 +130,26 @@ pub struct OutsideRunDifference {
     pub now: Money,
     /// What is still to be paid by hand; below zero when these hours are worth less now.
     pub difference: Money,
+}
+
+impl OutsideRunDifference {
+    fn new(minutes: i64, before: i64, now: i64) -> Self {
+        OutsideRunDifference {
+            minutes,
+            before: Money::from_halalas(before),
+            now: Money::from_halalas(now),
+            difference: Money::from_halalas(now - before),
+        }
+    }
+
+    /// As a correction keeps it (migration 0155): all three or none.
+    pub(crate) fn stored(
+        minutes: Option<i64>,
+        before: Option<i64>,
+        now: Option<i64>,
+    ) -> Option<Self> {
+        Some(Self::new(minutes?, before?, now?))
+    }
 }
 
 /// What one closed month owes him.
@@ -141,6 +172,10 @@ pub struct SalaryDifferenceMonth {
     /// that gap: correct the payslip for it. Always sent.
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub paid_differs: bool,
+    /// The days of that month whose change HR settled outside payroll. The new pay does not price them again: what they are worth
+    /// more is settled outside payroll too. In no sum; empty without one. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub days_settled_outside: Vec<CivilDate>,
     /// The wage social insurance is counted on in that month, before and now; null without social insurance. No share is
     /// taken with the difference: the company reports the new wage by hand.
     #[cfg_attr(feature = "openapi", schema(required = true))]
@@ -178,10 +213,14 @@ pub struct RecordedSalaryDifference {
     pub month: String,
     /// 0 when what rose and what fell are the same, or only hours paid by hand move.
     pub difference: Money,
-    /// His overtime of that month that was paid by hand, as the preview showed it. The correction does not pay it and no run
-    /// does: HR pays it by hand. Not sent otherwise.
+    /// His overtime of that month that was paid by hand, as the preview showed it. No run pays it: the run that pays the
+    /// correction names it among the amounts outside it, and HR pays it by hand. Not sent otherwise.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub outside_run: Option<OutsideRunDifference>,
+    /// The days of that month whose change HR settled outside payroll. The new pay does not price them again: what they are worth
+    /// more is settled outside payroll too. In no sum; empty without one. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub days_settled_outside: Vec<CivilDate>,
 }
 
 /// [`SalaryPartOwed`] of overtime, added days and whatever else is priced from the wage.
@@ -268,8 +307,8 @@ struct RaisedMonth {
     shown: SalaryDifferenceMonth,
     /// The lines of the month at the new pay.
     right: Vec<PayLine>,
-    /// What a day is priced from at the new pay.
-    day_wage: i64,
+    /// What its days and hours are priced from at the new pay.
+    rates: RaisedRates,
 }
 
 impl SalaryMonths<'_> {
@@ -295,13 +334,32 @@ impl SalaryMonths<'_> {
         let recorded = write(tx, caller, state, input, pay, reason, known).await?;
         let mut months = Vec::with_capacity(closed.len());
         for (month, before) in closed.into_iter().zip(&before) {
-            let now = worked_out(module, tx, &month).await?;
-            let (shown, right) = difference_of(tx, &month, before, &now, known).await?;
+            let mut now = worked_out(module, tx, &month).await?;
+            let of_month = month.run.period_start.as_naive();
+            let settled = at_new_pay(tx, self.employee_id, of_month, &now.rates)
+                .await?
+                .map_err(|why| match why {
+                    NotPriced::Formula => formula_stopped(&month.run),
+                    NotPriced::NoPayslip => cannot(
+                        &month.run,
+                        CHANGED_DAY_UNKNOWN,
+                        "A later salary settled a changed day of this closed month, and the payslip of the month does not name the attendance sheet the day was changed on, so its new worth is not known. Date the raise after the month, and pay what it owes before that by hand.",
+                    ),
+                })?;
+            let (mut shown, right) =
+                difference_of(tx, &month, before, &now, known, &settled).await?;
+            let outside = attendance::sheet::settled_outside(tx, self.employee_id, of_month);
+            let outside = outside.await?.into_iter().map(CivilDate::from_naive);
+            shown.days_settled_outside = outside.collect();
+            now.rates.settled = settled
+                .into_iter()
+                .flat_map(|one| one.difference_ids)
+                .collect();
             months.push(RaisedMonth {
                 closed: month,
                 shown,
                 right,
-                day_wage: now.day_wage,
+                rates: now.rates,
             });
         }
         refuse_lowered(&months)?;
@@ -348,10 +406,11 @@ impl SalaryMonths<'_> {
                 employee_id: self.employee_id,
                 wrong: &month.closed.lines,
                 right: &month.right,
-                monthly_wage: month.day_wage,
+                rates: &month.rates,
                 parts: &parts,
                 insurable_wage_before: month.shown.insurable_wage_before,
                 insurable_wage_now: month.shown.insurable_wage_now,
+                outside_run: month.shown.outside_run,
             };
             let by = caller.principal.membership_id;
             let correction_id = record_raise(tx, &raised, (recorded.id, from), by).await?;
@@ -361,6 +420,7 @@ impl SalaryMonths<'_> {
                 month: month.shown.month.clone(),
                 difference: month.shown.difference,
                 outside_run: month.shown.outside_run,
+                days_settled_outside: month.shown.days_settled_outside.clone(),
             });
         }
         Ok((recorded, differences))
@@ -384,7 +444,11 @@ fn check_of(
                 .collect();
             items.sort();
             let wages = (shown.insurable_wage_before, shown.insurable_wage_now);
-            let beside = (shown.outside_run, shown.paid_differs);
+            let beside = (
+                shown.outside_run,
+                shown.paid_differs,
+                &shown.days_settled_outside,
+            );
             (
                 shown.run_id,
                 &shown.month,
@@ -429,8 +493,10 @@ fn parts_of(items: &[SalaryDifferenceItem]) -> Vec<SalaryPartOwed> {
     let mut rest = 0;
     for item in items {
         let difference = item.difference.halalas();
-        let fixed =
-            item.kind == LineKind::Earning && item.code != OVERTIME && item.code != WORK_DAYS_ADDED;
+        let fixed = item.kind == LineKind::Earning
+            && item.code != OVERTIME
+            && item.code != WORK_DAYS_ADDED
+            && !is_line_code(&item.code);
         if fixed && difference > 0 {
             parts.push(SalaryPartOwed {
                 code: item.code.clone(),
@@ -593,21 +659,31 @@ async fn closed_months(
     Ok((closed, left_out))
 }
 
-/// The month at the pay that is recorded now, with what its payslip counted, and what a day of it is priced from.
+/// 409 `effective_from` about a closed month that cannot be worked out.
+fn cannot(run: &PayrollRun, code: &str, message: &str) -> AppError {
+    let mut error = conflict(message, "effective_from", code);
+    error.details.push(field_error(
+        format!("closed_month:{}", run.month),
+        run.status.db_value(),
+    ));
+    error
+}
+
+fn formula_stopped(run: &PayrollRun) -> AppError {
+    cannot(
+        run,
+        FORMULA_STOPPED,
+        "A formula cannot be worked out for a closed month with the data of today. Repair the data, or date the raise after it.",
+    )
+}
+
+/// The month at the pay that is recorded now, with what its payslip counted, and what its days and hours are priced from.
 async fn worked_out(
     module: &Payroll,
     tx: &mut TenantTx,
     closed: &ClosedMonth,
 ) -> Result<WorkedOut, AppError> {
     let run = &closed.run;
-    let cannot = |code: &str, message: &str| {
-        let mut error = conflict(message, "effective_from", code);
-        error.details.push(field_error(
-            format!("closed_month:{}", run.month),
-            run.status.db_value(),
-        ));
-        error
-    };
     let entries = entries_of(tx, run.id).await?;
     let to = Some(run.period_end.as_naive());
     let basis = Basis::of(run, std::slice::from_ref(&closed.payslip), to);
@@ -619,15 +695,13 @@ async fn worked_out(
         .as_ref()
         .is_some_and(|person| !person.facts.formula_stops.is_empty())
     {
-        return Err(cannot(
-            FORMULA_STOPPED,
-            "A formula cannot be worked out for a closed month with the data of today. Repair the data, or date the raise after it.",
-        ));
+        return Err(formula_stopped(run));
     }
     let month = person.and_then(|person| person.month).ok_or_else(|| {
         cannot(
+            run,
             "NOT_IN_RUN",
-            "A closed month that paid this person no longer covers him today. Repair his data, or date the raise after it.",
+            "A closed month paid this person, but by today's data its run no longer covers him: two runs of one month paid him, or his pay group or legal entity was changed for that month. Put him back into that run's pay group for that month, or date the raise after it.",
         )
     })?;
     let facts = &closed.payslip.facts;
@@ -643,7 +717,7 @@ async fn worked_out(
     Ok(WorkedOut {
         by_hand: month.overtime_by_hand(minutes_by_hand(&facts.outside_run)),
         calculated: calculate(&month),
-        day_wage: month.wage_of_days(),
+        rates: RaisedRates::of(&month),
     })
 }
 
@@ -652,8 +726,8 @@ struct WorkedOut {
     calculated: Calculated,
     /// The overtime of the month that was paid by hand.
     by_hand: Option<PayLine>,
-    /// What a day is priced from.
-    day_wage: i64,
+    /// What a changed day of the month is priced from.
+    rates: RaisedRates,
 }
 
 /// The minutes of the month that were paid by hand. What an earlier month got later has the code of that month.
@@ -717,13 +791,26 @@ async fn difference_of(
     before: &WorkedOut,
     now: &WorkedOut,
     known: &[Known],
+    settled: &[Repriced],
 ) -> Result<(SalaryDifferenceMonth, Vec<PayLine>), AppError> {
-    let outside_run = moved_by_hand(before.by_hand.as_ref(), now.by_hand.as_ref());
+    let outside_run = moved_by_hand(before.by_hand.as_ref(), now.by_hand.as_ref(), settled);
     let paid_differs = paid_differs(closed, before, known);
     let (before, now) = (&before.calculated, &now.calculated);
-    let moved = moved(closed, before, now);
-    let right = raised_lines(&closed.lines, now, &moved);
-    let all: Vec<PayLine> = before.lines.iter().chain(&now.lines).cloned().collect();
+    let mut moved = moved(closed, before, now);
+    let mut right = raised_lines(&closed.lines, now, &moved);
+    let changed_days = changed_days(&closed.run.month, settled);
+    right.extend(changed_days.values().map(|(_, line)| line.clone()));
+    right.sort_by_key(|line| line.kind);
+    let all: Vec<PayLine> = [&before.lines, &now.lines, &right]
+        .into_iter()
+        .flatten()
+        .cloned()
+        .collect();
+    moved.extend(
+        changed_days
+            .into_iter()
+            .map(|(key, (sides, _))| (key, sides)),
+    );
     let names = names_on(tx, &closed.payslip, &all).await?;
     let items: Vec<SalaryDifferenceItem> = moved
         .into_iter()
@@ -751,10 +838,49 @@ async fn difference_of(
         difference: Money::from_halalas(difference),
         outside_run,
         paid_differs,
+        days_settled_outside: Vec::new(),
         insurable_wage_before: before.insurable_wage.map(Money::from_halalas),
         insurable_wage_now: now.insurable_wage.map(Money::from_halalas),
     };
     Ok((shown, right))
+}
+
+/// What later salaries settled for changed days of `month`, by (kind, code): before and now, and the line of the difference
+/// for the corrected payslip. Days given back and days taken stand apart.
+#[allow(clippy::type_complexity)]
+pub(crate) fn changed_days(
+    month: &str,
+    settled: &[Repriced],
+) -> BTreeMap<(LineKind, String), ((i64, i64), PayLine)> {
+    let code = line_code(month);
+    let mut sides: BTreeMap<LineKind, (i64, i64)> = BTreeMap::new();
+    for one in settled {
+        let taken = one.before <= 0 && one.now <= 0;
+        let (kind, sign) = if taken {
+            (LineKind::Deduction, -1)
+        } else {
+            (LineKind::Earning, 1)
+        };
+        let side = sides.entry(kind).or_default();
+        side.0 += sign * one.before;
+        side.1 += sign * one.now;
+    }
+    sides.retain(|_, (before, now)| before != now);
+    sides
+        .into_iter()
+        .map(|(kind, (before, now))| {
+            let more = in_his_favour(kind, before, now);
+            let on = if more > 0 {
+                LineKind::Earning
+            } else {
+                LineKind::Deduction
+            };
+            let mut lines = [line(&code, on, more.abs())];
+            name_lines(&mut lines);
+            let [difference] = lines;
+            ((kind, code.clone()), ((before, now), difference))
+        })
+        .collect()
 }
 
 /// `paid` with the lines of everything that moves as they are at the new pay. Each moves by its difference and no more: where
@@ -800,14 +926,18 @@ fn paid_of(lines: &[PayLine], kind: LineKind, code: &str) -> i64 {
     lines.iter().filter(of).map(|line| line.amount).sum()
 }
 
-fn moved_by_hand(before: Option<&PayLine>, now: Option<&PayLine>) -> Option<OutsideRunDifference> {
-    let (before, now) = before.zip(now)?;
-    (before.amount != now.amount).then(|| OutsideRunDifference {
-        minutes: now.quantity.unwrap_or_default(),
-        before: Money::from_halalas(before.amount),
-        now: Money::from_halalas(now.amount),
-        difference: Money::from_halalas(now.amount - before.amount),
-    })
+/// The hours of the month that were paid by hand, with those a later salary settled by hand.
+fn moved_by_hand(
+    before: Option<&PayLine>,
+    now: Option<&PayLine>,
+    settled: &[Repriced],
+) -> Option<OutsideRunDifference> {
+    let of_month = |line: Option<&PayLine>| line.map_or(0, |line| line.amount);
+    let later = |side: fn(&Repriced) -> i64| settled.iter().map(side).sum::<i64>();
+    let before = of_month(before) + later(|one| one.by_hand_before);
+    let minutes = now.and_then(|line| line.quantity).unwrap_or(0);
+    let now = of_month(now) + later(|one| one.by_hand_now);
+    (before != now).then(|| OutsideRunDifference::new(minutes, before, now))
 }
 
 /// Whether the pay that is recorded before the change gives other amounts than the month was paid with. What is typed, and
@@ -882,7 +1012,7 @@ fn moved(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::calc::{DayRules, days_line, line};
+    use crate::calc::{DayRules, days_line};
 
     fn item(code: &str, kind: LineKind, difference: i64) -> SalaryDifferenceItem {
         SalaryDifferenceItem {
@@ -1016,7 +1146,7 @@ mod tests {
             month.overtime_by_hand(120).unwrap()
         };
         let (before, now) = (at(600_000), at(720_000));
-        let moved = moved_by_hand(Some(&before), Some(&now)).unwrap();
+        let moved = moved_by_hand(Some(&before), Some(&now), &[]).unwrap();
         // An hour is 25.00 and half of it again, then 30.00 and half.
         assert_eq!(
             (
@@ -1027,7 +1157,7 @@ mod tests {
             ),
             (120, 7_500, 9_000, 1_500)
         );
-        assert_eq!(moved_by_hand(Some(&now), Some(&now)), None);
+        assert_eq!(moved_by_hand(Some(&now), Some(&now), &[]), None);
     }
 
     /// A month of 30 days on basic pay alone, with minutes that no payslip counted.

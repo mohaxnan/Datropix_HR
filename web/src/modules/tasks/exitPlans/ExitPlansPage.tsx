@@ -10,6 +10,7 @@ import { type ApiFailure, callApi, useApiLoad } from '@/lib/apiResult';
 import { useDateFormatters } from '@/lib/date';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { Badge, Notice, usePick } from '@/modules/approvals/approvalsUi';
+import { ExitCasesLink } from '@/modules/eos/exit/ExitCasesLink';
 import { ConfirmDialog } from '../TaskDialogs';
 import { RulePath } from '../admin/RulePath';
 import { RULES_PATH } from '../admin/ruleModel';
@@ -123,7 +124,13 @@ function Plans() {
   const currentDefault = plans.find((plan) => plan.is_default);
   return (
     <>
-      <PageHeader title={t('plan.title')} subtitle={t('plan.subtitle')} actions={ready && plans.length > 0 ? add : undefined} />
+      <PageHeader title={t('plan.title')} subtitle={t('plan.subtitle')} actions={
+          <>
+            <ExitCasesLink />
+            {ready && plans.length > 0 ? add : null}
+          </>
+        }
+      />
       <Notice text={notice} />
       {failure ? <PlanFailure failure={failure} onReload={reloadAll} /> : null}
       {state.status === 'loading' ? <LoadingState lines={6} label={t('plan.loading')} /> : null}

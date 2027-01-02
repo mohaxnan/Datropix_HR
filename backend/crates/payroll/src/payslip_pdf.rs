@@ -573,8 +573,6 @@ pub fn reference(id: Uuid) -> String {
     format!("PS-{}", &simple[..8])
 }
 
-/// What every page of a payslip says while its run is not locked; empty afterwards. A trial run (T-0244 S9) says
-/// TRIAL: it is never locked.
 /// How days and hours were priced in a month whose pay changed inside it (T-0280 S7), when there are any; (Arabic, English).
 fn change_note<'a>(
     lines: &[PayLine],
@@ -582,19 +580,23 @@ fn change_note<'a>(
 ) -> Option<(&'a str, &'a str)> {
     let changed = lines.iter().any(|line| is_salary_change(&line.code));
     let counted = lines.iter().any(|line| {
-        line.code == "OVERTIME" || (line.kind == LineKind::Deduction && line.unit.is_some())
+        line.code == "OVERTIME"
+            || line.code == "WORK_DAYS_ADDED"
+            || (line.kind == LineKind::Deduction && line.unit.is_some())
     });
     (changed && counted).then(|| {
         (
             word(
-                "تغيّر الراتب خلال الشهر: الأيام والدقائق المخصومة تؤخذ من أيام الراتب الأقل أولًا، وساعات العمل الإضافي بسعر الأيام التي تعطي أعلى أجر للساعة.",
-                "تغيّر الراتب خلال الشهر: الأيام والدقائق المحسومة تؤخذ من أيام الراتب الأقل أولًا، وساعات العمل الإضافي بسعر الأيام التي تعطي أعلى أجر للساعة.",
+                "تغيّر الراتب خلال الشهر: الأيام والدقائق المخصومة تؤخذ من أيام الراتب الأقل أولًا، وساعات العمل الإضافي بسعر الأيام التي تعطي أعلى أجر للساعة، وأيام العمل المضافة بالراتب الأعلى.",
+                "تغيّر الراتب خلال الشهر: الأيام والدقائق المحسومة تؤخذ من أيام الراتب الأقل أولًا، وساعات العمل الإضافي بسعر الأيام التي تعطي أعلى أجر للساعة، وأيام العمل المضافة بالراتب الأعلى.",
             ),
-            "The salary changed inside the month: days and minutes taken off are taken from the days of the lower pay first, and overtime is paid at the days that give the most for an hour.",
+            "The salary changed inside the month: days and minutes taken off are taken from the days of the lower pay first, overtime is paid at the days that give the most for an hour, and work days added are paid at the higher pay.",
         )
     })
 }
 
+/// What every page of a payslip says while its run is not locked; empty afterwards. A trial run (T-0244 S9) says
+/// TRIAL: it is never locked.
 fn draft_note(run: &PayrollRun, language: PayslipLanguage) -> &'static str {
     match (run.status, language) {
         (_, PayslipLanguage::Ar) if run.is_trial => "مسير تجريبي — لا يُرسل للاعتماد ولا يُقفل ولا يُصرف",
@@ -1182,6 +1184,10 @@ mod tests {
         let basic = line("BASIC", LineKind::Earning, 900_000);
         assert!(change_note(&[basic.clone(), change.clone()], word).is_none());
         assert!(change_note(&[basic.clone(), absence.clone()], word).is_none());
+        // Days added by hand alone are enough: they are paid at the higher pay (q1056-12).
+        let added = line("WORK_DAYS_ADDED", LineKind::Earning, 60_000);
+        let (ar, en) = change_note(&[basic.clone(), change.clone(), added], word).unwrap();
+        assert!(ar.contains("أيام العمل المضافة") && en.contains("work days added"));
         let (ar, en) = change_note(&[basic, change, absence], word).unwrap();
         assert!(ar.contains("الراتب الأقل أولًا") && en.contains("lower pay first"));
     }
@@ -1299,6 +1305,8 @@ mod tests {
                 component_names: Vec::new(),
                 formula_stops: Vec::new(),
                 insurable_wage: None,
+                gosi_basis: None,
+                gosi_reduction: None,
                 outside_run: Vec::new(),
                 words: 1,
             },
@@ -1547,6 +1555,7 @@ mod tests {
         let plain = inputs(&slip, PayslipLanguage::En);
         assert!(plain.get("outside").is_none());
         let amount = |name_ar: &str, name_en: &str, amount| OutsideRunAmount {
+            correction: None,
             code: "BONUS".to_owned(),
             name_ar: name_ar.to_owned(),
             name_en: name_en.to_owned(),
