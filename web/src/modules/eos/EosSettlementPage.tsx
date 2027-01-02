@@ -205,6 +205,16 @@ function SettlementView({
     setFailure(outcome.failure);
   }
 
+  /** It was calculated again: what was said about the old amounts is over. */
+  function recalculated(next: Settlement) {
+    onChange(next);
+    setExitBlocked(null);
+    setExitNotice(null);
+    setWageBlocked(null);
+    setEditBlocked(false);
+    setConfirmationOutdated(false);
+  }
+
   const byHand = {
     settlement: s,
     editable,
@@ -385,7 +395,7 @@ function SettlementView({
         {/* What HR does by hand (T-0290 S-G): other amounts, additions, deductions, remarks. */}
         {s.status !== 'CANCELLED' ? (
           <>
-            <AmountsSection {...byHand} />
+            <AmountsSection {...byHand} onRecalculated={recalculated} />
             <EntriesSection {...byHand} />
             <RemarksSection {...byHand} />
           </>
@@ -464,7 +474,8 @@ function SettlementView({
         </section>
 
         <footer className="border-t border-border pt-3 text-xs text-muted-foreground">
-          {t('doc.footer', { date: dates.civil(s.rules_effective_from) })}
+          {/* An amount somebody set is not what the law and the rules give (q1092-1). */}
+          {t(s.award_edit || s.leave_edit ? 'doc.footerSet' : 'doc.footer', { date: dates.civil(s.rules_effective_from) })}
         </footer>
       </article>
 
@@ -476,18 +487,11 @@ function SettlementView({
           settlement={s}
           onClose={() => setDialog(null)}
           onDone={(next) => {
-            onChange(next);
+            recalculated(next);
             setDialog(null);
-            setExitBlocked(null);
-            setExitNotice(null);
             setNotice(t('detail.recalculated'));
-            setWageBlocked(null);
-            setEditBlocked(false);
-            if (confirmationOutdated) {
-              // The new amounts are confirmed next: take HR there.
-              setConfirmationOutdated(false);
-              requestAnimationFrame(jumpToExitLines);
-            }
+            // The new amounts are confirmed next: take HR there.
+            if (confirmationOutdated) requestAnimationFrame(jumpToExitLines);
           }}
         />
       ) : null}

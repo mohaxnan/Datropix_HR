@@ -1,11 +1,11 @@
-import { HistoryIcon, PencilIcon } from 'lucide-react';
+import { HistoryIcon, PencilIcon, RefreshCwIcon } from 'lucide-react';
 import { useId, useState } from 'react';
 import { ApiFailureState, LoadingState } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { Field, InlineMessage, Input } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
-import { useApiLoad } from '@/lib/apiResult';
+import { type ApiFailure, callApi, useApiLoad } from '@/lib/apiResult';
 import { FormDialog } from '@/modules/approvals/approvalsUi';
 import { formatSar, sarInputValue } from '@/modules/payroll/payrollModel';
 import { RadioGroup, textareaClasses } from '@/modules/time/scheduleUi';
@@ -14,17 +14,18 @@ import type { Settlement } from '../eosTypes';
 import { Money } from '../eosUi';
 import { useEosTranslation } from '../useEosTranslation';
 import { type DraftDialogProps, type DraftSectionProps, MadeBy, SaveNotes, Section } from './DraftParts';
-import { type AmountValues, type Part, amountStands, belowBy, checkAmount, partOf, sarOf } from './adjustModel';
+import { type AmountValues, type Part, amountStands, belowBy, checkAmount, partOf, refusalOf, sarOf } from './adjustModel';
 import { useDraftSave } from './useDraftSave';
 
 const PARTS: readonly Part[] = ['AWARD', 'LEAVE'];
 
-/** The award and the leave balance: what the system calculated, what is paid, and who set another amount and why. */
-export function AmountsSection({ settlement: s, editable, onOpen, onChange, onDone, onReload }: DraftSectionProps) {
+/**
+ * The award and the leave balance: what the system calculated, what is paid, and who set another amount and why. It is there without an
+ * edit too: an amount that was set and taken back stands in the history, which whoever approves reads.
+ */
+export function AmountsSection({ settlement: s, editable, onOpen, onChange, onRecalculated, onDone, onReload }: DraftSectionProps & { onRecalculated: (now: Settlement) => void }) {
   const { t } = useEosTranslation();
   const [open, setOpen] = useState<Part | 'history' | null>(null);
-  const edited = PARTS.some((part) => partOf(s, part).edit);
-  if (!editable && !edited && open === null) return null;
   const show = (next: Part | 'history') => {
     onOpen();
     setOpen(next);
@@ -51,6 +52,7 @@ export function AmountsSection({ settlement: s, editable, onOpen, onChange, onDo
           settlement={s}
           part={open}
           onRead={onChange}
+          onRecalculated={onRecalculated}
           onDone={(now) => {
             setOpen(null);
             onDone(now, t('adjust.amounts.saved'));
@@ -112,18 +114,39 @@ function PartRow({ settlement, part, onEdit }: { settlement: Settlement; part: P
   );
 }
 
-function AmountDialog({ settlement, part, onRead, onDone, onClose }: DraftDialogProps & { part: Part }) {
+function AmountDialog({ settlement, part, onRead, onRecalculated, onDone, onClose }: DraftDialogProps & { part: Part; onRecalculated: (now: Settlement) => void }) {
   const { t } = useEosTranslation();
   const client = useApiClient();
   // What was on the screen when it was opened: the server refuses when it is another amount by now.
-  const [{ calculated, edit }] = useState(() => partOf(settlement, part));
+  const [{ calculated, edit }, setSeen] = useState(() => partOf(settlement, part));
   const [values, setValues] = useState<AmountValues>({ back: false, amount: edit ? sarInputValue(edit.amount) : '', reason: '', accept: false });
-  const { saving, errors, setErrors, refused, failure, unsure, save } = useDraftSave({ settlement, fields: ['amount', 'reason', 'accept'] as const, onRead, onDone });
+  const { saving, errors, setErrors, refused, setRefused, failure, unsure, save } = useDraftSave({ settlement, fields: ['amount', 'reason', 'accept'] as const, onRead, onDone });
   const set = (change: Partial<AmountValues>) => setValues((current) => ({ ...current, ...change }));
+  const [recalculation, setRecalculation] = useState<'running' | 'done' | ApiFailure | null>(null);
+  const running = recalculation === 'running';
   const below = belowBy(values, calculated);
   const typed = values.back ? null : sarOf(values.amount);
 
+  /** After a refusal: today's amount, with everything typed still there. The difference is another one, so it is accepted anew. */
+  async function recalculate() {
+    setRecalculation('running');
+    const outcome = await callApi(() => eosApi.recalculate(client, settlement.id, {}));
+    if (!outcome.ok) {
+      const sentence = refusalOf(outcome.failure);
+      setRecalculation(sentence ? null : outcome.failure);
+      if (sentence) setRefused(sentence);
+      return;
+    }
+    const now = partOf(outcome.data, part);
+    setSeen(now);
+    setValues((current) => ({ ...current, back: current.back && now.edit !== null, accept: false }));
+    setRefused(null);
+    setRecalculation('done');
+    onRecalculated(outcome.data);
+  }
+
   function submit() {
+    setRecalculation(null);
     const { errors: wrong, amount } = checkAmount(values, calculated, edit !== null);
     if (Object.keys(wrong).length > 0) {
       setErrors(wrong);
@@ -144,8 +167,8 @@ function AmountDialog({ settlement, part, onRead, onDone, onClose }: DraftDialog
           {t('adjust.amounts.calculated')} <Money halalas={calculated} unit />
         </>
       }
-      saving={saving}
-      failure={failure}
+      saving={saving || running}
+      failure={typeof recalculation === 'object' ? (recalculation ?? failure) : failure}
       hasErrors={Object.keys(errors).length > 0}
       onClose={() => onClose(unsure)}
       onSubmit={submit}
@@ -153,7 +176,16 @@ function AmountDialog({ settlement, part, onRead, onDone, onClose }: DraftDialog
       submitLabel={unsure ? t('adjust.again') : t('adjust.amounts.save')}
     >
       <SaveNotes unsure={unsure} refused={refused} />
-      <fieldset disabled={unsure || saving} className="contents">
+      {refused === 'adjust.refused.AMOUNTS_CHANGED' ? (
+        <Button type="button" variant="outline" className="self-start max-md:h-11" disabled={running} onClick={() => void recalculate()}>
+          <RefreshCwIcon aria-hidden="true" />
+          {t('adjust.amounts.recalculate')}
+        </Button>
+      ) : null}
+      <div role="status" className="empty:hidden">
+        {recalculation === 'done' ? <InlineMessage tone="info">{t('adjust.amounts.recalculated')}</InlineMessage> : null}
+      </div>
+      <fieldset disabled={unsure || saving || running} className="contents">
         {edit ? (
           <RadioGroup
             legend={t('adjust.amounts.what')}

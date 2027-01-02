@@ -289,7 +289,7 @@ const SPECS: Record<string, readonly FactSpec[]> = {
     { key: 'deduction_amount', label: 'deduction_amount', read: money, line: true },
   ],
   eos_settlement: [
-    // Less than the calculated legal amount by hand: before anything else, in the line too (T-0290).
+    // Less than the calculated amount by hand: before anything else, in the line too (T-0290).
     { key: 'award_below_calculated', label: 'award_below_calculated', read: money, line: true, lineLabel: true },
     { key: 'leave_below_calculated', label: 'leave_below_calculated', read: money, line: true, lineLabel: true },
     { key: 'termination_type', label: 'termination_type', read: names('terminationType'), line: true },

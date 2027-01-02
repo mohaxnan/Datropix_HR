@@ -80,5 +80,5 @@ export function useDraftSave<F extends string>({
     return false;
   }
 
-  return { saving, errors, setErrors, refused, failure, unsure, save };
+  return { saving, errors, setErrors, refused, setRefused, failure, unsure, save };
 }

@@ -150,6 +150,58 @@ describe('the award and the leave balance, set by hand (T-0290 S-G)', () => {
     await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: /Recalculate/ }));
     expect(await screen.findByText(/The calculated amount changed after this edit/)).toBeInTheDocument();
   });
+
+  it('after that refusal it is calculated again in the same window; what was typed stays and is saved (q1092-5)', async () => {
+    const { open, settlement: s, db, employee } = await draft();
+    const was = s.leave_encashment;
+    const { user } = open();
+    await user.click(await screen.findByRole('button', { name: 'Edit amount Leave balance pay' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.type(within(dialog).getByLabelText(/Amount to pay/), String(was / 100 - 50));
+    await user.type(within(dialog).getByLabelText(/^Reason/), 'days taken and not recorded');
+    await user.click(within(dialog).getByRole('checkbox'));
+    db.pay.set(employee.id, [{ code: 'PHONE', name_ar: 'هاتف', name_en: 'Phone', amount: 30_000, entered: 30_000 }]);
+    await press(user, 'Save amount');
+    await user.click(await within(dialog).findByRole('button', { name: 'Recalculate' }));
+    expect(await within(dialog).findByText(/Check what you typed against the amount calculated now/)).toBeInTheDocument();
+    expect(s.leave_edit ?? null).toBeNull();
+    expect(s.leave_calculated).toBeGreaterThan(was);
+    expect(dialog).toHaveTextContent(formatSar(s.leave_calculated!));
+    expect(within(dialog).getByLabelText(/^Reason/)).toHaveValue('days taken and not recorded');
+    // The difference is another one now: it is said, and accepted again.
+    expect(within(dialog).getByText(new RegExp(`This is SAR ${formatSar(s.leave_calculated! - was + 5_000)} below`))).toBeInTheDocument();
+    expect(within(dialog).getByRole('checkbox')).not.toBeChecked();
+    await user.click(within(dialog).getByRole('checkbox'));
+    await press(user, 'Save amount');
+    expect(await screen.findByText('The amount was saved and the net recalculated.')).toBeInTheDocument();
+    expect(s.leave_encashment).toBe(was - 5_000);
+  });
+
+  it.each([
+    ['en', /^Dues calculated under the Saudi Labour Law/, /^The calculated amounts follow the Saudi Labour Law .*set by hand.*were set by the company/],
+    ['ar', /^حُسبت المستحقات وفق نظام العمل/, /^المبالغ المحسوبة وفق نظام العمل السعودي .*يدويًا.*حددتها الشركة/],
+  ] as const)('the paper never says that an amount set by hand follows the law (q1092-1, %s)', async (locale, byLaw, byHand) => {
+    const { open, settlement: s, server } = await draft({ locale });
+    const first = open();
+    expect(await screen.findByText(byLaw)).toBeInTheDocument();
+    expect(screen.queryByText(byHand)).toBeNull();
+    first.unmount();
+    await eosApi.setAmount(server, s.id, { part: 'AWARD', amount: 10_001, reason: 'agreed in writing', seen_calculated: s.award_amount, accept_below_calculated: true });
+    open();
+    expect(await screen.findByText(byHand)).toBeInTheDocument();
+    expect(screen.queryByText(byLaw)).toBeNull();
+  });
+
+  it('sent without an edit in force: whoever reads it still opens the history (q1092-4)', async () => {
+    const { open, settlement: s, server } = await draft({ permissions: READ });
+    const calculated = s.award_amount;
+    await eosApi.setAmount(server, s.id, { part: 'AWARD', amount: calculated + 100, reason: 'typed by mistake', seen_calculated: calculated, accept_below_calculated: false });
+    await eosApi.setAmount(server, s.id, { part: 'AWARD', amount: null, reason: 'back as it was', seen_calculated: calculated, accept_below_calculated: false });
+    s.status = 'PENDING_APPROVAL';
+    const { user } = open();
+    await user.click(await screen.findByRole('button', { name: 'Edit history' }));
+    expect(await within(await screen.findByRole('dialog')).findByText('typed by mistake')).toBeInTheDocument();
+  });
 });
 
 describe('additions and deductions (T-0290 S-G)', () => {
@@ -318,9 +370,9 @@ describe('who sees and does what', () => {
     await eosApi.addRemark(server, s.id, { body: 'and again', idempotency_key: LATER });
     open();
     expect(await region('Remarks')).toHaveTextContent('checked with him');
-    expect(screen.queryByRole('region', { name: 'Award and leave balance' })).toBeNull();
+    expect(screen.getByRole('region', { name: 'Award and leave balance' })).toHaveTextContent('As calculated by the system');
     expect(screen.queryByRole('region', { name: 'Additions and deductions' })).toBeNull();
-    for (const name of [/^Edit/, /^Delete/, /^Add/, 'Send for approval']) expect(screen.queryByRole('button', { name })).toBeNull();
+    for (const name of [/^Edit(?! history)/, /^Delete/, /^Add/, 'Send for approval']) expect(screen.queryByRole('button', { name })).toBeNull();
   });
 
   it('his own settlement: nothing is offered, and it says why', async () => {
@@ -328,7 +380,7 @@ describe('who sees and does what', () => {
     db.me = employee.id;
     open();
     expect(await screen.findByText(/This is your own settlement: somebody else prepares and sends it/)).toBeInTheDocument();
-    for (const name of [/^Edit/, /^Add/, 'Recalculate', 'Cancel draft', 'Send for approval']) expect(screen.queryByRole('button', { name })).toBeNull();
+    for (const name of [/^Edit(?! history)/, /^Add/, 'Recalculate', 'Cancel draft', 'Send for approval']) expect(screen.queryByRole('button', { name })).toBeNull();
   });
 
   it('nobody is left who may approve it: says so, with the request', async () => {
