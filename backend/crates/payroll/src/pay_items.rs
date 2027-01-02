@@ -1190,7 +1190,7 @@ pub struct KnownAllowance {
     pub name_en: Option<String>,
     /// Not switched off.
     pub in_use: bool,
-    /// Somebody has it today or from a later day on; also one that is off.
+    /// Somebody has it today or from a later day on; also one that is off. Those of the contract are not counted: true.
     pub held: bool,
 }
 
@@ -1205,7 +1205,7 @@ pub async fn known_allowances(
         .filter(|item| item.code != "BASIC")
         .map(|item| KnownAllowance {
             in_use: item.stopped_at.is_none(),
-            held: item.employee_count.is_some_and(|count| count > 0),
+            held: item.employee_count.is_none_or(|count| count > 0),
             code: item.code,
             name_ar: item.name_ar,
             name_en: item.name_en,
