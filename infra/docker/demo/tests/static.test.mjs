@@ -487,8 +487,9 @@ test('setEnv: a write that fails leaves the env file whole; a good one keeps it 
   });
 });
 
-test('demo-up set_if_missing: a write that fails stops it and leaves the env file whole', async () => {
-  const body = /^set_if_missing\(\) \{\n[\s\S]*?^\}$/m.exec(up)[0];
+// The same function in every script that writes an env file.
+for (const path of ['scripts/demo-up.sh', 'infra/docker/keycloak/up.sh', 'infra/docker/storage/dev-keys.sh', 'tests/keycloak-config/run.sh']) test(`${path} set_if_missing: a write that fails stops it and leaves the env file whole`, async () => {
+  const body = /^set_if_missing\(\) \{\n[\s\S]*?^\}$/m.exec(read(path))[0];
   await withLargeEnv(async ({ envFile, text, bash, files }) => {
     const script = (limit) => `set -euo pipefail; umask 077; die() { echo "$1" >&2; exit 1; }; env_file="$1"\n${body}\n${limit}\nset_if_missing DEMO_NEW x; echo went-on`;
     const failed = bash(script("trap '' XFSZ; ulimit -f 1"), envFile);

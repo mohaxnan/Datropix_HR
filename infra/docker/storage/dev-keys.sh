@@ -16,9 +16,13 @@ umask 077
 touch "$env_file"
 set_if_missing() {
   grep -Eq "^$1=.+" "$env_file" && return 0
-  grep -Ev "^$1=$" "$env_file" >"$env_file.tmp" || true
+  # The whole new file beside the old one, then a rename: a failed write (disk full) leaves the old file whole.
+  if ! { awk -v empty="$1=" '$0 != empty' "$env_file" && printf '%s=%s\n' "$1" "$2"; } >"$env_file.tmp"; then
+    rm -f "$env_file.tmp"
+    echo "$env_file could not be written (disk full?); it is unchanged" >&2
+    exit 1
+  fi
   mv "$env_file.tmp" "$env_file"
-  printf '%s=%s\n' "$1" "$2" >>"$env_file"
   echo "set $1"
 }
 set_if_missing LOCAL_S3_ACCESS_KEY "$(gen 20)"

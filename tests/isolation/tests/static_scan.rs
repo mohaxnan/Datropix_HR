@@ -4,6 +4,7 @@
 //! Each rule also has a synthetic sample that proves it bites.
 #![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
 
+use isolation_tests::registry::{FK_PROBES, TENANT_TABLES};
 use isolation_tests::scan::{
     DYNAMIC_SQL, FORMAT_SQL, Finding, LEAKED_STRING, NON_LITERAL_QUERY, PERSISTENT_APP_SETTING,
     QUERY_BUILDER, SESSION_SET, SESSION_SET_CONFIG, backend_dir, files, is_test_file, relative,
@@ -194,4 +195,27 @@ pub async fn ok(pool: &PgPool) {
 "##;
     let findings = sql_text_findings("crates/platform/src/ok.rs", source);
     assert!(findings.is_empty(), "{}", report(&findings));
+}
+
+/// T-0292: a fixture value that must be unique is counted (`tag_number!`) or has a wide range, never drawn from a small
+/// one: such draws meet now and then, and the seed of an unrelated pull request then fails with 23505.
+fn small_draw(sql: &str) -> bool {
+    sql.replace("md5(random()::text)", "").contains("random()") || sql.contains("::bit(")
+}
+
+#[test]
+fn no_fixture_value_is_drawn_from_a_small_range() {
+    assert!(small_draw("SELECT 2000 + floor(random() * 7999)::int"));
+    assert!(small_draw(
+        "SELECT ('x' || left(md5(tag), 6))::bit(24)::int % 3000"
+    ));
+    assert!(!small_draw(
+        "SELECT 'probe_' || left(md5(random()::text), 10)"
+    ));
+    for table in TENANT_TABLES {
+        assert!(!small_draw(table.insert), "{}", table.name);
+    }
+    for fk in FK_PROBES {
+        assert!(!small_draw(fk.statement), "{}", fk.constraint);
+    }
 }
