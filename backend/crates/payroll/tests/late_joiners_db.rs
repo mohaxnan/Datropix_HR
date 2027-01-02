@@ -281,6 +281,8 @@ async fn the_month_he_joined_in_is_paid_once_by_the_next_run() {
         expected_version: now.version,
         keep_later_changes: false,
         check: None,
+        kind: None,
+        past_not_paid: None,
     };
     let owed = salary_preview::preview(&w.module, &caller(&w.hr), late, &raise)
         .await
@@ -451,6 +453,20 @@ async fn a_decision_can_be_taken_back_until_the_run_is_sent() {
 
     let proposed = take_back(&w, at).await.unwrap();
     assert!(proposed[0].decision.is_none());
+    // Not even SQL of the runtime role makes it stand again (0171).
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let revived = sqlx::query(
+        "UPDATE payroll_late_joiners SET taken_back_at = NULL, taken_back_by_membership_id = NULL, taken_back_reason = NULL \
+         WHERE employee_id = $1",
+    )
+    .bind(late)
+    .execute(&mut *tx)
+    .await
+    .unwrap_err();
+    let revived = revived.as_database_error().unwrap();
+    assert_eq!(revived.code().as_deref(), Some("23514"));
+    assert!(revived.message().contains("taken back"));
+    tx.rollback().await.unwrap();
     assert!(w.run(february).await.needs_recalculation);
     let check = proposed[0].check.clone();
     decide(&w, at, &pay(check)).await.unwrap();

@@ -2890,6 +2890,14 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
             })),
             ADMINS,
         ),
+        // T-0280 S7: a raise whose closed months are not paid, for whoever approves.
+        case(
+            "GET",
+            "/v1/payroll/runs/{run_id}/raises-without-past-pay",
+            format!("/v1/payroll/runs/{draft}/raises-without-past-pay"),
+            None,
+            HR,
+        ),
         // T-0280 S7: who has months since he joined whose runs were locked without him.
         case(
             "GET",

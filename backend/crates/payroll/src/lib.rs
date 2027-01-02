@@ -137,6 +137,7 @@ pub mod run_people;
 pub mod run_table;
 pub mod runs;
 pub mod salary;
+pub mod salary_kinds;
 pub mod salary_preview;
 pub mod sending;
 pub mod sick_review;

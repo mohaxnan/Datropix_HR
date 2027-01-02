@@ -20,7 +20,8 @@ use std::collections::{BTreeMap, HashMap};
 use access::{Caller, Principal};
 use chrono::{DateTime, NaiveDate, Utc};
 use db::TenantTx;
-use kernel::AppError;
+use kernel::{AppError, CivilDate};
+use serde::{Deserialize, Serialize};
 use sqlx::Row;
 use uuid::Uuid;
 
@@ -568,6 +569,107 @@ pub struct MovedPay {
     pub pay: PayAmounts,
 }
 
+/// What a salary change is, as HR says it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum SalaryChangeKind {
+    /// His pay changes from a day on.
+    Raise,
+    /// An amount was entered wrong.
+    Correction,
+}
+
+impl SalaryChangeKind {
+    const fn as_db(self) -> &'static str {
+        match self {
+            SalaryChangeKind::Raise => "RAISE",
+            SalaryChangeKind::Correction => "CORRECTION",
+        }
+    }
+
+    pub(crate) fn from_db(value: &str) -> Option<Self> {
+        [SalaryChangeKind::Raise, SalaryChangeKind::Correction]
+            .into_iter()
+            .find(|kind| kind.as_db() == value)
+    }
+}
+
+/// A raise that was agreed from an earlier day than it is paid from: the closed months between keep what they paid, for good
+/// (migration 0171).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(deny_unknown_fields)]
+pub struct PastNotPaid {
+    /// The day it was agreed from, before the first day it is paid.
+    pub agreed_from: CivilDate,
+    /// Why the months between are not paid, 10–300 characters after trimming.
+    pub reason: String,
+}
+
+/// A raise whose past is not paid, as it was recorded.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RaiseWithoutPast {
+    pub employee_id: Uuid,
+    /// The first day it is paid.
+    pub effective_from: NaiveDate,
+    pub past: PastNotPaid,
+    /// Why the pay changed.
+    pub reason: String,
+    /// Its line in the employment history, and what that says.
+    pub history_event_id: Uuid,
+    pub changes: Vec<FieldChange>,
+    pub recorded_by_membership_id: Uuid,
+    pub recorded_at: DateTime<Utc>,
+}
+
+/// The raises of `employees` whose past is not paid, by the first day they are paid; only those whose first day is one of `days` (the
+/// first and the last of them). No permission check.
+pub async fn raises_without_past(
+    tx: &mut TenantTx,
+    employees: &[Uuid],
+    days: Option<(NaiveDate, NaiveDate)>,
+) -> Result<Vec<RaiseWithoutPast>, AppError> {
+    let rows = sqlx::query(
+        "SELECT c.employee_id, p.effective_from, p.agreed_from, p.past_unpaid_reason, p.reason, p.history_event_id, e.changes, \
+           p.created_by_membership_id, p.created_at \
+         FROM contract_pay_changes p \
+         JOIN contracts c ON c.tenant_id = p.tenant_id AND c.id = p.contract_id \
+         JOIN employment_events e ON e.tenant_id = p.tenant_id AND e.id = p.history_event_id \
+         WHERE p.tenant_id = $1 AND c.employee_id = ANY($2) AND p.agreed_from IS NOT NULL \
+           AND ($3::date IS NULL OR p.effective_from BETWEEN $3 AND $4::date) \
+         ORDER BY p.effective_from, p.created_at, p.id",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(employees)
+    .bind(days.map(|(first, _)| first))
+    .bind(days.map(|(_, last)| last))
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read the raises whose past is not paid"))?;
+    let read = |row: &sqlx::postgres::PgRow| -> Result<RaiseWithoutPast, sqlx::Error> {
+        let changes: serde_json::Value = row.try_get("changes")?;
+        Ok(RaiseWithoutPast {
+            employee_id: row.try_get("employee_id")?,
+            effective_from: row.try_get("effective_from")?,
+            past: PastNotPaid {
+                agreed_from: CivilDate::from_naive(row.try_get("agreed_from")?),
+                reason: row.try_get("past_unpaid_reason")?,
+            },
+            reason: row.try_get("reason")?,
+            history_event_id: row.try_get("history_event_id")?,
+            changes: serde_json::from_value(changes)
+                .map_err(|error| sqlx::Error::Decode(Box::new(error)))?,
+            recorded_by_membership_id: row.try_get("created_by_membership_id")?,
+            recorded_at: row.try_get("created_at")?,
+        })
+    };
+    rows.iter()
+        .map(read)
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(query_failed("decode the raises whose past is not paid"))
+}
+
 /// One salary change to write.
 #[derive(Debug, Clone, Copy)]
 pub struct NewPay<'a> {
@@ -580,6 +682,9 @@ pub struct NewPay<'a> {
     pub allowances: &'a [(String, Option<i64>, Option<i64>)],
     /// Code → the last day of its own (`None` = open-ended) of each recurring allowance the change takes away.
     pub ended: &'a BTreeMap<String, Option<NaiveDate>>,
+    pub kind: Option<SalaryChangeKind>,
+    /// Checked by the caller; only with [`SalaryChangeKind::Raise`].
+    pub past: Option<&'a PastNotPaid>,
 }
 
 /// What [`record`] wrote.
@@ -630,14 +735,14 @@ pub async fn record(
         from: new.effective_from,
         pay: new.pay,
     };
-    let id = insert(tx, principal, new, own, line, new.ended).await?;
+    let id = insert(tx, principal, new, own, line, Some(new.ended)).await?;
     for change in &carried {
         let row = DatedPay {
             from: change.from,
             pay: change.pay,
         };
-        // A carried row takes no allowance away.
-        insert(tx, principal, new, row, line, &BTreeMap::new()).await?;
+        // A carried row takes no allowance away, and is no raise of its own.
+        insert(tx, principal, new, row, line, None).await?;
     }
     let paid = |moved: &MovedPay| new.contract.runs_on(moved.from);
     Ok(Recorded {
@@ -647,23 +752,27 @@ pub async fn record(
     })
 }
 
-/// One row, with the next number of the contract.
+/// One row, with the next number of the contract. `entered`: the allowances it takes away; `None` for a row that was carried.
 async fn insert(
     tx: &mut TenantTx,
     principal: &Principal,
     new: &NewPay<'_>,
     change: DatedPay,
     line: Uuid,
-    ended: &BTreeMap<String, Option<NaiveDate>>,
+    entered: Option<&BTreeMap<String, Option<NaiveDate>>>,
 ) -> Result<Uuid, AppError> {
-    let ended = (!ended.is_empty())
-        .then(|| serde_json::to_value(ended))
+    let kind = entered.and(new.kind).map(SalaryChangeKind::as_db);
+    let past = entered.and(new.past);
+    let ended = entered
+        .filter(|ended| !ended.is_empty())
+        .map(serde_json::to_value)
         .transpose()
         .map_err(|_| AppError::internal())?;
     sqlx::query_scalar(
         "INSERT INTO contract_pay_changes (tenant_id, contract_id, change_no, effective_from, basic_salary, \
-           housing_allowance, other_allowances, reason, history_event_id, created_by_membership_id, ended_allowances) \
-         SELECT $1, $2, COALESCE(max(change_no), 0) + 1, $3, $4, $5, $6, $7, $8, $9, $10 \
+           housing_allowance, other_allowances, reason, history_event_id, created_by_membership_id, ended_allowances, kind, \
+           agreed_from, past_unpaid_reason) \
+         SELECT $1, $2, COALESCE(max(change_no), 0) + 1, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13 \
          FROM contract_pay_changes WHERE tenant_id = $1 AND contract_id = $2 RETURNING id",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
@@ -676,6 +785,9 @@ async fn insert(
     .bind(line)
     .bind(principal.membership_id)
     .bind(ended)
+    .bind(kind)
+    .bind(past.map(|past| past.agreed_from.as_naive()))
+    .bind(past.map(|past| past.reason.as_str()))
     .fetch_one(&mut **tx)
     .await
     .map_err(write_failed("record a salary change", &[]))

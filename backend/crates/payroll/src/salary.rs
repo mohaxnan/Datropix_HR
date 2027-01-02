@@ -10,6 +10,7 @@
 //!   skipped: 409 [`MONTH_CLOSED`]. A skipped month counts as closed, as for a loan ([`crate::time_locks`]): its wages
 //!   were paid outside and are never paid again here. Who looked at what the closed months would owe and sends the `check`
 //!   of that preview may date it there: [`crate::salary_preview`] (T-0280 S7).
+//! - **The kind** of the change, and a raise whose past is not paid on purpose: [`crate::salary_kinds`].
 //! - **What is recorded for later** (another change, a renewal, an allowance that starts) stays and wins from its own day:
 //!   409 [`LATER_PAY_EXISTS`] names the dates and the amounts they move until the caller says `keep_later_changes`. An amount of
 //!   the contract that was not entered on the later date follows the new one (`people::pay_changes`); a renewal keeps its own.
@@ -32,7 +33,9 @@ use chrono::{Datelike, Months, NaiveDate};
 use db::TenantTx;
 use kernel::{AppError, CivilDate, ErrorCode, FieldError, Money};
 use loans::PayrollMonths;
-use people::pay_changes::{self, LaterPay, NewPay, PayAmounts, PayingContract};
+use people::pay_changes::{
+    self, LaterPay, NewPay, PastNotPaid, PayAmounts, PayingContract, SalaryChangeKind,
+};
 use ring::digest;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -246,6 +249,14 @@ pub struct EmployeeSalaryChangeInput {
     /// owe him, as it was shown, for the next run to pay. Without it a closed month is refused (MONTH_CLOSED).
     #[serde(default)]
     pub check: Option<String>,
+    /// What it is; kept with the change. A CORRECTION starts in his open payroll month: 409 `effective_from` MONTH_CLOSED before it,
+    /// also with `check`, and CORRECTION_SCHEDULED after it. Null = not said.
+    #[serde(default)]
+    pub kind: Option<SalaryChangeKind>,
+    /// Only of a RAISE that was agreed from a closed month and is not paid for it. `effective_from` is then the first day after
+    /// his last closed month. Without it a raise dated in closed months is paid for them (`check`).
+    #[serde(default)]
+    pub past_not_paid: Option<PastNotPaid>,
 }
 
 /// An open run that pays him in the month of the change or later.
@@ -318,7 +329,7 @@ pub async fn salary_on(
 /// (NOT_PAID_THEN, DUPLICATE), `allowances[i].name_ar` (REQUIRED, NOT_ALLOWED, INVALID_VALUE, RESERVED_NAME,
 /// NAME_STOPPED, ALREADY_PAID), `salary` NO_CHANGE; 403; 404 unknown person; 409 `employee_id` OWN_RECORD, `effective_from` as
 /// [`salary_on`] and [`MONTH_CLOSED`], `expected_version` STALE_VERSION, `keep_later_changes` [`LATER_PAY_EXISTS`],
-/// `month` PAYROLL_BUSY. With `check` a date in a closed month is taken or refused as [`crate::salary_preview::preview`] does
+/// `month` PAYROLL_BUSY, and those of [`crate::salary_kinds`]. With `check` a date in a closed month is taken or refused as [`crate::salary_preview::preview`] does
 /// it, and 409 `check` CHANGED says that the closed months owe something else than what was shown.
 pub async fn change(
     module: &Payroll,
@@ -345,6 +356,7 @@ pub async fn change(
     let runs = runs_paying(&mut tx, employee_id, month, true).await?;
 
     let state = State::read(&mut tx, employee_id, from).await?;
+    crate::salary_kinds::check(&mut tx, &state, input, &runs, module.today()).await?;
     let check = match (last_closed(&runs), &input.check) {
         (Some(run), None) => return Err(month_closed(run)),
         (_, check) => check.as_deref(),
@@ -422,6 +434,8 @@ pub async fn change(
                 after["effective_from"] = json!(input.effective_from);
                 after["reason"] = json!(reason);
                 after["contract_pay_change_id"] = json!(recorded.id);
+                after["kind"] = json!(input.kind);
+                after["past_not_paid"] = json!(input.past_not_paid);
                 after["kept_later_changes"] = json!(state.later.len());
                 after["moved_later"] = json!(moved_later);
                 after["owed_for_closed_months"] = json!(differences);
@@ -496,6 +510,10 @@ pub(crate) async fn write(
     }
     let ended: BTreeMap<String, Option<NaiveDate>> =
         moves.iter().filter_map(AllowanceMove::taken_away).collect();
+    let past = input.past_not_paid.as_ref().map(|past| PastNotPaid {
+        agreed_from: past.agreed_from,
+        reason: past.reason.trim().to_owned(),
+    });
     pay_changes::record(
         tx,
         &caller.principal,
@@ -507,6 +525,8 @@ pub(crate) async fn write(
             reason,
             allowances: &noted,
             ended: &ended,
+            kind: input.kind,
+            past: past.as_ref(),
         },
     )
     .await
@@ -555,9 +575,9 @@ pub(crate) async fn hold_allowances(tx: &mut TenantTx, employee_id: Uuid) -> Res
 // --- the pay on a day ----------------------------------------------------------------------------
 
 pub(crate) struct State {
-    employee_id: Uuid,
+    pub(crate) employee_id: Uuid,
     on: NaiveDate,
-    contract: PayingContract,
+    pub(crate) contract: PayingContract,
     /// Every recurring component of the person.
     components: Vec<PayComponent>,
     later: Vec<LaterSalary>,
@@ -791,7 +811,7 @@ pub(crate) fn last_closed(runs: &[PersonRun]) -> Option<&PersonRun> {
         .max_by_key(|(id, month, _)| (*month, *id))
 }
 
-fn is_open(status: &str) -> bool {
+pub(crate) fn is_open(status: &str) -> bool {
     RunStatus::from_db(status).is_some_and(RunStatus::is_open)
 }
 

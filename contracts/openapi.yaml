@@ -14404,7 +14404,7 @@ paths:
       responses:
         "201":
           description: >-
-            The recorded change, the pay on its first day and the open runs to calculate again. Past months keep their amounts; the month of `effective_from` is paid whole by the new pay. Needs people.employee.write and payroll.run.read, and payroll.component.manage when a recurring allowance changes (the whole company). 400 `reason` LENGTH (3-300), the amounts NEGATIVE or OUT_OF_RANGE, `salary` NO_CHANGE, `allowances` MISSING (details `allowance:<id>`) or TOO_MANY, `allowances[i].id` NOT_PAID_THEN or DUPLICATE, `allowances[i].name_ar` REQUIRED, NOT_ALLOWED, INVALID_VALUE, RESERVED_NAME or ALREADY_PAID; 404 unknown person; 409 `employee_id` OWN_RECORD; 409 `effective_from` MONTH_CLOSED (detail `closed_month:<YYYY-MM>` with the status REVIEWED, APPROVED, LOCKED or SKIPPED), NO_CONTRACT, BEFORE_CONTRACT_START, CONTRACT_ENDED or AFTER_LAST_WORKING_DAY; 409 `expected_version` STALE_VERSION; 409 `keep_later_changes` LATER_PAY_EXISTS (details `later_pay:<date>` SALARY_CHANGE, CONTRACT or ALLOWANCE, each followed by the halalas a month it pays from then on, `later_pay:<date>:<part>` with part BASIC_SALARY, HOUSING_ALLOWANCE, OTHER_ALLOWANCES or ALLOWANCE:<code>); what was not entered for a later date of the same contract follows this one (`moved_later`); 409 `month` PAYROLL_BUSY (try again). With `check` a date in a LOCKED or SKIPPED month is taken: each closed month that owes something gets a correction of its payslip (`differences`), which the next run that pays him pays on lines of its own, once; it is refused as the preview refuses it, with 409 `check` CHANGED when the months owe something else than what was shown, and 409 `effective_from` TOO_MANY_CORRECTIONS. Audited.
+            The recorded change, the pay on its first day and the open runs to calculate again. Past months keep their amounts; the month of `effective_from` is paid whole by the new pay. Needs people.employee.write and payroll.run.read, and payroll.component.manage when a recurring allowance changes (the whole company). 400 `reason` LENGTH (3-300), the amounts NEGATIVE or OUT_OF_RANGE, `salary` NO_CHANGE, `allowances` MISSING (details `allowance:<id>`) or TOO_MANY, `allowances[i].id` NOT_PAID_THEN or DUPLICATE, `allowances[i].name_ar` REQUIRED, NOT_ALLOWED, INVALID_VALUE, RESERVED_NAME or ALREADY_PAID; 404 unknown person; 409 `employee_id` OWN_RECORD; 409 `effective_from` MONTH_CLOSED (detail `closed_month:<YYYY-MM>` with the status REVIEWED, APPROVED, LOCKED or SKIPPED), NO_CONTRACT, BEFORE_CONTRACT_START, CONTRACT_ENDED or AFTER_LAST_WORKING_DAY; 409 `expected_version` STALE_VERSION; 409 `keep_later_changes` LATER_PAY_EXISTS (details `later_pay:<date>` SALARY_CHANGE, CONTRACT or ALLOWANCE, each followed by the halalas a month it pays from then on, `later_pay:<date>:<part>` with part BASIC_SALARY, HOUSING_ALLOWANCE, OTHER_ALLOWANCES or ALLOWANCE:<code>); what was not entered for a later date of the same contract follows this one (`moved_later`); 409 `month` PAYROLL_BUSY (try again). With `check` a date in a LOCKED or SKIPPED month is taken: each closed month that owes something gets a correction of its payslip (`differences`), which the next run that pays him pays on lines of its own, once; it is refused as the preview refuses it, with 409 `check` CHANGED when the months owe something else than what was shown, and 409 `effective_from` TOO_MANY_CORRECTIONS. With `kind` or `past_not_paid` also 400 `past_not_paid` NOT_ALLOWED (only with RAISE), `check` NOT_ALLOWED, `past_not_paid.reason` LENGTH, `past_not_paid.agreed_from` NOT_BEFORE; 409 `past_not_paid.agreed_from` BEFORE_CONTRACT_START, `past_not_paid` NO_CLOSED_MONTH (date the raise itself on that day), `effective_from` NOT_FIRST_OPEN_DAY or CORRECTION_SCHEDULED. Audited.
           content:
             application/json:
               schema:
@@ -16459,6 +16459,35 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/runs/{run_id}/raises-without-past-pay:
+    get:
+      tags:
+        - payroll
+      operationId: listRaisesWithoutPastPay
+      description: |-
+        For whoever approves the run (T-0280 S7): the raises that were agreed from a closed month, are paid from a day of the month of
+        this run on, and are not paid for the closed months between, with the reason somebody gave for it. Two for the same day are both
+        here, and the one that was recorded later is paid. Needs `payroll.run.read`, or a role in the run's pay group. 404 unknown run.
+      parameters:
+        - name: run_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: "The raises that this run pays first and whose closed months before are not paid, with the reason."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RaiseWithoutPastPayList"
         default:
           description: Any error, in the standard error format.
           content:
@@ -34501,6 +34530,16 @@ components:
             - string
             - "null"
           description: Why, when the line comes from a dated employment change or a salary change from a date; null otherwise.
+        salary_change_kind:
+          oneOf:
+            - $ref: "#/components/schemas/SalaryChangeKind"
+            - type: "null"
+          description: "Of a salary change: a raise, or the correction of an amount that was entered wrong. Left out when nobody said."
+        past_not_paid:
+          oneOf:
+            - $ref: "#/components/schemas/PastNotPaid"
+            - type: "null"
+          description: "Of a raise that was agreed from an earlier day than `effective_date` and whose months between are not paid. Left out otherwise."
     EmploymentEventList:
       type: object
       description: An employee's history, newest first.
@@ -46218,6 +46257,18 @@ components:
             Only for a date in a closed month. It is `check` of `…/salary-changes/preview`; saving then also records what the closed months owe him, as it was shown, for the next run to pay. Without it a closed month is refused (MONTH_CLOSED). The preview does not read it.
         housing_allowance:
           $ref: "#/components/schemas/Money"
+        kind:
+          oneOf:
+            - $ref: "#/components/schemas/SalaryChangeKind"
+            - type: "null"
+          description: >-
+            What it is; kept with the change. A CORRECTION starts in his open payroll month: 409 `effective_from` MONTH_CLOSED before it, also with `check`, and CORRECTION_SCHEDULED after it. Null = not said.
+        past_not_paid:
+          oneOf:
+            - $ref: "#/components/schemas/PastNotPaid"
+            - type: "null"
+          description: >-
+            Only of a RAISE that was agreed from a closed month and is not paid for it. `effective_from` is then the first day after his last closed month (`earliest_change`). Without it a raise dated in closed months is paid for them (`check`).
         keep_later_changes:
           type: boolean
           description: >-
@@ -46229,6 +46280,73 @@ components:
           description: >-
             3-300 characters; kept in the employment history and the audit.
       additionalProperties: false
+    SalaryChangeKind:
+      type: string
+      description: "What a salary change is: RAISE = his pay changes from a day on; CORRECTION = an amount was entered wrong."
+      enum:
+        - RAISE
+        - CORRECTION
+    PastNotPaid:
+      type: object
+      description: >-
+        A raise that was agreed from an earlier day than it is paid from. The closed months between keep what they paid, and nothing that is worked out for them later brings the raise back; only another raise dated in those months pays it, and its preview says so (`raise_left_unpaid`).
+      required: [ agreed_from, reason ]
+      properties:
+        agreed_from:
+          $ref: "#/components/schemas/CivilDate"
+          description: The day it was agreed from, before the first day it is paid.
+        reason:
+          type: string
+          description: "Why the months between are not paid, 10-300 characters after trimming."
+      additionalProperties: false
+    RaiseWithoutPastPay:
+      type: object
+      description: "A raise that a run pays first and that was agreed from an earlier day, without its past."
+      required: [ employee, agreed_from, effective_from, months, not_paid_reason, reason, changes, recorded_by, recorded_at, history_event_id ]
+      properties:
+        employee:
+          $ref: "#/components/schemas/EmployeeRef"
+        agreed_from:
+          $ref: "#/components/schemas/CivilDate"
+        effective_from:
+          $ref: "#/components/schemas/CivilDate"
+          description: The first day it is paid.
+        months:
+          type: array
+          items:
+            type: string
+          description: "The closed months since `agreed_from` that paid him without it (`YYYY-MM`)."
+        not_paid_reason:
+          type: string
+          description: Why they are not paid.
+        reason:
+          type: string
+          description: Why the pay changed.
+        changes:
+          type: array
+          items:
+            $ref: "#/components/schemas/FieldChange"
+          description: "What changed, as in the employment history."
+        recorded_by:
+          oneOf:
+            - $ref: "#/components/schemas/EmployeeRef"
+            - type: "null"
+          description: Null for a user without an employee record.
+        recorded_at:
+          $ref: "#/components/schemas/Timestamp"
+        history_event_id:
+          type: string
+          format: uuid
+          description: "Its line in the employment history, where the paper of the decision is."
+    RaiseWithoutPastPayList:
+      type: object
+      required: [ items ]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/RaiseWithoutPastPay"
+          description: "By employee code, then as they were recorded: of two for one day the later one is paid, and both are here."
     SalaryChangeRun:
       type: object
       description: >-
@@ -46436,6 +46554,10 @@ components:
           type: boolean
           description: >-
             True when the month was paid with other amounts than the pay that is recorded today gives. The raise does not settle that gap, a correction of the payslip does. Always sent.
+        raise_left_unpaid:
+          type: boolean
+          description: >-
+            An earlier raise was agreed for that month and, on purpose, not paid for it (`past_not_paid`), so `difference` pays that one too. Always sent.
         run_id:
           type: string
           format: uuid

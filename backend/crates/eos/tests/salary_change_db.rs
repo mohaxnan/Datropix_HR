@@ -75,6 +75,8 @@ async fn the_award_is_of_the_pay_on_the_last_working_day() {
             reason: "Synthetic raise",
             allowances: &[],
             ended: &std::collections::BTreeMap::new(),
+            kind: None,
+            past: None,
         },
     )
     .await
