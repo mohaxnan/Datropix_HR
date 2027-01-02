@@ -939,7 +939,8 @@
     "twice": {
       "ABSENCE": "The system may deduct absence by itself. If you enter it under this item too, the employee could be charged twice.",
       "GOSI_EMPLOYEE": "The system may deduct social insurance by itself. If you enter it under this item too, the employee could be charged twice.",
-      "DISCIPLINARY_DEDUCTION": "The system may deduct the penalty of a recorded violation by itself. If you enter it under this item too, the employee could be charged twice."
+      "DISCIPLINARY_DEDUCTION": "The system may deduct the penalty of a recorded violation by itself. If you enter it under this item too, the employee could be charged twice.",
+      "ADD_READY_BUSINESS_TRIP": "The employee has an approved business trip that is not paid yet, and its amount comes into a run by itself. If this amount is for that trip, they could be paid twice."
     }
   },
   "carried": {
@@ -4804,6 +4805,7 @@
         "keepsAllowance": "Whoever has it now or from a later date (employees: {{n}}) keeps it and is paid it, until you end it in the pay details.",
         "nobody": "No employee has it now.",
         "offName": "It is no longer offered when you add an entry in a run, and not accepted there or in an Excel file. It stays available when you correct an earlier payslip.",
+        "offTrips": "No new business trip can be asked for while it is off.",
         "keepsName": "The entries recorded with it so far ({{n}}) keep their amounts.",
         "again": "You can turn it on again at any time.",
         "onAllowance": "It is offered again, and accepted for any employee.",
@@ -4819,6 +4821,8 @@
       },
       "refused": {
         "inOpenRun": "It cannot be turned off now, because it has amounts in runs that were not sent yet:",
+        "inOpenTrips": "It cannot be turned off or deleted now, because business trips wait for their decision or were approved with an amount that is in no run yet. Trips: {{n}}.",
+        "openTrips": "Open the trips of the employees",
         "used": "This item is not deleted, because it was used in a run, a salary or a payslip, or another name was joined into it. Turn it off instead.",
         "ready": "Every company has this item, so it is not deleted. Turn it off instead.",
         "contract": "This item is part of the employee's contract and is changed there, not here.",

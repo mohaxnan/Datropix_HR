@@ -114,7 +114,7 @@ describe('the payment card of an addition', () => {
     expect((await api.client.GET('/v1/payroll/pay-items/{kind}/{code}/setting', path)).data).toMatchObject({ enabled: false, enabled_inherited: false, payment_way: 'BOTH' });
   });
 
-  it.each(['ADD_READY_EXPENSE_CLAIM', 'ADD_READY_BUSINESS_TRIP'])('the switch of %s is locked: a pay group can still choose how it is paid (q1102-1)', async (code) => {
+  it.each(['ADD_READY_EXPENSE_CLAIM', 'ADD_READY_BUSINESS_TRIP'])('%s, whose switch is or was locked: a pay group can still choose how it is paid (q1102-1)', async (code) => {
     const api = setup();
     const group = (await api.client.POST('/v1/payroll/pay-groups', { body: { legal_entity_id: api.db.runs[0]!.legal_entity_id, name_ar: 'مجموعة الفروع' } })).data!.id;
     const { user } = open(api, code);

@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { DeleteEntryDialog, EntryDialog } from './EntryDialog';
 import { EntryFilesButton, EntryFilesDialog } from './EntryFiles';
-import { LegalHint } from './LegalHints';
+import { LegalHint, TripTwiceHint } from './LegalHints';
 import { useDateFormatters } from '@/lib/date';
 import { PRIOR_OVERPAYMENT } from './payrollModel';
 import type { EntrySource, PayrollRun, RunEntry } from './payrollTypes';
@@ -129,6 +129,7 @@ export function EntryList({ run, items, entries, isNew, editable, kinds = false,
               ) : null}
               {isNew(entry) ? <p className="text-xs text-warning-fg">{t('row.uncalculated')}</p> : <CorrectedNote entry={entry} stale={run.needs_recalculation} />}
               <LegalHint entry={entry} />
+              <TripTwiceHint entry={entry} />
             </div>
             <div className="flex flex-wrap gap-2 empty:hidden">
               {editable ? <EditEntryButton entry={entry} of={lineLabel(entry)} onEdit={() => setEditing(entry)} /> : null}

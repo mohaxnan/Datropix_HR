@@ -62,7 +62,7 @@ export const inputOf = (values: TripValues, employeeId?: string): TripInput => (
 });
 
 /** Every refusal of a new request with a sentence under `refused`. */
-const REFUSED = ['NOT_LINKED', 'BEFORE_FIRST_DAY', 'TOO_LONG', 'OUT_OF_RANGE', 'NO_TRIP_POLICY', 'CITY_NOT_IN_POLICY', 'TRIP_OVERLAPS', 'NOT_EMPLOYED'] as const;
+const REFUSED = ['NOT_LINKED', 'BEFORE_FIRST_DAY', 'TOO_LONG', 'OUT_OF_RANGE', 'NO_TRIP_POLICY', 'CITY_NOT_IN_POLICY', 'TRIP_OVERLAPS', 'NOT_EMPLOYED', 'TRIPS_STOPPED'] as const;
 const FIELDS: readonly string[] = ['employee_id', 'purpose', 'first_day', 'last_day', 'city_id'] satisfies TripField[];
 
 /** A refused request: the errors on its fields; empty when the server said something this page has no words for. */
@@ -76,8 +76,8 @@ export function readRefusal(details: ReadonlyArray<{ field: string; code: string
   return errors;
 }
 
-/** The policy he had when the form opened is not the one of now: it has to be read again. */
-export const policyMoved = (errors: TripErrors) => errors.employee_id === 'refused.NO_TRIP_POLICY' || errors.city_id === 'refused.CITY_NOT_IN_POLICY';
+/** His policy, or the switch of trips, is not as it was when the form opened: it has to be read again. */
+export const policyMoved = (errors: TripErrors) => errors.employee_id === 'refused.NO_TRIP_POLICY' || errors.employee_id === 'refused.TRIPS_STOPPED' || errors.city_id === 'refused.CITY_NOT_IN_POLICY';
 
 /**
  * The chosen allowances that stop the last approval today, because their rule is not settled. `sure`: false for who may not see what

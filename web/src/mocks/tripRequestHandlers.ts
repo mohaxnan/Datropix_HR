@@ -23,6 +23,8 @@ export interface TripRequestsDb {
   may: { readAll: boolean; request: boolean; forOthers: boolean; manage: boolean; amounts: boolean };
   /** The allowances whose rule is not settled. */
   open: TripAllowance[];
+  /** The item "business trip" is off for everybody here (`trip_switch`). */
+  stopped?: boolean;
   /** Why the run that carries a trip does not let it go. */
   held?: 'IN_PAYROLL' | 'BANK_FILE_EXPORTED';
 }
@@ -71,9 +73,11 @@ function sync(db: TripRequestsDb) {
   }
 }
 
-function shown(db: TripRequestsDb, row: Trip): Trip {
+/** `single`: read by its number, a step of its approval chain sees the amounts without a right on runs. */
+function shown(db: TripRequestsDb, row: Trip, single = false): Trip {
   const own = row.employee.id === employeeId(0);
-  const amounts = own || db.may.amounts;
+  const decides = single && db.approvals.requests.some(({ id, assignee_membership_id }) => id === row.approval_request_id && assignee_membership_id === MOCK_ME);
+  const amounts = own || db.may.amounts || decides;
   const now = row.status === 'PENDING' ? offer(db, row) : { terms: row.terms, problem: row.problem, open: [] };
   return {
     ...row,
@@ -81,7 +85,8 @@ function shown(db: TripRequestsDb, row: Trip): Trip {
     open_allowances: now.open,
     amounts_shown: amounts,
     terms: amounts ? now.terms : null,
-    amount: amounts ? row.amount : null,
+    // While it waits: what it would pay if it were approved now.
+    amount: !amounts ? null : row.status === 'PENDING' ? (now.problem ? null : 0) : row.amount,
     payment: amounts ? row.payment : null,
     may_withdraw: row.status === 'APPROVED' && (own ? db.may.request && row.first_day > db.today : db.may.manage),
   };
@@ -104,6 +109,7 @@ export function createTripRequestHandlers(db: TripRequestsDb): RequestHandler[] 
       const sees = employee.id === employeeId(0) || db.may.amounts;
       return HttpResponse.json({
         employee: refOf(employee),
+        stopped: db.stopped ?? false,
         policy: policy && { id: policy.id, name: policy.name },
         stay_basis: policy?.stay_basis ?? null,
         open_allowances: policy ? db.open : [],
@@ -136,7 +142,7 @@ export function createTripRequestHandlers(db: TripRequestsDb): RequestHandler[] 
     http.get('*/v1/payroll/trips/:id', ({ params }) => {
       sync(db);
       const row = db.rows.find(({ id }) => id === params.id);
-      return row ? HttpResponse.json(shown(db, row)) : refused(404);
+      return row ? HttpResponse.json(shown(db, row, true)) : refused(404);
     }),
     http.post('*/v1/payroll/trips', async ({ request }) => {
       sync(db);
@@ -150,6 +156,7 @@ export function createTripRequestHandlers(db: TripRequestsDb): RequestHandler[] 
       const employee = person(input.employee_id);
       if (!employee) return refused(403);
       if (input.first_day < employee.hire_date) return refused(409, [{ field: 'first_day', code: 'NOT_EMPLOYED' }]);
+      if (db.stopped) return refused(409, [{ field: 'employee_id', code: 'TRIPS_STOPPED' }]);
       if (!policyOf(db, employee.id)) return refused(409, [{ field: 'employee_id', code: 'NO_TRIP_POLICY' }]);
       if (!rawPlace(db, employee.id, input.city_id)) return refused(409, [{ field: 'city_id', code: 'CITY_NOT_IN_POLICY' }]);
       if (db.rows.some((row) => row.employee.id === employee.id && (row.status === 'PENDING' || row.status === 'APPROVED') && row.first_day <= input.last_day && row.last_day >= input.first_day))

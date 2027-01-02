@@ -111,6 +111,37 @@ describe('asking for a trip', () => {
     expect(form.getByRole('button', { name: ar.form.submit })).toBeDisabled();
   });
 
+  it.each([false, true])('trips are off for his pay group: said before he fills in, and nothing can be sent (on behalf: %s)', async (onBehalf) => {
+    const w = setup();
+    w.db.stopped = true;
+    // Also without a policy: that is not what stands in the way.
+    w.db.trips.policies[0]!.employees = [];
+    window.history.replaceState(null, '', onBehalf ? TRIPS_PATHS.manageFor(colleague(w).id) : '/trips/mine?ask=1');
+    w.show(onBehalf ? <TripsPage /> : <MyTripsPage />);
+    const form = within(await screen.findByRole('dialog'));
+    expect(await form.findByText(onBehalf ? ar.form.stoppedOther : ar.form.stopped)).toBeVisible();
+    expect(form.queryByText(onBehalf ? ar.form.noPolicyOther : ar.form.noPolicy)).toBeNull();
+    expect(form.getByRole('button', { name: ar.form.submit })).toBeDisabled();
+  });
+
+  it('trips were turned off after the form was opened: the refusal is said and the form is read again', async () => {
+    const w = setup();
+    window.history.replaceState(null, '', '/trips/mine?ask=1');
+    const { user } = w.show(<MyTripsPage />);
+    const form = within(await screen.findByRole('dialog'));
+    await waitFor(() => expect(form.getByLabelText(/المدينة/)).toBeEnabled());
+    await user.type(form.getByLabelText(/الغرض من الرحلة/), 'زيارة عميل');
+    await user.type(form.getByLabelText(/أول يوم/), day(5));
+    await user.selectOptions(form.getByLabelText(/المدينة/), w.cities.riyadh.id);
+    w.db.stopped = true;
+    await user.click(form.getByRole('button', { name: ar.form.submit }));
+    expect(await form.findByText(ar.form.stopped)).toBeVisible();
+    expect(form.getByRole('button', { name: ar.form.submit })).toBeDisabled();
+    expect(w.db.rows).toHaveLength(0);
+    // By the month of the trip: off there, and on in this one.
+    expect(readRefusal([{ field: 'employee_id', code: 'TRIPS_STOPPED' }])).toEqual({ employee_id: 'refused.TRIPS_STOPPED' });
+  });
+
   it('a day that another trip has is said at the first day', async () => {
     const w = setup();
     storeTrip(w.db, me(w), { city_id: w.cities.riyadh.id, first_day: day(5), last_day: day(7), purpose: 'أخرى', allowances: NONE });
@@ -260,6 +291,38 @@ describe('the request of a trip', () => {
     const card = within(await screen.findByRole('region', { name: ar.detail.title }));
     expect(await card.findByText(ar.amount.hidden)).toBeVisible();
     expect(card.queryByText(/1,200\.00/)).toBeNull();
+  });
+
+  it('who decides sees what it would pay, called expected, without a right on the runs; a list does not show it', async () => {
+    const w = setup((db) => [
+      http.get('*/v1/payroll/trips/:id', () => {
+        const trip = db.rows[0]!;
+        return HttpResponse.json({ ...trip, amounts_shown: true, amount: 216_000, problem: null, open_allowances: [] });
+      }),
+    ]);
+    w.db.may.amounts = false;
+    const trip = waiting(w, { ...NONE, accommodation: true });
+    const { unmount } = w.show(<RequestDetailPage id={trip.approval_request_id!} />, [PERMISSION.tripRead]);
+    const card = within(await screen.findByRole('region', { name: ar.detail.title }));
+    expect(await card.findByText('2,160.00')).toBeVisible();
+    expect(card.getByText(ar.amount.expected)).toBeVisible();
+    expect(card.queryByText(ar.amount.noRun)).toBeNull();
+    unmount();
+    w.show(<TripsPage />);
+    const row = await screen.findByRole('row', { name: /تسليم المشروع/ });
+    expect(row).toHaveTextContent(ar.amount.hidden);
+  });
+
+  it('no amount is expected while something stands in the way of the approval', async () => {
+    const w = setup();
+    w.db.may.amounts = false;
+    const trip = waiting(w);
+    w.show(<RequestDetailPage id={trip.approval_request_id!} />);
+    const card = within(await screen.findByRole('region', { name: ar.detail.title }));
+    expect(await card.findByText(ar.amount.later)).toBeVisible();
+    expect(card.queryByText(ar.amount.expected)).toBeNull();
+    // A step of the chain sees the terms too.
+    expect(card.getByRole('region', { name: ar.terms.title })).toHaveTextContent('450.00');
   });
 
   it('an approval that came as the policy changed has no amount, and says why', async () => {

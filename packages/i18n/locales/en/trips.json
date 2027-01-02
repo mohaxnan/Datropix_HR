@@ -88,6 +88,7 @@
   "amount": {
     "hidden": "Amounts are not shown to you",
     "later": "Set at the approval",
+    "expected": "Expected if it is approved now",
     "none": "No amount",
     "noRun": "In no payroll run yet",
     "withdrawn": "Not paid, because the trip was cancelled",
@@ -131,6 +132,8 @@
     "readFailed": "The trip policy could not be loaded, so the cities are not shown.",
     "denied": "You don't have the right to ask for a trip for this employee.",
     "peopleFailed": "The list of employees could not be loaded.",
+    "stopped": "Business trips are off for your pay group, so you cannot ask for a trip. Ask the payroll officer.",
+    "stoppedOther": "Business trips are off for the pay group of this employee, so no trip can be asked for. Turn them on in the pay items, or ask the payroll officer to.",
     "manyPeople": "The first 200 employees are listed. For anybody else start from \"New request\" on behalf of the employee.",
     "noPolicy": "You are in no trip policy, so you cannot ask for a trip. Ask the payroll officer to add you to one.",
     "noPolicyOther": "This employee is in no trip policy, so no trip can be asked for. Add them to a policy first, or ask the payroll officer to.",
@@ -150,7 +153,8 @@
     "NO_TRIP_POLICY": "The employee is in no trip policy any more.",
     "CITY_NOT_IN_POLICY": "This city is not in their policy any more. Choose another one.",
     "TRIP_OVERLAPS": "The employee has another trip that is approved or waiting on one of these days.",
-    "NOT_EMPLOYED": "The employee is not employed on every day of this trip."
+    "NOT_EMPLOYED": "The employee is not employed on every day of this trip.",
+    "TRIPS_STOPPED": "Business trips are off for the employee, so no new request is accepted."
   },
   "blocked": {
     "title": "This trip cannot get its final approval now.",

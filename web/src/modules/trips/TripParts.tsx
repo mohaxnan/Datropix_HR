@@ -74,8 +74,14 @@ export function TripAmount({ trip }: { trip: Trip }) {
   const month = useMonthLabel();
   if (trip.status !== 'PENDING' && trip.status !== 'APPROVED' && trip.status !== 'WITHDRAWN') return <>—</>;
   if (!trip.amounts_shown) return <span className="text-muted-foreground">{t('amount.hidden')}</span>;
-  if (trip.status === 'PENDING') return <span className="text-muted-foreground">{t('amount.later')}</span>;
-  if (trip.amount === null) return <span className="text-muted-foreground">{t('amount.none')}</span>;
+  if (trip.amount === null) return <span className="text-muted-foreground">{t(trip.status === 'PENDING' ? 'amount.later' : 'amount.none')}</span>;
+  if (trip.status === 'PENDING')
+    return (
+      <>
+        <Sar halalas={trip.amount} />
+        <span className="block text-xs text-muted-foreground">{t('amount.expected')}</span>
+      </>
+    );
   const paid = trip.amount > 0 && trip.status === 'APPROVED';
   return (
     <>

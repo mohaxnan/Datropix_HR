@@ -54,8 +54,10 @@ export function TripRequestDialog({
   const load = useApiLoad<TripForm | null>(() => (ready ? tripsApi.form(client, askedFor) : Promise.resolve(NOTHING)), [client, ready, askedFor]);
   // For one render after another employee was chosen the hook still holds the form of the one before.
   const form = load.state.status === 'ready' && (!onBehalf || load.state.data?.employee.id === chosen) ? load.state.data : null;
-  const noPolicy = form?.policy === null;
-  const noCity = form !== null && !noPolicy && form.destinations.length === 0;
+  /** Trips are off for his pay group: said before anything is filled in. */
+  const stopped = form?.stopped === true;
+  const noPolicy = !stopped && form?.policy === null;
+  const noCity = form !== null && !stopped && !noPolicy && form.destinations.length === 0;
   const place = form?.destinations.find(({ city }) => city.id === values.city_id)?.destination ?? null;
   const waits = form ? waitingFor(form, values) : { open: [], sure: false };
 
@@ -110,7 +112,7 @@ export function TripRequestDialog({
       }}
       onSubmit={submit}
       submitLabel={t('form.submit')}
-      submitDisabled={ready && !form?.destinations.length}
+      submitDisabled={ready && (stopped || !form?.destinations.length)}
       stickyActions
     >
       {doubt ? (
@@ -128,7 +130,7 @@ export function TripRequestDialog({
             set({ city_id: '' }, 'employee_id', 'city_id');
           }}
         />
-      ) : errors.employee_id && !noPolicy ? (
+      ) : errors.employee_id && !noPolicy && !stopped ? (
         <InlineMessage tone="danger" role="alert">
           {error('employee_id')}
         </InlineMessage>
@@ -144,9 +146,9 @@ export function TripRequestDialog({
           )}
         </InlineMessage>
       ) : null}
-      {noPolicy || noCity ? (
+      {stopped || noPolicy || noCity ? (
         <InlineMessage tone="warning" role="alert">
-          {t(`form.${noPolicy ? 'noPolicy' : 'noCity'}${onBehalf ? 'Other' : ''}`)}
+          {t(`form.${stopped ? 'stopped' : noPolicy ? 'noPolicy' : 'noCity'}${onBehalf ? 'Other' : ''}`)}
         </InlineMessage>
       ) : null}
       <Field label={t('form.purpose')} required hint={t('form.textHint', TEXT)} error={error('purpose')}>
