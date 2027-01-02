@@ -34701,7 +34701,7 @@ export interface components {
         ViolationLogDetail: {
             /** @description The caller may exempt it now. */
             can_exempt: boolean;
-            /** @description HR has still to tell him of it, and the caller may say that he did (`POST /v1/discipline/violations/{id}/told`). */
+            /** @description HR has still to tell him of it, and the caller may say that he did (`POST /v1/discipline/violations/{id}/told`). False after the 30th day since the company learned of it (Labour Law Art. 69). */
             can_tell?: boolean;
             entry: components["schemas"]["ViolationLogEntry"];
             /** @description What an exemption now would find already taken; above 0, `taken_money` has to be said. */

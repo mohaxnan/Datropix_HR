@@ -3619,8 +3619,14 @@ async fn hr_tells_the_employee_when_the_company_chose_so() {
 
     // 30 days after the company learned of it he cannot be charged any more (Art. 69).
     let late = record(w.junior, "absence_day").await;
-    w.clock
-        .set(Utc.with_ymd_and_hms(2027, 1, 13, 9, 0, 0).unwrap());
+    let on_day = |days: i64| {
+        let day = late.discovered_on.as_naive() + chrono::Duration::days(days);
+        w.clock.set(day.and_hms_opt(9, 0, 0).unwrap().and_utc());
+    };
+    on_day(30);
+    assert!(can_tell(late.id).await, "the 30th day still counts");
+    on_day(31);
+    assert!(!can_tell(late.id).await);
     let refused = tell(w.hr, late.id).await.unwrap_err();
     assert_eq!(
         first_detail(&refused),

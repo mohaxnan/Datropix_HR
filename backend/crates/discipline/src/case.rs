@@ -279,13 +279,22 @@ pub async fn warn_untold(
     Ok((waiting.len(), created))
 }
 
-/// May `caller` say now that the employee was told of `violation`?
+/// Is `today` within the 30 days after the company learned of it, in which he can be charged (Labour Law Art. 69)? The 30th day counts.
+fn chargeable(violation: &Violation, today: NaiveDate) -> bool {
+    today <= violation.discovered_on.as_naive() + Duration::days(DISCOVERY_WINDOW_DAYS)
+}
+
+/// May `caller` say `today` that the employee was told of `violation`?
 pub(crate) async fn may_tell(
     tx: &mut TenantTx,
     caller: &Caller<'_>,
     violation: &Violation,
+    today: NaiveDate,
 ) -> Result<bool, AppError> {
-    if !violation.untold() || violation.status != ViolationStatus::PendingApproval {
+    if !violation.untold()
+        || violation.status != ViolationStatus::PendingApproval
+        || !chargeable(violation, today)
+    {
         return Ok(false);
     }
     let own = people::directory::employee_of_membership(tx, caller.principal.membership_id).await?;
@@ -336,7 +345,7 @@ pub async fn tell(
         ));
     }
     let today = module.today();
-    if today > found.discovered_on.as_naive() + Duration::days(DISCOVERY_WINDOW_DAYS) {
+    if !chargeable(&found, today) {
         return Err(conflict(
             "More than 30 days passed since the company learned of it (Labour Law Art. 69).",
             "discovered_on",

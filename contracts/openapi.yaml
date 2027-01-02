@@ -67011,7 +67011,7 @@ components:
       properties:
         can_tell:
           type: boolean
-          description: "HR has still to tell him of it, and the caller may say that he did (`POST /v1/discipline/violations/{id}/told`)."
+          description: "HR has still to tell him of it, and the caller may say that he did (`POST /v1/discipline/violations/{id}/told`). False after the 30th day since the company learned of it (Labour Law Art. 69)."
         entry:
           $ref: "#/components/schemas/ViolationLogEntry"
         position:

@@ -232,7 +232,8 @@ pub struct ViolationLogDetail {
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub report_id: Option<Uuid>,
     pub can_exempt: bool,
-    /// HR has still to tell him of it, and the caller may say that he did (`POST /v1/discipline/violations/{id}/told`).
+    /// HR has still to tell him of it, and the caller may say that he did (`POST /v1/discipline/violations/{id}/told`). False after the 30th day
+    /// since the company learned of it (Labour Law Art. 69).
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub can_tell: bool,
     pub exempt_taken_amount: Money,
@@ -331,7 +332,7 @@ pub async fn get(
     {
         exemption.reason = None;
     }
-    let can_tell = crate::case::may_tell(&mut tx, caller, &violation).await?;
+    let can_tell = crate::case::may_tell(&mut tx, caller, &violation, today).await?;
     let can_exempt = exemptions::may_exempt(&mut tx, caller, &violation).await?;
     let taken = if can_exempt {
         exemptions::taken_of(&violation)
