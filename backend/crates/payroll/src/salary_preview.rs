@@ -1,4 +1,5 @@
-//! What a salary change dated in a closed month owes (T-0280 S7): `POST …/salary-changes/preview`. Nothing is stored.
+//! What a salary change dated in a closed month owes (T-0280 S7). `POST …/salary-changes/preview` shows it and stores nothing;
+//! [`crate::salary::change`] with the `check` of that preview saves the change and what it owes.
 //!
 //! - **Which months.** Every month from the date on that a LOCKED run of his legal entity paid him in. Each is worked out
 //!   twice from what its payslip counted, at the pay before and at the new pay; the difference is what he is owed.
@@ -9,8 +10,12 @@
 //! - **Refused:** a month that is sent or approved, more than [`MAX_MONTHS`] closed months, a month that would come out
 //!   lower, a formula that cannot be worked out, somebody whose last month is closed.
 //!
-//! The change is written and the transaction rolled back, so the preview reads exactly what the change would leave. The
-//! runs are not held: whoever saves afterwards works it out again. Rights: as [`crate::salary::change`].
+//! The preview writes the change and rolls back, so it reads exactly what the change would leave. Saving holds the runs, works
+//! it out again and is refused when anything came out another way than it was shown. Each closed month then gets a
+//! correction of its payslip ([`crate::corrections::record_raise`]): the next run that pays him pays it on lines of its own
+//! ([`parts_of`]), once for the change and the month (migration 0153), and who saved the change is a maker of that run. Like
+//! every correction it can be taken back until a run that pays it is sent, and it keeps its month locked.
+//! Rights: as [`crate::salary::change`].
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -18,6 +23,7 @@ use access::Caller;
 use chrono::{Months, NaiveDate};
 use db::TenantTx;
 use kernel::{AppError, CivilDate, Money};
+use people::pay_changes::{PayAmounts, Recorded};
 use serde::Serialize;
 use uuid::Uuid;
 
@@ -27,8 +33,10 @@ use crate::calc::{
     SICK_LEAVE_REDUCED, SickReduction, WORK_DAYS_ADDED, WORK_DAYS_DEDUCTED, calculate,
     days_x100_of,
 };
-use crate::components::known_allowances;
-use crate::corrections::{names_on, payslip_of, standing_lines};
+use crate::components::{Known, known_allowances};
+use crate::corrections::{
+    RaisedPayslip, SalaryPartOwed, names_on, payslip_of, record_raise, standing_lines,
+};
 use crate::item_base::{ABSENCE, LATE, MISSING_PUNCH, OVERTIME, UNPAID_LEAVE};
 use crate::item_rules::FORMULA_STOPPED;
 use crate::payslips::Payslip;
@@ -119,6 +127,8 @@ pub struct SalaryDifferenceMonth {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct EmployeeSalaryChangePreview {
+    /// Send it back as `check` when the change is saved: what is saved is what is shown here.
+    pub check: String,
     pub effective_from: CivilDate,
     /// By month; empty when the date is after his last closed month.
     pub months: Vec<SalaryDifferenceMonth>,
@@ -127,6 +137,25 @@ pub struct EmployeeSalaryChangePreview {
     /// The differences of `months` together.
     pub total: Money,
 }
+
+/// What a saved salary change owes for one closed month.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct RecordedSalaryDifference {
+    /// The correction of the payslip of that month. The corrections of the payslip say what was paid of it;
+    /// `/v1/payroll/payslip-corrections/{correction_id}/cancel` takes it back while no sent run has it.
+    pub correction_id: Uuid,
+    /// The closed run.
+    pub run_id: Uuid,
+    /// `YYYY-MM`.
+    #[cfg_attr(feature = "openapi", schema(pattern = r"^\d{4}-\d{2}$"))]
+    pub month: String,
+    /// 0 when what rose and what fell are the same.
+    pub difference: Money,
+}
+
+/// [`SalaryPartOwed`] of overtime, added days and whatever else is priced from the wage.
+const DAYS_AND_HOURS: &str = "DAYS_AND_HOURS";
 
 /// A month of a locked run as it was paid.
 struct ClosedMonth {
@@ -156,25 +185,20 @@ pub async fn preview(
     hold_allowances(&mut tx, employee_id).await?;
     let runs = runs_paying(&mut tx, employee_id, first, false).await?;
     let state = State::read(&mut tx, employee_id, from).await?;
-    refuse_sent(&runs)?;
-    refuse_left(&mut tx, employee_id, &runs).await?;
-
-    let (closed, not_calculated) =
-        closed_months(&mut tx, employee_id, entity, first, &runs).await?;
-    let mut before = Vec::with_capacity(closed.len());
-    for month in &closed {
-        before.push(worked_out(module, &mut tx, month).await?);
-    }
+    let months = SalaryMonths {
+        employee_id,
+        entity,
+        runs: &runs,
+    };
     // The reason is asked for when it is saved.
-    write(&mut tx, caller, &state, input, pay, "preview", &mut known).await?;
-    let mut months = Vec::with_capacity(closed.len());
-    for (month, before) in closed.iter().zip(&before) {
-        let now = worked_out(module, &mut tx, month).await?;
-        months.push(difference_of(&mut tx, month, before, &now).await?);
-    }
+    let change = (input, pay, "preview");
+    let (_, worked) = months
+        .work_out(module, &mut tx, caller, &state, change, &mut known)
+        .await?;
     tx.rollback().await?;
 
-    refuse_lowered(&months)?;
+    let months: Vec<SalaryDifferenceMonth> =
+        worked.months.into_iter().map(|month| month.shown).collect();
     let total = months
         .iter()
         .try_fold(0i64, |sum, month| {
@@ -182,11 +206,220 @@ pub async fn preview(
         })
         .ok_or_else(AppError::internal)?;
     Ok(EmployeeSalaryChangePreview {
+        check: worked.check,
         effective_from: input.effective_from,
         months,
-        not_calculated,
+        not_calculated: worked.not_calculated,
         total: Money::from_halalas(total),
     })
+}
+
+/// The runs that pay a person from the month of a salary change on.
+pub(crate) struct SalaryMonths<'a> {
+    pub employee_id: Uuid,
+    /// His legal entity.
+    pub entity: Uuid,
+    pub runs: &'a [PersonRun],
+}
+
+/// The new salary as it was entered, its contract part, and the reason.
+type Change<'a> = (&'a EmployeeSalaryChangeInput, PayAmounts, &'a str);
+
+/// Every closed month worked out at both pays.
+struct Worked {
+    months: Vec<RaisedMonth>,
+    not_calculated: Vec<NotCalculatedMonth>,
+    check: String,
+}
+
+/// A closed month with what it owes.
+struct RaisedMonth {
+    closed: ClosedMonth,
+    shown: SalaryDifferenceMonth,
+    /// The lines of the month at the new pay.
+    right: Vec<PayLine>,
+    /// What a day is priced from at the new pay.
+    day_wage: i64,
+}
+
+impl SalaryMonths<'_> {
+    /// Writes the change and works out what it owes for the closed months. Every refusal comes before anything is kept.
+    async fn work_out(
+        &self,
+        module: &Payroll,
+        tx: &mut TenantTx,
+        caller: &Caller<'_>,
+        state: &State,
+        (input, pay, reason): Change<'_>,
+        known: &mut Vec<Known>,
+    ) -> Result<(Recorded, Worked), AppError> {
+        refuse_sent(self.runs)?;
+        refuse_left(tx, self.employee_id, self.runs).await?;
+        let first = month_of(input.effective_from.as_naive())?;
+        let (closed, not_calculated) =
+            closed_months(tx, self.employee_id, self.entity, first, self.runs).await?;
+        let mut before = Vec::with_capacity(closed.len());
+        for month in &closed {
+            before.push(worked_out(module, tx, month).await?.0);
+        }
+        let recorded = write(tx, caller, state, input, pay, reason, known).await?;
+        let mut months = Vec::with_capacity(closed.len());
+        for (month, before) in closed.into_iter().zip(&before) {
+            let (now, day_wage) = worked_out(module, tx, &month).await?;
+            let (shown, right) = difference_of(tx, &month, before, &now).await?;
+            months.push(RaisedMonth {
+                closed: month,
+                shown,
+                right,
+                day_wage,
+            });
+        }
+        refuse_lowered(&months)?;
+        let check = check_of(input, &months, &not_calculated)?;
+        let worked = Worked {
+            months,
+            not_calculated,
+            check,
+        };
+        Ok((recorded, worked))
+    }
+
+    /// Writes the change, and for every closed month that owes something a correction of its payslip for the next run to pay.
+    /// `check` is that of the preview the caller saw: 409 `check` CHANGED when it is another now. The caller holds the runs.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) async fn record(
+        &self,
+        module: &Payroll,
+        tx: &mut TenantTx,
+        caller: &Caller<'_>,
+        state: &State,
+        change: Change<'_>,
+        check: &str,
+        known: &mut Vec<Known>,
+    ) -> Result<(Recorded, Vec<RecordedSalaryDifference>), AppError> {
+        let from = change.0.effective_from;
+        let (recorded, worked) = self
+            .work_out(module, tx, caller, state, change, known)
+            .await?;
+        if worked.check != check {
+            return Err(conflict(
+                "Something changed since you looked: look at the months again.",
+                "check",
+                "CHANGED",
+            ));
+        }
+        let mut differences = Vec::with_capacity(worked.months.len());
+        for month in worked.months.iter().filter(|m| !m.shown.items.is_empty()) {
+            let parts = parts_of(&month.shown.items);
+            let raised = RaisedPayslip {
+                run: &month.closed.run,
+                employee_id: self.employee_id,
+                wrong: &month.closed.lines,
+                right: &month.right,
+                monthly_wage: month.day_wage,
+                parts: &parts,
+                insurable_wage_before: month.shown.insurable_wage_before,
+                insurable_wage_now: month.shown.insurable_wage_now,
+            };
+            let by = caller.principal.membership_id;
+            let correction_id = record_raise(tx, &raised, (recorded.id, from), by).await?;
+            differences.push(RecordedSalaryDifference {
+                correction_id,
+                run_id: month.shown.run_id,
+                month: month.shown.month.clone(),
+                difference: month.shown.difference,
+            });
+        }
+        Ok((recorded, differences))
+    }
+}
+
+/// One text for what is shown: the new pay and every month with its reason or its items.
+fn check_of(
+    input: &EmployeeSalaryChangeInput,
+    months: &[RaisedMonth],
+    not_calculated: &[NotCalculatedMonth],
+) -> Result<String, AppError> {
+    // By name: the code of a new allowance is made when it is written, so it is another one each time.
+    let months: Vec<_> = months
+        .iter()
+        .map(|RaisedMonth { shown, .. }| {
+            let mut items: Vec<_> = shown
+                .items
+                .iter()
+                .map(|i| (i.kind, &i.name_ar, &i.name_en, i.before, i.now))
+                .collect();
+            items.sort();
+            let wages = (shown.insurable_wage_before, shown.insurable_wage_now);
+            (shown.run_id, &shown.month, items, shown.difference, wages)
+        })
+        .collect();
+    let pay = [
+        input.basic_salary,
+        input.housing_allowance,
+        input.other_allowances,
+    ];
+    let allowances: Vec<_> = input
+        .allowances
+        .iter()
+        .map(|one| (one.id, &one.name_ar, &one.name_en, one.amount))
+        .collect();
+    let shown = serde_json::to_vec(&(
+        input.effective_from,
+        pay,
+        allowances,
+        months,
+        not_calculated,
+    ))
+    .map_err(|_| AppError::internal())?;
+    let digest = ring::digest::digest(&ring::digest::SHA256, &shown);
+    Ok(digest
+        .as_ref()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect())
+}
+
+/// The lines a run pays the difference on: one for the basic salary and one for each allowance that rose, and one for what is
+/// priced from the wage (overtime, added days). What the days and minutes taken off cost more comes off that one, then off the
+/// largest: a line that pays is never below zero. Together they are the difference of the month.
+fn parts_of(items: &[SalaryDifferenceItem]) -> Vec<SalaryPartOwed> {
+    let mut parts = Vec::new();
+    let mut rest = 0;
+    for item in items {
+        let difference = item.difference.halalas();
+        let fixed =
+            item.kind == LineKind::Earning && item.code != OVERTIME && item.code != WORK_DAYS_ADDED;
+        if fixed && difference > 0 {
+            parts.push(SalaryPartOwed {
+                code: item.code.clone(),
+                name_ar: item.name_ar.clone(),
+                name_en: item.name_en.clone(),
+                amount: difference,
+            });
+        } else {
+            rest += difference;
+        }
+    }
+    if rest > 0 {
+        parts.push(SalaryPartOwed {
+            code: DAYS_AND_HOURS.to_owned(),
+            name_ar: "الأيام والساعات".to_owned(),
+            name_en: "Days and hours".to_owned(),
+            amount: rest,
+        });
+    }
+    let mut missing = (-rest).max(0);
+    while missing > 0 {
+        let Some(largest) = parts.iter_mut().max_by_key(|part| part.amount) else {
+            break;
+        };
+        let taken = largest.amount.min(missing);
+        largest.amount -= taken;
+        missing -= taken;
+        parts.retain(|part| part.amount > 0);
+    }
+    parts
 }
 
 /// A month that is with the approvers, or approved, is paid soon by what it was calculated with.
@@ -222,9 +455,10 @@ async fn refuse_left(
     ))
 }
 
-fn refuse_lowered(months: &[SalaryDifferenceMonth]) -> Result<(), AppError> {
+fn refuse_lowered(months: &[RaisedMonth]) -> Result<(), AppError> {
     let lowered: Vec<&SalaryDifferenceMonth> = months
         .iter()
+        .map(|month| &month.shown)
         .filter(|month| month.difference.halalas() < 0)
         .collect();
     if lowered.is_empty() {
@@ -318,12 +552,12 @@ async fn closed_months(
     Ok((closed, left_out))
 }
 
-/// The month at the pay that is recorded now, with what its payslip counted.
+/// The month at the pay that is recorded now, with what its payslip counted, and what a day of it is priced from.
 async fn worked_out(
     module: &Payroll,
     tx: &mut TenantTx,
     closed: &ClosedMonth,
-) -> Result<Calculated, AppError> {
+) -> Result<(Calculated, i64), AppError> {
     let run = &closed.run;
     let cannot = |code: &str, message: &str| {
         let mut error = conflict(message, "effective_from", code);
@@ -355,7 +589,7 @@ async fn worked_out(
             "A closed month that paid this person no longer covers him today. Repair his data, or date the raise after it.",
         )
     })?;
-    Ok(calculate(&as_paid(
+    let month = as_paid(
         month,
         &closed.lines,
         closed
@@ -363,7 +597,8 @@ async fn worked_out(
             .facts
             .days_x100
             .map_or(0, |days| days.same_day_halves),
-    )))
+    );
+    Ok((calculate(&month), month.wage_of_days()))
 }
 
 /// `month` with the days and minutes that `paid` counted, and without what does not follow the wage.
@@ -407,8 +642,9 @@ async fn difference_of(
     closed: &ClosedMonth,
     before: &Calculated,
     now: &Calculated,
-) -> Result<SalaryDifferenceMonth, AppError> {
+) -> Result<(SalaryDifferenceMonth, Vec<PayLine>), AppError> {
     let moved = moved(closed, before, now);
+    let right = raised_lines(&closed.lines, now, &moved);
     let all: Vec<PayLine> = before.lines.iter().chain(&now.lines).cloned().collect();
     let names = names_on(tx, &closed.payslip, &all).await?;
     let items: Vec<SalaryDifferenceItem> = moved
@@ -430,14 +666,51 @@ async fn difference_of(
         })
         .collect();
     let difference = items.iter().map(|item| item.difference.halalas()).sum();
-    Ok(SalaryDifferenceMonth {
+    let shown = SalaryDifferenceMonth {
         run_id: closed.run.id,
         month: closed.run.month.clone(),
         items,
         difference: Money::from_halalas(difference),
         insurable_wage_before: before.insurable_wage.map(Money::from_halalas),
         insurable_wage_now: now.insurable_wage.map(Money::from_halalas),
-    })
+    };
+    Ok((shown, right))
+}
+
+/// What was paid of each part, by (kind, code of the component).
+fn paid_of(lines: &[PayLine], kind: LineKind, code: &str) -> i64 {
+    let of = |line: &&PayLine| line.kind == kind && line.component() == code;
+    lines.iter().filter(of).map(|line| line.amount).sum()
+}
+
+/// `paid` with the lines of everything that moves as they are at the new pay. Each moves by its difference and no more: where
+/// the data of today gives another amount than what was paid, that gap is no matter of the raise and stays.
+fn raised_lines(
+    paid: &[PayLine],
+    now: &Calculated,
+    moved: &BTreeMap<(LineKind, String), (i64, i64)>,
+) -> Vec<PayLine> {
+    let key = |line: &PayLine| (line.kind, line.component().to_owned());
+    let mut right: Vec<PayLine> = paid
+        .iter()
+        .filter(|line| !moved.contains_key(&key(line)))
+        .cloned()
+        .collect();
+    for ((kind, code), (before, after)) in moved {
+        let amount = paid_of(paid, *kind, code) + after - before;
+        let of = |line: &&PayLine| line.kind == *kind && line.component() == code;
+        let mut lines: Vec<PayLine> = now.lines.iter().filter(of).cloned().collect();
+        if lines.is_empty() {
+            lines.extend(paid.iter().filter(of).take(1).cloned());
+        }
+        let gap = amount - lines.iter().map(|line| line.amount).sum::<i64>();
+        if let Some(first) = lines.first_mut() {
+            first.amount += gap;
+        }
+        right.extend(lines.into_iter().filter(|line| line.amount != 0));
+    }
+    right.sort_by_key(|line| line.kind);
+    right
 }
 
 const fn in_his_favour(kind: LineKind, before: i64, now: i64) -> i64 {
@@ -472,6 +745,10 @@ fn moved(
             *amount += line.amount;
         }
     }
+    // Nothing falls by more than what was paid of it.
+    for ((kind, code), (before, now)) in &mut sides {
+        *before = (*before).min(*now + paid_of(&closed.lines, *kind, code));
+    }
     sides.retain(|_, (before, now)| before != now);
     sides
 }
@@ -479,7 +756,82 @@ fn moved(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::calc::{DayRules, days_line};
+    use crate::calc::{DayRules, days_line, line};
+
+    fn item(code: &str, kind: LineKind, difference: i64) -> SalaryDifferenceItem {
+        SalaryDifferenceItem {
+            code: code.to_owned(),
+            kind,
+            name_ar: code.to_owned(),
+            name_en: code.to_owned(),
+            before: Money::ZERO,
+            now: Money::ZERO,
+            difference: Money::from_halalas(difference),
+        }
+    }
+
+    #[test]
+    fn the_parts_of_a_month_add_up_and_none_is_below_zero() {
+        let parts = |items: &[SalaryDifferenceItem]| -> Vec<(String, i64)> {
+            let parts = parts_of(items);
+            parts.into_iter().map(|p| (p.code, p.amount)).collect()
+        };
+        let of = |code: &str, amount| (code.to_owned(), amount);
+        let rise = [
+            item("BASIC", LineKind::Earning, 120_000),
+            item("HOUSING", LineKind::Earning, 30_000),
+            item(OVERTIME, LineKind::Earning, 1_500),
+            item(ABSENCE, LineKind::Deduction, -500),
+        ];
+        assert_eq!(
+            parts(&rise),
+            [
+                of("BASIC", 120_000),
+                of("HOUSING", 30_000),
+                of(DAYS_AND_HOURS, 1_000)
+            ]
+        );
+        // An allowance that was taken away and dearer absence come off the largest.
+        let mixed = [
+            item("BASIC", LineKind::Earning, 120_000),
+            item("HOUSING", LineKind::Earning, -100_000),
+            item(ABSENCE, LineKind::Deduction, -8_000),
+        ];
+        assert_eq!(parts(&mixed), [of("BASIC", 12_000)]);
+        let nothing = [
+            item("BASIC", LineKind::Earning, 5_000),
+            item("HOUSING", LineKind::Earning, -5_000),
+        ];
+        assert!(parts(&nothing).is_empty());
+    }
+
+    #[test]
+    fn a_raised_month_moves_by_the_raise_alone() {
+        // Paid by data that was corrected since: absence of 100.00 that today would be 120.00.
+        let paid = [
+            line("BASIC", LineKind::Earning, 300_000),
+            line(ABSENCE, LineKind::Deduction, 10_000),
+            line("BONUS", LineKind::Earning, 5_000),
+        ];
+        let now = Calculated {
+            lines: vec![
+                line("BASIC", LineKind::Earning, 330_000),
+                line(ABSENCE, LineKind::Deduction, 13_200),
+            ],
+            ..calculate(&full_month(0))
+        };
+        let moved = BTreeMap::from([
+            ((LineKind::Earning, "BASIC".to_owned()), (300_000, 330_000)),
+            ((LineKind::Deduction, ABSENCE.to_owned()), (12_000, 13_200)),
+        ]);
+        let right = raised_lines(&paid, &now, &moved);
+        let amounts: BTreeMap<&str, i64> =
+            right.iter().map(|l| (l.code.as_str(), l.amount)).collect();
+        assert_eq!(
+            amounts,
+            BTreeMap::from([("BASIC", 330_000), (ABSENCE, 11_200), ("BONUS", 5_000)])
+        );
+    }
 
     #[test]
     fn the_days_of_a_payslip_are_read_back() {

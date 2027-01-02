@@ -68,7 +68,7 @@ macro_rules! correction_columns {
     () => {
         "c.id, c.run_id, c.employee_id, c.seq, c.wrong_lines, c.right_lines, c.by_hand, c.monthly_wage, \
          c.net_difference, c.reason, c.consent_on, c.created_by_membership_id, c.created_at, c.cancelled_at, \
-         c.cancel_reason, \
+         c.cancel_reason, c.contract_pay_change_id, c.insurable_wage_before, c.insurable_wage_now, \
          r.period_start \
          FROM payroll_payslip_corrections c \
          JOIN payroll_runs r ON r.tenant_id = c.tenant_id AND r.id = c.run_id "
@@ -325,6 +325,23 @@ pub struct PayslipCorrection {
     /// Null while it is not closed by hand.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub cancel_reason: Option<PayslipCorrectionCancelReason>,
+    /// The salary change dated in this closed month that made the correction (T-0280 S7). Not sent for one made by hand.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub salary_change: Option<PayslipCorrectionSalaryChange>,
+}
+
+/// The salary change behind a correction. Social insurance is in none of its amounts: the wage it is counted on is reported by
+/// hand.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct PayslipCorrectionSalaryChange {
+    pub id: Uuid,
+    /// The wage social insurance was counted on in that month. Null when he is not registered.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub insurable_wage_before: Option<Money>,
+    /// At the new pay.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub insurable_wage_now: Option<Money>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -353,6 +370,7 @@ struct Stored {
     created_at: DateTime<Utc>,
     cancelled_at: Option<DateTime<Utc>>,
     cancel_reason: Option<PayslipCorrectionCancelReason>,
+    salary_change: Option<PayslipCorrectionSalaryChange>,
 }
 
 impl Stored {
@@ -375,8 +393,22 @@ fn to_stored(row: &sqlx::postgres::PgRow) -> Result<Stored, sqlx::Error> {
                 .ok_or_else(|| sqlx::Error::Decode("unknown cancel reason".into()))
         })
         .transpose()?;
+    let change: Option<Uuid> = row.try_get("contract_pay_change_id")?;
+    let wage = |column: &str| -> Result<Option<Money>, sqlx::Error> {
+        let wage: Option<i64> = row.try_get(column)?;
+        Ok(wage.map(Money::from_halalas))
+    };
+    let salary_change = match change {
+        None => None,
+        Some(id) => Some(PayslipCorrectionSalaryChange {
+            id,
+            insurable_wage_before: wage("insurable_wage_before")?,
+            insurable_wage_now: wage("insurable_wage_now")?,
+        }),
+    };
     Ok(Stored {
         cancel_reason,
+        salary_change,
         id: row.try_get("id")?,
         run_id: row.try_get("run_id")?,
         employee_id: row.try_get("employee_id")?,
@@ -489,6 +521,18 @@ pub(crate) fn month_text(start: NaiveDate) -> String {
 pub(crate) struct Owed {
     pub correction: CorrectedPayslip,
     pub amount: i64,
+    /// Of a salary change: the lines it is paid on. Empty for a correction by hand.
+    pub parts: Vec<SalaryPartOwed>,
+}
+
+/// One line of what a salary change owes for a closed month (T-0280 S7), as it was named when the change was saved.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct SalaryPartOwed {
+    pub code: String,
+    pub name_ar: String,
+    pub name_en: String,
+    /// Halalas, above 0.
+    pub amount: i64,
 }
 
 /// What is owed to or by `employees` from corrections of months before `month_start`, less what other runs
@@ -501,8 +545,16 @@ pub(crate) async fn owed_for_run(
     month_start: NaiveDate,
     made_until: Option<Timestamp>,
 ) -> Result<HashMap<Uuid, Vec<Owed>>, AppError> {
-    let rows: Vec<(Uuid, Uuid, NaiveDate, i64)> = sqlx::query_as(
-        "SELECT c.id, c.employee_id, r.period_start, c.net_difference FROM payroll_payslip_corrections c \
+    type Row = (
+        Uuid,
+        Uuid,
+        NaiveDate,
+        i64,
+        Option<sqlx::types::Json<Vec<SalaryPartOwed>>>,
+    );
+    let rows: Vec<Row> = sqlx::query_as(
+        "SELECT c.id, c.employee_id, r.period_start, c.net_difference, c.salary_parts \
+         FROM payroll_payslip_corrections c \
          JOIN payroll_runs r ON r.tenant_id = c.tenant_id AND r.id = c.run_id \
          WHERE c.tenant_id = $1 AND c.employee_id = ANY($2) AND c.cancelled_at IS NULL \
            AND c.net_difference <> 0 AND r.period_start < $3 AND ($4::timestamptz IS NULL OR c.created_at <= $4) \
@@ -519,7 +571,7 @@ pub(crate) async fn owed_for_run(
     let ids: Vec<Uuid> = rows.iter().map(|(id, ..)| *id).collect();
     let settled = settlements_of(tx, &ids, employees).await?;
     let mut owed: HashMap<Uuid, Vec<Owed>> = HashMap::new();
-    for (id, employee, start, difference) in rows {
+    for (id, employee, start, difference, parts) in rows {
         let elsewhere = settled.get(&id).map_or(0, |list| {
             let others = list.iter().filter(|s| s.run_id != run_id);
             others.map(|s| s.amount.halalas()).sum::<i64>()
@@ -530,8 +582,10 @@ pub(crate) async fn owed_for_run(
                 correction: CorrectedPayslip {
                     id,
                     month: month_text(start),
+                    salary_part: None,
                 },
                 amount: left * difference.signum(),
+                parts: parts.map(|parts| parts.0).unwrap_or_default(),
             });
         }
     }
@@ -617,12 +671,35 @@ pub(crate) fn allocate(owed: &[Owed], has_contract: bool, room: i64) -> Allocate
             room -= now;
             out.carry(code, due - now, CarryReason::Art93HalfWageCap);
         }
-        if now > 0 {
+        // It is paid whole, so its parts are the lines; anything else would not add up and goes on one line.
+        if now > 0 && now == parts_total(&item.parts) {
+            out.lines
+                .extend(item.parts.iter().map(|part| salary_line(part, item)));
+        } else if now > 0 {
             out.lines
                 .push(correction_line(code, kind, now, &item.correction));
         }
     }
     out
+}
+
+fn parts_total(parts: &[SalaryPartOwed]) -> i64 {
+    parts.iter().map(|part| part.amount).sum()
+}
+
+/// A part of what a salary change owes for a closed month, with the part and the month in its name.
+fn salary_line(part: &SalaryPartOwed, owed: &Owed) -> PayLine {
+    let ar = month_name(&owed.correction.month, PayslipLanguage::Ar);
+    let en = month_name(&owed.correction.month, PayslipLanguage::En);
+    PayLine {
+        name_ar: Some(format!("فرق راتب {ar}: {}", part.name_ar)),
+        name_en: Some(format!("Salary difference, {en}: {}", part.name_en)),
+        correction: Some(CorrectedPayslip {
+            salary_part: Some(part.code.clone()),
+            ..owed.correction.clone()
+        }),
+        ..calc::line(CORRECTION_ADDED, LineKind::Earning, part.amount)
+    }
 }
 
 /// The line carries the month in its own name: everything that shows payslip lines shows it.
@@ -656,6 +733,7 @@ fn correction_line(
 // --- the right values -----------------------------------------------------------------------------
 
 const OVERTIME: &str = "OVERTIME";
+const SOCIAL_INSURANCE: [&str; 2] = ["GOSI_EMPLOYEE", "GOSI_EMPLOYER"];
 
 /// Lines other modules are the proof of. Late minutes too, unless the sheet keeps the rule of that time.
 fn never_calculated_again(code: &str, from_sheet: bool) -> bool {
@@ -1688,6 +1766,108 @@ fn next_seq(before: &[Stored]) -> Option<i32> {
     (seq <= MAX_CORRECTIONS).then_some(seq)
 }
 
+/// What a salary change (T-0280 S7) owes for the payslip of one LOCKED run.
+pub(crate) struct RaisedPayslip<'a> {
+    pub run: &'a PayrollRun,
+    pub employee_id: Uuid,
+    /// Its standing lines ([`standing_lines`]) and the same month at the new pay.
+    pub wrong: &'a [PayLine],
+    pub right: &'a [PayLine],
+    /// What a day of the month is priced from now.
+    pub monthly_wage: i64,
+    /// Together the difference of the two sides, 0 or more.
+    pub parts: &'a [SalaryPartOwed],
+    pub insurable_wage_before: Option<Money>,
+    pub insurable_wage_now: Option<Money>,
+}
+
+/// Stores what the salary change `change_id` from `from` on owes for a closed month as a correction of its payslip: the next
+/// run pays it, and a later correction starts from the new pay. Social insurance stays as it was paid, here and in every
+/// later correction: what the raise means for it is reported by hand. The caller holds the run. Returns the correction's id;
+/// 409 `effective_from` TOO_MANY_CORRECTIONS.
+pub(crate) async fn record_raise(
+    tx: &mut TenantTx,
+    month: &RaisedPayslip<'_>,
+    (change_id, from): (Uuid, CivilDate),
+    by: Uuid,
+) -> Result<Uuid, AppError> {
+    let before = of_payslip(tx, month.run.id, month.employee_id).await?;
+    let Some(seq) = next_seq(&before) else {
+        return Err(conflict(
+            &format!(
+                "The payslip of {} has been corrected too often.",
+                month.run.month
+            ),
+            "effective_from",
+            "TOO_MANY_CORRECTIONS",
+        ));
+    };
+    let net = |lines: &[PayLine]| sum(lines, LineKind::Earning) - sum(lines, LineKind::Deduction);
+    let difference = net(month.right) - net(month.wrong);
+    // What was shown, what is stored and what a run will print are one amount, or nothing is saved.
+    if difference != parts_total(month.parts) {
+        return Err(AppError::internal());
+    }
+    let standing = before.iter().rfind(|c| c.stands());
+    let mut by_hand: BTreeSet<String> = standing
+        .into_iter()
+        .flat_map(|c| c.by_hand.iter().cloned())
+        .collect();
+    by_hand.extend(SOCIAL_INSURANCE.map(str::to_owned));
+    let by_hand: Vec<String> = by_hand.into_iter().collect();
+    let json = |lines: &[PayLine]| serde_json::to_value(lines).map_err(|_| AppError::internal());
+    sqlx::query_scalar(
+        "INSERT INTO payroll_payslip_corrections (tenant_id, run_id, employee_id, seq, wrong_lines, right_lines, \
+         by_hand, monthly_wage, net_difference, employer_difference, reason, created_by_membership_id, \
+         contract_pay_change_id, salary_parts, insurable_wage_before, insurable_wage_now) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 0, $10, $11, $12, $13, $14, $15) RETURNING id",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(month.run.id)
+    .bind(month.employee_id)
+    .bind(seq)
+    .bind(json(month.wrong)?)
+    .bind(json(month.right)?)
+    .bind(by_hand)
+    .bind(Some(month.monthly_wage).filter(|wage| *wage > 0))
+    .bind(difference)
+    // The reason of the change itself is for the people of payroll; this text is printed for the employee.
+    .bind(format!(
+        "تغيير الراتب من {from} (Salary change from {from})"
+    ))
+    .bind(by)
+    .bind(change_id)
+    .bind(sqlx::types::Json(month.parts))
+    .bind(month.insurable_wage_before.map(Money::halalas))
+    .bind(month.insurable_wage_now.map(Money::halalas))
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(query_failed("record what a salary change owes"))
+}
+
+/// The first days of the salary changes that left a difference for a payslip of `run_id`, and whether a locked run settled it
+/// (or it was taken back, or there was nothing to pay).
+pub(crate) async fn raises_of_run(
+    tx: &mut TenantTx,
+    run_id: Uuid,
+) -> Result<Vec<(NaiveDate, bool)>, AppError> {
+    sqlx::query_as(
+        "SELECT ch.effective_from, bool_and(c.cancelled_at IS NOT NULL OR c.net_difference = 0 OR EXISTS ( \
+             SELECT 1 FROM payroll_payslips p JOIN payroll_runs r ON r.tenant_id = p.tenant_id AND r.id = p.run_id \
+             CROSS JOIN LATERAL jsonb_array_elements(p.lines) AS l(line) \
+             WHERE p.tenant_id = c.tenant_id AND p.employee_id = c.employee_id AND r.status = 'LOCKED' \
+               AND l.line->'correction'->>'id' = c.id::text)) \
+         FROM payroll_payslip_corrections c \
+         JOIN contract_pay_changes ch ON ch.tenant_id = c.tenant_id AND ch.id = c.contract_pay_change_id \
+         WHERE c.tenant_id = $1 AND c.run_id = $2 GROUP BY ch.effective_from ORDER BY ch.effective_from",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(run_id)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read the salary changes behind corrections"))
+}
+
 /// What [`give_back_held`] would do with the payslip of `run_id` now.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct HeldToGiveBack {
@@ -1971,6 +2151,7 @@ async fn views(
                 created_at: Timestamp::from_datetime(c.created_at),
                 cancelled_at: c.cancelled_at.map(Timestamp::from_datetime),
                 cancel_reason: c.cancel_reason,
+                salary_change: c.salary_change,
             })
         })
         .collect()
@@ -2308,9 +2489,54 @@ mod tests {
             correction: CorrectedPayslip {
                 id: Uuid::from_u128(id),
                 month: month.to_owned(),
+                salary_part: None,
             },
             amount,
+            parts: Vec::new(),
         }
+    }
+
+    #[test]
+    fn a_salary_change_is_paid_by_part() {
+        let part = |code: &str, name: &str, amount| SalaryPartOwed {
+            code: code.to_owned(),
+            name_ar: name.to_owned(),
+            name_en: name.to_owned(),
+            amount,
+        };
+        let raise = Owed {
+            parts: vec![
+                part("BASIC", "Basic salary", 70_000),
+                part("HOUSING", "Housing", 10_000),
+            ],
+            ..owed(1, "2026-10", 80_000)
+        };
+        let lines = allocate(std::slice::from_ref(&raise), true, 0).lines;
+        let paid: Vec<_> = lines
+            .iter()
+            .map(|l| {
+                let of = l.correction.as_ref().unwrap();
+                (l.code.as_str(), l.amount, of.salary_part.as_deref())
+            })
+            .collect();
+        assert_eq!(
+            paid,
+            [
+                (CORRECTION_ADDED, 70_000, Some("BASIC")),
+                (CORRECTION_ADDED, 10_000, Some("HOUSING"))
+            ]
+        );
+        assert_eq!(
+            lines[0].name_en.as_deref(),
+            Some("Salary difference, October 2026: Basic salary")
+        );
+        // Parts that do not add up to what is left are never printed: the amount is right on one line.
+        let rest = Owed {
+            amount: 50_000,
+            ..raise
+        };
+        let lines = allocate(&[rest], true, 0).lines;
+        assert_eq!((lines.len(), lines[0].amount), (1, 50_000));
     }
 
     #[test]

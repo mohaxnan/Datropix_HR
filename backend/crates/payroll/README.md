@@ -102,11 +102,18 @@ deleted one, with its events oldest first: time, who (his employee record; null 
   same) until `keep_later_changes`. What was entered for a later date
   stays and is always named, also when it equals the pay before it; the rest follows and is named in `moved_later` (b970-2, q970-12).
 - **Dated in a closed month** (src/salary_preview.rs, T-0280 S7): `POST …/salary-changes/preview` shows what the change would owe per closed
-  month and stores nothing; saving such a change is still refused. A LOCKED month of his legal entity is worked out at the pay before and at the
+  month and stores nothing. A LOCKED month of his legal entity is worked out at the pay before and at the
   new pay, from the days and minutes of its payslip (after its corrections), with the day rules and formulas its run kept. Typed amounts,
   loans, penalties and social insurance are not in it; the insurable wage is named before and now. SKIPPED, NO_RUN, NOT_PAID and
   OTHER_LEGAL_ENTITY months are named, not worked out. The change is written and rolled back, so nobody can be shown another rule
   than the one that pays.
+- **Saved with the `check` of that preview** (migration 0153): worked out again with the runs held, and refused (409 `check` CHANGED) when
+  anything comes out another way. Each closed month gets a correction of its payslip (section on corrections) that names the change: the next
+  run pays it on lines of its own, `CORRECTION_ADDED` with `correction.salary_part` (basic salary, each allowance, DAYS_AND_HOURS), "other earnings" in the bank
+  file. One change pays a month once (unique key, also with two requests at once); who saved it is a maker of the paying run; what dearer days and
+  minutes off cost comes off these lines, so none is below zero. A later correction of the month starts from the new pay and never
+  moves its social insurance: the new insurable wage is reported by hand. Like every correction it keeps its month locked (the
+  refusal to reopen names the change) and can be taken back, audited, until a run that has it is sent. Without `check`: 409 `MONTH_CLOSED`, as before.
 - `expected_version` belongs to one date: read the salary again when the date changes.
 - Rights: `people.employee.write` + `payroll.run.read`, and `payroll.component.manage` when an allowance changes, company-wide. Never
   one's own (409 `OWN_RECORD`).

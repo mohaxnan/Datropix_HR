@@ -355,6 +355,7 @@ fn filled(now: &EmployeeSalary) -> EmployeeSalaryChangeInput {
         reason: "Synthetic yearly raise".to_owned(),
         expected_version: now.version.clone(),
         keep_later_changes: false,
+        check: None,
     }
 }
 
@@ -1797,6 +1798,58 @@ impl World {
         self.preview_as(&self.hr, self.person, &input).await
     }
 
+    /// (English name, amount) of the lines that pay him differences of earlier months: by month and name.
+    async fn differences_in(&self, run: Uuid) -> Vec<(String, i64)> {
+        let slip: serde_json::Value = serde_json::from_str(&self.payslip(run).await).unwrap();
+        let mut lines: Vec<_> = slip["lines"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|line| line["code"] == "CORRECTION_ADDED")
+            .map(|line| {
+                let month = line["correction"]["month"].as_str().unwrap().to_owned();
+                let name = line["name_en"].as_str().unwrap().to_owned();
+                (month, name, line["amount"].as_i64().unwrap())
+            })
+            .collect();
+        lines.sort();
+        lines
+            .into_iter()
+            .map(|(_, name, amount)| (name, amount))
+            .collect()
+    }
+
+    /// Somebody who may open a locked run again: no role that comes with the system may.
+    async fn reopener(&self) -> Principal {
+        let mut tx = self.db.app_user().begin_tenant(&self.tenant).await.unwrap();
+        let role: Uuid = sqlx::query_scalar(
+            "INSERT INTO roles (tenant_id, code, name_ar, name_en) VALUES ($1, 'run_reopener', 'دور', 'Custom') RETURNING id",
+        )
+        .bind(self.tenant.tenant_id.as_uuid())
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+        for code in ["payroll.run.read", "payroll.run.reopen"] {
+            sqlx::query(
+                "INSERT INTO role_permissions (tenant_id, role_id, permission_code) VALUES ($1, $2, $3)",
+            )
+            .bind(self.tenant.tenant_id.as_uuid())
+            .bind(role)
+            .bind(code)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        }
+        tx.commit().await.unwrap();
+        access::testing::member_with_roles(
+            self.db.migrator(),
+            self.db.app_user(),
+            self.tenant,
+            &[("run_reopener", access::DataScope::All)],
+        )
+        .await
+    }
+
     async fn entry(&self, run: Uuid, input: RunEntryInput) {
         let input = RunEntryInput {
             employee_id: self.person,
@@ -2051,6 +2104,188 @@ async fn a_skipped_month_is_named_and_left_to_the_company() {
     assert_eq!(owed.not_calculated.len(), 1);
     assert_eq!(owed.not_calculated[0].month, "2027-02");
     assert_eq!(owed.not_calculated[0].reason, NotCalculatedReason::Skipped);
+    w.db.drop_database().await;
+}
+
+/// T-0280 S7: what closed months owe is saved as it was shown, and the next run pays it once.
+#[tokio::test]
+async fn a_raise_in_closed_months_is_paid_once_by_the_next_run() {
+    let w = world().await;
+    let january = w.run("2027-01").await;
+    w.entry(
+        january,
+        RunEntryInput {
+            overtime_minutes: Some(120),
+            ..entry(EntryKind::Overtime)
+        },
+    )
+    .await;
+    w.calculate(january).await;
+    w.move_to(january, RunStatus::Locked).await;
+    let february = w.calculated("2027-02").await;
+    w.move_to(february, RunStatus::Locked).await;
+    let slips = [w.payslip(january).await, w.payslip(february).await];
+    let march = w.calculated("2027-03").await;
+
+    let mut input = w.form(day(2027, 1, 1)).await;
+    input.basic_salary = Money::from_halalas(720_000);
+    input.allowances.push(SalaryAllowanceInput {
+        name_ar: Some("بدل جوال".to_owned()),
+        name_en: Some("Phone".to_owned()),
+        amount: Money::from_halalas(30_000),
+        ..SalaryAllowanceInput::default()
+    });
+    let shown = w.preview_as(&w.hr, w.person, &input).await.unwrap();
+    // The preview of another pay is not the one that is saved, and nothing of it is kept.
+    input.check = Some(shown.check.clone());
+    input.basic_salary = Money::from_halalas(720_100);
+    let error = w.change(&input).await.unwrap_err();
+    assert_problem(&error, ErrorCode::Conflict, &[("check", "CHANGED")]);
+    let kept = "SELECT (SELECT count(*) FROM contract_pay_changes) + (SELECT count(*) FROM payroll_payslip_corrections \
+                WHERE employee_id = $1)";
+    assert_eq!(w.sql_i64(kept, w.person).await, 0);
+
+    input.basic_salary = Money::from_halalas(720_000);
+    let saved = w.change(&input).await.unwrap();
+    let owed: Vec<_> = saved
+        .differences
+        .iter()
+        .map(|d| (d.run_id, d.month.as_str(), d.difference.halalas()))
+        .collect();
+    let of_january = shown.months[0].difference.halalas();
+    assert_eq!(
+        owed,
+        [
+            (january, "2027-01", of_january),
+            (february, "2027-02", 150_000)
+        ]
+    );
+    assert_eq!([w.payslip(january).await, w.payslip(february).await], slips);
+    assert!(w.needs_recalculation(march).await);
+    assert!(saved.runs.iter().all(|run| run.run_id == march));
+    // The same request again finds another version.
+    let error = w.change(&input).await.unwrap_err();
+    assert_problem(
+        &error,
+        ErrorCode::Conflict,
+        &[("expected_version", "STALE_VERSION")],
+    );
+
+    w.calculate(march).await;
+    let lines = w.differences_in(march).await;
+    let paid: Vec<(&str, i64)> = lines.iter().map(|(name, a)| (name.as_str(), *a)).collect();
+    assert_eq!(
+        paid,
+        [
+            ("Salary difference, January 2027: Basic Salary", 120_000),
+            (
+                "Salary difference, January 2027: Days and hours",
+                of_january - 150_000
+            ),
+            ("Salary difference, January 2027: Phone", 30_000),
+            ("Salary difference, February 2027: Basic Salary", 120_000),
+            ("Salary difference, February 2027: Phone", 30_000),
+        ]
+    );
+    assert_eq!(w.earnings(march).await["BASIC"], 720_000);
+
+    // The correction names the change; who saved it is a maker of what March pays.
+    let open = payroll::corrections::open(&w.module, &caller(&w.hr))
+        .await
+        .unwrap();
+    assert_eq!(open.items.len(), 2);
+    for one in &open.items {
+        let change = one.salary_change.unwrap();
+        assert_eq!(change.id, saved.id);
+        assert_eq!(
+            change.insurable_wage_before.map(Money::halalas),
+            Some(750_000)
+        );
+        assert_eq!(
+            one.created_by.as_ref().map(|by| by.id),
+            Some(w.own),
+            "the recorder"
+        );
+    }
+
+    // Paid by March, so April has none of it, and the next raise starts from this one.
+    w.move_to(march, RunStatus::Locked).await;
+    let april = w.calculated("2027-04").await;
+    assert!(w.differences_in(april).await.is_empty());
+    let again = w.owed(day(2027, 2, 1), 720_100).await.unwrap();
+    assert_eq!(again.total.halalas(), 200, "February and March, 1.00 each");
+    w.db.drop_database().await;
+}
+
+/// T-0280 S7: a correction of a raised month starts from the new pay; taken back, nothing is owed by itself.
+#[tokio::test]
+async fn the_difference_of_a_raise_is_a_correction_like_any_other() {
+    use payroll::corrections::{
+        self, PayslipCorrectionCancelReason, PayslipCorrectionDraft, PayslipCorrectionStatus,
+    };
+    let w = world().await;
+    let january = w.calculated("2027-01").await;
+    w.move_to(january, RunStatus::Locked).await;
+    let mut input = w.form(day(2027, 1, 1)).await;
+    input.basic_salary = Money::from_halalas(720_000);
+    input.check = Some(w.preview_as(&w.hr, w.person, &input).await.unwrap().check);
+    let saved = w.change(&input).await.unwrap();
+    assert_eq!(saved.differences[0].difference.halalas(), 120_000);
+
+    // The month calculated again with the data of today is what the raise made of it: nothing is paid twice.
+    let draft = PayslipCorrectionDraft::default();
+    let preview = corrections::preview(&w.module, &caller(&w.hr), january, w.person, &draft)
+        .await
+        .unwrap();
+    assert!(!preview.changed);
+
+    // The month stays locked, and the refusal says why.
+    let reopener = w.reopener().await;
+    let reopen = async || {
+        let input = payroll::reopen::PayrollRunReopenInput {
+            reason: "Synthetic reason of a test".to_owned(),
+            expected_reopen_count: 0,
+            acknowledge_bank_file: false,
+        };
+        payroll::reopen::reopen(&w.module, &caller(&reopener), &meta(), january, &input)
+            .await
+            .unwrap_err()
+    };
+    let error = reopen().await;
+    assert_problem(
+        &error,
+        ErrorCode::Conflict,
+        &[
+            ("run", "RUN_HAS_CORRECTIONS"),
+            ("salary_change:2027-01-01", "UNPAID"),
+        ],
+    );
+    assert!(error.message.contains("2027-01-01"));
+
+    let february = w.calculated("2027-02").await;
+    assert_eq!(w.differences_in(february).await.len(), 1);
+    let taken_back = corrections::cancel(
+        &w.module,
+        &caller(&w.hr),
+        &meta(),
+        saved.differences[0].correction_id,
+        PayslipCorrectionCancelReason::Mistake,
+    )
+    .await
+    .unwrap();
+    assert_eq!(taken_back.status, PayslipCorrectionStatus::Cancelled);
+    assert!(w.needs_recalculation(february).await);
+    w.calculate(february).await;
+    assert!(w.differences_in(february).await.is_empty());
+    let error = reopen().await;
+    assert_problem(
+        &error,
+        ErrorCode::Conflict,
+        &[
+            ("run", "RUN_HAS_CORRECTIONS"),
+            ("salary_change:2027-01-01", "SETTLED"),
+        ],
+    );
     w.db.drop_database().await;
 }
 

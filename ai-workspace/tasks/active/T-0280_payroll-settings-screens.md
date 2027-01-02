@@ -974,8 +974,8 @@ For the web: a `PUT` of the calculation settings replaces every value, so send `
 | He left | his last open month pays it; after it the change is refused and belongs to the final settlement | P |
 | He moved to another legal entity | only the months of the entity he is in | P |
 | Who pays it | the next open real run he is in; a trial only shows it; with a skipped or deleted run it stays owed; a calculated run asks to be calculated again | O |
-| A closed month is reopened | not paid yet: the month pays the new wage itself and its difference goes; paid by a locked run: the reopening is refused | P |
-| On the payslip | lines per month, for the basic salary and for each allowance; with IN_PAY inside them and the month in the details | S/P |
+| A closed month is reopened | refused while a payslip of it has a correction, so also with a difference that is not paid yet; the refusal names the salary change, and the unpaid difference can be taken back in the corrections of the payslip (changed on 2027-01-02, claude-orch; before: the month pays the new wage itself) | O/P |
+| On the payslip | lines per month, for the basic salary and for each allowance, and one for days and hours; what dearer days off cost comes off them | S/P |
 | Comparison with last month, bank file | not read as a raise; "other earnings" | S/P |
 | Before saving | the form shows the sum per month; saving sends it back and is refused when it changed meanwhile | P |
 | Approval | who recorded the raise is a maker of the run; nobody approves his own raise, also not as approver of a group | O/P |
@@ -992,7 +992,15 @@ change too. Release step: FROM_ITS_DAY is chosen only after the last api and wor
 
 **(c) part 1 is built, without a migration:** `POST /v1/payroll/employees/{employee_id}/salary-changes/preview` shows what each closed month owes and stores nothing; saving into a
 closed month is still refused. Insurable wage before and now per month; SKIPPED, NO_RUN, NOT_PAID and OTHER_LEGAL_ENTITY months are named. The days and minutes are those of the
-payslip, the pay before is what is recorded today. Part 2 stores and pays it: migration 0153.
+payslip, the pay before is what is recorded today.
+
+**(c) part 2, migration 0153:** saving with the `check` of the preview stores the change and a correction (T-0203) of each closed payslip; the next run pays it. No new table. Without `check` the
+date is refused as before. For the web: show the preview, send its `check`; 409 `check` CHANGED = show it again. The list of corrections shows the unpaid ones and takes one back (`cancel`, MISTAKE); after that
+the month owes nothing by itself, but the new pay stays recorded, and a correction of the month from the data of today finds it again. Social insurance: the correction names the insurable wage before and now.
+
+| Idea, not planned | |
+|---|---|
+| s7-idea-1 | open a closed month again although it has an unpaid difference of a raise: it would pay the new wage itself. Needs another trigger than that of 0097 and another key to the payslip |
 
 **(d) Joined in a month that is closed.**
 

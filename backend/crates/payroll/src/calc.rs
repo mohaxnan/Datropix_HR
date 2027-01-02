@@ -450,6 +450,11 @@ pub struct CorrectedPayslip {
     pub id: Uuid,
     /// `YYYY-MM`: the month the money belongs to.
     pub month: String,
+    /// Only when a salary change dated in that closed month left the difference, which is then paid by part (T-0280 S7): the code
+    /// of the basic salary or of the allowance, or DAYS_AND_HOURS for overtime, added days and whatever else is priced from
+    /// the wage. Not sent for a correction by hand.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub salary_part: Option<String>,
 }
 
 /// How the amount of an OVERTIME line was calculated (T-0218). All money in halalas:
