@@ -28043,7 +28043,9 @@ components:
           $ref: "#/components/schemas/Proration"
         offered:
           type: boolean
-          description: "It can be chosen today (`offered_prorations`)."
+          description: >-
+            It can be chosen today with the `day_basis` of this answer: one of `offered_prorations`, and BY_PARTS not with 24 or 26
+            days.
         joiner_paid_less_in:
           type: array
           items:
@@ -49409,6 +49411,10 @@ components:
         run_id:
           type: string
           format: uuid
+        run_status:
+          $ref: "#/components/schemas/RunStatus"
+          description: |-
+            Always sent.
         since:
           $ref: "#/components/schemas/Timestamp"
           description: |-
@@ -49418,7 +49424,8 @@ components:
           items:
             $ref: "#/components/schemas/PayrollRunAddedPerson"
           description: |-
-            By employee code. The next calculation pays them. Empty for a run that is LOCKED or SKIPPED.
+            By employee code. The next calculation pays them. A run that is REVIEWED or APPROVED is calculated again only when it
+            comes back (returned, withdrawn or opened again); until then it does not pay them. Empty for a run that is LOCKED or SKIPPED.
     PayrollEmployeeMonth:
       type: object
       description: |-
@@ -49457,7 +49464,13 @@ components:
         has_payslip:
           type: boolean
           description: |-
-            He has a payslip in that run. False also before its first calculation, and when he came after it.
+            He has a payslip in that run. False also before its first calculation, and when he came after it. A payslip alone does not
+            say that he is paid: see `left_out`.
+        left_out:
+          type: boolean
+          description: |-
+            The last calculation of that run left him out (`/v1/payroll/runs/{run_id}/exclusions`): he has a payslip there, and the run
+            pays him nothing. Always sent.
     PayrollEmployeeMonths:
       type: object
       description: |-
@@ -50404,9 +50417,9 @@ components:
           type: integer
           format: int64
           description: |-
-            What a day taken off (absence, leave, days taken off by hand) divides the monthly wage by, at least 30. Days outside
-            the employment (JOINED, LEFT) use `days_in_month` instead, or the proration of the run
-            (`PayrollRun.day_rules`).
+            What a day taken off (absence, leave, days taken off by hand) divides the monthly wage by, at least 30. The
+            amounts of days outside the employment (JOINED, LEFT) do not use it: they are what the proration of the run
+            (`PayrollRun.day_rules`) leaves out of the month.
         day_divisor_added:
           type: integer
           format: int64
@@ -51810,6 +51823,12 @@ components:
             Halalas: what the fixed components of the month paid, the most its days without pay took together. So days that are given back
             later give back what they took. Sent when the run had that limit: with `stretches`, or with a day basis or a part
             month that somebody chose. A payslip from before this field has none.
+        all_taken_at:
+          type: [integer, "null"]
+          format: int64
+          description: >-
+            So many days without pay take all of `fixed_pay`: the days he worked in a month he was there for in part, where the run paid
+            it by parts. Not sent for any other month.
         days_wage:
           type:
             - integer

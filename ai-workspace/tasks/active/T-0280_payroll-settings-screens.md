@@ -1484,3 +1484,9 @@ Branch `task/T-0280-months-groups-log-server`, on `task/T-0280-joined-0162`. Ser
 - `listPayrollRunActivity`: opened, calculated, sent, decided, locked, reopened, skipped, files. A written reason only for whoever may read it, else `reason_withheld`.
 
 **Left out.** (a) A check of a month without a run stores no share: that needs a table. (b) No limit on how far ahead a run may be opened: our notes of the reference say only that the months of a group follow one another, which the server does already; to be looked at again in the reference.
+
+**Rows of the review of #1133, done on `task/T-0287-batch-rows-server`:** q1133-2 (`left_out` in the months of an employee: a payslip the run does not pay), q1133-6 (`run_status` beside who came to a run, and what it means once the run is sent), q1133-8 (tests).
+
+**Open rows:**
+- q1133-5: `getPayrollMonthState` counts the waiting requests of the whole legal entity for the default group, the overview only those of the group. The two can show different numbers for the same group.
+- q1133-7: whoever decides through a role or a delegation does not see the earlier comments in the log of the run (`reason_withheld`), though he sees them in the request itself.

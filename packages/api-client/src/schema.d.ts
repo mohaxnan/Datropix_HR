@@ -11820,6 +11820,11 @@ export interface components {
         /** @description The wages of a full month and the length of the day, as the calculation used them. */
         AttendanceRates: {
             /**
+             * Format: int64
+             * @description So many days without pay take all of `fixed_pay`: the days he worked in a month he was there for in part, where the run paid it by parts. Not sent for any other month.
+             */
+            all_taken_at?: number | null;
+            /**
              * @description What a day or an hour of an item is priced from when it is not `days_wage` or `monthly_wage`, by the code of its line:
              *     ABSENCE, UNPAID_LEAVE, SICK_LEAVE_REDUCED, LATE, EARLY_LEAVE, SHORT_HOURS, MISSING_PUNCH (T-0280). Not sent when there is none.
              */
@@ -23113,11 +23118,19 @@ export interface components {
         };
         /** @description One month of an employee. */
         PayrollEmployeeMonth: {
-            /** @description He has a payslip in that run. False also before its first calculation, and when he came after it. */
+            /**
+             * @description He has a payslip in that run. False also before its first calculation, and when he came after it. A payslip alone does not
+             *     say that he is paid: see `left_out`.
+             */
             has_payslip: boolean;
             is_default: boolean;
             /** @description That run is a trial run. */
             is_trial: boolean;
+            /**
+             * @description The last calculation of that run left him out (`/v1/payroll/runs/{run_id}/exclusions`): he has a payslip there, and the run
+             *     pays him nothing. Always sent.
+             */
+            left_out?: boolean;
             /** Format: uuid */
             legal_entity_id: string;
             /** @description `YYYY-MM`. */
@@ -23585,10 +23598,15 @@ export interface components {
         };
         /** @description Who came to a run since its last calculation. */
         PayrollRunAddedPeople: {
-            /** @description By employee code. The next calculation pays them. Empty for a run that is LOCKED or SKIPPED. */
+            /**
+             * @description By employee code. The next calculation pays them. A run that is REVIEWED or APPROVED is calculated again only when it
+             *     comes back (returned, withdrawn or opened again); until then it does not pay them. Empty for a run that is LOCKED or SKIPPED.
+             */
             items: components["schemas"]["PayrollRunAddedPerson"][];
             /** Format: uuid */
             run_id: string;
+            /** @description Always sent. */
+            run_status?: components["schemas"]["RunStatus"];
             /** @description The last calculation, or the opening of a run that was never calculated. */
             since: components["schemas"]["Timestamp"];
         };
@@ -25275,7 +25293,7 @@ export interface components {
             joiner_paid_less_in: number[];
             /** @description The same for somebody who leaves inside the month. */
             leaver_paid_less_in: number[];
-            /** @description It can be chosen today (`offered_prorations`). */
+            /** @description It can be chosen today with the `day_basis` of this answer: one of `offered_prorations`, and BY_PARTS not with 24 or 26 days. */
             offered: boolean;
             proration: components["schemas"]["Proration"];
         };
@@ -32170,9 +32188,9 @@ export interface components {
         WorkDays: {
             /**
              * Format: int64
-             * @description What a day taken off (absence, leave, days taken off by hand) divides the monthly wage by, at least 30. Days outside
-             *     the employment (JOINED, LEFT) use `days_in_month` instead, or the proration of the run
-             *     (`PayrollRun.day_rules`).
+             * @description What a day taken off (absence, leave, days taken off by hand) divides the monthly wage by, at least 30. The
+             *     amounts of days outside the employment (JOINED, LEFT) do not use it: they are what the proration of the run
+             *     (`PayrollRun.day_rules`) leaves out of the month.
              */
             day_divisor: number;
             /**

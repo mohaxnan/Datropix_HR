@@ -2319,4 +2319,5 @@
   by name is the person's place, looked up again on the next page. (3) `CivilDate::as_naive` takes `&self`: `option.map(CivilDate::as_naive)`
   does not compile, a closure does. NEXT: its first CI run.
 - 2027-01-02 T-0286 B, T-0287, months slice of T-0280. Lessons: (1) a setting that reaches only open runs must also reach a sent run when it comes back (`calculation_settings::reach_returned_run`). (2) The lock for a change of settings comes
-  before the row of the run. (3) The Rust build lock has a written order: `~/dev/take-build-lock.sh <id>`; a script that waits for quiet minutes is passed by everybody. NEXT: the CI run of `task/T-0287-joined-check-server`.
+  before the row of the run. (3) The Rust build lock has a written order: `~/dev/take-build-lock.sh <id>`; a script that waits for quiet minutes is passed by everybody. (4) A trigger condition that compares two
+  rows (`(a, b) IS DISTINCT FROM (c, d)`) fails the restore drill: write it as comparisons with OR. (5) A month stays locked once a later one was ever sent, also when that one came back. NEXT: the CI run of `task/T-0287-joined-batch-server`.

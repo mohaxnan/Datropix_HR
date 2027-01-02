@@ -641,7 +641,7 @@ impl Taken {
 
     /// What a full month with these days pays: the arithmetic of every payslip.
     fn pay(&self, policy: &SheetPolicy, rates: &AttendanceRates, price: DayPrice) -> i64 {
-        calculate_up_to(&self.month(policy, rates, price), rates.fixed_pay).net
+        calculate_up_to(&self.month(policy, rates, price), rates.kept_pay()).net
     }
 
     fn month(
@@ -744,7 +744,7 @@ pub(crate) fn sick_days_given_back(
         let mut month = taken.days_of(rates, price);
         // What is left of a half-day leave (q1100-1).
         month.set_days_x100(0, beside_x100 % DAY_X100);
-        calculate_up_to(&month, rates.fixed_pay).net
+        calculate_up_to(&month, rates.kept_pay()).net
     };
     pays(is) - pays(was)
 }
@@ -1200,6 +1200,7 @@ pub(crate) fn saved_examples() -> Vec<String> {
         days_beside: 0,
         before_month: Vec::new(),
         fixed_pay: None,
+        all_taken_at: None,
         overtime_by_hand: false,
     };
     // A month of 31 days.
@@ -1291,6 +1292,7 @@ mod tests {
         days_beside: 0,
         before_month: Vec::new(),
         fixed_pay: None,
+        all_taken_at: None,
         overtime_by_hand: false,
     };
 
@@ -1470,6 +1472,7 @@ mod tests {
             days_beside: 15,
             before_month: Vec::new(),
             fixed_pay: None,
+            all_taken_at: None,
             settled: Vec::new(),
         };
         assert_eq!(RATES.at(&raise).days_beside, 15);
@@ -1525,6 +1528,7 @@ mod tests {
             stretches: month.wage_stretches(),
             days_beside: month.unpaid_beside_the_sheet(),
             fixed_pay: month.kept_fixed_pay(),
+            all_taken_at: month.days_that_take_all(),
             ..RATES
         };
         serde_json::from_value(serde_json::to_value(&rates).unwrap()).unwrap()
@@ -1582,6 +1586,7 @@ mod tests {
         month.absent_days = 16;
         let rates = AttendanceRates {
             fixed_pay: None,
+            all_taken_at: None,
             ..kept_of(&month)
         };
         let pays = |absent: i64| {
@@ -1592,6 +1597,39 @@ mod tests {
             taken.pay(&policy, &rates, month.day_price())
         };
         assert_eq!(pays(0) - pays(16), 390_000);
+    }
+
+    /// q1134-1: paid 16 days of 30 for 14 days of February, his fourteen days of absence took all of it, and all of it comes back; given
+    /// back one by one, the first also gives what was above his days.
+    #[test]
+    fn a_part_month_by_parts_gives_back_all_that_was_taken() {
+        use crate::calc::{DayRules, Proration, WorkedDays};
+        let mut month = crate::saved_amounts::person(28, 14, 14);
+        (month.basic, month.housing, month.other) = (930_000, 0, 0);
+        month.recurring = Vec::new();
+        month.rules = DayRules {
+            proration: Proration::ByParts,
+            worked_days: WorkedDays::fixed(30),
+            ..DayRules::default()
+        };
+        month.absent_days = 14;
+        let rates = kept_of(&month);
+        assert_eq!(
+            (rates.fixed_pay, rates.all_taken_at),
+            (Some(496_000), Some(14))
+        );
+        assert_eq!(crate::calc::calculate(&month).net, 0);
+        let policy = policy(SheetDeductionRule::MinuteRate);
+        let pays = |absent: i64| {
+            let taken = Taken {
+                absent,
+                ..Taken::default()
+            };
+            taken.pay(&policy, &rates, month.day_price())
+        };
+        assert_eq!(pays(0) - pays(14), 496_000);
+        assert_eq!(pays(13) - pays(14), 93_000);
+        assert_eq!(pays(12) - pays(13), 31_000);
     }
 
     /// q1094-2: ten days absent and six taken off by hand, no allowance. Together they took all of 3 774.19. Without the absence the six

@@ -376,7 +376,10 @@ async fn settings_are_built_in_until_stated_and_a_group_follows_the_company() {
         ]
     );
     assert_eq!((company.version, company.open_runs.len()), (0, 0));
-    assert_eq!(company.offered_prorations, [Proration::CalendarDays]);
+    assert_eq!(
+        company.offered_prorations,
+        [Proration::CalendarDays, Proration::ByParts]
+    );
     let of_group = settings(&w, Some(branch)).await;
     assert_eq!(of_group.pay_group_id, Some(branch));
     assert!(of_group.day_basis_inherited && of_group.proration_inherited);
@@ -549,7 +552,7 @@ async fn a_run_takes_the_settings_of_its_group_until_it_is_sent_and_then_keeps_t
 }
 
 /// T-0286: a change of the day basis reaches the runs that were never sent and no other: a calculated one is marked, one that was not
-/// calculated has it at once, a sent one and a locked one keep theirs, also when the locked one is opened again. The page names the
+/// calculated has it at once, a sent one and a locked one keep theirs. The page names the
 /// runs before, and a change that did not see the last one is refused.
 #[tokio::test]
 async fn a_change_of_the_day_basis_reaches_the_runs_that_were_never_sent() {
@@ -663,8 +666,19 @@ async fn a_change_of_the_day_basis_reaches_the_runs_that_were_never_sent() {
     let again = calculate(&w, february.id).await;
     assert!(!again.needs_recalculation);
     assert_eq!(again.day_rules.day_basis, DayBasis::CalendarDays);
+    w.db.drop_database().await;
+}
 
-    // January was locked with the built-in rules. Opened again it keeps them, whatever the company chose since.
+/// T-0286: January was locked with the built-in rules. Opened again it keeps them, whatever the company chose since. (No later month
+/// was ever sent: that keeps it locked.)
+#[tokio::test]
+async fn a_locked_run_opened_again_keeps_the_rules_it_was_locked_with() {
+    let w = world().await;
+    let january = default_run(&w, "2027-01").await;
+    close(&w, january.id).await;
+    set(&w, &w.hr, None, Some(DayBasis::Days24), None)
+        .await
+        .unwrap();
     let owner = member_with_role(
         w.db.migrator(),
         w.db.app_user(),
@@ -681,10 +695,62 @@ async fn a_change_of_the_day_basis_reaches_the_runs_that_were_never_sent() {
         .await
         .unwrap();
     assert_eq!(calculate(&w, january.id).await.day_rules, BUILT_IN);
-    change(DayBasis::Days24, None).await.unwrap();
-    let opened = run(january.id).await;
+    set(&w, &w.hr, None, Some(DayBasis::CalendarDays), None)
+        .await
+        .unwrap();
+    let opened = payroll::runs::get(&w.module, &caller(&w.hr), january.id)
+        .await
+        .unwrap();
     assert!(!opened.needs_recalculation);
     assert_eq!(opened.day_rules, BUILT_IN);
+    w.db.drop_database().await;
+}
+
+/// q1134-4: the worked days alone change, with the same proration: a calculated run is marked and is not sent before it is calculated
+/// again, a sent one keeps what it was sent with.
+#[tokio::test]
+async fn a_change_of_the_worked_days_alone_reaches_the_run_until_it_is_sent() {
+    let w = world().await;
+    let change = async |days: WorkedDays| {
+        let input = CalculationSettingsInput {
+            proration: Some(Proration::ByParts),
+            worked_days: Some(days),
+            ..CalculationSettingsInput::default()
+        };
+        calculation_settings::set(&w.module, &caller(&w.hr), &meta(), None, &input)
+            .await
+            .unwrap()
+    };
+    change(WorkedDays::CALENDAR).await;
+    let id = default_run(&w, "2027-01").await.id;
+    let run = async || {
+        payroll::runs::get(&w.module, &caller(&w.hr), id)
+            .await
+            .unwrap()
+    };
+    let calculated = calculate(&w, id).await;
+    assert_eq!(calculated.day_rules.worked_days, WorkedDays::CALENDAR);
+    assert_eq!(gross(&w, id, w.joiners[0]).await, 320_000);
+
+    change(WorkedDays::fixed(30)).await;
+    let marked = run().await;
+    assert!(marked.needs_recalculation);
+    assert_eq!(marked.day_rules.worked_days, WorkedDays::CALENDAR);
+    let sent = payroll::runs::review(&w.module, &caller(&w.hr), &meta(), id).await;
+    assert_eq!(sent.unwrap_err().code, ErrorCode::Conflict);
+    let again = calculate(&w, id).await;
+    assert!(!again.needs_recalculation);
+    assert_eq!(again.day_rules.worked_days, WorkedDays::fixed(30));
+    assert_eq!(gross(&w, id, w.joiners[0]).await, 309_677);
+
+    payroll::runs::review(&w.module, &caller(&w.hr), &meta(), id)
+        .await
+        .unwrap();
+    change(WorkedDays::CALENDAR).await;
+    let sent = run().await;
+    assert!(!sent.needs_recalculation);
+    assert_eq!(sent.day_rules.worked_days, WorkedDays::fixed(30));
+    assert_eq!(gross(&w, id, w.joiners[0]).await, 309_677);
     w.db.drop_database().await;
 }
 
