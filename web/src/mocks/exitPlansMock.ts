@@ -356,6 +356,7 @@ export function createExitPlansHandlers(db: ExitPlansDb): RequestHandler[] {
       const chosen = chooseExitPlan(db, employeeId);
       return HttpResponse.json({ plan: chosen ? view(chosen.plan) : null, matched_by: chosen?.by ?? null, other_matches: chosen?.others ?? 0 } satisfies Schemas['ExitPlanMatch']);
     }),
+    // The plain list for the plan box; `exitCasesMock` answers before it where it is there, with filters and figures.
     http.get('*/v1/eos/exit-cases', ({ request }) => {
       if (!db.mayReadExit) return error(403, 'FORBIDDEN');
       const employeeId = new URL(request.url).searchParams.get('employee_id');

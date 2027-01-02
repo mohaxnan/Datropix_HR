@@ -10,7 +10,7 @@ import { type ApiFailure, type ClientResult, callApi, isUnsure, useApiLoad } fro
 import { useDateFormatters, useTodayCivilDate } from '@/lib/date';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { cn } from '@/lib/utils';
-import { FormDialog, usePick } from '@/modules/approvals/approvalsUi';
+import { usePick } from '@/modules/approvals/approvalsUi';
 import { useLeaveGuard } from '@/modules/people/drafts/useLeaveGuard';
 import { PEOPLE_PATHS } from '@/modules/people/paths';
 import { peopleApi } from '@/modules/people/peopleApi';
@@ -22,12 +22,15 @@ import { EOS_PATHS } from '../paths';
 import { useEosTranslation } from '../useEosTranslation';
 import { exitApi } from './exitApi';
 import { DetailFields, NoticeLine, PersonSelect, TypeFields } from './ExitFields';
-import { EMPTY_EXIT, type ExitCaseInput, type ExitErrors, type ExitReason, type ExitValues, TYPE_FIELDS, detailErrors, hasCode, isSameCase, serverErrors, toInput, typeErrors } from './exitModel';
+import { EMPTY_EXIT, type ExitCaseInput, type ExitErrors, type ExitReason, type ExitValues, TYPE_FIELDS, changed, detailErrors, hasCode, isSameCase, serverErrors, toInput, typeErrors } from './exitModel';
 import { Fact, FactCard } from './exitUi';
+import { LeaveDialog } from './LeaveDialog';
 
 const FORM_ID = 'new-exit-case';
 const STEPS = ['type', 'details', 'review'] as const;
 type Step = (typeof STEPS)[number];
+/** A double click is over after this (ms). */
+const STEP_PAUSE = 500;
 
 /** `/eos/exits/new[?employee=<id>]`: the reason, the details, a last look. It saves a draft; confirming is a step of its own on the case. */
 export function NewExitCasePage({ employeeId }: { employeeId: string | null }) {
@@ -83,8 +86,8 @@ function ForEmployee({ id, mine }: { id: string; mine: string | null }) {
   return <ExitForm person={person.state.data} mine={mine} />;
 }
 
-/** What is known after saving did not go through. `exists`: he has an open case that is not what was sent. */
-type Trouble = { kind: 'unknown' | 'notSaved' } | { kind: 'exists'; id: string | null } | { kind: 'own' } | { kind: 'failed'; failure: ApiFailure };
+/** What is known after saving did not go through. `exists`: he has an open case that is not what was sent; `maybeOurs`: he has one, and it cannot be read. */
+type Trouble = { kind: 'unknown' | 'notSaved' | 'maybeOurs' | 'employee' } | { kind: 'exists'; id: string | null } | { kind: 'own' } | { kind: 'failed'; failure: ApiFailure };
 
 function ExitForm({ person, mine }: { person: Employee | null; mine: string | null }) {
   const { t } = useEosTranslation();
@@ -103,9 +106,10 @@ function ExitForm({ person, mine }: { person: Employee | null; mine: string | nu
   const [tried, setTried] = useState(0);
   /** An earlier try may have been stored: a case like it is then ours. */
   const maybeStored = useRef(false);
+  const openedAt = useRef(-STEP_PAUSE);
   const formRef = useRef<HTMLFormElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
-  const home = person ? PEOPLE_PATHS.employee(person.id) : EOS_PATHS.list;
+  const home = person ? PEOPLE_PATHS.employee(person.id) : mayRead ? EOS_PATHS.exits : EOS_PATHS.list;
   const dirty = !savedUnread && (Object.keys(EMPTY_EXIT) as Array<keyof ExitValues>).some((key) => key !== 'employee_id' && values[key] !== EMPTY_EXIT[key]);
   const guard = useLeaveGuard(dirty, home);
   const chosen = person ?? directory.byId.get(values.employee_id) ?? null;
@@ -123,14 +127,14 @@ function ExitForm({ person, mine }: { person: Employee | null; mine: string | nu
   }, [tried]);
 
   function change(next: Partial<ExitValues>) {
-    setValues((now) => {
-      const after = { ...now, ...next };
-      // A resignation usually counts as the notice from the day it was handed in; the day stays open to change.
-      if (next.resignation_submitted_on !== undefined && (now.notice_date === '' || now.notice_date === now.resignation_submitted_on)) after.notice_date = next.resignation_submitted_on;
-      return after;
-    });
+    setValues((now) => changed(now, next));
     setErrors((now) => Object.fromEntries(Object.entries(now).filter(([key]) => !(key in next))));
     setTrouble(null);
+  }
+
+  function goOn(next: Step) {
+    openedAt.current = performance.now();
+    setStep(next);
   }
 
   /** Shows what is wrong, on the step where it can be put right. */
@@ -143,14 +147,15 @@ function ExitForm({ person, mine }: { person: Employee | null; mine: string | nu
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (saving) return;
+    // Right after a step opens, this is still the double click on the step before: nobody has read this one yet.
+    if (saving || performance.now() - openedAt.current < STEP_PAUSE) return;
     const typed = typeErrors(values);
     if (Object.keys(typed).length > 0) return refuse(typed);
-    if (step === 'type') return setStep('details');
+    if (step === 'type') return goOn('details');
     const details = detailErrors(values, today, chosen?.hire_date ?? null);
     if (Object.keys(details).length > 0) return refuse(details);
     setErrors({});
-    if (step === 'details') return setStep('review');
+    if (step === 'details') return goOn('review');
     const input = toInput(values);
     if (input) await save(input);
   }
@@ -166,6 +171,8 @@ function ExitForm({ person, mine }: { person: Employee | null; mine: string | nu
     if (isUnsure(failure) || taken) return look(input, taken);
     setSaving(false);
     const wrong = serverErrors(failure);
+    // Opened from a file, the form has no field for the employee.
+    if (person && wrong.employee_id) return setTrouble({ kind: 'employee' });
     if (Object.keys(wrong).length > 0) return refuse(wrong);
     setTrouble(hasCode(failure, 'SELF_EXIT_CASE') ? { kind: 'own' } : { kind: 'failed', failure });
   }
@@ -177,7 +184,7 @@ function ExitForm({ person, mine }: { person: Employee | null; mine: string | nu
     setSaving(false);
     if (now?.ok) setTrouble({ kind: 'exists', id: now.data.id });
     else if (now?.failure.code === 'NOT_FOUND') setTrouble({ kind: 'notSaved' });
-    else setTrouble(taken ? { kind: 'exists', id: null } : { kind: 'unknown' });
+    else setTrouble(!taken ? { kind: 'unknown' } : maybeStored.current ? { kind: 'maybeOurs' } : { kind: 'exists', id: null });
   }
 
   function done(id: string) {
@@ -226,7 +233,15 @@ function ExitForm({ person, mine }: { person: Employee | null; mine: string | nu
         ) : null}
         {trouble ? <TroubleNote of={trouble} /> : null}
         <div className="flex flex-wrap items-center gap-2 border-t border-border pt-4">
-          <Button type="submit" className="max-md:h-11" aria-disabled={saving || undefined} aria-busy={saving || undefined} disabled={trouble?.kind === 'exists' || trouble?.kind === 'own'}>
+          {/* Its own button for each step: the second click of a double click must not press the next one. */}
+          <Button
+            key={step}
+            type="submit"
+            className="max-md:h-11"
+            aria-disabled={saving || undefined}
+            aria-busy={saving || undefined}
+            disabled={trouble?.kind === 'exists' || trouble?.kind === 'own'}
+          >
             {t(step === 'review' ? (saving ? 'exit.form.saving' : 'exit.form.save') : 'exit.form.next')}
           </Button>
           {at > 0 ? (
@@ -248,22 +263,7 @@ function ExitForm({ person, mine }: { person: Employee | null; mine: string | nu
           </Button>
         </div>
       </form>
-      {guard.asking ? (
-        <FormDialog
-          title={t('exit.leave.title')}
-          description={t('exit.leave.text')}
-          saving={false}
-          failure={null}
-          hasErrors={false}
-          onClose={guard.stay}
-          onSubmit={() => {
-            guard.leave();
-            return false;
-          }}
-          submitLabel={t('exit.leave.go')}
-          dismissLabel={t('exit.leave.stay')}
-        />
-      ) : null}
+      <LeaveDialog guard={guard} />
     </>
   );
 }

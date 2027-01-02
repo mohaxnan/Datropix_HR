@@ -1,6 +1,7 @@
 import { addDays, daysBetween, todayCivilDate } from '@datropix/date-utils';
 import { http, HttpResponse, type RequestHandler } from 'msw';
-import { type ExitCase, type ExitCaseInput, REASONS, lawNotice } from '@/modules/eos/exit/exitModel';
+import { type ExitCase, type ExitCaseInput, type ExitCasePatch, REASONS, fieldsOf, lawNotice } from '@/modules/eos/exit/exitModel';
+import type { Schemas } from '@datropix/api-client';
 import type { TerminationType } from '@/modules/eos/eosTypes';
 import { type EosDb, addMockSettlement, giveMockExit } from './eosHandlers';
 import { type ExitPlansDb, runMockExitPlan } from './exitPlansMock';
@@ -22,6 +23,9 @@ export interface ExitCasesDb {
   today: string;
   /** The employee record of the signed-in person. */
   me: string | null;
+  /** What employees sent themselves (the kind is held off on the server for now). */
+  resignations: Array<Schemas['ResignationRequest']>;
+  resignationsAvailable: boolean;
   /** The only owner of the company: his case cannot be confirmed. */
   onlyOwner: string | null;
 }
@@ -100,6 +104,13 @@ function problems(db: ExitCasesDb, input: ExitCaseInput): Array<{ field: string;
   return found;
 }
 
+const TRACKED = ['access_ends', 'rehire_eligible', 'takeover_employee_id', 'notice_days', 'initiated_by', 'legal_reason', 'notice_date', 'last_working_day', 'resignation_submitted_on', 'deferred_until', 'objection_heard_on', 'consent_on', 'art87_case', 'art87_date'] as const;
+
+function addEvent(db: ExitCasesDb, one: ExitCase, kind: 'CHANGED' | 'CONFIRMED' | 'CANCELLED', changes: object): void {
+  db.plans.seq += 1;
+  one.events = [...one.events, { id: `7e310000-0000-4000-8000-${String(db.plans.seq).padStart(12, '0')}`, kind, changes: changes as Record<string, never>, actor_membership_id: '7e320000-0000-4000-8000-000000000001', created_at: new Date().toISOString() }];
+}
+
 /** Demo and tests: a DRAFT case as `POST /v1/eos/exit-cases` saves it. */
 export function addMockExitCase(db: ExitCasesDb, input: ExitCaseInput): ExitCase {
   db.plans.seq += 1;
@@ -130,14 +141,14 @@ export function addMockExitCase(db: ExitCasesDb, input: ExitCaseInput): ExitCase
     confirmed_at: null,
     cancelled_at: null,
     created_at: at,
-    events: [{ id: `7e310000-0000-4000-8000-${String(db.plans.seq).padStart(12, '0')}`, kind: 'CREATED', changes: {}, actor_membership_id: null, created_at: at }],
+    events: [{ id: `7e310000-0000-4000-8000-${String(db.plans.seq).padStart(12, '0')}`, kind: 'CREATED', changes: {}, actor_membership_id: '7e320000-0000-4000-8000-000000000001', created_at: at }],
   } as unknown as ExitCase;
   db.plans.cases.unshift(one);
   return one;
 }
 
 export function createExitCasesDb(parts: Pick<ExitCasesDb, 'plans' | 'eos' | 'rules' | 'tasks' | 'loans'>): ExitCasesDb {
-  return { ...parts, today: todayCivilDate(), me: null, onlyOwner: null };
+  return { ...parts, today: todayCivilDate(), me: null, onlyOwner: null, resignations: [], resignationsAvailable: false };
 }
 
 /** DRAFT → IN_PROGRESS: the settlement draft is made and the plan that fits runs. */
@@ -146,6 +157,7 @@ export function confirmMockExitCase(db: ExitCasesDb, one: ExitCase): void {
   const settlement = addMockSettlement(db.eos, { employee_id: one.employee_id, termination_type: one.settlement_type, last_working_day: one.last_working_day });
   giveMockExit(db.eos, settlement, { initiated_by: one.initiated_by, notice_owed_by: shown.notice_owed_by, required: shown.notice_required_days, given: shown.notice_given_days });
   if (db.loans) leaves(db.loans, one.employee_id);
+  addEvent(db, one, 'CONFIRMED', { status: { from: 'DRAFT', to: 'IN_PROGRESS' } });
   Object.assign(one, { status: 'IN_PROGRESS', settlement_id: settlement.id, confirmed_at: new Date().toISOString(), version: one.version + 1 });
   runMockExitPlan(db.plans, db.rules, db.tasks, one.id, one.employee_id, settlement.id);
 }
@@ -154,11 +166,80 @@ export function createExitCasesHandlers(db: ExitCasesDb): RequestHandler[] {
   const { plans } = db;
   const find = (id: unknown) => plans.cases.find((one) => one.id === id);
   const own = (employeeId: string) => (db.me === employeeId ? error(403, 'FORBIDDEN', [{ field: 'employee_id', code: 'SELF_EXIT_CASE' }]) : null);
+  /** What stops a change: the version, the state, his own case, a settlement that was sent. */
+  const refusal = (one: ExitCase, version: number) => {
+    if (one.version !== version) return error(409, 'CONFLICT', [{ field: 'version', code: 'STALE_VERSION' }]);
+    if (!isOpen(one)) return error(409, 'CONFLICT', [{ field: 'status', code: 'NOT_OPEN' }]);
+    const status = view(db, one).settlement_status;
+    if (status === 'PENDING_APPROVAL' || status === 'CONFIRMED') return error(409, 'CONFLICT', [{ field: 'settlement', code: status === 'CONFIRMED' ? 'SETTLEMENT_CONFIRMED' : 'SETTLEMENT_PENDING' }]);
+    return own(one.employee_id);
+  };
   return [
     http.get('*/v1/people/employees/:id/exit-case', ({ params }) => {
       if (!plans.mayReadExit) return error(403, 'FORBIDDEN');
       const one = plans.cases.find((item) => item.employee_id === params.id && isOpen(item));
       return one ? HttpResponse.json(view(db, one)) : error(404, 'NOT_FOUND');
+    }),
+    http.get('*/v1/eos/exit-cases', ({ request }) => {
+      if (!plans.mayReadExit) return error(403, 'FORBIDDEN');
+      const query = new URL(request.url).searchParams;
+      const limit = Number(query.get('limit') ?? 50);
+      const from = Number(query.get('cursor') ?? 0);
+      const all = plans.cases.filter((one) => (!query.get('status') || one.status === query.get('status')) && (!query.get('employee_id') || one.employee_id === query.get('employee_id')));
+      // A list never carries the private reason nor the history.
+      const items = all.slice(from, from + limit).map((one) => ({ ...view(db, one), internal_reason: null, events: [] }));
+      const more = from + limit < all.length;
+      return HttpResponse.json({ items, page: { has_more: more, next_cursor: more ? String(from + limit) : null } });
+    }),
+    http.patch('*/v1/eos/exit-cases/:id', async ({ params, request }) => {
+      const one = find(params.id);
+      const { version, ...patch } = (await request.json()) as ExitCasePatch;
+      if (!one) return error(404, 'NOT_FOUND');
+      const no = refusal(one, version);
+      if (no) return no;
+      const after = { ...one, ...patch } as ExitCase;
+      const wrong = problems(db, after as ExitCaseInput);
+      if (one.status === 'IN_PROGRESS' && after.legal_reason === 'DISMISSAL_ART_80' && !after.objection_heard_on) wrong.push({ field: 'objection_heard_on', code: 'REQUIRED' });
+      if (wrong.length > 0) return error(400, 'VALIDATION_FAILED', wrong);
+      addEvent(db, one, 'CHANGED', {
+        ...Object.fromEntries(TRACKED.filter((field) => one[field] !== after[field]).map((field) => [field, { from: one[field], to: after[field] }])),
+        ...Object.fromEntries((['internal_reason', 'deferral_reason'] as const).filter((field) => one[field] !== after[field]).map((field) => [field, { changed: true }])),
+      });
+      Object.assign(one, patch, { settlement_type: SETTLEMENT_TYPE[after.legal_reason], version: one.version + 1 });
+      return HttpResponse.json(view(db, one));
+    }),
+    http.post('*/v1/eos/exit-cases/:id/cancel', async ({ params, request }) => {
+      const one = find(params.id);
+      const input = (await request.json()) as Schemas['ExitCancelInput'];
+      if (!one) return error(404, 'NOT_FOUND');
+      if (one.version === input.version && one.status === 'IN_PROGRESS' && db.today > one.last_working_day) return error(409, 'CONFLICT', [{ field: 'status', code: 'AFTER_LAST_DAY' }]);
+      const no = refusal(one, input.version);
+      if (no) return no;
+      const approved = db.resignations.some((item) => item.exit_case_id === one.id && item.status === 'APPROVED');
+      if (approved) {
+        if (input.reason !== 'WITHDRAWN') return error(409, 'CONFLICT', [{ field: 'reason', code: 'RESIGNATION_APPROVED_NEEDS_CASE' }]);
+        if (!input.note) return error(400, 'VALIDATION_FAILED', [{ field: 'note', code: 'REQUIRED' }]);
+      } else if (input.reason === 'WITHDRAWN') {
+        if (!fieldsOf(one.legal_reason).resignation) return error(400, 'VALIDATION_FAILED', [{ field: 'reason', code: 'NOT_FOR_REASON' }]);
+        if (one.status !== 'DRAFT') return error(409, 'CONFLICT', [{ field: 'status', code: 'ALREADY_ACCEPTED' }]);
+        if (db.today > view(db, one).withdrawal_open_until!) return error(409, 'CONFLICT', [{ field: 'reason', code: 'WITHDRAWAL_CLOSED' }]);
+      }
+      const settlement = db.eos.settlements.find(({ id }) => id === one.settlement_id);
+      if (settlement) settlement.status = 'CANCELLED';
+      addEvent(db, one, 'CANCELLED', { status: { from: one.status, to: 'CANCELLED' } });
+      Object.assign(one, { status: 'CANCELLED', cancel_reason: input.reason, cancel_note: input.note ?? null, cancelled_at: new Date().toISOString(), version: one.version + 1 });
+      return HttpResponse.json(view(db, one));
+    }),
+    http.get('*/v1/eos/resignation-settings', () =>
+      plans.mayReadExit ? HttpResponse.json({ enabled: db.resignationsAvailable, active_chains: db.resignationsAvailable ? 1 : 0, available: db.resignationsAvailable, request_type_id: '7e330000-0000-4000-8000-000000000001' }) : error(403, 'FORBIDDEN'),
+    ),
+    http.get('*/v1/eos/resignation-requests', () =>
+      plans.mayReadExit ? HttpResponse.json({ items: db.resignations.map((one) => ({ ...one, reason_note: null })), page: { has_more: false, next_cursor: null } }) : error(403, 'FORBIDDEN'),
+    ),
+    http.get('*/v1/eos/resignation-requests/:id', ({ params }) => {
+      if (!plans.mayReadExit) return error(403, 'FORBIDDEN');
+      const one = db.resignations.find(({ id }) => id === params.id);
+      return one ? HttpResponse.json(one) : error(404, 'NOT_FOUND');
     }),
     http.get('*/v1/eos/exit-cases/:id', ({ params }) => {
       if (!plans.mayReadExit) return error(403, 'FORBIDDEN');

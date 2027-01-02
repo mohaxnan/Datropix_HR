@@ -586,7 +586,9 @@
     "trouble": {
       "unknown": "The server's answer did not arrive, and we don't know whether the case was saved. You can save again: an employee never gets two open cases.",
       "notSaved": "The case was not saved: when we checked, the employee had no open case. Try again.",
-      "exists": "What you typed now was not saved: the employee has an open case that differs from it or came before it. Check that one first."
+      "exists": "What you typed now was not saved: the employee has an open case that differs from it or came before it. Check that one first.",
+      "maybeOurs": "The employee has an open case; it may be the one you just saved. We could not open it to check.",
+      "employee": "The case was not saved: the system does not accept a case for this employee. The employee's file, or your access to it, may have changed. Go back to the file and check."
     },
     "leave": {
       "title": "Leave this page?",
@@ -632,7 +634,12 @@
       "openSettlement": "Open the settlement",
       "draft": "This is a draft: nothing has changed for the employee yet. Check the reason, the dates and the notice, then confirm the case.",
       "inProgress": "The case is confirmed, but the employee's file is still active and the access is not closed: the system does not do that by itself yet. End the employment in the employee's file and close the access in time.",
-      "cancelled": "This case was cancelled."
+      "cancelled": "This case was cancelled.",
+      "ways": "Links of the case",
+      "backToList": "All exit cases",
+      "ownReason": "Employee's reason",
+      "ownWords": "In the employee's words",
+      "ownReasonFailed": "It could not be loaded. Refresh the page."
     },
     "cancelReason": {
       "WITHDRAWN": "Reason: the employee withdrew the resignation.",
@@ -665,7 +672,7 @@
       }
     },
     "warning": {
-      "NO_CONTRACT": "No contract covers the last working day, so the notice was worked out as if the contract had no end date. Add the contract before confirming.",
+      "NO_CONTRACT": "No contract covers the last working day, so the notice was worked out as if the contract had no end date. The notice may change once the contract is added, and the settlement cannot be sent without it.",
       "MONTHLY_PAY_ASSUMED": "The notice was worked out as for an employee paid by the month.",
       "JOB_SEARCH_DAY": "Reminder: during the employer's notice the employee has paid time to look for other work, a day a week or eight hours. See Article 78.",
       "NOTICE_PAY_OWED": "The notice given is shorter than the notice the system worked out. The settlement adds the wage of the missing days for the employee (Article 76).",
@@ -678,6 +685,157 @@
       "PAYMENT_OVERDUE": "The last day to pay the dues ({{date}}) has passed. Make sure they were paid.",
       "ONLY_ADMIN": "This employee is the company's only owner in the system. Give the role to somebody else before confirming.",
       "LOAN_PAYOUT_IN_PAYROLL": "A payroll run that is not paid yet pays this employee a loan. Send the run back, or record the payment of that salary, before the settlement is sent."
+    },
+    "list": {
+      "title": "Exit cases",
+      "subtitle": "Who is leaving, when, and what is late.",
+      "new": "End an employment",
+      "view": "Which cases",
+      "views": {
+        "open": "Open",
+        "cancelled": "Cancelled",
+        "all": "All"
+      },
+      "quick": "Filter the open cases",
+      "quicks": {
+        "all": "All open",
+        "draft": "Drafts",
+        "underWay": "Under way",
+        "thisMonth": "Last day this month",
+        "late": "Past the day to pay"
+      },
+      "truncated": "There are too many open cases to show them all. The counts cover only what is shown.",
+      "caption": "Exit cases",
+      "col": {
+        "employee": "Employee",
+        "reason": "Reason",
+        "lastDay": "Last working day",
+        "dueBy": "Last day to pay",
+        "status": "Status",
+        "settlement": "Settlement"
+      },
+      "due": {
+        "late": "Late",
+        "check": "Check the payment"
+      },
+      "none": "None",
+      "emptyOpen": "No open cases",
+      "emptyText": "Every exit case shows here from the day it is opened.",
+      "emptyFiltered": "No cases match this filter",
+      "emptyCancelled": "No cancelled cases",
+      "emptyAll": "No cases yet"
+    },
+    "requests": {
+      "title": "Resignation requests from employees",
+      "empty": "No employee has sent a resignation request.",
+      "col": {
+        "employee": "Employee",
+        "sentOn": "Sent on",
+        "lastDay": "Last working day asked for",
+        "reason": "Reason",
+        "status": "Status",
+        "next": "Follow up"
+      },
+      "reason": {
+        "BETTER_OPPORTUNITY": "Better opportunity",
+        "PERSONAL": "Personal reasons",
+        "FAMILY": "Family reasons",
+        "RELOCATION": "Moving elsewhere",
+        "STUDY": "Study",
+        "WORK_CONDITIONS": "Working conditions",
+        "OTHER": "Other"
+      },
+      "status": {
+        "PENDING": "Waiting for a decision",
+        "APPROVED": "Approved",
+        "REJECTED": "Rejected",
+        "WITHDRAWN": "Withdrawn",
+        "CANCELLED": "Cancelled"
+      },
+      "waiting": "Since it was sent: {{days}}",
+      "takenBack": "Recorded as withdrawn on {{date}}",
+      "open": "Open the request",
+      "problem": {
+        "OPEN_CASE": "The employee has another open case, so none was opened for this request."
+      }
+    },
+    "path": {
+      "label": "Stages of the exit",
+      "open": "not done yet",
+      "opened": "Open the case",
+      "confirmed": "Confirm the case",
+      "settlement": "Settlement approval",
+      "payment": "Record the payment",
+      "fileClosed": "Close the employee's file"
+    },
+    "history": {
+      "title": "History",
+      "empty": "empty",
+      "system": "the system",
+      "kind": {
+        "CREATED": "Opened",
+        "CHANGED": "Changed",
+        "CONFIRMED": "Confirmed",
+        "CANCELLED": "Cancelled"
+      },
+      "change": "{{field}}: from \"{{from}}\" to \"{{to}}\"",
+      "textChanged": "{{field}}: the text was changed"
+    },
+    "edit": {
+      "open": "Edit",
+      "title": "Edit exit case: {{name}}",
+      "subtitle": "Nothing changes for the employee until the case is confirmed.",
+      "subtitleConfirmed": "The case is confirmed: a new reason, date or notice recalculates the draft settlement.",
+      "save": "Save the changes",
+      "back": "Back to the case",
+      "done": "The changes were saved.",
+      "closedTitle": "This case cannot be changed",
+      "closed": "Only an open case can be changed.",
+      "unknown": "The server's answer did not arrive, and we don't know whether the changes were saved. You can save again: they are never saved twice.",
+      "notSaved": "The server's answer did not arrive, and when we checked, the changes were not saved. Try again.",
+      "moved": "Your changes were not saved: the case changed after you opened it. Go back, check it, and edit again.",
+      "refused": {
+        "SETTLEMENT_PENDING": "Not saved: the settlement of this case is waiting for approval. Take its request back first.",
+        "SETTLEMENT_CONFIRMED": "Not saved: the settlement of this case is confirmed.",
+        "SELF_EXIT_CASE": "Not saved: this is your own case, so somebody else changes it."
+      }
+    },
+    "cancel": {
+      "open": "Cancel the case",
+      "title": "Cancel the exit of {{name}}?",
+      "textDraft": "The draft is closed and stays on record with the reason.",
+      "textConfirmed": "The draft settlement is cancelled with it, and the open tasks of the exit plan end. The employee's file and system access do not change: if you closed them, restore them yourself.",
+      "submit": "Cancel the case",
+      "keep": "Go back",
+      "reason": "Reason for cancelling",
+      "pick": "Choose a reason",
+      "reasons": {
+        "WITHDRAWN": "The employee withdrew the resignation",
+        "DECIDED_OTHERWISE": "It was decided otherwise",
+        "ENTERED_IN_ERROR": "It was opened by mistake"
+      },
+      "approvedHint": "The company approved this resignation, so the case is cancelled only by recording that it was withdrawn.",
+      "note": "Note",
+      "noteHint": "Optional, up to {{max}} characters.",
+      "noteHintApproved": "Write how it was withdrawn and who agreed, up to {{max}} characters.",
+      "done": "The case was cancelled.",
+      "changed": "It was not cancelled from here: the case changed after you opened it. This is how it stands now, so check it.",
+      "unknown": "The server's answer did not arrive, and we don't know whether the case was cancelled. You can try again: it is never cancelled twice.",
+      "notSaved": "The server's answer did not arrive, and when we checked, the case was not cancelled. Try again.",
+      "blocked": {
+        "AFTER_LAST_DAY": "The case can no longer be cancelled: the last working day has passed.",
+        "SETTLEMENT_PENDING": "To change or cancel the case, take back the approval request of its settlement first.",
+        "SETTLEMENT_CONFIRMED": "The case can no longer be changed or cancelled: its settlement is confirmed."
+      },
+      "refused": {
+        "SELF_EXIT_CASE": "Not cancelled: this is your own case, so somebody else cancels it.",
+        "AFTER_LAST_DAY": "Not cancelled: the last working day has passed.",
+        "SETTLEMENT_PENDING": "Not cancelled: its settlement is waiting for approval. Take its request back first.",
+        "SETTLEMENT_CONFIRMED": "Not cancelled: its settlement is confirmed.",
+        "RESIGNATION_APPROVED_NEEDS_CASE": "Not cancelled: the company approved this resignation. Record its withdrawal, with a note.",
+        "ALREADY_ACCEPTED": "Not cancelled: the resignation was accepted, so its withdrawal cannot be recorded. Choose another reason.",
+        "WITHDRAWAL_CLOSED": "Not cancelled: the time to withdraw the resignation has passed. Choose another reason."
+      }
     }
   }
 }

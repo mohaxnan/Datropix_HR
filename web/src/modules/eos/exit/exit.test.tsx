@@ -52,6 +52,9 @@ function world() {
 type User = ReturnType<typeof renderScreen>['user'];
 const press = (user: User, name: string | RegExp) => user.click(screen.getByRole('button', { name }));
 
+/** A step takes no answer right after it opens (the second click of a double click). */
+const pause = () => new Promise((done) => setTimeout(done, 520));
+
 /** A resignation of today with ten days of notice, up to the last look. */
 async function fill(user: User) {
   await user.click(await screen.findByRole('radio', { name: 'The employee' }));
@@ -59,9 +62,11 @@ async function fill(user: User) {
   await press(user, 'Next');
   await user.type(await screen.findByLabelText(/Resignation handed in on/), TODAY);
   await user.type(screen.getByLabelText(/Last working day/), addDays(TODAY, 10));
+  await pause();
   expect(screen.getByLabelText(/Notice date/)).toHaveValue(TODAY);
   await press(user, 'Next');
   await screen.findByRole('heading', { name: 'Check before saving' });
+  await pause();
 }
 
 beforeEach(() => window.history.replaceState(null, '', '/'));
@@ -137,18 +142,71 @@ describe('opening an exit case (T-0290 W6)', () => {
     expect(screen.getByRole('button', { name: 'Save the draft' })).toBeDisabled();
   });
 
+  it('a double click on Next shows the last look and saves nothing (q1070-1)', async () => {
+    const w = world();
+    const { user } = w.show(w.form);
+    await user.click(await screen.findByRole('radio', { name: 'The employee' }));
+    await user.click(screen.getByRole('radio', { name: 'Resignation' }));
+    await press(user, 'Next');
+    await user.click(await screen.findByRole('button', { name: 'Next' }));
+    expect(screen.queryByText('This field is required.')).toBeNull();
+    await user.type(screen.getByLabelText(/Resignation handed in on/), TODAY);
+    await user.type(screen.getByLabelText(/Last working day/), addDays(TODAY, 10));
+    await pause();
+    await press(user, 'Next');
+    await press(user, 'Save the draft');
+    expect(screen.getByRole('heading', { name: 'Check before saving' })).toBeInTheDocument();
+    expect(w.db.plans.cases).toHaveLength(0);
+    await pause();
+    await press(user, 'Save the draft');
+    expect(await screen.findByText('The case was saved as a draft.')).toBeInTheDocument();
+  });
+
+  it('who may not read cases is not told that nothing was saved when it may have been (q1070-2)', async () => {
+    const w = world();
+    let sent = 0;
+    w.extra.push(
+      http.post(CREATE, async ({ request }) => {
+        sent += 1;
+        if (sent > 1) return undefined;
+        await exitApi.create(w.server, (await request.clone().json()) as ExitCaseInput);
+        return HttpResponse.error();
+      }),
+    );
+    const { user } = w.show(w.form, { permissions: grantedPermissions([P.employeeRead, P.eosExitManage]) });
+    await fill(user);
+    await press(user, 'Save the draft');
+    expect(await screen.findByText(/we don't know whether the case was saved/)).toBeInTheDocument();
+    await press(user, 'Save the draft');
+    expect(await screen.findByText(/it may be the one you just saved/)).toBeInTheDocument();
+    expect(screen.queryByText(/was not saved/)).toBeNull();
+  });
+
+  it('an employee the server does not take, when the form came from his file, is said where one stands (q1070-6)', async () => {
+    const w = world();
+    w.extra.push(http.post(CREATE, () => HttpResponse.json({ error: { code: 'VALIDATION_FAILED', message: 'x', request_id: 'r', details: [{ field: 'employee_id', code: 'NOT_FOUND' }] } }, { status: 400 })));
+    const { user } = w.show(w.form);
+    await fill(user);
+    await press(user, 'Save the draft');
+    expect(await screen.findByText(/the system does not accept a case for this employee/)).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Check before saving' })).toBeInTheDocument();
+  });
+
   it('what the server refuses is shown under its field, in Arabic too', async () => {
     const w = world();
     w.extra.push(http.post(CREATE, () => HttpResponse.json({ error: { code: 'VALIDATION_FAILED', message: 'x', request_id: 'r', details: [{ field: 'notice_days', code: 'NOT_FOR_REASON' }] } }, { status: 400 })));
     const { user } = w.show(w.form, { locale: 'ar' });
     await user.click(await screen.findByRole('radio', { name: 'صاحب العمل' }));
     await user.click(screen.getByRole('radio', { name: 'إنهاء بإشعار لسبب مشروع' }));
+    await pause();
     await press(user, 'التالي');
     await user.type(await screen.findByLabelText(/تاريخ الإبلاغ/), TODAY);
     await user.type(screen.getByLabelText(/آخر يوم عمل/), addDays(TODAY, 2));
     await user.type(screen.getByLabelText(/مهلة إشعار أطول/), '90');
     expect(screen.getByText(/يلزم إشعار من صاحب العمل، ومدته هنا: 90 يومًا/)).toBeInTheDocument();
+    await pause();
     await press(user, 'التالي');
+    await pause();
     await press(user, 'احفظ المسودة');
     expect(await screen.findByText(/عقد هذا الموظف محدد المدة/)).toBeInTheDocument();
     await waitFor(() => expect(screen.getByLabelText(/مهلة إشعار أطول/)).toHaveFocus());

@@ -1,4 +1,4 @@
-import { CircleCheckIcon, FileXIcon } from 'lucide-react';
+import { CircleCheckIcon, CircleXIcon, FileXIcon, PencilIcon } from 'lucide-react';
 import { useState } from 'react';
 import { Link, useLocationSearch } from '@/app/router';
 import { PageHeader } from '@/components/common/PageHeader';
@@ -6,21 +6,25 @@ import { ApiFailureState, DeniedState, EmptyState, LoadingState } from '@/compon
 import { Button } from '@/components/ui/button';
 import { InlineMessage } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
-import { type ApiFailure, callApi, isUnsure, useApiLoad } from '@/lib/apiResult';
-import { useDateFormatters } from '@/lib/date';
+import { type ClientResult, useApiLoad } from '@/lib/apiResult';
+import { useDateFormatters, useTodayCivilDate } from '@/lib/date';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
-import { FormDialog, Notice } from '@/modules/approvals/approvalsUi';
+import { Notice } from '@/modules/approvals/approvalsUi';
 import { PEOPLE_PATHS } from '@/modules/people/paths';
+import { peopleApi } from '@/modules/people/peopleApi';
 import { ExitCasePlan } from '@/modules/tasks/exitPlans/ExitCasePlan';
 import { useMyEmployee, usePersonName } from '@/modules/time/timeUi';
+import { eosApi } from '../eosApi';
 import { SettlementStatusBadge } from '../eosUi';
 import { EOS_PATHS } from '../paths';
 import { useEosTranslation } from '../useEosTranslation';
+import { CancelDialog, ConfirmDialog } from './CaseDialogs';
+import { CaseHistory, CaseSteps } from './CaseParts';
 import { exitApi } from './exitApi';
-import { type ExitCase, MISSING_TO_CONFIRM, confirmRefusal, hasCode, isOpen } from './exitModel';
+import { type ExitCase, MISSING_TO_CONFIRM, cancelBlock, dueState, isOpen } from './exitModel';
 import { ExitStatusBadge, Fact, FactCard } from './exitUi';
 
-/** `/eos/exits/<id>`: one exit case: why, when, the notice, what follows, and confirming a draft. */
+/** `/eos/exits/<id>`: one exit case: why, when, the notice, what follows, its history, and confirming, changing or cancelling it. */
 export function ExitCasePage({ id }: { id: string }) {
   const { t } = useEosTranslation();
   const client = useApiClient();
@@ -34,14 +38,19 @@ export function ExitCasePage({ id }: { id: string }) {
   return <CaseView exitCase={load.state.data} onChange={load.setData} onReload={load.reload} />;
 }
 
+const NOTHING: ClientResult<null> = { data: null, response: new Response() };
+
 function CaseView({ exitCase: c, onChange, onReload }: { exitCase: ExitCase; onChange: (now: ExitCase) => void; onReload: () => void }) {
   const { t } = useEosTranslation();
   const dates = useDateFormatters();
   const { can } = usePermissions();
   const me = useMyEmployee();
-  const isNew = new URLSearchParams(useLocationSearch()).get('new') === '1';
-  const [said, setSaid] = useState<{ text: string; tone: 'success' | 'warning' } | null>(isNew && c.status === 'DRAFT' ? { text: t('exit.case.saved'), tone: 'success' } : null);
-  const [confirming, setConfirming] = useState(false);
+  const client = useApiClient();
+  const today = useTodayCivilDate();
+  const asked = new URLSearchParams(useLocationSearch());
+  const first = asked.get('new') === '1' && c.status === 'DRAFT' ? 'exit.case.saved' : asked.get('saved') === '1' ? 'exit.edit.done' : null;
+  const [said, setSaid] = useState<{ text: string; tone: 'success' | 'warning' } | null>(first ? { text: t(first), tone: 'success' } : null);
+  const [dialog, setDialog] = useState<'confirm' | 'cancel' | null>(null);
   const own = me.state.status === 'ready' && me.state.data.employee_id === c.employee_id;
   const employee = usePersonName(c.employee_id, false);
   const takeover = usePersonName(c.takeover_employee_id ?? c.employee_id, false);
@@ -52,38 +61,91 @@ function CaseView({ exitCase: c, onChange, onReload }: { exitCase: ExitCase; onC
   const handles = can(PERMISSION.eosExitManage) && me.state.status !== 'loading';
   const mayConfirm = handles && !own && c.status === 'DRAFT';
   const open = isOpen(c.status);
+  const mayChange = handles && !own && open;
+  const blocked = mayChange ? cancelBlock(c, today) : null;
+  const locked = c.settlement_status === 'PENDING_APPROVAL' || c.settlement_status === 'CONFIRMED';
+  const settled = can(PERMISSION.eosRead) ? c.settlement_id : null;
+  const settlement = useApiLoad(() => (settled ? eosApi.get(client, settled) : Promise.resolve(NOTHING)), [client, settled, c.version]);
+  const paid = settlement.state.status === 'ready' && settlement.state.data ? !!settlement.state.data.payment : undefined;
+  const file = useApiLoad(() => peopleApi.getEmployee(client, c.employee_id), [client, c.employee_id]);
+  const requestId = c.resignation_request_id ?? null;
+  const request = useApiLoad(() => (requestId ? exitApi.resignation(client, requestId) : Promise.resolve(NOTHING)), [client, requestId]);
+  const resignation = request.state.status === 'ready' ? request.state.data : null;
+  // Overdue is what the server says of the day alone: with the payment recorded there is nothing to note.
+  const warnings = c.warnings.filter((code) => code !== 'PAYMENT_OVERDUE' || (settlement.state.status !== 'loading' && dueState(c, paid) !== null));
+  const shown = { exitCase: c, name };
+  const close = (unsure: boolean) => {
+    setDialog(null);
+    if (unsure) onReload();
+  };
+  const finish = (now: ExitCase, key: string, tone: 'success' | 'warning') => {
+    setDialog(null);
+    onChange(now);
+    setSaid({ text: t(key), tone });
+  };
+  const start = (which: 'confirm' | 'cancel') => {
+    setSaid(null);
+    setDialog(which);
+  };
   const days = (count: number) => t('exit.days', { count });
 
   return (
     <>
-      <Link href={PEOPLE_PATHS.employee(c.employee_id)} className="mb-4 inline-block text-sm text-primary underline-offset-4 hover:underline">
-        {t('exit.form.backToFile')}
-      </Link>
+      <nav aria-label={t('exit.case.ways')} className="mb-4 flex flex-wrap gap-x-6 gap-y-2 text-sm">
+        <Link href={EOS_PATHS.exits} className="text-primary underline-offset-4 hover:underline">
+          {t('exit.case.backToList')}
+        </Link>
+        <Link href={PEOPLE_PATHS.employee(c.employee_id)} className="text-primary underline-offset-4 hover:underline">
+          {t('exit.form.backToFile')}
+        </Link>
+      </nav>
       <PageHeader
         title={t('exit.case.title', { name })}
         subtitle={<ExitStatusBadge status={c.status} />}
         actions={
-          mayConfirm ? (
-            <Button
-              type="button"
-              className="max-md:h-11"
-              disabled={missing.length > 0}
-              onClick={() => {
-                setSaid(null);
-                setConfirming(true);
-              }}
-            >
-              <CircleCheckIcon aria-hidden="true" />
-              {t('exit.confirm.open')}
-            </Button>
+          mayChange ? (
+            <>
+              {mayConfirm ? (
+                <Button type="button" className="max-md:h-11" disabled={missing.length > 0} onClick={() => start('confirm')}>
+                  <CircleCheckIcon aria-hidden="true" />
+                  {t('exit.confirm.open')}
+                </Button>
+              ) : null}
+              {locked ? null : (
+                <Button asChild variant="outline" className="max-md:h-11">
+                  <Link href={EOS_PATHS.editExitCase(c.id)}>
+                    <PencilIcon aria-hidden="true" />
+                    {t('exit.edit.open')}
+                  </Link>
+                </Button>
+              )}
+              {blocked ? null : (
+                <Button type="button" variant="outline" className="max-md:h-11" onClick={() => start('cancel')}>
+                  <CircleXIcon aria-hidden="true" />
+                  {t('exit.cancel.open')}
+                </Button>
+              )}
+            </>
           ) : undefined
         }
       />
       {said ? <Notice text={said.text} tone={said.tone} /> : null}
       <div className="flex flex-col gap-4">
+        {c.status === 'CANCELLED' ? null : (
+          <CaseSteps
+            steps={[
+              { key: 'opened', done: true },
+              { key: 'confirmed', done: c.status !== 'DRAFT' },
+              { key: 'settlement', done: c.settlement_status === 'CONFIRMED' },
+              { key: 'payment', done: settled ? paid : can(PERMISSION.eosRead) ? false : undefined },
+              { key: 'fileClosed', done: file.state.status === 'ready' ? file.state.data.status !== 'ACTIVE' : undefined },
+            ]}
+          />
+        )}
         {handles && own && open ? <InlineMessage tone="info">{t('exit.form.own')}</InlineMessage> : null}
         {c.status === 'DRAFT' ? <InlineMessage tone="info">{t('exit.case.draft')}</InlineMessage> : null}
-        {c.status === 'IN_PROGRESS' ? <InlineMessage tone="info">{t('exit.case.inProgress')}</InlineMessage> : null}
+        {c.status === 'IN_PROGRESS' && !(file.state.status === 'ready' && file.state.data.status !== 'ACTIVE') ? <InlineMessage tone="info">{t('exit.case.inProgress')}</InlineMessage> : null}
+        {blocked ? <InlineMessage tone="info">{t(`exit.cancel.blocked.${blocked}`)}</InlineMessage> : null}
         {c.status === 'CANCELLED' ? (
           <InlineMessage tone="warning">
             <p>{t('exit.case.cancelled')}</p>
@@ -91,13 +153,13 @@ function CaseView({ exitCase: c, onChange, onReload }: { exitCase: ExitCase; onC
             {c.cancel_note ? <p>{c.cancel_note}</p> : null}
           </InlineMessage>
         ) : null}
-        {open && c.warnings.length > 0 ? (
+        {open && warnings.length > 0 ? (
           <section aria-labelledby="exit-warnings" className="rounded-card border border-warning-border bg-warning-bg p-4 text-sm text-warning-fg">
             <h2 id="exit-warnings" className="mb-2 text-base font-semibold">
               {t('exit.case.warnings')}
             </h2>
             <ul className="flex list-disc flex-col gap-1 ps-5">
-              {c.warnings.map((code) => (
+              {warnings.map((code) => (
                 <li key={code}>{t(`exit.warning.${code}`, { defaultValue: code, date: dates.civil(c.due_by) })}</li>
               ))}
             </ul>
@@ -125,6 +187,9 @@ function CaseView({ exitCase: c, onChange, onReload }: { exitCase: ExitCase; onC
             {c.resignation_accepted_on || c.status !== 'DRAFT' ? null : <Fact label={t('exit.case.withdrawUntil')}>{day(c.withdrawal_open_until)}</Fact>}
             <Fact label={label('deferred_until')}>{day(c.deferred_until)}</Fact>
             <Fact label={label('deferral_reason')}>{c.deferral_reason}</Fact>
+            <Fact label={t('exit.case.ownReason')}>{resignation ? t(`exit.requests.reason.${resignation.reason_code}`) : null}</Fact>
+            <Fact label={t('exit.case.ownWords')}>{resignation?.reason_note}</Fact>
+            {request.state.status === 'failed' ? <Fact label={t('exit.case.ownReason')}>{t('exit.case.ownReasonFailed')}</Fact> : null}
           </FactCard>
         ) : null}
 
@@ -159,98 +224,11 @@ function CaseView({ exitCase: c, onChange, onReload }: { exitCase: ExitCase; onC
         ) : null}
       </div>
       {c.settlement_id ? <ExitCasePlan key={c.version} settlementId={c.settlement_id} employeeId={c.employee_id} /> : null}
-      {confirming ? (
-        <ConfirmDialog
-          exitCase={c}
-          name={name}
-          onClose={(unsure) => {
-            setConfirming(false);
-            if (unsure) onReload();
-          }}
-          onDone={(now) => {
-            setConfirming(false);
-            onChange(now);
-            setSaid({ text: t('exit.confirm.done'), tone: 'success' });
-          }}
-          onMoved={(now) => {
-            setConfirming(false);
-            onChange(now);
-            setSaid({ text: t('exit.confirm.changed'), tone: 'warning' });
-          }}
-        />
-      ) : null}
+      <div className="mt-4">
+        <CaseHistory exitCase={c} />
+      </div>
+      {dialog === 'confirm' ? <ConfirmDialog {...shown} onClose={close} onDone={(now) => finish(now, 'exit.confirm.done', 'success')} onMoved={(now) => finish(now, 'exit.confirm.changed', 'warning')} /> : null}
+      {dialog === 'cancel' ? <CancelDialog {...shown} onClose={close} onDone={(now) => finish(now, 'exit.cancel.done', 'success')} onMoved={(now) => finish(now, 'exit.cancel.changed', 'warning')} /> : null}
     </>
-  );
-}
-
-/** DRAFT → IN_PROGRESS. The version goes with it, so a second try never confirms anything twice. */
-function ConfirmDialog({ exitCase: c, name, onClose, onDone, onMoved }: { exitCase: ExitCase; name: string; onClose: (unsure: boolean) => void; onDone: (now: ExitCase) => void; /** Somebody changed it meanwhile. */ onMoved: (now: ExitCase) => void }) {
-  const { t } = useEosTranslation();
-  const client = useApiClient();
-  const dates = useDateFormatters();
-  const [saving, setSaving] = useState(false);
-  const [failure, setFailure] = useState<ApiFailure | null>(null);
-  const [refused, setRefused] = useState<string | null>(null);
-  const [doubt, setDoubt] = useState<'unknown' | 'notSaved' | null>(null);
-
-  async function submit() {
-    setSaving(true);
-    setFailure(null);
-    setRefused(null);
-    const outcome = await callApi(() => exitApi.confirm(client, c.id, c.version));
-    if (outcome.ok) {
-      onDone(outcome.data);
-      return false;
-    }
-    const lost = isUnsure(outcome.failure);
-    const moved = ['STALE_VERSION', 'NOT_DRAFT', 'NOT_OPEN'].some((code) => hasCode(outcome.failure, code));
-    if (lost || moved) {
-      const now = await callApi(() => exitApi.get(client, c.id));
-      setSaving(false);
-      if (!now.ok) setDoubt('unknown');
-      // One version further and under way: this confirmation arrived. Anything else is somebody's change.
-      else if ((lost || doubt !== null) && now.data.status === 'IN_PROGRESS' && now.data.version === c.version + 1) onDone(now.data);
-      else if (now.data.version === c.version) setDoubt('notSaved');
-      else onMoved(now.data);
-      return false;
-    }
-    setSaving(false);
-    setDoubt(null);
-    const why = confirmRefusal(outcome.failure);
-    if (why) setRefused(`exit.confirm.refused.${why}`);
-    else if (outcome.failure.code === 'VALIDATION_FAILED') setRefused('exit.confirm.refused.incomplete');
-    else setFailure(outcome.failure);
-    return false;
-  }
-
-  return (
-    <FormDialog
-      title={t('exit.confirm.title', { name })}
-      description={t('exit.confirm.text', { date: dates.civil(c.last_working_day) })}
-      saving={saving}
-      failure={failure}
-      denied={t('exit.form.denied')}
-      hasErrors={false}
-      onClose={() => onClose(doubt !== null)}
-      onSubmit={submit}
-      submitLabel={t('exit.confirm.submit')}
-    >
-      <ul className="flex list-disc flex-col gap-1.5 ps-5 text-sm">
-        {(['settlement', 'plan', 'loans', ...(c.resignation_submitted_on ? (['accept'] as const) : [])] as const).map((key) => (
-          <li key={key}>{t(`exit.confirm.does.${key}`)}</li>
-        ))}
-      </ul>
-      <InlineMessage tone="warning">{t('exit.confirm.doesNot')}</InlineMessage>
-      {doubt ? (
-        <InlineMessage tone="warning" role="alert">
-          {t(`exit.confirm.${doubt}`)}
-        </InlineMessage>
-      ) : null}
-      {refused ? (
-        <InlineMessage tone="danger" role="alert">
-          {t(refused)}
-        </InlineMessage>
-      ) : null}
-    </FormDialog>
   );
 }

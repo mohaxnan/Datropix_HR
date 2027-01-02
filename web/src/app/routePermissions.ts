@@ -54,6 +54,7 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, readonly string[]>> = {
   '/payroll/calculation-settings': [PERMISSION.payrollRunRead],
   '/loans/manage': [PERMISSION.loansManage, PERMISSION.loansDisburse, PERMISSION.loansForgive, PERMISSION.loansRequestOnBehalf],
   '/eos/settlements': [PERMISSION.eosRead],
+  '/eos/exits': [PERMISSION.eosExitRead],
   // Reports: any one report
   '/reports': [
     'reports.headcount.read',

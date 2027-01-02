@@ -58,7 +58,7 @@ export function TypeFields({ values, errors, onChange }: PartProps) {
 }
 
 /** Second step: the days and what the reason needs, then what the company decides about the leaving. */
-export function DetailFields({ values, errors, onChange, directory, reason, mine }: PartProps & { directory: Directory; reason: ExitReason; /** The reader's own employee record. */ mine: string | null }) {
+export function DetailFields({ values, errors, onChange, directory, reason, mine, takeover }: PartProps & { directory: Directory; /** Who takes over by now, by name: kept in the list though he left. */ takeover?: string; reason: ExitReason; /** The reader's own employee record. */ mine: string | null }) {
   const { t } = useEosTranslation();
   const today = useTodayCivilDate();
   const takes = fieldsOf(reason);
@@ -129,7 +129,7 @@ export function DetailFields({ values, errors, onChange, directory, reason, mine
           )}
         </Field>
         <Field label={t('exit.field.takeover_employee_id')} hint={t('exit.form.takeoverHint')} error={err('takeover_employee_id')}>
-          {(control) => <PersonSelect control={control} directory={directory} value={values.takeover_employee_id} without={[values.employee_id]} name="takeover_employee_id" placeholder={t('exit.form.takeoverNone')} onChange={(takeover_employee_id) => onChange({ takeover_employee_id })} mine={mine} />}
+          {(control) => <PersonSelect control={control} directory={directory} value={values.takeover_employee_id} without={[values.employee_id]} known={takeover} name="takeover_employee_id" placeholder={t('exit.form.takeoverNone')} onChange={(takeover_employee_id) => onChange({ takeover_employee_id })} mine={mine} />}
         </Field>
         <Field label={t('exit.field.rehire_eligible')} error={err('rehire_eligible')}>
           {(control) => (
@@ -149,7 +149,7 @@ export function DetailFields({ values, errors, onChange, directory, reason, mine
 }
 
 /** Somebody of the company; `without` is not offered, and the reader himself is called so. */
-export function PersonSelect({ control, directory, value, without, name, placeholder, onChange, mine }: { control: FieldControlProps; directory: Directory; value: string; without: ReadonlyArray<string | null>; name: string; placeholder: string; onChange: (id: string) => void; mine?: string | null }) {
+export function PersonSelect({ control, directory, value, without, known, name, placeholder, onChange, mine }: { known?: string; control: FieldControlProps; directory: Directory; value: string; without: ReadonlyArray<string | null>; name: string; placeholder: string; onChange: (id: string) => void; mine?: string | null }) {
   const { t } = useEosTranslation();
   const { status } = directory.people.state;
   if (status === 'failed') {
@@ -163,6 +163,8 @@ export function PersonSelect({ control, directory, value, without, name, placeho
     );
   }
   const people = directory.list.filter(({ id }) => !without.includes(id)).map((one) => (one.id === mine ? { ...one, full_name_ar: `${one.full_name_ar} (${t('exit.form.you')})`, full_name_en: `${one.full_name_en} (${t('exit.form.you')})` } : one));
+  // Somebody chosen before who is not in the list: an empty choice must not stand in his place.
+  if (value && !people.some(({ id }) => id === value)) people.unshift({ id: value, employee_code: '…', full_name_ar: known || t('common.unknownEmployee'), full_name_en: known || t('common.unknownEmployee') });
   return (
     <>
       <EmployeeSelect control={control} employees={people} value={value} onChange={onChange} name={name} disabled={status === 'loading'} placeholder={status === 'loading' ? t('calc.loadingEmployees') : placeholder} />

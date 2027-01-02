@@ -33,12 +33,14 @@ HR finishes a leaver's path on the screen: records that the settlement was paid,
 - [x] W6: exit case form from the employee's file, in three steps; only what the reason needs is asked and sent; a lost answer is looked up
 - [x] W6: the case shows notice, missing days, last day to pay and warnings, and a draft is confirmed after saying what that does and does not do
 - [x] W6: nobody opens or confirms his own case; who may not read cases sees no trace of one
-- [ ] W7: list and page of exit cases
+- [x] W7: list of exit cases with counts and late ones, the case's stages and history, changing and cancelling it, resignation requests (read only)
 
 ## Evidence (filled by owner before moving to review/)
 W4: `tsc` and `eslint` clean; vitest `src/modules/eos`, `src/modules/approvals`, `src/mocks` and packages/i18n green. The full web suite runs in CI. Seen in a browser with mock data, Arabic and English at 1440 and Arabic at 390, no sideways scrolling. Not run on a real server.
 W6: `tsc` and `eslint` clean; vitest `src/modules/{eos,people,tasks,loans}`, `src/mocks`, `src/app` and packages/i18n green. Seen in a browser with mock data, Arabic and English at 1440 and Arabic at 390, no sideways scrolling. Not run on a real server.
+W7: `tsc` and `eslint` clean; vitest `src/modules/{eos,people,tasks,loans}`, `src/mocks`, `src/app` (975) and packages/i18n (32) green. Seen in a browser with mock data, Arabic and English at 1440 and Arabic at 390, no sideways scrolling. Not run: production build, a real server.
 
 ## Log
 - 2027-01-02 claude-web: W4 built. Decisions: cheque is not offered (the server refuses it); cash is offered with the condition beside it, because the settlement does not say whether the company is exempt; who recorded a payment is not shown, the server gives only a membership id (gap for the server: names of the recorder and of who undid it). Sending a settlement now asks first. The page says that the last salary is not part of the settlement: take the sentence out with the slice that puts it in.
 - 2027-01-02 claude-web: W6 built. Decisions: the button in the file is named «فتح حالة إنهاء خدمة», because «إنهاء الخدمة» there already closes the file at once and is still needed: the case does not end the employee or his access yet (T-0152 S4), and the pages say so. The server picks the exit plan; the form shows which one he would get. A case with a missing date can be saved but not confirmed; changing and cancelling a case come with W7.
+- 2027-01-02 claude-web: W7 built, with the review rows q1070-1 to q1070-6. Decisions: no menu entry, because the menu order is an agreed one; the list is reached from the settlements page. A late payment is shown as late only when it is known that none is recorded; without the right to settlements it says to check. Gaps for the server: no name of who changed a case in its history, no list of late cases or counts, and a case never reaches COMPLETED, so paid leavers stay among the open ones.

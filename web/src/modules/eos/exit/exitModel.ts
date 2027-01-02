@@ -7,6 +7,8 @@ import type { ApiFailure } from '@/lib/apiResult';
 
 export type ExitCase = Schemas['ExitCase'];
 export type ExitCaseInput = Schemas['ExitCaseInput'];
+export type ExitCasePatch = Schemas['ExitCasePatch'];
+export type ExitCancelReason = Schemas['ExitCancelReason'];
 export type ExitCaseStatus = Schemas['ExitCaseStatus'];
 export type ExitReason = Schemas['ExitLegalReason'];
 export type ExitInitiator = Schemas['ExitInitiatedBy'];
@@ -88,6 +90,36 @@ export const EMPTY_EXIT: ExitValues = {
   access_ends: 'END_OF_LAST_DAY',
   internal_reason: '',
 };
+/** A change of the form. A resignation usually counts as the notice from the day it was handed in; the day stays open to change. */
+export function changed(now: ExitValues, next: Partial<ExitValues>): ExitValues {
+  const after = { ...now, ...next };
+  if (next.resignation_submitted_on !== undefined && (now.notice_date === '' || now.notice_date === now.resignation_submitted_on)) after.notice_date = next.resignation_submitted_on;
+  return after;
+}
+
+/** The form as the case stands. */
+export function valuesOf(c: ExitCase): ExitValues {
+  return {
+    employee_id: c.employee_id,
+    initiated_by: c.initiated_by,
+    legal_reason: c.legal_reason,
+    resignation_submitted_on: c.resignation_submitted_on ?? '',
+    notice_date: c.notice_date,
+    last_working_day: c.last_working_day,
+    notice_days: c.notice_days === null ? '' : String(c.notice_days),
+    deferred_until: c.deferred_until ?? '',
+    deferral_reason: c.deferral_reason ?? '',
+    objection_heard_on: c.objection_heard_on ?? '',
+    consent_on: c.consent_on ?? '',
+    art87_case: c.art87_case ?? '',
+    art87_date: c.art87_date ?? '',
+    rehire_eligible: c.rehire_eligible === null ? '' : c.rehire_eligible ? 'yes' : 'no',
+    takeover_employee_id: c.takeover_employee_id ?? '',
+    access_ends: c.access_ends,
+    internal_reason: c.internal_reason ?? '',
+  };
+}
+
 export type ExitErrors = Partial<Record<keyof ExitValues, string>>;
 
 /** The fields of the first step; every other one is on the second. */
@@ -193,6 +225,28 @@ export function toInput(values: ExitValues): ExitCaseInput | null {
   };
 }
 
+/** Only what differs from the case as it was read; null when nothing does. What the new reason does not take is cleared. */
+export function toPatch(c: ExitCase, values: ExitValues): ExitCasePatch | null {
+  const [before, after] = [toInput(valuesOf(c)), toInput(values)];
+  if (!before || !after) return null;
+  const moved = Object.entries(after).filter(([field, value]) => field !== 'employee_id' && value !== before[field as keyof ExitCaseInput]);
+  return moved.length > 0 ? { ...Object.fromEntries(moved), version: c.version } : null;
+}
+
+/** What may be given as the reason of cancelling, as things stand on `today`. `approved`: his resignation was accepted. */
+export function cancelReasons(c: ExitCase, today: string, approved: boolean): ExitCancelReason[] {
+  if (approved) return ['WITHDRAWN'];
+  const mayWithdraw = c.status === 'DRAFT' && fieldsOf(c.legal_reason).resignation && !!c.withdrawal_open_until && today <= c.withdrawal_open_until;
+  return [...(mayWithdraw ? (['WITHDRAWN'] as const) : []), 'DECIDED_OTHERWISE', 'ENTERED_IN_ERROR'];
+}
+
+/** Why an open case cannot be cancelled now; null when it can. */
+export function cancelBlock(c: ExitCase, today: string): 'AFTER_LAST_DAY' | 'SETTLEMENT_PENDING' | 'SETTLEMENT_CONFIRMED' | null {
+  if (c.status === 'IN_PROGRESS' && today > c.last_working_day) return 'AFTER_LAST_DAY';
+  if (c.settlement_status === 'PENDING_APPROVAL') return 'SETTLEMENT_PENDING';
+  return c.settlement_status === 'CONFIRMED' ? 'SETTLEMENT_CONFIRMED' : null;
+}
+
 /** True when the case is what was sent. What only HR may read is left out: the server may hide it. */
 export function isSameCase(found: ExitCase, sent: ExitCaseInput): boolean {
   return (Object.keys(sent) as Array<keyof ExitCaseInput>).every((field) => field === 'internal_reason' || (found[field] ?? null) === (sent[field] ?? null));
@@ -233,4 +287,18 @@ export const confirmRefusal = (failure: ApiFailure): string | null => CONFIRM_RE
 
 /** Without these the server does not confirm the case. */
 export const MISSING_TO_CONFIRM = ['OBJECTION_DATE_MISSING', 'CONSENT_DATE_MISSING', 'ART87_CASE_MISSING'];
+/** Refusals of a cancellation. */
+const CANCEL_REFUSALS = ['SELF_EXIT_CASE', 'AFTER_LAST_DAY', 'SETTLEMENT_PENDING', 'SETTLEMENT_CONFIRMED', 'RESIGNATION_APPROVED_NEEDS_CASE', 'ALREADY_ACCEPTED', 'WITHDRAWAL_CLOSED'];
+export const cancelRefusal = (failure: ApiFailure): string | null => CANCEL_REFUSALS.find((code) => hasCode(failure, code)) ?? null;
+export const CANCEL_NOTE_MAX = 500;
+
+/**
+ * The last day to pay has passed: `late` while no payment is recorded, `check` where the reader cannot see whether one is.
+ * `paid`: undefined = not known.
+ */
+export function dueState(c: ExitCase, paid: boolean | undefined): 'late' | 'check' | null {
+  if (!isOpen(c.status) || !c.warnings.includes('PAYMENT_OVERDUE') || paid) return null;
+  return paid === false || c.settlement_status !== 'CONFIRMED' ? 'late' : 'check';
+}
+
 export const isOpen = (status: ExitCaseStatus) => status === 'DRAFT' || status === 'IN_PROGRESS';
