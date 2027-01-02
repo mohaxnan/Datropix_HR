@@ -50836,7 +50836,7 @@ components:
         refunds:
           type: integer
           format: int64
-          description: Refunds after an objection that are owed again.
+          description: Refunds of penalties that are owed again.
         run_id:
           type: string
           format: uuid
@@ -64121,7 +64121,7 @@ components:
           oneOf:
             - $ref: "#/components/schemas/ViolationSeverity"
             - type: "null"
-          description: "Omitted or null: stays as it is."
+          description: "Omitted or null: none is stated."
         attachments_required:
           type:
             - boolean
@@ -64177,7 +64177,7 @@ components:
           oneOf:
             - $ref: "#/components/schemas/ViolationSeverity"
             - type: "null"
-          description: "Omitted or null: stays as it is."
+          description: "Omitted: stays as it is; null: none is stated any more."
         attachments_required:
           type:
             - boolean

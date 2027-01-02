@@ -2497,7 +2497,7 @@ async fn a_rule_has_its_own_steps_people_and_files() {
     notified_at(&w, first, "2026-12-05T09:00:00Z").await;
     let short = save(ViolationTypeUpdate {
         penalties: vec![Penalty::deduction(100)],
-        severity: Some(ViolationSeverity::High),
+        severity: Some(Some(ViolationSeverity::High)),
         ..as_saved(&seeded)
     })
     .await
@@ -2518,6 +2518,28 @@ async fn a_rule_has_its_own_steps_people_and_files() {
     let back = reset(code, None).await.unwrap();
     assert_eq!(back.penalties, seeded.penalties);
     assert_eq!(back.severity, Some(ViolationSeverity::High));
+    // Saved without it: it stays. Sent as null: none is stated any more.
+    let sent = |severity: &str| {
+        serde_json::from_str::<ViolationTypeUpdate>(&format!(
+            r#"{{"category": "WORK_HOURS", "name_ar": "a", "name_en": "a", "penalties": [], "active": true{severity}}}"#
+        ))
+        .unwrap()
+        .severity
+    };
+    let kept = save(ViolationTypeUpdate {
+        severity: sent(""),
+        ..as_saved(&back)
+    })
+    .await
+    .unwrap();
+    assert_eq!(kept.severity, Some(ViolationSeverity::High));
+    let without = save(ViolationTypeUpdate {
+        severity: sent(r#", "severity": null"#),
+        ..as_saved(&back)
+    })
+    .await
+    .unwrap();
+    assert_eq!(without.severity, None);
     // The law's limit stays above what the company chooses; no rule is without a step.
     for (penalties, field, refusal) in [
         (

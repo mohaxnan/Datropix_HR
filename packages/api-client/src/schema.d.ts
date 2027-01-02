@@ -23928,7 +23928,7 @@ export interface components {
             people: number;
             /**
              * Format: int64
-             * @description Refunds after an objection that are owed again.
+             * @description Refunds of penalties that are owed again.
              */
             refunds: number;
             /** Format: uuid */
@@ -32979,7 +32979,7 @@ export interface components {
             name_en: string;
             /** @description 1 to 10 steps (else 400 `penalties` MUST_HAVE_1_TO_10_STEPS), the 1st occurrence first; the last one applies to every later occurrence. */
             penalties: components["schemas"]["Penalty"][];
-            /** @description Omitted or null: stays as it is. */
+            /** @description Omitted or null: none is stated. */
             severity?: components["schemas"]["ViolationSeverity"] | null;
         };
         ViolationTypeList: {
@@ -33017,7 +33017,7 @@ export interface components {
             name_en: string;
             /** @description 1 to 10 steps (else 400 `penalties` MUST_HAVE_1_TO_10_STEPS), the 1st occurrence first; the last one applies to every later occurrence. */
             penalties: components["schemas"]["Penalty"][];
-            /** @description Omitted or null: stays as it is. */
+            /** @description Omitted: stays as it is; null: none is stated any more. */
             severity?: components["schemas"]["ViolationSeverity"] | null;
         };
         /**
