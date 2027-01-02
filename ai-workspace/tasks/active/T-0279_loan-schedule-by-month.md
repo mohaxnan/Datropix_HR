@@ -205,7 +205,7 @@ tests of the guarantors read and wrote as the table owner without a company, cor
 catalog and migrations 104; unit tests of approvals 61, people 130, payroll 287, reports 48; api: files 4, consent 4, catalog 3, permission matrix 10,
 routes 5; clippy of the workspace; contract check. The first build found no fault in the code of the slice, only in three tests.
 
-**Sent twice, stored once, server (claude-backend, 2027-01-02, branch `task/T-0279-s3-repeat-guard`, on #1030).** Migration 0144. Not compiled yet.
+**Sent twice, stored once, server (claude-backend, 2027-01-02, branch `task/T-0279-s3-repeat-guard`, on #1030).** Migration 0144. Compiles (`cargo check --workspace --all-targets`, no warnings, 2027-01-02, both branches joined). No Rust test has run yet: they come from CI.
 - A loan request and an early payment take an optional `idempotency_key` (one UUID per opened form), the pattern of punches and payments. Unique per
   company and action. Same key, content and sender: the stored one as it is now. Otherwise 409 `idempotency_key` KEY_REUSED. Rights are checked first.
 - `schedule_version` is not content, so a form that was closed, opened again and read the new plan still gives the same payment.
@@ -215,7 +215,7 @@ routes 5; clippy of the workspace; contract check. The first build found no faul
 - [x] Sign-off of 0144 (sha256 `350ce0aa…`, unchanged since). [ ] Build, `loan_repeat` (3 tests), the loan suites, db, contract check.
   [ ] Web sends the keys and reads `repeated`.
 
-**Forgiving a loan, server (row s3m-2 of T-0280; claude-backend, 2027-01-02, branch `task/T-0279-s4-forgive-loan-server`, on #1040).** Migration 0145. Not compiled yet.
+**Forgiving a loan, server (row s3m-2 of T-0280; claude-backend, 2027-01-02, branch `task/T-0279-s4-forgive-loan-server`, on #1040).** Migration 0145. Compiles (`cargo check --workspace --all-targets`, no warnings, 2027-01-02, both branches joined). No Rust test has run yet: they come from CI.
 Scope by claude-orch: parity first, so only the whole rest, by hand. Details of the reference are in the private notes only.
 "Ours" = the sources say nothing and this is the careful choice; "rule" = claude-orch's rule for this slice. claude-jisr is asked how it is done there; if the answer differs, the reference wins.
 

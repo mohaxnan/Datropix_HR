@@ -285,9 +285,10 @@ async fn a_calculated_run_lets_the_month_go() {
     let loan = march_loan(&w).await;
     let march = calculated_run(&w, "2027-03").await;
     assert_eq!(owed(&w).await, (200_000, 100_000));
+    let rest = rest_of(&loan);
     let (one, two) = tokio::join!(
-        forgive(&w, &w.owner, loan.id, &rest_of(&loan)),
-        forgive(&w, &w.owner, loan.id, &rest_of(&loan))
+        forgive(&w, &w.owner, loan.id, &rest),
+        forgive(&w, &w.owner, loan.id, &rest)
     );
     // Two people at once without a key: one forgives, the other is told that it is over.
     assert!(one.is_ok() != two.is_ok());
