@@ -1456,6 +1456,10 @@ async fn a_waiting_cancellation_is_decided_before_the_settlement_is_sent() {
     w.db.drop_database().await;
 }
 
+/// His company lets the whole balance pass a year end. By default 30 days pass, and who was hired in 2020 has more at the last year ends:
+/// a correction counts from his first day, so it lapses there and moves no balance.
+const CARRIES_ALL: &str = "INSERT INTO tenant_settings (tenant_id, key, value_type, value) \
+     SELECT tenant_id, 'leave.annual_year_end', 'string', '\"CARRY_ALL\"' FROM employees WHERE tenant_id = $1 AND id = $2";
 /// HR gives him two days of annual leave by hand.
 const TWO_DAYS_MORE: &str = "INSERT INTO leave_balances (tenant_id, employee_id, leave_type_code, adjustment_x100) \
      VALUES ($1, $2, 'annual', 200) ON CONFLICT (tenant_id, employee_id, leave_type_code) \
@@ -1467,6 +1471,7 @@ const TWO_DAYS_MORE: &str = "INSERT INTO leave_balances (tenant_id, employee_id,
 async fn a_moved_leave_balance_brings_the_settlement_back() {
     let w = world().await;
     let one = w.people[0];
+    write(&w, CARRIES_ALL, one).await;
     let s = draft(&w, one, day(2, 20)).await;
     let sent = submit(&w, s.id).await.unwrap();
     assert!(!says(&sent, BALANCE_CHANGED));
