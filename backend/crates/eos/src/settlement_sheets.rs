@@ -317,6 +317,21 @@ fn standing(
     })
 }
 
+/// Is the sheet of `s` confirmed for the days of today? Then the last salary counts them (T-0290 S-F1).
+pub(crate) async fn is_confirmed(
+    module: &Eos,
+    tx: &mut TenantTx,
+    s: &Settlement,
+) -> Result<bool, AppError> {
+    let requests = stored_of(tx, s.id).await?;
+    let newest = requests.first();
+    if newest.map(Stored::state).transpose()? != Some(SettlementSheetState::Confirmed) {
+        return Ok(false);
+    }
+    let today = days_of(module, tx, s, false).await?;
+    Ok(!standing(s.last_working_day.as_naive(), newest, today)?.changed)
+}
+
 /// Can its attendance sheet still be decided?
 fn is_open(s: &Settlement) -> bool {
     matches!(

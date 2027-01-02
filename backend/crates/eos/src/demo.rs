@@ -46,6 +46,7 @@ pub async fn seed_tenant(
             .and_then(|next| next.pred_opt())
             .ok_or_else(AppError::internal)?;
         let draft = create_in(
+            &module,
             &mut tx,
             employee.id,
             TerminationType::Resignation,

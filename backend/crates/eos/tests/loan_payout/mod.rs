@@ -695,7 +695,9 @@ async fn no_run_pays_a_loan_once_the_settlement_is_sent() {
     registry
         .register_job(
             job.clone(),
-            eos::decision::DecisionHandler,
+            eos::decision::DecisionHandler {
+                module: eos.clone(),
+            },
             jobs::JobOptions::default(),
         )
         .unwrap();

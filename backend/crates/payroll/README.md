@@ -273,6 +273,13 @@ settlement, priced by the same `attendance_difference::priced`, the days of a mo
 `payroll_settlement_differences` keeps the choice and, from the sending on, the claim: `due` leaves a claimed one out, and the database refuses
 to lock a run that names one. Lock order: settlement, sheets of the legal entity, runs that are not locked (`FOR SHARE NOWAIT`), claim.
 
+**The last salary in a final settlement (src/last_salary.rs, T-0290 S-F1, migration 0176).** The months up to the last working day that no
+sent or locked run has are paid by the settlement. There is no second arithmetic: each month is really calculated by `calculate_up_to`, for him
+alone and as if he had left, in a savepoint that is undone. A rule added to a run is therefore in the settlement too. What a run settles besides
+its own month (a correction, an earlier month, a trip, flight tickets, a given-back penalty) must be added to `only_a_run_pays`, else the settlement pays it and
+the run pays it again. From the sending on the days stand in `payroll_settled_days`: `pay_groups::crew` leaves him out of their months and the
+database refuses to lock a run that has him. Lock order: settlement, sheets, open runs (`FOR UPDATE NOWAIT`), loans, payslips, claim.
+
 ## What the law asks for before a salary is cut (src/deduction_limit.rs, src/sending.rs, T-0229, migration 0060)
 - **Half of the wage due (Art. 93).** Every calculation stores `facts.deduction_limit` (wage due, half, taken, social insurance). Typed entries are
   never cut or moved; somebody above the half stops the sending. Social insurance alone above it stops nothing: nobody can split it (lawyer).

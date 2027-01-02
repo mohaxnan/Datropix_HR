@@ -334,6 +334,52 @@ pub async fn settle_outside(
     Ok(())
 }
 
+/// Frees what the runs `runs` hold of `employee`: inside a calculation that is undone (T-0290).
+pub async fn release_of(tx: &mut TenantTx, employee: Uuid, runs: &[Uuid]) -> Result<(), AppError> {
+    sqlx::query(
+        "UPDATE custody_damage_cases SET payroll_run_id = NULL, held_amount = 0 \
+         WHERE tenant_id = $1 AND employee_id = $2 AND payroll_run_id = ANY($3)",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(employee)
+    .bind(runs)
+    .execute(&mut **tx)
+    .await
+    .map_err(query_failed("release the custody charges of one person"))?;
+    Ok(())
+}
+
+/// The confirmed final settlement of `employee` took `amount` of his charge `id` with his last salary (T-0290): it counts as deducted, as a
+/// locked run's share does ([`confirm_run`]). Returns the run that held it, which has to be calculated again. None: it is not open for
+/// that amount any more, and nothing changed.
+pub async fn deduct_in_settlement(
+    tx: &mut TenantTx,
+    employee: Uuid,
+    id: Uuid,
+    amount: i64,
+) -> Result<Option<Option<Uuid>>, AppError> {
+    let Some(now) = lock_for_outside(tx, id).await? else {
+        return Ok(None);
+    };
+    if !now.open || now.objection_open || amount <= 0 || now.remaining < amount {
+        return Ok(None);
+    }
+    let done = sqlx::query(
+        "UPDATE custody_damage_cases SET deducted_total = deducted_total + $3, held_amount = 0, payroll_run_id = NULL, \
+         status = CASE WHEN deducted_total + $3 >= due_amount THEN 'RECOVERED' ELSE status END, \
+         closed_at = CASE WHEN deducted_total + $3 >= due_amount THEN now() END \
+         WHERE tenant_id = $1 AND id = $2 AND employee_id = $4",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(id)
+    .bind(amount)
+    .bind(employee)
+    .execute(&mut **tx)
+    .await
+    .map_err(query_failed("deduct a custody charge in a settlement"))?;
+    Ok((done.rows_affected() == 1).then_some(now.held_by))
+}
+
 /// The company gives up what is left of charge `id`: WAIVED with `reason`, closed by `by`, and the employee is told,
 /// as [`crate::damage::waive`] does. A hold of another run is given up with it. The caller locked the row
 /// ([`lock_for_outside`]) and checked it is open.

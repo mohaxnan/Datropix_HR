@@ -939,6 +939,7 @@ fn diff(before: &Stored, after: &Stored) -> Value {
 /// (SETTLEMENT_CONFIRMED) or belongs to something else (OPEN_SETTLEMENT). Audited as the
 /// settlement's own create / recalculate.
 async fn ensure_settlement(
+    module: &Eos,
     tx: &mut TenantTx,
     caller: &Caller<'_>,
     meta: &RequestMeta,
@@ -955,7 +956,8 @@ async fn ensure_settlement(
                 settlements::link_exit_case(tx, id, stored.id).await?;
             }
             let current = settlements::lock_draft(tx, id).await?;
-            let after = settlements::recalculate_in(tx, &current, termination, last_day).await?;
+            let after =
+                settlements::recalculate_in(module, tx, &current, termination, last_day).await?;
             (id, Some(settlements::amounts(&current)), after)
         }
         Some((_, SettlementStatus::PendingApproval, Some(linked))) if linked == stored.id => {
@@ -981,6 +983,7 @@ async fn ensure_settlement(
         }
         None => {
             let created = settlements::create_for_case_in(
+                module,
                 tx,
                 stored.employee_id,
                 termination,
@@ -1436,7 +1439,7 @@ pub async fn update(
     .map_err(query_failed("update exit case"))?;
     // After the row: the settlement reads the notice figures of the stored case.
     if confirmed && moved {
-        ensure_settlement(&mut tx, caller, meta, &after).await?;
+        ensure_settlement(module, &mut tx, caller, meta, &after).await?;
     }
     let changes = diff(&before, &after);
     add_event(
@@ -1558,7 +1561,7 @@ pub async fn confirm(
         stored.employee_id,
     )
     .await?;
-    let settlement_id = ensure_settlement(&mut tx, caller, meta, &stored).await?;
+    let settlement_id = ensure_settlement(module, &mut tx, caller, meta, &stored).await?;
     sqlx::query(
         "UPDATE exit_cases SET status = 'IN_PROGRESS', confirmed_at = now(), version = version + 1 \
          WHERE tenant_id = $1 AND id = $2",

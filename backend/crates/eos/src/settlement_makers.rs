@@ -1,5 +1,6 @@
 //! Who may not approve a settlement (T-0290 S-G, q1076-2): whoever had a hand in its amounts. That is everybody who set an amount by
-//! hand or took it back (the compensation on the exit lines too), and whoever added, changed or deleted an addition or a deduction, answered a month that was owed, or chose about an attendance difference (T-0290).
+//! hand or took it back (the compensation on the exit lines too), and whoever added, changed or deleted an addition or a deduction, answered a month that was owed, chose about an attendance difference, or decided
+//! about a month of the last salary (T-0290).
 //! The engine already keeps out the sender and the employee himself. Asked on every approval: on the ordinary path, in somebody's
 //! place, and before a step is given away.
 //!
@@ -14,6 +15,7 @@ use kernel::AppError;
 use uuid::Uuid;
 
 use crate::earlier_months::MONTH_ANSWERED;
+use crate::last_salary::MONTH_DECIDED;
 use crate::settlement_amounts::{ENTRY_ADDED, ENTRY_CHANGED, ENTRY_DELETED};
 use crate::settlement_differences::DIFFERENCE_CHOSEN;
 use crate::{APPROVAL_TYPE_CODE, conflict, query_failed};
@@ -93,6 +95,7 @@ async fn makers(tx: &mut TenantTx, id: Uuid) -> Result<Vec<Uuid>, AppError> {
         ENTRY_DELETED,
         MONTH_ANSWERED,
         DIFFERENCE_CHOSEN,
+        MONTH_DECIDED,
     ];
     people.extend(audit::actors::of(tx, "eos_settlement", &[id], &acts).await?);
     Ok(people)

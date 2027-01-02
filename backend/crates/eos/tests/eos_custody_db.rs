@@ -133,7 +133,9 @@ async fn drain(w: &World) {
     registry
         .register_job(
             eos::decision::DECISION_JOB,
-            eos::decision::DecisionHandler,
+            eos::decision::DecisionHandler {
+                module: w.eos.clone(),
+            },
             jobs::JobOptions::default(),
         )
         .unwrap();
