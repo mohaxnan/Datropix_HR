@@ -2416,3 +2416,5 @@
 - A decision is stored when the server answers; the run follows later by a job. `run/useDecision.ts` closes the question at once and reads on.
 - The month check can find nobody stopped and the month still cannot be sent: read `month_notes` too.
 - In the mock a request is assigned to the owner role: set `assignee_membership_id` to let the reader decide; an empty `approvals.onClosed` plays the job that has not run.
+- A new fact of a request needs: `requestFacts.ts` (label and spec), both languages in approvals.json, and for a payroll run `PayrollApprovalDetails.tsx`. Without them the page counts it as a fact it cannot show.
+- `?ask=send|approve|reject` on the run page opens the question of its button, once.

@@ -1116,7 +1116,7 @@
       "outside_run_total": "Total outside the run, not part of the net",
       "outside_run_excess_people": "Employees with more recorded by hand than is due",
       "outside_run_excess": "Total recorded by hand above what is due, not taken back by this run",
-      "net_total": "Net",
+      "net_total": "Net of the whole run",
       "letter_type": "Letter type",
       "language": "Letter language",
       "leave_type_code": "Leave type",
@@ -1164,7 +1164,13 @@
       "custody_type": "Requested type",
       "wanted_on": "Needed from",
       "expected_return_on": "Expected return",
-      "loan_monthly": "Monthly installment, the largest one"
+      "loan_monthly": "Monthly installment, the largest one",
+      "left_out_people": "Left out",
+      "paid_net_total": "Net of those it pays",
+      "attendance_unconfirmed_people": "Paid without attendance, because their sheet is not confirmed",
+      "attendance_unconfirmed_sheets": "Attendance sheets not confirmed",
+      "attendance_left_out_people": "Employees with punches this run does not count, because their sheet was left out",
+      "attendance_left_out_days": "Days with punches this run does not count"
     },
     "record": {
       "note": "Note with the request",

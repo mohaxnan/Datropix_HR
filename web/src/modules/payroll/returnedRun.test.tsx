@@ -283,7 +283,7 @@ describe('what the request itself says since T-0185', () => {
   it('an approver without the right to the run sees entity, gross and deductions', async () => {
     const api = await setup({ sender: MOCK_COLLEAGUE });
     Object.assign(api.request, {
-      facts: asApiObject({ ...api.request.facts, gross_total: 30_000_000, deduction_total: 1_771_149, net_total: 28_228_851 }),
+      facts: asApiObject({ ...api.request.facts, gross_total: 30_000_000, deduction_total: 1_771_149, net_total: 28_228_851, paid_net_total: 28_228_851 }),
     });
     const nobody = grantedPermissions([]);
     const page = renderScreen(<RequestDetailPage id={api.request.id} />, { client: api.client, permissions: nobody });
@@ -296,7 +296,7 @@ describe('what the request itself says since T-0185', () => {
     page.unmount();
 
     const inbox = renderScreen(<InboxPage />, { client: api.client, permissions: nobody, locale: 'en' });
-    await waitFor(() => expect(screen.getByText(/Example Trading Co\. ·/)).toHaveTextContent('Net 282,288.51 SAR'));
+    await waitFor(() => expect(screen.getByText(/Example Trading Co\. ·/)).toHaveTextContent('Net of those it pays 282,288.51 SAR'));
     inbox.unmount();
   });
 
@@ -343,7 +343,7 @@ describe('what the request itself says since T-0185', () => {
     renderScreen(<RequestDetailPage id={api.request.id} />, { client: api.client, permissions: HR });
     const shown = await card();
     expect(await shown.findByText(/تغيّر المسير بعد هذا الطلب/)).toBeInTheDocument();
-    expect(shown.getByText('عدد الموظفين', { selector: 'dt' }).nextElementSibling).toHaveTextContent(String(sent));
+    expect(shown.getByText('موظفون يُصرف لهم', { selector: 'dt' }).nextElementSibling).toHaveTextContent(String(sent - Number((api.request.facts as Record<string, unknown>).left_out_people)));
   });
 
   it('an older request whose run was opened again: no figure of the run is shown as sent', async () => {

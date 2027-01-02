@@ -376,7 +376,7 @@ describe('what is paid outside, beside the run', () => {
     expect(screen.getByText(/^مجموع الزيادة المسجلة يدويًا/).nextElementSibling).toHaveTextContent('50.00');
     over.unmount();
     const none = renderScreen(<PayrollApprovalDetails request={{ ...request, facts: { month, employee_count, net_total } } as unknown as ApprovalRequest} />, { client: api.client, permissions: HR });
-    await screen.findByText('صافي الرواتب');
+    await screen.findByText('صافي المسير كله');
     expect(screen.queryByText(/خارج المسير/)).toBeNull();
     none.unmount();
   });

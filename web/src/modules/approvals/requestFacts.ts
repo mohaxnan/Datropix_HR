@@ -109,6 +109,12 @@ export const FACT_LABELS = [
   'gross_total',
   'deduction_total',
   'net_total',
+  'left_out_people',
+  'paid_net_total',
+  'attendance_left_out_people',
+  'attendance_left_out_days',
+  'attendance_unconfirmed_people',
+  'attendance_unconfirmed_sheets',
   'above_half_count',
   'above_half_total',
   'earlier_salary_people',
@@ -163,8 +169,8 @@ interface FactSpec {
   label: FactLabel;
   /** Null when the value is not what the server documents for this fact. */
   read: (value: unknown, all: Record<string, unknown>) => FactValue | null;
-  /** Also in the one-line summary of the inbox row and the decision dialog. */
-  line?: true;
+  /** Also in the one-line summary of the inbox row and the decision dialog; a function says when. */
+  line?: true | ((all: Record<string, unknown>) => boolean);
   /** The line names the number itself ("Net 1,200.00"); a month or a choice needs no label there. */
   lineLabel?: true;
   /** The fact is left out, and not counted as kept back, when the request's own card says it another way. */
@@ -200,7 +206,15 @@ const SPECS: Record<string, readonly FactSpec[]> = {
     { key: 'employee_count', label: 'employee_count', read: count },
     { key: 'gross_total', label: 'gross_total', read: money },
     { key: 'deduction_total', label: 'deduction_total', read: money },
-    { key: 'net_total', label: 'net_total', read: money, line: true, lineLabel: true },
+    // Whom the run pays and their net, as sent (T-0288 S2c). A request of before has neither: its net is of the whole run.
+    { key: 'paid_net_total', label: 'paid_net_total', read: money, line: true, lineLabel: true },
+    { key: 'left_out_people', label: 'left_out_people', read: count, line: (all) => all.left_out_people !== 0, lineLabel: true },
+    { key: 'net_total', label: 'net_total', read: money, line: (all) => money(all.paid_net_total) === null, lineLabel: true },
+    // Said by the server only when there are any.
+    { key: 'attendance_unconfirmed_people', label: 'attendance_unconfirmed_people', read: count },
+    { key: 'attendance_unconfirmed_sheets', label: 'attendance_unconfirmed_sheets', read: count },
+    { key: 'attendance_left_out_people', label: 'attendance_left_out_people', read: count },
+    { key: 'attendance_left_out_days', label: 'attendance_left_out_days', read: count },
     // Unpaid salaries of earlier months paid with this run, apart from its net (T-0150 slice 3).
     { key: 'earlier_salary_people', label: 'earlier_salary_people', read: count },
     { key: 'earlier_salary_total', label: 'earlier_salary_total', read: money },
@@ -327,7 +341,7 @@ export function readFacts(typeCode: string, facts: unknown): ReadFacts {
     // "No warnings", "no deduction": nothing to say, and nothing is kept back.
     if (raw === null || raw === '') continue;
     const value = spec.read(raw, all);
-    if (value) result.rows.push({ key: spec.key, label: spec.label, value, line: !!spec.line, lineLabel: !!spec.lineLabel });
+    if (value) result.rows.push({ key: spec.key, label: spec.label, value, line: typeof spec.line === 'function' ? spec.line(all) : !!spec.line, lineLabel: !!spec.lineLabel });
     else result.hidden += 1;
   }
   for (const [key, value] of Object.entries(all)) {

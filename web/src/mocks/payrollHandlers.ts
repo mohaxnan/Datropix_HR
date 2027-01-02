@@ -620,6 +620,8 @@ export function sendRun(db: PayrollDb, run: PayrollRun, requester?: string): voi
   const entity = MOCK_LEGAL_ENTITIES.find((candidate) => candidate.id === run.legal_entity_id)!;
   const outside = (db.payslips.get(run.id) ?? []).map(outsideOf).filter((amount) => amount > 0);
   const over = (db.payslips.get(run.id) ?? []).map((slip) => byHandSums(slip.facts.outside_run).excess).filter((amount) => amount > 0);
+  // As `runs.rs` (T-0288 S2c): whom the run pays, fixed when it is sent.
+  const figures = runSummaryOf(db, run, db.payslips.get(run.id) ?? []);
   const request = approvals
     ? submitMockRequest(
         approvals,
@@ -635,6 +637,8 @@ export function sendRun(db: PayrollDb, run: PayrollRun, requester?: string): voi
             gross_total: run.gross_total,
             deduction_total: run.deduction_total,
             net_total: run.net_total,
+            left_out_people: figures.counts.left_out,
+            paid_net_total: figures.in_run?.net ?? 0,
             ...(outside.length > 0 ? { outside_run_people: outside.length, outside_run_total: outside.reduce((sum, amount) => sum + amount, 0) } : {}),
             ...(over.length > 0 ? { outside_run_excess_people: over.length, outside_run_excess: over.reduce((sum, amount) => sum + amount, 0) } : {}),
           }),

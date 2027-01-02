@@ -177,7 +177,14 @@
     "outsidePeople": "Employees with amounts to pay by hand outside the run",
     "outsideTotal": "Total outside the run, not part of the net",
     "excessPeople": "Employees with more recorded by hand than is due",
-    "excessTotal": "Total recorded by hand above what is due, not taken back by this run"
+    "excessTotal": "Total recorded by hand above what is due, not taken back by this run",
+    "netWhole": "Net of the whole run",
+    "wholeSums": "The total earnings and deductions are of the whole run, left-out employees included. The net is only of those it pays.",
+    "wholeNet": "The employees and the amounts are of the whole run. It may have left-out employees, who are not paid.",
+    "unconfirmedPeople": "Paid without attendance, because their sheet is not confirmed",
+    "unconfirmedSheets": "Attendance sheets not confirmed",
+    "sheetOutPeople": "Employees with punches this run does not count, because their sheet was left out",
+    "sheetOutDays": "Days with punches this run does not count"
   },
   "totals": {
     "label": "Run totals",
