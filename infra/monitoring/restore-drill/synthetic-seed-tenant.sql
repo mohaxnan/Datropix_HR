@@ -548,6 +548,10 @@ SELECT l.tenant_id, l.id, 1, 'AGREED', l.principal, 100000, DATE '2026-03-01', 1
 FROM loans AS l WHERE l.tenant_id = :'tenant'::uuid;
 INSERT INTO eos_rules (tenant_id, effective_from, rules)
 VALUES (:'tenant'::uuid, DATE '2005-01-01', '{"days_per_year": 365, "first_years": 5, "first_rate_bp": 5000}');
+-- T-0290 (migration 0166): a correction of that version.
+INSERT INTO eos_rule_corrections (tenant_id, rules_id, seq, rules, reason, created_by_membership_id)
+SELECT tenant_id, id, 1, rules, 'Synthetic reason', (SELECT m.id FROM user_memberships AS m WHERE m.tenant_id = eos_rules.tenant_id ORDER BY m.id LIMIT 1)
+FROM eos_rules WHERE tenant_id = :'tenant'::uuid;
 INSERT INTO eos_settlements (tenant_id, employee_id, termination_type, last_working_day, service_days, wage_base,
                              award_amount, leave_encashment, loan_deduction, net_amount, calculation)
 SELECT tenant_id, id, 'CONTRACT_END', DATE '2026-12-31', 365, 1250000, 625000, 0, 300000, 325000, '{"lines": []}'
