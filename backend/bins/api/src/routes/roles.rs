@@ -382,7 +382,17 @@ pub async fn delete_role(
 ) -> Result<StatusCode, ApiError> {
     let log = AccessChangeLog::new(Actor::from_principal(&principal), meta);
     let caller = caller(&state, principal);
-    access::editor::delete_role(editor(&state, &caller, &log), &path.role_code).await?;
+    let deleted = access::editor::delete_role(editor(&state, &caller, &log), &path.role_code).await;
+    if let Err(error) = deleted {
+        return Err(tasks::company_tasks::role_not_deleted(
+            &super::tasks::module(&state),
+            &caller.principal.tenant,
+            &path.role_code,
+            error,
+        )
+        .await?
+        .into());
+    }
     Ok(StatusCode::NO_CONTENT)
 }
 

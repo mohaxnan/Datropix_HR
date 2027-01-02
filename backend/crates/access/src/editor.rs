@@ -900,7 +900,11 @@ pub async fn update_role(
     Ok(after)
 }
 
-/// Deletes a custom role that no user holds (409 ROLE_IN_USE otherwise).
+/// 409 `role_code`: no user holds the role, but something else names it (a task, a template).
+pub const ROLE_NAMED: &str = "ROLE_NAMED";
+
+/// Deletes a custom role that no user holds (409 ROLE_IN_USE otherwise) and nothing else names
+/// (409 [`ROLE_NAMED`]).
 pub async fn delete_role(editor: Editor<'_>, role_code: &str) -> Result<(), AppError> {
     let mut tx = editor
         .begin_managing(AccessAction::RoleDelete, role_code)
@@ -934,7 +938,7 @@ pub async fn delete_role(editor: Editor<'_>, role_code: &str) -> Result<(), AppE
         .pop()
         .ok_or_else(AppError::internal)?;
     // role_permissions go with the role (ON DELETE CASCADE); an assignment created meanwhile makes
-    // the membership_roles FK refuse the delete (23503 → 409 below).
+    // the membership_roles FK refuse the delete, and so does a task that names the role (23503 → 409 below).
     sqlx::query("DELETE FROM roles WHERE tenant_id = $1 AND id = $2")
         .bind(tx.tenant().tenant_id.as_uuid())
         .bind(role.id)
@@ -945,8 +949,8 @@ pub async fn delete_role(editor: Editor<'_>, role_code: &str) -> Result<(), AppE
             if error.sqlstate().as_deref() == Some("23503") {
                 AppError {
                     code: ErrorCode::Conflict,
-                    message: "The role is still assigned to users.".to_owned(),
-                    details: vec![field_error("role_code", "ROLE_IN_USE")],
+                    message: "The role is still named elsewhere, such as in a task.".to_owned(),
+                    details: vec![field_error("role_code", ROLE_NAMED)],
                 }
             } else {
                 tracing::error!(
