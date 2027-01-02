@@ -55,7 +55,7 @@ fn set(part: SettlementAmountPart, amount: Option<i64>, seen: Money) -> Settleme
 
 /// What the list of what waits for `who` says about `request`, which is in it.
 async fn refusal_in_list(w: &World, who: &Principal, request: Uuid) -> Option<ApproveRefusal> {
-    let page = PageRequest::new(None, None).unwrap();
+    let page = kernel::PageRequest::new(None, None).unwrap();
     let list = approvals::requests::inbox(&w.eos.approvals, &caller(who), &page).await;
     let mut items = list.unwrap().items.into_iter();
     items.find(|one| one.id == request).unwrap().approve_refusal
