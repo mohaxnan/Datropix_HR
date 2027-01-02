@@ -28,6 +28,7 @@ pub mod chain;
 pub mod condition;
 pub mod config;
 mod cursor;
+pub mod decisions;
 pub mod delegations;
 pub mod designer;
 mod engine;

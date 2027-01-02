@@ -110,7 +110,7 @@ pub use switches::{SheetSwitches, SwitchesOf};
 pub use unpaid::{PaidPerson, PaidWithout, paid_without_of, run_locked};
 pub use waiting::{
     SheetForPay, SheetReminder, SheetsWaitFor, confirmed_from, days_of, for_pay, may_confirm,
-    remind, waits_for,
+    may_confirm_each, remind, waits_for,
 };
 pub(crate) use write::own_record;
 pub use write::{decide, exclude, include, opinion, team_review, undo};

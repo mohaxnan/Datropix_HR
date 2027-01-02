@@ -2337,6 +2337,13 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
             ADMINS,
         ),
         case(
+            "POST",
+            "/v1/payroll/calculation-settings/preview",
+            "/v1/payroll/calculation-settings/preview".into(),
+            Some(json!({"day_basis": "DAYS_30", "proration": "BY_PARTS", "monthly_wage": 600_000})),
+            HR,
+        ),
+        case(
             "GET",
             "/v1/payroll/pay-groups/{pay_group_id}/calculation-settings",
             format!("/v1/payroll/pay-groups/{pay_group}/calculation-settings"),
@@ -2487,6 +2494,30 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
             "GET",
             "/v1/payroll/months/state",
             format!("/v1/payroll/months/state?legal_entity_id={entity}&month=2026-03"),
+            None,
+            HR,
+        ),
+        // T-0280: the months of a person, who came to a run and what was done with it.
+        case(
+            "GET",
+            "/v1/payroll/months/of-employee",
+            format!(
+                "/v1/payroll/months/of-employee?employee_id={employee}&from=2026-01&to=2026-03"
+            ),
+            None,
+            HR,
+        ),
+        case(
+            "GET",
+            "/v1/payroll/runs/{run_id}/added-people",
+            format!("/v1/payroll/runs/{draft}/added-people"),
+            None,
+            HR,
+        ),
+        case(
+            "GET",
+            "/v1/payroll/runs/{run_id}/activity",
+            format!("/v1/payroll/runs/{draft}/activity"),
             None,
             HR,
         ),

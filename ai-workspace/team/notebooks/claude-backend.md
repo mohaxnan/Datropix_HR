@@ -43,6 +43,7 @@
   (`contract_pay_changes.agreed_from`): it is stored from the first open day, so no closed month ever reads it. Traps: whether a month is paid after all is read from what the run
   really pays (calculated after the change, or a standing correction), never from the change alone; differences are taken back last first; a skipped run pays nobody, so the
   list for the approver moves to the next run; a notification gives no right, the paper opens with the reader's own.
+- **T-0286 (2027-01-02):** slice A = #1085, q1085-3 = #1094, slice B on `task/T-0286-day-basis-choices-server` (0164); what is next stands in the daily report `2027-01-02_claude-backend_T-0286-day-basis-b.md`.
 - T-0291 S-A2 (0161): insurance facts hold from a month. `employees_for_period` resolves them for its `from`, so every pay path is
   right without knowing it: never read `gosi_registered` or `gosi_case` of `employees` directly for a past month. The branch split is
   only shown, never calculated with. `sheet_dates()` of the api is `payroll::time_locks::RecordFollows`, so an employee update can answer
@@ -2293,6 +2294,8 @@
   closed month is a correction of that payslip (T-0203), so who made it, one run at a time, skipped and deleted runs and the final settlement came for free. (2) Every key of a tenant table needs an `FkProbe`
   in `tests/isolation/src/registry.rs`, also one added to an old table. (3) A `check` over what was shown must leave out ids and codes that are made at writing: a preview that rolls back makes others. (4) Money
   that moves to another line is a change for everything that compares lines by code (`changed_codes`): ask each reader. (5) Four slices on top of each other without a compiler cost three CI rounds for three one-line errors.
+- 2027-01-02 T-0286 slice A, the price of a day (branch `task/T-0286-day-basis-server`, no migration). Lessons: (1) before changing a calculation, save a grid of amounts with the old code and commit it alone, then compare. (2) One
+  divisor cannot serve both directions: what is taken off needs at least 30, what is paid at most 30 (`calc::DayPrice`). (3) Clippy of `-p payroll --all-targets` needs `-p files --all-features` beside it, or `Storage::in_memory` is missing.
 - 2027-01-02 T-0280 S3q pay items page (branch `task/T-0280-s3q-pay-items-server`, #1088, migration 0162). Lessons: (1) a new advisory lock has a place in the order of all locks, also of those a foreign key takes: a payslip waits for its
   person. Open runs first, housing last. (2) No helper function in SQL that `app_user` may execute (catalog guard): one trigger function, and the service runs the same SQL. (3) A mark the release before does not know is cleared wherever the
   state it belongs to changes. (4) `let q = match { .. => query.bind(tx.tenant()..) }` does not compile: bind a copied value.
@@ -2315,3 +2318,5 @@
   module knows: the API asks for the ids, then that module, and hands the numbers in; the crate keeps its layer. (2) A cursor of an order
   by name is the person's place, looked up again on the next page. (3) `CivilDate::as_naive` takes `&self`: `option.map(CivilDate::as_naive)`
   does not compile, a closure does. NEXT: its first CI run.
+- 2027-01-02 T-0286 B, T-0287, months slice of T-0280. Lessons: (1) a setting that reaches only open runs must also reach a sent run when it comes back (`calculation_settings::reach_returned_run`). (2) The lock for a change of settings comes
+  before the row of the run. (3) The Rust build lock has a written order: `~/dev/take-build-lock.sh <id>`; a script that waits for quiet minutes is passed by everybody. NEXT: the CI run of `task/T-0287-joined-check-server`.
