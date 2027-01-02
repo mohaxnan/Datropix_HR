@@ -138,11 +138,13 @@ macro_rules! sheet_probe_cte {
 /// one (no or another tenant context) `f` is all null and the row is still written: the refusal is then RLS.
 macro_rules! unpaid_payslip {
     () => {
-        " FROM p LEFT JOIN LATERAL (SELECT s.run_id, s.employee_id, s.net_amount FROM payroll_payslips s \
+        " FROM p LEFT JOIN LATERAL (SELECT s.id, s.run_id, s.employee_id, s.net_amount FROM payroll_payslips s \
              JOIN payroll_runs r ON r.tenant_id = s.tenant_id AND r.id = s.run_id \
              WHERE r.payments_tracked AND NOT EXISTS (SELECT 1 FROM payroll_salary_places o \
                WHERE o.tenant_id = s.tenant_id AND o.run_id = s.run_id AND o.employee_id = s.employee_id \
                  AND o.closed_at IS NULL) \
+               AND NOT EXISTS (SELECT 1 FROM payroll_transfer_people h WHERE h.tenant_id = s.tenant_id \
+                 AND h.run_id = s.run_id AND h.employee_id = s.employee_id AND h.closed_at IS NULL) \
              ORDER BY r.period_start LIMIT 1) AS f ON true"
     };
 }
@@ -1138,6 +1140,31 @@ pub const TENANT_TABLES: &[TenantTable] = &[
              COALESCE(f.employee_id, gen_random_uuid()), COALESCE(f.net_amount, 100), 'HANDED_OVER', \
              DATE '2025-06-01', 'BANK_TRANSFER', 'TRX-1', p.marker",
             unpaid_payslip!()
+        ),
+    },
+    // T-0261 (0177): a transfer of one of them, and the salary in it.
+    TenantTable {
+        name: "public.payroll_transfers",
+        insert: with_params!(
+            "INSERT INTO payroll_transfers (tenant_id, number, run_id, way, state, recorded_singly, paid_on, paid_at, \
+             paid_by_membership_id, reference, created_by_membership_id) SELECT p.tenant_id, \
+             1 + abs(hashtext(gen_random_uuid()::text)::bigint), COALESCE(f.run_id, gen_random_uuid()), 'DIRECT', 'PAID', true, \
+             DATE '2025-06-01', now(), p.membership_id, p.marker, p.membership_id",
+            unpaid_payslip!()
+        ),
+    },
+    TenantTable {
+        name: "public.payroll_transfer_people",
+        insert: with_params!(
+            ", f AS (SELECT f.*",
+            unpaid_payslip!(),
+            "), t AS (INSERT INTO payroll_transfers (tenant_id, number, run_id, way, state, recorded_singly, \
+                    created_by_membership_id) SELECT p.tenant_id, 1 + abs(hashtext(gen_random_uuid()::text)::bigint), \
+                    COALESCE(f.run_id, gen_random_uuid()), 'DIRECT', 'PREPARED', true, p.membership_id FROM f, p \
+                    RETURNING tenant_id, id) \
+             INSERT INTO payroll_transfer_people (tenant_id, transfer_id, run_id, employee_id, payslip_id, amount) \
+             SELECT t.tenant_id, t.id, COALESCE(f.run_id, gen_random_uuid()), COALESCE(f.employee_id, gen_random_uuid()), \
+             COALESCE(f.id, gen_random_uuid()), COALESCE(f.net_amount, 100) FROM f, t"
         ),
     },
     TenantTable {
@@ -2217,6 +2244,8 @@ pub enum FkTarget {
     Shift,
     /// A payroll run of B (T-0121).
     PayrollRun,
+    /// A transfer of salaries of B (T-0261).
+    PayrollTransfer,
     /// A loan of B (T-0122).
     Loan,
     /// A trip policy and a trip city of B (T-0283).
@@ -3632,7 +3661,75 @@ pub const FK_PROBES: &[FkProbe] = &[
                     JOIN payroll_runs r ON r.tenant_id = s.tenant_id AND r.id = s.run_id \
                     WHERE s.tenant_id = $2 AND r.payments_tracked AND $3::uuid IS NOT NULL \
                     AND NOT EXISTS (SELECT 1 FROM payroll_salary_places o WHERE o.tenant_id = s.tenant_id \
-                    AND o.run_id = s.run_id AND o.employee_id = s.employee_id AND o.closed_at IS NULL) LIMIT 1",
+                    AND o.run_id = s.run_id AND o.employee_id = s.employee_id AND o.closed_at IS NULL) \
+                    AND NOT EXISTS (SELECT 1 FROM payroll_transfer_people h WHERE h.tenant_id = s.tenant_id \
+                    AND h.run_id = s.run_id AND h.employee_id = s.employee_id AND h.closed_at IS NULL) LIMIT 1",
+    },
+    // T-0261 (0177): an own unpaid salary said to be paid with a transfer of another company.
+    FkProbe {
+        constraint: "public.payroll_salary_places.payroll_salary_places_transfer_fk",
+        target: FkTarget::PayrollTransfer,
+        statement: "INSERT INTO payroll_salary_places (tenant_id, run_id, employee_id, amount, state, paid_on, method, transfer_id) \
+                    SELECT $2, s.run_id, s.employee_id, s.net_amount, 'HANDED_OVER', DATE '2025-06-01', 'BANK_TRANSFER', $1::uuid \
+                    FROM payroll_payslips s JOIN payroll_runs r ON r.tenant_id = s.tenant_id AND r.id = s.run_id \
+                    WHERE s.tenant_id = $2 AND r.payments_tracked AND $3::uuid IS NOT NULL \
+                    AND NOT EXISTS (SELECT 1 FROM payroll_salary_places o WHERE o.tenant_id = s.tenant_id \
+                    AND o.run_id = s.run_id AND o.employee_id = s.employee_id AND o.closed_at IS NULL) \
+                    AND NOT EXISTS (SELECT 1 FROM payroll_transfer_people h WHERE h.tenant_id = s.tenant_id \
+                    AND h.run_id = s.run_id AND h.employee_id = s.employee_id AND h.closed_at IS NULL) LIMIT 1",
+    },
+    // T-0261: the run, the people and the salaries of a transfer are of its own company.
+    FkProbe {
+        constraint: "public.payroll_transfers.payroll_transfers_run_fk",
+        target: FkTarget::PayrollRun,
+        statement: "INSERT INTO payroll_transfers (tenant_id, number, run_id, way, state, recorded_singly, created_by_membership_id) \
+                    VALUES ($2, 900001, $1::uuid, 'DIRECT', 'PREPARED', true, $3)",
+    },
+    FkProbe {
+        constraint: "public.payroll_transfers.payroll_transfers_created_by_fk",
+        target: FkTarget::Membership,
+        statement: "INSERT INTO payroll_transfers (tenant_id, number, run_id, way, state, recorded_singly, created_by_membership_id) \
+                    SELECT $2, 900001, r.id, 'DIRECT', 'PREPARED', true, $1::uuid FROM payroll_runs r \
+                    WHERE r.tenant_id = $2 AND r.payments_tracked AND $3::uuid IS NOT NULL LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.payroll_transfers.payroll_transfers_paid_by_fk",
+        target: FkTarget::Membership,
+        statement: "INSERT INTO payroll_transfers (tenant_id, number, run_id, way, state, recorded_singly, created_by_membership_id, \
+                    paid_on, paid_at, paid_by_membership_id) \
+                    SELECT $2, 900001, r.id, 'DIRECT', 'PAID', true, $3, DATE '2025-06-01', now(), $1::uuid FROM payroll_runs r \
+                    WHERE r.tenant_id = $2 AND r.payments_tracked LIMIT 1",
+    },
+    // The prepared transfer of the fixture has nobody, so it can be cancelled.
+    FkProbe {
+        constraint: "public.payroll_transfers.payroll_transfers_cancelled_by_fk",
+        target: FkTarget::Membership,
+        statement: "UPDATE payroll_transfers SET state = 'CANCELLED', version = version + 1, cancelled_at = now(), \
+                    cancel_reason = 'Synthetic probe', cancelled_by_membership_id = $1::uuid \
+                    WHERE tenant_id = $2 AND number = 800001 AND $3::uuid IS NOT NULL",
+    },
+    FkProbe {
+        constraint: "public.payroll_transfer_people.payroll_transfer_people_transfer_fk",
+        target: FkTarget::PayrollTransfer,
+        statement: "INSERT INTO payroll_transfer_people (tenant_id, transfer_id, run_id, employee_id, payslip_id, amount) \
+                    SELECT $2, $1::uuid, s.run_id, s.employee_id, s.id, s.net_amount FROM payroll_payslips s \
+                    WHERE s.tenant_id = $2 AND $3::uuid IS NOT NULL AND NOT EXISTS (SELECT 1 FROM payroll_transfer_people h \
+                    WHERE h.tenant_id = s.tenant_id AND h.run_id = s.run_id AND h.employee_id = s.employee_id \
+                    AND h.closed_at IS NULL) LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.payroll_transfer_people.payroll_transfer_people_run_fk",
+        target: FkTarget::PayrollRun,
+        statement: "INSERT INTO payroll_transfer_people (tenant_id, transfer_id, run_id, employee_id, payslip_id, amount) \
+                    SELECT $2, t.id, $1::uuid, e.id, gen_random_uuid(), 1 FROM payroll_transfers t \
+                    JOIN employees e ON e.tenant_id = t.tenant_id WHERE t.tenant_id = $2 AND $3::uuid IS NOT NULL LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.payroll_transfer_people.payroll_transfer_people_employee_fk",
+        target: FkTarget::Employee,
+        statement: "INSERT INTO payroll_transfer_people (tenant_id, transfer_id, run_id, employee_id, payslip_id, amount) \
+                    SELECT $2, t.id, t.run_id, $1::uuid, gen_random_uuid(), 1 FROM payroll_transfers t \
+                    WHERE t.tenant_id = $2 AND $3::uuid IS NOT NULL LIMIT 1",
     },
     FkProbe {
         constraint: "public.payroll_payment_events.payroll_payment_events_place_fk",

@@ -204,6 +204,18 @@ pub(crate) async fn holds(
     allowed(caller.require(tx, permission).await)
 }
 
+/// [`groups_with`] as a question: an empty list when there is none.
+pub(crate) async fn groups_of(
+    tx: &mut TenantTx,
+    caller: &Caller<'_>,
+    right: GroupRight,
+) -> Result<Option<Vec<Uuid>>, AppError> {
+    match groups_with(tx, caller, right).await {
+        Err(error) if error.code == ErrorCode::Forbidden => Ok(Some(Vec::new())),
+        answer => answer,
+    }
+}
+
 /// The pay groups in which the caller has the right: `None` = every one (company-wide). 403 when there is none.
 pub(crate) async fn groups_with(
     tx: &mut TenantTx,

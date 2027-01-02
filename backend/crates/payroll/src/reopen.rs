@@ -5,7 +5,7 @@
 //! While it is open its payslips are not the employees' (their own payslips read LOCKED runs only).
 //!
 //! Only while nothing has happened since the lock that the reopened run would make wrong (409, `run` detail):
-//! a payment of it was recorded ([`HAS_PAYMENTS`]), an amount outside it stands as paid by hand ([`PAID_BY_HAND`]), one of its payslips was corrected ([`HAS_CORRECTIONS`]), a
+//! a payment of it was recorded ([`HAS_PAYMENTS`]), a prepared transfer holds one of its salaries ([`HAS_TRANSFER`]), an amount outside it stands as paid by hand ([`PAID_BY_HAND`]), one of its payslips was corrected ([`HAS_CORRECTIONS`]), a
 //! later run of the legal entity was sent ([`LATER_RUN_SENT`]), or the lock settled a loan installment, a penalty or
 //! refund, a custody charge, or a court hold (SALARY_HELD, checked by the service only) ([`SETTLED_DEDUCTIONS`]): the
 //! lock marks those as deducted for good and keeps no record
@@ -51,6 +51,8 @@ pub const NOT_LOCKED: &str = "RUN_NOT_LOCKED";
 pub const HAS_PAYMENTS: &str = "RUN_HAS_PAYMENTS";
 /// 409 `run`: an amount outside the run is recorded as paid by hand (T-0280). Once that record is taken back the run can be reopened.
 pub const PAID_BY_HAND: &str = "RUN_PAID_BY_HAND";
+/// 409 `run`: a transfer that is not cancelled has a salary of the run (T-0261). Once it is cancelled the run can be reopened.
+pub const HAS_TRANSFER: &str = "RUN_HAS_TRANSFER";
 /// 409 `run`: a payslip of the run was corrected.
 pub const HAS_CORRECTIONS: &str = "RUN_HAS_CORRECTIONS";
 /// 409 `run`: the pay of somebody who joined in the month and has no payslip in the run was decided (T-0280 S7).
@@ -162,7 +164,7 @@ fn settled_line_codes() -> [&'static str; 6] {
 }
 
 /// Needs `payroll.run.reopen`. 400 `reason` LENGTH; 404 unknown run (also another company's); 409
-/// `expected_reopen_count` STALE_VERSION, `status` RUN_NOT_LOCKED, `run` RUN_HAS_PAYMENTS / RUN_PAID_BY_HAND /
+/// `expected_reopen_count` STALE_VERSION, `status` RUN_NOT_LOCKED, `run` RUN_HAS_PAYMENTS / RUN_HAS_TRANSFER / RUN_PAID_BY_HAND /
 /// RUN_HAS_CORRECTIONS / RUN_HAS_LATE_JOINERS /
 /// LATER_RUN_SENT / RUN_SETTLED_DEDUCTIONS, with RUN_HAS_CORRECTIONS also `salary_change:<YYYY-MM-DD>` UNPAID / SETTLED for
 /// each salary change that left a difference there, `acknowledge_bank_file` BANK_FILE_EXPORTED. Under the row locks of the run and
@@ -506,10 +508,16 @@ async fn in_the_way(tx: &mut db::TenantTx, run: &PayrollRun) -> Result<InTheWay,
     .await
     .map_err(query_failed("check what keeps a run locked"))?;
     let by_hand = crate::outside_payments::any_standing(tx, run.id).await?;
+    let in_transfer = crate::transfers::any_live(tx, run.id).await?;
     let blocker = if paid {
         Some((
             "A payment of this payroll run is recorded: it stays locked. Correct a payslip instead.",
             HAS_PAYMENTS,
+        ))
+    } else if in_transfer {
+        Some((
+            "A prepared transfer has salaries of this payroll run: it stays locked until that transfer is cancelled.",
+            HAS_TRANSFER,
         ))
     } else if by_hand {
         Some((

@@ -234,6 +234,43 @@ pub async fn employees_for_period(
         .map_err(query_failed("decode payroll employee"))
 }
 
+/// Whether each of `employees` is registered in the social insurance in the month that starts on `month`; `None` when nobody
+/// recorded it for that month. Unknown ids are missing (T-0261).
+pub async fn registered_in(
+    tx: &mut TenantTx,
+    employees: &[Uuid],
+    month: NaiveDate,
+) -> Result<HashMap<Uuid, Option<bool>>, AppError> {
+    type Recorded = (
+        Uuid,
+        Option<bool>,
+        Option<NaiveDate>,
+        Option<serde_json::Value>,
+    );
+    let rows: Vec<Recorded> = sqlx::query_as(
+        "SELECT id, gosi_registered, gosi_applies_from, gosi_earlier FROM employees \
+         WHERE tenant_id = $1 AND id = ANY($2)",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(employees)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read who is registered in the insurance"))?;
+    rows.into_iter()
+        .map(|(id, registered, from, earlier)| {
+            let now = DatedFacts {
+                from,
+                registered,
+                case: None,
+            };
+            let timeline =
+                Timeline::of(now, earlier).map_err(|error| sqlx::Error::Decode(Box::new(error)))?;
+            Ok((id, timeline.on(month).registered))
+        })
+        .collect::<Result<_, sqlx::Error>>()
+        .map_err(query_failed("decode who is registered in the insurance"))
+}
+
 /// The days inside each `(employee, first, last)`, after its first, on which another contract or a salary change starts to be in
 /// force, and those after the last day of a contract.
 pub async fn pay_starts(

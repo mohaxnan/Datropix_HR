@@ -306,7 +306,19 @@ pub(crate) async fn finish(
     run: &PayrollRun,
     payslips: &BTreeSet<Uuid>,
 ) -> Result<RunPayments, AppError> {
-    let shown = rows_now(&mut tx, caller, run, Some(payslips)).await?;
+    let shown = tell_state(&mut tx, caller, run, payslips).await?;
+    tx.commit().await?;
+    Ok(shown)
+}
+
+/// [`finish`] for a caller that has more to read in the transaction.
+pub(crate) async fn tell_state(
+    tx: &mut TenantTx,
+    caller: &Caller<'_>,
+    run: &PayrollRun,
+    payslips: &BTreeSet<Uuid>,
+) -> Result<RunPayments, AppError> {
+    let shown = rows_now(tx, caller, run, Some(payslips)).await?;
     // What goes with a later salary does not keep this month open.
     let here = shown.items.iter().filter(|item| item.carried.is_none());
     let open: Vec<Uuid> = here
@@ -319,8 +331,7 @@ pub(crate) async fn finish(
         })
         .map(|item| item.employee.employee_id)
         .collect();
-    announce(&mut tx, run, &shown.summary, &open).await?;
-    tx.commit().await?;
+    announce(tx, run, &shown.summary, &open).await?;
     Ok(shown)
 }
 

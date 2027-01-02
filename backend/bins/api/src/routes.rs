@@ -49,6 +49,7 @@ pub mod payroll_payments;
 pub mod payroll_run_notes;
 pub mod payroll_salary;
 pub mod payroll_ticket_policy;
+pub mod payroll_transfers;
 pub mod payroll_trip_policies;
 pub mod payroll_trips;
 pub mod people;
@@ -846,6 +847,15 @@ fn payroll_run_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState
         .routes(routes!(
             payroll_outside_payments::take_back_outside_payments
         ))
+        .routes(routes!(payroll_transfers::get_run_payment_blocks))
+        .routes(routes!(payroll_transfers::create_payroll_transfer))
+        .routes(routes!(payroll_transfers::list_payroll_transfers))
+        .routes(routes!(
+            payroll_transfers::get_payroll_transfer,
+            payroll_transfers::change_payroll_transfer_day
+        ))
+        .routes(routes!(payroll_transfers::cancel_payroll_transfer))
+        .routes(routes!(payroll_transfers::pay_payroll_transfer))
         .routes(routes!(payroll_salary::list_raises_without_past_pay))
         .routes(routes!(payroll_late_joiners::list_payroll_late_joiners))
         .routes(routes!(payroll_late_joiners::decide_payroll_late_joiner))

@@ -428,6 +428,30 @@ async fn a_loan_is_paid_once_with_its_run_and_repaid_from_the_next_month() {
         "payslips[0]",
         "LOAN_REPAID",
     );
+    // Nor can the transfer that paid him be cancelled (T-0261).
+    let blocks = payroll::transfers::blocks(&w.payroll, &caller(&w.hr), december)
+        .await
+        .unwrap();
+    let person = blocks
+        .blocks
+        .iter()
+        .flat_map(|block| &block.people)
+        .find(|person| person.transfer_id.is_some())
+        .unwrap();
+    let transfer = blocks
+        .blocks
+        .iter()
+        .flat_map(|block| &block.transfers)
+        .find(|transfer| Some(transfer.id) == person.transfer_id)
+        .unwrap();
+    let input = payroll::transfers::PayrollTransferCancelInput {
+        expected_version: transfer.version,
+        reason: "Synthetic reason".into(),
+    };
+    let ended =
+        payroll::transfers::cancel(&w.payroll, &caller(&w.hr), &meta(), transfer.id, &input).await;
+    let his = format!("people[{}]", person.employee.employee_id);
+    refused(ended, &his, "LOAN_REPAID");
     let paid = is(&w, loan, LoanStage::Repaying, Some(december)).await;
     assert_eq!(paid.repaid.halalas(), 50_000);
     let story = loans::timeline::timeline(&w.loans, &caller(&w.hr), loan)

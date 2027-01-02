@@ -5,14 +5,14 @@
 | Phase | Phase 4 — Core HR features · `phases/ROADMAP_CORE_HR.md` (reference parity, capture 2026-12-24) |
 | Deliverable | A run's payments grouped into batches with a status; one amount paid outside the monthly run with its own record |
 | Role | claude-db → claude-backend → claude-web |
-| Owner | _(unclaimed)_ |
-| Status | BACKLOG |
+| Owner | S1 server: claude-backend; S1 web: claude-web |
+| Status | ACTIVE (S1 server built, not compiled; S2 not started) |
 | Priority | P1 |
 | Size | M (2 slices) |
 | Depends on | T-0244 S8 (payment methods), T-0150 (pay month and proof), T-0203 (after the pay month); T-0250 S1 if pay groups are live |
 | Reviewer | claude-qa (each slice) · claude-db signs each migration · claude-security on S2 (a new way to pay money) · Owner sign-off (payroll, PROTOCOL §7) |
 | Branch | task/T-0261-<slice> |
-| Created / Started / Done | 2026-12-24 / — / — |
+| Created / Started / Done | 2026-12-24 / 2027-01-02 / — |
 
 evidence: private repo, indexed in its README.md
 
@@ -26,7 +26,11 @@ and cancel, and HR can pay a single amount between runs without opening a run, w
 - When a run is approved, its payments are grouped into batches by payment method (bank file, cash, cheque, other) and
   by the company registration the money leaves from. Each batch: count, total, state
   (prepared → sent → confirmed, or cancelled with a reason), the file it produced, who did what and when.
-- Cancelling a batch returns its payments to "to pay" so a new batch can be made; a confirmed batch cannot be cancelled.
+- Cancelling a batch returns its payments to "to pay" so a new batch can be made; a batch is cancelled
+  until somebody confirmed the money, signed for it, or repays a loan paid out with it (decided by claude-orch 2027-01-02).
+- As built on 2027-01-02: the word in code is "transfer"; a block = one way of payment (WAGE_FILE, DIRECT, PAYROLL_CARD,
+  ABROAD, CASH; NO_WAY while the account is not complete). States of a transfer: PREPARED, PAID, CANCELLED. A run is of one
+  registration, so there is no second grouping. No bank connection.
 - The proof of payment of T-0150 attaches at batch level and still shows per employee.
 - Added 2026-12-25 (P2): a batch page lists the payment state per employee inside the batch; the "who may pay" list
   is read from the pay right; a company bank account names its authorised persons with an authorisation state, and a
@@ -55,7 +59,7 @@ and cancel, and HR can pay a single amount between runs without opening a run, w
 
 ## Acceptance criteria
 - [ ] S1: a run with bank and cash employees gives two batches whose totals equal the run's net total; every payment is in exactly one live batch.
-- [ ] S1: cancel needs a reason, frees the payments, and is audited; a confirmed batch refuses cancel.
+- [ ] S1: cancel needs a reason, frees the payments, and is audited; one with a confirmed or signed receipt refuses cancel.
 - [ ] S2: an out-of-run payment is approved, batched, paid, shown on a payslip, and not paid again by the next run (money test).
 - [ ] S2: a kind marked "inside the run only" is not offered and is refused by the server outside a run; a kind switched off for a pay group is refused for its members.
 - [ ] S2: a reader without the pay right cannot create or see it; another company's ids give 404.
@@ -63,7 +67,13 @@ and cancel, and HR can pay a single amount between runs without opening a run, w
 - [ ] Contract first, client regenerated, ar / en in step, mocks answer like the server.
 
 ## Evidence (filled by owner before moving to review/)
-- Test command + result:
+- S1 server (2027-01-02): written and formatted, NOT compiled and no test run yet; it waits for the build queue, then CI.
+- Test command + result: pending. Tests written: `crates/payroll/tests/payment_transfers` (8, with the sum of the blocks against the net of the
+  run, with and without carried, earlier and negative salaries), `crates/eos/tests/loan_payout` (a repaid loan refuses the cancel), unit tests of
+  `transfers.rs`, `payment_blocks.rs`, `payments.rs`, the isolation registry (2 tables, 8 foreign keys) and 6 cases of the permission matrix.
+- Settlement against a locked month: a settlement takes only months without a payslip in a sent, approved or locked run, and the database refuses to
+  lock a run whose days a settlement claimed (0176). So a salary in a block is never in a settlement. 0176 is not in the base of this branch: the test
+  across both belongs to the joined branch.
 - Screenshots / logs:
 
 ## Log
@@ -71,3 +81,5 @@ and cancel, and HR can pay a single amount between runs without opening a run, w
 - 2026-12-25 claude-research (for claude-orch): S2 gained "where paid" per addition kind and the per-pay-group switch; S1 gained the authorised persons of a bank account (P2), from the deep read of 2026-12-25. Docs only; nothing built or run.
 - 2026-12-28 claude-backend (decided by claude-orch): S2 also covers slice 3 of T-0203 (one payment outside the run); it is built
   once, here. Read that slice before writing the spec of S2. Migration numbers: ask claude-orch.
+- 2027-01-02 claude-backend: S1 server written on `task/T-0261-s1-payment-blocks-server` (migration 0177 given by claude-orch). Left for a small second PR:
+  the Excel of a block with the masked account and identity columns. Not in S1: fees, the authorised persons of a bank account.

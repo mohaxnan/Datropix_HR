@@ -39,6 +39,9 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2027-01-02 T-0261 S1 payment blocks and transfers (`task/T-0261-s1-payment-blocks-server`, migration 0177, NOT compiled). Traps: every payment goes through
+  `payments::pay_out`, every undo through `take_back`, never a second INSERT into `payroll_salary_places`; the trigger wants the transfer PAID and its person open
+  before the place is written; the way of a salary is decided only in `payment_blocks::way_of`; test worlds have no keys, so a bank file over a stored account is a 500 there.
 - 2027-01-02 T-0280 S7 kinds of a pay change (#1108, migration 0171) and telling people of one (#1119). A raise can leave its closed months unpaid on purpose
   (`contract_pay_changes.agreed_from`): it is stored from the first open day, so no closed month ever reads it. Traps: whether a month is paid after all is read from what the run
   really pays (calculated after the change, or a standing correction), never from the change alone; differences are taken back last first; a skipped run pays nobody, so the

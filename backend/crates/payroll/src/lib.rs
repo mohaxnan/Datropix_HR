@@ -52,6 +52,8 @@
 //! - [`summary`] — the summary of a run: totals, items, payment methods, people, the previous locked run (T-0244);
 //! - `overtime` — open runs whose overtime was priced with another company rule (T-0218);
 //! - [`payments`] — who was paid from a locked run and who is still due: a record, no transfer (T-0150);
+//! - [`payment_blocks`] — the payment page of a locked run: its salaries by way of payment, adding up to its net (T-0261);
+//! - [`transfers`] — salaries paid together: prepared, paid, cancelled, and the log of them (T-0261);
 //! - [`open_differences`] — attendance differences that no locked salary has paid or taken (T-0231);
 //! - [`open_payments`] — who is still due over all months, in one list (T-0231);
 //! - [`receipts`] — did the salary arrive: the employee's answer, the signed sheet, one reminder (T-0150);
@@ -128,6 +130,7 @@ pub mod pay_group_people;
 pub mod pay_group_settings;
 pub mod pay_groups;
 pub mod pay_items;
+pub mod payment_blocks;
 pub mod payments;
 pub mod payslip_files;
 pub mod payslip_pdf;

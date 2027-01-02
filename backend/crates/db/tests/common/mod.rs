@@ -823,6 +823,22 @@ pub const TENANT_TABLES: &[TenantTable] = &[
                  SELECT $1, run_id, employee_id, net_amount, 'HANDED_OVER', DATE '2026-04-01', 'BANK_TRANSFER', 'TRX-1' \
                  FROM payroll_payslips LIMIT 1",
     },
+    // T-0261 (0177): a prepared transfer of the locked run, and one that has its payslip.
+    TenantTable {
+        name: "payroll_transfers",
+        insert: "INSERT INTO payroll_transfers (tenant_id, number, run_id, way, state, recorded_singly, created_by_membership_id) \
+                 SELECT $1, 1 + abs(hashtext($2::text)::bigint), r.id, 'DIRECT', 'PREPARED', true, m.id \
+                 FROM payroll_runs r, user_memberships m WHERE r.payments_tracked LIMIT 1",
+    },
+    TenantTable {
+        name: "payroll_transfer_people",
+        insert: "WITH s AS (SELECT run_id, employee_id, id, net_amount FROM payroll_payslips LIMIT 1), \
+                 t AS (INSERT INTO payroll_transfers (tenant_id, number, run_id, way, state, recorded_singly, created_by_membership_id) \
+                 SELECT $1, 1 + abs(hashtext($2::text)::bigint), s.run_id, 'DIRECT', 'PREPARED', true, m.id \
+                 FROM s, user_memberships m LIMIT 1 RETURNING tenant_id, id) \
+                 INSERT INTO payroll_transfer_people (tenant_id, transfer_id, run_id, employee_id, payslip_id, amount) \
+                 SELECT t.tenant_id, t.id, s.run_id, s.employee_id, s.id, s.net_amount FROM t, s",
+    },
     // T-0244 S7: a payslip left out of its own run (run and payslip in the same statement), and a hold of an employee
     // of its own (one open hold per employee).
     TenantTable {
@@ -2256,6 +2272,15 @@ pub async fn insert_platform_rows(pool: &PgPool, tenant: Uuid, user: Uuid, membe
         "INSERT INTO payroll_payment_events (tenant_id, place_id, run_id, employee_id, seq, kind, by_membership_id) \
          SELECT tenant_id, id, run_id, employee_id, 1, 'RECORDED', $3 FROM payroll_salary_places WHERE tenant_id = $1",
         "UPDATE payroll_salary_places SET closed_at = now(), closed_as = 'UNDONE' WHERE tenant_id = $1",
+        // T-0261: then a transfer was prepared for it, and cancelled.
+        "INSERT INTO payroll_transfers (tenant_id, number, run_id, way, state, recorded_singly, created_by_membership_id) \
+         SELECT $1, 1, id, 'DIRECT', 'PREPARED', true, $3 FROM payroll_runs WHERE tenant_id = $1 AND payments_tracked",
+        "INSERT INTO payroll_transfer_people (tenant_id, transfer_id, run_id, employee_id, payslip_id, amount) \
+         SELECT s.tenant_id, t.id, s.run_id, s.employee_id, s.id, s.net_amount FROM payroll_payslips s \
+         JOIN payroll_transfers t ON t.tenant_id = s.tenant_id AND t.run_id = s.run_id WHERE s.tenant_id = $1",
+        "UPDATE payroll_transfer_people SET closed_at = now(), closed_as = 'CANCELLED' WHERE tenant_id = $1",
+        "UPDATE payroll_transfers SET state = 'CANCELLED', version = 2, cancelled_at = now(), cancelled_by_membership_id = $3, \
+         cancel_reason = 'Synthetic reason' WHERE tenant_id = $1",
     ] {
         sqlx::query(statement)
             .bind(tenant)

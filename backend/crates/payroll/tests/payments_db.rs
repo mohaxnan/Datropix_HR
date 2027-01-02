@@ -1400,3 +1400,6 @@ async fn who_is_still_due_is_one_list_over_the_months() {
     assert_eq!(refused(error).0, ErrorCode::Forbidden);
     w.db.drop_database().await;
 }
+
+/// T-0261 slice 1: what is paid together.
+mod payment_transfers;
