@@ -12,7 +12,9 @@ export type DifferenceChoice = Schemas['SettlementDifferenceChoice'];
 export const REASON_MIN = 10;
 export const REASON_MAX = 300;
 /** The warnings that stand on the card of these days. */
-export const DIFFERENCE_WARNINGS: readonly string[] = ['ATTENDANCE_CHOICE_OUTDATED', 'ATTENDANCE_DIFFERENCES_CHANGED'];
+export const DIFFERENCE_WARNINGS: readonly string[] = ['ATTENDANCE_CHOICE_OUTDATED', 'ATTENDANCE_DIFFERENCES_CHANGED', 'ATTENDANCE_OVERTIME_BY_HAND'];
+/** Left to do after the settlement too: what is paid by hand is never in it. */
+export const shownDifferenceWarnings = (s: Settlement) => DIFFERENCE_WARNINGS.filter((code) => s.warnings.includes(code) && (s.status === 'DRAFT' || code === 'ATTENDANCE_OVERTIME_BY_HAND'));
 
 export const linesOf = (s: Settlement): SettlementDifferenceLine[] => s.attendance_lines ?? [];
 export const takenOf = (s: Settlement): SettlementDifferenceLine[] => linesOf(s).filter(({ state }) => state === 'TAKEN');
@@ -55,6 +57,7 @@ export const stands = (now: Settlement, id: string, sent: SettlementDifferenceIn
       difference_id === id && facts_key === sent.facts_key && choice?.choice === sent.choice && choice.reason === (sent.reason ?? null) && choice.accepted_minutes === (sent.accepted_minutes ?? null),
   );
 
-/** Why these days stop sending. */
+/** Why these days stop sending. Payroll works on a run with them: the same again in a moment. */
 export const differenceStop = (failure: Pick<ApiFailure, 'details'>) =>
+  failure.details.some((detail) => detail.field === 'month' && detail.code === 'PAYROLL_BUSY') ? 'PAYROLL_BUSY' as const :
   (['ATTENDANCE_CHOICE_OUTDATED', 'ATTENDANCE_LINES_CHANGED'] as const).find((code) => failure.details.some((detail) => detail.field === 'attendance_lines' && detail.code === code)) ?? null;

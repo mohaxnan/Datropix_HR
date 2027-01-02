@@ -207,6 +207,26 @@ describe('the changed attendance days of a leaver (T-0290)', () => {
     expect(w.settlement.status).toBe('DRAFT');
   });
 
+  it('payroll works on a run with these days: nothing was sent, and it says to wait', async () => {
+    const w = world([differenceLine('2026-01-12')]);
+    w.extra.push(http.post('*/v1/eos/settlements/:id/submit', () => HttpResponse.json({ error: { code: 'CONFLICT', message: 'x', details: [{ field: 'month', code: 'PAYROLL_BUSY' }] } }, { status: 409 })));
+    const { user } = w.show();
+    await card();
+    await send(user);
+    expect(await screen.findByText(/a payroll run with these days is being processed/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Go to the attendance differences' })).toBeNull();
+  });
+
+  it('overtime paid by hand stands apart, also once the settlement is confirmed', async () => {
+    const w = world([differenceLine('2026-01-12', { by_hand: 4_000 })]);
+    w.settlement.status = 'CONFIRMED';
+    w.show();
+    const section = await card();
+    expect(section).toHaveTextContent('That part is not in the settlement: HR settles it by hand.');
+    expect(section).toHaveTextContent(/Overtime paid by hand, in favour of the employee:.*40\.00/);
+    expect(within(section).queryByRole('button')).toBeNull();
+  });
+
   it('who only reads sees the days without a button, in Arabic too; a settlement without such days has no card', async () => {
     const w = world([differenceLine('2026-01-12'), overtime()]);
     const first = w.show([P.employeeRead, P.eosRead], 'ar');

@@ -1199,7 +1199,8 @@
       "DAY_CHANGED": "Your choice was not saved: this day changed meanwhile. Close this window, recalculate the settlement, then choose again.",
       "NOT_HERE": "Your choice was not saved: this difference is no longer here, because a payroll run has it or it was settled. Close this window and recalculate the settlement.",
       "IN_REVIEW": "Your choice was not saved: the sheet of that month is in review now. Close this window and choose once the sheet is approved.",
-      "NOT_TAKEN_BACK": "Your choice was not saved: the company is set not to take back attendance differences, so this one stays out. Close this window."
+      "NOT_TAKEN_BACK": "Your choice was not saved: the company is set not to take back attendance differences, so this one stays out. Close this window.",
+      "PAYROLL_BUSY": "Nothing was saved: a payroll run of this employee is being processed. Close this window and try again in a moment."
     }
   },
   "attendance": {
@@ -1542,7 +1543,8 @@
     "handToTake": "Overtime paid by hand above what is right, against the employee:",
     "nothingYet": "Days that changed: {{number}}. They have no amount now.",
     "overtime": "If overtime of these days waits for a decision, it is in none of the amounts here.",
-    "inDraft": "Those that wait for an answer stand under \"Attendance differences\" on this page. Those that appeared after the last calculation come in when you recalculate."
+    "inDraft": "Those that wait for an answer stand under \"Attendance differences\" on this page. Those that appeared after the last calculation come in when you recalculate.",
+    "overtimeWaiting": "Overtime of these days that waits for a decision, in none of the amounts here: {{time}}."
   },
   "differences": {
     "title": "Attendance differences",
@@ -1585,12 +1587,14 @@
     },
     "warning": {
       "ATTENDANCE_CHOICE_OUTDATED": "A day changed after somebody chose what happens with its difference. Choose again before sending the settlement.",
-      "ATTENDANCE_DIFFERENCES_CHANGED": "The amount of one of these days changed before the final approval, so the settlement is a draft again. Check the days, then send it again."
+      "ATTENDANCE_DIFFERENCES_CHANGED": "The amount of one of these days changed before the final approval, so the settlement is a draft again. Check the days, then send it again.",
+      "ATTENDANCE_OVERTIME_BY_HAND": "Some of these days have overtime of a month that paid it by hand. That part is not in the settlement: HR settles it by hand."
     },
     "notSent": {
       "choose": "The settlement was not sent: a day changed after somebody chose what happens with its difference. Choose again, then send it.",
       "ATTENDANCE_CHOICE_OUTDATED": "The settlement was not sent: a day changed after somebody chose what happens with its difference. Recalculate to see which day it is, then choose again.",
-      "ATTENDANCE_LINES_CHANGED": "The settlement was not sent: more is now deducted for attendance differences than at the last calculation. Recalculate, check the days, then send it."
+      "ATTENDANCE_LINES_CHANGED": "The settlement was not sent: more is now deducted for attendance differences than at the last calculation. Recalculate, check the days, then send it.",
+      "PAYROLL_BUSY": "The settlement was not sent: a payroll run with these days is being processed. Wait a moment, then send it again."
     }
   }
 }

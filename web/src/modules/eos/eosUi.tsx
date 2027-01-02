@@ -342,7 +342,7 @@ export function EosBreakdown({ settlement, hireDate, print = false }: { settleme
                     : warning === 'ATTENDANCE_DIFFERENCES_OPEN' && !s.attendance_differences
                       ? // Kept from the last calculation: once it is paid, and right after a change, nobody looked whether they are still open.
                         t('warning.differencesAfterConfirmed')
-                    : warning === 'ATTENDANCE_DIFFERENCES_OPEN' && s.status === 'CONFIRMED'
+                    : warning === 'ATTENDANCE_DIFFERENCES_OPEN' && (s.status === 'CONFIRMED' || s.status === 'CANCELLED')
                       ? t('warning.differencesNow')
                       : t(`warning.${warning}`, { defaultValue: warning })}
                 {/* Who may act for approvers hands the step to another person there. */}

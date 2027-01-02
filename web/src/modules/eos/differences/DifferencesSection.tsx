@@ -12,7 +12,7 @@ import { useDraftSave } from '../adjust/useDraftSave';
 import { eosApi } from '../eosApi';
 import { Money } from '../eosUi';
 import { useEosTranslation } from '../useEosTranslation';
-import { type ChoiceValues, DIFFERENCE_WARNINGS, REASON_MAX, REASON_MIN, type SettlementDifferenceLine, asksMinutes, checkChoice, choicesFor, linesOf, needsReason, stands } from './differencesModel';
+import { type ChoiceValues, REASON_MAX, REASON_MIN, type SettlementDifferenceLine, asksMinutes, checkChoice, choicesFor, linesOf, needsReason, shownDifferenceWarnings, stands } from './differencesModel';
 import { useCause } from './useCause';
 
 const TONES = { TAKEN: 'success', LEFT_OUT: 'muted', OVERTIME_OPEN: 'warning', CHANGED: 'danger', NOT_PRICED: 'warning', NOT_TAKEN_BACK: 'muted', IN_REVIEW: 'info' } as const;
@@ -36,7 +36,7 @@ export function DifferencesSection({ settlement: s, editable, headingRef, onOpen
   const cause = useCause();
   const [asked, setAsked] = useState<SettlementDifferenceLine | null>(null);
   const lines = linesOf(s);
-  const warnings = s.status === 'DRAFT' ? DIFFERENCE_WARNINGS.filter((code) => s.warnings.includes(code)) : [];
+  const warnings = shownDifferenceWarnings(s);
   if (lines.length === 0 && warnings.length === 0 && !asked) return null;
   return (
     <section aria-labelledby="eos-differences" className="flex flex-col gap-3 rounded-card border border-border bg-card p-4 text-sm print:hidden">

@@ -374,7 +374,7 @@ function SettlementView({
           <InlineMessage tone="danger" role="alert">
             {/* The refusal stored nothing: which day it is stands on the card only once the draft is calculated again. */}
             <p>{t(`differences.notSent.${differencesBlocked === 'ATTENDANCE_CHOICE_OUTDATED' && linesOf(s).some(({ state }) => state === 'CHANGED') ? 'choose' : differencesBlocked}`)}</p>
-            {linesOf(s).length > 0 ? (
+            {linesOf(s).length > 0 && differencesBlocked !== 'PAYROLL_BUSY' ? (
               <button type="button" className="mt-1 inline-flex min-h-11 items-center underline underline-offset-4" onClick={() => jumpTo(differencesHeading)}>
                 {t('differences.goTo')}
               </button>

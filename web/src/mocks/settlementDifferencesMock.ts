@@ -26,9 +26,9 @@ export function differencesIn(db: EosDb, id: string | undefined) {
     attendance_lines: lines,
     attendance_to_pay: toPay,
     attendance_to_take: toTake,
-    attendance_differences: open.length > 0 ? { count: open.length, to_pay: sum(1, open), to_take: -sum(-1, open), without_amount: open.filter(({ amount }) => amount === null).length } : null,
+    attendance_differences: open.length > 0 ? { count: open.length, to_pay: sum(1, open), to_take: -sum(-1, open), without_amount: open.filter(({ amount }) => amount === null).length, overtime_waiting_minutes: open.reduce((all, line) => all + line.overtime_waiting_minutes, 0) } : null,
   };
-  return { fields, lines: paid, net: toPay - toTake, warnings: [...(open.length > 0 ? ['ATTENDANCE_DIFFERENCES_OPEN'] : []), ...(lines.some(({ state }) => state === 'CHANGED') ? ['ATTENDANCE_CHOICE_OUTDATED'] : [])] };
+  return { fields, lines: paid, net: toPay - toTake, warnings: [...(open.length > 0 ? ['ATTENDANCE_DIFFERENCES_OPEN'] : []), ...(lines.some(({ state }) => state === 'CHANGED') ? ['ATTENDANCE_CHOICE_OUTDATED'] : []), ...(lines.some(({ state, by_hand }) => state === 'TAKEN' && by_hand) ? ['ATTENDANCE_OVERTIME_BY_HAND'] : [])] };
 }
 
 /** Null = chosen. */

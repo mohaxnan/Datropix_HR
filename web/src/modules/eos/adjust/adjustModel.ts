@@ -132,7 +132,7 @@ export function fieldErrors<F extends string>({ details }: ApiFailure, fields: r
 }
 
 /** Refusals about the settlement or the record itself: said as a sentence, and the settlement is read again. */
-const REFUSALS: readonly string[] = ['OWN_SETTLEMENT', 'NOT_DRAFT', 'STALE_VERSION', 'AMOUNTS_CHANGED', 'NOTHING_TO_UNDO', 'KEY_REUSED', 'TOO_MANY', 'CANCELLED', 'ALREADY_PAID', 'NOT_OWED', 'CHANGED', 'ANSWERED_MEANWHILE', 'DAY_CHANGED', 'NOT_HERE', 'IN_REVIEW', 'NOT_TAKEN_BACK'];
+const REFUSALS: readonly string[] = ['OWN_SETTLEMENT', 'NOT_DRAFT', 'STALE_VERSION', 'AMOUNTS_CHANGED', 'NOTHING_TO_UNDO', 'KEY_REUSED', 'TOO_MANY', 'CANCELLED', 'ALREADY_PAID', 'NOT_OWED', 'CHANGED', 'ANSWERED_MEANWHILE', 'DAY_CHANGED', 'NOT_HERE', 'IN_REVIEW', 'NOT_TAKEN_BACK', 'PAYROLL_BUSY'];
 export function refusalOf(failure: ApiFailure): string | null {
   const code = failure.details.find((detail) => REFUSALS.includes(detail.code))?.code ?? (failure.code === 'NOT_FOUND' ? 'GONE' : null);
   return code ? `adjust.refused.${code}` : null;

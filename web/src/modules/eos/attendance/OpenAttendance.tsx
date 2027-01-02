@@ -2,7 +2,7 @@ import { Link } from '@/app/router';
 import { useDateFormatters } from '@/lib/date';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { TIME_PATHS } from '@/modules/time/paths';
-import { useMonthLabel } from '@/modules/time/timeUi';
+import { useDuration, useMonthLabel } from '@/modules/time/timeUi';
 import type { Settlement } from '../eosTypes';
 import { Money } from '../eosUi';
 import { useEosTranslation } from '../useEosTranslation';
@@ -16,6 +16,7 @@ const AMOUNTS = [['toPay', 'to_pay'], ['toTake', 'to_take'], ['handToPay', 'by_h
 /** What the changed days that no run has are worth, and that nothing settles them by itself. */
 export function OpenDifferences({ settlement: s }: { settlement: Settlement }) {
   const { t } = useEosTranslation();
+  const duration = useDuration();
   const sum = s.attendance_differences;
   if (!sum) return null;
   return (
@@ -30,7 +31,9 @@ export function OpenDifferences({ settlement: s }: { settlement: Settlement }) {
       })}
       {sum.without_amount > 0 ? <span className="block">{t('openAttendance.noAmount', { number: sum.without_amount })}</span> : null}
       {AMOUNTS.every(([, field]) => !sum[field]) && sum.without_amount === 0 ? <span className="block">{t('openAttendance.nothingYet', { number: sum.count })}</span> : null}
-      <span className="block">{t('openAttendance.overtime')}</span>
+      {/* A server that does not send the minutes: it may be so, nobody knows. */}
+      {sum.overtime_waiting_minutes === undefined ? <span className="block">{t('openAttendance.overtime')}</span> : null}
+      {sum.overtime_waiting_minutes ? <span className="block">{t('openAttendance.overtimeWaiting', { time: duration(sum.overtime_waiting_minutes) })}</span> : null}
       <span className="block">{t(s.status === 'DRAFT' ? 'openAttendance.inDraft' : 'openAttendance.byHand')}</span>
     </span>
   );
