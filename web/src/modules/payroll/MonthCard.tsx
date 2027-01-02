@@ -101,7 +101,7 @@ function Health({ entities, month, groups, stored, groupName }: { stored: Stored
   const unconfirmed = checked.filter(({ last }) => last.data.month_notes.includes('ATTENDANCE_NOT_CONFIRMED')).map(({ entity }) => entity);
   const level = percent === null ? null : (last ? last.stopped + last.behind : stopped + unrun) === 0 ? 'good' : percent >= FAIR ? 'fair' : 'poor';
   // The word and the share are of what was checked, and say so when that is not everything (q1098-4).
-  const part = last ? last.missing.length > 0 : checked.length < entities.length || mainOnly.length > 0;
+  const part = last ? last.missing.length + last.trial.length > 0 : checked.length < entities.length || mainOnly.length > 0;
   const ofPart = last ? 'landing.health.ofCalculated' : 'landing.health.ofPart';
   const oldest = checked.map(({ last }) => last.at).sort()[0];
   const missing = (['busy', 'denied', 'failed', 'unchecked'] as const).flatMap((why) => {
@@ -122,6 +122,7 @@ function Health({ entities, month, groups, stored, groupName }: { stored: Stored
             <p className={last.stopped > 0 ? 'text-danger-fg' : 'text-muted-foreground'}>{t('payMonth.stopped', { count: last.stopped })}</p>
             {last.behind > 0 ? <p className="font-medium text-warning-fg">{t('landing.health.behind', { count: last.behind })}</p> : null}
             {last.missing.length > 0 ? <p className="font-medium text-warning-fg">{t('landing.health.notCalculated', { names: last.missing.map(groupName).join(t('landing.health.join')) })}</p> : null}
+            {(['trial', 'closed'] as const).map((why) => (last[why].length > 0 ? <p key={why}>{t(`landing.health.${why}`, { names: last[why].map(groupName).join(t('landing.health.join')) })}</p> : null))}
             <p className="text-xs text-muted-foreground">{t('landing.health.stored', { time: dates.instant(last.at) })}</p>
           </>
         ) : !asked ? (

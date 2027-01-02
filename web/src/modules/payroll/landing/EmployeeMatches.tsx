@@ -21,7 +21,7 @@ const MOST = 5;
 
 interface Match {
   employee: EmployeeMonths['employee'];
-  /** Null: nobody pays him in the month. */
+  /** Null: the server names no group for him in the month. Some readers are told nothing of a later month, so it is not said that nobody pays him (q1141-5). */
   month: EmployeeMonth | null;
 }
 interface Found {
@@ -61,6 +61,9 @@ export function useEmployeeMatches(typed: string, month: string) {
   return { may, matches: wanted ? (known?.matches ?? []) : [], more: wanted && !!known?.more, loading: wanted && !known && !failed, failed, reload };
 }
 
+/** Why he has no payslip in the run of his group. "Yet" only while one can still come (#1141). */
+const withoutPayslip = (status: EmployeeMonth['run_status']) => (status === 'LOCKED' ? 'notIn' : status === 'SKIPPED' ? 'skipped' : 'notYet');
+
 /** Under the search: who was found, which group pays him in the month, and his payslip where he has one. */
 export function EmployeeMatches({ found, month }: { found: ReturnType<typeof useEmployeeMatches>; month: string }) {
   const { t } = usePayrollTranslation();
@@ -88,11 +91,11 @@ export function EmployeeMatches({ found, month }: { found: ReturnType<typeof use
               <>
                 {' · '}
                 <Link href={PAYROLL_PATHS.payslip(one.run_id, employee.id)} className={textLinkClasses}>
-                  {t('landing.matches.payslip')}
+                  {t(one.is_trial ? 'landing.matches.trialPayslip' : 'landing.matches.payslip')}
                 </Link>
               </>
             ) : one?.run_id ? (
-              <span className="text-muted-foreground"> · {t('landing.matches.notYet')}</span>
+              <span className="text-muted-foreground"> · {t(`landing.matches.${withoutPayslip(one.run_status)}`)}</span>
             ) : null}
           </li>
         ))}

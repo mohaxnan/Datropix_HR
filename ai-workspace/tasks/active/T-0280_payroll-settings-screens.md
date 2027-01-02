@@ -1614,3 +1614,7 @@ Branch `task/T-0280-months-log-web`, on `task/T-0280-joined-payroll-web`. Web of
 - Tests: `landing/months.test.tsx`, cases in `landing.test.tsx` and `landingModel.test.ts`.
 
 **Open:** a month in which nobody was placed is named nowhere (q1133-1, server). q1132-5 also holds for who approves from the inbox list, where the card of the request is not shown.
+
+Review of #1141 (text of the employee search, and q1141-1, -3, -4, -5): done in the web. A closed or skipped run no longer says "yet"; a trial is not in the share and its payslip is called a trial; locked and skipped runs are named as not in the share; "no group pays him" is never said, because the page cannot know whether the server told this reader everything. Open rows:
+- **q1141-2** the stored health does not name a group whose attendance sheet is not confirmed; the card after a check does. The overview already sends the step.
+- **q1141-6** after a skip is taken back `calculated_at` stays on the draft, and the panel of added people speaks of a last calculation. Decide by the status DRAFT, as the server does.
