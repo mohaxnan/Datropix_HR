@@ -1,5 +1,5 @@
 import { HandCoinsIcon, HandHeartIcon, ListRestartIcon, type LucideIcon, PlusIcon } from 'lucide-react';
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { RecordPapers } from '@/components/attachments/RecordPapers';
 import { Button } from '@/components/ui/button';
 import { InlineMessage } from '@/components/ui/field';
@@ -40,6 +40,11 @@ export function FileLoan({ loan, whose, name, own, known, onLoan, onClose }: { l
   const doneText = useDoneText();
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [notice, setNotice] = useState<{ text: string; tone: 'success' | 'warning' } | null>(null);
+  /** What was done stands at the top of the drawer, and the buttons further down. */
+  const said = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (notice) said.current?.scrollIntoView({ block: 'center' });
+  }, [notice]);
   const [revision, setRevision] = useState(0);
   const holder = useHolders(loan, revision);
   const payoutRun = usePayoutRun(loan, revision);
@@ -131,7 +136,7 @@ export function FileLoan({ loan, whose, name, own, known, onLoan, onClose }: { l
         whose={
           <>
             {whose}
-            <div role="status" className="empty:hidden">
+            <div ref={said} role="status" className="empty:hidden">
               {notice ? (
                 <InlineMessage tone={notice.tone}>
                   <RiyalText>{notice.text}</RiyalText>

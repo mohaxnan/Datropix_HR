@@ -86,12 +86,15 @@ export function previewLoan(db: LoansDb, employeeId: string, input: Schemas['Loa
 function ofMonths(loan: Loan): Pick<Loan, 'monthly_amount' | 'first_deduction_month' | 'last_deduction_month'> {
   const rows = loan.installments.filter((item) => item.state !== 'RESCHEDULED' && !isEarlyPayment(item, loan.installments));
   const open = rows.filter((item) => item.status === 'SCHEDULED');
+  // A forgiven month only when nothing was repaid.
+  const taken = rows.filter((item) => item.status !== 'FORGIVEN');
+  const span = taken.length > 0 ? taken : rows;
   const counts = new Map<number, number>();
-  for (const { amount } of open.length > 0 ? open : rows) counts.set(amount, (counts.get(amount) ?? 0) + 1);
+  for (const { amount } of open.length > 0 ? open : span) counts.set(amount, (counts.get(amount) ?? 0) + 1);
   return {
     monthly_amount: [...counts].sort((a, b) => b[1] - a[1] || b[0] - a[0])[0]?.[0] ?? null,
-    first_deduction_month: rows[0]?.due_month ?? null,
-    last_deduction_month: rows.at(-1)?.due_month ?? null,
+    first_deduction_month: span[0]?.due_month ?? null,
+    last_deduction_month: span.at(-1)?.due_month ?? null,
   };
 }
 

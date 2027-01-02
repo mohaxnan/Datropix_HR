@@ -398,7 +398,8 @@ function Info({ loan, month, paying, own, children }: { loan: Loan; month: strin
   const monthLabel = useMonthLabel();
   const heading = useId();
   const next = loan.next_installment;
-  const last = lastMonth(planOf(loan));
+  // A forgiven month is in no deduction.
+  const last = loan.forgiven ? (loan.last_deduction_month ?? null) : lastMonth(planOf(loan));
   // A schedule that starts no later than this run is not said: the run that pays the loan moves it.
   const before = month ?? paying;
   const moves = startsAfterRun(loan, paying) && before !== null && scheduleStart(loan) <= before;
