@@ -815,6 +815,11 @@ PAYMENT is only a band (net, payment method). `columns::Groups` is the one rule,
 payslip) are sums of the same stored lines: `fixed_pay + additions = gross`, `gross − deductions = net`, exactly. A component given the
 code of a listed entry type (e.g. BONUS) makes that whole column FIXED_PAY: the column is per code, not per line.
 
+**Pay of earlier months (T-0278).** The calculation writes `column_part` (BASIC or ALLOWANCES) on a line EARLIER_MONTH_PAY or CORRECTION_ADDED that pays the basic
+salary or one allowance. Such a code has up to three columns, keyed by code, kind and `part`: the two parts are in FIXED_PAY, the lines without a part stay in ADDITION
+(the whole month on one line, DAYS_AND_HOURS, a correction by hand). CORRECTION_DEDUCTED stays a deduction. The mark is on the line and is never worked out at
+reading: a payslip calculated before has none and keeps its columns, also in the files. Insurance, journal and bank file do not read it.
+
 **Facts of a table row (T-0198).** The payslip list of a run carries `employees`: number, department, job title and payment method of the
 people on that page, as recorded today (`people::payroll::row_facts`). `BANK_TRANSFER` = an IBAN is on file, `NO_BANK_ACCOUNT` = none;
 nothing else is known about how a person is paid. Never a bank number.
@@ -862,6 +867,7 @@ item the run does not have or a table read before another calculation (`calculat
 - **Loans by type** (`src/loan_columns.rs`): LOAN_INSTALLMENT, ADVANCE_RECOVERY and LOAN_PAYOUT are one line code for every loan type of their rule. `RunColumn.loan_types` and
   `RunRowTotals.loan_types` split them by the loans behind each payslip; the parts add up to the column and the cell, the part without a type is what no loan is on record for, with words of its own behind the name of the item. The file takes one
   part with `loan_type_id` or `loan_type_rest`. Nothing is stored: a type renamed later shows its new name here, the payslip keeps the old one.
+- **Pay of earlier months**: an ITEM takes the `part` of its column. Without it the file has the lines without a part, never the whole code, so that no amount is in two columns.
 
 ## Payslips in one file (src/payslip_pdf.rs, T-0198)
 `POST /v1/payroll/runs/{id}/payslips/pdf` (`payroll.run.read`): the payslips of chosen employees or of the whole run, by employee code, at

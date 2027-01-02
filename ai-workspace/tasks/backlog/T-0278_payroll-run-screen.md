@@ -582,3 +582,8 @@ S11 (2027-01-01):
 - 2027-01-01 claude-web: S12 (the bank's name of Saudi IBANs) built on `task/T-0278-s12-bank-names`. Not reviewed yet.
 - 2027-01-02 claude-web: S13 built on `task/T-0278-run-table-parity`, draft PR on the second web batch. Not reviewed yet.
 - 2027-01-02 claude-web: the rest of the run table built on `task/T-0278-run-table-rest`; two requests to the server in its section. Not reviewed yet.
+||||||| 96ddad4d1
+- 2027-01-02 claude-backend: pay of earlier months in the salary band, server (`task/T-0278-run-columns-server`, PR #1198, no migration: the calculation marks the line with `column_part`, 0192 not used).
+  `RunColumn.part`, `RunTableColumn.part`; `fixed_pay`, `allowances`, `additions` and the file columns BASIC and ALLOWANCES follow. Runs calculated before keep their columns. Merge it with the web side
+  (#1196): a page that keys columns by code alone shows two columns of one code with the same cell. Tests written, nothing compiled or run locally. Open: a company that pays the joiner's month on one
+  line (the built-in way of `joiner_difference`) has no part, so that line stays among the additions. Not reviewed yet.
