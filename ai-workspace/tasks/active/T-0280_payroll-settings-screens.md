@@ -1234,6 +1234,8 @@ written contract against the server. Row q0167-1 (claude-db, small): a decision 
 | q1111-2 | Once the settlement is sent, a month its addition pays is not changed to paid outside (409 NOT_DRAFT) |
 | q1111-3 | Both amounts are shown; EARLIER_MONTH_PAID_LESS when the addition is lower; the approval request says it and how many months were answered either way |
 | q1111-4 | That he was paid outside, answered in a cancelled settlement, is shown by the next one and can be answered anew |
+| q1121-2 | An answer names the one it replaces (`replaces`); another one in force is 409 ANSWERED_MEANWHILE, so nobody replaces what he has not seen |
+| q1121-7 | The same answer of the same person again stores nothing |
 | q1093 B1 | Each part of the pay has its own author (`recorded`); a part that no salary change entered has none |
 | q1093 B2 | Only what was recorded before the calculation counts, not before the lock |
 | q1093-1 | `days_without_contract` between two contracts |

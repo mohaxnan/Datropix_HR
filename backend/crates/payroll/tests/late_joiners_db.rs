@@ -873,6 +873,7 @@ async fn what_a_settlement_pays_no_run_pays() {
         month: "2027-01",
         paid_by: Some((entry, Money::from_halalas(50_000))),
         reason: REASON,
+        replaces: None,
     };
     // The run that has it is open: the decision is taken back, and the run is calculated again without it.
     late_joiners::answer_for_settlement(&mut tx, by, &meta(), answer)

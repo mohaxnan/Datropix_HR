@@ -594,11 +594,14 @@ pub struct SettlementAnswer<'a> {
     /// The addition of the settlement that pays it, and its amount. `None`: he was paid in another way, or nothing is owed.
     pub paid_by: Option<(Uuid, Money)>,
     pub reason: &'a str,
+    /// The `id` of the answer it replaces ([`answered_by`]); `None`: whoever answers knows of none (q1121-2).
+    pub replaces: Option<Uuid>,
 }
 
 /// A month that was answered in a settlement.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SettlementAnswered {
+    pub id: Uuid,
     /// Where it was answered.
     pub settlement_id: Uuid,
     /// `YYYY-MM`.
@@ -612,16 +615,18 @@ pub struct SettlementAnswered {
     pub decided_at: Timestamp,
 }
 
-/// Answers one of [`owed_to`] that no sent run pays, or replaces an answer of the same settlement or of a cancelled one. A standing PAY that no sent run pays is taken back with the
+/// Answers one of [`owed_to`] that no sent run pays, or replaces an answer of the same settlement or of a cancelled one: the one it
+/// names, so nobody replaces what he has not seen. The standing answer given again by the same person is stored once: false. A standing PAY that no sent run pays is taken back with the
 /// same reason. `eos` checks the rights, holds the row of the settlement and knows the addition. 400 `month` INVALID_FORMAT, `reason`
-/// LENGTH (10–300); 409 `month` NOT_OWED, `check` CHANGED. Later open runs that cover him are marked `needs_recalculation`. Audited,
+/// LENGTH (10–300); 409 `month` NOT_OWED, `check` CHANGED,
+/// `replaces` ANSWERED_MEANWHILE. Later open runs that cover him are marked `needs_recalculation`. Audited,
 /// without the reason.
 pub async fn answer_for_settlement(
     tx: &mut TenantTx,
     (actor, member): (&Actor, Uuid),
     meta: &RequestMeta,
     answer: SettlementAnswer<'_>,
-) -> Result<(), AppError> {
+) -> Result<bool, AppError> {
     let reason = checked_reason(answer.reason)?;
     let month = month_start(answer.month)?;
     let facts = people::directory::employee_facts(tx, answer.employee_id).await?;
@@ -635,13 +640,31 @@ pub async fn answer_for_settlement(
     }
     let next = month_after(month)?;
     let before = standing(tx, (month, next), &[answer.employee_id]).await?;
-    for one in before {
-        store_taken_back(tx, (actor, member), meta, (&one, None), reason).await?;
-    }
     let decision = match answer.paid_by {
         Some(_) => LateJoinerDecision::InSettlement,
         None => LateJoinerDecision::PaidOtherwise,
     };
+    let entry = answer.paid_by.map(|(entry, _)| entry);
+    // What a run is to pay is no answer: `owed_to` says it.
+    let answered = before.iter().find(|one| one.settlement_id.is_some());
+    if answered.is_some_and(|one| {
+        one.settlement_id == Some(answer.settlement_id)
+            && one.decided_by_membership_id == member
+            && one.settlement_entry_id == entry
+            && one.reason.as_deref() == Some(reason)
+    }) {
+        return Ok(false);
+    }
+    if answered.map(|one| one.id) != answer.replaces {
+        return Err(conflict(
+            "Somebody answered this month meanwhile, or took the answer back. Read the settlement again.",
+            "replaces",
+            "ANSWERED_MEANWHILE",
+        ));
+    }
+    for one in before {
+        store_taken_back(tx, (actor, member), meta, (&one, None), reason).await?;
+    }
     let amount = answer.paid_by.map_or(0, |(_, amount)| amount.halalas());
     let from = facts.hire_date.max(month);
     let to = facts
@@ -666,7 +689,7 @@ pub async fn answer_for_settlement(
     .bind(member)
     .bind(this_month.max(next))
     .bind(answer.settlement_id)
-    .bind(answer.paid_by.map(|(entry, _)| entry))
+    .bind(entry)
     .fetch_one(&mut **tx)
     .await
     .map_err(query_failed("store the answer of a settlement about a month"))?;
@@ -687,7 +710,7 @@ pub async fn answer_for_settlement(
         },
     )
     .await?;
-    Ok(())
+    Ok(true)
 }
 
 /// The locked run of a month that the settlement may answer now.
@@ -728,6 +751,7 @@ pub async fn answered_by(
 ) -> Result<Vec<SettlementAnswered>, AppError> {
     #[derive(sqlx::FromRow)]
     struct Row {
+        id: Uuid,
         settlement_id: Uuid,
         month_start: NaiveDate,
         settlement_entry_id: Option<Uuid>,
@@ -737,7 +761,7 @@ pub async fn answered_by(
         run_amount: Option<i64>,
     }
     let rows: Vec<Row> = sqlx::query_as(
-        "SELECT j.settlement_id, j.month_start, j.settlement_entry_id, j.reason, j.decided_by_membership_id, j.decided_at, \
+        "SELECT j.id, j.settlement_id, j.month_start, j.settlement_entry_id, j.reason, j.decided_by_membership_id, j.decided_at, \
                 (SELECT p.amount FROM payroll_late_joiners p WHERE p.tenant_id = j.tenant_id AND p.employee_id = j.employee_id \
                    AND p.month_start = j.month_start AND p.decision = 'PAY' ORDER BY p.decided_at DESC, p.id DESC LIMIT 1) AS run_amount \
          FROM payroll_late_joiners j \
@@ -751,6 +775,7 @@ pub async fn answered_by(
     Ok(rows
         .into_iter()
         .map(|one| SettlementAnswered {
+            id: one.id,
             settlement_id: one.settlement_id,
             month: month_text(one.month_start),
             entry_id: one.settlement_entry_id,
@@ -1209,6 +1234,7 @@ struct Stored {
     decided_at: DateTime<Utc>,
     decided_in_month: NaiveDate,
     settlement_id: Option<Uuid>,
+    settlement_entry_id: Option<Uuid>,
 }
 
 /// The standing decisions about `employees` and the months from the first of `months` until before the second.
@@ -1219,7 +1245,8 @@ async fn standing(
 ) -> Result<Vec<Stored>, AppError> {
     sqlx::query_as(
         "SELECT id, run_id, employee_id, month_start, joined_on, decision, amount, items, employed_days, attendance, insurable_wage, \
-                reason, decided_by_membership_id, decided_at, decided_in_month, settlement_id FROM payroll_late_joiners \
+                reason, decided_by_membership_id, decided_at, decided_in_month, settlement_id, settlement_entry_id \
+         FROM payroll_late_joiners \
          WHERE tenant_id = $1 AND month_start >= $2 AND month_start < $3 AND employee_id = ANY($4) AND taken_back_at IS NULL \
          ORDER BY month_start",
     )

@@ -80,6 +80,7 @@ fn outside() -> EarlierMonthAnswerInput {
         answer: EarlierMonthAnswer::PaidOutside,
         entry_id: None,
         reason: REASON.to_owned(),
+        replaces: None,
     }
 }
 
@@ -88,6 +89,7 @@ fn by_entry(entry_id: Option<Uuid>) -> EarlierMonthAnswerInput {
         answer: EarlierMonthAnswer::InSettlement,
         entry_id,
         reason: REASON.to_owned(),
+        replaces: None,
     }
 }
 
@@ -98,6 +100,21 @@ async fn answer(
     input: &EarlierMonthAnswerInput,
 ) -> Result<Settlement, AppError> {
     earlier_months::answer(&w.eos, &caller(who), &meta(), place, input).await
+}
+
+/// The same, for the answer that is shown now.
+async fn answer_anew(
+    w: &World,
+    (id, month): (Uuid, &str),
+    input: EarlierMonthAnswerInput,
+) -> Settlement {
+    let read = settlements::get(&w.eos, &caller(&w.hr), id).await.unwrap();
+    let shown = read.answered_months.iter().find(|one| one.month == month);
+    let input = EarlierMonthAnswerInput {
+        replaces: shown.map(|one| one.id),
+        ..input
+    };
+    answer(w, &w.hr, (id, month), &input).await.unwrap()
 }
 
 async fn admin(w: &World) -> Principal {
@@ -325,9 +342,10 @@ async fn a_month_is_open_again_without_the_addition_that_pays_it() {
     // Answered again, changed to another answer and back, and then the settlement is cancelled.
     let bonus = added(&w, draft.id, EntryKind::Addition, 900_000).await;
     for input in [by_entry(Some(bonus)), outside(), by_entry(Some(bonus))] {
-        let after = answer(&w, &w.hr, place, &input).await.unwrap();
+        let given = input.answer;
+        let after = answer_anew(&w, place, input).await;
         assert_eq!(after.answered_months.len(), 1);
-        assert_eq!(after.answered_months[0].answer, input.answer);
+        assert_eq!(after.answered_months[0].answer, given);
     }
     settlements::cancel(&w.eos, &hr, &meta(), draft.id)
         .await
@@ -351,9 +369,7 @@ async fn a_month_is_open_again_without_the_addition_that_pays_it() {
     assert_eq!(read.answered_months.len(), 1);
     assert!(read.answered_months[0].from_cancelled);
     let bonus = added(&w, last.id, EntryKind::Addition, 900_000).await;
-    let after = answer(&w, &w.hr, (last.id, "2024-10"), &by_entry(Some(bonus)))
-        .await
-        .unwrap();
+    let after = answer_anew(&w, (last.id, "2024-10"), by_entry(Some(bonus))).await;
     let [one] = &after.answered_months[..] else {
         panic!("{:?}", after.answered_months)
     };
@@ -424,6 +440,74 @@ async fn an_addition_below_what_was_known_is_said_and_stays_once_it_is_sent() {
     refused(&error, ErrorCode::Conflict, "status", "NOT_DRAFT");
     let read = settlements::get(&w.eos, &hr, draft.id).await.unwrap();
     assert_eq!(read.answered_months[0].entry_id, Some(bonus));
+}
+
+/// q1121-2, -7: two people answer one month at once. The first answer stands, the other person is told; he replaces it by naming it, and
+/// nobody replaces what he has not seen. The same answer again stores nothing.
+#[tokio::test]
+async fn two_people_answer_one_month_at_once() {
+    let w = world().await;
+    let worker = employee(&w, "S907", "INDEFINITE").await;
+    locked_run(&w, "2024-10").await;
+    let draft = settle(&w, worker, TerminationType::ContractEnd).await;
+    let place = (draft.id, "2024-10");
+    let bonus = added(&w, draft.id, EntryKind::Addition, 900_000).await;
+    let colleague = admin(&w).await;
+    let (paid, added) = (outside(), by_entry(Some(bonus)));
+    let (one, two) = tokio::join!(
+        answer(&w, &w.hr, place, &paid),
+        answer(&w, &colleague, place, &added),
+    );
+    // (who, what) of the first answer and of the refused one.
+    let hr = (&w.hr, &paid);
+    let other = (&colleague, &added);
+    let (stored, error, first, second) = match (one, two) {
+        (Ok(stored), Err(error)) => (stored, error, hr, other),
+        (Err(error), Ok(stored)) => (stored, error, other, hr),
+        both => panic!("one of the two: {both:?}"),
+    };
+    let meanwhile = |error: &AppError| {
+        refused(error, ErrorCode::Conflict, "replaces", "ANSWERED_MEANWHILE");
+    };
+    let rows = async || {
+        let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+        let rows: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM payroll_late_joiners WHERE employee_id = $1")
+                .bind(worker)
+                .fetch_one(&mut *tx)
+                .await
+                .unwrap();
+        rows
+    };
+    meanwhile(&error);
+    let [shown] = &stored.answered_months[..] else {
+        panic!("{:?}", stored.answered_months)
+    };
+    assert_eq!(shown.answer, first.1.answer);
+    let again = answer(&w, first.0, place, first.1).await.unwrap();
+    assert_eq!(again.answered_months, stored.answered_months);
+    assert_eq!(rows().await, 1);
+    // The same answer of somebody else is another one.
+    meanwhile(&answer(&w, second.0, place, first.1).await.unwrap_err());
+
+    let replacing = EarlierMonthAnswerInput {
+        replaces: Some(shown.id),
+        ..second.1.clone()
+    };
+    let after = answer(&w, second.0, place, &replacing).await.unwrap();
+    assert_eq!(after.answered_months.len(), 1);
+    assert_eq!(after.answered_months[0].answer, second.1.answer);
+    assert_eq!(rows().await, 2);
+    // His own page still shows the first answer.
+    let late = EarlierMonthAnswerInput {
+        replaces: Some(shown.id),
+        ..first.1.clone()
+    };
+    meanwhile(&answer(&w, first.0, place, &late).await.unwrap_err());
+    let read = settlements::get(&w.eos, &caller(&w.hr), draft.id)
+        .await
+        .unwrap();
+    assert_eq!(read.answered_months, after.answered_months);
 }
 
 /// Who may answer: HR, not for himself, and then he does not approve the settlement. Another company finds nothing.
