@@ -490,9 +490,9 @@ async fn an_amount_outside_the_run_is_due_once_when_the_run_is_locked() {
     let run = w.open(w.default_group().await, "2027-01").await;
     let before = w.calculate(run).await.net_total;
     let trip = approved(&w, 0, city, (day(1, 10), day(1, 12)), 30_000).await;
-    // A trial run shows it and takes nothing.
+    // A trial run shows it and takes nothing. Of another month, as a month has one run, and gone before the first lock.
     let trial = PayGroupRunInput {
-        month: "2027-01".into(),
+        month: "2027-02".into(),
         is_trial: true,
     };
     let group = w.default_group().await;
@@ -503,6 +503,9 @@ async fn an_amount_outside_the_run_is_due_once_when_the_run_is_locked() {
     w.calculate(trial).await;
     assert_eq!(trip_amounts(&payslip(&w, trial, 0).await).1, [30_000]);
     assert_eq!(carrier(&w, trip).await, None);
+    payroll::run_delete::delete(&w.module, &caller(&w.hr), &meta(), trial)
+        .await
+        .unwrap();
     for _ in 0..2 {
         assert_eq!(w.calculate(run).await.net_total, before);
         let slip = payslip(&w, run, 0).await;

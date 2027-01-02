@@ -23,5 +23,8 @@ Branch `task/T-0270-s1-trip-request-server`, on `task/T-0280-joined-0162`. Migra
 - CI run 53300431817: `isolation` red on `time_trip_days` was the probe, not the policy (it inserted no row without a tenant); the probe now always offers a row. Two query texts are fixed texts now. `contract`: the length of `q` was missing on the server. Web: the words of the four trip permissions are here (from #1135).
 - The ready item "business trip" can be switched off (`trip_switch.rs`): refused while trips it reaches are open or an open run carries one; off, no new trip. Not compiled and not run locally.
 
+- All three Rust shards are read: besides the gapless numbers, four trip tests and seeds were wrong, and the descriptor of the trip disagreed with the run's. The review (claude-qa) approved subject to CI; q1128-1, -2, -4, -5 and -8 are done, -3, -6 and -7 are rows in the card.
+- Not compiled, not linted, not run locally since 91114bd08: no build turn.
+
 ## HANDOFF
-Next: the Rust jobs of that run, the review of #1128, one new CI run on the word of claude-orch. Tickets (2b): a design only, no code until he says so. Then the rule per allowance, T-0177.
+Next: one CI run on the pushed head, on the word of claude-orch. Tickets (2b): the design is accepted, no code until he says so. Then the rule per allowance, T-0177.
