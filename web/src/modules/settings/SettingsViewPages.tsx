@@ -10,10 +10,10 @@ import { useDateFormatters, useTodayCivilDate } from '@/lib/date';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { useAdminTranslation } from '@/lib/useAdminTranslation';
 import { formatSar } from '@/modules/payroll/payrollModel';
-import { usePick } from '@/modules/approvals/approvalsUi';
 import { useRuleValueName } from '@/modules/eos/useRuleValueName';
 import { EosRuleDialog } from './EosRuleDialog';
 import { replacedBy, standing } from './eosRulesModel';
+import { CorrectedBy, percentOf, RulesText } from './eosRulesText';
 import { GosiRateDialog } from './GosiRateDialog';
 import { type SectionDef, rememberRecent } from './settingsSections';
 import { SectionHeader, SectionLinks } from './settingsUi';
@@ -25,16 +25,6 @@ interface ViewProps {
   def: SectionDef;
   /** Inside a page with a head of its own (the payroll settings, T-0280), whose menu has the links as well. */
   framed?: boolean;
-}
-
-/** Basis points → "9.75 %" (Western digits, like every amount). */
-export function percentOf(basisPoints: number): string {
-  return `${Number((basisPoints / 100).toFixed(2))} %`;
-}
-
-/** "2/3" for a resignation tier share. */
-function share(numerator: number, denominator: number): string {
-  return `${numerator}/${denominator}`;
 }
 
 function VerifyBadge({ label }: { label: string }) {
@@ -150,91 +140,6 @@ export function GosiRatesPage({ def, framed = false }: ViewProps) {
   );
 }
 
-/** Why a version was corrected, when and by whom. */
-function CorrectedBy({ version }: { version: EosRulesVersion }) {
-  const { t } = useAdminTranslation();
-  const dates = useDateFormatters();
-  const pick = usePick();
-  return (
-    <div className="text-sm">
-      <p className="text-muted-foreground">
-        {version.created_by ? t('hub.eos.correct.by', { date: dates.instant(version.created_at), name: pick(version.created_by.full_name_ar, version.created_by.full_name_en) }) : t('hub.eos.correct.on', { date: dates.instant(version.created_at) })}
-      </p>
-      <p className="break-words whitespace-pre-line">{version.correction_reason}</p>
-    </div>
-  );
-}
-
-/** The values of a version in words. */
-function RulesText({ rules, part }: { rules: EosRulesVersion['rules']; part?: 'eos' | 'leave' }) {
-  const { t } = useAdminTranslation();
-  const components = (list: readonly string[]) =>
-    t('hub.eos.wage_of', { list: list.map((c) => t(`hub.eos.component.${c}`)).join(t('settings.list_separator')) });
-  return (
-    <>
-            <dl className="flex flex-col gap-1 text-sm">
-              {part === 'leave' ? null : (
-                <>
-                  <div className="flex flex-wrap gap-2">
-                    <dt className="text-muted-foreground">{t('hub.eos.first_period', { years: rules.first_years })}</dt>
-                    <dd>{t('hub.eos.rate', { percent: percentOf(rules.first_rate_bp) })}</dd>
-                  </div>
-                  <div className="flex flex-wrap gap-2">
-                    <dt className="text-muted-foreground">{t('hub.eos.after')}</dt>
-                    <dd>{t('hub.eos.rate', { percent: percentOf(rules.after_rate_bp) })}</dd>
-                  </div>
-                  <div className="flex flex-wrap gap-2">
-                    <dt className="text-muted-foreground">{t('hub.eos.days_per_year')}</dt>
-                    <dd>{rules.days_per_year}</dd>
-                  </div>
-                  <div className="flex flex-wrap gap-2">
-                    <dt className="text-muted-foreground">{t('hub.eos.wage')}</dt>
-                    <dd>{components(rules.wage_components)}</dd>
-                  </div>
-                </>
-              )}
-              {part === 'eos' ? null : (
-                <div className="flex flex-wrap gap-2">
-                  <dt className="text-muted-foreground">{t('hub.eos.leave_wage')}</dt>
-                  <dd>
-                    {components(rules.leave_wage_components)}
-                    <span className="block">{t('hub.eos.leave_days', { days: rules.leave_days_per_month })}</span>
-                  </dd>
-                </div>
-              )}
-            </dl>
-            {part === 'leave' ? null : (
-              <>
-                <div className="flex flex-col gap-1 text-sm">
-                  <h4 className="font-medium">{t('hub.eos.tiers')}</h4>
-                  <ul className="list-inside list-disc">
-                    {rules.resignation_tiers.map((tier) => (
-                      <li key={`${tier.min_years}-${tier.exceeding ? 'x' : 'i'}`}>
-                        {t(`${tier.exceeding ? 'hub.eos.tier_exceeding' : 'hub.eos.tier'}${tier.numerator === 0 ? '_none' : tier.numerator === tier.denominator ? '_whole' : ''}`, {
-                          years: tier.min_years,
-                          share: share(tier.numerator, tier.denominator),
-                        })}
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-                <div className="flex flex-col gap-1 text-sm">
-                  <h4 className="font-medium">{t('hub.eos.awards')}</h4>
-                  <dl className="grid grid-cols-1 gap-x-6 gap-y-1 sm:grid-cols-2">
-                    {Object.entries(rules.awards).map(([reason, policy]) => (
-                      <div key={reason} className="flex flex-wrap gap-2">
-                        <dt className="text-muted-foreground">{t(`hub.eos.reason.${reason}`, { defaultValue: reason })}</dt>
-                        <dd>{t(`hub.eos.policy.${String(policy)}`, { defaultValue: String(policy) })}</dd>
-                      </div>
-                    ))}
-                  </dl>
-                </div>
-              </>
-            )}
-    </>
-  );
-}
-
 /**
  * `/admin/settings/eos` — end-of-service rules by version (`GET /v1/eos/rules`), newest first; the version
  * in force today is marked. Whoever has `eos.rule.manage` adds a version or corrects
@@ -317,47 +222,47 @@ export function EosRulesPage({
           const { id, effective_from, rules, needs_verification, below_law, correction_reason } = version;
           const replaced = state.status === 'ready' ? replacedBy(state.data.items, version) : [];
           return (
-          <li key={id} className="flex flex-col gap-3 rounded-card border border-border bg-card p-4">
-            <div className="flex flex-wrap items-center gap-2">
-              <h3 className="font-semibold">{t('hub.eos.version', { date: dates.civil(effective_from) })}</h3>
-              {id === inForce ? (
-                <span className="rounded-badge border border-success-border bg-success-bg px-2 py-0.5 text-xs font-medium text-success-fg">
-                  {t('hub.eos.current')}
-                </span>
+            <li key={id} className="flex flex-col gap-3 rounded-card border border-border bg-card p-4">
+              <div className="flex flex-wrap items-center gap-2">
+                <h3 className="font-semibold">{t('hub.eos.version', { date: dates.civil(effective_from) })}</h3>
+                {id === inForce ? (
+                  <span className="rounded-badge border border-success-border bg-success-bg px-2 py-0.5 text-xs font-medium text-success-fg">
+                    {t('hub.eos.current')}
+                  </span>
+                ) : null}
+                {needs_verification ? <VerifyBadge label={t('hub.eos.verify')} /> : null}
+              </div>
+              {below_law?.length ? (
+                <InlineMessage tone="warning">
+                  <p>{t('hub.eos.below')}</p>
+                  <ul className="list-disc ps-5">
+                    {below_law.map(({ field, article }) => (
+                      <li key={field}>{t('hub.eos.below_item', { value: valueName(field), article })}</li>
+                    ))}
+                  </ul>
+                </InlineMessage>
               ) : null}
-              {needs_verification ? <VerifyBadge label={t('hub.eos.verify')} /> : null}
-            </div>
-            {below_law?.length ? (
-              <InlineMessage tone="warning">
-                <p>{t('hub.eos.below')}</p>
-                <ul className="list-disc ps-5">
-                  {below_law.map(({ field, article }) => (
-                    <li key={field}>{t('hub.eos.below_item', { value: valueName(field), article })}</li>
-                  ))}
-                </ul>
-              </InlineMessage>
-            ) : null}
-            {correction_reason ? <CorrectedBy version={version} /> : null}
-            <RulesText rules={rules} part={part} />
-            {replaced.length > 0 ? (
-              <details className="text-sm">
-                <summary className="cursor-pointer font-medium max-md:py-3">{t('hub.eos.correct.before', { count: replaced.length })}</summary>
-                <ol className="mt-3 flex flex-col gap-4">
-                  {replaced.map((one) => (
-                    <li key={one.id} className="flex flex-col gap-3 border-s-2 border-border ps-4">
-                      {one.correction_reason ? <CorrectedBy version={one} /> : <p className="font-medium">{t('hub.eos.correct.written', { date: dates.instant(one.created_at) })}</p>}
-                      <RulesText rules={one.rules} part={part} />
-                    </li>
-                  ))}
-                </ol>
-              </details>
-            ) : null}
-            {mayAdd ? (
-              <Button type="button" variant="outline" size="sm" className="self-start max-md:h-11" aria-label={t('hub.eos.correct.openOf', { date: dates.civil(effective_from) })} onClick={() => open(version)}>
-                {t('hub.eos.correct.open')}
-              </Button>
-            ) : null}
-          </li>
+              {correction_reason ? <CorrectedBy version={version} /> : null}
+              <RulesText rules={rules} part={part} />
+              {replaced.length > 0 ? (
+                <details className="text-sm">
+                  <summary className="cursor-pointer font-medium max-md:py-3">{t('hub.eos.correct.before', { count: replaced.length })}</summary>
+                  <ol className="mt-3 flex flex-col gap-4">
+                    {replaced.map((one) => (
+                      <li key={one.id} className="flex flex-col gap-3 border-s-2 border-border ps-4">
+                        {one.correction_reason ? <CorrectedBy version={one} /> : <p className="font-medium">{t('hub.eos.correct.written', { date: dates.instant(one.created_at) })}</p>}
+                        <RulesText rules={one.rules} part={part} />
+                      </li>
+                    ))}
+                  </ol>
+                </details>
+              ) : null}
+              {mayAdd ? (
+                <Button type="button" variant="outline" size="sm" className="self-start max-md:h-11" aria-label={t('hub.eos.correct.openOf', { date: dates.civil(effective_from) })} onClick={() => open(version)}>
+                  {t('hub.eos.correct.open')}
+                </Button>
+              ) : null}
+            </li>
           );
         })}
       </ul>

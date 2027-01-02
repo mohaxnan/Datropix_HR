@@ -1338,7 +1338,19 @@
         "on": "Corrected on {{date}}",
         "written": "Saved on {{date}}",
         "before_one": "What this correction replaced ({{count}} version)",
-        "before_other": "What this correction replaced ({{count}} versions)"
+        "before_other": "What this correction replaced ({{count}} versions)",
+        "takenBack": "These values give more than the Labour Law asks for, and the correction changes or lowers them:",
+        "keepsSent": "They keep their amounts, unless one is rejected and calculated again.",
+        "counts": {
+          "reading": "Reading the numbers…",
+          "old": "The numbers could not be read again. These are from when the page was opened."
+        }
+      },
+      "changes": {
+        "title": "What differs from the version from {{date}}",
+        "none": "Nothing differs.",
+        "old": "Before:",
+        "new": "New:"
       }
     }
   }

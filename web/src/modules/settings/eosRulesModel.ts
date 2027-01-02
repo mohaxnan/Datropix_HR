@@ -59,6 +59,8 @@ export interface RuleValues {
   tiers: Array<{ years: string; exceeding: boolean; share: string }>;
   awards: Record<string, AwardPolicy>;
 }
+export const NUMBER_FIELDS = ['first_years', 'first_rate_bp', 'after_rate_bp', 'days_per_year', 'leave_days_per_month'] as const;
+export type NumberField = (typeof NUMBER_FIELDS)[number];
 /** `tier.<n>` = the years of a line of the resignation tiers. */
 export type RuleErrors = Record<string, string>;
 
@@ -87,6 +89,29 @@ export function versionOn(versions: readonly EosRulesVersion[], day: string): Eo
 }
 export const nextAfter = (versions: readonly EosRulesVersion[], day: string): string | null =>
   versions.map((one) => one.effective_from).filter((from) => from > day).sort()[0] ?? null;
+
+/** What the form holds, which of it was typed (by the path of the value), and what stands at the minimum instead. */
+export interface RuleForm {
+  values: RuleValues;
+  typed: readonly string[];
+  raised: string[];
+}
+/**
+ * The form on the base of `version`: every value is that version's except the ones that were typed. So another day, or a
+ * version that appeared meanwhile, never leaves a value of an earlier base behind.
+ */
+export function rebased(version: EosRulesVersion | undefined, day: string, before?: RuleForm): RuleForm {
+  const { values, raised } = startFrom(version, day);
+  if (!before) return { values, typed: [], raised };
+  const next: RuleValues = { ...values, reason: before.values.reason, awards: { ...values.awards } };
+  for (const field of before.typed) {
+    const type = field.split('.')[1];
+    if (type) next.awards[type] = before.values.awards[type]!;
+    else if (field === 'resignation_tiers') next.tiers = before.values.tiers;
+    else next[field as NumberField] = before.values[field as NumberField];
+  }
+  return { values: next, typed: before.typed, raised: raised.filter((field) => !before.typed.includes(field)) };
+}
 
 /** The form as a version stands. What of it is below the legal minimum starts at the minimum instead; `raised` names it. */
 export function startFrom(version: EosRulesVersion | undefined, effective_from: string): { values: RuleValues; raised: string[] } {
@@ -140,8 +165,23 @@ export function belowLaw(rules: EosRules): string[] {
   return below;
 }
 
+/** The values that give more than the Labour Law, as the server names them (`above_legal_minimum`); the mock answers with it. */
+export function aboveLaw(rules: EosRules): string[] {
+  const own = rules.days_per_year;
+  const turns = [...rules.resignation_tiers, ...LAW.resignation_tiers].flatMap(({ min_years }) => [min_years * own, min_years * own + 1]);
+  return [
+    ...(own < LAW.days_per_year ? ['days_per_year'] : []),
+    ...(rules.first_years < LAW.first_years ? ['first_years'] : []),
+    ...(rules.first_years > 0 && rules.first_rate_bp > LAW.first_rate_bp ? ['first_rate_bp'] : []),
+    ...(rules.after_rate_bp > LAW.after_rate_bp ? ['after_rate_bp'] : []),
+    ...(rules.leave_days_per_month < LAW.leave_days_per_month ? ['leave_days_per_month'] : []),
+    ...(turns.some((days) => partAfter(rules.resignation_tiers, own, days) > partAfter(LAW.resignation_tiers, own, days) + 1e-9) ? ['resignation_tiers'] : []),
+    ...Object.entries(rules.awards).filter(([type, policy]) => LAW.awards[type] && policiesOf(type).indexOf(policy) > 0).map(([type]) => `awards.${type}`),
+  ];
+}
+
 /** The typed version, or the correction of `corrected`, or what is wrong with it (keys under `hub.eos.add.error`). */
-export function readRules(values: RuleValues, corrected?: EosRulesVersion): { input: EosRulesInput | null; errors: RuleErrors } {
+export function readRules(values: RuleValues, corrected?: EosRulesVersion): { input: EosRulesInput | null; rules: EosRules; errors: RuleErrors } {
   const errors: RuleErrors = {};
   const whole = (key: string, text: string, min: number, max: number, code: string) => {
     const value = readUnits(text, { decimals: 0, digits: 3 });
@@ -176,7 +216,41 @@ export function readRules(values: RuleValues, corrected?: EosRulesVersion): { in
     if (index > 0 && !errors[`tier.${index}`] && tier.min_years <= rules.resignation_tiers[index - 1]!.min_years) errors[`tier.${index}`] = 'tierOrder';
   });
   if (Object.keys(errors).every((key) => key === 'effective_from' || key === 'correction_reason')) for (const key of belowLaw(rules)) errors[key] = 'belowLaw';
-  return { input: Object.keys(errors).length > 0 ? null : { effective_from: values.effective_from, rules, ...(corrected ? { replaces_id: corrected.id, correction_reason: reason } : {}) }, errors };
+  return { input: Object.keys(errors).length > 0 ? null : { effective_from: values.effective_from, rules, ...(corrected ? { replaces_id: corrected.id, correction_reason: reason } : {}) }, rules, errors };
+}
+
+/**
+ * What of `version` gives more than the law and is taken back by these values (`above_law`): a number that now gives less, and
+ * for the resignation tiers and the awards any other value, as the server asks it to be said.
+ */
+export function takenBack(version: EosRulesVersion, values: RuleValues): string[] {
+  const { rules, errors } = readRules(values, version);
+  const old = version.rules;
+  return (version.above_law ?? []).filter((field) => {
+    if (errors[field] && errors[field] !== 'belowLaw') return false;
+    if (field === 'first_rate_bp' || field === 'after_rate_bp') return rules[field] < old[field];
+    if (field === 'days_per_year' || field === 'first_years' || field === 'leave_days_per_month') return rules[field] > old[field];
+    if (field === 'resignation_tiers') return !sameRules({ ...old, resignation_tiers: rules.resignation_tiers }, old);
+    const type = field.replace(/^awards\./, '');
+    return rules.awards[type] !== old.awards[type];
+  });
+}
+
+/** The values that are not those of `version`, by their path; one that cannot be read yet is left out. */
+export function differing(version: EosRulesVersion, values: RuleValues): { rules: EosRules; fields: string[] } {
+  const { rules, errors } = readRules(values);
+  const old = version.rules;
+  const unread = (field: string) => Object.entries(errors).some(([key, code]) => code !== 'belowLaw' && (key === field || (field === 'resignation_tiers' && key.startsWith('tier.'))));
+  const other = (field: string, patch: Partial<EosRules>) => !unread(field) && !sameRules({ ...old, ...patch }, old);
+  return {
+    rules,
+    fields: [
+      ...NUMBER_FIELDS.filter((field) => other(field, { [field]: rules[field] })),
+      ...(['wage_components', 'leave_wage_components'] as const).filter((field) => other(field, { [field]: rules[field] })),
+      ...(other('resignation_tiers', { resignation_tiers: rules.resignation_tiers }) ? ['resignation_tiers'] : []),
+      ...Object.keys(rules.awards).filter((type) => (old.awards[type] ?? LAW.awards[type]) !== rules.awards[type]).map((type) => `awards.${type}`),
+    ],
+  };
 }
 
 const canonical = (rules: EosRules) =>
