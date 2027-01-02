@@ -30591,6 +30591,8 @@ export interface components {
             notice_owed_confirmed?: boolean;
             /** @description Art. 76: the wage of the notice days the employer did not give (line NOTICE_PAY), from the exit case. Always sent. */
             notice_pay?: components["schemas"]["Money"];
+            /** @description Leave requests and changes of approved leaves of his that are not final yet and that this settlement counts (warning LEAVE_WAITING), by their first day: those with a day up to the last working day, and every one with an earned balance. It is not sent while there is one: 409 `open_leaves`. Filled by the settlement and its document until it is cancelled, and in the answer of creating, recalculating and sending it; elsewhere, as in the list, empty. Always sent. */
+            open_leaves?: components["schemas"]["SettlementOpenLeave"][];
             /**
              * @description Months since he joined whose payroll run was locked without him and that nothing has paid (warning EARLIER_MONTH_OWED), oldest
              *     first. Answer each with `PUT …/earlier-months/{month}`. Filled by the settlement and its document until it is paid, and in the
@@ -30718,6 +30720,10 @@ export interface components {
              *     SALARY_RUN_CLOSED (the payroll run of one of `salary_months` that counts was sent or locked after this settlement was sent, so
              *     the month was not calculated again: check whether his salary, leave or attendance of that month changed since; it stops nothing.
              *     Said by the settlement and its document while it waits for approval, kept once it is confirmed; in the list only then).
+             *     LEAVE_WAITING (`open_leaves`: a leave is not final yet. Decide or withdraw it first: it blocks sending. The approval of a
+             *     settlement sends it back to DRAFT then; in the list only after that, until the next calculation), LEAVE_BALANCE_CHANGED (not confirmed yet, and his annual
+             *     leave balance on the last working day is not the one it was calculated with, for example because it was corrected by hand:
+             *     recalculate. Its approval sends it back to DRAFT then; in the list only after that).
              */
             warnings: string[];
         };
@@ -31082,7 +31088,9 @@ export interface components {
             /**
              * @description `items`: the allowances in use (ML-1206). One counts with its amount of a month on the last working day, as it stands in
              *     the wage of the settlement (`wage_parts`): of one with a formula what that gives for a full month; 0 for somebody who
-             *     does not have it. Every allowance is already a part of the monthly wage. A formula that names one which is switched off
+             *     does not have it. The monthly wage already holds every allowance of the company's list. HOUSING and OTHER of the contract
+             *     are in it too, except in AWARD_WAGE and LEAVE_WAGE under rules of the company that leave them out (`in_award` and
+             *     `in_leave` of `wage_parts` say it): named here they still count. A formula that names an allowance which is switched off
              *     later stays as it is, and the allowance counts for whoever still has it; a new version cannot name it (ITEM_OFF). The
              *     first variable is the monthly wage of this formula, and it is the only
              *     one it has: AWARD_WAGE, LEAVE_WAGE, or FULL_PACKAGE for ART_77. Show its description, which says what it counts.
@@ -31182,14 +31190,19 @@ export interface components {
             groups: components["schemas"]["GroupSettlementFormulas"][];
             /** @description Settlements are calculated with them. Always true since they are. */
             in_effect: boolean;
+            /**
+             * @description The names of the allowances that a version in `groups` names and that are switched off, so not in `words.items`: to show a saved
+             *     formula, not to offer them. Not sent when there are none.
+             */
+            items_off?: components["schemas"]["FormulaItem"][];
             /** @description The caller may save a version. */
             may_change: boolean;
         };
         /** @description The numbers a formula is worked out with. Of a contract without an end only that it has none counts. */
         SettlementFormulaSample: {
             /**
-             * @description The allowances he has, for a formula that names them: one that is not here counts 0. They are a part of `monthly_wage`,
-             *     which is not compared with them. Empty when left out.
+             * @description The allowances he has, for a formula that names them: one that is not here counts 0. They are not added to
+             *     `monthly_wage` and not compared with it. Empty when left out.
              */
             allowances?: components["schemas"]["SettlementFormulaAllowance"][];
             basic_salary: components["schemas"]["Money"];
@@ -31261,6 +31274,46 @@ export interface components {
             /** @description Up to 500 characters. */
             note?: string | null;
             termination_type: components["schemas"]["TerminationType"];
+        };
+        /** @description A leave request, or a change of an approved leave, that is still open. Its type is not said: it can be private. */
+        SettlementOpenLeave: {
+            /**
+             * Format: uuid
+             * @description Where it is decided. Not sent for one that is in no approval.
+             */
+            approval_request_id?: string | null;
+            /** @description The change of an approved leave that waits. Not sent for a leave request. */
+            change?: components["schemas"]["LeaveChangeKind"] | null;
+            /**
+             * Format: int64
+             * @description Hundredths of a day of the leave; for a change, how many it adds (below 0 = takes away).
+             */
+            days_x100: number;
+            /** @description It is decided, and the answer is applied in a moment: the sending is refused until then. `false` = it waits for an answer. */
+            decided: boolean;
+            end_date: components["schemas"]["CivilDate"];
+            /**
+             * Format: int64
+             * @description Hundredths of a day that his annual balance has less now because this is open (0 = none): they are off the balance already. `leave_days_x100` of this settlement lacks them too, unless this was asked for after the last calculation. Then `warnings` has LEAVE_BALANCE_CHANGED, and the next calculation takes them off.
+             */
+            held_x100: number;
+            /**
+             * Format: uuid
+             * @description The leave request, or the change.
+             */
+            id: string;
+            /**
+             * Format: uuid
+             * @description The leave: the same as `id` unless `change` is there.
+             */
+            leave_request_id: string;
+            /**
+             * Format: int64
+             * @description Hundredths of a day that his annual balance has more when this is approved than when it is refused. Below 0: a request or an extension, whose days (`held_x100`) come back when it is refused. Above 0: a cancellation or an early return, whose days come back when it is approved. 0: the answer does not move that balance.
+             */
+            moves_x100: number;
+            /** @description The leave as it stands. */
+            start_date: components["schemas"]["CivilDate"];
         };
         SettlementPage: {
             items: components["schemas"]["Settlement"][];
@@ -42470,7 +42523,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The settlement, recalculated and PENDING_APPROVAL (a person confirms it in the approvals inbox). Nothing is sent and nothing of the recalculation is stored when it is refused: 409 `custody` CUSTODY_OUTSTANDING; `wage` NO_CONTRACT (no contract covers his last working day) or FORMULA_STOPPED (a formula of his pay cannot be worked out for him); `rules` RULES_BELOW_LAW (a value in the rules version of his last working day is below the legal minimum: the values, their articles and what to do in the message; when that version starts on the last working day itself it is corrected for that day, T-0290); `exit_lines` CONFIRMATION_OUTDATED (an amount HR confirmed on the exit lines changed since, or an earlier change took the notice deduction back and HR has not answered, warning NOTICE_CONFIRMATION_TAKEN_BACK: recalculate, read the new amounts, set the exit lines again); `exit_lines` NOTICE_AND_COMPENSATION_BOTH (both lines, not confirmed); `award` / `leave` EDIT_OUTDATED (set by hand for another calculated amount); `attendance_lines` ATTENDANCE_CHOICE_OUTDATED (a day changed after the choice about it) or ATTENDANCE_LINES_CHANGED (a line that takes money from him is new or takes more than when the draft was calculated: recalculate and read the lines); `owed_months.YYYY-MM` EARLIER_MONTH_UNDECIDED, one for each month that is owed and nobody decided about (`PUT …/earlier-months/{month}`); `salary_months` SALARY_NOT_CALCULATED (a month of the last salary has a `problem` and is not left out) or SALARY_CHANGED (one is not worth what the draft says: recalculate and read it); `month` PAYROLL_BUSY (a payroll run is being worked on: try again); NOT_DRAFT. 400 `settlement_id` OWN_SETTLEMENT: nobody sends his own, the account owner excepted. */
+            /** @description The settlement, recalculated and PENDING_APPROVAL (a person confirms it in the approvals inbox). Nothing is sent and nothing of the recalculation is stored when it is refused: 409 `custody` CUSTODY_OUTSTANDING; `wage` NO_CONTRACT (no contract covers his last working day) or FORMULA_STOPPED (a formula of his pay cannot be worked out for him); `rules` RULES_BELOW_LAW (a value in the rules version of his last working day is below the legal minimum: the values, their articles and what to do in the message; when that version starts on the last working day itself it is corrected for that day, T-0290); `exit_lines` CONFIRMATION_OUTDATED (an amount HR confirmed on the exit lines changed since, or an earlier change took the notice deduction back and HR has not answered, warning NOTICE_CONFIRMATION_TAKEN_BACK: recalculate, read the new amounts, set the exit lines again); `exit_lines` NOTICE_AND_COMPENSATION_BOTH (both lines, not confirmed); `award` / `leave` EDIT_OUTDATED (set by hand for another calculated amount); `attendance_lines` ATTENDANCE_CHOICE_OUTDATED (a day changed after the choice about it) or ATTENDANCE_LINES_CHANGED (a line that takes money from him is new or takes more than when the draft was calculated: recalculate and read the lines); `owed_months.YYYY-MM` EARLIER_MONTH_UNDECIDED, one for each month that is owed and nobody decided about (`PUT …/earlier-months/{month}`); `salary_months` SALARY_NOT_CALCULATED (a month of the last salary has a `problem` and is not left out) or SALARY_CHANGED (one is not worth what the draft says: recalculate and read it); `open_leaves` LEAVE_NOT_APPLIED (a leave was decided and is being applied: try again in a moment) or OPEN_LEAVES_WAITING (one waits for an answer: decide or withdraw it first); `month` PAYROLL_BUSY (a payroll run or a leave of his is being worked on: try again); NOT_DRAFT. 400 `settlement_id` OWN_SETTLEMENT: nobody sends his own, the account owner excepted. */
             200: {
                 headers: {
                     [name: string]: unknown;

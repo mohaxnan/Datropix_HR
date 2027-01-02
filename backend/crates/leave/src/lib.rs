@@ -50,6 +50,7 @@ pub mod events;
 pub mod half_day;
 pub mod holidays;
 pub mod law;
+pub mod open;
 pub mod paper;
 pub mod payroll;
 pub mod privacy;
