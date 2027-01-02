@@ -592,7 +592,7 @@ async fn write_overtime(
         expected_version: item(w, "OVERTIME", scope).await.version,
         enabled: None,
         base,
-        formula,
+        formula: Some(formula),
         payment_way: None,
         default_payment_way: None,
     };
@@ -762,6 +762,21 @@ async fn a_base_replaces_the_whole_formula_while_the_setting_is_off_and_a_locked
     assert_eq!(approved.amount, 45_000);
 
     let full = base(json!([var("FULL_PACKAGE")]));
+    // Somebody who does not say that the formula goes removes none.
+    for base in [Some(full.clone()), None] {
+        let unsaid = AttendanceItemInput {
+            expected_version: item(&w, "OVERTIME", None).await.version,
+            base,
+            ..Default::default()
+        };
+        let by = caller(&w.hr);
+        refused(
+            attendance_items::set(&w.module, &by, &meta(), "OVERTIME", None, &unsaid).await,
+            ErrorCode::ValidationFailed,
+            "formula",
+            "REQUIRED",
+        );
+    }
     let replaced = write_overtime(&w, None, Some(full.clone()), None)
         .await
         .unwrap();

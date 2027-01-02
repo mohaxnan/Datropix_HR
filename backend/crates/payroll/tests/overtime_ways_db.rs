@@ -4,14 +4,17 @@
 mod group_world;
 
 use EntryPaymentWay::{InRun, OutsideRun};
-use group_world::{World, caller, group, locked, meta, refused, world};
+use group_world::{World, approve, caller, group, locked, meta, queued, refused, world};
 use kernel::{AppError, ErrorCode, Money};
 use payroll::attendance_items::{self, AttendanceItem, AttendanceItemInput};
-use payroll::corrections::{self, PayslipCorrectedLine, PayslipCorrectionDraft};
+use payroll::corrections::{
+    self, PayslipCorrectedLine, PayslipCorrectionDraft, PayslipCorrectionStart,
+};
 use payroll::entry_ways::EntryPaymentWay;
 use payroll::item_settings::PaymentWay;
 use payroll::payslips::Payslip;
-use payroll::runs::{EntryKind, RunEntry, RunEntryInput, RunEntryUpdate};
+use payroll::run_operations::{OperationStatus, RunAction};
+use payroll::runs::{EntryKind, RunEntry, RunEntryInput, RunEntryUpdate, RunStatus};
 use uuid::Uuid;
 
 const MONTH: &str = "2027-01";
@@ -35,7 +38,7 @@ async fn set_ways(
 ) -> Result<AttendanceItem, AppError> {
     let input = AttendanceItemInput {
         expected_version: item(w, scope).await.version,
-        payment_way: way,
+        payment_way: Some(way),
         default_payment_way: default,
         ..Default::default()
     };
@@ -86,7 +89,7 @@ async fn paid(w: &World, run: Uuid) -> Paid {
         line.map(|line| (line.quantity.unwrap(), line.amount)),
         by_hand.first().map(|one| {
             assert_eq!(one.code, OVERTIME);
-            assert_eq!(one.overtime.unwrap().premium_bp, 5_000);
+            assert_eq!(one.overtime.as_ref().unwrap().premium_bp, 5_000);
             (one.minutes.unwrap(), one.amount)
         }),
     )
@@ -125,6 +128,28 @@ async fn overtime_is_paid_in_the_run_until_somebody_says_otherwise() {
     assert_eq!(after.net_total, before.net_total);
     assert_eq!(paid(&w, run).await, (Some((180, 11_250)), None));
 
+    // Somebody who says nothing of it leaves it as it is.
+    let unsaid = AttendanceItemInput {
+        expected_version: stated.version,
+        base: Some(
+            serde_json::from_value(
+                serde_json::json!([{"type": "VARIABLE", "key": "FULL_PACKAGE"}]),
+            )
+            .unwrap(),
+        ),
+        ..Default::default()
+    };
+    let kept = attendance_items::set(&w.module, &caller(&w.hr), &meta(), OVERTIME, None, &unsaid)
+        .await
+        .unwrap();
+    assert!(!kept.base_inherited);
+    assert_eq!(kept.payment_way, PaymentWay::OutsideRun);
+    let back = set_ways(&w, None, None, None).await.unwrap();
+    assert!(back.payment_way_inherited && back.base_inherited);
+    set_ways(&w, None, Some(PaymentWay::OutsideRun), None)
+        .await
+        .unwrap();
+
     // The pay group wins; nothing stated there is the company again.
     let of_group = set_ways(&w, Some(default), Some(PaymentWay::InRun), None)
         .await
@@ -148,7 +173,7 @@ async fn overtime_is_paid_in_the_run_until_somebody_says_otherwise() {
         );
     }
     let absence = AttendanceItemInput {
-        payment_way: Some(PaymentWay::OutsideRun),
+        payment_way: Some(Some(PaymentWay::OutsideRun)),
         ..Default::default()
     };
     let by = caller(&w.hr);
@@ -237,5 +262,65 @@ async fn overtime_by_hand_is_shown_with_its_hours_and_is_in_no_total() {
         .await
         .unwrap();
     assert_eq!(seen.figures.net_difference.halalas(), 5_000);
+
+    // The hours by hand are shown beside it. With the data of today they can be worth something else: said, not settled.
+    let from_data = PayslipCorrectionDraft {
+        start_from: Some(PayslipCorrectionStart::Data),
+        ..Default::default()
+    };
+    let by_hand = async |draft: &PayslipCorrectionDraft| {
+        let seen = corrections::preview(&w.module, &by, run, w.people[0], draft).await;
+        let seen = seen.unwrap();
+        let shown = seen.overtime_by_hand.unwrap();
+        let hours = (shown.minutes, shown.amount);
+        assert_eq!(hours, (Some(300), 18_750));
+        seen.overtime_by_hand_changed
+    };
+    assert!(!by_hand(&bonus).await);
+    assert!(!by_hand(&from_data).await);
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query("UPDATE contracts SET basic_salary = 700000 WHERE employee_id = $1")
+        .bind(w.people[0])
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    assert!(by_hand(&from_data).await);
+    w.db.drop_database().await;
+}
+
+/// Calculated, sent and locked by the queue: the worker has its own database role and writes the way of the sheets' overtime.
+#[tokio::test]
+async fn a_run_with_overtime_by_hand_goes_through_the_queue() {
+    let w = world().await;
+    let run = w.open(w.default_group().await, MONTH).await;
+    set_ways(&w, None, Some(PaymentWay::OutsideRun), None)
+        .await
+        .unwrap();
+    add(&w, run, 180, None).await.unwrap();
+    let by_hand = (None, Some((180, 11_250)));
+    let done = async |action, status| {
+        let operation = queued(&w, action, run).await;
+        assert_eq!(
+            operation.status,
+            OperationStatus::Succeeded,
+            "{operation:?}"
+        );
+        assert_eq!(w.run(run).await.status, status);
+        assert_eq!(paid(&w, run).await, by_hand);
+    };
+    done(RunAction::Calculate, RunStatus::Calculated).await;
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let kept: String =
+        sqlx::query_scalar("SELECT sheet_overtime_way FROM payroll_runs WHERE id = $1")
+            .bind(run)
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+    tx.rollback().await.unwrap();
+    assert_eq!(kept, "OUTSIDE_RUN");
+    done(RunAction::Review, RunStatus::Reviewed).await;
+    approve(&w, run).await;
+    done(RunAction::Lock, RunStatus::Locked).await;
     w.db.drop_database().await;
 }

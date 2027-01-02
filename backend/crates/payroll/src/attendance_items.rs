@@ -48,6 +48,7 @@ use crate::item_base::{
 use crate::item_settings::{
     self, FormulaCheck, FormulaWords, ITEM_SETTING_UPDATED, ItemFormula, NOT_OFFERED, Names,
     PaymentWay, Stated, allowances, known_group, mark_runs, names_of, offered_payment_ways,
+    present,
 };
 use crate::item_switches::{rule_in, setting_key, taking};
 use crate::pay_items::{PayItem, PayItemCalculation, PayItemKind};
@@ -112,7 +113,8 @@ pub struct AttendanceItem {
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub whole_formula: bool,
     /// Another `formula` can be sent: OVERTIME, while the setting `payroll.overtime_whole_formula` is on. False with
-    /// `whole_formula` true: show the formula; a `base` can replace it, or null for both takes it back. Always sent.
+    /// `whole_formula` true: show the formula; a `base` with `formula` null can replace it, and null for both takes it
+    /// back. Always sent.
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub may_write_formula: bool,
     /// How overtime reaches the employee; of the others always IN_RUN. What is paid by hand is in no net pay and no bank file.
@@ -143,7 +145,8 @@ pub struct AttendanceItemList {
     pub formula_words: Option<FormulaWords>,
 }
 
-/// What the company or the pay group states about the item from now on. It replaces what was stated.
+/// What the company or the pay group states about the item from now on. It replaces what was stated; only `payment_way` stays as it
+/// is when it is left out.
 #[derive(Debug, Clone, Default, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(deny_unknown_fields)]
@@ -159,12 +162,16 @@ pub struct AttendanceItemInput {
     /// The whole formula in place of a base: at most 400 parts. NOT_OFFERED where `may_write_formula` is false, but the one that
     /// stands here can be sent again. NOT_ALLOWED together with `base`. A formula that is the frame around a base is saved as that
     /// base.
-    #[serde(default)]
-    pub formula: Option<Vec<Part>>,
-    /// Null or left out: not stated here. Another one than `offered_payment_ways` says is NOT_OFFERED. A change reaches a calculated
-    /// run with its next calculation, never a run that was sent or locked, and no entry that exists.
-    #[serde(default)]
-    pub payment_way: Option<PaymentWay>,
+    /// While a whole formula stands here this field is always said (left out: REQUIRED), so none is removed unsaid. Null takes it
+    /// back.
+    #[cfg_attr(feature = "openapi", schema(value_type = Option<Vec<Part>>))]
+    #[serde(default, deserialize_with = "present")]
+    pub formula: Option<Option<Vec<Part>>>,
+    /// Left out: as it is now. Null: not stated here any more. Another one than `offered_payment_ways` says is NOT_OFFERED. A change
+    /// reaches a calculated run with its next calculation, never a run that was sent or locked, and no entry that exists.
+    #[cfg_attr(feature = "openapi", schema(value_type = Option<PaymentWay>))]
+    #[serde(default, deserialize_with = "present")]
+    pub payment_way: Option<Option<PaymentWay>>,
     /// Goes with `payment_way` and is one of its ways (else NOT_ALLOWED). Left out with BOTH: in the run.
     #[serde(default)]
     pub default_payment_way: Option<EntryPaymentWay>,
@@ -261,6 +268,13 @@ fn vocabulary(allowances: &[PayItem], variables: Vec<Variable>) -> Vocabulary {
 /// Another whole formula of `code` can be written now.
 async fn may_write_formula(tx: &mut TenantTx, code: &str) -> Result<bool, AppError> {
     Ok(code == OVERTIME && tenancy::settings::overtime_whole_formula(tx).await?)
+}
+
+/// What is stated here is a whole formula, not the frame around a base.
+fn stands_whole(code: &str, own: &Stated) -> bool {
+    let parts = own.formula.as_deref();
+    let written = parts.and_then(|parts| item_base::written(code, parts));
+    matches!(written, Some(RunFormula::Whole(_)))
 }
 
 fn known(code: &str) -> Result<&'static str, AppError> {
@@ -439,7 +453,7 @@ pub async fn check(
 }
 
 /// Needs `payroll.component.manage`. What the company (`pay_group_id` None) or one pay group states about the item from now on.
-/// 404 unknown item or pay group. 400 `enabled`, `payment_way` NOT_OFFERED; `default_payment_way` NOT_ALLOWED; `formula` NOT_OFFERED or NOT_ALLOWED;
+/// 404 unknown item or pay group. 400 `enabled`, `payment_way` NOT_OFFERED; `default_payment_way` NOT_ALLOWED; `formula` NOT_OFFERED, NOT_ALLOWED or REQUIRED;
 /// `base`, `formula` or either with `.<place of the part>` and a [`crate::formula::ProblemCode`]. 409 `expected_version`
 /// STALE_VERSION. Audited.
 pub async fn set(
@@ -477,15 +491,22 @@ pub async fn set(
         return Err(invalid("enabled", NOT_OFFERED));
     }
     let ways = match (input.payment_way, input.default_payment_way) {
-        (Some(way), _) if !offered_payment_ways(kind_of(code)).contains(&way) => {
+        (Some(Some(way)), _) if !offered_payment_ways(kind_of(code)).contains(&way) => {
             return Err(invalid("payment_way", NOT_OFFERED));
         }
-        (Some(way), default) => Some(ItemWays::of(way, default)?),
-        (None, Some(_)) => return Err(invalid("default_payment_way", "NOT_ALLOWED")),
-        (None, None) => None,
+        (Some(Some(way)), default) => Some(ItemWays::of(way, default)?),
+        (_, Some(_)) => return Err(invalid("default_payment_way", "NOT_ALLOWED")),
+        (Some(None), None) => None,
+        // A client that does not know of it changes nothing of it.
+        (None, None) => own.ways,
     };
     let writes = may_write_formula(&mut tx, code).await?;
-    let written = Written::of(input.base.as_ref(), input.formula.as_ref())?;
+    let formula = input.formula.as_ref().and_then(Option::as_ref);
+    let written = Written::of(input.base.as_ref(), formula)?;
+    // A client that does not know of whole formulas would remove the one that stands without a word.
+    if input.formula.is_none() && stands_whole(code, own) {
+        return Err(invalid("formula", "REQUIRED"));
+    }
     // The one that stands may be sent again with a change of something else.
     if let Some(Written::Formula(formula)) = written
         && !writes

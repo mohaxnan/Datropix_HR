@@ -722,6 +722,15 @@ pub fn layout_inputs(
     inputs
 }
 
+/// After an amount below zero that is settled by hand. It says what is on record, never that he got it.
+pub(crate) const fn too_much_by_hand(ar: bool) -> &'static str {
+    if ar {
+        " (سُجّل له يدويًا أكثر من المستحق)"
+    } else {
+        " (more on record by hand than is due)"
+    }
+}
+
 /// His additions and overtime to be paid by hand outside the run (T-0280, s3f-3): apart from the net and from what is paid out with the run.
 /// The words say that they are on record, never that he got them: nobody records that.
 fn outside_inputs(outside: &[OutsideRunAmount], language: PayslipLanguage) -> Value {
@@ -738,6 +747,9 @@ fn outside_inputs(outside: &[OutsideRunAmount], language: PayslipLanguage) -> Va
             if let Some(minutes) = one.minutes {
                 let hours = ltr(&format!("{}:{:02}", minutes / 60, minutes % 60));
                 name.push_str(&format!(" ({hours})"));
+            }
+            if one.amount < 0 {
+                name.push_str(too_much_by_hand(ar));
             }
             [name, money(one.amount)]
         })
@@ -1448,6 +1460,7 @@ mod tests {
             amount,
             minutes: None,
             overtime: None,
+            formula: None,
         };
         slip.facts.outside_run = vec![
             amount("مكافأة", "Bonus", 50_000),
@@ -1469,6 +1482,18 @@ mod tests {
         assert_eq!(
             hours["outside"]["rows"][2],
             json!([format!("Overtime ({})", ltr("2:00")), "190.42"])
+        );
+        // Too much by hand in an earlier month is said in words, not by the sign alone.
+        slip.facts
+            .outside_run
+            .push(amount("فرق", "Overtime difference", -7_083));
+        let less = inputs(&slip, PayslipLanguage::En);
+        assert_eq!(
+            less["outside"]["rows"][3],
+            json!([
+                "Overtime difference (more on record by hand than is due)",
+                "-70.83"
+            ])
         );
         for language in [PayslipLanguage::Ar, PayslipLanguage::En] {
             let file = json!({

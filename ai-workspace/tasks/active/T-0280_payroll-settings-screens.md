@@ -599,6 +599,10 @@ Checks on 2027-01-02 (Mac) at 9db7a1ead, after the rows of the review and the me
 
 **Deploy note (S3n).** The setting stays off until the last api AND worker of the release before are gone: that one cannot read a whole formula and its runs would fail.
 
+**Steps for the release list (S3n).** Nothing in the program enforces the deploy note (q1039-1), so it is a step of the release: 1. replace every api and worker, 2. see that none of the release before runs, 3. only then set `payroll.overtime_whole_formula` on for anybody.
+
+**After the review of #1039.** q1039-2: while a whole formula stands, a change of OVERTIME always says `formula` (null takes it back); left out it is refused, `formula` REQUIRED, so a page that does not know of whole formulas removes none. q1039-3: the contract says that `hour_amount` of a whole formula is an average.
+
 **S3o, payment way of overtime, server (claude-backend, 2027-01-02, branch `task/T-0280-s3o-overtime-way-server`, on top of #1039).** Migration 0146. Row s3n-1. In the run stays the start value, so nobody's pay changes. Source: the private build sheet; only "in the run" was ever seen for overtime, so what "by hand" does below is ours.
 
 | What | In the run (today) | By hand |
@@ -617,7 +621,23 @@ Checks on 2027-01-02 (Mac) at 9db7a1ead, after the rows of the review and the me
 | Row | Who | What |
 |---|---|---|
 | s3o-1 | lawyer (open list of claude-orch) | Overtime is wage: may it be paid outside the bank transfer? |
-| s3o-2 | claude-web | Payment way in the overtime form (send it with every save, left out it is taken back); the way on an overtime entry; hours beside an amount outside the run |
+| s3o-2 | claude-web | Payment way in the overtime form (left out it stays as it is, null takes it back; while a whole formula stands `formula` is always sent); the way on an overtime entry; hours beside an amount outside the run; in a correction `overtime_by_hand` (only hours paid with the salary are typed) and `overtime_by_hand_changed` |
+
+**After the review of #1042 (2027-01-02).**
+
+| Row | What was done |
+|---|---|
+| B1 | What is paid by hand counts as pay when a run is compared before sending and locking: another amount or other hours refuse the lock, PAY_CHANGED. On main nothing could reach the gap with an addition (entries cannot change once the run is sent); the fix covers it, with a test |
+| B1, sending | A later difference that is only overtime by hand is shown in the attendance of the run and in the list of open differences (`by_hand`) and is part of the mark of what may be paid twice. He gets no notice: it would say that it is in his salary |
+| q1042-1 | Test: calculated, sent and locked through the queue as `app_worker` |
+| q1042-2 | Left out, the payment way stays as it is |
+| q1042-3, q1042-4 | The preview of a correction shows the hours and amount by hand, and says when the data of today gives another one; the correction does not settle it |
+| q1042-5 | The open difference shows the part by hand |
+| q1042-6 | The summary shows the rows by hand also when they add up to nothing |
+| q1042-7 | The amount by hand keeps its formula and `raised_to` |
+| q1042-8 | Below zero the papers say: more on record by hand than is due |
+
+**Deploy note and step for the release list (S3o, q1042-9).** No overtime is set to "by hand" or "both" before every api AND worker of the release before is gone. That one pays such an entry with the salary, and its calculation leaves `payroll_runs.sheet_overtime_way` as it was. Steps: 1. replace all, 2. see that none of the release before runs, 3. only then set it. Nothing in the program enforces it.
 
 **S3b, web part (claude-web, 2027-01-01, branch `task/T-0280-s3b-allowances-web`, on top of #1007).**
 

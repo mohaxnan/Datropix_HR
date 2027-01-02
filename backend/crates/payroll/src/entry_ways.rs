@@ -22,6 +22,7 @@ use uuid::Uuid;
 
 use crate::calc::{OvertimeBasis, PayLine};
 use crate::item_base::OVERTIME;
+use crate::item_rules::LineFormula;
 use crate::item_settings::PaymentWay;
 use crate::payslip_pdf::{PayslipLanguage, line_label};
 use crate::runs::{EntryKind, RunEntry};
@@ -208,6 +209,10 @@ pub struct OutsideRunAmount {
     /// Only with OVERTIME: how the hour was priced, as on a line. Not sent otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub overtime: Option<OvertimeBasis>,
+    /// Only with OVERTIME that is not priced from the full wage, as on a line: the rule and its values, for all hours of the month,
+    /// those in the run too. So is its `raised_to`. Not sent otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub formula: Option<LineFormula>,
 }
 
 impl OutsideRunAmount {
@@ -220,6 +225,7 @@ impl OutsideRunAmount {
             amount: line.amount,
             minutes: line.quantity,
             overtime: line.overtime,
+            formula: line.formula,
         }
     }
 
@@ -241,6 +247,7 @@ impl OutsideRunAmount {
             amount: entry.amount.map_or(0, kernel::Money::halalas),
             minutes: None,
             overtime: None,
+            formula: None,
         })
     }
 }

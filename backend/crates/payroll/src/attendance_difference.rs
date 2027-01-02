@@ -118,6 +118,7 @@ pub(crate) fn outside_run(differences: &[PaidDifference]) -> Vec<OutsideRunAmoun
             amount: difference.by_hand,
             minutes: None,
             overtime: None,
+            formula: None,
         })
         .collect()
 }
@@ -366,15 +367,15 @@ fn moves_an_unknown_base(
 }
 
 /// What one changed day is worth, as a later salary would pay it now (T-0231): halalas, below zero = taken. The
-/// days HR added to one salary add up to its line. Without overtime that is settled by hand. None as for [`priced`].
+/// days HR added to one salary add up to its line. With it the part that is settled by hand, 0 without one. None as for [`priced`].
 pub(crate) async fn worth(
     tx: &mut TenantTx,
     day: &attendance::sheet::OpenDay,
     unpaid_types: &HashSet<String>,
-) -> Result<Option<i64>, AppError> {
+) -> Result<Option<(i64, i64)>, AppError> {
     let (employee, month, version) = (day.employee, day.month, day.version);
     let found = priced(tx, employee, month, version, &[day.id], unpaid_types).await?;
-    Ok(found.map(|priced| priced.amount()))
+    Ok(found.map(|priced| (priced.amount(), priced.by_hand())))
 }
 
 type Days = HashMap<NaiveDate, SheetDayValue>;
@@ -705,7 +706,8 @@ async fn passed_months(
 }
 
 /// Tells everybody whose payslip in the locked `run` settles a difference, once per attendance month:
-/// now it is in his salary. No amount, no day and no reason is part of the notice. It names
+/// now it is in his salary. So nobody is told of a difference that is only overtime by hand: his salary has nothing of it, and
+/// nothing here knows whether it was handed over; the payslip shows it. No amount, no day and no reason is part of the notice. It names
 /// the payslip only when he can open it `today` (T-0280).
 pub(crate) async fn notify(tx: &mut TenantTx, run: Uuid, today: NaiveDate) -> Result<(), AppError> {
     let payslips = payslips_of(tx, run, None).await?;

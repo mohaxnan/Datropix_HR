@@ -398,7 +398,8 @@ pub struct OvertimeBasis {
     pub hourly_basic: i64,
     /// The part of the hourly basic wage paid on top, in basis points: 5000 = 50 %.
     pub premium_bp: i32,
-    /// What one hour of overtime pays. With `whole_formula`: the amount of the line over its hours.
+    /// What one hour of overtime pays. With `whole_formula` an average: the amount of the line over its hours. The formula can pay
+    /// one hour more than another.
     pub hour_amount: i64,
     /// The company wrote the whole formula (T-0280): `formula` on the line says how the hours were priced, and the wages here
     /// are those of the full and the basic wage, which it may use or not. Not sent otherwise.

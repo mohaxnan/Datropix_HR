@@ -4052,7 +4052,7 @@ export interface paths {
          * @description What the company, or one pay group, states about the item from now on; it replaces what was stated. The company writes
          *     the base only, the frame around it stays; of overtime the whole formula too, while the setting `payroll.overtime_whole_formula`
          *     is on. Whatever a formula gives, overtime is never paid below the law. Needs `payroll.component.manage`. 404 unknown item or pay group. 400 `enabled`,
-         *     `payment_way` NOT_OFFERED; `default_payment_way` NOT_ALLOWED; `formula` NOT_OFFERED or NOT_ALLOWED; `base`, `formula` or either with `.<place of the part>` and a FormulaProblemCode. 409 `expected_version` STALE_VERSION. Calculated runs it
+         *     `payment_way` NOT_OFFERED; `default_payment_way` NOT_ALLOWED; `formula` NOT_OFFERED, NOT_ALLOWED or REQUIRED; `base`, `formula` or either with `.<place of the part>` and a FormulaProblemCode. 409 `expected_version` STALE_VERSION. Calculated runs it
          *     reaches have to be calculated again; a run that was sent, or was ever locked, keeps what it was calculated with.
          *     Audited.
          */
@@ -10802,7 +10802,8 @@ export interface components {
             may_switch_on: boolean;
             /**
              * @description Another `formula` can be sent: OVERTIME, while the setting `payroll.overtime_whole_formula` is on. False with
-             *     `whole_formula` true: show the formula; a `base` can replace it, or null for both takes it back. Always sent.
+             *     `whole_formula` true: show the formula; a `base` with `formula` null can replace it, and null for both takes it
+             *     back. Always sent.
              */
             may_write_formula?: boolean;
             name_ar: string;
@@ -10845,7 +10846,10 @@ export interface components {
             /** @description NOT_OFFERED where `may_write_formula` is false, NOT_ALLOWED together with `base`. */
             formula?: components["schemas"]["FormulaPart"][] | null;
         };
-        /** @description What the company or the pay group states about the item from now on. It replaces what was stated. */
+        /**
+         * @description What the company or the pay group states about the item from now on. It replaces what was stated; only `payment_way` stays as it
+         *     is when it is left out.
+         */
         AttendanceItemInput: {
             /** @description At most 60 parts. Null or left out: not stated here, so the base of the company, or the built-in one, is in force. */
             base?: components["schemas"]["FormulaPart"][] | null;
@@ -10861,11 +10865,12 @@ export interface components {
             /**
              * @description The whole formula in place of a base: at most 400 parts. NOT_OFFERED where `may_write_formula` is false, but the one that
              *     stands here can be sent again. NOT_ALLOWED together with `base`. A formula that is the frame around a base is saved as that
-             *     base.
+             *     base. While a whole formula stands here this field is always said (left out: REQUIRED), so none is removed unsaid.
+             *     Null takes it back.
              */
             formula?: components["schemas"]["FormulaPart"][] | null;
             /**
-             * @description Null or left out: not stated here. Another one than `offered_payment_ways` says is NOT_OFFERED. A change reaches a
+             * @description Left out: as it is now. Null: not stated here any more. Another one than `offered_payment_ways` says is NOT_OFFERED. A change reaches a
              *     calculated run with its next calculation, never a run that was sent or locked, and no entry that exists.
              */
             payment_way?: null | components["schemas"]["PaymentWay"];
@@ -19066,6 +19071,8 @@ export interface components {
         OpenAttendanceDifference: {
             /** @description What it is worth now; below zero = to be taken from the employee. Null while the month of the day has no payslip from its attendance sheet, and always with NOT_PRICED. */
             amount: components["schemas"]["Money"] | null;
+            /** @description The part for overtime when the month of the day paid it by hand (T-0280), in neither `amount` nor a sum; below zero = he got more by hand than is right now. Not sent when there is none. */
+            by_hand?: components["schemas"]["Money"] | null;
             /**
              * Format: int64
              * @description Whole days from `since` to today in Saudi Arabia.
@@ -19348,6 +19355,7 @@ export interface components {
              *     month for a later change of its overtime.
              */
             code: string;
+            formula?: components["schemas"]["LineFormula"] | null;
             /**
              * Format: int64
              * @description Only with OVERTIME: the minutes. Not sent otherwise.
@@ -19375,7 +19383,7 @@ export interface components {
             day_rule: components["schemas"]["OvertimeDayRule"];
             /**
              * Format: int64
-             * @description What one hour of overtime pays. With `whole_formula`: the amount of the line over its hours.
+             * @description What one hour of overtime pays. With `whole_formula` an average: the amount of the line over its hours. The formula can pay one hour more than another.
              */
             hour_amount: number;
             /**
@@ -21508,6 +21516,12 @@ export interface components {
             figures: components["schemas"]["PayslipCorrectionFigures"];
             /** @description Late minutes counted today differ from those of the payslip. They are not priced here: type the right amount of LATE when it matters. */
             late_minutes_changed: boolean;
+            overtime_by_hand?: components["schemas"]["OutsideRunAmount"] | null;
+            /**
+             * @description With `start_from` DATA: by the data of today the hours or the amount of `overtime_by_hand` are others. The correction
+             *     does not settle it. Always sent.
+             */
+            overtime_by_hand_changed?: boolean;
             /** @description Null when no money is owed. */
             waits_for: components["schemas"]["PayslipCorrectionWaitsFor"] | null;
         };
@@ -23799,6 +23813,12 @@ export interface components {
              * @description Halalas; below zero = taken from the salary.
              */
             amount: number;
+            /**
+             * Format: int64
+             * @description Halalas: the part for overtime when that month paid it by hand (T-0280). It is not in `amount`; below zero = he got more
+             *     by hand than is right now. Not sent when there is none.
+             */
+            by_hand?: number | null;
             consent_on?: components["schemas"]["CivilDate"] | null;
             employee: components["schemas"]["EmployeeRef"];
             /** @description `YYYY-MM`: the month of the changed days. */

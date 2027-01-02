@@ -1179,8 +1179,8 @@ pub(crate) fn repeats_check(payslips: &[Payslip]) -> Result<Option<String>, AppE
             .facts
             .outside_run
             .iter()
-            .filter(|one| one.overtime.is_some())
-            .map(|one| (one.minutes, one.amount))
+            .filter(|one| one.overtime.is_some() || attendance_difference::is_line_code(&one.code))
+            .map(|one| (&one.code, one.minutes, one.amount))
             .collect();
         if !by_hand.is_empty() {
             list.push(serde_json::json!([payslip.employee_id, by_hand]));

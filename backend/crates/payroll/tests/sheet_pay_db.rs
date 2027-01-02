@@ -3051,7 +3051,7 @@ async fn overtime_goes(w: &World, run: Uuid, way: payroll::item_settings::Paymen
     let now = items.iter().find(|item| item.code == "OVERTIME").unwrap();
     let input = payroll::attendance_items::AttendanceItemInput {
         expected_version: now.version,
-        payment_way: Some(way),
+        payment_way: Some(Some(way)),
         ..Default::default()
     };
     payroll::attendance_items::set(&w.module, &hr, &meta(), "OVERTIME", Some(group), &input)
@@ -3143,5 +3143,11 @@ async fn overtime_of_the_sheet_goes_the_way_its_run_was_calculated_with() {
         by_hand_of_extra(&w, december).await,
         [(DIFFERENCE.to_owned(), None, -7_083)]
     );
+    // The run says it beside the differences of the salary.
+    let seen = payroll::run_attendance::of_run(&w.module, &caller(&w.hr), december)
+        .await
+        .unwrap();
+    let only = seen.differences.iter().map(|one| (one.amount, one.by_hand));
+    assert_eq!(only.collect::<Vec<_>>(), [(0, Some(-7_083))]);
     w.db.drop_database().await;
 }
