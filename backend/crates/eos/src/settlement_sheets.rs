@@ -525,15 +525,17 @@ pub(crate) async fn fill(
     Ok(())
 }
 
-/// Overtime that is in no amount (pure). A month that left the days out, or that nobody reviewed, says their overtime itself. One that took
-/// another source knows nothing of the dismissed days: theirs is added.
+/// Overtime that is in no amount (pure). A month that left the days out, that nobody reviewed or that counted the records says their
+/// overtime itself. One that took another source knows nothing of the dismissed days: theirs is added.
 fn overtime_unpaid(months: &[KeptSalaryMonth], left_out: Option<&SettlementLeftOut>) -> i64 {
     let counting = || months.iter().map(|one| &one.month).filter(|one| one.counts);
     let of_months: i64 = counting().map(|one| one.overtime_unpaid_minutes).sum();
     let said = counting().any(|one| {
         matches!(
             one.attendance,
-            SettlementSalaryAttendance::LeftOut | SettlementSalaryAttendance::NotReviewed
+            SettlementSalaryAttendance::LeftOut
+                | SettlementSalaryAttendance::NotReviewed
+                | SettlementSalaryAttendance::Records
         )
     });
     let of_sheet = left_out.filter(|_| !said).map_or(0, |one| {
