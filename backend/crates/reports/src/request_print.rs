@@ -744,6 +744,7 @@ mod tests {
                     form_version: None,
                     taken_back_at: None,
                     approve_refusal: None,
+                    bulk_refusal: None,
                 },
                 steps: Vec::new(),
                 history,

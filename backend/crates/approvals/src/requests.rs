@@ -341,6 +341,10 @@ pub struct ApprovalRequest {
     /// about people alone) and in the request you open (every rule). Left out otherwise (q1092-3).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub approve_refusal: Option<crate::stand_in::ApproveRefusal>,
+    /// It waits for you and is decided on its own page only, never with others (`decideRequests`): why. Only in the list of what
+    /// waits for you. Left out otherwise.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bulk_refusal: Option<crate::bulk::BulkRefusal>,
 }
 
 /// One history row.
@@ -975,6 +979,18 @@ pub async fn decide(
     id: Uuid,
     input: &DecisionInput,
 ) -> Result<ApprovalRequest, AppError> {
+    decide_one(engine, caller, meta, id, input, false).await
+}
+
+/// [`decide`]; `with_others` = one of several chosen in a list ([`crate::bulk`]), where a request that has to be looked at alone is refused.
+pub(crate) async fn decide_one(
+    engine: &Approvals,
+    caller: &Caller<'_>,
+    meta: &RequestMeta,
+    id: Uuid,
+    input: &DecisionInput,
+    with_others: bool,
+) -> Result<ApprovalRequest, AppError> {
     let comment = comment_of(input.comment.as_deref())?;
     let mut tx = engine
         .database
@@ -993,10 +1009,20 @@ pub async fn decide(
             "This request is no longer waiting for a decision.",
         ));
     }
+    if with_others {
+        // Only now: whoever may not decide it does not learn what it is about.
+        let mut alone = crate::bulk::Alone::default();
+        if let Some(refusal) = alone.refusal(&mut tx, &request).await? {
+            return Err(refusal.error());
+        }
+    }
     if request.activation != input.activation {
-        return Err(conflict(
-            "This request changed since you opened it. Reload it.",
-        ));
+        let message = "This request changed since you opened it. Reload it.";
+        return Err(if with_others {
+            crate::stand_in::refused("activation", "CHANGED", message)
+        } else {
+            conflict(message)
+        });
     }
     if input.decision == Decision::Approve {
         let me = caller.principal.membership_id;
@@ -1018,18 +1044,14 @@ pub async fn decide(
     );
     row.on_behalf_of = on_behalf_of;
     conclude(engine, &mut tx, &request, input.decision, row).await?;
-    record(
-        &mut tx,
-        caller,
-        meta,
-        REQUEST_DECIDED,
-        id,
-        json!({
-            "decision": event.db_value(), "round": request.round, "step": request.current_step,
-            "on_behalf_of_membership_id": on_behalf_of,
-        }),
-    )
-    .await?;
+    let mut after = json!({
+        "decision": event.db_value(), "round": request.round, "step": request.current_step,
+        "on_behalf_of_membership_id": on_behalf_of,
+    });
+    if with_others {
+        after["with_others"] = json!(true);
+    }
+    record(&mut tx, caller, meta, REQUEST_DECIDED, id, after).await?;
     let after = engine::load(&mut tx, id, false)
         .await?
         .ok_or_else(AppError::internal)?;
@@ -1753,10 +1775,97 @@ pub(crate) async fn answers_of(tx: &mut TenantTx, id: Uuid) -> Result<Option<Val
     .map(Option::flatten)
 }
 
+/// The two halves of one's own requests (T-0298).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum RequestState {
+    /// Waits for a decision or was sent back to the requester.
+    Open,
+    /// Approved, rejected or cancelled.
+    Closed,
+}
+
+impl RequestState {
+    const fn holds(self, status: RequestStatus) -> bool {
+        let open = matches!(status, RequestStatus::InApproval | RequestStatus::Returned);
+        match self {
+            RequestState::Open => open,
+            RequestState::Closed => !open,
+        }
+    }
+}
+
+/// Which of his own requests the caller wants; unset = all. Both set: both hold.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct MyRequestsFilter {
+    pub status: Option<RequestStatus>,
+    pub state: Option<RequestState>,
+}
+
+impl MyRequestsFilter {
+    /// The states that fit; `None` = every one.
+    fn statuses(self) -> Option<Vec<&'static str>> {
+        if self == MyRequestsFilter::default() {
+            return None;
+        }
+        let all = [
+            RequestStatus::InApproval,
+            RequestStatus::Approved,
+            RequestStatus::Rejected,
+            RequestStatus::Returned,
+            RequestStatus::Cancelled,
+        ];
+        let fits = |status: &RequestStatus| {
+            self.status.is_none_or(|wanted| wanted == *status)
+                && self.state.is_none_or(|state| state.holds(*status))
+        };
+        Some(
+            all.into_iter()
+                .filter(fits)
+                .map(RequestStatus::db_value)
+                .collect(),
+        )
+    }
+}
+
 /// The caller's own requests, newest first.
 pub async fn list_mine(
     engine: &Approvals,
     caller: &Caller<'_>,
+    page: &PageRequest,
+) -> Result<RequestPage, AppError> {
+    list_mine_of(engine, caller, MyRequestsFilter::default(), page).await
+}
+
+/// How many of the caller's own requests are in each state: those of [`list_mine`].
+pub async fn count_mine(
+    engine: &Approvals,
+    caller: &Caller<'_>,
+) -> Result<crate::counts::RequestStatusCounts, AppError> {
+    let mut tx = engine
+        .database
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    crate::require_module_access(&mut tx, caller).await?;
+    let rows: Vec<(String, i64)> = sqlx::query_as(
+        "SELECT r.status, count(*) FROM approval_requests r \
+         WHERE r.tenant_id = $1 AND r.requester_membership_id = $2 GROUP BY r.status",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(caller.principal.membership_id)
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(query_failed("count my requests"))?;
+    tx.commit().await?;
+    crate::counts::RequestStatusCounts::of(rows)
+}
+
+/// [`list_mine`], only those that fit `filter`.
+pub async fn list_mine_of(
+    engine: &Approvals,
+    caller: &Caller<'_>,
+    filter: MyRequestsFilter,
     page: &PageRequest,
 ) -> Result<RequestPage, AppError> {
     let after = page.cursor.as_deref().map(cursor::decode).transpose()?;
@@ -1772,6 +1881,7 @@ pub async fn list_mine(
             ON t.tenant_id = r.tenant_id AND t.id = r.request_type_id \
           WHERE r.tenant_id = $1 AND r.requester_membership_id = $2 \
             AND ($3::timestamptz IS NULL OR (r.created_at, r.id) < ($3, $4)) \
+            AND ($6::text[] IS NULL OR r.status = ANY($6)) \
           ORDER BY r.created_at DESC, r.id DESC LIMIT $5"
     ))
     .bind(tx.tenant().tenant_id.as_uuid())
@@ -1779,6 +1889,7 @@ pub async fn list_mine(
     .bind(after.map(|(at, _)| at))
     .bind(after.map(|(_, id)| id))
     .bind(i64::from(page.limit) + 1)
+    .bind(filter.statuses())
     .fetch_all(&mut *tx)
     .await
     .map_err(query_failed("list my requests"))?;
@@ -1824,8 +1935,10 @@ pub async fn inbox(
     .map_err(query_failed("list inbox"))?;
     let mut requests = request_page(&rows, page.limit)?;
     let me = caller.principal.membership_id;
+    let mut alone = crate::bulk::Alone::default();
     for (view, row) in requests.items.iter_mut().zip(&rows) {
         let request = engine::to_row(row)?;
+        view.bulk_refusal = alone.refusal(&mut tx, &request).await?;
         view.approve_refusal =
             crate::stand_in::approve_refusal(engine, &mut tx, &request, me, true).await?;
     }
@@ -2344,7 +2457,7 @@ fn facts_of(value: Option<&Value>) -> Result<Facts, AppError> {
     Ok(facts)
 }
 
-fn comment_of(comment: Option<&str>) -> Result<Option<String>, AppError> {
+pub(crate) fn comment_of(comment: Option<&str>) -> Result<Option<String>, AppError> {
     let comment = comment.map(str::trim).filter(|comment| !comment.is_empty());
     if comment.is_some_and(|comment| comment.chars().count() > MAX_COMMENT) {
         return Err(AppError::validation(vec![field_error(
@@ -2451,6 +2564,7 @@ pub(crate) fn to_api(request: &RequestRow) -> ApprovalRequest {
         form_version: request.form_version,
         taken_back_at: None,
         approve_refusal: None,
+        bulk_refusal: None,
     }
 }
 

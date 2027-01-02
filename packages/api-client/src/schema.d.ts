@@ -608,6 +608,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/approvals/all-requests/counts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["countAllRequests"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/approvals/all-requests/xlsx": {
         parameters: {
             query?: never;
@@ -1019,6 +1035,38 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["resubmitRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/approvals/requests/counts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["countMyRequests"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/approvals/requests/decisions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["decideRequests"];
         delete?: never;
         options?: never;
         head?: never;
@@ -11330,6 +11378,11 @@ export interface components {
             /** Format: uuid */
             assignee_membership_id: string | null;
             assignee_role_code: string | null;
+            /**
+             * @description It waits for you and is decided on its own page only, never with others (`decideRequests`): why. Only in the list of what
+             *     waits for you. Left out otherwise.
+             */
+            bulk_refusal?: components["schemas"]["BulkRefusal"] | null;
             /** Format: uuid */
             chain_id: string;
             /** Format: int32 */
@@ -12279,6 +12332,62 @@ export interface components {
             label: string;
             platform: components["schemas"]["DevicePlatform"];
         };
+        /**
+         * @description What is decided on every chosen request.
+         * @enum {string}
+         */
+        BulkDecision: "APPROVE" | "REJECT";
+        BulkDecisionInput: {
+            /** @description Written on every request. Up to 2000 characters. */
+            comment?: string | null;
+            decision: components["schemas"]["BulkDecision"];
+            /** @description 1 to 50 requests, each one once. */
+            requests: components["schemas"]["BulkDecisionRequest"][];
+        };
+        /** @description What happened to one chosen request. */
+        BulkDecisionItem: {
+            /**
+             * @description Why it was not decided; null when it was. CARRIES_MONEY and DECIDED_ALONE (`BulkRefusal`), NOT_WAITING_FOR_YOU (decided
+             *     meanwhile, never yours, or unknown), CHANGED (it changed since you read it), the code `decideRequest` answers with (such as
+             *     INSUFFICIENT_BALANCE or STATEMENT_WINDOW_OPEN), REFUSED (a rule without a code), FAILED (an error of the server: read
+             *     the request again). An unknown one: show `message`.
+             */
+            code: string | null;
+            /** @description In English, for whoever does not know `code`. */
+            message: string | null;
+            outcome: components["schemas"]["BulkOutcome"];
+            /** Format: uuid */
+            request_id: string;
+            /** @description Its state after the decision: IN_APPROVAL when a further step waits. Null when it was not decided. */
+            status: null | components["schemas"]["RequestStatus"];
+        };
+        /** @description One chosen request, as the list shows it. */
+        BulkDecisionRequest: {
+            /**
+             * Format: int32
+             * @description The request's `activation` the decider saw; a different current value: CHANGED.
+             */
+            activation: number;
+            /** Format: uuid */
+            request_id: string;
+        };
+        BulkDecisionResult: {
+            /**
+             * Format: int32
+             * @description How many of `items` were decided.
+             */
+            decided: number;
+            /** @description In the order asked. */
+            items: components["schemas"]["BulkDecisionItem"][];
+        };
+        /** @enum {string} */
+        BulkOutcome: "DECIDED" | "NOT_DECIDED";
+        /**
+         * @description Why a request is not decided together with others. CARRIES_MONEY: its type moves money or names an amount, or its form asks for
+         *     one. DECIDED_ALONE: it opens the pay of a month or ends an employment.
+         * @enum {string}
+         */
+        BulkRefusal: "CARRIES_MONEY" | "DECIDED_ALONE";
         /** @description A business unit of the company. */
         BusinessUnit: {
             active: boolean;
@@ -26239,6 +26348,21 @@ export interface components {
         };
         /** @enum {string} */
         RequestStatus: "IN_APPROVAL" | "APPROVED" | "REJECTED" | "RETURNED" | "CANCELLED";
+        /** @description How many requests are in each state, for the chips above a list. */
+        RequestStatusCounts: {
+            /** Format: int64 */
+            all: number;
+            /** Format: int64 */
+            approved: number;
+            /** Format: int64 */
+            cancelled: number;
+            /** Format: int64 */
+            in_approval: number;
+            /** Format: int64 */
+            rejected: number;
+            /** Format: int64 */
+            returned: number;
+        };
         /**
          * @description Starter templates (spec 10 §8.4).
          * @enum {string}
@@ -34248,6 +34372,45 @@ export interface operations {
             };
         };
     };
+    countAllRequests: {
+        parameters: {
+            query?: {
+                /** @description Sent on or after this day (`YYYY-MM-DD`, Saudi time). */
+                from?: string;
+                /** @description Only requests whose approver is past the time limit. */
+                overdue?: boolean;
+                /** @description Part of the name or the employee code of the person the request is about (at most 100 characters). */
+                q?: string;
+                request_type_code?: string;
+                /** @description Sent on or before this day (`YYYY-MM-DD`, Saudi time). */
+                to?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description How many requests of `listAllRequests` are in each state under the same filter. Needs `approvals.request.read`; only those you may see are counted. 400 `q` TOO_LONG, `from` AFTER_TO. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RequestStatusCounts"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     exportAllRequests: {
         parameters: {
             query?: {
@@ -35056,6 +35219,10 @@ export interface operations {
                 cursor?: string;
                 /** @description Page size, 1–200 (default 50). */
                 limit?: number;
+                /** @description OPEN: waiting for a decision or sent back to you. CLOSED: approved, rejected or cancelled. With `status`, both must hold. */
+                state?: "OPEN" | "CLOSED";
+                /** @description Only requests in this state. */
+                status?: "IN_APPROVAL" | "APPROVED" | "REJECTED" | "RETURNED" | "CANCELLED";
             };
             header?: never;
             path?: never;
@@ -35063,7 +35230,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Your own requests, newest first. */
+            /** @description Your own requests that fit the filter, newest first. The filter works over all of them, so a page is empty only when none fits. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -35374,6 +35541,68 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApprovalRequest"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    countMyRequests: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description How many of your own requests are in each state (`listMyRequests`). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RequestStatusCounts"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    decideRequests: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BulkDecisionInput"];
+            };
+        };
+        responses: {
+            /** @description What happened to each request, in the order asked. Each one is decided by itself with every check of `decideRequest`, so one that is refused holds up no other, and those decided stay decided. Requests that carry money are left for their own page (CARRIES_MONEY). 400 `requests` REQUIRED, TOO_MANY (more than 50), DUPLICATE; `comment` TOO_LONG: nothing was decided. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BulkDecisionResult"];
                 };
             };
             /** @description Any error, in the standard error format. */
