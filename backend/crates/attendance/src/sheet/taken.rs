@@ -20,17 +20,45 @@ use crate::query_failed;
 /// When the leave of one person's month was taken.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct LeaveTaken {
-    /// Oldest first: the lock of his run, then each standing correction of his payslip that took another leave. Empty while the run is open.
-    pub at: Vec<DateTime<Utc>>,
+    /// Oldest first, for a leave without pay: the lock of his run, then each standing correction of his payslip that took other days of it.
+    /// Empty while the run is open.
+    pub unpaid: Vec<DateTime<Utc>>,
+    /// The same for every other leave: what takes pay for it is reduced sick leave.
+    pub reduced: Vec<DateTime<Utc>>,
+    /// The codes of the types without pay.
+    pub unpaid_types: HashSet<String>,
     /// The run was opened again after a lock: it takes no leave that a difference was measured without.
     pub reopened: bool,
 }
 
 impl LeaveTaken {
+    /// The moments for a leave of type `code`.
+    fn of(&self, code: Option<&str>) -> &[DateTime<Utc>] {
+        if code.is_some_and(|code| !self.unpaid_types.contains(code)) {
+            &self.reduced
+        } else {
+            &self.unpaid
+        }
+    }
+
+    /// The last moment a leave of type `code` was taken, up to `until`.
+    pub fn until(&self, until: DateTime<Utc>, code: Option<&str>) -> Option<DateTime<Utc>> {
+        self.of(code).iter().rev().find(|at| **at <= until).copied()
+    }
+
     /// The moment a difference created at `created` was measured against: the last one before it, else the first.
-    pub fn before(&self, created: DateTime<Utc>) -> Option<DateTime<Utc>> {
-        let earlier = self.at.iter().rev().find(|at| **at <= created);
-        earlier.or(self.at.first()).copied()
+    pub fn before(&self, created: DateTime<Utc>, code: Option<&str>) -> Option<DateTime<Utc>> {
+        self.until(created, code)
+            .or_else(|| self.of(code).first().copied())
+    }
+
+    pub fn last(&self, code: Option<&str>) -> Option<DateTime<Utc>> {
+        self.of(code).last().copied()
+    }
+
+    /// The lock of his run; None while it is open.
+    pub fn locked_at(&self) -> Option<DateTime<Utc>> {
+        self.unpaid.first().copied()
     }
 }
 

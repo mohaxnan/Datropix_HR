@@ -135,7 +135,9 @@ impl Stored {
         let Some(taken) = taken.get(&self.employee) else {
             return Ok(now.leave.clone());
         };
-        let at = taken.before(self.created).filter(|_| !taken.reopened);
+        let at = taken
+            .before(self.created, now.leave.as_deref())
+            .filter(|_| !taken.reopened);
         let Some(at) = at else {
             return Ok(None);
         };

@@ -33,7 +33,7 @@ The sheet keeps no day after its closing day. `verdict` in `attendance/src/sheet
 ## Built
 - `PayrollLocks::leave_taken`, `SheetPorts`, `Known::at_lock`, `late_leave`; `priced_at` and `Stored::against` use the leave that was taken.
 - One day of leave is taken by exactly one of the run, a difference or a correction (q1137-1, rule of claude-orch). A day with a difference belongs to it, whatever HR answered (`attendance/src/sheet/taken.rs`): a correction from the data of today and a run that was opened again count the leave the difference is measured against. Who was paid without the sheet is covered too (q1137-2).
-- What was taken is the leave at the lock, or at the last standing correction that changed the days of unpaid or reduced sick leave. So a day a correction took opens no difference.
+- What was taken is the leave at the lock, or at the last standing correction that changed the days of its line, UNPAID_LEAVE or SICK_LEAVE_REDUCED, each for itself (q1137-6). So a day a correction took opens no difference.
 - A run that was opened again names the days it leaves alone: `days_left_alone` of `getPayrollRunAttendance`. The web part is not built: on the page of the run, per employee the day and the answer, while the list is not empty.
 - A leave that is paid in full opens nothing. A half day is not seen: a confirmed sheet stores no half yet, and the company switch for half days is refused.
 - The runs of the sheet are held while such a day is judged: 409 PAYROLL_BUSY, or the job tries again.
@@ -43,5 +43,6 @@ The sheet keeps no day after its closing day. `verdict` in `attendance/src/sheet
 - An undecided difference does not stop a run, but it does stop the confirmation of the next month's sheet (`refuse_open`), as every difference does.
 - A public holiday inside a late leave (q1137-5): the run counts calendar days, the difference skips the holiday, so three days with one holiday cost 400.00 instead of 600.00. In the employee's favour, and the rule of confirmed days.
 - A correction that took a late leave and is cancelled as a mistake gives it back. Nothing opens by itself then, until something changes on those days or HR corrects again.
+- Open row q1137-7: a correction keeps the time it is written, not the time it read the month. A leave approved in between, less than a second, on a day nobody judges before the month ends looks taken. The start of its transaction is no repair: a leave the correction did see would look untaken.
 - A leave that is decided in the very moment a correction of that payslip is stored is refused with PAYROLL_BUSY, and the job tries again.
 - Taking back an approved leave with a day in a locked run is refused (PAYROLL_LOCKED), so this is about late approvals.

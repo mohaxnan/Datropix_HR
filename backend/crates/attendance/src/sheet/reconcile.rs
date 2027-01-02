@@ -418,10 +418,11 @@ async fn late_leave(
             let opened = known
                 .get(&(employee, day.date))
                 .and_then(|known| known.opened.clone());
+            let code = day.leave_type_code.as_deref();
             let at = match &opened {
-                Some((None, created)) if !taken.reopened => taken.before(*created),
+                Some((None, created)) if !taken.reopened => taken.before(*created, code),
                 Some(_) => None,
-                None => taken.at.last().copied(),
+                None => taken.last(code),
             };
             let was = match (opened, at) {
                 (_, Some(at)) => {

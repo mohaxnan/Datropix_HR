@@ -2596,6 +2596,48 @@ async fn a_late_leave_that_a_correction_took_opens_no_difference() {
     w.db.drop_database().await;
 }
 
+/// q1137-6: a correction takes a late sick day at 75 % and keeps the unpaid leave as it was paid. The sick day opens nothing more, and the
+/// late unpaid leave it left out is a difference.
+#[tokio::test]
+async fn a_correction_that_keeps_the_unpaid_leave_hides_no_late_one() {
+    let w = world().await;
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    set(&mut tx, "time.sheet_close_day", "25").await;
+    tx.commit().await.unwrap();
+    // The thirty days in full of his sick year.
+    let january = |day| NaiveDate::from_ymd_opt(2026, 1, day).unwrap();
+    approved_leave(&w, w.refused, "sick", january(1), january(30)).await;
+    approved_leave(&w, w.refused, "unpaid", nov(26), nov(26)).await;
+    confirm(&w).await;
+    let november = paid_november(&w).await;
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    for (code, day) in [("sick", nov(29)), ("unpaid", nov(30))] {
+        leave_row(&mut tx, &w, w.refused, code, (day, day)).await;
+    }
+    tx.commit().await.unwrap();
+    let draft = PayslipCorrectionDraft {
+        keep: Some(vec!["UNPAID_LEAVE".into()]),
+        ..PayslipCorrectionDraft::default()
+    };
+    assert_eq!(correct_his(&w, november, w.refused, draft).await, -5_000);
+
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    judged_again(&mut tx, w.refused, (nov(29), nov(30)))
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let waiting = all_open(&w).await.items;
+    let waiting: Vec<_> = waiting
+        .iter()
+        .map(|one| {
+            let amount = one.amount.map(|amount| amount.halalas());
+            (one.work_date.as_naive(), amount)
+        })
+        .collect();
+    assert_eq!(waiting, [(nov(30), Some(-20_000))]);
+    w.db.drop_database().await;
+}
+
 /// q1137-1: the run of November is opened again. It leaves alone each day with a difference, settled outside, left or not answered yet,
 /// says so, and takes a leave nobody judged. Nothing of it moves when it is locked again.
 #[tokio::test]

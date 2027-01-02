@@ -300,33 +300,52 @@ async fn hold(tx: &mut TenantTx, of: SheetOf, month: NaiveDate) -> Result<Vec<St
     Ok(held)
 }
 
-/// (employee, opened again, moments, one of them is later than this transaction) of the payslip `p` of the run `r`, for [`LeaveTaken`]. A
-/// correction counts when its days of unpaid or reduced sick leave are not those it found: only one from the data of today can do that.
+/// (employee, opened again, when unpaid leave was taken, when reduced sick leave was, one of them is later than this transaction) of the
+/// payslip `p` of the run `r`, for [`LeaveTaken`]. A correction took the leave of a line when its days are not those it found: only one from
+/// the data of today can do that, and not for a line it keeps as it was paid (q1137-6).
 macro_rules! leave_taken_of {
     () => {
-        "SELECT p.employee_id, r.reopen_count > 0, taken.moments, COALESCE(taken.latest > now(), false) \
+        "SELECT p.employee_id, r.reopen_count > 0, taken.unpaid, taken.reduced, COALESCE(taken.latest > now(), false) \
          FROM payroll_runs r JOIN payroll_payslips p ON p.tenant_id = r.tenant_id AND p.run_id = r.id \
-         CROSS JOIN LATERAL (SELECT COALESCE(array_agg(one.moment ORDER BY one.moment), '{}') AS moments, max(one.moment) AS latest FROM ( \
-           SELECT r.locked_at AS moment WHERE r.status = 'LOCKED' AND r.locked_at IS NOT NULL \
+         CROSS JOIN LATERAL (SELECT COALESCE(array_agg(one.moment ORDER BY one.moment) FILTER (WHERE one.unpaid), '{}') AS unpaid, \
+                                    COALESCE(array_agg(one.moment ORDER BY one.moment) FILTER (WHERE one.reduced), '{}') AS reduced, \
+                                    max(one.moment) AS latest FROM ( \
+           SELECT r.locked_at AS moment, true AS unpaid, true AS reduced WHERE r.status = 'LOCKED' AND r.locked_at IS NOT NULL \
            UNION ALL \
-           SELECT c.created_at FROM payroll_payslip_corrections c \
-           CROSS JOIN LATERAL (SELECT (SELECT string_agg(concat_ws('/', line->>'code', line->>'quantity', line->>'quantity_x100', line->>'rate_bp'), \
-                                         ',' ORDER BY line->>'code', line->>'rate_bp', line->>'quantity') \
-                                       FROM jsonb_array_elements(c.wrong_lines) AS line WHERE line->>'code' IN ('UNPAID_LEAVE', 'SICK_LEAVE_REDUCED')) AS wrong, \
-                                      (SELECT string_agg(concat_ws('/', line->>'code', line->>'quantity', line->>'quantity_x100', line->>'rate_bp'), \
-                                         ',' ORDER BY line->>'code', line->>'rate_bp', line->>'quantity') \
-                                       FROM jsonb_array_elements(c.right_lines) AS line WHERE line->>'code' IN ('UNPAID_LEAVE', 'SICK_LEAVE_REDUCED')) AS fixed) AS leave \
-           WHERE r.status = 'LOCKED' AND c.tenant_id = p.tenant_id AND c.run_id = p.run_id AND c.employee_id = p.employee_id \
-             AND c.cancel_reason IS DISTINCT FROM 'MISTAKE' AND leave.wrong IS DISTINCT FROM leave.fixed) AS one) AS taken \
-         WHERE r.tenant_id = $1 AND NOT r.is_trial AND (r.status = 'LOCKED' OR r.reopen_count > 0) "
+           SELECT c.created_at, wrong.unpaid IS DISTINCT FROM fixed.unpaid, wrong.reduced IS DISTINCT FROM fixed.reduced \
+           FROM payroll_payslip_corrections c \
+           CROSS JOIN LATERAL (SELECT "
+    };
+}
+macro_rules! leave_days_of {
+    () => {
+        "string_agg(concat_ws('/', line->>'quantity', line->>'quantity_x100', line->>'rate_bp'), ',' ORDER BY line->>'rate_bp', line->>'quantity') \
+           FILTER (WHERE line->>'code' = 'UNPAID_LEAVE') AS unpaid, \
+         string_agg(concat_ws('/', line->>'quantity', line->>'quantity_x100', line->>'rate_bp'), ',' ORDER BY line->>'rate_bp', line->>'quantity') \
+           FILTER (WHERE line->>'code' = 'SICK_LEAVE_REDUCED') AS reduced "
+    };
+}
+macro_rules! leave_taken {
+    () => {
+        concat!(
+            leave_taken_of!(),
+            leave_days_of!(),
+            "FROM jsonb_array_elements(c.wrong_lines) AS line) AS wrong CROSS JOIN LATERAL (SELECT ",
+            leave_days_of!(),
+            "FROM jsonb_array_elements(c.right_lines) AS line) AS fixed \
+               WHERE r.status = 'LOCKED' AND c.tenant_id = p.tenant_id AND c.run_id = p.run_id AND c.employee_id = p.employee_id \
+                 AND c.cancel_reason IS DISTINCT FROM 'MISTAKE' \
+                 AND (wrong.unpaid, wrong.reduced) IS DISTINCT FROM (fixed.unpaid, fixed.reduced)) AS one) AS taken \
+             WHERE r.tenant_id = $1 AND NOT r.is_trial AND (r.status = 'LOCKED' OR r.reopen_count > 0) "
+        )
     };
 }
 
-type TakenRow = (Uuid, bool, Vec<DateTime<Utc>>, bool);
+type TakenRow = (Uuid, bool, Vec<DateTime<Utc>>, Vec<DateTime<Utc>>, bool);
 
 /// Those of the month that paid each of `$5`: a run that reads the sheet, or whose payslip of him names it.
 const TAKEN_ON_SHEET: &str = concat!(
-    leave_taken_of!(),
+    leave_taken!(),
     "AND r.period_start = $3 AND p.employee_id = ANY($5) \
        AND ((r.legal_entity_id = $2 AND CASE WHEN $4::uuid IS NULL THEN r.window_to IS NULL ELSE r.pay_group_id = $4 END) \
             OR EXISTS (SELECT 1 FROM jsonb_array_elements(p.facts->'attendance'->'sheets') AS used(sheet) \
@@ -335,10 +354,7 @@ const TAKEN_ON_SHEET: &str = concat!(
      ORDER BY r.created_at, r.id"
 );
 
-const TAKEN_IN_RUN: &str = concat!(
-    leave_taken_of!(),
-    "AND r.id = $2 AND p.employee_id = ANY($3)"
-);
+const TAKEN_IN_RUN: &str = concat!(leave_taken!(), "AND r.id = $2 AND p.employee_id = ANY($3)");
 
 /// The same of the payslips of one run.
 pub(crate) async fn leave_taken_in(
@@ -353,18 +369,28 @@ pub(crate) async fn leave_taken_in(
         .fetch_all(&mut **tx)
         .await
         .map_err(query_failed("read when a run took the leave"))?;
-    Ok(by_person(rows))
+    by_person(tx, rows).await
 }
 
-fn by_person(rows: Vec<TakenRow>) -> HashMap<Uuid, LeaveTaken> {
+async fn by_person(
+    tx: &mut TenantTx,
+    rows: Vec<TakenRow>,
+) -> Result<HashMap<Uuid, LeaveTaken>, AppError> {
     let mut found: HashMap<Uuid, LeaveTaken> = HashMap::new();
-    for (employee, reopened, at, _) in rows {
+    if rows.is_empty() {
+        return Ok(found);
+    }
+    let unpaid_types = leave::payroll::unpaid_type_codes(tx).await?;
+    for (employee, reopened, unpaid, reduced, _) in rows {
         let his = found.entry(employee).or_default();
         his.reopened |= reopened;
-        his.at.extend(at);
-        his.at.sort_unstable();
+        for (all, more) in [(&mut his.unpaid, unpaid), (&mut his.reduced, reduced)] {
+            all.extend(more);
+            all.sort_unstable();
+        }
+        his.unpaid_types.clone_from(&unpaid_types);
     }
-    found
+    Ok(found)
 }
 
 /// The leave that was taken for a day before its difference. `taken`: of its payslip; None = its run was never locked.
@@ -376,7 +402,7 @@ pub(crate) async fn leave_before(
     if day.before.is_some() || day.measured || taken.is_some_and(|taken| taken.reopened) {
         return Ok(day.leave_before().map(str::to_owned));
     }
-    let at = taken.and_then(|taken| taken.before(day.opened_at));
+    let at = taken.and_then(|taken| taken.before(day.opened_at, day.leave_after()));
     let on = (day.date, day.date);
     let leaves = leave::payroll::leave_counted(tx, day.employee, on, at).await?;
     let taken = day.after.leave_alone(day.date, &leaves);
@@ -404,10 +430,10 @@ pub(crate) async fn leave_taken(
         .map_err(query_failed("read when the runs of a sheet were locked"))?;
     // Corrected between the start of this transaction and the lock above: a leave it decides looks older than the correction, which did
     // not see it. The caller tries again.
-    if held && rows.iter().any(|(_, _, _, later)| *later) {
+    if held && rows.iter().any(|(_, _, _, _, later)| *later) {
         return Err(busy());
     }
-    Ok(by_person(rows))
+    by_person(tx, rows).await
 }
 
 /// [`attendance::PayrollLocks::paid_without`].

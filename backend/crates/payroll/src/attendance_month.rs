@@ -925,7 +925,7 @@ async fn leave_before_differences(
             }
             let leave = crate::unconfirmed::leave_before(tx, &day, his).await?;
             let just_before = day.opened_at - Duration::microseconds(1);
-            let moment = his.and_then(|taken| taken.at.iter().rev().find(|at| **at <= just_before));
+            let moment = his.and_then(|taken| taken.until(just_before, leave.as_deref()));
             let counted = ConfirmedDay {
                 date: day.date,
                 status: match leave {
@@ -933,7 +933,7 @@ async fn leave_before_differences(
                     None => DayStatus::Present,
                 },
                 leave,
-                confirmed_at: moment.copied().unwrap_or(just_before),
+                confirmed_at: moment.unwrap_or(just_before),
             };
             let replace = |found: &mut Attended| {
                 found.confirmed.retain(|one| one.date != counted.date);

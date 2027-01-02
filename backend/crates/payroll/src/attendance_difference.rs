@@ -336,7 +336,7 @@ async fn priced_at(
     // A day nobody judged before was paid in full, but a leave can be taken with it (T-0288 S2d, T-0293): by the run, or by a correction
     // from the data of today before the difference was opened. Today's leave while the run was never locked. `confirmed` is what the payslip
     // counted, so that leave is in it too.
-    let locked_at = taken.as_ref().and_then(|taken| taken.at.first()).copied();
+    let locked_at = taken.as_ref().and_then(LeaveTaken::locked_at);
     let reopened = taken.as_ref().is_some_and(|taken| taken.reopened);
     let days = attendance::sheet::answered_days(tx, version, &[employee]).await?;
     for day in days {
