@@ -192,21 +192,18 @@ Decided:
 
 State:
 - [x] `contracts/openapi.yaml` and the generated client (web can start).
-- [x] Migration 0142, code, tests (`eos/tests/loan_file/mod.rs`), registry and seed of the new table, permission matrix. Written without a build.
-- [ ] Build and suites (no build slot yet).
+- [x] Migration 0142, code, tests (`eos/tests/loan_file/mod.rs`), registry and seed of the new table, permission matrix.
+- [x] Build and suites, see below.
 - [x] The request takes the monthly amount instead of the number of months; a loan paid by hand has its due date (`changeLoanPayoutWay`).
 - [ ] The employee's money movements: the rows of his loans are complete in `listLoans` (`created_at`, `payout_due_on`,
       `disbursement.paid_on`, type, `principal`, `payout_way`, `stage`). Not built, a slice of its own: movements that are no loan, and the export.
 
 - [x] The request itself takes the way of payout, its due date (by hand), from who may change them later, and files; the preview says who may.
-      Written without a build.
 
-**Next for #1030 (nothing on it is compiled yet; approved on reading at 486da1ed4, 0142 signed and final):**
-1. Merge 65dc5f9dc (#1031), or main once it has landed. The one known conflict is the list in `backend/migrations/AREA.md`: keep all rows. The gapless
-   migration test can then pass, 0141 comes with it.
-2. In the build slot: compile, clippy of the workspace, `-p loans`, `-p eos --test loans_lifecycle_db --test eos_loans_db`, `-p db`, `-p approvals`,
-   `-p reports --lib`, `-p api --test files_api --test loan_consent_api --test permission_matrix`, contract check.
-3. Push without `[skip ci]`, head to claude-orch.
+**Built and tested 2027-01-02 (Mac, main 5846ffe29 merged, 0142 unchanged).** Loans unit 48, eos unit 61; `loans_lifecycle_db` 106 (104 in the first run; two
+tests of the guarantors read and wrote as the table owner without a company, corrected, then all 8 of `loan_file` green), `eos_loans_db` 3; db with isolation,
+catalog and migrations 104; unit tests of approvals 61, people 130, payroll 287, reports 48; api: files 4, consent 4, catalog 3, permission matrix 10,
+routes 5; clippy of the workspace; contract check. The first build found no fault in the code of the slice, only in three tests.
 
 Different from the reference on purpose (claude-orch 2027-01-02, for the Owner in one line each):
 - **No payment date in the request.** There the form of a new loan takes the day it was paid, when it is paid outside the run. Here the payment is
