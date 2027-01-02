@@ -25,9 +25,9 @@ use super::review;
 use super::write::{lock_scope, record};
 use super::{
     Person, Records, Scope, SheetChange, SheetConfirmInput, SheetDifferenceCause, SheetEvent,
-    SheetEventKind, SheetHistory, SheetReopenInput, SheetStatus, SwitchesOf, Version, covers_all,
-    last_day, month_end, month_of, month_text, names_of, open_for_write, people_of, records_of,
-    refusal,
+    SheetEventKind, SheetHistory, SheetOf, SheetReopenInput, SheetStatus, SwitchesOf, Version,
+    covers_all, last_day, month_end, month_of, month_text, names_of, open_for_write, people_of,
+    records_of, refusal,
 };
 use crate::compute::DayStatus;
 use crate::{Attendance, SHEET_CONFIRM, SHEET_MANAGE, invalid, query_failed};
@@ -71,6 +71,9 @@ pub(super) async fn facts_key(
     let policy = serde_json::to_string(&scope.policy).map_err(|_| AppError::internal())?;
     let versions = scope.stored.map_or(0, |stored| stored.version_count);
     let mut text = format!("{}|{}|{versions}|{policy}", scope.entity, scope.closes_on);
+    if let Some(group) = scope.group {
+        text.push_str(&format!("|{group}|{}", scope.from));
+    }
     for person in people {
         text.push_str(&person_text(person, records));
     }
@@ -112,10 +115,11 @@ pub async fn confirm(
     module: &Attendance,
     caller: &Caller<'_>,
     meta: &RequestMeta,
-    entity: Uuid,
+    of: impl Into<SheetOf>,
     month: &str,
     input: &SheetConfirmInput,
 ) -> Result<SheetChange, AppError> {
+    let of = of.into();
     let range = month_of(month)?;
     let reason = check_text(input.reason.as_deref(), 3, 300)
         .map_err(|()| invalid("reason", "INVALID_LENGTH"))?;
@@ -124,15 +128,15 @@ pub async fn confirm(
         (false, Some(_)) => return Err(invalid("reason", "NOT_ALLOWED")),
         _ => {}
     }
-    judge_earlier_months(module, caller, entity, range).await?;
+    judge_earlier_months(module, caller, of, range).await?;
 
     let mut tx = module
         .database
         .begin_tenant(&caller.principal.tenant)
         .await?;
-    reconcile::lock_entity(&mut tx, entity, true).await?;
+    reconcile::lock_entity(&mut tx, of.entity, true).await?;
     let (grants, mut scope) =
-        open_for_write(module, &mut tx, caller, SHEET_CONFIRM, entity, range).await?;
+        open_for_write(module, &mut tx, caller, SHEET_CONFIRM, of, range).await?;
     require_everyone(&mut tx, caller, &grants, &scope).await?;
     if scope.version().is_some() {
         return Err(conflict(
@@ -185,6 +189,7 @@ pub async fn confirm(
     let switches = records.switches.as_ref();
     let version =
         insert_version(&mut tx, caller, sheet, (&scope, switches), reason, review).await?;
+    scope.places.keep(&mut tx, scope.month, version.id).await?;
     if !input.without_effect {
         insert_days(&mut tx, version.id, &people, &records).await?;
     }
@@ -201,7 +206,7 @@ pub async fn confirm(
         (
             None,
             Some(json!({
-                "legal_entity_id": entity, "month": month, "version_no": version_no,
+                "legal_entity_id": of.entity, "pay_group_id": of.group, "month": month, "version_no": version_no,
                 "without_effect": input.without_effect, "employee_count": counted.len(),
                 "excluded_count": excluded.len(), "review_request_id": review,
             })),
@@ -214,7 +219,8 @@ pub async fn confirm(
         // Their salary takes nothing from attendance now; HR settles their days later.
         let left_out: Vec<EmployeeFacts> = excluded.iter().map(|p| p.facts.clone()).collect();
         let judged = Judged {
-            entity,
+            sheet: scope.key(),
+            places: &scope.places,
             people: &left_out,
             from: scope.from,
             to: version.closed_through,
@@ -222,7 +228,7 @@ pub async fn confirm(
         };
         reconcile::judge_whole(calendar, &mut tx, &version, &judged).await?;
     }
-    if last_day(scope.from) < module.today() {
+    if of.group.is_none() && last_day(scope.month) < module.today() {
         reconcile::judge_later_days(calendar, &mut tx, sheet).await?;
     }
     // A sheet under review is not confirmed yet: its people are told when the chain approves it.
@@ -231,7 +237,7 @@ pub async fn confirm(
             .iter()
             .filter_map(|person| person.facts.membership_id)
             .collect();
-        confirmed_notice(&mut tx, sheet, scope.from, version_no, &members).await?;
+        confirmed_notice(&mut tx, sheet, scope.month, version_no, &members).await?;
     }
     tx.commit().await?;
     Ok(SheetChange {
@@ -269,21 +275,20 @@ pub(super) async fn confirmed_notice(
 async fn judge_earlier_months(
     module: &Attendance,
     caller: &Caller<'_>,
-    entity: Uuid,
+    of: SheetOf,
     range: (NaiveDate, NaiveDate),
 ) -> Result<(), AppError> {
     let mut tx = module
         .database
         .begin_tenant(&caller.principal.tenant)
         .await?;
-    let (grants, scope) =
-        open_for_write(module, &mut tx, caller, SHEET_CONFIRM, entity, range).await?;
+    let (grants, scope) = open_for_write(module, &mut tx, caller, SHEET_CONFIRM, of, range).await?;
     require_everyone(&mut tx, caller, &grants, &scope).await?;
     month_end::judge_later_days(
         module.calendar.as_ref(),
         &mut tx,
-        entity,
-        Some(scope.from),
+        of.entity,
+        Some(scope.month),
         module.today(),
     )
     .await?;
@@ -320,11 +325,14 @@ async fn refuse_open(
         "SELECT EXISTS (SELECT 1 FROM time_sheet_differences d \
          JOIN time_sheet_versions v ON v.tenant_id = d.tenant_id AND v.id = d.version_id \
          JOIN time_sheets s ON s.tenant_id = v.tenant_id AND s.id = v.sheet_id \
-         WHERE d.tenant_id = $1 AND d.status = 'PENDING' AND s.legal_entity_id = $2 AND s.month < $3)",
+         WHERE d.tenant_id = $1 AND d.status = 'PENDING' AND s.legal_entity_id = $2 AND s.month < $3 \
+           AND ($4::uuid[] IS NULL OR d.employee_id = ANY($4)) AND d.employee_id <> ALL($5))",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(scope.entity)
-    .bind(scope.from)
+    .bind(scope.month)
+    .bind(scope.places.of_group())
+    .bind(scope.places.not_here())
     .fetch_one(&mut **tx)
     .await
     .map_err(query_failed("check differences of earlier months"))?;
@@ -411,10 +419,11 @@ async fn insert_version(
         .map(serde_json::to_value)
         .transpose()
         .map_err(|_| AppError::internal())?;
+    let counted_from = Some(scope.from).filter(|from| *from < scope.month);
     let (id, at): (Uuid, DateTime<Utc>) = sqlx::query_as(
         "INSERT INTO time_sheet_versions (tenant_id, sheet_id, version_no, closed_through, without_effect, \
-         without_effect_reason, policy, confirmed_by_membership_id, review_request_id, switches) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id, confirmed_at",
+         without_effect_reason, policy, confirmed_by_membership_id, review_request_id, switches, counted_from) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id, confirmed_at",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(sheet)
@@ -426,6 +435,7 @@ async fn insert_version(
     .bind(caller.principal.membership_id)
     .bind(review)
     .bind(switches)
+    .bind(counted_from)
     .fetch_one(&mut **tx)
     .await
     .map_err(query_failed("store sheet version"))?;
@@ -434,6 +444,7 @@ async fn insert_version(
         by: caller.principal.membership_id,
         at,
         closed_through: scope.closes_on,
+        counted_from,
         without_effect: without_effect_reason.is_some(),
         policy: scope.policy,
     })
@@ -616,10 +627,11 @@ pub async fn reopen(
     module: &Attendance,
     caller: &Caller<'_>,
     meta: &RequestMeta,
-    entity: Uuid,
+    of: impl Into<SheetOf>,
     month: &str,
     input: &SheetReopenInput,
 ) -> Result<SheetChange, AppError> {
+    let of = of.into();
     let range = month_of(month)?;
     let reason = match check_text(Some(&input.reason), 10, 300) {
         Ok(Some(reason)) => reason,
@@ -630,9 +642,8 @@ pub async fn reopen(
         .database
         .begin_tenant(&caller.principal.tenant)
         .await?;
-    reconcile::lock_entity(&mut tx, entity, true).await?;
-    let (grants, scope) =
-        open_for_write(module, &mut tx, caller, SHEET_CONFIRM, entity, range).await?;
+    reconcile::lock_entity(&mut tx, of.entity, true).await?;
+    let (grants, scope) = open_for_write(module, &mut tx, caller, SHEET_CONFIRM, of, range).await?;
     require_everyone(&mut tx, caller, &grants, &scope).await?;
     let Some((stored, version)) = scope.stored.and_then(|s| Some((s, s.version?))) else {
         return Err(conflict(
@@ -661,7 +672,7 @@ pub async fn reopen(
     // Held until the end: the run cannot be sent while the sheet opens.
     let run = module
         .payroll_locks
-        .run_state(&mut tx, entity, scope.from, true)
+        .sheet_run_state(&mut tx, of, scope.month, true)
         .await?;
     if run.closed() {
         return Err(conflict(
@@ -680,7 +691,7 @@ pub async fn reopen(
     let actor = caller.principal.membership_id;
     let at = open_again(&mut tx, stored.id, version.id, actor, reason).await?;
     let facts = json!({
-        "legal_entity_id": entity, "month": month, "version_no": stored.version_count,
+        "legal_entity_id": of.entity, "pay_group_id": of.group, "month": month, "version_no": stored.version_count,
     });
     record(
         &mut tx,
@@ -742,7 +753,7 @@ pub(super) async fn open_again(
 pub async fn history(
     module: &Attendance,
     caller: &Caller<'_>,
-    entity: Uuid,
+    of: impl Into<SheetOf>,
     month: &str,
 ) -> Result<SheetHistory, AppError> {
     type Line = (
@@ -754,12 +765,13 @@ pub async fn history(
         Option<NaiveDate>,
         Option<String>,
     );
+    let of = of.into();
     let range = month_of(month)?;
     let mut tx = module
         .database
         .begin_tenant(&caller.principal.tenant)
         .await?;
-    let (_, scope) = open_for_write(module, &mut tx, caller, SHEET_MANAGE, entity, range).await?;
+    let (_, scope) = open_for_write(module, &mut tx, caller, SHEET_MANAGE, of, range).await?;
     let Some(stored) = scope.stored else {
         return Ok(SheetHistory { items: Vec::new() });
     };

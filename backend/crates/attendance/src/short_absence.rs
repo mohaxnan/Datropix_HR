@@ -740,8 +740,8 @@ async fn effect_of(
     let last = today.pred_opt().unwrap_or(today).min(month_end);
     let people = std::slice::from_ref(employee);
     // The minutes his pay group takes, as his sheet counts them.
-    let (entity, _) = crate::sheet::sheet_of_day(tx, employee, date).await?;
-    let rules = crate::sheet::policy_at(payroll, tx, (employee.id, entity), date, now).await?;
+    let (sheet, _) = crate::sheet::sheet_of_day(payroll, tx, employee, date).await?;
+    let rules = crate::sheet::policy_at(payroll, tx, (employee.id, sheet), now).await?;
     let as_it_is = compute_days_as_if(calendar, tx, people, (month, last), Some(now), None).await?;
     let as_it_is = as_it_is.get(&employee.id).map_or(&[][..], Vec::as_slice);
     let of_day = |days: &[ComputedDay]| {
@@ -890,11 +890,10 @@ pub async fn preview(
         }
         None => None,
     };
-    let (entity, confirmed) = crate::sheet::sheet_of_day(&mut tx, &employee, date).await?;
-    let month = date.with_day(1).unwrap_or(date);
-    let run = module
-        .payroll_locks
-        .run_state(&mut tx, entity, month, false)
+    let locks = module.payroll_locks.as_ref();
+    let (sheet, confirmed) = crate::sheet::sheet_of_day(locks, &mut tx, &employee, date).await?;
+    let run = locks
+        .sheet_run_state(&mut tx, sheet.of, sheet.month, false)
         .await?;
     tx.commit().await?;
     Ok(ShortAbsencePreview {

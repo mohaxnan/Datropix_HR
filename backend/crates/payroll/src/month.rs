@@ -619,7 +619,6 @@ pub async fn state(
 ) -> Result<PayrollMonthState, AppError> {
     let (mut tx, (from, to)) = open(module, caller, legal_entity_id, month).await?;
     let run = run_of_month(&mut tx, legal_entity_id, from).await?;
-    let confirmed = attendance::sheet::confirmed_at(&mut tx, legal_entity_id, from).await?;
     let employees: Vec<Uuid> =
         people::payroll::employees_for_period(&mut tx, legal_entity_id, from, to, None)
             .await?
@@ -628,6 +627,8 @@ pub async fn state(
             .collect();
     let requests = waiting_requests(module, &mut tx, &employees, from, to).await?;
     let group = crate::pay_groups::default_group(&mut tx, legal_entity_id).await?;
+    let sheet = crate::sheet_places::sheet_of(&mut tx, (legal_entity_id, group), from).await?;
+    let confirmed = attendance::sheet::confirmed_at(&mut tx, sheet, from).await?;
     let sheet_required =
         source_of_month(&mut tx, group, from).await? == SheetAttendanceSource::ConfirmedSheet;
     let mut steps = steps_of(

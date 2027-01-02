@@ -9,13 +9,14 @@
 //!   move between groups with other cut-off days loses no day and counts none twice.
 //! - **Stored when the run is opened** ([`store`]), and never changed once the run was sent or locked (trigger of 0154). A run
 //!   without a stored window counts its calendar month, as every run before 0154.
-//! - **Not counted yet**: the days a leaver worked after the cut-off of his last run (S3), and the days before the month of
-//!   somebody who came from a group with a cut-off into one that pays from the confirmed sheet (S2). His payslip says so
+//! - **The confirmed sheet** of a group with such days is its own, with these days ([`crate::sheet_places`], S2).
+//! - **Not counted yet**: the days a leaver worked after the cut-off of his last run (S3). His payslip says so
 //!   ([`PayslipWindow::not_counted`], [`DAYS_NOT_COUNTED`]).
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use access::Caller;
+use attendance::sheet::SheetOf;
 use audit::{Action, Actor, AuditEvent, RequestMeta};
 use chrono::{Datelike, Months, NaiveDate};
 use db::TenantTx;
@@ -23,7 +24,6 @@ use kernel::{AppError, CivilDate, Money};
 use people::payroll::PayrollEmployee;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use tenancy::settings::SheetAttendanceSource;
 use uuid::Uuid;
 
 use crate::group_rights::{GroupRight, on_group};
@@ -40,8 +40,8 @@ pub const DAYS_NOT_COUNTED: &str = "ATTENDANCE_DAYS_NOT_COUNTED";
 /// `facts.attendance.window.not_taken`, and no later run takes it.
 pub const OVER_SALARY: &str = "ATTENDANCE_OVER_SALARY";
 
-/// 409 detail code: the confirmed attendance sheet is for whole months (until S2), so the group needs its own source LIVE or NONE.
-pub const SHEET_IS_MONTHLY: &str = "SHEET_IS_MONTHLY";
+/// 409 detail code: an attendance sheet with the days that would change is confirmed; its days stay where they were confirmed.
+pub const SHEET_CONFIRMED: &str = "SHEET_CONFIRMED";
 /// 409 detail code: a run of the group is neither locked nor skipped.
 pub const GROUP_RUN_OPEN: &str = "GROUP_RUN_OPEN";
 /// 409 detail code: the run of that month was sent, or was locked before.
@@ -55,7 +55,7 @@ const MONTHS_AHEAD: u32 = 12;
 /// Windows of a preview.
 const PREVIEW_MONTHS: usize = 3;
 
-type Span = (NaiveDate, NaiveDate);
+pub(crate) type Span = (NaiveDate, NaiveDate);
 
 // --- what is sent ---------------------------------------------------------------------------------------------------
 
@@ -86,8 +86,7 @@ impl AttendanceWindow {
 pub struct PayslipWindow {
     pub from: CivilDate,
     pub to: CivilDate,
-    /// Days of his that no run counts yet: of a leaver after the cut-off of his last run, and before the month for somebody
-    /// who came from a group with a cut-off day into one that pays from the confirmed sheet. Not sent when there are none.
+    /// Days of his that no run counts yet: of a leaver after the cut-off of his last run. Not sent when there are none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub not_counted: Vec<AttendanceWindow>,
     /// Halalas: what these days cost above the salary of the month. It was not taken, and no later run takes it.
@@ -139,15 +138,15 @@ fn after(month: NaiveDate) -> NaiveDate {
     month.checked_add_months(Months::new(1)).unwrap_or(month)
 }
 
-fn before(month: NaiveDate) -> NaiveDate {
+pub(crate) fn before(month: NaiveDate) -> NaiveDate {
     month.checked_sub_months(Months::new(1)).unwrap_or(month)
 }
 
-fn next_day(day: NaiveDate) -> NaiveDate {
+pub(crate) fn next_day(day: NaiveDate) -> NaiveDate {
     day.succ_opt().unwrap_or(day)
 }
 
-fn month_end(month: NaiveDate) -> NaiveDate {
+pub(crate) fn month_end(month: NaiveDate) -> NaiveDate {
     after(month).pred_opt().unwrap_or(month)
 }
 
@@ -301,6 +300,20 @@ pub(crate) async fn store_trials(tx: &mut TenantTx, group: Uuid) -> Result<(), A
     Ok(())
 }
 
+/// The days `group` counts for the month starting `month`: those of its run, else as if the months between had run.
+pub(crate) async fn window_of_month(
+    tx: &mut TenantTx,
+    group: Uuid,
+    month: NaiveDate,
+) -> Result<Span, AppError> {
+    let of_run = last_run(tx, group, Some(after(month))).await?;
+    if let Some(run) = of_run.filter(|run| run.month == month) {
+        return Ok(run.days);
+    }
+    let last = of_run.map(|last| (last.month, last.to));
+    Ok(ends_of(tx, group).await?.window(last, month, true))
+}
+
 // --- the window of a person ----------------------------------------------------------------------------------------
 
 /// The days each person of a run is counted for.
@@ -366,12 +379,11 @@ impl PeopleWindows {
 }
 
 /// The days `run` counts for each of `employees`: from the day after the last run that covered him, in whatever group. A run that was
-/// ever locked keeps what its payslips say. `source` = where it takes attendance from.
+/// ever locked keeps what its payslips say.
 pub(crate) async fn of_people(
     tx: &mut TenantTx,
     run: &PayrollRun,
     employees: &[PayrollEmployee],
-    source: SheetAttendanceSource,
 ) -> Result<PeopleWindows, AppError> {
     let month = (run.period_start.as_naive(), run.period_end.as_naive());
     let window = run.attendance_window.days();
@@ -392,7 +404,8 @@ pub(crate) async fn of_people(
         .filter(|one| one.hire_date < month.0 && !kept.contains_key(&one.id))
         .map(|one| one.id)
         .collect();
-    let covered = covered_to(tx, run, &asked).await?;
+    let of = (run.legal_entity_id, run.pay_group_id, month.0);
+    let covered = covered_to(tx, of, &asked).await?;
     for one in employees {
         let days = match kept.get(&one.id) {
             Some(Some(days)) => *days,
@@ -407,10 +420,6 @@ pub(crate) async fn of_people(
             windows.own.insert(one.id, days);
         }
         let mut missing = Vec::new();
-        if source == SheetAttendanceSource::ConfirmedSheet && days.0 < month.0 {
-            let end = month.0.pred_opt().unwrap_or(month.0);
-            missing.push((one.hire_date.max(days.0), end));
-        }
         if let Some(end) = one.end_date.filter(|end| *end <= month.1) {
             missing.push((one.hire_date.max(next_day(days.1)), end));
         }
@@ -442,17 +451,17 @@ async fn kept_by(
         .collect())
 }
 
-/// The last day the runs of the month before covered each of `employees`: a run with his payslip or that left him out, or the run of his
+/// The last day the runs of the month before `month` covered each of `employees`: a run with his payslip or that left him out, or the run of his
 /// group in that month in any state. When his other group has not opened that month yet, where its run will end.
-async fn covered_to(
+pub(crate) async fn covered_to(
     tx: &mut TenantTx,
-    run: &PayrollRun,
+    (entity, group, month): (Uuid, Uuid, NaiveDate),
     employees: &[Uuid],
 ) -> Result<HashMap<Uuid, NaiveDate>, AppError> {
     if employees.is_empty() {
         return Ok(HashMap::new());
     }
-    let previous = before(run.period_start.as_naive());
+    let previous = before(month);
     let rows: Vec<(Uuid, NaiveDate)> = sqlx::query_as(concat!(
         "SELECT e.id, max(COALESCE(r.window_to, r.period_end)) FROM employees e \
          JOIN payroll_runs r ON r.tenant_id = e.tenant_id AND r.period_start = $3 AND NOT r.is_trial \
@@ -479,20 +488,19 @@ async fn covered_to(
     if left.is_empty() {
         return Ok(covered);
     }
-    let groups =
-        crate::pay_groups::employee_groups_at(tx, run.legal_entity_id, previous, &left).await?;
+    let groups = crate::pay_groups::employee_groups_at(tx, entity, previous, &left).await?;
     let others: BTreeSet<Uuid> = groups
         .values()
         .copied()
-        .filter(|group| *group != run.pay_group_id)
+        .filter(|other| *other != group)
         .collect();
-    for group in others {
+    for other in others {
         // A group that never ran covered nobody.
-        if last_run(tx, group, Some(previous)).await?.is_none() {
+        if last_run(tx, other, Some(previous)).await?.is_none() {
             continue;
         }
-        let end = ends_of(tx, group).await?.of(previous);
-        let his = groups.iter().filter(|(_, of)| **of == group);
+        let end = ends_of(tx, other).await?.of(previous);
+        let his = groups.iter().filter(|(_, of)| **of == other);
         covered.extend(his.map(|(employee, _)| (*employee, end)));
     }
     Ok(covered)
@@ -561,63 +569,54 @@ impl Ahead {
         }
     }
 
-    /// A month to come does not begin on its first day or does not end on its last one.
-    fn leaves_the_month(&self, cutoff: Option<i32>) -> bool {
-        cutoff.is_some()
-            || self
-                .last
-                .is_some_and(|last| last.to < month_end(last.month))
-            || self.ends.by_hand.keys().any(|month| *month >= self.first())
-    }
-
     fn open_run(&self) -> bool {
         self.last.is_some_and(|last| !last.is_over())
     }
 }
 
-/// Before the settings of a group are saved with `cutoff` and `source`: 400 `cutoff_day` OUT_OF_RANGE; 409 `cutoff_day` [`GROUP_RUN_OPEN`]
-/// when it changes while a run is open; 409 [`SHEET_IS_MONTHLY`] on `cutoff_day`, or on `attendance_source` while days of a cut-off
-/// are still to be counted.
-pub(crate) fn check_settings(
-    ahead: &Ahead,
-    cutoff: Option<i32>,
-    source: Option<SheetAttendanceSource>,
-) -> Result<(), AppError> {
+/// Before the settings of a group are saved with `cutoff`: 400 `cutoff_day` OUT_OF_RANGE; 409 `cutoff_day` [`GROUP_RUN_OPEN`] when it
+/// changes while a run is open. Whether it changes.
+pub(crate) fn check_settings(ahead: &Ahead, cutoff: Option<i32>) -> Result<bool, AppError> {
     if cutoff.is_some_and(|day| !CUTOFF_DAYS.contains(&day)) {
         return Err(invalid("cutoff_day", "OUT_OF_RANGE"));
     }
-    if cutoff != ahead.ends.cutoff && ahead.open_run() {
+    let changes = cutoff != ahead.ends.cutoff;
+    if changes && ahead.open_run() {
         return Err(conflict(
             "A payroll run of this pay group is open. Lock or skip it first: the cut-off day counts from the next month.",
             "cutoff_day",
             GROUP_RUN_OPEN,
         ));
     }
-    if ahead.leaves_the_month(cutoff) && !by_days(source) {
-        let field = if cutoff.is_some() {
-            "cutoff_day"
-        } else {
-            "attendance_source"
-        };
-        return Err(sheet_is_monthly(field));
+    Ok(changes)
+}
+
+/// 409 `field` [`SHEET_CONFIRMED`] when a sheet of `group`, or the one of its legal entity, is confirmed for `month` or a later month
+/// (None = from the first month without a run on): its people and days would stand on another sheet than the one they were
+/// confirmed on. No confirmation passes until the transaction ends.
+pub(crate) async fn refuse_confirmed(
+    tx: &mut TenantTx,
+    (ahead, group): (&Ahead, Uuid),
+    month: Option<NaiveDate>,
+    field: &str,
+) -> Result<(), AppError> {
+    let entity = crate::pay_groups::find(tx, group)
+        .await?
+        .ok_or_else(AppError::not_found)?
+        .legal_entity_id;
+    let of = SheetOf {
+        entity,
+        group: Some(group),
+    };
+    let month = month.unwrap_or_else(|| ahead.first());
+    if attendance::sheet::confirmed_from(tx, of, month).await? {
+        return Err(conflict(
+            "An attendance sheet with these days is confirmed. Open it again first.",
+            field,
+            SHEET_CONFIRMED,
+        ));
     }
     Ok(())
-}
-
-/// The group itself chose a source that can be read for any days.
-fn by_days(source: Option<SheetAttendanceSource>) -> bool {
-    matches!(
-        source,
-        Some(SheetAttendanceSource::Live | SheetAttendanceSource::None)
-    )
-}
-
-fn sheet_is_monthly(field: &str) -> AppError {
-    conflict(
-        "The confirmed attendance sheet is for whole months. Choose live attendance or none for this pay group itself.",
-        field,
-        SHEET_IS_MONTHLY,
-    )
 }
 
 /// Needs `payroll.run.read`, or a role in the group. The days of the next three months without a run if the cut-off day were `day`
@@ -650,7 +649,7 @@ pub async fn preview(
 /// Sets the last day counted in one month, for this month only. Needs `payroll.component.manage`, or the role PAYROLL_ADMIN in the
 /// group. 404 unknown group; 400 `month` INVALID_FORMAT or OUT_OF_RANGE (more than a year ahead), `to` OUT_OF_RANGE (not a day of
 /// that month); 409 `expected_version` STALE_VERSION, `month` [`LATER_MONTH_OPENED`] or [`GROUP_RUN_SENT`], `to`
-/// [`SHEET_IS_MONTHLY`]. An open run of the month has to be calculated again. Audited with the old and the new day.
+/// [`SHEET_CONFIRMED`]. An open run of the month has to be calculated again. Audited with the old and the new day.
 pub async fn set_window(
     module: &Payroll,
     caller: &Caller<'_>,
@@ -666,7 +665,7 @@ pub async fn set_window(
         .begin_tenant(&caller.principal.tenant)
         .await?;
     on_group(&mut tx, caller, GroupRight::ChangeSettings, pay_group_id).await?;
-    let source = pay_group_settings::held(&mut tx, pay_group_id, input.expected_version).await?;
+    pay_group_settings::held(&mut tx, pay_group_id, input.expected_version).await?;
     if to.is_some_and(|to| to < month || to > month_end(month)) {
         return Err(invalid("to", "OUT_OF_RANGE"));
     }
@@ -678,7 +677,6 @@ pub async fn set_window(
     if month > latest {
         return Err(invalid("month", "OUT_OF_RANGE"));
     }
-    let mut source = source;
     let mut open = None;
     if let Some(last) = ahead.last {
         if month < last.month {
@@ -698,15 +696,12 @@ pub async fn set_window(
                     GROUP_RUN_SENT,
                 ));
             }
-            source = run.attendance_source;
             open = Some(run.id);
         }
     }
-    if to.is_some() && !by_days(source) {
-        return Err(sheet_is_monthly("to"));
-    }
     let old = ahead.ends.by_hand.get(&month).copied();
     if old != to {
+        refuse_confirmed(&mut tx, (&ahead, pay_group_id), Some(month), "to").await?;
         write(&mut tx, pay_group_id, month, to).await?;
         if let Some(run) = open {
             store(&mut tx, run, pay_group_id, month, false).await?;
@@ -917,43 +912,23 @@ mod tests {
     }
 
     #[test]
-    fn a_cut_off_needs_a_source_of_its_own_and_no_open_run() {
-        let live = Some(SheetAttendanceSource::Live);
-        let sheet = Some(SheetAttendanceSource::ConfirmedSheet);
-        let answer = |ahead: &Ahead, cutoff, source| {
-            let error = check_settings(ahead, cutoff, source).err()?;
-            let detail = error.details.into_iter().next()?;
-            Some((detail.field, detail.code))
+    fn a_cut_off_changes_only_without_an_open_run() {
+        let answer = |ahead: &Ahead, cutoff| {
+            check_settings(ahead, cutoff).map_err(|error| {
+                let detail = error.details.into_iter().next().unwrap();
+                (detail.field, detail.code)
+            })
         };
-        let said = |field: &str, code: &str| Some((field.to_owned(), code.to_owned()));
+        let said = |code: &str| Err(("cutoff_day".to_owned(), code.to_owned()));
         let over = after_february(day(2027, 2, 28), RunStatus::Locked);
-        assert_eq!(answer(&over, Some(25), live), None);
-        assert_eq!(answer(&over, None, sheet), None);
-        assert_eq!(
-            answer(&over, Some(0), live),
-            said("cutoff_day", "OUT_OF_RANGE")
-        );
-        for source in [None, sheet] {
-            assert_eq!(
-                answer(&over, Some(25), source),
-                said("cutoff_day", SHEET_IS_MONTHLY)
-            );
-        }
+        assert_eq!(answer(&over, Some(25)), Ok(true));
+        assert_eq!(answer(&over, None), Ok(false));
+        assert_eq!(answer(&over, Some(0)), said("OUT_OF_RANGE"));
         for status in [RunStatus::Draft, RunStatus::Reviewed, RunStatus::Approved] {
             let open = after_february(day(2027, 2, 28), status);
-            assert_eq!(
-                answer(&open, Some(25), live),
-                said("cutoff_day", GROUP_RUN_OPEN)
-            );
-            assert_eq!(answer(&open, None, None), None);
+            assert_eq!(answer(&open, Some(25)), said(GROUP_RUN_OPEN));
+            assert_eq!(answer(&open, None), Ok(false));
         }
-        // Days of the last cut-off are still to be counted.
-        let tail = after_february(day(2027, 2, 25), RunStatus::Skipped);
-        assert_eq!(
-            answer(&tail, None, None),
-            said("attendance_source", SHEET_IS_MONTHLY)
-        );
-        assert_eq!(answer(&tail, None, live), None);
     }
 
     #[test]

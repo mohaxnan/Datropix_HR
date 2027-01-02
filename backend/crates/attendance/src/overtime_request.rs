@@ -696,15 +696,14 @@ pub async fn preview(
     ensure_setup(&mut tx).await?;
     // Boxed: it computes the day, a large future inside this one.
     let checked = Box::pin(check(module, &mut tx, &employee, date, query.minutes)).await?;
-    let (entity, confirmed) = crate::sheet::sheet_of_day(&mut tx, &employee, date).await?;
-    let month = date.with_day(1).unwrap_or(date);
-    let run = module
-        .payroll_locks
-        .run_state(&mut tx, entity, month, false)
+    let locks = module.payroll_locks.as_ref();
+    let (sheet, confirmed) = crate::sheet::sheet_of_day(locks, &mut tx, &employee, date).await?;
+    let run = locks
+        .sheet_run_state(&mut tx, sheet.of, sheet.month, false)
         .await?;
     let source = match module
         .payroll_locks
-        .attendance_source(&mut tx, entity, month, employee.id)
+        .attendance_source(&mut tx, sheet.of.entity, sheet.month, employee.id)
         .await?
     {
         Some(source) => source,

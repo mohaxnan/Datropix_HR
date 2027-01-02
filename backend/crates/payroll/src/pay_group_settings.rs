@@ -324,7 +324,9 @@ pub async fn set(
         sharing: input.payslip_sharing,
     };
     let ahead = windows::ahead(&mut tx, pay_group_id, module.today()).await?;
-    windows::check_settings(&ahead, after.cutoff_day, after.attendance_source)?;
+    if windows::check_settings(&ahead, after.cutoff_day)? {
+        windows::refuse_confirmed(&mut tx, (&ahead, pay_group_id), None, "cutoff_day").await?;
+    }
     if after != before {
         sqlx::query(
             "UPDATE payroll_pay_groups SET pay_day = $3, attendance_source = $4, payslip_sharing = $5, \

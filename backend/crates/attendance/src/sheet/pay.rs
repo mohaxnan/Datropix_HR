@@ -20,7 +20,8 @@ use tenancy::settings::SheetPolicy;
 use uuid::Uuid;
 
 use super::switches::{self, SheetSwitches};
-use super::{SheetDayValue, days_in, reconcile, records_with, scope_of};
+use super::waiting::{SheetForPay, for_pay};
+use super::{SheetDayValue, SheetKey, SheetOf, last_day, reconcile, records_with, scope_of};
 use crate::compute::DayStatus;
 use crate::{Attendance, query_failed};
 
@@ -38,20 +39,22 @@ pub struct PayVersion {
 /// One sheet of the month.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PaySheet {
-    pub entity: Uuid,
+    pub sheet: SheetOf,
     /// None while the sheet is open.
     pub version: Option<PayVersion>,
     /// The policy it was confirmed with; the company's policy now while it is open.
     pub policy: SheetPolicy,
-    /// The last day that is judged; before the month when no day is over.
+    /// The first and the last day it judges when all are over.
+    pub from: NaiveDate,
+    pub to: NaiveDate,
+    /// The last day that is judged; before `from` when no day is over.
     pub last: NaiveDate,
 }
 
 /// The days of one person on one sheet, with HR's answers applied.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PayDays {
-    /// The sheet's legal entity.
-    pub entity: Uuid,
+    pub sheet: SheetOf,
     /// Oldest first; none when he is left out.
     pub days: Vec<(NaiveDate, SheetDayValue)>,
     /// What his pay group stated when the sheet was confirmed (T-0280). None: an open sheet, or one confirmed before 0140.
@@ -67,34 +70,50 @@ pub struct PayMonth {
     pub people: HashMap<Uuid, Vec<PayDays>>,
 }
 
-/// The month `from..=to` of `people`, and the sheet of `entity` also when nobody is on it.
+/// The days of `people` on the sheets of the month starting `month`, and the sheet `of` itself also when nobody is on it. Somebody
+/// whose pay group counts other days than the month has those (T-0288 S2), everybody else the days of the month.
 pub async fn pay_month(
     module: &Attendance,
     tx: &mut TenantTx,
-    entity: Uuid,
-    (from, to): (NaiveDate, NaiveDate),
+    of: SheetOf,
+    month: NaiveDate,
     people: &[EmployeeFacts],
 ) -> Result<PayMonth, AppError> {
+    let locks = module.payroll_locks.as_ref();
+    let end = last_day(month);
     let histories = entity_histories(tx, people).await?;
-    let mut entities = BTreeSet::from([entity]);
-    for person in people {
-        let last = person.end_date.map_or(to, |end| end.min(to));
+    let mut wanted = BTreeSet::from([of]);
+    // A run of a pay group with its own sheet reads that one alone.
+    let entities = people.iter().filter(|_| of.group.is_none());
+    for person in entities {
+        let last = person.end_date.map_or(end, |day| day.min(end));
         if let Some(history) = histories.get(&person.id) {
-            entities.extend(history.between(from.max(person.hire_date), last));
+            let entities = history.between(month.max(person.hire_date), last);
+            wanted.extend(entities.into_iter().map(SheetOf::from));
         }
     }
-    let mut month = PayMonth::default();
-    for entity in entities {
-        let scope = scope_of(tx, entity, (from, to), module.now()).await?;
+    let places = locks.sheet_places(tx, month).await?;
+    if of.group.is_none() {
+        let early = people.iter().filter_map(|one| places.early.get(&one.id));
+        wanted.extend(early.map(|(entity, _)| SheetOf::from(*entity)));
+    }
+    let mut read = PayMonth::default();
+    for sheet in wanted {
+        let Some(scope) = scope_of(locks, tx, sheet, month, module.now()).await? else {
+            continue;
+        };
+        let on = |person: &EmployeeFacts, to: NaiveDate| {
+            let history = histories.get(&person.id)?;
+            scope.places.days(scope.key(), person, history, to)
+        };
         let here: Vec<EmployeeFacts> = people
             .iter()
-            .filter(|person| {
-                histories
-                    .get(&person.id)
-                    .is_some_and(|history| days_in(person, history, entity, (from, to)).is_some())
-            })
+            .filter(|person| on(person, scope.to).is_some())
             .cloned()
             .collect();
+        if here.is_empty() && sheet != of {
+            continue;
+        }
         let records = records_with(module.calendar.as_ref(), tx, &scope, &here).await?;
         let version = scope
             .stored
@@ -117,59 +136,57 @@ pub async fn pay_month(
                 .filter(|day| !left_out && day.status != DayStatus::NotEmployed)
                 .map(|day| (day.date, records.value(person.id, day)))
                 .collect();
-            let judged = histories
-                .get(&person.id)
-                .and_then(|history| days_in(person, history, entity, (from, scope.last)));
             left_out |= days.is_empty()
-                && judged.is_some()
+                && on(person, scope.last).is_some()
                 && version.is_some_and(|version| !version.without_effect);
             let switches = records
                 .switches
                 .as_ref()
                 .map(|of| of.get(&person.id).copied().unwrap_or_default());
-            month.people.entry(person.id).or_default().push(PayDays {
-                entity,
+            read.people.entry(person.id).or_default().push(PayDays {
+                sheet,
                 days,
                 switches,
                 left_out,
             });
         }
-        month.sheets.push(PaySheet {
-            entity,
+        // Recorded after the sheet of his pay group was confirmed.
+        let of_group = places.groups.iter().find(|group| group.of() == sheet);
+        for person in people {
+            let paid = of_group.is_some_and(|group| group.people.contains_key(&person.id));
+            if paid && !read.people.contains_key(&person.id) {
+                read.people.insert(
+                    person.id,
+                    vec![PayDays {
+                        sheet,
+                        days: Vec::new(),
+                        switches: None,
+                        left_out: true,
+                    }],
+                );
+            }
+        }
+        read.sheets.push(PaySheet {
+            sheet,
             version,
             policy: scope.policy,
+            from: scope.from,
+            to: scope.to,
             last: scope.last,
         });
     }
-    Ok(month)
+    Ok(read)
 }
 
-/// The version in force of each confirmed sheet among `sheets` (legal entity, first day of the month);
-/// an open one is missing, and so is one that waits for its review (T-0244 S6).
+/// The version in force of each confirmed sheet among `sheets`; an open one is missing, and so is one that waits for its review
+/// (T-0244 S6).
 pub async fn versions_in_force(
     tx: &mut TenantTx,
-    sheets: &BTreeSet<(Uuid, NaiveDate)>,
-) -> Result<HashMap<(Uuid, NaiveDate), Uuid>, AppError> {
-    if sheets.is_empty() {
-        return Ok(HashMap::new());
-    }
-    let (entities, months): (Vec<Uuid>, Vec<NaiveDate>) = sheets.iter().copied().unzip();
-    let rows: Vec<(Uuid, NaiveDate, Uuid)> = sqlx::query_as(
-        "SELECT s.legal_entity_id, s.month, s.current_version_id FROM time_sheets s \
-         JOIN UNNEST($2::uuid[], $3::date[]) AS wanted(entity, month) \
-           ON wanted.entity = s.legal_entity_id AND wanted.month = s.month \
-         WHERE s.tenant_id = $1 AND s.current_version_id IS NOT NULL AND NOT s.review_pending",
-    )
-    .bind(tx.tenant().tenant_id.as_uuid())
-    .bind(entities)
-    .bind(months)
-    .fetch_all(&mut **tx)
-    .await
-    .map_err(query_failed("read confirmed sheets"))?;
-    Ok(rows
-        .into_iter()
-        .map(|(entity, month, version)| ((entity, month), version))
-        .collect())
+    sheets: &BTreeSet<SheetKey>,
+) -> Result<HashMap<SheetKey, Uuid>, AppError> {
+    let states = for_pay(tx, sheets).await?;
+    let in_force = |(key, state): (SheetKey, SheetForPay)| Some((key, state.in_force?));
+    Ok(states.into_iter().filter_map(in_force).collect())
 }
 
 /// The confirmations of `versions`, by version.

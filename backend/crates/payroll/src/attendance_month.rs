@@ -16,7 +16,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use attendance::compute::{AttendanceTotals, DayStatus};
-use attendance::sheet::{PayDays, PayMonth, PaySheet, SheetDayValue};
+use attendance::sheet::{PayDays, PayMonth, PaySheet, SheetDayValue, SheetKey, SheetOf};
 use chrono::{DateTime, NaiveDate, Utc};
 use db::TenantTx;
 use kernel::{AppError, Timestamp};
@@ -136,6 +136,9 @@ impl ExemptAttendance {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct PayslipSheet {
     pub legal_entity_id: Uuid,
+    /// Set on the sheet of a pay group that counts other days than the month (T-0288); not sent for the one of the legal entity.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pay_group_id: Option<Uuid>,
     /// The confirmed version; null = the sheet was open.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub version_id: Option<Uuid>,
@@ -461,7 +464,8 @@ pub(crate) struct RunMonth {
 }
 
 /// Reads the days of `run` for `people`, each for his own (`windows`, T-0288). `crew` = everybody it pays: whether anybody
-/// punched is asked about them all, also when only one person is read (T-0203). The confirmed sheet is for the calendar month.
+/// punched is asked about them all, also when only one person is read (T-0203). A group that counts other days than the calendar month
+/// reads its own confirmed sheet ([`sheet_of_run`]).
 pub(crate) async fn read(
     module: &Payroll,
     tx: &mut TenantTx,
@@ -470,12 +474,7 @@ pub(crate) async fn read(
     settings: &CompanySettings,
     (basis, reading, switches): (Basis, Reading, Switches),
 ) -> Result<RunMonth, AppError> {
-    let (from, to) = match reading {
-        Reading::From(SheetAttendanceSource::ConfirmedSheet) => {
-            (run.period_start.as_naive(), run.period_end.as_naive())
-        }
-        _ => run.attendance_window.days(),
-    };
+    let (from, to) = run.attendance_window.days();
     let ids: Vec<Uuid> = people.iter().map(|person| person.id).collect();
     attendance::ensure_setup(tx).await?;
     let today = module.today();
@@ -521,11 +520,10 @@ pub(crate) async fn read(
         }
         Reading::From(SheetAttendanceSource::None) => {}
         Reading::From(SheetAttendanceSource::ConfirmedSheet) => {
-            let entity = run.legal_entity_id;
+            let SheetKey { of, month: first } = sheet_of_run(run);
             let sheets =
-                attendance::sheet::pay_month(&module.attendance, tx, entity, (from, to), people)
-                    .await?;
-            let own = sheets.sheets.iter().find(|sheet| sheet.entity == entity);
+                attendance::sheet::pay_month(&module.attendance, tx, of, first, people).await?;
+            let own = sheets.sheets.iter().find(|sheet| sheet.sheet == of);
             let last = own.map_or(yesterday, |sheet| sheet.last);
             let own_version = own.and_then(|sheet| sheet.version);
             month.unrecorded = match own_version {
@@ -667,10 +665,10 @@ async fn live(
 /// for a run that was sent; a sheet that kept what his pay group stated counts by that.
 fn from_sheets(month: &PayMonth, silent: bool, stated: &Switches) -> HashMap<Uuid, Attended> {
     let before_0140 = stated.before_0140();
-    let sheets: HashMap<Uuid, &PaySheet> = month
+    let sheets: HashMap<SheetOf, &PaySheet> = month
         .sheets
         .iter()
-        .map(|sheet| (sheet.entity, sheet))
+        .map(|sheet| (sheet.sheet, sheet))
         .collect();
     month
         .people
@@ -678,11 +676,12 @@ fn from_sheets(month: &PayMonth, silent: bool, stated: &Switches) -> HashMap<Uui
         .map(|(employee, parts)| {
             let mut found = Attended::default();
             for part in parts {
-                let Some(sheet) = sheets.get(&part.entity) else {
+                let Some(sheet) = sheets.get(&part.sheet) else {
                     continue;
                 };
                 found.sheets.push(PayslipSheet {
-                    legal_entity_id: part.entity,
+                    legal_entity_id: part.sheet.entity,
+                    pay_group_id: part.sheet.group,
                     version_id: sheet.version.map(|version| version.id),
                     version_no: sheet.version.map(|version| version.number),
                 });
@@ -1054,8 +1053,19 @@ fn take_off(tiers: &mut Vec<PayTier>, taken: PayTier) {
 
 // --- is the sheet still the one the run used ------------------------------------------------------
 
-/// A legal entity and the first day of a month.
-pub(crate) type SheetKey = (Uuid, NaiveDate);
+/// The sheet a run reads: that of its pay group when it counts other days than the calendar month (T-0288 S2), else the one of its
+/// legal entity.
+pub(crate) fn sheet_of_run(run: &PayrollRun) -> SheetKey {
+    let whole = (run.period_start.as_naive(), run.period_end.as_naive());
+    let own = run.attendance_window.days() != whole;
+    SheetKey {
+        of: SheetOf {
+            entity: run.legal_entity_id,
+            group: own.then_some(run.pay_group_id),
+        },
+        month: whole.0,
+    }
+}
 
 /// What the payslips of a run were calculated from.
 #[derive(Debug, Default)]
@@ -1079,13 +1089,20 @@ impl Used {
 }
 
 async fn used_by(tx: &mut TenantTx, runs: &[Uuid]) -> Result<HashMap<Uuid, Used>, AppError> {
-    type Line = (Uuid, NaiveDate, Option<String>, Option<Uuid>, Option<Uuid>);
+    type Line = (
+        Uuid,
+        NaiveDate,
+        Option<String>,
+        Option<Uuid>,
+        Option<Uuid>,
+        Option<Uuid>,
+    );
     if runs.is_empty() {
         return Ok(HashMap::new());
     }
     let rows: Vec<Line> = sqlx::query_as(
         "SELECT DISTINCT p.run_id, r.period_start, p.facts->'attendance'->>'source', \
-         (used.sheet->>'legal_entity_id')::uuid, (used.sheet->>'version_id')::uuid \
+         (used.sheet->>'legal_entity_id')::uuid, (used.sheet->>'pay_group_id')::uuid, (used.sheet->>'version_id')::uuid \
          FROM payroll_payslips p JOIN payroll_runs r ON r.tenant_id = p.tenant_id AND r.id = p.run_id \
          LEFT JOIN LATERAL jsonb_array_elements(p.facts->'attendance'->'sheets') AS used(sheet) ON true \
          WHERE p.tenant_id = $1 AND p.run_id = ANY($2)",
@@ -1096,14 +1113,15 @@ async fn used_by(tx: &mut TenantTx, runs: &[Uuid]) -> Result<HashMap<Uuid, Used>
     .await
     .map_err(query_failed("read the attendance a run used"))?;
     let mut used: HashMap<Uuid, Used> = HashMap::new();
-    for (run, month, source, entity, version) in rows {
+    for (run, month, source, entity, group, version) in rows {
         let run = used.entry(run).or_default();
         let source = source_of(source.as_deref());
         if !run.sources.contains(&source) {
             run.sources.push(source);
         }
         if let Some(entity) = entity {
-            run.sheets.insert((entity, month), version);
+            let of = SheetOf { entity, group };
+            run.sheets.insert(SheetKey { of, month }, version);
         }
     }
     Ok(used)
@@ -1173,14 +1191,21 @@ pub(crate) async fn gate(tx: &mut TenantTx, run: &PayrollRun) -> Result<(), AppE
     let used = used_by_run(tx, run.id).await?;
     if source == SheetAttendanceSource::ConfirmedSheet {
         let mut sheets: BTreeSet<SheetKey> = used.sheets.keys().copied().collect();
-        sheets.insert((run.legal_entity_id, run.period_start.as_naive()));
+        let own = sheet_of_run(run);
+        sheets.insert(own);
         let in_force = attendance::sheet::versions_in_force(tx, &sheets).await?;
         if sheets.iter().any(|sheet| !in_force.contains_key(sheet)) {
-            return Err(conflict(
+            let mut error = conflict(
                 "The attendance sheet of this month is not confirmed. Confirm it, calculate the run again, then send it.",
                 "run",
                 ATTENDANCE_NOT_CONFIRMED,
-            ));
+            );
+            if own.of.group.is_some() && !in_force.contains_key(&own) {
+                let (from, to) = run.attendance_window.days();
+                let days = field_error(format!("days:{from}/{to}"), ATTENDANCE_NOT_CONFIRMED);
+                error.details.push(days);
+            }
+            return Err(error);
         }
         if used.moved(&in_force) {
             return Err(changed());
@@ -1352,19 +1377,21 @@ pub(crate) mod tests {
         stated: &Switches,
         days: Vec<SheetDayValue>,
     ) -> Attended {
-        let entity = Uuid::from_u128(1);
+        let sheet = SheetOf::from(Uuid::from_u128(1));
         let date = NaiveDate::from_ymd_opt(2026, 11, 8).unwrap();
         let month = PayMonth {
             sheets: vec![PaySheet {
-                entity,
+                sheet,
                 version,
                 policy,
+                from: date,
+                to: date,
                 last: date,
             }],
             people: HashMap::from([(
                 Uuid::nil(),
                 vec![PayDays {
-                    entity,
+                    sheet,
                     days: days.into_iter().map(|day| (date, day)).collect(),
                     left_out: false,
                     switches: kept,

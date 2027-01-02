@@ -112,8 +112,21 @@ pub async fn overview(
             .filter_map(|request| group_of.get(&request.employee_id).copied()),
     );
 
-    let sheets: BTreeSet<(Uuid, NaiveDate)> =
-        defaults.keys().map(|entity| (*entity, from)).collect();
+    let mut sheets: BTreeSet<SheetKey> = defaults
+        .keys()
+        .map(|entity| SheetKey::of_entity(*entity, from))
+        .collect();
+    // The pay groups that count other days have a sheet of their own (T-0288).
+    let places = crate::sheet_places::of_month(&mut tx, from).await?;
+    let own: HashMap<Uuid, SheetKey> = places
+        .groups
+        .iter()
+        .map(|group| {
+            let of = group.of();
+            (group.group, SheetKey { of, month: from })
+        })
+        .collect();
+    sheets.extend(own.values().copied());
     let versions = attendance::sheet::versions_in_force(&mut tx, &sheets).await?;
     let in_force: Vec<Uuid> = versions.values().copied().collect();
     let confirmations = attendance::sheet::confirmations(&mut tx, &in_force).await?;
@@ -142,7 +155,10 @@ pub async fn overview(
         .map(|group| {
             let (run, left_out) = runs.remove(&group.id).unzip();
             let confirmed = versions
-                .get(&(group.legal_entity_id, from))
+                .get(
+                    own.get(&group.id)
+                        .unwrap_or(&SheetKey::of_entity(group.legal_entity_id, from)),
+                )
                 .and_then(|version| confirmations.get(version))
                 .map(|version| version.confirmed_at);
             // The run keeps the source it was opened with; the next one takes that of the group.

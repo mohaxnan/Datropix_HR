@@ -42,7 +42,7 @@ use serde_json::json;
 use uuid::Uuid;
 
 use super::confirm::{confirmed_notice, difference_settled, open_again};
-use super::{Scope, month_text, reconcile};
+use super::{Scope, SheetOf, month_text, reconcile};
 use crate::decision::DecisionHandler;
 use crate::{Attendance, MODULE, PayrollLocks, query_failed};
 
@@ -92,7 +92,7 @@ pub(super) async fn send(
         .find(|(id, _, _)| *id == scope.entity)
         .ok_or_else(AppError::internal)?;
     let facts = json!({
-        "month": month_text(scope.from),
+        "month": month_text(scope.month),
         "legal_entity_name_ar": name_ar,
         "legal_entity_name_en": name_en,
         "employee_count": employee_count,
@@ -174,9 +174,9 @@ impl JobHandler for ReviewDecisionHandler {
     }
 }
 
-/// The sheet that waits for `request`: its legal entity, month, version in force, the number of that version
+/// The sheet that waits for `request`: its legal entity, pay group, month, version in force, the number of that version
 /// and who sent it.
-type Waiting = (Uuid, NaiveDate, Uuid, i32, Uuid);
+type Waiting = (Uuid, Option<Uuid>, NaiveDate, Uuid, i32, Uuid);
 
 async fn waiting(
     tx: &mut TenantTx,
@@ -184,11 +184,11 @@ async fn waiting(
     request: Uuid,
     lock: bool,
 ) -> Result<Option<Waiting>, JobFailure> {
-    const READ: &str = "SELECT s.legal_entity_id, s.month, v.id, v.version_no, v.confirmed_by_membership_id \
+    const READ: &str = "SELECT s.legal_entity_id, s.pay_group_id, s.month, v.id, v.version_no, v.confirmed_by_membership_id \
          FROM time_sheets s \
          JOIN time_sheet_versions v ON v.tenant_id = s.tenant_id AND v.id = s.current_version_id \
          WHERE s.tenant_id = $1 AND s.id = $2 AND s.review_pending AND v.review_request_id = $3";
-    const LOCKED: &str = "SELECT s.legal_entity_id, s.month, v.id, v.version_no, v.confirmed_by_membership_id \
+    const LOCKED: &str = "SELECT s.legal_entity_id, s.pay_group_id, s.month, v.id, v.version_no, v.confirmed_by_membership_id \
          FROM time_sheets s \
          JOIN time_sheet_versions v ON v.tenant_id = s.tenant_id AND v.id = s.current_version_id \
          WHERE s.tenant_id = $1 AND s.id = $2 AND s.review_pending AND v.review_request_id = $3 \
@@ -245,7 +245,7 @@ pub async fn apply(
     reconcile::lock_entity(&mut tx, entity, true)
         .await
         .map_err(retry("the sheets of a legal entity were not locked"))?;
-    let Some((_, month, version, version_no, sent_by)) =
+    let Some((_, group, month, version, version_no, sent_by)) =
         waiting(&mut tx, sheet, request, true).await?
     else {
         return Ok(ReviewApplied::Ignored);
@@ -256,7 +256,7 @@ pub async fn apply(
         Some(reason) => {
             // Held until the end: the run cannot be sent while the sheet opens.
             let run = locks
-                .run_state(&mut tx, entity, month, true)
+                .sheet_run_state(&mut tx, SheetOf { entity, group }, month, true)
                 .await
                 .map_err(retry("the pay run of a reviewed sheet was not read"))?;
             let settled = difference_settled(&mut tx, version)

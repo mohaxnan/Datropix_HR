@@ -188,6 +188,7 @@ fn registry(
         attendance::sheet::MonthEndHandler {
             calendar,
             clock: Arc::new(kernel::SystemClock),
+            payroll_locks: Arc::new(payroll::time_locks::LockedMonths),
         },
         JobOptions::default(),
     )?;
