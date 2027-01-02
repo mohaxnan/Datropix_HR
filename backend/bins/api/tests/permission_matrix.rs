@@ -2348,7 +2348,8 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
             })),
             ADMINS,
         ),
-        // T-0288: the cut-off day looked at, and the window of a month without any set (null), so nothing changes.
+        // T-0288: the cut-off day looked at, and the window of a month without any set (null), so nothing changes. The month
+        // is the one after the run that the row of the group's runs opens above: an earlier one is refused.
         case(
             "GET",
             "/v1/payroll/pay-groups/{pay_group_id}/settings/cutoff-preview",
@@ -2359,7 +2360,7 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
         case(
             "PUT",
             "/v1/payroll/pay-groups/{pay_group_id}/windows/{month}",
-            format!("/v1/payroll/pay-groups/{pay_group}/windows/2000-01"),
+            format!("/v1/payroll/pay-groups/{pay_group}/windows/2026-08"),
             Some(json!({"to": null, "expected_version": 1})),
             ADMINS,
         ),
