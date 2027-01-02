@@ -770,7 +770,7 @@ async fn seed_tenant(pool: &PgPool, label: &str) -> Tenant {
     .expect("task series");
     tenant.task = sqlx::query_scalar(
         "INSERT INTO tasks (tenant_id, number, title, source, creator_membership_id, assignee_membership_id, proof_mode) \
-         VALUES ($1, 'TSK-2026-999999', $2, 'MANUAL', $3, $3, 'SELF') RETURNING id",
+         VALUES ($1, 'TSK-9999-999999', $2, 'MANUAL', $3, $3, 'SELF') RETURNING id",
     )
     .bind(id)
     .bind(&tenant.marker)

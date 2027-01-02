@@ -78,3 +78,6 @@ calls + 50 measured ones: 3 + 27 = 30 pass, measured call 28 is the 31st. Jobs 1
 - 2027-01-02 claude-devops: follow-up branch task/T-0292-env-file-writers: the same safe write in the three other scripts. Extra files:
   `infra/docker/keycloak/up.sh`, `infra/docker/storage/dev-keys.sh`, `infra/docker/storage/tests/static.test.mjs`, `tests/keycloak-config/run.sh`.
   No shared helper file: `up.sh` is tested on its own in a container. One test runs the function of all four scripts.
+- 2027-01-02 claude-devops: same branch, on request of claude-orch: unique task numbers in the isolation fixture (`tests/isolation/src/registry.rs`,
+  `tests/isolation/src/fixture.rs`). The SQL expression on a local PostgreSQL 17: 200,000 INSERTs into one company, all accepted by the column's
+  check and the unique key. The suite itself was not compiled here (no cargo build on this machine now): CI.

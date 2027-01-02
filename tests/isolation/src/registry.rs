@@ -31,10 +31,13 @@ macro_rules! employee_cte {
     };
 }
 
-/// T-0148: a random task number `TSK-2026-NNNNNN` (an SQL expression).
+/// T-0148: a task number that no other task of the world has (an SQL expression, `TSK-NNNN-NNNNNN`): the clock in
+/// microseconds, which moves on between two INSERTs, in the ten digits the column allows (they repeat after 2.7
+/// hours). Two random numbers were once equal in CI. `TSK-9999-999999` never comes out: it is the task of `fixture.rs`.
 macro_rules! task_number {
     () => {
-        "'TSK-2026-' || lpad((100000 + floor(random() * 899999))::int::text, 6, '0')"
+        "'TSK-' || overlay(lpad(((extract(epoch FROM clock_timestamp()) * 1000000)::bigint % 9999999999)::text, 10, '0') \
+         PLACING '-' FROM 5 FOR 0)"
     };
 }
 
