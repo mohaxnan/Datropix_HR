@@ -1178,7 +1178,8 @@
       "CANCELLED": "Nothing was saved: this settlement was cancelled. Close this window.",
       "ALREADY_PAID": "Nothing was saved: the payment of this settlement is recorded. Close this window.",
       "NOT_OWED": "Nothing was saved: this month no longer waits for an answer here. Close this window and check the list.",
-      "CHANGED": "Nothing was saved: somebody else changed the decision about this month. Close this window and check how it stands now."
+      "CHANGED": "Nothing was saved: somebody else changed the decision about this month. Close this window and check how it stands now.",
+      "ANSWERED_MEANWHILE": "Your answer was not saved: somebody else answered this month meanwhile. Check that answer, then close this window. If it is not right, change it from the list."
     }
   },
   "months": {
@@ -1235,6 +1236,7 @@
     "paidHere": "Paid by an addition of this settlement",
     "reading": "The months are being read again after the change…",
     "unread": "The months couldn't be read after the change, so this page can't show what is still open.",
-    "approvedThenOpen": "The request of this settlement was approved, but the settlement was not confirmed and is a draft again, because an earlier month of the employee was not paid. Say under \"Earlier months\" how it was settled, then send it again."
+    "approvedThenOpen": "The request of this settlement was approved, but the settlement was not confirmed and is a draft again, because an earlier month of the employee was not paid. Say under \"Earlier months\" how it was settled, then send it again.",
+    "nowStands": "The answer that stands now:"
   }
 }

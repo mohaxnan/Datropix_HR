@@ -126,6 +126,22 @@ describe('the months a leaver is still owed from before (T-0280 S7)', () => {
     expect(await again.findByText(/somebody else changed the decision about this month/)).toBeInTheDocument();
   });
 
+  it('somebody else answered meanwhile: his answer stays and is shown, nothing is sent over it (q1121-2)', async () => {
+    const w = world([owedMonth('2026-01')]);
+    const { user } = w.show();
+    const dialog = await open(user, 'Say how it was settled January 2026');
+    await eosApi.answerMonth(w.server, w.settlement.id, '2026-01', { answer: 'PAID_OUTSIDE', entry_id: null, reason: 'Cash on the 5th of February', replaces: null });
+    w.months().answered[0]!.answered_by = { id: 'other', employee_code: 'E-9', full_name_ar: 'سارة', full_name_en: 'Sara' };
+    await user.selectOptions(dialog.getByLabelText(/Answer/), 'PAID_OUTSIDE');
+    await user.type(dialog.getByLabelText(/Reason/), 'By bank transfer');
+    await user.click(dialog.getByRole('button', { name: 'Save' }));
+    expect(await dialog.findByText(/somebody else answered this month meanwhile/)).toBeInTheDocument();
+    expect(dialog.getByText('Reason: Cash on the 5th of February')).toBeInTheDocument();
+    expect(dialog.getByText(/Sara/)).toBeInTheDocument();
+    expect(dialog.getByRole('button', { name: 'Save' })).toBeDisabled();
+    expect(w.months().answered).toMatchObject([{ reason: 'Cash on the 5th of February' }]);
+  });
+
   it('another change of the draft keeps the months: they are read again after it, and said to be unknown when that fails (q1121-1)', async () => {
     const w = world([owedMonth('2026-01')]);
     let broken = false;

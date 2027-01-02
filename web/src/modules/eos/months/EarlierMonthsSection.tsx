@@ -44,7 +44,6 @@ export function EarlierMonthsSection({
 }) {
   const { t } = useEosTranslation();
   const month = useMonthLabel();
-  const pick = usePick();
   const mayRun = usePermissions().can(PERMISSION.payrollRunRead);
   const [asked, setAsked] = useState<string | null>(null);
   const [owed, answered] = [owedOf(s), answeredOf(s)];
@@ -62,7 +61,6 @@ export function EarlierMonthsSection({
       {t(label)} <span className="sr-only">{month(one)}</span>
     </Button>
   );
-  const entryOf = (one: AnsweredEarlierMonth) => additionsOf(s).find(({ id }) => id === one.entry_id);
   return (
     <section aria-labelledby="eos-months" className="flex flex-col gap-3 rounded-card border border-border bg-card p-4 text-sm print:hidden">
       <h2 id="eos-months" ref={headingRef} tabIndex={-1} className="text-base font-semibold">
@@ -97,34 +95,13 @@ export function EarlierMonthsSection({
         <section aria-label={t('months.answered')}>
           <h3 className="font-semibold">{t('months.answered')}</h3>
           <ul className="divide-y divide-border">
-            {answered.map((one) => {
-              const entry = entryOf(one);
-              return (
+            {answered.map((one) => (
                 <li key={one.month} className="flex flex-col gap-1 py-2">
                   <p className="font-medium">{month(one.month)}</p>
-                  <p>
-                    {t(s.payment && one.entry_id ? 'months.paidHere' : `months.how.${one.answer}`)}
-                    {one.entry_id ? (
-                      <>
-                        {': '}
-                        {entry ? `${pick(entry.name_ar, entry.name_en ?? '')} ` : null}
-                        {one.entry_amount !== null ? <Money halalas={one.entry_amount} unit /> : null}
-                        {answered.filter(({ entry_id }) => entry_id === one.entry_id).length > 1 ? ` (${t('months.shared')})` : null}
-                      </>
-                    ) : null}
-                  </p>
-                  {one.run_amount !== null ? (
-                    <p>
-                      {t('months.runAmount')} <Money halalas={one.run_amount} unit />
-                    </p>
-                  ) : null}
-                  <p className="wrap-anywhere whitespace-pre-line">{t('months.because', { reason: one.reason })}</p>
-                  {one.from_cancelled ? <p className="text-warning-fg">{t('months.fromCancelled')}</p> : null}
-                  <MadeBy by={one.answered_by} at={one.answered_at} />
+                  <AnswerText settlement={s} one={one} />
                   {mayChange && mayAnswerAgain(s, one) ? button(one.month, 'months.change') : null}
                 </li>
-              );
-            })}
+            ))}
           </ul>
         </section>
       ) : null}
@@ -145,6 +122,36 @@ export function EarlierMonthsSection({
         />
       ) : null}
     </section>
+  );
+}
+
+/** How a month was answered, with the addition, the reason, who and when. */
+function AnswerText({ settlement: s, one }: { settlement: Settlement; one: AnsweredEarlierMonth }) {
+  const { t } = useEosTranslation();
+  const pick = usePick();
+  const entry = additionsOf(s).find(({ id }) => id === one.entry_id);
+  return (
+    <>
+      <p>
+        {t(s.payment && one.entry_id ? 'months.paidHere' : `months.how.${one.answer}`)}
+        {one.entry_id ? (
+          <>
+            {': '}
+            {entry ? `${pick(entry.name_ar, entry.name_en ?? '')} ` : null}
+            {one.entry_amount !== null ? <Money halalas={one.entry_amount} unit /> : null}
+            {answeredOf(s).filter(({ entry_id }) => entry_id === one.entry_id).length > 1 ? ` (${t('months.shared')})` : null}
+          </>
+        ) : null}
+      </p>
+      {one.run_amount !== null ? (
+        <p>
+          {t('months.runAmount')} <Money halalas={one.run_amount} unit />
+        </p>
+      ) : null}
+      <p className="wrap-anywhere whitespace-pre-line">{t('months.because', { reason: one.reason })}</p>
+      {one.from_cancelled ? <p className="text-warning-fg">{t('months.fromCancelled')}</p> : null}
+      <MadeBy by={one.answered_by} at={one.answered_at} />
+    </>
   );
 }
 
@@ -178,9 +185,11 @@ function AnswerDialog({ settlement: s, month, onRead, onDone, onClose }: DraftDi
       setErrors(wrong);
       return true;
     }
-    const body: EarlierMonthAnswerInput = { answer: how, entry_id: here ? chosen : null, reason: text };
+    const body: EarlierMonthAnswerInput = { answer: how, entry_id: here ? chosen : null, reason: text, replaces: before?.id ?? null };
     return save(() => eosApi.answerMonth(client, s.id, month, body), (now) => stands(now, month, body));
   }
+  /** What somebody else answered while this dialog was open. */
+  const meanwhile = refused === 'adjust.refused.ANSWERED_MEANWHILE' ? answeredOf(s).find((one) => one.month === month && one.id !== before?.id) : undefined;
   // Under the fields of this form the server's words mean something else than under those of an amount.
   const said = (field: 'answer' | 'entry_id' | 'reason', otherwise: string) => (errors[field] ? t(errors[field] === 'form.required' ? 'form.required' : otherwise, { min: MONTH_REASON_MIN, max: MONTH_REASON_MAX }) : undefined);
 
@@ -197,6 +206,12 @@ function AnswerDialog({ settlement: s, month, onRead, onDone, onClose }: DraftDi
       submitLabel={unsure ? t('adjust.again') : t('adjust.save')}
     >
       <SaveNotes unsure={unsure} refused={refused} />
+      {meanwhile ? (
+        <div className="flex flex-col gap-1 rounded-input border border-border p-3 text-sm">
+          <p className="font-medium">{t('months.nowStands')}</p>
+          <AnswerText settlement={s} one={meanwhile} />
+        </div>
+      ) : null}
       <fieldset disabled={unsure || saving} className="contents">
         <Field label={t('months.question')} hint={draft ? undefined : t('months.sentHint')} required error={said('answer', 'form.invalid')}>
           {(control) => (

@@ -56,7 +56,7 @@ export const eosApi = {
     client.PUT('/v1/eos/settlements/{settlement_id}/entries/{entry_id}', { params: { path: { settlement_id: id, entry_id: entryId } }, body }),
   deleteEntry: (client: ApiClient, id: string, entryId: string, version: number) =>
     client.DELETE('/v1/eos/settlements/{settlement_id}/entries/{entry_id}', { params: { path: { settlement_id: id, entry_id: entryId }, query: { expected_version: version } } }),
-  /** How one month from before is settled. The same answer again changes nothing. */
+  /** How one month from before is settled; `replaces` names the answer it takes the place of. The same again by the same person changes nothing. */
   answerMonth: (client: ApiClient, id: string, month: string, body: EarlierMonthAnswerInput) =>
     client.PUT('/v1/eos/settlements/{settlement_id}/earlier-months/{month}', { params: { path: { settlement_id: id, month } }, body }),
   addRemark: (client: ApiClient, id: string, body: SettlementRemarkInput) => client.POST('/v1/eos/settlements/{settlement_id}/remarks', { params: one(id), body }),

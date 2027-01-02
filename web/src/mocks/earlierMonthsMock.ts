@@ -63,9 +63,12 @@ export function answerMonth(db: EosDb, s: Settlement, month: string, input: Earl
   if (s.status !== 'DRAFT' && before?.entry_id) return no(409, 'status', 'NOT_DRAFT');
   const owed = held.owed.find((one) => one.month === month && one.state !== 'RUN_NOT_LOCKED');
   if (!before && !owed) return no(409, 'month', 'NOT_OWED');
+  const me = loanActor(db.loans);
+  if (before && !before.from_cancelled && before.answer === input.answer && before.entry_id === (entry?.id ?? null) && before.reason === reason && before.answered_by?.id === me?.id) return null;
+  if ((before?.id ?? null) !== (input.replaces ?? null)) return no(409, 'replaces', 'ANSWERED_MEANWHILE');
   const was = before?.was ?? owed;
   held.owed = held.owed.filter((one) => one !== owed);
-  held.answered = [...held.answered.filter((one) => one !== before), { month, answer: input.answer, entry_id: entry?.id ?? null, reason, answered_at: new Date().toISOString(), answered_by: loanActor(db.loans), from_cancelled: false, run_amount: was?.amount ?? before?.run_amount ?? null, was }].sort((a, b) => a.month.localeCompare(b.month));
+  held.answered = [...held.answered.filter((one) => one !== before), { id: crypto.randomUUID(), month, answer: input.answer, entry_id: entry?.id ?? null, reason, answered_at: new Date().toISOString(), answered_by: me, from_cancelled: false, run_amount: was?.amount ?? before?.run_amount ?? null, was }].sort((a, b) => a.month.localeCompare(b.month));
   db.months.set(s.id, held);
   return null;
 }
