@@ -38,6 +38,7 @@ use crate::item_base::{ItemBase, LATE, UNPAID_LEAVE};
 use crate::item_switches::Switches;
 use crate::payslips::{CarriedLine, CarryReason, Payslip, payslips_of};
 use crate::runs::PayrollRun;
+use crate::windows::{PayslipWindow, PeopleWindows};
 use crate::{Payroll, conflict, field_error, query_failed};
 
 /// Warning: a sheet of the month is open, so these numbers are a trial. Also the 409 of sending.
@@ -66,6 +67,9 @@ pub struct PayslipAttendance {
     /// The sheets that hold his days of the month: one, or two when he moved between legal entities. Empty
     /// unless the source is CONFIRMED_SHEET.
     pub sheets: Vec<PayslipSheet>,
+    /// The days that were counted, when they are not those of the month (T-0288); not sent otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub window: Option<PayslipWindow>,
     /// The sheet does not count him (HR left him out, or he was recorded after the confirmation):
     /// attendance changed nothing here.
     pub left_out: bool,
@@ -175,9 +179,73 @@ pub struct AttendanceRates {
     /// S7). A day that changes later is taken from the lower pay first, as the month itself did. Not sent without one.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub stretches: Vec<WageStretch>,
+    /// With `stretches`: days without pay that the attendance sheet does not count, taken off by hand or sick without pay. They took
+    /// the lower pay first too, so a day that changes later is priced beside them. Not sent when there are none.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub days_beside: i64,
     /// The overtime of his attendance sheet was paid by hand (T-0280): a later change of it is too. Not sent when it was not.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub overtime_by_hand: bool,
+}
+
+/// What the days and hours of a closed month are priced from at the pay that a later raise, or a correction from the data of
+/// today, gave it (T-0280 S7): kept with the correction of its payslip (migration 0155). Everything else of [`AttendanceRates`] stays as the payslip has it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct RaisedRates {
+    pub monthly_wage: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub days_wage: Option<i64>,
+    pub monthly_basic: i64,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub bases: BTreeMap<String, ItemBase>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub stretches: Vec<WageStretch>,
+    /// As in [`AttendanceRates`]: a raise that splits the month lays these days on the lower pay, which its payslip did not.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub days_beside: i64,
+    /// The differences of this month that salaries had settled before the raise. The correction pays what they are worth more
+    /// now, so a run that prices them again keeps the pay from before it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub settled: Vec<Uuid>,
+}
+
+impl RaisedRates {
+    /// `month` with the days its payslip counted.
+    pub(crate) fn of(month: &EmployeeMonth) -> Self {
+        RaisedRates {
+            monthly_wage: month.monthly_wage(),
+            days_wage: month.kept_days_wage(),
+            monthly_basic: month.basic,
+            bases: month.bases.clone(),
+            stretches: month.wage_stretches(),
+            days_beside: month.unpaid_beside_the_sheet(),
+            settled: Vec::new(),
+        }
+    }
+
+    /// What a day taken off is priced from.
+    pub(crate) fn wage_of_days(&self) -> i64 {
+        self.days_wage.unwrap_or(self.monthly_wage)
+    }
+}
+
+impl AttendanceRates {
+    /// The same month at the pay of `raise`.
+    pub(crate) fn at(self, raise: &RaisedRates) -> Self {
+        AttendanceRates {
+            monthly_wage: raise.monthly_wage,
+            days_wage: raise.days_wage,
+            monthly_basic: raise.monthly_basic,
+            bases: raise.bases.clone(),
+            stretches: raise.stretches.clone(),
+            days_beside: raise.days_beside,
+            ..self
+        }
+    }
+}
+
+fn is_zero(days: &i64) -> bool {
+    *days == 0
 }
 
 fn legal_overtime_premium() -> i32 {
@@ -204,6 +272,27 @@ pub(crate) enum Reading {
     /// that was sent by that release.
     Before,
     From(SheetAttendanceSource),
+}
+
+impl Reading {
+    pub(crate) fn source(self) -> SheetAttendanceSource {
+        match self {
+            Reading::Before => SheetAttendanceSource::Live,
+            Reading::From(source) => source,
+        }
+    }
+}
+
+/// How `run` is read: as `basis` keeps it, else as it chose.
+pub(crate) async fn reading_of(
+    tx: &mut TenantTx,
+    run: &PayrollRun,
+    basis: Basis,
+) -> Result<Reading, AppError> {
+    match basis.reading {
+        Some(reading) => Ok(reading),
+        None => Ok(Reading::From(source_of_run(tx, run).await?)),
+    }
 }
 
 /// What a calculation that checks a stored one keeps from it.
@@ -435,24 +524,24 @@ pub(crate) struct RunMonth {
     warnings: HashMap<Uuid, Vec<&'static str>>,
 }
 
-/// Reads the month of `run` for `people`. `crew` = everybody it pays: whether anybody punched is asked about them
-/// all, also when only one person is read (T-0203).
+/// Reads the days of `run` for `people`, each for his own (`windows`, T-0288). `crew` = everybody it pays: whether anybody
+/// punched is asked about them all, also when only one person is read (T-0203). The confirmed sheet is for the calendar month.
 pub(crate) async fn read(
     module: &Payroll,
     tx: &mut TenantTx,
     run: &PayrollRun,
-    people: &[EmployeeFacts],
-    crew: &[Uuid],
+    (people, crew, windows): (&[EmployeeFacts], &[Uuid], &PeopleWindows),
     settings: &CompanySettings,
-    (basis, switches): (Basis, Switches),
+    (basis, reading, switches): (Basis, Reading, Switches),
 ) -> Result<RunMonth, AppError> {
-    let (from, to) = (run.period_start.as_naive(), run.period_end.as_naive());
+    let (from, to) = match reading {
+        Reading::From(SheetAttendanceSource::ConfirmedSheet) => {
+            (run.period_start.as_naive(), run.period_end.as_naive())
+        }
+        _ => run.attendance_window.days(),
+    };
     let ids: Vec<Uuid> = people.iter().map(|person| person.id).collect();
     attendance::ensure_setup(tx).await?;
-    let reading = match basis.reading {
-        Some(reading) => reading,
-        None => Reading::From(source_of_run(tx, run).await?),
-    };
     let today = module.today();
     let yesterday = today.pred_opt().unwrap_or(today);
     let mut month = RunMonth {
@@ -484,7 +573,14 @@ pub(crate) async fn read(
                     by_minute: late.unwrap_or(settings.late_deduction_by_minute),
                     allowance_minutes: i64::from(settings.late_allowance_minutes),
                 };
-                month.people = live(module, tx, people, (from, last), late_rule, before).await?;
+                for ((from, _), ids) in windows.groups(ids.iter().copied()) {
+                    let his = people.iter().filter(|person| ids.contains(&person.id));
+                    let his: Vec<EmployeeFacts> = his.cloned().collect();
+                    let days = (from, last);
+                    month
+                        .people
+                        .extend(live(module, tx, &his, days, late_rule, before).await?);
+                }
             }
         }
         Reading::From(SheetAttendanceSource::None) => {}
@@ -789,6 +885,7 @@ impl RunMonth {
         Some(PayslipAttendance {
             source,
             sheets: found.sheets,
+            window: None,
             left_out: found.left_out,
             exempt: found.exempt.found(),
             excused_days: found.excused_days,
@@ -808,6 +905,7 @@ impl RunMonth {
                 bases: month.bases.clone(),
                 switches: found.switches.as_ref().unwrap_or(&self.switches).0.clone(),
                 stretches: month.wage_stretches(),
+                days_beside: month.unpaid_beside_the_sheet(),
                 overtime_by_hand: entered.sheet_by_hand,
             }),
             differences: if month.is_some() { due } else { Vec::new() },

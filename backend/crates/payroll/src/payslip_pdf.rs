@@ -74,16 +74,18 @@ fn label_of(code: &str, header: &PayslipHeader, language: PayslipLanguage) -> St
     }
     let own = || header.component_names.iter().any(|(own, _, _)| own == code);
     // As ever, a component of the company keeps its own name before an entry type.
-    match old_label(code, header.words).filter(|_| is_system(code) || !own()) {
+    match old_label(code, header.words).filter(|_| always_ours(code, header.words) || !own()) {
         Some((ar, _)) if language == PayslipLanguage::Ar => ar.to_owned(),
         Some((_, en)) => en.to_owned(),
         None => label_with(code, &header.component_names, language),
     }
 }
 
-/// A line the system writes: a company's name never stands in place of its own.
-fn is_system(code: &str) -> bool {
-    SYSTEM_LABELS.iter().any(|(system, _, _)| *system == code)
+/// A line whose name of then no name of the company replaces: one the system writes, and on a payslip of before T-0280 S3c the
+/// allowances of [`OLD_NAMES`], which printed our name also for who had a component with that code (q1088-1).
+fn always_ours(code: &str, words: u8) -> bool {
+    let named = |names: &[(&str, &str, &str)]| names.iter().any(|(ours, _, _)| *ours == code);
+    named(SYSTEM_LABELS) || (words < 2 && named(OLD_NAMES))
 }
 
 /// The (Arabic, English) name that payslips of `words` ([`crate::payslips::PayslipFacts::words`]) print for `code`. None: the one
@@ -118,7 +120,7 @@ pub(crate) fn name_before(code: &str) -> Option<(&'static str, &'static str)> {
 /// it is called now: what [`label_of`] prints, for lists beside payslips (q1009-2). A frozen name is not looked at here.
 pub(crate) fn name_then(code: &str, words: u8, today: (String, String)) -> (String, String) {
     // A component of the company keeps its own name before an entry type.
-    let ours = || is_system(code) || today.0 == line_label(code, PayslipLanguage::Ar);
+    let ours = || always_ours(code, words) || today.0 == line_label(code, PayslipLanguage::Ar);
     match old_label(code, words).filter(|_| ours()) {
         Some((ar, en)) => (ar.to_owned(), en.to_owned()),
         None => today,
@@ -633,8 +635,6 @@ pub fn reference(id: Uuid) -> String {
     format!("PS-{}", &simple[..8])
 }
 
-/// What every page of a payslip says while its run is not locked; empty afterwards. A trial run (T-0244 S9) says
-/// TRIAL: it is never locked.
 /// How days and hours were priced in a month whose pay changed inside it (T-0280 S7), when there are any; (Arabic, English).
 fn change_note<'a>(
     lines: &[PayLine],
@@ -642,19 +642,23 @@ fn change_note<'a>(
 ) -> Option<(&'a str, &'a str)> {
     let changed = lines.iter().any(|line| is_salary_change(&line.code));
     let counted = lines.iter().any(|line| {
-        line.code == "OVERTIME" || (line.kind == LineKind::Deduction && line.unit.is_some())
+        line.code == "OVERTIME"
+            || line.code == "WORK_DAYS_ADDED"
+            || (line.kind == LineKind::Deduction && line.unit.is_some())
     });
     (changed && counted).then(|| {
         (
             word(
-                "تغيّر الراتب خلال الشهر: الأيام والدقائق المخصومة تؤخذ من أيام الراتب الأقل أولًا، وساعات العمل الإضافي بسعر الأيام التي تعطي أعلى أجر للساعة.",
-                "تغيّر الراتب خلال الشهر: الأيام والدقائق المحسومة تؤخذ من أيام الراتب الأقل أولًا، وساعات العمل الإضافي بسعر الأيام التي تعطي أعلى أجر للساعة.",
+                "تغيّر الراتب خلال الشهر: الأيام والدقائق المخصومة تؤخذ من أيام الراتب الأقل أولًا، وساعات العمل الإضافي بسعر الأيام التي تعطي أعلى أجر للساعة، وأيام العمل المضافة بالراتب الأعلى.",
+                "تغيّر الراتب خلال الشهر: الأيام والدقائق المحسومة تؤخذ من أيام الراتب الأقل أولًا، وساعات العمل الإضافي بسعر الأيام التي تعطي أعلى أجر للساعة، وأيام العمل المضافة بالراتب الأعلى.",
             ),
-            "The salary changed inside the month: days and minutes taken off are taken from the days of the lower pay first, and overtime is paid at the days that give the most for an hour.",
+            "The salary changed inside the month: days and minutes taken off are taken from the days of the lower pay first, overtime is paid at the days that give the most for an hour, and work days added are paid at the higher pay.",
         )
     })
 }
 
+/// What every page of a payslip says while its run is not locked; empty afterwards. A trial run (T-0244 S9) says
+/// TRIAL: it is never locked.
 fn draft_note(run: &PayrollRun, language: PayslipLanguage) -> &'static str {
     match (run.status, language) {
         (_, PayslipLanguage::Ar) if run.is_trial => "مسير تجريبي — لا يُرسل للاعتماد ولا يُقفل ولا يُصرف",
@@ -1246,6 +1250,10 @@ mod tests {
         let basic = line("BASIC", LineKind::Earning, 900_000);
         assert!(change_note(&[basic.clone(), change.clone()], word).is_none());
         assert!(change_note(&[basic.clone(), absence.clone()], word).is_none());
+        // Days added by hand alone are enough: they are paid at the higher pay (q1056-12).
+        let added = line("WORK_DAYS_ADDED", LineKind::Earning, 60_000);
+        let (ar, en) = change_note(&[basic.clone(), change.clone(), added], word).unwrap();
+        assert!(ar.contains("أيام العمل المضافة") && en.contains("work days added"));
         let (ar, en) = change_note(&[basic, change, absence], word).unwrap();
         assert!(ar.contains("الراتب الأقل أولًا") && en.contains("lower pay first"));
     }
@@ -1273,6 +1281,10 @@ mod tests {
             month: "2026-11".to_owned(),
             period_start: CivilDate::from_ymd(2026, 11, 1).unwrap(),
             period_end: CivilDate::from_ymd(2026, 11, 30).unwrap(),
+            attendance_window: crate::windows::AttendanceWindow {
+                from: CivilDate::from_ymd(2026, 11, 1).unwrap(),
+                to: CivilDate::from_ymd(2026, 11, 30).unwrap(),
+            },
             status,
             skipped_at: None,
             skip_reason: None,
@@ -1359,6 +1371,8 @@ mod tests {
                 component_names: Vec::new(),
                 formula_stops: Vec::new(),
                 insurable_wage: None,
+                gosi_basis: None,
+                gosi_reduction: None,
                 outside_run: Vec::new(),
                 words: 1,
             },
@@ -1518,6 +1532,39 @@ mod tests {
         assert_eq!(name_then(OTHER_DEDUCTION, 0, own.clone()), own);
     }
 
+    /// q1088-1: an old payslip without a frozen name keeps «بدل النقل», whatever his transport component is called today.
+    #[test]
+    fn an_old_payslip_keeps_its_transport_name_beside_a_component() {
+        for (ar, en) in [
+            ("بدل مواصلات", "Transportation"),
+            ("بدل نقل الفرع", "Branch transport"),
+        ] {
+            let own = (ar.to_owned(), en.to_owned());
+            for words in 0..=crate::payslips::PRINTED_WORDS {
+                let header = PayslipHeader {
+                    words,
+                    component_names: vec![("TRANSPORT".to_owned(), own.0.clone(), own.1.clone())],
+                    ..header()
+                };
+                let printed = (
+                    label_of("TRANSPORT", &header, PayslipLanguage::Ar),
+                    label_of("TRANSPORT", &header, PayslipLanguage::En),
+                );
+                let wanted = if words < 2 {
+                    ("بدل النقل".to_owned(), "Transport allowance".to_owned())
+                } else {
+                    own.clone()
+                };
+                assert_eq!(printed, wanted, "{words}");
+                assert_eq!(
+                    name_then("TRANSPORT", words, own.clone()),
+                    wanted,
+                    "{words}"
+                );
+            }
+        }
+    }
+
     #[test]
     fn labels_and_details() {
         assert_eq!(line_label("BASIC", PayslipLanguage::En), "Basic Salary");
@@ -1607,6 +1654,7 @@ mod tests {
         let plain = inputs(&slip, PayslipLanguage::En);
         assert!(plain.get("outside").is_none());
         let amount = |name_ar: &str, name_en: &str, amount| OutsideRunAmount {
+            correction: None,
             code: "BONUS".to_owned(),
             name_ar: name_ar.to_owned(),
             name_en: name_en.to_owned(),

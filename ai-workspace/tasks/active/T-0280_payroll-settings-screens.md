@@ -1127,8 +1127,8 @@ For the web: a `PUT` of the calculation settings replaces every value, so send `
 pay, on a line of its own: old less new for those days, by the same share as for a joiner; below zero for a raise, above for a cut. Joined and raised in one month:
 the days before joining first.
 Built, migration 0151: `day_rules.salary_change_in_month` (WHOLE_MONTH / FROM_ITS_DAY) of the company and of a pay group, kept by the run. Lines SALARY_CHANGE_BASIC and
-SALARY_CHANGE_ALLOWANCE (`of_code`). Chosen by us and open to correction: absence and other days taken off after a raise are priced from the average wage of the month, after a cut
-from the new wage; overtime and social insurance follow the pay of the last day, as before; another contract or an allowance that starts inside the month counts as such a
+SALARY_CHANGE_ALLOWANCE (`of_code`). Chosen by us and open to correction: days and minutes taken off come from the days of the
+lower pay first, overtime is paid at the days that give the most for an hour and days added by hand at the highest pay (also after a cut); social insurance follows the pay of the last day, as before; another contract or an allowance that starts inside the month counts as such a
 change too. Release step: FROM_ITS_DAY is chosen only after the last api and worker of the release before are gone. For the web: a `PUT` of the calculation settings sends
 `salary_change_in_month` as it was read.
 
@@ -1147,8 +1147,14 @@ the month owes nothing by itself, but the new pay stays recorded, and a correcti
 | q1066-3 (closed in #1054) | the group columns BASIC and ALLOWANCES hold the lines that carry a part of them, so the short table adds up to gross; such a line that is asked for as an item leaves its group; the notes stay for item columns only |
 | q1066-4 (closed in #1057) | a correction line with half days carries `wrong_quantity_x100` and `right_quantity_x100` (hundredths of a day), only when the days are not whole |
 | q1056-1 (before DAY_BASIS or DAYS_BEFORE_JOINING are offered) | open: a month with a salary change inside it must be reviewed with these two settings before a company can choose them; until then they are not offered |
-| q1056-4 | open, as the review of #1056 states it |
+| q1056-4 | annual leave on lines of its own is shown at the new pay, also for leave days before a raise inside the month; the total is right, only the split between salary and leave line is moved. Said in the README |
+| q1056-7, -8, -11 (closed in part 3) | days off that no sheet counts take the lower pay before a day that changes later; the printed steps of a line the cap lowered end at its amount; a comment in the payslip code stood at the wrong place |
+| q1057-4, -5, -6, -8 (closed in part 3) | two half days of one code are one day; tests for two saves at once and for a paying run deleted or opened again; days that change before or after the raise; hours by hand when nothing else is owed |
 | s7-idea-1 | open a closed month again although it has an unpaid difference of a raise: it would pay the new wage itself. Needs another trigger than that of 0097 and another key to the payslip |
+
+**(c) part 3, migration 0155:** the correction keeps what the days and hours of its month are priced from at the new pay, so a day that changes after the raise is settled at it, and the
+raise itself pays what the days settled before it are worth more. Overtime paid by hand is kept as owed: the correction shows it, the run that pays the correction names it among the amounts to pay by hand.
+For the web: `salary_change.outside_run` of a correction, `paid_differs` and `outside_run` of a month in the preview, code `SALARY_DIFFERENCE_yyyy_mm` among the amounts outside the run.
 
 **(d) Joined in a month that is closed.**
 

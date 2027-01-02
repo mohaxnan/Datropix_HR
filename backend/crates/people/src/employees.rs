@@ -1386,6 +1386,9 @@ pub(crate) async fn update_in(
     .await
     .map_err(write_failed("update employee", FIELDS))?;
     write_sealed(tx, ctx.keyring, id, &input).await?;
+    if before.nationality != input.nationality {
+        crate::payroll_details::forget_case(tx, ctx, meta, id).await?;
+    }
     let after = find(tx, ctx.keyring, id, false)
         .await?
         .ok_or_else(AppError::internal)?;

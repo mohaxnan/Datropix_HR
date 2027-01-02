@@ -365,6 +365,18 @@ function showLeave(lines: PayLine[], run: PayrollRun, x100: number) {
   lines.push(...apart);
 }
 
+/** `gosi::of_person` (T-0291): what the facts recorded in his file leave of the usual shares, and whether they say it all. The mock knows one law. */
+function insuranceOf(db: PayrollDb, { id, nationality, birth_date }: PeopleDb['employees'][number], from: string): Pick<Payslip['facts'], 'gosi_basis' | 'gosi_reduction'> {
+  const facts = storedDetails(db.people, id);
+  if (facts.gosi_registered === false) return { gosi_basis: 'RECORDED', gosi_reduction: 'NOT_REGISTERED' };
+  const saudi = nationality === 'SAU';
+  const gosi_basis = facts.gosi_registered !== null && (!saudi || facts.gosi_prior_periods !== null) ? 'RECORDED' : 'ASSUMED';
+  if (!saudi || facts.gosi_case !== 'PENSIONER') return { gosi_basis };
+  const born = birth_date?.gregorian;
+  const ofAge = born ? `${Number(born.slice(0, 4)) + 60}${born.slice(4)}` <= from : false;
+  return ofAge ? { gosi_basis, gosi_reduction: 'HAZARDS_ONLY' } : { gosi_basis: 'ASSUMED' };
+}
+
 export function calculate(db: PayrollDb, run: PayrollRun) {
   const slips: Payslip[] = [];
   const employees = paidIn(db, run);
@@ -479,16 +491,20 @@ export function calculate(db: PayrollDb, run: PayrollRun) {
     }
     const saudi = employee.nationality === 'SAU';
     const gosiWage = Math.min(contract.basic_salary + contract.housing_allowance, GOSI_CAP);
-    const ownShare = saudi ? round((gosiWage * 975) / 10_000) : 0;
-    if (saudi) lines.push({ code: 'GOSI_EMPLOYEE', kind: 'DEDUCTION', amount: ownShare, quantity: null, unit: null, rate_bp: 975 });
-    lines.push({
-      code: 'GOSI_EMPLOYER',
-      kind: 'EMPLOYER',
-      amount: round((gosiWage * (saudi ? 1175 : 200)) / 10_000),
-      quantity: null,
-      unit: null,
-      rate_bp: saudi ? 1175 : 200,
-    });
+    const insurance = insuranceOf(db, employee, run.period_start);
+    const pays = saudi && insurance.gosi_reduction === undefined;
+    const ownShare = pays ? round((gosiWage * 975) / 10_000) : 0;
+    if (pays) lines.push({ code: 'GOSI_EMPLOYEE', kind: 'DEDUCTION', amount: ownShare, quantity: null, unit: null, rate_bp: 975 });
+    const insured = insurance.gosi_reduction !== 'NOT_REGISTERED';
+    if (insured)
+      lines.push({
+        code: 'GOSI_EMPLOYER',
+        kind: 'EMPLOYER',
+        amount: round((gosiWage * (pays ? 1175 : 200)) / 10_000),
+        quantity: null,
+        unit: null,
+        rate_bp: pays ? 1175 : 200,
+      });
     // A court-order hold keeps back its part after every other line (T-0244 S7).
     const holdLimited = withhold(db, run, employee.id, lines);
     // Last: no limit, share or hold counts a loan paid out with the run (T-0279 S5).
@@ -525,10 +541,10 @@ export function calculate(db: PayrollDb, run: PayrollRun) {
       deduction_amount: deductions,
       net_amount: gross - deductions,
       employer_contribution: employer,
-      social_insurance: { insurable_wage: gosiWage, employee_share: ownShare, employer_share: employer, total: ownShare + employer },
+      ...(insured ? { social_insurance: { insurable_wage: gosiWage, employee_share: ownShare, employer_share: employer, total: ownShare + employer } } : {}),
       ...heldAmountField(lines),
       lines,
-      facts: { absent_days: 0, late_minutes: 0, unpaid_leave_days: 0, overtime_minutes: overtimeMinutes, attendance_computed_to: null, words: 3, carried_forward: carried, attendance: attended.facts, ...(sources.length > 0 ? { sources } : {}), ...(stops.length > 0 ? { formula_stops: stops } : {}), ...(outside.length > 0 ? { outside_run: outside } : {}) },
+      facts: { absent_days: 0, late_minutes: 0, unpaid_leave_days: 0, overtime_minutes: overtimeMinutes, attendance_computed_to: null, words: 3, carried_forward: carried, attendance: attended.facts, ...insurance, ...(sources.length > 0 ? { sources } : {}), ...(stops.length > 0 ? { formula_stops: stops } : {}), ...(outside.length > 0 ? { outside_run: outside } : {}) },
       work_days: {
         days_in_month: days,
         days_not_paid: notPaid,

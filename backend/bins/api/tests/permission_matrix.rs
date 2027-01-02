@@ -2297,6 +2297,21 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
             })),
             ADMINS,
         ),
+        // T-0288: the cut-off day looked at, and the window of a month without any set (null), so nothing changes.
+        case(
+            "GET",
+            "/v1/payroll/pay-groups/{pay_group_id}/settings/cutoff-preview",
+            format!("/v1/payroll/pay-groups/{pay_group}/settings/cutoff-preview?day=25"),
+            None,
+            HR,
+        ),
+        case(
+            "PUT",
+            "/v1/payroll/pay-groups/{pay_group_id}/windows/{month}",
+            format!("/v1/payroll/pay-groups/{pay_group}/windows/2000-01"),
+            Some(json!({"to": null, "expected_version": 0})),
+            ADMINS,
+        ),
         // T-0229: what stops the sending, the consent (null = none, so nothing changes), court decisions.
         case(
             "GET",
@@ -5279,7 +5294,10 @@ fn people_cases(fixture: &Fixture) -> Vec<Case> {
             "PUT",
             "/v1/people/employees/{employee_id}/payroll-details",
             format!("/v1/people/employees/{employee}/payroll-details"),
-            Some(json!({"salary_destination": "BANK_ACCOUNT_KSA", "gosi_prior_periods": true})),
+            Some(json!({
+                "salary_destination": "BANK_ACCOUNT_KSA", "gosi_prior_periods": true,
+                "gosi_change_reason": "As GOSI shows it"
+            })),
         ),
         // T-0116 s788-1: a whole account number has its own right, held by HR admin by default.
         Case {

@@ -27,7 +27,8 @@
 //! Rights: read `payroll.run.read`, change `payroll.component.manage`. Changes are audited with the old and the new values; of
 //! HR's note on a legal basis only that it changed. Nothing of it is logged.
 //!
-//! Lock order: allowance codes, the switch of housing, open runs, the item.
+//! Lock order: allowance codes, open runs, the switch of housing, the item. The switch never before the runs: a contract is
+//! written with its person held, and a calculation waits for that person with its run held (q0162h-1).
 
 use std::collections::BTreeMap;
 

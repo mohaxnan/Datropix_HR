@@ -468,6 +468,11 @@ fn where_paid(destination: SalaryDestination) -> PayrollDetailsInput {
         gosi_registered_commission: None,
         gosi_registered_wage: None,
         gosi_registered_wage_on: None,
+        gosi_registered: None,
+        gosi_number: None,
+        gosi_registered_on: None,
+        gosi_case: None,
+        gosi_change_reason: None,
     }
 }
 
@@ -1050,6 +1055,10 @@ async fn where_a_salary_goes_follows_its_endpoint_and_no_locked_run_changes() {
     // The GOSI facts of E1 are not in the file: they must stay.
     let facts = PayrollDetailsInput {
         gosi_prior_periods: Some(true),
+        gosi_registered: Some(Some(true)),
+        gosi_number: Some(Some("123456789".into())),
+        gosi_registered_on: Some(Some(date(2026, 1, 1))),
+        gosi_change_reason: Some("As GOSI shows it".into()),
         gosi_registered_basic: Some(Money::from_halalas(600_000)),
         gosi_registered_housing: Some(Money::from_halalas(100_000)),
         gosi_registered_wage_on: Some(date(2026, 1, 1)),
@@ -1140,6 +1149,9 @@ async fn where_a_salary_goes_follows_its_endpoint_and_no_locked_run_changes() {
     );
     assert!(details.has_iban, "the IBAN of the record stays");
     assert_eq!(details.gosi_prior_periods, Some(true));
+    assert_eq!(details.gosi_registered, Some(true));
+    assert_eq!(details.gosi_number_masked.as_deref(), Some("*****6789"));
+    assert_eq!(details.gosi_registered_on, Some(date(2026, 1, 1)));
     assert_eq!(
         details.gosi_registered_basic,
         Some(Money::from_halalas(600_000))

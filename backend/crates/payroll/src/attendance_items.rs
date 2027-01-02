@@ -453,7 +453,7 @@ pub async fn list(
 /// Needs `payroll.component.manage`. Every problem of a base or of a whole formula, the whole formula in words, and an example for
 /// the amounts of `sample` ([`crate::item_example`]); nothing is saved and nobody's pay is read. 404 unknown item. 400 `base`
 /// REQUIRED; `formula` NOT_ALLOWED or NOT_OFFERED; `sample.…` OUT_OF_RANGE, TOO_MANY, REPEATED or INVALID_VALUE (an allowance that
-/// is not in use).
+/// is not in use, HOUSING too while it is switched off).
 pub async fn check(
     module: &Payroll,
     caller: &Caller<'_>,
@@ -473,7 +473,7 @@ pub async fn check(
     }
     let allowances = allowances(module, &mut tx).await?;
     if let Some(sample) = &input.sample {
-        let wrong = sample.problems(&item_settings::items_in_use(&allowances));
+        let wrong = sample.problems(code, &item_settings::items_in_use(&allowances));
         if !wrong.is_empty() {
             return Err(AppError::validation(wrong));
         }
