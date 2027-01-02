@@ -412,6 +412,20 @@ describe('the whole day (T-0237)', () => {
   });
 
   it.each([
+    ['LATER_DIFFERENCE', /sheet is confirmed, so an approval does not change its numbers/],
+    ['PAY_RUN_CLOSED', /an approval changes nothing by itself/],
+  ] as const)('a closed month promises nothing about the deduction: %s', async (effect, words) => {
+    const api = setup();
+    api.time.short.effect = () => effect;
+    const { user } = open(api, `/time/short-absences?date=${PAST}&ask=1`);
+    const dialog = await form();
+    await user.click(within(dialog).getByRole('radio', { name: 'The whole day' }));
+    expect(await within(dialog).findByText(/^No punch on this day: .* Once approved it is an excused absence\.$/)).toBeInTheDocument();
+    expect(within(dialog).getByText(words)).toBeInTheDocument();
+    expect(dialog).not.toHaveTextContent(/nothing is deducted/);
+  });
+
+  it.each([
     ['en', 'The whole day', /^The excuse policy does not allow a short absence for a whole day\./],
     ['ar', 'اليوم كله', /^سياسة الاستئذان لا تسمح باستئذان يوم كامل\./],
   ] as const)('a policy without it refuses at the choice, and hours still go (%s)', async (locale, choice, refusal) => {
@@ -560,7 +574,7 @@ describe('deciding', () => {
     const details = await card();
     await waitFor(() => expect(details.getByText('Time', { selector: 'dt' }).nextElementSibling).toHaveTextContent(/^A whole day$/));
     expect(details.queryByText('Part of the day')).toBeNull();
-    expect(details.getByText(/Once approved it is an excused absence and nothing is deducted for it\.$/)).toBeInTheDocument();
+    expect(details.getByText(/without this request it counts as an absence\. Once approved it is an excused absence\.$/)).toBeInTheDocument();
     expect(details.getByText(/^Once approved, a day without a punch is an excused absence/)).toBeInTheDocument();
   });
 

@@ -530,7 +530,7 @@
       "allowed": "Covered by approved short absences",
       "deducted": "Counted for deduction by the attendance rules",
       "absent": "No punch on this day: it counts as an absence, because only hours of it are asked for.",
-      "excused": "No punch on this day: without this request it counts as an absence. Once approved it is an excused absence and nothing is deducted for it.",
+      "excused": "No punch on this day: without this request it counts as an absence. Once approved it is an excused absence.",
       "notOver": "The day is not over yet, so nothing is counted for it. The figures of the day appear once it has ended.",
       "monthExcuse": "Other short absences in {{month}}, waiting or approved",
       "monthLate": "Late minutes in {{month}} so far",
