@@ -17,6 +17,7 @@ use kernel::{AppError, ErrorCode, FakeClock, TenantContext};
 use payroll::Payroll;
 use payroll::calc::{
     DayBasis, DayRules, JoinerDifference, PaidLeaveDifference, Proration, SalaryChangeInMonth,
+    WorkedDays,
 };
 use payroll::calculation_settings::{self, CalculationSettings, CalculationSettingsInput};
 use payroll::pay_groups::{PayGroupInput, PayGroupMemberInput, PayGroupRunInput};
@@ -349,6 +350,7 @@ const BUILT_IN: DayRules = DayRules {
     joiner_difference: JoinerDifference::InPay,
     paid_leave_difference: PaidLeaveDifference::InPay,
     salary_change_in_month: SalaryChangeInMonth::WholeMonth,
+    worked_days: WorkedDays::CALENDAR,
 };
 
 #[tokio::test]
@@ -640,6 +642,64 @@ async fn a_change_of_the_day_basis_reaches_the_runs_that_were_never_sent() {
     let sent = run(february.id).await;
     assert!(!sent.needs_recalculation);
     assert_eq!(sent.day_rules.day_basis, DayBasis::Days26);
+    w.db.drop_database().await;
+}
+
+/// T-0287: the worked days follow the proration of their scope into the run, and are raised to the calendar; a day basis of 24 or 26
+/// days is refused beside them, whichever of the two comes second and in whichever scope.
+#[tokio::test]
+async fn a_part_month_by_parts_reaches_the_run_and_is_refused_with_24_or_26_days() {
+    let w = world().await;
+    let branch = group(&w, "مجموعة الفرع").await;
+    place(&w, branch, w.joiners[1], "2027-01").await;
+    let by_parts = |worked_days, day_basis| CalculationSettingsInput {
+        day_basis,
+        proration: Some(Proration::ByParts),
+        worked_days,
+        ..CalculationSettingsInput::default()
+    };
+    let change = async |scope: Option<Uuid>, input: CalculationSettingsInput| {
+        calculation_settings::set(&w.module, &caller(&w.hr), &meta(), scope, &input).await
+    };
+    let of_30 = Some(WorkedDays::fixed(30));
+    let main = default_run(&w, "2027-01").await;
+    let other = group_run(&w, branch, "2027-01").await;
+    calculate(&w, main.id).await;
+    change(None, by_parts(of_30, None)).await.unwrap();
+    change(Some(branch), by_parts(None, None)).await.unwrap();
+    let company = settings(&w, None).await;
+    assert_eq!(company.worked_days, WorkedDays::fixed(30));
+    let of_branch = settings(&w, Some(branch)).await;
+    assert_eq!(of_branch.worked_days, WorkedDays::CALENDAR);
+    // 30 - 15 = 15 days at 200.00 are less than 16 / 31, so he gets 3 096.77; by the calendar 16 days at 200.00 are 3 200.00.
+    let main = calculate(&w, main.id).await;
+    assert_eq!(main.day_rules.worked_days, WorkedDays::fixed(30));
+    assert_eq!(gross(&w, main.id, w.joiners[0]).await, 309_677);
+    calculate(&w, other.id).await;
+    assert_eq!(gross(&w, other.id, w.joiners[1]).await, 320_000);
+
+    let company = settings(&w, None).await;
+    for (scope, input) in [
+        (None, by_parts(of_30, Some(DayBasis::Days24))),
+        // The branch follows the basis of the company and keeps its own part month.
+        (
+            None,
+            CalculationSettingsInput {
+                day_basis: Some(DayBasis::Days26),
+                ..CalculationSettingsInput::default()
+            },
+        ),
+        (Some(branch), by_parts(None, Some(DayBasis::Days26))),
+    ] {
+        let error = change(scope, input).await.unwrap_err();
+        refused(
+            &error,
+            ErrorCode::ValidationFailed,
+            "proration",
+            "PAIR_NOT_OFFERED",
+        );
+    }
+    assert_eq!(settings(&w, None).await, company, "nothing was saved");
     w.db.drop_database().await;
 }
 

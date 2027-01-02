@@ -120,6 +120,8 @@ pub enum Proration {
     /// A joiner loses 1 / 30 of the amount for each day before he joined, in every month, also one of 31 days; a
     /// leaver is paid as DAY_BASIS with 30 days. The whole rule is [`days_of_thirty`] (T-0278 S7).
     DaysBeforeJoining,
+    /// The worked days, counted as [`WorkedDays`] says, at the wage of a day of the [`DayBasis`] (T-0287).
+    ByParts,
 }
 
 impl Proration {
@@ -128,6 +130,7 @@ impl Proration {
             Proration::CalendarDays => "CALENDAR_DAYS",
             Proration::DayBasis => "DAY_BASIS",
             Proration::DaysBeforeJoining => "DAYS_BEFORE_JOINING",
+            Proration::ByParts => "BY_PARTS",
         }
     }
 
@@ -136,7 +139,69 @@ impl Proration {
             "CALENDAR_DAYS" => Some(Proration::CalendarDays),
             "DAY_BASIS" => Some(Proration::DayBasis),
             "DAYS_BEFORE_JOINING" => Some(Proration::DaysBeforeJoining),
+            "BY_PARTS" => Some(Proration::ByParts),
             _ => None,
+        }
+    }
+}
+
+/// How a number of days is counted (T-0287).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum CountedBy {
+    /// The days of the calendar.
+    #[default]
+    Calendar,
+    /// A fixed number of days a month.
+    Fixed,
+}
+
+/// How many days somebody worked in a part month, with [`Proration::ByParts`] (T-0287): the days of the calendar, or a month of a
+/// fixed number of days. Of 30: 30 less the days before he joined, for a leaver his days ([`days_of_thirty`]). Of 24 or 26: his days,
+/// at most that number.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(deny_unknown_fields)]
+pub struct WorkedDays {
+    pub by: CountedBy,
+    /// 24, 26 or 30 with FIXED, null with CALENDAR.
+    #[serde(default)]
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub days: Option<i32>,
+}
+
+impl WorkedDays {
+    pub const CALENDAR: Self = WorkedDays {
+        by: CountedBy::Calendar,
+        days: None,
+    };
+
+    pub const fn fixed(days: i32) -> Self {
+        WorkedDays {
+            by: CountedBy::Fixed,
+            days: Some(days),
+        }
+    }
+
+    /// The fixed number as the database keeps it; NULL = the calendar.
+    pub(crate) const fn as_db(self) -> Option<i32> {
+        match self.by {
+            CountedBy::Calendar => None,
+            CountedBy::Fixed => self.days,
+        }
+    }
+
+    pub(crate) fn from_db(days: Option<i32>) -> Self {
+        days.map_or(Self::CALENDAR, Self::fixed)
+    }
+
+    /// Of `employed` days in the employment, `before` days after the month began.
+    fn counted(self, before: i64, employed: i64, days_in_month: i64) -> i64 {
+        match self.as_db() {
+            None => employed,
+            Some(30) => days_of_thirty(before, employed, days_in_month).paid,
+            Some(days) => employed.min(i64::from(days)),
         }
     }
 }
@@ -303,6 +368,10 @@ pub struct DayRules {
     #[serde(default)]
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub salary_change_in_month: SalaryChangeInMonth,
+    /// With the proration BY_PARTS: how the worked days of a part month are counted; the calendar otherwise. Always sent (T-0287).
+    #[serde(default)]
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub worked_days: WorkedDays,
 }
 
 impl DayRules {
@@ -1077,7 +1146,29 @@ impl PaidPart {
                     whole: shown + days.after_leaving,
                 };
             }
-            Proration::CalendarDays | Proration::DaysBeforeJoining => days_in_month,
+            Proration::ByParts if employed < days_in_month => {
+                let whole = rules.day_price(days_in_month).chosen();
+                let days = |before, employed| {
+                    let days = rules.worked_days.counted(before, employed, days_in_month);
+                    days.clamp(0, whole)
+                };
+                // As if he had been there from the first day: a month to its end is the whole of it.
+                let shown = if from_the_first >= days_in_month {
+                    whole
+                } else {
+                    days(0, from_the_first)
+                };
+                return PaidPart {
+                    paid_days: employed,
+                    shown_days: from_the_first,
+                    paid: days(before, employed),
+                    shown,
+                    whole,
+                };
+            }
+            Proration::CalendarDays | Proration::DaysBeforeJoining | Proration::ByParts => {
+                days_in_month
+            }
             Proration::DayBasis => rules.day_price(days_in_month).chosen(),
         };
         // A full month is paid in full whatever it is divided by, and nothing pays more than that.
@@ -1108,6 +1199,26 @@ pub(crate) fn paid_share(
 ) -> (i64, i64) {
     let part = PaidPart::of(rules, days_in_month, before, employed);
     (part.paid, part.whole)
+}
+
+/// [`paid_share`] as the count alone gives it, before it is raised to the days of the calendar (T-0287).
+pub(crate) fn counted_share(
+    rules: DayRules,
+    days_in_month: i64,
+    before: i64,
+    employed: i64,
+) -> (i64, i64) {
+    let part = PaidPart::counted(rules, days_in_month, before, employed);
+    (part.paid, part.whole)
+}
+
+/// `amount` x `days` / `of`, rounded once as every fixed component is.
+pub(crate) fn share_of(amount: i64, (days, of): (i64, i64)) -> i64 {
+    if days == of {
+        amount
+    } else {
+        mul_div(i128::from(amount), i128::from(days), i128::from(of.max(1)))
+    }
 }
 
 impl EmployeeMonth {
@@ -3329,6 +3440,7 @@ mod tests {
         joiner_difference: JoinerDifference::InPay,
         paid_leave_difference: PaidLeaveDifference::InPay,
         salary_change_in_month: SalaryChangeInMonth::WholeMonth,
+        worked_days: WorkedDays::CALENDAR,
     };
     const THIRTY_BY_THE_DAY: DayRules = DayRules {
         day_basis: DayBasis::Days30,
@@ -3336,6 +3448,7 @@ mod tests {
         joiner_difference: JoinerDifference::InPay,
         paid_leave_difference: PaidLeaveDifference::InPay,
         salary_change_in_month: SalaryChangeInMonth::WholeMonth,
+        worked_days: WorkedDays::CALENDAR,
     };
     const CALENDAR: DayRules = DayRules {
         day_basis: DayBasis::CalendarDays,
@@ -3343,6 +3456,7 @@ mod tests {
         joiner_difference: JoinerDifference::InPay,
         paid_leave_difference: PaidLeaveDifference::InPay,
         salary_change_in_month: SalaryChangeInMonth::WholeMonth,
+        worked_days: WorkedDays::CALENDAR,
     };
     const CALENDAR_BY_THE_DAY: DayRules = DayRules {
         day_basis: DayBasis::CalendarDays,
@@ -3350,6 +3464,7 @@ mod tests {
         joiner_difference: JoinerDifference::InPay,
         paid_leave_difference: PaidLeaveDifference::InPay,
         salary_change_in_month: SalaryChangeInMonth::WholeMonth,
+        worked_days: WorkedDays::CALENDAR,
     };
 
     /// The fixture in a month of `days` days with `employed` of them inside the employment.
@@ -3625,12 +3740,30 @@ mod tests {
     /// or more than the month.
     #[test]
     fn no_part_month_is_paid_less_than_its_days_of_the_calendar() {
+        let by_parts = [
+            DayBasis::Days30,
+            DayBasis::CalendarDays,
+            DayBasis::Days24,
+            DayBasis::Days26,
+        ]
+        .into_iter()
+        .flat_map(|day_basis| {
+            [None, Some(24), Some(26), Some(30)].map(|days| DayRules {
+                day_basis,
+                proration: Proration::ByParts,
+                worked_days: WorkedDays::from_db(days),
+                ..THIRTY
+            })
+        });
         for rules in [
             THIRTY,
             THIRTY_BY_THE_DAY,
             CALENDAR_BY_THE_DAY,
             BEFORE_JOINING,
-        ] {
+        ]
+        .into_iter()
+        .chain(by_parts)
+        {
             for days in 28..=31 {
                 for before in 0..days {
                     for employed in 1..=(days - before) {
@@ -3704,6 +3837,7 @@ mod tests {
         joiner_difference: JoinerDifference::InPay,
         paid_leave_difference: PaidLeaveDifference::InPay,
         salary_change_in_month: SalaryChangeInMonth::WholeMonth,
+        worked_days: WorkedDays::CALENDAR,
     };
 
     /// What `calculate` paid of a fixed component before this change (main at 340303dff), written out again: the pay of the
@@ -3712,7 +3846,7 @@ mod tests {
         let days = match input.rules.proration {
             Proration::CalendarDays => i128::from(input.days_in_period),
             Proration::DayBasis => i128::from(input.day_price().chosen()),
-            Proration::DaysBeforeJoining => unreachable!("new"),
+            Proration::DaysBeforeJoining | Proration::ByParts => unreachable!("new"),
         };
         let employed = i128::from(input.employed_days.max(0));
         if input.employed_days >= input.days_in_period || employed >= days {
@@ -4338,6 +4472,7 @@ mod tests {
                     Proration::CalendarDays => calendar,
                     Proration::DayBasis => by_the_day,
                     Proration::DaysBeforeJoining => before_joining,
+                    Proration::ByParts => unreachable!("T-0287"),
                 };
                 assert_eq!(
                     amount_of(&result, "BASIC"),
@@ -4348,6 +4483,115 @@ mod tests {
                     assert_eq!(result.lines[0].quantity, Some(paid_days));
                 }
             }
+        }
+    }
+
+    /// T-0287, acceptance, worked out by hand on a wage of 9 300.00. A day is 310.00 by 30, 300.00 by the calendar of 31 days. Joined on
+    /// the 2nd, the 16th and the last day; then left on the 1st, the 15th and the last but one.
+    #[test]
+    fn a_part_month_by_parts_pays_the_counted_days_and_never_below_the_calendar() {
+        let rules = |day_basis, worked_days| DayRules {
+            day_basis,
+            proration: Proration::ByParts,
+            worked_days,
+            ..THIRTY
+        };
+        let paid = |rules, days: i64, before: i64, employed: i64| {
+            let mut input = month_of(days, employed, rules);
+            input.days_before_joining = before;
+            input.basic = 930_000;
+            amount_of(&calculate(&input), "BASIC")
+        };
+        let (calendar, thirty) = (WorkedDays::CALENDAR, WorkedDays::fixed(30));
+        let (of_24, of_26) = (WorkedDays::fixed(24), WorkedDays::fixed(26));
+        let (d30, by_month) = (DayBasis::Days30, DayBasis::CalendarDays);
+        for (rules, days, joined, left) in [
+            // 30 days at 310 are the whole wage; 16 at 310; 1 at 310. Left: 1, 15 and 30 at 310.
+            (
+                rules(d30, calendar),
+                31,
+                [930_000, 496_000, 31_000],
+                [31_000, 465_000, 930_000],
+            ),
+            // 30 less 1 and 15 days: 29 at 310 is 8 990.00 and 15 at 310 is 4 650.00, both below the calendar (9 000.00, 4 800.00).
+            (
+                rules(d30, thirty),
+                31,
+                [900_000, 480_000, 31_000],
+                [31_000, 465_000, 930_000],
+            ),
+            // At 300 a day: 30 - 1 = 29 days are less than his 30, so the calendar.
+            (
+                rules(by_month, thirty),
+                31,
+                [900_000, 480_000, 30_000],
+                [30_000, 450_000, 900_000],
+            ),
+            (
+                rules(by_month, calendar),
+                31,
+                [900_000, 480_000, 30_000],
+                [30_000, 450_000, 900_000],
+            ),
+            // At most 26 days at 310: 8 060.00 is below the calendar.
+            (
+                rules(d30, of_26),
+                31,
+                [900_000, 496_000, 31_000],
+                [31_000, 465_000, 900_000],
+            ),
+            (
+                rules(d30, of_24),
+                31,
+                [900_000, 496_000, 31_000],
+                [31_000, 465_000, 900_000],
+            ),
+            // 30 days: every way is the same but the limit of 24, and the calendar raises that.
+            (
+                rules(d30, calendar),
+                30,
+                [899_000, 465_000, 31_000],
+                [31_000, 465_000, 899_000],
+            ),
+            (
+                rules(d30, thirty),
+                30,
+                [899_000, 465_000, 31_000],
+                [31_000, 465_000, 899_000],
+            ),
+            (
+                rules(d30, of_24),
+                30,
+                [899_000, 465_000, 31_000],
+                [31_000, 465_000, 899_000],
+            ),
+            // 28 days: 29 and 15 days at 310, and 30 - 27 = 3 days; the leaver of the 1st, the 15th and the 27th by 28.
+            (
+                rules(d30, thirty),
+                28,
+                [899_000, 465_000, 93_000],
+                [33_214, 498_214, 896_786],
+            ),
+            (
+                rules(d30, calendar),
+                28,
+                [896_786, 431_786, 33_214],
+                [33_214, 498_214, 896_786],
+            ),
+        ] {
+            let of_joiner =
+                [1, 15, days - 1].map(|before| paid(rules, days, before, days - before));
+            let of_leaver = [1, 15, days - 1].map(|employed| paid(rules, days, 0, employed));
+            assert_eq!(
+                (of_joiner, of_leaver),
+                (joined, left),
+                "{rules:?} of {days}"
+            );
+            assert_eq!(
+                paid(rules, days, 0, days),
+                930_000,
+                "a full month, {rules:?}"
+            );
         }
     }
 

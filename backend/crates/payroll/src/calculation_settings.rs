@@ -19,23 +19,28 @@
 //!   can pay less than the days of the calendar before the lawyer answers. [`ProrationChoice`] says for every value in
 //!   which months it pays less, worked out by the calculation itself.
 //!
+//! - The proration BY_PARTS (T-0287, migration 0165) counts the worked days apart from the wage of a day ([`WorkedDays`]), and is raised to
+//!   the days of the calendar where it gives less. With a day basis of 24 or 26 it is refused ([`PAIR_NOT_OFFERED`]) until it is known
+//!   how such a joiner is counted. [`preview`] shows examples before anything is saved.
+//!
 //! Rights: `payroll.run.read` to read, `payroll.component.manage` to change (the right of the other payroll
 //! settings, `tenancy::settings`). Every change is audited with the old and the new value.
 
 use access::Caller;
 use audit::{Action, Actor, AuditEvent, RequestMeta};
 use db::TenantTx;
-use kernel::AppError;
+use kernel::{AppError, Money};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sqlx::Row;
 use uuid::Uuid;
 
 use crate::calc::{
-    DayBasis, DayPrice, DayRules, JoinerDifference, PaidLeaveDifference, Proration,
-    SalaryChangeInMonth, paid_share,
+    DayBasis, DayPrice, DayRules, JoinerDifference, LineKind, PaidLeaveDifference, Proration,
+    SalaryChangeInMonth, WorkedDays, counted_share, days_line, paid_share, share_of,
 };
 use crate::group_rights::{GroupRight, on_group};
+use crate::item_base::UNPAID_LEAVE;
 use crate::pay_group_people::STALE_VERSION;
 use crate::runs::RunStatus;
 use crate::{COMPONENT_MANAGE, Payroll, RUN_READ, conflict, invalid, query_failed};
@@ -45,6 +50,9 @@ pub const CALCULATION_SETTINGS_UPDATED: Action = Action::new("payroll.calculatio
 /// 400 detail code (fields `day_basis`, `proration`, `joiner_difference`, `paid_leave_difference`): a value the settings do not offer (yet).
 pub const NOT_OFFERED: &str = "NOT_OFFERED";
 
+/// 400 detail code (field `proration`): BY_PARTS with a day basis of 24 or 26 days, here or in a pay group that follows this scope.
+pub const PAIR_NOT_OFFERED: &str = "PAIR_NOT_OFFERED";
+
 /// The day bases a company may choose: all there are.
 pub const OFFERED_DAY_BASES: &[DayBasis] = &[
     DayBasis::Days30,
@@ -53,7 +61,14 @@ pub const OFFERED_DAY_BASES: &[DayBasis] = &[
     DayBasis::Days26,
 ];
 /// The prorations a company may choose today (see the module text).
-pub const OFFERED_PRORATIONS: &[Proration] = &[Proration::CalendarDays];
+pub const OFFERED_PRORATIONS: &[Proration] = &[Proration::CalendarDays, Proration::ByParts];
+/// The ways to count the worked days with BY_PARTS.
+pub const OFFERED_WORKED_DAYS: &[WorkedDays] = &[
+    WorkedDays::CALENDAR,
+    WorkedDays::fixed(24),
+    WorkedDays::fixed(26),
+    WorkedDays::fixed(30),
+];
 
 /// The ways to show the days before joining a company may choose today.
 pub const OFFERED_SALARY_CHANGES_IN_MONTH: &[SalaryChangeInMonth] = &[
@@ -65,10 +80,11 @@ pub const OFFERED_JOINER_DIFFERENCES: &[JoinerDifference] =
 /// The ways to show the days of annual leave a company may choose today.
 pub const OFFERED_PAID_LEAVE_DIFFERENCES: &[PaidLeaveDifference] =
     &[PaidLeaveDifference::InPay, PaidLeaveDifference::OwnLines];
-const PRORATIONS: [Proration; 3] = [
+const PRORATIONS: [Proration; 4] = [
     Proration::CalendarDays,
     Proration::DayBasis,
     Proration::DaysBeforeJoining,
+    Proration::ByParts,
 ];
 
 /// What a proration means for the pay, so that a screen can say it beside the choice (T-0278 S7).
@@ -99,12 +115,13 @@ pub struct ProrationExample {
 }
 
 impl ProrationChoice {
-    fn of(proration: Proration, day_basis: DayBasis) -> Self {
+    fn of(proration: Proration, day_basis: DayBasis, worked_days: WorkedDays) -> Self {
         const MONTH: i64 = 31;
         const JOINED: i64 = 16;
         let rules = DayRules {
             day_basis,
             proration,
+            worked_days,
             ..DayRules::default()
         };
         // Days worked out of the month, against the same days of the calendar.
@@ -247,6 +264,13 @@ pub struct CalculationSettings {
     pub version: i32,
     /// The prorations that can be chosen; every other value is refused (400 `proration` NOT_OFFERED).
     pub offered_prorations: Vec<Proration>,
+    /// With `proration` BY_PARTS: how the worked days of a part month are counted; the calendar otherwise. Inherited with the proration
+    /// (T-0287). Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub worked_days: WorkedDays,
+    /// The values of `worked_days` that can be chosen (T-0287). Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub offered_worked_days: Vec<WorkedDays>,
     /// Every proration there is, also one that is not offered, with what it means for the pay (T-0278 S7). Always sent.
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub proration_choices: Vec<ProrationChoice>,
@@ -291,6 +315,8 @@ pub struct CalculationSettingsInput {
     pub day_basis: Option<DayBasis>,
     /// One of `offered_prorations`, or null.
     pub proration: Option<Proration>,
+    /// One of `offered_worked_days`, only with `proration` BY_PARTS (T-0287); null = the calendar.
+    pub worked_days: Option<WorkedDays>,
     /// One of `offered_joiner_differences`, or null (T-0278 S7).
     pub joiner_difference: Option<JoinerDifference>,
     /// One of `offered_paid_leave_differences`, or null (T-0280 S7).
@@ -306,6 +332,8 @@ pub struct CalculationSettingsInput {
 struct Stated {
     day_basis: Option<DayBasis>,
     proration: Option<Proration>,
+    /// Part of `proration`: the calendar without BY_PARTS.
+    worked_days: WorkedDays,
     joiner_difference: Option<JoinerDifference>,
     paid_leave_difference: Option<PaidLeaveDifference>,
     salary_change_in_month: Option<SalaryChangeInMonth>,
@@ -316,6 +344,7 @@ impl Stated {
         Stated {
             day_basis: input.day_basis,
             proration: input.proration,
+            worked_days: input.worked_days.unwrap_or_default(),
             joiner_difference: input.joiner_difference,
             paid_leave_difference: input.paid_leave_difference,
             salary_change_in_month: input.salary_change_in_month,
@@ -327,6 +356,7 @@ impl Stated {
         json!({
             "day_basis": self.day_basis,
             "proration": self.proration,
+            "worked_days": self.worked_days.as_db(),
             "joiner_difference": self.joiner_difference,
             "paid_leave_difference": self.paid_leave_difference,
             "salary_change_in_month": self.salary_change_in_month,
@@ -353,6 +383,7 @@ fn to_stated(row: &sqlx::postgres::PgRow) -> Result<Stated, sqlx::Error> {
                     .ok_or_else(|| sqlx::Error::Decode("unknown proration".into()))
             })
             .transpose()?,
+        worked_days: WorkedDays::from_db(row.try_get("worked_days")?),
         joiner_difference: joiner_difference
             .map(|value| {
                 JoinerDifference::from_db(&value)
@@ -376,7 +407,7 @@ fn to_stated(row: &sqlx::postgres::PgRow) -> Result<Stated, sqlx::Error> {
 
 macro_rules! stated_of_scope {
     () => {
-        "SELECT day_basis, proration, joiner_difference, paid_leave_difference, salary_change_in_month, version \
+        "SELECT day_basis, proration, worked_days, joiner_difference, paid_leave_difference, salary_change_in_month, version \
          FROM payroll_calculation_settings \
          WHERE tenant_id = $1 AND pay_group_id IS NOT DISTINCT FROM $2"
     };
@@ -446,6 +477,12 @@ fn answer(pay_group_id: Option<Uuid>, own: Stated, company: Stated) -> Calculati
         .day_basis
         .or(company.day_basis)
         .unwrap_or(built_in.day_basis);
+    // Of the scope that states the proration, as the database takes them for a run.
+    let worked_days = if own.proration.is_some() {
+        own.worked_days
+    } else {
+        company.worked_days
+    };
     CalculationSettings {
         pay_group_id,
         day_basis,
@@ -463,8 +500,10 @@ fn answer(pay_group_id: Option<Uuid>, own: Stated, company: Stated) -> Calculati
         open_runs: Vec::new(),
         version: 0,
         offered_prorations: OFFERED_PRORATIONS.to_vec(),
+        worked_days,
+        offered_worked_days: OFFERED_WORKED_DAYS.to_vec(),
         proration_choices: PRORATIONS
-            .map(|proration| ProrationChoice::of(proration, day_basis))
+            .map(|proration| ProrationChoice::of(proration, day_basis, worked_days))
             .to_vec(),
         joiner_difference: own
             .joiner_difference
@@ -563,14 +602,16 @@ async fn reach_open_runs(tx: &mut TenantTx) -> Result<(), AppError> {
         "UPDATE payroll_runs r SET \
            day_basis = CASE WHEN r.status = 'DRAFT' THEN now.day_basis ELSE r.day_basis END, \
            proration = CASE WHEN r.status = 'DRAFT' THEN now.proration ELSE r.proration END, \
+           worked_days = CASE WHEN r.status = 'DRAFT' THEN now.worked_days ELSE r.worked_days END, \
            needs_recalculation = r.needs_recalculation OR r.status = 'CALCULATED' \
-         FROM (SELECT o.id, COALESCE(g.day_basis, c.day_basis, $2) AS day_basis, COALESCE(g.proration, c.proration, $3) AS proration \
+         FROM (SELECT o.id, COALESCE(g.day_basis, c.day_basis, $2) AS day_basis, COALESCE(g.proration, c.proration, $3) AS proration, \
+                      CASE WHEN g.proration IS NULL THEN c.worked_days ELSE g.worked_days END AS worked_days \
                FROM payroll_runs o \
                LEFT JOIN payroll_calculation_settings g ON g.tenant_id = o.tenant_id AND g.pay_group_id = o.pay_group_id \
                LEFT JOIN payroll_calculation_settings c ON c.tenant_id = o.tenant_id AND c.pay_group_id IS NULL \
                WHERE o.tenant_id = $1 AND o.status IN ('DRAFT', 'CALCULATED')) AS now \
          WHERE r.tenant_id = $1 AND r.id = now.id AND r.status IN ('DRAFT', 'CALCULATED') AND r.reopen_count = 0 \
-           AND (r.day_basis, r.proration) IS DISTINCT FROM (now.day_basis, now.proration)",
+           AND (r.day_basis, r.proration, r.worked_days) IS DISTINCT FROM (now.day_basis, now.proration, now.worked_days)",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(DayBasis::default().as_db())
@@ -578,6 +619,24 @@ async fn reach_open_runs(tx: &mut TenantTx) -> Result<(), AppError> {
     .execute(&mut **tx)
     .await
     .map_err(query_failed("mark the open runs of calculation settings"))?;
+    Ok(())
+}
+
+/// 400 [`PAIR_NOT_OFFERED`] when the company or one of its pay groups has BY_PARTS with 24 or 26 days now.
+async fn refuse_pairs(tx: &mut TenantTx) -> Result<(), AppError> {
+    let found: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM payroll_calculation_settings s \
+           LEFT JOIN payroll_calculation_settings c ON c.tenant_id = s.tenant_id AND c.pay_group_id IS NULL \
+           WHERE s.tenant_id = $1 AND COALESCE(s.proration, c.proration) = 'BY_PARTS' \
+             AND COALESCE(s.day_basis, c.day_basis) IN ('DAYS_24', 'DAYS_26'))",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(query_failed("check the calculation settings together"))?;
+    if found {
+        return Err(invalid("proration", PAIR_NOT_OFFERED));
+    }
     Ok(())
 }
 
@@ -598,6 +657,7 @@ pub(crate) async fn day_rules(
     Ok(DayRules {
         day_basis: settings.day_basis,
         proration: settings.proration,
+        worked_days: settings.worked_days,
         joiner_difference: settings.joiner_difference,
         paid_leave_difference: settings.paid_leave_difference,
         salary_change_in_month: settings.salary_change_in_month,
@@ -617,6 +677,12 @@ fn offered(input: &CalculationSettingsInput) -> Result<(), AppError> {
         .is_some_and(|value| !OFFERED_PRORATIONS.contains(&value))
     {
         return Err(invalid("proration", NOT_OFFERED));
+    }
+    if let Some(days) = input.worked_days
+        && !(OFFERED_WORKED_DAYS.contains(&days)
+            && (input.proration == Some(Proration::ByParts) || days == WorkedDays::CALENDAR))
+    {
+        return Err(invalid("worked_days", NOT_OFFERED));
     }
     if input
         .joiner_difference
@@ -694,10 +760,11 @@ pub async fn set(
         // Two first changes of a scope have no row to wait for each other at: the second finds another version and is refused.
         let id: Option<Uuid> = sqlx::query_scalar(
             "INSERT INTO payroll_calculation_settings (tenant_id, pay_group_id, day_basis, proration, joiner_difference, \
-               paid_leave_difference, salary_change_in_month) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7) \
+               paid_leave_difference, salary_change_in_month, worked_days) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $9) \
              ON CONFLICT ON CONSTRAINT payroll_calculation_settings_scope \
              DO UPDATE SET day_basis = EXCLUDED.day_basis, proration = EXCLUDED.proration, \
+               worked_days = EXCLUDED.worked_days, \
                joiner_difference = EXCLUDED.joiner_difference, \
                paid_leave_difference = EXCLUDED.paid_leave_difference, \
                salary_change_in_month = EXCLUDED.salary_change_in_month, \
@@ -713,10 +780,12 @@ pub async fn set(
         .bind(after.paid_leave_difference.map(PaidLeaveDifference::as_db))
         .bind(after.salary_change_in_month.map(SalaryChangeInMonth::as_db))
         .bind(version)
+        .bind(after.worked_days.as_db())
         .fetch_optional(&mut *tx)
         .await
         .map_err(query_failed("write calculation settings"))?;
         let id = id.ok_or_else(stale)?;
+        refuse_pairs(&mut tx).await?;
         reach_open_runs(&mut tx).await?;
         audit::record(
             &mut tx,
@@ -737,6 +806,147 @@ pub async fn set(
     Ok(settings)
 }
 
+/// What to work out examples for; nothing of it is saved.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(deny_unknown_fields)]
+pub struct CalculationPreviewInput {
+    /// The pay group whose page asks, for the right of somebody who sees only his groups; left out = the company's page.
+    pub pay_group_id: Option<Uuid>,
+    /// One of `offered_day_bases`.
+    pub day_basis: DayBasis,
+    /// One of `offered_prorations`.
+    pub proration: Proration,
+    /// One of `offered_worked_days`, only with BY_PARTS; null = the calendar.
+    pub worked_days: Option<WorkedDays>,
+    /// Halalas: the full monthly wage of the example, above 0 and at most 100,000,000.
+    #[cfg_attr(feature = "openapi", schema(minimum = 1, maximum = 100_000_000))]
+    pub monthly_wage: i64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum PreviewCase {
+    /// Joined on `day`.
+    Joiner,
+    /// `day` is his last day.
+    Leaver,
+    /// One day of unpaid leave in a full month.
+    UnpaidLeave,
+    FullMonth,
+}
+
+/// What one example is paid: the calculation of a run, without social insurance.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct PreviewExample {
+    pub case: PreviewCase,
+    pub month_days: i64,
+    /// The day of the month he joined or his last day; null without one.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub day: Option<i64>,
+    /// Days of the calendar in his employment.
+    pub employed_days: i64,
+    pub paid: Money,
+    /// By the days of the calendar, the built-in way.
+    pub by_calendar: Money,
+    /// The choice alone gives less; the run pays `by_calendar`.
+    pub raised: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct CalculationPreview {
+    /// Months of 28, 30 and 31 days.
+    pub examples: Vec<PreviewExample>,
+}
+
+/// Needs `payroll.run.read`, or a role in the group of `pay_group_id`. Examples of what these choices pay; it saves nothing. 400 `day_basis` / `proration` / `worked_days`
+/// [`NOT_OFFERED`], `proration` [`PAIR_NOT_OFFERED`], `monthly_wage` RANGE.
+pub async fn preview(
+    module: &Payroll,
+    caller: &Caller<'_>,
+    input: &CalculationPreviewInput,
+) -> Result<CalculationPreview, AppError> {
+    let mut tx = module
+        .database()
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    match input.pay_group_id {
+        Some(group) => {
+            on_group(&mut tx, caller, GroupRight::View, group).await?;
+            known_group(&mut tx, group).await?;
+        }
+        None => caller.require(&mut tx, RUN_READ).await?,
+    }
+    tx.commit().await?;
+    offered(&CalculationSettingsInput {
+        day_basis: Some(input.day_basis),
+        proration: Some(input.proration),
+        worked_days: input.worked_days,
+        ..CalculationSettingsInput::default()
+    })?;
+    if input.proration == Proration::ByParts
+        && matches!(input.day_basis, DayBasis::Days24 | DayBasis::Days26)
+    {
+        return Err(invalid("proration", PAIR_NOT_OFFERED));
+    }
+    if !(1..=100_000_000).contains(&input.monthly_wage) {
+        return Err(invalid("monthly_wage", "RANGE"));
+    }
+    let rules = DayRules {
+        day_basis: input.day_basis,
+        proration: input.proration,
+        worked_days: input.worked_days.unwrap_or_default(),
+        ..DayRules::default()
+    };
+    let examples = [28, 30, 31]
+        .into_iter()
+        .flat_map(|month_days| examples_of(rules, input.monthly_wage, month_days))
+        .collect();
+    Ok(CalculationPreview { examples })
+}
+
+fn examples_of(rules: DayRules, wage: i64, month_days: i64) -> Vec<PreviewExample> {
+    let part = |case, day, before, employed| {
+        let by = |rules| share_of(wage, paid_share(rules, month_days, before, employed));
+        let (counted, of) = counted_share(rules, month_days, before, employed);
+        PreviewExample {
+            case,
+            month_days,
+            day,
+            employed_days: employed,
+            paid: Money::from_halalas(by(rules)),
+            by_calendar: Money::from_halalas(by(DayRules::default())),
+            raised: counted * month_days < employed * of,
+        }
+    };
+    let mut examples = vec![part(PreviewCase::FullMonth, None, 0, month_days)];
+    for day in [2, 16, month_days] {
+        let employed = month_days - day + 1;
+        examples.push(part(PreviewCase::Joiner, Some(day), day - 1, employed));
+    }
+    for day in [1, 15, month_days - 1] {
+        examples.push(part(PreviewCase::Leaver, Some(day), 0, day));
+    }
+    let without = |rules: DayRules| {
+        let price = rules.day_price(month_days);
+        let day = days_line(UNPAID_LEAVE, LineKind::Deduction, wage, 1, price);
+        Money::from_halalas(wage - day.amount)
+    };
+    examples.push(PreviewExample {
+        case: PreviewCase::UnpaidLeave,
+        month_days,
+        day: None,
+        employed_days: month_days,
+        paid: without(rules),
+        by_calendar: without(DayRules::default()),
+        raised: false,
+    });
+    examples
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -744,6 +954,7 @@ mod tests {
     const CALENDAR: Stated = Stated {
         day_basis: Some(DayBasis::CalendarDays),
         proration: Some(Proration::DayBasis),
+        worked_days: WorkedDays::CALENDAR,
         joiner_difference: None,
         paid_leave_difference: None,
         salary_change_in_month: None,
@@ -874,11 +1085,97 @@ mod tests {
                 (Proration::CalendarDays, true, (none, none), (16, 31)),
                 (Proration::DayBasis, false, (none, none), (16, 30)),
                 (Proration::DaysBeforeJoining, false, (none, none), (16, 31)),
+                (Proration::ByParts, true, (none, none), (16, 30)),
             ]
         );
         // By the days of the month a day is the same day.
         let calendar = answer(None, CALENDAR, CALENDAR).proration_choices;
         assert!(calendar[1].joiner_paid_less_in.is_empty());
+    }
+
+    /// T-0287: the worked days come from the scope that states the proration, and are only stated with BY_PARTS.
+    #[test]
+    fn worked_days_belong_to_the_proration_they_were_stated_with() {
+        let by_parts = Stated {
+            proration: Some(Proration::ByParts),
+            worked_days: WorkedDays::fixed(26),
+            ..Stated::default()
+        };
+        let group = |own| answer(Some(Uuid::from_u128(7)), own, by_parts).worked_days;
+        assert_eq!(group(Stated::default()), WorkedDays::fixed(26));
+        let calendar = Stated {
+            proration: Some(Proration::CalendarDays),
+            ..Stated::default()
+        };
+        assert_eq!(group(calendar), WorkedDays::CALENDAR);
+        let input = |proration, worked_days| CalculationSettingsInput {
+            proration,
+            worked_days,
+            ..CalculationSettingsInput::default()
+        };
+        let by_parts = Some(Proration::ByParts);
+        for days in OFFERED_WORKED_DAYS {
+            assert!(offered(&input(by_parts, Some(*days))).is_ok());
+        }
+        assert!(offered(&input(by_parts, None)).is_ok());
+        for refused in [
+            input(by_parts, Some(WorkedDays::fixed(25))),
+            input(None, Some(WorkedDays::fixed(30))),
+            input(
+                by_parts,
+                Some(WorkedDays {
+                    by: crate::calc::CountedBy::Calendar,
+                    days: Some(30),
+                }),
+            ),
+            input(
+                by_parts,
+                Some(WorkedDays {
+                    by: crate::calc::CountedBy::Fixed,
+                    days: None,
+                }),
+            ),
+        ] {
+            assert!(offered(&refused).is_err(), "{refused:?}");
+        }
+    }
+
+    /// T-0287, acceptance: the preview gives what the run pays for the same case.
+    #[test]
+    fn the_preview_pays_what_the_run_pays() {
+        for day_basis in [DayBasis::Days30, DayBasis::CalendarDays] {
+            for worked_days in OFFERED_WORKED_DAYS {
+                let rules = DayRules {
+                    day_basis,
+                    proration: Proration::ByParts,
+                    worked_days: *worked_days,
+                    ..DayRules::default()
+                };
+                for month_days in [28, 30, 31] {
+                    for example in examples_of(rules, 741_137, month_days) {
+                        let before = match (example.case, example.day) {
+                            (PreviewCase::Joiner, Some(day)) => day - 1,
+                            _ => 0,
+                        };
+                        let run = |rules| {
+                            let employed = example.employed_days;
+                            let mut month =
+                                crate::saved_amounts::person(month_days, before, employed);
+                            (month.housing, month.other) = (0, 0);
+                            month.recurring = Vec::new();
+                            month.rules = rules;
+                            month.unpaid_leave_days =
+                                i64::from(example.case == PreviewCase::UnpaidLeave);
+                            Money::from_halalas(crate::calc::calculate(&month).net)
+                        };
+                        assert_eq!(example.paid, run(rules), "{rules:?} {example:?}");
+                        assert_eq!(example.by_calendar, run(DayRules::default()));
+                        assert!(example.paid >= example.by_calendar, "{rules:?} {example:?}");
+                        assert!(example.paid.halalas() <= 741_137);
+                    }
+                }
+            }
+        }
     }
 
     #[test]
@@ -919,12 +1216,12 @@ mod tests {
     fn the_audit_row_names_every_value() {
         assert_eq!(
             CALENDAR.as_json(),
-            json!({"day_basis": "CALENDAR_DAYS", "proration": "DAY_BASIS", "joiner_difference": null,
+            json!({"day_basis": "CALENDAR_DAYS", "proration": "DAY_BASIS", "worked_days": null, "joiner_difference": null,
                 "paid_leave_difference": null, "salary_change_in_month": null})
         );
         assert_eq!(
             Stated::default().as_json(),
-            json!({"day_basis": null, "proration": null, "joiner_difference": null, "paid_leave_difference": null, "salary_change_in_month": null})
+            json!({"day_basis": null, "proration": null, "worked_days": null, "joiner_difference": null, "paid_leave_difference": null, "salary_change_in_month": null})
         );
     }
 }

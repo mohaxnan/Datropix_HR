@@ -910,5 +910,9 @@ numbers and is never logged (the audit row holds counts only).
   paid; for everybody else that is the open row q953-2.
 - Overtime follows the basis by our own reading; the reference's figure is not confirmed. The one line to change: `DayPrice::added`
   where the hour of overtime is priced.
-- Offered today: every day basis, and the part month by the calendar only (`OFFERED_PRORATIONS`, T-0287; another value = 400
+- Part month BY_PARTS (T-0287, migration 0165): the worked days, by the calendar or of 24, 26 or 30 (`calc::WorkedDays`), at the wage of a
+  day of the day basis, raised to the days of the calendar and never above the wage (`PaidPart::of`). They belong to the scope that
+  states the proration. Refused with a day basis of 24 or 26 (400 PAIR_NOT_OFFERED): how a joiner is counted then is not known.
+  `preview` gives examples before saving, by the shares the run uses. Leave days counted apart are not built: no leave settlement yet.
+- Offered today: every day basis, and the part month by the calendar or BY_PARTS (`OFFERED_PRORATIONS`; another value = 400
   NOT_OFFERED). A basis of the real working days of the month is not built: it needs the law check and a source for those days.

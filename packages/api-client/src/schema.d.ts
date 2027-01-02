@@ -4160,6 +4160,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/payroll/calculation-settings/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["previewPayrollCalculationSettings"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/payroll/company-entry-names": {
         parameters: {
             query?: never;
@@ -11509,6 +11525,29 @@ export interface components {
             /** @description True when the reader may read only some employees: managers and counts cover only those. */
             limited: boolean;
         };
+        CalculationPreview: {
+            /** @description Months of 28, 30 and 31 days. */
+            examples: components["schemas"]["PreviewExample"][];
+        };
+        /** @description What to work out examples for (T-0287); nothing of it is saved. */
+        CalculationPreviewInput: {
+            /** @description One of `offered_day_bases`. */
+            day_basis: components["schemas"]["DayBasis"];
+            /**
+             * Format: int64
+             * @description Halalas: the full monthly wage of the example, above 0 and at most 100,000,000.
+             */
+            monthly_wage: number;
+            /**
+             * Format: uuid
+             * @description The pay group whose page asks, for the right of somebody who sees only his groups; left out = the company's page.
+             */
+            pay_group_id?: string | null;
+            /** @description One of `offered_prorations`. */
+            proration: components["schemas"]["Proration"];
+            /** @description One of `offered_worked_days`, only with BY_PARTS; null = the calendar. */
+            worked_days?: null | components["schemas"]["WorkedDays"];
+        };
         /** @description The payroll calculation settings of the company or of one pay group, as the next run opened will take them (T-0251 S1). */
         CalculationSettings: {
             day_basis: components["schemas"]["DayBasis"];
@@ -11530,6 +11569,8 @@ export interface components {
             offered_prorations: components["schemas"]["Proration"][];
             /** @description The values of `salary_change_in_month` that can be chosen; every other value is refused (400 `salary_change_in_month` NOT_OFFERED). Always sent. */
             offered_salary_changes_in_month?: components["schemas"]["SalaryChangeInMonth"][];
+            /** @description The values of `worked_days` that can be chosen (T-0287). Always sent. */
+            offered_worked_days?: components["schemas"]["WorkedDays"][];
             /**
              * @description The runs a change of `day_basis` or `proration` here reaches, the latest month first (T-0286): those that are open (DRAFT or
              *     CALCULATED) and were never locked. A calculated one has to be calculated again after it. Always sent.
@@ -11558,6 +11599,8 @@ export interface components {
              * @description Sent back as `expected_version` (T-0286); 0 while nothing was ever stated here. Always sent.
              */
             version?: number;
+            /** @description With `proration` BY_PARTS, how the worked days of a part month are counted; the calendar otherwise. Inherited with the proration (T-0287). Always sent. */
+            worked_days?: components["schemas"]["WorkedDays"];
         };
         /**
          * @description What the company or a pay group states from now on. It replaces what was stated: a value that is null or left
@@ -11580,6 +11623,8 @@ export interface components {
             proration?: null | components["schemas"]["Proration"];
             /** @description One of `offered_salary_changes_in_month`, or null (T-0280 S7). */
             salary_change_in_month?: null | components["schemas"]["SalaryChangeInMonth"];
+            /** @description One of `offered_worked_days`, only with `proration` BY_PARTS (T-0287); null = the calendar. */
+            worked_days?: null | components["schemas"]["WorkedDays"];
         };
         /**
          * @description Which calendar the source document used.
@@ -12162,6 +12207,11 @@ export interface components {
         };
         /** @enum {string} */
         CorrectionStatus: "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED";
+        /**
+         * @description How a number of days is counted (T-0287): the days of the calendar, or a fixed number of days a month.
+         * @enum {string}
+         */
+        CountedBy: "CALENDAR" | "FIXED";
         /**
          * @description A court allowed more than half of the wage due to be deducted from one employee (Art. 93). Recorded by HR from
          *     the judgment; it is ended, never changed.
@@ -12904,6 +12954,8 @@ export interface components {
             proration: components["schemas"]["Proration"];
             /** @description What the run pays for the days before a salary change inside the month (T-0280 S7). Always sent. */
             salary_change_in_month?: components["schemas"]["SalaryChangeInMonth"];
+            /** @description With the proration BY_PARTS, how the worked days of a part month are counted; the calendar otherwise (T-0287). Always sent. */
+            worked_days?: components["schemas"]["WorkedDays"];
         };
         /** @description A month worked in part counted as 30 days (T-0278 S7); the three add up to 30. */
         DaysOfThirty: {
@@ -23558,6 +23610,11 @@ export interface components {
          * @enum {string}
          */
         PresenceStatus: "AT_WORK" | "CHECKED_OUT" | "NOT_CHECKED_IN" | "ABSENT" | "ON_LEAVE" | "HOLIDAY" | "DAY_OFF" | "NOT_SCHEDULED" | "EXEMPT" | "NOT_EMPLOYED";
+        /**
+         * @description JOINER = joined on `day`; LEAVER = `day` is his last day; UNPAID_LEAVE = one day of unpaid leave in a full month; FULL_MONTH.
+         * @enum {string}
+         */
+        PreviewCase: "JOINER" | "LEAVER" | "UNPAID_LEAVE" | "FULL_MONTH";
         PreviewCount: {
             code: string;
             /**
@@ -23565,6 +23622,27 @@ export interface components {
              * @description Employees the permission would reach; null for a permission not about people.
              */
             people: number | null;
+        };
+        /** @description What one example is paid (T-0287): the calculation of a run, without social insurance. */
+        PreviewExample: {
+            /** @description By the days of the calendar, the built-in way. */
+            by_calendar: components["schemas"]["Money"];
+            case: components["schemas"]["PreviewCase"];
+            /**
+             * Format: int64
+             * @description The day of the month he joined or his last day; null without one.
+             */
+            day: number | null;
+            /**
+             * Format: int64
+             * @description Days of the calendar in his employment.
+             */
+            employed_days: number;
+            /** Format: int64 */
+            month_days: number;
+            paid: components["schemas"]["Money"];
+            /** @description The choice alone gives less; the run pays `by_calendar`. */
+            raised: boolean;
         };
         /**
          * @description Why a day does not count in probation (R-PR-09, a closed list).
@@ -23578,12 +23656,13 @@ export interface components {
          *     days, 16 employed days pay 16 / 30 in every month); DAYS_BEFORE_JOINING = the full amount less 1 / 30 for each
          *     day before joining, in every month (joined on the 16th: 15 / 30, also in a month of 31 days), somebody who left is
          *     paid by 30 days as with DAY_BASIS; never less than one day of 30 and never more than the full amount (T-0278 S7).
+         *     BY_PARTS = the worked days, counted as `worked_days` says, at the wage of a day of the day basis (T-0287); not with 24 or 26 days.
          *     Whatever the value, a month worked in part is never paid less than its days of the calendar (ADR-0018, T-0286): where the
          *     count gives less, the run pays employed days over the days of the month.
          *     Not every value can be chosen (`CalculationSettings.offered_prorations`).
          * @enum {string}
          */
-        Proration: "CALENDAR_DAYS" | "DAY_BASIS" | "DAYS_BEFORE_JOINING";
+        Proration: "CALENDAR_DAYS" | "DAY_BASIS" | "DAYS_BEFORE_JOINING" | "BY_PARTS";
         /** @description What a proration means for the pay (T-0278 S7), worked out by the calculation itself with the `day_basis` of the answer. */
         ProrationChoice: {
             /** @description What somebody who joins on the 16th of a month of 31 days is paid. */
@@ -29773,6 +29852,19 @@ export interface components {
             month_counted_as?: number | null;
             /** @description Empty when every day of the month is paid in full. */
             unpaid: components["schemas"]["UnpaidDays"][];
+        };
+        /**
+         * @description How many days somebody worked in a part month, with the proration BY_PARTS (T-0287): the days of the calendar, or a month of a
+         *     fixed number of days. Of 30: 30 less the days before he joined (at least 1), for a leaver his days, at most 30. Of 24 or 26: his
+         *     days, at most that number.
+         */
+        WorkedDays: {
+            by: components["schemas"]["CountedBy"];
+            /**
+             * Format: int32
+             * @description 24, 26 or 30 with FIXED, null with CALENDAR.
+             */
+            days: number | null;
         };
         /** @description A place of work of the company. */
         WorkLocation: {
@@ -39771,13 +39863,46 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The settings after the change. What the company states replaces what it stated; a value that is null or left out is not stated (the built-in value holds). The runs opened after the change take it. A run that is open (DRAFT or CALCULATED) and was never locked takes the new `day_basis` and `proration` too (T-0286): one not calculated yet has them at once, a calculated one is marked `needs_recalculation` and takes them when it is calculated again; `open_runs` names them, so say them before saving. Every other run keeps the values of its own (`PayrollRun.day_rules`), and so does every run for the other settings. 400 `day_basis` / `proration` / `joiner_difference` / `paid_leave_difference` / `salary_change_in_month` NOT_OFFERED for a value outside `offered_day_bases` / `offered_prorations` / `offered_joiner_differences` / `offered_paid_leave_differences` / `offered_salary_changes_in_month`; 409 `expected_version` STALE_VERSION when somebody changed the settings since they were read: read them again. Needs payroll.component.manage. Audited with the old and the new value. */
+            /** @description The settings after the change. What the company states replaces what it stated; a value that is null or left out is not stated (the built-in value holds). The runs opened after the change take it. A run that is open (DRAFT or CALCULATED) and was never locked takes the new `day_basis` and `proration` too (T-0286): one not calculated yet has them at once, a calculated one is marked `needs_recalculation` and takes them when it is calculated again; `open_runs` names them, so say them before saving. Every other run keeps the values of its own (`PayrollRun.day_rules`), and so does every run for the other settings. 400 `day_basis` / `proration` / `joiner_difference` / `paid_leave_difference` / `salary_change_in_month` NOT_OFFERED for a value outside `offered_day_bases` / `offered_prorations` / `offered_joiner_differences` / `offered_paid_leave_differences` / `offered_salary_changes_in_month`. 400 `worked_days` NOT_OFFERED for one that is not offered or stated without BY_PARTS, and `proration` PAIR_NOT_OFFERED for BY_PARTS with a day basis of 24 or 26 days, also of a pay group that follows this scope (T-0287). 409 `expected_version` STALE_VERSION when somebody changed the settings since they were read: read them again. Needs payroll.component.manage. Audited with the old and the new value. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["CalculationSettings"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    previewPayrollCalculationSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CalculationPreviewInput"];
+            };
+        };
+        responses: {
+            /** @description Examples of what a day basis, a part month and a way to count the worked days pay (T-0287): who joins on the 2nd, the 16th or the last day, who leaves on the 1st, the 15th or the last day but one, a day of unpaid leave and a full month, in months of 28, 30 and 31 days, worked out by the calculation of a run without social insurance. It saves nothing. 400 `day_basis` / `proration` / `worked_days` NOT_OFFERED, `proration` PAIR_NOT_OFFERED (BY_PARTS with 24 or 26 days), `monthly_wage` RANGE; 404 unknown group. Needs payroll.run.read, or with `pay_group_id` a role in that group. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CalculationPreview"];
                 };
             };
             /** @description Any error, in the standard error format. */
@@ -41055,7 +41180,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The settings of the group after the change. What the group states replaces what it stated; a value that is null or left out is inherited from the company default. The runs of the group opened after the change take it, and the open ones never locked take the new `day_basis` and `proration` as in `/v1/payroll/calculation-settings` (T-0286); every other run keeps the values of its own, and no other group changes. 404 unknown group; 400 `day_basis` / `proration` / `joiner_difference` / `paid_leave_difference` / `salary_change_in_month` NOT_OFFERED; 409 `expected_version` STALE_VERSION when somebody changed the settings since they were read: read them again. Needs payroll.component.manage. Audited with the old and the new value. */
+            /** @description The settings of the group after the change. What the group states replaces what it stated; a value that is null or left out is inherited from the company default. The runs of the group opened after the change take it, and the open ones never locked take the new `day_basis` and `proration` as in `/v1/payroll/calculation-settings` (T-0286); every other run keeps the values of its own, and no other group changes. 404 unknown group; 400 `day_basis` / `proration` / `joiner_difference` / `paid_leave_difference` / `salary_change_in_month` NOT_OFFERED. 400 `worked_days` NOT_OFFERED for one that is not offered or stated without BY_PARTS, and `proration` PAIR_NOT_OFFERED for BY_PARTS with a day basis of 24 or 26 days, also of a pay group that follows this scope (T-0287). 409 `expected_version` STALE_VERSION when somebody changed the settings since they were read: read them again. Needs payroll.component.manage. Audited with the old and the new value. */
             200: {
                 headers: {
                     [name: string]: unknown;

@@ -718,6 +718,9 @@ fn payroll_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
             payroll_calculation_settings::set_payroll_calculation_settings
         ))
         .routes(routes!(
+            payroll_calculation_settings::preview_payroll_calculation_settings
+        ))
+        .routes(routes!(
             payroll_calculation_settings::get_pay_group_calculation_settings,
             payroll_calculation_settings::set_pay_group_calculation_settings
         ))

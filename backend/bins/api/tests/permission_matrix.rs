@@ -2263,6 +2263,13 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
             ADMINS,
         ),
         case(
+            "POST",
+            "/v1/payroll/calculation-settings/preview",
+            "/v1/payroll/calculation-settings/preview".into(),
+            Some(json!({"day_basis": "DAYS_30", "proration": "BY_PARTS", "monthly_wage": 600_000})),
+            HR,
+        ),
+        case(
             "GET",
             "/v1/payroll/pay-groups/{pay_group_id}/calculation-settings",
             format!("/v1/payroll/pay-groups/{pay_group}/calculation-settings"),

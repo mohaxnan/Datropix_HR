@@ -1538,11 +1538,35 @@ paths:
         required: true
       responses:
         "200":
-          description: "The settings after the change. What the company states replaces what it stated; a value that is null or left out is not stated (the built-in value holds). The runs opened after the change take it. A run that is open (DRAFT or CALCULATED) and was never locked takes the new `day_basis` and `proration` too (T-0286): one not calculated yet has them at once, a calculated one is marked `needs_recalculation` and takes them when it is calculated again; `open_runs` names them, so say them before saving. Every other run keeps the values of its own (`PayrollRun.day_rules`), and so does every run for the other settings. 400 `day_basis` / `proration` / `joiner_difference` / `paid_leave_difference` / `salary_change_in_month` NOT_OFFERED for a value outside `offered_day_bases` / `offered_prorations` / `offered_joiner_differences` / `offered_paid_leave_differences` / `offered_salary_changes_in_month`; 409 `expected_version` STALE_VERSION when somebody changed the settings since they were read: read them again. Needs payroll.component.manage. Audited with the old and the new value."
+          description: "The settings after the change. What the company states replaces what it stated; a value that is null or left out is not stated (the built-in value holds). The runs opened after the change take it. A run that is open (DRAFT or CALCULATED) and was never locked takes the new `day_basis` and `proration` too (T-0286): one not calculated yet has them at once, a calculated one is marked `needs_recalculation` and takes them when it is calculated again; `open_runs` names them, so say them before saving. Every other run keeps the values of its own (`PayrollRun.day_rules`), and so does every run for the other settings. 400 `day_basis` / `proration` / `joiner_difference` / `paid_leave_difference` / `salary_change_in_month` NOT_OFFERED for a value outside `offered_day_bases` / `offered_prorations` / `offered_joiner_differences` / `offered_paid_leave_differences` / `offered_salary_changes_in_month`. 400 `worked_days` NOT_OFFERED for one that is not offered or stated without BY_PARTS, and `proration` PAIR_NOT_OFFERED for BY_PARTS with a day basis of 24 or 26 days, also of a pay group that follows this scope (T-0287). 409 `expected_version` STALE_VERSION when somebody changed the settings since they were read: read them again. Needs payroll.component.manage. Audited with the old and the new value."
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/CalculationSettings"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/calculation-settings/preview:
+    post:
+      tags:
+        - payroll
+      operationId: previewPayrollCalculationSettings
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CalculationPreviewInput"
+        required: true
+      responses:
+        "200":
+          description: "Examples of what a day basis, a part month and a way to count the worked days pay (T-0287): who joins on the 2nd, the 16th or the last day, who leaves on the 1st, the 15th or the last day but one, a day of unpaid leave and a full month, in months of 28, 30 and 31 days, worked out by the calculation of a run without social insurance. It saves nothing. 400 `day_basis` / `proration` / `worked_days` NOT_OFFERED, `proration` PAIR_NOT_OFFERED (BY_PARTS with 24 or 26 days), `monthly_wage` RANGE; 404 unknown group. Needs payroll.run.read, or with `pay_group_id` a role in that group."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CalculationPreview"
         default:
           description: Any error, in the standard error format.
           content:
@@ -1593,7 +1617,7 @@ paths:
         required: true
       responses:
         "200":
-          description: "The settings of the group after the change. What the group states replaces what it stated; a value that is null or left out is inherited from the company default. The runs of the group opened after the change take it, and the open ones never locked take the new `day_basis` and `proration` as in `/v1/payroll/calculation-settings` (T-0286); every other run keeps the values of its own, and no other group changes. 404 unknown group; 400 `day_basis` / `proration` / `joiner_difference` / `paid_leave_difference` / `salary_change_in_month` NOT_OFFERED; 409 `expected_version` STALE_VERSION when somebody changed the settings since they were read: read them again. Needs payroll.component.manage. Audited with the old and the new value."
+          description: "The settings of the group after the change. What the group states replaces what it stated; a value that is null or left out is inherited from the company default. The runs of the group opened after the change take it, and the open ones never locked take the new `day_basis` and `proration` as in `/v1/payroll/calculation-settings` (T-0286); every other run keeps the values of its own, and no other group changes. 404 unknown group; 400 `day_basis` / `proration` / `joiner_difference` / `paid_leave_difference` / `salary_change_in_month` NOT_OFFERED. 400 `worked_days` NOT_OFFERED for one that is not offered or stated without BY_PARTS, and `proration` PAIR_NOT_OFFERED for BY_PARTS with a day basis of 24 or 26 days, also of a pay group that follows this scope (T-0287). 409 `expected_version` STALE_VERSION when somebody changed the settings since they were read: read them again. Needs payroll.component.manage. Audited with the old and the new value."
           content:
             application/json:
               schema:
@@ -25921,6 +25945,14 @@ components:
         proration_inherited:
           type: boolean
           description: "`proration` is not stated here: a pay group follows the company default, the company the built-in value."
+        worked_days:
+          $ref: "#/components/schemas/WorkedDays"
+          description: "With `proration` BY_PARTS, how the worked days of a part month are counted; the calendar otherwise. Inherited with the proration (T-0287). Always sent."
+        offered_worked_days:
+          type: array
+          items:
+            $ref: "#/components/schemas/WorkedDays"
+          description: "The values of `worked_days` that can be chosen (T-0287). Always sent."
         proration_choices:
           type: array
           items:
@@ -25959,6 +25991,111 @@ components:
           items:
             $ref: "#/components/schemas/SalaryChangeInMonth"
           description: "The values of `salary_change_in_month` that can be chosen; every other value is refused (400 `salary_change_in_month` NOT_OFFERED). Always sent."
+    CountedBy:
+      type: string
+      description: "How a number of days is counted (T-0287): the days of the calendar, or a fixed number of days a month."
+      enum:
+        - CALENDAR
+        - FIXED
+    WorkedDays:
+      type: object
+      description: |-
+        How many days somebody worked in a part month, with the proration BY_PARTS (T-0287): the days of the calendar, or a month of a
+        fixed number of days. Of 30: 30 less the days before he joined (at least 1), for a leaver his days, at most 30. Of 24 or 26: his
+        days, at most that number.
+      required:
+        - by
+        - days
+      properties:
+        by:
+          $ref: "#/components/schemas/CountedBy"
+        days:
+          type: [integer, "null"]
+          format: int32
+          description: "24, 26 or 30 with FIXED, null with CALENDAR."
+      additionalProperties: false
+    CalculationPreviewInput:
+      type: object
+      description: "What to work out examples for (T-0287); nothing of it is saved."
+      required:
+        - day_basis
+        - proration
+        - monthly_wage
+      properties:
+        pay_group_id:
+          type: [string, "null"]
+          format: uuid
+          description: "The pay group whose page asks, for the right of somebody who sees only his groups; left out = the company's page."
+        day_basis:
+          $ref: "#/components/schemas/DayBasis"
+          description: "One of `offered_day_bases`."
+        proration:
+          $ref: "#/components/schemas/Proration"
+          description: "One of `offered_prorations`."
+        worked_days:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/WorkedDays"
+          description: "One of `offered_worked_days`, only with BY_PARTS; null = the calendar."
+        monthly_wage:
+          type: integer
+          format: int64
+          description: "Halalas: the full monthly wage of the example, above 0 and at most 100,000,000."
+          maximum: 100000000
+          minimum: 1
+      additionalProperties: false
+    PreviewCase:
+      type: string
+      description: |-
+        JOINER = joined on `day`; LEAVER = `day` is his last day; UNPAID_LEAVE = one day of unpaid leave in a full month; FULL_MONTH.
+      enum:
+        - JOINER
+        - LEAVER
+        - UNPAID_LEAVE
+        - FULL_MONTH
+    PreviewExample:
+      type: object
+      description: "What one example is paid (T-0287): the calculation of a run, without social insurance."
+      required:
+        - case
+        - month_days
+        - day
+        - employed_days
+        - paid
+        - by_calendar
+        - raised
+      properties:
+        case:
+          $ref: "#/components/schemas/PreviewCase"
+        month_days:
+          type: integer
+          format: int64
+        day:
+          type: [integer, "null"]
+          format: int64
+          description: "The day of the month he joined or his last day; null without one."
+        employed_days:
+          type: integer
+          format: int64
+          description: "Days of the calendar in his employment."
+        paid:
+          $ref: "#/components/schemas/Money"
+        by_calendar:
+          $ref: "#/components/schemas/Money"
+          description: "By the days of the calendar, the built-in way."
+        raised:
+          type: boolean
+          description: "The choice alone gives less; the run pays `by_calendar`."
+    CalculationPreview:
+      type: object
+      required:
+        - examples
+      properties:
+        examples:
+          type: array
+          items:
+            $ref: "#/components/schemas/PreviewExample"
+          description: "Months of 28, 30 and 31 days."
     DayBasisChoice:
       type: object
       description: "A day basis that can be chosen, with what it means for the price of a day (T-0286)."
@@ -26174,6 +26311,11 @@ components:
             - type: "null"
             - $ref: "#/components/schemas/Proration"
           description: "One of `offered_prorations`, or null."
+        worked_days:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/WorkedDays"
+          description: "One of `offered_worked_days`, only with `proration` BY_PARTS (T-0287); null = the calendar."
         expected_version:
           type: [integer, "null"]
           format: int32
@@ -26219,6 +26361,9 @@ components:
           description: "What the run pays for the days before a salary change inside the month (T-0280 S7). Always sent."
         proration:
           $ref: "#/components/schemas/Proration"
+        worked_days:
+          $ref: "#/components/schemas/WorkedDays"
+          description: "With the proration BY_PARTS, how the worked days of a part month are counted; the calendar otherwise (T-0287). Always sent."
     Proration:
       type: string
       description: |-
@@ -26228,6 +26373,7 @@ components:
         days, 16 employed days pay 16 / 30 in every month); DAYS_BEFORE_JOINING = the full amount less 1 / 30 for each
         day before joining, in every month (joined on the 16th: 15 / 30, also in a month of 31 days), somebody who left is
         paid by 30 days as with DAY_BASIS; never less than one day of 30 and never more than the full amount (T-0278 S7).
+        BY_PARTS = the worked days, counted as `worked_days` says, at the wage of a day of the day basis (T-0287); not with 24 or 26 days.
         Whatever the value, a month worked in part is never paid less than its days of the calendar (ADR-0018, T-0286): where the
         count gives less, the run pays employed days over the days of the month.
         Not every value can be chosen (`CalculationSettings.offered_prorations`).
@@ -26235,6 +26381,7 @@ components:
         - CALENDAR_DAYS
         - DAY_BASIS
         - DAYS_BEFORE_JOINING
+        - BY_PARTS
     ReopenedPayslip:
       type: object
       description: "One payslip of a locked version of a run, as it was when the run was reopened (d776-2)."

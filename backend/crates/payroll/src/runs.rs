@@ -109,8 +109,8 @@ macro_rules! run_columns {
          gross_total, deduction_total, net_total, employer_contribution_total, warning_count, \
          needs_recalculation, calculated_at, \
          reviewed_at, approved_at, locked_at, created_at, reopen_count, reopened_at, wps_exported_at, is_trial, pay_group_id, \
-         day_basis, proration, joiner_difference, paid_leave_difference, salary_change_in_month, attendance_source, \
-         pay_date, payslips_shared_from, window_from, window_to"
+         day_basis, proration, worked_days, joiner_difference, paid_leave_difference, salary_change_in_month, \
+         attendance_source, pay_date, payslips_shared_from, window_from, window_to"
     };
 }
 
@@ -894,6 +894,7 @@ fn to_run(row: &sqlx::postgres::PgRow) -> Result<PayrollRun, sqlx::Error> {
                 &salary_change_in_month,
             )
             .ok_or_else(|| sqlx::Error::Decode("unknown salary change in a month".into()))?,
+            worked_days: crate::calc::WorkedDays::from_db(row.try_get("worked_days")?),
         },
         pay_date: pay_date.map(CivilDate::from_naive),
         payslips_shared_from: row.try_get("payslips_shared_from")?,
@@ -2143,6 +2144,7 @@ pub(crate) async fn months_of(
         crate::calc::DayRules {
             day_basis: today.day_basis,
             proration: today.proration,
+            worked_days: today.worked_days,
             ..run.day_rules
         }
     };
@@ -2792,7 +2794,7 @@ pub(crate) async fn calculate_up_to(
          deduction_total = $5, net_total = $6, employer_contribution_total = $7, warning_count = $8, \
          needs_recalculation = false, calculated_at = now(), item_rules = $9, item_switches = $10, \
          hour_policies = $11, sheet_overtime_way = $12, counted_from = $13, \
-         day_basis = $14, proration = $15 WHERE tenant_id = $1 AND id = $2",
+         day_basis = $14, proration = $15, worked_days = $16 WHERE tenant_id = $1 AND id = $2",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(run_id)
@@ -2815,6 +2817,7 @@ pub(crate) async fn calculate_up_to(
     .bind(windows.counted_from().filter(|first| *first < from))
     .bind(day_rules.day_basis.as_db())
     .bind(day_rules.proration.as_db())
+    .bind(day_rules.worked_days.as_db())
     .execute(&mut **tx)
     .await
     .map_err(query_failed("update run totals"))?;

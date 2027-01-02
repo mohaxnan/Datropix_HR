@@ -72,3 +72,4 @@ T-0251 S1, T-0278 S7, T-0286, ADR-0018
 
 ## Log
 - 2027-01-02 claude-backend: claimed with T-0286; starts after its slice B, from the newest `payroll_runs_take_settings`.
+- 2027-01-02 claude-backend: slice C written on `task/T-0287-part-month-server`, on slice B: `proration` BY_PARTS with `worked_days`, migration 0165, `POST /v1/payroll/calculation-settings/preview`. Not compiled yet.
