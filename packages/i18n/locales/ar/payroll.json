@@ -5118,7 +5118,7 @@
         "add": "إضافة سلفة",
         "nameHint": {
           "ar": "مثال: سلفة شخصية، سلفة عاجلة",
-          "en": "مثال: Personal loan, Urgent loan"
+          "en": "e.g. Personal loan, Urgent loan"
         },
         "payout": {
           "title": "طريقة الصرف",
