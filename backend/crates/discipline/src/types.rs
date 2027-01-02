@@ -16,6 +16,7 @@ use sqlx::Row;
 use uuid::Uuid;
 
 use crate::rules::{ABSENCE_11_14_OLD, DEFAULT_TYPES, Penalty, table_problems};
+use crate::severities::{self, ViolationSeverity};
 use crate::{
     Discipline, RULE_MANAGE, VIOLATION_READ, VIOLATION_RECORD, VIOLATION_REPORT, audience,
     categories, conflict, ensure_setup, field_error, holds_on, invalid, query_failed,
@@ -29,47 +30,8 @@ pub const TYPE_DELETED: Action = Action::new("discipline.violation_type.delete")
 macro_rules! type_columns {
     () => {
         "id, code, category, name_ar, name_en, penalties, active, needs_verification, updated_at, \
-         number, severity, attachments_required, applies_to"
+         number, severity, attachments_required, reason_required, applies_to"
     };
-}
-
-/// How serious a violation is (T-0299). Who records one may state another than the rule's.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
-pub enum ViolationSeverity {
-    Low,
-    Medium,
-    High,
-}
-
-impl ViolationSeverity {
-    pub const fn db_value(self) -> &'static str {
-        match self {
-            ViolationSeverity::Low => "LOW",
-            ViolationSeverity::Medium => "MEDIUM",
-            ViolationSeverity::High => "HIGH",
-        }
-    }
-
-    pub fn from_db(value: &str) -> Option<Self> {
-        [
-            ViolationSeverity::Low,
-            ViolationSeverity::Medium,
-            ViolationSeverity::High,
-        ]
-        .into_iter()
-        .find(|one| one.db_value() == value)
-    }
-
-    /// The column `severity` of `row`.
-    pub(crate) fn from_row(row: &sqlx::postgres::PgRow) -> Result<Option<Self>, sqlx::Error> {
-        row.try_get::<Option<String>, _>("severity")?
-            .map(|text| {
-                Self::from_db(&text).ok_or_else(|| sqlx::Error::Decode("unknown severity".into()))
-            })
-            .transpose()
-    }
 }
 
 /// One violation type of the table.
@@ -105,6 +67,9 @@ pub struct ViolationType {
     /// No violation of it is recorded or reported without a file.
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub attachments_required: bool,
+    /// No violation of it is recorded or reported without saying what happened (T-0327).
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub reason_required: bool,
     /// Whom it applies to; all empty = everyone. Null for who may not manage the rules.
     pub applies_to: Option<Audience>,
 }
@@ -186,6 +151,8 @@ pub struct ViolationTypeInput {
     pub severity: Option<ViolationSeverity>,
     /// Omitted or null: stays as it is.
     pub attachments_required: Option<bool>,
+    /// Omitted or null: stays as it is; a new rule asks for one.
+    pub reason_required: Option<bool>,
     /// Whom it applies to; omitted or null: stays as it is.
     pub applies_to: Option<Audience>,
 }
@@ -198,8 +165,9 @@ impl ViolationTypeInput {
             name_en: self.name_en.clone(),
             penalties: self.penalties.clone(),
             active: self.active,
-            severity: Some(self.severity),
+            severity: Some(self.severity.clone()),
             attachments_required: self.attachments_required,
+            reason_required: self.reason_required,
             applies_to: self.applies_to.clone(),
         }
     }
@@ -235,6 +203,8 @@ pub struct ViolationTypeUpdate {
     pub severity: Option<Option<ViolationSeverity>>,
     /// Omitted or null: stays as it is.
     pub attachments_required: Option<bool>,
+    /// Omitted or null: stays as it is; a new rule asks for one.
+    pub reason_required: Option<bool>,
     /// Whom it applies to; omitted or null: stays as it is.
     pub applies_to: Option<Audience>,
 }
@@ -392,7 +362,8 @@ pub async fn list(
     Ok(ViolationTypeList { items })
 }
 
-/// Needs `discipline.rule.manage` (company-wide). 409 DUPLICATE code, 400 `category` NOT_FOUND. Audited.
+/// Needs `discipline.rule.manage` (company-wide). 409 DUPLICATE code, 400 `category` NOT_FOUND, `severity` UNKNOWN or INACTIVE.
+/// Audited.
 pub async fn create(
     module: &Discipline,
     caller: &Caller<'_>,
@@ -417,13 +388,14 @@ pub async fn create(
     if !categories::keep(&mut tx, &d.category).await? {
         return Err(invalid("category", "NOT_FOUND"));
     }
+    severities::check(&mut tx, input.severity.as_ref(), None).await?;
     if let Some(applies_to) = &d.applies_to {
         audience::check(module, &mut tx, caller, applies_to).await?;
     }
     let id: Option<Uuid> = sqlx::query_scalar(
         "INSERT INTO discipline_violation_types (tenant_id, code, category, name_ar, name_en, penalties, active, \
-         needs_verification, severity, attachments_required, applies_to) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, false, $8, $9, $10) \
+         needs_verification, severity, attachments_required, applies_to, reason_required) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, false, $8, $9, $10, $11) \
          ON CONFLICT (tenant_id, code) DO NOTHING RETURNING id",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
@@ -433,9 +405,10 @@ pub async fn create(
     .bind(d.name_en.trim())
     .bind(serde_json::to_value(&d.penalties).map_err(|_| AppError::internal())?)
     .bind(d.active)
-    .bind(d.severity.flatten().map(ViolationSeverity::db_value))
+    .bind(input.severity.as_ref().map(ViolationSeverity::as_str))
     .bind(d.attachments_required.unwrap_or(false))
     .bind(stored(d.applies_to.as_ref())?)
+    .bind(d.reason_required.unwrap_or(true))
     .fetch_optional(&mut *tx)
     .await
     .map_err(query_failed("insert violation type"))?;
@@ -491,6 +464,8 @@ pub async fn update(
     if !categories::keep(&mut tx, &input.category).await? && input.category != before.category {
         return Err(invalid("category", "NOT_FOUND"));
     }
+    let severity = input.severity.as_ref().and_then(Option::as_ref);
+    severities::check(&mut tx, severity, before.severity.as_ref()).await?;
     // Saved as it was: whoever chose it was allowed to, and its groups are in use already.
     if let Some(applies_to) = input
         .applies_to
@@ -502,7 +477,7 @@ pub async fn update(
     sqlx::query(
         "UPDATE discipline_violation_types SET category = $3, name_ar = $4, name_en = $5, penalties = $6, \
          active = $7, needs_verification = needs_verification AND $12, severity = CASE WHEN $13 THEN $8 ELSE severity END, \
-         attachments_required = COALESCE($9, attachments_required), \
+         attachments_required = COALESCE($9, attachments_required), reason_required = COALESCE($14, reason_required), \
          applies_to = CASE WHEN $10 THEN $11 ELSE applies_to END WHERE tenant_id = $1 AND code = $2",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
@@ -512,12 +487,13 @@ pub async fn update(
     .bind(input.name_en.trim())
     .bind(serde_json::to_value(&input.penalties).map_err(|_| AppError::internal())?)
     .bind(input.active)
-    .bind(input.severity.flatten().map(ViolationSeverity::db_value))
+    .bind(severity.map(ViolationSeverity::as_str))
     .bind(input.attachments_required)
     .bind(input.applies_to.is_some())
     .bind(stored(input.applies_to.as_ref())?)
     .bind(only_switched(&before, input))
     .bind(input.severity.is_some())
+    .bind(input.reason_required)
     .execute(&mut *tx)
     .await
     .map_err(query_failed("update violation type"))?;
@@ -749,10 +725,16 @@ fn only_switched(before: &ViolationType, input: &ViolationTypeUpdate) -> bool {
         && input.name_ar.trim() == before.name_ar
         && input.name_en.trim() == before.name_en
         && input.penalties == before.penalties
-        && input.severity.is_none_or(|new| new == before.severity)
+        && input
+            .severity
+            .as_ref()
+            .is_none_or(|new| *new == before.severity)
         && input
             .attachments_required
             .is_none_or(|new| new == before.attachments_required)
+        && input
+            .reason_required
+            .is_none_or(|new| new == before.reason_required)
         && input
             .applies_to
             .as_ref()
@@ -771,7 +753,7 @@ fn audit_view(row: &ViolationType) -> serde_json::Value {
     json!({
         "code": row.code, "category": row.category, "penalties": row.penalties, "active": row.active,
         "needs_verification": row.needs_verification, "severity": row.severity,
-        "attachments_required": row.attachments_required, "applies_to": row.applies_to,
+        "attachments_required": row.attachments_required, "reason_required": row.reason_required, "applies_to": row.applies_to,
     })
 }
 
@@ -828,6 +810,7 @@ fn to_type(row: &sqlx::postgres::PgRow) -> Result<ViolationType, sqlx::Error> {
         step_sources: step_sources(&penalties, law),
         law_penalties: law.to_vec(),
         attachments_required: row.try_get("attachments_required")?,
+        reason_required: row.try_get("reason_required")?,
         applies_to: Some(applies_to.unwrap_or_default()),
         code,
         category: row.try_get("category")?,
@@ -874,6 +857,7 @@ mod tests {
                 active: true,
                 severity: None,
                 attachments_required: None,
+                reason_required: None,
                 applies_to: None,
             },
             &mut problems,

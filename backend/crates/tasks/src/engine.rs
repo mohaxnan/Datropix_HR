@@ -17,6 +17,8 @@
 //!   its own `source_ref`, so it gets a new task, about the one employee it names;
 //!   A settlement that says [`EXIT_CONFIRMED`] is the catalog event EOS_CASE_OPENED (T-0258): the ONE exit
 //!   plan that fits the leaver opens its tasks, with the exit case as their source;
+//!   A violation that says TO_TELL is the catalog event VIOLATION_TO_TELL (T-0327): HR gets the task to tell the employee, and TOLD
+//!   proves it;
 //! - [`TASK_CLOSED`] (published by the close of a rule's task, T-0199) → the receivers of the result are
 //!   told, then the lines that come after this one open, when their condition holds for the request,
 //!   the employee and the result. They are read from the run's own plan, so editing a rule changes
@@ -61,6 +63,9 @@ pub const RECORD_STATE_CHANGED: EventType = EventType::from_static("record.state
 pub const EXIT_CONFIRMED: &str = "EXIT_CONFIRMED";
 /// A rule's task closed as done (published by this crate in the same transaction; T-0199).
 pub const TASK_CLOSED: EventType = EventType::from_static("task.closed");
+/// The catalog event of a violation the employee was not told of yet (published by the discipline module, T-0327). The task never
+/// goes to himself: he would learn of it from the task.
+const TELL_EVENT: &str = "VIOLATION_TO_TELL";
 /// Who may be told one result (CHECK of migration 0045).
 const RECEIVERS_MAX: usize = 200;
 
@@ -277,6 +282,7 @@ fn record_event(record_type: TaskRecordType, state: &str) -> Option<&'static str
     match (record_type, state) {
         (TaskRecordType::PayrollRun, "LOCKED") => Some("PAYROLL_RUN_LOCKED"),
         (TaskRecordType::EosSettlement, EXIT_CONFIRMED) => Some(EXIT_EVENT),
+        (TaskRecordType::Violation, "TO_TELL") => Some(TELL_EVENT),
         _ => None,
     }
 }
@@ -315,7 +321,10 @@ async fn on_record_event(
     // A company that never opened its rules has the seeded ones too.
     crate::rules::ensure_seeded(tx).await?;
     let source_ref = event.source_ref.unwrap_or(link.id);
-    let context = Context::of_record(tx, event, now).await?;
+    let mut context = Context::of_record(tx, event, now).await?;
+    if code == TELL_EVENT {
+        context.untold = context.subject.as_ref().and_then(|s| s.membership_id);
+    }
     let mut created = 0;
     for rule in rules_of_record_event(tx, code, event, context.today).await? {
         match context.verdict(&rule) {

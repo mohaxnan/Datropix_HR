@@ -174,7 +174,7 @@ impl ApiRecords {
                 found(
                     link,
                     code_of(&violation.status),
-                    None,
+                    Some(violation.number().to_string()),
                     vec![
                         TaskRecordFact::text("violation_code", violation.violation_code),
                         TaskRecordFact::date("occurred_on", violation.occurred_on),

@@ -23199,6 +23199,77 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /v1/discipline/severities:
+    get:
+      tags:
+        - discipline
+      operationId: listViolationSeverities
+      responses:
+        "200":
+          description: "How serious a violation can be, in the words of the company: the least serious first, switched off ones too. For who reads, records or reports violations."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ViolationSeverityLevelList"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    post:
+      tags:
+        - discipline
+      operationId: createViolationSeverity
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ViolationSeverityLevelInput"
+        required: true
+      responses:
+        "201":
+          description: "The new severity. Needs `discipline.rule.manage`. 409 `code` DUPLICATE; 400 `code` INVALID_FORMAT, `name_ar` or `name_en` INVALID_LENGTH (both are needed), `position` OUT_OF_RANGE."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ViolationSeverityLevel"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/discipline/severities/{severity_code}:
+    put:
+      tags:
+        - discipline
+      operationId: updateViolationSeverity
+      parameters:
+        - name: severity_code
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ViolationSeverityLevelUpdate"
+        required: true
+      responses:
+        "200":
+          description: "The severity with its new names and place, on or off; also one that came with the system. Rules, violations and reports that hold it keep it. Needs `discipline.rule.manage`. None is deleted."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ViolationSeverityLevel"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/discipline/violation-types:
     get:
       tags:
@@ -23465,10 +23536,8 @@ paths:
           required: false
           schema:
             type: string
-            enum:
-              - LOW
-              - MEDIUM
-              - HIGH
+            description: "How serious a violation is: the code of a severity of `/v1/discipline/severities`."
+            pattern: "^[A-Z][A-Z0-9_]{1,39}$"
         - name: employee_id
           in: query
           description: "One employee's violations."
@@ -23579,10 +23648,8 @@ paths:
           required: false
           schema:
             type: string
-            enum:
-              - LOW
-              - MEDIUM
-              - HIGH
+            description: "How serious a violation is: the code of a severity of `/v1/discipline/severities`."
+            pattern: "^[A-Z][A-Z0-9_]{1,39}$"
         - name: employee_id
           in: query
           description: "One employee's violations."
@@ -23663,6 +23730,31 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ViolationExemption"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/discipline/violations/{violation_id}/told:
+    post:
+      tags:
+        - discipline
+      operationId: tellViolation
+      parameters:
+        - name: violation_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: "HR told the employee of the violation today (company setting `discipline.tell_by_task`): his days to answer start, and the task of HR closes. Needs `discipline.violation.record` on him, 400 `employee_id` OWN_VIOLATION_RECORD for the caller's own. 409: `status` NOT_TOLD_BY_HR (the system told him) or VIOLATION_NOT_PENDING, `told_at` ALREADY_TOLD, `discovered_on` DISCOVERED_OVER_30_DAYS_AGO (Labour Law Art. 69)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Violation"
         default:
           description: Any error, in the standard error format.
           content:
@@ -66217,6 +66309,19 @@ components:
         - effective_amount
         - decision_due_on
       properties:
+        expires_on:
+          oneOf:
+            - $ref: "#/components/schemas/CivilDate"
+            - type: "null"
+          description: "APPROVED and it still stands: the last day it counts as an earlier violation (company setting `discipline.violation_expiry_days`, as it was when it was recorded). From the next day on it has expired."
+        tell_by_task:
+          type: boolean
+          description: "HR tells the employee of it; he got no notice from the system (company setting `discipline.tell_by_task`)."
+        told_at:
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+            - type: "null"
+          description: "Only with `tell_by_task`: when he was told. Null: not yet, so his days to answer do not run (`statement_due_on` is null) and the penalty cannot be approved (409 `request_id` EMPLOYEE_NOT_TOLD)."
         exempted_at:
           oneOf:
             - $ref: "#/components/schemas/Timestamp"
@@ -66412,6 +66517,11 @@ components:
         - objection_status
         - effective_amount
       properties:
+        expires_on:
+          oneOf:
+            - $ref: "#/components/schemas/CivilDate"
+            - type: "null"
+          description: "The last day it counts as an earlier violation; from the next day on it has expired. Null while it does not count."
         refund_due:
           $ref: "#/components/schemas/Money"
           description: "What a coming payroll run pays back to him, for an exemption and a decided objection together."
@@ -66556,18 +66666,98 @@ components:
           $ref: "#/components/schemas/PageInfo"
     ViolationSeverity:
       type: string
-      description: "How serious the violation is."
-      enum:
-        - LOW
-        - MEDIUM
-        - HIGH
+      description: "How serious a violation is: the code of a severity of `/v1/discipline/severities`."
+      pattern: "^[A-Z][A-Z0-9_]{1,39}$"
+    ViolationSeverityLevel:
+      type: object
+      description: How serious a violation can be, in the words of the company.
+      required:
+        - code
+        - name_ar
+        - name_en
+        - position
+        - active
+      properties:
+        code:
+          $ref: "#/components/schemas/ViolationSeverity"
+          description: What `severity` of a rule, a violation and a report holds.
+        name_ar:
+          type: string
+        name_en:
+          type: string
+        position:
+          type: integer
+          format: int32
+          description: The least serious has the lowest.
+        active:
+          type: boolean
+          description: "Switched off, it is not offered any more (400 `severity` INACTIVE); what holds it keeps it."
+    ViolationSeverityLevelList:
+      type: object
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ViolationSeverityLevel"
+    ViolationSeverityLevelInput:
+      type: object
+      description: A new severity.
+      required:
+        - name_ar
+        - name_en
+      properties:
+        code:
+          type:
+            - string
+            - "null"
+          pattern: "^[A-Z][A-Z0-9_]{1,39}$"
+          description: "Unique in the company. Omitted or null: the server makes one."
+        name_ar:
+          type: string
+          description: 1–100 characters.
+        name_en:
+          type: string
+          description: 1–100 characters.
+        position:
+          type:
+            - integer
+            - "null"
+          format: int32
+          description: "0–1000000. Omitted or null: behind the most serious one."
+      additionalProperties: false
+    ViolationSeverityLevelUpdate:
+      type: object
+      description: "What a severity is called, where it stands and whether it is offered; its code stays."
+      required:
+        - name_ar
+        - name_en
+        - active
+      properties:
+        name_ar:
+          type: string
+          description: 1–100 characters.
+        name_en:
+          type: string
+          description: 1–100 characters.
+        active:
+          type: boolean
+        position:
+          type:
+            - integer
+            - "null"
+          format: int32
+          description: "0–1000000. Omitted or null: stays as it is."
+      additionalProperties: false
     ViolationLogState:
       type: string
-      description: "OPEN: waits for the approval of its penalty, or the objection of the employee is open. EXEMPTED: exempted, or his objection was accepted. CLOSED: every other one."
+      description: "OPEN: waits for the approval of its penalty, or the objection of the employee is open. EXEMPTED: exempted, or his objection was accepted. EXPIRED: approved, and so long ago that it no longer counts as an earlier violation (`expires_on` has passed); what was taken stays taken. CLOSED: every other one."
       enum:
         - OPEN
         - CLOSED
         - EXEMPTED
+        - EXPIRED
     ViolationLogEntry:
       type: object
       description: "One violation in the log."
@@ -66599,6 +66789,11 @@ components:
         - attachment_owner_id
         - attachment_count
       properties:
+        expires_on:
+          oneOf:
+            - $ref: "#/components/schemas/CivilDate"
+            - type: "null"
+          description: "The last day it counts as an earlier violation; null while it does not count."
         id:
           type: string
           format: uuid
@@ -66706,7 +66901,25 @@ components:
         exempted:
           type: integer
           format: int64
+        expired:
+          type: integer
+          format: int64
         all:
+          type: integer
+          format: int64
+    ViolationCategoryCount:
+      type: object
+      description: "How many violations of one category fit the filters, whatever `state` was asked for."
+      required:
+        - category
+        - count
+      properties:
+        category:
+          type:
+            - string
+            - "null"
+          description: "Null: the rule of the violation is gone."
+        count:
           type: integer
           format: int64
     ViolationLogPage:
@@ -66724,6 +66937,11 @@ components:
             $ref: "#/components/schemas/ViolationLogEntry"
         counts:
           $ref: "#/components/schemas/ViolationLogCounts"
+        by_category:
+          type: array
+          items:
+            $ref: "#/components/schemas/ViolationCategoryCount"
+          description: "Only the categories with a violation, the most first."
         total:
           type: integer
           format: int64
@@ -66768,6 +66986,9 @@ components:
         - can_exempt
         - exempt_taken_amount
       properties:
+        can_tell:
+          type: boolean
+          description: "HR has still to tell him of it, and the caller may say that he did (`POST /v1/discipline/violations/{id}/told`)."
         entry:
           $ref: "#/components/schemas/ViolationLogEntry"
         position:
@@ -66883,7 +67104,6 @@ components:
         - employee_id
         - violation_code
         - occurred_on
-        - description
       properties:
         employee_id:
           type: string
@@ -66904,10 +67124,12 @@ components:
           oneOf:
             - $ref: "#/components/schemas/ViolationSeverity"
             - type: "null"
-          description: "Default: the one of the rule."
+          description: "Default: the one of the rule. 400 UNKNOWN or INACTIVE."
         description:
-          type: string
-          description: "What happened, 1–4000 characters."
+          type:
+            - string
+            - "null"
+          description: "What happened, at most 4000 characters. Needed when the rule asks for a reason (400 REQUIRED)."
         attachment_file_ids:
           type:
             - array
@@ -66922,7 +67144,6 @@ components:
       description: "What a returned report says from now on (full replacement). Files are added and removed through `/v1/files` with `owner_type=discipline_violation` and the id of the report."
       required:
         - occurred_on
-        - description
       properties:
         occurred_on:
           $ref: "#/components/schemas/CivilDate"
@@ -66933,8 +67154,10 @@ components:
           description: "The time it happened, `HH:MM`, when it was given."
           pattern: ^([01][0-9]|2[0-3]):[0-5][0-9]$
         description:
-          type: string
-          description: "1–4000 characters."
+          type:
+            - string
+            - "null"
+          description: "At most 4000 characters. Needed when the rule asks for a reason (400 REQUIRED)."
       additionalProperties: false
     ViolationReport:
       type: object
@@ -67140,7 +67363,6 @@ components:
         - employee_id
         - violation_code
         - occurred_on
-        - investigation_notes
       properties:
         occurred_time:
           type:
@@ -67152,7 +67374,7 @@ components:
           oneOf:
             - $ref: "#/components/schemas/ViolationSeverity"
             - type: "null"
-          description: "Default: the one of the rule."
+          description: "Default: the one of the rule. 400 UNKNOWN or INACTIVE."
         share_with_employee:
           type:
             - boolean
@@ -67177,8 +67399,10 @@ components:
           type: string
           format: uuid
         investigation_notes:
-          type: string
-          description: The investigation (the employee's statement and the findings), 1–4000 characters.
+          type:
+            - string
+            - "null"
+          description: The investigation (the employee's statement and the findings), at most 4000 characters. Needed when the rule asks for a reason (400 REQUIRED).
         occurred_on:
           $ref: "#/components/schemas/CivilDate"
           description: Not after today, not before the hire date, at most a year back.
@@ -67548,6 +67772,7 @@ components:
         - OBJECTION_UNANSWERED
         - OBJECTION_ANSWERED
         - EXEMPTED
+        - EXPIRED
     ViolationEvent:
       type: object
       required:
@@ -67630,6 +67855,9 @@ components:
         - needs_verification
         - updated_at
       properties:
+        reason_required:
+          type: boolean
+          description: "No violation of it is recorded or reported without saying what happened."
         number:
           type: integer
           format: int32
@@ -67695,6 +67923,11 @@ components:
         - penalties
         - active
       properties:
+        reason_required:
+          type:
+            - boolean
+            - "null"
+          description: "Omitted or null: a new rule asks for a reason."
         severity:
           oneOf:
             - $ref: "#/components/schemas/ViolationSeverity"
@@ -67751,6 +67984,11 @@ components:
         - penalties
         - active
       properties:
+        reason_required:
+          type:
+            - boolean
+            - "null"
+          description: "Omitted or null: stays as it is."
         severity:
           oneOf:
             - $ref: "#/components/schemas/ViolationSeverity"

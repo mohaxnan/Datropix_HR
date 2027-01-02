@@ -2116,6 +2116,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/discipline/severities": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listViolationSeverities"];
+        put?: never;
+        post: operations["createViolationSeverity"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/discipline/severities/{severity_code}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["updateViolationSeverity"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/discipline/violation-types": {
         parameters: {
             query?: never;
@@ -2238,6 +2270,22 @@ export interface paths {
         get: operations["getViolationTimeline"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/discipline/violations/{violation_id}/told": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["tellViolation"];
         delete?: never;
         options?: never;
         head?: never;
@@ -22126,6 +22174,8 @@ export interface components {
             employee_id: string;
             /** @description He was exempted from the penalty. */
             exempted_at?: components["schemas"]["Timestamp"] | null;
+            /** @description The last day it counts as an earlier violation; from the next day on it has expired. Null while it does not count. */
+            expires_on?: components["schemas"]["CivilDate"] | null;
             /** Format: uuid */
             id: string;
             /** @description When he was notified of the approved penalty. */
@@ -34464,6 +34514,8 @@ export interface components {
             employee_id: string;
             /** @description Somebody exempted him: the penalty no longer stands and there is nothing to object to. */
             exempted_at?: components["schemas"]["Timestamp"] | null;
+            /** @description APPROVED and it still stands: the last day it counts as an earlier violation (company setting `discipline.violation_expiry_days`, as it was when it was recorded). From the next day on it has expired. */
+            expires_on?: components["schemas"]["CivilDate"] | null;
             /** Format: uuid */
             id: string;
             /**
@@ -34508,6 +34560,10 @@ export interface components {
             statement_due_on: components["schemas"]["CivilDate"] | null;
             statement_submitted_at: components["schemas"]["Timestamp"] | null;
             status: components["schemas"]["ViolationStatus"];
+            /** @description HR tells the employee of it; he got no notice from the system (company setting `discipline.tell_by_task`). */
+            tell_by_task?: boolean;
+            /** @description Only with `tell_by_task`: when he was told. Null: not yet, so his days to answer do not run (`statement_due_on` is null) and the penalty cannot be approved (409 `request_id` EMPLOYEE_NOT_TOLD). */
+            told_at?: components["schemas"]["Timestamp"] | null;
             violation_code: string;
             violation_name_ar: string | null;
             violation_name_en: string | null;
@@ -34526,6 +34582,13 @@ export interface components {
             code: string;
             name_ar: string;
             name_en: string;
+        };
+        /** @description How many violations of one category fit the filters, whatever `state` was asked for. */
+        ViolationCategoryCount: {
+            /** @description Null: the rule of the violation is gone. */
+            category: string | null;
+            /** Format: int64 */
+            count: number;
         };
         /** @description A new category. */
         ViolationCategoryInput: {
@@ -34564,7 +34627,7 @@ export interface components {
          * @description One step of a violation case.
          * @enum {string}
          */
-        ViolationEventKind: "RECORDED" | "CHARGE_NOTIFIED" | "STATEMENT_SUBMITTED" | "DECIDED" | "DECISION_NOTIFIED" | "ACKNOWLEDGED" | "OBJECTION_SUBMITTED" | "OBJECTION_WITHDRAWN" | "OBJECTION_UNANSWERED" | "OBJECTION_ANSWERED" | "EXEMPTED";
+        ViolationEventKind: "RECORDED" | "CHARGE_NOTIFIED" | "STATEMENT_SUBMITTED" | "DECIDED" | "DECISION_NOTIFIED" | "ACKNOWLEDGED" | "OBJECTION_SUBMITTED" | "OBJECTION_WITHDRAWN" | "OBJECTION_UNANSWERED" | "OBJECTION_ANSWERED" | "EXEMPTED" | "EXPIRED";
         /** @description An exemption from a penalty and what it did to the money. */
         ViolationExemption: {
             exempted_at: components["schemas"]["Timestamp"];
@@ -34604,13 +34667,13 @@ export interface components {
             discovered_on?: components["schemas"]["CivilDate"] | null;
             /** Format: uuid */
             employee_id: string;
-            /** @description The investigation (the employee's statement and the findings), 1–4000 characters. */
-            investigation_notes: string;
+            /** @description The investigation (the employee's statement and the findings), at most 4000 characters. Needed when the rule asks for a reason (400 REQUIRED). */
+            investigation_notes?: string | null;
             /** @description Not after today, not before the hire date, at most a year back. */
             occurred_on: components["schemas"]["CivilDate"];
             /** @description The time it happened, `HH:MM`, when it was given. */
             occurred_time?: string | null;
-            /** @description Default: the one of the rule. */
+            /** @description Default: the one of the rule. 400 UNKNOWN or INACTIVE. */
             severity?: components["schemas"]["ViolationSeverity"] | null;
             /** @description Show him the notes and the files. Default false. */
             share_with_employee?: boolean | null;
@@ -34626,12 +34689,16 @@ export interface components {
             /** Format: int64 */
             exempted: number;
             /** Format: int64 */
+            expired?: number;
+            /** Format: int64 */
             open: number;
         };
         /** @description One violation of the log. The rest of it: `/v1/discipline/violations/{id}` and its `timeline`. */
         ViolationLogDetail: {
             /** @description The caller may exempt it now. */
             can_exempt: boolean;
+            /** @description HR has still to tell him of it, and the caller may say that he did (`POST /v1/discipline/violations/{id}/told`). */
+            can_tell?: boolean;
             entry: components["schemas"]["ViolationLogEntry"];
             /** @description What an exemption now would find already taken; above 0, `taken_money` has to be said. */
             exempt_taken_amount: components["schemas"]["Money"];
@@ -34667,6 +34734,8 @@ export interface components {
             employee: components["schemas"]["EmployeeRef"];
             /** @description When somebody exempted it; null also when only his objection was accepted. */
             exempted_at: components["schemas"]["Timestamp"] | null;
+            /** @description The last day it counts as an earlier violation; null while it does not count. */
+            expires_on?: components["schemas"]["CivilDate"] | null;
             /** Format: uuid */
             id: string;
             job_title_ar: string | null;
@@ -34703,6 +34772,8 @@ export interface components {
         };
         /** @description One page of the violation log. */
         ViolationLogPage: {
+            /** @description Only the categories with a violation, the most first. */
+            by_category?: components["schemas"]["ViolationCategoryCount"][];
             counts: components["schemas"]["ViolationLogCounts"];
             items: components["schemas"]["ViolationLogEntry"][];
             page: components["schemas"]["PageInfo"];
@@ -34727,10 +34798,10 @@ export interface components {
             total: number;
         };
         /**
-         * @description OPEN: waits for the approval of its penalty, or the objection of the employee is open. EXEMPTED: exempted, or his objection was accepted. CLOSED: every other one.
+         * @description OPEN: waits for the approval of its penalty, or the objection of the employee is open. EXEMPTED: exempted, or his objection was accepted. EXPIRED: approved, and so long ago that it no longer counts as an earlier violation (`expires_on` has passed); what was taken stays taken. CLOSED: every other one.
          * @enum {string}
          */
-        ViolationLogState: "OPEN" | "CLOSED" | "EXEMPTED";
+        ViolationLogState: "OPEN" | "CLOSED" | "EXEMPTED" | "EXPIRED";
         ViolationPage: {
             items: components["schemas"]["Violation"][];
             page: components["schemas"]["PageInfo"];
@@ -34784,15 +34855,15 @@ export interface components {
         ViolationReportInput: {
             /** @description Files sent before under an id of the client (`owner_type=unsent`), at most 10. */
             attachment_file_ids?: string[] | null;
-            /** @description What happened, 1–4000 characters. */
-            description: string;
+            /** @description What happened, at most 4000 characters. Needed when the rule asks for a reason (400 REQUIRED). */
+            description?: string | null;
             /** Format: uuid */
             employee_id: string;
             /** @description Not after today, not before his hire date, and at most 30 days ago. */
             occurred_on: components["schemas"]["CivilDate"];
             /** @description The time it happened, `HH:MM`, when it was given. */
             occurred_time?: string | null;
-            /** @description Default: the one of the rule. */
+            /** @description Default: the one of the rule. 400 UNKNOWN or INACTIVE. */
             severity?: components["schemas"]["ViolationSeverity"] | null;
             /** @description An active rule that applies to him. */
             violation_code: string;
@@ -34809,8 +34880,8 @@ export interface components {
         ViolationReportStatus: "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED";
         /** @description What a returned report says from now on (full replacement). Files are added and removed through `/v1/files` with `owner_type=discipline_violation` and the id of the report. */
         ViolationReportUpdate: {
-            /** @description 1–4000 characters. */
-            description: string;
+            /** @description At most 4000 characters. Needed when the rule asks for a reason (400 REQUIRED). */
+            description?: string | null;
             occurred_on: components["schemas"]["CivilDate"];
             /** @description The time it happened, `HH:MM`, when it was given. */
             occurred_time?: string | null;
@@ -34820,11 +34891,52 @@ export interface components {
          * @enum {string}
          */
         ViolationRuleSource: "LAW" | "OWN";
-        /**
-         * @description How serious the violation is.
-         * @enum {string}
-         */
-        ViolationSeverity: "LOW" | "MEDIUM" | "HIGH";
+        /** @description How serious a violation is: the code of a severity of `/v1/discipline/severities`. */
+        ViolationSeverity: string;
+        /** @description How serious a violation can be, in the words of the company. */
+        ViolationSeverityLevel: {
+            /** @description Switched off, it is not offered any more (400 `severity` INACTIVE); what holds it keeps it. */
+            active: boolean;
+            /** @description What `severity` of a rule, a violation and a report holds. */
+            code: components["schemas"]["ViolationSeverity"];
+            name_ar: string;
+            name_en: string;
+            /**
+             * Format: int32
+             * @description The least serious has the lowest.
+             */
+            position: number;
+        };
+        /** @description A new severity. */
+        ViolationSeverityLevelInput: {
+            /** @description Unique in the company. Omitted or null: the server makes one. */
+            code?: string | null;
+            /** @description 1–100 characters. */
+            name_ar: string;
+            /** @description 1–100 characters. */
+            name_en: string;
+            /**
+             * Format: int32
+             * @description 0–1000000. Omitted or null: behind the most serious one.
+             */
+            position?: number | null;
+        };
+        ViolationSeverityLevelList: {
+            items: components["schemas"]["ViolationSeverityLevel"][];
+        };
+        /** @description What a severity is called, where it stands and whether it is offered; its code stays. */
+        ViolationSeverityLevelUpdate: {
+            active: boolean;
+            /** @description 1–100 characters. */
+            name_ar: string;
+            /** @description 1–100 characters. */
+            name_en: string;
+            /**
+             * Format: int32
+             * @description 0–1000000. Omitted or null: stays as it is.
+             */
+            position?: number | null;
+        };
         /** @enum {string} */
         ViolationStatus: "PENDING_APPROVAL" | "APPROVED" | "REJECTED" | "CANCELLED";
         /** @description The case of one violation, oldest event first. */
@@ -34865,6 +34977,8 @@ export interface components {
             number?: number;
             /** @description The penalty of the 1st, 2nd … occurrence; the last one applies to every later occurrence. */
             penalties: components["schemas"]["Penalty"][];
+            /** @description No violation of it is recorded or reported without saying what happened. */
+            reason_required?: boolean;
             /** @description Taken over by a new violation unless another is stated. */
             severity?: components["schemas"]["ViolationSeverity"] | null;
             /** @description LAW: a rule of the schedule of the law; OWN: one the company added. */
@@ -34894,6 +35008,8 @@ export interface components {
             name_en: string;
             /** @description 1 to 10 steps (else 400 `penalties` MUST_HAVE_1_TO_10_STEPS), the 1st occurrence first; the last one applies to every later occurrence. */
             penalties: components["schemas"]["Penalty"][];
+            /** @description Omitted or null: a new rule asks for a reason. */
+            reason_required?: boolean | null;
             /** @description Omitted or null: none is stated. */
             severity?: components["schemas"]["ViolationSeverity"] | null;
         };
@@ -34932,6 +35048,8 @@ export interface components {
             name_en: string;
             /** @description 1 to 10 steps (else 400 `penalties` MUST_HAVE_1_TO_10_STEPS), the 1st occurrence first; the last one applies to every later occurrence. */
             penalties: components["schemas"]["Penalty"][];
+            /** @description Omitted or null: stays as it is. */
+            reason_required?: boolean | null;
             /** @description Omitted: stays as it is; null: none is stated any more. */
             severity?: components["schemas"]["ViolationSeverity"] | null;
         };
@@ -40097,7 +40215,7 @@ export interface operations {
                 /** @description Part of the name or the employee number, or the number of the violation (at most 100 characters, TOO_LONG). */
                 q?: string;
                 /** @description Only this severity. */
-                severity?: "LOW" | "MEDIUM" | "HIGH";
+                severity?: string;
                 /** @description Default NUMBER (the newest violation has the highest). NAME_AR, NAME_EN: the full name. SEVERITY: violations without one last either way. */
                 sort?: "NUMBER" | "OCCURRED_ON" | "NAME_AR" | "NAME_EN" | "SEVERITY";
                 /** @description Default: all. */
@@ -40145,7 +40263,7 @@ export interface operations {
                 /** @description Part of the name or the employee number, or the number of the violation (at most 100 characters, TOO_LONG). */
                 q?: string;
                 /** @description Only this severity. */
-                severity?: "LOW" | "MEDIUM" | "HIGH";
+                severity?: string;
                 /** @description Default NUMBER (the newest violation has the highest). NAME_AR, NAME_EN: the full name. SEVERITY: violations without one last either way. */
                 sort?: "NUMBER" | "OCCURRED_ON" | "NAME_AR" | "NAME_EN" | "SEVERITY";
                 /** @description Default: all. */
@@ -40412,6 +40530,103 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ViolationReport"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listViolationSeverities: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description How serious a violation can be, in the words of the company: the least serious first, switched off ones too. For who reads, records or reports violations. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ViolationSeverityLevelList"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createViolationSeverity: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ViolationSeverityLevelInput"];
+            };
+        };
+        responses: {
+            /** @description The new severity. Needs `discipline.rule.manage`. 409 `code` DUPLICATE; 400 `code` INVALID_FORMAT, `name_ar` or `name_en` INVALID_LENGTH (both are needed), `position` OUT_OF_RANGE. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ViolationSeverityLevel"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    updateViolationSeverity: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                severity_code: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ViolationSeverityLevelUpdate"];
+            };
+        };
+        responses: {
+            /** @description The severity with its new names and place, on or off; also one that came with the system. Rules, violations and reports that hold it keep it. Needs `discipline.rule.manage`. None is deleted. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ViolationSeverityLevel"];
                 };
             };
             /** @description Any error, in the standard error format. */
@@ -40778,6 +40993,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ViolationTimeline"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    tellViolation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                violation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description HR told the employee of the violation today (company setting `discipline.tell_by_task`): his days to answer start, and the task of HR closes. Needs `discipline.violation.record` on him, 400 `employee_id` OWN_VIOLATION_RECORD for the caller's own. 409: `status` NOT_TOLD_BY_HR (the system told him) or VIOLATION_NOT_PENDING, `told_at` ALREADY_TOLD, `discovered_on` DISCOVERED_OVER_30_DAYS_AGO (Labour Law Art. 69). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Violation"];
                 };
             };
             /** @description Any error, in the standard error format. */

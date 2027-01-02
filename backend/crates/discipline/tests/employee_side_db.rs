@@ -32,9 +32,12 @@ use discipline::reports::{
     self, ViolationReportFilter, ViolationReportInput, ViolationReportStatus, ViolationReportUpdate,
 };
 use discipline::rules::{Penalty, PenaltyKind};
+use discipline::severities::{
+    self, ViolationSeverity, ViolationSeverityLevelInput, ViolationSeverityLevelUpdate,
+};
 use discipline::types::{
-    self, ViolationRuleSource, ViolationSeverity, ViolationType, ViolationTypeActiveInput,
-    ViolationTypeInput, ViolationTypeResetInput, ViolationTypeUpdate,
+    self, ViolationRuleSource, ViolationType, ViolationTypeActiveInput, ViolationTypeInput,
+    ViolationTypeResetInput, ViolationTypeUpdate,
 };
 use discipline::violations::{DeductionStatus, ViolationInput, ViolationStatus};
 use files::{FileAction, FileOwner};
@@ -129,6 +132,10 @@ fn meta() -> RequestMeta {
 
 fn day(y: i32, m: u32, d: u32) -> CivilDate {
     CivilDate::from_ymd(y, m, d).unwrap()
+}
+
+fn high() -> ViolationSeverity {
+    ViolationSeverity::new("HIGH")
 }
 
 fn code_of(error: &AppError) -> Option<&str> {
@@ -344,7 +351,7 @@ fn violation(employee: Uuid, code: &str, occurred: CivilDate) -> ViolationInput 
         violation_code: code.into(),
         occurred_on: occurred,
         discovered_on: None,
-        investigation_notes: "SECRET-NOTES synthetic investigation.".into(),
+        investigation_notes: Some("SECRET-NOTES synthetic investigation.".into()),
         occurred_time: None,
         severity: None,
         share_with_employee: None,
@@ -1761,7 +1768,7 @@ async fn the_log_counts_sorts_and_finds_only_what_its_reader_may_read() {
     exempted(&w, exempt, None).await.unwrap();
     let closed = approved(&w, w.junior, "absence_day", day(2026, 12, 2)).await;
     let mut input = violation(w.senior, "late_15_no_impact", day(2026, 12, 5));
-    input.severity = Some(ViolationSeverity::High);
+    input.severity = Some(high());
     input.occurred_time = Some("09:05".into());
     input.share_with_employee = Some(true);
     for (time, code) in [("9:05", "INVALID_FORMAT"), ("24:00", "INVALID_FORMAT")] {
@@ -1802,13 +1809,14 @@ async fn the_log_counts_sorts_and_finds_only_what_its_reader_may_read() {
         open: 1,
         closed: 1,
         exempted: 1,
+        expired: 0,
         all: 3,
     };
     assert_eq!((found.counts, found.total), (counts, 3));
     let newest = &found.items[0];
     // The refused recordings gave their numbers back with everything else.
     assert_eq!(newest.number, 3);
-    assert_eq!(newest.severity, Some(ViolationSeverity::High));
+    assert_eq!(newest.severity, Some(high()));
     assert_eq!(newest.occurred_time.as_deref(), Some("09:05"));
     assert_eq!(newest.category.as_deref(), Some("WORK_HOURS"));
     assert_eq!(newest.attachment_count, 1);
@@ -1849,7 +1857,7 @@ async fn the_log_counts_sorts_and_finds_only_what_its_reader_may_read() {
         ),
         (
             ViolationLogFilter {
-                severity: Some(ViolationSeverity::High),
+                severity: Some(high()),
                 ..all.clone()
             },
             vec![open],
@@ -2117,8 +2125,8 @@ fn report_of(employee: Uuid, files: Option<Vec<Uuid>>) -> ViolationReportInput {
         violation_code: "absence_day".into(),
         occurred_on: day(2026, 12, 10),
         occurred_time: Some("08:15".into()),
-        severity: Some(ViolationSeverity::High),
-        description: "SECRET-REPORT synthetic text.".into(),
+        severity: Some(high()),
+        description: Some("SECRET-REPORT synthetic text.".into()),
         attachment_file_ids: files,
     }
 }
@@ -2200,7 +2208,7 @@ async fn a_report_becomes_one_violation_only_once_it_is_approved() {
     let change = ViolationReportUpdate {
         occurred_on: day(2026, 12, 9),
         occurred_time: None,
-        description: "SECRET-REPORT corrected text.".into(),
+        description: Some("SECRET-REPORT corrected text.".into()),
     };
     let update = |who: Principal| {
         let (w, change) = (&w, &change);
@@ -2290,7 +2298,7 @@ async fn a_report_becomes_one_violation_only_once_it_is_approved() {
     assert_eq!(entry.report_id, Some(report.id));
     assert_eq!(entry.entry.attachment_owner_id, report.id);
     assert_eq!(entry.entry.attachment_count, 1);
-    assert_eq!(entry.entry.severity, Some(ViolationSeverity::High));
+    assert_eq!(entry.entry.severity, Some(high()));
     // What was written is in no audit row.
     let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
     let told: i64 = sqlx::query_scalar(
@@ -2653,6 +2661,7 @@ fn as_saved(rule: &ViolationType) -> ViolationTypeUpdate {
         active: rule.active,
         severity: None,
         attachments_required: None,
+        reason_required: None,
         applies_to: None,
     }
 }
@@ -2713,7 +2722,7 @@ async fn a_rule_has_its_own_steps_people_and_files() {
     notified_at(&w, first, "2026-12-05T09:00:00Z").await;
     let short = save(ViolationTypeUpdate {
         penalties: vec![Penalty::deduction(100)],
-        severity: Some(Some(ViolationSeverity::High)),
+        severity: Some(Some(high())),
         ..as_saved(&seeded)
     })
     .await
@@ -2733,7 +2742,7 @@ async fn a_rule_has_its_own_steps_people_and_files() {
     assert_eq!(repeats(&w).await, (1, 2));
     let back = reset(code, None).await.unwrap();
     assert_eq!(back.penalties, seeded.penalties);
-    assert_eq!(back.severity, Some(ViolationSeverity::High));
+    assert_eq!(back.severity, Some(high()));
     // Saved without it: it stays. Sent as null: none is stated any more.
     let sent = |severity: &str| {
         serde_json::from_str::<ViolationTypeUpdate>(&format!(
@@ -2748,7 +2757,7 @@ async fn a_rule_has_its_own_steps_people_and_files() {
     })
     .await
     .unwrap();
-    assert_eq!(kept.severity, Some(ViolationSeverity::High));
+    assert_eq!(kept.severity, Some(high()));
     let without = save(ViolationTypeUpdate {
         severity: sent(r#", "severity": null"#),
         ..as_saved(&back)
@@ -2787,6 +2796,7 @@ async fn a_rule_has_its_own_steps_people_and_files() {
             active: true,
             severity: None,
             attachments_required: None,
+            reason_required: None,
             applies_to: None,
         },
     )
@@ -2834,6 +2844,7 @@ async fn a_rule_has_its_own_steps_people_and_files() {
         active: true,
         severity: None,
         attachments_required: None,
+        reason_required: None,
         applies_to: None,
     };
     for _ in 0..2 {
@@ -3072,5 +3083,382 @@ async fn a_company_names_its_own_categories() {
     .await
     .unwrap_err();
     assert_eq!(refused.code, ErrorCode::Forbidden);
+    w.db.drop_database().await;
+}
+
+/// A choice of the company, for what is recorded from now on.
+async fn choose(w: &World, key: &str, value_type: &str, value: serde_json::Value) {
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query(
+        "INSERT INTO tenant_settings (tenant_id, key, value_type, value) VALUES ($1, $2, $3, $4)",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(key)
+    .bind(value_type)
+    .bind(value)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+}
+
+/// T-0327: one rule for both, how long a violation counts as an earlier one and when it shows as expired. No money changes.
+#[tokio::test]
+async fn a_violation_expires_after_the_days_the_company_chose() {
+    let w = world().await;
+    choose(&w, "discipline.violation_expiry_days", "integer", 30.into()).await;
+    let id = approved(&w, w.senior, "absence_day", day(2026, 12, 1)).await;
+    // Today is 11 December: its last day.
+    notified_at(&w, id, "2026-11-11T09:00:00Z").await;
+    let page = PageRequest::new(None, None).unwrap();
+    let all = ViolationLogFilter::default();
+    let log = async |filter: &ViolationLogFilter| {
+        discipline::log::list(&w.discipline, &caller(&w.hr), filter, &page)
+            .await
+            .unwrap()
+    };
+    let before = read(&w, id).await;
+    assert_eq!(before.expires_on, Some(day(2026, 12, 11)));
+    assert_eq!(repeats(&w).await, (1, 2));
+    assert_eq!(log(&all).await.items[0].state, ViolationLogState::Closed);
+
+    notified_at(&w, id, "2026-11-10T09:00:00Z").await;
+    let after = read(&w, id).await;
+    assert_eq!(after.expires_on, Some(day(2026, 12, 10)));
+    assert_eq!(repeats(&w).await, (0, 1));
+    assert_eq!(after.status, ViolationStatus::Approved);
+    assert_eq!(
+        (after.deduction_status, after.deduction_amount),
+        (before.deduction_status, before.deduction_amount)
+    );
+    let only = ViolationLogFilter {
+        state: Some(ViolationLogState::Expired),
+        ..all.clone()
+    };
+    let found = log(&only).await;
+    assert_eq!((found.total, found.items[0].id), (1, id));
+    assert_eq!((found.counts.expired, found.counts.closed), (1, 0));
+    assert_eq!(found.by_category.len(), 1);
+    assert_eq!(found.by_category[0].category.as_deref(), Some("WORK_HOURS"));
+    let timeline = discipline::case::timeline(&w.discipline, &caller(&w.hr), id)
+        .await
+        .unwrap();
+    let expired = timeline
+        .events
+        .iter()
+        .find(|event| event.kind == ViolationEventKind::Expired)
+        .unwrap();
+    // Midnight in Riyadh.
+    assert_eq!(
+        expired.at.as_datetime(),
+        Utc.with_ymd_and_hms(2026, 12, 10, 21, 0, 0).unwrap()
+    );
+    // An exempted one does not count at all, so it does not expire either.
+    exempted(&w, id, None).await.unwrap();
+    assert_eq!(read(&w, id).await.expires_on, None);
+    assert_eq!(log(&all).await.items[0].state, ViolationLogState::Exempted);
+    w.db.drop_database().await;
+}
+
+/// T-0327: each rule says whether what happened must be written.
+#[tokio::test]
+async fn a_rule_may_do_without_a_reason() {
+    let w = world().await;
+    let hr = caller(&w.hr);
+    let rule = types::list(&w.discipline, &hr, None)
+        .await
+        .unwrap()
+        .items
+        .into_iter()
+        .find(|rule| rule.code == "absence_day")
+        .unwrap();
+    assert!(rule.reason_required, "as it always was");
+    let silent = ViolationInput {
+        investigation_notes: Some(" ".into()),
+        ..violation(w.senior, "absence_day", day(2026, 12, 9))
+    };
+    let silent_report = ViolationReportInput {
+        description: None,
+        ..report_of(w.senior, None)
+    };
+    let refused = discipline::violations::record(&w.discipline, &hr, &meta(), &silent)
+        .await
+        .unwrap_err();
+    assert_eq!(first_detail(&refused), ("investigation_notes", "REQUIRED"));
+    let refused = reports::create(&w.discipline, &hr, &meta(), &silent_report)
+        .await
+        .unwrap_err();
+    assert_eq!(first_detail(&refused), ("description", "REQUIRED"));
+
+    let change = ViolationTypeUpdate {
+        reason_required: Some(false),
+        ..as_saved(&rule)
+    };
+    let saved = types::update(&w.discipline, &hr, &meta(), "absence_day", &change)
+        .await
+        .unwrap();
+    assert!(!saved.reason_required);
+    // Saved by an older page, which does not know it: it stays.
+    let kept = types::update(
+        &w.discipline,
+        &hr,
+        &meta(),
+        "absence_day",
+        &as_saved(&saved),
+    )
+    .await
+    .unwrap();
+    assert!(!kept.reason_required);
+    let recorded = discipline::violations::record(&w.discipline, &hr, &meta(), &silent)
+        .await
+        .unwrap();
+    assert_eq!(recorded.investigation_notes, None);
+    let report = reports::create(&w.discipline, &hr, &meta(), &silent_report)
+        .await
+        .unwrap();
+    assert_eq!(report.description, "");
+    w.db.drop_database().await;
+}
+
+/// T-0327: the severities are the company's own. What holds one keeps it, also when it is switched off.
+#[tokio::test]
+async fn a_company_has_its_own_severities() {
+    let w = world().await;
+    let hr = caller(&w.hr);
+    let codes = async || {
+        severities::list(&w.discipline, &caller(&w.staff))
+            .await
+            .unwrap()
+            .items
+            .into_iter()
+            .map(|one| one.code.as_str().to_owned())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(codes().await, ["LOW", "MEDIUM", "HIGH"]);
+    let new = |code: Option<&str>, position: Option<i32>| ViolationSeverityLevelInput {
+        code: code.map(str::to_owned),
+        name_ar: " شديدة ".into(),
+        name_en: "Severe".into(),
+        position,
+    };
+    let create = async |who: Principal, input: ViolationSeverityLevelInput| {
+        severities::create(&w.discipline, &caller(&who), &meta(), &input).await
+    };
+    let refused = create(w.staff, new(None, None)).await.unwrap_err();
+    assert_eq!(refused.code, ErrorCode::Forbidden);
+    let refused = create(w.hr, new(Some("HIGH"), None)).await.unwrap_err();
+    assert_eq!(first_detail(&refused), ("code", "DUPLICATE"));
+    let refused = create(w.hr, new(None, Some(-1))).await.unwrap_err();
+    assert_eq!(first_detail(&refused), ("position", "OUT_OF_RANGE"));
+    let severe = create(w.hr, new(Some("SEVERE"), None)).await.unwrap();
+    assert_eq!((severe.name_ar.as_str(), severe.position), ("شديدة", 40));
+    create(w.hr, new(Some("TRIVIAL"), Some(5))).await.unwrap();
+    assert_eq!(
+        codes().await,
+        ["TRIVIAL", "LOW", "MEDIUM", "HIGH", "SEVERE"]
+    );
+
+    let with = |code: &str, occurred| ViolationInput {
+        severity: Some(ViolationSeverity::new(code)),
+        ..violation(w.senior, "absence_day", occurred)
+    };
+    let record = async |input: ViolationInput| {
+        discipline::violations::record(&w.discipline, &caller(&w.hr), &meta(), &input).await
+    };
+    let refused = record(with("NOT_THERE", day(2026, 12, 1)))
+        .await
+        .unwrap_err();
+    assert_eq!(first_detail(&refused), ("severity", "UNKNOWN"));
+    let of_high = record(with("HIGH", day(2026, 12, 1))).await.unwrap().id;
+    let of_severe = record(with("SEVERE", day(2026, 12, 2))).await.unwrap().id;
+    let off = ViolationSeverityLevelUpdate {
+        name_ar: "بالغة".into(),
+        name_en: "Grave".into(),
+        active: false,
+        position: None,
+    };
+    let changed = severities::update(&w.discipline, &hr, &meta(), "SEVERE", &off)
+        .await
+        .unwrap();
+    assert_eq!(
+        (changed.name_en.as_str(), changed.position, changed.active),
+        ("Grave", 40, false)
+    );
+    let missing = severities::update(&w.discipline, &hr, &meta(), "NOT_THERE", &off)
+        .await
+        .unwrap_err();
+    assert_eq!(missing.code, ErrorCode::NotFound);
+    let refused = record(with("SEVERE", day(2026, 12, 3))).await.unwrap_err();
+    assert_eq!(first_detail(&refused), ("severity", "INACTIVE"));
+    // The log sorts by the company's order, and the old one still holds its severity.
+    let filter = ViolationLogFilter {
+        sort: ViolationLogSort::Severity,
+        order: ViolationLogOrder::Desc,
+        ..ViolationLogFilter::default()
+    };
+    let page = PageRequest::new(None, None).unwrap();
+    let found = discipline::log::list(&w.discipline, &hr, &filter, &page)
+        .await
+        .unwrap();
+    assert_eq!(
+        found.items.iter().map(|one| one.id).collect::<Vec<_>>(),
+        [of_severe, of_high]
+    );
+    assert_eq!(
+        found.items[0].severity,
+        Some(ViolationSeverity::new("SEVERE"))
+    );
+    w.db.drop_database().await;
+}
+
+/// What the task engine was told about the telling of violations, the oldest first.
+async fn telling(w: &World) -> Vec<String> {
+    let mut tx = db::testing::owner_tenant_tx(w.db.migrator(), &w.tenant)
+        .await
+        .unwrap();
+    let states = sqlx::query_scalar(
+        "SELECT payload ->> 'state' FROM outbox_events WHERE tenant_id = $1 AND event_type = 'record.state_changed' \
+           AND payload ->> 'record_type' = 'VIOLATION' ORDER BY occurred_at",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .fetch_all(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    states
+}
+
+/// T-0327: HR tells him instead of the system. His days to answer start with that, and nothing is approved before.
+#[tokio::test]
+async fn hr_tells_the_employee_when_the_company_chose_so() {
+    let w = world().await;
+    let hr = caller(&w.hr);
+    let record = async |employee: Uuid, code: &str| {
+        let input = violation(employee, code, day(2026, 12, 9));
+        discipline::violations::record(&w.discipline, &caller(&w.hr), &meta(), &input)
+            .await
+            .unwrap()
+    };
+    let tell = async |who: Principal, id: Uuid| {
+        discipline::case::tell(&w.discipline, &caller(&who), &meta(), id).await
+    };
+    let can_tell = async |id: Uuid| {
+        discipline::log::get(
+            &w.discipline,
+            &caller(&w.hr),
+            id,
+            &ViolationLogFilter::default(),
+        )
+        .await
+        .unwrap()
+        .can_tell
+    };
+    let approve = async |request: Option<Uuid>| {
+        decide_all(&w.generic, &w, request.unwrap(), Decision::Approve).await
+    };
+    // Recorded before the company chose: the system told him, and that stays so.
+    let old = record(w.junior, "late_15_no_impact").await;
+    choose(&w, "discipline.tell_by_task", "boolean", true.into()).await;
+    let refused = tell(w.hr, old.id).await.unwrap_err();
+    assert_eq!(first_detail(&refused), ("status", "NOT_TOLD_BY_HR"));
+    assert!(!can_tell(old.id).await);
+    assert!(telling(&w).await.is_empty());
+
+    let one = record(w.senior, "absence_day").await;
+    assert!(one.tell_by_task);
+    assert_eq!((one.told_at, one.statement_due_on), (None, None));
+    assert!(kinds_for(&w, w.staff.membership_id).await.is_empty());
+    assert_eq!(telling(&w).await, ["TO_TELL"]);
+    assert!(can_tell(one.id).await);
+    let early = approve(one.approval_request_id).await.unwrap();
+    assert_eq!(code_of(&early), Some(discipline::case::EMPLOYEE_NOT_TOLD));
+    assert_eq!(
+        tell(w.staff, one.id).await.unwrap_err().code,
+        ErrorCode::Forbidden
+    );
+    w.clock
+        .set(Utc.with_ymd_and_hms(2026, 12, 13, 9, 0, 0).unwrap());
+    let told = tell(w.hr, one.id).await.unwrap();
+    assert!(told.told_at.is_some());
+    assert_eq!(told.statement_due_on, Some(day(2026, 12, 18)));
+    assert!(!can_tell(one.id).await);
+    let again = tell(w.hr, one.id).await.unwrap_err();
+    assert_eq!(first_detail(&again), ("told_at", "ALREADY_TOLD"));
+    assert_eq!(telling(&w).await, ["TO_TELL", "TOLD"]);
+    let early = approve(one.approval_request_id).await.unwrap();
+    assert_eq!(code_of(&early), Some("STATEMENT_WINDOW_OPEN"));
+    assert!(
+        kinds_for(&w, w.staff.membership_id).await.is_empty(),
+        "he is not told twice"
+    );
+    let timeline = discipline::case::timeline(&w.discipline, &hr, one.id)
+        .await
+        .unwrap();
+    assert!(timeline.events.iter().any(|event| {
+        event.kind == ViolationEventKind::ChargeNotified
+            && event.actor_membership_id == Some(w.hr.membership_id)
+    }));
+
+    // He answered before anybody said so: he knows of it.
+    let two = record(w.senior, "late_15_no_impact").await;
+    let text = StatementInput {
+        text: "Synthetic statement.".into(),
+    };
+    discipline::case::submit_statement(&w.discipline, &caller(&w.staff), &meta(), two.id, &text)
+        .await
+        .unwrap();
+    assert!(read(&w, two.id).await.told_at.is_some());
+    assert!(approve(two.approval_request_id).await.is_none());
+
+    // Rejected before he was told: nobody has to tell him of the charge any more.
+    let three = record(w.senior, "late_30_no_impact").await;
+    let request = three.approval_request_id.unwrap();
+    assert!(
+        decide_all(&w.generic, &w, request, Decision::Reject)
+            .await
+            .is_none()
+    );
+    drain(&w).await;
+    assert_eq!(telling(&w).await.last().unwrap(), "NOT_TO_TELL");
+    let refused = tell(w.hr, three.id).await.unwrap_err();
+    assert_eq!(first_detail(&refused), ("status", "VIOLATION_NOT_PENDING"));
+
+    // 30 days after the company learned of it he cannot be charged any more (Art. 69).
+    let late = record(w.junior, "absence_day").await;
+    w.clock
+        .set(Utc.with_ymd_and_hms(2027, 1, 13, 9, 0, 0).unwrap());
+    let refused = tell(w.hr, late.id).await.unwrap_err();
+    assert_eq!(
+        first_detail(&refused),
+        ("discovered_on", "DISCOVERED_OVER_30_DAYS_AGO")
+    );
+    w.db.drop_database().await;
+}
+
+/// T-0327 with T-0299: no task about a report that waits; HR gets one only once it is a violation.
+#[tokio::test]
+async fn nobody_is_to_tell_him_of_a_report_that_waits() {
+    let w = world().await;
+    choose(&w, "discipline.tell_by_task", "boolean", true.into()).await;
+    let boss = manager(&w).await;
+    let report = reports::create(
+        &w.discipline,
+        &caller(&boss),
+        &meta(),
+        &report_of(w.senior, None),
+    )
+    .await
+    .unwrap();
+    drain(&w).await;
+    assert!(telling(&w).await.is_empty());
+    let request = report.approval_request_id.unwrap();
+    assert!(
+        decide_all(&w.generic, &w, request, Decision::Approve)
+            .await
+            .is_none()
+    );
+    drain(&w).await;
+    assert_eq!(telling(&w).await, ["TO_TELL"]);
+    assert!(kinds_for(&w, w.staff.membership_id).await.is_empty());
     w.db.drop_database().await;
 }

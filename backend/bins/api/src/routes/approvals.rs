@@ -20,7 +20,7 @@ use approvals::designer::{
     AudiencePreview, AvailableTypePage, DryRun, DryRunInput, PublishCheck, PublishInput,
     RequestForm, RequestFormInput,
 };
-use approvals::fact_catalog::ConditionFactCatalogue;
+use approvals::fact_catalog::{ConditionFactCatalogue, FactOption};
 use approvals::my_approvals::{MyApprovalCounts, MyApprovalPage, MyApprovalsFilter};
 use approvals::overview::{OverviewFilter, RequestOverviewPage};
 use approvals::remind::RequestReminder;
@@ -745,12 +745,26 @@ pub async fn list_condition_facts(
     Authenticated(principal): Authenticated,
     ApiPath(path): ApiPath<RequestTypePath>,
 ) -> Result<ApiJson<ConditionFactCatalogue>, ApiError> {
-    let catalogue = approvals::designer::condition_facts(
-        &engine(&state),
-        &caller(&state, principal),
-        path.request_type_id,
-    )
-    .await?;
+    let caller = caller(&state, principal);
+    let mut catalogue =
+        approvals::designer::condition_facts(&engine(&state), &caller, path.request_type_id)
+            .await?;
+    // How serious a violation is, is a list of the company (T-0327): its own, in its own words.
+    for fact in &mut catalogue.facts {
+        if fact.field == "request.severity" && fact.field_type.is_none() {
+            let discipline = crate::routes::discipline::module(&state);
+            fact.options = discipline::severities::choices(&discipline, &caller)
+                .await?
+                .into_iter()
+                .filter(|level| level.active)
+                .map(|level| FactOption {
+                    code: level.code.as_str().to_owned(),
+                    label_ar: Some(level.name_ar),
+                    label_en: Some(level.name_en),
+                })
+                .collect();
+        }
+    }
     Ok(ApiJson(catalogue))
 }
 

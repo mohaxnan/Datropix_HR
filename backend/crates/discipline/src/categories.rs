@@ -78,7 +78,7 @@ pub(crate) fn code_ok(code: &str) -> bool {
         && chars.all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
 }
 
-fn check_names(name_ar: &str, name_en: &str, problems: &mut Vec<kernel::FieldError>) {
+pub(crate) fn check_names(name_ar: &str, name_en: &str, problems: &mut Vec<kernel::FieldError>) {
     for (field, name) in [("name_ar", name_ar), ("name_en", name_en)] {
         if !(1..=MAX_NAME).contains(&name.trim().chars().count()) {
             problems.push(field_error(field, "INVALID_LENGTH"));
@@ -139,6 +139,21 @@ pub(crate) async fn keep(tx: &mut TenantTx, code: &str) -> Result<bool, AppError
     Ok(found.is_some())
 }
 
+/// Whoever reads, records or reports violations, at any scope, may read the words of the violation table; 403 for anyone else.
+pub(crate) async fn require_reader(tx: &mut TenantTx, caller: &Caller<'_>) -> Result<(), AppError> {
+    for permission in [VIOLATION_RECORD, VIOLATION_REPORT] {
+        let grants = caller
+            .access
+            .grants(tx, &caller.principal, permission)
+            .await?;
+        if !grants.is_empty() {
+            return Ok(());
+        }
+    }
+    caller.grants(tx, VIOLATION_READ).await?;
+    Ok(())
+}
+
 /// For who reads, records or reports violations, at any scope: the oldest first.
 pub async fn list(
     module: &Discipline,
@@ -148,18 +163,7 @@ pub async fn list(
         .database
         .begin_tenant(&caller.principal.tenant)
         .await?;
-    let mut reads = false;
-    for permission in [VIOLATION_RECORD, VIOLATION_REPORT] {
-        reads = reads
-            || !caller
-                .access
-                .grants(&mut tx, &caller.principal, permission)
-                .await?
-                .is_empty();
-    }
-    if !reads {
-        caller.grants(&mut tx, VIOLATION_READ).await?;
-    }
+    require_reader(&mut tx, caller).await?;
     ensure_setup(&mut tx).await?;
     let rows = sqlx::query(
         "SELECT code, name_ar, name_en FROM discipline_categories WHERE tenant_id = $1 ORDER BY created_at, code",

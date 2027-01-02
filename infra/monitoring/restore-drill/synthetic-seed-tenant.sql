@@ -711,6 +711,9 @@ FROM discipline_violations AS v WHERE v.tenant_id = :'tenant'::uuid;
 -- T-0299 (migration 0185): a category with its names.
 INSERT INTO discipline_categories (tenant_id, code, name_ar, name_en)
 VALUES (:'tenant'::uuid, 'WORK_HOURS', 'مواعيد العمل', 'Working hours');
+-- T-0327 (migration 0191): a severity with its names.
+INSERT INTO discipline_severities (tenant_id, code, name_ar, name_en, position)
+VALUES (:'tenant'::uuid, 'HIGH', 'عالية', 'High', 30);
 -- T-0299 (migration 0182): an exemption from each violation and a report about each employee; the counters fill themselves.
 INSERT INTO discipline_exemptions (tenant_id, violation_id, employee_id, reason, exempted_by_membership_id,
                                    given_up_amount, taken_amount)

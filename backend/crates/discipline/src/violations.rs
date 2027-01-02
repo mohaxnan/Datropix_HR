@@ -1,7 +1,7 @@
 //! Recorded violations (card T-0124). HR records a violation of an employee with the investigation
 //! notes (Labour Law Art. 71); the table proposes the penalty of the occurrence — the earlier
-//! APPROVED penalties of the same type notified in the 180 days up to the occurrence date count
-//! (Art. 68, T-0128), capped at the last step of the rule. A violation discovered more than 30 days ago is
+//! APPROVED penalties of the same type that had been notified and had not expired on the occurrence date count
+//! (Art. 68, T-0128; 180 days, or fewer when the company chose so, T-0327), capped at the last step of the rule. A violation discovered more than 30 days ago is
 //! refused (Art. 69). The penalty and the money it takes (from the basic salary on the
 //! occurrence date, or the base the company chose, [`crate::PenaltyWage`]) are frozen and sent for approval in ONE transaction (approvals type
 //! `discipline_penalty`). The decision job applies the decision; an approved money penalty is then
@@ -10,7 +10,7 @@
 use access::Caller;
 use approvals::requests::SubmitInput;
 use audit::{Action, Actor, AuditEvent, RequestMeta};
-use chrono::{DateTime, Datelike, Duration, NaiveDate, NaiveTime, Utc};
+use chrono::{DateTime, Datelike, NaiveDate, NaiveTime, Utc};
 use db::TenantTx;
 use kernel::{AppError, CivilDate, Money, PageInfo, PageRequest, Timestamp};
 use people::directory::EmployeeFacts;
@@ -21,8 +21,9 @@ use uuid::Uuid;
 
 use crate::deadlines;
 use crate::objections::ObjectionStatus;
-use crate::rules::{LOOKBACK_DAYS, Penalty, PenaltyKind, daily_wage, occurrence};
-use crate::types::{ViolationSeverity, ViolationType, find};
+use crate::rules::{Penalty, PenaltyKind, daily_wage, occurrence};
+use crate::severities::{self, ViolationSeverity};
+use crate::types::{ViolationType, find};
 use crate::{
     APPROVAL_TYPE_CODE, Discipline, MonthlyWage, PenaltyWage, VIOLATION_READ, VIOLATION_RECORD,
     ensure_setup, field_error, invalid, query_failed, require_on_employee,
@@ -38,9 +39,41 @@ const MAX_BACKDATE_DAYS: i64 = 366;
 /// Files one violation is recorded with.
 pub(crate) const MAX_FILES: usize = 10;
 
+/// The Riyadh day the employee was notified of the penalty of `v`, NULL before.
+macro_rules! notified_day {
+    () => {
+        "(COALESCE(v.notified_at, v.decided_at) AT TIME ZONE 'Asia/Riyadh')::date"
+    };
+}
+
+/// THE rule of how long a violation `v` counts as an earlier one (T-0327): the last day it does, when it is APPROVED. The
+/// repeat count ([`propose_by`]) and the state EXPIRED of the log both read it from here. 180 = [`crate::rules::LOOKBACK_DAYS`],
+/// for the violations recorded before the company could choose.
+macro_rules! last_day {
+    () => {
+        concat!(
+            "(",
+            $crate::violations::notified_day!(),
+            " + COALESCE(v.expiry_days, 180)::integer)"
+        )
+    };
+}
+
+/// [`last_day`] of a violation that counts at all: APPROVED, not exempted (`x`), the objection (`o`) not accepted.
+macro_rules! expires_on {
+    () => {
+        concat!(
+            "(CASE WHEN v.status = 'APPROVED' AND x.violation_id IS NULL AND o.status IS DISTINCT FROM 'ACCEPTED' THEN ",
+            $crate::violations::last_day!(),
+            " END)"
+        )
+    };
+}
+pub(crate) use {expires_on, last_day, notified_day};
+
 macro_rules! violation_columns {
     () => {
-        "v.id, v.employee_id, v.violation_code, v.occurred_on, v.discovered_on, v.prior_count, v.occurrence, \
+        concat!("v.id, v.employee_id, v.violation_code, v.occurred_on, v.discovered_on, v.prior_count, v.occurrence, \
          v.penalty_kind, v.deduction_bp, v.suspension_days, v.daily_wage, v.deduction_amount, v.investigation_notes, \
          v.warnings, v.status, v.approval_request_id, v.decided_at, v.notified_at, v.deduct_month, v.payroll_run_id, v.deducted_at, \
          v.deducted_total, v.created_at, t.name_ar, t.name_en, v.statement_due_on, r.statement, r.statement_at, \
@@ -48,7 +81,7 @@ macro_rules! violation_columns {
          v.waive_reason, v.number, v.severity, v.occurred_time, v.share_with_employee, \
          v.recorded_by_membership_id, t.category, x.exempted_at, \
          o.refunded_total AS objection_refunded, x.taken_amount, x.taken_money, x.refunded_total AS exemption_refunded, \
-         p.id AS report_id"
+         p.id AS report_id, v.tell_by_task, v.told_at, ", $crate::violations::expires_on!(), " AS expires_on")
     };
 }
 
@@ -122,7 +155,7 @@ pub struct PenaltyProposal {
     pub violation_code: String,
     pub occurred_on: CivilDate,
     /// Earlier APPROVED penalties of the same type whose notification date (else decision date)
-    /// lies in the 180 days up to `occurred_on` (Labour Law Art. 68).
+    /// is not after `occurred_on` and which had not expired on it (Labour Law Art. 68).
     pub prior_count: i32,
     /// 1–10: the step of the rule that applies (its last one for every later occurrence).
     pub occurrence: i32,
@@ -162,7 +195,7 @@ pub struct Violation {
     pub deducted_amount: Money,
     /// The investigation (the employee's statement and the findings). `null` when the violation
     /// concerns the caller himself (his membership is linked to the violation's employee): no one
-    /// reads the notes on his own violations, HR roles included (T-0136).
+    /// reads the notes on his own violations, HR roles included (T-0136). Also when nothing was written (T-0327).
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub investigation_notes: Option<String>,
     pub warnings: Vec<String>,
@@ -226,6 +259,15 @@ pub struct Violation {
     pub decision_due_on: Option<CivilDate>,
     /// Somebody exempted him: the penalty no longer stands and there is nothing to object to (T-0299).
     pub exempted_at: Option<Timestamp>,
+    /// APPROVED and it still stands: the last day it counts as an earlier violation (company setting
+    /// `discipline.violation_expiry_days`, as it was when it was recorded). From the next day on it has expired (T-0327).
+    pub expires_on: Option<CivilDate>,
+    /// HR tells the employee of it; he got no notice from the system (company setting `discipline.tell_by_task`, T-0327).
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub tell_by_task: bool,
+    /// Only with `tell_by_task`: when he was told. Null: not yet, so his days to answer do not run and the penalty cannot be
+    /// approved (409 EMPLOYEE_NOT_TOLD).
+    pub told_at: Option<Timestamp>,
     /// What the log shows of it (`/v1/discipline/log`).
     #[serde(skip)]
     pub(crate) case: CaseFacts,
@@ -248,6 +290,18 @@ pub(crate) struct CaseFacts {
     pub(crate) refund_due: i64,
     /// Halalas locked runs paid back.
     pub(crate) refunded: i64,
+}
+
+impl Violation {
+    /// The company's number of it.
+    pub fn number(&self) -> i64 {
+        self.case.number
+    }
+
+    /// HR has still to tell him of it.
+    pub(crate) fn untold(&self) -> bool {
+        self.tell_by_task && self.told_at.is_none()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -335,6 +389,8 @@ pub struct MyViolation {
     /// What payroll runs paid back to him already.
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub refunded_amount: Money,
+    /// The last day it counts as an earlier violation; from the next day on it has expired. Null while it does not count.
+    pub expires_on: Option<CivilDate>,
 }
 
 impl From<Violation> for MyViolation {
@@ -375,6 +431,7 @@ impl From<Violation> for MyViolation {
             exempted_at: v.exempted_at,
             refund_due: Money::from_halalas(v.case.refund_due),
             refunded_amount: Money::from_halalas(v.case.refunded),
+            expires_on: v.expires_on,
         }
     }
 }
@@ -409,8 +466,9 @@ pub struct ViolationInput {
     /// When the company learned of it; default today. Between `occurred_on` and today, and at most
     /// 30 days ago (Labour Law Art. 69, else 422 DISCOVERED_OVER_30_DAYS_AGO).
     pub discovered_on: Option<CivilDate>,
-    /// The investigation (the employee's statement and the findings), 1–4000 characters.
-    pub investigation_notes: String,
+    /// The investigation (the employee's statement and the findings), at most 4000 characters. Needed when the rule asks for a
+    /// reason (400 REQUIRED).
+    pub investigation_notes: Option<String>,
     /// `HH:MM` (T-0299).
     #[cfg_attr(
         feature = "openapi",
@@ -521,23 +579,24 @@ pub(crate) async fn propose_by(
 ) -> Result<PenaltyProposal, AppError> {
     let code = violation_type.code.as_str();
     // Labour Law Art. 68: a repeat counts only after the worker was notified of the earlier
-    // penalty, and only while fewer than 180 days have passed since that notification. So: the
-    // APPROVED penalties of the type notified (else decided; Riyadh calendar day) in the 180 days
-    // up to the occurrence. Pending ones were never notified and do not count (T-0128); one voided
+    // penalty, and only until that one expires ([`last_day`]). So: the APPROVED penalties of the type
+    // notified (else decided; Riyadh calendar day) up to the occurrence and not expired on it. Pending ones were never notified and do not count (T-0128); one voided
     // by an ACCEPTED objection no longer counts either (T-0142), nor one he was exempted from (T-0299).
-    let prior: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM discipline_violations WHERE tenant_id = $1 AND employee_id = $2 \
-           AND violation_code = $3 AND status = 'APPROVED' \
-           AND (COALESCE(notified_at, decided_at) AT TIME ZONE 'Asia/Riyadh')::date BETWEEN $4 AND $5 \
-           AND NOT EXISTS (SELECT 1 FROM discipline_objections o WHERE o.tenant_id = discipline_violations.tenant_id \
-                           AND o.violation_id = discipline_violations.id AND o.status = 'ACCEPTED') \
-           AND NOT EXISTS (SELECT 1 FROM discipline_exemptions x WHERE x.tenant_id = discipline_violations.tenant_id \
-                           AND x.violation_id = discipline_violations.id)",
-    )
+    let prior: i64 = sqlx::query_scalar(concat!(
+        "SELECT count(*) FROM discipline_violations v WHERE v.tenant_id = $1 AND v.employee_id = $2 \
+           AND v.violation_code = $3 AND v.status = 'APPROVED' AND ",
+        notified_day!(),
+        " <= $4 AND ",
+        last_day!(),
+        " >= $4 \
+           AND NOT EXISTS (SELECT 1 FROM discipline_objections o WHERE o.tenant_id = v.tenant_id \
+                           AND o.violation_id = v.id AND o.status = 'ACCEPTED') \
+           AND NOT EXISTS (SELECT 1 FROM discipline_exemptions x WHERE x.tenant_id = v.tenant_id \
+                           AND x.violation_id = v.id)",
+    ))
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(employee.id)
     .bind(code)
-    .bind(facts.occurred_on - Duration::days(LOOKBACK_DAYS))
     .bind(facts.occurred_on)
     .fetch_one(&mut **tx)
     .await
@@ -664,10 +723,8 @@ pub async fn record(
     if !employee.active {
         problems.push(field_error("employee_id", "INACTIVE"));
     }
-    let notes = input.investigation_notes.trim();
-    if notes.is_empty() {
-        problems.push(field_error("investigation_notes", "REQUIRED"));
-    } else if notes.chars().count() > MAX_NOTES {
+    let notes = input.investigation_notes.as_deref().unwrap_or("").trim();
+    if notes.chars().count() > MAX_NOTES {
         problems.push(field_error("investigation_notes", "TOO_LONG"));
     }
     let time = time_of(input.occurred_time.as_deref()).unwrap_or_else(|problem| {
@@ -686,9 +743,13 @@ pub async fn record(
     if rule.attachments_required && files.is_empty() {
         return Err(invalid("attachment_file_ids", "REQUIRED"));
     }
+    if rule.reason_required && notes.is_empty() {
+        return Err(invalid("investigation_notes", "REQUIRED"));
+    }
+    severities::check(&mut tx, input.severity.as_ref(), rule.severity.as_ref()).await?;
     let new = NewCase {
         employee: &employee,
-        severity: input.severity.or(rule.severity),
+        severity: input.severity.clone().or_else(|| rule.severity.clone()),
         rule: &rule,
         facts: Facts {
             occurred_on,
@@ -699,11 +760,13 @@ pub async fn record(
         shared: input.share_with_employee.unwrap_or(false),
         reported: false,
     };
-    let (id, statement_due_on) = open_case(module, &mut tx, caller, meta, &new).await?;
-    crate::attachments::take(&mut tx, caller, meta, id, files).await?;
-    // The written notice of the charge (Art. 71) in-app: kind + ids + the statement deadline only.
-    crate::case::notify_charge(&mut tx, id, employee.id, statement_due_on).await?;
-    let mut created = load(&mut tx, id).await?.ok_or_else(AppError::internal)?;
+    let opened = open_case(module, &mut tx, caller, meta, &new).await?;
+    crate::attachments::take(&mut tx, caller, meta, opened.id, files).await?;
+    // The written notice of the charge (Art. 71) in-app: kind + ids + the statement deadline only. Or the task for HR.
+    crate::case::charge(&mut tx, &opened, &employee).await?;
+    let mut created = load(&mut tx, opened.id)
+        .await?
+        .ok_or_else(AppError::internal)?;
     hide_own_notes(&mut tx, caller, std::slice::from_mut(&mut created)).await?;
     tx.commit().await?;
     Ok(created)
@@ -721,15 +784,24 @@ pub(crate) struct NewCase<'a> {
     pub(crate) reported: bool,
 }
 
-/// Writes the violation with its frozen penalty and sends the penalty for approval in the name of `caller`. Returns its
-/// id and the last day of the statement window. The charge is not notified yet.
+/// A violation just recorded; the employee does not know of it yet ([`crate::case::charge`]).
+pub(crate) struct OpenedCase {
+    pub(crate) id: Uuid,
+    /// The last day of the statement window, counted from the recording.
+    pub(crate) statement_due_on: NaiveDate,
+    /// HR tells him, not the system.
+    pub(crate) tell_by_task: bool,
+}
+
+/// Writes the violation with its frozen penalty and sends the penalty for approval in the name of `caller`. The charge is
+/// not notified yet.
 pub(crate) async fn open_case(
     module: &Discipline,
     tx: &mut TenantTx,
     caller: &Caller<'_>,
     meta: &RequestMeta,
     new: &NewCase<'_>,
-) -> Result<(Uuid, NaiveDate), AppError> {
+) -> Result<OpenedCase, AppError> {
     let (employee, facts) = (new.employee, &new.facts);
     let today = module.today();
     // One recording per employee at a time: the repeat count must see every earlier one.
@@ -743,17 +815,21 @@ pub(crate) async fn open_case(
     let tenant = *tx.tenant().tenant_id.as_uuid();
     // The employee's statement window (T-0142), frozen on the violation; the holiday list the
     // objection deadline reads is seeded with the leave setup.
-    let window = tenancy::current_settings(tx)
-        .await?
-        .discipline_statement_window_days;
-    let statement_due_on = deadlines::statement_due_on(today, window);
+    // How long it counts and who tells him are frozen too (T-0327). When HR tells him, his days start with that
+    // ([`crate::case::tell`]) and the day written here holds for nobody.
+    let settings = tenancy::current_settings(tx).await?;
+    let statement_due_on =
+        deadlines::statement_due_on(today, settings.discipline_statement_window_days);
+    let expiry_days = i16::try_from(settings.discipline_violation_expiry_days)
+        .map_err(|_| AppError::internal())?;
+    let tell_by_task = settings.discipline_tell_by_task;
     leave::ensure_setup(tx).await?;
     let id: Uuid = sqlx::query_scalar(
         "INSERT INTO discipline_violations (tenant_id, employee_id, violation_code, occurred_on, discovered_on, \
          prior_count, occurrence, penalty_kind, deduction_bp, suspension_days, daily_wage, deduction_amount, \
          investigation_notes, warnings, statement_due_on, recorded_by_membership_id, severity, occurred_time, \
-         share_with_employee) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19) \
+         share_with_employee, expiry_days, tell_by_task) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21) \
          RETURNING id",
     )
     .bind(tenant)
@@ -772,9 +848,11 @@ pub(crate) async fn open_case(
     .bind(&proposal.warnings)
     .bind(statement_due_on)
     .bind(caller.principal.membership_id)
-    .bind(new.severity.map(ViolationSeverity::db_value))
+    .bind(new.severity.as_ref().map(ViolationSeverity::as_str))
     .bind(new.time)
     .bind(new.shared)
+    .bind(expiry_days)
+    .bind(tell_by_task)
     .fetch_one(&mut **tx)
     .await
     .map_err(query_failed("insert violation"))?;
@@ -816,12 +894,17 @@ pub(crate) async fn open_case(
                 "employee_id": employee.id, "violation_code": proposal.violation_code,
                 "occurred_on": facts.occurred_on, "severity": new.severity, "shared": new.shared, "occurrence": proposal.occurrence,
                 "penalty": proposal.penalty, "deduction_amount": proposal.deduction_amount,
-                "approval_request_id": approval.id, "statement_due_on": statement_due_on,
+                "approval_request_id": approval.id, "statement_due_on": (!tell_by_task).then_some(statement_due_on),
+                "expiry_days": expiry_days, "tell_by_task": tell_by_task,
             })),
         },
     )
     .await?;
-    Ok((id, statement_due_on))
+    Ok(OpenedCase {
+        id,
+        statement_due_on,
+        tell_by_task,
+    })
 }
 
 // --- read ---------------------------------------------------------------------------------------
@@ -1138,7 +1221,13 @@ fn to_violation(row: &sqlx::postgres::PgRow) -> Result<Violation, sqlx::Error> {
     };
     let refund_due = by_objection + by_exemption;
     let refunded = objection_refunded + exemption_refunded;
-    let statement_due_on: Option<NaiveDate> = row.try_get("statement_due_on")?;
+    let tell_by_task: bool = row.try_get("tell_by_task")?;
+    let told_at = at("told_at")?;
+    // Until HR told him his days to answer do not run, so there is no last one.
+    let statement_due_on: Option<NaiveDate> = row
+        .try_get::<Option<NaiveDate>, _>("statement_due_on")?
+        .filter(|_| !tell_by_task || told_at.is_some());
+    let notes: String = row.try_get("investigation_notes")?;
     let statement_at: Option<DateTime<Utc>> = row.try_get("statement_at")?;
     let decision_due_on = (status == ViolationStatus::PendingApproval)
         .then_some(statement_due_on)
@@ -1162,7 +1251,7 @@ fn to_violation(row: &sqlx::postgres::PgRow) -> Result<Violation, sqlx::Error> {
         daily_wage: Money::from_halalas(row.try_get("daily_wage")?),
         deduction_amount: Money::from_halalas(amount),
         deducted_amount: Money::from_halalas(deducted),
-        investigation_notes: Some(row.try_get("investigation_notes")?),
+        investigation_notes: Some(notes).filter(|notes| !notes.is_empty()),
         warnings: row.try_get("warnings")?,
         status,
         deduction_status,
@@ -1180,6 +1269,11 @@ fn to_violation(row: &sqlx::postgres::PgRow) -> Result<Violation, sqlx::Error> {
         statement_submitted_at: at("statement_at")?,
         acknowledged_at: at("acknowledged_at")?,
         exempted_at: at("exempted_at")?,
+        expires_on: row
+            .try_get::<Option<NaiveDate>, _>("expires_on")?
+            .map(CivilDate::from_naive),
+        tell_by_task,
+        told_at,
         // Filled by `fill_deadlines` (it reads the holiday list).
         objection_deadline: None,
         objection_id: row.try_get("objection_id")?,

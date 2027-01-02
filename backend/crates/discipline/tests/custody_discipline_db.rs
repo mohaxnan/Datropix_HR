@@ -630,7 +630,7 @@ fn violation(employee: Uuid, code: &str, occurred: CivilDate) -> ViolationInput 
         violation_code: code.into(),
         occurred_on: occurred,
         discovered_on: None,
-        investigation_notes: "Synthetic investigation: statement taken.".into(),
+        investigation_notes: Some("Synthetic investigation: statement taken.".into()),
         occurred_time: None,
         severity: None,
         share_with_employee: None,
@@ -822,17 +822,14 @@ async fn discipline_end_to_end() {
         &hr,
         &meta(),
         &ViolationInput {
-            investigation_notes: "  ".into(),
+            investigation_notes: Some("  ".into()),
             ..violation(w.senior, "unknown_type", day(2026, 12, 12))
         },
     )
     .await
     .unwrap_err();
     let codes: Vec<_> = error.details.iter().map(|d| d.code.as_str()).collect();
-    assert_eq!(
-        codes,
-        vec!["IN_THE_FUTURE", "BEFORE_OCCURRED_ON", "REQUIRED"]
-    );
+    assert_eq!(codes, vec!["IN_THE_FUTURE", "BEFORE_OCCURRED_ON"]);
     let error = discipline::violations::record(
         &w.discipline,
         &hr,
@@ -1021,6 +1018,7 @@ async fn discipline_end_to_end() {
         active: true,
         severity: None,
         attachments_required: None,
+        reason_required: None,
         applies_to: None,
     };
     let error =

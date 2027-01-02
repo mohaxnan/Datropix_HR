@@ -2080,6 +2080,14 @@ pub const TENANT_TABLES: &[TenantTable] = &[
              SELECT tenant_id, 'QA_' || upper(tag), 'فئة', marker FROM p"
         ),
     },
+    // T-0327: how serious a violation can be.
+    TenantTable {
+        name: "public.discipline_severities",
+        insert: with_params!(
+            " INSERT INTO discipline_severities (tenant_id, code, name_ar, name_en, position) \
+             SELECT tenant_id, 'QA_' || upper(tag), 'درجة', marker, 10 FROM p"
+        ),
+    },
     TenantTable {
         name: "public.discipline_exemptions",
         insert: with_params!(

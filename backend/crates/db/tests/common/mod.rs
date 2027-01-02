@@ -1443,6 +1443,12 @@ pub const TENANT_TABLES: &[TenantTable] = &[
         insert: "INSERT INTO discipline_categories (tenant_id, code, name_ar, name_en) \
                  VALUES ($1, 'FX_' || upper(left(md5($2::text), 12)), 'فئة', 'Fixture')",
     },
+    // T-0327: how serious a violation can be.
+    TenantTable {
+        name: "discipline_severities",
+        insert: "INSERT INTO discipline_severities (tenant_id, code, name_ar, name_en, position) \
+                 VALUES ($1, 'FX_' || upper(left(md5($2::text), 12)), 'درجة', 'Fixture', 10)",
+    },
     TenantTable {
         name: "discipline_exemptions",
         insert: "WITH v AS (INSERT INTO discipline_violations (tenant_id, employee_id, violation_code, occurred_on, \
@@ -2281,6 +2287,7 @@ pub async fn insert_platform_rows(pool: &PgPool, tenant: Uuid, user: Uuid, membe
          SELECT tenant_id, id, employee_id, $3, 'Seed objection', DATE '2026-12-31', DATE '2027-01-15' \
          FROM discipline_violations WHERE tenant_id = $1",
         "INSERT INTO discipline_categories (tenant_id, code, name_ar, name_en) VALUES ($1, 'SEED', 'فئة', 'Seed category')",
+        "INSERT INTO discipline_severities (tenant_id, code, name_ar, name_en, position) VALUES ($1, 'SEED', 'درجة', 'Seed severity', 10)",
         // T-0299: an exemption from it, and a report that waits (the counters come from the triggers).
         "INSERT INTO discipline_exemptions (tenant_id, violation_id, employee_id, reason, exempted_by_membership_id, \
          given_up_amount, taken_amount) \

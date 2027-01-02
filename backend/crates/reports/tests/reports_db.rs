@@ -325,7 +325,7 @@ async fn record_violation(
             violation_code: "late_15_no_impact".into(),
             occurred_on: CivilDate::from_naive(occurred_on),
             discovered_on: None,
-            investigation_notes: "Synthetic investigation".into(),
+            investigation_notes: Some("Synthetic investigation".into()),
             occurred_time: None,
             severity: None,
             share_with_employee: None,

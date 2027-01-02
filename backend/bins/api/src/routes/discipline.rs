@@ -26,9 +26,13 @@ use discipline::reports::{
     ViolationReport, ViolationReportFilter, ViolationReportInput, ViolationReportPage,
     ViolationReportStatus, ViolationReportUpdate,
 };
+use discipline::severities::{
+    ViolationSeverity, ViolationSeverityLevel, ViolationSeverityLevelInput,
+    ViolationSeverityLevelList, ViolationSeverityLevelUpdate,
+};
 use discipline::types::{
-    ViolationSeverity, ViolationType, ViolationTypeActiveInput, ViolationTypeInput,
-    ViolationTypeList, ViolationTypeResetInput, ViolationTypeUpdate,
+    ViolationType, ViolationTypeActiveInput, ViolationTypeInput, ViolationTypeList,
+    ViolationTypeResetInput, ViolationTypeUpdate,
 };
 use discipline::violations::{
     PenaltyPreviewInput, PenaltyProposal, Violation, ViolationFilter, ViolationInput,
@@ -67,6 +71,12 @@ pub struct ViolationTypePath {
 #[into_params(parameter_in = Path)]
 pub struct ViolationCategoryPath {
     pub category_code: String,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Path)]
+pub struct ViolationSeverityPath {
+    pub severity_code: String,
 }
 
 #[derive(Debug, Deserialize, IntoParams)]
@@ -186,6 +196,74 @@ pub async fn delete_violation_category(
     let caller = caller(&state, principal);
     discipline::categories::delete(&module(&state), &caller, &meta, &path.category_code).await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/discipline/severities",
+    tag = "discipline",
+    operation_id = "listViolationSeverities",
+    responses(
+        (status = 200, description = "The severities of the company, the least serious first, switched off ones too.", body = ViolationSeverityLevelList),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn list_violation_severities(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+) -> Result<ApiJson<ViolationSeverityLevelList>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        discipline::severities::list(&module(&state), &caller).await?,
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/discipline/severities",
+    tag = "discipline",
+    operation_id = "createViolationSeverity",
+    request_body = ViolationSeverityLevelInput,
+    responses(
+        (status = 201, description = "The new severity.", body = ViolationSeverityLevel),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn create_violation_severity(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiJson(input): ApiJson<ViolationSeverityLevelInput>,
+) -> Result<(StatusCode, ApiJson<ViolationSeverityLevel>), ApiError> {
+    let caller = caller(&state, principal);
+    let created = discipline::severities::create(&module(&state), &caller, &meta, &input).await?;
+    Ok((StatusCode::CREATED, ApiJson(created)))
+}
+
+#[utoipa::path(
+    put,
+    path = "/v1/discipline/severities/{severity_code}",
+    tag = "discipline",
+    operation_id = "updateViolationSeverity",
+    params(ViolationSeverityPath),
+    request_body = ViolationSeverityLevelUpdate,
+    responses(
+        (status = 200, description = "The severity as it is now.", body = ViolationSeverityLevel),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn update_violation_severity(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<ViolationSeverityPath>,
+    ApiJson(input): ApiJson<ViolationSeverityLevelUpdate>,
+) -> Result<ApiJson<ViolationSeverityLevel>, ApiError> {
+    let (caller, module) = (caller(&state, principal), module(&state));
+    let code = &path.severity_code;
+    Ok(ApiJson(
+        discipline::severities::update(&module, &caller, &meta, code, &input).await?,
+    ))
 }
 
 #[utoipa::path(
@@ -450,6 +528,29 @@ pub async fn get_violation_timeline(
     let caller = caller(&state, principal);
     Ok(ApiJson(
         discipline::case::timeline(&module(&state), &caller, path.violation_id).await?,
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/discipline/violations/{violation_id}/told",
+    tag = "discipline",
+    operation_id = "tellViolation",
+    params(ViolationPath),
+    responses(
+        (status = 200, description = "The violation with the employee's last day to answer.", body = Violation),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn tell_violation(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<ViolationPath>,
+) -> Result<ApiJson<Violation>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        discipline::case::tell(&module(&state), &caller, &meta, path.violation_id).await?,
     ))
 }
 

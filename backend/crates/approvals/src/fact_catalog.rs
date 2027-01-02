@@ -632,6 +632,7 @@ pub const BUILTIN_FACTS: &[(&str, &[FactDef])] = &[
         "violation_report",
         &[
             reference("violation_code", FactReference::Violation),
+            // What a company starts with; the api shows the company's own list instead (T-0327), and a condition takes any code.
             code("severity", &["LOW", "MEDIUM", "HIGH"]),
         ],
     ),

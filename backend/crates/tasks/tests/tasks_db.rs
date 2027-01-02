@@ -1069,3 +1069,66 @@ async fn a_locked_payroll_run_is_a_task_until_it_is_paid() {
         .unwrap();
     assert_eq!(detail.subject.map(|s| s.id), Some(w.staff_employee));
 }
+
+/// T-0327: a violation the employee was not told of is a task of HR, also in a company that never saw its rules. TOLD closes it,
+/// a decision before that cancels it, and it never goes to the person himself.
+#[tokio::test]
+async fn hr_gets_a_task_to_tell_the_employee_of_his_violation() {
+    let w = world().await;
+    let say = |violation: Uuid, state: &str, employee: Uuid| {
+        DomainEvent::new(
+            tasks::engine::RECORD_STATE_CHANGED,
+            json!({"record_type": "VIOLATION", "record_id": violation, "state": state,
+                "cancelled": state == "NOT_TO_TELL", "employee_id": employee, "legal_entity_id": null}),
+        )
+    };
+    let (told, decided) = (Uuid::now_v7(), Uuid::now_v7());
+    publish(&w, say(told, "TO_TELL", w.staff_employee)).await;
+    publish(&w, say(told, "TO_TELL", w.staff_employee)).await;
+    drain(&w).await;
+    let open = tasks_of(&w, &w.officer, TaskView::Mine).await;
+    assert_eq!(open.len(), 1);
+    assert_eq!(open[0].source, TaskSource::Violation);
+    assert_eq!(open[0].proof_state.as_deref(), Some("TOLD"));
+    assert!(tasks_of(&w, &w.staff, TaskView::Mine).await.is_empty());
+    publish(&w, say(told, "TOLD", w.staff_employee)).await;
+    drain(&w).await;
+    let closed = tasks::tasks::get(&w.module, &caller(&w.officer), open[0].id)
+        .await
+        .unwrap();
+    assert_eq!(closed.closed_as, Some(TaskClosure::Proven));
+
+    publish(&w, say(decided, "TO_TELL", w.staff_employee)).await;
+    drain(&w).await;
+    publish(&w, say(decided, "NOT_TO_TELL", w.staff_employee)).await;
+    drain(&w).await;
+    let states: Vec<_> = tasks_of(&w, &w.officer, TaskView::Mine)
+        .await
+        .into_iter()
+        .filter(|task| task.id != open[0].id)
+        .map(|task| task.state)
+        .collect();
+    assert_eq!(states, [TaskState::Cancelled]);
+
+    // An officer with a violation: the task of his own pool would tell him.
+    let mut tx = db::testing::owner_tenant_tx(w.db.migrator(), &w.tenant)
+        .await
+        .unwrap();
+    let himself: Uuid = sqlx::query_scalar(
+        "INSERT INTO employees (tenant_id, employee_code, first_name_ar, family_name_ar, first_name_en, family_name_en, \
+         nationality, gender, hire_date, legal_entity_id, membership_id) \
+         SELECT tenant_id, 'OFF', 'موظف', 'تجريبي', 'Synthetic', 'Officer', 'SAU', 'MALE', DATE '2020-01-01', \
+           legal_entity_id, $2 FROM employees WHERE id = $1 RETURNING id",
+    )
+    .bind(w.staff_employee)
+    .bind(w.officer.membership_id)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    publish(&w, say(Uuid::now_v7(), "TO_TELL", himself)).await;
+    drain(&w).await;
+    for who in [&w.officer, &w.officer2] {
+        assert_eq!(tasks_of(&w, who, TaskView::Mine).await.len(), 2);
+    }
+}
