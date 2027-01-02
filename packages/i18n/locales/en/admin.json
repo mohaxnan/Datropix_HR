@@ -252,7 +252,7 @@
       },
       "payroll_overtime_day_hours": {
         "label": "Hours in a day for the overtime rate",
-        "desc": "To get the wage of an hour, the monthly wage is divided by the days that the salary calculation method sets, then by the hours of a day. A longer day means a lower hourly wage."
+        "desc": "To get the wage of an hour, the monthly wage is divided by the days that the salary calculation method sets, and never by more than 30, then by the hours of a day. A longer day means a lower hourly wage."
       },
       "payroll_overtime_whole_formula": {
         "label": "Write the whole overtime formula",
