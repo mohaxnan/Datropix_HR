@@ -6,11 +6,12 @@ import { cn } from '@/lib/utils';
 import { DamageLineNote } from '../CarriedForward';
 import { DeleteEntryDialog, EntryDialog } from '../EntryDialog';
 import { EntryFilesButton, EntryFilesDialog } from '../EntryFiles';
+import { isOutside } from '../EntryWayField';
 import type { UncalculatedChanges } from '../runEntries';
 import { entriesOfLine, lineSource } from '../lineSource';
 import { OvertimeSteps } from '../OvertimeExplanation';
 import { LineFormula, StoppedNote } from '../formula/LineFormula';
-import { PRIOR_OVERPAYMENT, formatHours, itemKey } from '../payrollModel';
+import { PRIOR_OVERPAYMENT, formatHours, formatSar, itemKey } from '../payrollModel';
 import type { PayLine, Payslip, RunEntry } from '../payrollTypes';
 import { CorrectedNote, Sar, entryText } from '../payrollUi';
 import { usePayrollTranslation } from '../usePayrollTranslation';
@@ -97,7 +98,9 @@ export function AmountDrawer({
   // What stands here is the last calculation; what was changed since is not in it.
   const gone = entriesOfLine(line, changes.gone.filter((entry) => entry.employee_id === person.id)).length > 0;
   const mayTrail = usePermissions().can(PERMISSION.payrollRunRead);
-  const outdated = byHand && (entries.some(isNew) || gone || (entries.length === 0 && !unread && run.needs_recalculation));
+  /** The same item paid by hand outside the run: in no amount here (T-0280 S3f). */
+  const outside = mine.filter((entry) => isOutside(entry) && entry.code === line.code && line.kind === 'EARNING');
+  const outdated = byHand && (entries.some(isNew) || outside.some(isNew) || gone || (entries.length === 0 && !unread && run.needs_recalculation));
   const quantity = lines.length === 1 ? lines[0]! : null;
   // The column stands for every type of loan; his own has its name.
   const title = quantity?.code === 'LOAN_PAYOUT' ? lineLabel(quantity) : label;
@@ -133,10 +136,11 @@ export function AmountDrawer({
       </div>
       {outdated ? <InlineMessage tone="warning">{t('drawer.outdated')}</InlineMessage> : null}
       <FactRows facts={facts} />
+      {outside.length > 0 ? <InlineMessage>{t('outsideRun.also', { amount: formatSar(outside.reduce((sum, entry) => sum + (entry.amount ?? 0), 0)) })}</InlineMessage> : null}
       <DamageLineNote code={line.code} />
       {line.code === 'LOAN_PAYOUT' ? <InlineMessage>{t(run.is_trial ? 'runLoans.payout.trial' : 'runLoans.payout.about')}</InlineMessage> : null}
       {lines.map((one, index) => (one.overtime ? <OvertimeSteps key={index} line={one} basis={one.overtime} /> : null))}
-      {lines.map((one, index) => (one.formula ? <LineFormula key={index} basis={one.formula} /> : null))}
+      {lines.map((one, index) => (one.formula ? <LineFormula key={index} basis={one.formula} code={one.code} /> : null))}
       <StoppedNote payslip={payslip} code={line.code} />
       {entries.map((entry) => (
         <div key={entry.id} className="flex flex-col gap-2 text-sm" data-entry={entry.id}>

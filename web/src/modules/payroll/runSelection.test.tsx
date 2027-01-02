@@ -283,6 +283,22 @@ describe('one entry for the ticked employees', () => {
     expect(page.db.entries).toMatchObject([{ employee_id: page.paid[0]!.id, overtime_minutes: 180 }]);
   });
 
+  it('an addition paid outside the run: neither the form nor what is said after it speaks of the net as if it entered', async () => {
+    const page = await setup();
+    await createMockApiClient(createPayrollHandlers(page.db)).PUT('/v1/payroll/pay-items/{kind}/{code}/setting', { params: { path: { kind: 'ADDITION', code: 'BONUS' } }, body: { expected_version: 0, enabled: true, payment_way: 'OUTSIDE_RUN' } });
+    await page.tick(0);
+    await page.tick(1);
+    await page.user.click(within(page.bar()!).getByRole('button', { name: /^أضف: إضافة/ }));
+    const dialog = within(await screen.findByRole('dialog'));
+    await page.user.type(dialog.getByRole('combobox', { name: /^النوع/ }), 'مكافأة');
+    expect(await dialog.findByText(/يُسجَّل المبلغ ولا يدخل الصافي\.$/)).toBeInTheDocument();
+    expect(dialog.queryByText(/بعد إعادة الحساب/)).toBeNull();
+    await page.user.type(dialog.getByLabelText(/المبلغ بالريال/), '100');
+    await confirmWith(page.user, dialog, 'احفظ الإضافة');
+    expect(await screen.findByText('حُفظ البند لموظفَين. يُصرف يدويًا خارج المسير، ولا يدخل في الصافي.')).toBeInTheDocument();
+    expect(page.db.entries.map(({ payment_way }) => payment_way)).toEqual(['OUTSIDE_RUN', 'OUTSIDE_RUN']);
+  });
+
   it('an answer that was lost: the same key again, and everybody has the item once', async () => {
     let lose = true;
     const keys: unknown[] = [];

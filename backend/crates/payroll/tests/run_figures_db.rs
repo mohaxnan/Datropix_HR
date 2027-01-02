@@ -269,7 +269,7 @@ async fn columns(w: &World, run: Uuid) -> RunColumns {
 }
 
 async fn summary(w: &World, who: &Principal, run: Uuid) -> Result<RunSummary, AppError> {
-    payroll::summary::summary(&w.module, &caller(who), run).await
+    payroll::summary::summary(&w.module, &caller(who), run, &Default::default()).await
 }
 
 /// fixed pay, additions, gross, deductions, net, employer.

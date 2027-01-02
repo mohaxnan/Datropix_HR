@@ -10,7 +10,7 @@ import { useIsWide } from '@/lib/useIsWide';
 import { TableRegion, usePick } from '@/modules/approvals/approvalsUi';
 import { useMonthLabel } from '@/modules/time/timeUi';
 import { CellEntriesDialog } from './CellEntriesDialog';
-import { DeleteEntryDialog, EntryDialog } from './EntryDialog';
+import { DeleteEntryDialog, EntryDialog, type EntryPays } from './EntryDialog';
 import { EntryFileDialog, type EntryFileEnd } from './EntryFileDialog';
 import { EntryFilesButton, EntryFilesDialog, hasFiles } from './EntryFiles';
 import { EditEntryButton, EditEntryDialog } from './EntryList';
@@ -43,8 +43,11 @@ import { RunNotes, SendNotes } from './run/RunNotes';
 import { RunStages, SkippedStages } from './run/RunStages';
 import { RunToast, type Said } from './run/RunToast';
 import { SideDrawer } from './run/SideDrawer';
+import { forgetShown } from './run/tableAddress';
 import { RunAttendanceDetails, SheetOvertime } from './RunAttendanceBlock';
 import { useRunAttendance } from './runAttendance';
+import { isOutside } from './EntryWayField';
+import { OutsideMark } from './OutsideRun';
 import { type ChangedEntry, uncalculatedChanges, withDeleted, withEdited } from './runEntries';
 import type { Chosen } from './RunSelection';
 import { useRunSummary } from './RunSummary';
@@ -223,18 +226,21 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
 
   function saved(entry: RunEntry, now: PayrollRun) {
     showEntries([...items, entry]);
-    void reread(t(now.status === 'DRAFT' ? 'saved.draft' : 'saved.calculated'));
+    void reread(t(isOutside(entry) ? 'saved.outside' : now.status === 'DRAFT' ? 'saved.draft' : 'saved.calculated'));
   }
 
   function savedMany(added: RunEntry[]) {
     showEntries([...items, ...added]);
     // Done for this group: the bar with the recalculation takes its place.
     endSelecting();
-    void reread(t('saved.many', { count: added.length }));
+    const text = t('saved.many', { count: added.length });
+    void reread(added.some(isOutside) ? `${text} ${t('saved.manyOutside')}` : text);
   }
 
   /** From the run notes to the people behind them: nothing else that was searched or filtered hides one of them. */
   function showWarned() {
+    // Neither a search nor a filter of before may hide them.
+    forgetShown(tableView.who);
     setWarned(({ turn }) => ({ on: true, turn: turn + 1 }));
     showTab('employees');
   }
@@ -277,7 +283,7 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
   function edited(before: RunEntry, after: RunEntry) {
     showEntries(items.map((item) => (item.id === after.id ? after : item)));
     setChangedEntries((prev) => withEdited(prev, before, after, run.calculated_at));
-    void reread(t('saved.edited'));
+    void reread(t(isOutside(after) && !isOutside(before) ? 'saved.nowOutside' : 'saved.edited'));
   }
 
   const month: RunMonth = {
@@ -603,6 +609,13 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
   );
 }
 
+/** The address with or without the report; whom the table shows stays in it. */
+const searchWith = (search: string, report: boolean) => {
+  const rest = search.replace(/^\?/, '').split('&').filter((part) => part && part.split('=')[0] !== 'report');
+  const all = report ? [...rest, 'report'] : rest;
+  return all.length > 0 ? `?${all.join('&')}` : '';
+};
+
 /** The report is a place of its own (`?report`): it can be sent as a link, and Back closes it with the page as it was. */
 function useReportInUrl(runId: string) {
   const isOpen = new URLSearchParams(useLocationSearch()).has('report');
@@ -611,18 +624,18 @@ function useReportInUrl(runId: string) {
     isOpen,
     open: () => {
       opened.current = true;
-      navigate(`${PAYROLL_PATHS.run(runId)}?report`);
+      navigate(`${PAYROLL_PATHS.run(runId)}${searchWith(window.location.search, true)}`);
     },
     close: () => {
       // Opened from this page: its own step in the history goes. By a link: there is no page before it to go back to.
       if (opened.current) window.history.back();
-      else navigate(PAYROLL_PATHS.run(runId), { replace: true });
+      else navigate(`${PAYROLL_PATHS.run(runId)}${searchWith(window.location.search, false)}`, { replace: true });
       opened.current = false;
     },
     /** There is no report to open. */
     drop: () => {
       opened.current = false;
-      navigate(PAYROLL_PATHS.run(runId), { replace: true });
+      navigate(`${PAYROLL_PATHS.run(runId)}${searchWith(window.location.search, false)}`, { replace: true });
     },
   };
 }
@@ -658,6 +671,9 @@ function EmployeesSection({
 }) {
   const { t } = usePayrollTranslation();
   const monthLabel = useMonthLabel();
+  /** When the amount shows and when it enters the net; outside the run it never does. */
+  const entersOf = (pays: EntryPays) =>
+    t(pays === 'UNKNOWN' ? 'row.month' : pays === 'OUTSIDE' ? 'row.outside' : run.status === 'DRAFT' ? 'row.entersDraft' : 'row.entersCalculated', { month: monthLabel(run.month) });
   const { run, entries, items, editable } = month;
   const [adding, setAdding] = useState<{ kind: EntryKind; employeeId: string; name: string; item?: Parameters<AddEntry>[1] } | null>(null);
   const [addingMany, setAddingMany] = useState<EntryKind | null>(null);
@@ -706,7 +722,7 @@ function EmployeesSection({
           drawer
           item={adding.item && { ...adding.item, whose: <Whose name={adding.name} code={codeOf(adding.employeeId)} /> }}
           title={(kind) => (adding.item ? t('drawer.addTitle', { item: adding.item.label }) : t(`row.title.${kind}`, { name: adding.name }))}
-          description={adding.item ? undefined : t(run.status === 'DRAFT' ? 'row.entersDraft' : 'row.entersCalculated', { month: monthLabel(run.month) })}
+          description={adding.item ? undefined : entersOf}
           submitLabel={(kind) => t(adding.item ? 'drawer.add' : `add.save.${kind}`)}
           onClose={(unsure) => {
             setAdding(null);
@@ -730,7 +746,7 @@ function EmployeesSection({
           initialKind={addingMany}
           fixedKind
           title={(kind) => t(`many.title.${kind}`, { count: chosen.size })}
-          description={t(run.status === 'DRAFT' ? 'row.entersDraft' : 'row.entersCalculated', { month: monthLabel(run.month) })}
+          description={entersOf}
           submitLabel={(kind) => t(`add.save.${kind}`)}
           onClose={(unsure) => {
             setAddingMany(null);
@@ -829,7 +845,7 @@ function EntriesPanel({ month, onUpload }: { month: RunMonth; onUpload: () => vo
                   <th scope="row" className={thClasses}>{nameOf(entry.employee_id)}</th>
                   <td className={tdClasses}>{t(`kind.${entry.kind}`)}</td>
                   <td className={tdClasses}>
-                    {lineLabel(entry)}
+                    {lineLabel(entry)} <OutsideMark entry={entry} />
                     {isNew(entry) ? null : <CorrectedNote entry={entry} stale={run.needs_recalculation} />}
                     <LegalHint entry={entry} />
                   </td>

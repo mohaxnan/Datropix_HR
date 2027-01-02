@@ -1,4 +1,4 @@
-import type { EntryKind, RunEntry } from './payrollTypes';
+import type { EntryKind, EntryPaymentWay, RunEntry } from './payrollTypes';
 
 /** An entry deleted or edited on this screen, as the calculation the table showed then had it. */
 export interface ChangedEntry {
@@ -27,10 +27,15 @@ export interface Uncalculated {
 }
 
 const NOTHING: Entered = { value: 0, days: 0 };
-const plus = (sum: Entered, entry: RunEntry): Entered => ({
-  value: sum.value + ((entry.kind === 'OVERTIME' ? entry.overtime_minutes : entry.amount) ?? 0),
-  days: sum.days + (entry.days ?? 0),
-});
+const wayOf = (entry: RunEntry): EntryPaymentWay => entry.payment_way ?? 'IN_RUN';
+/** What is paid the other way is no part of the sum: an entry that moved between the ways leaves one and comes into the other. */
+const plus = (sum: Entered, entry: RunEntry, way: EntryPaymentWay): Entered =>
+  wayOf(entry) !== way
+    ? sum
+    : {
+        value: sum.value + ((entry.kind === 'OVERTIME' ? entry.overtime_minutes : entry.amount) ?? 0),
+        days: sum.days + (entry.days ?? 0),
+      };
 const cellKey = (employeeId: string, kind: EntryKind) => `${employeeId}:${kind}`;
 
 /** Saved after the last calculation (or the run was never calculated): not in the net yet. */
@@ -42,7 +47,7 @@ export function isUncalculated(entry: Pick<RunEntry, 'created_at'>, calculatedAt
 export const isCorrected = (entry: Pick<RunEntry, 'version'>): boolean => (entry.version ?? 1) > 1;
 
 function sameValue(a: RunEntry, b: RunEntry): boolean {
-  return a.amount === b.amount && a.overtime_minutes === b.overtime_minutes && (a.days ?? null) === (b.days ?? null);
+  return wayOf(a) === wayOf(b) && a.amount === b.amount && a.overtime_minutes === b.overtime_minutes && (a.days ?? null) === (b.days ?? null);
 }
 
 /** A note alone changes no pay: the server does not ask for a recalculation either. */
@@ -70,8 +75,10 @@ export function withDeleted(changed: readonly ChangedEntry[], entry: RunEntry, c
  * changed, so a deletion or an edit is known only on the screen it was made on; an entry that never
  * entered a calculation leaves no trace when it is deleted. `stale` = the server says so: then the
  * entries that were ever corrected are named, because one of them may be the change.
+ *
+ * The sums of the cells are of one `way`: what the run pays, or what is paid by hand outside it (T-0280 S3f).
  */
-export function uncalculatedChanges(entries: readonly RunEntry[], changed: readonly ChangedEntry[], calculatedAt: string | null, stale = false) {
+export function uncalculatedChanges(entries: readonly RunEntry[], changed: readonly ChangedEntry[], calculatedAt: string | null, stale = false, way: EntryPaymentWay = 'IN_RUN') {
   const live = changed.filter((item) => item.calculatedAt === calculatedAt && !isUncalculated(item.entry, calculatedAt));
   const before = new Map(live.filter((item) => item.edited).map((item) => [item.entry.id, item.entry]));
   const inside = new Map<string, Entered>();
@@ -81,7 +88,7 @@ export function uncalculatedChanges(entries: readonly RunEntry[], changed: reado
   const cell = (entry: RunEntry, side: keyof Uncalculated) => {
     const key = cellKey(entry.employee_id, entry.kind);
     const found = cells.get(key) ?? { added: NOTHING, removed: NOTHING };
-    cells.set(key, { ...found, [side]: plus(found[side], entry) });
+    cells.set(key, { ...found, [side]: plus(found[side], entry, way) });
   };
   for (const entry of entries) {
     const old = before.get(entry.id);
@@ -89,11 +96,11 @@ export function uncalculatedChanges(entries: readonly RunEntry[], changed: reado
     else if (old && !sameValue(old, entry)) {
       const key = cellKey(entry.employee_id, entry.kind);
       const found = corrections.get(key) ?? { before: NOTHING, after: NOTHING };
-      corrections.set(key, { before: plus(found.before, old), after: plus(found.after, entry) });
+      corrections.set(key, { before: plus(found.before, old, way), after: plus(found.after, entry, way) });
     } else {
       const key = cellKey(entry.employee_id, entry.kind);
-      inside.set(key, plus(inside.get(key) ?? NOTHING, entry));
-      if (stale && isCorrected(entry)) corrected.add(key);
+      inside.set(key, plus(inside.get(key) ?? NOTHING, entry, way));
+      if (stale && isCorrected(entry) && wayOf(entry) === way) corrected.add(key);
     }
   }
   const deleted = live.filter((item) => !item.edited);

@@ -36,6 +36,22 @@ const ABOUT: Record<string, readonly [ar: string, en: string]> = {
   PAY_READY_COST_OF_LIVING: ['مبلغ شهري لمواجهة ارتفاع تكاليف المعيشة', 'A monthly amount for higher living costs'],
   HOUSING: ['بدل السكن المنصوص عليه في عقد الموظف، ومبلغه من العقد', "The housing allowance of the employee's contract; the amount comes from the contract"],
 };
+/** As `entry_names::about_addition`. */
+const ABOUT_ADDITION: Record<string, readonly [ar: string, en: string]> = {
+  BONUS: ['مبلغ يُصرف مرة واحدة تقديرًا للموظف', 'A single amount to thank the employee'],
+  COMMISSION: ['عمولة تتغير من شهر لآخر بحسب ما أنجزه الموظف', 'A commission that changes from month to month with what the employee achieved'],
+  ADD_READY_SPECIAL_ALLOWANCE: ['مبلغ لظرف أو تكليف خاص في هذا الشهر', 'An amount for a special circumstance or task of this month'],
+  ADD_READY_SALES_INCENTIVE: ['مبلغ عند بلوغ هدف المبيعات أو تجاوزه', 'An amount for reaching or passing a sales target'],
+  ADD_READY_PERFORMANCE: ['مكافأة بعد تقييم أداء الموظف', "A bonus after the employee's performance review"],
+  ADD_READY_KPI: ['مكافأة مرتبطة بنتائج مؤشرات محددة مسبقًا', 'A bonus tied to results of indicators agreed beforehand'],
+  ADD_READY_RETENTION: ['مكافأة لمن يبقى في العمل حتى تاريخ متفق عليه', 'A bonus for staying in the job until an agreed date'],
+  ADD_READY_RAMADAN: ['مكافأة بمناسبة شهر رمضان', 'A bonus for the month of Ramadan'],
+  ADD_READY_EID: ['مكافأة بمناسبة العيد', 'A bonus for Eid'],
+  ADD_READY_TRIP_EXPENSES: ['تعويض ما صرفه الموظف في رحلة عمل', 'Money back for what the employee spent on a business trip'],
+  ALLOWANCE_DIFFERENCE: ['فرق في بدل لم يُصرف كاملًا', 'The missing part of an allowance that was not paid in full'],
+  PRIOR_UNDERPAYMENT: ['مبلغ مستحق للموظف من شهر سابق ولم يُصرف فيه', 'An amount the employee was due in an earlier month and did not get'],
+  OTHER_ADDITION: ['إضافة لا تناسبها الأنواع الأخرى، وتُكتب معها ملاحظة توضحها', 'An addition that fits no other type; a note says what it is'],
+};
 const aboutOf = (code: string) => (ABOUT[code] ? { ready_description_ar: ABOUT[code][0], ready_description_en: ABOUT[code][1] } : {});
 
 /** As `components::READY_ALLOWANCES`. `older`: names it had before. `off`: off until the company switches it on. `own`: codes a company gave the same allowance itself, before it was ready. */
@@ -78,6 +94,8 @@ function storedAllowances(db: PayrollDb): Map<string, MockAllowance> {
 
 export const allowanceStopped = (db: PayrollDb, code: string) => Boolean((db.payItems.allowances.get(code) ?? (READY_ALLOWANCES[code] ? untouched(code) : null))?.stopped_at);
 export const readyStopped = (db: PayrollDb, code: string) => Boolean(db.payItems.ready.get(code)?.stopped_at);
+/** A ready addition of S3f whose name an addition of the company already has: the company keeps its own (`entry_names::own_instead`). */
+export const hasOwnInstead = (db: PayrollDb, code: string) => code.startsWith('ADD_READY_') && db.entryNames.some((name) => name.kind === 'ADDITION' && listedName('ADDITION', name.name_ar)?.code === code);
 export const hasAllowanceCode = (db: PayrollDb, code: string) => storedAllowances(db).has(code) || code in READY_ALLOWANCES;
 /** The allowance the company calls so, before or after somebody has it; else the ready one of that name, today's or an older one. */
 export function allowanceNamed(db: PayrollDb, name: string): MockAllowance | undefined {
@@ -139,7 +157,7 @@ function variable(db: PayrollDb, kind: 'ADDITION' | 'DEDUCTION'): PayItem[] {
     };
   };
   return [
-    ...ENTRY_TYPES[kind].map((code): PayItem => ({ ...blank, ...NEW, ...db.payItems.ready.get(code), ...printedName(code), ...use(code), kind, code, source: 'READY', section: 'VARIABLE' })),
+    ...ENTRY_TYPES[kind].filter((code) => !hasOwnInstead(db, code)).map((code): PayItem => ({ ...blank, ...NEW, ...(kind === 'ADDITION' ? { ready_description_ar: ABOUT_ADDITION[code]?.[0], ready_description_en: ABOUT_ADDITION[code]?.[1] } : {}), ...db.payItems.ready.get(code), ...printedName(code), ...use(code), kind, code, source: 'READY', section: 'VARIABLE' })),
     ...db.entryNames
       .filter((name) => name.kind === kind)
       .sort((a, b) => a.name_ar.localeCompare(b.name_ar, 'ar'))
@@ -165,8 +183,8 @@ function variable(db: PayrollDb, kind: 'ADDITION' | 'DEDUCTION'): PayItem[] {
 }
 
 /** `payroll::columns::items_nobody_has`: every item in use that is not a column of the run yet, each code and kind once. */
-export function itemsNobodyHas(db: PayrollDb, columns: ReadonlyArray<Pick<RunColumn, 'code' | 'kind'>>): RunColumn[] {
-  const known = new Set(columns.map(({ kind, code }) => `${kind}:${code}`));
+export function itemsNobodyHas(db: PayrollDb, columns: ReadonlyArray<Pick<RunColumn, 'code' | 'kind'>>, outside: ReadonlyArray<{ code: string }>): RunColumn[] {
+  const known = new Set([...columns.map(({ kind, code }) => `${kind}:${code}`), ...outside.map(({ code }) => `EARNING:${code}`)]);
   return (['ALLOWANCE', 'ADDITION', 'DEDUCTION'] as const).flatMap((kind) =>
     itemsOf(db, kind).flatMap(({ code, name_ar, name_en, stopped_at, joined_into }): RunColumn[] => {
       const line = kind === 'DEDUCTION' ? 'DEDUCTION' : 'EARNING';
