@@ -22919,6 +22919,12 @@ export interface components {
              */
             overtime_minutes: number;
             /**
+             * @description The changes of his pay inside the month, oldest first, where the run pays a change from its day (T-0280 S7): what the
+             *     SALARY_CHANGE_* lines come from. Not sent when there are none, when the run pays the whole month by the last pay, and for
+             *     payslips calculated before.
+             */
+            salary_changes?: components["schemas"]["PayslipSalaryChange"][];
+            /**
              * Format: int64
              * @description Scheduled minutes not worked: missing hours of an open day, a missed period (attendance).
              *     Deducted only by the line SHORT_HOURS, when the sheet's policy says so (T-0149); 0 for payslips
@@ -23023,6 +23029,60 @@ export interface components {
              * @description Sent back with the answer as `expected_version`.
              */
             version?: number;
+        };
+        /** @description Another pay from a day inside the month (T-0280 S7). The amounts and days are those the payslip was calculated with. */
+        PayslipSalaryChange: {
+            /** @description When it was recorded. Null as `changed_by`; sent for somebody without an employee record. */
+            changed_at: components["schemas"]["Timestamp"] | null;
+            /**
+             * @description Who recorded it. Only when ONE payslip of a run is read; null on an employee's own payslip, in a list, when he has no
+             *     employee record, and when the pay moved without a recorded salary change (another contract, an allowance alone).
+             */
+            changed_by: components["schemas"]["EmployeeRef"] | null;
+            /**
+             * Format: int64
+             * @description His days of the month before it, since the change before it: paid by `monthly_wage_before`.
+             */
+            days: number;
+            /** @description The first day with the new pay. */
+            effective_from: components["schemas"]["CivilDate"];
+            /**
+             * Format: uuid
+             * @description Its line in the employment history, where the paper of the decision is. As `reason`.
+             */
+            history_event_id: string | null;
+            /** @description What moved, by code. */
+            items: components["schemas"]["PayslipSalaryChangeItem"][];
+            /**
+             * Format: int64
+             * @description Halalas: basic, housing and every allowance of a full month.
+             */
+            monthly_wage_before: number;
+            /**
+             * Format: int64
+             * @description Halalas.
+             */
+            monthly_wage_now: number;
+            /** @description Why. As `changed_at`, and only for readers with `people.employee.read`, as in the employment history. */
+            reason: string | null;
+        };
+        /** @description One part of the pay that moved. */
+        PayslipSalaryChangeItem: {
+            /**
+             * Format: int64
+             * @description Halalas a month; 0 = the allowance starts.
+             */
+            before: number;
+            /** @description BASIC, HOUSING, OTHER or the code of an allowance: `of_code` of the lines. */
+            code: string;
+            /** @description The company's name of the allowance; null for the three of the contract. */
+            name_ar: string | null;
+            name_en: string | null;
+            /**
+             * Format: int64
+             * @description Halalas a month; 0 = it ends.
+             */
+            now: number;
         };
         /** @description How the people of a group get their payslips. */
         PayslipSharing: {

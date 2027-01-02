@@ -2161,7 +2161,8 @@ pub(crate) async fn months_of(
     };
     let rules = crate::item_rules::of_run(tx, run.id, run.pay_group_id, kept).await?;
     let policy_hours = crate::hour_policies::of_run(tx, run.id, &ids, kept).await?;
-    let item_names = crate::item_rules::names_of(&crate::components::current_names(tx).await?);
+    let allowance_names = crate::components::current_names(tx).await?;
+    let item_names = crate::item_rules::names_of(&allowance_names);
     let spoken_rules = rules.in_words(item_names);
     let sheet_overtime = sheet_overtime_way(tx, run.id, run.pay_group_id, kept).await?;
     let sheet_by_hand = sheet_overtime == EntryPaymentWay::OutsideRun;
@@ -2252,6 +2253,7 @@ pub(crate) async fn months_of(
             gosi_basis: employee.contract.as_ref().map(|_| insurance.basis),
             gosi_reduction: insurance.reduction.filter(|_| employee.contract.is_some()),
             outside_run,
+            salary_changes: Vec::new(),
             words: crate::payslips::PRINTED_WORDS,
         };
         let work_days_per_week = own_work_days
@@ -2317,7 +2319,7 @@ pub(crate) async fn months_of(
         if let Some(month) = &mut month {
             let entered = month.clone();
             facts.formula_stops = spoken_rules.apply(month);
-            let mut before = Vec::new();
+            let (mut before, mut paid_then) = (Vec::new(), Vec::new());
             for stretch in earlier.remove(&employee.id).unwrap_or_default() {
                 let mut then = EmployeeMonth {
                     basic: stretch.pay.basic_salary,
@@ -2332,7 +2334,13 @@ pub(crate) async fn months_of(
                     }
                 }
                 before.push(EarlierPay::of(&then, stretch.days));
+                paid_then.push(crate::earlier_pay::PaidThen {
+                    days: stretch.days,
+                    until: stretch.until,
+                    parts: then.parts_of_a_full_month(),
+                });
             }
+            facts.salary_changes = crate::earlier_pay::changes(&paid_then, month, &allowance_names);
             month.set_earlier_pay(before);
             facts.outside_run.extend(
                 month

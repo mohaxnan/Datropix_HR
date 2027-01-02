@@ -43181,6 +43181,72 @@ components:
         reason:
           type: string
           description: "10–300 characters (LENGTH)."
+    PayslipSalaryChange:
+      type: object
+      description: "Another pay from a day inside the month (T-0280 S7). The amounts and days are those the payslip was calculated with."
+      required:
+        [ effective_from, days, monthly_wage_before, monthly_wage_now, items, changed_by, changed_at, reason, history_event_id ]
+      properties:
+        effective_from:
+          $ref: "#/components/schemas/CivilDate"
+          description: The first day with the new pay.
+        days:
+          type: integer
+          format: int64
+          description: "His days of the month before it, since the change before it: paid by `monthly_wage_before`."
+        monthly_wage_before:
+          type: integer
+          format: int64
+          description: "Halalas: basic, housing and every allowance of a full month."
+        monthly_wage_now:
+          type: integer
+          format: int64
+          description: Halalas.
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/PayslipSalaryChangeItem"
+          description: What moved, by code.
+        changed_by:
+          oneOf:
+            - $ref: "#/components/schemas/EmployeeRef"
+            - type: "null"
+          description: |-
+            Who recorded it. Only when ONE payslip of a run is read; null on an employee's own payslip, in a list, when he has no
+            employee record, and when the pay moved without a recorded salary change (another contract, an allowance alone).
+        changed_at:
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+            - type: "null"
+          description: "When it was recorded. Null as `changed_by`; sent for somebody without an employee record."
+        reason:
+          type: [string, "null"]
+          description: "Why. As `changed_at`, and only for readers with `people.employee.read`, as in the employment history."
+        history_event_id:
+          type: [string, "null"]
+          format: uuid
+          description: "Its line in the employment history, where the paper of the decision is. As `reason`."
+    PayslipSalaryChangeItem:
+      type: object
+      description: One part of the pay that moved.
+      required: [ code, name_ar, name_en, before, now ]
+      properties:
+        code:
+          type: string
+          description: "BASIC, HOUSING, OTHER or the code of an allowance: `of_code` of the lines."
+        name_ar:
+          type: [string, "null"]
+          description: The company's name of the allowance; null for the three of the contract.
+        name_en:
+          type: [string, "null"]
+        before:
+          type: integer
+          format: int64
+          description: "Halalas a month; 0 = the allowance starts."
+        now:
+          type: integer
+          format: int64
+          description: "Halalas a month; 0 = it ends."
     OutsideRunAmount:
       type: object
       description: |-
@@ -47910,6 +47976,14 @@ components:
         - overtime_minutes
         - attendance_computed_to
       properties:
+        salary_changes:
+          type: array
+          items:
+            $ref: "#/components/schemas/PayslipSalaryChange"
+          description: |-
+            The changes of his pay inside the month, oldest first, where the run pays a change from its day (T-0280 S7): what the
+            SALARY_CHANGE_* lines come from. Not sent when there are none, when the run pays the whole month by the last pay, and for
+            payslips calculated before.
         outside_run:
           type: array
           items:

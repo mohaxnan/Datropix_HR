@@ -15,10 +15,10 @@
 //! The write is one piece of `payroll::salary`, which also moves the recurring allowances and the open runs: only that
 //! module calls [`hold`] and [`record`]. Nothing here checks a permission: the caller does.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 use access::{Caller, Principal};
-use chrono::NaiveDate;
+use chrono::{DateTime, NaiveDate, Utc};
 use db::TenantTx;
 use kernel::AppError;
 use sqlx::Row;
@@ -258,6 +258,58 @@ async fn no_contract(
         Some(_) => (CONTRACT_ENDED, "The person's contract has ended by then."),
     };
     Ok(conflict("effective_from", code, message))
+}
+
+/// Who recorded a salary change, when and why.
+#[derive(Clone, PartialEq, Eq)]
+pub struct RecordedChange {
+    pub membership_id: Uuid,
+    pub at: DateTime<Utc>,
+    pub reason: String,
+    /// Its line in the employment history.
+    pub history_event_id: Uuid,
+}
+
+/// The salary change recorded for each of `days` in the contract that pays `employee_id` then: the last one entered for that
+/// day, not one of an earlier day that was carried on to it. With `until` only what was recorded up to then. No permission
+/// check.
+pub async fn recorded_on(
+    tx: &mut TenantTx,
+    employee_id: Uuid,
+    days: &[NaiveDate],
+    until: Option<DateTime<Utc>>,
+) -> Result<HashMap<NaiveDate, RecordedChange>, AppError> {
+    let rows: Vec<(NaiveDate, Uuid, DateTime<Utc>, String, Uuid)> = sqlx::query_as(
+        "SELECT DISTINCT ON (p.effective_from) p.effective_from, p.created_by_membership_id, p.created_at, p.reason, \
+           p.history_event_id \
+         FROM contracts c \
+         JOIN contract_pay_changes p ON p.tenant_id = c.tenant_id AND p.contract_id = c.id \
+         JOIN employment_events e ON e.tenant_id = p.tenant_id AND e.id = p.history_event_id \
+         WHERE c.tenant_id = $1 AND c.employee_id = $2 AND p.effective_from = ANY($3) \
+           AND c.start_date <= p.effective_from AND (c.end_date IS NULL OR c.end_date >= p.effective_from) \
+           AND ($4::timestamptz IS NULL OR p.created_at <= $4) \
+         ORDER BY p.effective_from, c.start_date DESC, c.created_at DESC, \
+           (e.effective_date = p.effective_from) DESC, p.change_no DESC",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(employee_id)
+    .bind(days)
+    .bind(until)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read who changed a salary"))?;
+    Ok(rows
+        .into_iter()
+        .map(|(day, membership_id, at, reason, history_event_id)| {
+            let change = RecordedChange {
+                membership_id,
+                at,
+                reason,
+                history_event_id,
+            };
+            (day, change)
+        })
+        .collect())
 }
 
 /// What is recorded to be paid after `day` instead of the pay of `contract`.

@@ -586,6 +586,7 @@ mod tests {
                 gosi_basis: None,
                 gosi_reduction: None,
                 outside_run: Vec::new(),
+                salary_changes: Vec::new(),
                 words: 1,
             },
             warnings: vec![],

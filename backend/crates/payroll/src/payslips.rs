@@ -8,6 +8,7 @@ use access::{Caller, Principal};
 use audit::{Action, Actor, AuditEvent, RequestMeta};
 use chrono::{Datelike, Months, NaiveDate};
 use db::TenantTx;
+use kernel::people::EmployeeRef;
 use kernel::{AppError, CivilDate, Money, PageInfo, PageRequest, Timestamp};
 use loans::loans::LoanKind;
 use people::contracts::EmploymentKind;
@@ -118,6 +119,11 @@ pub struct PayslipFacts {
     /// are none, and for payslips calculated before.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub outside_run: Vec<OutsideRunAmount>,
+    /// The changes of his pay inside the month, oldest first, where the run pays a change from its day (T-0280 S7): what the
+    /// SALARY_CHANGE_* lines come from. Not sent when there are none, when the run pays the whole month by the last pay, and for
+    /// payslips calculated before.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub salary_changes: Vec<PayslipSalaryChange>,
     /// Which words of ours the payslip is printed with: 0 (not sent) = «حسم», as payslips calculated before T-0278 S10 were
     /// printed and stay; 1 = «خصم»; 2 = also the names of basic, housing and transport since T-0280 S3c.
     #[serde(default, skip_serializing_if = "is_zero")]
@@ -319,6 +325,56 @@ impl PayslipFacts {
     }
 }
 
+/// Another pay from a day inside the month (T-0280 S7). The amounts and days are those the payslip was calculated with.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct PayslipSalaryChange {
+    /// The first day with the new pay.
+    pub effective_from: CivilDate,
+    /// His days of the month before it, since the change before it: paid by `monthly_wage_before`.
+    pub days: i64,
+    /// Halalas: basic, housing and every allowance of a full month.
+    pub monthly_wage_before: i64,
+    /// Halalas.
+    pub monthly_wage_now: i64,
+    /// What moved, by code.
+    pub items: Vec<PayslipSalaryChangeItem>,
+    /// Who recorded it. Only when ONE payslip of a run is read; null on an employee's own payslip, in a list, when he has no
+    /// employee record, and when the pay moved without a recorded salary change (another contract, an allowance alone).
+    #[serde(default, skip_deserializing)]
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub changed_by: Option<EmployeeRef>,
+    /// When it was recorded. Null as `changed_by`; sent for somebody without an employee record.
+    #[serde(default, skip_deserializing)]
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub changed_at: Option<Timestamp>,
+    /// Why. As `changed_at`, and only for readers with `people.employee.read`, as in the employment history.
+    #[serde(default, skip_deserializing)]
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub reason: Option<String>,
+    /// Its line in the employment history, where the paper of the decision is. As `reason`.
+    #[serde(default, skip_deserializing)]
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub history_event_id: Option<Uuid>,
+}
+
+/// One part of the pay that moved.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct PayslipSalaryChangeItem {
+    /// BASIC, HOUSING, OTHER or the code of an allowance: `of_code` of the lines.
+    pub code: String,
+    /// The company's name of the allowance; null for the three of the contract.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub name_ar: Option<String>,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub name_en: Option<String>,
+    /// Halalas a month; 0 = the allowance starts.
+    pub before: i64,
+    /// Halalas a month; 0 = it ends.
+    pub now: i64,
+}
+
 /// An amount due this month that a legal cap moved to a later month (T-0125).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -457,6 +513,16 @@ pub struct PayComponentName {
 /// Fills [`Payslip::component_names`]: the codes of this payslip only.
 async fn name_components(tx: &mut TenantTx, payslip: &mut Payslip) -> Result<(), AppError> {
     let names = payslip_pdf::component_names(tx, payslip.employee_id).await?;
+    // An allowance that is not in the company's list has the name of his own record.
+    let changes = payslip.facts.salary_changes.iter_mut();
+    for item in changes.flat_map(|change| &mut change.items) {
+        if item.name_ar.is_none()
+            && let Some((_, name_ar, name_en)) = names.iter().find(|(code, ..)| *code == item.code)
+        {
+            item.name_ar = Some(name_ar.clone());
+            item.name_en = Some(name_en.clone());
+        }
+    }
     let free = free_names(std::slice::from_ref(payslip));
     payslip.component_names = names
         .into_iter()
@@ -990,7 +1056,45 @@ async fn page_rows(
     .map_err(query_failed("list payslips"))
 }
 
-/// Needs `payroll.run.read`. 404 unknown run or no payslip of that employee.
+/// Fills who recorded each change of the pay inside the month, and why. Of a locked run only what was recorded before it was
+/// locked: a later change of the same day is not what this payslip was calculated with.
+async fn name_salary_changes(
+    tx: &mut TenantTx,
+    caller: &Caller<'_>,
+    payslip: &mut Payslip,
+) -> Result<(), AppError> {
+    let changes = &mut payslip.facts.salary_changes;
+    if changes.is_empty() {
+        return Ok(());
+    }
+    let run = load(tx, payslip.run_id)
+        .await?
+        .ok_or_else(AppError::not_found)?;
+    let until = run.locked_at.map(|at| at.as_datetime());
+    let days: Vec<NaiveDate> = changes
+        .iter()
+        .map(|change| change.effective_from.as_naive())
+        .collect();
+    let recorded = people::pay_changes::recorded_on(tx, payslip.employee_id, &days, until).await?;
+    let authors = recorded.values().map(|one| one.membership_id).collect();
+    let names = payments::names_of(tx, authors).await?;
+    let reads_history = holds(tx, caller, people::EMPLOYEE_READ).await?;
+    for change in changes {
+        let Some(one) = recorded.get(&change.effective_from.as_naive()) else {
+            continue;
+        };
+        change.changed_by = names.get(&one.membership_id).cloned();
+        change.changed_at = Some(Timestamp::from_datetime(one.at));
+        if reads_history {
+            change.reason = Some(one.reason.clone());
+            change.history_event_id = Some(one.history_event_id);
+        }
+    }
+    Ok(())
+}
+
+/// Needs `payroll.run.read`. 404 unknown run or no payslip of that employee. Who changed the pay inside the month is named here
+/// and nowhere else; the reason only with `people.employee.read`.
 pub async fn get(
     module: &Payroll,
     caller: &Caller<'_>,
@@ -1008,6 +1112,7 @@ pub async fn get(
         .next()
         .ok_or_else(AppError::not_found)?;
     name_components(&mut tx, &mut payslip).await?;
+    name_salary_changes(&mut tx, caller, &mut payslip).await?;
     show_old_insurable_wages(&mut tx, std::slice::from_mut(&mut payslip)).await?;
     payslip.payment = payments::of_employee(&mut tx, payslip.employee_id, &[run_id])
         .await?
@@ -1865,6 +1970,7 @@ mod tests {
             lines,
             facts: PayslipFacts {
                 outside_run: Vec::new(),
+                salary_changes: Vec::new(),
                 employment: None,
                 attendance: None,
                 deduction_limit: None,

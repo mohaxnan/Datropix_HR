@@ -1292,6 +1292,21 @@ impl EmployeeMonth {
             + self.recurring.iter().map(|(_, amount)| amount).sum::<i64>()
     }
 
+    /// [`EmployeeMonth::monthly_wage`] by code: what each part is in a full month. Two rows of one code are one part.
+    pub(crate) fn parts_of_a_full_month(&self) -> BTreeMap<String, i64> {
+        let mut parts = BTreeMap::new();
+        let fixed = [
+            ("BASIC", self.basic),
+            (HOUSING, self.housing_of_a_full_month()),
+            ("OTHER", self.other),
+        ];
+        let recurring = self.recurring.iter().map(|(code, a)| (code.as_str(), *a));
+        for (code, amount) in fixed.into_iter().chain(recurring) {
+            *parts.entry(code.to_owned()).or_insert(0) += amount;
+        }
+        parts
+    }
+
     /// The monthly wage that days added by hand are priced from: the full one. After a change of pay inside the month nobody says
     /// here on which days they were worked, so it is the highest of the month, as overtime is paid (T-0280 S7).
     pub(crate) fn wage_of_added_days(&self) -> i64 {
