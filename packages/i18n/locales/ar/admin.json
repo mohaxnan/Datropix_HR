@@ -981,6 +981,7 @@
       "custody_types": "أنواع العهد والتعهد",
       "time_policies": "سياسات الحضور",
       "punch_places": "أماكن تسجيل الحضور",
+      "company_tasks": "إدارة المهام",
       "exit_plans": "خطط إنهاء الخدمة"
     },
     "syn": {
@@ -1033,6 +1034,7 @@
       "time_policies": "سياسات الحضور، العمل الإضافي، الاستئذان، تصحيح البصمة، معدل الساعة، attendance policies, overtime, excuse, punch correction",
       "punch_places": "أماكن البصمة، نطاق جغرافي، سياج، تسجيل الحضور بالجوال، مجموعات المواقع، سياسة المكان، punch places, geofence, location policy, location groups, self check-in",
       "USERS": "المستخدمون، الدعوات، دعوة، إيقاف مستخدم، إعادة تفعيل، users, invite, invitation, deactivate",
+      "company_tasks": "إدارة المهام، مهام الشركة، مهام مخصصة، منفّذ المهمة، مهام بعد الموافقة، task management, company tasks",
       "exit_plans": "خطط إنهاء الخدمة، مهام إنهاء الخدمة، إخلاء الطرف، مهام المغادرة، exit plans, offboarding, clearance tasks",
       "PAY_GROUPS": "مجموعات الرواتب، مجموعة رواتب، مسير مستقل، أكثر من مسير، pay groups, pay schedule, several runs",
       "LOANS": "السلف، سلفة، القروض، قرض، حد السلفة، عدد الرواتب، سلفة على الراتب، تأجيل القسط، loans, loan, salary advance, loan limit, installments"

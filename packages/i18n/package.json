@@ -25,6 +25,7 @@
     "./schedule": "./src/schedule.ts",
     "./sheet": "./src/sheet.ts",
     "./tasks": "./src/tasks.ts",
+    "./company-tasks": "./src/companyTasks.ts",
     "./attachments": "./src/attachments.ts",
     "./trips": "./src/trips.ts"
   },

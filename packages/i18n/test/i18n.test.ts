@@ -26,6 +26,7 @@ import { reportsResources } from '../src/reports.ts';
 import { rolesResources } from '../src/roles.ts';
 import { scheduleResources } from '../src/schedule.ts';
 import { sheetResources } from '../src/sheet.ts';
+import { companyTasksResources } from '../src/companyTasks.ts';
 import { tasksResources } from '../src/tasks.ts';
 import { timeResources } from '../src/time.ts';
 import { tripsResources } from '../src/trips.ts';
@@ -96,6 +97,7 @@ describe('resources', () => {
     roles: rolesResources,
     schedule: scheduleResources,
     sheet: sheetResources,
+    companyTasks: companyTasksResources,
     tasks: tasksResources,
     attachments: attachmentsResources,
   } as const;
