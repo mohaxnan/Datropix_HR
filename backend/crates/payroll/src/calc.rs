@@ -1392,7 +1392,7 @@ impl EmployeeMonth {
 
     /// The unpaid days of this month never take more together than its fixed components pay: after a change of pay inside it, and with a
     /// day basis or a part month that somebody chose (T-0286).
-    fn days_off_are_limited(&self) -> bool {
+    pub(crate) fn days_off_are_limited(&self) -> bool {
         !self.earlier_pay.is_empty() || self.rules.chosen()
     }
 

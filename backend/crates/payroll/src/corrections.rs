@@ -33,9 +33,8 @@ use sqlx::Row;
 use sqlx::types::Json;
 use uuid::Uuid;
 
-use crate::attendance_difference::{NotPriced, at_new_pay};
-use crate::attendance_month::Basis;
-use crate::attendance_month::RaisedRates;
+use crate::attendance_difference::{NotPriced, at_new_pay, days_off_by_hand};
+use crate::attendance_month::{AttendanceRates, Basis, RaisedRates};
 use crate::calc::{
     self, CORRECTION_ADDED, CORRECTION_DEDUCTED, CorrectedPayslip, DayPrice, EmployeeMonth,
     LineKind, LineUnit, PayLine, WORK_DAYS_ADDED, WORK_DAYS_DEDUCTED, calculate,
@@ -1075,6 +1074,9 @@ pub const DAY_IN_SENT_RUN: &str = "DAY_IN_SENT_RUN";
 /// 409 detail code (`status`, with `priced_month:<YYYY-MM>`): see [`runs_priced_by`].
 pub const DAY_PRICED: &str = "DAY_PRICED";
 
+/// 409 detail code (`draft.lines`, with `settled_month:<YYYY-MM>`): see [`refuse_settled_day`].
+pub const DAYS_BESIDE_SETTLED_DAY: &str = "DAYS_BESIDE_SETTLED_DAY";
+
 /// 409 about where the right values start from.
 fn draft_conflict(code: &str, message: &str) -> AppError {
     conflict(message, "draft.start_from", code)
@@ -1199,10 +1201,50 @@ async fn refuse_day_in_sent_run(
     Err(error)
 }
 
+/// The days taken off by hand are others in `right` than in `base`, in a month in which the price of a day without pay depends on how many
+/// there are: its pay changed inside it, or they have a limit together.
+fn moves_days_by_hand(payslip: &Payslip, base: &[PayLine], right: &[PayLine]) -> bool {
+    let attendance = payslip.facts.attendance.as_ref();
+    let rates = attendance.and_then(|attendance| attendance.rates.as_ref());
+    let counted_together = rates.is_some_and(AttendanceRates::days_count_together)
+        || base
+            .iter()
+            .chain(right)
+            .any(|line| calc::is_salary_change(&line.code));
+    counted_together && days_off_by_hand(base) != days_off_by_hand(right)
+}
+
+/// A run that is sent, approved or locked settled a changed day of `month` beside the days by hand of before, and nothing would price it
+/// again (q1094-3).
+async fn refuse_settled_day(
+    tx: &mut TenantTx,
+    employee: Uuid,
+    month: &str,
+) -> Result<(), AppError> {
+    let runs = runs_with_a_day_of(tx, employee, month, &[]).await?;
+    let open = |run: &DayRun| ["DRAFT", "CALCULATED", "SKIPPED"].contains(&run.status.as_str());
+    let Some(run) = runs.iter().find(|run| !open(run)) else {
+        return Ok(());
+    };
+    let settled = month_text(run.period_start);
+    let mut error = conflict(
+        &format!(
+            "The payroll run of {settled} settled a changed day of this month beside the days that were taken off by hand, and what it is worth depends on them. Calculate the whole month at the pay of today, without keeping or typing a part of the pay: that prices the day again. Or leave those days as they are and type what is still owed as an amount. A run that is not locked can be sent back first."
+        ),
+        "draft.lines",
+        DAYS_BESIDE_SETTLED_DAY,
+    );
+    let details = field_error(format!("settled_month:{settled}"), &run.status);
+    error.details.push(details);
+    Err(error)
+}
+
 /// What a correction that is taken back as a mistake leaves behind: a sent, approved or locked run that priced a changed day of the month
-/// from it is refused, since nothing would settle that day again (q1077-11). The open runs that did so are returned.
+/// from it is refused, since nothing would settle that day again (q1077-11). The same with one that keeps no rates and changed the days
+/// by hand beside that day (q1094-3). The open runs that did so are returned.
 async fn runs_priced_by(
     tx: &mut TenantTx,
+    payslip: &Payslip,
     correction: &Stored,
     month: &str,
 ) -> Result<Vec<Uuid>, AppError> {
@@ -1214,11 +1256,15 @@ async fn runs_priced_by(
     .fetch_one(&mut **tx)
     .await
     .map_err(query_failed("read the rates of a correction"))?;
-    let Some(Json(rates)) = rates else {
-        return Ok(Vec::new());
-    };
     // `settled`: what salaries had settled before it. Every other changed day was priced from it.
-    let runs = runs_with_a_day_of(tx, correction.employee_id, month, &rates.settled).await?;
+    let settled = match rates {
+        Some(Json(rates)) => rates.settled,
+        None if moves_days_by_hand(payslip, &correction.wrong_lines, &correction.right_lines) => {
+            Vec::new()
+        }
+        None => return Ok(Vec::new()),
+    };
+    let runs = runs_with_a_day_of(tx, correction.employee_id, month, &settled).await?;
     let open = |run: &DayRun| ["DRAFT", "CALCULATED", "SKIPPED"].contains(&run.status.as_str());
     let Some(priced) = runs.iter().find(|run| !open(run)) else {
         return Ok(runs.into_iter().map(|run| run.id).collect());
@@ -1497,6 +1543,8 @@ struct Built {
     figures: PayslipCorrectionFigures,
     /// What the days and hours of the month are priced from after it, when the month was worked out again.
     rates: Option<RaisedRates>,
+    /// It keeps no rates and changes the days by hand beside which a changed day of the month is priced.
+    moves_days_beside: bool,
 }
 
 impl Built {
@@ -1689,6 +1737,13 @@ async fn build(
         overtime_by_hand_changed = now.map(|line| (line.quantity, line.amount))
             != hand.map(|one| (one.minutes, one.amount));
         apply_to_month(&mut month, &typed);
+        // Days by hand that an earlier correction changed and this one leaves: the other days of the month are priced beside those.
+        if month.days_off_are_limited()
+            && by_hand.contains(WORK_DAYS_DEDUCTED)
+            && !typed.contains_key(WORK_DAYS_DEDUCTED)
+        {
+            month.days_deducted = days_off_by_hand(base);
+        }
         if month.overtime_problem(month.overtime_minutes).is_some() {
             return Err(draft_conflict(
                 crate::item_rules::FORMULA_STOPPED,
@@ -1756,6 +1811,11 @@ async fn build(
             .flat_map(|one| one.difference_ids)
             .collect();
     }
+    // Without rates of its own the correction does not price a settled day again, so the days by hand beside it have to stay.
+    let moves_days_beside = rates.is_none() && moves_days_by_hand(payslip, base, &right);
+    if moves_days_beside {
+        refuse_settled_day(tx, employee, &run.month).await?;
+    }
     let changed_days = attendance::sheet::differences_of(tx, &versions, employee).await?;
     by_hand.extend(typed.into_keys());
     let all: Vec<PayLine> = base.iter().chain(&right).cloned().collect();
@@ -1768,6 +1828,7 @@ async fn build(
         by_hand,
         monthly_wage,
         rates,
+        moves_days_beside,
         late_minutes_changed: late_minutes_changed && !from_sheet,
         overtime_by_hand: hand.cloned(),
         overtime_by_hand_changed,
@@ -1864,7 +1925,8 @@ pub(crate) async fn refuse_own(
 }
 
 /// Needs `payroll.run.manage`. What [`create`] would store with the same draft. 404 unknown run or no payslip of
-/// that employee; 409 `status` NOT_LOCKED, `draft.start_from` NOT_IN_RUN / NO_CONTRACT / WAGE_UNKNOWN; 403 one's own.
+/// that employee; 409 `status` NOT_LOCKED, `draft.start_from` NOT_IN_RUN / NO_CONTRACT / WAGE_UNKNOWN, `draft.lines`
+/// DAYS_BESIDE_SETTLED_DAY; 403 one's own.
 pub async fn preview(
     module: &Payroll,
     caller: &Caller<'_>,
@@ -1955,7 +2017,7 @@ pub async fn create(
         return Err(invalid("consent_on", code));
     }
     let id = insert(&mut tx, caller, (run_id, employee_id), &built, input).await?;
-    if difference != 0 || built.rates.is_some() {
+    if difference != 0 || built.rates.is_some() || built.moves_days_beside {
         for later in later_runs {
             if covers(&mut tx, later.id, employee_id).await? {
                 mark_stale(&mut tx, &later).await?;
@@ -2328,7 +2390,10 @@ pub async fn cancel(
         ));
     }
     let priced = if mistake {
-        runs_priced_by(&mut tx, now, &month_text(found.month_start)).await?
+        let payslip = payslip_of(&mut tx, found.run_id, found.employee_id)
+            .await?
+            .ok_or_else(AppError::internal)?;
+        runs_priced_by(&mut tx, &payslip, now, &month_text(found.month_start)).await?
     } else {
         Vec::new()
     };

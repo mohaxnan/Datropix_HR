@@ -24,6 +24,7 @@ use chrono::NaiveDate;
 use db::TenantTx;
 use kernel::{AppError, CivilDate};
 use serde::{Deserialize, Serialize};
+use sqlx::types::Json;
 use tenancy::settings::SheetPolicy;
 use uuid::Uuid;
 
@@ -32,7 +33,7 @@ use crate::attendance_month::{
 };
 use crate::calc::{
     DayBasis, DayPrice, DayRules, EARLY_LEAVE, EmployeeMonth, LateRule, PayLine, SHORT_HOURS,
-    SICK_LEAVE_REDUCED, SickReduction, WHOLE_DAY_BP, calculate_up_to,
+    SICK_LEAVE_REDUCED, SickReduction, WHOLE_DAY_BP, WORK_DAYS_DEDUCTED, calculate_up_to,
 };
 use crate::entry_ways::OutsideRunAmount;
 use crate::item_base::{ABSENCE, LATE, MISSING_PUNCH, OVERTIME, UNPAID_LEAVE};
@@ -311,6 +312,12 @@ async fn priced_at(
         }
     }
     let (lost_before, lost_after) = sick_shares(tx, employee, &corrected, unpaid_types).await?;
+    // Without the sick days that change, which are in `before` and `after`.
+    let beside = if rates.days_count_together() {
+        rates.days_beside + settled_sick_days(tx, employee, &corrected, unpaid_types).await?
+    } else {
+        rates.days_beside
+    };
     // As that month was paid. A sheet confirmed before 0140 does not know what the pay group stated; his payslip does.
     let switches = Switches(rates.switches.clone());
     let policy = if corrected.switches_kept {
@@ -335,9 +342,7 @@ async fn priced_at(
     };
     let mut before = taken(&corrected.before, &lost_before);
     let mut after = taken(&corrected.after, &lost_after);
-    // The sick days that change are in the two already.
-    let beside = (rates.days_beside - before.unpaid_sick_days()).max(0);
-    (before.beside, after.beside) = (beside, beside);
+    (before.beside, after.beside) = (beside.max(0), beside.max(0));
     if moves_an_unknown_base(&policy, &rates, price, &before, &after) {
         return Ok(None);
     }
@@ -552,10 +557,6 @@ impl Taken {
         taken
     }
 
-    fn unpaid_sick_days(&self) -> i64 {
-        self.sick.get(&WHOLE_DAY_BP).copied().unwrap_or(0)
-    }
-
     /// Days without any pay.
     fn days(&self) -> i64 {
         self.absent + self.not_worked + self.unpaid_leave
@@ -687,11 +688,7 @@ async fn sick_shares(
     month: &CorrectedMonth,
     unpaid_types: &HashSet<String>,
 ) -> Result<(Shares, Shares), AppError> {
-    let on_leave = |days: &Days, date: &NaiveDate| {
-        days.get(date)
-            .filter(|day| day.status == DayStatus::OnLeave && !is_unpaid(day, unpaid_types))
-            .and_then(|day| day.leave_type_code.clone())
-    };
+    let on_leave = |days: &Days, date: &NaiveDate| paid_leave_on(days, date, unpaid_types);
     let days = month.before.keys().chain(month.after.keys());
     let dates: BTreeSet<NaiveDate> = days.copied().collect();
     let (mut before, mut after) = (Shares::new(), Shares::new());
@@ -716,9 +713,69 @@ async fn sick_shares(
     Ok((before, after))
 }
 
+/// The leave on `date` that is not without pay by its type: the sick year says what it costs.
+fn paid_leave_on(days: &Days, date: &NaiveDate, unpaid_types: &HashSet<String>) -> Option<String> {
+    days.get(date)
+        .filter(|day| day.status == DayStatus::OnLeave && !is_unpaid(day, unpaid_types))
+        .and_then(|day| day.leave_type_code.clone())
+}
+
+/// What the sick days without pay that stand on both sides are more than those of the confirmed version, which the payslip counted
+/// (q1094-4): one that a salary added since counts, one that it gave back or that changes now does not.
+async fn settled_sick_days(
+    tx: &mut TenantTx,
+    employee: Uuid,
+    month: &CorrectedMonth,
+    unpaid_types: &HashSet<String>,
+) -> Result<i64, AppError> {
+    let days = month.confirmed.keys().chain(month.before.keys());
+    let dates: BTreeSet<NaiveDate> = days.chain(month.after.keys()).copied().collect();
+    let mut more = 0;
+    for date in dates {
+        let [counted, before, after] = [&month.confirmed, &month.before, &month.after]
+            .map(|days| paid_leave_on(days, &date, unpaid_types));
+        let sides = settled_sick_day(counted.as_deref(), before.as_deref(), after.as_deref());
+        for (code, at, sign) in [
+            (sides.paid, Some(month.confirmed_at), -1),
+            (sides.stands, None, 1),
+        ] {
+            if let Some(code) = code {
+                let lost = leave::payroll::lost_share_on(tx, employee, date, code, at).await?;
+                more += if lost == WHOLE_DAY_BP { sign } else { 0 };
+            }
+        }
+    }
+    Ok(more)
+}
+
+/// A day whose sick leave is not the same in the confirmed version and on both sides of a change.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct SettledSickDay<'a> {
+    /// The leave that the payslip counted and that does not stand beside the change.
+    paid: Option<&'a str>,
+    /// The leave that an earlier salary settled and that stands beside the change.
+    stands: Option<&'a str>,
+}
+
+fn settled_sick_day<'a>(
+    counted: Option<&'a str>,
+    before: Option<&'a str>,
+    after: Option<&'a str>,
+) -> SettledSickDay<'a> {
+    let same = before == after;
+    if same && counted == before {
+        return SettledSickDay::default();
+    }
+    SettledSickDay {
+        paid: counted,
+        stands: before.filter(|_| same),
+    }
+}
+
 /// The wages `differences` of `month` are priced from, when the payslip of `employee` was calculated from `version`: those of the
 /// payslip, or of the last raise or correction from the data of today that stands for it. The one that prices one of `differences` itself, and every later one,
-/// is left out: what it is worth more is in those corrections.
+/// is left out: what it is worth more is in those corrections. The days taken off by hand beside them are those of the last correction that
+/// stands, also of one that keeps no rates (q1094-3).
 async fn rates_of(
     tx: &mut TenantTx,
     employee: Uuid,
@@ -732,10 +789,18 @@ async fn rates_of(
         Option<serde_json::Value>,
         String,
         NaiveDate,
+        Json<Vec<PayLine>>,
+        Option<Json<Vec<PayLine>>>,
+        Option<Json<Vec<PayLine>>>,
     );
     let found: Option<Kept> = sqlx::query_as(
         "SELECT p.facts->'attendance'->'rates', (p.facts->>'overtime_minutes')::bigint, \
-                (SELECT c.attendance_rates FROM payroll_payslip_corrections c \
+                priced.attendance_rates, r.day_basis, r.period_end, p.lines, priced.right_lines, \
+                (SELECT c.right_lines FROM payroll_payslip_corrections c \
+                 WHERE c.tenant_id = p.tenant_id AND c.run_id = p.run_id AND c.employee_id = p.employee_id \
+                   AND c.cancel_reason IS DISTINCT FROM 'MISTAKE' ORDER BY c.seq DESC LIMIT 1) \
+         FROM payroll_payslips p JOIN payroll_runs r ON r.tenant_id = p.tenant_id AND r.id = p.run_id \
+         LEFT JOIN LATERAL (SELECT c.attendance_rates, c.right_lines FROM payroll_payslip_corrections c \
                  WHERE c.tenant_id = p.tenant_id AND c.run_id = p.run_id AND c.employee_id = p.employee_id \
                    AND c.attendance_rates IS NOT NULL AND c.cancel_reason IS DISTINCT FROM 'MISTAKE' \
                    AND NOT EXISTS (SELECT 1 FROM payroll_payslip_corrections e \
@@ -743,8 +808,7 @@ async fn rates_of(
                                      AND e.employee_id = c.employee_id AND e.seq <= c.seq \
                                      AND e.cancel_reason IS DISTINCT FROM 'MISTAKE' \
                                      AND e.attendance_rates->'settled' ?| $5) \
-                 ORDER BY c.seq DESC LIMIT 1), r.day_basis, r.period_end \
-         FROM payroll_payslips p JOIN payroll_runs r ON r.tenant_id = p.tenant_id AND r.id = p.run_id \
+                 ORDER BY c.seq DESC LIMIT 1) AS priced ON true \
          WHERE p.tenant_id = $1 AND p.employee_id = $2 AND r.period_start = $3 \
            AND p.facts->'attendance'->'sheets' @> $4 AND p.facts->'attendance'->'rates' IS NOT NULL \
          ORDER BY r.created_at LIMIT 1",
@@ -758,24 +822,41 @@ async fn rates_of(
     .await
     .map_err(query_failed("read the wages of an earlier payslip"))?;
     found
-        .map(|(rates, entered, raise, day_basis, last)| {
-            let broken = |_: serde_json::Error| AppError::internal();
-            let rates: AttendanceRates = serde_json::from_value(rates).map_err(broken)?;
-            let raise: Option<RaisedRates> = raise
-                .map(serde_json::from_value)
-                .transpose()
-                .map_err(broken)?;
-            let rates = match raise {
-                Some(raise) => rates.at(&raise),
-                None => rates,
-            };
-            let price = DayPrice {
-                day_basis: DayBasis::from_db(&day_basis).ok_or_else(AppError::internal)?,
-                days_in_month: (last - month).num_days() + 1,
-            };
-            Ok((rates, entered.unwrap_or(0), price))
-        })
+        .map(
+            |(rates, entered, raise, day_basis, last, paid, priced, stands)| {
+                let broken = |_: serde_json::Error| AppError::internal();
+                let rates: AttendanceRates = serde_json::from_value(rates).map_err(broken)?;
+                let raise: Option<RaisedRates> = raise
+                    .map(serde_json::from_value)
+                    .transpose()
+                    .map_err(broken)?;
+                let mut rates = match raise {
+                    Some(raise) => rates.at(&raise),
+                    None => rates,
+                };
+                if rates.days_count_together() {
+                    let now = stands.as_ref().unwrap_or(&paid);
+                    let then = priced.as_ref().unwrap_or(&paid);
+                    rates.days_beside += days_off_by_hand(now) - days_off_by_hand(then);
+                }
+                let price = DayPrice {
+                    day_basis: DayBasis::from_db(&day_basis).ok_or_else(AppError::internal)?,
+                    days_in_month: (last - month).num_days() + 1,
+                };
+                Ok((rates, entered.unwrap_or(0), price))
+            },
+        )
         .transpose()
+}
+
+/// The days of `lines` that were taken off by hand.
+pub(crate) fn days_off_by_hand(lines: &[PayLine]) -> i64 {
+    let of_hand = |line: &&PayLine| line.code == WORK_DAYS_DEDUCTED;
+    lines
+        .iter()
+        .filter(of_hand)
+        .filter_map(|line| line.quantity)
+        .sum()
 }
 
 /// The differences a payslip of another run settles.
@@ -1402,6 +1483,102 @@ mod tests {
         month.absent_days = 0;
         let without = crate::calc::calculate(&month);
         assert_eq!(without.net - result.net, 257_419);
+    }
+
+    /// q1094-3: a correction takes the six days by hand away, before or after a salary gives the ten absences back. Payslip, correction and
+    /// difference are the month without either, 3,774.19, and were 4,248.38.
+    #[test]
+    fn days_by_hand_taken_away_by_a_correction_are_not_given_back_twice() {
+        let policy = policy(SheetDeductionRule::MinuteRate);
+        let month = |absent: i64, by_hand: i64| {
+            let mut month = joiner_with_a_raise(0);
+            (month.absent_days, month.days_deducted) = (absent, by_hand);
+            month
+        };
+        let worth = |rates: &AttendanceRates| {
+            let pays = |absent: i64| {
+                let taken = Taken {
+                    absent,
+                    beside: rates.days_beside,
+                    ..Taken::default()
+                };
+                taken.pay(&policy, rates, month(0, 0).day_price())
+            };
+            pays(0) - pays(10)
+        };
+        let net = |month: &EmployeeMonth| crate::calc::calculate(month).net;
+        let (paid, corrected) = (month(10, 6), month(10, 0));
+        assert_eq!((net(&paid), net(&month(0, 0))), (0, 377_419));
+        let correction = net(&corrected) - net(&paid);
+        assert_eq!(correction, 167_419);
+        let at_first = kept_of(&paid);
+        let after = at_first.clone().at(&RaisedRates::of(&corrected));
+        // The correction first: the day has the price beside no day by hand.
+        assert_eq!(worth(&after), 210_000);
+        assert_eq!(net(&paid) + correction + worth(&after), 377_419);
+        // The difference first: the correction pays what it is worth less since, as for every settled day.
+        let settled = worth(&at_first);
+        assert_eq!(settled, 257_419);
+        let again = worth(&after) - settled;
+        assert_eq!(net(&paid) + settled + correction + again, 377_419);
+        // The other way round: six days by hand that only the correction takes.
+        let (paid, corrected) = (month(10, 0), month(10, 6));
+        let after = kept_of(&paid).at(&RaisedRates::of(&corrected));
+        assert_eq!(worth(&after), 257_419);
+        assert_eq!(net(&corrected) + worth(&after), net(&month(0, 6)));
+    }
+
+    /// q1094-4: nine days at 6,000.00, the rest at 9,000.00 and nine days by hand. An unpaid sick day that a salary added later took 300.00,
+    /// and it gives 300.00 when it is taken back: the payslip did not count it, so the nine days stay beside it.
+    #[test]
+    fn a_sick_day_that_was_added_later_gives_back_what_it_took() {
+        let mut month = crate::saved_amounts::person(30, 0, 30);
+        (month.basic, month.housing, month.other) = (900_000, 0, 0);
+        let mut then = month.clone();
+        then.basic = 600_000;
+        month.earlier_pay = vec![crate::calc::EarlierPay::of(&then, 9)];
+        month.days_deducted = 9;
+        let rates = kept_of(&month);
+        let policy = policy(SheetDeductionRule::MinuteRate);
+        let pays = |sick: i64, beside: i64| {
+            let taken = Taken {
+                sick: BTreeMap::from([(WHOLE_DAY_BP, sick)]),
+                beside,
+                ..Taken::default()
+            };
+            taken.pay(&policy, &rates, month.day_price())
+        };
+        // Neither when it is added nor when it is taken back does the payslip have the day, and no other stands beside it.
+        for (counted, before, after) in [(None, None, Some("sick")), (None, Some("sick"), None)] {
+            let none = SettledSickDay::default();
+            assert_eq!(settled_sick_day(counted, before, after), none);
+        }
+        assert_eq!(rates.days_beside, 9);
+        assert_eq!(pays(0, 9) - pays(1, 9), 30_000);
+    }
+
+    /// Which sick days stand beside a change, by what the payslip counted and what salaries settled since.
+    #[test]
+    fn settled_sick_days_stand_on_both_sides() {
+        let day = |paid, stands| SettledSickDay { paid, stands };
+        let sick = Some("sick");
+        for (counted, before, after, found) in [
+            (sick, sick, sick, day(None, None)),
+            // It changes now: on one side only.
+            (sick, sick, None, day(sick, None)),
+            // A salary gave it back, or added it, and another day changes now.
+            (sick, None, None, day(sick, None)),
+            (None, sick, sick, day(None, sick)),
+            // Given back, and it comes again.
+            (sick, None, sick, day(sick, None)),
+            (sick, Some("other"), Some("other"), day(sick, Some("other"))),
+        ] {
+            assert_eq!(
+                settled_sick_day(counted, before, after),
+                found,
+                "{counted:?} {before:?} {after:?}"
+            );
+        }
     }
 
     /// Every day given back, in any order and in any number of steps, gives what it took: the payslip and its differences add up to what a
