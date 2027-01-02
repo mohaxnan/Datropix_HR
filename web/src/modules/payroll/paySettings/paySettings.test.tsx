@@ -5,6 +5,8 @@ import { grantedPermissions } from '@/lib/permissions';
 import { createSettingsHandlers } from '@/mocks/settingsHandlers';
 import { createMockApiClient } from '@/mocks/mockApiClient';
 import { isSettingsPath } from '@/lib/themeScope';
+// Loaded with the file: the page loads it late, and the wait of the first test would pay for that.
+import '@/modules/payroll/paySettings/PaySections';
 import { SettingsRoutePage } from '@/modules/settings/SettingsRoutePage';
 import { SECTIONS } from '@/modules/settings/settingsSections';
 import { allSettings, setting } from '@/test/adminFixtures';
