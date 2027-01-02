@@ -9,6 +9,7 @@
   Outside my zone → issue in reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2027-01-02, T-0280 S3m, second part: the list of pay items takes the pay group (`usePayItems(kind, group)`); the answer to a PATCH has no `pay_group_setting`, so `put` keeps the one that was known. `PUT …/setting` still replaces everything: read it right before. Words for `also_taken_by_system` are `names.twice.<code of the line>`; an unknown code is not shown. A new ready type in `entry_names.rs` needs `ENTRY_TYPES`, `line.*` and `allItems.ts` at the same time, because `payrollModel.test.ts` compares them.
 - 2027-01-02, T-0280 S3m: `usePageTitle` (`app/pageTitle.ts`) names the browser tab; the youngest mounted head wins, because a list can stay mounted behind its form. Other areas can call it from their own head. The insurance rates are at `/admin/settings/social-insurance` and are a part of the section PAY_COMPONENTS (`PART_OF` in `SettingsRoutePage`).
 - 2027-01-02, T-0280 S6 and review of #1016: create page with three steps (`payroll/landing/firstChoices.ts`), exempt employees (`payroll/paySettings/exempt/`, `runEach` = one call per person with an
   answer each, a lost answer is asked for). Lessons: a new group has no settings to read before it exists, so the company's attendance source is read from another group; "remove" of a dated rule ends it

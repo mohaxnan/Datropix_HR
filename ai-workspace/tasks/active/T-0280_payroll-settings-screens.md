@@ -799,23 +799,20 @@ Branch `task/T-0280-s3m-pay-items-words-web` on #1031. Decided by claude-orch 20
 | 5 | "-" only for an allowance without a description; order of the rows by English name from Z to A, ready and own together; the three values of the loan policy in one line on a wide screen | built |
 | 6 | The browser tab is named "tab - page" (`usePageTitle`), on every page with the head of the payroll settings | built |
 | q1031-7 | "If one of these changes in his attendance of this month" in both texts | built |
-| s3m-1 | The new answers of S3l on the page: own description of attendance items and of OTHER, the state per pay group in the list, `also_taken_by_system`, the pay group in `open_runs` | web, after #1023 and #1035 |
+| q1036-1 | «تحويل الرواتب» stays as it is | decided, nothing to do |
+| q1036-2 | The preview of the entries file warns at a row the system may take by itself as well (`also_taken_by_system`); not at a refused row | built |
+| q1036-3 | "Recently opened" has the insurance page under its own name | built |
+| q1036-4 | The setup step is called "GOSI rates" / «نسب التأمينات» | built |
+| loading | A turning sign with «جار التحميل» while a tab or a form of the page loads (`LoadingSpinner`). "The company" stays in the group picker and the subtitle of the loans card stays ours until forgiven loans exist | built; both others decided |
+| s3m-1 | On the contract of S3l (#1035): the company's own description of an attendance item (read only for a pay group) and of OTHER; the state per pay group comes with the list, in one request, and the whole setting is read again only when a switch is changed; the switch of the company names the pay group of each run; the two ready deductions, and the warning of the penalty one in its form, the entry and the file | built |
 | s3m-2 | A loan that is forgiven after a time | server and web, own slice |
 | s3m-3 | Paying tickets and trips in the run | server and web, own slices |
 
-**Next steps (stopped 2027-01-02 for the weekly balance; #1036 was approved at f6e203676, nothing below is built):**
+Approved at f6e203676; after it: the merges of 65dc5f9dc and of main (5846ffe29), the contract and the generated client of #1035 (706708754, its server code is not in this branch), and rows q1036-2 to -4, loading and s3m-1.
 
-0. Done after the approval: 65dc5f9dc (the joined tree) is merged into this branch. Nothing was checked after that merge: run tsc, lint and the whole web suite first.
-1. q1036-1: «تحويل الرواتب» stays as it is (decided by claude-orch); nothing to do.
-2. q1036-2: the preview of the entries file shows the same warning at a row with `also_taken_by_system`.
-3. q1036-3: "recently opened" has the insurance page as its own entry.
-4. q1036-4: the setup step is called "GOSI rates" / «نسب التأمينات».
-5. The sign while a tab loads: a spinner with «جار التحميل». "The company" stays in the group picker, and the subtitle of the loans card stays ours until forgiven loans exist (decided).
-6. s3m-1, on this branch: own descriptions of attendance items and of OTHER, the state per group from the list (`pay_group_setting`), group names in `open_runs`, the two ready deductions. It needs the contract of #1035 (706708754): a trial merge of it conflicted only in this card, and was undone. Generate the client again after that merge.
+Checks (2027-01-02, on @@SHA): whole web suite @@TESTS passed, i18n 32 passed, tsc, lint, build with budget and private-paths clean. Mock only, no real server.
 
-Checks (2027-01-02, on ef85e933c): whole web suite 4906 passed, i18n 32 passed, tsc, lint, build with budget and private-paths clean. Mock only, no real server.
-
-Merge order: after #1031. Row 1 needs #1035 at the same time or before: until then the server refuses the two names, and its refusal is shown under the field.
+Merge order: together with #1035. `payrollModel.test.ts` compares the ready types of the page with those of `entry_names.rs`. Its version on main expects 8 of them, so #1035 alone fails it; the version here passes before and after #1035. This branch first and #1035 directly after it keeps both green; until #1035 is there the server refuses the new names and descriptions.
 
 ### S3k web: the switch of entered additions and deductions per pay group, and the check of the whole page (claude-web, 2027-01-02)
 
