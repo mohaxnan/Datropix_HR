@@ -29104,10 +29104,10 @@ export interface components {
             termination_type: components["schemas"]["TerminationType"];
             /** @description Monthly sheets that are still open although a run was sent without them (warning PAID_WITHOUT_SHEET), oldest first. What they will say about him is not known yet. Filled where `attendance_differences` is. Always sent. */
             unconfirmed_sheets?: components["schemas"]["UnconfirmedSheet"][];
-            /** @description The same for his approved flight tickets (warning FLIGHT_TICKETS_UNPAID). Always sent. */
-            unpaid_tickets?: components["schemas"]["SettlementUnpaidRequests"] | null;
-            /** @description Approved business trips of his that no payroll run has or will have, how many and their sum (warning BUSINESS_TRIPS_UNPAID). They are in no amount of this settlement: pay them with an addition or outside it. Null when there is none. Filled where `attendance_differences` is. Always sent. */
-            unpaid_trips?: components["schemas"]["SettlementUnpaidRequests"] | null;
+            /** @description The same for his approved flight tickets and their item (ADD_READY_FLIGHT_TICKET, warning FLIGHT_TICKETS_UNPAID): with that addition no run takes the tickets he asked for up to the last working day. Always sent. */
+            unpaid_tickets?: components["schemas"]["SettlementUnpaidTickets"] | null;
+            /** @description Approved business trips of his that no payroll run has or will have, each with its days, and their sum. They are in no amount of this settlement by themselves: add the item of business trips (ADD_READY_BUSINESS_TRIP) to it. From then on no run takes a trip that began up to the last working day, until the addition is deleted or the settlement cancelled. Warning BUSINESS_TRIPS_UNPAID while the additions with that item are less than the trips. Null when there is none. Filled where `attendance_differences` is. Always sent. */
+            unpaid_trips?: components["schemas"]["SettlementUnpaidTrips"] | null;
             /**
              * @description Monthly wage the award is based on: the rules' `wage_components` of the last contract and every recurring
              *     allowance of the employee valid on the last working day.
@@ -29124,10 +29124,11 @@ export interface components {
              *     to the last working day, then recalculate; one that starts on that very day is corrected), RULES_CORRECTED (the version
              *     used was corrected after the calculation: a draft takes the correction at its next calculation; one already sent keeps its
              *     amounts, and to take the correction its approval is rejected or withdrawn: it is a draft then, to be calculated again; said by the settlement and its document until it is confirmed, not in the list), NET_NEGATIVE, LOANS_IN_PAYROLL, RULES_NEED_VERIFICATION, NO_ANNUAL_LEAVE_TYPE,
-             *     BUSINESS_TRIPS_UNPAID (`unpaid_trips`: approved trips that no run pays any more; not in `net_amount`, it stops nothing; not in
-             *     the list), BUSINESS_TRIP_BY_HAND (an addition of this settlement is the item of business trips while an approved trip of his is
-             *     not paid, by nobody yet or by a run that is not locked: see that he is not paid twice; it stops nothing; not in the list),
-             *     FLIGHT_TICKETS_UNPAID (`unpaid_tickets`) and FLIGHT_TICKET_BY_HAND: the same two for approved flight tickets,
+             *     BUSINESS_TRIPS_UNPAID (`unpaid_trips`: approved trips that no run pays any more, and more than the additions with that item; it
+             *     stops nothing; not in the list), BUSINESS_TRIP_BY_HAND (an addition of this settlement is the item of business trips while a run
+             *     that is not locked, or was locked after it was added, carries a trip of his: see that he is not paid twice; an open run that was
+             *     never locked lets it go at its next calculation; it stops nothing; not in the list),
+             *     FLIGHT_TICKETS_UNPAID (`unpaid_tickets`) and FLIGHT_TICKET_BY_HAND: the same two for approved flight tickets and their item,
              *     CUSTODY_OUTSTANDING (blocks sending), CUSTODY_WAIVED, LOANS_CHANGED, CUSTODY_CHANGED,
              *     ATTENDANCE_DIFFERENCES_OPEN (`attendance_differences`: changed attendance days that neither a run nor this settlement has; they
              *     are not in `net_amount`; it stops nothing; read on its own or as a document, this is the state of now, also after the payment),
@@ -29894,15 +29895,52 @@ export interface components {
         SettlementSheetState: "NOT_ASKED" | "PENDING" | "CONFIRMED" | "DISMISSED";
         /** @enum {string} */
         SettlementStatus: "DRAFT" | "PENDING_APPROVAL" | "CONFIRMED" | "CANCELLED";
-        /** @description Approved business trips, or approved ticket requests, that no payroll run pays any more. */
-        SettlementUnpaidRequests: {
+        /** @description One approved ticket request that no payroll run pays any more. */
+        SettlementUnpaidTicket: {
+            amount: components["schemas"]["Money"];
+            /** Format: uuid */
+            ticket_request_id: string;
+            /**
+             * Format: int32
+             * @description The year the tickets are for.
+             */
+            year: number;
+        };
+        /** @description Approved ticket requests that no payroll run pays any more. */
+        SettlementUnpaidTickets: {
             /** @description Their sum. */
             amount: components["schemas"]["Money"];
+            /** @description Sum of the additions of this settlement that are the item of flight tickets. Less than `amount`: FLIGHT_TICKETS_UNPAID. 0 = none. */
+            by_hand: components["schemas"]["Money"];
             /**
              * Format: int64
              * @description 1 or more.
              */
             count: number;
+            /** @description Each of them, by its year. Nothing says which ones `by_hand` is for. */
+            tickets: components["schemas"]["SettlementUnpaidTicket"][];
+        };
+        /** @description One approved business trip that no payroll run pays any more. */
+        SettlementUnpaidTrip: {
+            amount: components["schemas"]["Money"];
+            first_day: components["schemas"]["CivilDate"];
+            last_day: components["schemas"]["CivilDate"];
+            /** Format: uuid */
+            trip_id: string;
+        };
+        /** @description Approved business trips that no payroll run pays any more. */
+        SettlementUnpaidTrips: {
+            /** @description Their sum. */
+            amount: components["schemas"]["Money"];
+            /** @description Sum of the additions of this settlement that are the item of business trips. Less than `amount`: BUSINESS_TRIPS_UNPAID. 0 = none. */
+            by_hand: components["schemas"]["Money"];
+            /**
+             * Format: int64
+             * @description 1 or more.
+             */
+            count: number;
+            /** @description Each of them, by its first day. Nothing says which ones `by_hand` is for. */
+            trips: components["schemas"]["SettlementUnpaidTrip"][];
         };
         /** @description One part of the monthly wage on the last working day, as calculated. */
         SettlementWagePart: {

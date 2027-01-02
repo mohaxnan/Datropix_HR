@@ -2569,6 +2569,7 @@ pub(crate) async fn calculate_up_to(
     // The approved business trips (T-0270) and flight tickets (T-0297) it pays, as additions; which of them it really carries is said at the end.
     let trips = crate::trip_pay::for_run(
         tx,
+        module.leavers.as_deref(),
         &run,
         basis.sent_at.is_some(),
         basis.keep_rules || run.reopen_count > 0,

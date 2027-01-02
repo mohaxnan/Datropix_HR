@@ -23,15 +23,23 @@ use crate::corrections::{self, PayslipCorrectionWaitsFor};
 use crate::entry_ways::{EntryPaymentWay, Ways};
 use crate::runs::{EntryKind, PayrollRun, RunEntry, RunStatus};
 use crate::trips::IN_PAYROLL;
-use crate::{conflict, query_failed};
+use crate::{Leavers, conflict, query_failed};
 
 /// The ready addition a trip is paid as.
 pub const BUSINESS_TRIP: &str = "ADD_READY_BUSINESS_TRIP";
 /// The ready addition flight tickets are paid as.
 pub const FLIGHT_TICKET: &str = "ADD_READY_FLIGHT_TICKET";
 
-/// (request, employee, amount, when it was decided, the run that carries it, its way there).
-type Row = (Uuid, Uuid, i64, DateTime<Utc>, Option<Uuid>, Option<String>);
+/// (request, employee, amount, when it was decided, the run that carries it, its way there, the day it counts from for a settlement).
+type Row = (
+    Uuid,
+    Uuid,
+    i64,
+    DateTime<Utc>,
+    Option<Uuid>,
+    Option<String>,
+    NaiveDate,
+);
 
 fn entry(run_id: Uuid, code: &str, row: &Row, way: EntryPaymentWay) -> RunEntry {
     RunEntry {
@@ -65,8 +73,10 @@ struct Kind {
     lock: &'static str,
     /// Approved and not in a locked run, of the employees $2.
     unpaid: &'static str,
-    /// Of the employee $2, approved with an amount: how many no run has, their sum, and how many a run has that is not locked.
-    left: &'static str,
+    /// Of the employee $2, approved with an amount and on no run.
+    free: &'static str,
+    /// Does a run that is not locked, or was locked after $3, carry one of the employee $2?
+    on_a_run: &'static str,
     /// Carried by the run $2, of the employee $3.
     carried: &'static str,
     /// The run $2 carries exactly $3 in the salary and $4 outside it; $5: it lets none go.
@@ -74,36 +84,40 @@ struct Kind {
     release: &'static str,
 }
 
-/// `$from`: the first day a run has to reach.
+/// `$from`: the first day a run has to reach. `$to`: the last one. `$began`: the day it counts from for a settlement that pays it by hand.
 macro_rules! kind {
-    (@to_pay $table:literal, $from:literal, $lock:literal) => {
+    (@to_pay $table:literal, $from:literal, $began:literal, $lock:literal) => {
         concat!(
-            "SELECT id, employee_id, amount, decided_at, pay_run_id, pay_way FROM ", $table, " \
+            "SELECT id, employee_id, amount, decided_at, pay_run_id, pay_way, ", $began, " FROM ", $table, " \
              WHERE tenant_id = $1 AND status = 'APPROVED' AND amount > 0 \
                AND (pay_run_id = $2 OR (pay_run_id IS NULL AND NOT $3 AND ", $from, " <= $4)) \
              ORDER BY decided_at, id", $lock
         )
     };
-    ($code:expr, $table:literal, $from:literal) => {
+    ($code:expr, $table:literal, $from:literal, $to:literal, $began:literal) => {
         Kind {
             code: $code,
-            read: kind!(@to_pay $table, $from, ""),
-            lock: kind!(@to_pay $table, $from, " FOR UPDATE"),
+            read: kind!(@to_pay $table, $from, $began, ""),
+            lock: kind!(@to_pay $table, $from, $began, " FOR UPDATE"),
             unpaid: concat!(
                 "SELECT DISTINCT t.employee_id FROM ", $table, " t \
                  LEFT JOIN payroll_runs r ON r.tenant_id = t.tenant_id AND r.id = t.pay_run_id \
                  WHERE t.tenant_id = $1 AND t.employee_id = ANY($2) AND t.status = 'APPROVED' AND t.amount > 0 \
                    AND (t.pay_run_id IS NULL OR r.status <> 'LOCKED')"
             ),
-            left: concat!(
-                "SELECT count(*) FILTER (WHERE t.pay_run_id IS NULL), \
-                        COALESCE(sum(t.amount) FILTER (WHERE t.pay_run_id IS NULL), 0)::bigint, \
-                        count(*) FILTER (WHERE r.status <> 'LOCKED') \
-                 FROM ", $table, " t LEFT JOIN payroll_runs r ON r.tenant_id = t.tenant_id AND r.id = t.pay_run_id \
-                 WHERE t.tenant_id = $1 AND t.employee_id = $2 AND t.status = 'APPROVED' AND t.amount > 0"
+            free: concat!(
+                "SELECT id, ", $from, ", ", $to, ", ", $began, ", amount FROM ", $table, " \
+                 WHERE tenant_id = $1 AND employee_id = $2 AND status = 'APPROVED' AND amount > 0 AND pay_run_id IS NULL \
+                 ORDER BY 2, id"
+            ),
+            on_a_run: concat!(
+                "SELECT EXISTS (SELECT 1 FROM ", $table, " t \
+                   JOIN payroll_runs r ON r.tenant_id = t.tenant_id AND r.id = t.pay_run_id \
+                 WHERE t.tenant_id = $1 AND t.employee_id = $2 AND t.status = 'APPROVED' AND t.amount > 0 \
+                   AND (r.status <> 'LOCKED' OR r.locked_at > $3))"
             ),
             carried: concat!(
-                "SELECT id, employee_id, amount, decided_at, pay_run_id, pay_way FROM ", $table, " \
+                "SELECT id, employee_id, amount, decided_at, pay_run_id, pay_way, ", $began, " FROM ", $table, " \
                  WHERE tenant_id = $1 AND pay_run_id = $2 AND employee_id = $3 ORDER BY decided_at, id"
             ),
             hold: concat!(
@@ -123,11 +137,20 @@ macro_rules! kind {
     };
 }
 
-const TRIPS: Kind = kind!(BUSINESS_TRIP, "payroll_trips", "first_day");
+const TRIPS: Kind = kind!(
+    BUSINESS_TRIP,
+    "payroll_trips",
+    "first_day",
+    "last_day",
+    "first_day"
+);
+/// The year began before he asked: somebody who left, came back and asks for the same year is not paid by the settlement he had before.
 const TICKETS: Kind = kind!(
     FLIGHT_TICKET,
     "payroll_ticket_requests",
-    "make_date(year, 1, 1)"
+    "make_date(year, 1, 1)",
+    "make_date(year, 12, 31)",
+    "GREATEST(make_date(year, 1, 1), (created_at AT TIME ZONE 'Asia/Riyadh')::date)"
 );
 /// Always in this order, so that two calculations lock the rows in the same one.
 const KINDS: [Kind; 2] = [TRIPS, TICKETS];
@@ -135,8 +158,12 @@ const KINDS: [Kind; 2] = [TRIPS, TICKETS];
 /// The requests `run` may carry, as entries of it (their id is the id of the request), oldest decision of a kind first. `sent`: it was
 /// sent, so only those it carries. `kept`: it was sent or was ever locked, so those it carries keep their way. They stay locked until
 /// the transaction ends; a trial run only reads them, and those another run carries are not its own.
+///
+/// What a settlement pays by hand is in no run, also not in one that is returned or reopened (`Leavers::settled_by_hand`, q1150-1). Only a
+/// run with `kept` holds on to what it carries: it may have paid it, and the settlement warns.
 pub(crate) async fn for_run(
     tx: &mut TenantTx,
+    leavers: Option<&dyn Leavers>,
     run: &PayrollRun,
     sent: bool,
     kept: bool,
@@ -144,7 +171,7 @@ pub(crate) async fn for_run(
     let mut found = Vec::new();
     for kind in &KINDS {
         let statement = if run.is_trial { kind.read } else { kind.lock };
-        let rows: Vec<Row> = sqlx::query_as(statement)
+        let mut rows: Vec<Row> = sqlx::query_as(statement)
             .bind(tx.tenant().tenant_id.as_uuid())
             .bind(run.id)
             .bind(sent)
@@ -152,6 +179,13 @@ pub(crate) async fn for_run(
             .fetch_all(&mut **tx)
             .await
             .map_err(query_failed("read approved requests to pay"))?;
+        if let Some(leavers) = leavers.filter(|_| !rows.is_empty()) {
+            let people: Vec<Uuid> = rows.iter().map(|row| row.1).collect();
+            let settled = leavers.settled_by_hand(tx, &people, kind.code).await?;
+            rows.retain(|row| {
+                (kept && row.4.is_some()) || settled.get(&row.1).is_none_or(|to| row.6 > *to)
+            });
+        }
         found.push((kind.code, rows));
     }
     if found.iter().all(|(_, rows)| rows.is_empty()) {
@@ -205,51 +239,72 @@ pub(crate) async fn warn_by_hand(
     Ok(())
 }
 
-/// The approved requests of one kind of an employee that are not paid, as his final settlement names them (q1128-3, q1151-3).
+/// An approved request no run has.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Unpaid {
-    /// No run has them and none will: he is in no later one. How many.
-    pub count: i64,
+pub struct FreeRequest {
+    pub id: Uuid,
+    /// The days of the trip, or of the year of the tickets.
+    pub first_day: CivilDate,
+    pub last_day: CivilDate,
+    /// The day it counts from for a settlement that pays it by hand ([`for_run`]).
+    pub began: CivilDate,
     pub amount: Money,
-    /// Any that is not paid, also one that a run which is not locked carries.
-    pub any: bool,
 }
 
-/// [`Unpaid`] of each kind.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct UnpaidOf {
-    pub trips: Unpaid,
-    pub tickets: Unpaid,
+/// The approved requests of one kind of an employee, as his final settlement names them (q1128-3, q1151-3).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Unpaid {
+    /// No run has them, by their first day.
+    pub free: Vec<FreeRequest>,
+    /// He is in no later run, so none will take them.
+    pub no_run: bool,
+    /// A run carries one of his and may still pay it, or was locked after the `since` of the caller.
+    pub carried: bool,
 }
 
-/// What of `employee_id` is approved and not paid. No permission check: the caller checks its own.
-pub async fn unpaid_of(tx: &mut TenantTx, employee_id: Uuid) -> Result<UnpaidOf, AppError> {
-    let waits = corrections::waits_for(tx, &[employee_id]).await?;
-    let no_run = waits.get(&employee_id) == Some(&PayslipCorrectionWaitsFor::FinalSettlement);
-    Ok(UnpaidOf {
-        trips: unpaid_kind(tx, &TRIPS, employee_id, no_run).await?,
-        tickets: unpaid_kind(tx, &TICKETS, employee_id, no_run).await?,
-    })
-}
-
-async fn unpaid_kind(
+/// The [`Unpaid`] requests of `employee_id` that are paid as `code`, [`BUSINESS_TRIP`] or [`FLIGHT_TICKET`]. `since`: when somebody first
+/// typed that item by hand. No permission check: the caller checks its own.
+pub async fn unpaid_of(
     tx: &mut TenantTx,
-    kind: &Kind,
     employee_id: Uuid,
-    no_run: bool,
+    code: &str,
+    since: Option<DateTime<Utc>>,
 ) -> Result<Unpaid, AppError> {
-    let (count, amount, carried): (i64, i64, i64) = sqlx::query_as(kind.left)
-        .bind(tx.tenant().tenant_id.as_uuid())
+    let kind = KINDS
+        .iter()
+        .find(|kind| kind.code == code)
+        .ok_or_else(AppError::internal)?;
+    let tenant = *tx.tenant().tenant_id.as_uuid();
+    let free: Vec<(Uuid, NaiveDate, NaiveDate, NaiveDate, i64)> = sqlx::query_as(kind.free)
+        .bind(tenant)
         .bind(employee_id)
-        .fetch_one(&mut **tx)
+        .fetch_all(&mut **tx)
         .await
         .map_err(query_failed("read the unpaid requests of a leaver"))?;
-    let any = count + carried > 0;
-    let (count, amount) = if no_run { (count, amount) } else { (0, 0) };
+    let carried: bool = sqlx::query_scalar(kind.on_a_run)
+        .bind(tenant)
+        .bind(employee_id)
+        .bind(since)
+        .fetch_one(&mut **tx)
+        .await
+        .map_err(query_failed("find the runs with requests of a leaver"))?;
+    let no_run = !free.is_empty() && {
+        let waits = corrections::waits_for(tx, &[employee_id]).await?;
+        waits.get(&employee_id) == Some(&PayslipCorrectionWaitsFor::FinalSettlement)
+    };
     Ok(Unpaid {
-        count,
-        amount: Money::from_halalas(amount),
-        any,
+        free: free
+            .into_iter()
+            .map(|(id, first, last, began, amount)| FreeRequest {
+                id,
+                first_day: CivilDate::from_naive(first),
+                last_day: CivilDate::from_naive(last),
+                began: CivilDate::from_naive(began),
+                amount: Money::from_halalas(amount),
+            })
+            .collect(),
+        no_run,
+        carried,
     })
 }
 
@@ -424,7 +479,8 @@ mod tests {
         let run = Uuid::nil();
         let row = |person: u128| -> Row {
             let id = Uuid::from_u128(person);
-            (id, id, 30_000, DateTime::UNIX_EPOCH, None, None)
+            let began = NaiveDate::default();
+            (id, id, 30_000, DateTime::UNIX_EPOCH, None, None, began)
         };
         let offered = [
             entry(run, FLIGHT_TICKET, &row(1), EntryPaymentWay::InRun),

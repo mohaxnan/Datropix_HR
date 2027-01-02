@@ -19,3 +19,8 @@
 - q1142-8, q1128-3 (warnings only) and q1144-9 written with tests. Clippy clean for the whole workspace; **no test run**.
 - The contract job of c975795b2 was red: `choice` was missing in the server's schema (the answer had it). Repaired here, so the second batch needs it too.
 - Next: join with a server batch and CI; the money reviewer looks at s8c-1; words of the new state and warnings by claude-web.
+
+## q1150-1, after the second batch
+
+- Done: a trip settled by hand is taken by no run; the settlement names the trips with their days. Clippy clean, contract tools 21 of 21, tests written and not run.
+- HANDOFF: short review of `payroll/src/trip_pay.rs` and `eos/src/open_attendance.rs`, then CI. Tickets use `Leavers::settled_by_hand` with their own code. The web shows `unpaid_trips.trips` and `by_hand`.
