@@ -5988,7 +5988,12 @@
     "part": {
       "calendar": "For somebody who starts or leaves during the month: the monthly amount × the days employed in the month ÷ the days of the month.",
       "thirty": "For somebody who starts or leaves during the month: the monthly amount × the days employed in the month ÷ 30, and never more than the monthly amount.",
-      "beforeJoining": "Somebody who starts during the month loses one thirtieth of the monthly amount for each day before the start date. For somebody who leaves during the month: the monthly amount × the days employed in the month ÷ 30. With both in one month the smaller amount counts. In every case at least one day is paid."
+      "beforeJoining": "Somebody who starts during the month loses one thirtieth of the monthly amount for each day before the start date. For somebody who leaves during the month: the monthly amount × the days employed in the month ÷ 30. With both in one month the smaller amount counts. In every case at least one day is paid.",
+      "daysOf30": "For somebody who starts during the month: the monthly amount × (30 − the days before the start date) ÷ 30, and at least one day is paid. For somebody who leaves during the month: the monthly amount × the days employed in the month ÷ 30. With both in one month the smaller amount counts.",
+      "daysOf30InMonth": "For somebody who starts during the month: the monthly amount × (30 − the days before the start date) ÷ the days of the month, and never more than the monthly amount. For somebody who leaves during the month: the monthly amount × the days employed in the month ÷ the days of the month. With both in one month the smaller amount counts.",
+      "atMost24": "No more than 24 days are counted.",
+      "atMost26": "No more than 26 days are counted.",
+      "notLess": "Never less is paid than the share of the days employed in the days of the month."
     },
     "joiner": {
       "basic": "What is not paid of the basic salary for the days before the start date. It is below zero and lowers the gross pay.",
@@ -6008,12 +6013,15 @@
     },
     "leaver": {
       "calendar": "For somebody who leaves during the month: the monthly amount × the days from the first of the month to the last day of service ÷ the days of the month.",
-      "thirty": "For somebody who leaves during the month: the monthly amount × the days from the first of the month to the last day of service ÷ 30, and never more than the monthly amount."
+      "thirty": "For somebody who leaves during the month: the monthly amount × the days from the first of the month to the last day of service ÷ 30, and never more than the monthly amount.",
+      "atMost24": "No more than 24 days are counted.",
+      "atMost26": "No more than 26 days are counted."
     },
     "difference": {
       "calendar": "The monthly amount × the days before the start date ÷ the days of the month.",
       "thirty": "The amount shown in its own column, less the monthly amount × the days employed in the month ÷ 30.",
-      "beforeJoining": "One thirtieth of the monthly amount for each day before the start date; at least one day stays paid."
+      "beforeJoining": "One thirtieth of the monthly amount for each day before the start date; at least one day stays paid.",
+      "lessPaid": "The amount shown in its own column, less what is paid of it for the month."
     },
     "cost": {
       "sum": "Salary, allowances and additions, less deductions, plus the company’s share of social insurance.",
@@ -6054,8 +6062,8 @@
       "basic": "The difference of the basic salary for the days before it changed in the month. It is below zero after a raise and above zero after a cut, and counts in the gross pay.",
       "allowances": "The difference of the monthly allowances for the days before they changed in the month. It is below zero after a raise and above zero after a cut, and counts in the gross pay.",
       "calendar": "(The earlier monthly amount − the new one) × the days before the change ÷ the days of the month.",
-      "thirty": "(The earlier monthly amount − the new one) × the days before the change ÷ 30.",
-      "formula": "For an allowance worked out by a formula: the difference between what the formula gives for those days with each of the two salaries."
+      "formula": "For an allowance worked out by a formula: the difference between what the formula gives for those days with each of the two salaries.",
+      "share": "(The earlier monthly amount − the new one) × the days before the change ÷ the days employed in the month. For a month worked in part, in proportion to what is paid of it."
     }
   },
   "formula": {

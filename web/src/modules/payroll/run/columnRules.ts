@@ -6,20 +6,45 @@ import type { ColumnId } from '../tableView';
 
 type DayRules = PayrollRun['day_rules'];
 
-/** A month worked in part: `PaidPart::of` in calc.rs. An older server does not say its rule, so nothing is said. */
+/**
+ * A month worked in part: `PaidPart::of` in calc.rs. An older server does not say its rule, so nothing is said; nor for a rule without
+ * a sentence here: it is never told as another one.
+ */
 function partOfMonth(rules: DayRules): string[] {
   if (!rules) return [];
-  if (rules.proration === 'DAYS_BEFORE_JOINING') return ['part.beforeJoining'];
-  return [rules.proration === 'DAY_BASIS' && rules.day_basis === 'DAYS_30' ? 'part.thirty' : 'part.calendar'];
+  const byThirty = rules.day_basis === 'DAYS_30';
+  const byCalendar = rules.day_basis === 'CALENDAR_DAYS';
+  switch (rules.proration) {
+    case 'CALENDAR_DAYS':
+      return ['part.calendar'];
+    case 'DAYS_BEFORE_JOINING':
+      return ['part.beforeJoining'];
+    case 'DAY_BASIS':
+      return byThirty ? ['part.thirty'] : byCalendar ? ['part.calendar'] : [];
+    case 'BY_PARTS': {
+      if (!byThirty && !byCalendar) return [];
+      const days = rules.worked_days?.days ?? null;
+      if (days === 30) return [byThirty ? 'part.daysOf30' : 'part.daysOf30InMonth', 'part.notLess'];
+      // His days, or at most 24 of them, over the days of the month: never more than the calendar gives, which is then paid.
+      if (byCalendar) return ['part.calendar'];
+      return ['part.thirty', ...atMost(days, 'part'), 'part.notLess'];
+    }
+    default:
+      return [];
+  }
 }
+const atMost = (days: number | null, where: 'part' | 'leaver'): string[] => (days === 24 || days === 26 ? [`${where}.atMost${days}`] : []);
 
 /**
  * With OWN_LINES the fixed items are shown as if a joiner had been there from the first day (`shown` in calc.rs), so only
  * a leaver has less than a full month there; the days before joining are what the difference columns hold.
  */
 function shownToLeaver(rules: DayRules): string[] {
-  if (!rules) return [];
-  return [partOfMonth(rules)[0] === 'part.calendar' ? 'leaver.calendar' : 'leaver.thirty'];
+  const [part] = partOfMonth(rules);
+  if (!rules || !part) return [];
+  // Counted from 30 days, somebody who was there from the first day has his own days.
+  if (part === 'part.calendar' || part === 'part.daysOf30InMonth') return ['leaver.calendar'];
+  return rules.proration === 'BY_PARTS' ? ['leaver.thirty', ...atMost(rules.worked_days?.days ?? null, 'leaver'), 'part.notLess'] : ['leaver.thirty'];
 }
 /** With OWN_LINES the days of annual leave are in none of the fixed items (`leave_lines` in calc.rs). */
 const withoutLeave = (rules: DayRules, sentence: string, there: boolean): string[] => (there && rules?.paid_leave_difference === 'OWN_LINES' ? [sentence] : []);
@@ -28,9 +53,15 @@ const leaveDays = (rules: DayRules): string[] => (rules ? [rules.day_basis === '
 
 /** With FROM_ITS_DAY the fixed items are shown at the last pay of the month (`salary_change_lines` in calc.rs), and the days before the change move it. */
 const fromItsDay = (rules: DayRules, sentence: string, there: boolean): string[] => (there && rules?.salary_change_in_month === 'FROM_ITS_DAY' ? [sentence] : []);
-const daysBefore = (rules: DayRules): string[] => (rules ? [partOfMonth(rules)[0] === 'part.calendar' ? 'change.calendar' : 'change.thirty'] : []);
+/** What the month pays belongs to all his days alike, whatever it is counted as (q1056-1). */
+const daysBefore = (rules: DayRules): string[] => (rules ? [partOfMonth(rules)[0] === 'part.calendar' ? 'change.calendar' : 'change.share'] : []);
 
-const differenceOf = (rules: DayRules): string[] => partOfMonth(rules).map((part) => part.replace('part.', 'difference.'));
+/** What is shown in the column of the item less what is paid (`joiner_difference_lines` in calc.rs). */
+function differenceOf(rules: DayRules): string[] {
+  const parts = partOfMonth(rules);
+  if (rules?.proration === 'BY_PARTS' && parts[0] !== 'part.calendar') return parts.length > 0 ? ['difference.lessPaid', ...parts] : [];
+  return parts.map((part) => part.replace('part.', 'difference.'));
+}
 
 /** The sentences behind the sign of a column, as keys under `columnRule`; empty = the column has no sign. `allowance`: a monthly item that is not the basic pay, of a fixed amount or worked out by its formula. `inRun`: does somebody in the run have this line; a column nobody has is not pointed to. */
 export function columnRule(id: ColumnId, rules: DayRules, allowance?: 'amount' | 'formula', inRun: (code: string) => boolean = () => true): string[] {

@@ -189,7 +189,8 @@ describe('its lines in the model', () => {
     expect(columnRule('basic', rules)).toContain('change.inside');
     expect(columnRule('basic', { ...rules, salary_change_in_month: 'WHOLE_MONTH' })).not.toContain('change.inside');
     expect(columnRule('EARNING:SALARY_CHANGE_BASIC', rules)).toEqual(['change.basic', 'change.calendar']);
-    expect(columnRule('EARNING:SALARY_CHANGE_ALLOWANCE', { ...rules, proration: 'DAY_BASIS' })).toEqual(['change.allowances', 'change.thirty', 'change.formula']);
+    expect(columnRule('EARNING:SALARY_CHANGE_ALLOWANCE', { ...rules, proration: 'DAY_BASIS' })).toEqual(['change.allowances', 'change.share', 'change.formula']);
+    expect(columnRule('EARNING:SALARY_CHANGE_BASIC', { ...rules, proration: 'BY_PARTS' })).toEqual(['change.basic', 'change.share']);
   });
 
   it('a change belongs to the items it moved, and its author only to the same amounts', () => {
