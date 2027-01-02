@@ -3,8 +3,8 @@
 //! approval with the SAME activation (a decided or reassigned step never fires late), so it is
 //! idempotent (jobs README: handlers must be).
 //!
-//! - AUTO_SKIP, AUTO_APPROVE → SKIP by the system, next step. On the last step, and on any step of a
-//!   request that carries money ([`crate::money`]: its type, or its form asks for an amount), ESCALATE
+//! - AUTO_SKIP, AUTO_APPROVE → SKIP by the system, next step. On the last step that a person
+//!   decides, and on any step of a request that carries money ([`crate::money`]: its type, or its form asks for an amount), ESCALATE
 //!   instead with an audit row: silence never approves a request and never decides money (T-0160, T-0236).
 //! - A skip passes the step like an approval: the owning module's [`crate::DecideGuard`]s must
 //!   allow it now, as for a person; refused → HR admin (reason `auto_held`, audit row), never an
@@ -117,16 +117,30 @@ pub async fn handle(
         request.subject_membership,
     )
     .await?;
-    let last = usize::try_from(request.current_step.unwrap_or(0))
-        .is_ok_and(|step| step >= request.steps.len());
-    // Silence never passes the last step, nor any step of a request that carries money or that a person
+    let step = request.current_step.ok_or_else(AppError::internal)?;
+    let index = usize::try_from(step - 1).map_err(|_| AppError::internal())?;
+    let last = index + 1 >= request.steps.len();
+    // Silence never passes the last step of a person, nor any step of a request that carries money or that a person
     // must approve (T-0160, s879-1, T-0236). A path stored before the rule that still says so escalates
     // instead, and an audit row records it.
     let never = crate::bulk::Alone::default()
         .refusal(tx, &request)
         .await?
         .is_some();
-    let held = crate::money::timeout_override(spec.on_timeout, last, never);
+    let of = engine::PathOf::of(&request);
+    let nobody_after = crate::money::no_person_after(&request.steps, index) || {
+        // The people of the later steps may be missing too, and their steps passed over.
+        let passes = matches!(
+            spec.on_timeout,
+            OnTimeout::AutoSkip | OnTimeout::AutoApprove
+        );
+        passes && !never && {
+            let rest =
+                engine::first_active(engine, tx, &parties, &request.steps, step + 1, of).await?;
+            rest.landing == engine::Landing::Decided(RequestStatus::Approved)
+        }
+    };
+    let held = crate::money::timeout_override(spec.on_timeout, nobody_after, never);
     if held.is_some() {
         audit::record(
             tx,
@@ -146,7 +160,6 @@ pub async fn handle(
         OnTimeout::AutoSkip | OnTimeout::AutoApprove => {
             // The skip passes the step as an approval would: the owning module's rules must allow it
             // now, as they must a person's approval. Refused → HR admin, like an automatic step (`auto_held`).
-            let of = engine::PathOf::of(&request);
             if !engine::module_allows(engine, tx, of, (Decision::Approve, None), last).await? {
                 return hold(tx, &request, &parties, &spec, now).await;
             }
@@ -232,7 +245,7 @@ async fn hold(
 
 /// Up the line: the next manager, else HR admin, else OWNER, with the history `row`. An OWNER assignment
 /// stays; the row is then written only when it names somebody, so a chosen person who could not take the
-/// step is in the record there too.
+/// step is in the record there too, once: the activation stays the same, so a job may come twice (q1157-5).
 async fn escalate(
     tx: &mut TenantTx,
     request: &RequestRow,
@@ -259,7 +272,7 @@ async fn escalate(
             }
         }
         Some(Assignee::Role(code)) if code == OWNER => {
-            if row.on_behalf_of.is_some() {
+            if row.on_behalf_of.is_some() && !already_named(tx, &row).await? {
                 row.to = request.assignee.clone();
                 engine::insert_history(tx, row).await?;
             }
@@ -270,6 +283,25 @@ async fn escalate(
     };
     reassign(tx, request, target, now, row).await?;
     Ok(TimeoutOutcome::Escalated)
+}
+
+/// Does the record say already, in this round and step, that the owner keeps it because of this person?
+async fn already_named(tx: &mut TenantTx, row: &History) -> Result<bool, AppError> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM approval_history WHERE tenant_id = $1 AND request_id = $2 AND round = $3 \
+           AND step = $4 AND event = $5 AND reason = $6 AND on_behalf_of_membership_id = $7 AND to_role_code = $8)",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(row.request_id)
+    .bind(row.round)
+    .bind(row.step)
+    .bind(row.event.db_value())
+    .bind(row.reason)
+    .bind(row.on_behalf_of)
+    .bind(OWNER)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(query_failed("check the history of a step"))
 }
 
 /// HR_ADMIN (when it has an eligible member and is not the current role), else OWNER.

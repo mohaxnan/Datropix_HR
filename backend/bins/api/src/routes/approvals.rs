@@ -117,7 +117,7 @@ mod tests {
             assert_eq!(access::catalog::meta(code).scoped, !pay.company_wide);
             checked += 1;
         }
-        assert_eq!(checked, 6);
+        assert_eq!(checked, 7);
         // The rights that open a request besides its path (s876-1).
         for kind in approvals::kinds::REQUEST_KINDS {
             if let Some(right) = kind.reader_right {

@@ -1449,7 +1449,7 @@ async fn the_system_approves_or_rejects_a_step_by_itself() {
     assert_eq!(under.status, RequestStatus::InApproval);
     assert_eq!(under.assignee_membership_id, Some(w.manager.membership_id));
 
-    // Auto-skip after N days through the timeout, onto an AUTO_APPROVE last step: approved.
+    // Auto-skip after N days through the timeout: the next person holds it, and the system approves after him.
     w.request_type(
         "late",
         vec![(
@@ -1457,6 +1457,7 @@ async fn the_system_approves_or_rejects_a_step_by_itself() {
             None,
             vec![
                 manager_step(1, 3, OnTimeout::AutoSkip),
+                manager_step(2, 0, OnTimeout::Escalate),
                 system_step(StepActor::AutoApprove),
             ],
         )],
@@ -1468,6 +1469,14 @@ async fn the_system_approves_or_rejects_a_step_by_itself() {
         w.timeout(late.id, late.activation).await,
         TimeoutOutcome::Skipped
     );
+    let waits = approvals::requests::get(&w.engine(), &w.caller(w.hr), late.id)
+        .await
+        .unwrap()
+        .request;
+    assert_eq!(waits.assignee_membership_id, Some(w.manager2.membership_id));
+    w.decide(w.manager2, late.id, Decision::Approve, waits.activation)
+        .await
+        .unwrap();
     let detail = approvals::requests::get(&w.engine(), &w.caller(w.hr), late.id)
         .await
         .unwrap();
@@ -1477,6 +1486,7 @@ async fn the_system_approves_or_rejects_a_step_by_itself() {
         [
             HistoryEvent::Submit,
             HistoryEvent::Skip,
+            HistoryEvent::Approve,
             HistoryEvent::Approve
         ]
     );
@@ -1902,6 +1912,62 @@ async fn silence_never_passes_the_last_step() {
     assert_eq!(w.audit_rows("approvals.request.timeout_held").await, 2);
 }
 
+/// q1157-1: with only automatic steps behind it, a step is the last that a person decides, so silence does not pass it: neither
+/// on save, nor on a stored path, nor when the people of the later steps are missing.
+#[tokio::test]
+async fn silence_never_leaves_a_request_to_automatic_steps() {
+    let w = World::new().await;
+    let silent = || manager_step(1, 2, OnTimeout::AutoSkip);
+    let missing = StepSpec {
+        if_no_actor: Some(IfNoActor::Skip),
+        ..person_step(w.other.membership_id, 0, OnTimeout::Escalate)
+    };
+    let approve = || system_step(StepActor::AutoApprove);
+    let kind = w
+        .request_type("plain", vec![(0, None, vec![silent(), missing, approve()])])
+        .await;
+    let error = approvals::config::create_chain(
+        &w.engine(),
+        &w.caller(w.hr),
+        &RequestMeta::default(),
+        kind,
+        &ChainInput {
+            name: "silent".into(),
+            priority: 7,
+            condition: None,
+            steps: vec![silent(), approve()],
+            active: true,
+        },
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(error.details.len(), 1);
+    assert_eq!(error.details[0].field, "steps[0].on_timeout");
+    assert_eq!(error.details[0].code, "NOT_ON_LAST_STEP");
+
+    let escalates = async || {
+        let waiting = w.submit(w.employee, "plain", json!({})).await.unwrap();
+        w.clock.advance(TimeDelta::days(2));
+        assert_eq!(
+            w.timeout(waiting.id, waiting.activation).await,
+            TimeoutOutcome::Escalated
+        );
+        let after = approvals::requests::get(&w.engine(), &w.caller(w.hr), waiting.id)
+            .await
+            .unwrap()
+            .request;
+        assert_eq!(after.status, RequestStatus::InApproval);
+        assert_eq!(after.current_step, Some(1));
+        assert_eq!(after.assignee_membership_id, Some(w.manager2.membership_id));
+    };
+    set_membership_status(w.db.app_user(), &w.other, "suspended").await;
+    escalates().await;
+    w.store_steps(kind, json!([silent(), approve()])).await;
+    escalates().await;
+    assert!(w.outbox("request.approved").await.is_empty());
+    assert_eq!(w.audit_rows("approvals.request.timeout_held").await, 2);
+}
+
 /// T-0236: a chosen person who has left is named in the record of the request and marked on the path; the
 /// step goes on without him. A chosen person who is a party is named too. Neither gets to see the request.
 #[tokio::test]
@@ -1983,6 +2049,14 @@ async fn a_chosen_person_who_cannot_take_the_step_is_named() {
         line(HistoryEvent::Escalate, "self_actor")
     );
 
+    // Chosen as the approver of his own request (q1157-2).
+    let mine = w.submit(w.other, "person", json!({})).await.unwrap();
+    assert_eq!(mine.assignee_role_code.as_deref(), Some("hr_admin"));
+    assert_eq!(
+        last(mine.id).await,
+        line(HistoryEvent::Escalate, "self_actor")
+    );
+
     // He leaves while a request waits.
     set_membership_status(w.db.app_user(), &w.other, "suspended").await;
     assert_eq!(people().await, [(w.other.membership_id, false)]);
@@ -1998,6 +2072,10 @@ async fn a_chosen_person_who_cannot_take_the_step_is_named() {
         TimeoutOutcome::Unchanged
     );
     assert_eq!(last(top.id).await, gone);
+    // The same job once more (q1157-5) writes nothing again.
+    let lines = w.history(top.id).await.len();
+    w.timeout(top.id, top.activation).await;
+    assert_eq!(w.history(top.id).await.len(), lines);
 
     // Named as the approver of a step: handed on or skipped, by name.
     let held = w.submit(w.employee, "person", json!({})).await.unwrap();

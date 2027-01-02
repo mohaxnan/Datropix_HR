@@ -243,8 +243,8 @@ fn event_words(event: HistoryEvent, reason: Option<&str>) -> (&'static str, &'st
             "Step skipped: its approver is the person the request is for",
         ),
         (HistoryEvent::Skip, "chosen_person_left") => (
-            "تُخطّيت الخطوة: الشخص المختار لها لم يعد مستخدماً في الشركة",
-            "Step skipped: the person chosen for it is no longer a user of the company",
+            "تُخطّيت الخطوة: الشخص المختار لها ليس مستخدماً نشطاً في الشركة",
+            "Step skipped: the person chosen for it is not an active user of the company",
         ),
         (HistoryEvent::Skip, _) => (
             "تم التخطي تلقائياً بعد تجاوز المدة المحددة",
@@ -263,8 +263,8 @@ fn event_words(event: HistoryEvent, reason: Option<&str>) -> (&'static str, &'st
             "Step handed on: its approver is the person the request is for",
         ),
         (HistoryEvent::Escalate, "chosen_person_left") => (
-            "حُوّلت الخطوة: الشخص المختار لها لم يعد مستخدماً في الشركة",
-            "Step handed on: the person chosen for it is no longer a user of the company",
+            "حُوّلت الخطوة: الشخص المختار لها ليس مستخدماً نشطاً في الشركة",
+            "Step handed on: the person chosen for it is not an active user of the company",
         ),
         (HistoryEvent::Escalate, _) => (
             "صُعِّد بعد تجاوز المدة المحددة",
