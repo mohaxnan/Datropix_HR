@@ -17119,6 +17119,13 @@ paths:
       tags:
         - eos
       operationId: createEosRulesVersion
+      description: |-
+        A version may give more than the Saudi Labour Law, never less: each value below it is refused with 400
+        BELOW_LEGAL_MINIMUM at its field, and the message names the article. The limits: `days_per_year` 365 at most; the award
+        half a month for each of the first five years and a month for each later one at least (Art. 84), on a wage with every
+        part of the contract; on resignation nothing / 1/3 / 2/3 / all from 0 / 2 / over 5 / 10 years at least (Art. 85); no
+        other reason is reduced, and only ART_80_DISMISSAL and PROBATION may have no award; the leave balance at the full wage,
+        a day = a month / 30 at most (Art. 111).
       requestBody:
         content:
           application/json:
@@ -17331,7 +17338,7 @@ paths:
             format: uuid
       responses:
         "200":
-          description: "The settlement, recalculated and PENDING_APPROVAL (a person confirms it in the approvals inbox). Nothing is sent and nothing of the recalculation is stored when it is refused: 409 `custody` CUSTODY_OUTSTANDING; `wage` NO_CONTRACT (no contract covers his last working day) or FORMULA_STOPPED (a formula of his pay cannot be worked out for him); `exit_lines` CONFIRMATION_OUTDATED (an amount HR confirmed on the exit lines changed since, or an earlier change took the notice deduction back and HR has not answered, warning NOTICE_CONFIRMATION_TAKEN_BACK: recalculate, read the new amounts, set the exit lines again); `exit_lines` NOTICE_AND_COMPENSATION_BOTH (both lines, not confirmed); NOT_DRAFT."
+          description: "The settlement, recalculated and PENDING_APPROVAL (a person confirms it in the approvals inbox). Nothing is sent and nothing of the recalculation is stored when it is refused: 409 `custody` CUSTODY_OUTSTANDING; `wage` NO_CONTRACT (no contract covers his last working day) or FORMULA_STOPPED (a formula of his pay cannot be worked out for him); `rules` RULES_BELOW_LAW (a value in the rules version of his last working day is below the legal minimum: the values, their articles and what to do in the message; when that version starts on the last working day itself no new version can help, T-0290); `exit_lines` CONFIRMATION_OUTDATED (an amount HR confirmed on the exit lines changed since, or an earlier change took the notice deduction back and HR has not answered, warning NOTICE_CONFIRMATION_TAKEN_BACK: recalculate, read the new amounts, set the exit lines again); `exit_lines` NOTICE_AND_COMPENSATION_BOTH (both lines, not confirmed); NOT_DRAFT."
           content:
             application/json:
               schema:
@@ -51794,6 +51801,19 @@ components:
       enum:
         - EARNING
         - DEDUCTION
+    EosRuleBelowLaw:
+      type: object
+      description: One value of a rules version that gives the employee less than the Labour Law (T-0290).
+      required:
+        - field
+        - article
+      properties:
+        article:
+          type: string
+          description: The article of the Labour Law it goes below, e.g. "84".
+        field:
+          type: string
+          description: "The value inside `rules`: `first_rate_bp`, `resignation_tiers`, `awards.RETIREMENT` …"
     EosRules:
       type: object
       description: The rules (one version).
@@ -51837,7 +51857,7 @@ components:
         days_per_year:
           type: integer
           format: int64
-          description: Days of a service year (pro rata of partial years), 360–366.
+          description: Days of a service year (pro rata of partial years), 360–366; a new version 365 at most.
         first_rate_bp:
           type: integer
           format: int64
@@ -51849,13 +51869,13 @@ components:
         leave_days_per_month:
           type: integer
           format: int64
-          description: The day wage of the leave encashment = monthly wage / this (default 30).
+          description: The day wage of the leave encashment = monthly wage / this (default 30, the most a new version may have).
         leave_wage_components:
           type: array
           items:
             $ref: "#/components/schemas/WageComponent"
           description: |-
-            The wage the unused annual leave is paid at (default basic + housing + other). Recurring allowances beyond
+            The wage the unused annual leave is paid at (default basic + housing + other; a new version names all three). Recurring allowances beyond
             the contract always count as well.
         resignation_tiers:
           type: array
@@ -51867,7 +51887,7 @@ components:
           items:
             $ref: "#/components/schemas/WageComponent"
           description: |-
-            The wage base of the award (default the last actual wage: basic + housing + other). Recurring allowances beyond the
+            The wage base of the award (default the last actual wage: basic + housing + other; a new version names all three). Recurring allowances beyond the
             contract always count as well.
       additionalProperties: false
     EosRulesInput:
@@ -51900,8 +51920,16 @@ components:
         - effective_from
         - rules
         - needs_verification
+        - below_law
         - created_at
       properties:
+        below_law:
+          type: array
+          items:
+            $ref: "#/components/schemas/EosRuleBelowLaw"
+          description: |-
+            What in `rules` gives the employee less than the Labour Law; empty = nothing. Only a version saved before these
+            limits were checked has any: it stays as it was saved and in force, and a new version puts it right.
         created_at:
           $ref: "#/components/schemas/Timestamp"
         effective_from:
@@ -54230,6 +54258,13 @@ components:
           description: |-
             Payment records that were wrong and were taken back (`POST …/payment/reversal`), oldest first. None of them
             counts as paid. Always sent.
+        rules_below_law:
+          type: array
+          items:
+            $ref: "#/components/schemas/EosRuleBelowLaw"
+          description: |-
+            The values in that version below the legal minimum, each with its article, as calculated (warning RULES_BELOW_LAW,
+            T-0290). Not sent when none is; a draft from before gets it with its next calculation.
         rules_effective_from:
           $ref: "#/components/schemas/CivilDate"
           description: The rules version used.
@@ -54267,7 +54302,8 @@ components:
             type: string
           description: |-
             LOAN_PAYOUT_IN_PAYROLL (a salary that is not paid yet pays him a loan; blocks sending, T-0279 S5),
-            NO_CONTRACT (blocks sending), NET_NEGATIVE, LOANS_IN_PAYROLL, RULES_NEED_VERIFICATION, NO_ANNUAL_LEAVE_TYPE,
+            NO_CONTRACT (blocks sending), RULES_BELOW_LAW (`rules_below_law`: blocks sending until a lawful rules version applies
+            to the last working day, then recalculate; none can when the one used starts on that very day), NET_NEGATIVE, LOANS_IN_PAYROLL, RULES_NEED_VERIFICATION, NO_ANNUAL_LEAVE_TYPE,
             CUSTODY_OUTSTANDING (blocks sending), CUSTODY_WAIVED, LOANS_CHANGED, CUSTODY_CHANGED,
             ATTENDANCE_DIFFERENCES_OPEN (changed attendance days that no run has: see `GET /v1/payroll/open-differences?employee_id=`;
             they are not in `net_amount`), NOTICE_OWED_NOT_DEDUCTED (the worker's notice debt waits for HR's confirmation),
