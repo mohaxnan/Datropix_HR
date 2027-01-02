@@ -43,6 +43,7 @@ export const MOVE_REFUSALS = [
   'NOT_ADDED',
   'IN_RUN',
   'ALREADY_PAID',
+  'IN_SETTLEMENT',
   'PAYROLL_BUSY',
   'MONTH_NOT_OPEN',
   'RECOVERY_OFF',

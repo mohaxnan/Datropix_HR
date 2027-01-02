@@ -67,7 +67,7 @@ export function ConfirmedNote() {
   );
 }
 
-const REOPEN_REFUSALS = ['NOT_CONFIRMED', 'PAYROLL_SENT', 'DIFFERENCE_SETTLED', 'PAYROLL_BUSY', 'OUT_OF_REACH'] as const;
+const REOPEN_REFUSALS = ['NOT_CONFIRMED', 'PAYROLL_SENT', 'DIFFERENCE_SETTLED', 'IN_SETTLEMENT', 'PAYROLL_BUSY', 'OUT_OF_REACH'] as const;
 
 /** «إعادة فتح الكشف» with its reason. A refusal stays in the dialog and says what is possible instead. */
 function ReopenDialog({ onClose }: { onClose: () => void }) {

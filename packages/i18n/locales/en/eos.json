@@ -103,7 +103,9 @@
     "awardSet": "Award paid",
     "leaveCalculated": "Calculated leave balance pay ({{days}} days)",
     "leaveSet": "Leave balance pay that is paid",
-    "setByHand": "Difference set by hand"
+    "setByHand": "Difference set by hand",
+    "attendanceToPay": "Attendance differences in favour of the employee",
+    "attendanceToTake": "Attendance differences against the employee"
   },
   "col": {
     "tier": "Period",
@@ -126,7 +128,7 @@
     "NO_ANNUAL_LEAVE_TYPE": "There is no annual leave type, so no leave balance was paid out.",
     "CUSTODY_OUTSTANDING": "The employee has custody items not returned. Deduct their value from the settlement or write the reason for waiving them before sending for approval.",
     "CUSTODY_WAIVED": "Some unreturned custody items were waived with a written, audited reason.",
-    "ATTENDANCE_DIFFERENCES_OPEN": "Attendance differences of this employee are in no payroll run, and not in this net amount. Check them in the list of open differences before sending.",
+    "ATTENDANCE_DIFFERENCES_OPEN": "Attendance differences of this employee are in no payroll run and not in this net amount.",
     "CUSTODY_CHANGED": "The unreturned custody changed after the settlement was sent, so it is back to draft. Review the custody section, then send it again.",
     "LOANS_CHANGED": "The loans changed after the settlement was sent, so it is back to draft. Review the calculation, then send it again.",
     "openDifferencesLink": "Show his open differences",
@@ -1193,7 +1195,11 @@
       "ALREADY_PAID": "Nothing was saved: the payment of this settlement is recorded. Close this window.",
       "NOT_OWED": "Nothing was saved: this month no longer waits for an answer here. Close this window and check the list.",
       "CHANGED": "Nothing was saved: somebody else changed the decision about this month. Close this window and check how it stands now.",
-      "ANSWERED_MEANWHILE": "Your answer was not saved: somebody else answered this month meanwhile. Check that answer, then close this window. If it is not right, change it from the list."
+      "ANSWERED_MEANWHILE": "Your answer was not saved: somebody else answered this month meanwhile. Check that answer, then close this window. If it is not right, change it from the list.",
+      "DAY_CHANGED": "Your choice was not saved: this day changed meanwhile. Close this window, recalculate the settlement, then choose again.",
+      "NOT_HERE": "Your choice was not saved: this difference is no longer here, because a payroll run has it or it was settled. Close this window and recalculate the settlement.",
+      "IN_REVIEW": "Your choice was not saved: the sheet of that month is in review now. Close this window and choose once the sheet is approved.",
+      "NOT_TAKEN_BACK": "Your choice was not saved: the company is set not to take back attendance differences, so this one stays out. Close this window."
     }
   },
   "attendance": {
@@ -1535,6 +1541,56 @@
     "handToPay": "Overtime paid by hand, in favour of the employee:",
     "handToTake": "Overtime paid by hand above what is right, against the employee:",
     "nothingYet": "Days that changed: {{number}}. They have no amount now.",
-    "overtime": "If overtime of these days waits for a decision, it is in none of the amounts here."
+    "overtime": "If overtime of these days waits for a decision, it is in none of the amounts here.",
+    "inDraft": "Those that wait for an answer stand under \"Attendance differences\" on this page. Those that appeared after the last calculation come in when you recalculate."
+  },
+  "differences": {
+    "title": "Attendance differences",
+    "hint": "Days of closed months that changed after the month was closed, and that no payroll run has. Those marked \"In the net\" are paid or deducted with this settlement.",
+    "sheetOf": "sheet of {{month}}",
+    "zero": "This day changes no amount.",
+    "handApart": "It is not in the net: HR settles it by hand.",
+    "accepted": "Overtime minutes accepted: {{number}}.",
+    "choose": "Choose",
+    "change": "Change the choice",
+    "done": "The choice was saved and the settlement calculated again.",
+    "goTo": "Go to the attendance differences",
+    "dialog": "Difference of {{date}}",
+    "dialogText": "The draft is calculated again after saving. Whoever chooses here does not approve the settlement.",
+    "question": "What happens with this difference?",
+    "how": {
+      "TAKE": "It goes into the settlement",
+      "LEAVE_OUT": "It is left out, with a reason"
+    },
+    "minutes": "Overtime minutes accepted",
+    "minutesHint": "This day has {{number}} minutes of overtime nobody decided about; {{offered}} are suggested. Write a number from 0 to {{number}}. Any other number than the suggested one needs a reason.",
+    "minutesRange": "Write a whole number from 0 to {{number}}.",
+    "reasonHint": "{{min}} to {{max}} characters. Whoever reads the settlement sees it.",
+    "reasonLength": "Write {{min}} to {{max}} characters.",
+    "state": {
+      "TAKEN": "In the net",
+      "LEFT_OUT": "Left out",
+      "OVERTIME_OPEN": "Overtime waits for an answer",
+      "CHANGED": "Changed after the choice",
+      "NOT_PRICED": "No amount calculated",
+      "NOT_TAKEN_BACK": "Not taken back",
+      "IN_REVIEW": "Its sheet is in review"
+    },
+    "why": {
+      "OVERTIME_OPEN": "This day has overtime that was neither accepted nor refused, so the difference is not in the net.",
+      "CHANGED": "The day changed after somebody chose, so the settlement is not sent before somebody chooses again.",
+      "NOT_PRICED": "The system cannot work out its amount, so it is not in the net. If it has one, add it under \"Additions and deductions\", then leave this difference out.",
+      "NOT_TAKEN_BACK": "It is against the employee, and the company is set not to take back attendance differences. It is not in the net.",
+      "IN_REVIEW": "The sheet of that month waits for approval, so the difference is not in the net and nothing can be chosen now. Recalculate the settlement once the sheet is approved."
+    },
+    "warning": {
+      "ATTENDANCE_CHOICE_OUTDATED": "A day changed after somebody chose what happens with its difference. Choose again before sending the settlement.",
+      "ATTENDANCE_DIFFERENCES_CHANGED": "The amount of one of these days changed before the final approval, so the settlement is a draft again. Check the days, then send it again."
+    },
+    "notSent": {
+      "choose": "The settlement was not sent: a day changed after somebody chose what happens with its difference. Choose again, then send it.",
+      "ATTENDANCE_CHOICE_OUTDATED": "The settlement was not sent: a day changed after somebody chose what happens with its difference. Recalculate to see which day it is, then choose again.",
+      "ATTENDANCE_LINES_CHANGED": "The settlement was not sent: more is now deducted for attendance differences than at the last calculation. Recalculate, check the days, then send it."
+    }
   }
 }

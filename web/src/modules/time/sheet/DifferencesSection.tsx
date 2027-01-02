@@ -226,7 +226,7 @@ function DifferenceRow({
   );
 }
 
-const REFUSALS = ['OWN_RECORD', 'NO_OPEN_SHEET', 'NOT_ON_SHEET', 'RECOVERY_OFF', 'PAYROLL_BUSY', 'OUT_OF_REACH'] as const;
+const REFUSALS = ['OWN_RECORD', 'IN_SETTLEMENT', 'NO_OPEN_SHEET', 'NOT_ON_SHEET', 'RECOVERY_OFF', 'PAYROLL_BUSY', 'OUT_OF_REACH'] as const;
 
 /** One decision on one difference: what it means, the reason, and the part of the overtime that is accepted. */
 function DifferenceDialog({

@@ -15,7 +15,7 @@ export function differenceLine(work_date: string, patch: Partial<MockDifference>
 
 /** What the calculation makes of them. */
 export function differencesIn(db: EosDb, id: string | undefined) {
-  const lines = (id ? db.differences.get(id) : undefined)?.map(({ priced: _, ...line }) => ({ ...line })) ?? [];
+  const lines = (id ? db.differences.get(id) : undefined)?.map((line) => ({ ...line, priced: undefined })) ?? [];
   const sum = (sign: 1 | -1, among = lines.filter(({ state }) => state === 'TAKEN')) => among.reduce((all, { amount }) => all + Math.max(0, sign * (amount ?? 0)), 0);
   const open = lines.filter(({ state }) => state === 'OVERTIME_OPEN' || state === 'NOT_PRICED' || state === 'IN_REVIEW' || state === 'CHANGED');
   const [toPay, toTake] = [sum(1), sum(-1)];

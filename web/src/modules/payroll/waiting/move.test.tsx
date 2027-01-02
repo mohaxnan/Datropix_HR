@@ -106,6 +106,7 @@ describe('the rules', () => {
     expect(mayMove({ state: 'IN_RUN', salary_month: '2026-10' })).toBe(false);
     expect(mayMove({ state: 'UNDECIDED', salary_month: null })).toBe(false);
     expect(moveRefusal([{ code: 'IN_RUN' }])).toBe('IN_RUN');
+    expect(moveRefusal([{ code: 'IN_SETTLEMENT' }])).toBe('IN_SETTLEMENT');
     expect(moveRefusal([{ code: 'SOMETHING_NEW' }])).toBeNull();
   });
 });

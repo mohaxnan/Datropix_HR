@@ -14,6 +14,8 @@ import type { Settlement, SettlementStatus, SettlementWagePart } from './eosType
 import { entriesOf, partOf } from './adjust/adjustModel';
 import { SHEET_WARNINGS } from './attendance/attendanceModel';
 import { OpenDifferences, OpenSheets } from './attendance/OpenAttendance';
+import { DIFFERENCE_WARNINGS, takenOf } from './differences/differencesModel';
+import { useCause } from './differences/useCause';
 import { MONTH_WARNINGS } from './months/monthsModel';
 import { RulesBelowLaw } from './RulesBelowLaw';
 import { useEosTranslation } from './useEosTranslation';
@@ -114,9 +116,10 @@ export function EosBreakdown({ settlement, hireDate, print = false }: { settleme
   const partName = usePartName();
   const wage = wagePartsOf(s);
   // Those about the last days and about earlier months stand on their own cards.
-  const warnings = shownWarnings(s).filter((code) => !SHEET_WARNINGS.includes(code) && !MONTH_WARNINGS.includes(code));
+  const warnings = shownWarnings(s).filter((code) => !SHEET_WARNINGS.includes(code) && !MONTH_WARNINGS.includes(code) && !DIFFERENCE_WARNINGS.includes(code));
   const custody = useCustodyTranslation();
   const pick = usePick();
+  const cause = useCause();
   const award = partOf(s, 'AWARD');
   const leave = partOf(s, 'LEAVE');
   // The additions, then the deductions, each in the order they were added.
@@ -263,6 +266,28 @@ export function EosBreakdown({ settlement, hireDate, print = false }: { settleme
               <Money halalas={entry.amount} negative={entry.kind === 'DEDUCTION'} />
             </Row>
           ))}
+          {([['attendanceToPay', s.attendance_to_pay, 1], ['attendanceToTake', s.attendance_to_take, -1]] as const).map(([word, sum, sign]) =>
+            sum ? (
+              <Row
+                key={word}
+                label={
+                  <>
+                    {t(`breakdown.${word}`)}
+                    {/* He signs it: each day stands there with its cause and amount. */}
+                    {takenOf(s)
+                      .filter(({ amount }) => (amount ?? 0) * sign > 0)
+                      .map((line) => (
+                        <span key={line.difference_id} className="block ps-4 text-xs">
+                          {dates.civil(line.work_date)} · {cause(line)}: <Money halalas={Math.abs(line.amount ?? 0)} />
+                        </span>
+                      ))}
+                  </>
+                }
+              >
+                <Money halalas={sum} negative={sign < 0} />
+              </Row>
+            ) : null,
+          )}
           <Row label={t('breakdown.loans')}>
             {s.loan_deduction > 0 ? <Money halalas={s.loan_deduction} negative /> : t('breakdown.noLoans')}
           </Row>

@@ -2578,6 +2578,7 @@
     "refused": {
       "STALE_VERSION": "Somebody moved it meanwhile, so it was read again and nothing was saved. Check what is shown now, then try again.",
       "SAME_MONTH": "The difference is already recorded for that month. It was read again: choose another month.",
+      "IN_SETTLEMENT": "This difference is in a final settlement that was sent. Have the settlement returned to draft first.",
       "NOT_ADDED": "This difference is no longer recorded for a salary, so nothing was saved.",
       "IN_RUN": "Calculated in the run of {{runMonth}}, which is not locked: delete that run or calculate it again first, then move it.",
       "ALREADY_PAID": "A locked salary already paid or took it, so it is not moved or settled again.",

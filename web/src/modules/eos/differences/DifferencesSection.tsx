@@ -1,3 +1,4 @@
+import { CircleCheckIcon, CircleMinusIcon, ClockIcon, type LucideIcon, TriangleAlertIcon } from 'lucide-react';
 import { type RefObject, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Field, InlineMessage, Input } from '@/components/ui/field';
@@ -5,7 +6,6 @@ import { useApiClient } from '@/lib/api';
 import { useDateFormatters } from '@/lib/date';
 import { Badge, FormDialog } from '@/modules/approvals/approvalsUi';
 import { textareaClasses } from '@/modules/time/scheduleUi';
-import { useSheetTranslation } from '@/modules/time/sheet/useSheetTranslation';
 import { useMonthLabel } from '@/modules/time/timeUi';
 import { type DraftDialogProps, type DraftSectionProps, MadeBy, SaveNotes } from '../adjust/DraftParts';
 import { useDraftSave } from '../adjust/useDraftSave';
@@ -13,8 +13,10 @@ import { eosApi } from '../eosApi';
 import { Money } from '../eosUi';
 import { useEosTranslation } from '../useEosTranslation';
 import { type ChoiceValues, DIFFERENCE_WARNINGS, REASON_MAX, REASON_MIN, type SettlementDifferenceLine, asksMinutes, checkChoice, choicesFor, linesOf, needsReason, stands } from './differencesModel';
+import { useCause } from './useCause';
 
 const TONES = { TAKEN: 'success', LEFT_OUT: 'muted', OVERTIME_OPEN: 'warning', CHANGED: 'danger', NOT_PRICED: 'warning', NOT_TAKEN_BACK: 'muted', IN_REVIEW: 'info' } as const;
+const ICONS: Record<SettlementDifferenceLine['state'], LucideIcon> = { TAKEN: CircleCheckIcon, LEFT_OUT: CircleMinusIcon, OVERTIME_OPEN: TriangleAlertIcon, CHANGED: TriangleAlertIcon, NOT_PRICED: TriangleAlertIcon, NOT_TAKEN_BACK: CircleMinusIcon, IN_REVIEW: ClockIcon };
 
 /** In words, because a sign alone is easily overlooked. */
 export function SignedMoney({ amount }: { amount: number }) {
@@ -24,12 +26,6 @@ export function SignedMoney({ amount }: { amount: number }) {
       {t(amount < 0 ? 'openAttendance.toTake' : 'openAttendance.toPay')} <Money halalas={Math.abs(amount)} unit />
     </>
   );
-}
-
-/** Why the day changed, in the words of its attendance sheet. */
-export function useCause() {
-  const { t } = useSheetTranslation();
-  return (line: SettlementDifferenceLine) => t(`diff.cause.${line.cause}`, { defaultValue: t('diff.cause.other') });
 }
 
 /** Changed days of closed months that no run has: each is in the net unless it says otherwise, and in a draft HR can leave it out. */
@@ -59,7 +55,7 @@ export function DifferencesSection({ settlement: s, editable, headingRef, onOpen
             <li key={line.difference_id} className="flex flex-col gap-1 py-2">
               <div className="flex flex-wrap items-center justify-between gap-2 font-medium">
                 <span>{dates.civil(line.work_date)}</span>
-                <Badge tone={TONES[line.state]}>{t(`differences.state.${line.state}`)}</Badge>
+                <Badge tone={TONES[line.state]} icon={ICONS[line.state]}>{t(`differences.state.${line.state}`)}</Badge>
               </div>
               <p className="text-muted-foreground">
                 {cause(line)} · {t('differences.sheetOf', { month: month(line.month) })}
