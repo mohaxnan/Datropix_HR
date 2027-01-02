@@ -87,6 +87,7 @@ and cancel, and HR can pay a single amount between runs without opening a run, w
      still opens, with his name and amount, although his payslip is gone.
   8. Both at the same moment: locking the run against the settlement claiming the days. One of them is refused; never both.
   In each case: net of his payslips in live transfers + what the settlement pays for the same days = his pay for those days, once.
+  Written on the third batch (2027-01-02): `eos/tests/last_salary_blocks` and, for case 6, the January block in `eos/tests/last_salary_db.rs`. Not run yet.
 - Screenshots / logs:
 
 ## Log

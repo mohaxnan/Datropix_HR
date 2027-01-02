@@ -11,10 +11,16 @@
 - Clippy clean: #1151 at 1458c9a57, #1156 at 4734b27a1. The batch has had no local build (the disk was full); the `rust` job of CI lints it.
 - At 8eb51203c all migrations applied to an empty PostgreSQL and 131 statements prepared as app_user.
 
+- CI run 53318281236 on 99ffa5f5e: one clippy finding, two isolation findings, one contract drift, web type errors, and red Rust tests. Repaired on the next head; no test has run on the repairs until the next run.
+
+## Joined for the next head
+- #1153 payment blocks (0177), #1158 late unpaid leave (0178), #1159 gaps of a pay group, the web `task/T-0270-trip-amount-web`.
+- New tests across 0176 and 0177: `eos/tests/last_salary_blocks` (card T-0261, cases 1 to 8).
+- All migrations to 0181 apply to an empty PostgreSQL. The statements of the changed payroll files prepare as app_user, except two in `payments.rs` that my script cannot put together.
+
 ## Not done
-- #1153 (0177), #1158, #1159 (0178) and the web of the batch are not joined. The gapless test of the migrations stays red until the missing numbers are in.
+- 0179 belongs to another branch: the gapless test of the migrations stays red until it is in.
 
 ## HANDOFF
-- Next: repair the findings of CI on #1165, send the head to the money reviewer, then join the web branch `task/T-0270-trip-amount-web` and the branches above.
-- At the join with #1153: `NO_INPUT_ACTIONS` in `backend/crates/payroll/src/inputs.rs` must have as many entries as its length says, and the cases across 0176 and 0177 in card T-0261 get their tests.
+- Next: the second CI run on the new head; clippy has not yet seen eos and api in this batch. Findings in #1153, #1158 and #1159 go to their builders.
 - Server and page of 0181 go out together (q1181-3). Deploy order of 0180: q0180-2 in card T-0270.

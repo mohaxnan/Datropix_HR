@@ -46,6 +46,9 @@
 - `eos/settlement_requests.rs` writes the addition and its link; `payroll/trip_pay.rs::take` checks and holds. Order: settlement, carrying runs, requests.
 - `trip_pay::settled` is the one question "does a settlement pay this request" (named, or the item typed by hand); runs, lists and the switch ask it.
 - The trip and ticket items are paid outside by default, so a taken one is not in the net until HR or the company says so.
+- Once a settlement is sent, the run has no payslip of his at all: a test that reads one finds no row.
+- The source scans read any text that begins with "set " as a session SET, an error text too; test code with `format!` SQL needs `Audited:` above it.
+- An entry of a settlement in the isolation fixture must sort last when its settlement is not a draft.
 - A test double of `Leavers` needs every method: `payroll/tests/trips_db.rs`, `tickets_db.rs`.
 - 2027-01-02 T-0261 S1 payment blocks and transfers (`task/T-0261-s1-payment-blocks-server`, migration 0177, clippy clean, tests in CI). Traps: every payment goes through
   `payments::pay_out`, every undo through `take_back`, never a second INSERT into `payroll_salary_places`; the trigger wants the transfer PAID and its person open
