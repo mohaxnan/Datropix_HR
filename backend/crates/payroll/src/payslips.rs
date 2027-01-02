@@ -232,11 +232,7 @@ pub struct PayslipInsuranceBranch {
 impl PayslipSocialInsurance {
     /// `None` for a payslip without social insurance. What its calculation did not keep stays null here: see
     /// [`show_old_insurable_wages`].
-    fn of(
-        lines: &[PayLine],
-        kept_wage: Option<i64>,
-        rates: &[GosiBranchRate],
-    ) -> Option<Self> {
+    fn of(lines: &[PayLine], kept_wage: Option<i64>, rates: &[GosiBranchRate]) -> Option<Self> {
         let is_share = |line: &&PayLine| {
             matches!(
                 (line.kind, line.code.as_str()),
@@ -1130,7 +1126,8 @@ fn to_payslip(row: &sqlx::postgres::PgRow) -> Result<Payslip, sqlx::Error> {
         .filter(|l| l.code == crate::holds::LINE_CODE && l.kind == LineKind::Deduction)
         .map(|l| l.amount)
         .sum();
-    let social_insurance = PayslipSocialInsurance::of(&lines, facts.insurable_wage, &facts.gosi_branches);
+    let social_insurance =
+        PayslipSocialInsurance::of(&lines, facts.insurable_wage, &facts.gosi_branches);
     let held_amount = (held > 0).then(|| Money::from_halalas(held));
     Ok(Payslip {
         id: row.try_get("id")?,

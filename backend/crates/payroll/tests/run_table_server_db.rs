@@ -491,7 +491,10 @@ async fn the_insurable_wage_is_the_one_the_shares_were_counted_on() {
     let old = list(&w, &w.hr, run).await;
     assert_eq!(insurable(&old), [Some(600_000), None, None]);
     for (old, now) in old.items.iter().zip(&now.items) {
-        let (old, now) = (old.social_insurance.clone().unwrap(), now.social_insurance.clone().unwrap());
+        let (old, now) = (
+            old.social_insurance.clone().unwrap(),
+            now.social_insurance.clone().unwrap(),
+        );
         assert_eq!(
             (old.employee_share, old.employer_share, old.total),
             (now.employee_share, now.employer_share, now.total)
