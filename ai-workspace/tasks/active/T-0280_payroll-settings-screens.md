@@ -1333,3 +1333,18 @@ Branch `task/T-0280-s7g-raise-inside-month-web`, on `task/T-0280-joined-0155`. D
 | Telling people about the change, and a file with it | later, same row |
 
 The date stays a day and starts on the 1st. The months of a change stand under their component with the month in the amount's drawer; a column of its own comes with the other display settings of a group.
+
+### S7 web, part 2: a raise dated in a closed month (claude-web, 2027-01-02)
+
+Branch `task/T-0280-s7h-raise-in-closed-month-web`, on part 1 (#1087). Draft PR, waits for CI and one reviewer.
+
+- "Edit salary" takes a date in a closed month. Its button then works out what each closed month owes, and only after that the change can be saved. Another amount or date asks for it again. If something changed between the two, nothing is saved and the new figures are shown.
+- For each month: every item before, after and the difference, and the wage for social insurance. Months that could not be calculated are named, with the reason.
+- Beside the difference and never in it: overtime that was paid by hand (`outside_run`), and the days whose attendance was settled outside payroll (`days_settled_outside`), before and after saving. The correction on the payslip page names the overtime, also when its own amount is 0. Such a correction is not shown as done before its overtime has its place in a run.
+- After saving: each month with the link to its correction, and what it means to take one back. The new salary stays then.
+- A lower salary in a closed month is refused: the month is named, with the link that corrects its payslip.
+- A correction from today's data names days settled outside (q1077-7) and says which later run is in the way (q1077-8).
+- A month that was sent and is not locked yet is named with what to do.
+- From the re-check of #1087. B3: from a 31st on, the form says that the days may be paid, because 30 days before it can be the whole month. B4: nothing is said of the days before the date when one of them has no contract. q1087-5: with contracts that could not be read, the message after saving says "may" too. When #1085 is in, B3 can be looked at again.
+- Tests: `run/salary/pastMonths.test.tsx`, and cases in `salaryModel.test.ts`, `salaryMonths.test.ts`, `editSalary.test.tsx`, `corrections.test.tsx`.
+- Checks: 307 tests (`run/salary`, `payGroups`, corrections, `me`), `run/raiseInMonth.test.tsx`, tsc, lint, private paths. Pictures in Arabic and English at 1440 and in Arabic at 390 (not in the repo), on mock data. Not run: the other payroll tests on this head, the full suite, the build, CI, a real server.

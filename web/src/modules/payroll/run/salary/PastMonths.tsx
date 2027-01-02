@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { Link } from '@/app/router';
 import { InlineMessage } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
@@ -200,8 +200,13 @@ export function LoweredMonths({ months, employeeId }: { months: readonly string[
     });
     return () => void (left = true);
   }, [client, employeeId, years]);
+  // The links come after the message was scrolled to: they have to be seen as well.
+  const list = useRef<HTMLUListElement>(null);
+  useEffect(() => {
+    if (runs.size > 0) list.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [runs]);
   return (
-    <ul className="mt-1.5 flex flex-col gap-1 empty:hidden">
+    <ul ref={list} className="mt-1.5 flex flex-col gap-1 empty:hidden">
       {months.map((month) => {
         const run = runs.get(month);
         return run ? (
