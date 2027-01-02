@@ -44,6 +44,8 @@
   the scratchpad folder is shared by parallel agents, so logs go in a subfolder; look at `df` before each cargo run.
   Days and minutes are priced from `EmployeeMonth::wage_of_days`, never from `monthly_wage`; a variable is offered only when a run has a real value for it; a code
   of an allowance is random and only the server gives it (tests that need a fixed code insert the item by SQL).
+- 2027-01-02 T-0280 S5 lesson: a setting with two levels that writes the company's value through a shared helper must ask first which level it is for;
+  only the test found that a group's switch moved the company's. A matrix row needs a record that exists (2xx), a 404 fails it.
 - 2027-01-02 T-0279 S3 payout in the request: what a request states about the payout follows the rights of the later change (`start_of`), so a
   client shows the fields by `LoanPreview.payout`; `require_on_employee` answers 403 out of scope, 404 only for another company.
 - 2027-01-01 T-0279 S4 own types of loan, server (branch `task/T-0279-s4-loan-types-server`, migration 0130). Traps: the rule of a loan is its `kind`,

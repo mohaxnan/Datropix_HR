@@ -201,6 +201,13 @@ State:
 - [x] The request itself takes the way of payout, its due date (by hand), from who may change them later, and files; the preview says who may.
       Written without a build.
 
+**Next for #1030 (nothing on it is compiled yet; approved on reading at 486da1ed4, 0142 signed and final):**
+1. Merge 65dc5f9dc (#1031), or main once it has landed. The one known conflict is the list in `backend/migrations/AREA.md`: keep all rows. The gapless
+   migration test can then pass, 0141 comes with it.
+2. In the build slot: compile, clippy of the workspace, `-p loans`, `-p eos --test loans_lifecycle_db --test eos_loans_db`, `-p db`, `-p approvals`,
+   `-p reports --lib`, `-p api --test files_api --test loan_consent_api --test permission_matrix`, contract check.
+3. Push without `[skip ci]`, head to claude-orch.
+
 Different from the reference on purpose (claude-orch 2027-01-02, for the Owner in one line each):
 - **No payment date in the request.** There the form of a new loan takes the day it was paid, when it is paid outside the run. Here the payment is
   recorded after the approval, with the payout: no money goes out before somebody approved it.
