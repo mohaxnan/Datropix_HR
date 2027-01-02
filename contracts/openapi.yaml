@@ -13643,6 +13643,177 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/trips:
+    get:
+      tags: [payroll]
+      operationId: listPayrollTrips
+      summary: Business trips (T-0270), latest first day first.
+      description: |
+        Needs `payroll.trip.read`: on the employee when filtered, company-wide for the whole company, otherwise the caller's own.
+      parameters:
+        - name: employee_id
+          in: query
+          description: "One employee (scope-checked). Omit: the whole company with a company-wide `payroll.trip.read`, otherwise your own."
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [PENDING, APPROVED, REJECTED, CANCELLED, WITHDRAWN]
+        - name: limit
+          in: query
+          description: Page size, 1–200 (default 50).
+          required: false
+          schema:
+            type: integer
+            format: int32
+            minimum: 1
+            maximum: 200
+        - name: cursor
+          in: query
+          description: "`page.next_cursor` of the previous page; omit for the first page."
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: A page of business trips.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PayrollTripPage"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    post:
+      tags: [payroll]
+      operationId: submitPayrollTrip
+      summary: Ask for a business trip.
+      description: |
+        For yourself: `payroll.trip.request`; for another employee: `payroll.trip.request_on_behalf` covering him. Built-in request type
+        `business_trip`; who decides is the approval chain of the company.
+        400 `employee_id` NOT_LINKED; `last_day` BEFORE_FIRST_DAY / TOO_LONG (more than 366 days); `first_day` OUT_OF_RANGE (more than 366
+        days from today); `purpose` INVALID_LENGTH. 409 `employee_id` NO_TRIP_POLICY (no trip policy has him); `city_id`
+        CITY_NOT_IN_POLICY; `first_day` TRIP_OVERLAPS (another trip of his that waits or is approved has one of the days) /
+        NOT_EMPLOYED (he is not employed on every day).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PayrollTripInput"
+      responses:
+        "201":
+          description: The trip, PENDING in its approval chain.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PayrollTrip"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/trips/form:
+    get:
+      tags: [payroll]
+      operationId: getPayrollTripForm
+      summary: What a new trip of one employee can be, by the trip policy he has today.
+      description: |
+        The rights of `submitPayrollTrip`. 400 `employee_id` NOT_LINKED.
+      parameters:
+        - name: employee_id
+          in: query
+          description: "Omit for yourself."
+          required: false
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: His trip policy with its cities and amounts, or null when none has him.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PayrollTripForm"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/trips/{trip_id}:
+    get:
+      tags: [payroll]
+      operationId: getPayrollTrip
+      description: "`payroll.trip.read` covering the employee. 404 for an unknown id."
+      parameters:
+        - name: trip_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The trip.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PayrollTrip"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/trips/{trip_id}/withdrawal:
+    post:
+      tags: [payroll]
+      operationId: withdrawPayrollTrip
+      summary: Cancel an approved trip.
+      description: |
+        Your own, before its first day: `payroll.trip.request`. Anybody else's, at any time: `payroll.trip.manage` covering him. Its amount
+        comes off an open run, which then asks for a new calculation, and its days need attendance again; on a confirmed sheet that is a
+        difference. Sent again: the same answer. He is told when somebody else did it. A trip that waits is cancelled in its approval
+        request.
+        403 `trip_id` OWN_RECORD for your own from its first day on; 409 `status` NOT_APPROVED, IN_PAYROLL (a run that was sent, approved
+        or locked carries the amount), BANK_FILE_EXPORTED (the run was reopened after its bank file was exported); 400 `reason`
+        INVALID_LENGTH.
+      parameters:
+        - name: trip_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PayrollTripWithdrawInput"
+      responses:
+        "200":
+          description: The trip, WITHDRAWN.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PayrollTrip"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/payroll/trip-cities:
     get:
       tags:
@@ -38442,8 +38613,8 @@ components:
         day; EXCLUSION = a day of a person who was left out of the sheet; EMPLOYMENT = his hire date or the end of his
         service changed, so a day is now outside his service (`after.status` NOT_EMPLOYED) or inside it;
         SHORT_ABSENCE = a short absence was approved or taken back (T-0207); OVERTIME_REQUEST = the same of an overtime
-        request (T-0207).
-      enum: [PUNCH, CORRECTION, LEAVE, HOLIDAY, AFTER_CLOSE, EXCLUSION, EMPLOYMENT, SHORT_ABSENCE, OVERTIME_REQUEST]
+        request (T-0207); BUSINESS_TRIP = a business trip of his was approved or cancelled (T-0270).
+      enum: [PUNCH, CORRECTION, LEAVE, HOLIDAY, AFTER_CLOSE, EXCLUSION, EMPLOYMENT, SHORT_ABSENCE, OVERTIME_REQUEST, BUSINESS_TRIP]
     SheetDifferenceStatus:
       type: string
       description: VOID = the day went back to what was paid, or its sheet was reopened.
@@ -42425,7 +42596,8 @@ components:
         approved short absence of his, `due_date` = its day), OVERTIME_REQUEST_WITHDRAWN (the same of an overtime request),
         REQUEST_CLOSED_SHIFT_REMOVED (T-0262 S3, to the requester and the employee: a request that waited was closed because the
         shift of its day was removed or replaced in the roster; `request_type_code` = overtime_request / short_absence,
-        `due_date` = its day). Salary payment (T-0150, `period` = the salary
+        `due_date` = its day). Business trips (T-0270, to the employee): BUSINESS_TRIP_WITHDRAWN (somebody cancelled an approved trip of
+        his, `due_date` = its first day). Salary payment (T-0150, `period` = the salary
         month): SALARY_PAID (to the employee: recorded as paid, did it arrive?), SALARY_RECEIPT_REMINDER (daily
         scan, once, to the employee who has not answered), SALARY_NOT_RECEIVED (to HR: an employee says that
         nothing arrived), SALARY_SHEET_RECORDED (to the employee: HR recorded that he signed for it; he can say
@@ -42497,6 +42669,7 @@ components:
         - SHORT_ABSENCE_WITHDRAWN
         - OVERTIME_REQUEST_WITHDRAWN
         - REQUEST_CLOSED_SHIFT_REMOVED
+        - BUSINESS_TRIP_WITHDRAWN
         - SALARY_PAID
         - SALARY_RECEIPT_REMINDER
         - SALARY_NOT_RECEIVED
@@ -42571,7 +42744,8 @@ components:
                 CUSTODY_REQUEST_WAITING / _CLOSED: the day wanted, CUSTODY_RETURN_*: the expected return;
                 VIOLATION_RECORDED: the last day of the statement window; OBJECTION_*: the answer deadline;
                 LEAVE_CANCELLED: the first day of the leave; APPROVAL_REMINDER: the time limit of the step;
-                SHORT_ABSENCE_WITHDRAWN: the day of the absence; OVERTIME_REQUEST_WITHDRAWN: the day of the overtime.
+                SHORT_ABSENCE_WITHDRAWN: the day of the absence; OVERTIME_REQUEST_WITHDRAWN: the day of the overtime;
+                BUSINESS_TRIP_WITHDRAWN: the first day of the trip.
             - type: "null"
         given_to_employee_id:
           type:
@@ -42955,6 +43129,221 @@ components:
           type: integer
           format: int32
           description: The `version` of the policy the caller read.
+      additionalProperties: false
+    PayrollTripStatus:
+      type: string
+      description: PENDING = in approval; CANCELLED = cancelled before it was decided; WITHDRAWN = approved, then cancelled.
+      enum: [PENDING, APPROVED, REJECTED, CANCELLED, WITHDRAWN]
+    PayrollTripProblem:
+      type: string
+      description: |-
+        Why the last approval of a waiting trip is refused now (409 on the decision, field `trip`, with this code).
+        NO_TRIP_POLICY: no trip policy has him any more. CITY_NOT_IN_POLICY: his policy no longer has the city.
+        TRIP_AMOUNT_RULE_OPEN: an allowance is chosen, and how its amount follows from the days of the trip is not settled yet, so
+        nobody is paid a guessed amount. Without an allowance the amount is 0 and the trip can be approved.
+      enum: [NO_TRIP_POLICY, CITY_NOT_IN_POLICY, TRIP_AMOUNT_RULE_OPEN]
+    PayrollTripAllowances:
+      type: object
+      description: Which allowances of the policy the trip has.
+      required: [accommodation, transport, food]
+      properties:
+        accommodation:
+          type: boolean
+        transport:
+          type: boolean
+        food:
+          type: boolean
+      additionalProperties: false
+    PayrollTripTerms:
+      type: object
+      description: "What the trip policy says of the city: as it is today while the trip waits, as it was from the approval on."
+      required: [policy, stay_basis, destination]
+      properties:
+        policy:
+          $ref: "#/components/schemas/TripPolicyRef"
+        stay_basis:
+          $ref: "#/components/schemas/TripStayBasis"
+        destination:
+          $ref: "#/components/schemas/TripDestination"
+    PayrollTripPayment:
+      type: object
+      description: The run that carries the amount of the trip.
+      required: [run_id, month, way]
+      properties:
+        run_id:
+          type: string
+          format: uuid
+        month:
+          type: string
+          description: "`YYYY-MM`."
+        way:
+          $ref: "#/components/schemas/EntryPaymentWay"
+          description: "As the business trip item said when the run was calculated."
+    PayrollTripWithdrawal:
+      type: object
+      description: Who cancelled an approved trip, when and why.
+      required: [at, by_membership_id, reason]
+      properties:
+        at:
+          $ref: "#/components/schemas/Timestamp"
+        by_membership_id:
+          type: string
+          format: uuid
+        reason:
+          type: string
+    PayrollTrip:
+      type: object
+      description: A business trip of one employee to one city (T-0270).
+      required: [id, employee, city, first_day, last_day, calendar_days, purpose, allowances, status, problem, amounts_shown, terms, amount, payment, approval_request_id, requested_by_membership_id, decided_at, withdrawal, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        employee:
+          $ref: "#/components/schemas/EmployeeRef"
+        city:
+          $ref: "#/components/schemas/TripCity"
+        first_day:
+          $ref: "#/components/schemas/CivilDate"
+        last_day:
+          $ref: "#/components/schemas/CivilDate"
+        calendar_days:
+          type: integer
+          format: int32
+          description: "From the first day to the last, both counted. For reading only: no amount is worked out from it here."
+        purpose:
+          type: string
+        allowances:
+          $ref: "#/components/schemas/PayrollTripAllowances"
+        status:
+          $ref: "#/components/schemas/PayrollTripStatus"
+        problem:
+          oneOf:
+            - $ref: "#/components/schemas/PayrollTripProblem"
+            - type: "null"
+          description: "PENDING only: why it cannot be approved now. Null: nothing stops it."
+        amounts_shown:
+          type: boolean
+          description: "false: `terms`, `amount` and `payment` are null because the caller is neither the employee nor holds `payroll.run.read` on him."
+        terms:
+          oneOf:
+            - $ref: "#/components/schemas/PayrollTripTerms"
+            - type: "null"
+          description: "Null also while the trip waits and `problem` is NO_TRIP_POLICY or CITY_NOT_IN_POLICY, and for a trip that was never approved."
+        amount:
+          oneOf:
+            - $ref: "#/components/schemas/Money"
+            - type: "null"
+          description: "Frozen at the approval; null before it."
+        payment:
+          oneOf:
+            - $ref: "#/components/schemas/PayrollTripPayment"
+            - type: "null"
+          description: "Null while no run carries it: an approved trip with an amount above 0 enters the next calculation of an open run of its first month or a later one."
+        approval_request_id:
+          type: [string, "null"]
+          format: uuid
+          description: "The approvals request (decide / cancel / history at `/v1/approvals/requests/{id}`)."
+        requested_by_membership_id:
+          type: string
+          format: uuid
+        decided_at:
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+            - type: "null"
+        withdrawal:
+          oneOf:
+            - $ref: "#/components/schemas/PayrollTripWithdrawal"
+            - type: "null"
+          description: "WITHDRAWN only."
+        created_at:
+          $ref: "#/components/schemas/Timestamp"
+    PayrollTripPage:
+      type: object
+      description: A page of business trips.
+      required: [items, page, may_request, may_request_for_others]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/PayrollTrip"
+        page:
+          $ref: "#/components/schemas/PageInfo"
+        may_request:
+          type: boolean
+          description: "The caller may ask for a trip of his own."
+        may_request_for_others:
+          type: boolean
+          description: "The caller may ask for a trip of somebody else; of whom, the server checks."
+    PayrollTripForm:
+      type: object
+      description: What a new trip of one employee can be.
+      required: [employee, policy, stay_basis, destinations, amount_rule_open]
+      properties:
+        employee:
+          $ref: "#/components/schemas/EmployeeRef"
+        policy:
+          oneOf:
+            - $ref: "#/components/schemas/TripPolicyRef"
+            - type: "null"
+          description: "Null: no trip policy has him, so no trip can be asked for (409 NO_TRIP_POLICY)."
+        stay_basis:
+          oneOf:
+            - $ref: "#/components/schemas/TripStayBasis"
+            - type: "null"
+          description: "Of the policy."
+        destinations:
+          type: array
+          description: "The cities of his policy, in the order of the policy."
+          items:
+            $ref: "#/components/schemas/PayrollTripChoice"
+        amount_rule_open:
+          type: boolean
+          description: "true: a trip with an allowance can be asked for but not approved yet (TRIP_AMOUNT_RULE_OPEN)."
+    PayrollTripChoice:
+      type: object
+      description: A city a trip can go to.
+      required: [city, destination]
+      properties:
+        city:
+          $ref: "#/components/schemas/TripCity"
+        destination:
+          oneOf:
+            - $ref: "#/components/schemas/TripDestination"
+            - type: "null"
+          description: "What the policy pays there; null for a caller who may not see it."
+    PayrollTripInput:
+      type: object
+      description: A new business trip.
+      required: [city_id, first_day, last_day, purpose, allowances]
+      properties:
+        employee_id:
+          type: [string, "null"]
+          format: uuid
+          description: "Omit for yourself (your user must be linked to an employee)."
+        city_id:
+          type: string
+          format: uuid
+          description: "A city of his trip policy."
+        first_day:
+          $ref: "#/components/schemas/CivilDate"
+        last_day:
+          $ref: "#/components/schemas/CivilDate"
+          description: "May be the first day."
+        purpose:
+          type: string
+          description: "3–300 characters."
+        allowances:
+          $ref: "#/components/schemas/PayrollTripAllowances"
+      additionalProperties: false
+    PayrollTripWithdrawInput:
+      type: object
+      description: Cancel an approved trip.
+      required: [reason]
+      properties:
+        reason:
+          type: string
+          description: "3–300 characters; the employee can read it."
       additionalProperties: false
     TripStayBasis:
       type: string
