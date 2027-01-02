@@ -26,7 +26,7 @@ use crate::contracts::EmploymentKind;
 use crate::crypto::{IBAN, IQAMA, NATIONAL_ID, Unopened};
 use crate::employees::LIST_COLUMNS_READ;
 use crate::insights::{name_columns, to_ref};
-use crate::pay_changes::{join_pay_on, pay_columns};
+use crate::pay_changes::{PayAmounts, join_pay_on, pay_columns};
 use crate::payroll_details::{
     FOREIGN_ACCOUNT, PAYROLL_CARD_NUMBER, SalaryDestination, account_complete_sql,
 };
