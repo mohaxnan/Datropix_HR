@@ -24,6 +24,7 @@ use kernel::{AppError, CivilDate, EmployeeRef, Money, PageInfo, Timestamp};
 use loans::loans::PayoutMethod;
 use payroll::late_joiners::OwedEarlierMonth;
 use payroll::open_differences::OpenDifferenceSum;
+use payroll::settlement_differences::SettlementDifferenceLine;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sqlx::Row;
@@ -40,6 +41,7 @@ use crate::rules::{
     calculate as calculate_award,
 };
 use crate::settlement_amounts::{self, ByHand, SettlementEdit, SettlementEntry, refuse_own};
+use crate::settlement_differences;
 use crate::settlement_formulas;
 use crate::settlement_makers::NO_FREE_APPROVER;
 use crate::settlement_payments::{self, SettlementPayment, SettlementPaymentReversal};
@@ -108,7 +110,8 @@ macro_rules! settlement_columns {
          leave_encashment, loan_deduction, net_amount, calculation, warnings, approval_request_id, note, \
          calculated_at, submitted_at, confirmed_at, created_at, custody_deduction, custody_override_reason, \
          notice_pay, notice_owed, compensation, notice_owed_confirmed, notice_and_compensation_confirmed, \
-         contract_compensation, exit_case_id, additions_total, deductions_total"
+         contract_compensation, exit_case_id, additions_total, deductions_total, attendance_to_pay, \
+         attendance_to_take"
     };
 }
 pub(crate) use settlement_columns;
@@ -200,6 +203,9 @@ struct Calculation {
     /// What the formulas of his pay group did (T-0290 S-B). Absent when it stated none, and in rows calculated before.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     formulas: Vec<SettlementFormulaUse>,
+    /// His attendance differences (T-0290). Absent in rows calculated before the settlement took them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    attendance: Option<Vec<SettlementDifferenceLine>>,
 }
 
 /// One un-returned custody item of the employee on the settlement (T-0125).
@@ -374,8 +380,22 @@ pub struct Settlement {
     /// The months that were answered in this settlement, oldest first, and those a cancelled one of his answered. Filled where `owed_months` is. Always sent.
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub answered_months: Vec<AnsweredEarlierMonth>,
-    /// Changed attendance days of his that no run has, and what they are worth now (warning ATTENDANCE_DIFFERENCES_OPEN). Nobody pays or
-    /// takes them by himself. Filled where `owed_months` is, except in the answer of that operation; null when there is none. Always sent.
+    /// Changed days of closed months that no payroll run has, once no later run covers him, as calculated; the oldest day first. Only those with
+    /// the state TAKEN are in the net: show each with its day, cause and amount before it is sent. Choose with
+    /// `PUT …/attendance-differences/{difference_id}`. Once sent they no longer change. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub attendance_lines: Vec<SettlementDifferenceLine>,
+    /// Sum of the TAKEN `attendance_lines` in his favour, paid by this settlement (line ATTENDANCE_TO_PAY). Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub attendance_to_pay: Money,
+    /// Sum of the TAKEN `attendance_lines` against him as an amount of 0 or more, deducted by this settlement (line ATTENDANCE_TO_TAKE). As for
+    /// loans and custody, neither a consent nor the limit of half a wage is asked for. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub attendance_to_take: Money,
+    /// Changed attendance days of his that no run has and that `attendance_lines` neither take nor leave out, and what they are worth now
+    /// (warning ATTENDANCE_DIFFERENCES_OPEN): those without an amount or an answer, and those that became known after the calculation
+    /// (recalculate the draft). Those the company does not take back are not in it. Filled by the settlement and its document in every state,
+    /// also once it is paid, and in the answer of sending it; null when there is none. Always sent.
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub attendance_differences: Option<OpenDifferenceSum>,
     /// Monthly sheets that are still open although a run was sent without them (warning PAID_WITHOUT_SHEET), oldest first. What they will say
@@ -388,8 +408,8 @@ pub struct Settlement {
     /// Sum of the DEDUCTION `entries`, deducted by this settlement. Always sent.
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub deductions_total: Money,
-    /// award + leave encashment + notice pay + compensation + additions − loan deduction − custody deduction −
-    /// notice owed − deductions (may be negative: the employee owes the rest; see `loan_uncovered`).
+    /// award + leave encashment + notice pay + compensation + additions + attendance to pay − loan deduction − custody
+    /// deduction − notice owed − deductions − attendance to take (may be negative: the employee owes the rest; see `loan_uncovered`).
     pub net_amount: Money,
     /// The exit case the settlement belongs to (the column; `exit` is what was calculated from it).
     #[serde(skip)]
@@ -420,8 +440,12 @@ pub struct Settlement {
     /// used was corrected after the calculation: a draft takes the correction at its next calculation; one already sent keeps its
     /// amounts, and to take the correction its approval is rejected or withdrawn: it is a draft then, to be calculated again; said by the settlement and its document until it is confirmed, not in the list), NET_NEGATIVE, LOANS_IN_PAYROLL, RULES_NEED_VERIFICATION, NO_ANNUAL_LEAVE_TYPE,
     /// CUSTODY_OUTSTANDING (blocks sending), CUSTODY_WAIVED, LOANS_CHANGED, CUSTODY_CHANGED,
-    /// ATTENDANCE_DIFFERENCES_OPEN (changed attendance days that no run has: `GET /v1/payroll/open-differences`;
-    /// they are not in `net_amount`, `attendance_differences` says what they are worth), PAID_WITHOUT_SHEET (`unconfirmed_sheets`: a monthly
+    /// ATTENDANCE_DIFFERENCES_OPEN (`attendance_differences`: changed attendance days that neither a run nor this settlement has; they are not in
+    /// `net_amount`; it stops nothing; read on its own or as a document, this is the state of now, also after the payment),
+    /// ATTENDANCE_CHOICE_OUTDATED (a day changed after somebody chose about its difference: blocks sending until he chooses again, line CHANGED),
+    /// ATTENDANCE_OVERTIME_BY_HAND (a TAKEN line has `by_hand`, or a NOT_TAKEN_BACK one has it in his favour: HR settles that part by hand),
+    /// ATTENDANCE_DIFFERENCES_CHANGED (one of `attendance_lines` was worth something else when it was approved, so it went back to DRAFT: read
+    /// the lines and send it again), PAID_WITHOUT_SHEET (`unconfirmed_sheets`: a monthly
     /// sheet of his is open although his run was sent without it; what it will say is not known; it stops nothing; not in the list), NOTICE_OWED_NOT_DEDUCTED (the worker's notice debt waits for HR's
     /// confirmation), NOTICE_CONFIRMATION_TAKEN_BACK (HR had confirmed that deduction and its amount
     /// changed: blocks sending while a debt is left, until HR deducts it or not on the exit lines),
@@ -662,6 +686,8 @@ struct Computed {
     notice_and_compensation_confirmed: bool,
     additions: i64,
     deductions: i64,
+    /// (to pay, to take).
+    attendance: (i64, i64),
     net: i64,
     calculation: Calculation,
     warnings: Vec<&'static str>,
@@ -765,7 +791,7 @@ async fn compute(
     last_day: NaiveDate,
     (charges, waived): (&[CustodyCharge], bool),
     (exit_case_id, said): (Option<Uuid>, ExitSaid),
-    by_hand: &ByHand,
+    (by_hand, attendance): (&ByHand, Vec<SettlementDifferenceLine>),
 ) -> Result<Computed, AppError> {
     let facts = people::directory::employee_facts(tx, employee_id)
         .await?
@@ -809,8 +835,10 @@ async fn compute(
     if loans::run_payout::on_unpaid_payslip(tx, employee_id).await? {
         warnings.push(LOAN_PAYOUT_IN_PAYROLL);
     }
-    // He may never be in a run again, so whoever settles with him hears of it here (T-0231).
-    if payroll::open_differences::waits_for_somebody(tx, employee_id).await? {
+    // He may never be in a run again, so what neither a run nor these lines have is said here (T-0231).
+    warnings.extend(settlement_differences::warnings_of(&attendance));
+    let handled = settlement_differences::handled(&attendance);
+    if payroll::open_differences::waits_beside(tx, employee_id, &handled).await? {
         warnings.push(open_attendance::DIFFERENCES_OPEN);
     }
     let service_days = (last_day - facts.hire_date).num_days() + 1;
@@ -1009,12 +1037,16 @@ async fn compute(
     if both_lines {
         warnings.push(NOTICE_AND_COMPENSATION_BOTH);
     }
+    let (to_pay, to_take) = payroll::settlement_differences::sums(&attendance);
+    lines.extend(settlement_differences::net_lines((to_pay, to_take)));
     // `result.net` has what the rules give: the formulas and the amounts set by hand are on top of it.
     let by_hand_more = applied.award - result.award + applied.leave - result.leave_encashment
         + by_hand.additions
         - by_hand.deductions;
-    let net =
-        result.net - custody_deduction + notice_pay + compensation - notice_owed + by_hand_more;
+    let attendance_more = to_pay - to_take;
+    let net = result.net - custody_deduction + notice_pay + compensation - notice_owed
+        + by_hand_more
+        + attendance_more;
     if net < 0 {
         warnings.push("NET_NEGATIVE");
     }
@@ -1055,7 +1087,9 @@ async fn compute(
             leave_calculated: (applied.leave != leave_pay).then_some(leave_pay),
             compensation_calculated,
             formulas,
+            attendance: Some(attendance),
         },
+        attendance: (to_pay, to_take),
         additions: by_hand.additions,
         deductions: by_hand.deductions,
         warnings,
@@ -1274,6 +1308,7 @@ pub(crate) fn amounts(s: &Settlement) -> serde_json::Value {
         "notice_pay": s.notice_pay, "notice_owed": s.notice_owed, "compensation": s.compensation,
         "award_calculated": s.award_calculated, "leave_calculated": s.leave_calculated,
         "additions_total": s.additions_total, "deductions_total": s.deductions_total,
+        "attendance_to_pay": s.attendance_to_pay, "attendance_to_take": s.attendance_to_take,
         "net_amount": s.net_amount,
     })
 }
@@ -1331,6 +1366,7 @@ async fn create_for(
     created_by: Option<Uuid>,
     exit_case_id: Option<Uuid>,
 ) -> Result<Settlement, AppError> {
+    let attendance = payroll::settlement_differences::lines(tx, employee_id, None).await?;
     let computed = compute(
         tx,
         employee_id,
@@ -1338,7 +1374,7 @@ async fn create_for(
         last_day,
         (&[], false),
         (exit_case_id, ExitSaid::default()),
-        &ByHand::default(),
+        (&ByHand::default(), attendance),
     )
     .await?;
     let open: bool = sqlx::query_scalar(
@@ -1356,8 +1392,9 @@ async fn create_for(
     let id: Option<Uuid> = sqlx::query_scalar(
         "INSERT INTO eos_settlements (tenant_id, employee_id, termination_type, last_working_day, service_days, \
          wage_base, award_amount, leave_encashment, loan_deduction, net_amount, calculation, warnings, \
-         created_by_membership_id, note, custody_deduction, notice_pay, compensation, exit_case_id) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18) \
+         created_by_membership_id, note, custody_deduction, notice_pay, compensation, exit_case_id, \
+         attendance_to_pay, attendance_to_take) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20) \
          ON CONFLICT (tenant_id, employee_id) WHERE status <> 'CANCELLED' DO NOTHING RETURNING id",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
@@ -1378,6 +1415,8 @@ async fn create_for(
     .bind(computed.notice_pay)
     .bind(computed.compensation)
     .bind(exit_case_id)
+    .bind(computed.attendance.0)
+    .bind(computed.attendance.1)
     .fetch_optional(&mut **tx)
     .await
     .map_err(query_failed("insert settlement"))?;
@@ -1492,6 +1531,8 @@ async fn recalculate_with(
 ) -> Result<Settlement, AppError> {
     let by_hand =
         settlement_amounts::by_hand_of(tx, current.id, current.employee_id, last_day).await?;
+    let attendance =
+        payroll::settlement_differences::lines(tx, current.employee_id, Some(current.id)).await?;
     let computed = compute(
         tx,
         current.employee_id,
@@ -1499,7 +1540,7 @@ async fn recalculate_with(
         last_day,
         (charges, override_reason.is_some()),
         (current.exit_case_id, said),
-        &by_hand,
+        (&by_hand, attendance),
     )
     .await?;
     sqlx::query(
@@ -1508,7 +1549,7 @@ async fn recalculate_with(
          warnings = $12, custody_deduction = $13, custody_charges = $14, custody_override_reason = $15, \
          notice_pay = $16, notice_owed = $17, compensation = $18, notice_owed_confirmed = $19, \
          notice_and_compensation_confirmed = $20, contract_compensation = $21, \
-         additions_total = $22, deductions_total = $23, \
+         additions_total = $22, deductions_total = $23, attendance_to_pay = $24, attendance_to_take = $25, \
          calculated_at = now() WHERE tenant_id = $1 AND id = $2",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
@@ -1534,6 +1575,8 @@ async fn recalculate_with(
     .bind(computed.contract_compensation)
     .bind(computed.additions)
     .bind(computed.deductions)
+    .bind(computed.attendance.0)
+    .bind(computed.attendance.1)
     .execute(&mut **tx)
     .await
     .map_err(query_failed("update settlement"))?;
@@ -1687,6 +1730,9 @@ pub async fn submit(
     caller.require(&mut tx, SETTLEMENT_MANAGE).await?;
     let before = lock_draft(&mut tx, id).await?;
     refuse_own(&mut tx, caller, before.employee_id, "settlement_id").await?;
+    // From here on no run and no sheet settles one of his attendance differences (T-0290). Before any loan is locked, as whoever locks a run
+    // does (q1142-5).
+    payroll::settlement_differences::hold(&mut tx, before.employee_id, true).await?;
     // No run pays him a loan from now on (T-0279 S5); one that a sent or locked run carries stops the sending below.
     loans::run_payout::leaves(
         &mut tx,
@@ -1750,6 +1796,7 @@ pub async fn submit(
     // The same while a deduction taken back earlier waits for HR's answer. Without a debt there is
     // nothing left to answer.
     settlement_amounts::refuse_outdated(&fresh)?;
+    settlement_differences::refuse_unseen(&before, &fresh)?;
     let waits = fresh
         .warnings
         .iter()
@@ -1800,6 +1847,14 @@ pub async fn submit(
             entity_ref: Some(id),
             facts: Some(serde_json::Value::Object(facts)),
         },
+    )
+    .await?;
+    // While it is a DRAFT: the rows of a sent settlement never change.
+    payroll::settlement_differences::claim(
+        &mut tx,
+        caller.principal.membership_id,
+        (id, fresh.employee_id),
+        &fresh.attendance_lines,
     )
     .await?;
     sqlx::query(
@@ -2222,6 +2277,7 @@ pub(crate) async fn load(tx: &mut TenantTx, id: Uuid) -> Result<Option<Settlemen
         settlement_payments::fill(tx, one).await?;
         settlement_amounts::fill(tx, one).await?;
         settlement_sheets::fill(tx, one).await?;
+        settlement_differences::fill(tx, one).await?;
     }
     Ok(found)
 }
@@ -2306,6 +2362,9 @@ pub(crate) fn to_settlement(row: &sqlx::postgres::PgRow) -> Result<Settlement, s
         attendance_sheet: SettlementSheet::default(),
         owed_months: Vec::new(),
         answered_months: Vec::new(),
+        attendance_lines: calculation.attendance.unwrap_or_default(),
+        attendance_to_pay: money("attendance_to_pay")?,
+        attendance_to_take: money("attendance_to_take")?,
         attendance_differences: None,
         unconfirmed_sheets: Vec::new(),
         additions_total: money("additions_total")?,

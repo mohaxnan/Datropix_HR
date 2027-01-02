@@ -21,6 +21,10 @@
 //! And for months still owed from before (T-0280 S7): while one is left the settlement goes back to DRAFT with
 //! [`crate::earlier_months::EARLIER_MONTH_OWED`].
 //!
+//! And for the attendance differences it takes or leaves out (T-0290): they are priced again. Another one, or another amount, sends it back to
+//! DRAFT with [`settlement_differences::DIFFERENCES_CHANGED`]. At the confirmation each gets its final decision on its sheet; back to DRAFT the
+//! runs and sheets may have them again.
+//!
 //! Idempotent: a settlement that is no longer PENDING_APPROVAL with that request is left alone (the
 //! row is locked while the job decides). Events of other modules are ignored.
 
@@ -30,7 +34,7 @@ use uuid::Uuid;
 
 use crate::earlier_months::{self, EARLIER_MONTH_OWED};
 use crate::settlements::{self, SettlementStatus};
-use crate::{MODULE, exit_close};
+use crate::{MODULE, exit_close, settlement_differences};
 
 /// The job every approvals decision event is fanned out to.
 pub const DECISION_JOB: JobKind = JobKind::from_static("eos.settlement.decided");
@@ -123,6 +127,14 @@ pub async fn apply(job: &JobContext) -> Result<Applied, JobFailure> {
     let mut next = next;
     let mut warning: Option<&str> = None;
     let mut exit_items = Vec::new();
+    // A settlement sent before the release that takes them says nothing about them.
+    let knows_attendance = calculation.get("attendance").is_some();
+    if next == SettlementStatus::Confirmed && knows_attendance {
+        // Before the loans, as whoever locks a run does (q1142-5).
+        payroll::settlement_differences::hold(&mut tx, employee_id, false)
+            .await
+            .map_err(|_| JobFailure::retry("hold the attendance sheets failed"))?;
+    }
     if next == SettlementStatus::Confirmed {
         // The loan deduction was fixed at submit. If the free balance moved since (a payroll run
         // now holds an installment, or a new loan became ACTIVE), confirming would deduct twice or
@@ -185,6 +197,21 @@ pub async fn apply(job: &JobContext) -> Result<Applied, JobFailure> {
             warning = Some(EARLIER_MONTH_OWED);
         }
     }
+    if next == SettlementStatus::Confirmed && knows_attendance {
+        // No run and no sheet touched these days since the sending, but the days themselves can have changed.
+        let unread = |_| JobFailure::retry("read the attendance differences failed");
+        let sent = settlements::load(&mut tx, id)
+            .await
+            .map_err(unread)?
+            .ok_or_else(|| JobFailure::retry("read settlement failed"))?;
+        let now = payroll::settlement_differences::lines(&mut tx, employee_id, Some(id))
+            .await
+            .map_err(unread)?;
+        if payroll::settlement_differences::moved(&sent.attendance_lines, &now) {
+            next = SettlementStatus::Draft;
+            warning = Some(settlement_differences::DIFFERENCES_CHANGED);
+        }
+    }
     sqlx::query(
         "UPDATE eos_settlements SET status = $3, \
          confirmed_at = CASE WHEN $3 = 'CONFIRMED' THEN now() ELSE confirmed_at END, \
@@ -199,6 +226,15 @@ pub async fn apply(job: &JobContext) -> Result<Applied, JobFailure> {
     .execute(&mut *tx)
     .await
     .map_err(failed)?;
+    if next == SettlementStatus::Draft {
+        payroll::settlement_differences::release(&mut tx, id)
+            .await
+            .map_err(|_| JobFailure::retry("give back the attendance differences failed"))?;
+    } else if knows_attendance {
+        payroll::settlement_differences::settle(&mut tx, id, employee_id)
+            .await
+            .map_err(|_| JobFailure::retry("settle the attendance differences failed"))?;
+    }
     if next == SettlementStatus::Confirmed {
         let settled = loans::settlement::settle_for_eos(&mut tx, employee_id, id)
             .await

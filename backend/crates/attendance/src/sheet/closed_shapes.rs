@@ -185,7 +185,7 @@ pub struct SheetDayValue {
 }
 
 /// Why a closed day changed.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum SheetDifferenceCause {
@@ -399,6 +399,8 @@ pub enum DifferenceHolder {
     InRun,
     /// A payslip of a LOCKED run settles it: it was paid or taken.
     Paid,
+    /// His final settlement was sent and settles it, or leaves it out (T-0290).
+    InSettlement,
 }
 
 /// The caller's own month.

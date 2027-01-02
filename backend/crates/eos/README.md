@@ -101,10 +101,23 @@ Data comes only through `people::payroll` (contract), `leave::payroll::annual_av
 
 ## Attendance that no run settles any more (T-0288 S2d, `open_attendance`)
 
-- Read anew with the settlement until it is paid, and it stops nothing. A monthly sheet that is open although his run was sent without it:
-  PAID_WITHOUT_SHEET with `unconfirmed_sheets`, without an amount, for nobody knows yet what it says. Changed days that no run has:
-  ATTENDANCE_DIFFERENCES_OPEN with what they are worth (`attendance_differences`).
-- Nobody pays or takes them by himself: HR settles them by hand. That the settlement takes them as lines is a row of its own.
+- Read anew with the settlement in every state, also once it is paid, and it stops nothing. A monthly sheet that is open although his run was sent without it:
+  PAID_WITHOUT_SHEET with `unconfirmed_sheets`, without an amount, for nobody knows yet what it says. Changed days that neither
+  a run nor the settlement has: ATTENDANCE_DIFFERENCES_OPEN with what they are worth and the overtime that waits (`attendance_differences`).
+
+## The settlement takes the attendance differences (T-0290, `settlement_differences`; payroll's migration 0174)
+
+- `attendance_lines`: one line for each changed day of a closed month that no run has, once no later run covers him, with day, cause, state
+  and signed amount. Which and how much is `payroll::settlement_differences`; here are the choice, the refusals and the facts of the approval.
+- Both directions are taken unless HR leaves a day out with a reason (`PUT …/attendance-differences/{id}`). Overtime that waits needs an
+  answer first. Without a price, or overtime that its month paid by hand: a warning. "Do not take back" holds here too; HR cannot override it.
+- Against him neither a consent nor the half of the wage is asked for, as for loans and custody (Q26 is open). So nobody sends such a line
+  unseen: one that is new or takes more than the draft showed gives 409 ATTENDANCE_LINES_CHANGED.
+- Once: sending holds his sheets, then the runs that are not locked, prices again and claims. At the approval the days are priced again; one
+  that moved sends it back to DRAFT. Confirmed, each gets its final decision on its sheet. Draft again or cancelled: runs and sheets have them.
+- Whoever chose does not approve. A settlement sent before this release is confirmed as it was sent.
+- Known limit: a raise for the past that is entered after the confirmation does not price such a day again.
+- Release: api and worker both on it before a settlement with differences is sent.
 
 ## What the company states about settlements (T-0290 S-C, migration 0156)
 

@@ -50,6 +50,7 @@ mod read;
 mod ready;
 mod reconcile;
 mod review;
+mod settling;
 mod shapes;
 mod switches;
 mod taken;
@@ -104,6 +105,10 @@ pub use reconcile::{FactDays, fact_changed, holiday_changed};
 pub use review::{
     APPROVAL_TYPE_CODE as REVIEW_TYPE_CODE, REVIEW_DECIDED, ReviewApplied, ReviewDecisionHandler,
     apply as apply_review, approval_type as review_type,
+};
+pub use settling::{
+    OpenDifference, SettledDifference, hold_sheets, is_difference_of, open_of_person,
+    settle_in_settlement,
 };
 pub use shapes::*;
 pub(crate) use switches::policy_at;

@@ -270,22 +270,13 @@ impl PayrollLocks for LockedMonths {
     ) -> CalendarFuture<'a, DifferenceHolder> {
         Box::pin(async move {
             let tenant = *tx.tenant().tenant_id.as_uuid();
-            sqlx::query(
-                "SELECT id FROM payroll_runs WHERE tenant_id = $1 AND legal_entity_id = $2 AND period_end >= $3 \
-                 AND status <> 'LOCKED' FOR SHARE NOWAIT",
-            )
-            .bind(tenant)
-            .bind(legal_entity)
-            .bind(from)
-            .fetch_all(&mut **tx)
-            .await
-            .map_err(|error| {
-                if is_lock_not_available(&error) {
-                    busy()
-                } else {
-                    query_failed("hold the payroll runs of a difference")(error)
-                }
-            })?;
+            hold_runs_from(tx, legal_entity, from).await?;
+            if !crate::settlement_differences::claimed_among(tx, &[difference])
+                .await?
+                .is_empty()
+            {
+                return Ok(DifferenceHolder::InSettlement);
+            }
             let statuses: Vec<String> = sqlx::query_scalar(HOLDERS_OF_DIFFERENCE)
                 .bind(tenant)
                 .bind(employee)
@@ -295,6 +286,17 @@ impl PayrollLocks for LockedMonths {
                 .map_err(query_failed("find the payslip that holds a difference"))?;
             Ok(holder_of(&statuses))
         })
+    }
+
+    fn in_settlement<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        differences: &'a [Uuid],
+    ) -> CalendarFuture<'a, Vec<Uuid>> {
+        Box::pin(crate::settlement_differences::claimed_among(
+            tx,
+            differences,
+        ))
     }
 
     /// T-0284. Never waits and never fails a statement: a batch goes on with the next employee. The trial runs with his payslip
@@ -429,6 +431,32 @@ pub(crate) async fn mark_recalculation(
     .await
     .map_err(query_failed("mark the runs of a changed day"))?;
     Ok(())
+}
+
+/// Holds every run of `legal_entity` from the month of `from` on that is not locked, until the transaction ends: none of them is calculated
+/// or locked meanwhile. 409 `PAYROLL_BUSY` (field `month`) while one is being processed.
+pub(crate) async fn hold_runs_from(
+    tx: &mut TenantTx,
+    legal_entity: Uuid,
+    from: NaiveDate,
+) -> Result<(), AppError> {
+    sqlx::query(
+        "SELECT id FROM payroll_runs WHERE tenant_id = $1 AND legal_entity_id = $2 AND period_end >= $3 \
+         AND status <> 'LOCKED' FOR SHARE NOWAIT",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(legal_entity)
+    .bind(from)
+    .fetch_all(&mut **tx)
+    .await
+    .map(|_| ())
+    .map_err(|error| {
+        if is_lock_not_available(&error) {
+            busy()
+        } else {
+            query_failed("hold the payroll runs of a difference")(error)
+        }
+    })
 }
 
 /// The status of every run whose payslip of `$2` settles the difference `$3`, or holds it back (T-0229) while the run

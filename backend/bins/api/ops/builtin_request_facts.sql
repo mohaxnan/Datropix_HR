@@ -75,6 +75,12 @@ WITH record AS (
                    WHERE f ->> 'problem' IS NOT NULL AND NOT (f ->> 'formula' = 'ART_77' AND contract_compensation IS NOT NULL)), 0),
                'settlement_additions', NULLIF(additions_total, 0),
                'settlement_deductions', NULLIF(deductions_total, 0),
+               -- T-0290: the changed attendance days of closed months, and those HR left out.
+               'attendance_to_pay', NULLIF(attendance_to_pay, 0),
+               'attendance_to_take', NULLIF(attendance_to_take, 0),
+               'attendance_days_left_out', NULLIF(a.days, 0),
+               'attendance_left_out_to_pay', NULLIF(a.to_pay, 0),
+               'attendance_left_out_to_take', NULLIF(a.to_take, 0),
                -- T-0280 S7: the months before, as they were answered when it was sent.
                'earlier_months_paid_less', NULLIF(m.paid_less, 0),
                'earlier_months_in_settlement', NULLIF(m.in_settlement, 0),
@@ -94,6 +100,11 @@ WITH record AS (
               WHERE j.tenant_id = s.tenant_id AND j.employee_id = s.employee_id AND (o.id = s.id OR o.status = 'CANCELLED')
                 AND j.decided_at <= s.submitted_at AND (j.taken_back_at IS NULL OR j.taken_back_at > s.submitted_at)
               GROUP BY j.settlement_entry_id, x.amount) AS e) AS m
+    CROSS JOIN LATERAL (
+        SELECT count(*)::bigint AS days,
+               coalesce(sum(greatest((l ->> 'amount')::bigint, 0)), 0)::bigint AS to_pay,
+               coalesce(sum(greatest(-(l ->> 'amount')::bigint, 0)), 0)::bigint AS to_take
+        FROM jsonb_array_elements(coalesce(s.calculation -> 'attendance', '[]')) AS l WHERE l ->> 'state' = 'LEFT_OUT') AS a
     UNION ALL
     SELECT 'payroll_run', id, approval_request_id,
            jsonb_build_object('month', to_char(period_start, 'YYYY-MM'), 'employee_count', employee_count,
