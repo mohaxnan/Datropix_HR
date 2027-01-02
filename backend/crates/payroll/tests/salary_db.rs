@@ -21,6 +21,10 @@ use payroll::attendance_items::{self, AttendanceItemInput};
 use payroll::calc::SalaryChangeInMonth;
 use payroll::calculation_settings::{self, CalculationSettingsInput};
 use payroll::components::PayComponentInput;
+use payroll::corrections::{
+    self, PayslipCorrectedLine, PayslipCorrectionDraft, PayslipCorrectionInput,
+    PayslipCorrectionPreview, PayslipCorrectionStart,
+};
 use payroll::entry_ways::EntryPaymentWay;
 use payroll::item_settings::PaymentWay;
 use payroll::month_order::PayrollRunSkipInput;
@@ -1800,6 +1804,15 @@ impl World {
         self.preview_as(&self.hr, self.person, &input).await
     }
 
+    async fn typed_on_paid(
+        &self,
+        run: Uuid,
+        code: &str,
+    ) -> Result<PayslipCorrectionPreview, AppError> {
+        let draft = one_day_on_paid(code);
+        corrections::preview(&self.module, &caller(&self.hr), run, self.person, &draft).await
+    }
+
     async fn entry(&self, run: Uuid, input: RunEntryInput) {
         let input = RunEntryInput {
             employee_id: self.person,
@@ -1809,6 +1822,20 @@ impl World {
         payroll::runs::add_entry(&self.module, &caller(&self.hr), &meta(), run, &input)
             .await
             .unwrap();
+    }
+}
+
+/// One day typed by hand, starting from what was paid.
+fn one_day_on_paid(code: &str) -> PayslipCorrectionDraft {
+    PayslipCorrectionDraft {
+        start_from: Some(PayslipCorrectionStart::Paid),
+        keep: None,
+        lines: Some(vec![PayslipCorrectedLine {
+            code: code.to_owned(),
+            days: Some(1),
+            minutes: None,
+            amount: None,
+        }]),
     }
 }
 
@@ -2187,5 +2214,27 @@ async fn a_raise_inside_the_month_is_paid_from_its_day_where_the_run_says_so() {
     );
     let gross = 720_000 + HOUSING + 31_000 - 29_032 - 15_000;
     assert_eq!(slip["gross_amount"].as_i64(), Some(gross));
+
+    // Days typed on what was paid: one added has the highest pay of the month, what one taken off costs only the month
+    // calculated again knows. After a correction the payslip alone no longer says it.
+    w.move_to(march, RunStatus::Locked).await;
+    let added = w.typed_on_paid(march, "WORK_DAYS_ADDED").await.unwrap();
+    assert_eq!(added.figures.net_difference.halalas(), 30_033);
+    let error = w.typed_on_paid(march, "ABSENCE").await.unwrap_err();
+    let unknown = [("draft.start_from", "WAGE_UNKNOWN")];
+    assert_problem(&error, ErrorCode::Conflict, &unknown);
+    let input = PayslipCorrectionInput {
+        draft: one_day_on_paid("WORK_DAYS_ADDED"),
+        check: added.check,
+        reason: "Synthetic reason of a test".to_owned(),
+        consent_on: None,
+    };
+    corrections::create(&w.module, &caller(&w.hr), &meta(), march, w.person, &input)
+        .await
+        .unwrap();
+    for code in ["WORK_DAYS_ADDED", "ABSENCE"] {
+        let error = w.typed_on_paid(march, code).await.unwrap_err();
+        assert_problem(&error, ErrorCode::Conflict, &unknown);
+    }
     w.db.drop_database().await;
 }

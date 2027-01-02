@@ -24952,7 +24952,7 @@ export interface components {
          *     FROM_ITS_DAY = the days before the change are paid at the pay of those days. Each fixed component then shows the new pay,
          *     and lines of their own (SALARY_CHANGE_BASIC, SALARY_CHANGE_ALLOWANCE) carry the difference, below zero for a raise and above
          *     zero for a cut. Days and minutes taken off are taken from the days of the lower pay first, and overtime is paid at the days that
-         *     give the most for an hour. It changes what is paid.
+         *     give the most for an hour. Days added by hand are paid at the highest pay of the month. It changes what is paid.
          * @enum {string}
          */
         SalaryChangeInMonth: "WHOLE_MONTH" | "FROM_ITS_DAY";

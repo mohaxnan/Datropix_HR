@@ -601,9 +601,12 @@ difference, the reason. Spec and reasons: card T-0203, slice 1.
 - **Overtime is paid at the days that give the most for an hour**, by hand too: the hour may be from any of them, and the law of its day is the least.
   `overtime` on the line holds the wages that were used. A formula reads the pay of his last day and has the law of every day as its floor.
 - `facts.attendance.rates.stretches` keeps the days and their pay, so a day that changes later is priced as the month priced it. A correction
-  that starts from what was paid cannot type days of such a month (409 WAGE_UNKNOWN): the month calculated again can.
+  that starts from what was paid cannot type days taken off in such a month (409 WAGE_UNKNOWN), and days added only while no correction
+  stands, for only the payslip keeps the wages; the month calculated again can. The lines that stand say whether the month is such a one,
+  so a raise that was saved after the month was closed counts too.
 - Two contracts with days between them: the days of the first keep its pay; those without a contract are paid at the pay of the last day.
-- Days added, and the wage of social insurance, stay at the pay of his last day.
+- Days added by hand are paid at the highest pay of the month, also after a cut, as overtime is; whoever wants another amount types it. The
+  wage of social insurance stays at the pay of his last day.
 - Readers of lines: `PayLine::component()`, as for the days before joining.
 
 ## One column per item (src/columns.rs, T-0180)

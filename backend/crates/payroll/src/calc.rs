@@ -1233,6 +1233,13 @@ impl EmployeeMonth {
             + self.recurring.iter().map(|(_, amount)| amount).sum::<i64>()
     }
 
+    /// The monthly wage that days added by hand are priced from: the full one. After a change of pay inside the month nobody says
+    /// here on which days they were worked, so it is the highest of the month, as overtime is paid (T-0280 S7).
+    pub(crate) fn wage_of_added_days(&self) -> i64 {
+        let earlier = self.earlier_pay.iter().map(|then| then.monthly_wage);
+        earlier.fold(self.monthly_wage(), i64::max)
+    }
+
     pub(crate) fn housing_of_a_full_month(&self) -> i64 {
         match self.by_formula.get(HOUSING) {
             Some(ByFormula::Pays { full, .. }) => *full,
@@ -1808,7 +1815,11 @@ pub fn calculate(input: &EmployeeMonth) -> Calculated {
         lines.push(counted(
             WORK_DAYS_ADDED,
             LineKind::Earning,
-            days_of_wage(input.monthly_wage(), input.days_added, input.day_divisor()),
+            days_of_wage(
+                input.wage_of_added_days(),
+                input.days_added,
+                input.day_divisor(),
+            ),
             input.days_added,
             LineUnit::Days,
         ));
@@ -3595,6 +3606,16 @@ mod tests {
             (basis.monthly_wage, basis.monthly_basic),
             (1_000_000, 1_000_000)
         );
+    }
+
+    /// After a raise and after a cut, days added by hand are paid at the higher pay.
+    #[test]
+    fn days_added_by_hand_are_paid_at_the_highest_pay() {
+        for (before, after) in [(600_000, 900_000), (900_000, 600_000)] {
+            let mut input = changed_month(30, (before, 0), (after, 0), 15);
+            input.days_added = 2;
+            assert_eq!(amount_of(&calculate(&input), WORK_DAYS_ADDED), 60_000);
+        }
     }
 
     /// The pay changes on the last day: thirty days stay at the old pay, one is at the new.
