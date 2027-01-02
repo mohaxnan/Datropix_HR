@@ -13609,7 +13609,7 @@ paths:
       operationId: getTicketPolicy
       responses:
         "200":
-          description: "The annual ticket policy of the company (T-0282): when a ticket is paid, family members, and the cost per nationality with the number of its active employees. Stored only: no run pays a ticket yet. Needs payroll.run.read."
+          description: "The annual ticket policy of the company (T-0282): when a ticket is paid, family members, and the cost per nationality with the number of its active employees. An approved ticket request takes its amount from it (T-0297). Needs payroll.run.read."
           content:
             application/json:
               schema:
@@ -14304,6 +14304,183 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/tickets:
+    get:
+      tags: [payroll]
+      operationId: listPayrollTickets
+      summary: Flight ticket requests (T-0297), latest first.
+      description: |
+        Needs `payroll.ticket.read`: on the employee when filtered, company-wide for the whole company, otherwise the caller's own.
+      parameters:
+        - name: employee_id
+          in: query
+          description: "One employee (scope-checked). Omit: the whole company with a company-wide `payroll.ticket.read`, otherwise your own."
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [PENDING, APPROVED, REJECTED, CANCELLED, WITHDRAWN]
+        - name: q
+          in: query
+          description: "Part of the employee's name or number, at most 100 characters."
+          required: false
+          schema:
+            type: string
+            maxLength: 100
+        - name: limit
+          in: query
+          description: Page size, 1–200 (default 50).
+          required: false
+          schema:
+            type: integer
+            format: int32
+            minimum: 1
+            maximum: 200
+        - name: cursor
+          in: query
+          description: "`page.next_cursor` of the previous page; omit for the first page."
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: A page of ticket requests.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PayrollTicketPage"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    post:
+      tags: [payroll]
+      operationId: submitPayrollTicket
+      summary: Ask for the flight tickets of a year.
+      description: |
+        For yourself: `payroll.ticket.request`; for another employee: `payroll.ticket.request_on_behalf` covering him. Built-in request type
+        `flight_ticket`; who decides is the approval chain of the company.
+        400 `employee_id` NOT_LINKED; `year` NOT_THIS_YEAR (the calendar year of today is the only one for now); `family_members`
+        OUT_OF_RANGE (0-10). 409 `employee_id` TICKETS_STOPPED (flight tickets are switched off in the pay items for the company or his pay
+        group) / NOT_EMPLOYED (not employed today) / NO_TICKET_POLICY / TICKET_BY_CONTRACT_OPEN (see PayrollTicketProblem);
+        `family_members` TOO_MANY_FAMILY_MEMBERS; `year` ONE_A_YEAR (another request of his for the year waits or is approved).
+        A nationality without a cost refuses nothing here: the request waits, and only its approval is refused.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PayrollTicketInput"
+      responses:
+        "201":
+          description: The request, PENDING in its approval chain.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PayrollTicket"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/tickets/form:
+    get:
+      tags: [payroll]
+      operationId: getPayrollTicketForm
+      summary: What a new ticket request of one employee can be today.
+      description: |
+        The rights of `submitPayrollTicket`. 400 `employee_id` NOT_LINKED.
+      parameters:
+        - name: employee_id
+          in: query
+          description: "Omit for yourself."
+          required: false
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: How many of his family he can ask for, what one ticket costs, and what stands in the way.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PayrollTicketForm"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/tickets/{ticket_id}:
+    get:
+      tags: [payroll]
+      operationId: getPayrollTicket
+      description: "`payroll.ticket.read` covering the employee, or the caller is a step of the approval chain of the request (he needs no right for it). 404 for an unknown id."
+      parameters:
+        - name: ticket_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PayrollTicket"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/tickets/{ticket_id}/withdrawal:
+    post:
+      tags: [payroll]
+      operationId: withdrawPayrollTicket
+      summary: Cancel an approved ticket request.
+      description: |
+        Your own: `payroll.ticket.request`. Anybody else's: `payroll.ticket.manage` covering him. Its amount comes off an open run, which
+        then asks for a new calculation, and the year is free for another request. Sent again: the same answer. He is told when somebody
+        else did it. A request that waits is cancelled in its approval request.
+        409 `status` NOT_APPROVED, IN_PAYROLL (a run that was sent, approved or locked carries the amount), BANK_FILE_EXPORTED (the run was
+        reopened after its bank file was exported); 400 `reason` INVALID_LENGTH.
+      parameters:
+        - name: ticket_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PayrollTripWithdrawInput"
+      responses:
+        "200":
+          description: The request, WITHDRAWN.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PayrollTicket"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/payroll/trip-cities:
     get:
       tags:
@@ -14486,6 +14663,8 @@ paths:
         `code` IN_OPEN_TRIPS), with one more detail (field `trip_count`, code = how many). A run that carries a trip is named as
         IN_OPEN_RUN.
 
+        Flight tickets (ADDITION, ADD_READY_FLIGHT_TICKET): the same for ticket requests, with IN_OPEN_TICKETS and `ticket_count`.
+
         HOUSING stands in the contracts: it is switched off only while nobody has it there, today or from a later day on. Else 409
         `stopped` IN_CONTRACTS with one more detail, field `employee_count`, code = the number of people. While it is off, a
         contract or a salary change with a housing amount above 0 is 409 `housing_allowance` ITEM_OFF.
@@ -14637,7 +14816,7 @@ paths:
         `calculation` NOT_OFFERED; `formula` REQUIRED or NOT_ALLOWED. 400 `formula` or `formula.<place of the part, from 0>`
         with a code of FormulaProblemCode; for CIRCLE also `circle:<code>` for each item of it, and `pay_group:<id>` when it
         would arise in a pay group that follows the company. 409 `code` CONTRACT_ITEM (BASIC and OTHER) or NAME_JOINED,
-        `expected_version` STALE_VERSION, `stopped` IN_OPEN_RUN, IN_OPEN_TRIPS, IN_FORMULA, IN_CONTRACTS or SWITCH_LOCKED (see
+        `expected_version` STALE_VERSION, `stopped` IN_OPEN_RUN, IN_OPEN_TRIPS, IN_OPEN_TICKETS, IN_FORMULA, IN_CONTRACTS or SWITCH_LOCKED (see
         updatePayItem).
         Audited.
       parameters:
@@ -44277,7 +44456,8 @@ components:
         REQUEST_CLOSED_SHIFT_REMOVED (T-0262 S3, to the requester and the employee: a request that waited was closed because the
         shift of its day was removed or replaced in the roster; `request_type_code` = overtime_request / short_absence,
         `due_date` = its day). Business trips (T-0270, to the employee): BUSINESS_TRIP_WITHDRAWN (somebody cancelled an approved trip of
-        his, `due_date` = its first day). Salary payment (T-0150, `period` = the salary
+        his, `due_date` = its first day). Flight tickets (T-0297, to the employee): FLIGHT_TICKET_WITHDRAWN (somebody cancelled an
+        approved ticket request of his, `period` = its year `YYYY`). Salary payment (T-0150, `period` = the salary
         month): SALARY_PAID (to the employee: recorded as paid, did it arrive?), SALARY_RECEIPT_REMINDER (daily
         scan, once, to the employee who has not answered), SALARY_NOT_RECEIVED (to HR: an employee says that
         nothing arrived), SALARY_SHEET_RECORDED (to the employee: HR recorded that he signed for it; he can say
@@ -44354,6 +44534,7 @@ components:
         - OVERTIME_REQUEST_WITHDRAWN
         - REQUEST_CLOSED_SHIFT_REMOVED
         - BUSINESS_TRIP_WITHDRAWN
+        - FLIGHT_TICKET_WITHDRAWN
         - SALARY_PAID
         - SALARY_RECEIPT_REMINDER
         - SALARY_NOT_RECEIVED
@@ -44469,7 +44650,7 @@ components:
             - "null"
           description: |-
             PAYSLIP_AVAILABLE, SALARY_*, and the approval kinds of a `payroll_run`: the payroll month `YYYY-MM`;
-            ATTENDANCE_*: the attendance month.
+            ATTENDANCE_*: the attendance month. FLIGHT_TICKET_WITHDRAWN: the year `YYYY` of the tickets.
         request_type_code:
           type:
             - string
@@ -44722,7 +44903,7 @@ components:
           description: Contract components + recurring components valid today (halalas).
     TicketPayment:
       type: string
-      description: "When a ticket is paid. YEARLY: every year. BY_CONTRACT: as the contract of the employee says."
+      description: "When a ticket is paid. YEARLY: one request every calendar year. BY_CONTRACT: as the contract of the employee says; no ticket can be asked for with it yet (409 TICKET_BY_CONTRACT_OPEN)."
       enum:
         - YEARLY
         - BY_CONTRACT
@@ -44748,7 +44929,7 @@ components:
             - type: "null"
     TicketPolicy:
       type: object
-      description: "The annual ticket policy of the company (T-0282). Stored only: no run pays a ticket yet."
+      description: "The annual ticket policy of the company (T-0282). An approved ticket request takes its amount from it (T-0297). BY_CONTRACT: no ticket can be asked for yet."
       required:
         - version
         - pays
@@ -44860,7 +45041,7 @@ components:
           $ref: "#/components/schemas/TripDestination"
     PayrollTripPayment:
       type: object
-      description: The run that carries the amount of the trip.
+      description: The run that carries the amount of a business trip or a ticket request.
       required: [run_id, month, way]
       properties:
         run_id:
@@ -44871,10 +45052,10 @@ components:
           description: "`YYYY-MM`."
         way:
           $ref: "#/components/schemas/EntryPaymentWay"
-          description: "As the business trip item said when the run was calculated."
+          description: "As the pay item said when the run was calculated."
     PayrollTripWithdrawal:
       type: object
-      description: Who cancelled an approved trip, when and why.
+      description: Who cancelled an approved business trip or ticket request, when and why.
       required: [at, by, by_membership_id, reason]
       properties:
         at:
@@ -45060,12 +45241,206 @@ components:
       additionalProperties: false
     PayrollTripWithdrawInput:
       type: object
-      description: Cancel an approved trip.
+      description: Cancel an approved business trip or ticket request.
       required: [reason]
       properties:
         reason:
           type: string
           description: "3–300 characters; the employee can read it."
+      additionalProperties: false
+    PayrollTicketProblem:
+      type: string
+      description: |-
+        Why a ticket request cannot be approved now (409 on the last approval, field `ticket`, with this code).
+        NO_TICKET_POLICY: the company has not chosen when a ticket is paid. TICKET_BY_CONTRACT_OPEN: the policy says "by the contract", and
+        no contract says yet how many tickets it gives and how often, so nobody is paid a guessed amount. TOO_MANY_FAMILY_MEMBERS: more
+        family members than the policy allows, or than his file has for travel tickets. NO_TICKET_COST: no cost is written for his
+        nationality; who holds `payroll.component.manage` writes it in the ticket policy (setTicketCost), and the request can wait for it. Only NO_TICKET_COST can stand in a request that was just sent; the others refuse the request itself.
+      enum: [NO_TICKET_POLICY, TICKET_BY_CONTRACT_OPEN, TOO_MANY_FAMILY_MEMBERS, NO_TICKET_COST]
+    PayrollTicketTerms:
+      type: object
+      description: "What the amount comes from: as it is today while the request waits, as it was from the approval on."
+      required: [nationality, cost, tickets, policy_version]
+      properties:
+        nationality:
+          type: string
+          description: "The employee's, ISO 3166-1 alpha-3 code."
+        cost:
+          $ref: "#/components/schemas/Money"
+          description: "Of one ticket for this nationality. A family member costs the same."
+        tickets:
+          type: integer
+          format: int32
+          description: "His own and those of his family."
+        policy_version:
+          type: integer
+          format: int32
+          description: "The `version` of the ticket policy."
+    PayrollTicket:
+      type: object
+      description: The flight tickets of one employee for one calendar year (T-0297).
+      required: [id, employee, year, family_members, tickets, hire_date, service_months, paid_in_month, status, problem, amounts_shown, terms, amount, payment, may_withdraw, approval_request_id, requested_by, requested_by_membership_id, decided_at, withdrawal, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        employee:
+          $ref: "#/components/schemas/EmployeeRef"
+        year:
+          type: integer
+          format: int32
+          description: "The calendar year."
+        family_members:
+          type: integer
+          format: int32
+          description: "Tickets besides his own."
+        tickets:
+          type: integer
+          format: int32
+          description: "`family_members` and his own."
+        hire_date:
+          $ref: "#/components/schemas/CivilDate"
+        service_months:
+          type: integer
+          format: int32
+          description: "Full months from the hire date to the day of the request. No waiting time is checked: who approves decides."
+        paid_in_month:
+          type: [string, "null"]
+          description: "`YYYY-MM`: the last payroll month of this calendar year whose locked run has a flight ticket of his, from a request or typed by hand. Null: none, so no ticket of the year was paid."
+        status:
+          $ref: "#/components/schemas/PayrollTripStatus"
+        problem:
+          oneOf:
+            - $ref: "#/components/schemas/PayrollTicketProblem"
+            - type: "null"
+          description: "PENDING: why it cannot be approved now. APPROVED or WITHDRAWN: the policy changed at the moment of the approval, so there is no amount and nothing is paid. Null: nothing stops it."
+        amounts_shown:
+          type: boolean
+          description: "false: `terms`, `amount` and `payment` are null because the caller is neither the employee nor a step of its approval chain nor holds `payroll.run.read` on him. A list shows a step nothing more than his rights; getPayrollTicket does."
+        terms:
+          oneOf:
+            - $ref: "#/components/schemas/PayrollTicketTerms"
+            - type: "null"
+          description: "Null also while there is a `problem`, and for a request that was never approved."
+        amount:
+          oneOf:
+            - $ref: "#/components/schemas/Money"
+            - type: "null"
+          description: "While it waits: what it pays if it is approved now, null while `problem` says why not. Frozen at the approval."
+        payment:
+          oneOf:
+            - $ref: "#/components/schemas/PayrollTripPayment"
+            - type: "null"
+          description: "Null while no run carries it: an approved request with an amount above 0 enters the next calculation of an open run that does not end before its year begins."
+        may_withdraw:
+          type: boolean
+          description: "APPROVED and the caller has the right to cancel it. The run that carries its amount can still refuse it."
+        approval_request_id:
+          type: [string, "null"]
+          format: uuid
+          description: "The approvals request (decide / cancel / history at `/v1/approvals/requests/{id}`)."
+        requested_by:
+          oneOf:
+            - $ref: "#/components/schemas/EmployeeRef"
+            - type: "null"
+          description: "Null: a user without an employee file."
+        requested_by_membership_id:
+          type: string
+          format: uuid
+        decided_at:
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+            - type: "null"
+        withdrawal:
+          oneOf:
+            - $ref: "#/components/schemas/PayrollTripWithdrawal"
+            - type: "null"
+          description: "WITHDRAWN only."
+        created_at:
+          $ref: "#/components/schemas/Timestamp"
+    PayrollTicketPage:
+      type: object
+      description: A page of ticket requests.
+      required: [items, total, page, may_request, may_request_for_others]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/PayrollTicket"
+        total:
+          type: integer
+          format: int64
+          description: "How many match, on all pages."
+        page:
+          $ref: "#/components/schemas/PageInfo"
+        may_request:
+          type: boolean
+          description: "The caller may ask for tickets of his own."
+        may_request_for_others:
+          type: boolean
+          description: "The caller may ask for tickets of somebody else; of whom, the server checks."
+    PayrollTicketForm:
+      type: object
+      description: What a new ticket request of one employee can be.
+      required: [employee, year, stopped, already_requested, hire_date, service_months, paid_in_month, problem, max_family_members, amounts_shown, cost]
+      properties:
+        employee:
+          $ref: "#/components/schemas/EmployeeRef"
+        year:
+          type: integer
+          format: int32
+          description: "The year to ask for: the calendar year of today."
+        stopped:
+          type: boolean
+          description: |-
+            Flight tickets are switched off in the pay items, for the company or his pay group of this month: none can be asked for
+            (409 TICKETS_STOPPED).
+        already_requested:
+          type: boolean
+          description: "A request of his for this year waits or is approved (409 ONE_A_YEAR)."
+        hire_date:
+          $ref: "#/components/schemas/CivilDate"
+        service_months:
+          type: integer
+          format: int32
+          description: "Full months from the hire date to today. No waiting time is checked."
+        paid_in_month:
+          type: [string, "null"]
+          description: "As in PayrollTicket. It refuses nothing: who approves sees it."
+        problem:
+          oneOf:
+            - $ref: "#/components/schemas/PayrollTicketProblem"
+            - type: "null"
+          description: "NO_TICKET_POLICY and TICKET_BY_CONTRACT_OPEN refuse the request; with NO_TICKET_COST it can be sent, and waits until a cost is written. Null: nothing."
+        max_family_members:
+          type: integer
+          format: int32
+          description: "Most `family_members` he can ask for: the family members his file has for travel tickets, up to the number of the policy; 0 when the policy has no family."
+        amounts_shown:
+          type: boolean
+          description: "false: `cost` is null because the caller may not see it."
+        cost:
+          oneOf:
+            - $ref: "#/components/schemas/Money"
+            - type: "null"
+          description: "Of one ticket for his nationality; null also when none is written."
+    PayrollTicketInput:
+      type: object
+      description: A new request for the flight tickets of a year.
+      required: [year, family_members]
+      properties:
+        employee_id:
+          type: [string, "null"]
+          format: uuid
+          description: "Omit for yourself (your user must be linked to an employee)."
+        year:
+          type: integer
+          format: int32
+          description: "The `year` of getPayrollTicketForm."
+        family_members:
+          type: integer
+          format: int32
+          description: "Tickets besides his own: 0 to `max_family_members`."
       additionalProperties: false
     TripStayBasis:
       type: string
@@ -54171,7 +54546,8 @@ components:
           description: |-
             A deduction that the system may also take by itself: the code of that line, ABSENCE, GOSI_EMPLOYEE or DISCIPLINARY_DEDUCTION
             (T-0280). A warning: when it does, both are taken, each on its own line. ADD_READY_BUSINESS_TRIP on an addition of that
-            code: an approved trip of his is not paid yet and comes into a run by itself. Not sent for any other entry.
+            code: an approved trip of his is not paid yet and comes into a run by itself; ADD_READY_FLIGHT_TICKET the same of an approved
+            ticket request. Not sent for any other entry.
     RunEntryInput:
       type: object
       description: A new one-off entry.

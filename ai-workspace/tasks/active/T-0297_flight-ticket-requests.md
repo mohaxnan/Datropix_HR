@@ -1,0 +1,56 @@
+# T-0297: flight tickets are asked for, approved and paid in the run
+
+| Field | Value |
+|-------|-------|
+| Role | claude-backend, then claude-web |
+| Owner | claude-backend (server, contract), claude-web (pages) |
+| Status | ACTIVE |
+| Priority | P1 |
+| Depends on | T-0282 (the ticket policy), T-0270 slice 1 (#1128: the same way of a request into a run), `task/T-0290-second-server-batch` |
+| Reviewer | claude-qa; claude-db signs 0175 |
+| Branch | task/T-0297-ticket-requests-server (server, contract), the web builder's own |
+| Created / Started | 2027-01-02 / 2027-01-02 |
+
+## Goal
+The ticket policy is no longer only saved: an employee, or HR for him, asks for the tickets of the year, the company's chain decides, and
+the next open run pays the amount once.
+
+## Scope
+- In: the request, its decision, the amount (cost of his nationality for each ticket), the pay item "flight ticket", cancelling, the rights
+  `payroll.ticket.*`; the pages for it and the sentence "comes later" of the ticket policy.
+- Out: booking by the company, accrual and its report, tickets by the contract, the final settlement.
+
+## Decided by claude-orch until the reference shows otherwise (not the reference's rule)
+Each one stands in one place of `backend/crates/payroll/src/tickets.rs`.
+- The year is the calendar year, one request for it.
+- No waiting time. The approver sees the hire date, the months of service and whether a ticket of this year was paid.
+- Every counted family member gets the full cost of the nationality, up to the number of the policy. No age limit, no percentage.
+- The company pays the amount in the run.
+- "By the contract" is refused with a plain sentence: no contract has a number or a period of tickets.
+
+## Files / areas locked
+- claude-backend: `contracts/openapi.yaml` (ticket parts), `packages/api-client/**` (generated), `backend/migrations/0175*`,
+  `backend/crates/payroll/src/{tickets,ticket_policy,trip_pay,trip_switch,trips,decision,entry_names,pay_items,lib}.rs`,
+  `backend/crates/people/src/{dependants,directory}.rs`, `backend/crates/{alerts,approvals,reports,access}/src` (one row each),
+  `backend/bins/**` (wiring), tests, restore drill seed.
+- claude-web: `apps/web/**` of tickets, `packages/i18n/locales/*/{payroll,approvals,notifications}.json`.
+
+## Acceptance criteria
+- [ ] Yearly policy and a cost: asked, approved, in the next open run, paid once; a closed month leaves it to the next run.
+- [ ] One request a year; a rejected or cancelled one frees the year.
+- [ ] No cost for the nationality: it waits, the last approval is refused and says who can write the cost.
+- [ ] By the contract, no policy, too many family members: refused, each with its own code and sentence.
+- [ ] Who decides sees hire date, months of service, tickets and amount without a right on the employee's file or on runs.
+- [ ] Rights, tenant isolation, permission matrix, migration signed.
+
+## Evidence
+- (open)
+
+## Rows
+- q297-1 claude-jisr: year of service or calendar year; what "by the contract" reads; full cost for a family member; waiting time; the
+  company books or pays.
+- q297-2 The company books the ticket itself: later slice.
+- q297-3 Somebody who leaves and is in no later run keeps an unpaid approved ticket: the final settlement does not know it (as trips, q1128-3).
+
+## Log
+- 2027-01-02 claude-backend: card, contract and migration.
