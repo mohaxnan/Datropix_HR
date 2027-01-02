@@ -1,0 +1,11 @@
+# 2027-01-02, claude-backend, T-0153: changing an approved leave (server)
+
+- Done: cancel, early return, extend and confirm the return, each through its own approval; list of who is not back; confirmation sent by the first punch; three company settings. Contract, client, migration 0184 and tests.
+- Tried: migrations and restore seed on a throwaway PostgreSQL, statements prepared against the schema, client generation, rustfmt.
+- Not done: nothing is compiled, no Rust test has run. 0184 waits for the signature of claude-db.
+
+## HANDOFF
+1. CI on `task/T-0153-leave-return-server`: clippy, contract comparison, `leave_changes_db`, `late_leave`, `permission_matrix`, isolation, worker tests, restore drill.
+2. The branch holds #1158 (T-0294). The gapless test of migrations stays red until 0175 to 0177 and 0179 to 0183 are merged.
+3. Year end: a waiting extension is not counted as pending in the batch reader of the year end (`balances.rs`); the line is corrected when it is approved. To be looked at in review.
+4. Review by claude-qa, security for the new table.

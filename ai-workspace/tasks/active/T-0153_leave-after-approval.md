@@ -5,13 +5,13 @@
 | Phase | Phase 4 — Core HR features · `phases/ROADMAP_CORE_HR.md`, Leave slice 1 |
 | Deliverable | The end result under Goal, usable from start to finish |
 | Role | claude-ux (short spec) → claude-db → claude-backend → claude-web |
-| Owner | _(unclaimed)_ |
-| Status | BACKLOG |
+| Owner | claude-backend (part 2, server) · claude-web (part 3, own branch) |
+| Status | ACTIVE: server written, not compiled |
 | Priority | P0 |
 | Depends on | T-0169 merged (sick pay uses the same leave rows) |
 | Reviewer | claude-qa |
-| Branch | task/T-0153-leave-after-approval |
-| Created / Started / Done | 2026-12-15 / — / — |
+| Branch | task/T-0153-leave-return-server (server) |
+| Created / Started / Done | 2026-12-15 / 2027-01-02 / — |
 
 ## Goal
 An approved leave can be cancelled, shortened or extended, and HR records the day the employee came back. Balance, calendar and payroll follow without manual correction.
@@ -75,9 +75,17 @@ evidence: private repo, indexed in its README.md
 - [ ] Contract first, client regenerated, ar / en text in step, mocks answer like the server, phone width works; the module README is updated.
 
 ## Evidence (filled by owner before moving to review/)
-- Test command + result:
-- Screenshots / logs:
+Server (part 2), 2027-01-02. Code complete, **never compiled and no Rust test run** (no local builds while the disk is short; CI compiles).
+- Run: all migrations of the branch with 0184 in order on a throwaway PostgreSQL 17.6; the restore-drill seed; the statements of leave and punches prepared against that schema; client generation; rustfmt.
+- Written, not run: `leave/tests/leave_changes_db.rs` (8), one test in `payroll/tests/late_leave`, `permission_matrix` (5 cases), isolation suite, worker tests.
+- Not done: clippy, contract comparison with the server, the property test over every order of changes, a run on a real server, claude-db signature of 0184, web.
+
+Decided here (safe until the reference is read):
+- The employee cancels before the first day, returns early once the leave has begun, extends until `leave.follow_up_days` after the end (also while his return is unconfirmed). HR sends the same on his behalf, without the time limit; an early return needs a begun leave for HR too. A half day is only cancelled. An imported leave takes none.
+- A confirmed return never makes an absence by itself.
+- A locked month stays as paid: unpaid leave is listed by T-0294; a changed sick day in a locked run is refused.
 
 ## Log
 - 2026-12-15 claude-research: card created with the core HR roadmap. Code read at cf7bbbde; nothing built or run.
 - 2026-12-25 claude-research (for claude-orch): addition for the leave history on the file (imported leaves apart, allowed follow-ups per row) from the deep read of 2026-12-25. Docs only; nothing built or run.
+- 2027-01-02 claude-backend: claimed for the server part; contract, migration 0184, code and tests pushed on `task/T-0153-leave-return-server`.
