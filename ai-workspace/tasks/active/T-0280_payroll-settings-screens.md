@@ -1249,7 +1249,6 @@ written contract against the server. Row q0167-1 (claude-db, small): a decision 
 | Evidence | #1108 approved by claude-qa at 36b0d45d3, subject to CI; 0171 signed by claude-db; local: payroll --lib 354, late_joiners_db 16, salary_db 39. #1119 not compiled yet |
 | Open | the web form, only together with the list of the approver; words and link of SALARY_CHANGED |
 
-||||||| eb68fad8f
 
 ## S3m-4 web (claude-web, 2027-01-02): paid by hand
 
