@@ -940,6 +940,7 @@ async fn compute(
     let person = formula_rules::Person {
         termination,
         basic: wage.basic,
+        items: last.items(),
         service_days,
         leave_exact: input.leave_exact(),
         term_days,

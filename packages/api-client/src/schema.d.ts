@@ -17890,7 +17890,10 @@ export interface components {
         FormulaVariableKey: "DAYS_IN_MONTH" | "WORKING_DAYS" | "VACATION_DAYS" | "DAYS_TYPE" | "HOURS_IN_DAY" | "HOURS" | "DAYS" | "VALUE" | "MULTIPLIER" | "RATE" | "FIXED_AMOUNT" | "FULL_PACKAGE" | "BASIC_SALARY" | "AWARD_WAGE" | "LEAVE_WAGE" | "SERVICE_DAYS" | "SERVICE_YEARS" | "LEAVE_DAYS" | "REMAINING_CONTRACT_DAYS" | "FIXED_TERM_CONTRACT";
         /** @description What a formula of this item may be made of. */
         FormulaWords: {
-            /** @description The allowances in use, without the item itself: the amount entered for the employee is the variable `FIXED_AMOUNT`. */
+            /**
+             * @description The allowances in use, without the item itself: the amount entered for the employee is the variable `FIXED_AMOUNT`. For a
+             *     formula of a settlement: all allowances in use.
+             */
             items: components["schemas"]["FormulaItem"][];
             /** @description Brackets inside each other, those of functions included. */
             max_depth: number;
@@ -26482,7 +26485,8 @@ export interface components {
              * Format: int32
              * @description Which words of ours the payslip is printed with: 0 (not sent) = «حسم», as payslips calculated before T-0278 S10 were
              *     printed and stay; 1 = «خصم»; 2 = also the names of basic, housing and transport since T-0280 S3c; 3 = also those
-             *     of the attendance items and of the ready additions and deductions since T-0280 S3q.
+             *     of the attendance items and of the ready additions and deductions since T-0280 S3q; 4 = also the one of
+             *     ADD_READY_KPI (ML-1066).
              */
             words?: number;
         };
@@ -31056,6 +31060,13 @@ export interface components {
             /** @description The `notice_pay` HR saw: 409 `seen_notice_pay` AMOUNTS_CHANGED. */
             seen_notice_pay?: components["schemas"]["Money"] | null;
         };
+        /** @description An allowance of an example. */
+        SettlementFormulaAllowance: {
+            /** @description A month, in halalas. */
+            amount: components["schemas"]["Money"];
+            /** @description `code` of a part ITEM. */
+            code: string;
+        };
         /** @description What one formula may be made of, and what pays when a group states none. */
         SettlementFormulaBase: {
             /** @description The article of the Labour Law that sets its least amount: 84, 85, 111 or 77. */
@@ -31069,7 +31080,11 @@ export interface components {
             /** @description The numbers of an example to start with. */
             sample: components["schemas"]["SettlementFormulaSample"];
             /**
-             * @description `items` is empty: no allowance is named. The first variable is the monthly wage of this formula, and it is the only
+             * @description `items`: the allowances in use (ML-1206). One counts with its amount of a month on the last working day, as it stands in
+             *     the wage of the settlement (`wage_parts`): of one with a formula what that gives for a full month; 0 for somebody who
+             *     does not have it. Every allowance is already a part of the monthly wage. A formula that names one which is switched off
+             *     later stays as it is, and the allowance counts for whoever still has it; a new version cannot name it (ITEM_OFF). The
+             *     first variable is the monthly wage of this formula, and it is the only
              *     one it has: AWARD_WAGE, LEAVE_WAGE, or FULL_PACKAGE for ART_77. Show its description, which says what it counts.
              */
             words: components["schemas"]["FormulaWords"];
@@ -31154,8 +31169,9 @@ export interface components {
             parts: components["schemas"]["FormulaPart"][];
             /**
              * @description Null or left out: the numbers of `sample` in SettlementFormulaBase. Field `sample.<name>` OUT_OF_RANGE: a wage from 0.01 to
-             *     1,000,000,000 SAR, service of 1 to 21,960 days, leave of 0 to 2,000 days, 0 to 21,960 days left;
-             *     `sample.basic_salary` ABOVE_WAGE.
+             *     1,000,000,000 SAR, service of 1 to 21,960 days, leave of 0 to 2,000 days, 0 to 21,960 days left, at most 400
+             *     `allowances`, each `sample.allowances.<n>.amount` from 0 to 1,000,000,000 SAR; `sample.basic_salary` ABOVE_WAGE;
+             *     `sample.allowances.<n>.code` DUPLICATE.
              */
             sample?: components["schemas"]["SettlementFormulaSample"] | null;
         };
@@ -31171,6 +31187,11 @@ export interface components {
         };
         /** @description The numbers a formula is worked out with. Of a contract without an end only that it has none counts. */
         SettlementFormulaSample: {
+            /**
+             * @description The allowances he has, for a formula that names them: one that is not here counts 0. They are a part of `monthly_wage`,
+             *     which is not compared with them. Empty when left out.
+             */
+            allowances?: components["schemas"]["SettlementFormulaAllowance"][];
             basic_salary: components["schemas"]["Money"];
             /** @description The contract has an end. Only ART_77 reads it, and the next one. */
             fixed_term?: boolean;

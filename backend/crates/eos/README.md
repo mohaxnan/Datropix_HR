@@ -245,3 +245,13 @@ Data comes only through `people::payroll` (contract), `leave::payroll::annual_av
   `calculation.leave_days_exact` keeps the days paid; rows without it were paid on the hundredths. The liability report
   reads the same days.
 - The legal rules behind these lines stay flagged for verification; the open questions are in the card.
+
+## Allowances in the formulas of a settlement (T-0280, ML-1206, `formula_rules`, `settlement_formulas`)
+
+- The four formulas may name every allowance in use, HOUSING and OTHER of the contract too (`payroll::item_settings::FormulaAllowances`).
+- **What counts** is what the allowance gives him for a full month on his last working day, the amount of `wage_parts` (`LastWage::items`), in the
+  settlement and in the liability report. Who does not have it: 0. Its own formula stopped: the amount entered, and the settlement is not sent (FORMULA_STOPPED).
+- **Switched off later:** the version stays and counts it for whoever still has it. A new version naming it is refused (ITEM_OFF).
+- Every allowance is already in the monthly wage of the award and of the leave balance: naming it pays it on top, or takes it off.
+- **The floor** is tried without any of the named allowances and with one of them as all the rest of the wage. So the basic salary plus allowances named one by
+  one is refused (somebody may have another one): the whole wage is the monthly wage. His own case is still the last word.
