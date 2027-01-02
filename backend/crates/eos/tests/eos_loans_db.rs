@@ -1289,12 +1289,12 @@ async fn rules_below_the_law_are_refused_and_saved_ones_are_listed() {
         CivilDate::from_naive(date(2026, 1, 1))
     );
 
-    // Calculated again it follows the lawful version: half a month, and it can be sent.
+    // Calculated again it follows the lawful version: half a month on 10 000.00, housing counts now, and it can be sent.
     let sent = eos::settlements::submit(&w.eos, &hr, &meta(), settlement.id)
         .await
         .unwrap();
     assert_eq!(sent.status, SettlementStatus::PendingApproval);
-    assert_eq!(sent.award_amount.halalas(), 400_000);
+    assert_eq!(sent.award_amount.halalas(), 500_000);
     assert_eq!(sent.rules_effective_from, next);
     assert_eq!(sent.rules_below_law, vec![]);
     assert!(!says_below_law(&sent));
