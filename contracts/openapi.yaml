@@ -13792,6 +13792,38 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/employees/{employee_id}/salary-changes/preview:
+    post:
+      tags:
+        - payroll
+      operationId: previewEmployeeSalaryChange
+      parameters:
+        - name: employee_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EmployeeSalaryChangeInput"
+        required: true
+      responses:
+        "200":
+          description: >-
+            What a salary change would owe for months that are closed. Nothing is stored. Each month that a LOCKED run of his legal entity paid him in, from `effective_from` on, is worked out at the pay before and at the new pay, from the days and minutes its payslip counted; amounts that somebody typed, loans and penalties do not move, and social insurance is not in the sum. A change that starts in a LOCKED or SKIPPED month cannot be saved yet: it is shown only. Needs what the change needs, and refuses what it refuses, except that `reason` is not read; also 409 `effective_from` MONTH_CLOSED only for a month that is REVIEWED or APPROVED, TOO_MANY_CLOSED_MONTHS (more than 12), LAST_MONTH_CLOSED (he left, and his last month is closed), FORMULA_STOPPED or NOT_IN_RUN (with `closed_month:<YYYY-MM>`), and 409 `salary` LOWERED_IN_CLOSED_MONTH (with `closed_month:<YYYY-MM>` for each month that would be paid less).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmployeeSalaryChangePreview"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/payroll/employees/{employee_id}/pay-history:
     get:
       tags:
@@ -43850,6 +43882,135 @@ components:
           $ref: "#/components/schemas/EmployeeSalary"
           description: >-
             The new pay, read on its first day.
+    EmployeeSalaryChangePreview:
+      type: object
+      description: >-
+        What a salary change would owe for closed months. Nothing is stored.
+      required:
+        - effective_from
+        - months
+        - not_calculated
+        - total
+      properties:
+        effective_from:
+          $ref: "#/components/schemas/CivilDate"
+        months:
+          type: array
+          description: >-
+            By month; empty when the date is after his last closed month.
+          items:
+            $ref: "#/components/schemas/SalaryDifferenceMonth"
+        not_calculated:
+          type: array
+          description: >-
+            The months from the date on, up to his last closed one, that are not worked out.
+          items:
+            $ref: "#/components/schemas/NotCalculatedMonth"
+        total:
+          $ref: "#/components/schemas/Money"
+          description: >-
+            The differences of `months` together.
+    SalaryDifferenceMonth:
+      type: object
+      description: >-
+        What one closed month owes him.
+      required:
+        - run_id
+        - month
+        - items
+        - difference
+        - insurable_wage_before
+        - insurable_wage_now
+      properties:
+        difference:
+          $ref: "#/components/schemas/Money"
+          description: >-
+            All items together, 0 or more.
+        insurable_wage_before:
+          oneOf:
+            - $ref: "#/components/schemas/Money"
+            - type: "null"
+          description: >-
+            The wage social insurance is counted on in that month, at the pay before. Null without social insurance. No share is taken with the difference: the company reports the new wage by hand.
+        insurable_wage_now:
+          oneOf:
+            - $ref: "#/components/schemas/Money"
+            - type: "null"
+          description: >-
+            The same at the new pay.
+        items:
+          type: array
+          description: >-
+            Only the items that move.
+          items:
+            $ref: "#/components/schemas/SalaryDifferenceItem"
+        month:
+          type: string
+          pattern: '^\d{4}-\d{2}$'
+          description: "`YYYY-MM`."
+        run_id:
+          type: string
+          format: uuid
+    SalaryDifferenceItem:
+      type: object
+      description: >-
+        One item of a closed month that the new pay moves.
+      required:
+        - code
+        - kind
+        - name_ar
+        - name_en
+        - before
+        - now
+        - difference
+      properties:
+        before:
+          $ref: "#/components/schemas/Money"
+          description: >-
+            At the pay before the change.
+        code:
+          type: string
+          description: >-
+            The earning or the deduction. What belongs to an earning (the days before joining) is counted in it.
+        difference:
+          $ref: "#/components/schemas/Money"
+          description: >-
+            What it means for the employee, above zero in his favour.
+        kind:
+          $ref: "#/components/schemas/LineKind"
+        name_ar:
+          type: string
+          description: >-
+            As the payslip of the month prints it.
+        name_en:
+          type: string
+        now:
+          $ref: "#/components/schemas/Money"
+          description: >-
+            At the new pay.
+    NotCalculatedMonth:
+      type: object
+      description: >-
+        A month that is not worked out. What he is owed for it is paid outside the system.
+      required:
+        - month
+        - reason
+      properties:
+        month:
+          type: string
+          pattern: '^\d{4}-\d{2}$'
+          description: "`YYYY-MM`."
+        reason:
+          $ref: "#/components/schemas/NotCalculatedReason"
+    NotCalculatedReason:
+      type: string
+      description: >-
+        SKIPPED = the month was skipped; NO_RUN = no run ever paid him in it; NOT_PAID = a locked run without a payslip or without a contract for him; OTHER_LEGAL_ENTITY = a run of another legal entity paid him.
+      enum:
+        - SKIPPED
+        - NO_RUN
+        - NOT_PAID
+        - OTHER_LEGAL_ENTITY
     PayComponentInput:
       type: object
       description: A new recurring component.

@@ -1,10 +1,12 @@
 //! The salary of a person on a day, and its change from a date (T-0278 S0): `GET /v1/payroll/employees/{employee_id}/salary`
-//! and `POST /v1/payroll/employees/{employee_id}/salary-changes`. Thin HTTP layer over `payroll::salary`.
+//! `POST /v1/payroll/employees/{employee_id}/salary-changes` and its `…/preview` (T-0280 S7). Thin HTTP layer over
+//! `payroll::salary` and `payroll::salary_preview`.
 
 use axum::extract::State;
 use axum::http::StatusCode;
 use kernel::CivilDate;
 use payroll::salary::{self, EmployeeSalary, EmployeeSalaryChange, EmployeeSalaryChangeInput};
+use payroll::salary_preview::{self, EmployeeSalaryChangePreview};
 use serde::Deserialize;
 use utoipa::IntoParams;
 
@@ -74,4 +76,28 @@ pub async fn change_employee_salary(
     let caller = caller(&state, principal);
     let changed = salary::change(&module(&state), &caller, &meta, path.employee_id, &input).await?;
     Ok((StatusCode::CREATED, ApiJson(changed)))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/payroll/employees/{employee_id}/salary-changes/preview",
+    tag = "payroll",
+    operation_id = "previewEmployeeSalaryChange",
+    params(PayrollEmployeePath),
+    request_body = EmployeeSalaryChangeInput,
+    responses(
+        (status = 200, description = "What a salary change would owe for months that are closed. Nothing is stored. Each month that a LOCKED run of his legal entity paid him in, from `effective_from` on, is worked out at the pay before and at the new pay, from the days and minutes its payslip counted; amounts that somebody typed, loans and penalties do not move, and social insurance is not in the sum. A change that starts in a LOCKED or SKIPPED month cannot be saved yet: it is shown only. Needs what the change needs, and refuses what it refuses, except that `reason` is not read; also 409 `effective_from` MONTH_CLOSED only for a month that is REVIEWED or APPROVED, TOO_MANY_CLOSED_MONTHS (more than 12), LAST_MONTH_CLOSED (he left, and his last month is closed), FORMULA_STOPPED or NOT_IN_RUN (with `closed_month:<YYYY-MM>`), and 409 `salary` LOWERED_IN_CLOSED_MONTH (with `closed_month:<YYYY-MM>` for each month that would be paid less).", body = EmployeeSalaryChangePreview),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn preview_employee_salary_change(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiPath(path): ApiPath<PayrollEmployeePath>,
+    ApiJson(input): ApiJson<EmployeeSalaryChangeInput>,
+) -> Result<ApiJson<EmployeeSalaryChangePreview>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        salary_preview::preview(&module(&state), &caller, path.employee_id, &input).await?,
+    ))
 }

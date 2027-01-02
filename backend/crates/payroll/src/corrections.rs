@@ -1015,6 +1015,37 @@ async fn names_of(
     )
 }
 
+/// The (Arabic, English) name of every code of `lines`, as `payslip` prints it.
+pub(crate) async fn names_on(
+    tx: &mut TenantTx,
+    payslip: &Payslip,
+    lines: &[PayLine],
+) -> Result<HashMap<String, (String, String)>, AppError> {
+    let names = names_of(tx, lines).await?;
+    let on_payslip = PayslipNames {
+        codes: payslip.lines.iter().map(|l| l.code.clone()).collect(),
+        frozen: payslip.facts.component_names.clone(),
+        words: payslip.facts.words,
+    };
+    let list = crate::components::current_names(tx).await?;
+    Ok(with_payslip_names(&names, &list, &on_payslip))
+}
+
+/// The lines that hold for a payslip now, after its corrections, and the codes somebody typed on them.
+pub(crate) async fn standing_lines(
+    tx: &mut TenantTx,
+    payslip: &Payslip,
+) -> Result<(Vec<PayLine>, BTreeSet<String>), AppError> {
+    let corrections = of_payslip(tx, payslip.run_id, payslip.employee_id).await?;
+    Ok(match corrections.into_iter().rfind(Stored::stands) {
+        Some(correction) => (
+            correction.right_lines,
+            correction.by_hand.into_iter().collect(),
+        ),
+        None => (payslip.lines.clone(), BTreeSet::new()),
+    })
+}
+
 /// `names_of` the lines of a correction with the names of its payslip (T-0280 S2): those frozen on it win, and an allowance
 /// the payslip does not have takes the name the company's list has now.
 fn with_payslip_names(
@@ -1278,14 +1309,7 @@ async fn build(
     let changed_days = attendance::sheet::differences_of(tx, &versions, employee).await?;
     by_hand.extend(typed.into_keys());
     let all: Vec<PayLine> = base.iter().chain(&right).cloned().collect();
-    let names = names_of(tx, &all).await?;
-    let on_payslip = PayslipNames {
-        codes: payslip.lines.iter().map(|l| l.code.clone()).collect(),
-        frozen: payslip.facts.component_names.clone(),
-        words: payslip.facts.words,
-    };
-    let list = crate::components::current_names(tx).await?;
-    let names = with_payslip_names(&names, &list, &on_payslip);
+    let names = names_on(tx, payslip, &all).await?;
     Ok(Built {
         seq,
         figures: figures(base, &right, &names),
@@ -1360,7 +1384,7 @@ async fn locked_payslip(
     Ok((run, payslip))
 }
 
-async fn payslip_of(
+pub(crate) async fn payslip_of(
     tx: &mut TenantTx,
     run_id: Uuid,
     employee_id: Uuid,

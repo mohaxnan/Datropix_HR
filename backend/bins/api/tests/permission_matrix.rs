@@ -377,8 +377,13 @@ const MONTH_ORDER_ELSEWHERE: [(&str, &str); 4] = [
 /// T-0278 S0: a salary change needs the version read just before it, so one body fits one caller only. Every default role
 /// (owner, hr_admin and hr_officer allowed through `people.employee.write` + `payroll.run.read`; manager, employee 403)
 /// and another company (404) are in crates/payroll tests/salary_db.rs.
-const SALARY_CHANGE_ELSEWHERE: [(&str, &str); 1] =
-    [("POST", "/v1/payroll/employees/{employee_id}/salary-changes")];
+const SALARY_CHANGE_ELSEWHERE: [(&str, &str); 2] = [
+    ("POST", "/v1/payroll/employees/{employee_id}/salary-changes"),
+    (
+        "POST",
+        "/v1/payroll/employees/{employee_id}/salary-changes/preview",
+    ),
+];
 
 /// T-0280 S2: a name exists once, and a deleted item is gone, so one request fits one caller only. Every default role (owner,
 /// hr_admin allowed through `payroll.component.manage`; hr_officer, manager, employee 403) and another company (404) are in

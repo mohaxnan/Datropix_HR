@@ -19,11 +19,12 @@ use kernel::{AppError, CivilDate, ErrorCode, FakeClock, Money, TenantContext};
 use payroll::Payroll;
 use payroll::components::PayComponentInput;
 use payroll::month_order::PayrollRunSkipInput;
-use payroll::runs::{PayrollRunInput, RunStatus};
+use payroll::runs::{EntryKind, PayrollRunInput, RunEntryInput, RunStatus};
 use payroll::salary::{
     self, EmployeeSalary, EmployeeSalaryChange, EmployeeSalaryChangeInput, LaterSalaryKind,
     SalaryAllowanceInput, SalaryPart,
 };
+use payroll::salary_preview::{self, EmployeeSalaryChangePreview, NotCalculatedReason};
 use people::contract_reviews::{
     self, ContractDecisionInput, RenewalInput, ReviewDecision, ReviewSubject,
 };
@@ -1769,5 +1770,284 @@ async fn generated_changes_pay_what_was_entered_last() {
         tx.commit().await.unwrap();
     }
     assert!(changes > 0);
+    w.db.drop_database().await;
+}
+
+impl World {
+    async fn preview_as(
+        &self,
+        who: &Principal,
+        employee: Uuid,
+        input: &EmployeeSalaryChangeInput,
+    ) -> Result<EmployeeSalaryChangePreview, AppError> {
+        salary_preview::preview(&self.module, &caller(who), employee, input).await
+    }
+
+    /// A new basic salary from `date`, without a reason, as the form asks while it is filled in.
+    async fn owed(
+        &self,
+        date: NaiveDate,
+        basic: i64,
+    ) -> Result<EmployeeSalaryChangePreview, AppError> {
+        let mut input = self.form(date).await;
+        input.basic_salary = Money::from_halalas(basic);
+        input.reason = String::new();
+        self.preview_as(&self.hr, self.person, &input).await
+    }
+
+    async fn entry(&self, run: Uuid, input: RunEntryInput) {
+        let input = RunEntryInput {
+            employee_id: self.person,
+            note: Some("Synthetic".to_owned()),
+            ..input
+        };
+        payroll::runs::add_entry(&self.module, &caller(&self.hr), &meta(), run, &input)
+            .await
+            .unwrap();
+    }
+}
+
+fn entry(kind: EntryKind) -> RunEntryInput {
+    RunEntryInput {
+        employee_id: Uuid::nil(),
+        kind,
+        code: None,
+        name_ar: None,
+        name_en: None,
+        amount: None,
+        overtime_minutes: None,
+        days: None,
+        note: None,
+        idempotency_key: None,
+        consent_on: None,
+        reason: None,
+        payment_way: None,
+    }
+}
+
+/// T-0280 S7: every closed month at the old and at the new pay, from what its payslip counted; nothing is stored.
+#[tokio::test]
+async fn a_raise_in_closed_months_shows_what_each_of_them_owes() {
+    let w = world().await;
+    let january = w.run("2027-01").await;
+    for input in [
+        RunEntryInput {
+            overtime_minutes: Some(120),
+            ..entry(EntryKind::Overtime)
+        },
+        RunEntryInput {
+            days: Some(2),
+            ..entry(EntryKind::Deduction)
+        },
+        RunEntryInput {
+            code: Some("BONUS".to_owned()),
+            amount: Some(Money::from_halalas(50_000)),
+            ..entry(EntryKind::Addition)
+        },
+    ] {
+        w.entry(january, input).await;
+    }
+    w.calculate(january).await;
+    w.move_to(january, RunStatus::Locked).await;
+    let february = w.calculated("2027-02").await;
+    w.move_to(february, RunStatus::Locked).await;
+    let march = w.calculated("2027-03").await;
+    let slips = [w.payslip(january).await, w.payslip(february).await];
+    let from = day(2026, 12, 15);
+    let version = w.on(from).await.version;
+
+    let owed = w.owed(from, 720_000).await.unwrap();
+    let months: Vec<_> = owed
+        .months
+        .iter()
+        .map(|m| {
+            let items: Vec<_> = m
+                .items
+                .iter()
+                .map(|i| {
+                    assert!(!i.name_ar.is_empty() && !i.name_en.is_empty());
+                    (
+                        i.code.as_str(),
+                        i.before.halalas(),
+                        i.now.halalas(),
+                        i.difference.halalas(),
+                    )
+                })
+                .collect();
+            (m.run_id, m.month.as_str(), items, m.difference.halalas())
+        })
+        .collect();
+    // An hour of overtime is 31.25 and half of 25.00, then 36.25 and half of 30.00; a day taken off 250.00, then 290.00.
+    assert_eq!(
+        months,
+        vec![
+            (
+                january,
+                "2027-01",
+                vec![
+                    ("BASIC", 600_000, 720_000, 120_000),
+                    ("OVERTIME", 8_750, 10_250, 1_500),
+                    ("WORK_DAYS_DEDUCTED", 50_000, 58_000, -8_000),
+                ],
+                113_500
+            ),
+            (
+                february,
+                "2027-02",
+                vec![("BASIC", 600_000, 720_000, 120_000)],
+                120_000
+            ),
+        ]
+    );
+    assert_eq!(owed.total.halalas(), 233_500);
+    for month in &owed.months {
+        assert_eq!(
+            month.insurable_wage_before.map(Money::halalas),
+            Some(750_000)
+        );
+        assert_eq!(month.insurable_wage_now.map(Money::halalas), Some(870_000));
+    }
+    let left_out: Vec<_> = owed
+        .not_calculated
+        .iter()
+        .map(|m| (m.month.as_str(), m.reason))
+        .collect();
+    assert_eq!(left_out, vec![("2026-12", NotCalculatedReason::NoRun)]);
+
+    // Nothing was kept: not the pay, no history, no run to calculate again.
+    assert_eq!(w.on(from).await.version, version);
+    let changes = "SELECT (SELECT count(*) FROM contract_pay_changes) + (SELECT count(*) FROM employment_events \
+                   WHERE employee_id = $1 AND event_type = 'SALARY_CHANGE')";
+    assert_eq!(w.sql_i64(changes, w.person).await, 0);
+    assert!(!w.needs_recalculation(march).await);
+    assert_eq!([w.payslip(january).await, w.payslip(february).await], slips);
+
+    // From the second day of February on only that month; after the closed months nothing.
+    let owed = w.owed(day(2027, 2, 2), 720_000).await.unwrap();
+    assert_eq!(owed.months.len(), 1);
+    assert_eq!(owed.total.halalas(), 120_000);
+    let owed = w.owed(day(2027, 3, 1), 720_000).await.unwrap();
+    assert!(owed.months.is_empty() && owed.not_calculated.is_empty());
+    assert_eq!(owed.total, Money::ZERO);
+
+    // A new allowance is owed too. Saving is still refused.
+    let mut input = w.form(day(2027, 2, 1)).await;
+    input.allowances.push(SalaryAllowanceInput {
+        name_ar: Some("بدل جوال".to_owned()),
+        amount: Money::from_halalas(30_000),
+        ..SalaryAllowanceInput::default()
+    });
+    let owed = w.preview_as(&w.hr, w.person, &input).await.unwrap();
+    assert_eq!(owed.total.halalas(), 30_000);
+    assert_eq!(owed.months[0].items[0].name_ar, "بدل جوال");
+    let error = w.change(&input).await.unwrap_err();
+    assert_problem(
+        &error,
+        ErrorCode::Conflict,
+        &[
+            ("effective_from", "MONTH_CLOSED"),
+            ("closed_month:2027-02", "LOCKED"),
+        ],
+    );
+    w.db.drop_database().await;
+}
+
+#[tokio::test]
+async fn a_raise_in_a_closed_month_is_refused_or_names_what_it_leaves_out() {
+    let w = world().await;
+    let january = w.calculated("2027-01").await;
+    w.move_to(january, RunStatus::Locked).await;
+    let first = day(2027, 1, 1);
+    // Less pay is never taken back from a closed month.
+    let error = w.owed(first, BASIC - 1).await.unwrap_err();
+    assert_problem(
+        &error,
+        ErrorCode::Conflict,
+        &[
+            ("salary", "LOWERED_IN_CLOSED_MONTH"),
+            ("closed_month:2027-01", "LOWERED"),
+        ],
+    );
+    let mut stale = w.form(day(2027, 1, 2)).await;
+    stale.effective_from = civil(first);
+    stale.basic_salary = Money::from_halalas(BASIC + 1);
+    let error = w.preview_as(&w.hr, w.person, &stale).await.unwrap_err();
+    assert_problem(
+        &error,
+        ErrorCode::Conflict,
+        &[("expected_version", "STALE_VERSION")],
+    );
+
+    // Rights, and never one's own.
+    let mut input = w.form(first).await;
+    input.basic_salary = Money::from_halalas(BASIC + 1);
+    for (who, code) in [
+        (&w.manager, ErrorCode::Forbidden),
+        (&w.employee, ErrorCode::Forbidden),
+        (&w.stranger, ErrorCode::NotFound),
+    ] {
+        let error = w.preview_as(who, w.person, &input).await.unwrap_err();
+        assert_eq!(error.code, code);
+    }
+    let error = w.preview_as(&w.hr, w.own, &input).await.unwrap_err();
+    assert_problem(
+        &error,
+        ErrorCode::Conflict,
+        &[("employee_id", "OWN_RECORD")],
+    );
+
+    // A month that is with the approvers.
+    let february = w.calculated("2027-02").await;
+    w.move_to(february, RunStatus::Reviewed).await;
+    let error = w.owed(first, BASIC + 1).await.unwrap_err();
+    assert_problem(
+        &error,
+        ErrorCode::Conflict,
+        &[
+            ("effective_from", "MONTH_CLOSED"),
+            ("closed_month:2027-02", "REVIEWED"),
+        ],
+    );
+
+    // He left in the last closed month.
+    w.move_to(february, RunStatus::Locked).await;
+    w.execute(
+        "UPDATE employees SET end_date = $2, status = 'TERMINATED' WHERE id = $1",
+        w.person,
+        day(2027, 2, 28),
+    )
+    .await;
+    let error = w.owed(first, BASIC + 1).await.unwrap_err();
+    assert_problem(
+        &error,
+        ErrorCode::Conflict,
+        &[("effective_from", "LAST_MONTH_CLOSED")],
+    );
+    w.db.drop_database().await;
+}
+
+#[tokio::test]
+async fn a_skipped_month_is_named_and_left_to_the_company() {
+    let w = world().await;
+    let january = w.calculated("2027-01").await;
+    w.move_to(january, RunStatus::Locked).await;
+    let february = w.run("2027-02").await;
+    payroll::month_order::skip(
+        &w.module,
+        &caller(&w.hr),
+        &meta(),
+        february,
+        &PayrollRunSkipInput {
+            reason: "Synthetic: paid outside.".to_owned(),
+            wages_paid_outside: true,
+        },
+    )
+    .await
+    .unwrap();
+    let owed = w.owed(day(2027, 1, 1), BASIC + 100).await.unwrap();
+    assert_eq!(owed.total.halalas(), 100);
+    assert_eq!(owed.not_calculated.len(), 1);
+    assert_eq!(owed.not_calculated[0].month, "2027-02");
+    assert_eq!(owed.not_calculated[0].reason, NotCalculatedReason::Skipped);
     w.db.drop_database().await;
 }

@@ -4310,6 +4310,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/payroll/employees/{employee_id}/salary-changes/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["previewEmployeeSalaryChange"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/payroll/employees/{employee_id}/salary-holds": {
         parameters: {
             query?: never;
@@ -13809,6 +13825,16 @@ export interface components {
             /** @description 3-300 characters; kept in the employment history and the audit. */
             reason: string;
         };
+        /** @description What a salary change would owe for closed months. Nothing is stored. */
+        EmployeeSalaryChangePreview: {
+            effective_from: components["schemas"]["CivilDate"];
+            /** @description By month; empty when the date is after his last closed month. */
+            months: components["schemas"]["SalaryDifferenceMonth"][];
+            /** @description The months from the date on, up to his last closed one, that are not worked out. */
+            not_calculated: components["schemas"]["NotCalculatedMonth"][];
+            /** @description The differences of `months` together. */
+            total: components["schemas"]["Money"];
+        };
         /**
          * @description Which employees an EMPLOYEE field accepts.
          * @enum {string}
@@ -18957,6 +18983,17 @@ export interface components {
             /** @description 3–200 characters. */
             title: string;
         };
+        /** @description A month that is not worked out. What he is owed for it is paid outside the system. */
+        NotCalculatedMonth: {
+            /** @description `YYYY-MM`. */
+            month: string;
+            reason: components["schemas"]["NotCalculatedReason"];
+        };
+        /**
+         * @description SKIPPED = the month was skipped; NO_RUN = no run ever paid him in it; NOT_PAID = a locked run without a payslip or without a contract for him; OTHER_LEGAL_ENTITY = a run of another legal entity paid him.
+         * @enum {string}
+         */
+        NotCalculatedReason: "SKIPPED" | "NO_RUN" | "NOT_PAID" | "OTHER_LEGAL_ENTITY";
         Notification: {
             /** @description Who did it (APPROVAL_STEP_TAKEN, T-0206); left out when he has no employee record or the notification does not say (the delegate of the absent approver is told without names). */
             actor?: null | components["schemas"]["NotificationEmployee"];
@@ -24800,6 +24837,36 @@ export interface components {
          * @enum {string}
          */
         SalaryDestination: "BANK_ACCOUNT_KSA" | "PAYROLL_CARD" | "FOREIGN_BANK_ACCOUNT" | "CASH";
+        /** @description One item of a closed month that the new pay moves. */
+        SalaryDifferenceItem: {
+            /** @description At the pay before the change. */
+            before: components["schemas"]["Money"];
+            /** @description The earning or the deduction. What belongs to an earning (the days before joining) is counted in it. */
+            code: string;
+            /** @description What it means for the employee, above zero in his favour. */
+            difference: components["schemas"]["Money"];
+            kind: components["schemas"]["LineKind"];
+            /** @description As the payslip of the month prints it. */
+            name_ar: string;
+            name_en: string;
+            /** @description At the new pay. */
+            now: components["schemas"]["Money"];
+        };
+        /** @description What one closed month owes him. */
+        SalaryDifferenceMonth: {
+            /** @description All items together, 0 or more. */
+            difference: components["schemas"]["Money"];
+            /** @description The wage social insurance is counted on in that month, at the pay before. Null without social insurance. No share is taken with the difference: the company reports the new wage by hand. */
+            insurable_wage_before: components["schemas"]["Money"] | null;
+            /** @description The same at the new pay. */
+            insurable_wage_now: components["schemas"]["Money"] | null;
+            /** @description Only the items that move. */
+            items: components["schemas"]["SalaryDifferenceItem"][];
+            /** @description `YYYY-MM`. */
+            month: string;
+            /** Format: uuid */
+            run_id: string;
+        };
         /** @description A salary held by HR on a court order. */
         SalaryHold: {
             /**
@@ -38939,6 +39006,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EmployeeSalaryChange"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    previewEmployeeSalaryChange: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                employee_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmployeeSalaryChangeInput"];
+            };
+        };
+        responses: {
+            /** @description What a salary change would owe for months that are closed. Nothing is stored. Each month that a LOCKED run of his legal entity paid him in, from `effective_from` on, is worked out at the pay before and at the new pay, from the days and minutes its payslip counted; amounts that somebody typed, loans and penalties do not move, and social insurance is not in the sum. A change that starts in a LOCKED or SKIPPED month cannot be saved yet: it is shown only. Needs what the change needs, and refuses what it refuses, except that `reason` is not read; also 409 `effective_from` MONTH_CLOSED only for a month that is REVIEWED or APPROVED, TOO_MANY_CLOSED_MONTHS (more than 12), LAST_MONTH_CLOSED (he left, and his last month is closed), FORMULA_STOPPED or NOT_IN_RUN (with `closed_month:<YYYY-MM>`), and 409 `salary` LOWERED_IN_CLOSED_MONTH (with `closed_month:<YYYY-MM>` for each month that would be paid less). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmployeeSalaryChangePreview"];
                 };
             };
             /** @description Any error, in the standard error format. */
