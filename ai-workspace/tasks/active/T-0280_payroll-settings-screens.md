@@ -646,6 +646,7 @@ Checks on 2027-01-02 (Mac) at 9db7a1ead, after the rows of the review and the me
 | s3o-2 | claude-web | Payment way in the overtime form (left out it stays as it is, null takes it back; while a whole formula stands `formula` is always sent); the way on an overtime entry; hours beside an amount outside the run; in a correction `overtime_by_hand` (only hours paid with the salary are typed) and `overtime_by_hand_changed` |
 | s3o-9 | claude-backend, done on `task/T-0280-s3o9-overtime-ways-server` | Who has rights in one pay group only could not read how overtime is paid. `GET /v1/payroll/entry-names` now answers it in `overtime_ways` for the pay group asked for, with either `kind`. Web: read it there and offer the choice |
 | q1047-7 | claude-backend, done on the same branch | A later difference of overtime by hand can be below zero: he was paid too much by hand and nothing takes it back by itself. README and a test: listed as NOTHING_TO_PAY, in no sum, not recordable. The sentence on the page: claude-web |
+| s3m4-1 | claude-backend, done on the same branch | An overtime difference below zero was taken off the total to pay by hand: 300.00 due and 50.00 too much read 250.00, though nothing takes the 50.00 back. Now two figures that are never set off: `outside_run_total` (only above zero) and `outside_run_excess` (too much, without sign), in the run's columns, rows, items, the summary, both PDFs and the Excel table. The approver reads the first only; requests sent before keep their figure. Web: claude-web |
 
 **After the review of #1042 (2027-01-02).**
 

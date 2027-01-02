@@ -24,7 +24,7 @@ use serde_json::json;
 use uuid::Uuid;
 
 use crate::calc::{LineKind, PayLine, is_joiner_difference};
-use crate::columns::{Groups, RunColumnGroup, outside_run_of};
+use crate::columns::{Groups, OutsideSum, RunColumnGroup};
 use crate::group_rights::{GroupRight, on_run};
 use crate::payslip_pdf::{PayslipLanguage, PayslipPdf, month_name};
 use crate::payslips::{Payslip, free_names, payslips_of, previous_run_id, words_of};
@@ -312,7 +312,7 @@ async fn prepare(
         notes: {
             let mut notes = notes(&run, &entity, shown.len(), payslips.len(), language);
             notes.extend(joiner_note(&shown, &input.columns, ar));
-            notes.extend(outside_note(&shown, ar));
+            notes.extend(outside_notes(&shown, ar));
             notes
         },
         bands: bands(&input.columns, &groups, ar),
@@ -453,7 +453,7 @@ fn amount(slip: &Payslip, column: &RunTableColumn, groups: &Groups) -> Option<i6
         RunTableColumnName::Net => Some(slip.net_amount.halalas()),
         RunTableColumnName::Gross => Some(slip.gross_amount.halalas()),
         RunTableColumnName::DeductionsTotal => Some(slip.deduction_amount.halalas()),
-        RunTableColumnName::OutsideRun => Some(outside_run_of(slip)),
+        RunTableColumnName::OutsideRun => Some(OutsideSum::of(&slip.facts.outside_run).due),
         RunTableColumnName::Basic
         | RunTableColumnName::Allowances
         | RunTableColumnName::Overtime
@@ -767,15 +767,19 @@ fn joiner_note(shown: &[&Payslip], columns: &[RunTableColumn], ar: bool) -> Opti
     })
 }
 
-/// What was recorded in the run and is in none of its figures (T-0280).
-fn outside_note(shown: &[&Payslip], ar: bool) -> Option<String> {
-    let amounts: Vec<i64> = shown
+/// What was recorded in the run and is in none of its figures (T-0280): what is to be paid, and apart from it what was recorded too
+/// much.
+fn outside_notes(shown: &[&Payslip], ar: bool) -> Vec<String> {
+    let sums: Vec<OutsideSum> = shown
         .iter()
-        .map(|slip| outside_run_of(slip))
-        .filter(|amount| *amount > 0)
+        .map(|slip| OutsideSum::of(&slip.facts.outside_run))
         .collect();
-    let (people, total) = (amounts.len(), documents::format_money(amounts.iter().sum()));
-    (people > 0).then(|| {
+    let told = |of: fn(&OutsideSum) -> i64| {
+        let people = sums.iter().filter(|sum| of(sum) > 0).count();
+        let total = documents::format_money(sums.iter().map(of).sum());
+        (people > 0).then_some((people, total))
+    };
+    let due = told(|sum| sum.due).map(|(people, total)| {
         if ar {
             format!(
                 "إضافات مسجلة تُصرف يدويًا خارج المسير: {total} ريال، عدد الموظفين {people}. ليست في الصافي ولا في أي مجموع هنا."
@@ -785,7 +789,19 @@ fn outside_note(shown: &[&Payslip], ar: bool) -> Option<String> {
                 "Additions on record that are paid by hand outside the run: SAR {total}, employees: {people}. They are not in the net or in any total here."
             )
         }
-    })
+    });
+    let excess = told(|sum| sum.excess).map(|(people, total)| {
+        if ar {
+            format!(
+                "سُجّل يدويًا أكثر من المستحق: {total} ريال، عدد الموظفين {people}. لم يُطرح من أي مبلغ هنا، ولا يُسترد تلقائيًا."
+            )
+        } else {
+            format!(
+                "More on record by hand than is due: SAR {total}, employees: {people}. It is taken off no amount here, and nothing takes it back by itself."
+            )
+        }
+    });
+    due.into_iter().chain(excess).collect()
 }
 
 fn notes(
