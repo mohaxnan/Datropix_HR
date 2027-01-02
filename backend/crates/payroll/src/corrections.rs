@@ -843,12 +843,12 @@ fn right_lines(
     from_sheet: bool,
 ) -> Result<Vec<PayLine>, AppError> {
     let from_data = calculated.is_some();
-    // A fixed component and its line of the days before joining stand together: one without the other is no pay of
-    // anything (T-0278 S7).
+    // A fixed component and its lines of the days before joining (T-0278 S7) and of annual leave (T-0280 S7) stand together:
+    // one without the other is no pay of anything.
     let stands: BTreeSet<&str> = stands
         .iter()
         .flat_map(|code| {
-            let of: Vec<&str> = if calc::is_joiner_difference(code) {
+            let of: Vec<&str> = if calc::is_part_of_component(code) {
                 base.iter()
                     .filter(|line| line.code == *code)
                     .map(PayLine::component)
@@ -924,9 +924,9 @@ fn side(lines: &[PayLine], kind: LineKind, code: &str) -> (i64, Option<i64>, Opt
         .collect();
     let unit = of.iter().find_map(|l| l.unit);
     let quantities = of.iter().filter_map(|l| l.quantity);
-    // The days before joining are the same days on the line of each allowance.
+    // The days before joining, and those of annual leave, are the same days on the line of each allowance.
     let quantity = unit.map(|_| {
-        if calc::is_joiner_difference(code) {
+        if calc::is_part_of_component(code) {
             quantities.max().unwrap_or(0)
         } else {
             quantities.sum()
@@ -1256,6 +1256,9 @@ async fn build(
             month.overtime_day = basis.day_rule;
             month.overtime_premium_bp = basis.premium_bp;
         }
+        // The closed payslip's split stays: a leave approved since moves no money, so it is nothing to correct. One that was
+        // taken back is no longer shown (T-0280 S7).
+        month.paid_leave_x100 = month.paid_leave_x100.min(calc::shown_leave_x100(base));
         apply_to_month(&mut month, &typed);
         monthly_wage = Some(month.wage_of_days());
         full_wage = Some(month.monthly_wage());
@@ -2108,6 +2111,39 @@ mod tests {
         // Nobody types them.
         assert_eq!(amount_kind(JOINER_DIFFERENCE_BASIC, &base), None);
         assert_eq!(amount_kind(JOINER_DIFFERENCE_ALLOWANCE, &base), None);
+    }
+
+    /// T-0280 S7: a fixed component and its days of annual leave are kept, or calculated again, together.
+    #[test]
+    fn the_days_of_annual_leave_stand_with_their_component() {
+        use crate::calc::{
+            PAID_LEAVE_ALLOWANCE, PAID_LEAVE_BASIC, PaidLeaveDifference, leave_lines,
+            shown_leave_x100,
+        };
+        let base = leave_lines(PaidLeaveDifference::OwnLines);
+        assert_eq!(shown_leave_x100(&base), 1_000);
+        // Calculated again without the leave: the same pay, in the components.
+        let after = |keep: &[&str]| {
+            let stands = keep.iter().map(|code| (*code).to_owned()).collect();
+            let calculated = Some(leave_lines(PaidLeaveDifference::InPay));
+            let (typed, wages) = (TypedLines::new(), DayWages::default());
+            let right = right_lines(&base, calculated, &stands, &typed, &wages, false).unwrap();
+            assert_eq!(net(&right), net(&base), "{keep:?}");
+            right
+                .iter()
+                .filter(|l| calc::is_paid_leave(&l.code))
+                .count()
+        };
+        assert_eq!(after(&[]), 0);
+        assert_eq!(after(&["BASIC"]), 1);
+        assert_eq!(after(&[PAID_LEAVE_BASIC]), 1);
+        assert_eq!(after(&["HOUSING"]), 1);
+        assert_eq!(after(&[PAID_LEAVE_ALLOWANCE]), 2);
+        assert_eq!(
+            side(&base, LineKind::Earning, PAID_LEAVE_ALLOWANCE),
+            (103_333, Some(10), Some(LineUnit::Days))
+        );
+        assert_eq!(amount_kind(PAID_LEAVE_BASIC, &base), None);
     }
 
     #[test]

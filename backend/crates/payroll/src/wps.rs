@@ -846,6 +846,31 @@ mod tests {
         );
     }
 
+    /// T-0280 S7: the bank file carries the basic salary and the housing with the days of annual leave.
+    #[test]
+    fn the_days_of_annual_leave_stay_in_the_wage_they_belong_to() {
+        use crate::calc::{PaidLeaveDifference, leave_lines};
+        let parts = |difference| {
+            split(
+                &payslip(leave_lines(difference), 1_320_000),
+                WageType::Wages,
+            )
+        };
+        assert_eq!(
+            parts(PaidLeaveDifference::OwnLines),
+            Split {
+                basic: 1_000_000,
+                housing: 250_000,
+                other: 60_000 + 10_000,
+                deductions: 0,
+            }
+        );
+        assert_eq!(
+            parts(PaidLeaveDifference::OwnLines),
+            parts(PaidLeaveDifference::InPay)
+        );
+    }
+
     #[test]
     fn people_outside_the_bank_file_are_named_with_a_reason() {
         use SalaryDestination::*;

@@ -5,7 +5,8 @@
 //! [`unpaid_days_x100`] counts the calendar days of APPROVED requests whose type pays nothing (`pay_bp` 0,
 //! no sick tiers) that fall inside the period, in hundredths of a day: 100 a day, 50 for a half-day request
 //! (T-0253 S2). [`sick_reduced_days`] gives the sick days paid below the
-//! full wage (Art. 117 tiers, card T-0169). A type is read by exactly one of the two.
+//! full wage (Art. 117 tiers, card T-0169). A type is read by exactly one of the two. [`annual_paid_days_x100`] counts the days of
+//! annual leave that are paid in full, which change no pay: a payslip may show them apart (T-0280 S7).
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
@@ -46,6 +47,39 @@ pub async fn unpaid_days_x100(
     .fetch_all(&mut **tx)
     .await
     .map_err(query_failed("read unpaid leave days"))?;
+    Ok(rows.into_iter().collect())
+}
+
+/// Days of approved ANNUAL leave at full pay inside each (employee, first day, last day), in hundredths of a day (T-0280 S7): 100
+/// for each calendar day of a request of whole days, 50 for a half-day request. Employees without any are missing. It moves no
+/// money: these days are paid as the days he worked.
+pub async fn annual_paid_days_x100(
+    tx: &mut TenantTx,
+    spans: &[(Uuid, NaiveDate, NaiveDate)],
+) -> Result<HashMap<Uuid, i64>, AppError> {
+    let people: Vec<Uuid> = spans.iter().map(|(employee, ..)| *employee).collect();
+    let first: Vec<NaiveDate> = spans.iter().map(|(_, first, _)| *first).collect();
+    let last: Vec<NaiveDate> = spans.iter().map(|(.., last)| *last).collect();
+    let rows: Vec<(Uuid, i64)> = sqlx::query_as(
+        "SELECT r.employee_id, SUM(CASE WHEN r.day_part IS NULL \
+             THEN (LEAST(r.end_date, s.last) - GREATEST(r.start_date, s.first) + 1) * 100 \
+             ELSE r.days_x100 END)::bigint \
+         FROM UNNEST($2::uuid[], $3::date[], $4::date[]) AS s (employee_id, first, last) \
+         JOIN leave_requests r ON r.tenant_id = $1 AND r.employee_id = s.employee_id \
+         JOIN leave_types t ON t.tenant_id = r.tenant_id AND t.id = r.leave_type_id \
+         WHERE r.status = 'APPROVED' AND r.start_date <= s.last AND r.end_date >= s.first \
+           AND r.leave_type_code = $5 AND t.pay_bp = $6 AND t.pay_tiers IS NULL \
+         GROUP BY r.employee_id",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(people)
+    .bind(first)
+    .bind(last)
+    .bind(ANNUAL_TYPE_CODE)
+    .bind(FULL_PAY_BP)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read paid annual leave days"))?;
     Ok(rows.into_iter().collect())
 }
 

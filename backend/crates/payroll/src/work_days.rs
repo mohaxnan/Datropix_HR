@@ -280,6 +280,7 @@ mod tests {
             days_in_period: 31,
             employed_days,
             days_before_joining: 0,
+            paid_leave_x100: 0,
             basic: 1_000_000,
             housing: 250_000,
             other: 50_000,

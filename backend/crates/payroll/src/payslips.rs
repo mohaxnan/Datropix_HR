@@ -240,7 +240,7 @@ fn old_insurable_wage(payslip: &Payslip, terms: Option<GosiTerms>) -> Option<i64
         .lines
         .iter()
         .filter(|line| line.kind == LineKind::Earning && line.correction.is_none())
-        .filter(|line| ["BASIC", "HOUSING"].contains(&line.code.as_str()))
+        .filter(|line| ["BASIC", "HOUSING"].contains(&line.component()))
         .map(|line| line.amount)
         .sum();
     let share_of = |kind: LineKind, code: &str, rate: i32| {
