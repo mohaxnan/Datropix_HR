@@ -52,7 +52,8 @@ formulas, settings, the last month inside the settlement, leave settlements) get
 ## Open
 1. Decided by claude-orch and built: a draft under a version below the law says RULES_BELOW_LAW with the articles and is not
    sent (409 `rules`) until a lawful version starts after that one and on or before the last day. The page needs its words.
-   Left: a last day that is the very day such a version starts has no way out, for two versions never start on one day.
+   Left: a last day that is the very day such a version starts has no way out, for two versions never start on one day; the refusal
+   says so (q1059-1). A correcting version for the same day needs a migration (the table is append-only, one version a day).
 2. Commissions always count in the wage; leaving them out by a recorded agreement (Art. 86) is not built (decided).
 3. Saved versions below a limit are named by `below_law`; live data was not looked at.
 
