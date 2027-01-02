@@ -151,6 +151,7 @@ export function createScheduleDb({ people, today = todayCivilDate() }: { people:
         id: uuid(),
         employee_id: employees[5]!.id,
         punch_exempt: true,
+        deduction_exempt: false,
         ramadan_reduced: false,
         effective_from: addDays(today, -30),
         effective_to: null,
@@ -619,7 +620,9 @@ export function createScheduleHandlers(db: ScheduleDb): RequestHandler[] {
     http.put('*/v1/time/employee-rules/:id', async ({ params, request }) => {
       const rule = db.rules.find((item) => item.id === params.id);
       if (!rule) return errorBody(404, 'NOT_FOUND');
-      Object.assign(rule, (await request.json()) as Schemas['EmployeeRuleDetails']);
+      // Left out: the rule keeps what it has, as on the server.
+      const { deduction_exempt, ...details } = (await request.json()) as Schemas['EmployeeRuleDetails'];
+      Object.assign(rule, details, { deduction_exempt: deduction_exempt ?? rule.deduction_exempt });
       return HttpResponse.json(rule);
     }),
     http.delete('*/v1/time/employee-rules/:id', ({ params }) => {

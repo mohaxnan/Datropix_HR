@@ -763,8 +763,6 @@ async fn minutes_his_group_does_not_take_open_no_difference() {
     w.db.drop_database().await;
 }
 
-/// The upgrade: a month confirmed before 0140 does not know the group. A calculated run and a locked one keep their pay, minutes
-/// the group switches on are not taken, and those it switches off are not taken, as before.
 /// The one confirmed sheet as the release before 0140 left it: it does not say what the pay groups stated.
 async fn forget_switches(w: &World) {
     let mut tx = db::testing::owner_tenant_tx(w.db.migrator(), &w.tenant)
@@ -787,6 +785,8 @@ async fn forget_switches(w: &World) {
     tx.commit().await.unwrap();
 }
 
+/// The upgrade: a month confirmed before 0140 does not know the group. A calculated run and a locked one keep their pay, minutes
+/// the group switches on are not taken, and those it switches off are not taken, as before.
 #[tokio::test]
 async fn a_month_confirmed_before_the_sheet_knew_groups_is_paid_as_before() {
     let w = world().await;

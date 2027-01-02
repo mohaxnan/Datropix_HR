@@ -68,11 +68,19 @@ The day of a sheet keeps its result (late, early leave, absent, missing punch) a
 T-0144, T-0280, T-0289 (ending an exemption)
 
 ## Hand-off (always current)
-Server part, draft PR on `task/T-0284-exempt-deductions-server`, based on 66bf4050d (#1021), with the `attendance/src` part of T-0289 (#1027) taken over unchanged.
+Server part, draft PR on `task/T-0284-exempt-deductions-server`, with main 7fe10bbb7 (#1021) merged, and with the `attendance/src` part of T-0289 (#1027) taken over unchanged.
 
 - Done: contract and generated client; migration 0143 and its row; attendance, payroll, reports, api; tests (`attendance/tests/employee_rules_db.rs`, two
-  tests and one addition in `payroll/tests/sheet_pay_db.rs`, matrix rows); READMEs. Nothing is compiled or run yet.
-- Next: first build and tests (slot from claude-orch), contract check, web typecheck, then review.
+  tests and one addition in `payroll/tests/sheet_pay_db.rs`, matrix rows); READMEs. 0143 is signed: the file is not touched any more.
+- Done after the reading of #1032, each with a test:
+  - q1032-1: a change without `deduction_exempt` keeps what the rule has; the special cases page shows and sends it (third badge and checkbox,
+    one exemption takes the place of the other, texts for the refusals in both languages).
+  - q1032-2: writers of one employee's rules wait for each other. q1032-3: with hours per week the changed days go to the end of the week.
+  - q1032-4: 403 `OWN_RECORD` for both exemptions in create, change, delete, batch and end, except the account owner.
+  - q1032-5: the five tests. For #1021: a sent run of a sheet without `switches` is refused at the lock.
+- **Nothing is compiled or run yet**, neither Rust nor web.
+- Next: first build and tests of attendance, payroll, reports, api (slot from claude-orch), clippy, contract check against the server, web typecheck and
+  `schedule.test.tsx`. Then the tab of exempt employees in the pay settings (claude-web), which still offers `punch_exempt` only.
 - When #1027 lands first: its tests of T-0289 need `deduction_exempt: false` in their rules; `attendance/src` is the same on both sides.
 
 Decided while writing the contract:

@@ -8517,7 +8517,7 @@ export interface paths {
          */
         get: operations["listEmployeeRules"];
         put?: never;
-        /** @description Needs `time.exemption.manage` on the employee. 409 `from` SHEET_CONFIRMED when the attendance sheet of a changed day is confirmed (T-0149). Audited. */
+        /** @description Needs `time.exemption.manage` on the employee. 409 `from` SHEET_CONFIRMED when the attendance sheet of a changed day is confirmed (T-0149). 403 `employee_id` OWN_RECORD when one of the two exemptions is his own (the account owner may; T-0284). Audited. */
         post: operations["createEmployeeRule"];
         delete?: never;
         options?: never;
@@ -8533,10 +8533,10 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** @description Needs `time.exemption.manage` on the employee. 409 `from` SHEET_CONFIRMED when the attendance sheet of a changed day is confirmed (T-0149). Audited. */
+        /** @description Needs `time.exemption.manage` on the employee. 409 `from` SHEET_CONFIRMED when the attendance sheet of a changed day is confirmed (T-0149). 403 `employee_id` OWN_RECORD when one of the two exemptions is his own (the account owner may; T-0284). Audited. */
         put: operations["updateEmployeeRule"];
         post?: never;
-        /** @description Needs `time.exemption.manage` on the employee. 409 `from` SHEET_CONFIRMED when the attendance sheet of a changed day is confirmed (T-0149). Audited. */
+        /** @description Needs `time.exemption.manage` on the employee. 409 `from` SHEET_CONFIRMED when the attendance sheet of a changed day is confirmed (T-0149). 403 `employee_id` OWN_RECORD when one of the two exemptions is his own (the account owner may; T-0284). Audited. */
         delete: operations["deleteEmployeeRule"];
         options?: never;
         head?: never;
@@ -13629,11 +13629,8 @@ export interface components {
             rule: components["schemas"]["EmployeeRule"] | null;
         };
         EmployeeRuleDetails: {
-            /**
-             * @description T-0284: his days are judged and his overtime counts, and nothing is deducted for them. 400 EXEMPTION_TWICE together with `punch_exempt`, also when another rule of his has that on one of these days.
-             * @default false
-             */
-            deduction_exempt: boolean;
+            /** @description T-0284: his days are judged and his overtime counts, and nothing is deducted for them. 400 EXEMPTION_TWICE together with `punch_exempt`, also when another rule of his has that on one of these days. Left out: a stored rule keeps what it has, a new one has it not. */
+            deduction_exempt?: boolean | null;
             effective_from: components["schemas"]["CivilDate"];
             effective_to?: null | components["schemas"]["CivilDate"];
             punch_exempt: boolean;
@@ -13648,11 +13645,8 @@ export interface components {
             rule_ids: string[];
         };
         EmployeeRuleInput: {
-            /**
-             * @description T-0284: his days are judged and his overtime counts, and nothing is deducted for them. 400 EXEMPTION_TWICE together with `punch_exempt`, also when another rule of his has that on one of these days.
-             * @default false
-             */
-            deduction_exempt: boolean;
+            /** @description T-0284: his days are judged and his overtime counts, and nothing is deducted for them. 400 EXEMPTION_TWICE together with `punch_exempt`, also when another rule of his has that on one of these days. */
+            deduction_exempt?: boolean;
             effective_from: components["schemas"]["CivilDate"];
             effective_to?: null | components["schemas"]["CivilDate"];
             /** Format: uuid */
@@ -13678,7 +13672,8 @@ export interface components {
         /** @enum {string} */
         EmployeeRuleReason: "SENIOR" | "FIELD" | "ARRANGEMENT" | "OTHER";
         /**
-         * @description NOT_FOUND: no such employee or rule. OUT_OF_REACH: outside what you may manage, or unknown to you. DUPLICATE: twice in one
+         * @description NOT_FOUND: no such employee or rule. OUT_OF_REACH: outside what you may manage, or unknown to you. OWN_RECORD: nobody
+         *     exempts himself or changes his exemption; the account owner may. DUPLICATE: twice in one
          *     call. PAST_NOT_ALLOWED: a day before today changes and you lack `time.roster.change_past` for him. PAYROLL_LOCKED: a changed
          *     day is in a locked payroll month. PAYROLL_BUSY: a pay run of his is being calculated right now; try again.
          *     SHEET_CONFIRMED: the attendance sheet of a changed day is confirmed. EXEMPTION_TWICE: another rule of his has the other
@@ -13686,7 +13681,7 @@ export interface components {
          *     ends earlier, or on that day.
          * @enum {string}
          */
-        EmployeeRuleRefusalCode: "NOT_FOUND" | "OUT_OF_REACH" | "DUPLICATE" | "PAST_NOT_ALLOWED" | "PAYROLL_LOCKED" | "PAYROLL_BUSY" | "SHEET_CONFIRMED" | "EXEMPTION_TWICE" | "ENDS_BEFORE_IT_BEGINS" | "ALREADY_ENDED";
+        EmployeeRuleRefusalCode: "NOT_FOUND" | "OUT_OF_REACH" | "OWN_RECORD" | "DUPLICATE" | "PAST_NOT_ALLOWED" | "PAYROLL_LOCKED" | "PAYROLL_BUSY" | "SHEET_CONFIRMED" | "EXEMPTION_TWICE" | "ENDS_BEFORE_IT_BEGINS" | "ALREADY_ENDED";
         /** @description A special case in the list, with where the employee works today (T-0284). */
         EmployeeRuleRow: {
             /** @description T-0284: his days are judged and his overtime counts, and nothing is deducted for lateness, leaving early, short hours, absence or a missing punch. Always sent. */

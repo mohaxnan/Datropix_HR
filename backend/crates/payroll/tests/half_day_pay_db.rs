@@ -897,7 +897,7 @@ async fn an_exempt_absence_beside_an_unpaid_half_costs_the_half_of_the_leave() {
     let slip = payslip_of(&w, run, he).await;
     assert_eq!(days_line(&slip, "ABSENCE"), None);
     let (amount, _, x100) = days_line(&slip, "UNPAID_LEAVE").unwrap();
-    assert_eq!((amount, x100), (21_667, Some(50)));
+    assert_eq!((amount, x100), (HALF, Some(50)));
     let found = slip.facts.attendance.unwrap().exempt.unwrap();
     assert_eq!((found.days, found.absent_x100), (1, 50));
     w.db.drop_database().await;

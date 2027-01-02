@@ -195,7 +195,10 @@ same pattern and plan again, and a day that had no work plan, are left alone. No
 - Two exemptions (T-0284). `punch_exempt`: the day is not judged. `deduction_exempt`: it is judged as every day, overtime counts, and the day
   carries the mark into the sheet, the confirmed sheet and payroll, where nothing is deducted for it. One day never has both (400
   `EXEMPTION_TWICE`). On an open sheet its absence and its missing punch ask nobody. An hours-per-week pattern is not judged in a week of
-  which only some days are exempt. A change marks the calculated runs of its days (`PayrollLocks::attendance_changed`).
+  which only some days are exempt. A change marks the calculated runs of its days (`PayrollLocks::attendance_changed`);
+  with an hours-per-week pattern its days go on to the end of the week, where the minutes of the week stand.
+- Writers of one employee's rules wait for each other (`rules::lock_rules`). Nobody gives himself one of the two exemptions, changes or ends it
+  (403 `OWN_RECORD`), except the account owner. A change that leaves `deduction_exempt` out keeps what the rule has.
 - `rules::create_many` and `rules::end_many` answer employee by employee; the good ones are kept, each is audited.
 - An hours-per-week pattern is not judged in a week with a leave, a holiday, an exempt day or a day outside his service (b415-2): its hours
   are those of a whole week, and short hours can cost money now.
