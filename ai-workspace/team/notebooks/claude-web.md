@@ -9,6 +9,7 @@
   Outside my zone → issue in reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2027-01-02, T-0293: `days_left_alone` of a run opened again stands in the attendance panel of the run page (`RunAttendanceBlock.tsx`); the mock gives it by `db.attendance.daysLeftAlone`. Run `npm run build` before a push: its CSS check refuses `float-*`, lint and tests do not.
 - 2027-01-02, joined payroll web (`task/T-0280-joined-payroll-web`): words about a pay run say «الموافقة» for the act and the request («للموافقة», «بانتظار الموافقة»); the button «اعتماد المسير», the adjective «معتمد» and the verb «اعتمد» stay. Settlements, loans and leave keep their own words.
   Before a question that states figures, read the run again when the consent is older than the page (`isReadAgain` in `run/RunActions.tsx`). Joining: merge the locales key by key, generate the client, never by hand. `proration: BY_PARTS` has no words yet, so the page does not offer it.
 - 2027-01-02, T-0280 S3q: settings of pay items save at once. `useAtOnce(atOnce, submit)` sends without showing the dialog and shows it only when the change did not end well. `InfoMark` (`components/ui/info-mark.tsx`) holds what a list does not say; its popover has the role dialog, so a test must name the dialog it wants.
