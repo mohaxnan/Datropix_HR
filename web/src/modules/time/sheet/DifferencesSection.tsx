@@ -1,5 +1,6 @@
 import { CircleCheckIcon, CircleMinusIcon, ClockAlertIcon, type LucideIcon, TriangleAlertIcon } from 'lucide-react';
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useLocationSearch } from '@/app/router';
 import { ApiFailureState, LoadingState } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { Field, InlineMessage, Input, Select } from '@/components/ui/field';
@@ -8,6 +9,7 @@ import { type ApiFailure, callApi } from '@/lib/apiResult';
 import { useDateFormatters } from '@/lib/date';
 import { toLatinDigits } from '@/lib/digits';
 import { Badge, FormDialog, LoadMore, Ltr } from '@/modules/approvals/approvalsUi';
+import { readDifference } from '../paths';
 import { useMonthLabel } from '../timeUi';
 import { acceptedMinutes } from './confirmModel';
 import { sheetApi } from './sheetApi';
@@ -46,7 +48,7 @@ export function DifferencesSection() {
     (page) => sheetApi.differences(client, entity, { status, month: own ? month : undefined, ...page }),
     [client, entity, month, own, status],
   );
-  const { refresh } = list;
+  const { refresh, loadMore } = list;
   useFollowChanges('differences', refresh);
   // Oldest day first: on an open sheet the days of later months come last and belong to another sheet.
   const rows = list.state.status === 'ready' ? list.state.rows.filter((row) => (own ? (row.pay_group_id ?? null) === group : row.month < month)) : [];
@@ -60,6 +62,17 @@ export function DifferencesSection() {
       (row?.querySelector<HTMLElement>('button') ?? root)?.focus();
     }, 0);
   }, []);
+
+  // A link leads to one of them (T-0293): its line gets the focus once, also when it is further down the list.
+  const wanted = readDifference(useLocationSearch());
+  const shown = useRef<string | null>(null);
+  const ready = list.state.status === 'ready' ? list.state : null;
+  useEffect(() => {
+    if (!wanted || !ready || shown.current === wanted || list.more.busy || list.more.failure) return;
+    if (!ready.rows.some((row) => row.id === wanted) && ready.cursor !== null) return void loadMore();
+    shown.current = wanted;
+    focusRow(wanted);
+  }, [wanted, ready, list.more, loadMore, focusRow]);
 
   /** Decided, or found decided: the row leaves the list and the counts are read again. */
   function settled(item: SheetDifference, message: { tone: 'success' | 'warning'; text: string }) {

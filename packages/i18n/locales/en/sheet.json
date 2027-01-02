@@ -430,7 +430,11 @@
       "sheet": "The difference is on the {{month}} sheet.",
       "sheetGroup": "The difference is on the {{month}} sheet of another pay group. If it does not open for you, ask whoever manages attendance for the legal entity to decide it.",
       "sheetEntity": "The difference is on the {{month}} sheet of the legal entity. If it does not open for you, ask whoever manages attendance for the legal entity to decide it.",
-      "goSheet": "View the sheet"
+      "goSheet": "View the sheet",
+      "readingDifferences": "Reading the differences that wait…",
+      "waiting": "Differences that wait",
+      "moreDifferences_one": "and 1 more difference",
+      "moreDifferences_other": "and {{count}} more differences"
     },
     "refused": {
       "HAS_PUNCHES": "Punches have arrived for this month, so it cannot be confirmed without effect. Review its days, then confirm it with its numbers.",

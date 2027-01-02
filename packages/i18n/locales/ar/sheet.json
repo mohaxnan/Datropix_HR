@@ -474,7 +474,15 @@
       "sheet": "الفرق في كشف {{month}}.",
       "sheetGroup": "الفرق في كشف {{month}} لمجموعة رواتب أخرى. إن لم يُفتح لك، فاطلب القرار فيه ممن يدير حضور الكيان.",
       "sheetEntity": "الفرق في كشف {{month}} للكيان النظامي. إن لم يُفتح لك، فاطلب القرار فيه ممن يدير حضور الكيان.",
-      "goSheet": "عرض الكشف"
+      "goSheet": "عرض الكشف",
+      "readingDifferences": "نقرأ الفروقات المنتظرة…",
+      "waiting": "الفروقات المنتظرة",
+      "moreDifferences_zero": "ولا فرق غيرها",
+      "moreDifferences_one": "وفرق آخر",
+      "moreDifferences_two": "وفرقان آخران",
+      "moreDifferences_few": "و{{count}} فروقات أخرى",
+      "moreDifferences_many": "و{{count}} فرقًا آخر",
+      "moreDifferences_other": "و{{count}} فرق آخر"
     },
     "refused": {
       "HAS_PUNCHES": "وصلت بصمات لهذا الشهر، فلا يُؤكد بلا أثر. راجع أيامه ثم أكّده بأرقامه.",

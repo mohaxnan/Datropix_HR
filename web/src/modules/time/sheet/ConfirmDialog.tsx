@@ -11,12 +11,13 @@ import { type ApiFailure, type CallOutcome, callApi } from '@/lib/apiResult';
 import { useDateFormatters, useTodayCivilDate } from '@/lib/date';
 import { TIME_PATHS } from '../paths';
 import { useMonthLabel } from '../timeUi';
-import { type Blocker, type SheetSummary, type WaitingSheet, confirmBlockers, isWithoutPunches, mayLeaveOut, refusedBlockers, summaryOf, waitingSheetOf } from './confirmModel';
+import { type Blocker, type SheetSummary, type WaitingSheet, confirmBlockers, isWithoutPunches, mayLeaveOut, refusedBlockers, summaryOf, waitingDifferencesOf, waitingSheetOf } from './confirmModel';
 import { SHEET_MAX, sheetApi } from './sheetApi';
 import { REASON_MAX, reasonProblem } from './sheetModel';
 import { ownDays } from './sheetEntities';
 import type { SheetEmployee, SheetKey, TimeSheet } from './sheetTypes';
 import { SECTION, type SectionId, useSheet, useSheetText } from './sheetUi';
+import { WaitingDifferences } from './WaitingDifferences';
 import { useSheetTranslation } from './useSheetTranslation';
 
 /** Beyond this many pages of people the totals are not added up in the browser (each page is computed live). */
@@ -31,7 +32,7 @@ type Step =
 
 interface ReadOptions {
   /** The refusal that made us read again. */
-  refusal?: { field: string; code: string; sheet?: WaitingSheet };
+  refusal?: { field: string; code: string; sheet?: WaitingSheet; readonly ids?: readonly string[] };
   /** The numbers the reader saw, when the server said that they changed. */
   before?: SheetSummary | null;
   changed?: boolean;
@@ -176,7 +177,7 @@ export function ConfirmDialog({ onClose, onDone }: { onClose: () => void; onDone
       case 'ITEMS_OPEN':
       case 'OUT_OF_REACH':
         changed('confirm');
-        await read({ refusal: { ...refusal, sheet: waitingSheetOf(outcome.failure.details) }, before, changed: true });
+        await read({ refusal: { ...refusal, sheet: waitingSheetOf(outcome.failure.details), ids: waitingDifferencesOf(outcome.failure.details) }, before, changed: true });
         break;
       default:
         setFailure(outcome.failure);
@@ -305,6 +306,7 @@ export function ConfirmDialog({ onClose, onDone }: { onClose: () => void; onDone
                   className="flex flex-col items-start gap-2 rounded-input border border-warning-border bg-warning-bg px-4 py-3 text-sm text-warning-fg"
                 >
                   {blockerText(blocker, step.sheet)}
+                  {'ids' in blocker && blocker.ids ? <WaitingDifferences ids={blocker.ids} /> : null}
                   {blockerLink(blocker)}
                 </li>
               ))}
