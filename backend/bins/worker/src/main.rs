@@ -27,6 +27,7 @@ async fn main() -> ExitCode {
     // The group uses that live in modules people cannot call (T-0248: leave type audiences).
     people::groups::uses::register(Arc::new(leave::audience::LeaveTypeGroupUses));
     people::groups::uses::register(Arc::new(attendance::policies::manage::TimePolicyGroupUses));
+    people::groups::uses::register(Arc::new(discipline::audience::RuleGroupUses));
     let mut worker_config = WorkerConfig::new(format!("worker-{}", Uuid::now_v7()));
     worker_config.shutdown_grace = config.runtime.shutdown_timeout;
     let files = match files_handlers(&config) {
@@ -286,10 +287,14 @@ fn registry(
         JobOptions::default(),
     )?;
     // Discipline (T-0124): approved → the penalty stands (money penalties go to payroll);
-    // rejected / cancelled → closed.
+    // rejected / cancelled → closed. An approved report becomes a violation (T-0299).
     registry.register_job(
         discipline::decision::DECISION_JOB,
-        discipline::decision::DecisionHandler,
+        discipline::decision::DecisionHandler::new(
+            discipline::Discipline::new(database.clone(), Arc::new(kernel::SystemClock))
+                .with_penalty_wage(Arc::new(payroll::full_month::PenaltyWages)),
+            Arc::new(access::RoleAccess),
+        ),
         JobOptions::default(),
     )?;
     // Resignation requests (T-0257): approved → one exit case is opened and tied to the request;
@@ -462,6 +467,10 @@ mod tests {
             (letters::approval_type(), letters::decision::DECISION_JOB),
             (
                 discipline::approval_type(),
+                discipline::decision::DECISION_JOB,
+            ),
+            (
+                discipline::reports::approval_type(),
                 discipline::decision::DECISION_JOB,
             ),
             (

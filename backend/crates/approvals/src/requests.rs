@@ -529,11 +529,34 @@ pub async fn submit_in_bound(
     submit_core(engine, tx, caller, meta, &input.into(), started_by).await
 }
 
+/// [`submit_in`] for a module that checked its own right for this person (T-0299): the rights of the approvals themselves
+/// are not asked, so a manager may send what his module lets him send about somebody, and a worker may go on in the name of a
+/// person who sent the record earlier. Everything else is the same.
+pub async fn submit_in_allowed(
+    engine: &Approvals,
+    tx: &mut TenantTx,
+    caller: &Caller<'_>,
+    meta: &RequestMeta,
+    input: &SubmitInput,
+) -> Result<ApprovalRequest, AppError> {
+    submit_core(
+        engine,
+        tx,
+        caller,
+        meta,
+        &input.into(),
+        StartedBy::ModuleAllowed,
+    )
+    .await
+}
+
 /// Who starts a request: a person through the API, or the module that owns the record.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum StartedBy {
     Person,
     Module,
+    /// The module, which checked the right itself.
+    ModuleAllowed,
     /// The module, on the chain that belongs to this record.
     ModuleFor {
         bound_to: Uuid,
@@ -549,12 +572,17 @@ async fn submit_core(
     started_by: StartedBy,
 ) -> Result<ApprovalRequest, AppError> {
     let me = caller.principal.membership_id;
-    crate::require_module_access(tx, caller).await?;
+    let allowed = started_by == StartedBy::ModuleAllowed;
+    if !allowed {
+        crate::require_module_access(tx, caller).await?;
+    }
     let own_subject = engine.org.subject_of_membership(tx, me).await?;
     let on_behalf = input
         .subject_ref
         .is_some_and(|subject| Some(subject) != own_subject);
-    let subject_ref = if on_behalf {
+    let subject_ref = if allowed {
+        input.subject_ref.ok_or_else(AppError::internal)?
+    } else if on_behalf {
         let subject_ref = input.subject_ref.ok_or_else(AppError::internal)?;
         // The right first, then the lookup; an unknown person answers like one out of reach (403),
         // so the answer never tells whether an id exists (s383-4).
@@ -630,7 +658,7 @@ async fn submit_core(
                 })?;
             (chain.id, chain.version, chain.steps)
         }
-        StartedBy::Person | StartedBy::Module => {
+        StartedBy::Person | StartedBy::Module | StartedBy::ModuleAllowed => {
             select(engine, tx, &request_type, subject_ref, &facts, on_behalf).await?
         }
     };
@@ -957,6 +985,14 @@ async fn in_path(
 /// facts are what the requester says. For the same reason only the module starts one (T-0188).
 pub(crate) fn facts_come_from_record(code: &str, module: Option<&str>) -> bool {
     module.is_some() || crate::money::is_classified_builtin(code)
+}
+
+/// Is request `id` returned to who sent it? Row-locked, so it is not sent again before the caller's transaction ends: for a
+/// module that lets him change its record meanwhile (T-0299). No permission check.
+pub async fn lock_returned(tx: &mut TenantTx, id: Uuid) -> Result<bool, AppError> {
+    Ok(engine::load(tx, id, true)
+        .await?
+        .is_some_and(|request| request.status == RequestStatus::Returned))
 }
 
 /// The status of request `id` (in the caller's transaction, no permission check), for the module that
@@ -1834,6 +1870,9 @@ pub(crate) async fn sees_answers(
     request: &RequestRow,
 ) -> Result<bool, AppError> {
     let me = caller.principal.membership_id;
+    if request.requester != me && untold_subject(engine, tx, request, me).await? {
+        return Err(AppError::not_found());
+    }
     // A kind only its path and the owning module's readers open (s876-1): `approvals.request.read` alone
     // is not enough, and a step of the path needs no other right.
     let right = crate::kinds::kind(&request.type_code).and_then(|kind| kind.reader_right);
@@ -1863,6 +1902,20 @@ pub(crate) async fn sees_answers(
     }
     caller.require_for(tx, REQUEST_READ, &target).await?;
     Ok(true)
+}
+
+/// Is `me` the person `request` is about, of a kind he is not told of ([`crate::kinds`] `subject_told`)?
+pub(crate) async fn untold_subject(
+    engine: &Approvals,
+    tx: &mut TenantTx,
+    request: &RequestRow,
+    me: Uuid,
+) -> Result<bool, AppError> {
+    if crate::kinds::kind(&request.type_code).is_none_or(|kind| kind.subject_told) {
+        return Ok(false);
+    }
+    Ok(request.subject_membership == Some(me)
+        || engine.org.subject_of_membership(tx, me).await? == Some(request.subject_ref))
 }
 
 /// The stored answers of one request. Only [`get`] reads them, after its visibility check.
@@ -2204,6 +2257,9 @@ pub async fn open_about(
     crate::require_module_access(tx, caller).await?;
     let target = Target::Subject(subject.clone());
     caller.require_for(tx, REQUEST_READ, &target).await?;
+    // Of himself he does not see what he is not told of.
+    let me = caller.principal.membership_id;
+    let own = subject.membership_id == Some(me) || refs.contains(&me);
     let rows = sqlx::query(
         "SELECT r.id, t.code, t.name_ar, t.name_en, r.status, r.submitted_at, r.step_due_at, \
            r.requester_membership_id, r.assignee_membership_id, r.assignee_role_code \
@@ -2211,12 +2267,15 @@ pub async fn open_about(
            ON t.tenant_id = r.tenant_id AND t.id = r.request_type_id \
          WHERE r.tenant_id = $1 AND r.subject_ref = ANY($2) \
            AND r.status IN ('IN_APPROVAL', 'RETURNED') AND t.code <> ALL($4) \
+           AND NOT ($5 AND t.code = ANY($6)) \
          ORDER BY r.submitted_at, r.id LIMIT $3",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(refs)
     .bind(limit)
     .bind(ABOUT_A_MONTH)
+    .bind(own)
+    .bind(crate::kinds::untold_codes())
     .fetch_all(&mut **tx)
     .await
     .map_err(query_failed("list open requests about a person"))?;
@@ -2252,6 +2311,8 @@ pub struct OverdueRequest {
     pub request_id: Uuid,
     /// The person the request is about (an employee id, or a membership for old requests).
     pub subject_ref: Uuid,
+    /// He must not learn of it (`subject_told` of its kind): what is shown of it names nobody (T-0299).
+    pub untold: bool,
     /// The Saudi civil date the step was due.
     pub due_date: chrono::NaiveDate,
 }
@@ -2262,21 +2323,24 @@ pub async fn overdue(
     tx: &mut TenantTx,
     now: DateTime<Utc>,
 ) -> Result<Vec<OverdueRequest>, AppError> {
-    let rows: Vec<(Uuid, Uuid, DateTime<Utc>)> = sqlx::query_as(
-        "SELECT id, subject_ref, step_due_at FROM approval_requests \
-         WHERE tenant_id = $1 AND status = 'IN_APPROVAL' AND step_due_at < $2 \
-         ORDER BY step_due_at, id LIMIT 1000",
+    let rows: Vec<(Uuid, Uuid, DateTime<Utc>, bool)> = sqlx::query_as(
+        "SELECT r.id, r.subject_ref, r.step_due_at, t.code = ANY($3) FROM approval_requests r \
+         JOIN approval_request_types t ON t.tenant_id = r.tenant_id AND t.id = r.request_type_id \
+         WHERE r.tenant_id = $1 AND r.status = 'IN_APPROVAL' AND r.step_due_at < $2 \
+         ORDER BY r.step_due_at, r.id LIMIT 1000",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(now)
+    .bind(crate::kinds::untold_codes())
     .fetch_all(&mut **tx)
     .await
     .map_err(query_failed("list overdue requests"))?;
     Ok(rows
         .into_iter()
-        .map(|(request_id, subject_ref, due)| OverdueRequest {
+        .map(|(request_id, subject_ref, due, untold)| OverdueRequest {
             request_id,
             subject_ref,
+            untold,
             due_date: saudi_date(due),
         })
         .collect())

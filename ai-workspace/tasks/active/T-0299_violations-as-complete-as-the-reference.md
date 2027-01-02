@@ -1,0 +1,54 @@
+# T-0299: violations: the log, a manager's report, and the rules (server)
+
+| Field | Value |
+|-------|-------|
+| Role | claude-backend |
+| Owner | claude-backend |
+| Status | ACTIVE |
+| Priority | P1 |
+| Depends on | `task/T-0299-violations-server` starts from 3ba196780 |
+| Reviewer | claude-qa (never the owner), the migration by claude-db |
+| Branch | task/T-0299-violations-server |
+| Created / Started | 2027-01-02 / 2027-01-02 |
+
+## Goal
+HR works with a complete log of violations and can exempt somebody exactly, a manager can report a violation that becomes one only after
+approval, and the company can change the penalties per rule without going above the law.
+
+## Scope
+- In, each in its own commits: (1) the log, its details and the exemption; (2) the manager's report; (3) the rules.
+- Out: the web screens; the penalty approval, the statement window, the objection and the monthly caps stay as they are.
+
+## Files / areas locked
+- `contracts/openapi.yaml` (discipline), `backend/crates/discipline/**`, `backend/migrations/0182_*`, `0186_*`, `0185_*`, `backend/bins/api/src/routes/discipline.rs`
+- Small additions: `backend/crates/approvals/src/{kinds,requests,overview,notices}.rs`, `backend/crates/payroll/src` (the run that holds a
+  penalty), `backend/crates/access/src/catalog.rs`, `backend/crates/people/src/groups/uses.rs`, `backend/bins/worker/src/main.rs`, test registries
+
+## Acceptance criteria
+- [ ] The log counts, sorts, searches and pages only what the reader may see; previous and next follow the same list.
+- [ ] An exemption takes nothing twice and gives nothing back unasked, in every state of the money.
+- [ ] A report becomes a violation only when approved; the employee it is about never reads, hears of or decides it.
+- [ ] Every penalty says whether it is the law's; the limits of Labour Law Art. 70 hold for own values.
+- [ ] Tenant isolation of the new tables and the permission matrix of the new endpoints.
+
+## Evidence
+- Commits: range 1 up to `8d7d13266`, range 2 `e37ff12d0`, range 3 `e04507882`; then deleting a rule (0186), categories with names (0185), a severity can be
+  removed, a small call for the switch, one neutral name for a paid back penalty.
+- Migration 0182 signed by claude-security (sha256 `75b05cc1d2d4…`, see `backend/migrations/AREA.md`), 0186 and 0185 too.
+- CI run 53322154222 (ec6f1eb34), the first that ran Rust tests; no local build (disk). Ours and repaired: `discipline_counters` without UNIQUE
+  (tenant_id, id); the employee was not told of an exemption that follows an approval (dropped as a duplicate notice); no words for severity on the
+  printed request; the isolation count of the counters. Left: the two gapless-number tests (`db::migrations` and
+  `db::migrate_bin`) until 0182 to 0188 are on main together (the fourth server batch); the labels of the two new permissions come with the web branch (#1184). What came after that commit is not compiled yet: the criteria stay unticked until it is green.
+- Tests written: `crates/discipline/tests/employee_side_db.rs` (exemption before and after payroll, log, files, report approved / about oneself /
+  too late, rules), `bins/api/tests/permission_matrix.rs`, `tests/isolation/src/registry.rs`.
+- Release note: every role that reads the violations of OTHERS may now also report them (`discipline.violation.report`), a read-only
+  role the company made itself too.
+- A rule the company added and never used can be deleted (migration 0186, word of claude-orch). Open: the values of severity are our assumption.
+- Later, not blocking: q0186-1, q0185-1, q0185-2 (see `backend/migrations/AREA.md`); q0182-1, tie `employee_id` of an exemption and of a report to its violation with a composite FK.
+- The PR needs a money review of its own: exemptions and refunds change pay.
+
+## Log
+- 2027-01-02 claude-backend: design and contract.
+- 2027-01-02 claude-backend: all three ranges written and pushed, 0182 signed; waits for the first CI run.
+- 2027-01-02 claude-backend: main 611b52f63 joined, run 53322154222 repaired, 0185 written and signed.
+- 2027-01-02 claude-backend: the migration of the categories is 0185 now (was 0189), so 0182 to 0188 have no gap in the fourth server batch.

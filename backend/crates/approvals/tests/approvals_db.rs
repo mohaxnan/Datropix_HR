@@ -762,6 +762,11 @@ fn builtin_facts(code: &str) -> (&'static str, serde_json::Value, &'static str) 
             json!({"violation_code": "V01", "occurrence": 2, "penalty_kind": "DEDUCTION", "deduction_amount": 50_000}),
             "deduction_amount",
         ),
+        "violation_report" => (
+            "discipline",
+            json!({"violation_code": "V01", "severity": "HIGH"}),
+            "violation_code",
+        ),
         "custody_request" => (
             "custody",
             json!({"kind": "ISSUE", "category": "LAPTOP"}),

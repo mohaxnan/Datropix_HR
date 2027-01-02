@@ -54,6 +54,8 @@ const OWNER: &[&str] = &["owner"];
 const ADMINS: &[&str] = &["owner", "hr_admin"];
 const HR: &[&str] = &["owner", "hr_admin", "hr_officer"];
 const EVERYONE: &[&str] = &["owner", "hr_admin", "hr_officer", "manager", "employee"];
+/// T-0299: who may report a violation.
+const HR_AND_MANAGER: &[&str] = &["owner", "hr_admin", "hr_officer", "manager"];
 const NOBODY: &[&str] = &[];
 
 /// Endpoints with no permission code: no authentication (`/health`, `/openapi.json`), or the
@@ -237,6 +239,18 @@ const RESIGNATION_ELSEWHERE: [(&str, &str); 3] = [
 const OBJECTION_OWNED: [(&str, &str); 2] = [
     ("GET", "/v1/discipline/objections/{objection_id}"),
     ("POST", "/v1/discipline/objections/{objection_id}/decision"),
+];
+
+/// T-0299: the exemption needs an APPROVED penalty and succeeds once. Permission, scope and his own penalty are tested in
+/// crates/discipline tests/employee_side_db.rs.
+const EXEMPTION_ONCE: [(&str, &str); 1] =
+    [("POST", "/v1/discipline/violations/{violation_id}/exemption")];
+
+/// T-0299: one report, read by who sent it and its path, changed only while it is returned. Tested per person in
+/// crates/discipline tests/employee_side_db.rs.
+const REPORT_ELSEWHERE: [(&str, &str); 2] = [
+    ("GET", "/v1/discipline/reports/{report_id}"),
+    ("PUT", "/v1/discipline/reports/{report_id}"),
 ];
 
 /// T-0149: operations that succeed once per sheet or difference (confirm with the numbers just read,
@@ -5493,6 +5507,56 @@ fn custody_discipline_cases(fixture: &Fixture) -> Vec<Case> {
             ADMINS,
         ),
         case(
+            "PUT",
+            "/v1/discipline/violation-types/{violation_code}/active",
+            "/v1/discipline/violation-types/late_15_no_impact/active".into(),
+            Some(json!({"active": true})),
+            ADMINS,
+        ),
+        case(
+            "GET",
+            "/v1/discipline/categories",
+            "/v1/discipline/categories".into(),
+            None,
+            EVERYONE,
+        ),
+        case(
+            "POST",
+            "/v1/discipline/categories",
+            "/v1/discipline/categories".into(),
+            Some(json!({"code": "MATRIX_NEW", "name_ar": "فئة", "name_en": "Matrix"})),
+            ADMINS,
+        ),
+        case(
+            "PUT",
+            "/v1/discipline/categories/{category_code}",
+            "/v1/discipline/categories/MATRIX_NEW".into(),
+            Some(json!({"name_ar": "فئة أخرى", "name_en": "Matrix again"})),
+            ADMINS,
+        ),
+        case(
+            "DELETE",
+            "/v1/discipline/categories/{category_code}",
+            "/v1/discipline/categories/MATRIX_NEW".into(),
+            None,
+            ADMINS,
+        ),
+        // The rule the case above added.
+        case(
+            "DELETE",
+            "/v1/discipline/violation-types/{violation_code}",
+            "/v1/discipline/violation-types/matrix_new".into(),
+            None,
+            ADMINS,
+        ),
+        case(
+            "POST",
+            "/v1/discipline/violation-types/{violation_code}/reset",
+            "/v1/discipline/violation-types/late_15_no_impact/reset".into(),
+            Some(json!({"occurrence": 1})),
+            ADMINS,
+        ),
+        case(
             "POST",
             "/v1/discipline/violations/preview",
             "/v1/discipline/violations/preview".into(),
@@ -5530,6 +5594,39 @@ fn custody_discipline_cases(fixture: &Fixture) -> Vec<Case> {
             "/v1/discipline/violations/{violation_id}/timeline",
             format!("/v1/discipline/violations/{violation}/timeline"),
             None,
+            HR,
+        ),
+        // T-0299: each reader's log holds the people in his reach, so it opens for everyone; one entry needs him in reach.
+        case(
+            "GET",
+            "/v1/discipline/log",
+            "/v1/discipline/log?state=OPEN&sort=SEVERITY&order=ASC".into(),
+            None,
+            EVERYONE,
+        ),
+        case(
+            "GET",
+            "/v1/discipline/log/{violation_id}",
+            format!("/v1/discipline/log/{violation}?state=OPEN"),
+            None,
+            HR,
+        ),
+        // T-0299: a manager's list holds what he sent; the fixture employee is in no team, so only HR reports about him.
+        case(
+            "GET",
+            "/v1/discipline/reports",
+            "/v1/discipline/reports?status=PENDING".into(),
+            None,
+            HR_AND_MANAGER,
+        ),
+        case(
+            "POST",
+            "/v1/discipline/reports",
+            "/v1/discipline/reports".into(),
+            Some(json!({
+                "employee_id": employee, "violation_code": "absence_day", "occurred_on": recent,
+                "description": "Matrix report"
+            })),
             HR,
         ),
         case(
@@ -5753,6 +5850,10 @@ async fn custody_ids(db: &TestDb, tenant: TenantContext, employee_id: Uuid) -> C
             occurred_on: kernel::CivilDate::from_naive(today - chrono::Duration::days(2)),
             discovered_on: None,
             investigation_notes: "Matrix investigation".into(),
+            occurred_time: None,
+            severity: None,
+            share_with_employee: None,
+            attachment_file_ids: None,
         },
     )
     .await
@@ -8102,6 +8203,8 @@ fn the_matrix_lists_every_documented_operation() {
         .chain(SELF_OWNED.iter())
         .chain(OPERATION_OWNED.iter())
         .chain(OBJECTION_OWNED.iter())
+        .chain(EXEMPTION_ONCE.iter())
+        .chain(REPORT_ELSEWHERE.iter())
         .chain(TASK_OWNED.iter())
         .chain(EXIT_PLAN_OWNED.iter())
         .chain(COMPANY_TASK_OWNED.iter())
@@ -8433,6 +8536,7 @@ async fn the_builtin_request_fact_check_lists_only_what_differs() {
                 custody::approval_type(),
                 attendance::devices::binding_type(),
                 attendance::sheet::review_type(),
+                discipline::reports::approval_type(),
             ] {
                 approvals::config::ensure_builtin_type(&mut tx, &builtin)
                     .await
@@ -8483,6 +8587,14 @@ async fn the_builtin_request_fact_check_lists_only_what_differs() {
         "custody_request",
         custody_record,
         json!({"kind": "ISSUE", "category": "LAPTOP"}),
+    )
+    .await;
+    // T-0299: what a manager reported, without a severity.
+    let report_record = Uuid::now_v7();
+    let report_request = send(
+        "violation_report",
+        report_record,
+        json!({"violation_code": "absence_day"}),
     )
     .await;
     // T-0242 S3: a phone binding request and its PENDING phone row (synthetic key hash).
@@ -8630,6 +8742,19 @@ async fn the_builtin_request_fact_check_lists_only_what_differs() {
     .await
     .unwrap();
     sqlx::query(
+        "INSERT INTO discipline_reports (id, tenant_id, employee_id, violation_code, occurred_on, reported_on, \
+           description, reported_by_membership_id, approval_request_id) \
+         VALUES ($1, $2, $3, 'absence_day', DATE '2027-01-01', DATE '2027-01-02', 'Synthetic report', $4, $5)",
+    )
+    .bind(report_record)
+    .bind(t)
+    .bind(fixture.employee_id)
+    .bind(owner.membership_id)
+    .bind(report_request)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query(
         "INSERT INTO resignation_requests (id, tenant_id, employee_id, requested_on, last_working_day, reason_code, \
            notice_required_days, notice_given_days, notice_shortfall_days, approval_request_id) \
          VALUES ($1, $2, $3, DATE '2027-01-11', DATE '2027-01-31', 'PERSONAL', 30, 20, 10, $4)",
@@ -8726,6 +8851,11 @@ async fn the_builtin_request_fact_check_lists_only_what_differs() {
         ("attendance_correction", json!({"work_date": "2020-01-01"})),
         ("custody_request", json!({"category": "PHONE"})),
         ("discipline_penalty", json!({"deduction_amount": 1})),
+        // What was written is never a fact: one that appears is reported.
+        (
+            "violation_report",
+            json!({"violation_code": "other", "description": "x"}),
+        ),
         ("eos_settlement", json!({"service_days": -1})),
         ("leave", json!({"amount": 1, "days": 300})),
         ("letter", json!({"letter_type": "NOC"})),

@@ -627,6 +627,14 @@ pub const BUILTIN_FACTS: &[(&str, &[FactDef])] = &[
             fact("deduction_amount", Amount),
         ],
     ),
+    // What a manager reported (T-0299). What he wrote is not here on purpose: a path chosen by it would tell it.
+    (
+        "violation_report",
+        &[
+            reference("violation_code", FactReference::Violation),
+            code("severity", &["LOW", "MEDIUM", "HIGH"]),
+        ],
+    ),
     // The employee's own resignation (T-0257). The reason he gives is not here on purpose: a path
     // chosen by it would tell the reason to people who may not read it.
     (

@@ -93,6 +93,11 @@ const OLD_BUILTIN: &[(&str, &str, &[&str])] = &[
             "deduction_amount",
         ],
     ),
+    (
+        "violation_report",
+        "discipline",
+        &["violation_code", "severity"],
+    ),
     ("custody_request", "custody", &["kind", "category"]),
     (
         "resignation",

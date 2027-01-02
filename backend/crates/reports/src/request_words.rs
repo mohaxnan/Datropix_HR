@@ -92,6 +92,7 @@ pub(crate) const FACTS: &[(&str, &str, &str, Kind)] = &[
     ("warnings", "للمراجعة قبل الاعتماد", "To review before approval", Kind::Code),
     ("occurrence", "التكرار", "Occurrence", Kind::Count),
     ("penalty_kind", "الجزاء", "Penalty", Kind::Code),
+    ("severity", "الأهمية", "Severity", Kind::Code),
     ("deduction_amount", "مبلغ الخصم", "Deduction", Kind::Money),
     // T-0290 S-G: amounts somebody set by hand on a settlement. The first two before everything else of it, and never as the legal amount.
     ("award_below_calculated", "مكافأة نهاية الخدمة أقل من المبلغ المحسوب بمقدار", "The end-of-service award is below the calculated amount by", Kind::Money),
@@ -245,6 +246,9 @@ pub(crate) const CODES: &[(&str, &str, &str, &str)] = &[
     ("penalty_kind", "DISMISSAL_WITHOUT_AWARD", "فصل دون مكافأة", "Dismissal without award"),
     ("penalty_kind", "WITHHOLD_RAISE", "حرمان من العلاوة", "Withhold raise"),
     ("penalty_kind", "DEFER_PROMOTION", "تأجيل الترقية", "Defer promotion"),
+    ("severity", "LOW", "منخفضة", "Low"),
+    ("severity", "MEDIUM", "متوسطة", "Medium"),
+    ("severity", "HIGH", "عالية", "High"),
     ("termination_type", "EMPLOYER_TERMINATION", "إنهاء من صاحب العمل", "Terminated by the employer"),
     ("termination_type", "CONTRACT_END", "انتهاء مدة العقد", "Contract term ended"),
     ("termination_type", "RESIGNATION", "استقالة", "Resignation"),

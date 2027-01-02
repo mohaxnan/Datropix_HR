@@ -162,6 +162,10 @@ WITH record AS (
                               'deduction_amount', deduction_amount)
     FROM discipline_violations
     UNION ALL
+    SELECT 'violation_report', id, approval_request_id,
+           jsonb_strip_nulls(jsonb_build_object('violation_code', violation_code, 'severity', severity))
+    FROM discipline_reports
+    UNION ALL
     SELECT 'custody_request', r.id, r.approval_request_id, jsonb_build_object('kind', r.kind, 'category', t.category)
     FROM custody_requests r
     JOIN custody_types t ON t.tenant_id = r.tenant_id AND t.id = r.type_id

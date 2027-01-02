@@ -691,6 +691,20 @@ SELECT v.tenant_id, v.id, v.employee_id,
        (SELECT m.id FROM user_memberships AS m WHERE m.tenant_id = v.tenant_id ORDER BY m.id LIMIT 1),
        'Synthetic objection', DATE '2026-04-30', DATE '2026-05-15'
 FROM discipline_violations AS v WHERE v.tenant_id = :'tenant'::uuid;
+-- T-0299 (migration 0185): a category with its names.
+INSERT INTO discipline_categories (tenant_id, code, name_ar, name_en)
+VALUES (:'tenant'::uuid, 'WORK_HOURS', 'مواعيد العمل', 'Working hours');
+-- T-0299 (migration 0182): an exemption from each violation and a report about each employee; the counters fill themselves.
+INSERT INTO discipline_exemptions (tenant_id, violation_id, employee_id, reason, exempted_by_membership_id,
+                                   given_up_amount, taken_amount)
+SELECT v.tenant_id, v.id, v.employee_id, 'Synthetic exemption',
+       (SELECT m.id FROM user_memberships AS m WHERE m.tenant_id = v.tenant_id ORDER BY m.id LIMIT 1), 0, 0
+FROM discipline_violations AS v WHERE v.tenant_id = :'tenant'::uuid;
+INSERT INTO discipline_reports (tenant_id, employee_id, violation_code, occurred_on, reported_on, description,
+                                reported_by_membership_id)
+SELECT e.tenant_id, e.id, 'late_15_no_impact', DATE '2026-03-03', DATE '2026-03-03', 'Synthetic report',
+       (SELECT m.id FROM user_memberships AS m WHERE m.tenant_id = e.tenant_id ORDER BY m.id LIMIT 1)
+FROM employees AS e WHERE e.tenant_id = :'tenant'::uuid;
 -- T-0119 today (migration 0018): one alert per identity document and a read receipt of each.
 INSERT INTO today_alerts (tenant_id, kind, threshold_days, employee_id, subject_id, detail_code, due_date)
 SELECT tenant_id, 'DOCUMENT_EXPIRING', 90, employee_id, id, document_type, coalesce(expiry_date, DATE '2027-01-01')

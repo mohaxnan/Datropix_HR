@@ -2369,3 +2369,11 @@
 - 2027-01-02 T-0294 late unpaid leave of a month without a sheet (#1158, migration 0178) and the gaps of the pay groups (#1159). Lessons: (1) an amount that a list shows for a correction must come from the correction itself: a daily wage
   times the days was false where live attendance had taken the day as an absence. (2) A new field of a struct breaks the unit tests that build it: search all `Struct {` also below `mod tests`. (3) A date in the contract is `$ref: CivilDate` or
   `Timestamp`, never `type: string`. (4) Look at `df` during a build turn: others fill the disk too. NEXT: the `rust` job of the third batch; the fixed deduction amount waits on `task/T-0280-fixed-deduction-server` for a word of claude-orch.
+- 2027-01-02 T-0299 violations, server (branch `task/T-0299-violations-server`, migration 0182). Lessons: (1) a request about somebody who must
+  not know of it needs `subject_told: false` in `approvals::kinds`: lists, details, notices and the overdue alert each named him. (2) One job belongs to
+  one approvals module: the record of a second kind is looked up in the same handler. (3) The files of a report stay under its id when it becomes a
+  violation: readers use `attachment_owner_id`, never the id of the violation. NEXT: the first CI run (nothing compiled locally), then the money review.
+  Later the same day: (a) every tenant table needs UNIQUE (tenant_id, id), also a counter nobody refers to; read `crates/db/tests/catalog.rs` before
+  a migration is signed. (b) `alerts::notify` keeps one notice per kind and record: a second event of the same kind needs `.once_per(..)`, or it is
+  dropped without an error. (c) A new fact with codes in the approvals catalogue needs its words in `crates/reports/src/request_words.rs`.
+  (d) `FOR KEY SHARE` needs an UPDATE right on a column. (e) `uuid` is built with v7 only.

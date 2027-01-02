@@ -190,8 +190,7 @@ pub async fn generate(tx: &mut TenantTx, now: DateTime<Utc>) -> Result<Generated
         wanted.push(Wanted {
             kind: AlertKind::ApprovalOverdue,
             threshold_days: 0,
-            employee_id: employees
-                .contains(&request.subject_ref)
+            employee_id: (!request.untold && employees.contains(&request.subject_ref))
                 .then_some(request.subject_ref),
             subject_id: request.request_id,
             detail_code: None,

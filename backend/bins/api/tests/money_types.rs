@@ -24,6 +24,8 @@ fn all_builtin_types() -> Vec<BuiltinType> {
         // T-0244 S6: a monthly attendance sheet sent for review.
         attendance::sheet::review_type(),
         discipline::approval_type(),
+        // T-0299: what a manager reported.
+        discipline::reports::approval_type(),
         custody::approval_type(),
         // T-0257 S1: the employee's own resignation (switched on by the company; no default chain).
         eos::resignations::resignation_type(),

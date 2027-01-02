@@ -1133,7 +1133,20 @@ fn workplace_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> 
             discipline::list_violation_types,
             discipline::create_violation_type
         ))
-        .routes(routes!(discipline::update_violation_type))
+        .routes(routes!(
+            discipline::update_violation_type,
+            discipline::delete_violation_type
+        ))
+        .routes(routes!(discipline::reset_violation_type))
+        .routes(routes!(discipline::switch_violation_type))
+        .routes(routes!(
+            discipline::list_violation_categories,
+            discipline::create_violation_category
+        ))
+        .routes(routes!(
+            discipline::update_violation_category,
+            discipline::delete_violation_category
+        ))
         .routes(routes!(discipline::preview_penalty))
         .routes(routes!(
             discipline::list_violations,
@@ -1141,6 +1154,17 @@ fn workplace_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> 
         ))
         .routes(routes!(discipline::get_violation))
         .routes(routes!(discipline::get_violation_timeline))
+        .routes(routes!(discipline::exempt_violation))
+        .routes(routes!(discipline::list_violation_log))
+        .routes(routes!(discipline::get_violation_log_entry))
+        .routes(routes!(
+            discipline::list_violation_reports,
+            discipline::create_violation_report
+        ))
+        .routes(routes!(
+            discipline::get_violation_report,
+            discipline::update_violation_report
+        ))
         .routes(routes!(discipline::list_objections))
         .routes(routes!(discipline::get_objection))
         .routes(routes!(discipline::decide_objection))

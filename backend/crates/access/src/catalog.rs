@@ -245,6 +245,13 @@ pub const METADATA: &[PermissionMeta] = &[
         &["discipline.violation.read"],
     ),
     m(
+        "discipline.violation.exempt",
+        true,
+        true,
+        &["discipline.violation.read"],
+    ),
+    m("discipline.violation.report", true, false, &[]),
+    m(
         "discipline.rule.manage",
         false,
         true,

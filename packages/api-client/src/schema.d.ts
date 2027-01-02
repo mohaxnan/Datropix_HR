@@ -1956,6 +1956,70 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/discipline/categories": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listViolationCategories"];
+        put?: never;
+        post: operations["createViolationCategory"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/discipline/categories/{category_code}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["updateViolationCategory"];
+        post?: never;
+        delete: operations["deleteViolationCategory"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/discipline/log": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listViolationLog"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/discipline/log/{violation_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getViolationLogEntry"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/discipline/objections": {
         parameters: {
             query?: never;
@@ -2004,6 +2068,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/discipline/reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listViolationReports"];
+        put?: never;
+        post: operations["createViolationReport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/discipline/reports/{report_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getViolationReport"];
+        put: operations["updateViolationReport"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/discipline/violation-types": {
         parameters: {
             query?: never;
@@ -2030,6 +2126,38 @@ export interface paths {
         get?: never;
         put: operations["updateViolationType"];
         post?: never;
+        delete: operations["deleteViolationType"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/discipline/violation-types/{violation_code}/active": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["switchViolationType"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/discipline/violation-types/{violation_code}/reset": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["resetViolationType"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2062,6 +2190,22 @@ export interface paths {
         get: operations["getViolation"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/discipline/violations/{violation_id}/exemption": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["exemptViolation"];
         delete?: never;
         options?: never;
         head?: never;
@@ -18046,7 +18190,7 @@ export interface components {
          * @description What kind of setting names the group.
          * @enum {string}
          */
-        GroupUseKind: "REQUEST_TYPE_AUDIENCE" | "APPROVAL_PATH_CONDITION" | "LEAVE_TYPE_AUDIENCE" | "TIME_POLICY_TARGET";
+        GroupUseKind: "REQUEST_TYPE_AUDIENCE" | "APPROVAL_PATH_CONDITION" | "LEAVE_TYPE_AUDIENCE" | "TIME_POLICY_TARGET" | "VIOLATION_RULE_AUDIENCE";
         /** @description Where a group is used. */
         GroupUses: {
             items: components["schemas"]["GroupUse"][];
@@ -21664,6 +21808,11 @@ export interface components {
         MyViolation: {
             /** @description When he confirmed he read the decision (`POST …/acknowledge`). */
             acknowledged_at: components["schemas"]["Timestamp"] | null;
+            /**
+             * Format: uuid
+             * @description Its files, when they are shown to him: `/v1/files?owner_type=discipline_violation&owner_id=`.
+             */
+            attachment_owner_id?: string | null;
             created_at: components["schemas"]["Timestamp"];
             daily_wage: components["schemas"]["Money"];
             decided_at: components["schemas"]["Timestamp"] | null;
@@ -21678,10 +21827,17 @@ export interface components {
             effective_amount: components["schemas"]["Money"];
             /** Format: uuid */
             employee_id: string;
+            /** @description He was exempted from the penalty. */
+            exempted_at?: components["schemas"]["Timestamp"] | null;
             /** Format: uuid */
             id: string;
             /** @description When he was notified of the approved penalty. */
             notified_at: components["schemas"]["Timestamp"] | null;
+            /**
+             * Format: int64
+             * @description The company's number of it.
+             */
+            number?: number;
             /**
              * @description APPROVED: the last day he may object (30 days from `notified_at`, official holidays not
              *     counted). `null` otherwise.
@@ -21691,11 +21847,19 @@ export interface components {
             objection_id: string | null;
             objection_status: components["schemas"]["ObjectionStatus"] | null;
             occurred_on: components["schemas"]["CivilDate"];
+            /** @description The time it happened, `HH:MM`, when it was given. */
+            occurred_time?: string | null;
             /** Format: int32 */
             occurrence: number;
             penalty: components["schemas"]["Penalty"];
             /** Format: int32 */
             prior_count: number;
+            /** @description What a coming payroll run pays back to him, for an exemption and a decided objection together. */
+            refund_due?: components["schemas"]["Money"];
+            /** @description What payroll runs paid back to him already, for both. */
+            refunded_amount?: components["schemas"]["Money"];
+            /** @description What was written about it, when the company chose to show it; its files are then open to him too. */
+            shared_reason?: string | null;
             /** @description His written statement, `null` until he submits one. */
             statement: string | null;
             /**
@@ -24664,7 +24828,7 @@ export interface components {
             people: number;
             /**
              * Format: int64
-             * @description Refunds after an objection that are owed again.
+             * @description Refunds of penalties that are owed again.
              */
             refunds: number;
             /** Format: uuid */
@@ -32619,6 +32783,11 @@ export interface components {
              */
             tenant_id: string;
         };
+        /**
+         * @description What becomes of the money payroll took before the exemption. KEEP: it stays taken. REFUND: the next payroll run pays it back (line DISCIPLINARY_REFUND).
+         * @enum {string}
+         */
+        TakenMoney: "KEEP" | "REFUND";
         /** @description One task. Four people are kept apart (Rule S): `subject` (the employee it is about), `requester`, `creator` (null = the system, then `rule` names the rule) and `assignee` (null while in the pool `pool_role`). */
         Task: {
             actions: components["schemas"]["TaskActions"];
@@ -33977,6 +34146,8 @@ export interface components {
             effective_amount: components["schemas"]["Money"];
             /** Format: uuid */
             employee_id: string;
+            /** @description Somebody exempted him: the penalty no longer stands and there is nothing to object to. */
+            exempted_at?: components["schemas"]["Timestamp"] | null;
             /** Format: uuid */
             id: string;
             /**
@@ -34024,7 +34195,7 @@ export interface components {
             violation_code: string;
             violation_name_ar: string | null;
             violation_name_en: string | null;
-            /** @description Why it was given up; stays under RLS, never logged. */
+            /** @description Why it was given up; stays under RLS, never logged. `null` when the violation concerns the caller himself. */
             waive_reason: string | null;
             /**
              * @description The company gave up what was left of the approved money penalty when a skipped payroll month was closed
@@ -34032,6 +34203,32 @@ export interface components {
              */
             waived_at: components["schemas"]["Timestamp"] | null;
             warnings: string[];
+        };
+        /** @description A category of the violation table. */
+        ViolationCategory: {
+            /** @description What `category` of a rule holds. */
+            code: string;
+            name_ar: string;
+            name_en: string;
+        };
+        /** @description A new category. */
+        ViolationCategoryInput: {
+            /** @description Unique in the company. Omitted or null: the server makes one. */
+            code?: string | null;
+            /** @description 1–100 characters. */
+            name_ar: string;
+            /** @description 1–100 characters. */
+            name_en: string;
+        };
+        ViolationCategoryList: {
+            items: components["schemas"]["ViolationCategory"][];
+        };
+        /** @description The names of a category; its code stays. */
+        ViolationCategoryUpdate: {
+            /** @description 1–100 characters. */
+            name_ar: string;
+            /** @description 1–100 characters. */
+            name_en: string;
         };
         ViolationEvent: {
             /**
@@ -34051,9 +34248,43 @@ export interface components {
          * @description One step of a violation case.
          * @enum {string}
          */
-        ViolationEventKind: "RECORDED" | "CHARGE_NOTIFIED" | "STATEMENT_SUBMITTED" | "DECIDED" | "DECISION_NOTIFIED" | "ACKNOWLEDGED" | "OBJECTION_SUBMITTED" | "OBJECTION_WITHDRAWN" | "OBJECTION_UNANSWERED" | "OBJECTION_ANSWERED";
+        ViolationEventKind: "RECORDED" | "CHARGE_NOTIFIED" | "STATEMENT_SUBMITTED" | "DECIDED" | "DECISION_NOTIFIED" | "ACKNOWLEDGED" | "OBJECTION_SUBMITTED" | "OBJECTION_WITHDRAWN" | "OBJECTION_UNANSWERED" | "OBJECTION_ANSWERED" | "EXEMPTED";
+        /** @description An exemption from a penalty and what it did to the money. */
+        ViolationExemption: {
+            exempted_at: components["schemas"]["Timestamp"];
+            /** @description Null when he has no employee record. */
+            exempted_by: components["schemas"]["EmployeeRef"] | null;
+            /** @description What had not been taken and never will be. */
+            given_up_amount: components["schemas"]["Money"];
+            /** @description Null for the employee himself. */
+            reason: string | null;
+            /** @description Still to be paid back by the next payroll run. */
+            refund_due: components["schemas"]["Money"];
+            /** @description Paid back by locked runs. */
+            refunded_amount: components["schemas"]["Money"];
+            /**
+             * Format: uuid
+             * @description Only in the answer to exempting: the calculated run that held it and has to be calculated again.
+             */
+            run_to_recalculate_id: string | null;
+            /** @description What payroll had taken when it was exempted and no objection had given back. */
+            taken_amount: components["schemas"]["Money"];
+            /** @description Null when nothing had been taken. */
+            taken_money: components["schemas"]["TakenMoney"] | null;
+            /** Format: uuid */
+            violation_id: string;
+        };
+        /** @description Exempt an employee from a penalty. */
+        ViolationExemptionInput: {
+            /** @description 10–300 characters. */
+            reason: string;
+            /** @description Needed when money was taken already, not allowed otherwise (400 NOT_ALLOWED). */
+            taken_money?: components["schemas"]["TakenMoney"] | null;
+        };
         /** @description Record a violation. */
         ViolationInput: {
+            /** @description Files sent before under an id of the client (`owner_type=unsent`), at most 10. 400 REQUIRED when the rule asks for one. */
+            attachment_file_ids?: string[] | null;
             discovered_on?: components["schemas"]["CivilDate"] | null;
             /** Format: uuid */
             employee_id: string;
@@ -34061,13 +34292,223 @@ export interface components {
             investigation_notes: string;
             /** @description Not after today, not before the hire date, at most a year back. */
             occurred_on: components["schemas"]["CivilDate"];
+            /** @description The time it happened, `HH:MM`, when it was given. */
+            occurred_time?: string | null;
+            /** @description Default: the one of the rule. */
+            severity?: components["schemas"]["ViolationSeverity"] | null;
+            /** @description Show him the notes and the files. Default false. */
+            share_with_employee?: boolean | null;
             /** @description An active type of `/v1/discipline/violation-types`. */
             violation_code: string;
         };
+        /** @description How many fit the filters, whatever `state` was asked for. */
+        ViolationLogCounts: {
+            /** Format: int64 */
+            all: number;
+            /** Format: int64 */
+            closed: number;
+            /** Format: int64 */
+            exempted: number;
+            /** Format: int64 */
+            open: number;
+        };
+        /** @description One violation of the log. The rest of it: `/v1/discipline/violations/{id}` and its `timeline`. */
+        ViolationLogDetail: {
+            /** @description The caller may exempt it now. */
+            can_exempt: boolean;
+            entry: components["schemas"]["ViolationLogEntry"];
+            /** @description What an exemption now would find already taken; above 0, `taken_money` has to be said. */
+            exempt_taken_amount: components["schemas"]["Money"];
+            exemption: components["schemas"]["ViolationExemption"] | null;
+            /** @description Null when it does not fit the filters. */
+            position: components["schemas"]["ViolationLogPosition"] | null;
+            /**
+             * Format: uuid
+             * @description The report it came from.
+             */
+            report_id: string | null;
+            /** @description The employee sees the reason and the files too. */
+            shared_with_employee: boolean;
+        };
+        /** @description One violation in the log. */
+        ViolationLogEntry: {
+            /**
+             * Format: int64
+             * @description Files that can be opened or are still being checked.
+             */
+            attachment_count: number;
+            /**
+             * Format: uuid
+             * @description Its files: `/v1/files?owner_type=discipline_violation&owner_id={attachment_owner_id}` (the violation, or the report it came from).
+             */
+            attachment_owner_id: string;
+            category: string | null;
+            /** @description When it was recorded. */
+            created_at: components["schemas"]["Timestamp"];
+            deducted_amount: components["schemas"]["Money"];
+            deduction_amount: components["schemas"]["Money"];
+            deduction_status: components["schemas"]["DeductionStatus"];
+            employee: components["schemas"]["EmployeeRef"];
+            /** @description When somebody exempted it; null also when only his objection was accepted. */
+            exempted_at: components["schemas"]["Timestamp"] | null;
+            /** Format: uuid */
+            id: string;
+            job_title_ar: string | null;
+            job_title_en: string | null;
+            /**
+             * Format: int64
+             * @description The company's own number of it: 1, 2, 3 …
+             */
+            number: number;
+            objection_status: components["schemas"]["ObjectionStatus"] | null;
+            occurred_on: components["schemas"]["CivilDate"];
+            /** @description The time it happened, `HH:MM`, when it was given. */
+            occurred_time: string | null;
+            /**
+             * Format: int32
+             * @description The step of the rule that was applied; the last step counts for every later time.
+             */
+            occurrence: number;
+            penalty: components["schemas"]["Penalty"];
+            /**
+             * Format: int32
+             * @description Earlier approved penalties of the same type that counted when it was recorded; this is time prior_count + 1.
+             */
+            prior_count: number;
+            /** @description Who reported it: the manager who sent the report, else who recorded it. Null when he has no employee record. */
+            reporter: components["schemas"]["EmployeeRef"] | null;
+            /** @description Null: nobody stated one. */
+            severity: components["schemas"]["ViolationSeverity"] | null;
+            state: components["schemas"]["ViolationLogState"];
+            status: components["schemas"]["ViolationStatus"];
+            violation_code: string;
+            violation_name_ar: string | null;
+            violation_name_en: string | null;
+        };
+        /** @description One page of the violation log. */
+        ViolationLogPage: {
+            counts: components["schemas"]["ViolationLogCounts"];
+            items: components["schemas"]["ViolationLogEntry"][];
+            page: components["schemas"]["PageInfo"];
+            /**
+             * Format: int64
+             * @description How many fit the filters with the state asked for, all pages together.
+             */
+            total: number;
+        };
+        /** @description The place of a violation in the list with the filters and the order asked for. */
+        ViolationLogPosition: {
+            /** Format: uuid */
+            next_id: string | null;
+            /**
+             * Format: int64
+             * @description 1 = the first of the list.
+             */
+            number: number;
+            /** Format: uuid */
+            previous_id: string | null;
+            /** Format: int64 */
+            total: number;
+        };
+        /**
+         * @description OPEN: waits for the approval of its penalty, or the objection of the employee is open. EXEMPTED: exempted, or his objection was accepted. CLOSED: every other one.
+         * @enum {string}
+         */
+        ViolationLogState: "OPEN" | "CLOSED" | "EXEMPTED";
         ViolationPage: {
             items: components["schemas"]["Violation"][];
             page: components["schemas"]["PageInfo"];
         };
+        /** @description A report of a violation that waits for approval before it is one. */
+        ViolationReport: {
+            /**
+             * Format: uuid
+             * @description `/v1/approvals/requests/{id}`: decide, return, cancel, send again.
+             */
+            approval_request_id: string | null;
+            /**
+             * Format: int64
+             * @description Its files: `/v1/files?owner_type=discipline_violation&owner_id={id}` with the id of the report, also after it became a violation.
+             */
+            attachment_count: number;
+            /** @description It is returned to the caller. */
+            can_edit: boolean;
+            category: string | null;
+            created_at: components["schemas"]["Timestamp"];
+            decided_at: components["schemas"]["Timestamp"] | null;
+            description: string;
+            /** @description Whom it is about. */
+            employee: components["schemas"]["EmployeeRef"];
+            /** Format: uuid */
+            id: string;
+            /**
+             * Format: int64
+             * @description The company's own number of it, of a sequence apart from the violations.
+             */
+            number: number;
+            occurred_on: components["schemas"]["CivilDate"];
+            /** @description The time it happened, `HH:MM`, when it was given. */
+            occurred_time: string | null;
+            /** @description Null when he has no employee record. */
+            reported_by: components["schemas"]["EmployeeRef"] | null;
+            severity: components["schemas"]["ViolationSeverity"] | null;
+            status: components["schemas"]["ViolationReportStatus"];
+            violation_code: string;
+            /**
+             * Format: uuid
+             * @description The violation it became.
+             */
+            violation_id: string | null;
+            violation_name_ar: string | null;
+            violation_name_en: string | null;
+            /** Format: int64 */
+            violation_number: number | null;
+        };
+        /** @description Report a violation of someone in the team. */
+        ViolationReportInput: {
+            /** @description Files sent before under an id of the client (`owner_type=unsent`), at most 10. */
+            attachment_file_ids?: string[] | null;
+            /** @description What happened, 1–4000 characters. */
+            description: string;
+            /** Format: uuid */
+            employee_id: string;
+            /** @description Not after today, not before his hire date, and at most 30 days ago. */
+            occurred_on: components["schemas"]["CivilDate"];
+            /** @description The time it happened, `HH:MM`, when it was given. */
+            occurred_time?: string | null;
+            /** @description Default: the one of the rule. */
+            severity?: components["schemas"]["ViolationSeverity"] | null;
+            /** @description An active rule that applies to him. */
+            violation_code: string;
+        };
+        /** @description One page of reports. */
+        ViolationReportPage: {
+            items: components["schemas"]["ViolationReport"][];
+            page: components["schemas"]["PageInfo"];
+        };
+        /**
+         * @description PENDING: waits in its approval path, or returned to who sent it. APPROVED: it became a violation.
+         * @enum {string}
+         */
+        ViolationReportStatus: "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED";
+        /** @description What a returned report says from now on (full replacement). Files are added and removed through `/v1/files` with `owner_type=discipline_violation` and the id of the report. */
+        ViolationReportUpdate: {
+            /** @description 1–4000 characters. */
+            description: string;
+            occurred_on: components["schemas"]["CivilDate"];
+            /** @description The time it happened, `HH:MM`, when it was given. */
+            occurred_time?: string | null;
+        };
+        /**
+         * @description LAW: as in the schedule of the law. OWN: the company's own.
+         * @enum {string}
+         */
+        ViolationRuleSource: "LAW" | "OWN";
+        /**
+         * @description How serious the violation is.
+         * @enum {string}
+         */
+        ViolationSeverity: "LOW" | "MEDIUM" | "HIGH";
         /** @enum {string} */
         ViolationStatus: "PENDING_APPROVAL" | "APPROVED" | "REJECTED" | "CANCELLED";
         /** @description The case of one violation, oldest event first. */
@@ -34086,22 +34527,47 @@ export interface components {
         /** @description One violation type of the table. */
         ViolationType: {
             active: boolean;
+            /** @description Whom it applies to; all empty = everyone. Null for who may not manage the rules. */
+            applies_to?: components["schemas"]["Audience"] | null;
+            /** @description No violation of it is recorded or reported without a file. */
+            attachments_required?: boolean;
             /** @description The section of the regulation (WORK_HOURS, WORK_ORGANISATION, BEHAVIOUR …). */
             category: string;
             code: string;
             /** Format: uuid */
             id: string;
+            /** @description The law's penalties of this rule; empty for a rule the company added. */
+            law_penalties?: components["schemas"]["Penalty"][];
             name_ar: string;
             name_en: string;
             /** @description Seeded from the model regulation and not yet saved by a person: verify before relying on it. */
             needs_verification: boolean;
-            /** @description The penalty of the 1st, 2nd, 3rd and 4th (and every later) occurrence. */
+            /**
+             * Format: int32
+             * @description The company's own number of the rule.
+             */
+            number?: number;
+            /** @description The penalty of the 1st, 2nd … occurrence; the last one applies to every later occurrence. */
             penalties: components["schemas"]["Penalty"][];
+            /** @description Taken over by a new violation unless another is stated. */
+            severity?: components["schemas"]["ViolationSeverity"] | null;
+            /** @description LAW: a rule of the schedule of the law; OWN: one the company added. */
+            source?: components["schemas"]["ViolationRuleSource"];
+            /** @description For each of `penalties`: is it the law's? */
+            step_sources?: components["schemas"]["ViolationRuleSource"][];
             updated_at: components["schemas"]["Timestamp"];
+        };
+        /** @description A rule on or off. */
+        ViolationTypeActiveInput: {
+            active: boolean;
         };
         /** @description A new violation type. */
         ViolationTypeInput: {
             active: boolean;
+            /** @description Whom it applies to; all empty = everyone; omitted or null: stays as it is. 400 `applies_to.<field>[i]` NOT_FOUND for a role or a group that does not exist. */
+            applies_to?: components["schemas"]["Audience"] | null;
+            /** @description Omitted or null: stays as it is. */
+            attachments_required?: boolean | null;
             /** @description `^[A-Z][A-Z0-9_]{1,39}$`, e.g. WORK_HOURS. */
             category: string;
             /** @description `^[a-z][a-z0-9_]{1,59}$`, unique. */
@@ -34110,11 +34576,21 @@ export interface components {
             name_ar: string;
             /** @description 1–300 characters. */
             name_en: string;
-            /** @description Exactly 4 steps: 1st, 2nd, 3rd, 4th-and-later occurrence. */
+            /** @description 1 to 10 steps (else 400 `penalties` MUST_HAVE_1_TO_10_STEPS), the 1st occurrence first; the last one applies to every later occurrence. */
             penalties: components["schemas"]["Penalty"][];
+            /** @description Omitted or null: none is stated. */
+            severity?: components["schemas"]["ViolationSeverity"] | null;
         };
         ViolationTypeList: {
             items: components["schemas"]["ViolationType"][];
+        };
+        /** @description Back to the law's penalties. */
+        ViolationTypeResetInput: {
+            /**
+             * Format: int32
+             * @description Only the penalty of this occurrence (1 = the first); omitted: all.
+             */
+            occurrence?: number | null;
         };
         ViolationTypeTotal: {
             /** @description Money penalties of APPROVED violations. */
@@ -34128,14 +34604,20 @@ export interface components {
         /** @description The editable part of a violation type (full replacement). */
         ViolationTypeUpdate: {
             active: boolean;
+            /** @description Whom it applies to; all empty = everyone; omitted or null: stays as it is. 400 `applies_to.<field>[i]` NOT_FOUND for a role or a group that does not exist. */
+            applies_to?: components["schemas"]["Audience"] | null;
+            /** @description Omitted or null: stays as it is. */
+            attachments_required?: boolean | null;
             /** @description `^[A-Z][A-Z0-9_]{1,39}$`, e.g. WORK_HOURS. */
             category: string;
             /** @description 1–300 characters. */
             name_ar: string;
             /** @description 1–300 characters. */
             name_en: string;
-            /** @description Exactly 4 steps: 1st, 2nd, 3rd, 4th-and-later occurrence. */
+            /** @description 1 to 10 steps (else 400 `penalties` MUST_HAVE_1_TO_10_STEPS), the 1st occurrence first; the last one applies to every later occurrence. */
             penalties: components["schemas"]["Penalty"][];
+            /** @description Omitted: stays as it is; null: none is stated any more. */
+            severity?: components["schemas"]["ViolationSeverity"] | null;
         };
         /**
          * @description A contract wage component.
@@ -39079,6 +39561,234 @@ export interface operations {
             };
         };
     };
+    listViolationCategories: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The categories of the violation table with their names, the oldest first. For who reads, records or reports violations. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ViolationCategoryList"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createViolationCategory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ViolationCategoryInput"];
+            };
+        };
+        responses: {
+            /** @description The new category. Needs `discipline.rule.manage`. 409 `code` DUPLICATE; 400 `name_ar` or `name_en` INVALID_LENGTH (both are needed). */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ViolationCategory"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    updateViolationCategory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                category_code: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ViolationCategoryUpdate"];
+            };
+        };
+        responses: {
+            /** @description The category with its new names; also one that came with the system. Needs `discipline.rule.manage`. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ViolationCategory"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    deleteViolationCategory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                category_code: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted; also one that came with the system. Needs `discipline.rule.manage`. 409 `category_code` IN_USE while a rule is in it, switched off or not. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listViolationLog: {
+        parameters: {
+            query?: {
+                /** @description The category of the rule, e.g. WORK_HOURS. */
+                category?: string;
+                /** @description `page.next_cursor` of the previous page, with the same filters, sort and order; omit for the first page. */
+                cursor?: string;
+                /** @description One employee's violations. */
+                employee_id?: string;
+                /** @description Occurred on or after this day (`YYYY-MM-DD`). */
+                from?: string;
+                /** @description Page size, 1–200 (default 50). */
+                limit?: number;
+                /** @description Default DESC. */
+                order?: "ASC" | "DESC";
+                /** @description Part of the name or the employee number, or the number of the violation (at most 100 characters, TOO_LONG). */
+                q?: string;
+                /** @description Only this severity. */
+                severity?: "LOW" | "MEDIUM" | "HIGH";
+                /** @description Default NUMBER (the newest violation has the highest). NAME_AR, NAME_EN: the full name. SEVERITY: violations without one last either way. */
+                sort?: "NUMBER" | "OCCURRED_ON" | "NAME_AR" | "NAME_EN" | "SEVERITY";
+                /** @description Default: all. */
+                state?: "OPEN" | "CLOSED" | "EXEMPTED";
+                /** @description Occurred on or before this day (`YYYY-MM-DD`); 400 BEFORE_FROM. */
+                to?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The violations of the people the caller may read (`discipline.violation.read`), one page. Never the investigation notes, and never his own unless he may also record on himself. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ViolationLogPage"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getViolationLogEntry: {
+        parameters: {
+            query?: {
+                /** @description The category of the rule, e.g. WORK_HOURS. */
+                category?: string;
+                /** @description One employee's violations. */
+                employee_id?: string;
+                /** @description Occurred on or after this day (`YYYY-MM-DD`). */
+                from?: string;
+                /** @description Default DESC. */
+                order?: "ASC" | "DESC";
+                /** @description Part of the name or the employee number, or the number of the violation (at most 100 characters, TOO_LONG). */
+                q?: string;
+                /** @description Only this severity. */
+                severity?: "LOW" | "MEDIUM" | "HIGH";
+                /** @description Default NUMBER (the newest violation has the highest). NAME_AR, NAME_EN: the full name. SEVERITY: violations without one last either way. */
+                sort?: "NUMBER" | "OCCURRED_ON" | "NAME_AR" | "NAME_EN" | "SEVERITY";
+                /** @description Default: all. */
+                state?: "OPEN" | "CLOSED" | "EXEMPTED";
+                /** @description Occurred on or before this day (`YYYY-MM-DD`); 400 BEFORE_FROM. */
+                to?: string;
+            };
+            header?: never;
+            path: {
+                violation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One violation of the log, its place in the list with these filters, and its exemption. 404 when the caller may not read it. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ViolationLogDetail"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     listObjections: {
         parameters: {
             query?: {
@@ -39184,9 +39894,151 @@ export interface operations {
             };
         };
     };
-    listViolationTypes: {
+    listViolationReports: {
+        parameters: {
+            query?: {
+                /** @description `page.next_cursor` of the previous page, with the same filters, sort and order; omit for the first page. */
+                cursor?: string;
+                /** @description Reports about this employee. */
+                employee_id?: string;
+                /** @description Page size, 1–200 (default 50). */
+                limit?: number;
+                /** @description `true`: only those the caller sent. */
+                mine?: boolean;
+                /** @description Default: all. */
+                status?: "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Reports the caller sent, and those of the people he may record violations of, newest first. Never one about himself. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ViolationReportPage"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createViolationReport: {
         parameters: {
             query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ViolationReportInput"];
+            };
+        };
+        responses: {
+            /** @description The report, waiting for approval. Needs `discipline.violation.report` on the employee. 400 `employee_id` OWN_VIOLATION_RECORD or INACTIVE; `violation_code` UNKNOWN, INACTIVE or NOT_FOR_EMPLOYEE; `attachment_file_ids` REQUIRED when the rule asks for a file, `attachment_file_ids[i]` NOT_FOUND, NOT_UPLOADED, HARMFUL or CHECK_FAILED. The employee is told nothing before it is approved. Approving its request answers 409 `request_id` REPORTED_OVER_30_DAYS_AGO, REPORT_RULE_INACTIVE or REPORT_EMPLOYEE_INACTIVE when it comes too late; rejecting stays possible. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ViolationReport"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getViolationReport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                report_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One report. For who sent it, the steps of its approval path and those who may record violations of the employee; 404 for anyone else and for the employee himself. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ViolationReport"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    updateViolationReport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                report_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ViolationReportUpdate"];
+            };
+        };
+        responses: {
+            /** @description The changed report. Only who sent it, while it is returned to him (409 `status` NOT_RETURNED); he then sends it again with `/v1/approvals/requests/{id}/resubmit`. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ViolationReport"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listViolationTypes: {
+        parameters: {
+            query?: {
+                /** @description Only the active rules that apply to this employee, for recording or reporting one (needs `discipline.violation.record` or `discipline.violation.report` on him). */
+                employee_id?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -39261,7 +40113,106 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The updated violation type (recorded violations keep their penalty). */
+            /** @description The updated violation type (recorded violations keep their penalty). It is no longer `needs_verification`, unless only `active` changed. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ViolationType"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    deleteViolationType: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                violation_code: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted. Needs `discipline.rule.manage`. 409 `violation_code` NOT_A_COMPANY_RULE for a rule of the law's schedule (switch it off, change or reset it), IN_USE when a violation or a report names it (switch it off). */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    switchViolationType: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                violation_code: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ViolationTypeActiveInput"];
+            };
+        };
+        responses: {
+            /** @description The rule, switched on or off; nothing else of it is written, and `needs_verification` stays. Needs `discipline.rule.manage`. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ViolationType"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    resetViolationType: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                violation_code: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ViolationTypeResetInput"];
+            };
+        };
+        responses: {
+            /** @description The rule with the law's penalties again: all of them, or the one of `occurrence`. Recorded violations keep their penalty. Needs `discipline.rule.manage`. 409 `violation_code` NOT_A_LAW_RULE for a rule the company added; 400 `occurrence` OUT_OF_RANGE, or NOT_CONSECUTIVE when steps before it are missing. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -39369,6 +40320,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Violation"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    exemptViolation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                violation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ViolationExemptionInput"];
+            };
+        };
+        responses: {
+            /** @description The exemption. Needs `discipline.violation.exempt` on the employee; 403 OWN_VIOLATION_EXEMPTION for the caller's own. 409: `status` NOT_APPROVED or ALREADY_EXEMPTED, `objection_id` OBJECTION_OPEN, `taken_money` REQUIRED (money was taken and nothing was said about it), `item` IN_RUN (a run that was sent holds it) or PAYROLL_BUSY. What no run has taken is never taken; a calculated run that held it has to be calculated again. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ViolationExemption"];
                 };
             };
             /** @description Any error, in the standard error format. */

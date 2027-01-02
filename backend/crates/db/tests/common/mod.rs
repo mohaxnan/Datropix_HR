@@ -1415,6 +1415,34 @@ pub const TENANT_TABLES: &[TenantTable] = &[
                  objection_deadline, answer_due_on) \
                  SELECT tenant_id, id, employee_id, $3, 'Fixture objection', DATE '2026-12-31', DATE '2027-01-15' FROM v",
     },
+    // T-0299: the numbers of the module, the exemption from a penalty and what a manager reported.
+    TenantTable {
+        name: "discipline_counters",
+        insert: "INSERT INTO discipline_counters AS c (tenant_id, kind, last_number) VALUES ($1, 'REPORT', 1) \
+                 ON CONFLICT (tenant_id, kind) DO UPDATE SET last_number = c.last_number + 1",
+    },
+    TenantTable {
+        name: "discipline_categories",
+        insert: "INSERT INTO discipline_categories (tenant_id, code, name_ar, name_en) \
+                 VALUES ($1, 'FX_' || upper(left(md5($2::text), 12)), 'فئة', 'Fixture')",
+    },
+    TenantTable {
+        name: "discipline_exemptions",
+        insert: "WITH v AS (INSERT INTO discipline_violations (tenant_id, employee_id, violation_code, occurred_on, \
+                 discovered_on, prior_count, occurrence, penalty_kind, daily_wage, deduction_amount, investigation_notes) \
+                 SELECT $1, id, 'fe_' || left(md5($2::text), 12), DATE '2026-03-01', DATE '2026-03-01', 0, 1, \
+                 'WRITTEN_WARNING', 0, 0, 'Fixture' FROM employees LIMIT 1 RETURNING tenant_id, id, employee_id) \
+                 INSERT INTO discipline_exemptions (tenant_id, violation_id, employee_id, reason, \
+                 exempted_by_membership_id, given_up_amount, taken_amount) \
+                 SELECT tenant_id, id, employee_id, 'Fixture exemption', $3, 0, 0 FROM v",
+    },
+    TenantTable {
+        name: "discipline_reports",
+        insert: "INSERT INTO discipline_reports (tenant_id, employee_id, violation_code, occurred_on, reported_on, \
+                 description, reported_by_membership_id) \
+                 SELECT $1, id, 'fp_' || left(md5($2::text), 12), DATE '2026-03-01', DATE '2026-03-01', 'Fixture', $3 \
+                 FROM employees LIMIT 1",
+    },
     // T-0148 tasks: task numbers / counter years derive from the user id (one per runtime role); a
     // child's task is created in the same statement.
     TenantTable {
@@ -2230,6 +2258,14 @@ pub async fn insert_platform_rows(pool: &PgPool, tenant: Uuid, user: Uuid, membe
          objection_deadline, answer_due_on) \
          SELECT tenant_id, id, employee_id, $3, 'Seed objection', DATE '2026-12-31', DATE '2027-01-15' \
          FROM discipline_violations WHERE tenant_id = $1",
+        "INSERT INTO discipline_categories (tenant_id, code, name_ar, name_en) VALUES ($1, 'SEED', 'فئة', 'Seed category')",
+        // T-0299: an exemption from it, and a report that waits (the counters come from the triggers).
+        "INSERT INTO discipline_exemptions (tenant_id, violation_id, employee_id, reason, exempted_by_membership_id, \
+         given_up_amount, taken_amount) \
+         SELECT tenant_id, id, employee_id, 'Seed exemption', $3, 0, 0 FROM discipline_violations WHERE tenant_id = $1",
+        "INSERT INTO discipline_reports (tenant_id, employee_id, violation_code, occurred_on, reported_on, description, \
+         reported_by_membership_id) \
+         SELECT $1, id, 'seed_late', DATE '2026-03-03', DATE '2026-03-03', 'Seed', $3 FROM employees WHERE tenant_id = $1",
         // T-0119 today tables: one alert about the employee and the owner's receipt of it.
         "INSERT INTO today_alerts (tenant_id, kind, threshold_days, employee_id, subject_id, detail_code, due_date) \
          SELECT $1, 'DOCUMENT_EXPIRING', 30, e.id, d.id, d.document_type, d.expiry_date \
