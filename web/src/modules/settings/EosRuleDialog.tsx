@@ -156,13 +156,31 @@ export function EosRuleDialog({
   const taken = corrected ? undefined : standing(versions).find((one) => one.effective_from === day);
   const used = corrected ? usedOn(versions, corrected) : null;
   const base = corrected ?? versionOn(versions, day || today);
-  const less = corrected ? takenBack(corrected, values) : [];
+  const less = base ? takenBack(base, values) : [];
   const next = day ? nextAfter(versions, day) : null;
   const shareText = (share: string) => (share === '0/1' ? t('hub.eos.add.nothing') : share === '1/1' ? t('hub.eos.add.whole') : share);
   const open = Object.keys(LAW.awards).filter((type) => policiesOf(type).length > 1);
 
   return (
-    <FormDialog wide stickyActions title={corrected ? t('hub.eos.correct.title', { date: dates.civil(day) }) : t('hub.eos.add.title')} description={t(corrected ? 'hub.eos.correct.about' : 'hub.eos.add.about')} saving={saving} failure={failure} hasErrors={Object.keys(errors).length > 0} onClose={onClose} onSubmit={submit} submitLabel={t(corrected ? 'hub.eos.correct.save' : 'hub.eos.add.save')}>
+    <FormDialog
+      wide
+      stickyActions
+      title={corrected ? t('hub.eos.correct.title', { date: dates.civil(day) }) : t('hub.eos.add.title')}
+      description={t(corrected ? 'hub.eos.correct.about' : 'hub.eos.add.about')}
+      saving={saving}
+      failure={failure}
+      hasErrors={Object.keys(errors).length > 0}
+      onClose={onClose}
+      onSubmit={submit}
+      submitLabel={t(corrected ? 'hub.eos.correct.save' : 'hub.eos.add.save')}
+      beforeActions={
+        <div role="status" aria-live="polite" className="mb-3 empty:hidden">
+          {less.length > 0 && base ? (
+            <InlineMessage tone="warning">{t('hub.eos.changes.takenBack', { date: dates.civil(base.effective_from), values: less.map(nameOf).join(t('settings.list_separator')) })}</InlineMessage>
+          ) : null}
+        </div>
+      }
+    >
       {notice ? (
         <InlineMessage tone="warning" role="alert">
           {t(`hub.eos.${notice === 'notSaved' || notice === 'unknown' ? 'add' : 'correct'}.${notice}`)}
@@ -255,18 +273,6 @@ export function EosRuleDialog({
           )}
         </section>
       ) : null}
-      <div role="status" aria-live="polite" className="empty:hidden">
-        {less.length > 0 ? (
-          <InlineMessage tone="warning">
-            <p>{t('hub.eos.correct.takenBack')}</p>
-            <ul className="list-disc ps-5">
-              {less.map((field) => (
-                <li key={field}>{nameOf(field)}</li>
-              ))}
-            </ul>
-          </InlineMessage>
-        ) : null}
-      </div>
       {form.raised.length > 0 ? (
         <InlineMessage tone="warning">
           <p>{t(corrected ? 'hub.eos.correct.raised' : 'hub.eos.add.raised')}</p>

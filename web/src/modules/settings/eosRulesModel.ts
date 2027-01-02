@@ -219,15 +219,18 @@ export function readRules(values: RuleValues, corrected?: EosRulesVersion): { in
   return { input: Object.keys(errors).length > 0 ? null : { effective_from: values.effective_from, rules, ...(corrected ? { replaces_id: corrected.id, correction_reason: reason } : {}) }, rules, errors };
 }
 
+/** What is typed there cannot be read yet: nothing is said of the value, for the tiers as long as one of them cannot be. */
+const isUnread = (errors: RuleErrors, field: string) => Object.entries(errors).some(([key, code]) => code !== 'belowLaw' && (key === field || (field === 'resignation_tiers' && key.startsWith('tier.'))));
+
 /**
  * What of `version` gives more than the law and is taken back by these values (`above_law`): a number that now gives less, and
  * for the resignation tiers and the awards any other value, as the server asks it to be said.
  */
 export function takenBack(version: EosRulesVersion, values: RuleValues): string[] {
-  const { rules, errors } = readRules(values, version);
+  const { rules, errors } = readRules(values);
   const old = version.rules;
   return (version.above_law ?? []).filter((field) => {
-    if (errors[field] && errors[field] !== 'belowLaw') return false;
+    if (isUnread(errors, field)) return false;
     if (field === 'first_rate_bp' || field === 'after_rate_bp') return rules[field] < old[field];
     if (field === 'days_per_year' || field === 'first_years' || field === 'leave_days_per_month') return rules[field] > old[field];
     if (field === 'resignation_tiers') return !sameRules({ ...old, resignation_tiers: rules.resignation_tiers }, old);
@@ -240,8 +243,7 @@ export function takenBack(version: EosRulesVersion, values: RuleValues): string[
 export function differing(version: EosRulesVersion, values: RuleValues): { rules: EosRules; fields: string[] } {
   const { rules, errors } = readRules(values);
   const old = version.rules;
-  const unread = (field: string) => Object.entries(errors).some(([key, code]) => code !== 'belowLaw' && (key === field || (field === 'resignation_tiers' && key.startsWith('tier.'))));
-  const other = (field: string, patch: Partial<EosRules>) => !unread(field) && !sameRules({ ...old, ...patch }, old);
+  const other = (field: string, patch: Partial<EosRules>) => !isUnread(errors, field) && !sameRules({ ...old, ...patch }, old);
   return {
     rules,
     fields: [
