@@ -26,8 +26,11 @@ export function OvertimeRow({ line, columns }: { line: PayLine; columns: number 
   );
 }
 
-/** His overtime was worked out by a whole formula of the company: what the page says of the usual hour is then not true. */
-export const byWholeFormula = (payslip: Pick<Payslip, 'lines'> | null | undefined): boolean => payslip?.lines.some(({ overtime }) => overtime?.whole_formula) ?? false;
+/**
+ * His overtime was calculated, and by the usual formula: only then is the sentence about the usual price of an hour true. Before
+ * the first calculation nobody here knows whether the company has a formula of its own.
+ */
+export const byUsualHour = (payslip: Pick<Payslip, 'lines'> | null | undefined): boolean => payslip?.lines.some(({ code, overtime, formula }) => code === 'OVERTIME' && overtime && !formula) ?? false;
 
 export function OvertimeSteps({ basis, line }: { basis: Schemas['OvertimeBasis']; line: PayLine }) {
   const { t } = usePayrollTranslation();
