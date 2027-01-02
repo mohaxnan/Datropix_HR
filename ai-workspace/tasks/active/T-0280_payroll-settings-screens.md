@@ -803,6 +803,16 @@ Branch `task/T-0280-s3m-pay-items-words-web` on #1031. Decided by claude-orch 20
 | s3m-2 | A loan that is forgiven after a time | server and web, own slice |
 | s3m-3 | Paying tickets and trips in the run | server and web, own slices |
 
+**Next steps (stopped 2027-01-02 for the weekly balance; #1036 was approved at f6e203676, nothing below is built):**
+
+0. Done after the approval: 65dc5f9dc (the joined tree) is merged into this branch. Nothing was checked after that merge: run tsc, lint and the whole web suite first.
+1. q1036-1: «تحويل الرواتب» stays as it is (decided by claude-orch); nothing to do.
+2. q1036-2: the preview of the entries file shows the same warning at a row with `also_taken_by_system`.
+3. q1036-3: "recently opened" has the insurance page as its own entry.
+4. q1036-4: the setup step is called "GOSI rates" / «نسب التأمينات».
+5. The sign while a tab loads: a spinner with «جار التحميل». "The company" stays in the group picker, and the subtitle of the loans card stays ours until forgiven loans exist (decided).
+6. s3m-1, on this branch: own descriptions of attendance items and of OTHER, the state per group from the list (`pay_group_setting`), group names in `open_runs`, the two ready deductions. It needs the contract of #1035 (706708754): a trial merge of it conflicted only in this card, and was undone. Generate the client again after that merge.
+
 Checks (2027-01-02, on ef85e933c): whole web suite 4906 passed, i18n 32 passed, tsc, lint, build with budget and private-paths clean. Mock only, no real server.
 
 Merge order: after #1031. Row 1 needs #1035 at the same time or before: until then the server refuses the two names, and its refusal is shown under the field.

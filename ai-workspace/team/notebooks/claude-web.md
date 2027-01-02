@@ -10,7 +10,6 @@
 
 ## 2. Current state of my area (true today)
 - 2027-01-02, T-0280 S3m: `usePageTitle` (`app/pageTitle.ts`) names the browser tab; the youngest mounted head wins, because a list can stay mounted behind its form. Other areas can call it from their own head. The insurance rates are at `/admin/settings/social-insurance` and are a part of the section PAY_COMPONENTS (`PART_OF` in `SettingsRoutePage`).
-||||||| b05705cb3
 - 2027-01-02, T-0280 S6 and review of #1016: create page with three steps (`payroll/landing/firstChoices.ts`), exempt employees (`payroll/paySettings/exempt/`, `runEach` = one call per person with an
   answer each, a lost answer is asked for). Lessons: a new group has no settings to read before it exists, so the company's attendance source is read from another group; "remove" of a dated rule ends it
   yesterday, a delete would judge past days again; a page with an unsaved guard is left by a link, never by `navigate`.
