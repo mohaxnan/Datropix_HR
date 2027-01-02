@@ -13,16 +13,18 @@ Short Title: Review repairs of the settlement: last days, formulas, earlier mont
 - #1117: q1109-2 and -5, who approves when one person stands for another.
 - A joined tree for one test run: `task/T-0290-joined-settlement-tests` at 9ad348d67, never merged.
 
+- After the first CI run: reds explained and repaired on #1111, #1112, #1113; follow-up #1127 (warning for an open sheet, sums by hand, days on no sheet). Table in the card.
+
 ## Tests
-- clippy of six crates with all targets: green on the joined tree. No test has run; the disk is too short here, CI does it.
+- clippy of six crates with all targets: green on the joined tree. The first CI run (53295611541) was red in these slices; the repairs since then are not compiled or tested yet.
 - Expected red there: migration numbers without gaps (0164, 0165, 0168, 0169 are in other branches).
 
 ## Issues Encountered
 - `reports/issues/2027-01-02_module-boundaries-row-of-eos.md`
 
 ## HANDOFF
-- Current state: all four are pushed. Approved subject to CI: #1113, #1117. Re-check asked: #1111 at 0414dcb3b, #1112 at 07597b1aa.
-- Next concrete step: read the CI run of the joined tree and repair reds on the branch of each PR, not on the joined one.
-- Then: the warning for a monthly sheet that is still open though its run was sent (`payroll::unconfirmed::paid_without_sheet`, #1106), after both are merged.
-- Run / open first: the card T-0290, section "Evidence of S-B2".
-- Traps: #1111 merges together with #1093, never after it. #1111 and #1112 add facts, warnings and routes at the same lines: keep both sides, as the joined tree does, then generate the client.
+- Current state: #1111 088305b20, #1112 d7672b55d, #1113 23e30d4db, #1117 and #1127 379853fcd are approved by reading, subject to CI.
+- The batch branch is `task/T-0287-joined-batch-server`. The join of #1127 and #1125 for it is the commit 8ad82635b, a fast-forward from 23eabded9. Nothing more goes to `task/T-0290-joined-settlement-tests`.
+- Next concrete step: read the compile errors and the CI run of the batch; repair on the branch of each PR, then join again.
+- Run / open first: the card T-0290, "After the first CI run of these slices".
+- Traps: #1106 merges before #1113. #1111 merges together with #1093, never after it. #1127 is not released before T-0293, and its web has to send `decision_id` in `replaces`.
