@@ -35,6 +35,8 @@ export interface PlacingSummary {
   message: string;
   /** False: somebody was not moved, or it is not known. */
   complete: boolean;
+  /** Who is in the group now, each from his month on. */
+  moved: readonly Placed[];
 }
 
 /** An answer that never came, or a server that broke off: the change may be saved or not. */
@@ -143,7 +145,7 @@ export function usePlacing(group: PayGroup) {
     if (unknown.length > 0) lines.push(t('paySettings.people.notKnown', { names: names(unknown) }));
     if (of('refused').length > 0) lines.push(t('paySettings.people.notMoved', { names: names(of('refused')) }));
     if (of('untried').length > 0) lines.push(t('paySettings.people.notTried', { names: names(of('untried')) }));
-    return { message: lines.join('\n'), complete: lines.length === done };
+    return { message: lines.join('\n'), complete: lines.length === done, moved };
   }
 
   return { place, results, progress, failure, groupOff, summary: () => summaryOf() };

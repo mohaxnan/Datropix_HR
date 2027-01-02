@@ -1657,6 +1657,7 @@ Branch `task/T-0280-group-settings-whole-web`, on `task/T-0285-second-web-batch`
 - People: "move to another payroll" stands in the line that counts who is shown or chosen; the head of the card keeps "add employees" alone.
 - Data: the currency stands in the head of its card; whether the group is on comes last. On a wide screen the menu of the parts stays in view.
 - "About the roles" looks like a button. The browser tab names the open part. A new group says its currency as a fixed line.
+- Creating a group, second step: a list of who was added, each with his month and a button that takes him out. He then goes back, from the same month on, to the group that paid him before. Who is refused stays in the list with the reason.
 - Tests: pay groups and landing whole, payroll settings, rights per group, pay items, settings home: 461 passed. tsc and eslint clean. Pictures of the changed parts in Arabic at 1440 and 390 on mock data, not in the repo. Not run: full suite, build, CI, a real server.
 
 **Open, server:** (1) the currency in an answer payroll reads: today who may not read the company's settings does not see it, S. (2) a filter of the people to add by their present group, S. (3) the first month of a group before it is made, S. (4) filter by outsourcing company, after its decision, S.

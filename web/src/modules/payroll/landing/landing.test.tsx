@@ -532,8 +532,43 @@ describe('a new group', () => {
     await user.click(await dialog.findByRole('checkbox', { name: new RegExp(person.employee_code) }));
     await user.click(dialog.getByRole('button', { name: 'اختيار الموظفين' }));
     expect(await screen.findByText(new RegExp(`^تدفع المجموعة «${FACTORY}» للموظف .*${person.employee_code}`))).toBeInTheDocument();
+    expect(within(screen.getByRole('list', { name: 'من أُضيفوا' })).getByRole('listitem')).toHaveTextContent(person.employee_code);
     await user.click(await screen.findByRole('link', { name: 'إنهاء' }));
     expect(window.location.pathname).toMatch(/^\/payroll\/runs\/groups\/.+/);
+  });
+
+  describe('who was added by mistake', () => {
+    async function addOne(api: ReturnType<typeof setup>) {
+      const user = await named(api, HR);
+      await user.click(screen.getByRole('button', NEXT));
+      await user.click(await screen.findByRole('button', { name: 'إضافة موظف' }));
+      const dialog = within(await screen.findByRole('dialog'));
+      const person = api.people.employees.find((employee) => employee.legal_entity_id === FRESH.id)!;
+      await user.click(await dialog.findByRole('checkbox', { name: new RegExp(person.employee_code) }));
+      await user.click(dialog.getByRole('button', { name: 'اختيار الموظفين' }));
+      return { user, person, remove: await screen.findByRole('button', { name: new RegExp(`^إزالة .*${person.employee_code}`) }) };
+    }
+
+    it('goes back to the group that paid him, from the same month on', async () => {
+      const api = setup();
+      const { user, person, remove } = await addOne(api);
+      const [placed] = payGroupsOf(api.payroll).members;
+      await user.click(remove);
+      expect(await screen.findByText('لم يُضف أحد بعد.')).toBeInTheDocument();
+      expect(payGroupsOf(api.payroll).members).toEqual([{ ...placed, pay_group_id: defaultGroupOf(api.payroll, FRESH.id).id }]);
+      const said = screen.getByText(new RegExp(`^تدفع المجموعة .*${person.employee_code}`));
+      expect(said).toHaveFocus();
+    });
+
+    it('stays in the list with the reason when he is refused', async () => {
+      const api = setup();
+      const { user, person, remove } = await addOne(api);
+      const home = payGroupsOf(api.payroll).groups.find(({ id }) => id === defaultGroupOf(api.payroll, FRESH.id).id)!;
+      home.active = false;
+      await user.click(remove);
+      expect(await screen.findByRole('alert')).toBeInTheDocument();
+      expect(screen.getByRole('list', { name: 'من أُضيفوا' })).toHaveTextContent(person.employee_code);
+    });
   });
 
   const NEXT = { name: 'التالي' };

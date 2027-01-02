@@ -1,4 +1,4 @@
-import { CheckIcon, UserPlusIcon } from 'lucide-react';
+import { CheckIcon, Trash2Icon, UserPlusIcon } from 'lucide-react';
 import { type FormEvent, useEffect, useId, useRef, useState } from 'react';
 import { Link } from '@/app/router';
 import { PageHeader } from '@/components/common/PageHeader';
@@ -9,6 +9,7 @@ import { useApiClient } from '@/lib/api';
 import { type ClientResult, useApiLoad } from '@/lib/apiResult';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { cn } from '@/lib/utils';
+import { useMonthLabel } from '@/modules/time/timeUi';
 import { useGroupForm } from '../payGroups/groupForm';
 import { cutoffReleased, payDaysAfter } from '../payGroups/cutoffModel';
 import { ChoiceRow, SwitchRow } from '../payGroups/GroupSettingsCards';
@@ -18,6 +19,7 @@ import { payGroupsApi } from '../payGroups/payGroupsApi';
 import type { PayGroup } from '../payGroups/payGroupsModel';
 import { Riyal, useGroupName, usePayGroups } from '../payGroups/PayGroupUi';
 import { PeoplePicker } from '../payGroups/PeoplePicker';
+import { type Placed, PlacingResults, usePlacing } from '../payGroups/placing';
 import { usePaidInSar } from '../payGroups/usePaidInSar';
 import { FactStrips } from '../paySettings/SettingsHead';
 import { PAYROLL_PATHS } from '../paths';
@@ -240,28 +242,43 @@ function StepHead({ title, text, headingRef }: { title: string; text: string; he
   );
 }
 
-/** The people of the new group, some at a time, each time from the month chosen for them. */
+/** The people of the new group, some at a time, each time from the month chosen for them; who was added by mistake is taken out again. */
 function PeopleStep({ group, entity, headingRef }: { group: PayGroup; entity: string; headingRef: React.Ref<HTMLHeadingElement> }) {
   const { t } = usePayrollTranslation();
   const groupName = useGroupName();
   // To say which group pays each of them now.
   const { groups } = usePayGroups(group.legal_entity_id);
-  const [placed, setPlaced] = useState<readonly string[]>([]);
+  const [added, setAdded] = useState<readonly Placed[]>([]);
+  /** What was done last, and about whom it is not known. */
+  const [said, setSaid] = useState('');
   const [placing, setPlacing] = useState(false);
+  const saidRef = useRef<HTMLDivElement>(null);
   return (
     <div className="flex flex-col gap-4">
       <StepHead title={t('landing.create.peopleTitle', { group: groupName(group) })} text={t('landing.create.peopleText')} headingRef={headingRef} />
-      <div role="status" className="text-sm">
-        {placed.length === 0 ? (
-          <p className="rounded-card border border-border px-4 py-6 text-center text-muted-foreground">{t('landing.create.nobody')}</p>
-        ) : (
-          <ul className="divide-y divide-border rounded-card border border-border">
-            {placed.map((message, index) => (
-              <li key={index} className="px-4 py-3">{message}</li>
-            ))}
-          </ul>
-        )}
+      <div ref={saidRef} role="status" tabIndex={-1} className="text-sm whitespace-pre-line outline-none empty:hidden">
+        {said}
       </div>
+      {added.length === 0 ? (
+        <p className="rounded-card border border-border px-4 py-6 text-center text-sm text-muted-foreground">{t('landing.create.nobody')}</p>
+      ) : (
+        <ul aria-label={t('landing.create.added')} className="divide-y divide-border rounded-card border border-border text-sm">
+          {added.map((one) => (
+            <AddedPerson
+              key={one.person.id}
+              one={one}
+              group={group}
+              before={groups.find(({ id }) => id === one.person.expected) ?? null}
+              onRemoved={(message) => {
+                setAdded((now) => now.filter(({ person }) => person.id !== one.person.id));
+                setSaid(message);
+                // His row, and the button in it, are gone.
+                saidRef.current?.focus();
+              }}
+            />
+          ))}
+        </ul>
+      )}
       <Button type="button" variant="outline" className="self-center max-md:h-11" aria-haspopup="dialog" onClick={() => setPlacing(true)}>
         <UserPlusIcon aria-hidden="true" />
         {t('landing.create.add')}
@@ -272,12 +289,45 @@ function PeopleStep({ group, entity, headingRef }: { group: PayGroup; entity: st
           groups={groups}
           entity={entity}
           onClose={() => setPlacing(false)}
-          onPlaced={(message) => {
+          onPlaced={(message, _complete, moved) => {
             setPlacing(false);
-            setPlaced((before) => [...before, message]);
+            setSaid(message);
+            setAdded((now) => [...now.filter(({ person }) => !moved.some((one) => one.person.id === person.id)), ...moved]);
           }}
         />
       ) : null}
     </div>
+  );
+}
+
+/** Taken out, he is paid from the same month on by the group that paid him before: nothing is left of the move. */
+function AddedPerson({ one: { person, month }, group, before, onRemoved }: { one: Placed; group: PayGroup; /** null = not known, so he cannot be sent back from here. */ before: PayGroup | null; onRemoved: (message: string) => void }) {
+  const { t } = usePayrollTranslation();
+  const monthLabel = useMonthLabel();
+  const back = usePlacing(before ?? group);
+  const busy = back.progress !== null;
+
+  async function remove() {
+    if (busy) return;
+    const { rest, summary } = await back.place([{ ...person, expected: group.id }], month);
+    if (rest.length === 0 && summary) onRemoved(summary.message);
+  }
+
+  return (
+    <li className="flex flex-col gap-2 px-4 py-2.5">
+      <div className="flex items-center justify-between gap-3">
+        <p className="min-w-0 wrap-anywhere">
+          <bdi className="font-semibold">{person.label}</bdi>
+          <span className="block text-muted-foreground">{t('landing.create.from', { month: monthLabel(month) })}</span>
+        </p>
+        {before ? (
+          <Button type="button" size="icon" variant="ghost" className="shrink-0 max-md:size-11" aria-label={t('landing.create.remove', { name: person.label })} title={t('landing.create.remove', { name: person.label })} aria-disabled={busy || undefined} aria-busy={busy || undefined} onClick={() => void remove()}>
+            <Trash2Icon aria-hidden="true" />
+          </Button>
+        ) : null}
+      </div>
+      {back.failure ? <SaveFailureMessage failure={back.failure} /> : null}
+      <PlacingResults results={back.results.filter(({ result }) => result !== 'moved')} groupOff={back.groupOff} />
+    </li>
   );
 }
