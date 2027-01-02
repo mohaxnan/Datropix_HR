@@ -85,16 +85,16 @@ describe('the policy', () => {
     expect(save()).toBeNull();
   });
 
-  it('only a ticket by the contract is said to be paid later, in the form and to who only reads', async () => {
-    const LATER = /بناء على العقد» يأتي لاحقًا/;
+  it('only a ticket by the contract says that nobody can ask for one, in the form and to who only reads', async () => {
+    const CLOSED = /لا يستطيع أحد طلب تذكرة/;
     const first = open({ prepare: saved });
     await family();
-    expect(screen.queryByText(LATER)).toBeNull();
+    expect(screen.queryByText(CLOSED)).toBeNull();
     await first.user.selectOptions(pays(), 'بناء على العقد');
-    expect(screen.getByText(LATER)).toBeInTheDocument();
+    expect(screen.getByText(CLOSED)).toBeInTheDocument();
     first.unmount();
     open({ prepare: (db) => void Object.assign(db.policy, { pays: 'BY_CONTRACT', may_change: false }) });
-    expect(await screen.findByText(LATER)).toBeInTheDocument();
+    expect(await screen.findByText(CLOSED)).toBeInTheDocument();
   });
 
   it('asks for the time and for 1 to 10 members, by keyboard too', async () => {

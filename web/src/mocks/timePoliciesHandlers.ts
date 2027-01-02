@@ -1,7 +1,9 @@
+import { addDays, todayCivilDate } from '@datropix/date-utils';
 import { http, HttpResponse, type RequestHandler } from 'msw';
 import type { Employee } from '@/modules/people/peopleTypes';
 import {
   EXCUSE_KINDS,
+  type ExcuseRules,
   LEGAL_MINIMUM_BP,
   MAX_MULTIPLIER_BP,
   RATE_BP,
@@ -216,6 +218,19 @@ function check(db: PoliciesDb, body: TimePolicyInput, employees: readonly Employ
   if (ofKind(db, body.kind).some((other) => other.id !== self?.id && other.name === name)) throw conflict('name', 'NAME_TAKEN');
 }
 
+/** The start day of the whole lateness as the server stores it (attendance `ExcuseRules::dated`). */
+function dated(asked: ExcuseRules, before: ExcuseRules | null): ExcuseRules {
+  const { whole_lateness_from: day, whole_lateness_before: _ignored, ...rules } = asked;
+  const today = todayCivilDate();
+  const was = before?.whole_lateness_over_grace ? before.whole_lateness_from : null;
+  const earlier = before?.whole_lateness_before ?? [];
+  const from = rules.whole_lateness_over_grace ? (day ?? was ?? today) : null;
+  const periods = from
+    ? earlier.filter((one) => one.from < from).map((one) => ({ from: one.from, to: one.to < from ? one.to : addDays(from, -1) }))
+    : [...earlier, ...(was && was < today ? [{ from: was, to: addDays(today, -1) }] : [])];
+  return { ...rules, ...(from ? { whole_lateness_from: from } : {}), ...(periods.length > 0 ? { whole_lateness_before: periods } : {}) };
+}
+
 function store(target: TimePolicy, body: TimePolicyInput) {
   const money = body.overtime?.money;
   Object.assign(target, {
@@ -225,7 +240,7 @@ function store(target: TimePolicy, body: TimePolicyInput) {
     employee_ids: body.applies_to_all ? [] : (body.employee_ids ?? []),
     group_ids: body.applies_to_all ? [] : (body.group_ids ?? []),
     overtime: body.overtime && money ? { ...body.overtime, money: { ...money, multiplier_bp: money.rate === 'CUSTOM' ? money.multiplier_bp : RATE_BP[money.rate] } } : null,
-    excuse: body.excuse ?? null,
+    excuse: body.excuse ? dated(body.excuse, target.excuse) : null,
     punch_correction: body.punch_correction ?? null,
     punch_location: body.punch_location ?? null,
     updated_at: new Date().toISOString(),
