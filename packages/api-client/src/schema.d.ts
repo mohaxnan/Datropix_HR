@@ -4052,7 +4052,7 @@ export interface paths {
          * @description What the company, or one pay group, states about the item from now on; it replaces what was stated. The company writes
          *     the base only, the frame around it stays; of overtime the whole formula too, while the setting `payroll.overtime_whole_formula`
          *     is on. Whatever a formula gives, overtime is never paid below the law. Needs `payroll.component.manage`. 404 unknown item or pay group. 400 `enabled`
-         *     NOT_OFFERED; `formula` NOT_OFFERED or NOT_ALLOWED; `base`, `formula` or either with `.<place of the part>` and a FormulaProblemCode. 409 `expected_version` STALE_VERSION. Calculated runs it
+         *     NOT_OFFERED; `formula` NOT_OFFERED, NOT_ALLOWED or REQUIRED; `base`, `formula` or either with `.<place of the part>` and a FormulaProblemCode. 409 `expected_version` STALE_VERSION. Calculated runs it
          *     reaches have to be calculated again; a run that was sent, or was ever locked, keeps what it was calculated with.
          *     Audited.
          */
@@ -10800,7 +10800,8 @@ export interface components {
             may_switch_on: boolean;
             /**
              * @description Another `formula` can be sent: OVERTIME, while the setting `payroll.overtime_whole_formula` is on. False with
-             *     `whole_formula` true: show the formula; a `base` can replace it, or null for both takes it back. Always sent.
+             *     `whole_formula` true: show the formula; a `base` with `formula` null can replace it, and null for both takes it
+             *     back. Always sent.
              */
             may_write_formula?: boolean;
             name_ar: string;
@@ -10848,7 +10849,8 @@ export interface components {
             /**
              * @description The whole formula in place of a base: at most 400 parts. NOT_OFFERED where `may_write_formula` is false, but the one that
              *     stands here can be sent again. NOT_ALLOWED together with `base`. A formula that is the frame around a base is saved as that
-             *     base.
+             *     base. While a whole formula stands here this field is always said (left out: REQUIRED), so none is removed unsaid.
+             *     Null takes it back.
              */
             formula?: components["schemas"]["FormulaPart"][] | null;
         };
@@ -19346,7 +19348,7 @@ export interface components {
             day_rule: components["schemas"]["OvertimeDayRule"];
             /**
              * Format: int64
-             * @description What one hour of overtime pays. With `whole_formula`: the amount of the line over its hours.
+             * @description What one hour of overtime pays. With `whole_formula` an average: the amount of the line over its hours. The formula can pay one hour more than another.
              */
             hour_amount: number;
             /**
