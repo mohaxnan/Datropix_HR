@@ -11595,7 +11595,8 @@ export interface components {
             change: components["schemas"]["ComparisonChange"];
             /**
              * @description The line codes whose amount differs, sorted. A name that was joined into another one counts as that one, also
-             *     in a month that still carries it.
+             *     in a month that still carries it. PAID_LEAVE_BASIC and PAID_LEAVE_ALLOWANCE count as the component they are a part
+             *     of, so leave shown apart changes nothing (T-0280 S7).
              */
             changed_codes: string[];
             current_gross: components["schemas"]["Money"] | null;
