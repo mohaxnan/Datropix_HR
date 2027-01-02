@@ -30,3 +30,8 @@ A month paid with the source LIVE or NONE has no sheet, so a late unpaid leave o
 - Migration 0174. It is signed by a3a1e17eb54315f79.
 - Reuse `sick_review.rs`: one list with a kind, if that is less code than a second list.
 - A half day counts 50 hundredths, as in the run.
+
+## Agreed with the builder of 0175 (a85ea2871bc51ad19, 2027-01-02)
+- A difference has one final decision: its row in `time_sheet_differences`. 0174 is only for leave that has no such row.
+- A settlement that holds a difference is a claim in 0175. It answers through `PayrollLocks::difference_holder`; he writes that, and the changes in `decide_difference`, `move_difference`, reopening and `due`. This card leaves those functions alone.
+- The count and the sum of this card's rows get a field of their own on the settlement. `attendance_differences` and `attendance_lines` stay as they are.
