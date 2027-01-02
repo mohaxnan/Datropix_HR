@@ -21028,8 +21028,7 @@ export interface components {
              * @description The cut-off day (T-0288): 1-31, the last day in a shorter month. A run counts absence, lateness, unpaid leave and reduced
              *     sick days up to this day of its month, and the next run from the day after; the salary stays that of the calendar month.
              *     Null = the calendar month. **Not complete yet:** no run counts the attendance of a leaver from the day after the cut-off of
-             *     his last month to his last day, and of somebody who moves into a group that pays from the confirmed sheet from the day
-             *     after his last cut-off to the end of that month; his payslip has the warning ATTENDANCE_DAYS_NOT_COUNTED and names the days.
+             *     his last month to his last day; his payslip has the warning ATTENDANCE_DAYS_NOT_COUNTED and names the days.
              *     Somebody who joins after the cut-off is paid in his own month. Always sent.
              */
             cutoff_day?: number | null;
@@ -22944,6 +22943,11 @@ export interface components {
             legal_entity_id: string;
             /**
              * Format: uuid
+             * @description Set on the sheet of a pay group that counts other days than the month (T-0288); not sent for the one of the legal entity.
+             */
+            pay_group_id?: string | null;
+            /**
+             * Format: uuid
              * @description The confirmed version; null = the sheet was open.
              */
             version_id: string | null;
@@ -23007,10 +23011,7 @@ export interface components {
         /** @description The days of a payslip whose attendance and leave were counted, when they are not those of its month (T-0288). */
         PayslipWindow: {
             from: components["schemas"]["CivilDate"];
-            /**
-             * @description Days of his that no run counts yet: of a leaver after the cut-off of his last run, and before the month for somebody
-             *     who came from a group with a cut-off day into one that pays from the confirmed sheet. Not sent when there are none.
-             */
+            /** @description Days of his that no run counts yet: of a leaver after the cut-off of his last run. Not sent when there are none. */
             not_counted?: components["schemas"]["AttendanceWindow"][];
             /** @description Halalas: what these days cost above the salary of the month. It was not taken, and no later run takes it. */
             not_taken?: components["schemas"]["Money"];
@@ -24974,14 +24975,24 @@ export interface components {
         RunAttendanceSheet: {
             confirmed_at: components["schemas"]["Timestamp"] | null;
             confirmed_by: components["schemas"]["EmployeeRef"] | null;
+            /** @description The days the sheet judges: while it is OPEN these are the days that are not confirmed (T-0288). Always sent. */
+            from?: components["schemas"]["CivilDate"];
             /** Format: uuid */
             legal_entity_id: string;
+            /**
+             * Format: uuid
+             * @description Set on the sheet of the pay group itself, when it counts other days than the calendar month (T-0288); null on the one of the legal entity. Always sent.
+             */
+            pay_group_id?: string | null;
             status: components["schemas"]["SheetStatus"];
+            to?: components["schemas"]["CivilDate"];
             /**
              * Format: int32
              * @description Null while it is open.
              */
             version_no: number | null;
+            /** @description Who can confirm this one while it is OPEN, as in `waits_for` of the run: by employee code, at most 10 (T-0288). Always sent. */
+            waits_for?: components["schemas"]["EmployeeRef"][];
             /** @description Confirmed for a month without any punch: attendance changes no pay. */
             without_effect: boolean;
         };
@@ -27073,6 +27084,11 @@ export interface components {
             open_months?: string[];
             /** @description The caller's own day: he cannot decide it (the account owner may). */
             own_record: boolean;
+            /**
+             * Format: uuid
+             * @description The pay group whose confirmed sheet has the day; null on the sheet of the legal entity. Always sent.
+             */
+            pay_group_id?: string | null;
             reason: string | null;
             status: components["schemas"]["SheetDifferenceStatus"];
             /** @description PENDING only: the salary month that ADD would use (`YYYY-MM`); null when there is none. */
@@ -27359,6 +27375,13 @@ export interface components {
             minutes: number;
             /** @description PENDING, APPROVED or REJECTED. */
             status: components["schemas"]["OvertimeRequestStatus"];
+        };
+        /** @description A pay group that counts other days than the calendar month (T-0288): the people it pays stand on a sheet of their own with these days. */
+        SheetPayGroup: {
+            /** Format: uuid */
+            id: string;
+            name_ar: string;
+            name_en: string | null;
         };
         /**
          * @description The pay run of the sheet's entity and month (the furthest one): NONE, DRAFT, CALCULATED, SENT (with the approver), APPROVED, LOCKED. From SENT on the sheet cannot be reopened.
@@ -29008,7 +29031,7 @@ export interface components {
             /** @description Every policy of the kind, each once, the winning one first. */
             policy_ids: string[];
         };
-        /** @description The attendance sheet of one legal entity and month, for the people in the caller's reach. */
+        /** @description The attendance sheet of one legal entity or of one of its pay groups for a month, for the people in the caller's reach. */
         TimeSheet: {
             /** @description The last day this sheet judges (setting `time.sheet_close_day`; default the end of the month). */
             closes_on: components["schemas"]["CivilDate"];
@@ -29021,6 +29044,7 @@ export interface components {
             differences: components["schemas"]["SheetDifferenceCounts"];
             /** @description The numbers of the sheet as one text; sent back to confirm it. Null on a confirmed sheet and when the caller does not read everybody on the sheet. */
             facts_key: string | null;
+            /** @description The first day it judges: of a pay group it can be a day of the month before. */
             from: components["schemas"]["CivilDate"];
             /** Format: uuid */
             legal_entity_id: string;
@@ -29030,6 +29054,8 @@ export interface components {
             month_running: boolean;
             /** @description Nobody in reach has a punch or an approved correction in the judged days. */
             no_punches: boolean;
+            /** @description Set on the sheet of a pay group; null on the sheet of the legal entity. Always sent. */
+            pay_group?: components["schemas"]["SheetPayGroup"] | null;
             pay_run_state: components["schemas"]["SheetPayRunState"];
             policy: components["schemas"]["SheetPolicy"];
             /** @description Open again after a confirmation. */
@@ -29044,7 +29070,7 @@ export interface components {
             suspicious_days: components["schemas"]["SheetSuspiciousDay"][];
             /** @description One entry per direct manager of the people in reach. A caller who may only review sees his own. */
             team_reviews: components["schemas"]["SheetTeamReview"][];
-            /** @description Last day of the month. */
+            /** @description The last day of the month; of a pay group the last day it counts. */
             to: components["schemas"]["CivilDate"];
             /**
              * Format: int32
@@ -29064,13 +29090,18 @@ export interface components {
              * @description People of this sheet in the caller's reach.
              */
             employees: number;
+            /** @description The days the sheet judges. Always sent. */
+            from?: components["schemas"]["CivilDate"];
             /** Format: uuid */
             legal_entity_id: string;
             /** @description `YYYY-MM`. */
             month: string;
             name_ar: string;
             name_en: string;
+            /** @description Set on the sheet of a pay group; null on the sheet of the legal entity. Always sent. */
+            pay_group?: components["schemas"]["SheetPayGroup"] | null;
             status: components["schemas"]["SheetStatus"];
+            to?: components["schemas"]["CivilDate"];
         };
         /**
          * Format: date-time
@@ -41259,7 +41290,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The settings after the change; it replaces all of them. The pay day shows on the open runs at once and changes no amount. The attendance source reaches the runs opened from now on: an open run keeps what it was opened with. Sharing off hides every payslip of the group from its employees, old ones too; the days count for the runs locked from now on. 404 unknown group; 400 `pay_day` (1-31), `payslip_sharing.share_after_days` (0-31) OUT_OF_RANGE; 409 `expected_version` STALE_VERSION. Needs payroll.component.manage, or the role PAYROLL_ADMIN in this group. Audited with the old and the new values. */
+            /** @description The settings after the change; it replaces all of them. The pay day shows on the open runs at once and changes no amount. The attendance source reaches the runs opened from now on: an open run keeps what it was opened with. Sharing off hides every payslip of the group from its employees, old ones too; the days count for the runs locked from now on. **The cut-off day** counts from the next month without a run: `next_window` has its days, and the first one is shorter or longer than a month. The salary stays that of the calendar month; absence, lateness, unpaid leave and reduced sick days follow the days of the run, and together they never take more than the salary of the month (warning ATTENDANCE_OVER_SALARY, the rest in `facts.attendance.window.not_taken`; no later run takes it). With such days the group has an attendance sheet of its own (`pay_group_id` of the routes of the sheet), which can be confirmed from the day after its last day; everybody else stays on the sheet of the legal entity. Not complete yet: no run counts the attendance of a leaver from the day after the cut-off of his last month to his last day; the payslip has the warning ATTENDANCE_DAYS_NOT_COUNTED and names the days in `facts.attendance.window.not_counted`. 404 unknown group; 400 `pay_day`, `cutoff_day` (1-31), `payslip_sharing.share_after_days` (0-31) OUT_OF_RANGE; 409 `expected_version` STALE_VERSION; `cutoff_day` GROUP_RUN_OPEN (a run of the group is neither locked nor skipped), SHEET_CONFIRMED (the attendance sheet of the group, or the one of its legal entity, is confirmed for the first month without a run or a later one: open it again first). Needs payroll.component.manage, or the role PAYROLL_ADMIN in this group. Audited with the old and the new values. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -41330,7 +41361,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The settings of the group with their new `version` (T-0288). The last day whose attendance this one month counts is another one; the cut-off day of the group stays, and the month after begins on the day after. The first day follows from the month before and cannot be chosen. An open run of the month has to be calculated again. Not complete yet: no run counts the attendance of a leaver from the day after the cut-off of his last month to his last day, and of somebody who moves into a group that pays from the confirmed sheet from the day after his last cut-off to the end of that month; the payslip has the warning ATTENDANCE_DAYS_NOT_COUNTED and names the days in `facts.attendance.window.not_counted`. 404 unknown group; 400 `month` INVALID_FORMAT, OUT_OF_RANGE (more than a year ahead), `to` OUT_OF_RANGE (not a day of that month); 409 `expected_version` STALE_VERSION, `month` GROUP_RUN_SENT (the run was sent or ever locked), LATER_MONTH_OPENED, `to` SHEET_IS_MONTHLY (the group, or its open run, does not take its attendance LIVE or from NONE by its own choice). Needs payroll.component.manage, or the role PAYROLL_ADMIN in this group. Audited with the old and the new day. */
+            /** @description The settings of the group with their new `version` (T-0288). The last day whose attendance this one month counts is another one; the cut-off day of the group stays, and the month after begins on the day after. The first day follows from the month before and cannot be chosen. An open run of the month has to be calculated again. The attendance sheet of the group has the same days. Not complete yet: no run counts the attendance of a leaver from the day after the cut-off of his last month to his last day; the payslip has the warning ATTENDANCE_DAYS_NOT_COUNTED and names the days in `facts.attendance.window.not_counted`. 404 unknown group; 400 `month` INVALID_FORMAT, OUT_OF_RANGE (more than a year ahead), `to` OUT_OF_RANGE (not a day of that month); 409 `expected_version` STALE_VERSION, `month` GROUP_RUN_SENT (the run was sent or ever locked), LATER_MONTH_OPENED, `to` SHEET_CONFIRMED (the attendance sheet of the group, or the one of its legal entity, is confirmed for this month or a later one: open it again first). Needs payroll.component.manage, or the role PAYROLL_ADMIN in this group. Audited with the old and the new day. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -53639,7 +53670,10 @@ export interface operations {
     };
     getTimeSheet: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description The sheet of this pay group of the legal entity: one that counts other days than the calendar month (T-0288). Left out = the sheet of the legal entity. 404 when the group has no sheet of its own in the month. */
+                pay_group_id?: string;
+            };
             header?: never;
             path: {
                 legal_entity_id: string;
@@ -53685,6 +53719,8 @@ export interface operations {
                 limit?: number;
                 /** @description People of this org unit and the units below it. */
                 org_unit_id?: string;
+                /** @description The sheet of this pay group of the legal entity: one that counts other days than the calendar month (T-0288). Left out = the sheet of the legal entity. 404 when the group has no sheet of its own in the month. */
+                pay_group_id?: string;
                 /** @description Employee code or name, 1–100 characters. */
                 q?: string;
                 /** @description One state only. */
@@ -53726,7 +53762,10 @@ export interface operations {
     };
     actOnTimeSheetBoard: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description The sheet of this pay group of the legal entity: one that counts other days than the calendar month (T-0288). Left out = the sheet of the legal entity. 404 when the group has no sheet of its own in the month. */
+                pay_group_id?: string;
+            };
             header?: never;
             path: {
                 legal_entity_id: string;
@@ -53763,7 +53802,10 @@ export interface operations {
     };
     confirmTimeSheet: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description The sheet of this pay group of the legal entity: one that counts other days than the calendar month (T-0288). Left out = the sheet of the legal entity. 404 when the group has no sheet of its own in the month. */
+                pay_group_id?: string;
+            };
             header?: never;
             path: {
                 legal_entity_id: string;
@@ -53800,7 +53842,10 @@ export interface operations {
     };
     decideTimeSheetItems: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description The sheet of this pay group of the legal entity: one that counts other days than the calendar month (T-0288). Left out = the sheet of the legal entity. 404 when the group has no sheet of its own in the month. */
+                pay_group_id?: string;
+            };
             header?: never;
             path: {
                 legal_entity_id: string;
@@ -53837,7 +53882,10 @@ export interface operations {
     };
     undoTimeSheetDecision: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description The sheet of this pay group of the legal entity: one that counts other days than the calendar month (T-0288). Left out = the sheet of the legal entity. 404 when the group has no sheet of its own in the month. */
+                pay_group_id?: string;
+            };
             header?: never;
             path: {
                 decision_id: string;
@@ -53876,6 +53924,8 @@ export interface operations {
                 limit?: number;
                 /** @description People of this org unit and the units below it. */
                 org_unit_id?: string;
+                /** @description The sheet of this pay group of the legal entity: one that counts other days than the calendar month (T-0288). Left out = the sheet of the legal entity. 404 when the group has no sheet of its own in the month. */
+                pay_group_id?: string;
                 /** @description Employee code or name, 1–100 characters. */
                 q?: string;
                 /** @description One state only. */
@@ -53913,7 +53963,10 @@ export interface operations {
     };
     excludeFromTimeSheet: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description The sheet of this pay group of the legal entity: one that counts other days than the calendar month (T-0288). Left out = the sheet of the legal entity. 404 when the group has no sheet of its own in the month. */
+                pay_group_id?: string;
+            };
             header?: never;
             path: {
                 employee_id: string;
@@ -53951,7 +54004,10 @@ export interface operations {
     };
     includeInTimeSheet: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description The sheet of this pay group of the legal entity: one that counts other days than the calendar month (T-0288). Left out = the sheet of the legal entity. 404 when the group has no sheet of its own in the month. */
+                pay_group_id?: string;
+            };
             header?: never;
             path: {
                 employee_id: string;
@@ -53983,7 +54039,10 @@ export interface operations {
     };
     getTimeSheetHistory: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description The sheet of this pay group of the legal entity: one that counts other days than the calendar month (T-0288). Left out = the sheet of the legal entity. 404 when the group has no sheet of its own in the month. */
+                pay_group_id?: string;
+            };
             header?: never;
             path: {
                 legal_entity_id: string;
@@ -54029,6 +54088,8 @@ export interface operations {
                 opinion?: "DID_NOT_ATTEND" | "WORKED_OR_EXCUSED" | "ASSIGNED" | "NOT_ASSIGNED";
                 /** @description People of this org unit and the units below it. */
                 org_unit_id?: string;
+                /** @description The sheet of this pay group of the legal entity: one that counts other days than the calendar month (T-0288). Left out = the sheet of the legal entity. 404 when the group has no sheet of its own in the month. */
+                pay_group_id?: string;
                 /** @description Employee code or name, 1–100 characters. */
                 q?: string;
                 /** @description DATE (default) = by type, then oldest day first; EMPLOYEE = all rows of one person together. */
@@ -54070,7 +54131,10 @@ export interface operations {
     };
     giveTimeSheetOpinion: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description The sheet of this pay group of the legal entity: one that counts other days than the calendar month (T-0288). Left out = the sheet of the legal entity. 404 when the group has no sheet of its own in the month. */
+                pay_group_id?: string;
+            };
             header?: never;
             path: {
                 legal_entity_id: string;
@@ -54110,6 +54174,8 @@ export interface operations {
             query?: {
                 /** @description People of this org unit and the units below it. */
                 org_unit_id?: string;
+                /** @description The sheet of this pay group of the legal entity: one that counts other days than the calendar month (T-0288). Left out = the sheet of the legal entity. 404 when the group has no sheet of its own in the month. */
+                pay_group_id?: string;
                 /** @description Employee code or name, 1–100 characters. */
                 q?: string;
             };
@@ -54145,7 +54211,10 @@ export interface operations {
     };
     getTimeSheetReadyDays: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description The sheet of this pay group of the legal entity: one that counts other days than the calendar month (T-0288). Left out = the sheet of the legal entity. 404 when the group has no sheet of its own in the month. */
+                pay_group_id?: string;
+            };
             header?: never;
             path: {
                 legal_entity_id: string;
@@ -54178,7 +54247,10 @@ export interface operations {
     };
     markTimeSheetReadyDays: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description The sheet of this pay group of the legal entity: one that counts other days than the calendar month (T-0288). Left out = the sheet of the legal entity. 404 when the group has no sheet of its own in the month. */
+                pay_group_id?: string;
+            };
             header?: never;
             path: {
                 legal_entity_id: string;
@@ -54218,6 +54290,8 @@ export interface operations {
             query: {
                 /** @description First day (`YYYY-MM-DD`) inside the month. */
                 from: string;
+                /** @description The sheet of this pay group of the legal entity: one that counts other days than the calendar month (T-0288). Left out = the sheet of the legal entity. 404 when the group has no sheet of its own in the month. */
+                pay_group_id?: string;
                 /** @description Last day, inclusive, inside the month. */
                 to: string;
             };
@@ -54253,7 +54327,10 @@ export interface operations {
     };
     reopenTimeSheet: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description The sheet of this pay group of the legal entity: one that counts other days than the calendar month (T-0288). Left out = the sheet of the legal entity. 404 when the group has no sheet of its own in the month. */
+                pay_group_id?: string;
+            };
             header?: never;
             path: {
                 legal_entity_id: string;
@@ -54290,7 +54367,10 @@ export interface operations {
     };
     reviewTimeSheetTeam: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description The sheet of this pay group of the legal entity: one that counts other days than the calendar month (T-0288). Left out = the sheet of the legal entity. 404 when the group has no sheet of its own in the month. */
+                pay_group_id?: string;
+            };
             header?: never;
             path: {
                 legal_entity_id: string;
@@ -54326,6 +54406,8 @@ export interface operations {
             query?: {
                 /** @description People of this org unit and the units below it. */
                 org_unit_id?: string;
+                /** @description The sheet of this pay group of the legal entity: one that counts other days than the calendar month (T-0288). Left out = the sheet of the legal entity. 404 when the group has no sheet of its own in the month. */
+                pay_group_id?: string;
                 /** @description Employee code or name, 1–100 characters. */
                 q?: string;
             };

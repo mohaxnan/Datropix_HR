@@ -29,13 +29,15 @@ pub struct TimeSheetListItem {
     pub legal_entity_id: Uuid,
     pub name_ar: String,
     pub name_en: String,
-    /// Set on the sheet of a pay group; null on the sheet of the legal entity.
-    #[cfg_attr(feature = "openapi", schema(required = true))]
+    /// Set on the sheet of a pay group; null on the sheet of the legal entity. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
     pub pay_group: Option<SheetPayGroup>,
     /// `YYYY-MM`.
     pub month: String,
-    /// The days the sheet judges.
+    /// The days the sheet judges. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
     pub from: CivilDate,
+    #[cfg_attr(feature = "openapi", schema(required = false))]
     pub to: CivilDate,
     pub status: SheetStatus,
     /// People of this sheet in the caller's reach.
@@ -67,8 +69,8 @@ impl SheetPayGroup {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct TimeSheet {
     pub legal_entity_id: Uuid,
-    /// Set on the sheet of a pay group; null on the sheet of the legal entity.
-    #[cfg_attr(feature = "openapi", schema(required = true))]
+    /// Set on the sheet of a pay group; null on the sheet of the legal entity. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
     pub pay_group: Option<SheetPayGroup>,
     /// `YYYY-MM`.
     pub month: String,
