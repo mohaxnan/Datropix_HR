@@ -45,6 +45,7 @@ fn facts() -> PayrollDetailsInput {
         gosi_registered_on: None,
         gosi_case: None,
         gosi_applies_from: None,
+        gosi_later_facts: None,
         gosi_change_reason: Some("As GOSI shows it".into()),
     }
 }
@@ -392,10 +393,17 @@ async fn an_earlier_month_keeps_the_facts_of_its_time() {
     w.calculate(march).await;
     assert_eq!(slip(&w, march, 0).await.net_amount.halalas(), 541_500);
 
-    // He was never registered in February and after: that month paid 585.00 too little, January did not.
-    save(&w, w.people[0], &from(2, registered(false)))
+    // He was never registered in February and after: that month paid 585.00 too little, January did not. The save names the locked
+    // month it reaches (q1078-4).
+    let saved = save(&w, w.people[0], &from(2, registered(false)))
         .await
         .unwrap();
+    let reached: Vec<_> = saved
+        .gosi_locked_months
+        .iter()
+        .map(|m| (m.run_id, m.month.as_str()))
+        .collect();
+    assert_eq!(reached, [(february, FEBRUARY)]);
     assert!(!corrected(&w, january).await.changed);
     let shown = corrected(&w, february).await;
     assert!(shown.insurance_fact_changed);
@@ -413,6 +421,17 @@ async fn an_earlier_month_keeps_the_facts_of_its_time() {
             .await
             .unwrap();
     assert!(saved.insurance_fact_changed);
+
+    // q1078-6: the next one is compared with that correction, not with the payslip: nothing is left to correct, and back again is a
+    // changed fact although the payslip says the same.
+    let same = corrected(&w, february).await;
+    assert!(!same.changed && !same.insurance_fact_changed);
+    save(&w, w.people[0], &from(2, registered(true)))
+        .await
+        .unwrap();
+    let back = corrected(&w, february).await;
+    assert_eq!(back.figures.net_difference.halalas(), -58_500);
+    assert!(back.insurance_fact_changed);
     w.db.drop_database().await;
 }
 

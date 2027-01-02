@@ -185,6 +185,35 @@ impl people::payroll_details::OpenPayRuns for LockedMonths {
             None,
         ))
     }
+
+    fn locked_months<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        employee: Uuid,
+        from: Option<NaiveDate>,
+    ) -> people::payroll_details::LockedMonthsFuture<'a> {
+        Box::pin(async move {
+            let months: Vec<(Uuid, NaiveDate)> = sqlx::query_as(
+                "SELECT r.id, r.period_start FROM payroll_payslips p \
+                 JOIN payroll_runs r ON r.tenant_id = p.tenant_id AND r.id = p.run_id \
+                 WHERE p.tenant_id = $1 AND p.employee_id = $2 AND r.status = 'LOCKED' AND NOT r.is_trial \
+                   AND ($3::date IS NULL OR r.period_start >= $3) ORDER BY r.period_start, r.id",
+            )
+            .bind(tx.tenant().tenant_id.as_uuid())
+            .bind(employee)
+            .bind(from)
+            .fetch_all(&mut **tx)
+            .await
+            .map_err(query_failed("read the locked months of a person"))?;
+            let named = months.into_iter().map(|(run_id, start)| {
+                people::payroll_details::GosiLockedMonth {
+                    run_id,
+                    month: start.format("%Y-%m").to_string(),
+                }
+            });
+            Ok(named.collect())
+        })
+    }
 }
 
 /// What follows from a changed record of an employee (T-0291, q1064-10): the sheets follow the dates of his service, the open runs

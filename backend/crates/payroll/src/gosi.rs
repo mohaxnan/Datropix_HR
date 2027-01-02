@@ -131,6 +131,23 @@ pub enum GosiReduction {
     HazardsOnly,
 }
 
+impl GosiReduction {
+    pub(crate) const fn db_value(self) -> &'static str {
+        match self {
+            GosiReduction::NotRegistered => "NOT_REGISTERED",
+            GosiReduction::HazardsOnly => "HAZARDS_ONLY",
+        }
+    }
+
+    pub(crate) fn from_db(value: &str) -> Option<Self> {
+        match value {
+            "NOT_REGISTERED" => Some(GosiReduction::NotRegistered),
+            "HAZARDS_ONLY" => Some(GosiReduction::HazardsOnly),
+            _ => None,
+        }
+    }
+}
+
 /// The insurance of one person in one month.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct PersonInsurance {
@@ -176,12 +193,16 @@ pub(crate) fn of_person(
             reduction: None,
         };
     }
-    let hazards = terms_on(rates, GosiRegime::NonSaudi, to);
+    // The hazards branch of his own version; one entered without a split does not say it, so the rate of a non-Saudi, who is insured
+    // for the hazards alone, stands in for it.
+    let hazards = hazards_of(rates, regime, to)
+        .map(|one| (one.employee_rate_bp, one.employer_rate_bp))
+        .or_else(|| terms_on(rates, GosiRegime::NonSaudi, to).map(|t| (0, t.employer_rate_bp)));
     match (usual, hazards) {
-        (Some(usual), Some(hazards)) if of_age => PersonInsurance {
+        (Some(usual), Some((employee, employer))) if of_age => PersonInsurance {
             terms: Some(GosiTerms {
-                employee_rate_bp: 0,
-                employer_rate_bp: hazards.employer_rate_bp.min(usual.employer_rate_bp),
+                employee_rate_bp: employee,
+                employer_rate_bp: employer.min(usual.employer_rate_bp),
                 ..usual
             }),
             basis,
@@ -193,6 +214,15 @@ pub(crate) fn of_person(
             reduction: None,
         },
     }
+}
+
+/// The hazards branch of the version of `regime` in force on `date`; `None` when it was entered without one.
+fn hazards_of(rates: &[GosiRate], regime: GosiRegime, date: NaiveDate) -> Option<GosiBranchRate> {
+    let branches = version_on(rates, regime, date)?.branches.as_ref()?;
+    branches
+        .iter()
+        .find(|one| one.branch == GosiBranch::Hazards)
+        .copied()
 }
 
 /// A branch of the social insurance.
@@ -263,15 +293,11 @@ pub(crate) fn branches_of(
     insurance: &PersonInsurance,
     to: NaiveDate,
 ) -> Vec<GosiBranchRate> {
-    let Some(terms) = insurance.terms else {
+    if insurance.terms.is_none() {
         return Vec::new();
-    };
+    }
     if insurance.reduction == Some(GosiReduction::HazardsOnly) {
-        return vec![GosiBranchRate {
-            branch: GosiBranch::Hazards,
-            employee_rate_bp: terms.employee_rate_bp,
-            employer_rate_bp: terms.employer_rate_bp,
-        }];
+        return hazards_of(rates, regime, to).into_iter().collect();
     }
     version_on(rates, regime, to)
         .and_then(|rate| rate.branches.clone())
@@ -989,12 +1015,28 @@ mod tests {
             of_one(&pensioner, &defaults()),
             [of(GosiBranch::Hazards, 0, 200)]
         );
-        // A version entered without a split says nothing.
+        // q1078-7: with a split of its own the version decides, whatever a non-Saudi pays.
         let mut rates = defaults();
+        for rate in &mut rates {
+            if rate.regime == GosiRegime::NonSaudi {
+                rate.employer_rate_bp = 250;
+                rate.branches = Some(vec![of(GosiBranch::Hazards, 0, 250)]);
+            }
+        }
+        assert_eq!(
+            of_one(&pensioner, &rates),
+            [of(GosiBranch::Hazards, 0, 200)]
+        );
+        // A version entered without a split says nothing.
         for rate in &mut rates {
             rate.branches = None;
         }
         assert_eq!(of_one(&saudi, &rates), []);
+        assert_eq!(of_one(&pensioner, &rates), []);
+        let month = (date(2027, 1, 1), month_end);
+        let shares = of_person(&rates, GosiRegime::SaudiLegacy, &pensioner, month).terms;
+        let shares = shares.map(|t| (t.employee_rate_bp, t.employer_rate_bp));
+        assert_eq!(shares, Some((0, 250)));
     }
 
     #[test]

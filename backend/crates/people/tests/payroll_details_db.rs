@@ -14,8 +14,8 @@ use people::contracts::{self, ContractInput, ContractType, EmploymentKind, Hours
 use people::employees::{self, EmployeeInput, Gender};
 use people::payroll::PayAccount;
 use people::payroll_details::{
-    self, GosiCase, PayrollDetailsInput, PayrollNumberField, PayrollNumberRevealInput,
-    SalaryDestination,
+    self, GosiCase, GosiDatedFacts, GosiLaterFacts, PayrollDetailsInput, PayrollNumberField,
+    PayrollNumberRevealInput, SalaryDestination,
 };
 use people::service_dates::NothingFollows;
 use secrets::{Keyring, LocalKek};
@@ -168,6 +168,7 @@ fn details(destination: SalaryDestination) -> PayrollDetailsInput {
         gosi_registered_on: None,
         gosi_case: None,
         gosi_applies_from: None,
+        gosi_later_facts: None,
         gosi_change_reason: None,
     }
 }
@@ -1438,5 +1439,147 @@ async fn an_insurance_fact_holds_from_its_month() {
         .unwrap();
     assert_eq!(saved.gosi_applies_from, None);
     assert_eq!(months().await, [after; 4]);
+    db.drop_database().await;
+}
+
+/// q1078-1, -2, -3: registered from May 2099, then not registered from January 2026. May is asked about, kept or dropped as told, and the
+/// record shows every entry with its month and the one of today.
+#[tokio::test]
+async fn facts_that_begin_later_are_never_lost_in_silence() {
+    let db = TestDb::create().await;
+    let a = company(&db, "A", 8).await;
+    let keys = Keyring::new(Arc::new(LocalKek::for_tests(7)));
+    let caller = Caller {
+        principal: a.principal,
+        access: &AllowAll,
+    };
+    let ctx = ctx_of(&db, &keys, &caller);
+    let person = employees::create(&ctx, &meta(), &employee("E1", a.legal_entity))
+        .await
+        .unwrap();
+    let recorded = |registered, from: Option<CivilDate>, later| PayrollDetailsInput {
+        gosi_registered: Some(Some(registered)),
+        gosi_applies_from: from.map(Some),
+        gosi_later_facts: later,
+        gosi_change_reason: Some("As GOSI shows it".into()),
+        ..details(SalaryDestination::BankAccountKsa)
+    };
+    let save = async |input: PayrollDetailsInput| {
+        payroll_details::update(&ctx, &meta(), person.id, &input).await
+    };
+    let (past, ahead) = (date(2026, 1, 1), date(2099, 5, 1));
+    let entry = |registered, from, holds_today| GosiDatedFacts {
+        applies_from: Some(from),
+        gosi_registered: Some(registered),
+        gosi_case: None,
+        holds_today,
+    };
+    let first = save(recorded(true, Some(ahead), None)).await.unwrap();
+    assert_eq!(first.gosi_timeline, [entry(true, ahead, false)]);
+
+    let asked = save(recorded(false, Some(past), None)).await.unwrap_err();
+    assert_eq!(asked.code, ErrorCode::Conflict);
+    let named: Vec<(&str, &str)> = asked
+        .details
+        .iter()
+        .map(|d| (d.field.as_str(), d.code.as_str()))
+        .collect();
+    assert_eq!(
+        named,
+        [
+            ("gosi_later_facts", "LATER_FACTS"),
+            ("gosi_timeline:2099-05-01", "LATER_FACTS"),
+        ]
+    );
+    let silent = save(recorded(false, None, None)).await.unwrap_err();
+    assert_eq!(
+        field_code(&silent),
+        ("gosi_applies_from".to_owned(), "REQUIRED".to_owned())
+    );
+    let still = payroll_details::get(&ctx, person.id).await.unwrap();
+    assert_eq!(still.gosi_timeline, first.gosi_timeline, "nothing was kept");
+
+    let kept = save(recorded(false, Some(past), Some(GosiLaterFacts::Keep)))
+        .await
+        .unwrap();
+    assert_eq!(
+        kept.gosi_timeline,
+        [entry(false, past, true), entry(true, ahead, false)]
+    );
+    assert_eq!(
+        (kept.gosi_registered, kept.gosi_applies_from),
+        (Some(true), Some(ahead)),
+        "the latest recorded"
+    );
+    let dropped = save(recorded(
+        false,
+        Some(date(2026, 2, 1)),
+        Some(GosiLaterFacts::Drop),
+    ))
+    .await
+    .unwrap();
+    assert_eq!(
+        dropped.gosi_timeline,
+        [
+            entry(false, past, false),
+            entry(false, date(2026, 2, 1), true)
+        ]
+    );
+
+    let mut tx = db.app_user().begin_tenant(&a.tenant).await.unwrap();
+    let audited: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM audit_events WHERE entity_id = $1 AND after_data->'insurance' IS NOT NULL",
+    )
+    .bind(person.id)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    assert_eq!(
+        audited, 3,
+        "each of the three saves, also the one that only added an earlier month"
+    );
+    tx.rollback().await.unwrap();
+    db.drop_database().await;
+}
+
+/// q0162-3: the record holds 100 earlier entries; the next one is a refusal of the field, never a failed statement.
+#[tokio::test]
+async fn more_changes_than_the_record_holds_are_refused() {
+    let db = TestDb::create().await;
+    let a = company(&db, "A", 8).await;
+    let keys = Keyring::new(Arc::new(LocalKek::for_tests(7)));
+    let caller = Caller {
+        principal: a.principal,
+        access: &AllowAll,
+    };
+    let ctx = ctx_of(&db, &keys, &caller);
+    let person = employees::create(&ctx, &meta(), &employee("E1", a.legal_entity))
+        .await
+        .unwrap();
+    let mut tx = db.app_user().begin_tenant(&a.tenant).await.unwrap();
+    sqlx::query(
+        "UPDATE employees SET gosi_registered = true, gosi_applies_from = DATE '2026-01-01', gosi_earlier = \
+         (SELECT jsonb_agg(jsonb_build_object('from', (DATE '2010-01-01' + make_interval(months => n))::date, \
+                 'registered', n % 2 = 0, 'case', NULL) ORDER BY n) FROM generate_series(0, 99) n) WHERE id = $1",
+    )
+    .bind(person.id)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let next = PayrollDetailsInput {
+        gosi_registered: Some(Some(false)),
+        gosi_applies_from: Some(Some(date(2026, 2, 1))),
+        gosi_change_reason: Some("As GOSI shows it".into()),
+        ..details(SalaryDestination::BankAccountKsa)
+    };
+    let error = payroll_details::update(&ctx, &meta(), person.id, &next)
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::ValidationFailed);
+    assert_eq!(
+        field_code(&error),
+        ("gosi_applies_from".to_owned(), "TOO_MANY".to_owned())
+    );
     db.drop_database().await;
 }

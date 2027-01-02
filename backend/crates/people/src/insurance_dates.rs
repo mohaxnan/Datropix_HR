@@ -7,7 +7,10 @@
 use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
 
-use crate::payroll_details::GosiCase;
+use crate::payroll_details::{GosiCase, GosiLaterFacts};
+
+/// What `employees.gosi_earlier` holds at most (its CHECK, 0162).
+pub(crate) const MAX_EARLIER: usize = 100;
 
 /// The facts that hold from `from` (`None` = from the beginning) until the next ones.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -38,33 +41,69 @@ impl Timeline {
         all.rev().find(held).copied().unwrap_or_default()
     }
 
-    /// The timeline after somebody recorded `new`, and the first month that reads otherwise (`None` = all of them):
-    /// - the facts of today with another date: the date is corrected, nothing held in between;
-    /// - other facts: they hold from their date, and what was recorded before it stays for the months before it;
-    /// - without a date they hold for every month.
-    pub fn record(mut self, new: DatedFacts) -> (Self, Option<NaiveDate>) {
+    /// Everything recorded, oldest first; empty when nothing is.
+    pub fn all(&self) -> Vec<DatedFacts> {
+        let all = self.earlier.iter().chain(std::iter::once(&self.now));
+        let all: Vec<DatedFacts> = all.copied().collect();
+        if all == [DatedFacts::default()] {
+            return Vec::new();
+        }
+        all
+    }
+
+    /// The timeline after somebody recorded `new`:
+    /// - the latest facts with another date: their date is corrected;
+    /// - other facts: they hold from their date, in the place of what was recorded from the same day, and what was recorded before it
+    ///   stays for the months before it. Without a date they hold from the beginning.
+    ///
+    /// Facts that begin later are never lost in silence (q1078-1): without `later` their days come back as the error, KEEP lets
+    /// the new ones hold only until the first of them, DROP takes them away.
+    pub fn record(
+        &self,
+        new: DatedFacts,
+        later: Option<GosiLaterFacts>,
+    ) -> Result<Self, Vec<NaiveDate>> {
         if new == self.now {
-            return (self, new.from);
+            return Ok(self.clone());
         }
-        let was = self.now;
-        let moved = was.says_the_same(&new);
-        if !moved {
-            self.earlier.push(was);
+        let mut all = self.earlier.clone();
+        if !self.now.says_the_same(&new) {
+            all.push(self.now);
         }
-        let nothing = DatedFacts::default();
-        self.earlier.retain(|one| {
-            *one != nothing
-                && new
-                    .from
-                    .is_some_and(|new| one.from.is_none_or(|from| from < new))
-        });
-        self.now = new;
-        let first = match (moved, was.from, new.from) {
-            (false, _, from) => from,
-            (true, Some(was), Some(new)) => Some(was.min(new)),
-            (true, ..) => None,
-        };
-        (self, first)
+        // No date comes before every date.
+        let mut next: Vec<DatedFacts> = all
+            .iter()
+            .filter(|one| one.from < new.from)
+            .copied()
+            .collect();
+        let after = all.iter().filter(|one| one.from > new.from).copied();
+        next.push(new);
+        match later {
+            Some(GosiLaterFacts::Keep) => next.extend(after),
+            Some(GosiLaterFacts::Drop) => {}
+            None => {
+                let days: Vec<NaiveDate> = after.filter_map(|one| one.from).collect();
+                if !days.is_empty() {
+                    return Err(days);
+                }
+            }
+        }
+        let now = next.pop().unwrap_or(new);
+        next.retain(|one| *one != DatedFacts::default());
+        Ok(Timeline { earlier: next, now })
+    }
+
+    /// From when `other` reads otherwise: `None` = nowhere, `Some(None)` = from the beginning.
+    pub fn first_change(&self, other: &Self) -> Option<Option<NaiveDate>> {
+        let all = self.earlier.iter().chain(std::iter::once(&self.now));
+        let all = all.chain(&other.earlier).chain(std::iter::once(&other.now));
+        let mut days: Vec<Option<NaiveDate>> = all.map(|one| one.from).collect();
+        days.push(None);
+        days.sort();
+        days.into_iter().find(|day| {
+            let month = day.unwrap_or(NaiveDate::MIN);
+            !self.on(month).says_the_same(&other.on(month))
+        })
     }
 
     /// Without the case, in every month.
@@ -121,26 +160,34 @@ mod tests {
     const YES: Option<bool> = Some(true);
     const NO: Option<bool> = Some(false);
 
+    /// `new` recorded where nothing begins later, and from when that reads otherwise.
+    fn then(one: &Timeline, new: DatedFacts) -> (Timeline, Option<Option<NaiveDate>>) {
+        let next = one.record(new, None).unwrap();
+        let first = one.first_change(&next);
+        (next, first)
+    }
+
     #[test]
     fn without_a_date_the_facts_hold_for_every_month() {
-        let (one, first) = Timeline::default().record(facts(None, false));
-        assert_eq!((registered(&one), first), (vec![NO; 6], None));
+        let (one, first) = then(&Timeline::default(), facts(None, false));
+        assert_eq!((registered(&one), first), (vec![NO; 6], Some(None)));
         assert_eq!(one.earlier_json(), None);
     }
 
     #[test]
     fn a_month_before_the_date_keeps_what_it_had() {
         // Nothing recorded before March: those months stay as if nothing was.
-        let (one, first) = Timeline::default().record(facts(Some(3), false));
+        let (one, first) = then(&Timeline::default(), facts(Some(3), false));
         assert_eq!(registered(&one), [None, None, NO, NO, NO, NO]);
-        assert_eq!(first, Some(month(3)));
+        assert_eq!(first, Some(Some(month(3))));
         // Registered again from May: March and April stay without.
-        let (two, first) = one.record(facts(Some(5), true));
+        let (two, first) = then(&one, facts(Some(5), true));
         assert_eq!(registered(&two), [None, None, NO, NO, YES, YES]);
-        assert_eq!(first, Some(month(5)));
+        assert_eq!(first, Some(Some(month(5))));
+        assert_eq!(two.all().len(), 2);
         // Not registered from the beginning, then from March.
-        let (three, _) = Timeline::default().record(facts(None, false));
-        let (three, _) = three.record(facts(Some(3), true));
+        let (three, _) = then(&Timeline::default(), facts(None, false));
+        let (three, _) = then(&three, facts(Some(3), true));
         assert_eq!(registered(&three), [NO, NO, YES, YES, YES, YES]);
         let kept = Timeline::of(three.now, three.earlier_json()).unwrap();
         assert_eq!(kept, three);
@@ -148,47 +195,58 @@ mod tests {
 
     #[test]
     fn another_date_for_the_same_facts_moves_them() {
-        let (one, _) = Timeline::default().record(facts(None, true));
-        let (one, _) = one.record(facts(Some(3), false));
-        let (later, first) = one.clone().record(facts(Some(5), false));
+        let (one, _) = then(&Timeline::default(), facts(None, true));
+        let (one, _) = then(&one, facts(Some(3), false));
+        let (later, first) = then(&one, facts(Some(5), false));
         assert_eq!(registered(&later), [YES, YES, YES, YES, NO, NO]);
-        assert_eq!(first, Some(month(3)), "March reads otherwise");
-        let (sooner, first) = one.clone().record(facts(Some(2), false));
+        assert_eq!(first, Some(Some(month(3))), "March reads otherwise");
+        let (sooner, first) = then(&one, facts(Some(2), false));
         assert_eq!(registered(&sooner), [YES, NO, NO, NO, NO, NO]);
-        assert_eq!(first, Some(month(2)));
-        let (always, first) = one.record(facts(None, false));
-        assert_eq!((registered(&always), first), (vec![NO; 6], None));
+        assert_eq!(first, Some(Some(month(2))));
+        let (always, first) = then(&one, facts(None, false));
+        assert_eq!((registered(&always), first), (vec![NO; 6], Some(None)));
     }
 
+    /// q1078-1: registered from May, then not registered from February: May is asked about, never lost in silence.
     #[test]
-    fn other_facts_from_the_same_or_an_earlier_date_replace_what_came_after() {
-        let (one, _) = Timeline::default().record(facts(None, true));
-        let (one, _) = one.record(facts(Some(4), false));
+    fn facts_that_begin_later_are_kept_or_dropped_only_when_told() {
+        let (one, _) = then(&Timeline::default(), facts(Some(5), true));
+        let february = facts(Some(2), false);
+        assert_eq!(one.record(february, None), Err(vec![month(5)]));
+        let kept = one.record(february, Some(GosiLaterFacts::Keep)).unwrap();
+        assert_eq!(registered(&kept), [None, NO, NO, NO, YES, YES]);
+        assert_eq!(kept.now, one.now);
+        assert_eq!(one.first_change(&kept), Some(Some(month(2))));
+        let dropped = one.record(february, Some(GosiLaterFacts::Drop)).unwrap();
+        assert_eq!(registered(&dropped), [None, NO, NO, NO, NO, NO]);
+        // Without a date the same is asked.
+        let always = facts(None, false);
+        assert_eq!(one.record(always, None), Err(vec![month(5)]));
+        let kept = one.record(always, Some(GosiLaterFacts::Keep)).unwrap();
+        assert_eq!(registered(&kept), [NO, NO, NO, NO, YES, YES]);
+        // Every later one is named, the one of the same day is replaced.
+        let (two, _) = then(&kept, facts(Some(6), false));
+        assert_eq!(
+            two.record(facts(Some(2), true), None),
+            Err(vec![month(5), month(6)])
+        );
         let pensioner = DatedFacts {
             case: Some(GosiCase::Pensioner),
-            ..facts(Some(4), true)
+            ..facts(Some(6), true)
         };
-        let (same, first) = one.clone().record(pensioner);
-        assert_eq!(registered(&same), [YES; 6]);
-        assert_eq!(same.on(month(3)).case, None);
-        assert_eq!(same.on(month(4)).case, Some(GosiCase::Pensioner));
-        assert_eq!(first, Some(month(4)));
-        let pensioner = DatedFacts {
-            from: Some(month(2)),
-            ..pensioner
-        };
-        let (sooner, first) = one.record(pensioner);
-        assert_eq!(sooner.earlier.len(), 1);
-        assert_eq!(sooner.on(month(1)).case, None);
-        assert_eq!(sooner.on(month(2)).case, Some(GosiCase::Pensioner));
-        assert_eq!(first, Some(month(2)));
-        let none = sooner.without_case();
+        let (three, first) = then(&two, pensioner);
+        assert_eq!(three.all().len(), 3);
+        assert_eq!(three.on(month(5)).case, None);
+        assert_eq!(three.on(month(6)).case, Some(GosiCase::Pensioner));
+        assert_eq!(first, Some(Some(month(6))));
+        let none = three.without_case();
         assert!((1..=6).all(|m| none.on(month(m)).case.is_none()));
     }
 
     #[test]
     fn the_same_again_changes_nothing() {
-        let (one, _) = Timeline::default().record(facts(Some(3), false));
-        assert_eq!(one.clone().record(facts(Some(3), false)).0, one);
+        assert_eq!(Timeline::default().all(), []);
+        let (one, _) = then(&Timeline::default(), facts(Some(3), false));
+        assert_eq!(then(&one, facts(Some(3), false)), (one.clone(), None));
     }
 }

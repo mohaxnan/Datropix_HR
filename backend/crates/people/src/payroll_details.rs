@@ -38,7 +38,7 @@ use uuid::Uuid;
 
 use crate::common::{Check, compact_upper, db_text, query_failed, write_failed};
 use crate::crypto::{IBAN, SealedText};
-use crate::insurance_dates::{DatedFacts, Timeline};
+use crate::insurance_dates::{DatedFacts, MAX_EARLIER, Timeline};
 use crate::{Ctx, EMPLOYEE_READ, EMPLOYEE_WRITE, PAYROLL_DETAILS_REVEAL};
 
 pub const PAYROLL_DETAILS_UPDATE: Action = Action::new("people.employee.payroll_details.update");
@@ -75,6 +75,45 @@ db_text!(GosiCase {
     Pensioner => "PENSIONER",
 });
 
+/// What becomes of facts that begin after the day new ones are recorded from (T-0291, q1078-1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum GosiLaterFacts {
+    /// The new facts hold until the first of them begins.
+    Keep,
+    /// They are taken away: the new facts hold from their day on.
+    Drop,
+}
+
+/// The facts at GOSI that hold from one month until the next entry (T-0291).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct GosiDatedFacts {
+    /// The first day of a month; null = from the beginning.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub applies_from: Option<CivilDate>,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub gosi_registered: Option<bool>,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub gosi_case: Option<GosiCase>,
+    /// The month of today is counted with it.
+    pub holds_today: bool,
+}
+
+/// A locked month with a payslip of the employee.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct GosiLockedMonth {
+    pub run_id: Uuid,
+    /// `YYYY-MM`.
+    pub month: String,
+}
+
+/// The future of [`OpenPayRuns::locked_months`].
+pub type LockedMonthsFuture<'a> =
+    Pin<Box<dyn Future<Output = Result<Vec<GosiLockedMonth>, AppError>> + Send + 'a>>;
+
 /// The future an [`OpenPayRuns`] returns.
 pub type OpenPayRunsFuture<'a> = Pin<Box<dyn Future<Output = Result<(), AppError>> + Send + 'a>>;
 
@@ -89,6 +128,15 @@ pub trait OpenPayRuns: Send + Sync {
         employee: Uuid,
         from: Option<NaiveDate>,
     ) -> OpenPayRunsFuture<'a>;
+
+    /// The locked months from that of `from` on (`None` = all) with a payslip of his, oldest first. Nothing changes them but a
+    /// correction or a reopening.
+    fn locked_months<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        employee: Uuid,
+        from: Option<NaiveDate>,
+    ) -> LockedMonthsFuture<'a>;
 }
 
 /// No payroll beside it.
@@ -103,6 +151,15 @@ impl OpenPayRuns for NoPayRuns {
         _: Option<NaiveDate>,
     ) -> OpenPayRunsFuture<'a> {
         Box::pin(async { Ok(()) })
+    }
+
+    fn locked_months<'a>(
+        &'a self,
+        _: &'a mut TenantTx,
+        _: Uuid,
+        _: Option<NaiveDate>,
+    ) -> LockedMonthsFuture<'a> {
+        Box::pin(async { Ok(Vec::new()) })
     }
 }
 
@@ -190,11 +247,20 @@ pub struct PayrollDetails {
     /// Saudis only; null = not recorded: calculated as ACTIVE. PENSIONER: only the employer's hazards share, once he has
     /// reached the pension age of his law on the first day of the month; before it, or without a birth date, the usual shares.
     pub gosi_case: Option<GosiCase>,
-    /// The first day of the month from which `gosi_registered` and `gosi_case` apply; it may lie ahead. The months before it are
-    /// counted with what was recorded for them, also when they are corrected or opened again. Null = every month that is not
-    /// locked. Always sent.
+    /// The first day of the month from which `gosi_registered` and `gosi_case` apply; it may lie ahead, so they are the latest
+    /// recorded, not always those of today (`gosi_timeline`). Null = from the beginning. Always sent.
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub gosi_applies_from: Option<CivilDate>,
+    /// Everything recorded about `gosi_registered` and `gosi_case`, oldest first; empty when nothing is. A month before the first
+    /// entry has nothing recorded. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub gosi_timeline: Vec<GosiDatedFacts>,
+    /// Only in the answer of a save that changed these facts or `gosi_prior_periods`: the locked months with a payslip of his from
+    /// the first month that reads otherwise. They stay as they were paid; a correction by the data of today settles them. Not sent when
+    /// there is none.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub gosi_locked_months: Vec<GosiLockedMonth>,
     /// Why `gosi_registered`, `gosi_number`, `gosi_registered_on`, `gosi_case`, `gosi_applies_from`
     /// or `gosi_prior_periods` was last changed.
     pub gosi_change_reason: Option<String>,
@@ -276,11 +342,17 @@ pub struct PayrollDetailsInput {
     #[serde(default, deserialize_with = "crate::common::present")]
     pub gosi_case: Option<Option<GosiCase>>,
     /// From when `gosi_registered` and `gosi_case` apply: the first day of a month (NOT_MONTH_START), also one ahead. Sent with other
-    /// facts, they apply from it and the months before it keep theirs. Sent with the recorded facts, their date is corrected. Left
-    /// out, the recorded date stays. Null: every month that is not locked.
+    /// facts, they apply from it and the months before it keep theirs. Sent with the recorded facts, their date is corrected. Null:
+    /// from the beginning, for every month that is not locked; a correction by the data of today or a reopening of a locked month uses
+    /// them too. Left out, the recorded date stays; REQUIRED when one is recorded and one of the two facts changes. After 100 changes
+    /// kept for earlier months no further one (TOO_MANY).
     #[cfg_attr(feature = "openapi", schema(value_type = Option<CivilDate>))]
     #[serde(default, deserialize_with = "crate::common::present")]
     pub gosi_applies_from: Option<Option<CivilDate>>,
+    /// Needed only when facts are recorded that begin after `gosi_applies_from`: else 409 `gosi_later_facts` LATER_FACTS, with one
+    /// `gosi_timeline:<first day>` LATER_FACTS for each of them, and nothing is stored.
+    #[serde(default)]
+    pub gosi_later_facts: Option<GosiLaterFacts>,
     /// 1–500 characters. REQUIRED when one of the five above or `gosi_prior_periods` changes; not stored otherwise.
     #[serde(default)]
     pub gosi_change_reason: Option<String>,
@@ -542,6 +614,13 @@ fn insurance_change(
     if after.applies_from.is_some_and(|on| on.day() != 1) {
         check.fail("gosi_applies_from", "NOT_MONTH_START");
     }
+    // q1078-3: other facts under the old date would change months nobody thinks of.
+    if was.applies_from.is_some()
+        && input.gosi_applies_from.is_none()
+        && (after.registered, after.case) != (was.registered, was.case)
+    {
+        check.fail("gosi_applies_from", "REQUIRED");
+    }
     let new_number = after.number.is_some() && after.number != was.number;
     let new_date = after
         .registered_on
@@ -622,8 +701,9 @@ fn gosi_wage(
 pub async fn get(ctx: &Ctx<'_>, employee_id: Uuid) -> Result<PayrollDetails, AppError> {
     let mut tx = ctx.begin(EMPLOYEE_READ).await?;
     let details = read(&mut tx, ctx, employee_id, false).await?;
+    let today = crate::common::today(&mut tx).await?;
     tx.commit().await?;
-    Ok(details.view(employee_id))
+    Ok(details.view(employee_id, today))
 }
 
 /// [`update_marking`] where no payroll stands beside it.
@@ -697,6 +777,7 @@ pub(crate) async fn change_in(
         gosi_registered_on: None,
         gosi_case: None,
         gosi_applies_from: None,
+        gosi_later_facts: None,
         gosi_change_reason: None,
     };
     // The facts of the insurance stay, so no run is reached.
@@ -722,7 +803,16 @@ pub(crate) async fn update_in(
     let valid = validate(input)?;
     let today = crate::common::today(tx).await?;
     let insurance = insurance_change(input, &before, today)?;
-    let (dated, first_month) = before.timeline().record(insurance.after.dated());
+    let dated = before
+        .timeline()
+        .record(insurance.after.dated(), input.gosi_later_facts)
+        .map_err(|days| later_facts(&days))?;
+    if dated.earlier.len() > MAX_EARLIER {
+        return Err(AppError::validation(vec![crate::common::field_error(
+            "gosi_applies_from",
+            "TOO_MANY",
+        )]));
+    }
     // u822-17: a wage is registered on a day that has come. A date already on the record may be sent back as it
     // is (full-replace write), so an old row never blocks the save of another field.
     if let Some(on) = valid.wage_on.filter(|on| before.wage_on != Some(*on))
@@ -781,13 +871,13 @@ pub(crate) async fn update_in(
     .bind(valid.commission)
     .bind(valid.card.keeps())
     .bind(valid.foreign_account.keeps())
-    .bind(insurance.after.registered)
+    .bind(dated.now.registered)
     .bind(keeps_number)
     .bind(number)
     .bind(insurance.after.registered_on)
-    .bind(insurance.after.case.map(GosiCase::db_value))
+    .bind(dated.now.case.map(GosiCase::db_value))
     .bind(&insurance.reason)
-    .bind(insurance.after.applies_from)
+    .bind(dated.now.from)
     .bind(dated.earlier_json())
     .execute(&mut **tx)
     .await
@@ -795,10 +885,15 @@ pub(crate) async fn update_in(
     let after = read(tx, ctx, employee_id, false).await?;
     let changed = changed_fields(&before, &after);
     // His periods before the new law have no date: they decide every month.
-    if before.prior != after.prior {
-        runs.insurance_changed(tx, employee_id, None).await?;
-    } else if before.timeline() != after.timeline() {
-        runs.insurance_changed(tx, employee_id, first_month).await?;
+    let changed_from = if before.prior == after.prior {
+        before.timeline().first_change(&after.timeline())
+    } else {
+        Some(None)
+    };
+    let mut locked = Vec::new();
+    if let Some(from) = changed_from {
+        runs.insurance_changed(tx, employee_id, from).await?;
+        locked = runs.locked_months(tx, employee_id, from).await?;
     }
     if !changed.is_empty() {
         let money_moves = changed.iter().any(|field| {
@@ -843,7 +938,28 @@ pub(crate) async fn update_in(
         )
         .await?;
     }
-    Ok(after.view(employee_id))
+    Ok(PayrollDetails {
+        gosi_locked_months: locked,
+        ..after.view(employee_id, today)
+    })
+}
+
+/// 409: facts begin after the day the new ones are recorded from, and nobody said what becomes of them.
+fn later_facts(days: &[NaiveDate]) -> AppError {
+    let named: Vec<String> = days.iter().map(ToString::to_string).collect();
+    let mut error = crate::common::conflict(
+        "gosi_later_facts",
+        "LATER_FACTS",
+        &format!(
+            "Other facts are recorded from {}. Say whether they stay (KEEP) or go (DROP).",
+            named.join(", ")
+        ),
+    );
+    let fields = days
+        .iter()
+        .map(|day| crate::common::field_error(format!("gosi_timeline:{day}"), "LATER_FACTS"));
+    error.details.extend(fields);
+    error
 }
 
 /// Another nationality (q1064-4): the case is a fact of a Saudi. Left behind it would say nothing now and take his shares away
@@ -1030,7 +1146,25 @@ impl Stored {
         }
     }
 
-    fn view(self, employee_id: Uuid) -> PayrollDetails {
+    /// What is recorded, each with its first day, and which of it counts in the month of `today`.
+    fn dated(&self, today: NaiveDate) -> Vec<GosiDatedFacts> {
+        let all = self.timeline().all();
+        let month = today.with_day(1).unwrap_or(today);
+        let held = all
+            .iter()
+            .rposition(|one| one.from.is_none_or(|from| from <= month));
+        all.iter()
+            .enumerate()
+            .map(|(at, one)| GosiDatedFacts {
+                applies_from: one.from.map(CivilDate::from_naive),
+                gosi_registered: one.registered,
+                gosi_case: one.case,
+                holds_today: held == Some(at),
+            })
+            .collect()
+    }
+
+    fn view(self, employee_id: Uuid, today: NaiveDate) -> PayrollDetails {
         let money = |value: Option<i64>| value.map(Money::from_halalas);
         PayrollDetails {
             employee_id,
@@ -1058,6 +1192,8 @@ impl Stored {
             gosi_registered_on: self.insurance.registered_on.map(CivilDate::from_naive),
             gosi_case: self.insurance.case,
             gosi_applies_from: self.insurance.applies_from.map(CivilDate::from_naive),
+            gosi_timeline: self.dated(today),
+            gosi_locked_months: Vec::new(),
             gosi_change_reason: self.change_reason,
         }
     }
@@ -1081,6 +1217,7 @@ fn changed_fields(before: &Stored, after: &Stored) -> Vec<&'static str> {
         ("gosi_registered_on", was.registered_on != is.registered_on),
         ("gosi_case", was.case != is.case),
         ("gosi_applies_from", was.applies_from != is.applies_from),
+        ("gosi_earlier", before.earlier != after.earlier),
         (
             "gosi_registered_wage",
             (
@@ -1298,6 +1435,7 @@ mod tests {
             gosi_registered_on: None,
             gosi_case: None,
             gosi_applies_from: None,
+            gosi_later_facts: None,
             gosi_change_reason: None,
         }
     }
@@ -1403,6 +1541,7 @@ mod tests {
             number: Some("123456789".into()),
             registered_on: Some(day(2027, 2, 1)),
             case: Some(GosiCase::Pensioner),
+            applies_from: None,
         };
         // Not a Saudi any more, no longer registered, and the date lies ahead: all of it from before.
         let before = stored("EGY", recorded.clone());
@@ -1471,12 +1610,26 @@ mod tests {
                 .concat()
             );
         }
-        let from =
-            |d| with(|i| i.gosi_applies_from = Some(Some(CivilDate::from_naive(day(2027, 3, d)))));
+        let from = |d| PayrollDetailsInput {
+            gosi_applies_from: Some(Some(CivilDate::from_naive(day(2027, 3, d)))),
+            ..with(|_| {})
+        };
         assert_eq!(
             refused(&from(2), &saudi),
             one("gosi_applies_from", "NOT_MONTH_START")
         );
+        // q1078-3: with a date on the record, other facts say from when; another field does not.
+        let dated = stored(
+            "SAU",
+            Insurance {
+                registered: Some(true),
+                applies_from: Some(day(2027, 3, 1)),
+                ..Insurance::default()
+            },
+        );
+        let gone = with(|i| i.gosi_registered = Some(Some(false)));
+        assert_eq!(refused(&gone, &dated), one("gosi_applies_from", "REQUIRED"));
+        assert_eq!(refused(&with(|_| {}), &dated), []);
         // A month that lies ahead is fine.
         assert_eq!(refused(&from(1), &saudi), []);
         let pensioner = with(|i| i.gosi_case = Some(Some(GosiCase::Pensioner)));

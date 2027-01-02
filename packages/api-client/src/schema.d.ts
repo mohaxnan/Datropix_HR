@@ -15635,6 +15635,28 @@ export interface components {
          * @enum {string}
          */
         GosiCase: "ACTIVE" | "PENSIONER";
+        /** @description The facts at GOSI that hold from one month until the next entry (T-0291). */
+        GosiDatedFacts: {
+            /** @description The first day of a month; null = from the beginning. */
+            applies_from: null | components["schemas"]["CivilDate"];
+            gosi_case: null | components["schemas"]["GosiCase"];
+            gosi_registered: boolean | null;
+            /** @description The month of today is counted with it. */
+            holds_today: boolean;
+        };
+        /**
+         * @description What becomes of facts that begin after the day new ones are recorded from (T-0291). KEEP: the new facts hold until the first of
+         *     them begins. DROP: they are taken away, and the new facts hold from their day on.
+         * @enum {string}
+         */
+        GosiLaterFacts: "KEEP" | "DROP";
+        /** @description A locked month with a payslip of the employee. */
+        GosiLockedMonth: {
+            /** @description `YYYY-MM`. */
+            month: string;
+            /** Format: uuid */
+            run_id: string;
+        };
         /** @description One rate version. */
         GosiRate: {
             /** @description What the two rates are made of (T-0291), adding up to them; null = this version was entered without a split. */
@@ -15692,7 +15714,8 @@ export interface components {
         };
         /**
          * @description What of the usual insurance shares a payslip leaves out (T-0291). NOT_REGISTERED: no share of either side. HAZARDS_ONLY: a
-         *     pensioner, only the employer's hazards share.
+         *     pensioner, only the hazards branch of his rate version; one entered without a split does not say it, then the rate of a
+         *     non-Saudi stands in and no branch is named.
          * @enum {string}
          */
         GosiReduction: "NOT_REGISTERED" | "HAZARDS_ONLY";
@@ -21049,9 +21072,8 @@ export interface components {
             foreign_bank_bic: string | null;
             foreign_bank_name: string | null;
             /**
-             * @description The first day of the month from which `gosi_registered` and `gosi_case` apply (T-0291); it may lie ahead. The months before it
-             *     are counted with what was recorded for them, also when they are corrected or opened again. Null = every month that is not
-             *     locked. Always sent.
+             * @description The first day of the month from which `gosi_registered` and `gosi_case` apply (T-0291); it may lie ahead, so they are the
+             *     latest recorded, not always those of today (`gosi_timeline`). Null = from the beginning. Always sent.
              */
             gosi_applies_from?: null | components["schemas"]["CivilDate"];
             /**
@@ -21062,6 +21084,12 @@ export interface components {
             gosi_case?: null | components["schemas"]["GosiCase"];
             /** @description Why `gosi_registered`, `gosi_number`, `gosi_registered_on`, `gosi_case`, `gosi_applies_from` or `gosi_prior_periods` was last changed. */
             gosi_change_reason?: string | null;
+            /**
+             * @description Only in the answer of a save that changed these facts or `gosi_prior_periods`: the locked months with a payslip of his from
+             *     the first month that reads otherwise. They stay as they were paid; a correction by the data of today settles them. Not
+             *     sent when there is none.
+             */
+            gosi_locked_months?: components["schemas"]["GosiLockedMonth"][];
             /** @description His number at GOSI (T-0291), masked as `iban_masked`. The reveal shows it whole. */
             gosi_number_masked?: string | null;
             gosi_prior_periods: boolean | null;
@@ -21079,6 +21107,11 @@ export interface components {
             /** @description The whole wage registered at GOSI: basic + housing + commission when the parts are known. */
             gosi_registered_wage: null | components["schemas"]["Money"];
             gosi_registered_wage_on: null | components["schemas"]["CivilDate"];
+            /**
+             * @description Everything recorded about `gosi_registered` and `gosi_case`, oldest first; empty when nothing is. A month before the first
+             *     entry has nothing recorded. Always sent.
+             */
+            gosi_timeline?: components["schemas"]["GosiDatedFacts"][];
             has_iban: boolean;
             /** @description The IBAN of the employee record, masked: `*` for every character but the last 4. */
             iban_masked: string | null;
@@ -21096,7 +21129,9 @@ export interface components {
             /**
              * @description From when `gosi_registered` and `gosi_case` apply: the first day of a month (NOT_MONTH_START), also one ahead. Sent with other
              *     facts, they apply from it and the months before it keep theirs. Sent with the recorded facts, their date is corrected.
-             *     Omitted: the recorded date stays. Null: every month that is not locked.
+             *     Null: from the beginning, for every month that is not locked; a correction by the data of today or a reopening of a locked
+             *     month uses them too. Omitted: the recorded date stays; REQUIRED when one is recorded and one of the two facts changes.
+             *     After 100 changes kept for earlier months no further one (TOO_MANY).
              */
             gosi_applies_from?: null | components["schemas"]["CivilDate"];
             /** @description Saudis only (NOT_SAUDI). Omitted: what is recorded stays; null clears it. */
@@ -21106,6 +21141,11 @@ export interface components {
              *     `gosi_applies_from` or `gosi_prior_periods` changes; not stored otherwise. It is kept in the audit log: no identity or account number in it.
              */
             gosi_change_reason?: string | null;
+            /**
+             * @description Needed only when facts are recorded that begin after `gosi_applies_from`: else 409 `gosi_later_facts` LATER_FACTS, with one
+             *     `gosi_timeline:<first day>` LATER_FACTS for each of them, and nothing is stored.
+             */
+            gosi_later_facts?: null | components["schemas"]["GosiLaterFacts"];
             /**
              * @description 1-15 digits, spaces allowed on input (INVALID_FORMAT); a new one only with `gosi_registered` true (WITHOUT_REGISTRATION).
              *     Omitted, or the masked number of a read sent back: what is recorded stays; null clears it.
@@ -22042,8 +22082,8 @@ export interface components {
             consent_required: boolean;
             figures: components["schemas"]["PayslipCorrectionFigures"];
             /**
-             * @description With `start_from` DATA: the social insurance shares differ, and a fact about his insurance in that month is another one than on
-             *     the payslip (registered or not, his case, his law, his nationality), not only the wage (T-0291). Always sent.
+             * @description With `start_from` DATA: the social insurance shares differ from those that stand, and a fact about his insurance in that month
+             *     is another one than they were calculated with, on the payslip or its last correction (registered or not, his case, his law, his nationality), not only the wage (T-0291). Always sent.
              */
             insurance_fact_changed?: boolean;
             /** @description Late minutes counted today differ from those of the payslip. They are not priced here: type the right amount of LATE when it matters. */
@@ -44885,7 +44925,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The updated employee. */
+            /** @description The updated employee. Another nationality, or another birth date of a Saudi, marks the calculated payroll runs that pay him (T-0291): 409 `month` PAYROLL_BUSY while one of them is being worked on. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -46039,7 +46079,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The replaced payroll details, numbers masked. Needs people.employee.write. An omitted `payroll_card_number` / `foreign_account` is kept while the destination stays its own (cleared for any other destination); null clears it. 400 NOT_FOR_DESTINATION or a wrong number; GOSI parts: BOTH_OR_NONE (basic with housing, any wage with its date), WITHOUT_BASIC (a commission without them), TOTAL_MISMATCH (`gosi_registered_wage` not their sum), NEGATIVE, OUT_OF_RANGE; 409 `salary_destination` CASH_NOT_EXEMPT. The facts at GOSI (T-0291) stay when they are left out; a change of one, or of `gosi_prior_periods`, needs `gosi_change_reason` (REQUIRED), calculates nothing and marks the calculated open runs that pay him for a month it reaches (`gosi_applies_from`) `needs_recalculation`; a run already sent or approved is not marked: its lock is refused (409 `run` INPUTS_CHANGED) until it is calculated again; 409 `month` PAYROLL_BUSY while one of those runs is being worked on; a locked run never changes. His number at GOSI is masked here as in the read; 400 `gosi_applies_from` NOT_MONTH_START. Cache-Control: no-store. */
+            /** @description The replaced payroll details, numbers masked. Needs people.employee.write. An omitted `payroll_card_number` / `foreign_account` is kept while the destination stays its own (cleared for any other destination); null clears it. 400 NOT_FOR_DESTINATION or a wrong number; GOSI parts: BOTH_OR_NONE (basic with housing, any wage with its date), WITHOUT_BASIC (a commission without them), TOTAL_MISMATCH (`gosi_registered_wage` not their sum), NEGATIVE, OUT_OF_RANGE; 409 `salary_destination` CASH_NOT_EXEMPT. The facts at GOSI (T-0291) stay when they are left out; a change of one, or of `gosi_prior_periods`, needs `gosi_change_reason` (REQUIRED), calculates nothing and marks the calculated open runs that pay him for a month it reaches (`gosi_applies_from`) `needs_recalculation`; a run already sent or approved is not marked: its lock is refused (409 `run` INPUTS_CHANGED) until it is calculated again; 409 `month` PAYROLL_BUSY while one of those runs is being worked on; a locked run never changes. His number at GOSI is masked here as in the read; 400 `gosi_applies_from` NOT_MONTH_START, REQUIRED or TOO_MANY; 409 `gosi_later_facts` LATER_FACTS when facts that begin later are recorded and the save does not say what becomes of them. Cache-Control: no-store. */
             200: {
                 headers: {
                     [name: string]: unknown;

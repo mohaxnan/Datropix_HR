@@ -5118,7 +5118,7 @@ paths:
         required: true
       responses:
         "200":
-          description: The updated employee.
+          description: "The updated employee. Another nationality, or another birth date of a Saudi, marks the calculated payroll runs that pay him (T-0291): 409 `month` PAYROLL_BUSY while one of them is being worked on."
           content:
             application/json:
               schema:
@@ -5228,7 +5228,7 @@ paths:
         required: true
       responses:
         "200":
-          description: "The replaced payroll details, numbers masked. Needs people.employee.write. An omitted `payroll_card_number` / `foreign_account` is kept while the destination stays its own (cleared for any other destination); null clears it. 400 NOT_FOR_DESTINATION or a wrong number; GOSI parts: BOTH_OR_NONE (basic with housing, any wage with its date), WITHOUT_BASIC (a commission without them), TOTAL_MISMATCH (`gosi_registered_wage` not their sum), NEGATIVE, OUT_OF_RANGE; 409 `salary_destination` CASH_NOT_EXEMPT. The facts at GOSI (T-0291) stay when they are left out; a change of one, or of `gosi_prior_periods`, needs `gosi_change_reason` (REQUIRED), calculates nothing and marks the calculated open runs that pay him for a month it reaches (`gosi_applies_from`) `needs_recalculation`; a run already sent or approved is not marked: its lock is refused (409 `run` INPUTS_CHANGED) until it is calculated again; 409 `month` PAYROLL_BUSY while one of those runs is being worked on; a locked run never changes. His number at GOSI is masked here as in the read; 400 `gosi_applies_from` NOT_MONTH_START. Cache-Control: no-store."
+          description: "The replaced payroll details, numbers masked. Needs people.employee.write. An omitted `payroll_card_number` / `foreign_account` is kept while the destination stays its own (cleared for any other destination); null clears it. 400 NOT_FOR_DESTINATION or a wrong number; GOSI parts: BOTH_OR_NONE (basic with housing, any wage with its date), WITHOUT_BASIC (a commission without them), TOTAL_MISMATCH (`gosi_registered_wage` not their sum), NEGATIVE, OUT_OF_RANGE; 409 `salary_destination` CASH_NOT_EXEMPT. The facts at GOSI (T-0291) stay when they are left out; a change of one, or of `gosi_prior_periods`, needs `gosi_change_reason` (REQUIRED), calculates nothing and marks the calculated open runs that pay him for a month it reaches (`gosi_applies_from`) `needs_recalculation`; a run already sent or approved is not marked: its lock is refused (409 `run` INPUTS_CHANGED) until it is calculated again; 409 `month` PAYROLL_BUSY while one of those runs is being worked on; a locked run never changes. His number at GOSI is masked here as in the read; 400 `gosi_applies_from` NOT_MONTH_START, REQUIRED or TOO_MANY; 409 `gosi_later_facts` LATER_FACTS when facts that begin later are recorded and the save does not say what becomes of them. Cache-Control: no-store."
           content:
             application/json:
               schema:
@@ -46210,8 +46210,8 @@ components:
         insurance_fact_changed:
           type: boolean
           description: |-
-            With `start_from` DATA: the social insurance shares differ, and a fact about his insurance in that month is another one than on
-            the payslip (registered or not, his case, his law, his nationality), not only the wage (T-0291). Always sent.
+            With `start_from` DATA: the social insurance shares differ from those that stand, and a fact about his insurance in that month
+            is another one than they were calculated with, on the payslip or its last correction (registered or not, his case, his law, his nationality), not only the wage (T-0291). Always sent.
         figures:
           $ref: "#/components/schemas/PayslipCorrectionFigures"
     PayslipCorrectionSettlement:
@@ -46581,7 +46581,8 @@ components:
       type: string
       description: |-
         What of the usual insurance shares a payslip leaves out (T-0291). NOT_REGISTERED: no share of either side. HAZARDS_ONLY: a
-        pensioner, only the employer's hazards share.
+        pensioner, only the hazards branch of his rate version; one entered without a split does not say it, then the rate of a
+        non-Saudi stands in and no branch is named.
       enum:
         - NOT_REGISTERED
         - HAZARDS_ONLY
@@ -49128,6 +49129,52 @@ components:
         - PAYROLL_CARD
         - FOREIGN_BANK_ACCOUNT
         - CASH
+    GosiDatedFacts:
+      type: object
+      description: The facts at GOSI that hold from one month until the next entry (T-0291).
+      required:
+        - applies_from
+        - gosi_registered
+        - gosi_case
+        - holds_today
+      properties:
+        applies_from:
+          description: The first day of a month; null = from the beginning.
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/CivilDate"
+        gosi_registered:
+          type:
+            - boolean
+            - "null"
+        gosi_case:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/GosiCase"
+        holds_today:
+          type: boolean
+          description: The month of today is counted with it.
+    GosiLaterFacts:
+      type: string
+      description: |-
+        What becomes of facts that begin after the day new ones are recorded from (T-0291). KEEP: the new facts hold until the first of
+        them begins. DROP: they are taken away, and the new facts hold from their day on.
+      enum:
+        - KEEP
+        - DROP
+    GosiLockedMonth:
+      type: object
+      description: A locked month with a payslip of the employee.
+      required:
+        - run_id
+        - month
+      properties:
+        run_id:
+          type: string
+          format: uuid
+        month:
+          type: string
+          description: "`YYYY-MM`."
     PayrollDetails:
       type: object
       description: "Where the salary goes and the GOSI facts of one employee. The account numbers and the number at GOSI are masked (last 4 characters)."
@@ -49176,12 +49223,26 @@ components:
             - $ref: "#/components/schemas/GosiCase"
         gosi_applies_from:
           description: |-
-            The first day of the month from which `gosi_registered` and `gosi_case` apply (T-0291); it may lie ahead. The months before it
-            are counted with what was recorded for them, also when they are corrected or opened again. Null = every month that is not
-            locked. Always sent.
+            The first day of the month from which `gosi_registered` and `gosi_case` apply (T-0291); it may lie ahead, so they are the
+            latest recorded, not always those of today (`gosi_timeline`). Null = from the beginning. Always sent.
           oneOf:
             - type: "null"
             - $ref: "#/components/schemas/CivilDate"
+        gosi_timeline:
+          type: array
+          items:
+            $ref: "#/components/schemas/GosiDatedFacts"
+          description: |-
+            Everything recorded about `gosi_registered` and `gosi_case`, oldest first; empty when nothing is. A month before the first
+            entry has nothing recorded. Always sent.
+        gosi_locked_months:
+          type: array
+          items:
+            $ref: "#/components/schemas/GosiLockedMonth"
+          description: |-
+            Only in the answer of a save that changed these facts or `gosi_prior_periods`: the locked months with a payslip of his from
+            the first month that reads otherwise. They stay as they were paid; a correction by the data of today settles them. Not
+            sent when there is none.
         gosi_change_reason:
           description: "Why `gosi_registered`, `gosi_number`, `gosi_registered_on`, `gosi_case`, `gosi_applies_from` or `gosi_prior_periods` was last changed."
           type:
@@ -49273,10 +49334,19 @@ components:
           description: |-
             From when `gosi_registered` and `gosi_case` apply: the first day of a month (NOT_MONTH_START), also one ahead. Sent with other
             facts, they apply from it and the months before it keep theirs. Sent with the recorded facts, their date is corrected.
-            Omitted: the recorded date stays. Null: every month that is not locked.
+            Null: from the beginning, for every month that is not locked; a correction by the data of today or a reopening of a locked
+            month uses them too. Omitted: the recorded date stays; REQUIRED when one is recorded and one of the two facts changes.
+            After 100 changes kept for earlier months no further one (TOO_MANY).
           oneOf:
             - type: "null"
             - $ref: "#/components/schemas/CivilDate"
+        gosi_later_facts:
+          description: |-
+            Needed only when facts are recorded that begin after `gosi_applies_from`: else 409 `gosi_later_facts` LATER_FACTS, with one
+            `gosi_timeline:<first day>` LATER_FACTS for each of them, and nothing is stored.
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/GosiLaterFacts"
         gosi_change_reason:
           description: |-
             1-500 characters. REQUIRED when `gosi_registered`, `gosi_number`, `gosi_registered_on`, `gosi_case`,

@@ -61,6 +61,10 @@ recorded, every payslip stays as it is today. Later slices of the area get their
 | q1064-9 | Another nationality clears the written reason with the case. |
 | q1064-10 | Another nationality, or another birth date of a Saudi, marks the calculated runs; 409 PAYROLL_BUSY while one is worked on. |
 
+Rows of the review of S-A2 (q1078): facts that begin later are asked about (409 LATER_FACTS, KEEP or DROP); the whole timeline is read;
+with a date on the record other facts need one; the locked months a save reaches are named; `insurance_fact_changed` compares with
+the standing correction, which keeps its facts (two more columns in 0162); a pensioner takes the hazards branch of his own version.
+
 Decisions: a date alone is wrong for somebody taken off the register, so the earlier facts are kept beside it (`gosi_earlier`).
 Recorded facts sent with another date correct the date; other facts without a date keep the recorded date. A date is recorded only
 after every api and worker runs this release.
