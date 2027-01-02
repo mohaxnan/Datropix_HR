@@ -57,6 +57,7 @@ import { createScheduleDb, createScheduleHandlers } from './scheduleHandlers';
 import { createAttendanceMock } from './runAttendanceMock';
 import { createSettingsHandlers } from './settingsHandlers';
 import { createSettlementSettingsDb, createSettlementSettingsHandlers } from './settlementSettingsMock';
+import { createLateLeaveHandlers } from './lateLeaveMock';
 import { createSickReviewHandlers } from './sickReviewMock';
 import { createSheetBoardHandlers } from './sheetBoardHandlers';
 import { createSheetDb, createSheetHandlers } from './sheetHandlers';
@@ -393,6 +394,7 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
     ...createSheetBoardHandlers(sheet),
     ...createTodayHandlers(),
     ...createSickReviewHandlers(payroll),
+    ...createLateLeaveHandlers(payroll),
     ...createTripRequestHandlers(tripRequests),
     ...createTicketRequestHandlers(ticketRequests),
     ...createPayrollHandlers(payroll),

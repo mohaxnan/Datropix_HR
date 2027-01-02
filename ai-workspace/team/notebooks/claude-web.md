@@ -2464,6 +2464,8 @@
 - A new lazy i18n namespace is listed in the i18n test as well.
 - Two calendars make a range too long for a table cell: `TripDayLines` puts from, to and the count on lines of their own.
 - 2027-01-02: controls of the payroll settings (`task/T-0280-pay-settings-looks-web`). Their look comes from `useControlLook()` in `lib/themeScope.tsx`, set by the shell; `Select` is then a box with the control inside, so `className` sizes the box.
+- 2027-01-02: late unpaid leave (`modules/payroll/lateLeave/`, T-0294). Amounts keep the server's sign (below 0 = against the employee) and are shown as two sides, never netted. The pages it is pointed at from: payroll page, month check, settlement warning.
+- 2027-01-02: the pay group of the payroll settings lives in the address only (`paySettings/settingsGroup.ts`, `keep(href)`, in #1152): a new tab, form or way back goes through it, never through state of its own.
 - The loaders of the settings, catalogue and access pages are in `web/src/app/settingsPages.ts`, loaded with the first of them; new pages of that kind go there, not into `pages.tsx` (budget of the page table: 45 kB).
 - 2027-01-02: run table part 4 (#1145, #1147) approved; names of pay lines must change on server and web together (`payslipNames.test.tsx` reads `payslip_pdf.rs`).
 - 2027-01-02: page of a pay group. `SettingsHead part=` names the open part in the browser tab for a page with its own menu. Links from a group carry `&group=`. The currency shows only with a right on the company settings: tests need `createSettingsHandlers()` and `settingsRead`.

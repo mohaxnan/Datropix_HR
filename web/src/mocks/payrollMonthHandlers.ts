@@ -6,6 +6,7 @@ import type { PayrollRun, Payslip } from '@/modules/payroll/payrollTypes';
 import type { OpenDifference, OpenDifferenceSum } from '@/modules/payroll/waiting/waitingModel';
 import { groupSettingsOf, payDateIn } from './payGroupPageMock';
 import { defaultGroupOf, groupIdOfRun, groupOfEmployee, payGroupsOf, unrunMonthsBefore, unrunMonthsOf } from './payGroupsMock';
+import { lateLeaveSum } from './lateLeaveMock';
 import { type PayrollDb, calculate, contractOf, paidIn } from './payrollHandlers';
 import { MOCK_LEGAL_ENTITIES, type PeopleDb } from './peopleData';
 
@@ -105,12 +106,13 @@ function check(db: PayrollDb, entity: string, month: string): MonthCheck {
     items,
     open_differences: waiting,
     open_differences_sum: sumOf(waiting),
+    late_unpaid_leave: lateLeaveSum((db.lateLeave ?? []).filter((row) => row.state === 'OPEN' && row.legal_entity_id === entity && row.month < month)),
     unrun_pay_group_months: unrunMonthsOf(db, entity, month),
   };
 }
 
 /** Both sides apart, never set off; those without an amount are only counted. */
-export function sumOf(items: readonly OpenDifference[]): OpenDifferenceSum {
+export function sumOf(items: ReadonlyArray<Pick<OpenDifference, 'amount'>>): OpenDifferenceSum {
   const amounts = items.map(({ amount }) => amount).filter((amount): amount is number => amount !== null);
   return {
     count: items.length,
@@ -129,7 +131,7 @@ export function pageOf<T>(rows: readonly T[], url: URL): { items: T[]; page: { h
   return { items, page: { has_more: more, next_cursor: more ? String(from + limit) : null } };
 }
 
-const matchesName = (employee: { employee_code: string; full_name_ar: string | null; full_name_en: string | null }, q: string | null) =>
+export const matchesName = (employee: { employee_code: string; full_name_ar: string | null; full_name_en: string | null }, q: string | null) =>
   !q || [employee.employee_code, employee.full_name_ar ?? '', employee.full_name_en ?? ''].some((text) => text.toLowerCase().includes(q.toLowerCase()));
 
 function openDifferences(db: PayrollDb, url: URL) {

@@ -24,6 +24,7 @@ import type { PayGroup } from './payGroups/payGroupsModel';
 import { PAYROLL_PATHS, readRunsQuery } from './paths';
 import type { PayrollRun } from './payrollTypes';
 import { useLegalEntities } from './payrollUi';
+import { LateLeaveLine } from './lateLeave/LateLeaveParts';
 import { UnderpaidSickLine } from './UnderpaidSickLeave';
 import { usePayrollTranslation } from './usePayrollTranslation';
 import { WaitingMoneyLines } from './waiting/OpenSalaries';
@@ -124,6 +125,7 @@ function Landing({ query: { entity, group, month: wanted, newMonth, view }, only
       {can(PERMISSION.payrollRunRead) ? (
         <div className="mb-3.5 flex flex-wrap gap-x-6 gap-y-1.5 empty:hidden max-md:flex-col">
           <UnderpaidSickLine />
+          <LateLeaveLine />
           <WaitingMoneyLines />
         </div>
       ) : null}

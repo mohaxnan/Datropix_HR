@@ -1,3 +1,4 @@
+import type { LateLeave } from '@/modules/payroll/lateLeave/lateLeaveModel';
 import type { Schemas } from '@datropix/api-client';
 import { todayCivilDate } from '@datropix/date-utils';
 import { http, HttpResponse, type RequestHandler } from 'msw';
@@ -157,6 +158,8 @@ export interface PayrollDb {
   month?: MonthMock;
   /** Attendance differences no locked salary has settled, the oldest day first (`payrollMonthHandlers`, T-0231). */
   openDifferences?: OpenDifference[];
+  /** Locked payslips that took another unpaid leave than is right now (T-0294); none unless a test or the demo sets them. */
+  lateLeave?: LateLeave[];
   /** Reopenings of locked runs: the right, the copied payslips and the audit entries (`payrollReopenHandlers`, T-0244 S2). */
   reopen: ReopenMock;
   /** Who entered, changed and deleted what, and the records behind the amounts of other modules (T-0278 S3). */

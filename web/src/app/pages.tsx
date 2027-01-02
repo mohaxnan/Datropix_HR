@@ -125,6 +125,7 @@ const MissingConsentPage = lazy(() => import('@/modules/loans/MissingConsent').t
 const UnderpaidSickPage = lazy(() =>
   import('@/modules/payroll/UnderpaidSickLeave').then((module) => ({ default: module.UnderpaidSickPage })),
 );
+const LateLeavePage = lazy(() => import('@/modules/payroll/lateLeave/LateLeavePage').then((module) => ({ default: module.LateLeavePage })));
 const OpenDifferencesPage = lazy(() =>
   import('@/modules/payroll/waiting/OpenDifferences').then((module) => ({ default: module.OpenDifferencesPage })),
 );
@@ -296,6 +297,7 @@ export const ROUTES: Readonly<Record<string, ComponentType>> = {
   '/payroll/calculation-settings': PayCalculationSettingsPage,
   '/payroll/underpaid-sick-leave': UnderpaidSickPage,
   '/payroll/open-differences': OpenDifferencesPage,
+  '/payroll/late-unpaid-leave': LateLeavePage,
   '/payroll/open-payments': OpenSalariesPage,
   '/eos': EosSettlementsPage,
   '/eos/settlements': EosSettlementsPage,
