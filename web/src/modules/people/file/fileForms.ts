@@ -227,11 +227,16 @@ export function validateDependant(values: DependantValues, today: string): Error
   if (number && !DOCUMENT_NUMBER.test(number)) errors.identity_number = 'people:docForm.error.number';
   return errors;
 }
-export const toDependant = (values: DependantValues): DependantInput => ({
+const sameBirth = (values: DependantValues, original: DependantInput | null) => {
+  const before = original ? dependantValues(original) : null;
+  return before !== null && before.calendar === values.calendar && before.birth_date === values.birth_date;
+};
+/** `original`: a birth date nobody touched goes back as it was stored, never recomputed. */
+export const toDependant = (values: DependantValues, original: DependantInput | null = null): DependantInput => ({
   name: values.name.trim(),
   relationship: values.relationship as DependantRelationship,
   purposes: DEPENDANT_PURPOSES.filter((purpose) => values.purposes.includes(purpose)),
-  birth_date: toRecordedDate(values.birth_date, values.calendar),
+  birth_date: sameBirth(values, original) ? original!.birth_date : toRecordedDate(values.birth_date, values.calendar),
   identity_number: normalizeDocumentNumber(values.identity_number) || null,
 });
 

@@ -154,6 +154,12 @@ describe('pattern form', () => {
     expect(formToInput(patternToForm({ ...saved, check_out_opens_before: null }))).not.toHaveProperty('check_out_opens_before');
   });
 
+  it('a flexible start needs one period on every day', () => {
+    const form = { ...twoPeriodForm(), flexible_start_minutes: '30' };
+    expect(validatePatternForm(form).flexible_start_minutes).toEqual({ key: 'error.ONE_PERIOD_ONLY' });
+    expect(validatePatternForm({ ...form, flexible_start_minutes: '0' }).flexible_start_minutes).toBeUndefined();
+  });
+
   it('round-trips a saved pattern; a day with other times is "customized"', () => {
     const saved = {
       id: 'p1',

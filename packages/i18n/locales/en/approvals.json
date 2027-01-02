@@ -55,7 +55,8 @@
     "ESCALATE": "Escalate",
     "AUTO_SKIP": "Skip automatically",
     "DELEGATE": "Send to the delegate",
-    "AUTO_APPROVE": "Approve automatically"
+    "AUTO_APPROVE": "Approve automatically",
+    "REASSIGN": "Pass to a named person"
   },
   "submitMode": {
     "SELF": "The employee",
@@ -664,7 +665,9 @@
       "short": "The system decides it as soon as the request reaches it"
     },
     "moneyNoAutoApprove": "The system never approves a step of a money request. Choose who approves it.",
-    "moneyNoAutoApproveHint": "Money requests don't offer \"The system approves it\"; automatic rejection is available."
+    "moneyNoAutoApproveHint": "Money requests don't offer \"The system approves it\"; automatic rejection is available.",
+    "reassignTo": "Who takes the step if overdue",
+    "reassignDays": "Passing it on needs a time limit of at least one day."
   },
   "rd": {
     "new_type": "New request type",

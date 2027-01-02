@@ -12,6 +12,7 @@ import { jobApi } from '../job/jobApi';
 import { isStaleVersion } from '../job/jobForm';
 import { ManagerSelect } from '../ManagerSelect';
 import { PEOPLE_PATHS } from '../paths';
+import { useFieldDefinitions } from '../fields/fieldDefinitions';
 import { useBilingual } from '../peopleUi';
 import { usePeopleLookups } from '../usePeopleLookups';
 import { usePeopleTranslation } from '../usePeopleTranslation';
@@ -23,7 +24,9 @@ import {
   type GroupErrors,
   type GroupValues,
   ID_FIELDS,
+  MAX_CHOICES,
   MAX_CONDITIONS,
+  MAX_EXTRA_MANAGERS,
   MAX_IDS,
   MAX_SETS,
   NAME_MAX,
@@ -115,7 +118,7 @@ function GroupEditor({ group, onReload }: { group: Group | null; onReload: () =>
   // People named in the saved group keep their names in the pickers, whoever the search lists.
   const known = useMemo(() => {
     const names = new Map<string, string>();
-    for (const person of [...(group?.people.map((named) => named.employee) ?? []), ...(group?.manager ? [group.manager] : [])]) {
+    for (const person of [...(group?.people.map((named) => named.employee) ?? []), ...(group?.manager ? [group.manager] : []), ...(group?.extra_managers ?? [])]) {
       names.set(person.id, `${pick(person.full_name_ar, person.full_name_en)} (${person.employee_code})`);
     }
     return names;
@@ -131,6 +134,8 @@ function GroupEditor({ group, onReload }: { group: Group | null; onReload: () =>
     setErrors({});
   };
 
+  // Nothing to save until something differs from what was read.
+  const unchanged = group !== null && JSON.stringify(groupInput(values)) === JSON.stringify(groupInput(groupValues(group)));
   const preview = usePreview(values, (found) => setErrors((prev) => ({ ...prev, ...found })));
 
   async function save() {
@@ -215,20 +220,32 @@ function GroupEditor({ group, onReload }: { group: Group | null; onReload: () =>
                 {(control) => <Input {...control} name="name_en" lang="en" dir="ltr" maxLength={NAME_MAX} value={values.name_en} onChange={(e) => update({ name_en: e.target.value }, ['name_en'])} />}
               </Field>
             </div>
-            <Field label={t('groups.field.description')} error={error('description')}>
+            <Field label={t('groups.field.description')} hint={t('groups.field.descriptionCount', { n: values.description.length, max: DESCRIPTION_MAX })} error={error('description')}>
               {(control) => <textarea {...control} name="description" rows={2} className={TEXTAREA} maxLength={DESCRIPTION_MAX} value={values.description} onChange={(e) => update({ description: e.target.value }, ['description'])} />}
             </Field>
-            <div className="max-w-md">
+            <fieldset className="flex flex-col gap-3 rounded-card border border-border p-4">
+              <legend className="px-1 text-sm font-semibold">{t('groups.managers.title')}</legend>
+              <p className="text-xs text-muted-foreground">{t('groups.field.managerHint')}</p>
               <ManagerSelect
                 name="manager_employee_id"
                 label={t('groups.field.manager')}
                 emptyLabel={t('groups.noManagerOption')}
                 value={values.manager_employee_id}
                 error={error('manager_employee_id')}
-                onChange={(id) => update({ manager_employee_id: id }, ['manager_employee_id'])}
+                onChange={(id) =>
+                  // The one chosen as the main manager is no longer one of the others.
+                  update({ manager_employee_id: id, extra_manager_ids: values.extra_manager_ids.filter((other) => other !== id) }, ['manager_employee_id', 'extra_manager_ids'])
+                }
               />
-              <p className="mt-1 text-xs text-muted-foreground">{t('groups.field.managerHint')}</p>
-            </div>
+              <ExtraManagers
+                ids={values.extra_manager_ids}
+                main={values.manager_employee_id}
+                known={known}
+                errors={errors}
+                readOnly={readOnly}
+                onChange={(extra_manager_ids) => update({ extra_manager_ids }, ['manager_employee_id', 'extra_manager_ids'])}
+              />
+            </fieldset>
 
             <fieldset className="flex flex-col gap-2">
               <legend className="mb-1 text-sm font-medium">{t('groups.field.kind')}</legend>
@@ -279,7 +296,7 @@ function GroupEditor({ group, onReload }: { group: Group | null; onReload: () =>
           </fieldset>
           {readOnly ? null : (
             <div className="flex flex-wrap gap-2">
-              <Button type="submit" disabled={saving}>
+              <Button type="submit" disabled={saving || unchanged}>
                 {saving ? t('common.saving') : group ? t('common.save') : t('groups.create')}
               </Button>
               <Button asChild variant="outline">
@@ -291,6 +308,53 @@ function GroupEditor({ group, onReload }: { group: Group | null; onReload: () =>
         <PreviewPanel preview={preview} values={values} />
       </div>
     </>
+  );
+}
+
+/** The managers beside the main one: a button opens the list; each chosen one is a chip that can be taken away. */
+function ExtraManagers({
+  ids,
+  main,
+  known,
+  errors,
+  readOnly,
+  onChange,
+}: {
+  ids: readonly string[];
+  main: string;
+  known: ReadonlyMap<string, string>;
+  errors: GroupErrors;
+  readOnly: boolean;
+  onChange: (ids: string[]) => void;
+}) {
+  const { t } = usePeopleTranslation();
+  const [adding, setAdding] = useState(false);
+  const wrong = ids.filter((_, i) => errors[`extra_manager_ids[${i}]`]);
+  const problem = errors.extra_manager_ids ?? ids.map((_, i) => errors[`extra_manager_ids[${i}]`]).find(Boolean);
+  if (ids.length === 0 && readOnly) return null;
+  if (ids.length === 0 && !adding) {
+    return (
+      <div className="flex flex-col items-start gap-1">
+        <Button type="button" size="sm" variant="outline" disabled={!main} onClick={() => setAdding(true)}>
+          <PlusIcon aria-hidden="true" />
+          {t('groups.managers.add')}
+        </Button>
+        {main ? null : <p className="text-xs text-muted-foreground">{t('groups.managers.mainFirst')}</p>}
+      </div>
+    );
+  }
+  return (
+    <PeoplePicker
+      label={t('groups.managers.add')}
+      name="extra_manager_ids"
+      ids={ids}
+      known={known}
+      without={main}
+      max={MAX_EXTRA_MANAGERS}
+      wrongIds={wrong}
+      error={problem ? t(problem) : undefined}
+      onChange={onChange}
+    />
   );
 }
 
@@ -528,6 +592,8 @@ function ConditionEditor({
             </p>
           ) : null}
         </fieldset>
+      ) : condition.field === 'CUSTOM_FIELD' ? (
+        <CompanyFieldInput name={name} condition={condition} error={error} onChange={onChange} />
       ) : condition.field === 'SERVICE_MONTHS' ? (
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <Field label={t('groups.condition.minMonths')} hint={t('groups.condition.monthsHint')} error={error('min')}>
@@ -557,7 +623,7 @@ function IdsInput({ name, condition, error, onChange }: { name: string; conditio
   const { pick } = useBilingual();
   const lookups = useContext(LookupsContext);
   const label = t(`groups.condition.pick.${condition.field}`);
-  if (condition.field === 'MANAGER') {
+  if (condition.field === 'MANAGER' || condition.field === 'UNDER_EMPLOYEE') {
     return <PeoplePicker label={label} name={`${name}-ids`} ids={condition.ids} known={new Map()} error={error} max={MAX_IDS} onChange={onChange} />;
   }
   const options: ChoiceOption[] =
@@ -580,5 +646,58 @@ function IdsInput({ name, condition, error, onChange }: { name: string; conditio
       unknownLabel={t('groups.unknownItem')}
       onChange={onChange}
     />
+  );
+}
+
+/**
+ * A choice field of the company and the choices that count. A stored field this reader cannot see (archived, or
+ * personal) keeps its place: it is never swapped for another one without a word.
+ */
+function CompanyFieldInput({
+  name,
+  condition,
+  error,
+  onChange,
+}: {
+  name: string;
+  condition: ConditionValues;
+  error: (member: string) => string | undefined;
+  onChange: (condition: ConditionValues) => void;
+}) {
+  const { t } = usePeopleTranslation();
+  const { pick } = useBilingual();
+  const { state, reload } = useFieldDefinitions();
+  if (state.status === 'loading') return <LoadingState lines={2} label={t('groups.condition.fieldsLoading')} />;
+  if (state.status === 'failed') return <ApiFailureState failure={state.failure} onRetry={reload} headingLevel={3} />;
+  const fields = state.data.items.filter((field) => field.field_type === 'SINGLE_CHOICE' || field.field_type === 'MULTI_CHOICE');
+  const chosen = fields.find((field) => field.id === condition.field_id);
+  return (
+    <div className="flex flex-col gap-3">
+      <Field label={t('groups.condition.companyField')} hint={fields.length === 0 ? t('groups.condition.noChoiceFields') : undefined} error={error('field_id')}>
+        {(control) => (
+          <Select {...control} name={`${name}-field_id`} value={condition.field_id} onChange={(e) => onChange({ ...condition, field_id: e.target.value, values: [] })}>
+            <option value="">{t('groups.choose')}</option>
+            {condition.field_id && !chosen ? <option value={condition.field_id}>{t('groups.condition.unknownField')}</option> : null}
+            {fields.map((field) => (
+              <option key={field.id} value={field.id}>
+                {pick(field.label_ar, field.label_en)}
+              </option>
+            ))}
+          </Select>
+        )}
+      </Field>
+      {condition.field_id ? (
+        <ChipPicker
+          label={t('groups.condition.pick.CUSTOM_FIELD')}
+          name={`${name}-values`}
+          ids={condition.values}
+          options={(chosen?.options ?? []).map((option) => ({ id: option.id, label: pick(option.label_ar, option.label_en) }))}
+          error={error('values')}
+          max={MAX_CHOICES}
+          unknownLabel={t('groups.unknownItem')}
+          onChange={(values) => onChange({ ...condition, values })}
+        />
+      ) : null}
+    </div>
   );
 }

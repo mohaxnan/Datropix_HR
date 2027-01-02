@@ -657,3 +657,4 @@ NOT_FOUND → `choiceGone`; `…conditions[j].ids` for UNDER_EMPLOYEE → `pickS
 - 2026-12-21 resume: merged main (column cap kept); RecordedDate birth_date fixed; q595-1 share only for company-wide writers (test added); tsc clean, list tests 39/39.
 - 2026-12-21 claude-qa: W1–W3 (#595) **APPROVE** after the same-round re-check (RecordedDate fix, q595-1) — merged `86da94f0`
   at head `f0e9c177` (ci-gate green). Review `reports/reviews/2026-12-21_0900_claude-qa_T-0243-W1-W3.md`. W4 (groups) remains.
+- 2027-01-02 claude-web: W4 in part on `task/T-0255-shift-group-editors`: extra managers, UNDER_EMPLOYEE and CUSTOM_FIELD, null count, list as a table. Open: plain summary of the rules, D11 read-only editor, hint on MANAGER.

@@ -2466,3 +2466,9 @@
 - Two calendars make a range too long for a table cell: `TripDayLines` puts from, to and the count on lines of their own.
 - 2027-01-02: controls of the payroll settings (`task/T-0280-pay-settings-looks-web`). Their look comes from `useControlLook()` in `lib/themeScope.tsx`, set by the shell; `Select` is then a box with the control inside, so `className` sizes the box.
 - The loaders of the settings, catalogue and access pages are in `web/src/app/settingsPages.ts`, loaded with the first of them; new pages of that kind go there, not into `pages.tsx` (budget of the page table: 45 kB).
+
+## 2027-01-02: saves that lose values (branch `task/T-0255-shift-group-editors`)
+- A PUT replaces the record: whatever the GET returned and the form does not show must be sent back as read. Write the round trip as a test (`toInput(values(record))` against the record) whenever the contract gains a field.
+- `toDraftData`, `toDocumentInput` and `toDependant` take the stored record; a date nobody touched goes back as stored, never recomputed from Hijri.
+- The mock of work patterns (`storedPattern`) gives a field that was left out its default, like the server: a lost field shows in the mock too.
+- The flexible start closes both punch windows later and never opens the check-out window later (`punchWindows`). With several periods a day no single clock time holds.

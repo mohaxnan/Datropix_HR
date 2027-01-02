@@ -193,7 +193,7 @@ export function DraftForm({ initial = null, onCreated }: { initial?: EmployeeDra
     }
     setBusy('saving');
     const known = asNew ? null : draft;
-    const data = toDraftData(values, at);
+    const data = toDraftData(values, at, draft?.data);
     const outcome = await callApi(() => (known ? draftsApi.update(client, known.id, known.version, data) : draftsApi.create(client, data)));
     if (!outcome.ok) {
       await refusal(outcome.failure, known?.id ?? null);

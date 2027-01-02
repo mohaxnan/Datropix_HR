@@ -4,6 +4,7 @@ import {
   nationalAddressValues,
   qualificationValues,
   serverErrors,
+  dependantValues,
   toDependant,
   toHomeCountry,
   toNationalAddress,
@@ -58,6 +59,19 @@ describe('employee file forms', () => {
     expect(validateDependant({ ...child, calendar: 'GREGORIAN', birth_date: '2027-01-01' }, TODAY)).toEqual({
       birth_date: 'people:file.error.future',
     });
+  });
+
+  // The document may say another day than our calendar gives: an untouched date goes back as it was stored.
+  it('never recomputes a birth date nobody touched', () => {
+    const stored = {
+      name: 'Test Child',
+      relationship: 'SON' as const,
+      purposes: ['TRAVEL_TICKET' as const],
+      birth_date: { gregorian: '2019-09-01', hijri: '1441-01-01', calendar_source: 'HIJRI' as const },
+      identity_number: null,
+    };
+    expect(toDependant({ ...dependantValues(stored), name: 'Other Name' }, stored).birth_date).toEqual(stored.birth_date);
+    expect(toDependant({ ...dependantValues(stored), birth_date: '1441-01-02' }, stored).birth_date).toMatchObject({ hijri: '1441-01-02', gregorian: '2019-09-01' });
   });
 
   it('sends no end date for a degree, also when one was typed before the kind changed', () => {

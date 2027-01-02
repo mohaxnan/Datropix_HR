@@ -28,6 +28,7 @@ import {
   endsNextDay,
   firstWorkingDay,
   formToInput,
+  hasSeveralPeriods,
   newPatternForm,
   patternNotices,
   patternToForm,
@@ -128,6 +129,8 @@ const SERVER_FIELDS = [
   'check_in_opens_before',
   'check_in_closes_after',
   'check_out_closes_after',
+  'check_out_opens_before',
+  'flexible_start_minutes',
   'ot_min_minutes',
   'open_earliest',
   'open_latest',
@@ -369,6 +372,16 @@ function PatternEditor({
 
           {fixed ? (
             <EditorSection id="tolerance" title={t('patterns.section.tolerance')}>
+              <div className="sm:max-w-md">
+                <MinutesField
+                  name="flexible_start_minutes"
+                  label={t('patterns.flexible.label')}
+                  hint={t(hasSeveralPeriods(form) ? 'patterns.flexible.onePeriod' : 'patterns.flexible.help')}
+                  value={form.flexible_start_minutes}
+                  error={error('flexible_start_minutes')}
+                  onChange={(value) => update({ flexible_start_minutes: value })}
+                />
+              </div>
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <MinutesField name="late_grace_minutes" label={t('patterns.late_grace')} hint={t('patterns.late_grace_help')} value={form.late_grace_minutes} error={error('late_grace_minutes')} onChange={(value) => update({ late_grace_minutes: value })} />
                 <MinutesField name="early_leave_grace_minutes" label={t('patterns.early_grace')} hint={t('patterns.early_grace_help')} value={form.early_leave_grace_minutes} error={error('early_leave_grace_minutes')} onChange={(value) => update({ early_leave_grace_minutes: value })} />
@@ -383,9 +396,10 @@ function PatternEditor({
                   { value: 'AFTER_GRACE', label: t('patterns.late_from.after_grace') },
                 ]}
               />
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <MinutesField name="check_in_opens_before" label={t('patterns.window.in_before')} hint={t('patterns.window.in_before_help')} value={form.check_in_opens_before} error={error('check_in_opens_before')} onChange={(value) => update({ check_in_opens_before: value })} />
-                <MinutesField name="check_in_closes_after" label={t('patterns.window.in_after')} hint={t('patterns.window.in_after_help')} value={form.check_in_closes_after} error={error('check_in_closes_after')} onChange={(value) => update({ check_in_closes_after: value })} required={false} />
+                <MinutesField name="check_in_closes_after" label={t('patterns.window.in_after')} hint={`${t('patterns.window.in_after_help')}${form.check_in_closes_after.trim() === '' ? ` ${t('patterns.window.in_after_empty')}` : ''}`} value={form.check_in_closes_after} error={error('check_in_closes_after')} onChange={(value) => update({ check_in_closes_after: value })} required={false} />
+                <MinutesField name="check_out_opens_before" label={t('patterns.window.out_before')} hint={t('patterns.window.out_before_help')} value={form.check_out_opens_before} error={error('check_out_opens_before')} onChange={(value) => update({ check_out_opens_before: value })} required={false} />
                 <MinutesField name="check_out_closes_after" label={t('patterns.window.out_after')} value={form.check_out_closes_after} error={error('check_out_closes_after')} onChange={(value) => update({ check_out_closes_after: value })} />
               </div>
               <RadioGroup

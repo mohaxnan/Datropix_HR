@@ -37,6 +37,19 @@ describe('what is kept of an unfinished person', () => {
     expect(toDraftData(typed, 'contract').contract).toMatchObject({ basic_salary: 800000, housing_allowance: 125050, weekly_hours: 48, end_date: null });
   });
 
+  // Every save replaces the draft: what the form cannot show must go back as it was read.
+  it('keeps a birth date written in Hijri, and the second number of a person with both', () => {
+    const stored = {
+      ...toDraftData(person(), 'person'),
+      birth_date: { gregorian: '1999-12-31', hijri: '1420-09-23', calendar_source: 'HIJRI' as const },
+      national_id: '1000000009',
+      iqama_number: '2000000001',
+    };
+    const typed = { ...valuesFromDraft(stored), first_name_ar: 'سعد' };
+    expect(toDraftData(typed, 'person', stored)).toMatchObject({ birth_date: stored.birth_date, national_id: '1000000009', iqama_number: '2000000001' });
+    expect(toDraftData({ ...typed, birth_date: '1999-12-30' }, 'person', stored).birth_date).toEqual({ gregorian: '1999-12-30', hijri: null, calendar_source: 'GREGORIAN' });
+  });
+
   it.each(TYPED_HUNDREDTHS)('a salary typed as %s is kept right or stops the save', (typed, halalas) => {
     const values = withContract({ 'contract.basic_salary': typed });
     expect(unsavable(values)).toEqual(halalas === null ? { 'contract.basic_salary': 'people:contractForm.error.money' } : {});

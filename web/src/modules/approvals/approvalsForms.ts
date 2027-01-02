@@ -275,10 +275,12 @@ export interface StepValues {
   manager_level: string;
   sla_days: string;
   on_timeout: OnTimeout;
+  /** REASSIGN only: who takes the step after `sla_days`. */
+  reassign_to_membership_id: string;
   /** No approver found: to the HR admin (default) or skip the step (never the last one). */
   if_no_actor: 'ESCALATE' | 'SKIP';
 }
-export type StepErrors = Errors<'actor' | 'membership_id' | 'role_code' | 'manager_level' | 'sla_days' | 'on_timeout' | 'if_no_actor'>;
+export type StepErrors = Errors<'actor' | 'membership_id' | 'role_code' | 'manager_level' | 'sla_days' | 'on_timeout' | 'reassign_to_membership_id' | 'if_no_actor'>;
 
 export function newStep(): StepValues {
   return {
@@ -288,6 +290,7 @@ export function newStep(): StepValues {
     manager_level: '1',
     sla_days: '2',
     on_timeout: 'ESCALATE',
+    reassign_to_membership_id: '',
     if_no_actor: 'ESCALATE',
   };
 }
@@ -300,6 +303,7 @@ export function stepValues(step: StepSpec): StepValues {
     manager_level: String(step.manager_level ?? 1),
     sla_days: String(step.sla_days),
     on_timeout: step.on_timeout,
+    reassign_to_membership_id: step.reassign_to_membership_id ?? '',
     if_no_actor: step.if_no_actor === 'SKIP' ? 'SKIP' : 'ESCALATE',
   };
 }
@@ -331,6 +335,10 @@ export function validateStep(step: StepValues, { money = false }: { money?: bool
   }
   if (step.actor === 'DIRECT_MANAGER' && intIn(step.manager_level, 1, MAX_MANAGER_LEVEL) === null) errors.manager_level = INVALID;
   if (intIn(step.sla_days, 0, MAX_SLA_DAYS) === null) errors.sla_days = 'approvals:chains.slaInvalid';
+  if (step.on_timeout === 'REASSIGN') {
+    if (!step.reassign_to_membership_id.trim()) errors.reassign_to_membership_id = REQUIRED;
+    if (!errors.sla_days && intIn(step.sla_days, 0, MAX_SLA_DAYS) === 0) errors.sla_days = 'approvals:chains.reassignDays';
+  }
   return errors;
 }
 
@@ -343,6 +351,7 @@ export function toStepSpec(step: StepValues): StepSpec {
     sla_days: intIn(step.sla_days, 0, MAX_SLA_DAYS) ?? 0,
     on_timeout: step.on_timeout,
   };
+  if (step.on_timeout === 'REASSIGN') spec.reassign_to_membership_id = step.reassign_to_membership_id;
   if (step.actor === 'PERSON') spec.membership_id = step.membership_id.trim().toLowerCase();
   if (step.actor === 'ROLE') spec.role_code = step.role_code.trim();
   if (step.actor === 'DIRECT_MANAGER') spec.manager_level = intIn(step.manager_level, 1, MAX_MANAGER_LEVEL) ?? 1;

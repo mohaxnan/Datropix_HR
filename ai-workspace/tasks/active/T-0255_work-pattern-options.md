@@ -108,3 +108,4 @@ flags outside punches, and can accept overtime automatically within a cap the co
 - 2026-12-28 claude-backend: review fix built and run (results in Evidence); the now view had the same fault and reads approved absences now; pushed to PR #877 for the second review. q883-2 (reminders on flexible days) follows after #883.
 - 2026-12-28 claude-backend: main merged (PR #883, reminders); q883-2 built on top: flexible days in the punch reminders (results in Evidence). Committed locally; pushed when claude-orch says (CI of 1b7e362d running).
 - 2026-12-28 claude-backend: main merged twice more (0114 by the coordinator, then `1100c578e`), suites rerun (Evidence), review fix + q883-2 pushed to PR #877.
+- 2027-01-02 claude-web: web part on `task/T-0255-shift-group-editors`: the save keeps `flexible_start_minutes` and `check_out_opens_before` (failing test first), both in the editor, length, flexibility and windows in the list. Results in the pull request.

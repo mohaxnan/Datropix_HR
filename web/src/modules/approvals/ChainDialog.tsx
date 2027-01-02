@@ -116,7 +116,7 @@ export function ChainDialog({
       // A refused step kind (or any error of a step the system decides) is said on the kind itself: its other fields are hidden.
       const onKind = isAutomaticActor(step.actor) || (at.field === 'actor' && detail.code === 'NOT_ALLOWED_FOR_MONEY');
       const field = onKind ? 'actor' : at.field === 'actor' || at.field === 'membership_id' ? 'membership_id' : at.field;
-      const key = (['actor', 'membership_id', 'role_code', 'manager_level', 'sla_days', 'on_timeout', 'if_no_actor'] as const).find((f) => f === field);
+      const key = (['actor', 'membership_id', 'role_code', 'manager_level', 'sla_days', 'on_timeout', 'reassign_to_membership_id', 'if_no_actor'] as const).find((f) => f === field);
       const target = key ?? (step.actor === 'ROLE' ? 'role_code' : step.actor === 'DIRECT_MANAGER' ? 'manager_level' : 'membership_id');
       stepErrors[at.index]![target] =
         detail.code === 'NOT_FOUND'
@@ -481,6 +481,17 @@ function StepEditor({
                 </Select>
               )}
             </Field>
+            {step.on_timeout === 'REASSIGN' ? (
+              <MemberField
+                name={`step-reassign-${n}`}
+                label={t('chains.reassignTo')}
+                value={step.reassign_to_membership_id}
+                onChange={(reassign_to_membership_id) => onChange({ reassign_to_membership_id })}
+                members={members}
+                required
+                error={error('reassign_to_membership_id')}
+              />
+            ) : null}
             {/* The last step is never skipped (the server escalates it), so the choice is offered on the others only. */}
             {!last || step.if_no_actor === 'SKIP' ? (
               <Field

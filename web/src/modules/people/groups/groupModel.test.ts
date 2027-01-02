@@ -78,6 +78,26 @@ describe('group form ↔ contract (T-0172)', () => {
     expect(groupInput({ ...groupValues(group), name_en: 'Field operations' }).extra_manager_ids).toEqual([A, B]);
   });
 
+  // The server knows two fields more than the form offered: what they hold must survive a save.
+  it('keeps a condition on everybody under a manager and one on a company field', () => {
+    const rules = {
+      include: [
+        {
+          conditions: [
+            { field: 'UNDER_EMPLOYEE' as const, ids: [C] },
+            { field: 'CUSTOM_FIELD' as const, field_id: 'f1', values: ['north'] },
+          ],
+        },
+      ],
+      exclude: [],
+    };
+    const group: Group = {
+      id: 'g1', name_ar: 'أ', name_en: 'A', description: null, kind: 'DYNAMIC', rules, people: [], manager: null, extra_managers: [], member_count: 1, version: 1,
+    };
+    expect(groupInput(groupValues(group)).rules).toEqual(rules);
+    expect(checkGroup(groupValues(group))).toEqual({});
+  });
+
   it('sends only the members each field reads; months typed in Arabic digits', () => {
     const v = values({
       include: [

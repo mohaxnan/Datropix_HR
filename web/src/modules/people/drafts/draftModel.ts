@@ -91,9 +91,12 @@ export function switchContract(values: DraftValues, on: boolean): DraftValues {
 
 const orNull = <T extends string>(value: T) => (value.trim() === '' ? null : value);
 
-/** What the server keeps. Call it only when `unsavable` found nothing. */
-export function toDraftData(values: DraftValues, step: DraftStep): EmployeeDraftData {
-  const input = toInput(values);
+/**
+ * What the server keeps. Call it only when `unsavable` found nothing. `stored`: the draft as it was read; the save
+ * replaces it, so a Hijri birth date and a second number the form does not show go back from there.
+ */
+export function toDraftData(values: DraftValues, step: DraftStep, stored: EmployeeDraftData | null = null): EmployeeDraftData {
+  const input = toInput(values, stored);
   const iqama = values.id_type === 'IQAMA';
   return {
     step,
@@ -112,7 +115,7 @@ export function toDraftData(values: DraftValues, step: DraftStep): EmployeeDraft
     mobile: input.mobile,
     national_id: input.national_id,
     // An empty text keeps the choice "iqama" while its number is missing; the server reads it as missing.
-    iqama_number: iqama ? (input.iqama_number ?? '') : null,
+    iqama_number: iqama ? (input.iqama_number ?? '') : input.iqama_number,
     passport_number: input.passport_number,
     iban: input.iban,
     hire_date: orNull(input.hire_date),

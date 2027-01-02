@@ -162,11 +162,15 @@ export function valuesFromEmployee(employee: Employee): FormValues {
 
 const orNull = (value: string) => (value.trim() === '' ? null : value.trim());
 
+/** What a save must know of the stored person (or of his draft). */
+export type StoredPerson = Partial<Pick<Employee, 'birth_date' | 'national_id' | 'iqama_number'>>;
+
 /**
  * The request body. `original`: on edit, an unchanged birth date keeps its stored value (so a Hijri
- * date written on the document stays Hijri); a changed one is sent as a Gregorian date.
+ * date written on the document stays Hijri); a changed one is sent as a Gregorian date. A person with
+ * both numbers shows the national ID alone: the save replaces the record, so his iqama number goes along.
  */
-export function toInput(values: FormValues, original?: Employee | null): EmployeeInput {
+export function toInput(values: FormValues, original?: StoredPerson | null): EmployeeInput {
   const idNumber = toLatinDigits(values.id_number.trim());
   const idType = values.id_type as IdType;
   const birth = values.birth_date.trim();
@@ -175,6 +179,7 @@ export function toInput(values: FormValues, original?: Employee | null): Employe
     : original?.birth_date && original.birth_date.gregorian === birth
       ? original.birth_date
       : { gregorian: birth, hijri: null, calendar_source: 'GREGORIAN' as const };
+  const hiddenIqama = original?.national_id && original.iqama_number ? original.iqama_number : null;
   return {
     employee_code: toLatinDigits(values.employee_code.trim()),
     first_name_ar: values.first_name_ar.trim(),
@@ -190,7 +195,7 @@ export function toInput(values: FormValues, original?: Employee | null): Employe
     nationality: values.nationality.trim().toUpperCase(),
     mobile: orNull(toLatinDigits(values.mobile).replace(/\s+/g, '')),
     national_id: idType === 'NATIONAL_ID' && idNumber ? idNumber : null,
-    iqama_number: idType === 'IQAMA' && idNumber ? idNumber : null,
+    iqama_number: idType === 'IQAMA' && idNumber ? idNumber : idType === 'NATIONAL_ID' ? hiddenIqama : null,
     passport_number: orNull(toLatinDigits(values.passport_number).toUpperCase()),
     iban: values.iban.trim() === '' ? null : normalizeIban(values.iban),
     hire_date: values.hire_date.trim(),
