@@ -151,7 +151,13 @@ async fn counted_next(
     }
     let mut ends = HashMap::new();
     for ((entity, to), employees) in moved {
-        ends.extend(covered_to(tx, (entity, to, after(month)), &employees).await?);
+        let covered = covered_to(tx, (entity, to, after(month)), &employees).await?;
+        // A group that never ran covered nobody: then his new one counts him from its own first day, like everybody in it (q1106-16).
+        let own = own_days(tx, to, after(month)).await?;
+        if let Some(end) = own.and_then(|own| own.days.0.pred_opt()) {
+            ends.extend(employees.into_iter().map(|one| (one, end)));
+        }
+        ends.extend(covered);
     }
     Ok(ends)
 }
