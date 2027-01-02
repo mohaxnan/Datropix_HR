@@ -14810,7 +14810,7 @@ paths:
         required: true
       responses:
         "201":
-          description: "The new rate version. Needs payroll.component.manage. 400 a value (OUT_OF_RANGE, TOO_LONG) or `branches` (REQUIRED, DUPLICATE, OUT_OF_RANGE, SUM_MISMATCH); 409 `effective_from` DUPLICATE."
+          description: "The new rate version. Needs payroll.component.manage. 400 a value (OUT_OF_RANGE, TOO_LONG) or `branches` (REQUIRED, DUPLICATE, OUT_OF_RANGE, SUM_MISMATCH); 409 `effective_from` DUPLICATE, or LOCKED_MONTH when it changes whether the commission counts (`counts_commission`) in a month that is locked. Calculated runs it reaches ask for a new calculation."
           content:
             application/json:
               schema:
@@ -45944,6 +45944,7 @@ components:
         - total_rate_bp
         - branches
         - insurable_wage
+        - insurable_commission
         - employee_share
         - employer_share
         - issues
@@ -46029,6 +46030,11 @@ components:
             - $ref: "#/components/schemas/Money"
             - type: "null"
           description: "The wage both shares are counted from, for his days of `month` (halalas); null when nothing is taken."
+        insurable_commission:
+          oneOf:
+            - $ref: "#/components/schemas/Money"
+            - type: "null"
+          description: "The fixed monthly commission in that wage, as entered for a full month (halalas); null when none counts."
         employee_share:
           oneOf:
             - $ref: "#/components/schemas/Money"
@@ -46102,6 +46108,7 @@ components:
         - employer_rate_bp
         - min_wage
         - max_wage
+        - counts_commission
         - needs_verification
         - note
         - created_at
@@ -46131,6 +46138,11 @@ components:
         max_wage:
           $ref: "#/components/schemas/Money"
           description: Highest contribution wage per month (halalas).
+        counts_commission:
+          type: boolean
+          description: |-
+            The fixed monthly commission (the allowance COMMISSION_ALLOWANCE) counts in the contribution wage beside basic and housing
+            (T-0291). A commission typed into the run of a month never counts. A ready version goes on as the version before it.
         min_wage:
           $ref: "#/components/schemas/Money"
           description: Lowest contribution wage per month (halalas).
@@ -46181,6 +46193,13 @@ components:
         max_wage:
           $ref: "#/components/schemas/Money"
           description: Halalas, > 0.
+        counts_commission:
+          type:
+            - boolean
+            - "null"
+          description: |-
+            Whether the fixed monthly commission counts in the contribution wage. Left out or null: as the version of this regime that
+            holds on `effective_from` until now. A version that changes it reaches no locked month: 409 `effective_from` LOCKED_MONTH.
         min_wage:
           $ref: "#/components/schemas/Money"
           description: Halalas, ≥ 0 and ≤ `max_wage`.
@@ -49063,7 +49082,7 @@ components:
             - $ref: "#/components/schemas/Money"
             - type: "null"
           description: |-
-            The wage both shares are counted on: basic + housing within the bounds, for the days employed. Null when a payslip
+            The wage both shares are counted on: basic + housing, and the fixed monthly commission when the rate version counts it, within the bounds, for the days employed. Null when a payslip
             calculated before T-0278 S10 does not show it (a part month, a wage outside the bounds, or one whose rate is no
             longer on file).
         employee_share:
@@ -49186,6 +49205,14 @@ components:
           description: |-
             The wage the social insurance shares were counted on, in halalas (T-0278 S10). Read `social_insurance` of the payslip
             instead. Not sent for payslips calculated before, and without GOSI terms.
+        insurable_commission:
+          type:
+            - integer
+            - "null"
+          format: int64
+          description: |-
+            The fixed monthly commission in that wage, in halalas, as entered for a full month: before the lowest and the highest wage and
+            the days employed (T-0291). Not sent when none counted, and for payslips calculated before.
         gosi_basis:
           description: |-
             Whether the social insurance shares rest on what HR recorded about him (T-0291). Not sent without a contract, and for

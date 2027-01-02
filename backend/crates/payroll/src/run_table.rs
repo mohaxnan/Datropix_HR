@@ -1117,6 +1117,7 @@ mod tests {
                 component_names: Vec::new(),
                 formula_stops: Vec::new(),
                 insurable_wage: None,
+                insurable_commission: None,
                 gosi_basis: None,
                 gosi_reduction: None,
                 gosi_branches: Vec::new(),

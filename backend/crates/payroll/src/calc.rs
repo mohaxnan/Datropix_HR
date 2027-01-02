@@ -25,7 +25,8 @@
 //! - overtime (Labour Law Art. 107): per hour the hourly wage PLUS 50 % of the hourly BASIC wage. The
 //!   hourly wage is the monthly wage / 30 / 8, or / the contract's day when that is shorter; the
 //!   company may choose the contract's day also when it is longer (T-0218, [`OvertimeDayRule`]);
-//! - GOSI: contribution wage = basic + housing of the contract (also when a formula pays more housing), bounded by the regime's minimum / maximum, pro rata
+//! - GOSI: contribution wage = basic + housing of the contract (also when a formula pays more housing), and the fixed monthly
+//!   commission when the rate version counts it (T-0291), bounded by the regime's minimum / maximum, pro rata
 //!   for a part month; employee share deducted, employer share reported (not paid to the employee).
 
 use std::cmp::Ordering;
@@ -506,6 +507,9 @@ pub struct GosiTerms {
     pub employer_rate_bp: i32,
     pub min_wage: i64,
     pub max_wage: i64,
+    /// The monthly commission that counts in the contribution wage beside basic and housing (halalas): 0 when the rate version does
+    /// not count it, or he has none (T-0291). Filled by [`crate::gosi::in_month`].
+    pub commission: i64,
 }
 
 /// What social insurance takes of one month, in halalas.
@@ -519,7 +523,7 @@ pub(crate) struct Contribution {
 
 impl GosiTerms {
     /// THE rule for the contribution of a month, for the calculation and for every list that says what it will take: `contract_wage`
-    /// (basic + housing of the contract) within the bounds, for the `employed` days over the `days` of the month whatever the run's
+    /// (basic + housing of the contract) and the commission that counts, within the bounds, for the `employed` days over the `days` of the month whatever the run's
     /// proration is, for the contribution wage of a part month is not a company choice.
     pub(crate) fn contribution(
         &self,
@@ -527,7 +531,8 @@ impl GosiTerms {
         employed: i64,
         days: i64,
     ) -> Contribution {
-        let full = contract_wage.clamp(self.min_wage, self.max_wage.max(self.min_wage));
+        let full = (contract_wage + self.commission)
+            .clamp(self.min_wage, self.max_wage.max(self.min_wage));
         let wage = if employed >= days {
             full
         } else {
@@ -2691,6 +2696,7 @@ mod tests {
             employer_rate_bp: 1175,
             min_wage: 150_000,
             max_wage: 4_500_000,
+            commission: 0,
         });
         let result = calculate(&input);
         // base 1 250 000 × 9.75 % = 121 875; × 11.75 % = 146 875
@@ -2709,6 +2715,34 @@ mod tests {
         assert_eq!(amount(&result, "GOSI_EMPLOYEE"), Some(14_625));
     }
 
+    /// T-0291: the commission that counts stands beside basic and housing before the bounds and the days; the pay itself does not move.
+    #[test]
+    fn a_commission_that_counts_is_in_the_contribution_wage() {
+        let terms = |commission| GosiTerms {
+            employee_rate_bp: 975,
+            employer_rate_bp: 1175,
+            min_wage: 150_000,
+            max_wage: 4_500_000,
+            commission,
+        };
+        for (wage, commission, employed, expected) in [
+            (600_000, 150_000, 30, 750_000),
+            (600_000, 150_000, 15, 375_000),
+            (4_400_000, 100_000, 30, 4_500_000),
+            (4_400_000, 100_001, 30, 4_500_000),
+            (100_000, 20_000, 30, 150_000),
+            (600_000, 0, 30, 600_000),
+        ] {
+            let taken = terms(commission).contribution(wage, employed, 30);
+            assert_eq!(
+                taken.wage, expected,
+                "{wage} + {commission}, {employed} days"
+            );
+        }
+        let taken = terms(150_000).contribution(600_000, 30, 30);
+        assert_eq!((taken.employee, taken.employer), (73_125, 88_125));
+    }
+
     #[test]
     fn non_saudi_gosi_is_employer_only() {
         let mut input = month();
@@ -2717,6 +2751,7 @@ mod tests {
             employer_rate_bp: 200,
             min_wage: 40_000,
             max_wage: 4_500_000,
+            commission: 0,
         });
         let result = calculate(&input);
         assert_eq!(amount(&result, "GOSI_EMPLOYEE"), None);
@@ -2734,6 +2769,7 @@ mod tests {
             employer_rate_bp: 1175,
             min_wage: 150_000,
             max_wage: 4_500_000,
+            commission: 0,
         });
         let result = calculate(&input);
         // 1 300 000 − absence 130 000; the ADVANCE entry and GOSI do not lower the wage due.
@@ -2778,6 +2814,7 @@ mod tests {
             employer_rate_bp: 1175,
             min_wage: 150_000,
             max_wage: 4_500_000,
+            commission: 0,
         });
         let result = calculate(&input);
         assert_eq!(half_wage_cap(wage_due(&result)), 650_000);
@@ -2797,6 +2834,7 @@ mod tests {
             employer_rate_bp: 200,
             min_wage: 40_000,
             max_wage: 4_500_000,
+            commission: 0,
         });
         let (taken, _) = loans::payroll::allocate(&due, deduction_budget(&calculate(&input)));
         assert_eq!(taken, vec![installment]);
@@ -3163,6 +3201,7 @@ mod tests {
             employer_rate_bp: 1_175,
             min_wage: 150_000,
             max_wage: 4_500_000,
+            commission: 0,
         });
         let plain = calculate(&busy);
         let half = calculate(&with_days_x100(busy, 50, 50));
@@ -3408,6 +3447,7 @@ mod tests {
                 employer_rate_bp: 1_175,
                 min_wage: 150_000,
                 max_wage: 4_500_000,
+                commission: 0,
             });
             calculate(&input)
         };
@@ -3526,6 +3566,7 @@ mod tests {
                 employer_rate_bp: 1_175,
                 min_wage: 150_000,
                 max_wage: 4_500_000,
+                commission: 0,
             });
             let in_pay = calculate(&input);
             let components = [

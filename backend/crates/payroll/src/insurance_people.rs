@@ -155,6 +155,9 @@ pub struct InsurancePerson {
     /// The wage both shares are counted from, for his days of `month` (halalas); null when nothing is taken.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub insurable_wage: Option<Money>,
+    /// The fixed monthly commission in that wage, as entered for a full month (halalas); null when none counts.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub insurable_commission: Option<Money>,
     /// What the run will take from him (halalas); null as `insurable_wage`.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub employee_share: Option<Money>,
@@ -179,6 +182,8 @@ struct Listed {
     person: PayrollEmployee,
     group: Uuid,
     month: (NaiveDate, NaiveDate),
+    /// His fixed monthly commission, as the run of that month reads it.
+    commission: i64,
 }
 
 /// Everybody the next runs pay, in one legal entity or all of them, each once; only `seen` groups when given.
@@ -211,12 +216,15 @@ async fn listed(
         let people = people::payroll::employees_for_period(tx, entity, from, to, None).await?;
         let ids: Vec<Uuid> = people.iter().map(|person| person.id).collect();
         let places = crate::pay_groups::employee_groups_at(tx, entity, from, &ids).await?;
+        let last_days = crate::components::last_paid_days(&people, to);
+        let recurring = crate::components::recurring_on(tx, &last_days).await?;
         for person in people {
             let Some(group) = places.get(&person.id).filter(|id| running.contains(*id)) else {
                 continue;
             };
             let (id, runs) = (person.id, next.month(*group));
             let one = Listed {
+                commission: gosi::commission_in(recurring.get(&id)),
                 person,
                 group: *group,
                 month: (from, to),
@@ -254,7 +262,7 @@ fn issues_of(
         .zip(registered_wage)
         .is_some_and(|((contract, terms), recorded)| {
             let wage = contract.basic_salary + contract.housing_allowance;
-            recorded != wage && recorded != terms.contribution(wage, 1, 1).wage
+            recorded != wage + terms.commission && recorded != terms.contribution(wage, 1, 1).wage
         });
     [
         (InsuranceIssue::RegistrationAssumed, doubts.registration),
@@ -283,7 +291,7 @@ fn row_of(
 ) -> InsurancePerson {
     let (from, to) = one.month;
     let person = one.person;
-    let insured = gosi::in_month(rates, &person, one.month);
+    let insured = gosi::in_month(rates, &person, one.month, one.commission);
     let issues = issues_of(&person, &insured, registered_wage);
     let insurance = insured.insurance;
     let terms = insurance.terms.filter(|_| person.contract.is_some());
@@ -320,6 +328,9 @@ fn row_of(
         total_rate_bp: rates_bp.map(|(employee, employer)| employee + employer),
         branches: insured.branches,
         insurable_wage: taken.map(|taken| Money::from_halalas(taken.wage)),
+        insurable_commission: terms
+            .filter(|terms| terms.commission > 0)
+            .map(|terms| Money::from_halalas(terms.commission)),
         employee_share: taken.map(|taken| Money::from_halalas(taken.employee)),
         employer_share: taken.map(|taken| Money::from_halalas(taken.employer)),
         issues,

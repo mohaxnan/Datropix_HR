@@ -107,6 +107,10 @@ pub struct PayslipFacts {
     /// instead. Not sent for payslips calculated before, and without GOSI terms.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub insurable_wage: Option<i64>,
+    /// The fixed monthly commission in that wage, in halalas, as entered for a full month: before the lowest and the highest wage and
+    /// the days employed (T-0291). Not sent when none counted, and for payslips calculated before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub insurable_commission: Option<i64>,
     /// Whether the social insurance shares rest on what HR recorded about him (T-0291). Not sent without a contract, and for
     /// payslips calculated before.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -205,7 +209,7 @@ impl PayslipSource {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct PayslipSocialInsurance {
-    /// The wage both shares are counted on: basic + housing within the bounds, for the days employed. Null when a payslip
+    /// The wage both shares are counted on: basic + housing, and the fixed monthly commission when the rate version counts it, within the bounds, for the days employed. Null when a payslip
     /// calculated before T-0278 S10 does not show it (a part month, a wage outside the bounds, or one whose rate is no
     /// longer on file).
     #[cfg_attr(feature = "openapi", schema(required = true))]
@@ -1921,6 +1925,7 @@ mod tests {
                 component_names: Vec::new(),
                 formula_stops: Vec::new(),
                 insurable_wage: None,
+                insurable_commission: None,
                 gosi_basis: None,
                 gosi_reduction: None,
                 gosi_branches: Vec::new(),

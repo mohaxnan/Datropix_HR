@@ -731,8 +731,8 @@ pub(crate) async fn load(tx: &mut TenantTx, id: Uuid) -> Result<Option<PayrollRu
 
 /// A calculated run asks for a new calculation when it priced its overtime with another rule than the
 /// company has now (T-0218), when it was sent while one of its names was joined into another and is open
-/// again (T-0170), when its attendance sheet or the source of attendance changed (T-0149), or when the release
-/// before T-0229 calculated it. Runs already
+/// again (T-0170), when its attendance sheet or the source of attendance changed (T-0149), when a GOSI rate version it must count
+/// with was entered since (T-0291), or when the release before T-0229 calculated it. Runs already
 /// sent or approved are checked at the lock ([`crate::inputs`]); locked runs keep their figures.
 async fn flag_outdated(tx: &mut TenantTx, runs: &mut [PayrollRun]) -> Result<(), AppError> {
     let calculated: Vec<Uuid> = runs
@@ -756,6 +756,7 @@ pub(crate) async fn outdated(
     found.extend(attendance_month::outdated(tx, calculated).await?);
     found.extend(crate::name_join::runs_with_joined(tx, calculated).await?);
     found.extend(deduction_limit::outdated(tx, calculated).await?);
+    found.extend(crate::gosi::outdated(tx, calculated).await?);
     Ok(found)
 }
 
@@ -2202,7 +2203,12 @@ pub(crate) async fn months_of(
             regime,
             insurance,
             branches: gosi_branches,
-        } = crate::gosi::in_month(&rates, &employee, (from, to));
+        } = crate::gosi::in_month(
+            &rates,
+            &employee,
+            (from, to),
+            crate::gosi::commission_in(recurring.get(&employee.id)),
+        );
         let attendance = month_read.person(employee.id);
         let mine = entries.iter().filter(|e| e.employee_id == employee.id);
         let mut additions = Vec::new();
@@ -2265,6 +2271,7 @@ pub(crate) async fn months_of(
             component_names: Vec::new(),
             formula_stops: Vec::new(),
             insurable_wage: None,
+            insurable_commission: None,
             gosi_basis: employee.contract.as_ref().map(|_| insurance.basis),
             gosi_reduction: insurance.reduction.filter(|_| employee.contract.is_some()),
             gosi_branches,
@@ -2666,6 +2673,10 @@ pub(crate) async fn calculate_up_to(
                 month.additions.extend(month_read.given(employee.id));
                 let mut result = calculate(&month);
                 facts.insurable_wage = result.insurable_wage;
+                facts.insurable_commission = month
+                    .gosi
+                    .map(|terms| terms.commission)
+                    .filter(|commission| *commission > 0);
                 if let Some(window) = facts.attendance.as_mut().and_then(|a| a.window.as_mut()) {
                     window.not_taken = Money::from_halalas(result.not_taken);
                 }

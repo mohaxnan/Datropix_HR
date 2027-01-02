@@ -16310,6 +16310,11 @@ export interface components {
         GosiRate: {
             /** @description What the two rates are made of (T-0291), adding up to them; null = this version was entered without a split. */
             branches?: components["schemas"]["GosiBranchRate"][] | null;
+            /**
+             * @description The fixed monthly commission (the allowance COMMISSION_ALLOWANCE) counts in the contribution wage beside basic and housing
+             *     (T-0291). A commission typed into the run of a month never counts. A ready version goes on as the version before it.
+             */
+            counts_commission: boolean;
             created_at: components["schemas"]["Timestamp"];
             effective_from: components["schemas"]["CivilDate"];
             /**
@@ -16338,6 +16343,11 @@ export interface components {
              *     version is never edited.
              */
             branches?: components["schemas"]["GosiBranchRate"][] | null;
+            /**
+             * @description Whether the fixed monthly commission counts in the contribution wage. Left out or null: as the version of this regime that
+             *     holds on `effective_from` until now. A version that changes it reaches no locked month: 409 `effective_from` LOCKED_MONTH.
+             */
+            counts_commission?: boolean | null;
             effective_from: components["schemas"]["CivilDate"];
             /**
              * Format: int32
@@ -17173,6 +17183,8 @@ export interface components {
             gosi_rate_id: string | null;
             /** @description National ID, else iqama, masked to its last 4. Null when none is recorded, when it cannot be read, and for a reader without people.employee.read for the whole company. */
             id_number: string | null;
+            /** @description The fixed monthly commission in that wage, as entered for a full month (halalas); null when none counts. */
+            insurable_commission: components["schemas"]["Money"] | null;
             /** @description The wage both shares are counted from, for his days of `month` (halalas); null when nothing is taken. */
             insurable_wage: components["schemas"]["Money"] | null;
             issues: components["schemas"]["InsuranceIssue"][];
@@ -23458,6 +23470,12 @@ export interface components {
             gosi_reduction?: null | components["schemas"]["GosiReduction"];
             /**
              * Format: int64
+             * @description The fixed monthly commission in that wage, in halalas, as entered for a full month: before the lowest and the highest wage and
+             *     the days employed (T-0291). Not sent when none counted, and for payslips calculated before.
+             */
+            insurable_commission?: number | null;
+            /**
+             * Format: int64
              * @description The wage the social insurance shares were counted on, in halalas (T-0278 S10). Read `social_insurance` of the payslip
              *     instead. Not sent for payslips calculated before, and without GOSI terms.
              */
@@ -23638,7 +23656,7 @@ export interface components {
             /** @description The line GOSI_EMPLOYER; 0 without one. */
             employer_share: components["schemas"]["Money"];
             /**
-             * @description The wage both shares are counted on: basic + housing within the bounds, for the days employed. Null when a payslip
+             * @description The wage both shares are counted on: basic + housing, and the fixed monthly commission when the rate version counts it, within the bounds, for the days employed. Null when a payslip
              *     calculated before T-0278 S10 does not show it (a part month, a wage outside the bounds, or one whose rate is no
              *     longer on file).
              */
@@ -41895,7 +41913,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The new rate version. Needs payroll.component.manage. 400 a value (OUT_OF_RANGE, TOO_LONG) or `branches` (REQUIRED, DUPLICATE, OUT_OF_RANGE, SUM_MISMATCH); 409 `effective_from` DUPLICATE. */
+            /** @description The new rate version. Needs payroll.component.manage. 400 a value (OUT_OF_RANGE, TOO_LONG) or `branches` (REQUIRED, DUPLICATE, OUT_OF_RANGE, SUM_MISMATCH); 409 `effective_from` DUPLICATE, or LOCKED_MONTH when it changes whether the commission counts (`counts_commission`) in a month that is locked. Calculated runs it reaches ask for a new calculation. */
             201: {
                 headers: {
                     [name: string]: unknown;

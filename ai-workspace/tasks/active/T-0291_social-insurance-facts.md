@@ -129,7 +129,25 @@ What the page still does not have after S-B, so the web must not name it:
 4. A filter by age: the row has the age, the server does not filter by it.
 5. The difference from the authority's own record: WAGE_DIFFERS compares only with the wage HR typed (the contributors file is T-0174).
 6. Changing insurance facts by a file.
-7. Commissions in the contribution wage (S-E).
+7. Commissions in the contribution wage (S-E, below).
+
+## S-E, first half: the fixed monthly commission in the contribution wage (server, migration 0173)
+Branch `task/T-0291-insurance-commission-server`, on S-B. Decided by claude-orch 2027-01-02. Money review: required.
+
+| Option | Values | Effect |
+|---|---|---|
+| `counts_commission` of a new rate version | true | the wage is basic + housing + the amount of COMMISSION_ALLOWANCE entered for him, then the lowest and highest wage, then his days of the month |
+| | false | basic + housing |
+| | left out, null | as the version of this law that holds on that day until now: a page that does not know the field changes nothing |
+
+- Each law (two for Saudis, one for others) has its own versions. The ready rates of next July do not end the choice.
+- The commission typed into the run of one month never counts. The page says so plainly. Over which period it would be averaged is a question
+  for counsel; until then the contribution wage of people with changing commissions can be too low.
+- 409 `effective_from` LOCKED_MONTH only when a version changes what counts in a locked month. Other versions are still taken from any day:
+  the page of today relies on it, it names the locked months the date reaches, says that they stay, and saves.
+- Found on the way, a fault of its own: a run calculated before a new rate version did not ask for a new calculation by itself, whatever the
+  version changed; sending it was refused with the reason. Now it asks (`gosi::outdated`).
+- The list and its file have `insurable_commission`; WAGE_DIFFERS compares with the same wage.
 
 ## Open
 1. For counsel: the two ages, what is due for an early pensioner who works again, and whether not being registered frees the

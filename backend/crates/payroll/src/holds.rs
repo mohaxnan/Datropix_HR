@@ -1084,6 +1084,7 @@ mod tests {
             net: gross,
             employer: 0,
             insurable_wage: None,
+            insurable_commission: None,
             not_taken: 0,
             warnings: Vec::new(),
         };

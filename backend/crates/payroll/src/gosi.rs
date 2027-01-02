@@ -12,6 +12,10 @@
 //! - non-Saudis (`NON_SAUDI`): occupational hazards 2 % employer only;
 //! - contribution wage (basic + housing) between 1 500 SAR (400 SAR non-Saudi) and 45 000 SAR.
 //!
+//! A version can count the fixed monthly commission in that wage too ([`GosiRate::counts_commission`], T-0291 S-E), and a version that
+//! changes it reaches no locked month. A ready version says nothing about it: what the company last said goes on, else the ready rates of
+//! the next July would end it unseen ([`carry_commission`]).
+//!
 //! What a rate is made of (T-0291 S-A2, [`GosiRate::branches`]): annuities, SANED and hazards. A version entered by a person keeps
 //! the split he entered, or none. A ready version is stored without one: its split is the one above ([`ready_branches`]). The split
 //! shows where the money goes; every share is calculated from the two totals as before.
@@ -30,6 +34,8 @@
 //!   Only once he has reached the pension age of his law ([`GosiRegime::pension_age`]) on the first day of the month. Below it
 //!   (an early pension), or without a birth date, what is due is an open question for counsel: the usual shares go on, and the
 //!   payslip says ASSUMED.
+
+use std::collections::HashSet;
 
 use access::Caller;
 use audit::{Action, Actor, AuditEvent, RequestMeta};
@@ -193,18 +199,25 @@ pub(crate) struct InsuredMonth {
 }
 
 /// THE reading of a person for the month `from..=to`, for the calculation of a run and for every list that says what a run will
-/// take of him.
+/// take of him. `commission` = [`commission_in`] his recurring amounts of that month.
 pub(crate) fn in_month(
     rates: &[GosiRate],
     person: &PayrollEmployee,
     (from, to): (NaiveDate, NaiveDate),
+    commission: i64,
 ) -> InsuredMonth {
     let regime = GosiRegime::of(
         &person.nationality,
         person.hire_date,
         person.gosi_prior_periods,
     );
-    let insurance = of_person(rates, regime, person, (from, to));
+    let mut insurance = of_person(rates, regime, person, (from, to));
+    // The version of his own law says it, also for a pensioner whose rate comes from another one.
+    if let Some(terms) = &mut insurance.terms
+        && version_on(rates, regime, to).is_some_and(|version| version.counts_commission)
+    {
+        terms.commission = commission;
+    }
     let branches = match &person.contract {
         Some(_) => branches_of(rates, regime, &insurance, to),
         None => Vec::new(),
@@ -214,6 +227,18 @@ pub(crate) fn in_month(
         insurance,
         branches,
     }
+}
+
+/// The fixed monthly commission among the recurring amounts of a person, as entered for him: like housing, what a formula makes of it is
+/// not asked (ADR-0018, amendment 2). A commission typed into the run of one month is an addition, never here: whether and over which
+/// period it counts is a question for counsel.
+pub(crate) fn commission_in(recurring: Option<&Vec<(String, i64)>>) -> i64 {
+    let amounts = recurring.into_iter().flatten();
+    amounts
+        .filter(|(code, _)| code == COMMISSION)
+        .map(|(_, amount)| *amount)
+        .sum::<i64>()
+        .max(0)
 }
 
 /// Days of the month `from..=to` inside the employment of `person`.
@@ -476,6 +501,9 @@ const DEFAULTS: &[DefaultRate] = &[
     ),
 ];
 
+/// The ready allowance of a fixed monthly commission.
+const COMMISSION: &str = "COMMISSION_ALLOWANCE";
+
 const DEFAULT_NOTE: &str =
     "Commonly published rate seeded by the system: verify against GOSI before production use.";
 
@@ -529,6 +557,9 @@ pub struct GosiRate {
     pub min_wage: Money,
     /// Highest contribution wage per month (halalas).
     pub max_wage: Money,
+    /// The fixed monthly commission (the allowance COMMISSION_ALLOWANCE) counts in the contribution wage beside basic and housing
+    /// (T-0291). A commission typed into the run of a month never counts. A ready version goes on as the version before it.
+    pub counts_commission: bool,
     /// True for the seeded defaults: check them against GOSI before production use.
     pub needs_verification: bool,
     #[cfg_attr(feature = "openapi", schema(required = true))]
@@ -564,6 +595,9 @@ pub struct GosiRateInput {
     pub min_wage: Money,
     /// Halalas, > 0.
     pub max_wage: Money,
+    /// See [`GosiRate::counts_commission`]. Left out or null: as the version of this regime that holds on `effective_from` until now. A
+    /// version that changes it reaches no locked month: 409 `effective_from` LOCKED_MONTH.
+    pub counts_commission: Option<bool>,
     /// Up to 500 characters (the source of the figures).
     pub note: Option<String>,
 }
@@ -610,7 +644,87 @@ fn branches_problem(
     (sums != (employee, employer)).then_some("SUM_MISMATCH")
 }
 
-/// Needs `payroll.component.manage`. 409 when the regime already has a version from that date.
+/// Ready versions count the commission as the version before them does. `rates` are by regime, newest first.
+fn carry_commission(rates: &mut [GosiRate]) {
+    let mut before: Option<(GosiRegime, bool)> = None;
+    for rate in rates.iter_mut().rev() {
+        if rate.needs_verification {
+            rate.counts_commission =
+                before.is_some_and(|(regime, counts)| regime == rate.regime && counts);
+        }
+        before = Some((rate.regime, rate.counts_commission));
+    }
+}
+
+/// The day from which another version entered by a person says after `from` whether the commission counts.
+fn next_entered(rates: &[GosiRate], regime: GosiRegime, from: NaiveDate) -> Option<NaiveDate> {
+    rates
+        .iter()
+        .filter(|rate| rate.regime == regime && !rate.needs_verification)
+        .map(|rate| rate.effective_from.as_naive())
+        .filter(|day| *day > from)
+        .min()
+}
+
+/// 409 `effective_from` LOCKED_MONTH when a version from `from` until `next` would hold in a month that is locked. Trial runs are never
+/// locked.
+async fn refuse_locked_months(
+    tx: &mut TenantTx,
+    from: NaiveDate,
+    next: Option<NaiveDate>,
+) -> Result<(), AppError> {
+    let last: Option<NaiveDate> = sqlx::query_scalar(
+        "SELECT max(period_end) FROM payroll_runs WHERE tenant_id = $1 AND status = 'LOCKED' \
+           AND period_end >= $2 AND ($3::date IS NULL OR period_end < $3)",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(from)
+    .bind(next)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(query_failed("find the locked months of a gosi rate"))?;
+    match last {
+        None => Ok(()),
+        Some(day) => Err(conflict(
+            &format!(
+                "Payroll is locked up to {}. What counts in the contribution wage can change only after it.",
+                day.format("%Y-%m")
+            ),
+            "effective_from",
+            "LOCKED_MONTH",
+        )),
+    }
+}
+
+/// The runs among `calculated` with a payslip of a regime for which a version was entered after the calculation that holds in that month,
+/// or whose word on the commission does: only a later version entered by a person ends that, not a ready one.
+pub(crate) async fn outdated(
+    tx: &mut TenantTx,
+    calculated: &[Uuid],
+) -> Result<HashSet<Uuid>, AppError> {
+    if calculated.is_empty() {
+        return Ok(HashSet::new());
+    }
+    let runs: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT r.id FROM payroll_runs r WHERE r.tenant_id = $1 AND r.id = ANY($2) AND EXISTS ( \
+             SELECT 1 FROM payroll_gosi_rates g \
+             WHERE g.tenant_id = r.tenant_id AND g.created_at > r.calculated_at AND g.effective_from <= r.period_end \
+               AND NOT EXISTS (SELECT 1 FROM payroll_gosi_rates v \
+                 WHERE v.tenant_id = g.tenant_id AND v.regime = g.regime AND v.effective_from > g.effective_from \
+                   AND v.effective_from <= r.period_end AND NOT v.needs_verification) \
+               AND EXISTS (SELECT 1 FROM payroll_payslips p \
+                 WHERE p.tenant_id = r.tenant_id AND p.run_id = r.id AND p.gosi_regime = g.regime))",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(calculated)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("find runs of an older gosi rate"))?;
+    Ok(runs.into_iter().collect())
+}
+
+/// Needs `payroll.component.manage`. 409 when the regime already has a version from that date, and when it changes whether the commission
+/// counts in a month that is locked.
 /// Audited.
 pub async fn create(
     module: &Payroll,
@@ -658,9 +772,18 @@ pub async fn create(
         .await?;
     caller.require(&mut tx, COMPONENT_MANAGE).await?;
     ensure_setup(&mut tx).await?;
+    let versions = load_all(&mut tx).await?;
+    let from = input.effective_from.as_naive();
+    let counts_now =
+        version_on(&versions, input.regime, from).is_some_and(|version| version.counts_commission);
+    let counts_commission = input.counts_commission.unwrap_or(counts_now);
+    if counts_commission != counts_now {
+        let next = next_entered(&versions, input.regime, from);
+        refuse_locked_months(&mut tx, from, next).await?;
+    }
     let id: Option<Uuid> = sqlx::query_scalar(
         "INSERT INTO payroll_gosi_rates (tenant_id, regime, effective_from, employee_rate_bp, employer_rate_bp, \
-         min_wage, max_wage, needs_verification, note, branches) VALUES ($1, $2, $3, $4, $5, $6, $7, false, $8, $9) \
+         min_wage, max_wage, needs_verification, note, branches, counts_commission) VALUES ($1, $2, $3, $4, $5, $6, $7, false, $8, $9, $10) \
          ON CONFLICT (tenant_id, regime, effective_from) DO NOTHING RETURNING id",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
@@ -672,6 +795,7 @@ pub async fn create(
     .bind(input.max_wage.halalas())
     .bind(note)
     .bind(branches.as_ref().map(|branches| json!(branches)))
+    .bind(counts_commission)
     .fetch_optional(&mut *tx)
     .await
     .map_err(query_failed("insert gosi rate"))?;
@@ -695,6 +819,7 @@ pub async fn create(
                 "regime": input.regime, "effective_from": input.effective_from,
                 "employee_rate_bp": input.employee_rate_bp, "employer_rate_bp": input.employer_rate_bp,
                 "min_wage": input.min_wage, "max_wage": input.max_wage, "branches": branches,
+                "counts_commission": counts_commission,
             })),
         },
     )
@@ -712,7 +837,7 @@ pub async fn create(
 pub(crate) async fn load_all(tx: &mut TenantTx) -> Result<Vec<GosiRate>, AppError> {
     let rows = sqlx::query(
         "SELECT id, regime, effective_from, employee_rate_bp, employer_rate_bp, min_wage, max_wage, \
-         needs_verification, note, created_at, branches FROM payroll_gosi_rates WHERE tenant_id = $1 \
+         needs_verification, note, created_at, branches, counts_commission FROM payroll_gosi_rates WHERE tenant_id = $1 \
          ORDER BY regime, effective_from DESC",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
@@ -749,12 +874,17 @@ pub(crate) async fn load_all(tx: &mut TenantTx) -> Result<Vec<GosiRate>, AppErro
                 branches,
                 min_wage: Money::from_halalas(row.try_get("min_wage")?),
                 max_wage: Money::from_halalas(row.try_get("max_wage")?),
+                counts_commission: row.try_get("counts_commission")?,
                 needs_verification,
                 note: row.try_get("note")?,
                 created_at: Timestamp::from_datetime(created),
             })
         })
         .collect::<Result<Vec<_>, sqlx::Error>>()
+        .map(|mut rates| {
+            carry_commission(&mut rates);
+            rates
+        })
         .map_err(query_failed("decode gosi rate"))
 }
 
@@ -773,6 +903,7 @@ pub fn terms_on(rates: &[GosiRate], regime: GosiRegime, date: NaiveDate) -> Opti
         employer_rate_bp: rate.employer_rate_bp,
         min_wage: rate.min_wage.halalas(),
         max_wage: rate.max_wage.halalas(),
+        commission: 0,
     })
 }
 
@@ -797,6 +928,7 @@ mod tests {
                     branches: ready_branches(*regime, date(*y, *m, *d), (*employee, *employer)),
                     min_wage: Money::from_halalas(*min),
                     max_wage: Money::from_halalas(*max),
+                    counts_commission: false,
                     needs_verification: true,
                     note: None,
                     created_at: Timestamp::from_datetime(DateTime::<Utc>::UNIX_EPOCH),
@@ -1148,5 +1280,57 @@ mod tests {
             (0, 200)
         );
         assert!(terms_on(&rates, GosiRegime::SaudiNew, date(2024, 1, 31)).is_none());
+    }
+
+    /// A company counts the commission from February 2027 on: the ready rates of July 2027 and 2028 change the rates and not that, until
+    /// the company itself says no. The other laws are not touched.
+    #[test]
+    fn a_ready_version_does_not_end_the_commission() {
+        let entered = |from: NaiveDate, counts| GosiRate {
+            effective_from: CivilDate::from_naive(from),
+            counts_commission: counts,
+            needs_verification: false,
+            regime: GosiRegime::SaudiNew,
+            ..defaults().remove(0)
+        };
+        let mut rates = defaults();
+        rates.push(entered(date(2027, 2, 1), true));
+        rates.push(entered(date(2028, 9, 1), false));
+        // As the query answers them.
+        rates.sort_by_key(|rate| {
+            let day = rate.effective_from.as_naive();
+            (rate.regime.db_value(), std::cmp::Reverse(day))
+        });
+        carry_commission(&mut rates);
+        let counts = |regime, y, m| {
+            let version = version_on(&rates, regime, date(y, m, 28)).unwrap();
+            version.counts_commission
+        };
+        let new = GosiRegime::SaudiNew;
+        let found = [
+            counts(new, 2027, 1),
+            counts(new, 2027, 2),
+            counts(new, 2027, 7),
+            counts(new, 2028, 8),
+            counts(new, 2028, 9),
+            counts(GosiRegime::SaudiLegacy, 2027, 7),
+            counts(GosiRegime::NonSaudi, 2027, 7),
+        ];
+        assert_eq!(found, [false, true, true, true, false, false, false]);
+        assert_eq!(
+            next_entered(&rates, new, date(2027, 2, 1)),
+            Some(date(2028, 9, 1))
+        );
+    }
+
+    #[test]
+    fn only_the_fixed_commission_is_a_commission_of_the_wage() {
+        let recurring = vec![
+            ("TRANSPORT".to_owned(), 60_000),
+            (COMMISSION.to_owned(), 150_000),
+            ("COMMISSION".to_owned(), 99),
+        ];
+        assert_eq!(commission_in(Some(&recurring)), 150_000);
+        assert_eq!(commission_in(None), 0);
     }
 }

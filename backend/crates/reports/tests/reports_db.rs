@@ -1415,8 +1415,8 @@ async fn the_insurance_list_downloads_its_rows_and_is_audited() {
     assert_eq!(values('F'), ["2026-11", "2026-11", "2026-11"]);
     // FORMER has no contract, so no wage and no share; the employer alone pays for a foreigner.
     assert_eq!(values('N'), ["12500", "12500"]);
-    assert_eq!(values('R'), ["1218.75", "0"]);
-    assert_eq!(values('S'), ["1468.75", "250"]);
+    assert_eq!(values('S'), ["1218.75", "0"]);
+    assert_eq!(values('T'), ["1468.75", "250"]);
     let text = workbook_text(&file);
     assert!(text.contains("لا يوجد عقد في هذا الشهر") && text.contains("منشأة تجريبية"));
     for code in ["SAUDI_LEGACY", "NO_CONTRACT", "ASSUMED"] {
