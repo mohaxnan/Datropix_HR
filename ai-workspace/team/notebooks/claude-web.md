@@ -2482,3 +2482,4 @@
 - `toDraftData`, `toDocumentInput` and `toDependant` take the stored record; a date nobody touched goes back as stored, never recomputed from Hijri.
 - The mock of work patterns (`storedPattern`) gives a field that was left out its default, like the server: a lost field shows in the mock too.
 - The flexible start closes both punch windows later and never opens the check-out window later (`punchWindows`). With several periods a day no single clock time holds.
+- Two pieces can build the same field under two names, and git joins the parts that do not touch: after such a join take the whole file of one side and search for the other name.
