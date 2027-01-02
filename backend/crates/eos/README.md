@@ -88,7 +88,8 @@ Data comes only through `people::payroll` (contract), `leave::payroll::annual_av
 - The way out: `PUT …/earlier-months/{month}` with a reason: PAID_OUTSIDE until it is paid, or IN_SETTLEMENT with an addition of the draft.
   Payroll keeps it. Deleting the addition or cancelling the settlement (the exit case too) opens the month again in the same transaction.
   Once it was sent, a month its addition pays stays so. What a cancelled settlement said was paid outside is shown by the next one, which
-  can answer anew.
+  can answer anew. An answer names the one it replaces (`replaces`); when another one is in force it is refused (409 ANSWERED_MEANWHILE), and
+  the same answer of the same person again stores nothing.
 - An addition lower than what runs were to pay for its months: EARLIER_MONTH_PAID_LESS, with both amounts in `answered_months`, and a fact
   in the approval request beside the number of months answered either way. `payroll_late_joiners.amount` of IN_SETTLEMENT is the whole
   addition when it was answered: never add it up or show it as the pay of the month, read the addition (q0167-3).

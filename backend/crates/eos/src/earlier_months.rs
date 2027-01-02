@@ -57,6 +57,8 @@ pub enum EarlierMonthAnswer {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct AnsweredEarlierMonth {
+    /// Names this answer in `replaces` of another one for the month.
+    pub id: Uuid,
     /// `YYYY-MM`.
     #[cfg_attr(feature = "openapi", schema(pattern = r"^\d{4}-\d{2}$"))]
     pub month: String,
@@ -88,6 +90,10 @@ pub struct EarlierMonthAnswerInput {
     pub entry_id: Option<Uuid>,
     /// 10–300 characters after trimming (400 LENGTH).
     pub reason: String,
+    /// The `id` of the answer in `answered_months` that this one replaces; null when the month has none there. Another one is in force
+    /// by now, or that one is not any more: 409 ANSWERED_MEANWHILE.
+    #[serde(default)]
+    pub replaces: Option<Uuid>,
 }
 
 /// Is there anything left to ask? A cancelled and a paid settlement say nothing.
@@ -166,6 +172,7 @@ async fn answered_in(
     Ok(answered
         .into_iter()
         .map(|one| AnsweredEarlierMonth {
+            id: one.id,
             month: one.month,
             answer: match one.entry_id {
                 Some(_) => EarlierMonthAnswer::InSettlement,
@@ -312,9 +319,10 @@ impl DecideGuard for EarlierMonthsGuard {
 /// Needs `eos.settlement.manage`. Says how one month of `owed_months` is settled, or changes an answer in `answered_months`. PAID_OUTSIDE
 /// until the settlement is paid, but not in the place of IN_SETTLEMENT once it was sent, for the addition is paid with it;
 /// IN_SETTLEMENT while it is a draft, after its addition was added (`POST …/entries`). 404 unknown; 409
-/// `status` NOT_DRAFT / CANCELLED, `payment` ALREADY_PAID, `month` NOT_OWED, `check` CHANGED (read it again); 400 `settlement_id`
+/// `status` NOT_DRAFT / CANCELLED, `payment` ALREADY_PAID, `month` NOT_OWED, `check` CHANGED and `replaces`
+/// ANSWERED_MEANWHILE (read it again); 400 `settlement_id`
 /// OWN_SETTLEMENT, `month` INVALID_FORMAT and those of [`EarlierMonthAnswerInput`]. Whoever answers does not approve the settlement.
-/// Audited without the reason.
+/// Audited without the reason. The same answer sent again by the same person changes nothing.
 pub async fn answer(
     module: &Eos,
     caller: &Caller<'_>,
@@ -341,7 +349,7 @@ pub async fn answer(
     }
     let cancelled = cancelled_of(&mut tx, settlement.employee_id).await?;
     let actor = Actor::from_principal(&caller.principal);
-    late_joiners::answer_for_settlement(
+    let stored = late_joiners::answer_for_settlement(
         &mut tx,
         (&actor, caller.principal.membership_id),
         meta,
@@ -352,19 +360,15 @@ pub async fn answer(
             month,
             paid_by,
             reason: &input.reason,
+            replaces: input.replaces,
         },
     )
     .await?;
     let facts = json!({ "month": month, "answer": input.answer, "entry_id": input.entry_id });
-    record(
-        &mut tx,
-        caller,
-        meta,
-        (MONTH_ANSWERED, id),
-        None,
-        Some(facts),
-    )
-    .await?;
+    if stored {
+        let what = (MONTH_ANSWERED, id);
+        record(&mut tx, caller, meta, what, None, Some(facts)).await?;
+    }
     say(&mut tx, &mut settlement).await?;
     tx.commit().await?;
     Ok(settlement)
