@@ -108,6 +108,10 @@ describe('adding', () => {
     const { user, sent } = open({ prepare: two });
     await user.click(await screen.findByRole('button', { name: 'إضافة سياسة' }));
     expect(save()).toBeDisabled();
+    // What it reaches, in the form itself (q1060-2, -3).
+    const form = within(screen.getByRole('dialog'));
+    expect(form.getByText(/كل بدل أو خصم تستخدم معادلته «ساعات اليوم»/)).toBeInTheDocument();
+    expect(form.getByText(/يسري على كامل كل شهر لم يُرسل مسيره بعد/)).toBeInTheDocument();
     expect(within(hoursField()).getByRole('option', { name: /^9 \(/ })).toBeDisabled();
     expect(within(hoursField()).getAllByRole('option')).toHaveLength(11);
     await user.type(screen.getByRole('textbox', { name: /الاسم بالإنجليزية/ }), 'Seven');

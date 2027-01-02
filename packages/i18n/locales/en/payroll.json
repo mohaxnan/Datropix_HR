@@ -5282,6 +5282,8 @@
       "effect": {
         "overtime": "Overtime: at most 8 hours of the policy count, and never less is paid than the law gives for his contract.",
         "lateness": "Lateness, early leave and short hours: an hour never costs more than an hour of his day by the contract.",
+        "formulas": "Pay items: every allowance or deduction whose formula uses “Hours of a day” changes too.",
+        "wholeMonth": "Placing or moving somebody counts for the whole of every month that is not sent yet, not from the day you do it.",
         "newPeople": "A new employee is in no policy until he is placed in one."
       },
       "save": "Save",

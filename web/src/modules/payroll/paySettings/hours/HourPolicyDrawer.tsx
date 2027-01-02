@@ -233,7 +233,13 @@ export function HourPolicyDrawer({ policy, policies, read, guard, onTyped, onClo
               )}
               {!draft.all && leaving > 0 ? <p className="text-xs text-muted-foreground">{t('paySettings.hours.leaving', { n: leaving })}</p> : null}
             </fieldset>
-            <InlineMessage>{t('paySettings.hours.runs')}</InlineMessage>
+            <InlineMessage>
+              <ul className="flex list-disc flex-col gap-1 ps-4">
+                <li>{t('paySettings.hours.effect.formulas')}</li>
+                <li>{t('paySettings.hours.effect.wholeMonth')}</li>
+                <li>{t('paySettings.hours.runs')}</li>
+              </ul>
+            </InlineMessage>
           </div>
           <div className="flex flex-wrap items-center gap-2 border-t border-border px-5.5 py-4.5">
             <Button type="submit" className="max-md:h-11" disabled={!dirty || saving}>

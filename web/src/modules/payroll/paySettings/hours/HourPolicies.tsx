@@ -164,7 +164,7 @@ export function HourPolicies() {
           </TableRegion>
           {mayChange && byDefault ? <p className="text-xs text-muted-foreground">{t('paySettings.hours.defaultStays')}</p> : null}
           <ul className="list-disc ps-5 text-xs text-muted-foreground">
-            {(['overtime', 'lateness', 'newPeople'] as const).map((key) => (
+            {(['overtime', 'lateness', 'formulas', 'wholeMonth', 'newPeople'] as const).map((key) => (
               <li key={key}>{t(`paySettings.hours.effect.${key}`)}</li>
             ))}
           </ul>
