@@ -42650,11 +42650,20 @@ components:
           description: The Arabic name when there is no English one.
         amount:
           $ref: "#/components/schemas/Money"
-          description: Below zero when a later change took more overtime back than it gave (T-0280).
+          description: "What is to be paid by hand: the amounts above zero, one per person."
         employee_count:
           type: integer
           format: int64
-          description: The people who have it.
+          description: The people `amount` is for.
+        excess:
+          $ref: "#/components/schemas/Money"
+          description: |-
+            What was recorded too much by hand, when a later change took more overtime back than it gave: the amounts below
+            zero, without their sign. Not taken off `amount`, and nothing takes it back by itself. Always sent.
+        excess_employee_count:
+          type: integer
+          format: int64
+          description: The people `excess` is of. Always sent.
     PaymentWay:
       type: string
       description: |-
@@ -48222,7 +48231,12 @@ components:
         outside_run_total:
           $ref: "#/components/schemas/Money"
           description: |-
-            The sum of `outside_run`. Always sent.
+            What is to be paid by hand: the sum of `amount` of `outside_run`. Always sent.
+        outside_run_excess:
+          $ref: "#/components/schemas/Money"
+          description: |-
+            What was recorded too much by hand: the sum of `excess` of `outside_run`, never below zero. It is not taken off
+            `outside_run_total`, and nothing takes it back by itself. Always sent.
         outside_run_left_out:
           $ref: "#/components/schemas/Money"
           description: |-
@@ -48343,7 +48357,12 @@ components:
         outside_run:
           $ref: "#/components/schemas/Money"
           description: |-
-            His additions paid by hand outside the run (T-0280): in none of `totals`. Always sent.
+            What he gets by hand outside the run (T-0280), the amounts above zero: in none of `totals`. Always sent.
+        outside_run_excess:
+          $ref: "#/components/schemas/Money"
+          description: |-
+            What was recorded too much for him by hand (T-0280), never below zero: not taken off `outside_run`, and nothing
+            takes it back by itself. Always sent.
         employee_id:
           type: string
           format: uuid
@@ -48379,7 +48398,14 @@ components:
             - $ref: "#/components/schemas/Money"
             - type: "null"
           description: |-
-            Additions recorded in the run and paid by hand outside it (T-0280): in no other figure of this answer. Null when
+            What was recorded in the run and is to be paid by hand outside it (T-0280), the amounts above zero: in no other
+            figure of this answer. Null when `breakdown_withheld`. Always sent.
+        outside_run_excess:
+          oneOf:
+            - $ref: "#/components/schemas/Money"
+            - type: "null"
+          description: |-
+            What was recorded too much by hand, never below zero: as `outside_run_excess` of the run's columns. Null when
             `breakdown_withheld`. Always sent.
         outside_run_items:
           type: array

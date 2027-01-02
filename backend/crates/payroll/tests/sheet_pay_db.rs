@@ -3510,6 +3510,32 @@ async fn overtime_goes(w: &World, run: Uuid, way: payroll::item_settings::Paymen
         .unwrap();
 }
 
+/// Bonuses that are paid by hand outside `run`, one per person.
+async fn bonus_by_hand(w: &World, run: Uuid, people: &[(Uuid, i64)]) {
+    use payroll::item_settings::{PayItemSettingInput, PaymentWay, get, set};
+    use payroll::pay_items::PayItemKind::Addition;
+    let hr = caller(&w.hr);
+    let now = get(&w.module, &hr, Addition, "BONUS", None).await.unwrap();
+    let input = PayItemSettingInput {
+        expected_version: now.version,
+        enabled: Some(Some(now.enabled)),
+        payment_way: Some(PaymentWay::OutsideRun),
+        ..Default::default()
+    };
+    set(&w.module, &hr, &meta(), (Addition, "BONUS"), None, &input)
+        .await
+        .unwrap();
+    for (person, amount) in people {
+        let input = RunEntryInput {
+            code: Some("BONUS".into()),
+            amount: Some(Money::from_halalas(*amount)),
+            idempotency_key: Some(Uuid::now_v7()),
+            ..by_hand(*person, EntryKind::Addition, (None, None))
+        };
+        add(w, run, &input).await;
+    }
+}
+
 /// (code, minutes, halalas) of what E2 gets by hand.
 async fn by_hand_of_extra(w: &World, run: Uuid) -> Vec<(String, Option<i64>, i64)> {
     let outside = payslip(w, run, w.extra).await.facts.outside_run;
@@ -3604,13 +3630,49 @@ async fn overtime_of_the_sheet_goes_the_way_its_run_was_calculated_with() {
     // q1047-7: locked, the amount below zero is listed and is no money to hand over: in no sum, and it cannot be recorded.
     // December is paid from live attendance here, so it is sent without a sheet.
     source(&w, "LIVE").await;
+    // s3m4-1: he also gets 300.00 by hand, and somebody else 200.00. The 70.83 too much are taken off neither.
+    bonus_by_hand(&w, december, &[(w.extra, 30_000), (w.absent, 20_000)]).await;
     calculate(&w, december).await;
+    let sheet = payroll::columns::run_columns(&w.module, &caller(&w.hr), december)
+        .await
+        .unwrap();
+    let halalas = |row: &payroll::columns::RunRowTotals| {
+        let both = (row.outside_run.halalas(), row.outside_run_excess.halalas());
+        (row.employee_id, both)
+    };
+    let of_people: std::collections::HashMap<_, _> = sheet.rows.iter().map(halalas).collect();
+    assert_eq!(of_people[&w.extra], (30_000, 7_083));
+    assert_eq!(of_people[&w.absent], (20_000, 0));
+    assert_eq!(sheet.outside_run_total.halalas(), 50_000);
+    assert_eq!(sheet.outside_run_excess.halalas(), 7_083);
+    let summary =
+        payroll::summary::summary(&w.module, &caller(&w.hr), december, &Default::default())
+            .await
+            .unwrap();
+    assert_eq!(
+        (summary.outside_run, summary.outside_run_excess),
+        (
+            Some(sheet.outside_run_total),
+            Some(sheet.outside_run_excess)
+        )
+    );
     send(&w, december).await.unwrap();
-    approve_and_lock(&w, december).await.unwrap();
+    let last = approve_and_lock(&w, december).await.unwrap();
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let facts: serde_json::Value =
+        sqlx::query_scalar("SELECT facts FROM approval_requests WHERE id = $1")
+            .bind(last.approval_request_id.unwrap())
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+    tx.rollback().await.unwrap();
+    assert_eq!(facts["outside_run_people"], 2);
+    assert_eq!(facts["outside_run_total"], 50_000);
     let listed = outside_payments::list(&w.module, &owner, december)
         .await
         .unwrap();
-    let only = listed.items.iter().map(|one| {
+    let below = |one: &&outside_payments::OutsidePaymentItem| one.amount.halalas() <= 0;
+    let only = listed.items.iter().filter(below).map(|one| {
         let actions = one.allowed_actions.len();
         (one.code.as_str(), one.amount.halalas(), one.status, actions)
     });
@@ -3618,9 +3680,8 @@ async fn overtime_of_the_sheet_goes_the_way_its_run_was_calculated_with() {
         only.collect::<Vec<_>>(),
         [(DIFFERENCE, -7_083, OutsidePaymentStatus::NothingToPay, 0)]
     );
-    for sum in [listed.due, listed.paid] {
-        assert_eq!((sum.items, sum.amount.halalas()), (0, 0));
-    }
+    let sum = |sum: outside_payments::OutsidePaymentSum| (sum.items, sum.amount.halalas());
+    assert_eq!((sum(listed.due), sum(listed.paid)), ((2, 50_000), (0, 0)));
     let input = OutsidePaymentInput {
         items: vec![OutsidePaymentTarget {
             employee_id: w.extra,
