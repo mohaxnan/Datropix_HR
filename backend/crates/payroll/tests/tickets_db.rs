@@ -1036,7 +1036,7 @@ async fn a_reader_without_the_right_on_runs_sees_no_payment() {
     let listed = tickets::list(&w.module, &caller(&reader), &TicketFilter::default(), &page)
         .await
         .unwrap();
-    assert_eq!(listed.items, [seen.clone()]);
+    assert_eq!(listed.items, std::slice::from_ref(&seen));
     assert_eq!(seen.status, TripStatus::Approved);
     assert!(!seen.amounts_shown && !seen.may_withdraw);
     assert!(seen.terms.is_none() && seen.amount.is_none() && seen.payment.is_none());
