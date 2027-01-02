@@ -43,14 +43,15 @@ use crate::company_names::lock_open_runs;
 use crate::components::hold_allowance_codes;
 use crate::entry_names::label;
 use crate::entry_ways::{EntryPaymentWay, ItemWays};
-use crate::formula::{Formula, Limits, Part, Problem, Variable, Vocabulary};
+use crate::formula::{Formula, Limits, Part, Problem, Sentence, Variable, Vocabulary};
 use crate::item_base::{
     self, ABSENCE, BASE_ITEMS, MISSING_PUNCH, OF_A_BASE, OVERTIME, PENALTY, RunFormula, kind_of,
 };
+use crate::item_example::{AttendanceItemExample, AttendanceItemSample};
 use crate::item_settings::{
-    self, FormulaCheck, FormulaWords, ITEM_SETTING_UPDATED, ItemFormula, NOT_OFFERED, Names,
-    PaymentWay, Stated, allowances, known_group, mark_runs, names_of, offered_payment_ways,
-    present,
+    self, FormulaCheck, FormulaProblem, FormulaWords, ITEM_SETTING_UPDATED, ItemFormula,
+    NOT_OFFERED, Names, PaymentWay, Stated, allowances, known_group, mark_runs, names_of,
+    offered_payment_ways, present,
 };
 use crate::item_switches::{rule_in, setting_key, taking};
 use crate::pay_items::{MAX_DESCRIPTION, PayItem, PayItemCalculation, PayItemKind, text_of};
@@ -197,6 +198,25 @@ pub struct AttendanceItemCheckInput {
     /// NOT_OFFERED where `may_write_formula` is false, NOT_ALLOWED together with `base`.
     #[serde(default)]
     pub formula: Option<Vec<Part>>,
+    /// An employee to work the line out for. Left out: no example.
+    #[serde(default)]
+    pub sample: Option<AttendanceItemSample>,
+}
+
+/// What [`check`] says.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct AttendanceItemCheck {
+    /// It can be saved: `problems` is empty.
+    pub valid: bool,
+    /// In the order of the parts.
+    pub problems: Vec<FormulaProblem>,
+    /// What stands there, in words; also for a formula that is not valid.
+    pub sentence: Sentence,
+    /// The line for the sample, worked out as a run does. Null: no sample was sent, the base is not valid, or it cannot be worked out for
+    /// these amounts. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub example: Option<AttendanceItemExample>,
 }
 
 /// What somebody writes, with the name of its field.
@@ -430,14 +450,16 @@ pub async fn list(
     })
 }
 
-/// Needs `payroll.component.manage`. Every problem of a base or of a whole formula, and the whole formula in words; nothing is
-/// saved. 404 unknown item. 400 `base` REQUIRED; `formula` NOT_ALLOWED or NOT_OFFERED.
+/// Needs `payroll.component.manage`. Every problem of a base or of a whole formula, the whole formula in words, and an example for
+/// the amounts of `sample` ([`crate::item_example`]); nothing is saved and nobody's pay is read. 404 unknown item. 400 `base`
+/// REQUIRED; `formula` NOT_ALLOWED or NOT_OFFERED; `sample.…` OUT_OF_RANGE, TOO_MANY, REPEATED or INVALID_VALUE (an allowance that
+/// is not in use, HOUSING too while it is switched off).
 pub async fn check(
     module: &Payroll,
     caller: &Caller<'_>,
     code: &str,
     input: &AttendanceItemCheckInput,
-) -> Result<FormulaCheck, AppError> {
+) -> Result<AttendanceItemCheck, AppError> {
     let mut tx = module
         .database()
         .begin_tenant(&caller.principal.tenant)
@@ -450,16 +472,35 @@ pub async fn check(
         return Err(invalid("formula", NOT_OFFERED));
     }
     let allowances = allowances(module, &mut tx).await?;
+    if let Some(sample) = &input.sample {
+        let wrong = sample.problems(code, &item_settings::items_in_use(&allowances));
+        if !wrong.is_empty() {
+            return Err(AppError::validation(wrong));
+        }
+    }
+    let rules = crate::calculation_settings::day_rules(&mut tx, None).await?;
     tx.commit().await?;
     let problems = written.problems(&allowances);
     let parts = written
         .shortened()
         .whole(code)
         .ok_or_else(AppError::internal)?;
-    Ok(FormulaCheck::of(
-        &problems,
-        crate::formula::sentence(&parts, code, &names_of(&allowances)),
-    ))
+    let names = names_of(&allowances);
+    let FormulaCheck {
+        valid,
+        problems,
+        sentence,
+    } = FormulaCheck::of(&problems, crate::formula::sentence(&parts, code, &names));
+    let example = match &input.sample {
+        Some(sample) if valid => sample.example(code, parts, rules, names)?,
+        _ => None,
+    };
+    Ok(AttendanceItemCheck {
+        valid,
+        problems,
+        sentence,
+        example,
+    })
 }
 
 /// Needs `payroll.component.manage`. What the company (`pay_group_id` None) or one pay group states about the item from now on.

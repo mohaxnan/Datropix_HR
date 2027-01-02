@@ -6,15 +6,17 @@ mod group_world;
 
 use PayItemKind::{Addition, Allowance, Deduction};
 use access::DefaultRole;
-use group_world::{World, caller, forbidden, locked, member, meta, refused, world};
+use group_world::{World, caller, forbidden, group, locked, member, meta, refused, world};
 use kernel::{AppError, CivilDate, ErrorCode, Money};
 use payroll::company_names::DeductionBasis;
 use payroll::components::{PayComponent, PayComponentInput};
+use payroll::item_settings::{self, PayItemSetting, PayItemSettingInput};
 use payroll::pay_items::{
     self, PayItem, PayItemInput, PayItemKind, PayItemPatch, PayItemSection, PayItemSource,
 };
 use payroll::runs::{EntryKind, RunEntry, RunEntryInput};
 use payroll::salary::{EmployeeSalaryChangeInput, SalaryAllowanceInput};
+use people::contracts::{self, ContractInput, ContractType};
 use uuid::Uuid;
 
 fn new_item(kind: PayItemKind, name_ar: &str) -> PayItemInput {
@@ -322,14 +324,12 @@ async fn housing_has_a_description_of_the_company() {
         "expected_version",
         "STALE_VERSION",
     );
-    for patch in [rename("سكن"), off(true)] {
-        refused(
-            change(&w, &now, patch).await,
-            ErrorCode::Conflict,
-            "code",
-            "CONTRACT_ITEM",
-        );
-    }
+    refused(
+        change(&w, &now, rename("سكن")).await,
+        ErrorCode::Conflict,
+        "code",
+        "CONTRACT_ITEM",
+    );
     let after = w.run(run).await;
     assert!(!after.needs_recalculation);
     assert_eq!(after.net_total, before.net_total);
@@ -818,7 +818,7 @@ async fn the_older_name_of_a_renamed_allowance_makes_a_new_one() {
 }
 
 #[tokio::test]
-async fn only_an_unused_item_of_the_company_is_deleted() {
+async fn only_an_unused_item_is_deleted() {
     let w = world().await;
     let run = {
         let group = w.default_group().await;
@@ -852,8 +852,10 @@ async fn only_an_unused_item_of_the_company_is_deleted() {
             Some("23503")
         );
     }
-    let bonus = read(&w, Addition, "BONUS").await;
-    refused(delete(&w, &bonus).await, conflict, "code", "READY_ITEM");
+    for code in ["TRANSPORT", "COMMISSION_ALLOWANCE"] {
+        let item = read(&w, Allowance, code).await;
+        refused(delete(&w, &item).await, conflict, "code", "READY_ITEM");
+    }
     let free = create(&w, &new_item(Allowance, "بدل سكن إضافي"))
         .await
         .unwrap();
@@ -874,12 +876,611 @@ async fn only_an_unused_item_of_the_company_is_deleted() {
     // Used: also when the employee's row is gone and only a payslip still has it.
     let phone = give(&w, w.people[0], "بدل الجوال", 5_000).await.unwrap();
     let item = read(&w, Allowance, &phone.code).await;
-    refused(delete(&w, &item).await, conflict, "code", "ITEM_USED");
+    assert_eq!(
+        why(delete(&w, &item).await),
+        ["code ITEM_USED", "employee_count 1", "instead SWITCH_OFF"]
+    );
     w.calculate(run).await;
     payroll::components::delete(&w.module, &caller(&w.hr), &meta(), phone.id)
         .await
         .unwrap();
-    refused(delete(&w, &item).await, conflict, "code", "ITEM_USED");
+    let used = ["code ITEM_USED", "employee_count 1", "run_count 1"];
+    assert_eq!(why(delete(&w, &item).await)[..3], used);
+    // Switched off already: nothing is offered instead.
+    let item = change(&w, &item, off(true)).await.unwrap();
+    assert_eq!(why(delete(&w, &item).await), used);
+    w.db.drop_database().await;
+}
+
+/// Every detail of a refusal, `field code`.
+#[track_caller]
+fn why<T: std::fmt::Debug>(answer: Result<T, AppError>) -> Vec<String> {
+    let details = answer.unwrap_err().details.into_iter();
+    details.map(|d| format!("{} {}", d.field, d.code)).collect()
+}
+
+async fn restore(w: &World, kind: PayItemKind, code: &str) -> Result<PayItem, AppError> {
+    pay_items::restore(&w.module, &caller(&w.hr), &meta(), kind, code).await
+}
+
+/// The codes of the ready items the company took off its list.
+async fn removed(w: &World, kind: Option<PayItemKind>) -> Vec<String> {
+    let list = pay_items::list(&w.module, &caller(&w.hr), kind, None).await;
+    let removed = list.unwrap().removed_items.into_iter();
+    removed.map(|item| item.code).collect()
+}
+
+async fn set(
+    w: &World,
+    item: (PayItemKind, &str),
+    scope: Option<Uuid>,
+    input: &PayItemSettingInput,
+) -> Result<PayItemSetting, AppError> {
+    item_settings::set(&w.module, &caller(&w.hr), &meta(), item, scope, input).await
+}
+
+/// T-0280 S3q: a ready item nobody used leaves the list, is refused like one that is off, and comes back switched on.
+#[tokio::test]
+async fn a_ready_item_nobody_used_leaves_the_list_and_comes_back() {
+    let w = world().await;
+    let conflict = ErrorCode::Conflict;
+    let a = group(&w, "مجموعة أ").await;
+    // A pay group that had switched it on, and a description of the company.
+    let on = PayItemSettingInput {
+        enabled: Some(Some(true)),
+        ..Default::default()
+    };
+    set(&w, (Addition, "BONUS"), Some(a), &on).await.unwrap();
+    let words = PayItemPatch {
+        description: Some("وصف تجريبي".into()),
+        ..Default::default()
+    };
+    let bonus = read(&w, Addition, "BONUS").await;
+    let bonus = change(&w, &bonus, words).await.unwrap();
+    delete(&w, &bonus).await.unwrap();
+    let mobile = read(&w, Allowance, "PAY_READY_MOBILE").await;
+    delete(&w, &mobile).await.unwrap();
+
+    assert_eq!(removed(&w, None).await, ["PAY_READY_MOBILE", "BONUS"]);
+    assert_eq!(removed(&w, Some(Addition)).await, ["BONUS"]);
+    assert!(items(&w, Addition).await.iter().all(|i| i.code != "BONUS"));
+    assert_eq!(
+        delete(&w, &bonus).await.unwrap_err().code,
+        ErrorCode::NotFound
+    );
+    // Nobody gets it, in the group neither.
+    let by = caller(&w.hr);
+    let offered =
+        payroll::entry_names::suggest(&w.module, &by, EntryKind::Addition, None, Some(a)).await;
+    assert!(offered.unwrap().items.iter().all(|i| i.code != "BONUS"));
+    refused(
+        give(&w, w.people[0], "بدل هاتف", 1_000).await,
+        ErrorCode::ValidationFailed,
+        "name_ar",
+        "NAME_STOPPED",
+    );
+    // Its name makes no second item; the answer says which one to put back.
+    for (kind, name, code) in [
+        (Addition, bonus.name_ar.as_str(), "BONUS"),
+        (Allowance, "بدل الهاتف", "PAY_READY_MOBILE"),
+    ] {
+        let wanted = [
+            "name_ar LISTED_NAME".to_owned(),
+            format!("removed_item {code}"),
+        ];
+        assert_eq!(why(create(&w, &new_item(kind, name)).await), wanted);
+    }
+    let own = create(&w, &new_item(Allowance, "بدل تجريبي"))
+        .await
+        .unwrap();
+    assert_eq!(
+        why(change(&w, &own, rename("بدل الهاتف")).await)[0],
+        "name_ar LISTED_NAME"
+    );
+
+    let back = restore(&w, Addition, "BONUS").await.unwrap();
+    assert!(back.stopped_at.is_none());
+    assert_eq!(back.description.as_deref(), Some("وصف تجريبي"));
+    for (kind, code) in [(Addition, "BONUS"), (Allowance, "TRANSPORT")] {
+        let answer = restore(&w, kind, code).await;
+        assert_eq!(answer.unwrap_err().code, ErrorCode::NotFound);
+    }
+    assert_eq!(removed(&w, None).await, ["PAY_READY_MOBILE"]);
+    // Used in an open run: it stays.
+    let run = w.open(w.default_group().await, "2027-01").await;
+    enter(&w, run, EntryKind::Addition, Some("BONUS"), None)
+        .await
+        .unwrap();
+    let wanted = [
+        "code ITEM_USED",
+        "employee_count 1",
+        "run_count 1",
+        "instead SWITCH_OFF",
+    ];
+    assert_eq!(why(delete(&w, &back).await), wanted);
+
+    // The formula of another item names it.
+    let food = read(&w, Allowance, "PAY_READY_FOOD").await;
+    let parts = serde_json::json!([{"type": "ITEM", "code": "PAY_READY_FOOD"},
+        {"type": "OPERATOR", "name": "PLUS"}, {"type": "NUMBER", "value": "0"}]);
+    let formula = PayItemSettingInput {
+        calculation: Some(pay_items::PayItemCalculation::Formula),
+        formula: Some(serde_json::from_value(parts).unwrap()),
+        ..on
+    };
+    set(&w, (Allowance, "TRANSPORT"), None, &formula)
+        .await
+        .unwrap();
+    refused(delete(&w, &food).await, conflict, "code", "IN_FORMULA");
+
+    // Another company still has both.
+    let b = world().await;
+    assert!(removed(&b, None).await.is_empty());
+    b.db.drop_database().await;
+    w.db.drop_database().await;
+}
+
+/// T-0280 S3q: nothing fills the expense claim and the business trip yet: on, they stay on; off, they can be switched on.
+#[tokio::test]
+async fn an_item_nothing_fills_yet_is_locked_while_it_is_on() {
+    let w = world().await;
+    let (conflict, by) = (ErrorCode::Conflict, caller(&w.hr));
+    let a = group(&w, "مجموعة أ").await;
+    let not_filled = Some(pay_items::SwitchLock::NotFilled);
+    for code in ["ADD_READY_EXPENSE_CLAIM", "ADD_READY_BUSINESS_TRIP"] {
+        let item = read(&w, Addition, code).await;
+        assert_eq!(item.switch_lock, not_filled);
+        let answer = change(&w, &item, off(true)).await;
+        refused(answer, conflict, "stopped", "SWITCH_LOCKED");
+        refused(delete(&w, &item).await, conflict, "code", "SWITCH_LOCKED");
+        for scope in [None, Some(a)] {
+            let now = item_settings::get(&w.module, &by, Addition, code, scope)
+                .await
+                .unwrap();
+            assert!(now.enabled && !now.may_switch);
+            assert_eq!(now.switch_lock, not_filled);
+            let input = PayItemSettingInput {
+                expected_version: now.version,
+                enabled: Some(Some(false)),
+                ..Default::default()
+            };
+            let answer = set(&w, (Addition, code), scope, &input).await;
+            refused(answer, conflict, "stopped", "SWITCH_LOCKED");
+        }
+    }
+    assert_eq!(read(&w, Addition, "BONUS").await.switch_lock, None);
+    // Switched off before the lock was there.
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query(
+        "INSERT INTO payroll_ready_entry_types (tenant_id, kind, code, stopped_at) \
+         VALUES ($1, 'ADDITION', 'ADD_READY_EXPENSE_CLAIM', now())",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let item = read(&w, Addition, "ADD_READY_EXPENSE_CLAIM").await;
+    assert_eq!(item.switch_lock, None);
+    let on = change(&w, &item, off(false)).await.unwrap();
+    assert_eq!((on.stopped_at, on.switch_lock), (None, not_filled));
+    w.db.drop_database().await;
+}
+
+/// The salary of `who` from `on` with this housing.
+async fn with_housing(w: &World, who: Uuid, on: CivilDate, housing: i64) -> Result<(), AppError> {
+    let by = caller(&w.hr);
+    let pay = payroll::salary::salary_on(&w.module, &by, who, Some(on))
+        .await
+        .unwrap();
+    let input = EmployeeSalaryChangeInput {
+        effective_from: on,
+        basic_salary: pay.basic_salary,
+        housing_allowance: Money::from_halalas(housing),
+        other_allowances: pay.other_allowances,
+        allowances: Vec::new(),
+        reason: "synthetic".into(),
+        expected_version: pay.version,
+        keep_later_changes: false,
+        check: None,
+    };
+    payroll::salary::change(&w.module, &by, &meta(), who, &input)
+        .await
+        .map(|_| ())
+}
+
+/// The release before puts a removed item back by switching it on and does not know the mark. Switched off here later, it is off and
+/// stays in the list (q0162h-2).
+#[tokio::test]
+async fn an_item_the_release_before_put_back_is_switched_off_and_not_removed() {
+    let w = world().await;
+    for (kind, code, switched_on) in [
+        (
+            Allowance,
+            "PAY_READY_MOBILE",
+            "UPDATE payroll_allowances SET stopped_at = NULL WHERE tenant_id = $1 AND code = $2",
+        ),
+        (
+            Addition,
+            "BONUS",
+            "UPDATE payroll_ready_entry_types SET stopped_at = NULL WHERE tenant_id = $1 AND code = $2",
+        ),
+    ] {
+        delete(&w, &read(&w, kind, code).await).await.unwrap();
+        let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+        sqlx::query(switched_on)
+            .bind(w.tenant.tenant_id.as_uuid())
+            .bind(code)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        let item = read(&w, kind, code).await;
+        assert!(item.stopped_at.is_none());
+        change(&w, &item, off(true)).await.unwrap();
+        assert!(read(&w, kind, code).await.stopped_at.is_some());
+        assert!(removed(&w, None).await.is_empty());
+    }
+    w.db.drop_database().await;
+}
+
+/// An open-ended contract from June 2026, or one with an end.
+fn contract_with(housing: i64, end_date: Option<CivilDate>) -> ContractInput {
+    ContractInput {
+        contract_type: match end_date {
+            Some(_) => ContractType::Fixed,
+            None => ContractType::Indefinite,
+        },
+        start_date: CivilDate::from_ymd(2026, 6, 1).unwrap(),
+        end_date,
+        probation_end_date: None,
+        weekly_hours: 48,
+        basic_salary: Money::from_halalas(500_000),
+        housing_allowance: Money::from_halalas(housing),
+        other_allowances: Money::ZERO,
+        employment_kind: None,
+        work_days_per_week: None,
+        eos_applies: None,
+    }
+}
+
+/// T-0280 S3q: housing is switched off only while nobody has it in a contract, now or planned, and then no contract gets it: not by
+/// the form, not by a salary change, not beside the service.
+#[tokio::test]
+async fn housing_is_switched_off_only_while_no_contract_has_it() {
+    let w = world().await;
+    let (conflict, by) = (ErrorCode::Conflict, caller(&w.hr));
+    let housing = read(&w, Allowance, "HOUSING").await;
+    // Later than any day this test runs on.
+    let later = CivilDate::from_ymd(2090, 1, 1).unwrap();
+    let first = CivilDate::from_ymd(2026, 1, 1).unwrap();
+    with_housing(&w, w.people[0], first, 100_000).await.unwrap();
+    with_housing(&w, w.people[1], later, 50_000).await.unwrap();
+    let why_not = ["stopped IN_CONTRACTS", "employee_count 2"];
+    assert_eq!(why(change(&w, &housing, off(true)).await), why_not);
+    let state = item_settings::get(&w.module, &by, Allowance, "HOUSING", None)
+        .await
+        .unwrap();
+    assert!(state.may_switch && state.enabled);
+    let input = PayItemSettingInput {
+        expected_version: state.version,
+        enabled: Some(Some(false)),
+        ..Default::default()
+    };
+    let company = (Allowance, "HOUSING");
+    assert_eq!(why(set(&w, company, None, &input).await), why_not);
+
+    // Nobody has it any more: one gets none from the same day on, the other left.
+    with_housing(&w, w.people[0], first, 0).await.unwrap();
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query("UPDATE employees SET status = 'INACTIVE', end_date = DATE '2026-01-31' WHERE tenant_id = $1 AND id = $2")
+        .bind(w.tenant.tenant_id.as_uuid())
+        .bind(w.people[1])
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let now = set(&w, company, None, &input).await.unwrap();
+    assert!(!now.enabled && now.may_switch);
+    let item = read(&w, Allowance, "HOUSING").await;
+    assert!(item.stopped_at.is_some());
+    // What else is set about it leaves the switch alone.
+    let described = PayItemPatch {
+        description: Some("وصف".into()),
+        ..Default::default()
+    };
+    let item = change(&w, &item, described).await.unwrap();
+    assert!(item.stopped_at.is_some());
+    let fixed = PayItemSettingInput {
+        expected_version: item.version,
+        calculation: Some(pay_items::PayItemCalculation::FixedAmount),
+        ..input
+    };
+    assert!(!set(&w, company, None, &fixed).await.unwrap().enabled);
+
+    let ctx = people::Ctx {
+        database: w.db.app_user(),
+        caller: &by,
+        keyring: None,
+    };
+    let contract = |housing: i64| contract_with(housing, None);
+    let who = w.people[2];
+    let item_off = |answer: Result<(), AppError>| {
+        refused(answer, conflict, "housing_allowance", "ITEM_OFF");
+    };
+    item_off(with_housing(&w, who, first, 1).await);
+    let created = contracts::create(&ctx, &meta(), who, &contract(1)).await;
+    item_off(created.map(|_| ()));
+    let made = contracts::create(&ctx, &meta(), who, &contract(0))
+        .await
+        .unwrap();
+    let updated = contracts::update(&ctx, &meta(), who, made.id, &contract(1)).await;
+    item_off(updated.map(|_| ()));
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let beside =
+        sqlx::query("UPDATE contracts SET housing_allowance = 1 WHERE tenant_id = $1 AND id = $2")
+            .bind(w.tenant.tenant_id.as_uuid())
+            .bind(made.id)
+            .execute(&mut *tx)
+            .await
+            .unwrap_err();
+    let beside = beside.into_database_error().unwrap();
+    assert_eq!(beside.constraint(), Some("contracts_housing_item_on"));
+    drop(tx);
+
+    let item = read(&w, Allowance, "HOUSING").await;
+    let item = change(&w, &item, off(false)).await.unwrap();
+    assert!(item.stopped_at.is_none());
+    let updated = contracts::update(&ctx, &meta(), who, made.id, &contract(1)).await;
+    assert_eq!(updated.unwrap().housing_allowance.halalas(), 1);
+    w.db.drop_database().await;
+}
+
+/// A contract with housing that is being written is counted: whoever switches housing off waits for it.
+#[tokio::test]
+async fn a_contract_and_the_switch_of_housing_at_the_same_moment() {
+    let w = world().await;
+    let housing = read(&w, Allowance, "HOUSING").await;
+    let mut writing = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query(
+        "UPDATE contracts SET housing_allowance = 1 WHERE tenant_id = $1 AND employee_id = $2",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(w.people[0])
+    .execute(&mut *writing)
+    .await
+    .unwrap();
+    let commit = async {
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        writing.commit().await.unwrap();
+    };
+    let both = async { tokio::join!(change(&w, &housing, off(true)), commit) };
+    let limit = std::time::Duration::from_secs(20);
+    let (answer, ()) = tokio::time::timeout(limit, both).await.unwrap();
+    assert_eq!(why(answer), ["stopped IN_CONTRACTS", "employee_count 1"]);
+    w.db.drop_database().await;
+}
+
+/// A contract is being saved (its person is held), a run is being calculated (the run is held and the payslip needs the person) and
+/// housing is switched off: nobody waits in a circle (q0162h-1).
+#[tokio::test]
+async fn a_contract_a_calculation_and_the_switch_of_housing_never_wait_in_a_circle() {
+    let w = world().await;
+    let housing = read(&w, Allowance, "HOUSING").await;
+    let run = w.open(w.default_group().await, "2027-01").await;
+    let (tenant, who) = (*w.tenant.tenant_id.as_uuid(), w.people[0]);
+    let pause = || tokio::time::sleep(std::time::Duration::from_millis(500));
+
+    let mut calculating = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query("SELECT id FROM payroll_runs WHERE tenant_id = $1 AND id = $2 FOR UPDATE")
+        .bind(tenant)
+        .bind(run)
+        .execute(&mut *calculating)
+        .await
+        .unwrap();
+    let mut saving = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query("SELECT id FROM employees WHERE tenant_id = $1 AND id = $2 FOR UPDATE")
+        .bind(tenant)
+        .bind(who)
+        .execute(&mut *saving)
+        .await
+        .unwrap();
+    // The switch waits for the run by now.
+    let calculation = async {
+        pause().await;
+        // What the foreign key of a payslip does.
+        sqlx::query("SELECT id FROM employees WHERE tenant_id = $1 AND id = $2 FOR KEY SHARE")
+            .bind(tenant)
+            .bind(who)
+            .execute(&mut *calculating)
+            .await
+            .unwrap();
+        calculating.commit().await.unwrap();
+    };
+    let contract = async {
+        pause().await;
+        pause().await;
+        sqlx::query(
+            "UPDATE contracts SET housing_allowance = 1 WHERE tenant_id = $1 AND employee_id = $2",
+        )
+        .bind(tenant)
+        .bind(who)
+        .execute(&mut *saving)
+        .await
+        .unwrap();
+        saving.commit().await.unwrap();
+    };
+    let all = async { tokio::join!(change(&w, &housing, off(true)), calculation, contract) };
+    let limit = std::time::Duration::from_secs(20);
+    let (answer, (), ()) = tokio::time::timeout(limit, all).await.unwrap();
+    assert_eq!(why(answer), ["stopped IN_CONTRACTS", "employee_count 1"]);
+    w.db.drop_database().await;
+}
+
+/// The two services at once: one of them wins, the other says why not.
+#[tokio::test]
+async fn a_contract_is_saved_while_housing_is_switched_off() {
+    let w = world().await;
+    let by = caller(&w.hr);
+    let ctx = people::Ctx {
+        database: w.db.app_user(),
+        caller: &by,
+        keyring: None,
+    };
+    let who = w.people[0];
+    let made = contracts::create(&ctx, &meta(), who, &contract_with(0, None))
+        .await
+        .unwrap();
+    let housing = read(&w, Allowance, "HOUSING").await;
+    let (none, one) = (contract_with(0, None), contract_with(1, None));
+    let m = meta();
+    for _ in 0..5 {
+        let (saved, switched) = tokio::join!(
+            contracts::update(&ctx, &m, who, made.id, &one),
+            change(&w, &housing, off(true)),
+        );
+        match (saved, switched) {
+            (Ok(_), refused) => assert_eq!(why(refused)[0], "stopped IN_CONTRACTS"),
+            (Err(error), Ok(_)) => {
+                assert_eq!(why::<()>(Err(error)), ["housing_allowance ITEM_OFF"])
+            }
+            (Err(error), Err(other)) => panic!("{error:?} {other:?}"),
+        }
+        contracts::update(&ctx, &meta(), who, made.id, &none)
+            .await
+            .unwrap();
+        change(&w, &housing, off(false)).await.unwrap();
+    }
+    w.db.drop_database().await;
+}
+
+/// The same with a salary change, which takes other locks first than a contract does (q1088-6).
+#[tokio::test]
+async fn a_salary_change_is_saved_while_housing_is_switched_off() {
+    let w = world().await;
+    let housing = read(&w, Allowance, "HOUSING").await;
+    let (who, first) = (w.people[0], CivilDate::from_ymd(2026, 1, 1).unwrap());
+    let limit = std::time::Duration::from_secs(20);
+    for _ in 0..3 {
+        let both = async {
+            tokio::join!(
+                with_housing(&w, who, first, 1),
+                change(&w, &housing, off(true))
+            )
+        };
+        match tokio::time::timeout(limit, both).await.unwrap() {
+            (Ok(()), refused) => assert_eq!(why(refused)[0], "stopped IN_CONTRACTS"),
+            (Err(error), Ok(_)) => {
+                assert_eq!(why::<()>(Err(error)), ["housing_allowance ITEM_OFF"])
+            }
+            (Err(error), Err(other)) => panic!("{error:?} {other:?}"),
+        }
+        with_housing(&w, who, first, 0).await.unwrap();
+        change(&w, &housing, off(false)).await.unwrap();
+    }
+    w.db.drop_database().await;
+}
+
+/// q1088-3: a contract that ended has a salary change with housing after its end, which nobody is paid, so housing can be switched
+/// off. Made longer up to that change, the contract would bring it into force: refused, however the amounts are sent back.
+#[tokio::test]
+async fn an_ended_contract_made_longer_brings_no_planned_housing_back() {
+    let w = world().await;
+    let by = caller(&w.hr);
+    let ctx = people::Ctx {
+        database: w.db.app_user(),
+        caller: &by,
+        keyring: None,
+    };
+    let who = w.people[0];
+    let day = |month, day| CivilDate::from_ymd(2026, month, day).unwrap();
+    let made = contracts::create(&ctx, &meta(), who, &contract_with(0, None))
+        .await
+        .unwrap();
+    with_housing(&w, who, day(9, 1), 1).await.unwrap();
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query(
+        "UPDATE contracts SET contract_type = 'FIXED', end_date = DATE '2026-07-31' WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(made.id)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let housing = read(&w, Allowance, "HOUSING").await;
+    change(&w, &housing, off(true)).await.unwrap();
+
+    let until =
+        async |end| contracts::update(&ctx, &meta(), who, made.id, &contract_with(0, end)).await;
+    for later in [None, CivilDate::from_ymd(2090, 1, 1)] {
+        let answer = until(later).await;
+        refused(answer, ErrorCode::Conflict, "housing_allowance", "ITEM_OFF");
+    }
+    // An end before the change brings nothing back.
+    until(Some(day(8, 31))).await.unwrap();
+    change(&w, &housing, off(false)).await.unwrap();
+    until(None).await.unwrap();
+    w.db.drop_database().await;
+}
+
+/// While housing is off, nothing old brings it back: an ended contract is not made longer with it, a person who left stays away on
+/// his old file, and the new file he gets gets none (q0162h-3).
+#[tokio::test]
+async fn an_ended_contract_and_a_person_who_left_bring_no_housing_back() {
+    let w = world().await;
+    let by = caller(&w.hr);
+    let ctx = people::Ctx {
+        database: w.db.app_user(),
+        caller: &by,
+        keyring: None,
+    };
+    let ended = CivilDate::from_ymd(2026, 7, 31).unwrap();
+    let (who, left) = (w.people[0], w.people[1]);
+    let old = contracts::create(&ctx, &meta(), who, &contract_with(1, Some(ended)))
+        .await
+        .unwrap();
+    let his = contracts::create(&ctx, &meta(), left, &contract_with(1, None))
+        .await
+        .unwrap();
+    let leaves = |on| people::employees::DeactivateInput {
+        end_date: on,
+        reason: None,
+    };
+    let away = async |on| {
+        let follows = people::service_dates::NothingFollows;
+        people::employees::deactivate(&ctx, &meta(), left, &leaves(on), &follows).await
+    };
+    away(ended).await.unwrap();
+    let housing = read(&w, Allowance, "HOUSING").await;
+    change(&w, &housing, off(true)).await.unwrap();
+
+    let conflict = ErrorCode::Conflict;
+    for later in [None, CivilDate::from_ymd(2090, 1, 1)] {
+        let longer = contracts::update(&ctx, &meta(), who, old.id, &contract_with(1, later)).await;
+        refused(longer, conflict, "housing_allowance", "ITEM_OFF");
+    }
+    // His old file is corrected as before, and his end is never moved: who comes back gets a file of his own.
+    contracts::update(&ctx, &meta(), left, his.id, &contract_with(2, None))
+        .await
+        .unwrap();
+    let again = away(CivilDate::from_ymd(2090, 1, 1).unwrap()).await;
+    refused(again, conflict, "status", "ALREADY_INACTIVE");
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let back: Uuid = sqlx::query_scalar(
+        "INSERT INTO employees (tenant_id, employee_code, first_name_ar, family_name_ar, first_name_en, family_name_en, \
+         nationality, gender, hire_date, legal_entity_id) SELECT tenant_id, 'E2-2', first_name_ar, family_name_ar, \
+         first_name_en, family_name_en, nationality, gender, DATE '2026-09-01', legal_entity_id \
+         FROM employees WHERE tenant_id = $1 AND id = $2 RETURNING id",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(left)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let new = contracts::create(&ctx, &meta(), back, &contract_with(1, None)).await;
+    refused(new, conflict, "housing_allowance", "ITEM_OFF");
     w.db.drop_database().await;
 }
 
@@ -945,11 +1546,11 @@ async fn two_people_rights_audit_and_another_company() {
 
     // An HR officer reads, without the note, and changes nothing; an employee reads nothing.
     let officer = member(&w, DefaultRole::HrOfficer).await;
-    let read = pay_items::list(&w.module, &caller(&officer), None, None)
+    let page = pay_items::list(&w.module, &caller(&officer), None, None)
         .await
         .unwrap();
-    assert!(!read.may_change);
-    let seen = read
+    assert!(!page.may_change);
+    let seen = page
         .items
         .iter()
         .find(|item| item.code == made.code)
@@ -982,7 +1583,7 @@ async fn two_people_rights_audit_and_another_company() {
         "list",
     );
 
-    // Every default role, for the two calls the api's permission matrix leaves to this test.
+    // Every default role, for the three calls the api's permission matrix leaves to this test.
     for (role, may) in [
         (DefaultRole::Owner, true),
         (DefaultRole::HrAdmin, true),
@@ -999,8 +1600,26 @@ async fn two_people_rights_audit_and_another_company() {
             pay_items::delete(&w.module, &who, &meta(), Addition, &made.code, made.version)
                 .await
                 .unwrap();
+            let fine = read(&w, Deduction, "PHONE_BILL").await;
+            pay_items::delete(
+                &w.module,
+                &who,
+                &meta(),
+                Deduction,
+                &fine.code,
+                fine.version,
+            )
+            .await
+            .unwrap();
+            pay_items::restore(&w.module, &who, &meta(), Deduction, &fine.code)
+                .await
+                .unwrap();
         } else {
             forbidden(made, "create");
+            forbidden(
+                pay_items::restore(&w.module, &who, &meta(), Deduction, "PHONE_BILL").await,
+                "restore",
+            );
             forbidden(
                 pay_items::delete(&w.module, &who, &meta(), Addition, "BONUS", 0).await,
                 "delete",
@@ -1043,6 +1662,12 @@ async fn two_people_rights_audit_and_another_company() {
         after.version,
     )
     .await;
+    assert_eq!(answer.unwrap_err().code, ErrorCode::NotFound);
+    // What this company took off its list is not theirs to put back (q1088-7).
+    let gone = read(&w, Addition, "BONUS").await;
+    delete(&w, &gone).await.unwrap();
+    assert!(removed(&w, None).await.contains(&"BONUS".to_owned()));
+    let answer = pay_items::restore(&w.module, &stranger, &meta(), Addition, "BONUS").await;
     assert_eq!(answer.unwrap_err().code, ErrorCode::NotFound);
     w.db.drop_database().await;
 }
@@ -1156,7 +1781,7 @@ async fn the_ready_deductions_and_an_own_one_of_the_same_name() {
         ),
         (
             "DED_READY_ADJUSTMENT",
-            "تسوية يدوية",
+            "تعديل استثنائي",
             "Manual adjustment",
             None,
         ),
@@ -1228,7 +1853,7 @@ async fn the_ready_deductions_and_an_own_one_of_the_same_name() {
     let plain = create(&b, &new_item(Deduction, "بند تجريبي"))
         .await
         .unwrap();
-    for name in ["خصم آخر", "تسوية يدوية"] {
+    for name in ["خصم آخر", "أخرى", "تسوية يدوية"] {
         refused(
             change(&b, &plain, rename(name)).await,
             conflict,

@@ -4303,8 +4303,11 @@ export interface paths {
         put?: never;
         /**
          * @description Looks at a base, or at a whole formula of overtime, without saving it: every problem with its place in what was sent, and the
-         *     whole formula in words. Needs `payroll.component.manage`. 404 unknown item. 400 `base` REQUIRED; `formula` NOT_ALLOWED or
-         *     NOT_OFFERED.
+         *     whole formula in words. With `sample` also the line of an employee with these amounts, as a run would work it out: no
+         *     employee is read and nothing is saved. Needs `payroll.component.manage`. 404 unknown item. 400 `base` REQUIRED;
+         *     `formula` NOT_ALLOWED or NOT_OFFERED; `sample.basic_salary`, `sample.quantity`, `sample.items[i].amount` OUT_OF_RANGE;
+         *     `sample.items` TOO_MANY; `sample.items[i].code` REPEATED, or INVALID_VALUE for an allowance that is not in use: HOUSING too
+         *     while it is switched off for the company, so leave it out then.
          */
         post: operations["checkAttendanceItemBase"];
         delete?: never;
@@ -4963,7 +4966,7 @@ export interface paths {
         /**
          * @description The pay items of the company in one list (T-0280 S2): allowances, then additions, then deductions; in each
          *     those of the contract, the ready ones every company has, then the company's own by Arabic name. The ones
-         *     that are off and joined ones are in it too. Needs `payroll.run.read`; `may_change` says whether the caller
+         *     that are off and joined ones are in it too; the ready ones the company took off are in `removed_items`. Needs `payroll.run.read`; `may_change` says whether the caller
          *     may change them (`payroll.component.manage`). 404 for a pay group the company does not have.
          */
         get: operations["listPayItems"];
@@ -4974,7 +4977,8 @@ export interface paths {
          *     (a line the calculation writes; a DEDUCTION may be called absence or social insurance, and its answer has
          *     `also_taken_by_system`); `description`, `legal_basis_note` TOO_LONG; `legal_basis` REQUIRED for a
          *     DEDUCTION, NOT_ALLOWED for the others. 409 `name_ar` NAME_TAKEN (the company has the name in this kind, in any
-         *     spelling, maybe switched off) or LISTED_NAME (a ready type has it). Audited.
+         *     spelling, maybe switched off) or LISTED_NAME (a ready type has it; when the company took that one off its list there is
+         *     one more detail, field `removed_item`, code = its `code`: restorePayItem puts it back). Audited.
          */
         post: operations["createPayItem"];
         delete?: never;
@@ -4994,9 +4998,14 @@ export interface paths {
         put?: never;
         post?: never;
         /**
-         * @description Deletes an item of the company that nobody ever used. Needs `payroll.component.manage`. 404 unknown item;
-         *     409 `code` ITEM_USED (an entry, an employee or a payslip had it: switch it off instead), READY_ITEM,
-         *     CONTRACT_ITEM or NAME_JOINED; 409 `expected_version` STALE_VERSION. Audited.
+         * @description Deletes an item that nobody ever used. A READY one is taken off the company's list, with what was set about it, and waits in
+         *     `removed_items` of listPayItems to be put back (restorePayItem). Needs `payroll.component.manage`. 404 unknown item.
+         *
+         *     409 `code` ITEM_USED when an entry of any run, an employee's salary (an ended or a later amount too), a salary change or a
+         *     payslip has it. More details: `employee_count` and `run_count` with the number as code, each only when it is above 0,
+         *     and `instead` with SWITCH_OFF while it can be switched off. 409 `code` IN_FORMULA (see updatePayItem), SWITCH_LOCKED
+         *     (`switch_lock`), READY_ITEM (TRANSPORT and COMMISSION_ALLOWANCE stay), CONTRACT_ITEM or NAME_JOINED; 409
+         *     `expected_version` STALE_VERSION. Audited.
          */
         delete: operations["deletePayItem"];
         options?: never;
@@ -5011,11 +5020,16 @@ export interface paths {
          *     refused while a run that was not sent has an amount of the item: 409 `stopped` IN_OPEN_RUN, with one more
          *     detail for each such run (field `open_run:<run id>`, code = its month `YYYY-MM`). It is refused too while the
          *     formula of another item names the allowance: 409 `stopped` IN_FORMULA (deletePayItem: `code` IN_FORMULA), with one
-         *     more detail for each (field `formula_of:<code of that item>`, code = COMPANY or the id of the pay group).
+         *     more detail for each (field `formula_of:<code of that item>`, code = COMPANY or the id of the pay group). 409 `stopped`
+         *     SWITCH_LOCKED for an item nothing fills yet (`switch_lock`).
+         *
+         *     HOUSING stands in the contracts: it is switched off only while nobody has it there, today or from a later day on. Else 409
+         *     `stopped` IN_CONTRACTS with one more detail, field `employee_count`, code = the number of people. While it is off, a
+         *     contract or a salary change with a housing amount above 0 is 409 `housing_allowance` ITEM_OFF.
          *
          *     404 unknown item; 400 as createPayItem, `name_ar` NOT_ALLOWED for a new name of a READY item and
          *     `legal_basis` NOT_ALLOWED for a ready type of addition or deduction; 409 `code` CONTRACT_ITEM (changed in the
-         *     contract; of HOUSING and OTHER the description can be changed here) or NAME_JOINED, `expected_version` STALE_VERSION, `name_ar` NAME_TAKEN or LISTED_NAME. Audited.
+         *     contract; of HOUSING and OTHER the description can be changed here, and the switch of HOUSING) or NAME_JOINED, `expected_version` STALE_VERSION, `name_ar` NAME_TAKEN or LISTED_NAME. Audited.
          */
         patch: operations["updatePayItem"];
         trace?: never;
@@ -5062,6 +5076,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/payroll/pay-items/{kind}/{code}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description Puts a ready item back that deletePayItem took off the list (`removed_items` of listPayItems): it is in the list again and
+         *     switched on, with the description the company gave it. Needs `payroll.component.manage`. 404 when the item is not one of
+         *     them. Audited.
+         */
+        post: operations["restorePayItem"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/payroll/pay-items/{kind}/{code}/setting": {
         parameters: {
             query?: never;
@@ -5093,9 +5128,9 @@ export interface paths {
          *     404 unknown item or pay group. 400 `enabled` REQUIRED or NOT_OFFERED (see there); `payment_way`,
          *     `calculation` NOT_OFFERED; `formula` REQUIRED or NOT_ALLOWED. 400 `formula` or `formula.<place of the part, from 0>`
          *     with a code of FormulaProblemCode; for CIRCLE also `circle:<code>` for each item of it, and `pay_group:<id>` when it
-         *     would arise in a pay group that follows the company. 409 `code` CONTRACT_ITEM (BASIC and OTHER, and HOUSING when it
-         *     is switched off: it has no switch, send true) or NAME_JOINED, `expected_version`
-         *     STALE_VERSION, `stopped` IN_OPEN_RUN or IN_FORMULA (see updatePayItem). Audited.
+         *     would arise in a pay group that follows the company. 409 `code` CONTRACT_ITEM (BASIC and OTHER) or NAME_JOINED,
+         *     `expected_version` STALE_VERSION, `stopped` IN_OPEN_RUN, IN_FORMULA, IN_CONTRACTS or SWITCH_LOCKED (see updatePayItem).
+         *     Audited.
          */
         put: operations["setPayItemSetting"];
         post?: never;
@@ -11266,13 +11301,36 @@ export interface components {
              */
             whole_formula?: boolean;
         };
+        /** @description What checkAttendanceItemBase says. */
+        AttendanceItemCheck: {
+            example?: components["schemas"]["AttendanceItemExample"] | null;
+            /** @description In the order of the parts. */
+            problems: components["schemas"]["FormulaProblem"][];
+            /** @description What stands there, in words; also for a formula that is not valid. */
+            sentence: components["schemas"]["FormulaSentence"];
+            /** @description It can be saved: `problems` is empty. */
+            valid: boolean;
+        };
         /** @description A base, or a whole formula, to look at without saving it: one of the two. */
         AttendanceItemCheckInput: {
             /** @description REQUIRED without `formula`. */
             base?: components["schemas"]["FormulaPart"][] | null;
             /** @description NOT_OFFERED where `may_write_formula` is false, NOT_ALLOWED together with `base`. */
             formula?: components["schemas"]["FormulaPart"][] | null;
+            sample?: components["schemas"]["AttendanceItemSample"] | null;
         };
+        /** @description What the line of the sample employee would be. */
+        AttendanceItemExample: {
+            /** @description Taken off; of OVERTIME paid. */
+            amount: components["schemas"]["Money"];
+            /** @description The law changed what the base gives: a deduction was lowered to the full wage, overtime raised to its floor. */
+            limited: boolean;
+            /** Format: int32 */
+            quantity: number;
+            unit: components["schemas"]["AttendanceItemExampleUnit"];
+        };
+        /** @enum {string} */
+        AttendanceItemExampleUnit: "DAYS" | "HOURS";
         /**
          * @description What the company or the pay group states about the item from now on. It replaces what was stated; only `payment_way` and `description` stay as they
          *     are when they are left out.
@@ -11313,6 +11371,26 @@ export interface components {
             formula_words?: components["schemas"]["FormulaWords"] | null;
             /** @description Always all of them, in the order to show them. */
             items: components["schemas"]["AttendanceItem"][];
+        };
+        /**
+         * @description The employee of an example: 30 days worked, 48 hours in 6 days a week. His full wage is the sum of the amounts. Sick days are of
+         *     the tier paid at 75 %.
+         */
+        AttendanceItemSample: {
+            basic_salary: components["schemas"]["Money"];
+            /** @description His allowances, each code once: HOUSING (not while it is switched off) and OTHER of the contract, and allowances in use. At most 50. */
+            items?: components["schemas"]["AttendanceItemSampleAmount"][];
+            /**
+             * Format: int32
+             * @description Days, at most 30; for LATE, EARLY_LEAVE, SHORT_HOURS and OVERTIME hours, at most 31.
+             */
+            quantity: number;
+        };
+        /** @description What an allowance pays him. */
+        AttendanceItemSampleAmount: {
+            /** @description For a full month. */
+            amount: components["schemas"]["Money"];
+            code: string;
         };
         /** @description The wages of a full month and the length of the day, as the calculation used them. */
         AttendanceRates: {
@@ -18731,7 +18809,7 @@ export interface components {
              * @description Signed papers that can be opened or are still being checked (`/v1/files`, owner type `loan_paper`). Opened by the employee and by whoever may request, pay out or change loans for him; 403 for others who see the loan. Added while the loan is PENDING or ACTIVE (409 `loan_id` LOAN_CLOSED afterwards); removed with `loans.loan.manage` only, never on one's own loan.
              */
             file_count?: number;
-            /** @description `YYYY-MM` of the first installment in the schedule as it is now (`first_month` is the one requested). An early payment is no month. Null without a schedule. Always sent. */
+            /** @description `YYYY-MM` of the first installment in the schedule as it is now (`first_month` is the one requested). An early payment is no month. Of a loan forgiven before a month took anything: the first month of the schedule that held last. Null without a schedule. Always sent. */
             first_deduction_month?: string | null;
             /** @description `YYYY-MM` of the first installment. */
             first_month: string;
@@ -21631,6 +21709,7 @@ export interface components {
             section: components["schemas"]["PayItemSection"];
             source: components["schemas"]["PayItemSource"];
             stopped_at: components["schemas"]["Timestamp"] | null;
+            switch_lock?: components["schemas"]["PayItemSwitchLock"] | null;
             /**
              * Format: int64
              * @description ADDITION, DEDUCTION: the entries in all runs. ALLOWANCE: how often it was written for an employee, ended ones too. CONTRACT: 0, not counted.
@@ -21685,6 +21764,8 @@ export interface components {
             items: components["schemas"]["PayItem"][];
             /** @description The caller may add, change and delete. */
             may_change: boolean;
+            /** @description The ready items the company took off the list: restorePayItem puts one back. In the order of the ready list; only of the asked `kind`. Always sent. */
+            removed_items?: components["schemas"]["RemovedPayItem"][];
         };
         /** @description An open run with an amount of the item. */
         PayItemOpenRun: {
@@ -21750,7 +21831,7 @@ export interface components {
             kind: components["schemas"]["PayItemKind"];
             /**
              * @description `enabled` can be changed here: by the company, and for an addition or a deduction by a pay group too. Where a pay
-             *     group cannot, send null. Not for housing, which the contract owes: the company sends true.
+             *     group cannot, send null. False also while `switch_lock` says why: send `enabled` as it is.
              */
             may_switch: boolean;
             /** @description As `offered_payment_ways`. */
@@ -21765,6 +21846,7 @@ export interface components {
             payment_way: components["schemas"]["PaymentWay"];
             /** @description Of `default_payment_way` too. */
             payment_way_inherited: boolean;
+            switch_lock?: components["schemas"]["PayItemSwitchLock"] | null;
             /**
              * Format: int32
              * @description Sent back as `expected_version`. 0: nothing is stated here yet.
@@ -21797,11 +21879,17 @@ export interface components {
             payment_way?: components["schemas"]["PaymentWay"] | null;
         };
         /**
-         * @description CONTRACT: part of every contract, read only here. READY: every company has it, never deleted, and its
-         *     names stay. COMPANY: added by the company.
+         * @description CONTRACT: part of every contract, read only here. READY: every company has it and its names stay; one nobody used can
+         *     be taken off the list and put back. COMPANY: added by the company.
          * @enum {string}
          */
         PayItemSource: "CONTRACT" | "READY" | "COMPANY";
+        /**
+         * @description Why an item that is on cannot be switched off. NOT_FILLED: the page that is to fill it is not there yet, so its switch would
+         *     do nothing. More may be added.
+         * @enum {string}
+         */
+        PayItemSwitchLock: "NOT_FILLED";
         /** @description One self-describing payslip line (ADR-0005). */
         PayLine: {
             /**
@@ -23301,7 +23389,8 @@ export interface components {
             /**
              * Format: int32
              * @description Which words of ours the payslip is printed with: 0 (not sent) = «حسم», as payslips calculated before T-0278 S10 were
-             *     printed and stay; 1 = «خصم»; 2 = also the names of basic, housing and transport since T-0280 S3c.
+             *     printed and stay; 1 = «خصم»; 2 = also the names of basic, housing and transport since T-0280 S3c; 3 = also those
+             *     of the attendance items and of the ready additions and deductions since T-0280 S3q.
              */
             words?: number;
         };
@@ -24340,6 +24429,17 @@ export interface components {
              * @description The closed run.
              */
             run_id: string;
+        };
+        /** @description A ready item the company took off its list. */
+        RemovedPayItem: {
+            code: string;
+            /** @description What it is for, in our words. Null: the name says it. */
+            description_ar: string | null;
+            description_en: string | null;
+            kind: components["schemas"]["PayItemKind"];
+            name_ar: string;
+            /** @description Null: no English name, the Arabic one is shown. */
+            name_en: string | null;
         };
         /** @description The terms of the next contract. Unset values are taken from the contract renewed. There is no probation in a renewal (R-PR-12): a `probation_end_date` is refused. */
         RenewalInput: {
@@ -40945,13 +41045,13 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Every problem of the base, or of a whole formula of overtime, each with its place, and the whole formula in words. Nothing is saved. */
+            /** @description Every problem of the base, or of a whole formula of overtime, each with its place, and the whole formula in words; with `sample` also what the line would be for these amounts. Nothing is saved. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["FormulaCheck"];
+                    "application/json": components["schemas"]["AttendanceItemCheck"];
                 };
             };
             /** @description Any error, in the standard error format. */
@@ -42762,7 +42862,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Deleted. */
+            /** @description Deleted; a ready item is off the list and in `removed_items`. */
             204: {
                 headers: {
                     [name: string]: unknown;
@@ -42877,6 +42977,40 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["FormulaWords"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    restorePayItem: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description `code` of the item. */
+                code: string;
+                /** @description `kind` of the item: a code is unique within its kind. */
+                kind: "ALLOWANCE" | "ADDITION" | "DEDUCTION";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The ready item is on the list again, switched on. Needs payroll.component.manage. 404 when it is not in `removed_items`. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayItem"];
                 };
             };
             /** @description Any error, in the standard error format. */
@@ -47375,7 +47509,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The updated contract. 409 `basic_salary`, `housing_allowance` or `other_allowances` PAY_CHANGED_FROM_DATE when the pay changes from a date (`pay_is_dated`) and another amount is sent; the amounts sent back unchanged keep it. */
+            /** @description The updated contract. 409 `basic_salary`, `housing_allowance` or `other_allowances` PAY_CHANGED_FROM_DATE when the pay changes from a date (`pay_is_dated`) and another amount is sent; the amounts sent back unchanged keep it. 409 `housing_allowance` ITEM_OFF for a housing amount while the company switched housing off (updatePayItem). */
             200: {
                 headers: {
                     [name: string]: unknown;
