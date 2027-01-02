@@ -11,9 +11,24 @@ import type { PayrollRun, Payslip, RunAttendance } from './payrollTypes';
 /** 409 `run` of sending or locking that is about the attendance sheet; null for any other refusal. */
 export function sheetRefusalOf(failure: ApiFailure): 'NOT_CONFIRMED' | 'CHANGED' | null {
   const has = (code: string) => failure.details.some((detail) => detail.field === 'run' && detail.code === code);
-  if (has('ATTENDANCE_NOT_CONFIRMED')) return 'NOT_CONFIRMED';
+  if (has('ATTENDANCE_NOT_CONFIRMED') || unconfirmedMoved(failure)) return 'NOT_CONFIRMED';
   return has('ATTENDANCE_CHANGED') ? 'CHANGED' : null;
 }
+
+/** 409 `accept_unconfirmed` of calculating or sending: the people of the open sheets are others than those who were agreed to (T-0288). */
+export const unconfirmedMoved = (failure: ApiFailure): boolean => failure.details.some(({ field, code }) => field === 'accept_unconfirmed' && code === 'CHANGED');
+
+/** An earlier month of the group with a confirmed sheet and no run: it is paid or skipped before this run can be sent (`unpaid_month:YYYY-MM`). */
+export function unpaidMonthOf(failure: ApiFailure): string | null {
+  for (const { field } of failure.details) {
+    const month = /^unpaid_month:(\d{4}-\d{2})$/.exec(field)?.[1];
+    if (month) return month;
+  }
+  return null;
+}
+
+/** Those who are paid without attendance, and whether that was agreed to for exactly them. */
+export const isAccepted = ({ unconfirmed, attendance_accepted: accepted }: Pick<RunAttendance, 'unconfirmed' | 'attendance_accepted'>): boolean => !!unconfirmed && accepted?.check === unconfirmed.check;
 
 /** 409 of sending because something may be paid twice; `CHANGED` = the accepted list is not the one of now. */
 export function twiceRefusalOf(failure: ApiFailure): 'FIRST' | 'CHANGED' | null {

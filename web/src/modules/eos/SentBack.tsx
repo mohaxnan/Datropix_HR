@@ -14,8 +14,9 @@ import { useEosTranslation } from './useEosTranslation';
 /**
  * A settlement that was sent and came back: who refused or returned it, when and in which words (T-0290 W4). The request keeps
  * them; the settlement names its last request until it is sent again. `otherwise`: what stands here when it did not come back.
+ * `approvedText`: why it is a draft although the request was approved (q1121-4).
  */
-export function SentBack({ settlement: s, requestId, otherwise }: { settlement: Settlement; requestId: string; otherwise: ReactNode }) {
+export function SentBack({ settlement: s, requestId, otherwise, approvedText = null }: { settlement: Settlement; requestId: string; otherwise: ReactNode; approvedText?: string | null }) {
   const { t } = useEosTranslation();
   const client = useApiClient();
   const dates = useDateFormatters();
@@ -37,7 +38,10 @@ export function SentBack({ settlement: s, requestId, otherwise }: { settlement: 
     );
   }
   const entry = state.data.request.id === requestId ? sentBackBy(state.data.history) : null;
-  if (!entry) return otherwise;
+  if (!entry) {
+    const approved = draft && state.data.request.id === requestId && state.data.request.status === 'APPROVED';
+    return approved && approvedText ? <InlineMessage tone="warning" role="status">{approvedText}</InlineMessage> : otherwise;
+  }
   const kind = entry.event === 'REJECT' ? 'rejected' : 'returned';
   const who = entry.actor ? pick(entry.actor.full_name_ar, entry.actor.full_name_en) : '';
   const comment = entry.comment?.trim();

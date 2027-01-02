@@ -9,8 +9,8 @@ import { isUnsure } from '../correctionModel';
 import { usePayrollTranslation } from '../usePayrollTranslation';
 import { DrawerSection } from './drawerParts';
 
-/** What of the pay stands in columns of its own, or in the basic wage and the allowances: settings of the pay group that change no total. */
-const SPLITS = ['joiner_difference', 'paid_leave_difference'] as const satisfies readonly Setting[];
+/** The differences inside a month, as the pay group has them. Each choice says whether it changes what is paid: only the raise does. */
+const SPLITS = ['joiner_difference', 'paid_leave_difference', 'salary_change_in_month'] as const satisfies readonly Setting[];
 type Split = (typeof SPLITS)[number];
 
 /** The choices of one pay group, until they are saved with the rest of the drawer. `groupId` null = not this reader's to change. */
@@ -65,8 +65,11 @@ export function SplitSection({ choice }: { choice: ReturnType<typeof useSplitCho
       {state.status === 'failed' ? <ApiFailureState failure={state.failure} onRetry={choice.reload} headingLevel={3} /> : null}
       {settings
         ? shown.map((split) => (
-            <fieldset key={split} aria-describedby={`${id}-${split}`} className="mt-3 text-sm first-of-type:mt-1">
+            <fieldset key={split} aria-describedby={`${id}-${split}-not ${id}-${split}`} className="mt-3 text-sm first-of-type:mt-1">
               <legend className="font-semibold">{t(`calc.${split}.title`)}</legend>
+              <p id={`${id}-${split}-not`} className="text-xs text-muted-foreground">
+                {t(`calc.${split}.not`)}
+              </p>
               {offeredOf(settings, split).map((value) => (
                 <label key={value} className="flex cursor-pointer items-start gap-3 py-1.5 max-md:min-h-11">
                   <input

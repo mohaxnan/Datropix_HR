@@ -8,6 +8,7 @@ use attendance::sheet::SheetDayValue;
 use eos::open_attendance::{DIFFERENCES_OPEN, TRIP_BY_HAND, TRIPS_UNPAID};
 use eos::settlement_amounts::{self as amounts, SettlementEntryInput};
 use eos::settlement_differences::{self as differences, CHOICE_OUTDATED, DIFFERENCES_CHANGED};
+use payroll::Leavers as _;
 use payroll::open_differences::{self, OpenDifferenceFilter, OpenDifferenceState};
 use payroll::runs::EntryKind;
 use payroll::settlement_differences::{
@@ -1168,7 +1169,7 @@ async fn trip(w: &World, who: &Leaver, amount: Option<i64>, run: Option<Uuid>) {
 /// (how many trips nobody pays, their sum, both warnings) of the settlement and of its document.
 async fn trips_of(w: &World, id: Uuid) -> (Option<(i64, i64)>, bool, bool) {
     let said = |s: &Settlement| {
-        let unpaid = s.unpaid_trips;
+        let unpaid = s.unpaid_trips.as_ref();
         (
             unpaid.map(|unpaid| (unpaid.count, unpaid.amount.halalas())),
             warned(s, TRIPS_UNPAID),
@@ -1182,11 +1183,11 @@ async fn trips_of(w: &World, id: Uuid) -> (Option<(i64, i64)>, bool, bool) {
     found
 }
 
-async fn types_a_trip(w: &World, settlement: Uuid) {
+async fn types_a_trip(w: &World, settlement: Uuid, amount: i64) {
     let input = SettlementEntryInput {
         kind: EntryKind::Addition,
         code: payroll::trip_pay::BUSINESS_TRIP.to_owned(),
-        amount: Money::from_halalas(20_000),
+        amount: Money::from_halalas(amount),
         note: None,
         idempotency_key: Uuid::now_v7(),
     };
@@ -1195,8 +1196,20 @@ async fn types_a_trip(w: &World, settlement: Uuid) {
         .unwrap();
 }
 
-/// q1128-3: approved trips that no run pays any more are named with their sum, and change no amount. One that a run carries is not among
-/// them, but whoever types the item by hand meanwhile is warned.
+/// Up to which day a settlement of his pays his trips by hand, as payroll asks it (q1150-1).
+async fn settled_by_hand(w: &World, who: &Leaver) -> Option<CivilDate> {
+    let mut tx = w.db.app_worker().begin_tenant(&w.tenant).await.unwrap();
+    let code = payroll::trip_pay::BUSINESS_TRIP;
+    let found = eos::leavers::KnownLeavers
+        .settled_by_hand(&mut tx, &[who.id], code)
+        .await
+        .unwrap();
+    found.get(&who.id).map(|day| CivilDate::from_naive(*day))
+}
+
+/// q1128-3: approved trips that no run pays any more are named with their sum, and change no amount. The item typed by hand
+/// is for them: the warning stays while it is another sum, and no run takes them (q1150-1). One that a run carries is not among them, but whoever
+/// types the item meanwhile is warned, also once that run is locked.
 #[tokio::test]
 async fn approved_trips_that_no_run_pays_are_named() {
     let w = world().await;
@@ -1218,20 +1231,72 @@ async fn approved_trips_that_no_run_pays_are_named() {
     assert_eq!(trips_of(&w, draft.id).await, (unpaid, true, false));
     let again = recalculated(&w, draft.id).await;
     assert_eq!(again.net_amount, draft.net_amount);
-    types_a_trip(&w, draft.id).await;
-    assert_eq!(trips_of(&w, draft.id).await, (unpaid, true, true));
+    let named = again.unpaid_trips.unwrap();
+    assert_eq!(named.by_hand, Money::from_halalas(0));
+    for one in &named.trips {
+        assert_eq!(
+            (one.first_day, one.last_day),
+            (day(2026, 11, 2), day(2026, 11, 3))
+        );
+    }
+    assert_eq!(named.trips.len(), 2);
+    assert_eq!(settled_by_hand(&w, &who).await, None);
+    types_a_trip(&w, draft.id, 20_000).await;
+    assert_eq!(trips_of(&w, draft.id).await, (unpaid, true, false));
+    assert_eq!(
+        settled_by_hand(&w, &who).await,
+        Some(draft.last_working_day)
+    );
+    types_a_trip(&w, draft.id, 15_000).await;
+    assert_eq!(trips_of(&w, draft.id).await, (unpaid, false, false));
     confirm(&w, &draft).await;
-    assert_eq!(trips_of(&w, draft.id).await, (unpaid, true, true));
+    assert_eq!(trips_of(&w, draft.id).await, (unpaid, false, false));
+    assert_eq!(
+        settled_by_hand(&w, &who).await,
+        Some(draft.last_working_day)
+    );
 
     let december = open_run(&w, "2026-12-01").await;
     trip(&w, &carried, Some(30_000), Some(december)).await;
     let draft = draft_of(&w, &carried).await;
     assert_eq!(trips_of(&w, draft.id).await, (None, false, false));
-    types_a_trip(&w, draft.id).await;
+    types_a_trip(&w, draft.id, 20_000).await;
     assert_eq!(trips_of(&w, draft.id).await, (None, false, true));
+    move_run(
+        &w,
+        december,
+        &["CALCULATED", "REVIEWED", "APPROVED", "LOCKED"],
+    )
+    .await
+    .unwrap();
+    assert_eq!(trips_of(&w, draft.id).await, (None, false, true));
+    settlements::cancel(&w.eos, &caller(&w.hr), &meta(), draft.id)
+        .await
+        .unwrap();
+    assert_eq!(settled_by_hand(&w, &carried).await, None);
+    assert_eq!(trips_of(&w, draft.id).await, (None, false, false));
 
     trip(&w, &paid, Some(30_000), Some(november)).await;
     let draft = draft_of(&w, &paid).await;
-    types_a_trip(&w, draft.id).await;
-    assert_eq!(trips_of(&w, draft.id).await, (None, false, false));
+    types_a_trip(&w, draft.id, 20_000).await;
+    assert_eq!(
+        trips_of(&w, draft.id).await,
+        (None, false, true),
+        "a locked run may have paid it"
+    );
+    assert!(settled_by_hand(&w, &paid).await.is_some());
+    let typed = read(&w, draft.id).await.entries.pop().unwrap();
+    let key = (draft.id, typed.id);
+    amounts::delete_entry(&w.eos, &caller(&w.hr), &meta(), key, typed.version)
+        .await
+        .unwrap();
+    assert_eq!(settled_by_hand(&w, &paid).await, None);
+
+    // More by hand than the trip that waits: it may be meant for something else.
+    trip(&w, &paid, Some(30_000), None).await;
+    types_a_trip(&w, draft.id, 50_000).await;
+    assert_eq!(
+        trips_of(&w, draft.id).await,
+        (Some((1, 30_000)), true, true)
+    );
 }

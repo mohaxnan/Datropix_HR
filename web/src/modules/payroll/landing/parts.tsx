@@ -1,4 +1,4 @@
-import { CalendarDaysIcon, ChevronLeftIcon, ChevronRightIcon, CircleAlertIcon, FilterIcon, UserIcon } from 'lucide-react';
+import { CalendarDaysIcon, CheckIcon, ChevronLeftIcon, ChevronRightIcon, CircleAlertIcon, FilterIcon, UserIcon } from 'lucide-react';
 import { Popover, Tooltip } from 'radix-ui';
 import { type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -17,15 +17,16 @@ import { PAYROLL_PATHS } from '../paths';
 import { RunPaymentState } from '../payments/paymentsUi';
 import type { PayrollRun } from '../payrollTypes';
 import type { useLegalEntities } from '../payrollUi';
+import { stagesOf } from '../run/runPageModel';
 import { maySkip } from '../skip/skipModel';
 import { TrialBadge } from '../trial/TrialUi';
 import { usePayrollTranslation } from '../usePayrollTranslation';
-import { GROUP_STATES, type GroupRow, type GroupState, type RowAlert, type RowStatus, type StepPeople, daysToPay, monthSteps, startOf, statusOf } from './landingModel';
+import { GROUP_STATES, type GroupRow, type GroupState, type MonthSteps, type RowAlert, type RowStatus, type StepPeople, daysToPay, monthSteps, startOf, statusOf } from './landingModel';
 import type { GroupTasks } from './useGroupTasks';
 
 export const textLinkClasses = cn('cursor-pointer rounded-input underline underline-offset-4 hover:no-underline', focusRingClasses);
 /** A panel beside its button; it opens outside the page and carries the payroll look itself. */
-const popoverClasses =
+export const popoverClasses =
   'z-40 max-w-(--radix-popover-content-available-width) rounded-card border border-border bg-popover p-3 text-sm text-popover-foreground shadow-lg outline-none';
 
 /** The default group carries the name of its legal entity, as on the run page; `beside`: what tells it from a group of the same name. */
@@ -93,7 +94,7 @@ export function PayDayChip({ row, payDate, month, today, employees }: { row: Gro
 }
 
 /** What else is worth knowing of a run in a list: why its month was skipped, who is still due, whose pay needs a look. */
-export function RunFacts({ run, className }: { run: PayrollRun; className?: string }) {
+export function RunFacts({ run, withoutSheet = false, className }: { run: PayrollRun; /** It pays people whose attendance sheet is still not confirmed (T-0288). */ withoutSheet?: boolean; className?: string }) {
   const { t } = usePayrollTranslation();
   return (
     <span className={cn('flex flex-col gap-1 text-xs text-muted-foreground empty:hidden', className)}>
@@ -114,6 +115,7 @@ export function RunFacts({ run, className }: { run: PayrollRun; className?: stri
           {run.payment.state === 'DONE' ? t('payments.state.DONE') : <RunPaymentState payment={run.payment} />}
         </Link>
       ) : null}
+      {withoutSheet ? <span className="text-warning-fg">{t('withoutSheet.chip')}</span> : null}
       {run.warning_count > 0 ? (
         <Link href={PAYROLL_PATHS.run(run.id)} className={cn('w-fit text-warning-fg max-md:inline-flex max-md:min-h-11 max-md:items-center', textLinkClasses)}>
           {t('landing.warnings', { count: run.warning_count })}
@@ -288,6 +290,49 @@ export function StepAvatar({ step, group }: { step: StepPeople | null; /** Tells
   );
 }
 
+/** Takes a skipped month back, where the server may take it. */
+export function UnskipButton({ run, later, group, name, tasks }: { run: PayrollRun; /** A later month has its run. */ later: boolean; group: PayGroup; /** Tells the buttons of two rows apart. */ name: string; tasks: GroupTasks }) {
+  const { t } = usePayrollTranslation();
+  if (run.status !== 'SKIPPED' || later || !tasks.mayManage(group)) return null;
+  return (
+    <Button type="button" variant="outline" className="max-md:h-11" aria-haspopup="dialog" onClick={() => tasks.open({ what: 'unskip', run })}>
+      {t('skip.undo.button')} <span className="sr-only">({name})</span>
+    </Button>
+  );
+}
+
+const STEP_LOOK = { done: 'text-success-fg', current: 'font-semibold', todo: 'text-muted-foreground' } as const;
+
+/** The name of the step a row is at; at a press all its steps, and how its attendance sheet stands where the server says it. */
+export function StepName({ row, text, steps, group }: { row: GroupRow; text: string; steps: MonthSteps | null; /** Tells the buttons of two rows apart. */ group: string }) {
+  const { t } = usePayrollTranslation();
+  const stages = row.run ? stagesOf(row.run) : stagesOf({ status: 'DRAFT', payment: null }).map(({ stage }) => ({ stage, state: 'todo' as const }));
+  return (
+    <TextPopover
+      label={t('landing.steps.title')}
+      trigger={
+        <button type="button" className={cn('text-sm font-medium', textLinkClasses)}>
+          {text} <span className="sr-only">({group})</span>
+        </button>
+      }
+    >
+      <p className="mb-2 font-semibold">{t('landing.steps.title')}</p>
+      <ol className="flex flex-col gap-2">
+        {stages.map(({ stage, state }, index) => (
+          <li key={stage} aria-current={state === 'current' ? 'step' : undefined} className={cn('flex items-center gap-2', STEP_LOOK[state])}>
+            <span className="flex size-6 shrink-0 items-center justify-center rounded-full border border-current text-xs tabular-nums" aria-hidden="true">
+              {state === 'done' ? <CheckIcon className="size-3.5" /> : index + 1}
+            </span>
+            {t(`runPage.stage.${stage}`)}
+            {state === 'done' ? <span className="sr-only">{t('run.stepDone')}</span> : state === 'current' ? <span className="sr-only">{t('landing.steps.now')}</span> : null}
+          </li>
+        ))}
+      </ol>
+      {steps ? <p className="mt-3 border-t border-border pt-2 text-muted-foreground">{t(`landing.steps.attendance.${steps.attendance}`)}</p> : null}
+    </TextPopover>
+  );
+}
+
 /** The word of a button that shows only an icon, at pointer and at keyboard focus. */
 export function IconHint({ text, children }: { text: string; children: ReactNode }) {
   return (
@@ -434,6 +479,10 @@ export function usePeriod() {
   return {
     full: ({ from, to }: { from: string; to: string }) =>
       t('runPage.period', { from: say(from, { day: '2-digit', month: 'long' }), to: say(to, { day: '2-digit', month: 'long', year: 'numeric' }) }),
+    /** One day in full. */
+    date: (date: string) => say(date, { day: 'numeric', month: 'long', year: 'numeric' }),
+    /** One day without its year, which stands beside it. */
+    dayMonth: (date: string) => say(date, { day: 'numeric', month: 'long' }),
     /** "01 - 31 December", or both months where the period crosses one. */
     short: (from: string, to: string) =>
       `${say(from, from.slice(0, 7) === to.slice(0, 7) ? { day: '2-digit' } : { day: '2-digit', month: 'long' })} - ${say(to, { day: '2-digit', month: 'long' })}`,

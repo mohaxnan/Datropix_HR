@@ -3,6 +3,8 @@ export const EOS_PATHS = {
   list: '/eos/settlements',
   calculator: '/eos/new',
   settlement: (id: string) => `/eos/settlements/${encodeURIComponent(id)}`,
+  /** The attendance of the last days, reviewed before it is sent. */
+  attendance: (id: string) => `/eos/settlements/${encodeURIComponent(id)}/attendance`,
   exits: '/eos/exits',
   editExitCase: (id: string) => `/eos/exits/${encodeURIComponent(id)}/edit`,
   exitCase: (id: string) => `/eos/exits/${encodeURIComponent(id)}`,
@@ -12,10 +14,10 @@ export const EOS_PATHS = {
 
 const ID = '[0-9a-f-]{36}';
 
-/** `/eos/settlements/<id>` → the id (null when the path is not one). */
-export function readSettlementPath(pathname: string): string | null {
-  const match = new RegExp(`^/eos/settlements/(${ID})/?$`, 'i').exec(pathname);
-  return match ? match[1]! : null;
+/** `/eos/settlements/<id>[/attendance]` → the id (null when the path is not one). */
+export function readSettlementPath(pathname: string): { id: string; attendance: boolean } | null {
+  const match = new RegExp(`^/eos/settlements/(${ID})(/attendance)?/?$`, 'i').exec(pathname);
+  return match ? { id: match[1]!, attendance: !!match[2] } : null;
 }
 
 /** `/eos/exits/<id>[/edit]` → the id (null when the path is not one). */

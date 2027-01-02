@@ -2340,3 +2340,4 @@
 - 2027-01-02 T-0209 company tasks and the tasks of an approval path (branch `task/T-0209-company-tasks-server`, migration 0179). Lessons: (1) "a new kind of rule" = a row in `task_rules` under a private
   event that the release before never asks for; the engine, its log and its once-per-request key come for free. (2) A forecast that calls the engine's own functions cannot say something else than what opens.
   (3) `task_rules` is listed in `rules::list`: every new kind must be left out there and in `update`. NEXT: build turn, signature of 0179, CI.
+- The check of sending and locking a run calculates it again and compares (`inputs.rs`). So whatever a new calculation would leave out is refused by itself, if `for_run` leaves it out also for a sent run; only add the plain reason. Look there before writing a check of your own (q1150-1). A flag that says "a settlement has it" tells an employee that he leaves: never show it to himself.

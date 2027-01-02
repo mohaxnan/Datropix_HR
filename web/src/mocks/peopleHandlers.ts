@@ -567,6 +567,19 @@ export function createPeopleHandlers(db: PeopleDb = createPeopleDb()): RequestHa
       db.events.set(base.employee_id, [event, ...(db.events.get(base.employee_id) ?? [])]);
       return HttpResponse.json({ ...contract, history_event_id: event.id });
     }),
+    http.post('*/v1/people/employees/:id/events/:event/notify', async ({ params, request }) => {
+      const { employee_ids: ids } = (await request.json()) as { employee_ids: string[] };
+      const event = (db.events.get(String(params.id)) ?? []).find((one) => one.id === params.event && one.event_type === 'SALARY_CHANGE');
+      if (!event) return notFound();
+      const told = (db.told ??= new Set());
+      const items = ids.flatMap((id) => find(id) ?? []).map((one, index) => {
+        const key = `${event.id}:${one.id}`;
+        const state = one.status !== 'ACTIVE' ? ('NO_USER' as const) : told.has(key) ? ('TOLD_BEFORE' as const) : ('TOLD' as const);
+        if (state === 'TOLD') told.add(key);
+        return { employee: { id: one.id, employee_code: one.employee_code, full_name_ar: one.full_name_ar, full_name_en: one.full_name_en }, state, opens_paper: index === 0 && one.id !== params.id };
+      });
+      return HttpResponse.json({ items });
+    }),
     http.get('*/v1/people/employees/:id/events', ({ params }) =>
       find(params.id) ? HttpResponse.json({
             items: (db.events.get(String(params.id)) ?? []).map((event) => ({

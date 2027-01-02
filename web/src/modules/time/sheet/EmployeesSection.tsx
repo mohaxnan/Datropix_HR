@@ -81,6 +81,7 @@ export function EmployeesSection({ units }: { units: readonly UnitOption[] }) {
     client,
     sheetKey.entity,
     sheetKey.month,
+    sheetKey.group,
     JSON.stringify(query),
   ]);
   useFollowChanges('people', list.refresh);

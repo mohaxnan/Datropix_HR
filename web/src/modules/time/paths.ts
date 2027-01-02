@@ -1,4 +1,4 @@
-import { isCivilDate } from '@datropix/date-utils';
+import { addDays, isCivilDate } from '@datropix/date-utils';
 
 /** Attendance screen paths (one place; the app routes and every link use these). */
 export const TIME_PATHS = {
@@ -26,18 +26,19 @@ export const TIME_PATHS = {
     }).toString();
     return query ? `/time/overtime-requests?${query}` : '/time/overtime-requests';
   },
-  /** The monthly attendance sheet of one legal entity (T-0149); `/time/summary?month=` leads here. */
-  sheet: (entity?: string | null, month?: string | null) => {
-    const query = new URLSearchParams({ ...(entity ? { entity } : {}), ...(month ? { month } : {}) }).toString();
+  /** The monthly attendance sheet of one legal entity (T-0149), or of its pay group `group` (T-0288); `/time/summary?month=` leads here. `difference`: the line that is opened and gets the focus (T-0293). */
+  sheet: (entity?: string | null, month?: string | null, group?: string | null, difference?: string | null) => {
+    const query = new URLSearchParams({ ...(entity ? { entity } : {}), ...(group ? { group } : {}), ...(month ? { month } : {}), ...(difference ? { difference } : {}) }).toString();
     return query ? `/time/sheet?${query}` : '/time/sheet';
   },
   /**
    * The daily issues board of one legal entity (T-0256): `from` / `to` = the days shown (one day when equal),
    * `employee` = one person.
    */
-  issues: ({ entity, month, from, to, employee }: { entity?: string | null; month?: string | null; from?: string; to?: string; employee?: string } = {}) => {
+  issues: ({ entity, group, month, from, to, employee }: { entity?: string | null; group?: string | null; month?: string | null; from?: string; to?: string; employee?: string } = {}) => {
     const query = new URLSearchParams({
       ...(entity ? { entity } : {}),
+      ...(group ? { group } : {}),
       ...(month ? { month } : {}),
       ...(from ? { from } : {}),
       ...(to ? { to } : {}),
@@ -81,12 +82,19 @@ export function readNewPatternQuery(search: string): { kind: 'FIXED' | 'OPEN'; c
 const UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
 
-/** `?entity=…&month=…` of the monthly sheet (invalid values are ignored). */
-export function readSheetQuery(search: string): { entity: string | null; month: string | null } {
+/** `?difference=<id>` of a sheet, else null. */
+export function readDifference(search: string): string | null {
+  const id = new URLSearchParams(search).get('difference') ?? '';
+  return /^[0-9a-f-]{36}$/i.test(id) ? id : null;
+}
+
+/** `?entity=…&group=…&month=…` of the monthly sheet (invalid values are ignored). */
+export function readSheetQuery(search: string): { entity: string | null; group: string | null; month: string | null } {
   const params = new URLSearchParams(search);
   const entity = params.get('entity') ?? '';
+  const group = params.get('group') ?? '';
   const month = params.get('month') ?? '';
-  return { entity: UUID.test(entity) ? entity : null, month: MONTH.test(month) ? month : null };
+  return { entity: UUID.test(entity) ? entity : null, group: UUID.test(entity) && UUID.test(group) ? group : null, month: MONTH.test(month) ? month : null };
 }
 
 /** `?date=…&q=…` of the roster: the day to open and the person to find (invalid values are ignored). */
@@ -114,14 +122,15 @@ export function readAttendanceQuery(search: string): { employee: string | null; 
   };
 }
 
-/** `?entity=…&month=…&from=…&to=…&employee=…` of the issues board (invalid values are ignored; days only inside the month). */
-export function readIssuesQuery(search: string): { entity: string | null; month: string | null; from: string | null; to: string | null; employee: string | null } {
+/** `?entity=…&group=…&month=…&from=…&to=…&employee=…` of the issues board (invalid values are ignored; days only inside the month, or for a pay group from the month before on). */
+export function readIssuesQuery(search: string): { entity: string | null; group: string | null; month: string | null; from: string | null; to: string | null; employee: string | null } {
   const params = new URLSearchParams(search);
-  const { entity, month } = readSheetQuery(search);
+  const { entity, group, month } = readSheetQuery(search);
   const day = (name: string) => {
     const value = params.get(name) ?? '';
-    return month && value.startsWith(`${month}-`) && /^\d{4}-\d{2}-\d{2}$/.test(value) && isCivilDate(value) ? value : null;
+    const inside = month && (value.startsWith(`${month}-`) || (group !== null && value.startsWith(addDays(`${month}-01`, -1).slice(0, 8))));
+    return inside && /^\d{4}-\d{2}-\d{2}$/.test(value) && isCivilDate(value) ? value : null;
   };
   const employee = params.get('employee') ?? '';
-  return { entity, month, from: day('from'), to: day('to'), employee: UUID.test(employee) ? employee : null };
+  return { entity, group, month, from: day('from'), to: day('to'), employee: UUID.test(employee) ? employee : null };
 }

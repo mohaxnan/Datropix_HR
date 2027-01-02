@@ -85,7 +85,7 @@ async function loadCurrentMonths(client: ApiClient, employee: PayEmployee): Prom
  * The payroll part of the employee's file (spec 14 §2 and §4): the current month with "add deduction",
  * the items entered by hand, and the previous salaries. Each part loads on its own.
  */
-export function EmployeePaySections({ employee, noContract }: { employee: PayEmployee; noContract: boolean }) {
+export function EmployeePaySections({ employee, noContract, changes = 0 }: { employee: PayEmployee; noContract: boolean; /** Goes up when his salary was changed beside it. */ changes?: number }) {
   const { t } = usePayrollTranslation();
   const client = useApiClient();
   const permissions = usePermissions();
@@ -93,7 +93,8 @@ export function EmployeePaySections({ employee, noContract }: { employee: PayEmp
   // Adding, deleting and the files of an entry: the amounts right (T-0244 S3); recalculating stays with mayManage.
   const mayEdit = permissions.can(PERMISSION.payrollRunEditAmounts);
   const thisYear = Number(useTodayCivilDate().slice(0, 4));
-  const [version, setVersion] = useState(0);
+  const [own, setVersion] = useState(0);
+  const version = own + changes;
   /** null = the server's choice: the newest year with data. */
   const [year, setYear] = useState<number | null>(null);
   const [adding, setAdding] = useState<EntryKind | null>(null);

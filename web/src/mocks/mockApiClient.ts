@@ -38,9 +38,10 @@ import { createLoansDb, createLoansHandlers, linkLoanPapers, linkSettlementFiles
 import { createMeDb, createMeHandlers } from './meHandlers';
 import { createMePunchDb, createMePunchHandlers } from './mePunchHandlers';
 import { consentNotifications, createNotificationsDb, createNotificationsHandlers, sampleNotifications } from './notificationsHandlers';
+import { showInsuranceCases } from './insurancePeopleMock';
 import { MOCK_LEGAL_ENTITIES, createPeopleDb } from './peopleData';
 import { type GroupManagerMock, asGroupManager } from './groupRoleMock';
-import { defaultGroupOf, payGroupsOf, teamOf } from './payGroupsMock';
+import { defaultGroupOf, groupOfEmployee, payGroupsOf, teamOf } from './payGroupsMock';
 import { createPayrollDb, createPayrollHandlers, linkPayrollApprovals } from './payrollHandlers';
 import { linkRunLoans, seedPaidPayout } from './runLoans';
 import { createPrehireDb, joinSpace, openSpace, submitSpace } from './prehireHandlers';
@@ -53,6 +54,7 @@ import { createReportsDb, createReportsHandlers } from './reportsHandlers';
 import { createScheduleDb, createScheduleHandlers } from './scheduleHandlers';
 import { createAttendanceMock } from './runAttendanceMock';
 import { createSettingsHandlers } from './settingsHandlers';
+import { createSettlementSettingsDb, createSettlementSettingsHandlers } from './settlementSettingsMock';
 import { createSickReviewHandlers } from './sickReviewMock';
 import { createSheetBoardHandlers } from './sheetBoardHandlers';
 import { createSheetDb, createSheetHandlers } from './sheetHandlers';
@@ -100,6 +102,7 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
   linkRequestFiles(approvals, files);
   seedFileField(approvals, 'c_seed0001');
   const payroll = createPayrollDb({ people, files });
+  showInsuranceCases(payroll.insurance, people.employees.map(({ id }) => id));
   linkPayrollApprovals(payroll, approvals);
   seedCompanyNames(payroll);
   // Who approves and who works on the runs of the first group (T-0250 S3).
@@ -220,6 +223,12 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
   Object.assign(confirmMockExit(exitPlans, taskRules, tasks, leaver.id, leaverSettlement.id, loans), { notice_date: left, resignation_submitted_on: left, last_working_day: people.today });
   // T-0290 W6: a resignation that is still a draft, with a notice that is too short.
   const exitCases = createExitCasesDb({ plans: exitPlans, eos, rules: taskRules, tasks, loans });
+  exitCases.payGroupOf = (employeeId) => {
+    const entity = people.employees.find(({ id }) => id === employeeId)?.legal_entity_id ?? MOCK_LEGAL_ENTITIES[0]!.id;
+    const id = groupOfEmployee(payroll, employeeId, entity, people.today.slice(0, 7));
+    const group = payGroupsOf(payroll).groups.find((one) => one.id === id);
+    return group ? { id, name_ar: group.name_ar, name_en: group.name_en } : null;
+  };
   const told = addDays(people.today, -2);
   addMockExitCase(exitCases, { employee_id: people.employees[8]!.id, initiated_by: 'EMPLOYEE', legal_reason: 'RESIGNATION', resignation_submitted_on: told, notice_date: told, last_working_day: addDays(people.today, 12), internal_reason: 'عرض عمل آخر', rehire_eligible: true });
   // T-0290 W7: one whose last day to pay has passed, and one opened by mistake.
@@ -238,7 +247,7 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
   giveMockExit(eos, unpaid, { initiated_by: 'EMPLOYER', notice_owed_by: null, required: 0, given: 0 });
   Object.assign(unpaid, { status: 'CONFIRMED', submitted_at: unpaid.created_at, confirmed_at: unpaid.created_at });
   const rejected = addMockSettlement(eos, { employee_id: people.employees[3]!.id, termination_type: 'RESIGNATION', last_working_day: people.today });
-  rejected.approval_request_id = seedRejectedSettlement(approvals, rejected.id, 'رصيد الإجازة لا يطابق آخر كشف. راجعه ثم أرسل التسوية من جديد.');
+  rejected.approval_request_id = seedRejectedSettlement(approvals, rejected.id, 'رصيد الإجازة لا يطابق آخر كشف. راجعه ثم أرسل المخالصة من جديد.');
   // T-0290 S-G: what HR did by hand to the draft that came back: a lower leave balance pay with its reason, an addition, a deduction, a remark.
   eos.files = files;
   const hand = { created_at: rejected.created_at, created_by: null, version: 1, file_count: 0, unusable_file_count: 0 };
@@ -276,6 +285,7 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
     },
     overtime: new Map(people.employees.slice(1, 4).map(({ id }) => [id, 120])),
     sourceBefore: 'LIVE',
+    sendsWithout: true,
     waitsFor: people.employees.slice(1, 2),
   });
   // Leave years (T-0252 S3): one written year end on the first employee's file, as the daily job writes it.
@@ -360,6 +370,8 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
     ...createPayrollHandlers(payroll),
     ...createLoansHandlers(loans),
     ...createEosHandlers(eos),
+    // The settings of settlements and the formulas of the pay groups (T-0290 W2, W3).
+    ...createSettlementSettingsHandlers(createSettlementSettingsDb({ groups: () => payGroupsOf(payroll).groups })),
     ...createExitCasesHandlers(exitCases),
     ...createExitPlansHandlers(exitPlans),
     ...createCustodyHandlers(custody),

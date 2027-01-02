@@ -335,10 +335,10 @@ export const isLoanPayoutInPayroll = (failure: Refusal): boolean => failure.deta
  * What a warning says also once the settlement is closed: a fact about its amounts or its payment, which is recorded only
  * then. The others say what to do before that.
  */
-const CLOSED_FACTS: readonly string[] = ['CUSTODY_WAIVED', 'LOANS_IN_PAYROLL', 'NO_ANNUAL_LEAVE_TYPE', 'NOTICE_OWED_NOT_DEDUCTED', 'PAID_BEFORE_LAST_DAY'];
+const CLOSED_FACTS: readonly string[] = ['CUSTODY_WAIVED', 'GROUP_FORMULA_RAISED', 'GROUP_FORMULA_STOPPED', 'LOANS_IN_PAYROLL', 'NO_ANNUAL_LEAVE_TYPE', 'NOTICE_OWED_NOT_DEDUCTED', 'PAID_BEFORE_LAST_DAY'];
 
 /** What is still to be done once it is confirmed: agree how the employee pays the rest, and look after his open differences. */
-const LEFT_TO_DO: readonly string[] = ['NET_NEGATIVE', 'ATTENDANCE_DIFFERENCES_OPEN'];
+const LEFT_TO_DO: readonly string[] = ['NET_NEGATIVE', 'ATTENDANCE_DIFFERENCES_OPEN', 'PAID_WITHOUT_SHEET'];
 
 /** The warnings to show: a draft whose rules were below the law and corrected since says both in one. A confirmed or cancelled settlement says nothing of what was to be done before. */
 export function shownWarnings(s: Pick<Settlement, 'status' | 'warnings' | 'notice_and_compensation_confirmed'>): string[] {

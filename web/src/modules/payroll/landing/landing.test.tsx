@@ -8,7 +8,7 @@ import { createMockApiClient } from '@/mocks/mockApiClient';
 import { addPayGroup, defaultGroupOf, payGroupsOf, placeInGroup } from '@/mocks/payGroupsMock';
 import { groupSettingsOf } from '@/mocks/payGroupPageMock';
 import { trackRun } from '@/mocks/paymentsMock';
-import { createPayrollDb, createPayrollHandlers } from '@/mocks/payrollHandlers';
+import { calculate, createPayrollDb, createPayrollHandlers } from '@/mocks/payrollHandlers';
 import { MOCK_LEGAL_ENTITIES, createPeopleDb } from '@/mocks/peopleData';
 import { createPeopleHandlers } from '@/mocks/peopleHandlers';
 import { monthOf, shiftMonth } from '@/modules/leave/leaveModel';
@@ -324,19 +324,18 @@ describe('the status card', () => {
     expect(card.getAllByRole('link', { name: 'تفاصيل' })).toHaveLength(1);
   });
 
-  it('nobody stopped and the attendance sheet not confirmed: never good, and the sentence with the name (q1098-1)', async () => {
+  it('nobody stopped and the attendance sheet not confirmed: said with its name, and no reason to lower the word: the run may be sent without it (q1098-1, q1110-2)', async () => {
     let notes = ['ATTENDANCE_NOT_CONFIRMED'];
     const api = setup([http.get('*/v1/payroll/months/check', ({ request }) => check(0, new URL(request.url).searchParams.get('legal_entity_id') === FRESH.id ? notes : []))]);
     const { user } = show(api);
     const card = within(await screen.findByRole('region', { name: /^حالة مسير الرواتب/ }));
     await user.click(card.getByRole('button', { name: 'افحص الآن' }));
     expect(await card.findByText(/كشف حضور هذا الشهر لم يُؤكد/)).toHaveTextContent(new RegExp(`^${FRESH.name_ar}: `));
-    expect(card.queryByText(/جيد/)).toBeNull();
-    expect(card.getByText('متوسط')).toBeInTheDocument();
+    expect(card.getByText('جيد')).toBeInTheDocument();
     notes = [];
     await user.click(card.getByRole('button', { name: 'افحص مرة أخرى' }));
-    expect(await card.findByText('جيد')).toBeInTheDocument();
-    expect(card.queryByText(/لم يُؤكد/)).toBeNull();
+    await waitFor(() => expect(card.queryByText(/لم يُؤكد/)).toBeNull());
+    expect(card.getByText('جيد')).toBeInTheDocument();
   });
 
   it('adds up what the entities answer', async () => {
@@ -456,8 +455,9 @@ describe('the page of a group', () => {
     expect(rows()).toHaveLength(mine.length);
 
     await user.click(screen.getByRole('button', { name: /^تصفية الكشوف/ }));
-    await user.click(await screen.findByRole('menuitemradio', { name: 'مؤكدة' }));
+    await user.selectOptions(await screen.findByRole('combobox', { name: 'الحالة' }), 'confirmed');
     expect(rows()).toHaveLength(1);
+    await user.keyboard('{Escape}');
     const locked = within(rows()[0]!);
     expect(locked.getByRole('link', { name: 'عرض' })).toHaveAccessibleDescription(/\d{4}/);
     await user.click(locked.getByRole('button', { name: 'فترة الدفع' }));
@@ -966,5 +966,114 @@ describe('the number of employees says what it means', () => {
     expect(screen.queryByText(/^العدد لا يشمل/)).toBeNull();
     answer();
     await waitFor(() => expect(count()).toHaveTextContent(/: \d+$/));
+  });
+});
+
+describe('what can be done from a row', () => {
+  const menuOf = async (user: ReturnType<typeof show>['user'], name: string) => {
+    await user.click(screen.getByRole('button', { name: `إجراءات مجموعة ${name}` }));
+    return (await screen.findAllByRole('menuitem')).map((item) => item.textContent);
+  };
+  const runOf = (api: ReturnType<typeof setup>) => api.payroll.runs.find((one) => one.month === api.thisMonth)!;
+
+  it('a calculated run is sent from its menu: the run page opens with the question; a reader is not offered it', async () => {
+    const api = setup();
+    calculate(api.payroll, runOf(api));
+    const first = show(api, READER);
+    await rowOf(LIVE.name_ar);
+    expect(await menuOf(first.user, LIVE.name_ar)).toEqual(['عرض جميع المسيرات']);
+    first.unmount();
+
+    const { user } = show(api);
+    await rowOf(LIVE.name_ar);
+    const names = await menuOf(user, LIVE.name_ar);
+    expect(names).toEqual(expect.arrayContaining(['إرسال المسير للموافقة', 'تخطّي هذا الشهر']));
+    expect(names).not.toContain('اعتماد المسير');
+    await user.click(screen.getByRole('menuitem', { name: 'إرسال المسير للموافقة' }));
+    expect(`${window.location.pathname}${window.location.search}`).toBe(PAYROLL_PATHS.runAsk(runOf(api).id, 'send'));
+  });
+
+  it.each(['time', 'list'] as const)('%s: a run that waits for the reader is approved or rejected from its menu', async (view) => {
+    let mine = true;
+    const api = setup([
+      http.get('*/v1/payroll/months/state', ({ request }) => {
+        const asked = new URL(request.url).searchParams;
+        const run = api.payroll.runs.find((one) => one.month === asked.get('month') && one.legal_entity_id === asked.get('legal_entity_id')) ?? null;
+        const person = { id: 'p', employee_code: 'E1', full_name_ar: 'سارة أحمد', full_name_en: 'Sara' };
+        const step = (code: string, state: string) => ({ step: code, state, required: true, done_at: null, waiting_count: 0, waits_for: state === 'NOW' ? [person] : [], waits_for_count: state === 'NOW' ? 1 : 0, waits_for_you: state === 'NOW' && mine });
+        return HttpResponse.json({ legal_entity_id: asked.get('legal_entity_id')!, month: asked.get('month')!, month_over: false, next_step: 'APPROVE', run, steps: [step('ATTENDANCE', 'DONE'), step('REQUESTS', 'DONE'), step('CALCULATE', 'DONE'), step('SEND', 'DONE'), step('APPROVE', 'NOW'), step('LOCK', 'LATER')] } as never);
+      }),
+    ]);
+    calculate(api.payroll, runOf(api));
+    runOf(api).status = 'REVIEWED';
+    const offered = async () => {
+      const shown = show(api, READER, PAYROLL_PATHS.monthRuns({ view }));
+      await screen.findByRole('link', { name: new RegExp(`^فتح المسير .*${LIVE.name_ar}`) });
+      // The steps come after the rows.
+      let names: Array<string | null> = [];
+      await waitFor(async () => {
+        names = await menuOf(shown.user, LIVE.name_ar);
+        await shown.user.keyboard('{Escape}');
+        expect(names.includes('اعتماد المسير')).toBe(mine);
+      });
+      shown.unmount();
+      return names;
+    };
+    expect(await offered()).toEqual(expect.arrayContaining(['اعتماد المسير', 'رفض المسير']));
+    mine = false;
+    expect(await offered()).not.toContain('رفض المسير');
+  });
+
+  it('the name of the step opens the steps of the run and how its attendance sheet stands', async () => {
+    const api = setup();
+    const { user } = show(api);
+    await rowOf(LIVE.name_ar);
+    await user.click(screen.getByRole('button', { name: `خطوة الاحتساب (${LIVE.name_ar})` }));
+    const steps = within(await screen.findByRole('dialog', { name: 'خطوات المسير' }));
+    expect(steps.getAllByRole('listitem').map((item) => item.textContent)).toEqual([expect.stringContaining('احتساب'), expect.stringContaining('مراجعة'), expect.stringContaining('دفع')]);
+    expect(steps.getAllByRole('listitem')[0]).toHaveAttribute('aria-current', 'step');
+    expect(await steps.findByText(/كشف الحضور/)).toBeInTheDocument();
+  });
+
+  it.each(['time', 'list', 'group'] as const)('%s: a skipped month is taken back, until a later month has its run', async (view) => {
+    const api = setup();
+    const run = runOf(api);
+    Object.assign(run, { status: 'SKIPPED', skip_reason: 'لا رواتب', skipped_at: run.created_at });
+    const { user } = show(api, HR, view === 'group' ? PAYROLL_PATHS.groupRuns(run.pay_group_id!) : PAYROLL_PATHS.monthRuns({ view }));
+    await user.click((await screen.findAllByRole('button', { name: /^التراجع عن التخطّي/ }))[0]!);
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'تراجع عن التخطّي' }));
+    expect(await screen.findByText(/^تم التراجع عن التخطّي/)).toBeInTheDocument();
+    expect(run.status).toBe('DRAFT');
+    await waitFor(() => expect(screen.queryByRole('button', { name: /^التراجع عن التخطّي/ })).toBeNull());
+  });
+});
+
+describe('the page of a group, its head and its next month', () => {
+  it('the menu of the head adds people and leads to the check of the month; the check not for a group it would say nothing of', async () => {
+    const api = setup();
+    const factory = factoryOf(api);
+    const main = defaultGroupOf(api.payroll, LIVE.id);
+    const first = show(api, HR, PAYROLL_PATHS.groupRuns(main.id));
+    await first.user.click(await screen.findByRole('button', { name: 'إجراءات أخرى للمجموعة' }));
+    expect((await screen.findAllByRole('menuitem')).map((item) => item.textContent)).toEqual(['فحص رواتب الشهر', 'إضافة موظفين']);
+    await first.user.click(screen.getByRole('menuitem', { name: 'فحص رواتب الشهر' }));
+    expect(`${window.location.pathname}${window.location.search}`).toBe(PAYROLL_PATHS.month(LIVE.id, api.thisMonth));
+    first.unmount();
+    const { user } = show(api, HR, PAYROLL_PATHS.groupRuns(factory.id));
+    await user.click(await screen.findByRole('button', { name: 'إجراءات أخرى للمجموعة' }));
+    expect((await screen.findAllByRole('menuitem')).map((item) => item.textContent)).toEqual(['إضافة موظفين']);
+  });
+
+  it('once this month is finished the next one can be started, and only then', async () => {
+    const api = setup();
+    const run = api.payroll.runs.find((one) => one.month === api.thisMonth)!;
+    const first = show(api, HR, PAYROLL_PATHS.groupRuns(run.pay_group_id!));
+    await screen.findByRole('link', { name: 'الذهاب لمسير الرواتب' });
+    expect(screen.queryByRole('button', { name: /^بدء مسير رواتب/ })).toBeNull();
+    first.unmount();
+    Object.assign(run, { status: 'LOCKED', calculated_at: run.created_at });
+    const { user } = show(api, HR, PAYROLL_PATHS.groupRuns(run.pay_group_id!));
+    await user.click(await screen.findByRole('button', { name: /^بدء مسير رواتب/ }));
+    expect(within(await screen.findByRole('dialog')).getByLabelText(/^الشهر/)).toHaveValue(shiftMonth(api.thisMonth, 1));
   });
 });

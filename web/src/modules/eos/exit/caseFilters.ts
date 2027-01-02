@@ -17,15 +17,19 @@ export interface CaseFilters extends Places {
   by: ExitInitiator | '';
   settlement: 'NONE' | NonNullable<ExitCase['settlement_status']> | '';
   source: NonNullable<CaseQuery['source']> | '';
+  businessUnit: string;
+  payGroup: string;
+  /** The server says which: the last day to pay has passed and the dues are not settled. */
+  overdue: '' | '1';
 }
-export const NO_FILTERS: CaseFilters = { q: '', groups: [], from: '', to: '', reason: '', by: '', settlement: '', source: '', entity: '', unit: '', position: '', location: '' };
-const PANEL = ['from', 'to', 'reason', 'by', 'settlement', 'source', 'entity', 'unit', 'position', 'location'] as const;
+export const NO_FILTERS: CaseFilters = { q: '', groups: [], from: '', to: '', reason: '', by: '', settlement: '', source: '', businessUnit: '', payGroup: '', overdue: '', entity: '', unit: '', position: '', location: '' };
+const PANEL = ['from', 'to', 'reason', 'by', 'settlement', 'source', 'businessUnit', 'payGroup', 'overdue', 'entity', 'unit', 'position', 'location'] as const;
 /** How many of the filters behind the button are set. */
 export const panelCount = (f: CaseFilters) => PANEL.filter((key) => f[key]).length;
 /** The filters behind the button taken off; the search and the ticked groups stay. */
 export const withoutPanel = (f: CaseFilters): CaseFilters => ({ ...NO_FILTERS, q: f.q, groups: f.groups });
 
-export type CaseSort = 'LAST_WORKING_DAY';
+export type CaseSort = 'LAST_WORKING_DAY' | 'NAME' | 'PROGRESS';
 export interface CaseOrder {
   sort: CaseSort;
   descending: boolean;
@@ -33,8 +37,11 @@ export interface CaseOrder {
 /** The nearest last working day first. */
 export const DEFAULT_ORDER: CaseOrder = { sort: 'LAST_WORKING_DAY', descending: false };
 
-/** What the server is asked for. `groups` stand apart: they narrow the rows and never the counts. */
-export function queryOf(f: CaseFilters, order: CaseOrder): { rest: CaseQuery; group?: string } {
+/** Another column starts with its first value; the same one turns round. */
+export const sortedBy = (now: CaseOrder, sort: CaseSort): CaseOrder => ({ sort, descending: now.sort === sort && !now.descending });
+
+/** What the server is asked for; names are sorted in the language of the page. `groups` stand apart: they narrow the rows and never the counts. */
+export function queryOf(f: CaseFilters, order: CaseOrder, language: 'ar' | 'en'): { rest: CaseQuery; group?: string } {
   const query: CaseQuery = {
     q: f.q.trim(),
     last_day_from: f.from,
@@ -44,10 +51,13 @@ export function queryOf(f: CaseFilters, order: CaseOrder): { rest: CaseQuery; gr
     settlement: f.settlement,
     source: f.source || undefined,
     legal_entity_id: f.entity,
+    business_unit_id: f.businessUnit,
+    pay_group_id: f.payGroup,
+    overdue: f.overdue ? true : undefined,
     org_unit_id: f.unit,
     position_id: f.position,
     work_location_id: f.location,
-    sort: order.sort,
+    sort: order.sort !== 'NAME' ? order.sort : language === 'en' ? 'NAME_EN' : 'NAME_AR',
     order: order.descending ? 'DESC' : 'ASC',
   };
   const rest = Object.fromEntries(Object.entries(query).filter(([, value]) => value)) as CaseQuery;
