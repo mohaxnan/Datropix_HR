@@ -113,8 +113,13 @@ impl leave::cancel::Settlements for KnownLeavers {
         const HOLD: &str = "SELECT last_working_day, status FROM eos_settlements \
              WHERE tenant_id = $1 AND employee_id = $2 AND status <> 'CANCELLED' ORDER BY id FOR SHARE NOWAIT";
         Box::pin(async move {
+            let query = if hold {
+                sqlx::query_as(HOLD)
+            } else {
+                sqlx::query_as(READ)
+            };
             let found: Vec<(NaiveDate, String)> =
-                sqlx::query_as(if hold { HOLD } else { READ })
+                query
                     .bind(tx.tenant().tenant_id.as_uuid())
                     .bind(employee)
                     .fetch_all(&mut **tx)

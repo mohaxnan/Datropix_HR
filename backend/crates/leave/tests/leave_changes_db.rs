@@ -855,6 +855,12 @@ async fn the_database_refuses_what_the_module_never_writes() {
          SELECT tenant_id, leave_request_id, employee_id, kind, end_date_before, end_date_after, days_change_x100, \
          approval_request_id, requested_by_membership_id FROM leave_changes WHERE tenant_id = $1 AND id = $2";
     assert_eq!(state(second, first.id).await, "23505");
+    // The id comes from the database, and the change keeps the approval request it was sent with.
+    let own_id = "INSERT INTO leave_changes (id, tenant_id) VALUES ($2, $1)";
+    assert_eq!(state(own_id, first.id).await, "42501");
+    let unlinked =
+        "UPDATE leave_changes SET approval_request_id = NULL WHERE tenant_id = $1 AND id = $2";
+    assert_eq!(state(unlinked, first.id).await, "23514");
     reject(&w, &w.manager, first.approval_request_id).await;
     let revived = "UPDATE leave_changes SET status = 'APPROVED' WHERE tenant_id = $1 AND id = $2";
     assert_eq!(state(revived, first.id).await, "23514");

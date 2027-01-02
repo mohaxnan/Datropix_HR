@@ -1,7 +1,8 @@
 -- 0184 — T-0153: an approved leave is changed through its own approval: cancelled, ended early, extended, or its return confirmed.
 --
 -- leave_changes (new): one row = one request to change an approved leave. Until it is approved the leave stays as it was. At most one
---     waits per leave. Its status moves once, from PENDING, with the days that were applied; nothing else of it ever changes.
+--     waits per leave. Its status moves once, from PENDING, with the days that were applied; its approval request is set once, when it
+--     is sent; nothing else of it ever changes.
 --
 -- leave_requests:
 --   returned_on          the first day back at work, once it was confirmed; NULL = not confirmed (every leave before this file).
@@ -87,12 +88,14 @@ CREATE TABLE leave_changes (
     reason                      text        CHECK (char_length(reason) >= 10 AND char_length(reason) <= 300),
     -- The first punch after the leave sent it, not a person.
     opened_by_punch             boolean     NOT NULL DEFAULT false,
-    approval_request_id         uuid        NOT NULL,
+    -- NULL only inside the transaction that sends it: the request in the chain names this row, so the row is written first.
+    approval_request_id         uuid,
     requested_by_membership_id  uuid        NOT NULL,
     decided_at                  timestamptz,
     created_at                  timestamptz NOT NULL DEFAULT now(),
     UNIQUE (tenant_id, id),
     CONSTRAINT leave_changes_decided CHECK ((status = 'PENDING') = (decided_at IS NULL)),
+    CONSTRAINT leave_changes_decided_in_chain CHECK (status = 'PENDING' OR approval_request_id IS NOT NULL),
     CONSTRAINT leave_changes_shape CHECK (CASE kind
         WHEN 'CANCEL' THEN end_date_after IS NULL AND return_date IS NULL AND days_change_x100 < 0 AND reason IS NOT NULL
         WHEN 'EARLY_RETURN' THEN end_date_after IS NOT NULL AND return_date IS NOT NULL AND end_date_after < end_date_before
@@ -122,12 +125,13 @@ LANGUAGE plpgsql
 SET search_path = pg_catalog, public, pg_temp
 AS $fn$
 BEGIN
-    RAISE EXCEPTION 'a decided change of a leave never changes again' USING ERRCODE = '23514';
+    RAISE EXCEPTION 'a decided change of a leave never changes again, and a change keeps its approval request' USING ERRCODE = '23514';
 END
 $fn$;
 REVOKE ALL ON FUNCTION leave_changes_decided_once() FROM PUBLIC;
 CREATE TRIGGER leave_changes_decided_once BEFORE UPDATE ON leave_changes
-    FOR EACH ROW WHEN (OLD.status <> 'PENDING')
+    FOR EACH ROW WHEN (OLD.status <> 'PENDING'
+                       OR (OLD.approval_request_id IS NOT NULL AND NEW.approval_request_id IS DISTINCT FROM OLD.approval_request_id))
     EXECUTE FUNCTION leave_changes_decided_once();
 
 ALTER TABLE leave_changes ENABLE ROW LEVEL SECURITY;
@@ -137,8 +141,9 @@ CREATE POLICY tenant_isolation ON leave_changes
     WITH CHECK (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid);
 -- The worker opens the confirmation of a first punch and applies the decisions.
 GRANT SELECT ON leave_changes TO app_user, app_worker;
-GRANT INSERT (id, tenant_id, leave_request_id, employee_id, kind, end_date_before, end_date_after, return_date, days_change_x100,
+-- No `id`: it comes from the database (SQL-8).
+GRANT INSERT (tenant_id, leave_request_id, employee_id, kind, end_date_before, end_date_after, return_date, days_change_x100,
               reason, opened_by_punch, approval_request_id, requested_by_membership_id)
     ON leave_changes TO app_user, app_worker;
 -- The days are counted again when the change is applied: the row keeps what was applied.
-GRANT UPDATE (status, decided_at, days_change_x100) ON leave_changes TO app_user, app_worker;
+GRANT UPDATE (approval_request_id, status, decided_at, days_change_x100) ON leave_changes TO app_user, app_worker;

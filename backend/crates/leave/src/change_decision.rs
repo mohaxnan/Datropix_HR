@@ -87,7 +87,12 @@ async fn find(tx: &mut TenantTx, id: Uuid, hold: bool) -> Result<Option<Stored>,
          days_change_x100, reason, requested_by_membership_id FROM leave_changes WHERE tenant_id = $1 AND id = $2";
     const HOLD: &str = "SELECT leave_request_id, kind, status, end_date_before, end_date_after, return_date, \
          days_change_x100, reason, requested_by_membership_id FROM leave_changes WHERE tenant_id = $1 AND id = $2 FOR UPDATE";
-    let row: Option<Row> = sqlx::query_as(if hold { HOLD } else { READ })
+    let query = if hold {
+        sqlx::query_as(HOLD)
+    } else {
+        sqlx::query_as(READ)
+    };
+    let row: Option<Row> = query
         .bind(tx.tenant().tenant_id.as_uuid())
         .bind(id)
         .fetch_optional(&mut **tx)

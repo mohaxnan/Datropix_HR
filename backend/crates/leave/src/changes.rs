@@ -869,7 +869,26 @@ pub(crate) async fn send(
         return Err(invalid("reason", "REQUIRED"));
     }
     let (request, outcome) = (&plan.leave, &plan.outcome);
-    let change_id = Uuid::now_v7();
+    // First the row, whose id the database gives, then the approval request that names it.
+    let change_id: Uuid = sqlx::query_scalar(
+        "INSERT INTO leave_changes (tenant_id, leave_request_id, employee_id, kind, end_date_before, end_date_after, \
+         return_date, days_change_x100, reason, opened_by_punch, requested_by_membership_id) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(request.id)
+    .bind(plan.employee.id)
+    .bind(input.kind.db_value())
+    .bind(request.end_date.as_naive())
+    .bind(outcome.end_after)
+    .bind(outcome.return_date)
+    .bind(i32::try_from(outcome.change_x100).map_err(|_| AppError::internal())?)
+    .bind(reason)
+    .bind(by_punch)
+    .bind(caller.principal.membership_id)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(query_failed("insert leave change"))?;
     // Dates, not hundredths: a half day is one date. The record check reads the same (ops/builtin_request_facts.sql).
     let days = (outcome.change_x100.abs() + 99) / 100;
     let mut facts = json!({
@@ -901,26 +920,14 @@ pub(crate) async fn send(
     )
     .await?;
     sqlx::query(
-        "INSERT INTO leave_changes (id, tenant_id, leave_request_id, employee_id, kind, end_date_before, end_date_after, \
-         return_date, days_change_x100, reason, opened_by_punch, approval_request_id, requested_by_membership_id) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)",
+        "UPDATE leave_changes SET approval_request_id = $3 WHERE tenant_id = $1 AND id = $2",
     )
-    .bind(change_id)
     .bind(tx.tenant().tenant_id.as_uuid())
-    .bind(request.id)
-    .bind(plan.employee.id)
-    .bind(input.kind.db_value())
-    .bind(request.end_date.as_naive())
-    .bind(outcome.end_after)
-    .bind(outcome.return_date)
-    .bind(i32::try_from(outcome.change_x100).map_err(|_| AppError::internal())?)
-    .bind(reason)
-    .bind(by_punch)
+    .bind(change_id)
     .bind(approval.id)
-    .bind(caller.principal.membership_id)
     .execute(&mut *tx)
     .await
-    .map_err(query_failed("insert leave change"))?;
+    .map_err(query_failed("link the approval request of a leave change"))?;
     audit::record(
         &mut tx,
         &Actor::from_principal(&caller.principal),
