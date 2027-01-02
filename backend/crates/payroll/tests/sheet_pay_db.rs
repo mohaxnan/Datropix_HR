@@ -3668,6 +3668,8 @@ async fn overtime_of_the_sheet_goes_the_way_its_run_was_calculated_with() {
     tx.rollback().await.unwrap();
     assert_eq!(facts["outside_run_people"], 2);
     assert_eq!(facts["outside_run_total"], 50_000);
+    assert_eq!(facts["outside_run_excess_people"], 1);
+    assert_eq!(facts["outside_run_excess"], 7_083);
     let listed = outside_payments::list(&w.module, &owner, december)
         .await
         .unwrap();
