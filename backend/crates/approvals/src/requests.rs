@@ -386,7 +386,8 @@ pub struct HistoryEntry {
     /// The acting person's employee record (T-0140); null for the system or a user without one.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub actor: Option<EmployeeRef>,
-    /// Whose delegate acted (T-0140).
+    /// Whose delegate acted (T-0140). On a row of the system: the person the path chose for the step, who
+    /// could not take it (`reason` chosen_person_left or self_actor, T-0236).
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub on_behalf_of: Option<EmployeeRef>,
     /// The person the step moved to (T-0140).
@@ -2413,11 +2414,13 @@ async fn holds_role_for(
 }
 
 /// Did `member` decide on the request, or did a step pass through him? He then keeps seeing it with its
-/// answers and amounts. Whoever only reminded the approver did not take part (T-0236).
+/// answers and amounts. Whoever only reminded the approver did not take part (T-0236), nor did a chosen
+/// person whom the system names because he could not take the step.
 async fn acted_on(tx: &mut TenantTx, request_id: Uuid, member: Uuid) -> Result<bool, AppError> {
     sqlx::query_scalar::<_, bool>(
         "SELECT EXISTS (SELECT 1 FROM approval_history WHERE tenant_id = $1 AND request_id = $2 AND event <> 'REMIND' \
-           AND (actor_membership_id = $3 OR on_behalf_of_membership_id = $3 OR to_membership_id = $3))",
+           AND (actor_membership_id = $3 OR to_membership_id = $3 \
+                OR (on_behalf_of_membership_id = $3 AND actor_membership_id IS NOT NULL)))",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(request_id)

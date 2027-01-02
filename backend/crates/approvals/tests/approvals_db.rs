@@ -6,7 +6,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use access::testing::{member_with_role, tenant_with_roles};
+use access::testing::{member_with_role, set_membership_status, tenant_with_roles};
 use access::{Caller, DefaultRole, Principal, Registry, RoleAccess, Subject};
 use approvals::bulk::{
     BulkDecision, BulkDecisionInput, BulkDecisionRequest, BulkDecisionResult, BulkOutcome,
@@ -1684,13 +1684,19 @@ impl World {
 #[tokio::test]
 async fn a_timeout_skip_passes_the_module_rules_and_never_approves_money() {
     let w = World::new().await;
-    // The last step of a built-in type skips after 2 days, but the module's rule refuses the
-    // approval now: HR admin holds the step, nothing is approved, an audit row tells why.
-    w.request_type(
-        "guarded",
-        vec![(0, None, vec![manager_step(1, 2, OnTimeout::AutoSkip)])],
-    )
-    .await;
+    // The first of two steps skips after 2 days, but the module's rule refuses the approval now: HR
+    // admin holds the step, nothing is passed, an audit row tells why.
+    let skip_then_hr = || {
+        vec![(
+            0,
+            None,
+            vec![
+                manager_step(1, 2, OnTimeout::AutoSkip),
+                role_step("hr_admin"),
+            ],
+        )]
+    };
+    w.request_type("guarded", skip_then_hr()).await;
     let guarded = w.engine().with_decide_guard(Arc::new(RefuseApproval));
     let request = w
         .submit_with(&guarded, w.employee, &new_request("guarded", json!({})))
@@ -1727,22 +1733,24 @@ async fn a_timeout_skip_passes_the_module_rules_and_never_approves_money() {
             .unwrap(),
         TimeoutOutcome::Held
     );
-    // Without the refusing rule the same path is approved by the skip.
+    // Without the refusing rule the same step is skipped; a person decides the last one.
     let free = w.submit(w.employee, "guarded", json!({})).await.unwrap();
     w.clock.advance(TimeDelta::days(2));
     assert_eq!(
         w.timeout(free.id, free.activation).await,
         TimeoutOutcome::Skipped
     );
-    assert_eq!(w.outbox("request.approved").await.len(), 1);
+    let free = approvals::requests::get(&w.engine(), &w.caller(w.hr), free.id)
+        .await
+        .unwrap()
+        .request;
+    assert_eq!(free.status, RequestStatus::InApproval);
+    assert_eq!(free.current_step, Some(2));
+    assert!(w.outbox("request.approved").await.is_empty());
 
     // s567-1: a rule that FAILS (its database read) is not a refusal: the error goes back (the job
     // retries), nothing is written, nobody is handed the step.
-    w.request_type(
-        "broken",
-        vec![(0, None, vec![manager_step(1, 2, OnTimeout::AutoSkip)])],
-    )
-    .await;
+    w.request_type("broken", skip_then_hr()).await;
     let broken = w.engine().with_decide_guard(Arc::new(BrokenGuard));
     let failing = w
         .submit_with(&broken, w.employee, &new_request("broken", json!({})))
@@ -1774,8 +1782,8 @@ async fn a_timeout_skip_passes_the_module_rules_and_never_approves_money() {
         .unwrap_err();
     assert!(error.is_server_error());
 
-    // Money: a stored path whose last step skips (written around the save rule) never approves by
-    // the clock, whatever the module's rules say: it escalates.
+    // Money: a stored path that skips (written around the save rule) is never passed by the clock,
+    // neither on its last step nor before, whatever the module's rules say: it escalates.
     let loan = w
         .request_type_of(
             Some("loans"),
@@ -1783,23 +1791,210 @@ async fn a_timeout_skip_passes_the_module_rules_and_never_approves_money() {
             vec![(0, None, vec![manager_step(1, 2, OnTimeout::Escalate)])],
         )
         .await;
-    w.store_steps(
-        loan,
-        json!([{"actor": "DIRECT_MANAGER", "manager_level": 1, "sla_days": 2, "on_timeout": "AUTO_SKIP"}]),
+    let skips = json!({"actor": "DIRECT_MANAGER", "manager_level": 1, "sla_days": 2, "on_timeout": "AUTO_SKIP"});
+    let hr =
+        json!({"actor": "ROLE", "role_code": "hr_admin", "sla_days": 0, "on_timeout": "ESCALATE"});
+    for stored in [json!([skips]), json!([skips, hr])] {
+        w.store_steps(loan, stored).await;
+        let money = w.submit(w.employee, "loan", json!({})).await.unwrap();
+        w.clock.advance(TimeDelta::days(2));
+        assert_eq!(
+            w.timeout(money.id, money.activation).await,
+            TimeoutOutcome::Escalated
+        );
+        let after = approvals::requests::get(&w.engine(), &w.caller(w.hr), money.id)
+            .await
+            .unwrap()
+            .request;
+        assert_eq!(after.status, RequestStatus::InApproval);
+        assert_eq!(after.current_step, Some(1));
+    }
+    assert!(w.outbox("request.approved").await.is_empty());
+    assert_eq!(w.audit_rows("approvals.request.timeout_held").await, 2);
+}
+
+/// T-0236: on no type does silence pass the last step, which would approve the request.
+#[tokio::test]
+async fn silence_never_passes_the_last_step() {
+    let w = World::new().await;
+    let kind = w
+        .request_type(
+            "plain",
+            vec![(0, None, vec![manager_step(1, 2, OnTimeout::Escalate)])],
+        )
+        .await;
+    for (on_timeout, stored) in [
+        (OnTimeout::AutoSkip, "AUTO_SKIP"),
+        (OnTimeout::AutoApprove, "AUTO_APPROVE"),
+    ] {
+        let error = approvals::config::create_chain(
+            &w.engine(),
+            &w.caller(w.hr),
+            &RequestMeta::default(),
+            kind,
+            &ChainInput {
+                name: "silent".into(),
+                priority: 7,
+                condition: None,
+                steps: vec![
+                    manager_step(1, 2, on_timeout),
+                    manager_step(2, 2, on_timeout),
+                ],
+                active: true,
+            },
+        )
+        .await
+        .unwrap_err();
+        // The first step may be passed, the last one not.
+        assert_eq!(error.details.len(), 1);
+        assert_eq!(error.details[0].field, "steps[1].on_timeout");
+        assert_eq!(error.details[0].code, "NOT_ON_LAST_STEP");
+        // Stored before the rule: it goes up the line.
+        w.store_steps(
+            kind,
+            json!([{"actor": "DIRECT_MANAGER", "manager_level": 1, "sla_days": 2, "on_timeout": stored}]),
+        )
+        .await;
+        let waiting = w.submit(w.employee, "plain", json!({})).await.unwrap();
+        w.clock.advance(TimeDelta::days(2));
+        assert_eq!(
+            w.timeout(waiting.id, waiting.activation).await,
+            TimeoutOutcome::Escalated,
+            "{stored}"
+        );
+        let after = approvals::requests::get(&w.engine(), &w.caller(w.hr), waiting.id)
+            .await
+            .unwrap()
+            .request;
+        assert_eq!(after.status, RequestStatus::InApproval, "{stored}");
+        assert_eq!(after.assignee_membership_id, Some(w.manager2.membership_id));
+    }
+    assert!(w.outbox("request.approved").await.is_empty());
+    assert_eq!(w.audit_rows("approvals.request.timeout_held").await, 2);
+}
+
+/// T-0236: a chosen person who has left is named in the record of the request and marked on the path; the
+/// step goes on without him. A chosen person who is a party is named too. Neither gets to see the request.
+#[tokio::test]
+async fn a_chosen_person_who_cannot_take_the_step_is_named() {
+    let w = World::new().await;
+    let to_other = |spec: StepSpec| StepSpec {
+        on_timeout: OnTimeout::Reassign,
+        reassign_to_membership_id: Some(w.other.membership_id),
+        ..spec
+    };
+    let kind = w
+        .request_type(
+            "handover",
+            vec![(
+                0,
+                None,
+                vec![to_other(manager_step(1, 2, OnTimeout::Reassign))],
+            )],
+        )
+        .await;
+    let named = person_step(w.other.membership_id, 0, OnTimeout::Escalate);
+    w.request_type(
+        "person",
+        vec![(0, None, vec![named.clone(), role_step("hr_admin")])],
     )
     .await;
-    let money = w.submit(w.employee, "loan", json!({})).await.unwrap();
+    let skipping = StepSpec {
+        if_no_actor: Some(IfNoActor::Skip),
+        ..named
+    };
+    w.request_type(
+        "person_skip",
+        vec![(0, None, vec![skipping, role_step("hr_admin")])],
+    )
+    .await;
+    let mut owner_step = to_other(role_step("owner"));
+    owner_step.sla_days = 2;
+    w.request_type("owner_holds", vec![(0, None, vec![owner_step])])
+        .await;
+    let people = || async {
+        approvals::config::list_chains(&w.engine(), &w.caller(w.hr), kind)
+            .await
+            .unwrap()
+            .items[0]
+            .people
+            .iter()
+            .map(|person| (person.membership_id, person.active))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(people().await, [(w.other.membership_id, true)]);
+
+    // (event, reason, the person it names) of the last row of the history.
+    let last = |id: Uuid| {
+        let w = &w;
+        async move {
+            let last = w.history(id).await.pop().unwrap();
+            assert_eq!(last.actor_membership_id, None);
+            assert_eq!(last.acted_as, approvals::requests::ActedAs::System);
+            (last.event, last.reason, last.on_behalf_of_membership_id)
+        }
+    };
+    let him = Some(w.other.membership_id);
+    let line = |event, reason: &str| (event, Some(reason.to_owned()), him);
+
+    // His own request: he is a party, so he never gets it.
+    let own = w.submit(w.other, "handover", json!({})).await.unwrap();
+    let before = w.submit(w.employee, "handover", json!({})).await.unwrap();
+    let top = w
+        .submit(w.employee, "owner_holds", json!({}))
+        .await
+        .unwrap();
     w.clock.advance(TimeDelta::days(2));
     assert_eq!(
-        w.timeout(money.id, money.activation).await,
+        w.timeout(own.id, own.activation).await,
         TimeoutOutcome::Escalated
     );
-    let after = approvals::requests::get(&w.engine(), &w.caller(w.hr), money.id)
+    assert_eq!(
+        last(own.id).await,
+        line(HistoryEvent::Escalate, "self_actor")
+    );
+
+    // He leaves while a request waits.
+    set_membership_status(w.db.app_user(), &w.other, "suspended").await;
+    assert_eq!(people().await, [(w.other.membership_id, false)]);
+    assert_eq!(
+        w.timeout(before.id, before.activation).await,
+        TimeoutOutcome::Escalated
+    );
+    let gone = line(HistoryEvent::Escalate, "chosen_person_left");
+    assert_eq!(last(before.id).await, gone);
+    // Nobody is above the owner: the step stays his, and the record still says why nobody else has it.
+    assert_eq!(
+        w.timeout(top.id, top.activation).await,
+        TimeoutOutcome::Unchanged
+    );
+    assert_eq!(last(top.id).await, gone);
+
+    // Named as the approver of a step: handed on or skipped, by name.
+    let held = w.submit(w.employee, "person", json!({})).await.unwrap();
+    assert_eq!(held.assignee_role_code.as_deref(), Some("hr_admin"));
+    assert_eq!(last(held.id).await, gone);
+    let skipped = w
+        .submit(w.employee, "person_skip", json!({}))
         .await
-        .unwrap()
-        .request;
-    assert_eq!(after.status, RequestStatus::InApproval);
-    assert_eq!(w.outbox("request.approved").await.len(), 1);
+        .unwrap();
+    assert_eq!(skipped.current_step, Some(2));
+    assert_eq!(
+        last(skipped.id).await,
+        line(HistoryEvent::Skip, "chosen_person_left")
+    );
+
+    // Back again, he sees none of the requests the record names him in.
+    set_membership_status(w.db.app_user(), &w.other, "active").await;
+    for id in [before.id, held.id, skipped.id] {
+        let error = approvals::requests::get(&w.engine(), &w.caller(w.other), id)
+            .await
+            .unwrap_err();
+        assert!(matches!(
+            error.code,
+            ErrorCode::NotFound | ErrorCode::Forbidden
+        ));
+    }
 }
 
 #[tokio::test]

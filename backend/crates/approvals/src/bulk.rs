@@ -13,7 +13,6 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::engine::RequestRow;
-use crate::form::FieldType;
 use crate::requests::{Decision, DecisionInput, RequestStatus};
 use crate::stand_in::refused;
 use crate::{Approvals, field_error};
@@ -99,7 +98,7 @@ pub enum BulkRefusal {
 impl BulkRefusal {
     /// What the type alone says.
     fn of_type(code: &str, module: Option<&str>) -> Option<Self> {
-        if crate::money::is_money_type(code, module) || crate::money::pay_facts(code).is_some() {
+        if crate::money::carries_money(code, module) {
             Some(BulkRefusal::CarriesMoney)
         } else if crate::money::needs_person(code, module) {
             Some(BulkRefusal::DecidedAlone)
@@ -144,9 +143,7 @@ impl Alone {
             *asks
         } else {
             let fields = crate::designer::fields_of(tx, key.0, version).await?;
-            let asks = fields
-                .iter()
-                .any(|field| field.field_type == FieldType::Amount);
+            let asks = crate::form::asks_amount(&fields);
             self.asks_amount.insert(key, asks);
             asks
         };

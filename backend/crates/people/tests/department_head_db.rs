@@ -1,6 +1,7 @@
 //! T-0171: the head of an org unit and the approval step «department head», through the real
 //! approvals engine and the real people directory on PostgreSQL (TestDb, RLS). Synthetic data only.
-//! T-0236 slice 3: the steps «main department head» and «branch manager» (head of a work location).
+//! T-0236 slice 3: the steps «main department head» and «branch manager» (head of a work location);
+//! G7a: the managers of an area, a business unit and an employee group.
 //!
 //! Org tree: company ← operations ← warehouse. The worker is in the warehouse.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
@@ -1184,6 +1185,164 @@ async fn the_branch_manager_decides_and_without_one_the_step_rule_applies() {
     w.on_notice(manager.employee).await;
     let after = w.submit(w.worker.user, "branch", None).await;
     assert_eq!(after.assignee_role_code.as_deref(), Some("hr_admin"));
+    w.db.drop_database().await;
+}
+
+/// One statement as the runtime role: a row of `sql` ($1 tenant, $2 name, $3 manager), its id.
+async fn insert_managed(w: &World, sql: &'static str, name: &str, manager: Uuid) -> Uuid {
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let id = sqlx::query_scalar(sql)
+        .bind(w.tenant.tenant_id.as_uuid())
+        .bind(name)
+        .bind(manager)
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    id
+}
+
+/// One statement as the runtime role: `sql` with $1 tenant, $2 and $3.
+async fn link(w: &World, sql: &'static str, one: Uuid, other: Uuid) {
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query(sql)
+        .bind(w.tenant.tenant_id.as_uuid())
+        .bind(one)
+        .bind(other)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+}
+
+const INSERT_GROUP: &str = "INSERT INTO employee_groups (tenant_id, name_ar, name_en, kind, manager_employee_id) \
+     VALUES ($1, $2, $2, 'STATIC', $3) RETURNING id";
+const ADD_MEMBER: &str = "INSERT INTO employee_group_people (tenant_id, group_id, employee_id, mode) \
+     VALUES ($1, $2, $3, 'INCLUDE')";
+
+/// T-0236 G7a: each of the three kinds asks only its own manager; never a party, never one who left.
+#[tokio::test]
+async fn the_managers_of_area_business_unit_and_group_decide() {
+    let w = World::new().await;
+    let riyadh = branch(&w, "Riyadh").await;
+    works_at(&w, w.worker.employee, riyadh.id).await;
+    let area_manager = w.person("AREA", None).await;
+    let unit_manager = w.person("UNIT", None).await;
+    let group_manager = w.person("GROUP", None).await;
+    let area = insert_managed(
+        &w,
+        "INSERT INTO areas (tenant_id, name_ar, name_en, country, manager_employee_id) \
+         VALUES ($1, $2, $2, 'SAU', $3) RETURNING id",
+        "Central",
+        area_manager.employee,
+    )
+    .await;
+    link(
+        &w,
+        "UPDATE work_locations SET area_id = $3 WHERE tenant_id = $1 AND id = $2",
+        riyadh.id,
+        area,
+    )
+    .await;
+    let unit = insert_managed(
+        &w,
+        "INSERT INTO business_units (tenant_id, name_ar, name_en, manager_employee_id) \
+         VALUES ($1, $2, $2, $3) RETURNING id",
+        "Retail",
+        unit_manager.employee,
+    )
+    .await;
+    let group = insert_managed(&w, INSERT_GROUP, "Drivers", group_manager.employee).await;
+    link(&w, ADD_MEMBER, group, w.worker.employee).await;
+    for manager in [area_manager, unit_manager, group_manager] {
+        works_at(&w, manager.employee, riyadh.id).await;
+        link(&w, ADD_MEMBER, group, manager.employee).await;
+    }
+    for person in [w.worker, area_manager, unit_manager, group_manager] {
+        link(
+            &w,
+            "UPDATE employees SET business_unit_id = $3 WHERE tenant_id = $1 AND id = $2",
+            person.employee,
+            unit,
+        )
+        .await;
+    }
+    // The department head is asked by none of them.
+    let head = w.person("HEAD", Some(w.warehouse)).await;
+    w.set_head(w.warehouse, Some(head.employee), None)
+        .await
+        .unwrap();
+
+    for (code, actor, manager) in [
+        ("area", StepActor::AreaManager, area_manager),
+        (
+            "business_unit",
+            StepActor::BusinessUnitManager,
+            unit_manager,
+        ),
+        ("group", StepActor::GroupManager, group_manager),
+    ] {
+        w.request_type(code, vec![kind_step(actor, None), role_step("hr_admin")])
+            .await;
+        let request = w.submit(w.worker.user, code, None).await;
+        assert_eq!(
+            request.assignee_membership_id,
+            Some(manager.user.membership_id),
+            "{code}"
+        );
+        let next = w.approve(manager.user, &request).await.unwrap();
+        assert_eq!(next.current_step, Some(2), "{code}");
+        // The manager's own request never comes to himself.
+        let own = w.submit(manager.user, code, None).await;
+        assert_eq!(own.assignee_role_code.as_deref(), Some("hr_admin"));
+        let nobody = [(Some(1), HistoryEvent::Escalate, "no_actor".to_owned())];
+        assert_eq!(w.system_lines(own.id).await, nobody, "{code}");
+        // Nor does one of a person outside the area, unit or group.
+        let outside = w.submit(head.user, code, None).await;
+        assert_eq!(w.system_lines(outside.id).await, nobody, "{code}");
+        w.on_notice(manager.employee).await;
+        let after = w.submit(w.worker.user, code, None).await;
+        assert_eq!(w.system_lines(after.id).await, nobody, "{code}");
+    }
+    w.db.drop_database().await;
+}
+
+/// Several groups: the oldest one whose manager can approve answers; a group without a manager, or one he is
+/// no member of, is not asked.
+#[tokio::test]
+async fn of_several_groups_the_oldest_with_an_able_manager_answers() {
+    let w = World::new().await;
+    let [stranger, first, second] = [
+        w.person("STRANGER", None).await,
+        w.person("FIRST", None).await,
+        w.person("SECOND", None).await,
+    ];
+    let mut groups = Vec::new();
+    for (name, manager) in [("Not his", stranger), ("Older", first), ("Younger", second)] {
+        groups.push(insert_managed(&w, INSERT_GROUP, name, manager.employee).await);
+    }
+    for group in &groups[1..] {
+        link(&w, ADD_MEMBER, *group, w.worker.employee).await;
+    }
+    w.request_type(
+        "group",
+        vec![
+            kind_step(StepActor::GroupManager, None),
+            role_step("hr_admin"),
+        ],
+    )
+    .await;
+    let request = w.submit(w.worker.user, "group", None).await;
+    assert_eq!(
+        request.assignee_membership_id,
+        Some(first.user.membership_id)
+    );
+    w.on_notice(first.employee).await;
+    let request = w.submit(w.worker.user, "group", None).await;
+    assert_eq!(
+        request.assignee_membership_id,
+        Some(second.user.membership_id)
+    );
     w.db.drop_database().await;
 }
 
