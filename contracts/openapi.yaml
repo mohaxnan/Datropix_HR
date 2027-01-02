@@ -35706,7 +35706,6 @@ components:
             are today, or for a role you hold that covers the subject (T-0206). False for every other reader.
         can_approve:
           type: "boolean"
-          default: false
           description: |-
             You may also approve it. False while `can_decide` is true: you may still reject it or send it back, and
             `request.approve_refusal` says why you cannot approve it and how it goes on (q1092-3).
