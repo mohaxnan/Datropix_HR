@@ -696,7 +696,8 @@
     "name_en": "Name in English",
     "removeTitle": "Delete the category “{{name}}”",
     "removeHint": "No violation is in this category.",
-    "inUse": "A violation was added to this category, so it can't be deleted."
+    "inUse": "A violation was added to this category, so it can't be deleted.",
+    "duplicate": "This name is already used. Choose another."
   },
   "telling": {
     "badge": {

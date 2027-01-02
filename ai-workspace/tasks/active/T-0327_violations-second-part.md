@@ -82,3 +82,5 @@ reason; HR may tell the employee instead of the system.
 - -6: a later page of the log that fails is said, with a retry, and its rows read "Not loaded". -7: the rule has its own sentence when the
   severities cannot be read. -8: the unused words are gone; the names of the severities in a condition come from the server.
 - Checked after the repairs: full web suite 6463 passed, typecheck, eslint on the changed files, i18n. Pictures were not taken again.
+- Later: q1204-9 (no button after the last day), q1204-10 (a violation that the log does not hold reads "Unknown"), the month of a deduction
+  in words on the case and on the employee's page, and a name that is used already is said at its field.

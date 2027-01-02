@@ -18,7 +18,7 @@ import { NotFoundPage } from '@/modules/home/NotFoundPage';
 import { PEOPLE_PATHS } from '@/modules/people/paths';
 import { PAYROLL_PATHS } from '@/modules/payroll/paths';
 import { formatSar } from '@/modules/payroll/payrollModel';
-import { useEmployeeDirectory, useMyEmployee } from '@/modules/time/timeUi';
+import { useEmployeeDirectory, useMonthLabel, useMyEmployee } from '@/modules/time/timeUi';
 import { AnswerObjectionDialog, CancelViolationDialog } from './CaseDialogs';
 import { caseStage, decisionDueOn, exemptedMoney, isLifted, isUntold, moneyState, objectionStep, type Stage, tellBy } from './caseModel';
 import { CaseStepper, CaseTimeline, Countdown, MoneyChip, OverdueChip, StageBadge } from './caseUi';
@@ -198,6 +198,7 @@ function CaseView({
   const detail = log.state.status === 'failed' ? null : lastLog.current;
   const entry = detail?.entry ?? null;
   const v = violation;
+  const monthLabel = useMonthLabel();
   const [tab, setTab] = useState<CaseTab>(() => (EVENT_ANCHORS.includes(window.location.hash) ? 'events' : 'case'));
   const objectionId = v.objection_id;
   const objection = useApiLoad<Objection | null>(
@@ -224,8 +225,9 @@ function CaseView({
   // Null notes are his own record, which never shows them, or a violation that was recorded without words.
   const own = me.state.status === 'ready' ? me.state.data.employee_id === v.employee_id : null;
   const untold = isUntold(v);
+  const tellable = today <= tellBy(v);
   // Only who may record it is asked to tell him, and nobody once the last day for it is over.
-  const tellingWords = today > tellBy(v) ? 'telling.tooLate' : entry?.telling === 'NOBODY_TO_TELL' ? 'telling.nobody' : detail?.can_tell ? 'telling.waiting' : 'telling.waitingForHr';
+  const tellingWords = !tellable ? 'telling.tooLate' : entry?.telling === 'NOBODY_TO_TELL' ? 'telling.nobody' : detail?.can_tell ? 'telling.waiting' : 'telling.waitingForHr';
   // The server takes no file from him on his own record either.
   const mayAddFiles = mayRecord && (v.investigation_notes !== null || own === false) && !v.exempted_at && (v.status === 'PENDING_APPROVAL' || v.status === 'APPROVED');
   const actions: Array<{ key: string; label: string; run: () => void; href?: string }> = [];
@@ -290,7 +292,7 @@ function CaseView({
     if (v.monthly_base !== null && v.monthly_base !== undefined) moneyRows.push([t('detail.monthlyBase'), <Money key="mb" halalas={v.monthly_base} unit />]);
     if (v.deducted_amount > 0) moneyRows.push([t('case.deducted'), <Money key="dd" halalas={v.deducted_amount} unit />]);
     // Exempted before anything was taken: there is no month any more.
-    if (v.deduct_month && !(v.exempted_at && v.deducted_amount === 0)) moneyRows.push([t('detail.deductMonth'), <Ltr key="dm">{v.deduct_month}</Ltr>]);
+    if (v.deduct_month && !(v.exempted_at && v.deducted_amount === 0)) moneyRows.push([t('detail.deductMonth'), monthLabel(v.deduct_month)]);
   }
   if (money) moneyRows.push([t('col.money'), <MoneyChip key="chip" money={money} />]);
 
@@ -334,7 +336,7 @@ function CaseView({
         {/* Phone width: the actions button sticks to the bottom (spec 09 §3 mobile); wider: under the title. */}
         <div className="sticky bottom-0 z-10 order-last -mx-4 border-t border-border bg-background p-3 sm:static sm:order-none sm:mx-0 sm:border-0 sm:bg-transparent sm:p-0">
           <div className="flex flex-wrap gap-2">
-            {detail?.can_tell ? (
+            {detail?.can_tell && tellable ? (
               <Button type="button" className="w-full sm:w-auto" onClick={() => setDialog('tell')}>
                 {t('telling.action')}
               </Button>

@@ -192,7 +192,7 @@ export function EmployeeDisciplineTab({ employeeId }: { employeeId: string }) {
               {t('log.byCategory')} {byCategory.map(({ category, count }) => `${category === null ? t('log.ruleGone') : categories.name(category)} (${count})`).join(' · ')}
             </p>
           ) : null}
-          <ViolationsTable items={list.items} log={entries} missing={log.state.status === 'failed' || log.moreFailure ? t('tab.notRead') : '…'} caption={t('tab.caption')} />
+          <ViolationsTable items={list.items} log={entries} missing={log.state.status === 'failed' || log.moreFailure ? t('tab.notRead') : log.state.status === 'loading' || log.loadingMore || behind ? '…' : t('log.noReporter')} caption={t('tab.caption')} />
           {log.moreFailure ? logFailed(() => void log.loadMore()) : null}
           <LoadMore hasMore={list.hasMore} loading={list.loadingMore} failure={list.moreFailure} onClick={() => void list.loadMore()} />
         </>

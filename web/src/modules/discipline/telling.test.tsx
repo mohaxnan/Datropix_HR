@@ -69,8 +69,26 @@ describe('HR tells the employee of a violation (T-0327)', () => {
       late.violation.discovered_on = addDays(late.db.today, days);
       const view = open(late);
       expect(await screen.findByText(words)).toBeInTheDocument();
+      // The button goes with the last day, although the server may still name it.
+      if (days === -30) expect(await screen.findByRole('button', { name: 'The employee was told' })).toBeInTheDocument();
+      else {
+        // It stands with the details, which come with the button.
+        await screen.findByText('Severity');
+        expect(screen.queryByRole('button', { name: 'The employee was told' })).toBeNull();
+      }
       view.unmount();
     }
+  });
+
+  it('names the month of the deduction in words', async () => {
+    const one = setup();
+    one.db.tellByTask = false;
+    const absent = record(one.db, { employee_id: one.employee.id, violation_code: 'absence_one_day', occurred_on: addDays(one.db.today, -3), investigation_notes: 'x' });
+    decideViolation(one.db, absent.id, true, one.db.today);
+    absent.deduct_month = '2026-12';
+    renderScreen(<ViolationPage id={absent.id} />, { client: one.client, permissions: HR, locale: 'en' });
+    expect(await screen.findByText('December 2026')).toBeInTheDocument();
+    expect(screen.queryByText('2026-12')).toBeNull();
   });
 
   it('makes it plain when nobody has the task', async () => {

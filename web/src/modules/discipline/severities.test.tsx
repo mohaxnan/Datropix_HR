@@ -7,6 +7,7 @@ import { createMockApiClient } from '@/mocks/mockApiClient';
 import { createPeopleDb } from '@/mocks/peopleData';
 import { createPeopleHandlers } from '@/mocks/peopleHandlers';
 import { renderScreen } from '@/test/fakeApi';
+import { categoryRefusal } from './categories';
 import type { ViolationSeverityLevel } from './disciplineTypes';
 import { movedPlaces, rankOf } from './severities';
 import { ViolationsPage } from './ViolationsPages';
@@ -44,6 +45,11 @@ describe('the order of the severities', () => {
     expect(rankOf([level('ONE', 1)], 'ONE')).toBe('middle');
     expect(rankOf(three, 'GONE')).toBeNull();
   });
+});
+
+it('a name that is used already is said at its field, for categories and severities', () => {
+  const failure = { details: [{ field: 'name_ar', code: 'DUPLICATE' }, { field: 'name_en', code: 'TOO_LONG' }] } as unknown as Parameters<typeof categoryRefusal>[0];
+  expect(categoryRefusal(failure)).toEqual({ name_ar: 'categories.duplicate', name_en: 'form.invalid' });
 });
 
 describe('the page of the severities', () => {
