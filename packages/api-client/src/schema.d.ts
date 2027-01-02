@@ -21762,6 +21762,11 @@ export interface components {
             right_amount: components["schemas"]["Money"];
             /** Format: int64 */
             right_quantity: number | null;
+            /**
+             * Format: int64
+             * @description The same of `right_quantity`.
+             */
+            right_quantity_x100?: number | null;
             unit: components["schemas"]["LineUnit"] | null;
             /** @description ≥ 0, as on the payslip; 0 = no such line. */
             wrong_amount: components["schemas"]["Money"];
@@ -21770,6 +21775,11 @@ export interface components {
              * @description Days or minutes of the line, when it is counted.
              */
             wrong_quantity: number | null;
+            /**
+             * Format: int64
+             * @description The days of `wrong_quantity` in hundredths when they are not whole (50 = half a day, 350 = three and a half); `wrong_quantity` is then rounded down, as on a payslip line. Not sent for whole days and for minutes.
+             */
+            wrong_quantity_x100?: number | null;
         };
         /** @description Corrections of payslips. */
         PayslipCorrectionList: {
