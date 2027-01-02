@@ -8,6 +8,8 @@ use approvals::config::BuiltinType;
 fn all_builtin_types() -> Vec<BuiltinType> {
     vec![
         leave::approval_type(),
+        // T-0153: cancel, shorten or extend an approved leave, or confirm the return from it.
+        leave::changes::approval_type(),
         loans::approval_type(),
         // T-0154: postpone / reschedule / early settlement of a loan.
         loans::change_approval_type(),

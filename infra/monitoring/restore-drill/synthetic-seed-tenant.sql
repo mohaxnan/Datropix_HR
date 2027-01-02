@@ -297,6 +297,23 @@ INSERT INTO leave_requests (tenant_id, employee_id, leave_type_id, leave_type_co
 SELECT e.tenant_id, e.id, t.id, t.code, DATE '2026-03-01', DATE '2026-03-02', 2, '[{"days": 2, "pay_bp": 10000}]',
        'APPROVED', now()
 FROM employees AS e JOIN leave_types AS t ON t.tenant_id = e.tenant_id WHERE e.tenant_id = :'tenant'::uuid;
+-- T-0153 (migration 0184): an approved extension per leave. The earlier version of the leave is kept first:
+-- without it the trigger refuses the new last day. The approval request is one of those above.
+INSERT INTO leave_requests (tenant_id, employee_id, leave_type_id, leave_type_code, start_date, end_date, days, pay_breakdown,
+                            status, decided_at, cancelled_at, cancelled_by_membership_id, cancel_reason, history_of_leave_id)
+SELECT tenant_id, employee_id, leave_type_id, leave_type_code, start_date, end_date, days, pay_breakdown, 'CANCELLED', decided_at,
+       now(), (SELECT m.id FROM user_memberships AS m WHERE m.tenant_id = :'tenant'::uuid ORDER BY m.id LIMIT 1),
+       'Synthetic earlier version', id
+FROM leave_requests WHERE tenant_id = :'tenant'::uuid AND status = 'APPROVED';
+UPDATE leave_requests SET end_date = DATE '2026-03-03', days = 3, pay_breakdown = '[{"days": 3, "pay_bp": 10000}]', decided_at = now(),
+       returned_on = DATE '2026-03-04'
+WHERE tenant_id = :'tenant'::uuid AND status = 'APPROVED';
+INSERT INTO leave_changes (tenant_id, leave_request_id, employee_id, kind, end_date_before, end_date_after, days_change_x100,
+                           approval_request_id, requested_by_membership_id)
+SELECT r.tenant_id, r.id, r.employee_id, 'EXTEND', DATE '2026-03-02', DATE '2026-03-03', 100, a.id, a.requester_membership_id
+FROM leave_requests AS r, (SELECT id, requester_membership_id FROM approval_requests WHERE tenant_id = :'tenant'::uuid ORDER BY id LIMIT 1) AS a
+WHERE r.tenant_id = :'tenant'::uuid AND r.status = 'APPROVED';
+UPDATE leave_changes SET status = 'APPROVED', decided_at = now() WHERE tenant_id = :'tenant'::uuid;
 -- T-0253 S1 (migration 0112): a half-day request per employee, waiting for approval. `days_x100` is a generated
 -- column (50 for a half day): a restore must bring it back from `day_part` and `days`.
 INSERT INTO leave_requests (tenant_id, employee_id, leave_type_id, leave_type_code, start_date, end_date, days,

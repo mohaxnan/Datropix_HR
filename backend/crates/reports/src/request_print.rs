@@ -155,7 +155,9 @@ pub async fn pdf(
         .begin_tenant(&caller.principal.tenant)
         .await?;
     let roles = access::pools::all(&mut tx).await?;
-    let leave_types = if detail.request.request_type_code == "leave" {
+    let leave_types = if ["leave", leave::changes::APPROVAL_TYPE_CODE]
+        .contains(&detail.request.request_type_code.as_str())
+    {
         leave::reporting::type_names(&mut tx, approvals::saudi_date(now)).await?
     } else {
         Vec::new()

@@ -9576,8 +9576,9 @@ export interface paths {
          *     reminder is off; minutes before the shift starts, before the late grace ends, before the shift ends and after it
          *     ended at which an employee who checks in himself gets the in-app notification PUNCH_REMINDER; group ATTENDANCE;
          *     T-0265) ·
-         *     `leave.return_confirmation_required` true | false (default; true: after an annual leave the return is confirmed
-         *     through an approval, the first punch opens it, and who did not is listed, never marked absent) and
+         *     `leave.return_confirmation_required` true | false (default; true: after a leave the return is confirmed
+         *     through an approval, the first punch opens it, and who did not is listed, never marked absent),
+         *     `leave.return_confirmation_types` the codes of the leave types it holds for (default `["annual"]`) and
          *     `leave.follow_up_days` 0–30 (default 2: how many days after its last day a leave can still be extended or its
          *     early return sent by the employee; T-0153) ·
          *     `leave.half_day_enabled` true | false (default: whole days only; with true, a leave type whose
@@ -18695,8 +18696,8 @@ export interface components {
         };
         /**
          * @description CANCEL = the whole leave. EARLY_RETURN = back at work before the last day; the days from then on return to the
-         *     balance. EXTEND = a later last day. CONFIRM_RETURN = he is back (annual leave, with
-         *     `leave.return_confirmation_required`).
+         *     balance. EXTEND = a later last day. CONFIRM_RETURN = he is back (with
+         *     `leave.return_confirmation_required`, after a type of `leave.return_confirmation_types`).
          * @enum {string}
          */
         LeaveChangeKind: "CANCEL" | "EARLY_RETURN" | "EXTEND" | "CONFIRM_RETURN";
@@ -18862,7 +18863,7 @@ export interface components {
              */
             days_per_year: number;
         };
-        /** @description An annual leave that ended and whose return nobody confirmed. */
+        /** @description A leave that ended and whose return nobody confirmed. */
         LeaveNotBack: {
             employee: components["schemas"]["EmployeeRef"];
             /** Format: uuid */
@@ -18874,6 +18875,7 @@ export interface components {
             first_punch_on: null | components["schemas"]["CivilDate"];
             /** Format: uuid */
             leave_request_id: string;
+            /** @description `private` for a private type the reader may not see (T-0178). */
             leave_type_code: string;
             /** @description A change that waits for approval. */
             open_change: null | components["schemas"]["LeaveOpenChange"];
@@ -40656,7 +40658,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Who has not confirmed the return from an annual leave that ended, oldest end first (T-0153). Empty while `leave.return_confirmation_required` is false. Only leave that ended since it was switched on, and nobody who is on another approved leave today. A list, never an absence: attendance and pay do not read it. Everyone your `leave.request.read` covers (a manager: his team), and yourself. */
+            /** @description Who has not confirmed the return from a leave that ended, of the types in `leave.return_confirmation_types`, oldest end first (T-0153). Empty while `leave.return_confirmation_required` is false. Only leave that ended since it was switched on, and nobody who is on another approved leave today. A list, never an absence: attendance and pay do not read it. Everyone your `leave.request.read` covers (a manager: his team), and yourself. */
             200: {
                 headers: {
                     [name: string]: unknown;

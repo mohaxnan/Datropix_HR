@@ -1,6 +1,7 @@
 //! Who is back from leave (T-0153), with the company setting `leave.return_confirmation_required`.
 //!
-//! - [`not_back`]: the annual leaves that ended since the setting was switched on and whose return nobody confirmed. A list
+//! - [`not_back`]: the leaves that ended since the setting was switched on and whose return nobody confirmed, of the types in
+//!   `leave.return_confirmation_types` (the annual leave until the company says otherwise). A list
 //!   for HR and the manager, never an absence: attendance judges the days after a leave by itself, and pay reads attendance.
 //! - [`FIRST_PUNCH_JOB`]: every hour, the first punch after such a leave sends the confirmation of the return for the
 //!   employee, into the same approval. Once per leave: when it is rejected, he or HR sends the right day. An employee
@@ -24,7 +25,8 @@ use serde_json::json;
 use uuid::Uuid;
 
 use crate::changes::{self, LeaveChangeInput, LeaveChangeKind, LeaveOpenChange};
-use crate::payroll::ANNUAL_TYPE_CODE;
+use crate::law::codes;
+use crate::privacy::PrivateLeave;
 use crate::requests::decode_cursor;
 use crate::{LEAVE_READ, Leave, query_failed, team_calendar};
 
@@ -35,13 +37,14 @@ pub const CRON: &str = "20 * * * *";
 /// Leaves read in one step of the job.
 const PER_STEP: i64 = 500;
 
-/// An annual leave that ended and whose return nobody confirmed.
+/// A leave that ended and whose return nobody confirmed.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct LeaveNotBack {
     pub leave_request_id: Uuid,
     pub employee_id: Uuid,
     pub employee: EmployeeRef,
+    /// `private` for a private type the reader may not see (T-0178).
     pub leave_type_code: String,
     pub start_date: CivilDate,
     pub end_date: CivilDate,
@@ -66,6 +69,7 @@ pub struct LeaveNotBackPage {
 struct Ended {
     id: Uuid,
     employee: EmployeeFacts,
+    leave_type_code: String,
     start: NaiveDate,
     end: NaiveDate,
     open_change: Option<LeaveOpenChange>,
@@ -84,6 +88,7 @@ type Row = (
     Option<String>,
     Option<NaiveDate>,
     bool,
+    String,
 );
 
 /// The leaves without a confirmed return of `employees` (`None` = everyone), earliest end first, and the place after the
@@ -106,10 +111,10 @@ async fn ended(
            (SELECT min(n.start_date) FROM leave_requests n WHERE n.tenant_id = r.tenant_id \
               AND n.employee_id = r.employee_id AND n.status = 'APPROVED' AND n.start_date > r.end_date), \
            EXISTS (SELECT 1 FROM leave_changes p WHERE p.tenant_id = r.tenant_id AND p.leave_request_id = r.id \
-              AND p.opened_by_punch AND p.end_date_before = r.end_date) \
+              AND p.opened_by_punch AND p.end_date_before = r.end_date), r.leave_type_code \
          FROM leave_requests r \
          LEFT JOIN leave_changes c ON c.tenant_id = r.tenant_id AND c.leave_request_id = r.id AND c.status = 'PENDING' \
-         WHERE r.tenant_id = $1 AND r.status = 'APPROVED' AND r.leave_type_code = $2 AND r.day_part IS NULL \
+         WHERE r.tenant_id = $1 AND r.status = 'APPROVED' AND r.leave_type_code = ANY($2) AND r.day_part IS NULL \
            AND r.approval_request_id IS NOT NULL AND r.returned_on IS NULL AND r.end_date < $3 AND r.end_date >= $4 \
            AND ($5::uuid[] IS NULL OR r.employee_id = ANY($5)) \
            AND ($6::date IS NULL OR (r.end_date, r.id) > ($6, $7)) \
@@ -120,7 +125,7 @@ async fn ended(
          ORDER BY r.end_date, r.id LIMIT $8",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
-    .bind(ANNUAL_TYPE_CODE)
+    .bind(policy.confirmed_types)
     .bind(today)
     .bind(approvals::saudi_date(since))
     .bind(employees)
@@ -143,7 +148,17 @@ async fn ended(
     let found = rows
         .into_iter()
         .map(
-            |(id, employee_id, start, end, change_id, kind, next_start, asked_by_punch)| {
+            |(
+                id,
+                employee_id,
+                start,
+                end,
+                change_id,
+                kind,
+                next_start,
+                asked_by_punch,
+                leave_type_code,
+            )| {
                 let open_change = change_id
                     .zip(kind)
                     .map(|(id, kind)| {
@@ -158,6 +173,7 @@ async fn ended(
                         .get(&employee_id)
                         .cloned()
                         .ok_or_else(AppError::internal)?,
+                    leave_type_code,
                     start,
                     end,
                     open_change,
@@ -170,7 +186,7 @@ async fn ended(
     Ok((found, last))
 }
 
-/// Needs `leave.request.read`: everyone it covers, and the caller himself. Annual leave is never private. A leave that runs
+/// Needs `leave.request.read`: everyone it covers, and the caller himself. A private type is named only to who may see it. A leave that runs
 /// into the next one without a work day between them is left out: he was not expected back.
 pub async fn not_back(
     leave: &Leave,
@@ -194,10 +210,9 @@ pub async fn not_back(
         if team_calendar::beyond_self(&grants) {
             let ended: Vec<Uuid> = sqlx::query_scalar(
                 "SELECT DISTINCT employee_id FROM leave_requests WHERE tenant_id = $1 AND status = 'APPROVED' \
-                 AND leave_type_code = $2 AND returned_on IS NULL AND end_date < $3",
+                 AND returned_on IS NULL AND history_of_leave_id IS NULL AND end_date < $2",
             )
             .bind(tx.tenant().tenant_id.as_uuid())
-            .bind(ANNUAL_TYPE_CODE)
             .bind(today)
             .fetch_all(&mut *tx)
             .await
@@ -225,12 +240,16 @@ pub async fn not_back(
         .into_iter()
         .map(|employee| (employee.id, employee))
         .collect();
+    let mut view = PrivateLeave::load(&mut tx).await?;
     let mut items = Vec::with_capacity(found.len());
     for (one, first_punch) in found.into_iter().zip(punched) {
         let expected = changes::expected_return(&mut tx, &one.employee, one.end).await?;
         if one.next_start.is_some_and(|next| next <= expected) {
             continue;
         }
+        let shown = view
+            .shows(&mut tx, caller, one.employee.id, &one.leave_type_code)
+            .await?;
         items.push(LeaveNotBack {
             leave_request_id: one.id,
             employee_id: one.employee.id,
@@ -238,7 +257,11 @@ pub async fn not_back(
                 .get(&one.employee.id)
                 .cloned()
                 .ok_or_else(AppError::internal)?,
-            leave_type_code: ANNUAL_TYPE_CODE.to_owned(),
+            leave_type_code: if shown {
+                one.leave_type_code
+            } else {
+                codes::PRIVATE.to_owned()
+            },
             start_date: CivilDate::from_naive(one.start),
             end_date: CivilDate::from_naive(one.end),
             expected_return_date: CivilDate::from_naive(expected),

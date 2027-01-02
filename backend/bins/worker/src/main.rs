@@ -169,6 +169,24 @@ fn registry(
         },
         JobOptions::default(),
     )?;
+    // The requests to change an approved leave (T-0153), applied with payroll's locked months; and every hour the first
+    // punch after a leave, which sends the confirmation of the return for a company that asks for it.
+    registry.register_job(
+        leave::change_decision::DECISION_JOB,
+        leave::change_decision::ChangeDecisionHandler {
+            payroll_locks: Arc::new(payroll::time_locks::LockedMonths),
+        },
+        JobOptions::default(),
+    )?;
+    registry.register_job(
+        leave::returns::FIRST_PUNCH_JOB,
+        leave::returns::FirstPunchHandler {
+            leave: leave::Leave::new(database.clone(), Arc::new(kernel::SystemClock))
+                .with_pay_runs(Arc::new(payroll::time_locks::LockedMonths)),
+            access: Arc::new(access::RoleAccess),
+        },
+        JobOptions::default(),
+    )?;
     // Attendance (T-0120): every approvals decision is applied to its correction (idempotent job); on a
     // confirmed day it becomes a difference, judged with leave and holidays (T-0149).
     let calendar: Arc<dyn attendance::AbsenceCalendar> = Arc::new(leave::calendar::LeaveCalendar);
@@ -422,8 +440,12 @@ mod tests {
     /// its `BuiltinType` stores, and the decision job its handler is registered under.
     #[tokio::test]
     async fn every_kind_is_the_one_its_module_wires() {
-        let wired_kinds: [(BuiltinType, JobKind); 15] = [
+        let wired_kinds: [(BuiltinType, JobKind); 16] = [
             (leave::approval_type(), leave::decision::DECISION_JOB),
+            (
+                leave::changes::approval_type(),
+                leave::change_decision::DECISION_JOB,
+            ),
             (
                 attendance::approval_type(),
                 attendance::decision::DECISION_JOB,
@@ -505,6 +527,14 @@ mod tests {
         }
     }
 
+    /// T-0153: the schedule a company gets with the confirmation of a return has its job.
+    #[tokio::test]
+    async fn the_first_punch_after_a_leave_is_wired() {
+        let claimed = wired().claimable_kinds();
+        let job = leave::returns::FIRST_PUNCH_JOB;
+        assert!(claimed.iter().any(|one| one == job.as_str()));
+    }
+
     /// T-0234: the subscriptions read from the descriptors are those the worker wired by hand before, in
     /// the same order. Kept until the old lists are gone everywhere.
     #[tokio::test]
@@ -520,6 +550,7 @@ mod tests {
             letters::decision::DECISION_JOB,
             discipline::decision::DECISION_JOB,
             eos::resignation_decision::DECISION_JOB,
+            leave::change_decision::DECISION_JOB,
             tasks::engine::APPLY_JOB,
         ];
         for event in [

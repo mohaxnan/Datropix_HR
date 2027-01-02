@@ -40,7 +40,6 @@ use crate::cancel::{self, LeaveBalanceChange, LeavePayRun, NOT_APPROVED, PAYROLL
 use crate::counting::DayCounter;
 use crate::law::{self, BalanceRule, DayCount, PayTier, codes};
 use crate::paper;
-use crate::payroll::ANNUAL_TYPE_CODE;
 use crate::privacy::PrivateLeave;
 use crate::requests::{self, LeaveRequest, LeaveStatus, MAX_SPAN_DAYS, hide_private, load};
 use crate::types::{self, LeaveType};
@@ -78,8 +77,8 @@ pub fn approval_type() -> BuiltinType {
 // --- shapes ---------------------------------------------------------------------------------------
 
 /// CANCEL = the whole leave. EARLY_RETURN = back at work before the last day; the days from then on return to the
-/// balance. EXTEND = a later last day. CONFIRM_RETURN = he is back (annual leave, with
-/// `leave.return_confirmation_required`).
+/// balance. EXTEND = a later last day. CONFIRM_RETURN = he is back (with
+/// `leave.return_confirmation_required`, after a type of `leave.return_confirmation_types`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
@@ -238,7 +237,7 @@ pub(crate) enum Sender {
 }
 
 /// The changes `sender` may send for `leave` on `today`. The only rule of it: the rows show this answer and a change that is
-/// not in it is refused.
+/// not in it is refused. Which change is open to whom until when is our own careful rule: change it here and nowhere else.
 pub(crate) fn allowed(
     leave: &LeaveRequest,
     sender: Sender,
@@ -255,7 +254,7 @@ pub(crate) fn allowed(
     let hr = sender == Sender::OnBehalf;
     let whole_days = leave.half_day.is_none();
     let away = leave.returned_on.is_none();
-    let asked = policy.confirmation_required && leave.leave_type_code == ANNUAL_TYPE_CODE;
+    let asked = policy.asks_after(&leave.leave_type_code);
     let in_follow_up = (today - end).num_days() <= policy.follow_up_days;
     LeaveChangeKind::ALL
         .into_iter()
@@ -470,7 +469,8 @@ pub(crate) async fn outcome(
             }
             // A leave that was counted before the dates were kept never grows by coming back early.
             let days = counted_days(&counted)?.min(leave.days);
-            (new_end, Some(counted), Vec::new(), days, (back, end))
+            let kept = (counted_days(&counted)? == days).then_some(counted);
+            (new_end, kept, Vec::new(), days, (back, end))
         }
         (LeaveChangeKind::Extend, _, Some(new_end)) => {
             let first = end.succ_opt().ok_or_else(AppError::internal)?;
@@ -1226,7 +1226,7 @@ mod tests {
             id: Uuid::now_v7(),
             employee_id: Uuid::now_v7(),
             leave_type_id: Uuid::now_v7(),
-            leave_type_code: ANNUAL_TYPE_CODE.to_owned(),
+            leave_type_code: "annual".to_owned(),
             start_date: CivilDate::from_naive(day(10)),
             end_date: CivilDate::from_naive(day(20)),
             days: 11,
@@ -1253,36 +1253,35 @@ mod tests {
         }
     }
 
-    const OFF: LeaveReturnPolicy = LeaveReturnPolicy {
-        confirmation_required: false,
-        required_since: None,
-        follow_up_days: 2,
-    };
-    const ON: LeaveReturnPolicy = LeaveReturnPolicy {
-        confirmation_required: true,
-        ..OFF
-    };
+    fn policy(confirmation_required: bool) -> LeaveReturnPolicy {
+        LeaveReturnPolicy {
+            confirmation_required,
+            confirmed_types: vec!["annual".to_owned()],
+            required_since: None,
+            follow_up_days: 2,
+        }
+    }
     use LeaveChangeKind::{Cancel, ConfirmReturn, EarlyReturn, Extend};
 
     #[test]
     fn what_the_employee_may_send_follows_the_day() {
-        let may = |policy: &LeaveReturnPolicy, d| allowed(&leave(), Sender::Employee, policy, day(d));
-        assert_eq!(may(&OFF, 9), [Cancel, Extend]);
-        assert_eq!(may(&OFF, 10), [EarlyReturn, Extend]);
-        assert_eq!(may(&OFF, 22), [EarlyReturn, Extend]);
-        assert_eq!(may(&OFF, 23), []);
-        assert_eq!(may(&ON, 20), [EarlyReturn, Extend]);
-        assert_eq!(may(&ON, 21), [EarlyReturn, Extend, ConfirmReturn]);
+        let may = |on, d| allowed(&leave(), Sender::Employee, &policy(on), day(d));
+        assert_eq!(may(false, 9), [Cancel, Extend]);
+        assert_eq!(may(false, 10), [EarlyReturn, Extend]);
+        assert_eq!(may(false, 22), [EarlyReturn, Extend]);
+        assert_eq!(may(false, 23), []);
+        assert_eq!(may(true, 20), [EarlyReturn, Extend]);
+        assert_eq!(may(true, 21), [EarlyReturn, Extend, ConfirmReturn]);
         // He is asked until he confirms, and until then the leave can still be extended.
-        assert_eq!(may(&ON, 30), [Extend, ConfirmReturn]);
+        assert_eq!(may(true, 30), [Extend, ConfirmReturn]);
     }
 
     #[test]
     fn hr_is_not_bound_to_the_days_after_the_leave() {
-        let may = |policy: &LeaveReturnPolicy, d| allowed(&leave(), Sender::OnBehalf, policy, day(d));
-        assert_eq!(may(&OFF, 9), [Cancel, Extend]);
-        assert_eq!(may(&OFF, 30), [Cancel, EarlyReturn, Extend]);
-        assert_eq!(may(&ON, 30), LeaveChangeKind::ALL);
+        let may = |on, d| allowed(&leave(), Sender::OnBehalf, &policy(on), day(d));
+        assert_eq!(may(false, 9), [Cancel, Extend]);
+        assert_eq!(may(false, 30), [Cancel, EarlyReturn, Extend]);
+        assert_eq!(may(true, 30), LeaveChangeKind::ALL);
     }
 
     #[test]
@@ -1290,7 +1289,7 @@ mod tests {
         let none = |change: fn(&mut LeaveRequest)| {
             let mut one = leave();
             change(&mut one);
-            allowed(&one, Sender::OnBehalf, &ON, day(30))
+            allowed(&one, Sender::OnBehalf, &policy(true), day(30))
         };
         assert_eq!(none(|one| one.status = LeaveStatus::Pending), []);
         assert_eq!(none(|one| one.status = LeaveStatus::Cancelled), []);
@@ -1309,7 +1308,7 @@ mod tests {
         assert_eq!(none(back), [Cancel]);
         let mut returned = leave();
         back(&mut returned);
-        assert_eq!(allowed(&returned, Sender::Employee, &ON, day(30)), []);
+        assert_eq!(allowed(&returned, Sender::Employee, &policy(true), day(30)), []);
         // Another type is not asked about, and one that only HR records is extended by HR alone.
         assert_eq!(
             none(|one| one.leave_type_code = "marriage".to_owned()),
@@ -1318,7 +1317,7 @@ mod tests {
         let mut recorded = leave();
         recorded.type_self_service = false;
         assert_eq!(
-            allowed(&recorded, Sender::Employee, &OFF, day(12)),
+            allowed(&recorded, Sender::Employee, &policy(false), day(12)),
             [EarlyReturn]
         );
     }

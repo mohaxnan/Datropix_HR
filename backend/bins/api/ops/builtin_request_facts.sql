@@ -117,6 +117,18 @@ WITH record AS (
     FROM leave_requests r
     JOIN leave_types t ON t.tenant_id = r.tenant_id AND t.id = r.leave_type_id
     UNION ALL
+    -- T-0153: dates, not hundredths (a half day is one date). Once approved, the row keeps the days that were applied: a holiday confirmed in
+    -- between makes them differ from the request, and the difference is listed.
+    SELECT 'leave_change', c.id, c.approval_request_id,
+           jsonb_strip_nulls(jsonb_build_object(
+               'leave_request_id', c.leave_request_id, 'kind', c.kind,
+               'leave_type_code', CASE WHEN t.private THEN 'private' ELSE r.leave_type_code END,
+               'days', (abs(c.days_change_x100) + 99) / 100, 'start_date', r.start_date,
+               'end_date_before', c.end_date_before, 'end_date_after', c.end_date_after, 'return_date', c.return_date))
+    FROM leave_changes c
+    JOIN leave_requests r ON r.tenant_id = c.tenant_id AND r.id = c.leave_request_id
+    JOIN leave_types t ON t.tenant_id = r.tenant_id AND t.id = r.leave_type_id
+    UNION ALL
     SELECT 'attendance_correction', id, approval_request_id, jsonb_build_object('work_date', work_date)
     FROM time_corrections
     UNION ALL
