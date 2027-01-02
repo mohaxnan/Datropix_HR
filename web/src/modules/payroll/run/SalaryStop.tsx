@@ -8,6 +8,7 @@ import { holdsApi } from '../holds/holdsApi';
 import { ReleaseHoldDialog } from '../holds/ReleaseHoldDialog';
 import { HoldDialog } from '../holds/SalaryHolds';
 import { usePayrollTranslation } from '../usePayrollTranslation';
+import '@/modules/payroll/words/work';
 
 /**
  * "Stop salary" and "pay his salary again" of a row (T-0278 S3). The rule stays the one of his file (T-0244 S7): pay is

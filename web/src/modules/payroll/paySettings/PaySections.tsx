@@ -21,6 +21,8 @@ import { mayReadSettings } from './items/companySettings';
 import { LoansTab } from './items/LoansTab';
 import { SettingsHead } from './SettingsHead';
 import { useSettingsGroup } from './settingsGroup';
+import '@/modules/payroll/words/settings';
+import '@/modules/payroll/words/work';
 
 // The payroll sections of the settings (`/admin/settings/…`) as pages of the payroll settings (T-0280 S1): the pages of
 // before under the head, the names and the places of the approved design.

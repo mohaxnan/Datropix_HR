@@ -15,6 +15,7 @@ import { payrollApi } from './payrollApi';
 import type { UnderpaidSickLeave } from './payrollTypes';
 import { Sar, WarningLink } from './payrollUi';
 import { usePayrollTranslation } from './usePayrollTranslation';
+import '@/modules/payroll/words/work';
 
 /** On the payroll page: how many locked payslips took too much for a sick leave (T-0228). Nothing when there are none. */
 export function UnderpaidSickLine() {

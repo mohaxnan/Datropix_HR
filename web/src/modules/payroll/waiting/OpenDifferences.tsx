@@ -33,6 +33,7 @@ import {
   sideOf,
   stepOf,
 } from './waitingModel';
+import '@/modules/payroll/words/work';
 
 /** How many, and the two sums: for the employees and against them are never set off against each other. */
 export function DifferenceSums({ sum, byHand }: { /** What rows without an amount are called where somebody has to look at them; with nothing else there are no sums then. */ byHand?: string; sum: Pick<OpenDifferenceSum, 'count' | 'to_pay' | 'to_take' | 'without_amount'> & { /** Those whose amount is 0. */ without_effect?: number } }) {

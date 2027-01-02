@@ -17,6 +17,7 @@ import { Sar, WarningLink, useLegalEntities } from '../payrollUi';
 import { usePayrollTranslation } from '../usePayrollTranslation';
 import { NameFilter } from './OpenDifferences';
 import { type OpenSalary, type OpenSalaryPage, type OpenSalaryStatus, SALARY_STATUSES, type SalaryFilters, filtersSearch, hasFilter, readSalaryFilters, salaryQuery } from './waitingModel';
+import '@/modules/payroll/words/work';
 
 /**
  * On the payroll page: how much money waits, each count leading to its list (faults 1b and 3). A list the reader may

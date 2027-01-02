@@ -114,3 +114,4 @@ flags outside punches, and can accept overtime automatically within a cap the co
   - **q1179-4** (claude-web): the two days in the accept dialog are the attendance now; in a confirmed month say that they are not the confirmed sheet.
   - **q1179-5** (claude-web): preselect `work_date` only when it is one of `accept_for`; otherwise ask for a choice.
   - **q1179-6** (claude-backend, then claude-web): a take-back names the day or time of the acceptance it means, and is refused when somebody accepted the punch anew.
+- 2027-01-02 claude-web: web part on `task/T-0255-shift-group-editors`: the save keeps `flexible_start_minutes` and `check_out_opens_before` (failing test first), both in the editor, length, flexibility and windows in the list. Results in the pull request.

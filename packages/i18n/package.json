@@ -6,6 +6,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./locales/*": "./locales/*",
     "./people": "./src/people.ts",
     "./approvals": "./src/approvals.ts",
     "./leave": "./src/leave.ts",

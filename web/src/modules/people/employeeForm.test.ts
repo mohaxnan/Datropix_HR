@@ -105,6 +105,14 @@ describe('employee form', () => {
     const iqama = toInput({ ...filled(), id_type: 'IQAMA', id_number: '2000000001' });
     expect(iqama).toMatchObject({ national_id: null, iqama_number: '2000000001' });
   });
+  // The form shows one number; the save replaces the record, so the other one must go along unchanged.
+  it('keeps the iqama number of a person who has a national ID too', () => {
+    const original = { birth_date: null, national_id: '1•••••0009', iqama_number: '2•••••0001' };
+    expect(toInput({ ...filled(), id_type: 'NATIONAL_ID', id_number: '1•••••0009' }, original)).toMatchObject({ national_id: '1•••••0009', iqama_number: '2•••••0001' });
+    // Somebody who changes the kind of number means the other one to go.
+    expect(toInput({ ...filled(), id_type: 'IQAMA', id_number: '2000000001' }, original)).toMatchObject({ national_id: null, iqama_number: '2000000001' });
+  });
+
   it('maps server field errors onto the form (national_id → the ID number field)', () => {
     expect(
       serverFieldErrors([

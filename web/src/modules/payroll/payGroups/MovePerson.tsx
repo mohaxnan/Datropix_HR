@@ -12,6 +12,8 @@ import { usePayrollTranslation } from '../usePayrollTranslation';
 import { LeaveDialog } from './GroupPeople';
 import { payGroupsApi } from './payGroupsApi';
 import { type PayGroup, otherGroups } from './payGroupsModel';
+import '@/modules/payroll/words/settings';
+import '@/modules/payroll/words/work';
 
 /**
  * Somebody this run leaves out is paid by another group from the month after the latest run of its group on (T-0280 S5), as on

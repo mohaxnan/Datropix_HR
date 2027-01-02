@@ -9,6 +9,7 @@ import type { PayrollRun } from '../payrollTypes';
 import { usePayrollTranslation } from '../usePayrollTranslation';
 import { FILE_LANGUAGES, type FileLanguage, WAGE_TYPES, type WageType, bankFileServerErrors, valueDateProblem } from './bankFileModel';
 import { useRunDirectory } from '../run/runDirectory';
+import '@/modules/payroll/words/work';
 
 export interface TransferFileWords {
   /** The file left people out, or nobody could be in it, or it was made before with somebody who cannot be in it now. */

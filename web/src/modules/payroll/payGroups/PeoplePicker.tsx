@@ -17,6 +17,8 @@ import { ChosenAway, MorePeople, PeopleSearch, PeopleShown, PersonCell, awayFrom
 import { type Placed, PlacingResults, usePlacing } from './placing';
 import { SavedMovesQuestion, type Seen, useSavedMoves } from './savedMoves';
 import { type GroupPerson, useMemberPages } from './useMemberPages';
+import '@/modules/payroll/words/settings';
+import '@/modules/payroll/words/work';
 
 /**
  * Employees are paid by this group from a month on (T-0250 S1, `placePayGroupMember`): one or several, chosen in a panel.

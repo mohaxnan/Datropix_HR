@@ -89,7 +89,7 @@ export function DependantDialog<R>({ record: existing, send, onClose, onSaved }:
   const record = useRecordForm({
     initial: () => dependantValues(existing),
     validate: (values) => validateDependant(values, today),
-    send: (values) => send(toDependant(values)),
+    send: (values) => send(toDependant(values, existing)),
     onSaved,
   });
   const { values } = record;

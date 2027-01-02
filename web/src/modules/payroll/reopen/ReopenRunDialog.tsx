@@ -25,6 +25,8 @@ import {
   raiseUnpaid,
   reopenRefusal,
 } from './reopenModel';
+import '@/modules/payroll/words/run';
+import '@/modules/payroll/words/work';
 
 /**
  * Reopens a LOCKED run (T-0244 S2) with a written reason. What happens, and what keeps a run locked, is said before

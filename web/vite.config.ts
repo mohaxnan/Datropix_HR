@@ -3,6 +3,7 @@ import { fileURLToPath, URL } from 'node:url';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import { type Plugin, defineConfig } from 'vite';
+import { WORD_PARTS, type WordPart, type Words, wordsOf } from './src/modules/payroll/words/table.ts';
 
 // The browser calls the API on the web origin (no CORS, no API address in the bundle).
 // `vite dev` / `vite preview` forward API paths to the local API (default = the API's default bind address).
@@ -86,8 +87,28 @@ function knowStartUpFiles(): Plugin {
   };
 }
 
+/**
+ * `payroll.json?words=run` is the payroll words of one part (src/modules/payroll/words/table.ts). Tests render single
+ * components, not pages: there `base` is the whole file, and words.test.ts checks what each page loads.
+ */
+function payrollWords(): Plugin {
+  return {
+    name: 'datropix-payroll-words',
+    enforce: 'pre',
+    transform(code, id) {
+      const part = id.match(/[\\/]payroll\.json\?words=(\w+)$/)?.[1];
+      if (!part) return null;
+      if (!WORD_PARTS.includes(part as WordPart)) return this.error(`no part of the payroll words is called ${part}`);
+      const whole = JSON.parse(code) as Words;
+      const words = process.env.VITEST ? (part === 'base' ? whole : {}) : wordsOf(whole, part as WordPart);
+      // Written as a script here: Vite's own JSON step leaves an address with `?words=` alone.
+      return { code: `export default JSON.parse(${JSON.stringify(JSON.stringify(words))});`, map: null, moduleType: 'js' };
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [react(), tailwindcss(), startUpReport(), knowStartUpFiles()],
+  plugins: [payrollWords(), react(), tailwindcss(), startUpReport(), knowStartUpFiles()],
   define: { 'import.meta.env.VITE_IDP_ACCOUNT_URL': JSON.stringify(idpAccountUrl) },
   resolve: {
     alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) },
@@ -108,10 +129,14 @@ export default defineConfig({
         codeSplitting: {
           groups: [
             { name: 'vendor-react', test: /[\\/]node_modules[\\/](react|react-dom|scheduler)[\\/]/ },
-            // T-0278: the payroll strings of the two languages passed the 500 kB limit of one file. One file each, fetched
-            // side by side by the payroll pages. Both are still downloaded; loading only the chosen language is the next step.
-            { name: 'payroll-strings-ar', test: /[\\/]locales[\\/]ar[\\/]payroll\.json$/ },
-            { name: 'payroll-strings-en', test: /[\\/]locales[\\/]en[\\/]payroll\.json$/ },
+            // T-0280: one file for each part and language of the payroll words. Both languages are still downloaded (the
+            // settings search looks in both); loading only the chosen language is the next step.
+            ...WORD_PARTS.flatMap((part) =>
+              ['ar', 'en'].map((locale) => ({
+                name: `payroll-words-${part}-${locale}`,
+                test: new RegExp(`[\\\\/]locales[\\\\/]${locale}[\\\\/]payroll\\.json\\?words=${part}$`),
+              })),
+            ),
           ],
         },
       },

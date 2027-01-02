@@ -3,28 +3,33 @@ import { type ReactNode, useState } from 'react';
 import { Link } from '@/app/router';
 import { Button } from '@/components/ui/button';
 import { Field, Input, Select } from '@/components/ui/field';
+import { cn } from '@/lib/utils';
 import { DISCIPLINE_PATHS } from '@/modules/discipline/paths';
-import { TIME_PATHS } from '@/modules/time/paths';
 import { Ltr, useBilingual } from '../peopleUi';
 import { usePeopleSearch } from '../usePeopleSearch';
 import { usePeopleTranslation } from '../usePeopleTranslation';
+import { APPROVALS_PATHS } from '@/modules/approvals/paths';
+import { TIME_PATHS } from '@/modules/time/paths';
 import type { GroupUse } from './groupsApi';
 
-/** Where the setting that names the group is changed. */
-function hrefOfUse({ kind, id, code }: GroupUse): string {
-  switch (kind) {
+/** The screen that holds the setting a use names (`id` is the request type for the first two kinds). */
+export function hrefOfUse(use: GroupUse): string {
+  switch (use.kind) {
+    case 'REQUEST_TYPE_AUDIENCE':
+      return APPROVALS_PATHS.type(use.id, 'audience');
+    case 'APPROVAL_PATH_CONDITION':
+      return APPROVALS_PATHS.type(use.id, 'paths');
     case 'LEAVE_TYPE_AUDIENCE':
       return '/admin/leave';
     case 'TIME_POLICY_TARGET':
-      return code === 'PUNCH_LOCATION' ? TIME_PATHS.punchPlaces('policies') : `${TIME_PATHS.policies}?kind=${encodeURIComponent(code ?? 'OVERTIME')}`;
+      if (use.code === 'PUNCH_LOCATION') return TIME_PATHS.punchPlaces('policies');
+      return use.code === 'EXCUSE' || use.code === 'PUNCH_CORRECTION' ? `${TIME_PATHS.policies}?kind=${use.code}` : TIME_PATHS.policies;
     case 'VIOLATION_RULE_AUDIENCE':
       return DISCIPLINE_PATHS.table;
-    default:
-      return `/admin/request-types/${encodeURIComponent(id)}?tab=${kind === 'APPROVAL_PATH_CONDITION' ? 'paths' : 'audience'}`;
   }
 }
 
-/** Where a group is named; a request type opens on the tab that names it. */
+/** Where a group is named; each line opens the screen where the group can be taken out. */
 export function GroupUsesList({ uses }: { uses: readonly GroupUse[] }) {
   const { t } = usePeopleTranslation();
   const { pick } = useBilingual();
@@ -36,7 +41,7 @@ export function GroupUsesList({ uses }: { uses: readonly GroupUse[] }) {
           <Link href={hrefOfUse(use)} className="font-medium underline underline-offset-4">
             {pick(use.name_ar, use.name_en)}
           </Link>
-          {use.code ? (
+          {use.code && use.kind !== 'TIME_POLICY_TARGET' ? (
             <>
               {' '}
               <Ltr>({use.code})</Ltr>
@@ -68,6 +73,7 @@ export function ChipPicker({
   unknownLabel,
   onChange,
   search,
+  wrongIds,
 }: {
   label: string;
   name: string;
@@ -80,6 +86,8 @@ export function ChipPicker({
   onChange: (ids: string[]) => void;
   /** A search box above the list (people). */
   search?: ReactNode;
+  /** Chosen ones the server refused: marked among the others. */
+  wrongIds?: readonly string[];
 }) {
   const { t } = usePeopleTranslation();
   const [choice, setChoice] = useState('');
@@ -91,7 +99,7 @@ export function ChipPicker({
       {ids.length > 0 ? (
         <ul aria-label={t('groups.chosen', { label })} className="flex flex-wrap gap-2">
           {ids.map((id) => (
-            <li key={id} className="inline-flex items-center gap-1 rounded-badge border border-border bg-card ps-2 text-sm">
+            <li key={id} className={cn('inline-flex items-center gap-1 rounded-badge border bg-card ps-2 text-sm', wrongIds?.includes(id) ? 'border-danger-border text-danger-fg' : 'border-border')}>
               {labelOf(id)}
               <Button type="button" size="icon" variant="ghost" aria-label={t('groups.remove', { name: labelOf(id) })} onClick={() => onChange(ids.filter((value) => value !== id))}>
                 <XIcon aria-hidden="true" />
@@ -131,12 +139,16 @@ export function ChipPicker({
 }
 
 /** `ChipPicker` over the active employees, with a search box when the company is large. */
-export function PeoplePicker(props: Omit<Parameters<typeof ChipPicker>[0], 'options' | 'search' | 'unknownLabel'> & { known: ReadonlyMap<string, string> }) {
+export function PeoplePicker(props: Omit<Parameters<typeof ChipPicker>[0], 'options' | 'search' | 'unknownLabel'> & {
+  known: ReadonlyMap<string, string>;
+  /** Somebody who may not be offered here (the main manager beside the others). */
+  without?: string;
+}) {
   const { t } = usePeopleTranslation();
   const search = usePeopleSearch();
-  const options = search.options.map((option) => ({ id: option.value, label: option.label }));
+  const options = search.options.filter((option) => option.value !== props.without).map((option) => ({ id: option.value, label: option.label }));
   // People named before (from the saved group) keep their names even when the search list does not hold them.
-  const all = [...options, ...[...props.known].filter(([id]) => !options.some((option) => option.id === id)).map(([id, label]) => ({ id, label }))];
+  const all = [...options, ...[...props.known].filter(([id]) => id !== props.without && !options.some((option) => option.id === id)).map(([id, label]) => ({ id, label }))];
   return (
     <ChipPicker
       {...props}

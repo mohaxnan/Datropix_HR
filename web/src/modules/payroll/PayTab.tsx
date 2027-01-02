@@ -21,6 +21,8 @@ import { Sar, moneyClasses, tdClasses, thClasses } from './payrollUi';
 import { useClearedErrors } from './useClearedErrors';
 import { RiyalText } from './RiyalText';
 import { usePayrollTranslation } from './usePayrollTranslation';
+import '@/modules/payroll/words/run';
+import '@/modules/payroll/words/work';
 
 const EditSalary = lazy(() => import('./run/salary/EditSalary').then((module) => ({ default: module.EditSalary })));
 
