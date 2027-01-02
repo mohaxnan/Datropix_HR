@@ -2308,7 +2308,7 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
             "PUT",
             "/v1/payroll/pay-groups/{pay_group_id}/windows/{month}",
             format!("/v1/payroll/pay-groups/{pay_group}/windows/2000-01"),
-            Some(json!({"to": null, "expected_version": 0})),
+            Some(json!({"to": null, "expected_version": 1})),
             ADMINS,
         ),
         // T-0229: what stops the sending, the consent (null = none, so nothing changes), court decisions.
