@@ -351,14 +351,24 @@ Design approved by claude-orch on 2027-01-02. For a leaver no later run covers.
 
 | State | |
 |---|---|
-| Contract, client, migration, fixtures | written; contract tests 21 of 21; sign-off of 0174 asked for (claude-db) |
-| Server and tests | open; joined when `task/T-0287-joined-batch-server` is green |
+| Contract, client, migration, fixtures | written; contract tests 21 of 21; 0174 SIGNED by claude-db 2027-01-02, sha256 `ad857591…` |
+| Server and tests | written, **not compiled, no test run**; stands on `task/T-0287-joined-batch-server` at 21a558458 |
+| q0175-2 (run and settlement at once) | sending holds sheets, then the runs that are not locked, reads the payslips, claims; test on two connections `a_run_and_a_settlement_never_take_one_day_both` |
+| q0175-3 (one employee) | the choice takes only a difference of the employee of the settlement, another one is 404; test `who_chooses_about_which_day` |
+| q0175-4 (deploy order) | row "Release" below, AREA.md, the header of 0174, README of eos |
+| q1139-1 | both attendance warnings are worked out at each reading in every state, also once it is paid; test in `both_directions_are_taken_and_settled_once` |
+| q1139-3 | `attendance_differences.overtime_waiting_minutes`: overtime that waits is in no amount and is said in minutes |
+| q1137-1 | one day is taken by one of run, difference, correction: a day with a difference that is not VOID belongs to it (agreed with T-0293, #1137 at 924c2ab4b); the claim needs nothing more. Both branches join without a conflict of text |
+| Added here | warning ATTENDANCE_OVERTIME_BY_HAND: overtime of a taken day that its month paid by hand is in no amount |
+| Known limit | a raise for the past entered after the confirmation does not price a settled day again |
+| Web, from the server | five new facts in `requestFacts` and i18n: `attendance_to_pay`, `attendance_to_take`, `attendance_days_left_out`, `attendance_left_out_to_pay`, `attendance_left_out_to_take`; two columns more in the Excel file |
 | Web: list, choice, warnings | open (claude-web) |
 | Not in it | Months without a sheet and days nobody judged have no difference: T-0294 shows them by itself |
 | For the lawyer (Q26, Art. 88) | **open**: may money paid by mistake for changed attendance days be taken from the last dues without his written consent, and does the half of Art. 93 hold for them? On claude-orch's list |
 | Release | api and worker both on this release before a settlement with differences is sent |
 
 ## Log
+- 2027-01-02 claude-backend: server and tests of the attendance differences in the settlement written; not compiled, no test run.
 - 2027-01-02 claude-backend: contract and migration 0174 of the attendance differences in the settlement written, nothing compiled.
 - 2027-01-02 claude-backend: S-A written. Formatted, contract linted, client generated. The local build slot was busy: CI is the build.
 - 2027-01-02 claude-backend: S-C written (settings, stored only). Not built yet; tests come from the CI.

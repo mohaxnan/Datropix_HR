@@ -259,6 +259,8 @@ same pattern and plan again, and a day that had no work plan, are left alone. No
   reason. The decision stays (`decided_at` orders the pricing); `expected_month` = the month the person saw (409 `STALE_VERSION`). Payroll
   answers through `PayrollLocks::difference_holder` whether a payslip holds it (409 `IN_RUN`, `ALREADY_PAID`) and holds every run of the
   legal entity from the earlier month on that is not locked. The database allows these two changes of an ADDED row and nothing else.
+- One that a sent settlement has (`PayrollLocks::in_settlement`, T-0290) is neither decided nor moved, and its sheet is not reopened: 409
+  IN_SETTLEMENT. The confirmed settlement writes the decision (`sheet::settle_in_settlement`): SETTLED_OUTSIDE, or IGNORED when HR left it out.
 - `difference` reads one by id with the reach of the list: 404 for an unknown id and for one out of reach.
 - Not a difference by themselves: a changed org unit or Ramadan date.
 - `reports::month_sheet` makes the PDF and the Excel file from `sheet::export_data`.
