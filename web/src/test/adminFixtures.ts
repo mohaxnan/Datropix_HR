@@ -95,6 +95,7 @@ export function allSettings(): Schemas['SettingView'][] {
     setting('payroll.missing_punch_deduction', 'ATTENDANCE', 'STRING', 'UNSET'),
     setting('payroll.attendance_difference_recovery', 'ATTENDANCE', 'STRING', 'ONE_BY_ONE'),
     setting('time.sheet_open_exceptions', 'ATTENDANCE', 'STRING', 'WARN'),
+    setting('time.sheet_review_by_chain', 'ATTENDANCE', 'BOOLEAN', false),
     setting('time.sheet_close_day', 'ATTENDANCE', 'STRING', 'MONTH_END'),
     setting('time.late_rounding_minutes', 'ATTENDANCE', 'INTEGER', 0),
     setting('time.short_absence_month_minutes', 'ATTENDANCE', 'INTEGER', 0),

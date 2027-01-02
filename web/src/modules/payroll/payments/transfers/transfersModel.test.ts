@@ -44,6 +44,7 @@ describe('"it was paid"', () => {
 
   it('puts what the server refuses at its field, at the whole, or at a person', () => {
     expect(fieldErrors([{ field: 'paid.paid_on', code: 'FUTURE_DATE' }, { field: 'planned_on', code: 'OUT_OF_RANGE' }])).toEqual({ paid_on: 'payments.error.FUTURE_DATE', planned_on: 'transfers.error.OUT_OF_RANGE' });
+    expect(fieldErrors([{ field: 'planned_on', code: 'PAST_DATE' }])).toEqual({ planned_on: 'transfers.error.PAST_DATE' });
     expect(wholeProblem([{ field: 'state', code: 'CANCELLED' }])).toBe('transfers.refused.CANCELLED');
     expect(wholeProblem([{ field: 'people', code: 'OWN_SALARY' }])).toBe('transfers.refused.OWN_SALARY');
     expect(wholeProblem([{ field: 'payslips[0]', code: 'STALE' }])).toBeNull();

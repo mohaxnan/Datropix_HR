@@ -223,7 +223,8 @@ export function TripAmountNote({ trip }: { trip: Trip }) {
   const pick = usePick();
   const { amount_change: change } = trip;
   if (!change) return null;
-  const what = change.amount !== null ? (change.paid_outside_run ? 'both' : 'typed') : 'outside';
+  // Without a policy that has the city there is no amount that was replaced.
+  const what = change.amount !== null ? (change.paid_outside_run ? 'both' : trip.working ? 'typed' : 'typedOnly') : 'outside';
   const date = dates.instant(change.at);
   const mine = me !== null && change.by_membership_id === me;
   return (

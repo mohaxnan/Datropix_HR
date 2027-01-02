@@ -144,6 +144,7 @@
     "law": {
       "statutory": "Labour law, {{ref}}",
       "article": "Art. {{n}}",
+      "articles": "Arts. {{n}} to {{to}}",
       "company": "Company type",
       "upTo": "up to {{days}} per request",
       "perYear": "up to {{days}} a year",

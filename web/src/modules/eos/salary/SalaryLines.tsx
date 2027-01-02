@@ -30,7 +30,7 @@ function PaperMonth({ one }: { one: SalaryMonth }) {
   return (
     <span className="block ps-4 text-xs">
       <span className="block font-medium">
-        {month(one.month)}, {t('openAttendance.days', { from: dates.civil(one.from), to: dates.civil(one.to) })}
+        {month(one.month)}{t('service.and')}{t('openAttendance.days', { from: dates.civil(one.from), to: dates.civil(one.to) })}
       </span>
       {lines.map(({ key, name, amount }) => (
         <span key={key} className="block">

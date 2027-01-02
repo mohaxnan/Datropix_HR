@@ -212,6 +212,7 @@
   },
   "change": {
     "typed": "HR typed the amount of this trip in place of the policy's.",
+    "typedOnly": "HR typed the amount of this trip: no policy gives one.",
     "outside": "HR recorded that the employee got the amount outside payroll, so no payroll run pays it.",
     "both": "HR typed the amount of this trip and recorded that the employee got it outside payroll, so no payroll run pays it.",
     "byYou": "Entered by you on {{date}}.",

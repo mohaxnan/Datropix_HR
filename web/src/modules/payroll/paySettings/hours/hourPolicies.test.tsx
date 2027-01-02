@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { grantedPermissions } from '@/lib/permissions';
 import { type HoursMock, createHoursMock, hourPolicyHandlers } from '@/mocks/hourPolicyHandlers';
 import { createMockApiClient } from '@/mocks/mockApiClient';
+import { allSettings } from '@/test/adminFixtures';
 import type { TripMockPerson } from '@/mocks/tripPolicyHandlers';
 // Loaded with the file: the page loads it late, and the wait of the first test would pay for that.
 import '@/modules/payroll/paySettings/PaySections';
@@ -399,6 +400,19 @@ describe('editing', () => {
     await user.keyboard('{Escape}');
     expect(screen.getAllByRole('dialog', { hidden: true }).length).toBeGreaterThan(1);
   });
+});
+
+it('a policy tried and put back does not let a change of the settings below go without a question', async () => {
+  const { user } = open({ prepare: two, rights: ['payroll.run.read', 'payroll.component.manage'], extra: [http.get('*/v1/tenancy/settings', () => HttpResponse.json({ settings: allSettings() }))] });
+  await user.click(await edit());
+  await user.selectOptions(hoursField(), '5');
+  await user.selectOptions(hoursField(), '6');
+  await user.click(button('إلغاء'));
+  await closed();
+  await user.type(await screen.findByLabelText('رقم الإعفاء من صرف الأجور عن طريق البنك'), 'M-1');
+  await user.click(screen.getByRole('link', { name: 'الإعدادات' }));
+  expect(await screen.findByRole('dialog', { name: 'لديك تغييرات غير محفوظة' })).toBeInTheDocument();
+  expect(window.location.pathname).toBe('/admin/settings/payroll');
 });
 
 describe('deleting', () => {

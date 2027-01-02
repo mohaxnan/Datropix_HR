@@ -16,8 +16,10 @@ interface Seen {
   /** false: he may not see it. */
   shown: boolean;
   amount: number | null;
-  /** The note of whoever typed it in place of the policy's. */
+  /** The note of whoever typed it. */
   typed: string | null;
+  /** The policy gives an amount too: the typed one stands in its place. */
+  policy: boolean;
   outside: boolean;
 }
 
@@ -37,10 +39,10 @@ export function useSeenAmount(request: ApprovalRequest, approves: boolean) {
     if (kind === 'trip') {
       const { data, ...rest } = await tripsApi.get(client, id);
       const change = data?.amount_change;
-      return { ...rest, data: data && { kind, shown: data.amounts_shown, amount: data.amount, typed: change && change.amount !== null ? change.note : null, outside: change?.paid_outside_run === true } };
+      return { ...rest, data: data && { kind, shown: data.amounts_shown, amount: data.amount, typed: change && change.amount !== null ? change.note : null, policy: data.working !== null, outside: change?.paid_outside_run === true } };
     }
     const { data, ...rest } = await ticketsApi.get(client, id);
-    return { ...rest, data: data && { kind: 'ticket', shown: data.amounts_shown, amount: data.amount, typed: null, outside: false } };
+    return { ...rest, data: data && { kind: 'ticket', shown: data.amounts_shown, amount: data.amount, typed: null, policy: true, outside: false } };
   }, [client, id, kind, on]);
   const { state } = load;
   const seen = on && state.status === 'ready' ? state.data : null;
@@ -85,7 +87,7 @@ export function SeenAmount({ of }: { of: { on: boolean; state: LoadState<Seen | 
           </span>
         </p>
       )}
-      {seen.typed !== null ? <p className="break-words">{t('decide.seen.typed', { note: seen.typed })}</p> : null}
+      {seen.typed !== null ? <p className="break-words">{t(seen.policy ? 'decide.seen.typed' : 'decide.seen.typedOnly', { note: seen.typed })}</p> : null}
       {seen.outside ? <p>{t('decide.seen.outside')}</p> : null}
     </div>
   );

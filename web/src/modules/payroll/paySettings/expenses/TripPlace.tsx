@@ -99,6 +99,8 @@ export function TripPlace({
           <span className="font-semibold">{total === null ? '—' : <Sar halalas={total} unit />}</span>
         </p>
         <p className="mt-1.5 text-xs text-muted-foreground">{t('paySettings.expenses.trip.place.totalAbout')}</p>
+        {/* Saved as it is: a company may pay nothing there, but not without knowing it. */}
+        {total === 0 && place.city ? <p role="status" className="mt-1.5 text-xs text-warning-fg">{t('paySettings.expenses.trip.place.nothing')}</p> : null}
       </div>
     </div>
   );

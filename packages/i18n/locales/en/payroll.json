@@ -2136,7 +2136,7 @@
       "NONE": "Nothing until you enter it in the run"
     },
     "meaning": {
-      "CONFIRMED_SHEET": "You review the month on the attendance sheet and confirm it, and the run takes its numbers from there. The run cannot be sent for approval before the sheet is confirmed.",
+      "CONFIRMED_SHEET": "You review the month on the attendance sheet and confirm it, and the run takes its numbers from there. Before it is confirmed a warning appears on sending, and the run is sent only after an explicit yes to send it without the attendance of the people whose sheet is not confirmed.",
       "LIVE": "The run takes attendance as it is at the moment of calculation. What you decide on the sheet of the month does not enter its pay, and you enter overtime in the run yourself. Differences you record for earlier months are still paid or deducted.",
       "NONE": "No absence, lateness or overtime from the month's attendance. What you want to pay or deduct, you enter in the run yourself. Differences you record for earlier months are still paid or deducted."
     },
@@ -3367,6 +3367,12 @@
       "raisedWhy": "In the cases marked, this choice alone gives less than the share of the days of service in the days of the month, so the run pays that share.",
       "failed": "The example could not be shown. You can choose and save without it.",
       "again": "Try again"
+    },
+    "page": {
+      "saved": "Saved: {{settings}}.",
+      "here": "The calculation settings at the end of the page were not saved:",
+      "unsaved": "Not saved yet: {{settings}}.",
+      "why": "The reason stands at the setting itself, further up the page."
     }
   },
   "runPage": {
@@ -5619,6 +5625,8 @@
         "amountOf": "Ticket cost in SAR: {{name}}",
         "save": "Save",
         "saved": "The ticket cost is saved: {{name}}.",
+        "emptied": "The ticket cost was removed: {{name}}. Tickets of this nationality have no amount until a cost is written.",
+        "mayEmpty": "Leave the field empty and save to remove the cost.",
         "invalid": "Write an amount in SAR from 0 to 10,000,000, with two decimals at most."
       },
       "trip": {
@@ -5678,7 +5686,8 @@
           "accommodationSar": "Accommodation (SAR)",
           "transportSar": "Transport (SAR)",
           "foodSar": "Food (SAR)",
-          "totalAbout": "The total is the three amounts added, whatever the number of days."
+          "totalAbout": "The total is the three amounts added, whatever the number of days.",
+          "nothing": "All amounts are zero, so the policy pays nothing for a trip to this city."
         },
         "dayCount_one": "{{n}} day",
         "dayCount_other": "{{n}} days",

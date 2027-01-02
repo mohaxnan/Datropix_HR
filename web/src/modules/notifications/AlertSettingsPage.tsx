@@ -1,6 +1,7 @@
 import { PlusIcon, Trash2Icon } from 'lucide-react';
 import { type FormEvent, useState } from 'react';
 import { PageHeader } from '@/components/common/PageHeader';
+import { LeaveUnsaved } from '@/components/common/LeaveUnsaved';
 import { ApiFailureState, DeniedState, LoadingState, SaveFailureMessage } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { Field, InlineMessage, Input } from '@/components/ui/field';
@@ -236,6 +237,7 @@ function SettingsForm({
         </ul>
       </fieldset>
 
+      <LeaveUnsaved when={JSON.stringify(draft) !== JSON.stringify(draftFrom(settings))} />
       {failure ? <SaveFailureMessage failure={failure} /> : null}
       <div role="status">
         {saved ? (

@@ -110,7 +110,14 @@
   "save": {
     "failed": "Not saved. Nothing was changed — check the fields and try again.",
     "sessionEnded": "Your session has ended. Sign in again, then retry — your changes are still here.",
-    "notAllowed": "You don't have permission to make this change. Ask the account owner."
+    "notAllowed": "You don't have permission to make this change. Ask the account owner.",
+    "leave": {
+      "title": "You have unsaved changes",
+      "text": "If you leave now, the changes you did not save are lost.",
+      "stay": "Stay on the page",
+      "go": "Leave without saving",
+      "close": "Close"
+    }
   },
   "language": {
     "label": "Language",

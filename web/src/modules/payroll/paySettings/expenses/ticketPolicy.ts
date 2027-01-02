@@ -111,7 +111,8 @@ export function savePolicy(client: ApiClient, { from, now: known }: Known, draft
   });
 }
 
-export function saveCost(client: ApiClient, { from, now: known }: Known, nationality: string, amount: number): Promise<PolicyOutcome> {
+/** null empties the cost: then no amount is known for a ticket of this nationality, as before one was ever typed. */
+export function saveCost(client: ApiClient, { from, now: known }: Known, nationality: string, amount: number | null): Promise<PolicyOutcome> {
   return save(client, known, {
     send: (expected_version) => payrollApi.setTicketCost(client, nationality, { amount, expected_version }),
     holds: (now) => costOf(now, nationality) === amount,

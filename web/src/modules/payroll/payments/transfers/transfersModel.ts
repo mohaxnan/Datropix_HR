@@ -111,7 +111,7 @@ export function fieldErrors(details: ApiFailure['details']): PaidErrors & { plan
       if (!name) return [];
       if (code === 'TOO_LONG') return [[name, 'form.tooLong']];
       if (code === 'LENGTH') return [[name, 'payments.error.reasonShort']];
-      if (code === 'OUT_OF_RANGE') return [[name, 'transfers.error.OUT_OF_RANGE']];
+      if (code === 'OUT_OF_RANGE' || code === 'PAST_DATE') return [[name, `transfers.error.${code}`]];
       return [[name, code === 'FUTURE_DATE' || code === 'DATE_BEFORE_MONTH' ? `payments.error.${code}` : 'form.invalid']];
     }),
   );

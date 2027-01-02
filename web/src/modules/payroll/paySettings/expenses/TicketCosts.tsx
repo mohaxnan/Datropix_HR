@@ -85,8 +85,8 @@ export function TicketCosts({ policy, onPolicy, onTyped }: PartProps) {
                             nationality={nationality}
                             name={nameOf(nationality)}
                             onClose={() => close(nationality)}
-                            onSaved={() => {
-                              setSaid(t('paySettings.expenses.cost.saved', { name: nameOf(nationality) }));
+                            onSaved={(now) => {
+                              setSaid(t(now === null ? 'paySettings.expenses.cost.emptied' : 'paySettings.expenses.cost.saved', { name: nameOf(nationality) }));
                               close(nationality);
                             }}
                           />
@@ -128,7 +128,7 @@ export function TicketCosts({ policy, onPolicy, onTyped }: PartProps) {
   );
 }
 
-function CostForm({ policy, onPolicy, onTyped, nationality, name, onClose, onSaved }: PartProps & { nationality: string; name: string; onClose: () => void; onSaved: () => void }) {
+function CostForm({ policy, onPolicy, onTyped, nationality, name, onClose, onSaved }: PartProps & { nationality: string; name: string; onClose: () => void; onSaved: (now: number | null) => void }) {
   const { t } = usePayrollTranslation();
   const client = useApiClient();
   const id = useId();
@@ -138,7 +138,7 @@ function CostForm({ policy, onPolicy, onTyped, nationality, name, onClose, onSav
   const saved = costOf(from, nationality);
   const start = saved === null ? '' : sarInputValue(saved);
   const [text, setText] = useState(start);
-  const [error, setError] = useState<'required' | 'invalid' | null>(null);
+  const [error, setError] = useState(false);
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<ApiFailure | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -155,9 +155,10 @@ function CostForm({ policy, onPolicy, onTyped, nationality, name, onClose, onSav
     if (saving) return;
     setFailure(null);
     setNotice(null);
-    const amount = parseCost(text);
-    if (amount === null) {
-      setError(text.trim() ? 'invalid' : 'required');
+    // An emptied field takes the cost away; only what cannot be read is wrong.
+    const amount = text.trim() ? parseCost(text) : null;
+    if (amount === null && text.trim()) {
+      setError(true);
       input.current?.focus();
       return;
     }
@@ -167,14 +168,14 @@ function CostForm({ policy, onPolicy, onTyped, nationality, name, onClose, onSav
     setSaving(false);
     if (outcome.kind === 'saved') {
       onPolicy(outcome.item);
-      onSaved();
+      onSaved(amount);
     } else if (outcome.kind === 'stale') {
       onPolicy(outcome.item);
       setFrom(outcome.item);
       const now = costOf(outcome.item, nationality);
       setNotice(t('paySettings.items.save.staleOne', { value: now === null ? t('paySettings.expenses.cost.empty') : sarInputValue(now) }));
     } else if (outcome.kind === 'refused') {
-      if (outcome.failure.details.some(({ field }) => field === 'amount')) setError('invalid');
+      if (outcome.failure.details.some(({ field }) => field === 'amount')) setError(true);
       else setFailure(outcome.failure);
     } else setNotice(t(`paySettings.items.save.${outcome.kind}`));
   }
@@ -196,14 +197,13 @@ function CostForm({ policy, onPolicy, onTyped, nationality, name, onClose, onSav
           dir="ltr"
           className="w-36 max-md:h-11 max-sm:w-full"
           aria-label={t('paySettings.expenses.cost.amountOf', { name })}
-          aria-required
           aria-invalid={error ? true : undefined}
-          aria-describedby={error ? `${id}-error` : undefined}
+          aria-describedby={error ? `${id}-error` : saved === null ? undefined : `${id}-empty`}
           value={text}
           disabled={saving}
           onChange={({ target }) => {
             setText(target.value);
-            setError(null);
+            setError(false);
           }}
         />
         <div className="flex gap-2">
@@ -217,9 +217,13 @@ function CostForm({ policy, onPolicy, onTyped, nationality, name, onClose, onSav
       </div>
       {error ? (
         <p id={`${id}-error`} role="alert" className="text-xs font-medium text-danger-fg">
-          {t(error === 'required' ? 'paySettings.items.required' : 'paySettings.expenses.cost.invalid')}
+          {t('paySettings.expenses.cost.invalid')}
         </p>
-      ) : null}
+      ) : saved === null ? null : (
+        <p id={`${id}-empty`} className="text-xs text-muted-foreground">
+          {t('paySettings.expenses.cost.mayEmpty')}
+        </p>
+      )}
       {notice ? (
         <InlineMessage tone="warning" role="alert">
           {notice}

@@ -237,21 +237,24 @@ export function eventRuleHints(type: Pick<OfferedType, 'code' | 'event_rule' | '
   return hints;
 }
 
-/** `Art. 151(1)` → the article number to put in the reader's words; null when the reference has another shape. */
+/** `Art. 151(1)`, `Arts. 109-111` → the article number to put in the reader's words; null when the reference has another shape. */
 export function articleNumber(ref: string): string | null {
-  const found = /^Art\.\s*(.+)$/.exec(ref.trim());
+  const found = /^Arts?\.\s*(.+)$/.exec(ref.trim());
   return found ? found[1]! : null;
 }
 
 /**
  * Where a type's rule comes from, as a key with values for the reader's language (u635-2, u645-4). The server sends
- * `law_ref` as text in two shapes: `Art. 109` (the labour law) and `Annex 1 Art. 42` (an annex of the law's
+ * `law_ref` as text in two shapes: `Art. 109` or `Arts. 109-111` (the labour law) and `Annex 1 Art. 42` (an annex of the law's
  * implementing regulation, `knowledge/saudi-labor-rules.md` source S5). Any other text is shown as it was sent.
  */
-export function lawSource(ref: string): { key: string; n?: string; annex?: string; ref?: string } {
+export function lawSource(ref: string): { key: string; n?: string; annex?: string; to?: string; ref?: string } {
   const annex = /^Annex\s+(\d+)\s+Art\.\s*(.+)$/.exec(ref.trim());
   if (annex) return { key: 'request.law.regulation', annex: annex[1]!, n: annex[2]! };
   const article = articleNumber(ref);
+  // Several articles: what joins them is said in words, so that the numbers keep their order in Arabic.
+  const range = article ? /^(\d+)\s*[-–]\s*(\d+)$/.exec(article) : null;
+  if (range) return { key: 'request.law.articles', n: range[1]!, to: range[2]! };
   return article ? { key: 'request.law.article', n: article } : { key: 'request.law.statutory', ref };
 }
 

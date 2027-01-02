@@ -34,6 +34,18 @@ export function standOf({ state, decision, counts }: SalaryMonth): SalaryStand {
 export const ranMeanwhile = (s: Pick<Settlement, 'status' | 'warnings'>): boolean => s.status !== 'CANCELLED' && s.warnings.includes('SALARY_RUN_CLOSED');
 /** What becomes of a month that is left out: no run can take it any more when its run closed without him. */
 export const whyLeftOut = ({ problem }: Pick<SalaryMonth, 'problem'>) => (problem === 'RUN_CLOSED' ? 'salary.leftOutClosed' : 'salary.why.LEFT_OUT');
+/** Nothing was taken from attendance: nobody had confirmed the days, or the sheet was dismissed then and is asked for again (T-0326). */
+const WITHOUT_SHEET: ReadonlySet<string> = new Set(['NOT_REVIEWED', 'LEFT_OUT']);
+
+/**
+ * The month of his last day was calculated before the attendance sheet of this settlement was confirmed: it still counts nothing for attendance,
+ * and the next calculation takes those days. An earlier month may rightly stay so, its days are not on that sheet.
+ */
+export function sheetNotCounted(s: Settlement): SalaryMonth | null {
+  const sheet = s.attendance_sheet;
+  if (s.status !== 'DRAFT' || sheet?.state !== 'CONFIRMED' || sheet.changed) return null;
+  return salaryOf(s).find((one) => one.counts && one.problem === null && WITHOUT_SHEET.has(one.attendance) && one.to >= s.last_working_day) ?? null;
+}
 export const isStuck = (s: Settlement) => salaryOf(s).some((one) => standOf(one) === 'STUCK');
 
 /** A month that cannot be calculated can only be left out; what a run pays or paid is not decided here. */

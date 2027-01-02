@@ -64,6 +64,7 @@ function defaults(): SettingView[] {
     row('payroll.missing_punch_deduction', 'ATTENDANCE', 'STRING', 'UNSET'),
     row('payroll.attendance_difference_recovery', 'ATTENDANCE', 'STRING', 'ONE_BY_ONE'),
     row('time.sheet_open_exceptions', 'ATTENDANCE', 'STRING', 'WARN'),
+    row('time.sheet_review_by_chain', 'ATTENDANCE', 'BOOLEAN', false),
     row('time.sheet_close_day', 'ATTENDANCE', 'STRING', 'MONTH_END'),
     row('time.late_rounding_minutes', 'ATTENDANCE', 'INTEGER', 0),
     row('time.short_absence_month_minutes', 'ATTENDANCE', 'INTEGER', 0),

@@ -123,3 +123,18 @@ describe('people in the history whom the server has no name for (T-0189)', () =>
     expect(roleOfStep(detail([OWNER], [decided]), { ...decided, step: null })).toBeNull();
   });
 });
+
+describe('a leave change whose leave was taken back while it waited (T-0290)', () => {
+  const closed = (reason: string | null) => detail([MANAGER], [entry(1, 'SUBMIT'), entry(2, 'CANCEL', { reason })], { status: 'CANCELLED' });
+
+  it('tells the approver why it is closed and that nothing is asked of him', async () => {
+    await openHistory(closed('leave_taken_back'));
+    expect(screen.getByText('أُغلق هذا الطلب لأن الإجازة نفسها أُلغيت وهو ينتظر. لا قرار مطلوب من أحد.')).toBeInTheDocument();
+  });
+
+  it('a request its requester cancelled says nothing of a leave, and no heading stands twice', async () => {
+    await openHistory(closed(null));
+    expect(screen.queryByText(/لأن الإجازة نفسها أُلغيت/)).toBeNull();
+    expect(screen.getAllByRole('heading', { name: 'تفاصيل الطلب' })).toHaveLength(1);
+  });
+});

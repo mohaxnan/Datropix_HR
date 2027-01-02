@@ -45,7 +45,15 @@ const linkClasses = 'underline underline-offset-4 hover:no-underline';
 /** `savedOpen`: open runs take it as well. */
 type Done = 'saved' | 'savedOpen' | 'followsCompany' | 'unchanged';
 /** A change that reaches open runs, until he says yes. */
-type Asked = { now: CalculationSettings; change: Partial<Stated>; reach: Reach; text: Done };
+type Asked = { now: CalculationSettings; change: Partial<Stated>; reach: Reach; text: Done; keep: Partial<Stated> };
+
+/** The other settings of the page this form stands on: the button saves them too. */
+export interface RestOfPage {
+  /** What is changed and not saved there, by name. */
+  unsaved: readonly string[];
+  /** Gives the names of what was saved. */
+  save: () => Promise<string[]>;
+}
 
 /** The cards of the settings of the company or of one pay group, with what a change does and one button for all. */
 export function CalcSettingsForm({
@@ -54,6 +62,8 @@ export function CalcSettingsForm({
   groupId,
   mayChange,
   latest,
+  rest,
+  onUnsaved,
   onSaved,
   onStale,
 }: {
@@ -64,6 +74,9 @@ export function CalcSettingsForm({
   mayChange: boolean;
   /** For a group: its latest run, which keeps the values it was opened with; null = it has none yet. */
   latest?: PayrollRun | null;
+  rest?: RestOfPage;
+  /** Whether something here is changed and not saved: the page asks before it is left. */
+  onUnsaved?: (unsaved: boolean) => void;
   onSaved: (after: CalculationSettings) => void;
   /** The offered values changed meanwhile: read the settings again. */
   onStale: () => void;
@@ -85,9 +98,21 @@ export function CalcSettingsForm({
   const [changed, setChanged] = useState(false);
   /** Two choices that don't go together were to be saved: nothing was sent. */
   const [apart, setApart] = useState(false);
+  /** What the last press saved of the rest of the page. */
+  const [restSaved, setRestSaved] = useState<string[]>([]);
+  /** The last press did not save all of the rest: each says why at its own place, which may be far up the page. */
+  const [restLeft, setRestLeft] = useState(false);
   const doneRef = useRef<HTMLDivElement>(null);
   const refused = notOffered(failure);
   const anyChoice = SETTINGS.some((setting) => hasChoice(settings, setting));
+
+  const mine = changeOf(settings, draft);
+  const unsavedHere = SETTINGS.filter((setting) => setting in mine);
+  const unsaved = [...(rest?.unsaved ?? []), ...unsavedHere.map((setting) => t(`calc.${setting}.title`))];
+  const dirty = unsavedHere.length > 0;
+  useEffect(() => {
+    onUnsaved?.(dirty);
+  }, [onUnsaved, dirty]);
 
   const above = groupId ? company : null;
   const basis = holdsWith(settings, draft, above, 'day_basis');
@@ -98,8 +123,8 @@ export function CalcSettingsForm({
 
   // What happened is said where a screen reader hears it, and the keyboard goes on from there.
   useEffect(() => {
-    if (done || failure || changed || apart) doneRef.current?.focus();
-  }, [done, failure, changed, apart]);
+    if (done || failure || changed || apart || restSaved.length > 0) doneRef.current?.focus();
+  }, [done, failure, changed, apart, restSaved]);
 
   function showNow(now: CalculationSettings) {
     setDraft(statedOf(now));
@@ -107,12 +132,33 @@ export function CalcSettingsForm({
     setChanged(true);
   }
 
-  async function save(next: Stated, text: Done) {
-    if (saving) return;
+  function quiet() {
     setDone(null);
     setFailure(null);
     setChanged(false);
     setApart(false);
+    setRestSaved([]);
+    setRestLeft(false);
+  }
+
+  /** The button at the end: everything that was changed on the page. */
+  async function saveAll() {
+    if (saving) return;
+    quiet();
+    if (rest && rest.unsaved.length > 0) {
+      setSaving(true);
+      const saved = await rest.save();
+      setSaving(false);
+      setRestSaved(saved);
+      setRestLeft(saved.length < rest.unsaved.length);
+      // What was not saved says so at its place, and beside the button.
+      if (!dirty) return;
+    }
+    await save(draft, 'saved');
+  }
+
+  /** `keep`: other choices that were made here and are not part of this save. */
+  async function save(next: Stated, text: Done, keep: Partial<Stated> = {}) {
     if (goApart(next)) {
       setApart(true);
       return;
@@ -140,19 +186,19 @@ export function CalcSettingsForm({
     const reach = reachedBy(now, change, above);
     if (reach.runs.length > 0) {
       setSaving(false);
-      setAsked({ now, change, reach, text });
+      setAsked({ now, change, reach, text, keep });
       return;
     }
-    await send({ now, change, reach, text });
+    await send({ now, change, reach, text, keep });
   }
 
-  async function send({ now, change, reach, text }: Asked) {
+  async function send({ now, change, reach, text, keep }: Asked) {
     setSaving(true);
     const outcome: ChangeOutcome = await saveChange(client, groupId, now, change);
     setSaving(false);
     setAsked(null);
     if (outcome.ok) {
-      setDraft(statedOf(outcome.data));
+      setDraft({ ...statedOf(outcome.data), ...keep });
       onSaved(outcome.data);
       setAgain(reach.runs.filter(({ status }) => status === 'CALCULATED'));
       setTaken(reach);
@@ -172,7 +218,7 @@ export function CalcSettingsForm({
         className="flex flex-col gap-7"
         onSubmit={(event) => {
           event.preventDefault();
-          void save(draft, 'saved');
+          void saveAll();
         }}
       >
         <InlineMessage tone="info">
@@ -196,15 +242,27 @@ export function CalcSettingsForm({
             apart={goApart(draft)}
             groupId={groupId}
             onPick={(value) => {
+              if (saving) return;
               setDone(null);
               setApart(false);
               setChanged(false);
               setDraft((before) => ({ ...before, [setting]: value }));
             }}
-            onFollowCompany={() => void save({ ...statedOf(settings), [setting]: null }, 'followsCompany')}
+            onFollowCompany={() => {
+              if (saving) return;
+              quiet();
+              const others = { ...mine };
+              delete others[setting];
+              void save({ ...statedOf(settings), [setting]: null }, 'followsCompany', others);
+            }}
           />
         ))}
-        <div ref={doneRef} tabIndex={-1} className="outline-none">
+        <div ref={doneRef} tabIndex={-1} className="flex flex-col gap-3 outline-none">
+          {restSaved.length > 0 ? (
+            <InlineMessage tone="success" role="status">
+              {t('calc.page.saved', { settings: restSaved.join(t('common.comma')) })} {changed || apart || failure ? t('calc.page.here') : null}
+            </InlineMessage>
+          ) : null}
           {done ? (
             <InlineMessage tone={done === 'unchanged' ? 'info' : 'success'} role="status">
               <p>{t(`calc.done.${done}`, { settings: taken ? namesOf(taken) : '' })}</p>
@@ -256,10 +314,14 @@ export function CalcSettingsForm({
           ) : null}
         </div>
         {mayChange && anyChoice ? (
-          <div>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
             <Button type="submit" className="max-md:h-11 max-md:w-full" aria-disabled={saving || undefined}>
               {saving ? t('calc.saving') : t('calc.save')}
             </Button>
+            <p role="status" className="min-w-0 text-sm text-warning-fg empty:hidden">
+              {unsaved.length > 0 && !saving ? t('calc.page.unsaved', { settings: unsaved.join(t('common.comma')) }) : null}
+              {restLeft && !saving && (rest?.unsaved.length ?? 0) > 0 ? ` ${t('calc.page.why')}` : null}
+            </p>
           </div>
         ) : null}
         {groupId ? null : (
@@ -387,7 +449,7 @@ function SettingCard({
         {isGroup ? <dd className="mt-1 text-muted-foreground">{t(inherited ? 'calc.source.companyHint' : 'calc.source.ownHint')}</dd> : null}
       </dl>
       {choice ? (
-        <fieldset className="flex flex-col gap-2.5">
+        <fieldset disabled={saving} className="flex flex-col gap-2.5">
           <legend className="mb-1 text-sm font-semibold">{t(isGroup ? 'calc.chooseGroup' : 'calc.choose')}</legend>
           {setting === 'day_basis' ? (
             <DayBasisChoice settings={settings} picked={picked} companyBasis={company ? valueOf(company, setting) : inherited ? inForce : null} lead={asCompany} onPick={onPick} />

@@ -17,10 +17,8 @@ import type { Editing } from './useSavedPart';
 import { WindowDialog } from './WindowDialog';
 
 /** The last day whose attendance a month counts. What another day does to the next months stands here before it is saved. */
-export function CutoffRow({ settings, editing, onSettings }: { settings: GroupSettings; editing: Editing<number | null>; onSettings: (after: GroupSettings) => void }) {
+export function CutoffRow({ settings, editing, seen, onSeen, onSettings }: { settings: GroupSettings; editing: Editing<number | null>; /** The day whose preview was read; undefined: of none. */ seen: number | null | undefined; onSeen: (day: number | null) => void; onSettings: (after: GroupSettings) => void }) {
   const { t } = usePayrollTranslation();
-  /** The preview of this very day was read. */
-  const [seen, setSeen] = useState<number | null | undefined>(undefined);
   const say = (day: number | null) => (day === null ? t('paySettings.cutoff.none') : t('paySettings.payDay.monthly', { n: day }));
   const saved = settings.cutoff_day ?? null;
   const next = settings.next_window ? <NextWindow settings={settings} window={settings.next_window} onSettings={onSettings} /> : null;
@@ -45,7 +43,7 @@ export function CutoffRow({ settings, editing, onSettings }: { settings: GroupSe
         ))}
       </ChoiceRow>
       <p className="text-sm text-muted-foreground">{t('paySettings.cutoff.about')}</p>
-      {editing.dirty && !editing.conflict ? <CutoffPreview groupId={settings.pay_group_id} day={editing.value} onSeen={setSeen} /> : next}
+      {editing.dirty && !editing.conflict ? <CutoffPreview groupId={settings.pay_group_id} day={editing.value} onSeen={onSeen} /> : next}
       <SaveLine editing={editing} of="setting" refused={wrong} waiting={seen !== editing.value} onSave={() => void editing.save()} now={<p>{say(editing.saved)}</p>} />
     </>
   );

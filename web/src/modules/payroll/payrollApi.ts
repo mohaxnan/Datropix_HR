@@ -280,8 +280,9 @@ export const payrollApi = {
   /** The annual ticket policy with the cost per nationality (T-0282). */
   ticketPolicy: (client: ApiClient) => client.GET('/v1/payroll/ticket-policy'),
   setTicketPolicy: (client: ApiClient, body: TicketPolicyInput) => client.PUT('/v1/payroll/ticket-policy', { body }),
-  setTicketCost: (client: ApiClient, nationality: string, body: TicketCostInput) =>
-    client.PUT('/v1/payroll/ticket-policy/costs/{nationality}', { params: { path: { nationality } }, body }),
+  /** `amount: null` empties the cost: the contract says so from the server part of this change on (T-0290, migration 0192). */
+  setTicketCost: (client: ApiClient, nationality: string, body: Omit<TicketCostInput, 'amount'> & { amount: number | null }) =>
+    client.PUT('/v1/payroll/ticket-policy/costs/{nationality}', { params: { path: { nationality } }, body: body as TicketCostInput }),
   /** The hour rate policies by hours (T-0285). */
   hourPolicies: (client: ApiClient) => client.GET('/v1/payroll/hour-policies'),
   addHourPolicy: (client: ApiClient, body: HourPolicyInput) => client.POST('/v1/payroll/hour-policies', { body }),

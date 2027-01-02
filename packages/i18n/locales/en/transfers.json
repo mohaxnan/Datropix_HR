@@ -171,7 +171,8 @@
       "RECEIVED_BY_EMPLOYEE": "{{name}} confirmed the receipt, so the transfer cannot be cancelled."
     },
     "error": {
-      "OUT_OF_RANGE": "Choose a day in the month of the run or later."
+      "OUT_OF_RANGE": "Choose a day in the month of the run or later.",
+      "PAST_DATE": "That day is over. Choose today or a later day."
     },
     "log": {
       "title": "Log of transfers",

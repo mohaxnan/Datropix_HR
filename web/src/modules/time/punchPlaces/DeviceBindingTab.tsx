@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Link } from '@/app/router';
+import { LeaveUnsaved } from '@/components/common/LeaveUnsaved';
 import { ApiFailureState, LoadingState, SaveFailureMessage } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { InlineMessage } from '@/components/ui/field';
@@ -56,6 +57,7 @@ export function DeviceBindingTab() {
 
   return (
     <div className="flex max-w-3xl flex-col gap-4">
+      <LeaveUnsaved when={chosen !== saved} />
       <Notice text={notice} />
       {row.can_change ? (
         <form

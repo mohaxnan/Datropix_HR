@@ -111,6 +111,7 @@ export const BUILTIN_FACTS: Readonly<Record<string, Readonly<Record<string, Entr
     leave_calculated: 'AMOUNT',
     leave_edited: 'AMOUNT',
     settlement_additions: 'AMOUNT',
+    settlement_additions_outside: 'AMOUNT',
     settlement_deductions: 'AMOUNT',
     attendance_to_pay: 'AMOUNT',
     attendance_to_take: 'AMOUNT',

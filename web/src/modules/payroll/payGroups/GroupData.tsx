@@ -1,5 +1,6 @@
 import { CircleCheckIcon, CircleMinusIcon, PencilIcon } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
+import { LeaveUnsaved } from '@/components/common/LeaveUnsaved';
 import { ApiFailureState, LoadingState } from '@/components/states';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -8,6 +9,7 @@ import { useApiLoad } from '@/lib/apiResult';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { useLeaveGuard } from '@/modules/people/drafts/useLeaveGuard';
 import { GroupCalcSettings } from '../calcSettings/CalculationSettingsPage';
+import type { RestOfPage } from '../calcSettings/CalcSettingsForm';
 import { FactStrips, SettingsCard } from '../paySettings/SettingsHead';
 import { PAYROLL_PATHS } from '../paths';
 import type { PayrollRun } from '../payrollTypes';
@@ -41,22 +43,50 @@ export function GroupData(props: DataProps) {
   if (state.status === 'loading') return <LoadingState lines={8} />;
   if (state.status === 'ready') return <Settings {...props} settings={state.data} onSettings={setData} />;
   // The rest of the part does not depend on them.
-  return <Cards {...props} below={<ApiFailureState failure={state.failure} onRetry={reload} headingLevel={2} />} />;
+  return <WithoutSettings {...props} below={<ApiFailureState failure={state.failure} onRetry={reload} headingLevel={2} />} />;
 }
 
 function Settings({ settings, onSettings, ...props }: DataProps & { settings: GroupSettings; onSettings: (after: GroupSettings) => void }) {
-  const payDay = useSavedPart(PAY_DAY, settings, onSettings);
-  const cutoff = useSavedPart(CUTOFF, settings, onSettings);
-  const source = useSavedPart(SOURCE, settings, onSettings);
-  const sharing = useSavedPart(SHARING, settings, onSettings);
-  const guard = useLeaveGuard(payDay.dirty || cutoff.dirty || source.dirty || sharing.dirty, PAYROLL_PATHS.payGroups);
+  const { t } = usePayrollTranslation();
+  /** While the button at the end saves: each part is sent in its turn, as it stood at the press. */
+  const [saving, setSaving] = useState(false);
+  const payDay = useSavedPart(PAY_DAY, settings, onSettings, saving);
+  const cutoff = useSavedPart(CUTOFF, settings, onSettings, saving);
+  const source = useSavedPart(SOURCE, settings, onSettings, saving);
+  const sharing = useSavedPart(SHARING, settings, onSettings, saving);
+  /** The day of the cut-off whose next months he saw: it is not saved before. */
+  const [seen, setSeen] = useState<number | null | undefined>(undefined);
+  const [calcUnsaved, setCalcUnsaved] = useState(false);
+  const above = [
+    { name: t('paySettings.cutoff.name'), editing: cutoff, ready: seen === cutoff.value },
+    { name: t('paySettings.payDay.name'), editing: payDay, ready: true },
+    { name: t('paySettings.sheet.title'), editing: source, ready: true },
+    { name: t('paySettings.sharing.title'), editing: sharing, ready: true },
+  ];
+  const unsaved = above.filter(({ editing }) => editing.dirty);
+  const guard = useLeaveGuard(unsaved.length > 0 || calcUnsaved, PAYROLL_PATHS.payGroups);
+
+  /** One after the other: they have one version. What is not saved says why at its own place. */
+  async function saveAbove() {
+    let now = settings;
+    const saved: string[] = [];
+    setSaving(true);
+    for (const { name, editing, ready } of unsaved) {
+      if (!ready) continue;
+      const came = await editing.saveAfter(now);
+      now = came.now;
+      if (came.done) saved.push(name);
+    }
+    setSaving(false);
+    return saved;
+  }
   return (
     <>
       <Cards
         {...props}
         payDay={
           <>
-            {cutoffShown(settings) ? <CutoffRow settings={settings} editing={cutoff} onSettings={onSettings} /> : null}
+            {cutoffShown(settings) ? <CutoffRow settings={settings} editing={cutoff} seen={seen} onSeen={setSeen} onSettings={onSettings} /> : null}
             <PayDayRow settings={settings} editing={payDay} />
           </>
         }
@@ -66,13 +96,26 @@ function Settings({ settings, onSettings, ...props }: DataProps & { settings: Gr
             <SharingCard settings={settings} editing={sharing} />
           </>
         }
+        rest={{ unsaved: unsaved.map(({ name }) => name), save: saveAbove }}
+        onCalcUnsaved={setCalcUnsaved}
       />
       <LeaveQuestion guard={guard} />
     </>
   );
 }
 
-function Cards({ group, runs, entity, onOpen, onChanged, payDay, below }: DataProps & { payDay?: ReactNode; /** What the group chooses for itself. */ below: ReactNode }) {
+/** Only the calculation can be changed then. */
+function WithoutSettings(props: DataProps & { below: ReactNode }) {
+  const [unsaved, setUnsaved] = useState(false);
+  return (
+    <>
+      <Cards {...props} onCalcUnsaved={setUnsaved} />
+      <LeaveUnsaved when={unsaved} home={PAYROLL_PATHS.payGroups} />
+    </>
+  );
+}
+
+function Cards({ group, runs, entity, onOpen, onChanged, payDay, below, rest, onCalcUnsaved }: DataProps & { payDay?: ReactNode; /** What the group chooses for itself. */ below: ReactNode; /** What the button at the end saves with its own. */ rest?: RestOfPage; onCalcUnsaved?: (unsaved: boolean) => void }) {
   const { t } = usePayrollTranslation();
   const groupName = useGroupName();
   const mayManage = usePermissions().can(PERMISSION.payrollRunManage);
@@ -117,7 +160,7 @@ function Cards({ group, runs, entity, onOpen, onChanged, payDay, below }: DataPr
 
       <CurrencyCard />
       {below}
-      <GroupCalcSettings groupId={group.id} latest={latest} />
+      <GroupCalcSettings groupId={group.id} latest={latest} rest={rest} onUnsaved={onCalcUnsaved} />
 
       <SettingsCard
         id="pay-group-state"

@@ -118,12 +118,14 @@ describe('a policy', () => {
     await user.click(button('إضافة مدينة جديدة'));
     await user.type(await screen.findByRole('textbox', { name: /اسم المدينة/ }), 'مدينة جيم{Enter}');
     await waitFor(() => expect(screen.getByRole('combobox', { name: /المدينة/ })).toHaveDisplayValue('مدينة جيم'));
+    expect(screen.getByText(/^كل المبالغ صفر، فلا تدفع السياسة شيئًا/)).toBeInTheDocument();
     for (const [label, value] of [['أيام السفر', '2'], ['السكن (ريال)', '٥٠٠'], ['المواصلات (ريال)', '200'], ['الطعام (ريال)', '150.50']] as const) {
       await user.clear(field(label));
       await user.type(field(label), value);
     }
     const added = within(screen.getByRole('group', { name: 'مدينة جيم' }));
     expect(added.getByText(/850\.50/)).toBeInTheDocument();
+    expect(screen.queryByText(/^كل المبالغ صفر/)).toBeNull();
     expect(added.getByText('الإجمالي هو مجموع المبالغ الثلاثة، مهما كان عدد الأيام.')).toBeInTheDocument();
     expect(nameField()).toHaveAccessibleDescription('الاسم باللغة الإنجليزية');
 

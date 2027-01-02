@@ -72,7 +72,7 @@ export function useLawSourceText() {
   return (ref: string): string => {
     const source = lawSource(ref);
     if (source.key === 'request.law.regulation') return t(source.key, { annex: source.annex, n: source.n });
-    return t('request.law.statutory', { ref: source.key === 'request.law.article' ? t(source.key, { n: source.n }) : ref });
+    return t('request.law.statutory', { ref: source.n ? t(source.key, { n: source.n, to: source.to }) : ref });
   };
 }
 

@@ -69,7 +69,7 @@ describe('the page', () => {
     w.schedule.rules = [w.rule(w.one, { effective_to: addDays(TODAY, 5) }), w.rule(w.one, { ...DEDUCTIONS, id: 'e1', effective_from: addDays(TODAY, 6) }), w.rule(w.two)];
     const user = w.open();
     expect(await screen.findByRole('heading', { name: 'الموظفون المعفون (2)' })).toBeInTheDocument();
-    expect(screen.getByText(/^من تضيفه هنا يُستثنى من كل خصميات الحضور والانصراف في مسير الرواتب/)).toBeInTheDocument();
+    expect(screen.getByText(/^من تضيفه هنا يُستثنى من كل خصومات الحضور والانصراف في مسير الرواتب/)).toBeInTheDocument();
     expect(screen.getByText('عدد المختارين: 0 من 2')).toBeInTheDocument();
     expect(screen.queryByText(/ومن يبدأ إعفاؤهم لاحقًا/)).toBeNull();
     await user.click((await screen.findAllByRole('checkbox', { name: new RegExp(w.one.employee_code) }))[0]!);
@@ -323,7 +323,7 @@ describe('adding people', () => {
     await user.click(dialog.getByRole('checkbox', { name: new RegExp(api.three.employee_code) }));
     expect(dialog.queryByRole('checkbox', { name: new RegExp(api.one.employee_code) })).toBeNull();
     await submit();
-    expect(await screen.findByText('أُعفي موظفان من الخصميات.')).toBeInTheDocument();
+    expect(await screen.findByText('أُعفي موظفان من الخصومات.')).toBeInTheDocument();
     expect(api.sent).toEqual([
       { method: 'POST', id: 'batch', body: { employee_ids: [api.two.id, api.three.id], rule: { ...DEDUCTIONS, ramadan_reduced: false, effective_from: TODAY, effective_to: null, reason_code: 'SENIOR', reason_text: null } } },
     ]);
@@ -358,7 +358,7 @@ describe('adding people', () => {
     const { user, dialog, submit } = await adding(api);
     await user.click(await dialog.findByRole('checkbox', { name: new RegExp(api.three.employee_code) }));
     await submit();
-    expect(await screen.findByText('أُعفي موظف واحد من الخصميات.')).toBeInTheDocument();
+    expect(await screen.findByText('أُعفي موظف واحد من الخصومات.')).toBeInTheDocument();
     expect(made).toBe(1);
   });
 
@@ -383,12 +383,12 @@ describe('adding people', () => {
     await dialog.findByText(/ولا نعرف هل حُفظ/);
     down = false;
     await submit();
-    await screen.findByText('أُعفي موظف واحد من الخصميات.');
+    await screen.findByText('أُعفي موظف واحد من الخصومات.');
     expect(api.sent).toHaveLength(1);
   });
 
   it.each([
-    ['a later day is inside the first one: he is exempt already', 3, 'أُعفي موظف واحد من الخصميات.'],
+    ['a later day is inside the first one: he is exempt already', 3, 'أُعفي موظف واحد من الخصومات.'],
     ['an earlier day is not: it says that there is one with other dates', -3, 'يوجد إعفاء من النوع نفسه في بعض هذه الأيام بتواريخ أخرى. راجعه في الحالات الخاصة.'],
   ])('other dates after a lost answer make no second exemption (q1034-5): %s', async (_what, move, said) => {
     let down = false;
@@ -446,11 +446,11 @@ describe('adding people', () => {
   it('exempts from punching when that kind is chosen', async () => {
     const api = setup();
     const { user, dialog, submit } = await adding(api);
-    expect(dialog.getByRole('radio', { name: /^معفى من خصميات الحضور/ })).toBeChecked();
+    expect(dialog.getByRole('radio', { name: /^معفى من خصومات الحضور/ })).toBeChecked();
     await user.click(dialog.getByRole('radio', { name: /^معفى من البصمة/ }));
     await user.click(await dialog.findByRole('checkbox', { name: new RegExp(api.three.employee_code) }));
     await submit();
-    await screen.findByText('أُعفي موظف واحد من الخصميات.');
+    await screen.findByText('أُعفي موظف واحد من الخصومات.');
     expect(api.sent[0]!.body).toMatchObject({ rule: { punch_exempt: true, deduction_exempt: false } });
   });
 
@@ -475,9 +475,9 @@ describe('the two kinds', () => {
     api.schedule.rules = [api.rule(api.one), api.rule(api.two, DEDUCTIONS)];
     const user = api.open();
     expect((await box(api.one.employee_code)).closest('tr')).toHaveTextContent('معفى من البصمة');
-    expect((await box(api.two.employee_code)).closest('tr')).toHaveTextContent('معفى من خصميات الحضور');
+    expect((await box(api.two.employee_code)).closest('tr')).toHaveTextContent('معفى من خصومات الحضور');
     expect(screen.getByText(/^يُسجَّل حضوره ويُحسب له العمل الإضافي كغيره/)).toBeInTheDocument();
-    await user.selectOptions(screen.getByRole('combobox', { name: 'نوع الإعفاء' }), 'معفى من خصميات الحضور');
+    await user.selectOptions(screen.getByRole('combobox', { name: 'نوع الإعفاء' }), 'معفى من خصومات الحضور');
     expect(screen.queryByRole('checkbox', { name: new RegExp(api.one.employee_code) })).toBeNull();
     expect(await box(api.two.employee_code)).toBeInTheDocument();
   });

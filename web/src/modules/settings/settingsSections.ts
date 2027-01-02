@@ -410,6 +410,7 @@ export const AFFECTS: Readonly<Record<string, string>> = {
   'payroll.missing_punch_deduction': 'sheet',
   'payroll.attendance_difference_recovery': 'sheet_payroll',
   'time.sheet_open_exceptions': 'sheet',
+  'time.sheet_review_by_chain': 'sheet',
   'time.sheet_close_day': 'sheet',
   'time.late_rounding_minutes': 'late_rounding',
   'time.short_absence_month_minutes': 'short_absence',

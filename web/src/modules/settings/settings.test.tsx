@@ -106,6 +106,18 @@ describe('section page (spec 08 §2.2)', () => {
     expect(screen.getByRole('link', { name: 'Public holidays' })).toHaveAttribute('href', '/admin/leave?tab=holidays');
   });
 
+  it('asks before a link of the app leaves with a change that is not saved', async () => {
+    const { client } = api();
+    const { user } = renderScreen(<SettingsSectionPage def={def('calendar')} />, { client, locale: 'en' });
+    const hours = await screen.findByLabelText('Weekly working hours');
+    await user.clear(hours);
+    await user.type(hours, '45');
+    await user.click(screen.getByRole('link', { name: 'Public holidays' }));
+    const question = await screen.findByRole('dialog', { name: 'You have unsaved changes' });
+    await user.click(within(question).getByRole('button', { name: 'Stay on the page' }));
+    expect(hours).toHaveValue('45');
+  });
+
   it('reviews every change before → after, then saves all at once', async () => {
     const { client, requests } = api();
     const { user } = renderScreen(<SettingsSectionPage def={def('calendar')} />, { client, locale: 'en' });
