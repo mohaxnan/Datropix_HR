@@ -15,7 +15,7 @@ export function calcLinks(can: (code: string) => boolean, mayOpen: (card: HubCar
     ...(loans ? [{ key: 'loans', href: `${COMPONENTS}?tab=loans` }] : []),
     ...(items
       ? [
-          { key: 'additions', href: `${COMPONENTS}?tab=additions` },
+          { key: 'additions', href: `${COMPONENTS}?tab=additions&group=${encodeURIComponent(group)}` },
           { key: 'deductions', href: `${COMPONENTS}?tab=deductions&group=${encodeURIComponent(group)}` },
         ]
       : []),

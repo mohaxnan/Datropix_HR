@@ -11,7 +11,8 @@ import { isMonth } from '../paths';
 import { usePayrollTranslation } from '../usePayrollTranslation';
 import type { PayGroup } from './payGroupsModel';
 import { useGroupName } from './PayGroupUi';
-import { MorePeople, PeopleSearch, PeopleShown, PersonCell, cellClasses, headClasses, usePersonWords } from './peopleUi';
+import { PeopleFilter } from './PeopleFilter';
+import { ChosenAway, MorePeople, PeopleSearch, PeopleShown, PersonCell, awayFrom, cellClasses, headClasses, usePersonWords } from './peopleUi';
 import { PlacingResults, usePlacing } from './placing';
 import { SavedMovesQuestion, type Seen, useSavedMoves } from './savedMoves';
 import { type GroupPerson, useMemberPages } from './useMemberPages';
@@ -40,7 +41,7 @@ export function PeoplePicker({
   const { t } = usePayrollTranslation();
   const monthLabel = useMonthLabel();
   const groupName = useGroupName();
-  const { nameOf, unitOf, labelOf, groupOf, nextMoveOf } = usePersonWords(groups);
+  const { nameOf, unitOf, labelOf, groupOf, nextMoveOf, whyNotOf } = usePersonWords(groups);
   const [opener] = useState(() => document.activeElement);
   /** What the field says; undefined = the month the server proposes. */
   const [typedMonth, setTypedMonth] = useState<string>();
@@ -58,6 +59,11 @@ export function PeoplePicker({
   const topRef = useRef<HTMLDivElement>(null);
   const { state, people: found } = list;
   const free = found.filter(({ movable_from: from }) => from !== null && from === list.month);
+  const away = awayFrom(list, [...chosen.values()].map(({ person }) => person));
+  const isAway = new Set(away.map(({ employee }) => employee.id));
+  /** Who has a saved move is named in the question about it. */
+  const held = new Set(moves.confirmed ? [] : moves.held.map(({ id }) => id));
+  const going = [...chosen.values()].filter(({ person }) => !held.has(person.employee.id));
   const allChosen = free.length > 0 && free.every(({ employee }) => chosen.has(employee.id));
 
   // The month the group runs next may be one nobody can be moved in yet (a run of their group covers it): the first that works is proposed instead.
@@ -69,7 +75,7 @@ export function PeoplePicker({
   /** Why he cannot be moved in the month of the list; null = he can. */
   function reasonOf(person: GroupPerson): string | null {
     if (person.movable_from === list.month) return null;
-    return person.movable_from ? t('paySettings.people.freeFrom', { month: monthLabel(person.movable_from) }) : (nextMoveOf(person) ?? t('paySettings.people.fixed'));
+    return person.movable_from ? t('paySettings.people.freeFrom', { month: monthLabel(person.movable_from) }) : (whyNotOf(person, group.id) ?? t('paySettings.people.fixed'));
   }
 
   function choose(people: readonly GroupPerson[], on: boolean) {
@@ -164,8 +170,9 @@ export function PeoplePicker({
               />
             )}
           </Field>
-          <div className="flex">
+          <div className="flex flex-wrap items-center gap-2.5">
             <PeopleSearch value={list.typed} onChange={list.setTyped} />
+            <PeopleFilter legalEntityId={group.legal_entity_id} filters={list.filters} onFilters={list.setFilters} />
           </div>
           {errors.people ? (
             <InlineMessage tone="danger" role="alert">
@@ -184,7 +191,7 @@ export function PeoplePicker({
               )}
             </InlineMessage>
           ) : found.length === 0 ? (
-            <p className="rounded-card border border-border px-4 py-6 text-center text-sm text-muted-foreground">{t(list.searched ? 'groups.place.none' : 'paySettings.people.nobodyElse')}</p>
+            <p className="rounded-card border border-border px-4 py-6 text-center text-sm text-muted-foreground">{t(list.filtered ? 'paySettings.people.noMatchFilter' : list.searched ? 'groups.place.none' : 'paySettings.people.nobodyElse')}</p>
           ) : (
             <>
               <PeopleShown list={list} />
@@ -233,8 +240,25 @@ export function PeoplePicker({
             </>
           )}
         </div>
-        <div className="max-h-1/2 shrink-0 overflow-y-auto border-t border-border px-5.5 py-3 empty:hidden">
-          {chosen.size > 0 ? <SavedMovesQuestion moves={moves} month={month} disabled={saving} denied={t('groups.place.peopleDenied')} /> : null}
+        <div className="flex max-h-1/2 shrink-0 flex-col gap-2.5 overflow-y-auto border-t border-border px-5.5 py-3 empty:hidden *:shrink-0">
+          {chosen.size > 0 ? (
+            <>
+              <ul aria-label={t('paySettings.people.moveList')} className="max-h-32 list-disc overflow-y-auto rounded-input bg-muted py-2 ps-8 pe-3 text-sm empty:hidden">
+                {going.map(({ person }) => {
+                  const note = moves.notes.get(person.employee.id);
+                  return (
+                    <li key={person.employee.id}>
+                      <bdi>{labelOf(person)}</bdi>
+                      {isAway.has(person.employee.id) ? <span className="text-xs text-muted-foreground"> ({t('paySettings.people.notHere')})</span> : null}
+                      {note ? <span className="block text-xs text-warning-fg">{note}</span> : null}
+                    </li>
+                  );
+                })}
+              </ul>
+              <ChosenAway away={away} disabled={saving} onClear={(people) => choose(people, false)} />
+              <SavedMovesQuestion moves={moves} month={month} disabled={saving} denied={t('groups.place.peopleDenied')} />
+            </>
+          ) : null}
         </div>
         <div className="flex flex-wrap items-center gap-2 border-t border-border px-5.5 py-4.5">
           <Button type="button" variant="outline" className="max-md:h-11" disabled={saving} onClick={close}>

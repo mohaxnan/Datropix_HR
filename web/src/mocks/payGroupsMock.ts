@@ -24,6 +24,8 @@ export interface PayGroupsMock {
   members: Array<Pick<Placement, 'employee_id' | 'pay_group_id' | 'from_month'>>;
   /** false = the caller does not hold `payroll.run.manage` (403 on every change). */
   manageAllowed: boolean;
+  /** false = the caller does not hold `people.employee.read`; without the right before it he is not told who leaves and when. */
+  filesAllowed: boolean;
   /** false = the caller does not hold `payroll.run.read` (403 on the list). */
   readAllowed: boolean;
   seq: number;
@@ -71,7 +73,7 @@ const stores = new WeakMap<PayrollDb, PayGroupsMock>();
 export function payGroupsOf(db: PayrollDb): PayGroupsMock {
   let store = stores.get(db);
   if (!store) {
-    store = { groups: [], members: [], manageAllowed: true, readAllowed: true, seq: 0, teams: new Map(), directory: () => [], mayApproval: true, assigns: GROUP_ROLES, cannotDecide: new Set(), settings: new Map(), settingsAllowed: true, companySource: 'CONFIRMED_SHEET', emailReady: true };
+    store = { groups: [], members: [], manageAllowed: true, filesAllowed: true, readAllowed: true, seq: 0, teams: new Map(), directory: () => [], mayApproval: true, assigns: GROUP_ROLES, cannotDecide: new Set(), settings: new Map(), settingsAllowed: true, companySource: 'CONFIRMED_SHEET', emailReady: true };
     stores.set(db, store);
   }
   return store;

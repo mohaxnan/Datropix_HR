@@ -1,4 +1,5 @@
 import type { ApiClient, Schemas } from '@datropix/api-client';
+import type { PeopleQuery } from './peopleFilterModel';
 
 /** The people of the group, or the others of its legal entity. */
 export type PeopleFilter = 'MEMBERS' | 'OTHERS';
@@ -18,8 +19,10 @@ export const payGroupsApi = {
   place: (client: ApiClient, payGroupId: string, body: Schemas['PayGroupMemberInput']) =>
     client.POST('/v1/payroll/pay-groups/{pay_group_id}/members', { params: ofGroup(payGroupId), body }),
   /** Whom the group pays in a month (`MEMBERS`; without a month the one it runs next), or who can be added (`OTHERS`, `payroll.run.manage`). */
-  members: (client: ApiClient, payGroupId: string, query: { month?: string; who?: PeopleFilter; q?: string; cursor?: string; limit?: number }) =>
+  members: (client: ApiClient, payGroupId: string, query: { month?: string; who?: PeopleFilter; q?: string; cursor?: string; limit?: number } & PeopleQuery) =>
     client.GET('/v1/payroll/pay-groups/{pay_group_id}/members', { params: { ...ofGroup(payGroupId), query } }),
+  /** The departments the legal entity has people in, and those above them. */
+  departments: (client: ApiClient, legalEntityId: string) => client.GET('/v1/people/org-units', { params: { query: { legal_entity_id: legalEntityId } } }),
   /** The pay day, where attendance comes from, and the sharing of payslips (T-0280 S1). */
   settings: (client: ApiClient, payGroupId: string) => client.GET('/v1/payroll/pay-groups/{pay_group_id}/settings', { params: ofGroup(payGroupId) }),
   /** Replaces all of them: a field left out is refused. Needs `payroll.component.manage` or the role PAYROLL_ADMIN of the group. */

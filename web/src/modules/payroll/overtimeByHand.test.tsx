@@ -137,7 +137,7 @@ describe('the way in the form of hours', () => {
     const hours = await screen.findByLabelText(/^ساعات العمل الإضافي/);
     await user.clear(hours);
     await user.type(hours, '3:00');
-    expect(await screen.findByText(/KEPT_TEXT/)).toBeInTheDocument();
+    expect(await screen.findByText(/وتبقى طريقة دفعه كما هي: داخل مسير الرواتب/)).toBeInTheDocument();
   });
 
   it('while the ways are on their way nothing is said of the net (q1063-5)', async () => {
