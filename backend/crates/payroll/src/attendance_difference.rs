@@ -703,7 +703,7 @@ mod tests {
         Taken::of(&policy, &days, &unpaid, &HashMap::new()).pay(&policy, &RATES)
     }
 
-    /// T-0285: 40 minutes late given back in a month that took them at 12 hours a day: 6 000 / 30 / 12 x 40/60, not 16.67.
+    /// T-0285: 70 minutes late, 30 of them free, given back in a month that took them at 12 hours a day: 6 000 / 30 / 12 x 40/60, not 16.67.
     #[test]
     fn a_difference_is_priced_with_the_hour_policy_of_its_month() {
         let rates = AttendanceRates {
@@ -715,7 +715,7 @@ mod tests {
         assert_eq!(rates, kept);
         let policy = policy(SheetDeductionRule::MinuteRate);
         let late = Taken {
-            minutes: vec![[40, 0, 0]],
+            minutes: vec![[70, 0, 0]],
             ..Taken::default()
         };
         let gap = |rates| Taken::default().pay(&policy, rates) - late.pay(&policy, rates);
