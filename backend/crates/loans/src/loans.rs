@@ -8,7 +8,7 @@
 //! calculated payroll run stays with that run (it is deducted when the run is locked), so early
 //! settlement and end of service settle only the installments no run holds.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use access::Caller;
 use approvals::money::ShareBand;
@@ -23,10 +23,11 @@ use serde_json::json;
 use sqlx::Row;
 use uuid::Uuid;
 
+use crate::additions::{LoanAddition, MAX_TEXT};
 use crate::consent::{self, LoanConsentCheck, LoanConsentState};
 use crate::month_changes::{fill_for_reader, fill_skipped};
 use crate::policy::{self, CheckOutcome, EligibilityCode, LoanPreview};
-use crate::schedule::{month_start, plan};
+use crate::schedule::{Planned, month_start, plan, plan_by_amount};
 use crate::types::{self, LoanPayoutWay, LoanTypeRef};
 use crate::{
     APPROVAL_TYPE_CODE, LOAN_MANAGE, LOAN_READ, LOAN_REQUEST, LOAN_REQUEST_ON_BEHALF, Loans,
@@ -35,6 +36,7 @@ use crate::{
 
 pub const LOAN_REQUESTED: Action = Action::new("loans.loan.request");
 pub const LOAN_SETTLED: Action = Action::new("loans.loan.settle_early");
+pub const LOAN_ADDED_TO: Action = Action::new("loans.loan.add_to");
 /// Largest principal: 10 million SAR.
 pub const MAX_PRINCIPAL: i64 = 1_000_000_000;
 /// Smallest principal: 1 SAR.
@@ -71,7 +73,7 @@ macro_rules! loan_columns {
         "id, employee_id, kind, principal, installment_count, first_month, status, completed_via, \
          approval_request_id, note, decided_at, completed_at, created_at, payout_required, disbursed_on, \
          disbursement_method, disbursement_ref, disbursement_note, disbursement_recorded_at, schedule_version, \
-         payout_way, payout_run_id, \
+         payout_way, payout_run_id, payout_due_on, guarantor_names, \
          consent_at, date_trunc('month', now() AT TIME ZONE 'Asia/Riyadh')::date AS current_month"
     };
 }
@@ -473,8 +475,27 @@ pub struct Loan {
     /// Left out in every other stage.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub awaiting_payout_amount: Option<Money>,
+    /// The description given with the request. It never changes afterwards; what is added later is in `additions`.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub note: Option<String>,
+    /// The names of the guarantors given with the request (T-0279 S3). They never change afterwards; what is added later is in
+    /// `additions`. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub guarantor_names: Option<String>,
+    /// What was added to the guarantors and the description after the request was sent, oldest first. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub additions: Vec<LoanAddition>,
+    /// What a month takes, for a list: the amount most open installments have, of two equally frequent ones the larger; of a loan
+    /// with no open installment, the same over the ones it had. Null without a schedule. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub monthly_amount: Option<Money>,
+    /// `YYYY-MM` of the first installment in the schedule as it is now (`first_month` is the one requested). An early payment is no
+    /// month. Null without a schedule. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub first_deduction_month: Option<String>,
+    /// `YYYY-MM` of the last one. Null without a schedule. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub last_deduction_month: Option<String>,
     pub installments: Vec<LoanInstallment>,
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub decided_at: Option<Timestamp>,
@@ -496,6 +517,10 @@ pub struct Loan {
     /// paid yet. Null while no calculated run has it. Always sent.
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub payout_run_id: Option<Uuid>,
+    /// Only with `payout_way` OUTSIDE: the day it is to be paid by hand, as stated with `changeLoanPayoutWay` (T-0279 S3). It stays
+    /// after the payment. Null when nobody stated one. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub payout_due_on: Option<CivilDate>,
     /// Revision of the schedule; sent back by postpone / reschedule / settle.
     pub schedule_version: i32,
     /// Open installments a calculated payroll run already holds (part of `outstanding`).
@@ -517,6 +542,13 @@ pub struct Loan {
     /// Papers nobody can open: harmful, or the check could not be done.
     #[serde(default)]
     pub unusable_file_count: i64,
+    /// Files that came with the request and can be opened or are still being checked (T-0279 S3): `/v1/files`, owner type
+    /// `loan_request_file`, for who opens the signed papers. They are never the signed consent.
+    #[serde(default)]
+    pub request_file_count: i64,
+    /// Files of the request nobody can open.
+    #[serde(default)]
+    pub unusable_request_file_count: i64,
     /// The months that take 0, in month order (T-0279). A month that got an installment again is not here.
     #[serde(default)]
     pub skipped_months: Vec<LoanSkippedMonth>,
@@ -538,6 +570,49 @@ impl Loan {
         free.sort_by(|a, b| (&a.due_month, a.seq).cmp(&(&b.due_month, b.seq)));
         free
     }
+
+    /// [`Loan::monthly_amount`] in halalas.
+    pub(crate) fn monthly(&self) -> Option<i64> {
+        self.monthly_amount.map(Money::halalas)
+    }
+}
+
+/// The installments that say what the schedule is: the open ones, else the ones it was repaid with, else (never paid out) all it
+/// had. Never the money of an early payment.
+fn schedule_rows(installments: &[LoanInstallment], open: bool) -> Vec<&LoanInstallment> {
+    fn rows(
+        installments: &[LoanInstallment],
+        keep: impl Fn(InstallmentStatus) -> bool,
+    ) -> Vec<&LoanInstallment> {
+        let rows = installments.iter().filter(|i| !i.early_payment);
+        rows.filter(|i| keep(i.status)).collect()
+    }
+    let scheduled = rows(installments, |status| {
+        status == InstallmentStatus::Scheduled
+    });
+    if open && !scheduled.is_empty() {
+        return scheduled;
+    }
+    let standing = rows(installments, |status| {
+        status != InstallmentStatus::Cancelled
+    });
+    if standing.is_empty() {
+        rows(installments, |_| true)
+    } else {
+        standing
+    }
+}
+
+/// See [`Loan::monthly_amount`].
+fn monthly_amount(installments: &[LoanInstallment]) -> Option<Money> {
+    let mut counts: BTreeMap<i64, usize> = BTreeMap::new();
+    for row in schedule_rows(installments, true) {
+        *counts.entry(row.amount.halalas()).or_default() += 1;
+    }
+    let usual = counts
+        .into_iter()
+        .max_by_key(|(amount, count)| (*count, *amount));
+    usual.map(|(amount, _)| Money::from_halalas(amount))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -561,18 +636,38 @@ pub struct LoanInput {
     pub loan_type_id: Option<Uuid>,
     /// Halalas, 100 … 1 000 000 000.
     pub principal: Money,
-    /// 1–120 monthly installments.
+    /// 1–120 monthly installments. Exactly one of this and `monthly_amount`.
+    #[serde(default)]
     #[cfg_attr(feature = "openapi", schema(minimum = 1, maximum = 120))]
-    pub installment_count: i32,
+    pub installment_count: Option<i32>,
+    /// What a month takes (T-0279 S3): as many months as needed, at most 120, and the last one takes what is left.
+    #[serde(default)]
+    pub monthly_amount: Option<Money>,
     /// `YYYY-MM` of the first installment: this month or later.
     #[cfg_attr(feature = "openapi", schema(pattern = r"^\d{4}-\d{2}$"))]
     pub first_month: String,
-    /// Up to 500 characters.
+    /// The description, up to 500 characters. Never changed after the request is sent: `addToLoan`.
     pub note: Option<String>,
+    /// The names of the guarantors, separated by commas, up to 500 characters (T-0279 S3). Plain text, not linked to employees.
+    /// Never changed after the request is sent: `addToLoan`.
+    #[serde(default)]
+    pub guarantor_names: Option<String>,
     /// The employee agrees that his loans take more of his wage than the limit (stored with the time). Counts
     /// only when he sends the request himself: for somebody else it is not stored (T-0228).
     #[serde(default)]
     pub consent: Option<bool>,
+    /// How it is to be paid out (T-0279 S3): one of the preview's `payout.payout_ways`. Left out: the default of the type. Only from
+    /// who may change it later (`changeLoanPayoutWay`), never for oneself.
+    #[serde(default)]
+    pub payout_way: Option<LoanPayoutWay>,
+    /// The day it is to be paid by hand, at most two years before or after today. Needed when the request states `payout_way` OUTSIDE,
+    /// not allowed when it is paid with the run. The same senders as `payout_way`. The payment itself is recorded after the approval.
+    #[serde(default)]
+    pub payout_due_on: Option<CivilDate>,
+    /// Files with the request, such as an invoice: at most 10, sent before as `unsent` files. They become files of the loan of owner
+    /// type `loan_request_file` and never count as the signed consent.
+    #[serde(default)]
+    pub file_ids: Vec<Uuid>,
 }
 
 /// The list filter.
@@ -644,19 +739,20 @@ pub(crate) fn format_month(date: NaiveDate) -> String {
 /// `kind` OTHER_KIND; 409 `loan_type_id` TYPE_STOPPED. The company loan policy is checked
 /// (T-0154): amount limits → 400 `principal` BELOW_MIN / ABOVE_MAX, instalments → 400
 /// `installment_count` ABOVE_MAX, any other FAIL line → 409 NOT_ELIGIBLE with one detail per line
-/// (field `eligibility`). Audited (no note text in the audit row).
+/// (field `eligibility`). The payout as [`crate::run_payout::start_of`] says, with `payout_due_on` REQUIRED when the request states
+/// OUTSIDE; its files as [`crate::paper::take`] says. Audited (no note text in the audit row).
 pub async fn request(
     module: &Loans,
     caller: &Caller<'_>,
     meta: &RequestMeta,
     input: &LoanInput,
 ) -> Result<Loan, AppError> {
-    let first_month = check_input(input, module.today())?;
-    let note = input
-        .note
-        .as_deref()
-        .map(str::trim)
-        .filter(|n| !n.is_empty());
+    let (first_month, planned) = check_input(input, module.today())?;
+    let count = i32::try_from(planned.len()).map_err(|_| AppError::internal())?;
+    let text = |text: &Option<String>| -> Option<String> {
+        let text = text.as_deref().map(str::trim);
+        text.filter(|text| !text.is_empty()).map(str::to_owned)
+    };
     let mut tx = module
         .database
         .begin_tenant(&caller.principal.tenant)
@@ -673,9 +769,14 @@ pub async fn request(
     lock_employee(&mut tx, employee.id).await?;
     let entity = employee.legal_entity_id;
     let loan_type = types::chosen(&mut tx, input, entity).await?;
-    let payout_way = crate::run_payout::start_way(&mut tx, loan_type, entity).await?;
-    let preview = policy::evaluate(&mut tx, &employee, input, first_month, module.today()).await?;
-    refuse_ineligible(&preview)?;
+    let start =
+        crate::run_payout::start_of(module, &mut tx, caller, &employee, loan_type, input).await?;
+    if input.payout_way == Some(LoanPayoutWay::Outside) && start.due_on.is_none() {
+        return Err(invalid("payout_due_on", "REQUIRED"));
+    }
+    let payout_way = start.way.db_value();
+    let preview = policy::evaluate(&mut tx, &employee, input, &planned, module.today()).await?;
+    refuse_ineligible(&preview, input.monthly_amount.is_some())?;
     ensure_setup(&mut tx).await?;
     let principal = input.principal.halalas();
     // Nobody agrees for somebody else (T-0228).
@@ -687,24 +788,35 @@ pub async fn request(
             .then(|| module.now());
     let id: Uuid = sqlx::query_scalar(
         "INSERT INTO loans (tenant_id, employee_id, kind, principal, installment_count, first_month, \
-         requested_by_membership_id, note, consent_at, loan_type_id, payout_way) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id",
+         requested_by_membership_id, note, consent_at, loan_type_id, payout_way, guarantor_names) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING id",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(employee.id)
     .bind(input.kind.db_value())
     .bind(principal)
-    .bind(input.installment_count)
+    .bind(count)
     .bind(first_month)
     .bind(caller.principal.membership_id)
-    .bind(note)
+    .bind(text(&input.note))
     .bind(consent_at)
     .bind(loan_type)
-    .bind(&payout_way)
+    .bind(payout_way)
+    .bind(text(&input.guarantor_names))
     .fetch_one(&mut *tx)
     .await
     .map_err(query_failed("insert loan"))?;
-    for planned in plan(principal, input.installment_count, first_month) {
+    if let Some(day) = start.due_on {
+        sqlx::query("UPDATE loans SET payout_due_on = $3 WHERE tenant_id = $1 AND id = $2")
+            .bind(tx.tenant().tenant_id.as_uuid())
+            .bind(id)
+            .bind(day.as_naive())
+            .execute(&mut *tx)
+            .await
+            .map_err(query_failed("store the due date of a payout"))?;
+    }
+    crate::paper::take(&mut tx, caller, meta, id, &input.file_ids).await?;
+    for planned in &planned {
         sqlx::query(
             "INSERT INTO loan_installments (tenant_id, loan_id, seq, due_month, amount) VALUES ($1, $2, $3, $4, $5)",
         )
@@ -722,7 +834,9 @@ pub async fn request(
     // decider without `loans.loan.read` reads the facts too; the loan itself has it.
     let mut facts = json!({
         "kind": input.kind.db_value(), "principal": principal,
-        "installment_count": input.installment_count, "first_month": format_month(first_month),
+        "installment_count": count, "first_month": format_month(first_month),
+        // The largest installment: the count alone hides that the last month can take less.
+        "monthly_amount": planned.iter().map(|row| row.amount).max(),
     });
     if let Some(share) = preview.installment_share_bp {
         facts["installment_share_bp"] = json!(share);
@@ -769,8 +883,10 @@ pub async fn request(
             before: None,
             after: Some(json!({
                 "employee_id": employee.id, "kind": input.kind, "loan_type_id": loan_type, "principal": principal,
-                "installment_count": input.installment_count, "first_month": input.first_month,
+                "installment_count": count, "first_month": input.first_month,
                 "approval_request_id": approval.id, "consent": consent_at.is_some(), "payout_way": payout_way,
+                "payout_due_on": start.due_on, "files": input.file_ids.len(),
+                "has_guarantors": text(&input.guarantor_names).is_some(),
             })),
         },
     )
@@ -801,15 +917,17 @@ pub async fn preview(
     caller: &Caller<'_>,
     input: &LoanInput,
 ) -> Result<LoanPreview, AppError> {
-    let first_month = check_input(input, module.today())?;
+    let (_, planned) = check_input(input, module.today())?;
     let mut tx = module
         .database
         .begin_tenant(&caller.principal.tenant)
         .await?;
     let employee = resolve_employee(&mut tx, caller, input.employee_id).await?;
-    types::chosen(&mut tx, input, employee.legal_entity_id).await?;
-    let mut preview =
-        policy::evaluate(&mut tx, &employee, input, first_month, module.today()).await?;
+    let loan_type = types::chosen(&mut tx, input, employee.legal_entity_id).await?;
+    let start =
+        crate::run_payout::start_of(module, &mut tx, caller, &employee, loan_type, input).await?;
+    let mut preview = policy::evaluate(&mut tx, &employee, input, &planned, module.today()).await?;
+    preview.payout = start.choice;
     // HR asking for him sees bands without the payroll right (T-0233b).
     let sees = consent::PayView::of(&mut tx, caller)
         .await?
@@ -832,8 +950,9 @@ pub(crate) async fn lock_employee(tx: &mut TenantTx, employee_id: Uuid) -> Resul
     Ok(())
 }
 
-/// 400 for the amount / instalment limits, 409 NOT_ELIGIBLE for any other FAIL line.
-fn refuse_ineligible(preview: &LoanPreview) -> Result<(), AppError> {
+/// 400 for the amount / instalment limits, 409 NOT_ELIGIBLE for any other FAIL line. `by_amount`: the request says what a month
+/// takes, so more months than allowed is a monthly amount that is too small.
+fn refuse_ineligible(preview: &LoanPreview, by_amount: bool) -> Result<(), AppError> {
     let fails: Vec<EligibilityCode> = preview
         .checks
         .iter()
@@ -846,6 +965,9 @@ fn refuse_ineligible(preview: &LoanPreview) -> Result<(), AppError> {
             EligibilityCode::MinAmount => fields.push(field_error("principal", "BELOW_MIN")),
             EligibilityCode::MaxAmount | EligibilityCode::MaxWageMultiple => {
                 fields.push(field_error("principal", "ABOVE_MAX"));
+            }
+            EligibilityCode::MaxInstallments if by_amount => {
+                fields.push(field_error("monthly_amount", "TOO_SMALL"));
             }
             EligibilityCode::MaxInstallments => {
                 fields.push(field_error("installment_count", "ABOVE_MAX"));
@@ -880,17 +1002,30 @@ fn refuse_ineligible(preview: &LoanPreview) -> Result<(), AppError> {
     Ok(())
 }
 
-/// The first month of a valid input (field errors otherwise).
-fn check_input(input: &LoanInput, today: NaiveDate) -> Result<NaiveDate, AppError> {
+/// The first month and the schedule of a valid input (field errors otherwise).
+fn check_input(input: &LoanInput, today: NaiveDate) -> Result<(NaiveDate, Vec<Planned>), AppError> {
     let mut problems = Vec::new();
     let principal = input.principal.halalas();
     if !(MIN_PRINCIPAL..=MAX_PRINCIPAL).contains(&principal) {
         problems.push(field_error("principal", "OUT_OF_RANGE"));
     }
-    if !(1..=MAX_INSTALLMENTS).contains(&input.installment_count) {
-        problems.push(field_error("installment_count", "OUT_OF_RANGE"));
-    } else if principal < i64::from(input.installment_count) {
-        problems.push(field_error("installment_count", "TOO_MANY_FOR_PRINCIPAL"));
+    match (input.installment_count, input.monthly_amount) {
+        (Some(count), None) => {
+            if !(1..=MAX_INSTALLMENTS).contains(&count) {
+                problems.push(field_error("installment_count", "OUT_OF_RANGE"));
+            } else if principal < i64::from(count) {
+                problems.push(field_error("installment_count", "TOO_MANY_FOR_PRINCIPAL"));
+            }
+        }
+        (None, Some(monthly)) => {
+            let monthly = monthly.halalas();
+            if !(1..=MAX_PRINCIPAL).contains(&monthly) {
+                problems.push(field_error("monthly_amount", "OUT_OF_RANGE"));
+            } else if principal > monthly.saturating_mul(i64::from(MAX_INSTALLMENTS)) {
+                problems.push(field_error("monthly_amount", "TOO_SMALL"));
+            }
+        }
+        _ => problems.push(field_error("installment_count", "ONE_OF")),
     }
     let first = parse_month(&input.first_month);
     match first {
@@ -900,15 +1035,28 @@ fn check_input(input: &LoanInput, today: NaiveDate) -> Result<NaiveDate, AppErro
         }
         Some(_) => {}
     }
-    if input
-        .note
-        .as_deref()
-        .is_some_and(|n| n.trim().chars().count() > MAX_NOTE)
-    {
-        problems.push(field_error("note", "TOO_LONG"));
+    for (field, text, longest) in [
+        ("note", &input.note, MAX_NOTE),
+        ("guarantor_names", &input.guarantor_names, MAX_TEXT),
+    ] {
+        if text
+            .as_deref()
+            .is_some_and(|text| text.trim().chars().count() > longest)
+        {
+            problems.push(field_error(field, "TOO_LONG"));
+        }
+    }
+    if i64::try_from(input.file_ids.len()).unwrap_or(i64::MAX) > files::MAX_FILES_PER_RECORD {
+        problems.push(field_error("file_ids", "TOO_MANY"));
     }
     match first {
-        Some(first) if problems.is_empty() => Ok(first),
+        Some(first) if problems.is_empty() => {
+            let planned = match (input.installment_count, input.monthly_amount) {
+                (_, Some(monthly)) => plan_by_amount(principal, monthly.halalas(), first),
+                (count, None) => plan(principal, count.unwrap_or(0), first),
+            };
+            Ok((first, planned))
+        }
         _ => Err(AppError::validation(problems)),
     }
 }
@@ -1361,6 +1509,8 @@ fn to_loan(row: &sqlx::postgres::PgRow, rows: Vec<InstallmentRow>) -> Result<Loa
     let created: DateTime<Utc> = row.try_get("created_at")?;
     let payout_required: bool = row.try_get("payout_required")?;
     let way: String = row.try_get("payout_way")?;
+    let due_on: Option<NaiveDate> = row.try_get("payout_due_on")?;
+    let due_on = due_on.filter(|_| way == LoanPayoutWay::Outside.db_value());
     let disbursed_on: Option<NaiveDate> = row.try_get("disbursed_on")?;
     let stage = LoanStage::of(status, payout_required, disbursed_on.is_some());
     let disbursement = match disbursed_on {
@@ -1394,6 +1544,10 @@ fn to_loan(row: &sqlx::postgres::PgRow, rows: Vec<InstallmentRow>) -> Result<Loa
             .map(|i| i.amount.halalas())
             .sum()
     };
+    let months: Vec<String> = schedule_rows(&installments, false)
+        .into_iter()
+        .map(|i| i.due_month.clone())
+        .collect();
     let repaid = sum(&|i| {
         matches!(
             i.status,
@@ -1441,6 +1595,11 @@ fn to_loan(row: &sqlx::postgres::PgRow, rows: Vec<InstallmentRow>) -> Result<Loa
         outstanding: Money::from_halalas(outstanding),
         awaiting_payout_amount: awaiting_payout.then(|| Money::from_halalas(open)),
         note: row.try_get("note")?,
+        guarantor_names: row.try_get("guarantor_names")?,
+        additions: Vec::new(),
+        monthly_amount: monthly_amount(&installments),
+        first_deduction_month: months.iter().min().cloned(),
+        last_deduction_month: months.iter().max().cloned(),
         installments,
         decided_at: at("decided_at")?,
         completed_at: at("completed_at")?,
@@ -1453,6 +1612,7 @@ fn to_loan(row: &sqlx::postgres::PgRow, rows: Vec<InstallmentRow>) -> Result<Loa
             .ok_or_else(|| sqlx::Error::Decode("unknown payout way".into()))?,
         payout_ways: Vec::new(),
         payout_run_id: row.try_get("payout_run_id")?,
+        payout_due_on: due_on.map(CivilDate::from_naive),
         schedule_version: row.try_get("schedule_version")?,
         in_payroll: Money::from_halalas(in_payroll),
         next_installment,
@@ -1461,6 +1621,8 @@ fn to_loan(row: &sqlx::postgres::PgRow, rows: Vec<InstallmentRow>) -> Result<Loa
         consent_check: None,
         file_count: 0,
         unusable_file_count: 0,
+        request_file_count: 0,
+        unusable_request_file_count: 0,
         payout_required,
     })
 }
@@ -1576,10 +1738,15 @@ mod tests {
             kind: LoanKind::Loan,
             loan_type_id: None,
             principal: Money::from_halalas(1_000_000),
-            installment_count: 10,
+            installment_count: Some(10),
+            monthly_amount: None,
             first_month: "2026-12".to_owned(),
             note: None,
+            guarantor_names: None,
             consent: None,
+            payout_way: None,
+            payout_due_on: None,
+            file_ids: Vec::new(),
         }
     }
 
@@ -1597,13 +1764,12 @@ mod tests {
 
     #[test]
     fn input_checks() {
-        assert_eq!(
-            check_input(&input(), today()).unwrap(),
-            NaiveDate::from_ymd_opt(2026, 12, 1).unwrap()
-        );
+        let (first_month, planned) = check_input(&input(), today()).unwrap();
+        assert_eq!(Some(first_month), NaiveDate::from_ymd_opt(2026, 12, 1));
+        assert_eq!(planned.len(), 10);
         let mut bad = input();
         bad.principal = Money::from_halalas(5);
-        bad.installment_count = 0;
+        bad.installment_count = Some(0);
         bad.first_month = "2026-11".to_owned();
         let fields: Vec<_> = check_input(&bad, today())
             .unwrap_err()
@@ -1621,8 +1787,36 @@ mod tests {
         );
         let mut many = input();
         many.principal = Money::from_halalas(100);
-        many.installment_count = 120;
+        many.installment_count = Some(120);
         assert!(check_input(&many, today()).is_err());
+    }
+
+    #[test]
+    fn a_monthly_amount_takes_the_place_of_the_number_of_months() {
+        let code = |input: &LoanInput| {
+            let error = check_input(input, today()).unwrap_err();
+            (
+                error.details[0].field.clone(),
+                error.details[0].code.clone(),
+            )
+        };
+        let mut wanted = input();
+        wanted.principal = Money::from_halalas(100_000);
+        wanted.monthly_amount = Some(Money::from_halalas(30_000));
+        assert_eq!(code(&wanted), ("installment_count".into(), "ONE_OF".into()));
+        wanted.installment_count = None;
+        let (_, planned) = check_input(&wanted, today()).unwrap();
+        let amounts: Vec<i64> = planned.iter().map(|row| row.amount).collect();
+        assert_eq!(amounts, [30_000, 30_000, 30_000, 10_000]);
+        wanted.monthly_amount = Some(Money::from_halalas(800));
+        assert_eq!(code(&wanted), ("monthly_amount".into(), "TOO_SMALL".into()));
+        wanted.monthly_amount = Some(Money::from_halalas(0));
+        assert_eq!(
+            code(&wanted),
+            ("monthly_amount".into(), "OUT_OF_RANGE".into())
+        );
+        wanted.monthly_amount = None;
+        assert_eq!(code(&wanted), ("installment_count".into(), "ONE_OF".into()));
     }
 
     #[test]

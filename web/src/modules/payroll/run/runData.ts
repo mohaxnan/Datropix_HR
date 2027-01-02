@@ -18,12 +18,12 @@ export function useKept<T>(state: LoadState<T>): LoadState<T> {
  * What the figures, the table and its tabs are made of (T-0278 S2): one reading for both views. The three answers belong
  * to one calculation and change together: after a new calculation the page keeps the old ones until all of the new ones
  * are there (`refreshing`), and never shows the rows of one beside the totals of the other. `masked`: the table shows an
- * ID number or an account.
+ * ID number or an account. `banks`: the reader may filter by bank.
  */
-export function useRunData(run: PayrollRun, masked: boolean) {
+export function useRunData(run: PayrollRun, masked: boolean, banks: boolean) {
   const client = useApiClient();
   const calculatedAt = run.calculated_at;
-  const payslips = useAllPayslips(run.id, calculatedAt, masked);
+  const payslips = useAllPayslips(run.id, calculatedAt, masked, banks);
   const read = useApiLoad<{ at: string | null; columns: RunColumns | null }>(async () => {
     if (!calculatedAt) return { data: { at: null, columns: null }, response: new Response() };
     const answer = await payrollApi.columns(client, run.id);

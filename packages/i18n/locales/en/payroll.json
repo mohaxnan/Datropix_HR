@@ -1726,7 +1726,8 @@
       "deductions": "Items of deductions"
     },
     "missing_one": "1 column you chose isn't shown because this run doesn't have that item. It returns when a run has it.",
-    "missing_other": "{{count}} columns you chose aren't shown because this run doesn't have those items. They return when a run has them."
+    "missing_other": "{{count}} columns you chose aren't shown because this run doesn't have those items. They return when a run has them.",
+    "noBank": "No known bank"
   },
   "wide": {
     "layout": {
@@ -3247,7 +3248,14 @@
       "noBefore": "There is no earlier locked run to compare with.",
       "unknownBefore": "This amount is not known for the {{month}} run.",
       "showMore": "Show more ({{n}})",
-      "showLess": "Show less"
+      "showLess": "Show less",
+      "filter": "Filter summary",
+      "filterTitle": "Whose figures are these?",
+      "filterAbout": "Only the figures of the summary change, not the table under them.",
+      "filterClear": "Figures of the whole run",
+      "filterFailed": "The figures of these people could not be loaded.",
+      "filtered": "Figures of {{n}} of the {{all}} people in the run.",
+      "withLeftOutPart": "These figures include those of them who are left out and not paid: {{n}}."
     },
     "table": {
       "title": "Salary details of all employees",
@@ -3297,7 +3305,8 @@
       "cost": "Cost",
       "payslip": "Payslips",
       "phone": "Phone allowance",
-      "loan": "Loan"
+      "loan": "Loan",
+      "notes": "Notes"
     },
     "payslipOpen": "View",
     "foot": {
@@ -3823,6 +3832,40 @@
     "page": "Full payslip with the calculation",
     "withheld": "The server did not send the items of this payslip, so only the totals stand here."
   },
+  "notes": {
+    "title": "Notes",
+    "about": "For the payroll team only, about this run alone. The employee never sees them, and they change no amount.",
+    "add": "Add a note",
+    "none": "No notes in this run.",
+    "noneClosed": "No notes in this run. Notes can only be added while the run is open, by who may edit its amounts.",
+    "list": "Notes, newest first",
+    "someone": "A user without an employee record",
+    "edited": "Edited by {{name}}, {{at}}",
+    "edit": "Edit",
+    "delete": "Delete",
+    "own": "Notes about you are not shown to you.",
+    "added": "Note added.",
+    "changed": "Change saved.",
+    "deleted": "Note deleted.",
+    "addTitle": "Add a note",
+    "editTitle": "Edit the note",
+    "text": "Note",
+    "hint": "Do not write health details or other sensitive personal details.",
+    "save": "Save",
+    "deleteTitle": "Delete the note?",
+    "deleteText": "It is deleted for good and cannot be restored.",
+    "count_one": "1 note",
+    "count_other": "{{count}} notes",
+    "err": {
+      "required": "Write the note.",
+      "tooLong": "The note is longer than {{max}} characters: it has {{n}}.",
+      "invalid": "The text has characters that are not accepted. Remove them, then save.",
+      "closed": "Nothing was saved: the run is no longer open.",
+      "stale": "Nothing was saved: somebody else changed this note after you opened it. Close to see its text now.",
+      "tooMany": "Not added: there are 100 notes on this person in this run, which is the limit.",
+      "gone": "Nothing was saved: this note was deleted, or the employee is no longer in the run."
+    }
+  },
   "tools": {
     "cancel": "Cancel",
     "more": "More table options",
@@ -3878,7 +3921,17 @@
       "report": "Report for print or PDF",
       "doneWhole": "The file is of the whole run, not only of those shown.",
       "doneShown": "The file is of those shown only, not of the whole run.",
-      "ofWhole": "(whole run)"
+      "ofWhole": "(whole run)",
+      "pdfAll": "PDF file of the whole run ({{n}})",
+      "pdfShown": "PDF file of those shown only ({{n}})",
+      "notes": "Export the notes",
+      "notes_xlsx": "Excel file of the notes",
+      "notes_pdf": "PDF file of the notes",
+      "notesAbout": "All notes of this run, except those about you.",
+      "notesDone": "The notes file was downloaded.",
+      "tooManyToPrint": "No file was made: there are more people and columns than one PDF holds. Hide columns, show fewer people, or download the Excel file, which holds them.",
+      "busy": "Another file of the company is being prepared now, so yours was not made. Wait a moment, then ask for it again.",
+      "tooManyNotes": "No file was made: there are more notes than it holds. An Excel file holds more than a PDF."
     },
     "upload": {
       "title": "Upload additions and deductions: {{month}}",
@@ -3958,7 +4011,8 @@
     "tabs": "Parts of the loan",
     "tab": {
       "info": "Basic information",
-      "schedule": "Schedule"
+      "schedule": "Schedule",
+      "settlements": "Early payments"
     },
     "info": {
       "status": "Status",
@@ -3968,7 +4022,6 @@
       "next": "Next installment",
       "first": "Deduction starts",
       "last": "Last month",
-      "note": "Description",
       "afterRun": "After the month of the run that pays it",
       "afterMonth": "After {{month}}",
       "startsAfter": "Installments start only after the month of this run, because it pays the loan. Their months move later when the payout is recorded.",
@@ -5191,7 +5244,8 @@
         "refused": "Not changed:",
         "unknown": "The server did not answer, so we do not know whether it was saved:",
         "untried": "We did not get to them:",
-        "done": "Done:"
+        "done": "Done:",
+        "some": "Only some of their exemptions ended, and they are still exempt:"
       },
       "added_one": "One employee was added to the exemption.",
       "added_other": "{{count}} employees were added to the exemption.",

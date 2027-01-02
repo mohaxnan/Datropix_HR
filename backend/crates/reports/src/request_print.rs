@@ -770,12 +770,14 @@ mod tests {
 
     #[test]
     fn details_are_in_words_and_never_codes() {
-        let facts = json!({"kind": "LOAN", "principal": 123_450, "installment_count": 4,
+        let facts = json!({"kind": "LOAN", "principal": 123_450, "installment_count": 4, "monthly_amount": 40_000,
             "installment_share_bp": 3_333, "first_month": "2027-01", "warnings": "MAX_AMOUNT,PROBATION"});
         let inputs = layout_inputs(&data("loan", facts, vec![]), PayslipLanguage::En);
         let rows = inputs["details"]["rows"].to_string();
         for text in [
             "1,234.50",
+            "Monthly installment, the largest one",
+            "400.00",
             "January 2027",
             "33.33%",
             "Amount is above the maximum, The employee is on probation",

@@ -115,7 +115,7 @@ async fn check(w: &World, code: &str, scope: Option<Uuid>, parts: Vec<Part>) -> 
 }
 
 async fn listed(w: &World, code: &str) -> PayItem {
-    pay_items::list(&w.module, &caller(&w.hr), Some(Allowance))
+    pay_items::list(&w.module, &caller(&w.hr), Some(Allowance), None)
         .await
         .unwrap()
         .items

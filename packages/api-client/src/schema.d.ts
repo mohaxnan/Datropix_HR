@@ -3165,6 +3165,9 @@ export interface paths {
          *     `loan_type_id` NOT_FOUND, `kind` OTHER_KIND (not the kind of the type); 409 `loan_type_id` TYPE_STOPPED. The
          *     company's loan policy: 400 `principal` BELOW_MIN / ABOVE_MAX, `installment_count` ABOVE_MAX; 409 `eligibility`
          *     with one code for each rule that is not met (an ADVANCE while `loans.advance_enabled` is off: ADVANCE_DISABLED).
+         *     The payout (T-0279 S3), only from who holds `loans.loan.disburse` or `loans.loan.manage` on the employee (403), never for
+         *     oneself (400 OWN_LOAN): 400 `payout_way` NOT_ALLOWED; `payout_due_on` REQUIRED, NOT_ALLOWED, OUT_OF_RANGE. A loan is never
+         *     paid by its request: the payment is recorded after the approval.
          *     Audited.
          */
         post: operations["requestLoan"];
@@ -3184,6 +3187,22 @@ export interface paths {
         get: operations["getLoan"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/loans/{loan_id}/additions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["addToLoan"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3408,6 +3427,22 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["settleLoanEarly"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/loans/{loan_id}/settlements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listLoanSettlements"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -17660,6 +17695,8 @@ export interface components {
         LineUnit: "DAYS" | "MINUTES";
         /** @description A loan or salary advance with its schedule and balance. */
         Loan: {
+            /** @description What was added to the guarantors and the description after the request was sent, oldest first. Always sent. */
+            additions?: components["schemas"]["LoanAddition"][];
             /**
              * Format: uuid
              * @description `/v1/approvals/requests/{id}`.
@@ -17686,8 +17723,12 @@ export interface components {
              * @description Signed papers that can be opened or are still being checked (`/v1/files`, owner type `loan_paper`). Opened by the employee and by whoever may request, pay out or change loans for him; 403 for others who see the loan. Added while the loan is PENDING or ACTIVE (409 `loan_id` LOAN_CLOSED afterwards); removed with `loans.loan.manage` only, never on one's own loan.
              */
             file_count?: number;
+            /** @description `YYYY-MM` of the first installment in the schedule as it is now (`first_month` is the one requested). An early payment is no month. Null without a schedule. Always sent. */
+            first_deduction_month?: string | null;
             /** @description `YYYY-MM` of the first installment. */
             first_month: string;
+            /** @description The names of the guarantors given with the request (T-0279 S3). They never change afterwards; what is added later is in `additions`. Always sent. */
+            guarantor_names?: string | null;
             /** Format: uuid */
             id: string;
             /** @description Open installments a calculated payroll run already holds (part of `outstanding`). */
@@ -17696,12 +17737,19 @@ export interface components {
             installment_count: number;
             installments: components["schemas"]["LoanInstallment"][];
             kind: components["schemas"]["LoanKind"];
+            /** @description `YYYY-MM` of the last one. Null without a schedule. Always sent. */
+            last_deduction_month?: string | null;
             last_month_change?: null | components["schemas"]["LoanMonthChange"];
             loan_type?: components["schemas"]["LoanTypeRef"] | null;
+            /** @description What a month takes, for a list: the amount most open installments have, of two equally frequent ones the larger; of a loan with no open installment, the same over the ones it had. Null without a schedule. Always sent. */
+            monthly_amount?: null | components["schemas"]["Money"];
             next_installment: components["schemas"]["LoanNextInstallment"] | null;
+            /** @description The description given with the request. It never changes afterwards; what is added later is in `additions`. */
             note: string | null;
             /** @description Still to be repaid: paid-out ACTIVE loans only, 0 otherwise (T-0193). */
             outstanding: components["schemas"]["Money"];
+            /** @description Only with `payout_way` OUTSIDE: the day it is to be paid by hand, as stated with `changeLoanPayoutWay` (T-0279 S3). It stays after the payment. Null when nobody stated one. Always sent. */
+            payout_due_on?: null | components["schemas"]["CivilDate"];
             /**
              * Format: uuid
              * @description Only with `payout_way` IN_RUN: the payroll run whose payslip pays it out. Without `disbursement` that salary is not paid yet. Null while no calculated run has it. Always sent.
@@ -17718,6 +17766,11 @@ export interface components {
             /** @description Deducted by payroll or settled. */
             repaid: components["schemas"]["Money"];
             /**
+             * Format: int64
+             * @description Files that came with the request and can be opened or are still being checked (`/v1/files`, owner type `loan_request_file`, `owner_id` the loan). Opened, added and removed by the rules of the signed papers. They are never the signed consent.
+             */
+            request_file_count?: number;
+            /**
              * Format: int32
              * @description Revision of the schedule; sent back by postpone / reschedule / settle (409 STALE when it moved).
              */
@@ -17731,6 +17784,30 @@ export interface components {
              * @description Papers nobody can open: harmful, or the check could not be done.
              */
             unusable_file_count?: number;
+            /**
+             * Format: int64
+             * @description Files of the request nobody can open.
+             */
+            unusable_request_file_count?: number;
+        };
+        /** @description One text added to a loan after the request was sent. It is never changed or taken away. */
+        LoanAddition: {
+            added_at: components["schemas"]["Timestamp"];
+            /** @description Left out in the employee's view of his own loan, and for a user without an employee record. */
+            added_by?: null | components["schemas"]["EmployeeRef"];
+            field: components["schemas"]["LoanAdditionField"];
+            /** Format: uuid */
+            id: string;
+            text: string;
+        };
+        /** @enum {string} */
+        LoanAdditionField: "GUARANTORS" | "DESCRIPTION";
+        /** @description At least one of the two. Blank text counts as left out. */
+        LoanAdditionInput: {
+            /** @description More names, separated by commas, up to 500 characters. */
+            guarantor_names?: string | null;
+            /** @description More description, up to 500 characters. */
+            note?: string | null;
         };
         /** @description An employee's request to change his repaying loan. POSTPONE: `installment_seqs`; RESCHEDULE: `installment_count` or `monthly_amount` + `from_month`; SETTLE: `amount` (omit = the whole free balance), `effect`, `intended_on`. */
         LoanChangeInput: {
@@ -17907,7 +17984,7 @@ export interface components {
             wage_basis?: components["schemas"]["LoanWageBasis"] | null;
         };
         /** @enum {string} */
-        LoanEventKind: "REQUESTED" | "APPROVED" | "REJECTED" | "CANCELLED" | "DISBURSED" | "DISBURSEMENT_CORRECTED" | "SHIFTED" | "INSTALLMENT_DEDUCTED" | "POSTPONED" | "RESCHEDULED" | "SETTLED_EARLY" | "SETTLED_EOS" | "COMPLETED" | "CHANGE_REQUESTED" | "CHANGE_DECIDED" | "CHANGE_CLOSED" | "MONTH_SKIPPED" | "SKIP_UNDONE" | "AMOUNT_CHANGED" | "PAYOUT_SET_IN_RUN" | "PAYOUT_SET_OUTSIDE" | "PAYOUT_UNDONE";
+        LoanEventKind: "REQUESTED" | "APPROVED" | "REJECTED" | "CANCELLED" | "DISBURSED" | "DISBURSEMENT_CORRECTED" | "SHIFTED" | "INSTALLMENT_DEDUCTED" | "POSTPONED" | "RESCHEDULED" | "SETTLED_EARLY" | "SETTLED_EOS" | "COMPLETED" | "CHANGE_REQUESTED" | "CHANGE_DECIDED" | "CHANGE_CLOSED" | "MONTH_SKIPPED" | "SKIP_UNDONE" | "AMOUNT_CHANGED" | "PAYOUT_SET_IN_RUN" | "PAYOUT_SET_OUTSIDE" | "PAYOUT_UNDONE" | "PAYOUT_DUE_CHANGED" | "GUARANTORS_ADDED" | "DESCRIPTION_ADDED";
         /** @description A new loan or advance request. */
         LoanInput: {
             /** @description The employee agrees that his loans take more of his wage than the limit (stored with the time). Counts only when he sends the request himself: for somebody else it is not stored (T-0228). */
@@ -17917,13 +17994,17 @@ export interface components {
              * @description The employee; omit for yourself.
              */
             employee_id?: string | null;
+            /** @description Files with the request, such as an invoice: at most 10, sent before as `unsent` files (registerFile). They become files of the loan of owner type `loan_request_file` and never count as the signed consent: that is a file of owner type `loan_paper`, added to the loan. 400 `file_ids` TOO_MANY; 400 `file_ids[i]` NOT_FOUND, NOT_UPLOADED, HARMFUL or CHECK_FAILED. One still being checked may go along. The preview does not look at them. */
+            file_ids?: string[];
             /** @description `YYYY-MM` of the first installment: this month or later. */
             first_month: string;
+            /** @description The names of the guarantors, separated by commas, up to 500 characters (T-0279 S3). Plain text, not linked to employees. Never changed after the request is sent: `addToLoan`. */
+            guarantor_names?: string | null;
             /**
              * Format: int32
-             * @description 1–120 monthly installments.
+             * @description 1–120 monthly installments. Exactly one of this and `monthly_amount`.
              */
-            installment_count: number;
+            installment_count?: number | null;
             /** @description The `kind` of the chosen type. */
             kind: components["schemas"]["LoanKind"];
             /**
@@ -17931,8 +18012,14 @@ export interface components {
              * @description A type of `/v1/loan-types` that is `offered`. Left out: the ready type of `kind`.
              */
             loan_type_id?: string | null;
-            /** @description Up to 500 characters. */
+            /** @description What a month takes (T-0279 S3): as many months as needed, at most 120, and the last one takes what is left. 400 TOO_SMALL above 120 months or the company's limit. */
+            monthly_amount?: null | components["schemas"]["Money"];
+            /** @description The description, up to 500 characters. Never changed after the request is sent: `addToLoan`. */
             note?: string | null;
+            /** @description The day it is to be paid by hand, at most two years before or after today. Needed when the request states `payout_way` OUTSIDE, not allowed when it is paid with the run. The same senders as `payout_way`. The payment itself is recorded after the approval (`disburseLoan`). */
+            payout_due_on?: null | components["schemas"]["CivilDate"];
+            /** @description How it is to be paid out (T-0279 S3): one of the preview's `payout.payout_ways`. Left out: the default of the type. Only from who may change it later (`changeLoanPayoutWay`), never for oneself. */
+            payout_way?: null | components["schemas"]["LoanPayoutWay"];
             /** @description Halalas, 100 … 1 000 000 000. */
             principal: components["schemas"]["Money"];
         };
@@ -18011,6 +18098,13 @@ export interface components {
             items: components["schemas"]["Loan"][];
             page: components["schemas"]["PageInfo"];
         };
+        /** @description What the sender of a request may say about the payout. */
+        LoanPayoutChoice: {
+            /** @description The way when the request states none. */
+            default_payout: components["schemas"]["LoanPayoutWay"];
+            /** @description What `payout_way` takes: the ways of the type, and OUTSIDE for an employee who is known to leave. */
+            payout_ways: components["schemas"]["LoanPayoutWay"][];
+        };
         /** @description One correction of the payout record: the complete corrected values and why. */
         LoanPayoutCorrection: {
             corrected_at: components["schemas"]["Timestamp"];
@@ -18035,6 +18129,8 @@ export interface components {
         LoanPayoutWay: "IN_RUN" | "OUTSIDE";
         /** @description How the loan is paid out. */
         LoanPayoutWayInput: {
+            /** @description Only with OUTSIDE: the day it is to be paid by hand, at most two years before or after today, so it may be past (T-0279 S3). Left out: stays as it is; null: none. 400 NOT_ALLOWED with IN_RUN, OUT_OF_RANGE. */
+            payout_due_on?: null | components["schemas"]["CivilDate"];
             /** @description One of the loan's `payout_ways`. */
             payout_way: components["schemas"]["LoanPayoutWay"];
         };
@@ -18069,6 +18165,8 @@ export interface components {
              */
             installment_share_bp: number | null;
             other_active: components["schemas"]["OtherActiveLoan"][];
+            /** @description What the sender may say about the payout (T-0279 S3). Left out for who may not: the employee for himself, and who may neither pay out nor manage his loans. */
+            payout?: null | components["schemas"]["LoanPayoutChoice"];
             schedule: components["schemas"]["PlannedInstallment"][];
         };
         LoanRow: {
@@ -18115,6 +18213,39 @@ export interface components {
             version: number | null;
             wage_basis: components["schemas"]["LoanWageBasis"];
             wage_basis_inherited: boolean;
+        };
+        /** @description One early payment as it was recorded (`settleLoanEarly` with a body). Its files: `/v1/files` with `owner_type` `loan_settlement` and `owner_id` this id. */
+        LoanSettlement: {
+            amount: components["schemas"]["Money"];
+            /** @description How a part of the balance was spread; null when everything open was paid. */
+            effect: components["schemas"]["SettleEffect"] | null;
+            /**
+             * Format: int64
+             * @description Files that can be opened or are still being checked. Opened by the employee and by whoever may request, pay out or change loans for him. Added and removed with `loans.loan.manage`, never on one's own loan; also after the settlement closed the loan.
+             */
+            file_count: number;
+            /**
+             * Format: uuid
+             * @description The `payment_id` of the answer to `settleLoanEarly`.
+             */
+            id: string;
+            method: components["schemas"]["PayoutMethod"];
+            /** @description The notes of the settlement, as written. */
+            note: string | null;
+            paid_on: components["schemas"]["CivilDate"];
+            recorded_at: components["schemas"]["Timestamp"];
+            /** @description Left out in the employee's view of his own loan, and for a user without an employee record. */
+            recorded_by?: null | components["schemas"]["EmployeeRef"];
+            reference: string | null;
+            /**
+             * Format: int64
+             * @description Files nobody can open: harmful, or the check could not be done.
+             */
+            unusable_file_count: number;
+        };
+        LoanSettlements: {
+            /** @description Oldest first. */
+            items: components["schemas"]["LoanSettlement"][];
         };
         /** @description A month of the schedule that takes 0 (T-0279): the payroll officer or the company skipped it, or it was postponed. */
         LoanSkippedMonth: {
@@ -18188,7 +18319,7 @@ export interface components {
         };
         /** @description One thing that happened to a loan. */
         LoanTimelineEntry: {
-            /** @description Who skipped the month, took the skip back or changed the amount (those three kinds only). Left out in the employee's view of his own loan, and for a user without an employee record. */
+            /** @description Who did it: every step somebody takes on the loan itself (payout and its correction, way of payout, postpone, reschedule, skipped month and its undo, changed amount, settlement, cancel, additions). Not for the request, its decision and the change requests: their people are in the approval. Left out in the employee's view of his own loan, and for a user without an employee record. */
             actor?: null | components["schemas"]["EmployeeRef"];
             amount: components["schemas"]["Money"] | null;
             amount_before?: null | components["schemas"]["Money"];
@@ -18200,10 +18331,20 @@ export interface components {
              * @description SHIFTED: months; POSTPONED: installments; RESCHEDULED: new installment count.
              */
             count: number | null;
+            /** @description PAYOUT_DUE_CHANGED: the due date after. Left out when there is none any more, also because the loan is now paid with the run. */
+            due_after?: null | components["schemas"]["CivilDate"];
+            /** @description PAYOUT_DUE_CHANGED: the due date before. Left out when there was none. */
+            due_before?: null | components["schemas"]["CivilDate"];
+            /** @description The same after it. Left out when no open installment is left. */
+            installment_after?: null | components["schemas"]["Money"];
+            /** @description RESCHEDULED and SETTLED_EARLY: what a month took before (`monthly_amount` of the loan). Left out for an event from before T-0279 S3. */
+            installment_before?: null | components["schemas"]["Money"];
             kind: components["schemas"]["LoanEventKind"];
             /** @description `YYYY-MM` the event is about (the installment month, the old first month). */
             month: string | null;
             reason: string | null;
+            /** @description GUARANTORS_ADDED and DESCRIPTION_ADDED: what was added. */
+            text?: string | null;
             /** @description `YYYY-MM` it moved to (POSTPONED, SHIFTED, RESCHEDULED, MONTH_SKIPPED); SKIP_UNDONE: the added month that went; AMOUNT_CHANGED: the month that took the difference. */
             to_month: string | null;
         };
@@ -36330,6 +36471,41 @@ export interface operations {
             };
         };
     };
+    addToLoan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                loan_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LoanAdditionInput"];
+            };
+        };
+        responses: {
+            /** @description The loan with what was added to its guarantors or its description (T-0279 S3). What was sent with the request stays as it is; an addition is never changed or taken away, and it says who added it and when. Needs `loans.loan.manage` on the employee; never one's own loan. 400 `guarantor_names` / `note` TOO_LONG, `guarantor_names` REQUIRED when both are left out; 409 `loan_id` LOAN_CLOSED (repaid, refused or cancelled), ALREADY_ADDED (the same text is there), TOO_MANY (50). Audited without the text. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Loan"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     cancelLoan: {
         parameters: {
             query?: never;
@@ -36720,7 +36896,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The loan with the way it is paid out (T-0279): IN_RUN = with the employee's next payroll run, as an addition on that payslip; OUTSIDE = by hand, recorded with disburseLoan. Until it is paid. Needs `loans.loan.disburse` or `loans.loan.manage` on the employee; never one's own loan. The way it has already changes nothing. A run that is only calculated lets the loan go and asks for a new calculation. 400 `payout_way` NOT_ALLOWED (the type does not allow it; OUTSIDE is always allowed for an employee who is known to leave); 409 `status` NOT_AWAITING_PAYOUT / IN_PAYROLL (a run that was sent, approved or locked pays it) / BANK_FILE_EXPORTED (that run was reopened after its bank file was exported, so the bank may have paid it), `month` PAYROLL_BUSY (try again). Confirming an exit case of the employee or sending his settlement sets the way to OUTSIDE; while he leaves, no run pays a loan out. Audited. */
+            /** @description The loan with the way it is paid out (T-0279): IN_RUN = with the employee's next payroll run, as an addition on that payslip; OUTSIDE = by hand, recorded with disburseLoan. Until it is paid. Needs `loans.loan.disburse` or `loans.loan.manage` on the employee; never one's own loan. The way it has already with the same `payout_due_on` changes nothing. A run that is only calculated lets the loan go and asks for a new calculation. 400 `payout_way` NOT_ALLOWED (the type does not allow it; OUTSIDE is always allowed for an employee who is known to leave); 409 `status` NOT_AWAITING_PAYOUT / IN_PAYROLL (a run that was sent, approved or locked pays it) / BANK_FILE_EXPORTED (that run was reopened after its bank file was exported, so the bank may have paid it), `month` PAYROLL_BUSY (try again). Confirming an exit case of the employee or sending his settlement sets the way to OUTSIDE; while he leaves, no run pays a loan out. Audited. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -36867,6 +37043,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EarlySettlement"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listLoanSettlements: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                loan_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The early payments recorded for the loan, with their notes, their files and who recorded them (T-0279 S3). Needs `loans.loan.read` on the employee. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoanSettlements"];
                 };
             };
             /** @description Any error, in the standard error format. */

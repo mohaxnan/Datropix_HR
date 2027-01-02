@@ -9,11 +9,13 @@ import type { LoanTimelineEntry } from './loanTypes';
 import { useLoansTranslation } from './useLoansTranslation';
 
 /** One event in words, from the values the server gives. */
-export function useSentence() {
+export function useSentence(): (entry: LoanTimelineEntry) => string {
   const { t } = useLoansTranslation();
+  const dates = useDateFormatters();
   const monthLabel = useMonthLabel();
-  return (entry: LoanTimelineEntry): string =>
+  const event = (entry: LoanTimelineEntry): string =>
     t(`timeline.${entry.kind}`, {
+      text: entry.text ?? '—',
       month: entry.month ? monthLabel(entry.month) : '—',
       to: entry.to_month ? monthLabel(entry.to_month) : '—',
       amount: entry.amount === null ? '—' : formatSar(entry.amount),
@@ -21,6 +23,15 @@ export function useSentence() {
       count: entry.count ?? 0,
       defaultValue: t('timeline.OTHER'),
     });
+  return (entry) => {
+    if (entry.kind === 'PAYOUT_DUE_CHANGED') {
+      const { due_before: was, due_after: now } = entry;
+      return t(now ? (was ? 'timeline.PAYOUT_DUE_CHANGED' : 'timeline.dueSet') : 'timeline.dueGone', { before: was ? dates.civil(was) : '—', after: now ? dates.civil(now) : '—' });
+    }
+    const { installment_before: before, installment_after: after } = entry;
+    if (before == null || after == null || before === after) return event(entry);
+    return `${event(entry)} ${t('timeline.installment', { before: formatSar(before), after: formatSar(after) })}`;
+  };
 }
 
 /** What happened to the loan, oldest first. `revision` grows with every change made on the page. */
