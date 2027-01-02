@@ -12858,6 +12858,8 @@ export interface components {
              * @description The recorded payment (null without a body).
              */
             payment_id: string | null;
+            /** @description True when the `idempotency_key` was used before, so this is the payment stored then and nothing was written. Left out otherwise. */
+            repeated?: boolean;
             /** @description The amount settled now (to be paid by the employee outside payroll). */
             settled_amount: components["schemas"]["Money"];
         };
@@ -17720,6 +17722,8 @@ export interface components {
             principal: components["schemas"]["Money"];
             /** @description Deducted by payroll or settled. */
             repaid: components["schemas"]["Money"];
+            /** @description Only in the answer to a request: true when its `idempotency_key` was used before, so this is the loan stored then, as it is now, and nothing was written. Left out otherwise. */
+            repeated?: boolean;
             /**
              * Format: int64
              * @description Files that came with the request and can be opened or are still being checked (`/v1/files`, owner type `loan_request_file`, `owner_id` the loan). Opened, added and removed by the rules of the signed papers. They are never the signed consent.

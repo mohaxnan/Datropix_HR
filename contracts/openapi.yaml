@@ -49794,6 +49794,9 @@ components:
         settled_amount:
           $ref: "#/components/schemas/Money"
           description: The amount settled now (to be paid by the employee outside payroll).
+        repeated:
+          type: boolean
+          description: "True when the `idempotency_key` was used before, so this is the payment stored then and nothing was written. Left out otherwise."
     EosLine:
       type: object
       description: One self-describing settlement line (ADR-0005).
@@ -50361,6 +50364,9 @@ components:
         - ends_after_exit
         - consent_at
       properties:
+        repeated:
+          type: boolean
+          description: "Only in the answer to a request: true when its `idempotency_key` was used before, so this is the loan stored then, as it is now, and nothing was written. Left out otherwise."
         loan_type:
           oneOf:
             - $ref: "#/components/schemas/LoanTypeRef"

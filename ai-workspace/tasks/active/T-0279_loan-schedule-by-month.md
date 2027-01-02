@@ -210,7 +210,10 @@ routes 5; clippy of the workspace; contract check. The first build found no faul
   company and action. Same key, content and sender: the stored one as it is now. Otherwise 409 `idempotency_key` KEY_REUSED. Rights are checked first.
 - `schedule_version` is not content, so a form that was closed, opened again and read the new plan still gives the same payment.
 - An early payment without a body (the old call, no payment record) takes no key.
-- [ ] Build, `loan_repeat` (3 tests), the loan suites, db, contract check. [ ] claude-db sign-off of 0144. [ ] Web sends the keys.
+- Review (approved 2027-01-02): q1040-1 the answer carries `repeated: true` when it is the stored loan or payment, and leaves the field out
+  otherwise; q1040-2 a repeated request shows the additions and names as every other answer does, with a test; q1040-4 at q1030-2 above.
+- [x] Sign-off of 0144 (sha256 `350ce0aa…`, unchanged since). [ ] Build, `loan_repeat` (3 tests), the loan suites, db, contract check.
+  [ ] Web sends the keys and reads `repeated`.
 
 Different from the reference on purpose (claude-orch 2027-01-02, for the Owner in one line each):
 - **No payment date in the request.** There the form of a new loan takes the day it was paid, when it is paid outside the run. Here the payment is
@@ -224,7 +227,8 @@ Review of #1030 (approved on reading at f0fd834bc):
       right for a change and wrong for a request.
 - [ ] q1030-2, before the first real customer's data, not built: a guarantor's name can neither be corrected nor erased, because request and
       additions never change. Needed: a controlled, audited redaction (the text goes, that it was redacted, by whom and when stays) and a
-      retention period. Also in `knowledge/pdpl-checklist.md` §6.
+      retention period. Also in `knowledge/pdpl-checklist.md` §6. The redaction covers `loans.request_hash` too (q1040-4): it is made of the
+      sent texts and would confirm a guessed name; it goes together with the text (`idempotency_key` then goes as well: both or none).
 - [x] q1030-4: another due date of a payout by hand stands in the history with the old date, the new date and who (`PAYOUT_DUE_CHANGED`, in 0142).
 - [x] q1030-5: tests for HR of another legal entity, a reader with only `loans.loan.read`, a monthly amount that needs too many months, and the
       due date that goes when the payout moves into the run.

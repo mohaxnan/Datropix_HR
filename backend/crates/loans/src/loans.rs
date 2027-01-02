@@ -555,6 +555,11 @@ pub struct Loan {
     pub skipped_months: Vec<LoanSkippedMonth>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_month_change: Option<LoanMonthChange>,
+    /// Only in the answer to a request: true when its `idempotency_key` was used before, so this is the loan stored then, as it is
+    /// now, and nothing was written. Left out otherwise.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub repeated: bool,
     /// Pre-0036 loans need no payment record (internal).
     #[serde(skip)]
     pub payout_required: bool,
@@ -723,6 +728,11 @@ pub struct EarlySettlement {
     /// The recorded payment (null without a body).
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub payment_id: Option<Uuid>,
+    /// True when the `idempotency_key` was used before, so this is the payment stored then and nothing was written. Left out
+    /// otherwise.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub repeated: bool,
 }
 
 /// `YYYY-MM` → the first day of that month.
@@ -776,6 +786,8 @@ pub async fn request(
             let mut loan = load(&mut tx, stored)
                 .await?
                 .ok_or_else(AppError::internal)?;
+            loan.repeated = true;
+            fill_for_reader(module, &mut tx, caller, std::slice::from_mut(&mut loan)).await?;
             consent::fill(
                 &mut tx,
                 caller,
@@ -1642,6 +1654,7 @@ fn to_loan(row: &sqlx::postgres::PgRow, rows: Vec<InstallmentRow>) -> Result<Loa
         disbursement,
         skipped_months: Vec::new(),
         last_month_change: None,
+        repeated: false,
         payout_way: LoanPayoutWay::from_db(&way)
             .ok_or_else(|| sqlx::Error::Decode("unknown payout way".into()))?,
         payout_ways: Vec::new(),

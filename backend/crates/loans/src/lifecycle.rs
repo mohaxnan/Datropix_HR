@@ -1729,6 +1729,7 @@ pub async fn settle(
                 left_in_payroll: now.in_payroll,
                 loan: now,
                 payment_id: Some(payment),
+                repeated: true,
             });
         }
     }
@@ -1799,6 +1800,7 @@ pub async fn settle(
         left_in_payroll: after.in_payroll,
         loan: after,
         payment_id,
+        repeated: false,
     })
 }
 

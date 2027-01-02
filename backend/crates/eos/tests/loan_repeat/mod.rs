@@ -86,9 +86,32 @@ async fn a_request_sent_again_is_the_same_loan() {
         note: Some("  Synthetic description ".into()),
         ..wanted.clone()
     };
+    assert!(!made.repeated);
+    let stored_then = Loan {
+        repeated: true,
+        ..made.clone()
+    };
     for input in [&wanted, &same] {
-        assert_eq!(ask(&w, &w.staff, input).await.unwrap(), made);
+        assert_eq!(ask(&w, &w.staff, input).await.unwrap(), stored_then);
     }
+    // The answer names `repeated` only when it is one.
+    let told = |loan: &Loan| serde_json::to_value(loan).unwrap().get("repeated").cloned();
+    assert_eq!(
+        (told(&made), told(&stored_then)),
+        (None, Some(serde_json::Value::Bool(true)))
+    );
+    // Added to since: the repeat holds the addition, without the name on his own loan.
+    let more = loans::additions::LoanAdditionInput {
+        guarantor_names: None,
+        note: Some("Synthetic addition".into()),
+    };
+    loans::additions::add(&w.loans, &caller(&w.hr), &meta(), made.id, &more)
+        .await
+        .unwrap();
+    let again = ask(&w, &w.staff, &wanted).await.unwrap();
+    assert_eq!(again.additions.len(), 1);
+    assert_eq!(again.additions[0].text, "Synthetic addition");
+    assert!(again.additions[0].added_by.is_none());
     // Other content, another person who sends it, another employee.
     let other = LoanInput {
         principal: Money::from_halalas(60_001),
@@ -150,7 +173,9 @@ async fn two_requests_at_the_same_moment_are_one_loan() {
         ..input(None, 60_000, 3, "2027-03")
     };
     let (one, two) = tokio::join!(ask(&w, &w.staff, &wanted), ask(&w, &w.staff, &wanted));
-    assert_eq!(one.unwrap().id, two.unwrap().id);
+    let (one, two) = (one.unwrap(), two.unwrap());
+    assert_eq!(one.id, two.id);
+    assert!(one.repeated != two.repeated);
     assert_eq!(stored(&w).await, (1, 1, 0));
     // One key for two people at once: one of the two is refused, and nothing of it is left.
     let of = |who: Uuid| LoanInput {
@@ -184,8 +209,16 @@ async fn an_early_payment_sent_again_is_the_same_payment() {
         schedule_version: first.loan.schedule_version,
         ..part.clone()
     };
+    assert!(!first.repeated);
+    let stored_then = EarlySettlement {
+        repeated: true,
+        ..first.clone()
+    };
     for input in [&part, &reopened] {
-        assert_eq!(settle(&w, &w.hr, loan.id, input).await.unwrap(), first);
+        assert_eq!(
+            settle(&w, &w.hr, loan.id, input).await.unwrap(),
+            stored_then
+        );
     }
     let (_, _, payments) = stored(&w).await;
     assert_eq!(payments, 1);
@@ -225,6 +258,9 @@ async fn an_early_payment_sent_again_is_the_same_payment() {
         settle(&w, &w.hr, loan.id, &rest)
     );
     let (one, two) = (one.unwrap(), two.unwrap());
+    assert!(one.repeated != two.repeated);
+    let repeated = one.repeated;
+    let two = EarlySettlement { repeated, ..two };
     assert_eq!(one, two);
     assert_eq!(one.settled_amount.halalas(), 150_000);
     assert_eq!(one.loan.status, LoanStatus::Completed);
