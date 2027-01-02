@@ -4128,6 +4128,88 @@ mod tests {
         assert_eq!(steps_end_at(&result), Some(amount));
     }
 
+    fn before(monthly_wage: i64) -> DaysBefore {
+        let day = |day| CivilDate::from_ymd(2027, 2, day).unwrap();
+        DaysBefore {
+            pay: PayBefore {
+                from: day(26),
+                to: day(28),
+                monthly_wage,
+                days_wage: monthly_wage,
+                monthly_basic: monthly_wage,
+                bases: BTreeMap::new(),
+            },
+            absent_x100: 0,
+            unpaid_leave_x100: 0,
+            same_day_halves: 0,
+            not_worked_days: 0,
+            sick_reduced: Vec::new(),
+            late_minutes: 0,
+            minutes: AttendanceMinutes::default(),
+            overtime_minutes: 0,
+        }
+    }
+
+    /// 10 000 until February, 13 000 from March; the month counts three days of February (q1082-3).
+    #[test]
+    fn each_day_costs_the_pay_of_its_own_month() {
+        let march = EmployeeMonth {
+            basic: 1_300_000,
+            housing: 0,
+            other: 0,
+            within_the_salary: true,
+            ..month_of(31, 31, DayRules::default())
+        };
+        let absent = |now: i64, then: i64| {
+            let mut month = march.clone();
+            month.absent_days = now + then;
+            month.days_before = vec![DaysBefore {
+                absent_x100: then * DAY_X100,
+                ..before(1_000_000)
+            }];
+            calculate(&month)
+        };
+        assert_eq!(amount_of(&absent(0, 1), ABSENCE), 33_333);
+        assert_eq!(amount_of(&absent(1, 0), ABSENCE), 43_333);
+        let both = absent(1, 1);
+        let line = line_of(&both, ABSENCE);
+        assert_eq!((line.amount, line.quantity), (76_666, Some(2)));
+
+        // A day corrected since is never taken from more days than are left.
+        let mut month = march.clone();
+        month.absent_days = 1;
+        month.days_before = vec![DaysBefore {
+            absent_x100: 2 * DAY_X100,
+            ..before(1_000_000)
+        }];
+        assert_eq!(amount_of(&calculate(&month), ABSENCE), 33_333);
+
+        // The free minutes go to the days in their order: 20 of the 30 to February, 10 to the 40 minutes of March.
+        let mut month = march.clone();
+        month.late_minutes = 60;
+        month.late_rule = LateRule {
+            by_minute: true,
+            allowance_minutes: 30,
+        };
+        let same_pay = calculate(&month);
+        month.days_before = vec![DaysBefore {
+            late_minutes: 20,
+            ..before(1_000_000)
+        }];
+        let result = calculate(&month);
+        assert_eq!(line_of(&result, "LATE"), line_of(&same_pay, "LATE"));
+
+        // Overtime of a day is never below the law of its day, as in a month whose pay changed.
+        let mut month = march.clone();
+        month.overtime_minutes = 60;
+        let now = amount_of(&calculate(&month), OVERTIME);
+        month.days_before = vec![DaysBefore {
+            overtime_minutes: 60,
+            ..before(2_600_000)
+        }];
+        assert_eq!(amount_of(&calculate(&month), OVERTIME), 2 * now);
+    }
+
     /// Where the printed steps of the absence end when they give more than the line.
     fn steps_end_at(result: &Calculated) -> Option<i64> {
         let rule = line_of(result, ABSENCE).formula.as_ref();

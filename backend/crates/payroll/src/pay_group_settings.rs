@@ -95,10 +95,9 @@ pub struct PayGroupSettings {
     pub pay_day: Option<i32>,
     /// The cut-off day (T-0288): 1-31, the last day in a shorter month. A run counts absence, lateness, unpaid leave and reduced
     /// sick days up to this day of its month, and the next run from the day after; the salary stays that of the calendar month.
-    /// Null = the calendar month. **Not for use yet; not complete:** a day of the month before is priced with the pay of this month,
-    /// also when a raise came between; no run counts the attendance of a leaver from the day after the cut-off of
-    /// his last month to his last day, and of somebody who moves into a group that pays from the confirmed sheet from the day
-    /// after his last cut-off to the end of that month; his payslip has the warning ATTENDANCE_DAYS_NOT_COUNTED and names the days.
+    /// Null = the calendar month. A day of the month before is priced with the pay in force on it.
+    /// **Not complete yet:** no run counts the attendance of a leaver from the day after the cut-off of
+    /// his last month to his last day; his payslip has the warning ATTENDANCE_DAYS_NOT_COUNTED and names the days.
     /// Somebody who joins after the cut-off is paid in his own month. Always sent.
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub cutoff_day: Option<i32>,
@@ -325,7 +324,9 @@ pub async fn set(
         sharing: input.payslip_sharing,
     };
     let ahead = windows::ahead(&mut tx, pay_group_id, module.today()).await?;
-    windows::check_settings(&ahead, after.cutoff_day, after.attendance_source)?;
+    if windows::check_settings(&ahead, after.cutoff_day)? {
+        windows::refuse_confirmed(&mut tx, (&ahead, pay_group_id), None, "cutoff_day").await?;
+    }
     if after != before {
         sqlx::query(
             "UPDATE payroll_pay_groups SET pay_day = $3, attendance_source = $4, payslip_sharing = $5, \

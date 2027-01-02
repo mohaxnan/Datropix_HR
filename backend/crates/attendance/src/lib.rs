@@ -526,6 +526,28 @@ pub trait PayrollLocks: Send + Sync {
         Box::pin(async { Ok(sheet::SheetPayRunState::None) })
     }
 
+    /// [`PayrollLocks::run_state`] of the runs that take their attendance from the sheet `of` (T-0288 S2): of a pay group the run of that
+    /// group, of a legal entity every run but those of groups with a sheet of their own.
+    fn sheet_run_state<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        of: sheet::SheetOf,
+        month: NaiveDate,
+        hold: bool,
+    ) -> CalendarFuture<'a, sheet::SheetPayRunState> {
+        self.run_state(tx, of.entity, month, hold)
+    }
+
+    /// The pay groups with a sheet of their own for the month that starts on `month`, and who stands where because of them (T-0288
+    /// S2). Empty unless the implementation knows pay groups: then everybody stands on the sheet of his legal entity.
+    fn sheet_places<'a>(
+        &'a self,
+        _tx: &'a mut TenantTx,
+        _month: NaiveDate,
+    ) -> CalendarFuture<'a, sheet::SheetPlaces> {
+        Box::pin(async { Ok(sheet::SheetPlaces::default()) })
+    }
+
     /// Where payroll takes the attendance of `employee` from in the month that starts on `month` (T-0280 S1). None unless
     /// the implementation knows pay groups: then the company's setting counts.
     fn attendance_source<'a>(

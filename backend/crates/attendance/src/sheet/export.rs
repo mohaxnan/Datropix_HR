@@ -11,8 +11,8 @@ use uuid::Uuid;
 use super::read::{employee_wire, header, item_wire, lines_of, searched};
 use super::write::record;
 use super::{
-    PeopleFilter, SheetDifference, SheetEmployee, SheetItem, SheetItemState, TimeSheet, covers,
-    differences, mask_of, month_of, names_of, open_for_write, people_of, records_of,
+    PeopleFilter, SheetDifference, SheetEmployee, SheetItem, SheetItemState, SheetOf, TimeSheet,
+    covers, differences, mask_of, month_of, names_of, open_for_write, people_of, records_of,
 };
 use crate::{Attendance, SHEET_MANAGE, invalid};
 
@@ -38,22 +38,22 @@ pub struct SheetExport {
 pub async fn export_data(
     module: &Attendance,
     caller: &Caller<'_>,
-    entity: Uuid,
+    of: impl Into<SheetOf>,
     month: &str,
     filter: &PeopleFilter,
     most: usize,
 ) -> Result<SheetExport, AppError> {
+    let of = of.into();
     let range = month_of(month)?;
     let mut tx = module
         .database
         .begin_tenant(&caller.principal.tenant)
         .await?;
-    let (grants, scope) =
-        open_for_write(module, &mut tx, caller, SHEET_MANAGE, entity, range).await?;
+    let (grants, scope) = open_for_write(module, &mut tx, caller, SHEET_MANAGE, of, range).await?;
     let entity_name_ar = tenancy::legal_entities::names(&mut tx)
         .await?
         .into_iter()
-        .find(|(id, _, _)| *id == entity)
+        .find(|(id, _, _)| *id == of.entity)
         .map(|(_, name, _)| name)
         .ok_or_else(AppError::not_found)?;
     let org_unit_name_ar = match filter.org_unit_id {

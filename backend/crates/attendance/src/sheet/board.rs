@@ -27,9 +27,9 @@ use super::{
     MAX_DECISIONS, Person, Records, Scope, SheetBoard, SheetBoardAction, SheetBoardActionInput,
     SheetBoardActionResult, SheetBoardCount, SheetBoardIssue, SheetBoardKind, SheetBoardOutcome,
     SheetBoardRefusalCode, SheetBoardRowInput, SheetBoardRowResult, SheetBoardState, SheetDecision,
-    SheetDecisionCode, SheetDecisionInput, SheetItemState, SheetItemType, SheetRefusalCode, covers,
-    is_owner, month_of, month_text, names_of, open_for_write, open_scope, people_of, read_grants,
-    records_of,
+    SheetDecisionCode, SheetDecisionInput, SheetItemState, SheetItemType, SheetOf,
+    SheetRefusalCode, covers, is_owner, month_of, month_text, names_of, open_for_write, open_scope,
+    people_of, read_grants, records_of,
 };
 use crate::{Attendance, SHEET_MANAGE, invalid};
 
@@ -223,18 +223,19 @@ fn parse_cursor(cursor: &str, people: &[Person]) -> Result<(NaiveDate, usize, us
 pub async fn board(
     module: &Attendance,
     caller: &Caller<'_>,
-    entity: Uuid,
+    of: impl Into<SheetOf>,
     month: &str,
     filter: &BoardFilter,
     page: &PageRequest,
 ) -> Result<SheetBoard, AppError> {
+    let of = of.into();
     let range = month_of(month)?;
     let mut tx = module
         .database
         .begin_tenant(&caller.principal.tenant)
         .await?;
     let grants = read_grants(&mut tx, caller).await?;
-    let scope = open_scope(module, &mut tx, entity, range).await?;
+    let scope = open_scope(module, &mut tx, of, range).await?;
     let days = window(&scope, filter.from, filter.to)?;
     let mut only = searched(&mut tx, filter.q.as_deref()).await?;
     if let Some(employee) = filter.employee_id {
@@ -311,8 +312,8 @@ pub async fn board(
         })
         .collect();
     Ok(SheetBoard {
-        legal_entity_id: entity,
-        month: month_text(scope.from),
+        legal_entity_id: scope.entity,
+        month: month_text(scope.month),
         from: CivilDate::from_naive(days.0),
         to: CivilDate::from_naive(days.1),
         confirmed,
@@ -447,10 +448,11 @@ pub async fn act(
     module: &Attendance,
     caller: &Caller<'_>,
     meta: &RequestMeta,
-    entity: Uuid,
+    of: impl Into<SheetOf>,
     month: &str,
     input: &SheetBoardActionInput,
 ) -> Result<SheetBoardActionResult, AppError> {
+    let of = of.into();
     let range = month_of(month)?;
     let rows = &input.rows;
     if rows.is_empty() {
@@ -470,7 +472,7 @@ pub async fn act(
         .begin_tenant(&caller.principal.tenant)
         .await?;
     let (grants, mut scope) =
-        open_for_write(module, &mut tx, caller, SHEET_MANAGE, entity, range).await?;
+        open_for_write(module, &mut tx, caller, SHEET_MANAGE, of, range).await?;
     let sheet = lock_scope(&mut tx, &mut scope).await?;
     let ids: HashSet<Uuid> = rows.iter().map(|row| row.employee_id).collect();
     let people = people_of(&mut tx, caller, &scope, Some(&ids)).await?;

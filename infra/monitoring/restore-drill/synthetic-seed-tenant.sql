@@ -770,6 +770,10 @@ FROM time_sheets AS s WHERE s.tenant_id = :'tenant'::uuid;
 INSERT INTO time_sheet_days (tenant_id, version_id, employee_id, work_date, status, absence_excused)
 SELECT v.tenant_id, v.id, e.id, DATE '2026-03-05', 'ABSENT', true
 FROM time_sheet_versions AS v JOIN employees AS e ON e.tenant_id = v.tenant_id WHERE v.tenant_id = :'tenant'::uuid;
+-- T-0288 S2 (migration 0163): where a person stands on the confirmed sheet.
+INSERT INTO time_sheet_people (tenant_id, version_id, employee_id, first_day, last_day)
+SELECT v.tenant_id, v.id, e.id, DATE '2026-03-02', DATE '2026-03-31'
+FROM time_sheet_versions AS v JOIN employees AS e ON e.tenant_id = v.tenant_id WHERE v.tenant_id = :'tenant'::uuid;
 UPDATE time_sheets SET current_version_id = (SELECT v.id FROM time_sheet_versions AS v WHERE v.sheet_id = time_sheets.id)
 WHERE tenant_id = :'tenant'::uuid;
 INSERT INTO time_sheet_differences (tenant_id, version_id, employee_id, work_date, cause, day_before, day_after)

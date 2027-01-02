@@ -1,7 +1,7 @@
 //! [`attendance::PayrollLocks`] (card T-0144 D4): a schedule change never reaches a day inside a
 //! LOCKED payroll run of the employee's legal entity. Read in the caller's tenant transaction.
 
-use attendance::sheet::{DifferenceHolder, SheetPayRunState, SwitchesOf};
+use attendance::sheet::{DifferenceHolder, SheetOf, SheetPayRunState, SheetPlaces, SwitchesOf};
 use attendance::{CalendarFuture, PayrollLocks};
 use chrono::{Datelike, NaiveDate};
 use db::TenantTx;
@@ -18,6 +18,21 @@ const RUNS_OF_MONTH: &str = "SELECT status FROM payroll_runs WHERE tenant_id = $
 /// The same, held until the transaction ends.
 const HOLD_RUNS_OF_MONTH: &str = "SELECT status FROM payroll_runs WHERE tenant_id = $1 AND legal_entity_id = $2 \
      AND period_start <= $3 AND period_end >= $3 FOR SHARE NOWAIT";
+
+/// The runs that read the sheet of the pay group `$4`, or (NULL) the one of the legal entity `$2`, for the month of the day `$3`.
+macro_rules! runs_of_sheet {
+    ($hold:literal) => {
+        concat!(
+            "SELECT status FROM payroll_runs WHERE tenant_id = $1 AND legal_entity_id = $2 \
+             AND period_start <= $3 AND period_end >= $3 \
+             AND CASE WHEN $4::uuid IS NULL THEN window_to IS NULL ELSE pay_group_id = $4 END",
+            $hold
+        )
+    };
+}
+const RUNS_OF_SHEET: &str = runs_of_sheet!("");
+/// The same, held until the transaction ends.
+const HOLD_RUNS_OF_SHEET: &str = runs_of_sheet!(" FOR SHARE NOWAIT");
 
 /// The payroll module's locked months.
 #[derive(Debug, Clone, Copy, Default)]
@@ -117,6 +132,48 @@ impl PayrollLocks for LockedMonths {
                 .max()
                 .unwrap_or_default())
         })
+    }
+
+    /// T-0288 S2. Groups whose run counts other days have their own sheet: their runs do not read the one of the legal entity.
+    fn sheet_run_state<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        of: SheetOf,
+        month: NaiveDate,
+        hold: bool,
+    ) -> CalendarFuture<'a, SheetPayRunState> {
+        Box::pin(async move {
+            let read = if hold {
+                sqlx::query_scalar(HOLD_RUNS_OF_SHEET)
+            } else {
+                sqlx::query_scalar(RUNS_OF_SHEET)
+            };
+            let statuses: Vec<String> = read
+                .bind(tx.tenant().tenant_id.as_uuid())
+                .bind(of.entity)
+                .bind(month)
+                .bind(of.group)
+                .fetch_all(&mut **tx)
+                .await
+                .map_err(|error| {
+                    if is_lock_not_available(&error) {
+                        busy()
+                    } else {
+                        query_failed("read the payroll run of a sheet")(error)
+                    }
+                })?;
+            let states = statuses.iter().map(|status| sheet_state(status));
+            Ok(states.max().unwrap_or_default())
+        })
+    }
+
+    /// T-0288 S2.
+    fn sheet_places<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        month: NaiveDate,
+    ) -> CalendarFuture<'a, SheetPlaces> {
+        Box::pin(crate::sheet_places::of_month(tx, month))
     }
 
     /// T-0280 S1: what the pay group of `employee` chose for that month, else the company.

@@ -63,9 +63,10 @@ async fn month_end(w: &World, month: u32, day: u32) -> sheet::Ran {
     let mut ran = sheet::Ran::default();
     for entity in entities {
         let mut tx = w.db.app_worker().begin_tenant(&w.tenant).await.unwrap();
-        let one = sheet::run_month_end(w.calendar.as_ref(), &mut tx, entity, now)
-            .await
-            .unwrap();
+        let one =
+            sheet::run_month_end((w.calendar.as_ref(), w.runs.as_ref()), &mut tx, entity, now)
+                .await
+                .unwrap();
         tx.commit().await.unwrap();
         ran.differences += one.differences;
         ran.notices += one.notices;
@@ -910,6 +911,7 @@ async fn the_month_end_job_stops_one_legal_entity_at_a_time() {
             sheet::MonthEndHandler {
                 calendar: w.calendar.clone(),
                 clock: w.clock.clone(),
+                payroll_locks: w.runs.clone(),
             },
             jobs::JobOptions::default(),
         )

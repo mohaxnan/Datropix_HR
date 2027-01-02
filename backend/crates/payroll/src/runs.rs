@@ -2135,7 +2135,7 @@ pub(crate) async fn months_of(
     let switches = crate::item_switches::of_run(tx, run.id, run.pay_group_id, kept).await?;
     let reading = attendance_month::reading_of(tx, run, basis).await?;
     // The days each of them is counted for; the salary stays that of the month (T-0288).
-    let windows = crate::windows::of_people(tx, run, &employees, reading.source()).await?;
+    let windows = crate::windows::of_people(tx, run, &employees).await?;
     let last_days = crate::components::last_paid_days(&employees, to);
     let recurring = crate::components::recurring_on(tx, &last_days).await?;
     // The pay of the days before a change inside the month, where the run pays a change from its day (T-0280 S7).
