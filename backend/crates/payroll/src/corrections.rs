@@ -33,17 +33,20 @@ use sqlx::Row;
 use sqlx::types::Json;
 use uuid::Uuid;
 
-use crate::attendance_difference::{NotPriced, at_new_pay};
-use crate::attendance_month::Basis;
-use crate::attendance_month::RaisedRates;
+use crate::attendance_difference::{NotPriced, at_new_pay, days_off_by_hand};
+use crate::attendance_month::{AttendanceRates, Basis, RaisedRates};
 use crate::calc::{
-    self, CORRECTION_ADDED, CORRECTION_DEDUCTED, CorrectedPayslip, EmployeeMonth, LineKind,
-    LineUnit, PayLine, WORK_DAYS_ADDED, WORK_DAYS_DEDUCTED, calculate,
+    self, CORRECTION_ADDED, CORRECTION_DEDUCTED, CorrectedPayslip, DayPrice, EmployeeMonth,
+    LineKind, LineUnit, PayLine, SICK_LEAVE_REDUCED, WORK_DAYS_ADDED, WORK_DAYS_DEDUCTED,
+    calculate,
 };
 use crate::correction_pdf;
 use crate::entry_names::{is_remembered, is_reserved_code, listed};
 use crate::entry_ways::OutsideRunAmount;
-use crate::item_base::{ABSENCE, BASE_ITEMS, ItemBase, LATE, UNPAID_LEAVE, days_at_their_base};
+use crate::gosi::{GosiReduction, GosiRegime};
+use crate::item_base::{
+    ABSENCE, BASE_ITEMS, ItemBase, LATE, MISSING_PUNCH, UNPAID_LEAVE, days_at_their_base,
+};
 
 use crate::payslip_pdf::{PayslipLanguage, PayslipPdf, month_name, name_then};
 use crate::payslips::{
@@ -75,6 +78,7 @@ macro_rules! correction_columns {
          c.net_difference, c.reason, c.consent_on, c.created_by_membership_id, c.created_at, c.cancelled_at, \
          c.cancel_reason, c.contract_pay_change_id, c.insurable_wage_before, c.insurable_wage_now, \
          c.outside_run_minutes, c.outside_run_before, c.outside_run_now, \
+         c.insurance_fact_changed, c.gosi_regime, c.gosi_reduction, \
          r.period_start \
          FROM payroll_payslip_corrections c \
          JOIN payroll_runs r ON r.tenant_id = c.tenant_id AND r.id = c.run_id "
@@ -273,6 +277,10 @@ pub struct PayslipCorrectionPreview {
     /// settle it. Always sent.
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub overtime_by_hand_changed: bool,
+    /// With `start_from` DATA: the social insurance shares differ from those that stand, and a fact about his insurance in that month
+    /// is another one than they were calculated with, on the payslip or its last correction (registered or not, his case, his law, his nationality), not only the wage (T-0291). Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub insurance_fact_changed: bool,
     pub figures: PayslipCorrectionFigures,
 }
 
@@ -334,6 +342,9 @@ pub struct PayslipCorrection {
     pub seq: i32,
     pub status: PayslipCorrectionStatus,
     pub figures: PayslipCorrectionFigures,
+    /// As in its preview when it was saved (T-0291). Always sent; false for a correction from before.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub insurance_fact_changed: bool,
     /// Not settled by a locked run yet, ≥ 0; 0 when cancelled.
     pub still_owed: Money,
     #[cfg_attr(feature = "openapi", schema(required = true))]
@@ -402,6 +413,26 @@ struct Stored {
     cancelled_at: Option<DateTime<Utc>>,
     cancel_reason: Option<PayslipCorrectionCancelReason>,
     salary_change: Option<PayslipCorrectionSalaryChange>,
+    insurance_fact_changed: bool,
+    /// `None` = a correction from before they were kept.
+    insured: Option<Insured>,
+}
+
+/// The insurance facts one side was calculated with (q1078-6).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Insured {
+    regime: GosiRegime,
+    reduction: Option<GosiReduction>,
+}
+
+/// Those of the values that stand: of the standing correction, or of the payslip. `None` = a payslip that keeps no regime.
+fn insured_of(payslip: &Payslip, standing: Option<&Stored>) -> Option<Insured> {
+    standing.and_then(|c| c.insured).or_else(|| {
+        payslip.gosi_regime.map(|regime| Insured {
+            regime,
+            reduction: payslip.facts.gosi_reduction,
+        })
+    })
 }
 
 impl Stored {
@@ -448,9 +479,22 @@ fn to_stored(row: &sqlx::postgres::PgRow) -> Result<Stored, sqlx::Error> {
             ),
         }),
     };
+    let regime: Option<String> = row.try_get("gosi_regime")?;
+    let reduction: Option<String> = row.try_get("gosi_reduction")?;
+    let unknown = || sqlx::Error::Decode("unknown insurance facts of a correction".into());
+    let reduction = reduction
+        .map(|value| GosiReduction::from_db(&value).ok_or_else(unknown))
+        .transpose()?;
+    let insured = regime
+        .map(|value| {
+            let regime = GosiRegime::from_db(&value).ok_or_else(unknown)?;
+            Ok::<_, sqlx::Error>(Insured { regime, reduction })
+        })
+        .transpose()?;
     Ok(Stored {
         cancel_reason,
         salary_change,
+        insured,
         id: row.try_get("id")?,
         run_id: row.try_get("run_id")?,
         employee_id: row.try_get("employee_id")?,
@@ -466,6 +510,7 @@ fn to_stored(row: &sqlx::postgres::PgRow) -> Result<Stored, sqlx::Error> {
         created_by: row.try_get("created_by_membership_id")?,
         created_at: row.try_get("created_at")?,
         cancelled_at: row.try_get("cancelled_at")?,
+        insurance_fact_changed: row.try_get("insurance_fact_changed")?,
     })
 }
 
@@ -823,6 +868,7 @@ fn never_calculated_again(code: &str, from_sheet: bool) -> bool {
             CORRECTION_ADDED,
             CORRECTION_DEDUCTED,
             crate::holds::LINE_CODE,
+            crate::late_joiners::LINE_CODE,
             loans::run_payout::LINE_CODE,
         ]
         .contains(&code)
@@ -977,21 +1023,23 @@ struct DayWages {
     added: Option<i64>,
     /// What a day of an item is priced from instead of `taken_off`, by its code (T-0280 S3d). None: not known.
     bases: Option<BTreeMap<String, ItemBase>>,
+    /// How the run of that month priced a day.
+    price: DayPrice,
 }
 
 impl DayWages {
     /// The line of `days` whole days typed for `code`. None: a wage it needs is not known.
     fn line(&self, code: &str, kind: LineKind, days: i64) -> Option<PayLine> {
         if code == WORK_DAYS_ADDED {
-            return Some(calc::days_line(code, kind, self.added?, days));
+            return Some(calc::days_line(code, kind, self.added?, days, self.price));
         }
-        let line = calc::days_line(code, kind, self.taken_off?, days);
+        let line = calc::days_line(code, kind, self.taken_off?, days, self.price);
         if !BASE_ITEMS.contains(&code) {
             return Some(line);
         }
         Some(match self.bases.as_ref()?.get(code) {
             Some(base) if base.problem.is_some() => return None,
-            Some(base) => days_at_their_base(line, base),
+            Some(base) => days_at_their_base(line, base, self.price),
             None => line,
         })
     }
@@ -1073,6 +1121,16 @@ pub const DAY_IN_SENT_RUN: &str = "DAY_IN_SENT_RUN";
 /// 409 detail code (`status`, with `priced_month:<YYYY-MM>`): see [`runs_priced_by`].
 pub const DAY_PRICED: &str = "DAY_PRICED";
 
+/// 409 detail code (`draft.lines`, with `settled_month:<YYYY-MM>`): see [`refuse_settled_day`].
+pub const DAYS_BESIDE_SETTLED_DAY: &str = "DAYS_BESIDE_SETTLED_DAY";
+
+/// 400 detail code (`draft.keep[n]`): a line of days without pay is not kept while the days by hand change, in a month in which the price of
+/// one depends on how many there are (q1094-6).
+pub const MOVES_WITH_DAYS_BY_HAND: &str = "MOVES_WITH_DAYS_BY_HAND";
+
+/// The lines of days without pay that are not typed by hand.
+const UNPAID_DAYS: [&str; 4] = [ABSENCE, MISSING_PUNCH, UNPAID_LEAVE, SICK_LEAVE_REDUCED];
+
 /// 409 about where the right values start from.
 fn draft_conflict(code: &str, message: &str) -> AppError {
     conflict(message, "draft.start_from", code)
@@ -1087,7 +1145,7 @@ fn fixed_pay(
     for line in lines {
         let code = line.component();
         let fixed = ["BASIC", "HOUSING", "OTHER"].contains(&code) || allowances.contains_key(code);
-        if fixed && line.kind == LineKind::Earning && line.correction.is_none() {
+        if fixed && line.kind == LineKind::Earning && !line.is_of_another_month() {
             *pay.entry(code.to_owned()).or_default() += line.amount;
         }
     }
@@ -1135,7 +1193,7 @@ async fn moves_prices(
         Some(Json(last)) => paid.at(&last),
         None => paid,
     };
-    Ok(now.clone().at(new) != now)
+    Ok(!now.clone().at(new).prices_as(&now))
 }
 
 /// A run with a changed day of a closed month on the payslip of one person.
@@ -1197,10 +1255,50 @@ async fn refuse_day_in_sent_run(
     Err(error)
 }
 
+/// The days taken off by hand are others in `right` than in `base`, in a month in which the price of a day without pay depends on how many
+/// there are: its pay changed inside it, or they have a limit together.
+fn moves_days_by_hand(payslip: &Payslip, base: &[PayLine], right: &[PayLine]) -> bool {
+    let attendance = payslip.facts.attendance.as_ref();
+    let rates = attendance.and_then(|attendance| attendance.rates.as_ref());
+    let counted_together = rates.is_some_and(AttendanceRates::days_count_together)
+        || base
+            .iter()
+            .chain(right)
+            .any(|line| calc::is_salary_change(&line.code));
+    counted_together && days_off_by_hand(base) != days_off_by_hand(right)
+}
+
+/// A run that is sent, approved or locked settled a changed day of `month` beside the days by hand of before, and nothing would price it
+/// again (q1094-3).
+async fn refuse_settled_day(
+    tx: &mut TenantTx,
+    employee: Uuid,
+    month: &str,
+) -> Result<(), AppError> {
+    let runs = runs_with_a_day_of(tx, employee, month, &[]).await?;
+    let open = |run: &DayRun| ["DRAFT", "CALCULATED", "SKIPPED"].contains(&run.status.as_str());
+    let Some(run) = runs.iter().find(|run| !open(run)) else {
+        return Ok(());
+    };
+    let settled = month_text(run.period_start);
+    let mut error = conflict(
+        &format!(
+            "The payroll run of {settled} settled a changed day of this month beside the days that were taken off by hand, and what it is worth depends on them. Calculate the whole month at the pay of today, without keeping or typing a part of the pay: that prices the day again. Or leave those days as they are and type what is still owed as an amount. A run that is not locked can be sent back first."
+        ),
+        "draft.lines",
+        DAYS_BESIDE_SETTLED_DAY,
+    );
+    let details = field_error(format!("settled_month:{settled}"), &run.status);
+    error.details.push(details);
+    Err(error)
+}
+
 /// What a correction that is taken back as a mistake leaves behind: a sent, approved or locked run that priced a changed day of the month
-/// from it is refused, since nothing would settle that day again (q1077-11). The open runs that did so are returned.
+/// from it is refused, since nothing would settle that day again (q1077-11). The same with one that keeps no rates and changed the days
+/// by hand beside that day (q1094-3). The open runs that did so are returned.
 async fn runs_priced_by(
     tx: &mut TenantTx,
+    payslip: &Payslip,
     correction: &Stored,
     month: &str,
 ) -> Result<Vec<Uuid>, AppError> {
@@ -1212,11 +1310,15 @@ async fn runs_priced_by(
     .fetch_one(&mut **tx)
     .await
     .map_err(query_failed("read the rates of a correction"))?;
-    let Some(Json(rates)) = rates else {
-        return Ok(Vec::new());
-    };
     // `settled`: what salaries had settled before it. Every other changed day was priced from it.
-    let runs = runs_with_a_day_of(tx, correction.employee_id, month, &rates.settled).await?;
+    let settled = match rates {
+        Some(Json(rates)) => rates.settled,
+        None if moves_days_by_hand(payslip, &correction.wrong_lines, &correction.right_lines) => {
+            Vec::new()
+        }
+        None => return Ok(Vec::new()),
+    };
+    let runs = runs_with_a_day_of(tx, correction.employee_id, month, &settled).await?;
     let open = |run: &DayRun| ["DRAFT", "CALCULATED", "SKIPPED"].contains(&run.status.as_str());
     let Some(priced) = runs.iter().find(|run| !open(run)) else {
         return Ok(runs.into_iter().map(|run| run.id).collect());
@@ -1241,6 +1343,15 @@ fn paid_as(lines: &[PayLine], code: &str) -> i64 {
         .filter(|line| line.kind == LineKind::Earning && line.component() == code)
         .map(|line| line.amount)
         .sum()
+}
+
+/// His share and the employer's share of the social insurance on one side.
+fn insurance_of(lines: &[PayLine]) -> (i64, i64) {
+    let of = |code: &str| {
+        let lines = lines.iter().filter(|line| line.code == code);
+        lines.map(|line| line.amount).sum::<i64>()
+    };
+    (of("GOSI_EMPLOYEE"), of("GOSI_EMPLOYER"))
 }
 
 fn sum(lines: &[PayLine], kind: LineKind) -> i64 {
@@ -1491,10 +1602,16 @@ struct Built {
     late_minutes_changed: bool,
     overtime_by_hand: Option<OutsideRunAmount>,
     overtime_by_hand_changed: bool,
+    /// See [`PayslipCorrectionPreview::insurance_fact_changed`].
+    insurance_fact_changed: bool,
+    /// The facts of the right side.
+    insured: Option<Insured>,
     attendance: PayslipCorrectionAttendance,
     figures: PayslipCorrectionFigures,
     /// What the days and hours of the month are priced from after it, when the month was worked out again.
     rates: Option<RaisedRates>,
+    /// It keeps no rates and changes the days by hand beside which a changed day of the month is priced.
+    moves_days_beside: bool,
 }
 
 impl Built {
@@ -1650,6 +1767,9 @@ async fn build(
     let mut late_minutes_changed = false;
     let mut overtime_by_hand_changed = false;
     let mut today = None;
+    let mut stands = by_hand.clone();
+    let stood = insured_of(payslip, standing);
+    let mut insured = stood;
     let calculated = if draft.start_from.unwrap_or_default() == PayslipCorrectionStart::Data {
         let entries = entries_of(tx, run.id).await?;
         // As the payslip read it, whatever the company chose since.
@@ -1671,6 +1791,10 @@ async fn build(
             ));
         }
         late_minutes_changed = person.facts.late_minutes != payslip.facts.late_minutes;
+        insured = Some(Insured {
+            regime: person.regime,
+            reduction: person.facts.gosi_reduction,
+        });
         let mut month = person.month.ok_or_else(|| {
             draft_conflict(
                 "NO_CONTRACT",
@@ -1691,6 +1815,50 @@ async fn build(
         overtime_by_hand_changed = now.map(|line| (line.quantity, line.amount))
             != hand.map(|one| (one.minutes, one.amount));
         apply_to_month(&mut month, &typed);
+        // Days by hand that an earlier correction changed and this one leaves: the other days of the month are priced beside those.
+        if month.days_off_are_limited()
+            && by_hand.contains(WORK_DAYS_DEDUCTED)
+            && !typed.contains_key(WORK_DAYS_DEDUCTED)
+        {
+            month.days_deducted = days_off_by_hand(base);
+        }
+        if month.days_off_are_limited() && month.days_deducted != days_off_by_hand(base) {
+            let keep = draft.keep.as_deref().unwrap_or_default();
+            if let Some(index) = keep
+                .iter()
+                .position(|code| UNPAID_DAYS.contains(&code.as_str()))
+            {
+                let field = format!("draft.keep[{index}]");
+                return Err(invalid(&field, MOVES_WITH_DAYS_BY_HAND));
+            }
+            // What an earlier correction typed or kept holds as a number of days; their price moves with the days by hand.
+            let counted = |code: &str| {
+                let held = by_hand.contains(code) && !typed.contains_key(code);
+                held.then(|| days_x100(base, LineKind::Deduction, code))
+            };
+            let absent = counted(ABSENCE).unwrap_or_else(|| month.absent_x100());
+            let on_leave = counted(UNPAID_LEAVE).unwrap_or_else(|| month.unpaid_leave_x100());
+            if (absent, on_leave) != (month.absent_x100(), month.unpaid_leave_x100()) {
+                month.set_days_x100(absent, on_leave);
+            }
+            // q1100-3: so do the other two codes.
+            if let Some(days) = counted(MISSING_PUNCH) {
+                month.not_worked_days = days / calc::DAY_X100;
+            }
+            if by_hand.contains(SICK_LEAVE_REDUCED) && !typed.contains_key(SICK_LEAVE_REDUCED) {
+                month.sick_reduced = base
+                    .iter()
+                    .filter(|line| line.code == SICK_LEAVE_REDUCED)
+                    .filter_map(|line| {
+                        Some(calc::SickReduction {
+                            days: line.quantity?,
+                            deducted_bp: line.rate_bp?,
+                        })
+                    })
+                    .collect();
+            }
+            stands.retain(|code| !UNPAID_DAYS.contains(&code.as_str()));
+        }
         if month.overtime_problem(month.overtime_minutes).is_some() {
             return Err(draft_conflict(
                 crate::item_rules::FORMULA_STOPPED,
@@ -1714,8 +1882,9 @@ async fn build(
         taken_off: monthly_wage.filter(|_| one_wage),
         added: full_wage,
         bases: item_bases_of(payslip, standing),
+        price: run.day_rules.day_price(i64::from(payslip.days_in_period)),
     };
-    let mut right = right_lines(base, calculated, &by_hand, &typed, &wages, from_sheet)?;
+    let mut right = right_lines(base, calculated, &stands, &typed, &wages, from_sheet)?;
     let employee = payslip.employee_id;
     // Where a part of the pay stays as it was paid or was typed, the month is not at the pay of today: what its days were priced
     // from before this correction holds.
@@ -1757,18 +1926,32 @@ async fn build(
             .flat_map(|one| one.difference_ids)
             .collect();
     }
+    // Without rates of its own the correction does not price a settled day again, so the days by hand beside it have to stay.
+    let moves_days_beside = rates.is_none() && moves_days_by_hand(payslip, base, &right);
+    if moves_days_beside {
+        refuse_settled_day(tx, employee, &run.month).await?;
+    }
     let changed_days = attendance::sheet::differences_of(tx, &versions, employee).await?;
     by_hand.extend(typed.into_keys());
+    // Both shares stay, kept by HR or left by a salary change (nobody types a share): the facts behind them stay too.
+    if SOCIAL_INSURANCE.iter().all(|code| by_hand.contains(*code)) {
+        insured = stood;
+    }
     let all: Vec<PayLine> = base.iter().chain(&right).cloned().collect();
     let names = names_on(tx, payslip, &all).await?;
     Ok(Built {
         seq,
         figures: figures(base, &right, &names),
+        insurance_fact_changed: stood.is_some()
+            && insured != stood
+            && insurance_of(base) != insurance_of(&right),
+        insured,
         wrong: base.to_vec(),
         right,
         by_hand,
         monthly_wage,
         rates,
+        moves_days_beside,
         late_minutes_changed: late_minutes_changed && !from_sheet,
         overtime_by_hand: hand.cloned(),
         overtime_by_hand_changed,
@@ -1865,7 +2048,8 @@ pub(crate) async fn refuse_own(
 }
 
 /// Needs `payroll.run.manage`. What [`create`] would store with the same draft. 404 unknown run or no payslip of
-/// that employee; 409 `status` NOT_LOCKED, `draft.start_from` NOT_IN_RUN / NO_CONTRACT / WAGE_UNKNOWN; 403 one's own.
+/// that employee; 409 `status` NOT_LOCKED, `draft.start_from` NOT_IN_RUN / NO_CONTRACT / WAGE_UNKNOWN, `draft.lines`
+/// DAYS_BESIDE_SETTLED_DAY; 403 one's own.
 pub async fn preview(
     module: &Payroll,
     caller: &Caller<'_>,
@@ -1892,6 +2076,7 @@ pub async fn preview(
         late_minutes_changed: built.late_minutes_changed,
         overtime_by_hand: built.overtime_by_hand,
         overtime_by_hand_changed: built.overtime_by_hand_changed,
+        insurance_fact_changed: built.insurance_fact_changed,
         figures: built.figures,
     })
 }
@@ -1956,7 +2141,7 @@ pub async fn create(
         return Err(invalid("consent_on", code));
     }
     let id = insert(&mut tx, caller, (run_id, employee_id), &built, input).await?;
-    if difference != 0 || built.rates.is_some() {
+    if difference != 0 || built.rates.is_some() || built.moves_days_beside {
         for later in later_runs {
             if covers(&mut tx, later.id, employee_id).await? {
                 mark_stale(&mut tx, &later).await?;
@@ -1984,6 +2169,7 @@ pub async fn create(
                 "net_difference": difference,
                 "employer_difference": built.figures.employer_difference,
                 "start_from": input.draft.start_from.unwrap_or_default(),
+                "insurance_fact_changed": built.insurance_fact_changed,
                 "consent_on": input.consent_on,
             })),
         },
@@ -2006,8 +2192,8 @@ async fn insert(
     sqlx::query_scalar(
         "INSERT INTO payroll_payslip_corrections (tenant_id, run_id, employee_id, seq, wrong_lines, right_lines, \
          by_hand, monthly_wage, net_difference, employer_difference, reason, consent_on, created_by_membership_id, \
-         attendance_rates) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) RETURNING id",
+         attendance_rates, insurance_fact_changed, gosi_regime, gosi_reduction) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17) RETURNING id",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(run_id)
@@ -2023,6 +2209,9 @@ async fn insert(
     .bind(input.consent_on.map(|day| day.as_naive()))
     .bind(caller.principal.membership_id)
     .bind(built.rates.as_ref().map(sqlx::types::Json))
+    .bind(built.insurance_fact_changed)
+    .bind(built.insured.map(|one| one.regime.db_value()))
+    .bind(built.insured.and_then(|one| one.reduction).map(GosiReduction::db_value))
     .fetch_one(&mut **tx)
     .await
     .map_err(query_failed("insert payslip correction"))
@@ -2049,6 +2238,7 @@ pub(crate) async fn give_back_held(
     if held <= 0 {
         return Ok(0);
     }
+    let insured = insured_of(&payslip, standing);
     let Some(seq) = next_seq(&before) else {
         return Err(conflict(
             &format!("The payslip of {} has been corrected too often.", run.month),
@@ -2070,8 +2260,9 @@ pub(crate) async fn give_back_held(
     let json = |lines: &[PayLine]| serde_json::to_value(lines).map_err(|_| AppError::internal());
     sqlx::query(
         "INSERT INTO payroll_payslip_corrections (tenant_id, run_id, employee_id, seq, wrong_lines, right_lines, \
-         by_hand, monthly_wage, net_difference, employer_difference, reason, created_by_membership_id) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 0, $10, $11)",
+         by_hand, monthly_wage, net_difference, employer_difference, reason, created_by_membership_id, \
+         gosi_regime, gosi_reduction) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 0, $10, $11, $12, $13)",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(run.id)
@@ -2084,6 +2275,8 @@ pub(crate) async fn give_back_held(
     .bind(held)
     .bind(reason)
     .bind(by)
+    .bind(insured.map(|one| one.regime.db_value()))
+    .bind(insured.and_then(|one| one.reduction).map(GosiReduction::db_value))
     .execute(&mut **tx)
     .await
     .map_err(query_failed("give back a held salary"))?;
@@ -2151,6 +2344,9 @@ pub(crate) async fn record_raise(
         return Err(AppError::internal());
     }
     let standing = before.iter().rfind(|c| c.stands());
+    // The shares stay as they are, so the facts they were calculated with do too (q0162-4).
+    let payslip = payslip_of(tx, month.run.id, month.employee_id).await?;
+    let insured = payslip.and_then(|payslip| insured_of(&payslip, standing));
     let mut by_hand: BTreeSet<String> = standing
         .into_iter()
         .flat_map(|c| c.by_hand.iter().cloned())
@@ -2162,9 +2358,9 @@ pub(crate) async fn record_raise(
         "INSERT INTO payroll_payslip_corrections (tenant_id, run_id, employee_id, seq, wrong_lines, right_lines, \
          by_hand, monthly_wage, net_difference, employer_difference, reason, created_by_membership_id, \
          contract_pay_change_id, salary_parts, insurable_wage_before, insurable_wage_now, attendance_rates, \
-         outside_run_minutes, outside_run_before, outside_run_now) \
+         outside_run_minutes, outside_run_before, outside_run_now, gosi_regime, gosi_reduction) \
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 0, $10, $11, $12, $13, $14, $15, $16, \
-                 $17, $18, $19) RETURNING id",
+                 $17, $18, $19, $20, $21) RETURNING id",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(month.run.id)
@@ -2188,6 +2384,8 @@ pub(crate) async fn record_raise(
     .bind(month.outside_run.map(|hours| hours.minutes))
     .bind(month.outside_run.map(|hours| hours.before.halalas()))
     .bind(month.outside_run.map(|hours| hours.now.halalas()))
+    .bind(insured.map(|one| one.regime.db_value()))
+    .bind(insured.and_then(|one| one.reduction).map(GosiReduction::db_value))
     .fetch_one(&mut **tx)
     .await
     .map_err(query_failed("record what a salary change owes"))
@@ -2329,7 +2527,10 @@ pub async fn cancel(
         ));
     }
     let priced = if mistake {
-        runs_priced_by(&mut tx, now, &month_text(found.month_start)).await?
+        let payslip = payslip_of(&mut tx, found.run_id, found.employee_id)
+            .await?
+            .ok_or_else(AppError::internal)?;
+        runs_priced_by(&mut tx, &payslip, now, &month_text(found.month_start)).await?
     } else {
         Vec::new()
     };
@@ -2508,6 +2709,7 @@ async fn views(
                 seq: c.seq,
                 status,
                 figures: figures(&c.wrong_lines, &c.right_lines, &names),
+                insurance_fact_changed: c.insurance_fact_changed,
                 still_owed: Money::from_halalas(owed),
                 waits_for: waits.get(&c.employee_id).copied().filter(|_| {
                     use PayslipCorrectionStatus::{Cancelled, Settled};
@@ -2613,6 +2815,39 @@ pub async fn pdf(
         ),
         bytes,
     })
+}
+
+/// Days typed in a correction, for [`crate::saved_amounts`].
+#[cfg(test)]
+pub(crate) fn saved_examples() -> Vec<String> {
+    use crate::saved_amounts::base_of;
+    let mut rows = Vec::new();
+    for (name, bases) in [
+        ("full wage", BTreeMap::new()),
+        (
+            "base",
+            BTreeMap::from([(ABSENCE.to_owned(), base_of(7_000))]),
+        ),
+    ] {
+        let wages = DayWages {
+            taken_off: Some(1_001_489),
+            added: Some(1_043_189),
+            bases: Some(bases),
+            price: DayPrice::default(),
+        };
+        for (code, kind) in [
+            (ABSENCE, LineKind::Deduction),
+            (UNPAID_LEAVE, LineKind::Deduction),
+            (WORK_DAYS_ADDED, LineKind::Earning),
+            (WORK_DAYS_DEDUCTED, LineKind::Deduction),
+        ] {
+            for days in [1, 7, 31] {
+                let amount = wages.line(code, kind, days).unwrap().amount;
+                rows.push(format!("correction {name} {code} {days} = {amount}"));
+            }
+        }
+    }
+    rows
 }
 
 #[cfg(test)]
@@ -2849,6 +3084,7 @@ mod tests {
             taken_off: Some(600_000),
             added: Some(660_000),
             bases: Some(BTreeMap::new()),
+            price: DayPrice::default(),
         };
         let right = right_lines(&base, None, &none, &one_day, &full, false).unwrap();
         assert_eq!(net(&right) - net(&base), 20_000);
@@ -2874,6 +3110,35 @@ mod tests {
         };
         let error = right_lines(&base, None, &none, &added, &lower, false).unwrap_err();
         assert_eq!(error.details[0].code, "WAGE_UNKNOWN");
+    }
+
+    /// T-0286: 9 300.00 in a run by the days of the calendar. A day off: / 31 = 300.00, / 28 held to / 30 = 310.00. A day added:
+    /// / 31 raised to / 30 = 310.00, / 28 = 332.14. An absence counted from 6 200.00: / 31 = 200.00, / 28 = 221.43.
+    #[test]
+    fn a_typed_day_is_priced_as_the_run_of_its_month_priced_it() {
+        use crate::saved_amounts::base_of;
+        for (days_in_month, off, added, of_base) in
+            [(31, 30_000, 31_000, 20_000), (28, 31_000, 33_214, 22_143)]
+        {
+            let wages = DayWages {
+                taken_off: Some(930_000),
+                added: Some(930_000),
+                bases: Some(BTreeMap::from([(ABSENCE.to_owned(), base_of(6_200))])),
+                price: DayPrice {
+                    day_basis: calc::DayBasis::CalendarDays,
+                    days_in_month,
+                },
+            };
+            for (code, kind, amount) in [
+                (UNPAID_LEAVE, LineKind::Deduction, off),
+                (WORK_DAYS_DEDUCTED, LineKind::Deduction, off),
+                (WORK_DAYS_ADDED, LineKind::Earning, added),
+                (ABSENCE, LineKind::Deduction, of_base),
+            ] {
+                let line = wages.line(code, kind, 1).unwrap();
+                assert_eq!(line.amount, amount, "{code} {days_in_month}");
+            }
+        }
     }
 
     #[test]
@@ -3055,6 +3320,7 @@ mod tests {
                 LineKind::Deduction,
                 amount * 30,
                 x100 / calc::DAY_X100,
+                DayPrice::default(),
             )
         };
         let shown = figures(&[days(350, 10_000)], &[days(300, 10_000)], &HashMap::new());

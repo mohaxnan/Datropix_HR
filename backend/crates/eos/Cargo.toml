@@ -13,12 +13,16 @@ openapi = ["dep:utoipa", "kernel/openapi"]
 
 [dependencies]
 access = { workspace = true }
+# Whoever confirms attendance is told that a settlement waits for it (T-0290 S-SHEET).
+alerts = { workspace = true }
 approvals = { workspace = true }
 audit = { workspace = true }
 chrono = { workspace = true }
 # Un-returned custody is listed, charged or waived on the settlement (eos depends on custody, T-0125).
 custody = { workspace = true }
 db = { workspace = true }
+# The files beside the entries and the remarks of a settlement (T-0290 S-G).
+files = { workspace = true }
 jobs = { workspace = true }
 kernel = { workspace = true }
 # Unused annual leave on the last working day (eos depends on leave).
@@ -41,8 +45,6 @@ access = { workspace = true, features = ["test-util"] }
 # The end-to-end test runs a payroll month with loan deductions (attendance for the module).
 attendance = { workspace = true }
 db = { workspace = true, features = ["test-util"] }
-# Who opens the papers of a loan (T-0208).
-files = { workspace = true }
 kernel = { workspace = true, features = ["test-util"] }
 tokio = { workspace = true }
 

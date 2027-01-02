@@ -605,7 +605,7 @@ describe('the payslip', () => {
     );
     renderScreen(<PayslipPage runId={api.run.id} employeeId={api.first.id} />, { client: api.client, permissions: ALL, locale: 'en' });
     const deductions = await screen.findByRole('table', { name: 'Deductions' });
-    expect(within(deductions).getByRole('row', { name: /^Early leave.*16\.67/ })).toBeInTheDocument();
+    expect(within(deductions).getByRole('row', { name: /^Early Departure.*16\.67/ })).toBeInTheDocument();
     expect(within(deductions).getByRole('row', { name: /^Short hours.*25\.00/ })).toBeInTheDocument();
     expect(screen.getByText('Attendance comes from the confirmed sheet.')).toBeInTheDocument();
     expect(screen.getByText(/^Of these, from the attendance sheet/)).toHaveTextContent('2:00');

@@ -261,6 +261,12 @@ export function isKnownLineCode(code: string): boolean {
   return NAMED_LINE_CODES.has(code);
 }
 
+/** A line the system writes: the company has no name of its own for it (server: `payslip_pdf::SYSTEM_LABELS`). */
+export function isSystemLine(code: string): boolean {
+  const typed = [...ENTRY_TYPES.ADDITION, ...ENTRY_TYPES.DEDUCTION].some((type) => type === code && type !== 'ADVANCE_RECOVERY');
+  return isKnownLineCode(code) && !typed && code !== 'TRANSPORT';
+}
+
 /** An unknown (older, free) code made readable: `BONUS_Q4` → `BONUS Q4`. */
 export function readableCode(code: string): string {
   return code.replace(/_+/g, ' ').trim() || code;
@@ -341,6 +347,7 @@ const SAID_CLOSED: ReadonlySet<string> = new Set([
   'MANUAL_DEDUCTIONS_OVER_HALF_WAGE',
   'ATTENDANCE_DIFFERENCE_NEEDS_CONSENT',
   'LOAN_PAYOUT_WAITS',
+  'JOINED_IN_CLOSED_MONTH',
   'FORMULA_STOPPED',
 ]);
 export const warningKey = (code: string, open: boolean): string => `${!open && SAID_CLOSED.has(code) ? 'warningClosed' : 'warning'}.${code}`;

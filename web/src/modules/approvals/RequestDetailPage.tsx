@@ -32,6 +32,7 @@ import {
   useRoleNamesFor,
   useStepActorLabel,
 } from './approvalsUi';
+import { ApproveRefused } from './ApproveRefused';
 import { APPROVALS_PATHS } from './paths';
 import { AnswersSection } from './designer/AnswersSection';
 import { PrintRequest } from './PrintRequest';
@@ -382,10 +383,15 @@ function Actions({
   const aboutMe = useIsAboutMe(request);
   return (
     <div className="mt-6 flex flex-wrap items-center gap-2 empty:hidden">
+      {detail.can_decide && !detail.can_approve && request.approve_refusal ? (
+        <div className="basis-full">
+          <ApproveRefused request={request} mayReturn={detail.can_return === true} />
+        </div>
+      ) : null}
       {aboutMe && request.status === 'IN_APPROVAL' ? <p className="text-sm text-muted-foreground">{t('detail.aboutYou')}</p> : null}
       {detail.can_decide || detail.can_return ? (
         <div role="group" aria-label={t('detail.yourDecision')} className="flex flex-wrap gap-2">
-          {detail.can_decide ? (
+          {detail.can_approve ? (
             <Button type="button" onClick={() => onDialog({ kind: 'decide', decision: 'APPROVE' })}>
               {t('decide.approve')}
             </Button>

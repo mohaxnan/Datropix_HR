@@ -11,7 +11,7 @@ use kernel::{CivilDate, Money};
 use serde::{Deserialize, Serialize};
 
 use crate::calc::{
-    DAY_X100, DAYS_PER_MONTH_BASIS, DaysOfThirty, LineKind, LineUnit, PayLine, SICK_LEAVE_REDUCED,
+    DAY_X100, DayBasis, DayPrice, DaysOfThirty, LineKind, LineUnit, PayLine, SICK_LEAVE_REDUCED,
     WHOLE_DAY_BP, WORK_DAYS_ADDED, WORK_DAYS_DEDUCTED, is_joiner_difference, is_salary_change,
     mul_div,
 };
@@ -100,9 +100,13 @@ pub struct WorkDays {
     /// joins on the 16th of a month of 31 days has 15 paid days.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub month_counted_as: Option<i64>,
-    /// What a day of absence, leave or a manual difference divides the monthly wage by. Days outside
+    /// What a day taken off (absence, leave, days taken off by hand) divides the monthly wage by, at least 30. Days outside
     /// the employment (JOINED, LEFT) use `days_in_month` instead.
     pub day_divisor: i64,
+    /// What a day added divides the monthly wage by (T-0286): the days the company divides its months by, at most 30, where
+    /// `day_divisor` is at least 30. Below 30, the law lowers what a day taken off would cost by the same number. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub day_divisor_added: i64,
     /// Days paid, the manual differences included. A sick day paid in part counts as paid. More than
     /// the month or below zero when the manual differences say so. With half a day not paid (`days_not_paid_x100`)
     /// the half is paid: this figure then counts that day as paid.
@@ -130,8 +134,13 @@ pub fn work_days(
     contract: bool,
     lines: &[PayLine],
     employment: Option<&Employment>,
+    day_basis: DayBasis,
 ) -> WorkDays {
     let days_in_month = i64::from(days_in_period);
+    let price = DayPrice {
+        day_basis,
+        days_in_month,
+    };
     let employed = i64::from(employed_days);
     let of_thirty = employment.and_then(|e| e.days_of_thirty);
     let month_counted_as = of_thirty.map(|d| d.paid + d.before_joining + d.after_leaving);
@@ -158,7 +167,8 @@ pub fn work_days(
     WorkDays {
         days_in_month,
         month_counted_as,
-        day_divisor: i64::try_from(DAYS_PER_MONTH_BASIS).unwrap_or(30),
+        day_divisor: price.taken_off(),
+        day_divisor_added: price.added(),
         days_paid: month_counted_as.unwrap_or(days_in_month) - days_not_paid + days_added
             - days_deducted,
         days_not_paid,
@@ -330,7 +340,14 @@ mod tests {
 
     fn of(month: &EmployeeMonth, employment: Option<&Employment>) -> WorkDays {
         let employed = i32::try_from(month.employed_days).unwrap();
-        work_days(31, employed, true, &calculate(month).lines, employment)
+        work_days(
+            31,
+            employed,
+            true,
+            &calculate(month).lines,
+            employment,
+            month.rules.day_basis,
+        )
     }
 
     fn reasons(days: &WorkDays) -> Vec<(UnpaidReason, i64, Option<i64>)> {
@@ -460,7 +477,14 @@ mod tests {
 
     #[test]
     fn without_a_contract_no_day_is_paid() {
-        let days = work_days(31, 20, false, &[], Some(&employment(1, 20)));
+        let days = work_days(
+            31,
+            20,
+            false,
+            &[],
+            Some(&employment(1, 20)),
+            DayBasis::Days30,
+        );
         assert_eq!(
             reasons(&days),
             [
@@ -502,11 +526,11 @@ mod tests {
                     (UnpaidReason::Absence, 1, Some(43_333)),
                 ]
             );
-            // Counted as 30: 15 days before joining leave 15, one of them absent.
-            let days = person(16, 31, Proration::DaysBeforeJoining, difference);
-            assert_eq!((days.days_paid, days.month_counted_as), (14, Some(30)));
-            assert_eq!(days.days_in_month, 31);
-            assert_eq!(reasons(&days)[0], (UnpaidReason::Joined, 15, Some(650_000)));
+            // Counted as 30 he would have 15 of 30 days, less than 16 of 31: the days of the calendar stand (T-0286).
+            assert_eq!(
+                person(16, 31, Proration::DaysBeforeJoining, difference),
+                days
+            );
             // Joined on the 8th, left on the 17th: 10 paid, 7 before, 13 after.
             let days = person(8, 17, Proration::DaysBeforeJoining, difference);
             let days: Vec<_> = reasons(&days).into_iter().map(|r| (r.0, r.1)).collect();

@@ -18,6 +18,9 @@
 //! [`settlements::WAGE_CHANGED`], so nobody is settled with a wage that left out an allowance. A formula changed
 //! since does not: a settlement keeps its rules once sent (ADR-0018, point 7).
 //!
+//! And for months still owed from before (T-0280 S7): while one is left the settlement goes back to DRAFT with
+//! [`crate::earlier_months::EARLIER_MONTH_OWED`].
+//!
 //! Idempotent: a settlement that is no longer PENDING_APPROVAL with that request is left alone (the
 //! row is locked while the job decides). Events of other modules are ignored.
 
@@ -25,8 +28,9 @@ use jobs::{BoxFuture, JobContext, JobFailure, JobHandler, JobKind};
 use serde::Deserialize;
 use uuid::Uuid;
 
-use crate::MODULE;
+use crate::earlier_months::{self, EARLIER_MONTH_OWED};
 use crate::settlements::{self, SettlementStatus};
+use crate::{MODULE, exit_close};
 
 /// The job every approvals decision event is fanned out to.
 pub const DECISION_JOB: JobKind = JobKind::from_static("eos.settlement.decided");
@@ -97,6 +101,9 @@ pub async fn apply(job: &JobContext) -> Result<Applied, JobFailure> {
     };
     let mut tx = job.begin().await?;
     let tenant = *tx.tenant().tenant_id.as_uuid();
+    exit_close::lock_case_of(&mut tx, id)
+        .await
+        .map_err(|_| JobFailure::retry("lock the exit case failed"))?;
     let current: Option<(String, Uuid, i64, serde_json::Value)> = sqlx::query_as(
         "SELECT status, employee_id, loan_deduction, calculation FROM eos_settlements WHERE tenant_id = $1 \
          AND id = $2 AND approval_request_id = $3 FOR UPDATE",
@@ -168,6 +175,16 @@ pub async fn apply(job: &JobContext) -> Result<Applied, JobFailure> {
             warning = Some(settlements::WAGE_CHANGED);
         }
     }
+    if next == SettlementStatus::Confirmed {
+        // The approval asked already (`EarlierMonthsGuard`): a month became open since, or a deployment approved without the guard.
+        let owed = payroll::late_joiners::owed_to(&mut tx, employee_id)
+            .await
+            .map_err(|_| JobFailure::retry("read the months owed failed"))?;
+        if earlier_months::stops_confirming(&owed) {
+            next = SettlementStatus::Draft;
+            warning = Some(EARLIER_MONTH_OWED);
+        }
+    }
     sqlx::query(
         "UPDATE eos_settlements SET status = $3, \
          confirmed_at = CASE WHEN $3 = 'CONFIRMED' THEN now() ELSE confirmed_at END, \
@@ -199,6 +216,17 @@ pub async fn apply(job: &JobContext) -> Result<Applied, JobFailure> {
             // Returned or handed over between the two reads: the retry compares again.
             return Err(JobFailure::retry("custody moved during confirmation"));
         }
+    }
+    if next == SettlementStatus::Confirmed {
+        // Nothing to pay (net 0): the case of this settlement has nothing left to wait for (T-0290 S-H).
+        let confirmed = settlements::load(&mut tx, id)
+            .await
+            .map_err(|_| JobFailure::retry("read settlement failed"))?
+            .ok_or_else(|| JobFailure::retry("read settlement failed"))?;
+        let by = (&audit::Actor::System, &audit::RequestMeta::default());
+        exit_close::settled(&mut tx, by, &confirmed)
+            .await
+            .map_err(|_| JobFailure::retry("complete exit case failed"))?;
     }
     audit::record_decision(
         &mut tx,

@@ -2,6 +2,7 @@ import { CheckIcon } from 'lucide-react';
 import { Dialog, DialogDescription, DialogTitle, DrawerContent } from '@/components/ui/dialog';
 import { useDateFormatters } from '@/lib/date';
 import { cn } from '@/lib/utils';
+import { usePick } from '@/modules/approvals/approvalsUi';
 import { useEmployeeDirectory } from '@/modules/time/timeUi';
 import { useEosTranslation } from '../useEosTranslation';
 import { type ExitCase, type Stage, percentOf, unknownOf } from './exitModel';
@@ -34,15 +35,18 @@ export function CaseProgress({ stages }: { stages: readonly Stage[] }) {
 }
 
 type Change = { from?: unknown; to?: unknown; changed?: boolean };
+/** Only a case closed by hand says what became of the amount. */
+const closeReason = (changes: object) => (changes as Record<string, Change>).close_reason?.to;
 const DATES = ['notice_date', 'last_working_day', 'resignation_submitted_on', 'deferred_until', 'objection_heard_on', 'consent_on', 'art87_date'];
 const WORDS: Record<string, string> = { initiated_by: 'by', legal_reason: 'reason', art87_case: 'art87', access_ends: 'access' };
 const FIELDS = [...Object.keys(WORDS), ...DATES, 'notice_days', 'rehire_eligible', 'takeover_employee_id', 'internal_reason', 'deferral_reason'];
 
-/** What happened to the case, newest first. The server keeps who did it by a number without a name, so it is not shown. */
+/** What happened to the case, newest first, and who did it. */
 export function CaseHistory({ exitCase: c, onClose }: { exitCase: ExitCase; onClose: () => void }) {
   const { t } = useEosTranslation();
   const dates = useDateFormatters();
   const directory = useEmployeeDirectory();
+  const pick = usePick();
   const say = (field: string, value: unknown): string => {
     if (value === null || value === undefined || value === '') return t('exit.history.empty');
     if (field === 'rehire_eligible') return t(`exit.rehire.${value ? 'yes' : 'no'}`);
@@ -50,7 +54,8 @@ export function CaseHistory({ exitCase: c, onClose }: { exitCase: ExitCase; onCl
     if (field === 'notice_days') return t('exit.days', { count: Number(value) });
     return WORDS[field] ? t(`exit.${WORDS[field]}.${String(value)}`) : dates.civil(String(value));
   };
-  const events = [...c.events].sort((a, b) => b.created_at.localeCompare(a.created_at));
+  // The server sends the oldest first; two may have the same time.
+  const events = [...c.events].reverse();
   return (
     <Dialog open onOpenChange={(open) => (open ? undefined : onClose())}>
       <DrawerContent closeLabel={t('exit.history.close')} className="gap-4 overflow-y-auto p-6 text-sm">
@@ -65,8 +70,16 @@ export function CaseHistory({ exitCase: c, onClose }: { exitCase: ExitCase; onCl
             <p className="font-medium">{t(`exit.history.kind.${event.kind}`)}</p>
             <p className="text-xs text-muted-foreground">
               {dates.instant(event.created_at)}
-              {event.actor_membership_id ? null : ` · ${t('exit.history.system')}`}
+              {' · '}
+              {event.actor ? (
+                <>
+                  {pick(event.actor.full_name_ar, event.actor.full_name_en)} <bdi dir="ltr">{event.actor.employee_code}</bdi>
+                </>
+              ) : (
+                t(event.actor_membership_id ? 'exit.history.noRecord' : 'exit.history.system')
+              )}
             </p>
+            {event.kind === 'COMPLETED' && typeof closeReason(event.changes) === 'string' ? <p className="mt-1">{t(`exit.close.reasons.${closeReason(event.changes)}`)}</p> : null}
             {event.kind === 'CHANGED' ? (
               <ul className="mt-1 flex flex-col gap-1">
                 {FIELDS.filter((field) => field in event.changes).map((field) => {

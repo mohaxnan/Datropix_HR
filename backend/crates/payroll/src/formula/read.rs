@@ -35,7 +35,7 @@ pub struct Vocabulary {
     pub variables: Vec<Variable>,
     /// Code of an item → it is in use. The item whose formula this is may always be named.
     pub items: BTreeMap<String, bool>,
-    /// The code of the item whose formula this is.
+    /// The code of the item whose formula this is; empty when it is the formula of no item.
     pub own: String,
 }
 
@@ -166,7 +166,8 @@ fn words(parts: &[Part], vocabulary: Option<&Vocabulary>) -> Vec<Problem> {
                 .then_some(ProblemCode::VariableNotAllowed),
         },
         Part::Item { code } => vocabulary
-            .filter(|known| known.own != *code)
+            // No own item is an empty `own`: an item without a code is never that one.
+            .filter(|known| known.own != *code || code.is_empty())
             .and_then(|known| match known.items.get(code) {
                 None => Some(ProblemCode::UnknownItem),
                 Some(false) => Some(ProblemCode::ItemOff),
@@ -389,6 +390,7 @@ fn kind_of(node: &Node, problems: &mut Vec<Problem>) -> Option<Kind> {
         What::Text(_) => Some(Kind::Text),
         What::Condition(_) => Some(Kind::Condition),
         What::Variable(variable) if variable.is_text() => Some(Kind::Text),
+        What::Variable(variable) if variable.is_condition() => Some(Kind::Condition),
         What::Variable(_) => Some(Kind::Number),
         What::Negated(value) => {
             expect(value, Kind::Number, problems);

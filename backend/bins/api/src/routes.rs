@@ -36,6 +36,8 @@ pub mod payroll_calculation_settings;
 pub mod payroll_corrections;
 pub mod payroll_holds;
 pub mod payroll_hour_policies;
+pub mod payroll_insurance;
+pub mod payroll_late_joiners;
 pub mod payroll_limits;
 pub mod payroll_month;
 pub mod payroll_month_order;
@@ -270,6 +272,7 @@ fn people_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
         .routes(routes!(people::deactivate_employee))
         .routes(routes!(people::link_employee_user))
         .routes(routes!(people::list_employment_events))
+        .routes(routes!(people::notify_salary_change))
         .routes(routes!(people::list_documents, people::create_document))
         .routes(routes!(people::update_document, people::delete_document))
         .routes(routes!(people::list_expiring_documents))
@@ -643,6 +646,7 @@ fn payroll_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
             payroll_pay_items::update_pay_item,
             payroll_pay_items::delete_pay_item
         ))
+        .routes(routes!(payroll_pay_items::restore_pay_item))
         .routes(routes!(
             payroll_ticket_policy::get_ticket_policy,
             payroll_ticket_policy::set_ticket_policy
@@ -687,6 +691,8 @@ fn payroll_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
             payroll::join_company_entry_names
         ))
         .routes(routes!(payroll::list_gosi_rates, payroll::create_gosi_rate))
+        .routes(routes!(payroll_insurance::list_insurance_people))
+        .routes(routes!(payroll_insurance::export_insurance_people))
         .routes(routes!(
             payroll::list_payroll_runs,
             payroll::create_payroll_run
@@ -721,12 +727,18 @@ fn payroll_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
             payroll_calculation_settings::set_payroll_calculation_settings
         ))
         .routes(routes!(
+            payroll_calculation_settings::preview_payroll_calculation_settings
+        ))
+        .routes(routes!(
             payroll_calculation_settings::get_pay_group_calculation_settings,
             payroll_calculation_settings::set_pay_group_calculation_settings
         ))
         .routes(routes!(payroll_month::get_payroll_month_check))
         .routes(routes!(payroll_month::get_payroll_month_overview))
         .routes(routes!(payroll_month::get_payroll_month_state))
+        .routes(routes!(payroll_month::get_payroll_months_of_employee))
+        .routes(routes!(payroll_month::list_payroll_run_added_people))
+        .routes(routes!(payroll_month::list_payroll_run_activity))
         .routes(routes!(payroll_month::get_payroll_run_attendance))
         .routes(routes!(payroll_month::remind_payroll_run_attendance))
         .routes(routes!(payroll_limits::list_payroll_sending_stops))
@@ -819,6 +831,10 @@ fn payroll_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
         .routes(routes!(
             payroll_outside_payments::take_back_outside_payments
         ))
+        .routes(routes!(payroll_salary::list_raises_without_past_pay))
+        .routes(routes!(payroll_late_joiners::list_payroll_late_joiners))
+        .routes(routes!(payroll_late_joiners::decide_payroll_late_joiner))
+        .routes(routes!(payroll_late_joiners::take_back_payroll_late_joiner))
         .routes(routes!(payroll_open::list_open_attendance_differences))
         .routes(routes!(payroll_open::list_open_salaries))
         .routes(routes!(payroll_holds::list_payroll_run_exclusions))
@@ -878,10 +894,45 @@ fn benefit_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
             eos::list_eos_settlements,
             eos::create_eos_settlement
         ))
+        .routes(routes!(eos::export_eos_settlements))
         .routes(routes!(eos::get_eos_settlement))
+        .routes(routes!(
+            eos::get_settlement_settings,
+            eos::set_settlement_settings
+        ))
+        .routes(routes!(eos::set_group_leave_pay))
+        // T-0290 S-B: the formulas of a pay group.
+        .routes(routes!(eos::get_settlement_formulas))
+        .routes(routes!(eos::create_settlement_formula_version))
+        .routes(routes!(eos::preview_settlement_formula))
         .routes(routes!(eos::recalculate_eos_settlement))
         .routes(routes!(eos::resolve_eos_settlement_custody))
         .routes(routes!(eos::resolve_eos_settlement_exit_lines))
+        // T-0290 S-G: what somebody puts into a draft by hand.
+        .routes(routes!(eos::list_eos_settlement_items))
+        .routes(routes!(eos::add_eos_settlement_entry))
+        .routes(routes!(
+            eos::change_eos_settlement_entry,
+            eos::delete_eos_settlement_entry
+        ))
+        .routes(routes!(
+            eos::get_eos_settlement_amount_history,
+            eos::set_eos_settlement_amount
+        ))
+        // T-0290 S-SHEET: the last days of a leaver, reviewed.
+        .routes(routes!(
+            eos::get_eos_settlement_attendance,
+            eos::ask_eos_settlement_attendance
+        ))
+        .routes(routes!(eos::confirm_eos_settlement_attendance))
+        .routes(routes!(eos::dismiss_eos_settlement_attendance))
+        .routes(routes!(eos::hand_over_eos_settlement_attendance))
+        .routes(routes!(eos::answer_eos_settlement_month))
+        .routes(routes!(eos::add_eos_settlement_remark))
+        .routes(routes!(
+            eos::change_eos_settlement_remark,
+            eos::delete_eos_settlement_remark
+        ))
         .routes(routes!(eos::record_eos_settlement_payment))
         .routes(routes!(eos::reverse_eos_settlement_payment))
         .routes(routes!(eos::submit_eos_settlement))
@@ -892,6 +943,7 @@ fn benefit_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
         .routes(routes!(eos::get_exit_case, eos::update_exit_case))
         .routes(routes!(eos::confirm_exit_case))
         .routes(routes!(eos::cancel_exit_case))
+        .routes(routes!(eos::close_exit_case))
         .routes(routes!(eos::get_employee_exit_case))
         // T-0257 slice 1: resignation requests.
         .routes(routes!(

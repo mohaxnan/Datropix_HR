@@ -184,7 +184,7 @@ pub struct AttendanceRates {
     /// S7). A day that changes later is taken from the lower pay first, as the month itself did. Not sent without one.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub stretches: Vec<WageStretch>,
-    /// With `stretches`: days without pay that the attendance sheet does not count, taken off by hand or sick without pay. They took
+    /// Where `fixed_pay` is sent: days without pay that the attendance sheet does not count, taken off by hand or sick without pay. They took
     /// the lower pay first too, so a day that changes later is priced beside them. Not sent when there are none.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub days_beside: i64,
@@ -192,6 +192,10 @@ pub struct AttendanceRates {
     /// off, and priced when it changes later, by it. Not sent when there are none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub before_month: Vec<PayBefore>,
+    /// Halalas: what the fixed components of the month paid, the most its days without pay took together (q1094-1). So days that are given
+    /// back later give back what they took. Sent when the run had that limit: with `stretches`, or with a day basis or a part month that somebody chose; a payslip from before this field has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fixed_pay: Option<i64>,
     /// The overtime of his attendance sheet was paid by hand (T-0280): a later change of it is too. Not sent when it was not.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub overtime_by_hand: bool,
@@ -214,6 +218,9 @@ pub(crate) struct RaisedRates {
     pub days_beside: i64,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub before_month: Vec<PayBefore>,
+    /// As in [`AttendanceRates`]: what the fixed components of the month pay now.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fixed_pay: Option<i64>,
     /// The differences of this month that salaries had settled before the raise. The correction pays what they are worth more
     /// now, so a run that prices them again keeps the pay from before it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -231,6 +238,7 @@ impl RaisedRates {
             stretches: month.wage_stretches(),
             days_beside: month.unpaid_beside_the_sheet(),
             before_month: month.pay_before(),
+            fixed_pay: month.kept_fixed_pay(),
             settled: Vec::new(),
         }
     }
@@ -242,6 +250,11 @@ impl RaisedRates {
 }
 
 impl AttendanceRates {
+    /// The days without pay of this month have a limit or a lower pay together, so what one of them costs depends on the others.
+    pub(crate) fn days_count_together(&self) -> bool {
+        self.fixed_pay.is_some() || !self.stretches.is_empty()
+    }
+
     /// The same month at the pay of `raise`.
     pub(crate) fn at(self, raise: &RaisedRates) -> Self {
         AttendanceRates {
@@ -252,8 +265,27 @@ impl AttendanceRates {
             stretches: raise.stretches.clone(),
             days_beside: raise.days_beside,
             before_month: raise.before_month.clone(),
+            fixed_pay: raise.fixed_pay,
             ..self
         }
+    }
+
+    /// A day or an hour costs the same with both. What a formula says in words is not compared: an allowance that got another name
+    /// moves no price (q1077-12).
+    pub(crate) fn prices_as(&self, other: &AttendanceRates) -> bool {
+        let without_bases = |rates: &AttendanceRates| AttendanceRates {
+            bases: BTreeMap::new(),
+            ..rates.clone()
+        };
+        let same_base = |one: &ItemBase, other: &ItemBase| {
+            (&one.monthly, &one.problem, &one.own) == (&other.monthly, &other.problem, &other.own)
+        };
+        self.bases.len() == other.bases.len()
+            && self.bases.iter().all(|(code, base)| {
+                let other = other.bases.get(code);
+                other.is_some_and(|other| same_base(base, other))
+            })
+            && without_bases(self) == without_bases(other)
     }
 }
 
@@ -1011,6 +1043,7 @@ impl RunMonth {
                 stretches: month.wage_stretches(),
                 days_beside: month.unpaid_beside_the_sheet(),
                 before_month: month.pay_before(),
+                fixed_pay: month.kept_fixed_pay(),
                 overtime_by_hand: entered.sheet_by_hand,
             }),
             differences: if month.is_some() { due } else { Vec::new() },
@@ -1394,8 +1427,12 @@ pub(crate) async fn gate(
             let (from, to) = run.attendance_window.days();
             // Nor one with a day of somebody this run pays before the first one it counts of him: it was confirmed while an earlier month
             // was not expected, and the day would be taken by a payslip that does not say so (q1103-1, q1103-3).
-            if first > from || last != to || begins_early(tx, run, *version).await? {
-                return Err(other_days(tx, run, (from, to)).await?);
+            // Nor while the sheet of the month before is confirmed without a run and ends earlier: the days between stand on no sheet.
+            let month = run.period_start.as_naive();
+            let early = begins_early(tx, run, *version).await?;
+            let gap = crate::windows::unpaid_gap(tx, run.pay_group_id, month, from).await?;
+            if first > from || last != to || early || gap {
+                return Err(other_days(tx, run, (from, to), (early, gap)).await?);
             }
         }
     }
@@ -1413,8 +1450,9 @@ async fn begins_early(
     version: Uuid,
 ) -> Result<bool, AppError> {
     let on_sheet = attendance::sheet::first_days(tx, version).await?;
+    // A payslip that names no days counted its calendar month, whatever the run counts of the others (q1103-6).
     let counted: Vec<(Uuid, NaiveDate)> = sqlx::query_as(
-        "SELECT p.employee_id, COALESCE((p.facts->'attendance'->'window'->>'from')::date, r.window_from, r.period_start) \
+        "SELECT p.employee_id, COALESCE((p.facts->'attendance'->'window'->>'from')::date, r.period_start) \
          FROM payroll_payslips p JOIN payroll_runs r ON r.tenant_id = p.tenant_id AND r.id = p.run_id \
          WHERE p.tenant_id = $1 AND p.run_id = $2",
     )
@@ -1428,26 +1466,35 @@ async fn begins_early(
         .any(|(employee, from)| on_sheet.get(employee).is_some_and(|first| first < from)))
 }
 
-/// 409 `run` [`ATTENDANCE_CHANGED`] for a sheet with other days than `run`, with `days:<from>/<to>` of the run. When an earlier month of the
-/// pay group has a confirmed sheet and no run, `unpaid_month:<YYYY-MM>` names the first one: paying it is the way that loses no day
-/// (q1103-4).
+/// 409 `run` [`ATTENDANCE_CHANGED`] for a sheet with other days than `run`, with `days:<from>/<to>` of the run. When the sheet begins too
+/// `early`, or days before it stand on none (`gap`), and an earlier month of the pay group has a confirmed sheet and no run,
+/// `unpaid_month:<YYYY-MM>` names the first one: paying it is the way that loses no day (q1103-4). One before the latest run of the group is
+/// not named: no run can be opened for it any more (q1103-7). With another last day only, confirming the sheet again is enough, and no month
+/// is named (q1106-15).
 async fn other_days(
     tx: &mut TenantTx,
     run: &PayrollRun,
     (from, to): Span,
+    (early, gap): (bool, bool),
 ) -> Result<AppError, AppError> {
     let month = run.period_start.as_naive();
     let confirmed = attendance::sheet::months_confirmed(tx, run.pay_group_id, month).await?;
-    let paid: Vec<NaiveDate> = sqlx::query_scalar(
-        "SELECT period_start FROM payroll_runs WHERE tenant_id = $1 AND pay_group_id = $2 AND NOT is_trial",
+    let latest: Option<NaiveDate> = sqlx::query_scalar(
+        "SELECT max(period_start) FROM payroll_runs WHERE tenant_id = $1 AND pay_group_id = $2 AND NOT is_trial AND period_start < $3",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(run.pay_group_id)
-    .fetch_all(&mut **tx)
+    .bind(month)
+    .fetch_one(&mut **tx)
     .await
-    .map_err(query_failed("read the months of a pay group that have a run"))?;
-    let unpaid = confirmed.iter().find(|month| !paid.contains(month));
-    let message = if unpaid.is_some() {
+    .map_err(query_failed("read the latest earlier run of a pay group"))?;
+    let unpaid = confirmed
+        .iter()
+        .find(|month| (early || gap) && latest.is_none_or(|latest| **month > latest));
+    let message = if gap && unpaid.is_some() {
+        // Confirmed again, the sheet of that month goes to its last day (q1106-17).
+        "The attendance sheet of an earlier month of this pay group is confirmed only up to its cut-off day, that month has no payroll run, and the days after it are on no sheet. Open the sheet of that earlier month again and confirm it; or delete this run, pay or skip the earlier month, then open this month again."
+    } else if unpaid.is_some() {
         "The attendance sheet of an earlier month of this pay group is confirmed, and that month has no payroll run. Delete this run, pay or skip the earlier month, then open this month again. Only when this run cannot be deleted any more: open the attendance sheet of this month again and confirm it, then calculate the run again."
     } else {
         "The attendance sheet of this pay group was confirmed with other days than this run counts. Open it again and confirm it, calculate the run again, then send it."

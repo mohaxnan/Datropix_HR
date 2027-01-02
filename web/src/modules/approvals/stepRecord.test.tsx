@@ -126,13 +126,14 @@ describe('the record of a step', () => {
 });
 
 describe('what the reader may do', () => {
-  const NONE = { can_decide: false, can_return: false, can_cancel: false, can_resubmit: false, can_remind: false, can_act_for: false };
+  const NONE = { can_decide: false, can_approve: false, can_return: false, can_cancel: false, can_resubmit: false, can_remind: false, can_act_for: false };
   const ALL = ['Approve', 'Return for changes', 'Reject', 'Cancel request', 'Edit and resubmit', 'Resubmit', 'Remind', 'Decide in their place'];
   const offered = () => ALL.filter((name) => screen.queryByRole('button', { name: name === 'Remind' ? /^Remind/ : name }));
 
   it.each<[Partial<typeof NONE>, string[]]>([
     [{}, []],
-    [{ can_decide: true }, ['Approve', 'Reject']],
+    [{ can_decide: true, can_approve: true }, ['Approve', 'Reject']],
+    [{ can_decide: true }, ['Reject']],
     [{ can_return: true }, ['Return for changes']],
     // Somebody else's request: whoever may cancel any (`approvals.request.cancel_any`) gets the button here too.
     [{ can_cancel: true }, ['Cancel request']],

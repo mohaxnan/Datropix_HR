@@ -33,6 +33,7 @@ use crate::calc::{
     PayBefore, PayLine, SalaryChangeInMonth, SickReduction, calculate, deduction_budget,
     manual_deductions, monthly_penalty_cap,
 };
+use crate::columns::OutsideSum;
 use crate::company_names::{self, EntryLegalWarning};
 use crate::deduction_limit::{self, Consents, PayslipDeductionLimit, hold_differences};
 use crate::entry_files::{ENTRY_OWNER_TYPE, count_files};
@@ -60,6 +61,8 @@ pub const RUN_OUT_OF_DATE: Action = Action::new("payroll.run.out_of_date");
 pub const RUN_LOCKED: Action = Action::new("payroll.run.lock");
 /// The run went back to CALCULATED: a refused lock (T-0219) or a returned approval (T-0185).
 pub const RUN_REOPENED: Action = Action::new("payroll.run.reopen");
+/// The `reason` code of a reopening that the return of its approval caused.
+pub(crate) const APPROVAL_RETURNED: &str = "APPROVAL_RETURNED";
 pub const ENTRY_CREATED: Action = Action::new("payroll.entry.create");
 pub const ENTRY_UPDATED: Action = Action::new("payroll.entry.update");
 pub const ENTRY_DELETED: Action = Action::new("payroll.entry.delete");
@@ -110,8 +113,8 @@ macro_rules! run_columns {
          gross_total, deduction_total, net_total, employer_contribution_total, warning_count, \
          needs_recalculation, calculated_at, \
          reviewed_at, approved_at, locked_at, created_at, reopen_count, reopened_at, wps_exported_at, is_trial, pay_group_id, \
-         day_basis, proration, joiner_difference, paid_leave_difference, salary_change_in_month, attendance_source, \
-         pay_date, payslips_shared_from, window_from, window_to, attendance_accepted_check"
+         day_basis, proration, worked_days, joiner_difference, paid_leave_difference, salary_change_in_month, \
+         attendance_source, pay_date, payslips_shared_from, window_from, window_to, attendance_accepted_check"
     };
 }
 
@@ -245,8 +248,9 @@ pub struct PayrollRun {
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub nobody_to_pay: bool,
     /// What the wage of a day is divided by and how a month worked in part is paid in this run (T-0251 S1): taken
-    /// from the payroll calculation settings (`/v1/payroll/calculation-settings`) when the run was opened, and kept:
-    /// a later change of the settings reaches the runs opened after it. Always sent.
+    /// from the payroll calculation settings (`/v1/payroll/calculation-settings`) when the run was opened. `day_basis` and
+    /// `proration` follow a later change until the run is sent (T-0286): a calculated run is marked for a new calculation, which
+    /// takes them. Everything else, and a run that was sent or ever locked, is kept. Always sent.
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub day_rules: crate::calc::DayRules,
     /// The pay day of the run's group in this month (T-0280, `/v1/payroll/pay-groups/{id}/settings`): shown, and proposed
@@ -312,7 +316,7 @@ pub enum EntryKind {
 }
 
 impl EntryKind {
-    pub(crate) const fn db_value(self) -> &'static str {
+    pub const fn db_value(self) -> &'static str {
         match self {
             EntryKind::Addition => "ADDITION",
             EntryKind::Deduction => "DEDUCTION",
@@ -320,7 +324,7 @@ impl EntryKind {
         }
     }
 
-    pub(crate) fn from_db(value: &str) -> Option<Self> {
+    pub fn from_db(value: &str) -> Option<Self> {
         match value {
             "ADDITION" => Some(EntryKind::Addition),
             "DEDUCTION" => Some(EntryKind::Deduction),
@@ -432,7 +436,7 @@ pub struct RunEntryInput {
     #[cfg_attr(feature = "openapi", schema(minimum = 1, maximum = 20000))]
     pub overtime_minutes: Option<i32>,
     /// Work days to add (ADDITION) or to take off (DEDUCTION) instead of an amount (T-0198d): whole
-    /// days, 1–31. Each calculation turns them into money at the daily wage (monthly wage / 30). Without
+    /// days, 1–31. Each calculation turns them into money at the daily wage ([`DayRules`]). Without
     /// `amount`, `code` and names; the note is required. Not for OVERTIME.
     #[cfg_attr(feature = "openapi", schema(minimum = 1, maximum = 31))]
     pub days: Option<i32>,
@@ -735,8 +739,7 @@ pub(crate) async fn load(tx: &mut TenantTx, id: Uuid) -> Result<Option<PayrollRu
 
 /// A calculated run asks for a new calculation when it priced its overtime with another rule than the
 /// company has now (T-0218), when it was sent while one of its names was joined into another and is open
-/// again (T-0170), when its attendance sheet or the source of attendance changed (T-0149), or when the release
-/// before T-0229 calculated it. Runs already
+/// again (T-0170), when its attendance sheet or the source of attendance changed (T-0149), or when the release before T-0229 calculated it. Runs already
 /// sent or approved are checked at the lock ([`crate::inputs`]); locked runs keep their figures.
 async fn flag_outdated(tx: &mut TenantTx, runs: &mut [PayrollRun]) -> Result<(), AppError> {
     let calculated: Vec<Uuid> = runs
@@ -898,6 +901,7 @@ fn to_run(row: &sqlx::postgres::PgRow) -> Result<PayrollRun, sqlx::Error> {
                 &salary_change_in_month,
             )
             .ok_or_else(|| sqlx::Error::Decode("unknown salary change in a month".into()))?,
+            worked_days: crate::calc::WorkedDays::from_db(row.try_get("worked_days")?),
         },
         pay_date: pay_date.map(CivilDate::from_naive),
         payslips_shared_from: row.try_get("payslips_shared_from")?,
@@ -2084,7 +2088,7 @@ async fn reopen_returned(
             entity_id: Some(run_id),
             before: Some(json!({ "status": run.status })),
             after: Some(json!({
-                "status": RunStatus::Calculated, "reason": "APPROVAL_RETURNED",
+                "status": RunStatus::Calculated, "reason": APPROVAL_RETURNED,
                 "approval_request_id": approval,
             })),
         },
@@ -2124,6 +2128,8 @@ pub(crate) struct Months {
     policy_hours: crate::hour_policies::PolicyHours,
     /// How the overtime of the sheets is paid, for the run to keep (T-0280).
     sheet_overtime: EntryPaymentWay,
+    /// The day rules it was worked out with, for the run to keep (T-0286).
+    day_rules: crate::calc::DayRules,
 }
 
 /// What the modules say today about the month of `run`, for everyone it covers or for `only` one person (T-0203),
@@ -2147,6 +2153,7 @@ pub(crate) async fn months_of(
     let settings = tenancy::current_settings(tx).await?;
     // For an employee without any work pattern.
     let company_work_days = (7 - i64::try_from(settings.weekend_days.len()).unwrap_or(2)).max(1);
+    crate::gosi::hold_rates(tx).await?;
     let rates = crate::gosi::load_all(tx).await?;
 
     let facts: Vec<_> = people::directory::employees_employed_between(tx, from, to)
@@ -2156,6 +2163,18 @@ pub(crate) async fn months_of(
         .collect();
     // A run that was sent, or was ever locked, keeps its formulas (ADR-0018, point 7), and what it did not deduct.
     let kept = basis.keep_rules || run.reopen_count > 0;
+    // The day basis and the part month follow the choice of today until the run is sent (T-0286).
+    let day_rules = if kept {
+        run.day_rules
+    } else {
+        let today = crate::calculation_settings::day_rules(tx, Some(run.pay_group_id)).await?;
+        crate::calc::DayRules {
+            day_basis: today.day_basis,
+            proration: today.proration,
+            worked_days: today.worked_days,
+            ..run.day_rules
+        }
+    };
     let switches = crate::item_switches::of_run(tx, run.id, run.pay_group_id, kept).await?;
     let reading = attendance_month::reading_of(tx, run, basis).await?;
     // The days each of them is counted for; the salary stays that of the month (T-0288).
@@ -2256,7 +2275,8 @@ pub(crate) async fn months_of(
     }
     let rules = crate::item_rules::of_run(tx, run.id, run.pay_group_id, kept).await?;
     let policy_hours = crate::hour_policies::of_run(tx, run.id, &ids, kept).await?;
-    let item_names = crate::item_rules::names_of(&crate::components::current_names(tx).await?);
+    let allowance_names = crate::components::current_names(tx).await?;
+    let item_names = crate::item_rules::names_of(&allowance_names);
     let spoken_rules = rules.in_words(item_names);
     let sheet_overtime = sheet_overtime_way(tx, run.id, run.pay_group_id, kept).await?;
     let sheet_by_hand = sheet_overtime == EntryPaymentWay::OutsideRun;
@@ -2265,23 +2285,23 @@ pub(crate) async fn months_of(
     for employee in employees {
         let first = employee.hire_date.max(from);
         let last = employee.end_date.map_or(to, |end| end.min(to));
-        let employed_days = if last >= first {
-            (last - first).num_days() + 1
-        } else {
-            0
-        };
+        let employed_days = crate::gosi::employed_days(&employee, (from, to));
         // `first` is his hire date when he joined inside the month, else the first day of the month.
         let days_before_joining = if employed_days > 0 {
             (first - from).num_days()
         } else {
             0
         };
-        let regime = GosiRegime::of(
-            &employee.nationality,
-            employee.hire_date,
-            employee.gosi_prior_periods,
+        let crate::gosi::InsuredMonth {
+            regime,
+            insurance,
+            branches: gosi_branches,
+        } = crate::gosi::in_month(
+            &rates,
+            &employee,
+            (from, to),
+            crate::gosi::commission_in(recurring.get(&employee.id)),
         );
-        let insurance = crate::gosi::of_person(&rates, regime, &employee, (from, to));
         let attendance = month_read.person(employee.id);
         let mine = entries.iter().filter(|e| e.employee_id == employee.id);
         let mut additions = Vec::new();
@@ -2344,9 +2364,12 @@ pub(crate) async fn months_of(
             component_names: Vec::new(),
             formula_stops: Vec::new(),
             insurable_wage: None,
+            insurable_commission: None,
             gosi_basis: employee.contract.as_ref().map(|_| insurance.basis),
             gosi_reduction: insurance.reduction.filter(|_| employee.contract.is_some()),
+            gosi_branches,
             outside_run,
+            salary_changes: Vec::new(),
             words: crate::payslips::PRINTED_WORDS,
         };
         let work_days_per_week = own_work_days
@@ -2400,15 +2423,16 @@ pub(crate) async fn months_of(
                 .get(&employee.id)
                 .copied()
                 .unwrap_or(crate::calc::LEGAL_OVERTIME_PREMIUM_BP),
-            rules: run.day_rules,
+            rules: day_rules,
             within_the_salary: windows.differs(employee.id),
         });
         if let Some(month) = &mut month {
             let entered = month.clone();
             facts.formula_stops = spoken_rules.apply(month);
-            let mut earlier_pay = Vec::new();
+            let (mut earlier_pay, mut paid_then) = (Vec::new(), Vec::new());
             for stretch in earlier.remove(&employee.id).unwrap_or_default() {
-                let days = stretch.days;
+                let (days, without_contract, until) =
+                    (stretch.days, stretch.without_contract, stretch.until);
                 let mut then = stretch.month(&entered);
                 for stop in spoken_rules.apply(&mut then) {
                     if !facts.formula_stops.contains(&stop) {
@@ -2416,7 +2440,14 @@ pub(crate) async fn months_of(
                     }
                 }
                 earlier_pay.push(EarlierPay::of(&then, days));
+                paid_then.push(crate::earlier_pay::PaidThen {
+                    days,
+                    without_contract,
+                    until,
+                    parts: then.parts_of_a_full_month(),
+                });
             }
+            facts.salary_changes = crate::earlier_pay::changes(&paid_then, month, &allowance_names);
             month.set_earlier_pay(earlier_pay);
             for (round, (days, stretch)) in before
                 .remove(&employee.id)
@@ -2499,6 +2530,7 @@ pub(crate) async fn months_of(
         rules,
         policy_hours,
         sheet_overtime,
+        day_rules,
     })
 }
 
@@ -2538,6 +2570,7 @@ pub(crate) async fn calculate_up_to(
         rules,
         policy_hours,
         sheet_overtime,
+        day_rules,
     } = months_of(module, tx, &run, &entries, basis, None).await?;
     let ids: Vec<Uuid> = prepared.iter().map(|p| p.employee.id).collect();
     let consents = Consents::read(tx, &ids).await?;
@@ -2662,6 +2695,10 @@ pub(crate) async fn calculate_up_to(
     // gets what the loans, the penalties and the custody charges left of the budget.
     let mut corrections =
         crate::corrections::owed_for_run(tx, run_id, &ids, from, basis.sent_at).await?;
+    // T-0280 S7: months since somebody joined whose runs were locked without him. What nobody decided about is only said.
+    let mut late =
+        crate::late_joiners::owed_for_run(module, tx, run_id, &ids, from, basis.sent_at).await?;
+    let undecided = crate::late_joiners::undecided(tx, &run).await?;
 
     sqlx::query("DELETE FROM payroll_payslips WHERE tenant_id = $1 AND run_id = $2")
         .bind(tx.tenant().tenant_id.as_uuid())
@@ -2694,6 +2731,13 @@ pub(crate) async fn calculate_up_to(
         );
         facts.carried_forward.extend(corrected.carried);
         facts.outside_run.extend(corrected.outside_run);
+        let owed_late = late.by_employee.remove(&employee.id).unwrap_or_default();
+        if month.is_none() {
+            let owed = owed_late
+                .iter()
+                .map(crate::late_joiners::LateJoinerPay::carried);
+            facts.carried_forward.extend(owed);
+        }
         let mut warnings: Vec<&str> = Vec::new();
         for (code, amount) in &loans.carried {
             facts.carried_forward.push(CarriedLine {
@@ -2776,12 +2820,22 @@ pub(crate) async fn calculate_up_to(
                 month.additions.extend(month_read.given(employee.id));
                 let mut result = calculate(&month);
                 facts.insurable_wage = result.insurable_wage;
+                facts.insurable_commission = month
+                    .gosi
+                    .map(|terms| terms.commission)
+                    .filter(|commission| *commission > 0);
                 if let Some(window) = facts.attendance.as_mut().and_then(|a| a.window.as_mut()) {
                     window.not_taken = Money::from_halalas(result.not_taken);
                 }
                 name_lines(&mut result.lines, &free_names);
                 crate::attendance_difference::name_lines(&mut result.lines);
                 for line in corrected.lines {
+                    result.add(line);
+                }
+                for line in owed_late
+                    .iter()
+                    .flat_map(|pay| pay.lines(run.day_rules.joiner_difference))
+                {
                     result.add(line);
                 }
                 if let (Some(order), Some(own)) = (held.get(&employee.id), own.get(&employee.id)) {
@@ -2813,6 +2867,9 @@ pub(crate) async fn calculate_up_to(
                 (result.lines.clone(), Some(result))
             }
         };
+        if undecided.contains(&employee.id) || late.changed.contains(&employee.id) {
+            warnings.push(crate::late_joiners::WARNING);
+        }
         if month_read.partial {
             warnings.push("ATTENDANCE_PARTIAL");
         }
@@ -2882,7 +2939,8 @@ pub(crate) async fn calculate_up_to(
         "UPDATE payroll_runs SET status = 'CALCULATED', employee_count = $3, gross_total = $4, \
          deduction_total = $5, net_total = $6, employer_contribution_total = $7, warning_count = $8, \
          needs_recalculation = false, calculated_at = now(), item_rules = $9, item_switches = $10, \
-         hour_policies = $11, sheet_overtime_way = $12, counted_from = $13 WHERE tenant_id = $1 AND id = $2",
+         hour_policies = $11, sheet_overtime_way = $12, counted_from = $13, \
+         day_basis = $14, proration = $15, worked_days = $16 WHERE tenant_id = $1 AND id = $2",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(run_id)
@@ -2903,6 +2961,9 @@ pub(crate) async fn calculate_up_to(
     .bind(crate::hour_policies::to_keep(&policy_hours)?)
     .bind(sheet_overtime.as_db())
     .bind(windows.counted_from().filter(|first| *first < from))
+    .bind(day_rules.day_basis.as_db())
+    .bind(day_rules.proration.as_db())
+    .bind(day_rules.worked_days.as_db())
     .execute(&mut **tx)
     .await
     .map_err(query_failed("update run totals"))?;
@@ -3191,12 +3252,21 @@ async fn review_once(
     facts["left_out_people"] = json!(left_out_people);
     facts["paid_net_total"] = json!(paid_net);
     // Additions to pay by hand outside the run are in none of the totals above (T-0280, q1017-5): the approver is told, also of
-    // those of people the run leaves out, as `RunColumns::outside_run_total`.
-    let outside = payslips.iter().map(crate::columns::outside_run_of);
-    let outside: Vec<i64> = outside.filter(|amount| *amount > 0).collect();
-    if !outside.is_empty() {
-        facts["outside_run_people"] = json!(outside.len());
-        facts["outside_run_total"] = json!(outside.iter().sum::<i64>());
+    // those of people the run leaves out. What was recorded too much is taken off nothing, so it is told apart (s3m4-1).
+    let (due, excess): (Vec<i64>, Vec<i64>) = payslips
+        .iter()
+        .map(|slip| OutsideSum::of(&slip.facts.outside_run))
+        .map(|sum| (sum.due, sum.excess))
+        .unzip();
+    for (people, total, mut amounts) in [
+        ("outside_run_people", "outside_run_total", due),
+        ("outside_run_excess_people", "outside_run_excess", excess),
+    ] {
+        amounts.retain(|amount| *amount > 0);
+        if !amounts.is_empty() {
+            facts[people] = json!(amounts.len());
+            facts[total] = json!(amounts.iter().sum::<i64>());
+        }
     }
     // A whole sheet was left out of this run: the approver is told how much attendance he passes over (T-0288 S2c).
     let used = attendance_month::used_by_run(&mut tx, run_id).await?;

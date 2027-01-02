@@ -157,7 +157,7 @@ pub async fn handle(
             // request): the owning module's rules must allow it now, as they must a person's
             // approval. Refused → HR admin, like an automatic step (`auto_held`).
             let of = engine::PathOf::of(&request);
-            if !engine::module_allows(engine, tx, of, Decision::Approve, last).await? {
+            if !engine::module_allows(engine, tx, of, (Decision::Approve, None), last).await? {
                 return hold(tx, &request, &parties, &spec, now).await;
             }
             engine::insert_history(tx, system_row(&request, HistoryEvent::Skip, None)).await?;

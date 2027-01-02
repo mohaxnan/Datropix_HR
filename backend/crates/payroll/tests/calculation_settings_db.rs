@@ -1,7 +1,7 @@
 //! T-0251 S1 against a real PostgreSQL: payroll calculation settings of the company and of one pay group (migration
 //! 0114). Nothing stated = the built-in values; a pay group follows the company default unless it states its own;
-//! a run takes the values of its group when it is opened and keeps them, so a change made while a month is open
-//! does not alter that month and a closed month keeps its values; only offered values pass the API; every change is
+//! a run takes the values of its group when it is opened; until it is sent, the day basis and the part month follow a later change
+//! (T-0286), and a sent or closed month keeps its values; only offered values pass the API; every change is
 //! audited; the database keeps the values of a run. Values the API does not offer yet are stated here by SQL, as
 //! the calculation already follows whatever a run carries. Synthetic data only.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
@@ -16,8 +16,8 @@ use db::testing::TestDb;
 use kernel::{AppError, ErrorCode, FakeClock, TenantContext};
 use payroll::Payroll;
 use payroll::calc::{
-    DayBasis, DayRules, DaysOfThirty, JoinerDifference, PaidLeaveDifference, Proration,
-    SalaryChangeInMonth,
+    DayBasis, DayRules, JoinerDifference, PaidLeaveDifference, Proration, SalaryChangeInMonth,
+    WorkedDays,
 };
 use payroll::calculation_settings::{self, CalculationSettings, CalculationSettingsInput};
 use payroll::pay_groups::{PayGroupInput, PayGroupMemberInput, PayGroupRunInput};
@@ -350,6 +350,7 @@ const BUILT_IN: DayRules = DayRules {
     joiner_difference: JoinerDifference::InPay,
     paid_leave_difference: PaidLeaveDifference::InPay,
     salary_change_in_month: SalaryChangeInMonth::WholeMonth,
+    worked_days: WorkedDays::CALENDAR,
 };
 
 #[tokio::test]
@@ -365,7 +366,16 @@ async fn settings_are_built_in_until_stated_and_a_group_follows_the_company() {
         (BUILT_IN.day_basis, BUILT_IN.proration)
     );
     assert!(company.day_basis_inherited && company.proration_inherited);
-    assert_eq!(company.offered_day_bases, [DayBasis::Days30]);
+    assert_eq!(
+        company.offered_day_bases,
+        [
+            DayBasis::Days30,
+            DayBasis::CalendarDays,
+            DayBasis::Days24,
+            DayBasis::Days26
+        ]
+    );
+    assert_eq!((company.version, company.open_runs.len()), (0, 0));
     assert_eq!(company.offered_prorations, [Proration::CalendarDays]);
     let of_group = settings(&w, Some(branch)).await;
     assert_eq!(of_group.pay_group_id, Some(branch));
@@ -411,15 +421,6 @@ async fn settings_are_built_in_until_stated_and_a_group_follows_the_company() {
     assert!(!settings(&w, None).await.day_basis_inherited);
 
     // Values that are not offered yet are refused, and nothing is written.
-    let basis = set(&w, &w.hr, None, Some(DayBasis::CalendarDays), None)
-        .await
-        .unwrap_err();
-    refused(
-        &basis,
-        ErrorCode::ValidationFailed,
-        "day_basis",
-        "NOT_OFFERED",
-    );
     let by_the_day = set(&w, &w.hr, Some(branch), None, Some(Proration::DayBasis))
         .await
         .unwrap_err();
@@ -456,7 +457,7 @@ async fn settings_are_built_in_until_stated_and_a_group_follows_the_company() {
 }
 
 #[tokio::test]
-async fn a_run_takes_the_settings_of_its_group_when_opened_and_keeps_them() {
+async fn a_run_takes_the_settings_of_its_group_until_it_is_sent_and_then_keeps_them() {
     let w = world().await;
     let [j1, j2] = w.joiners;
     let branch = group(&w, "مجموعة الفرع").await;
@@ -493,31 +494,28 @@ async fn a_run_takes_the_settings_of_its_group_when_opened_and_keeps_them() {
     let of_branch = settings(&w, Some(branch)).await;
     assert_eq!(of_branch.day_basis, DayBasis::CalendarDays);
     assert!(of_branch.day_basis_inherited && !of_branch.proration_inherited);
-    // The open month is not altered, calculated again or not.
-    assert_eq!(calculate(&w, main.id).await.day_rules, BUILT_IN);
-    assert_eq!(calculate(&w, other.id).await.day_rules, by_the_day);
-    assert_eq!(gross(&w, main.id, j1).await, 309_677);
-    assert_eq!(gross(&w, other.id, j2).await, 320_000);
-
-    // Both close with the values they were opened with.
-    let closed = close(&w, main.id).await;
-    assert_eq!(closed.status, RunStatus::Locked);
-    assert_eq!(closed.day_rules, BUILT_IN);
-    assert_eq!(close(&w, other.id).await.day_rules, by_the_day);
-
-    // February 2027 (28 days) opens with the new values: the group follows the company's day basis.
+    // The open month takes them at its next calculation (T-0286), and closes with them.
     let by_calendar = DayRules {
         day_basis: DayBasis::CalendarDays,
         proration: Proration::CalendarDays,
         ..BUILT_IN
     };
+    assert_eq!(calculate(&w, main.id).await.day_rules, by_calendar);
+    assert_eq!(calculate(&w, other.id).await.day_rules, by_calendar);
+    assert_eq!(gross(&w, main.id, j1).await, 309_677);
+    assert_eq!(gross(&w, other.id, j2).await, 309_677);
+    let closed = close(&w, main.id).await;
+    assert_eq!(closed.status, RunStatus::Locked);
+    assert_eq!(close(&w, other.id).await.day_rules, by_calendar);
+
+    // February 2027 (28 days) opens with the same: the group follows the company's day basis.
     let february = default_run(&w, "2027-02").await;
     assert_eq!(february.day_rules, by_calendar);
     assert_eq!(
         group_run(&w, branch, "2027-02").await.day_rules,
         by_calendar
     );
-    // One day taken off by hand costs the wage of a day of 28: 6 000 / 28 = 214.29 (it was 200.00 with 30 days).
+    // One day taken off by hand would be 6 000 / 28 = 214.29; it never costs more than 1 / 30 = 200.00 (T-0286).
     payroll::runs::add_entry(
         &w.module,
         &caller(&w.hr),
@@ -544,10 +542,334 @@ async fn a_run_takes_the_settings_of_its_group_when_opened_and_keeps_them() {
     calculate(&w, february.id).await;
     assert_eq!(
         line(&w, february.id, w.old_hand, "WORK_DAYS_DEDUCTED").await,
-        21_429
+        20_000
     );
     assert_eq!(gross(&w, february.id, w.old_hand).await, 600_000);
     w.db.drop_database().await;
+}
+
+/// T-0286: a change of the day basis reaches the runs that were never sent and no other: a calculated one is marked, one that was not
+/// calculated has it at once, a sent one and a locked one keep theirs, also when the locked one is opened again. The page names the
+/// runs before, and a change that did not see the last one is refused.
+#[tokio::test]
+async fn a_change_of_the_day_basis_reaches_the_runs_that_were_never_sent() {
+    let w = world().await;
+    let branch = group(&w, "مجموعة الفرع").await;
+    place(&w, branch, w.joiners[1], "2027-01").await;
+    let january = default_run(&w, "2027-01").await;
+    close(&w, january.id).await;
+    let february = default_run(&w, "2027-02").await;
+    calculate(&w, february.id).await;
+    let of_branch = group_run(&w, branch, "2027-01").await;
+    let named = |settings: &CalculationSettings| -> Vec<(Uuid, RunStatus, bool)> {
+        let runs = settings.open_runs.iter();
+        runs.map(|run| (run.run_id, run.status, run.follows_day_basis))
+            .collect()
+    };
+    let company = settings(&w, None).await;
+    assert_eq!(
+        named(&company),
+        [
+            (february.id, RunStatus::Calculated, true),
+            (of_branch.id, RunStatus::Draft, true),
+        ]
+    );
+    assert_eq!(company.open_runs[0].month, "2027-02");
+
+    let change = async |basis: DayBasis, read: Option<i32>| {
+        let input = CalculationSettingsInput {
+            day_basis: Some(basis),
+            expected_version: read,
+            ..CalculationSettingsInput::default()
+        };
+        calculation_settings::set(&w.module, &caller(&w.hr), &meta(), None, &input).await
+    };
+    let first = change(DayBasis::Days24, Some(0)).await.unwrap();
+    assert_eq!((first.day_basis, first.version), (DayBasis::Days24, 1));
+    let run = async |id: Uuid| {
+        payroll::runs::get(&w.module, &caller(&w.hr), id)
+            .await
+            .unwrap()
+    };
+    let marked = run(february.id).await;
+    assert!(marked.needs_recalculation);
+    assert_eq!(
+        marked.day_rules, BUILT_IN,
+        "what its payslips were priced with"
+    );
+    // Marked, it is not sent before it is calculated again.
+    let sent = payroll::runs::review(&w.module, &caller(&w.hr), &meta(), february.id).await;
+    assert_eq!(sent.unwrap_err().code, ErrorCode::Conflict);
+    let draft = run(of_branch.id).await;
+    assert!(!draft.needs_recalculation);
+    assert_eq!(draft.day_rules.day_basis, DayBasis::Days24);
+    assert_eq!(run(january.id).await.day_rules, BUILT_IN);
+    let again = calculate(&w, february.id).await;
+    assert!(!again.needs_recalculation);
+    assert_eq!(again.day_rules.day_basis, DayBasis::Days24);
+
+    // Somebody else changed it since.
+    let stale = change(DayBasis::Days26, Some(0)).await.unwrap_err();
+    refused(
+        &stale,
+        ErrorCode::Conflict,
+        "expected_version",
+        "STALE_VERSION",
+    );
+    // A group that states its own is not reached by the company.
+    set(&w, &w.hr, Some(branch), Some(DayBasis::Days30), None)
+        .await
+        .unwrap();
+    assert_eq!(run(of_branch.id).await.day_rules, BUILT_IN);
+    let second = change(DayBasis::Days26, Some(1)).await.unwrap();
+    assert_eq!(second.version, 2);
+    assert_eq!(run(of_branch.id).await.day_rules, BUILT_IN);
+    assert!(run(february.id).await.needs_recalculation);
+    assert_eq!(
+        named(&second),
+        [
+            (february.id, RunStatus::Calculated, true),
+            (of_branch.id, RunStatus::Draft, false),
+        ]
+    );
+
+    // Sent: it keeps what it was sent with.
+    calculate(&w, february.id).await;
+    payroll::runs::review(&w.module, &caller(&w.hr), &meta(), february.id)
+        .await
+        .unwrap();
+    change(DayBasis::CalendarDays, None).await.unwrap();
+    let sent = run(february.id).await;
+    assert!(!sent.needs_recalculation);
+    assert_eq!(sent.day_rules.day_basis, DayBasis::Days26);
+
+    // q1100-2: it comes back. The change made while it was sent reaches it now.
+    approvals::requests::cancel(
+        &w.module.attendance.approvals,
+        &caller(&w.hr),
+        &meta(),
+        sent.approval_request_id.unwrap(),
+        &approvals::requests::CancelInput { comment: None },
+    )
+    .await
+    .unwrap();
+    decisions_applied(&w).await;
+    let back = run(february.id).await;
+    assert_eq!(back.status, RunStatus::Calculated);
+    assert!(back.needs_recalculation);
+    assert_eq!(back.day_rules.day_basis, DayBasis::Days26);
+    let error = payroll::runs::review(&w.module, &caller(&w.hr), &meta(), february.id).await;
+    assert_eq!(error.unwrap_err().code, ErrorCode::Conflict);
+    let again = calculate(&w, february.id).await;
+    assert!(!again.needs_recalculation);
+    assert_eq!(again.day_rules.day_basis, DayBasis::CalendarDays);
+
+    // January was locked with the built-in rules. Opened again it keeps them, whatever the company chose since.
+    let owner = member_with_role(
+        w.db.migrator(),
+        w.db.app_user(),
+        w.tenant,
+        DefaultRole::Owner,
+    )
+    .await;
+    let input = payroll::reopen::PayrollRunReopenInput {
+        reason: "Synthetic reopen reason".into(),
+        expected_reopen_count: 0,
+        acknowledge_bank_file: false,
+    };
+    payroll::reopen::reopen(&w.module, &caller(&owner), &meta(), january.id, &input)
+        .await
+        .unwrap();
+    assert_eq!(calculate(&w, january.id).await.day_rules, BUILT_IN);
+    change(DayBasis::Days24, None).await.unwrap();
+    let opened = run(january.id).await;
+    assert!(!opened.needs_recalculation);
+    assert_eq!(opened.day_rules, BUILT_IN);
+    w.db.drop_database().await;
+}
+
+/// The job that follows a decided request, as the worker runs it, until the queue is empty.
+async fn decisions_applied(w: &World) {
+    let job = payroll::decision::DECISION_JOB;
+    let mut registry = jobs::Registry::new();
+    registry
+        .register_job(
+            job.clone(),
+            payroll::decision::DecisionHandler,
+            jobs::JobOptions::default(),
+        )
+        .unwrap();
+    registry
+        .subscribe(approvals::REQUEST_CANCELLED, job, jobs::Retry::UpTo(3))
+        .unwrap();
+    let config = jobs::WorkerConfig::new("calculation-settings-test");
+    let worker = jobs::Worker::new(w.db.app_worker().clone(), registry, config).unwrap();
+    for _ in 0..20 {
+        if worker.run_once().await.unwrap() == 0 {
+            return;
+        }
+    }
+    panic!("the queue did not drain");
+}
+
+/// T-0287: the worked days follow the proration of their scope into the run, and are raised to the calendar; a day basis of 24 or 26
+/// days is refused beside them, whichever of the two comes second and in whichever scope.
+#[tokio::test]
+async fn a_part_month_by_parts_reaches_the_run_and_is_refused_with_24_or_26_days() {
+    let w = world().await;
+    let branch = group(&w, "مجموعة الفرع").await;
+    place(&w, branch, w.joiners[1], "2027-01").await;
+    let by_parts = |worked_days, day_basis| CalculationSettingsInput {
+        day_basis,
+        proration: Some(Proration::ByParts),
+        worked_days,
+        ..CalculationSettingsInput::default()
+    };
+    let change = async |scope: Option<Uuid>, input: CalculationSettingsInput| {
+        calculation_settings::set(&w.module, &caller(&w.hr), &meta(), scope, &input).await
+    };
+    let of_30 = Some(WorkedDays::fixed(30));
+    let main = default_run(&w, "2027-01").await;
+    let other = group_run(&w, branch, "2027-01").await;
+    calculate(&w, main.id).await;
+    change(None, by_parts(of_30, None)).await.unwrap();
+    change(Some(branch), by_parts(None, None)).await.unwrap();
+    let company = settings(&w, None).await;
+    assert_eq!(company.worked_days, WorkedDays::fixed(30));
+    let of_branch = settings(&w, Some(branch)).await;
+    assert_eq!(of_branch.worked_days, WorkedDays::CALENDAR);
+    // 30 - 15 = 15 days at 200.00 are less than 16 / 31, so he gets 3 096.77; by the calendar 16 days at 200.00 are 3 200.00.
+    let main = calculate(&w, main.id).await;
+    assert_eq!(main.day_rules.worked_days, WorkedDays::fixed(30));
+    assert_eq!(gross(&w, main.id, w.joiners[0]).await, 309_677);
+    calculate(&w, other.id).await;
+    assert_eq!(gross(&w, other.id, w.joiners[1]).await, 320_000);
+
+    let company = settings(&w, None).await;
+    for (scope, input) in [
+        (None, by_parts(of_30, Some(DayBasis::Days24))),
+        // The branch follows the basis of the company and keeps its own part month.
+        (
+            None,
+            CalculationSettingsInput {
+                day_basis: Some(DayBasis::Days26),
+                ..CalculationSettingsInput::default()
+            },
+        ),
+        (Some(branch), by_parts(None, Some(DayBasis::Days26))),
+    ] {
+        let error = change(scope, input).await.unwrap_err();
+        refused(
+            &error,
+            ErrorCode::ValidationFailed,
+            "proration",
+            "PAIR_NOT_OFFERED",
+        );
+    }
+    assert_eq!(settings(&w, None).await, company, "nothing was saved");
+    w.db.drop_database().await;
+}
+
+/// q0165-1: the company takes 24 days while a group takes its part month by parts. Each is allowed alone, and the second one is refused
+/// also when neither had been saved as the other began.
+#[tokio::test]
+async fn two_changes_at_once_never_leave_a_pair_that_is_not_offered() {
+    let w = world().await;
+    let branch = group(&w, "مجموعة الفرع").await;
+    for _ in 0..5 {
+        let of_24 = CalculationSettingsInput {
+            day_basis: Some(DayBasis::Days24),
+            ..CalculationSettingsInput::default()
+        };
+        let by_parts = CalculationSettingsInput {
+            proration: Some(Proration::ByParts),
+            ..CalculationSettingsInput::default()
+        };
+        let none = CalculationSettingsInput::default();
+        let change = async |scope: Option<Uuid>, input: &CalculationSettingsInput| {
+            calculation_settings::set(&w.module, &caller(&w.hr), &meta(), scope, input).await
+        };
+        let (company, of_branch) =
+            tokio::join!(change(None, &of_24), change(Some(branch), &by_parts));
+        assert_ne!(company.is_ok(), of_branch.is_ok(), "one of the two");
+        let error = company.err().or(of_branch.err()).unwrap();
+        refused(
+            &error,
+            ErrorCode::ValidationFailed,
+            "proration",
+            "PAIR_NOT_OFFERED",
+        );
+        change(None, &none).await.unwrap();
+        change(Some(branch), &none).await.unwrap();
+    }
+    w.db.drop_database().await;
+}
+
+/// T-0286, acceptance: all days of a month absent never cost more than the month, whatever it is divided by, and the day is held to
+/// 1 / 30.
+#[tokio::test]
+async fn a_month_of_absence_never_costs_more_than_the_month() {
+    let w = world().await;
+    for basis in [DayBasis::CalendarDays, DayBasis::Days24, DayBasis::Days26] {
+        state(&w, None, Some(basis), None).await;
+        let run = match sqlx_open_run(&w).await {
+            Some(run) => run,
+            None => default_run(&w, "2027-01").await.id,
+        };
+        calculate(&w, run).await;
+        for entry in [1, 31] {
+            let added = days_off(&w, run, entry).await;
+            calculate(&w, run).await;
+            let taken = line(&w, run, w.old_hand, "WORK_DAYS_DEDUCTED").await;
+            let one = match basis {
+                DayBasis::CalendarDays => 19_355,
+                _ => 20_000,
+            };
+            assert_eq!(taken, if entry == 1 { one } else { 600_000 }, "{basis:?}");
+            remove(&w, run, added).await;
+        }
+    }
+    w.db.drop_database().await;
+}
+
+/// The open run of January, if there is one.
+async fn sqlx_open_run(w: &World) -> Option<Uuid> {
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let run = sqlx::query_scalar("SELECT id FROM payroll_runs WHERE status <> 'LOCKED'")
+        .fetch_optional(&mut *tx)
+        .await
+        .unwrap();
+    tx.rollback().await.unwrap();
+    run
+}
+
+/// Days taken off by hand: the entry and its version.
+async fn days_off(w: &World, run: Uuid, days: i32) -> (Uuid, i32) {
+    let input = RunEntryInput {
+        employee_id: w.old_hand,
+        kind: EntryKind::Deduction,
+        code: None,
+        name_ar: None,
+        name_en: None,
+        amount: None,
+        overtime_minutes: None,
+        days: Some(days),
+        note: Some("synthetic".to_owned()),
+        idempotency_key: None,
+        consent_on: None,
+        reason: None,
+        payment_way: None,
+    };
+    let entry = payroll::runs::add_entry(&w.module, &caller(&w.hr), &meta(), run, &input)
+        .await
+        .unwrap();
+    (entry.id, entry.version)
+}
+
+async fn remove(w: &World, run: Uuid, (entry, version): (Uuid, i32)) {
+    payroll::runs::delete_entry(&w.module, &caller(&w.hr), &meta(), run, entry, version)
+        .await
+        .unwrap();
 }
 
 #[tokio::test]
@@ -561,17 +883,22 @@ async fn the_database_keeps_the_settings_of_a_run_and_one_row_per_scope() {
             .map(|code| code.into_owned())
     };
 
-    // No runtime role may write the values of a run.
+    // No runtime role may write the values of a run but the two that follow the choice until it is sent (T-0286).
     let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
-    let denied = sqlx::query("UPDATE payroll_runs SET day_basis = 'CALENDAR_DAYS' WHERE id = $1")
-        .bind(run.id)
-        .execute(&mut *tx)
-        .await
-        .unwrap_err();
+    let denied =
+        sqlx::query("UPDATE payroll_runs SET joiner_difference = 'OWN_LINES' WHERE id = $1")
+            .bind(run.id)
+            .execute(&mut *tx)
+            .await
+            .unwrap_err();
     assert_eq!(code(denied).as_deref(), Some("42501"));
     tx.rollback().await.unwrap();
 
-    // Nor does the owner of the table change them.
+    // Nor does the owner of the table change them; the two only while the run was never sent.
+    calculate(&w, run.id).await;
+    payroll::runs::review(&w.module, &caller(&w.hr), &meta(), run.id)
+        .await
+        .unwrap();
     for statement in [
         "UPDATE payroll_runs SET day_basis = 'CALENDAR_DAYS' WHERE id = $1",
         "UPDATE payroll_runs SET proration = 'DAY_BASIS' WHERE id = $1",
@@ -957,7 +1284,7 @@ async fn table_of_joiner(w: &World, run: Uuid, employee: Uuid) -> Vec<f64> {
     let rows: Vec<Vec<Data>> = sheet.rows().map(<[Data]>::to_vec).collect();
     let texts: Vec<String> = rows.iter().flatten().map(ToString::to_string).collect();
     for name in [
-        "Of basic salary: Days before joining: basic salary",
+        "Of basic: Days before joining: basic salary",
         "Of allowances and additions: Days before joining: allowances",
     ] {
         assert!(texts.iter().any(|t| t == name), "{name} in {texts:?}");
@@ -979,10 +1306,10 @@ async fn table_of_joiner(w: &World, run: Uuid, employee: Uuid) -> Vec<f64> {
         .collect()
 }
 
-/// T-0278 S7, the third proration as a run carries it (stated by SQL, it is not offered): January has 31 days and he is paid
-/// 15 of 30, whichever way it is shown.
+/// T-0278 S7, the third proration as a run carries it (stated by SQL, it is not offered): January has 31 days, in which 15
+/// of 30 are less than 16 of 31: he is paid and shown by the days of the calendar (T-0286).
 #[tokio::test]
-async fn the_days_before_joining_are_taken_off_thirty_when_a_run_carries_it() {
+async fn a_month_counted_as_thirty_days_pays_a_joiner_no_less_than_the_calendar() {
     let w = world().await;
     let [j1, _] = w.joiners;
     full_pay(&w, j1).await;
@@ -995,36 +1322,30 @@ async fn the_days_before_joining_are_taken_off_thirty_when_a_run_carries_it() {
     assert_eq!(
         lines(&slip)[..6],
         [
-            ("BASIC", None, 600_000, Some(30)),
-            ("HOUSING", None, 150_000, Some(30)),
-            ("TRANSPORT", None, 40_000, Some(30)),
-            ("JOINER_DIFFERENCE_BASIC", Some("BASIC"), -300_000, Some(15)),
+            ("BASIC", None, 600_000, Some(31)),
+            ("HOUSING", None, 150_000, Some(31)),
+            ("TRANSPORT", None, 40_000, Some(31)),
+            // 600 000 x 16 / 31 = 309 677, 150 000: 77 419, 40 000: 20 645
+            ("JOINER_DIFFERENCE_BASIC", Some("BASIC"), -290_323, Some(15)),
             (
                 "JOINER_DIFFERENCE_ALLOWANCE",
                 Some("HOUSING"),
-                -75_000,
+                -72_581,
                 Some(15)
             ),
             (
                 "JOINER_DIFFERENCE_ALLOWANCE",
                 Some("TRANSPORT"),
-                -20_000,
+                -19_355,
                 Some(15)
             ),
         ]
     );
-    assert_eq!(slip.gross_amount.halalas(), 395_000);
-    assert_eq!(
-        slip.facts.employment.as_ref().unwrap().days_of_thirty,
-        Some(DaysOfThirty {
-            paid: 15,
-            before_joining: 15,
-            after_leaving: 0
-        })
-    );
+    assert_eq!(slip.gross_amount.halalas(), 407_741);
+    assert_eq!(slip.facts.employment.as_ref().unwrap().days_of_thirty, None);
     assert_eq!(
         (slip.work_days.days_paid, slip.work_days.month_counted_as),
-        (15, Some(30))
+        (16, None)
     );
     // Somebody employed the whole month is paid in full, 31 days of 31.
     let whole = payslip(&w, run.id, w.old_hand).await;

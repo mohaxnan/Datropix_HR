@@ -8,10 +8,12 @@ import { formatSettingValue } from '@/modules/settings/SettingControl';
 import type { SettingChange, SettingView } from '@/modules/settings/settingsModel';
 import { usePayrollTranslation } from '../../usePayrollTranslation';
 import { saveSettings } from './companySettings';
+import { useAtOnce } from './useAtOnce';
 
-/** Asks before one company setting is turned on or off, and says what became of it. */
+/** Turns one company setting on or off, and says what became of it. */
 export function SettingSwitchDialog({
   title,
+  atOnce,
   effects,
   warning,
   submitLabel,
@@ -22,6 +24,8 @@ export function SettingSwitchDialog({
   onSaved,
 }: {
   title: string;
+  /** Without the question. */
+  atOnce: boolean;
   effects: readonly string[];
   /** What to check before it is turned on. */
   warning?: string;
@@ -63,6 +67,9 @@ export function SettingSwitchDialog({
     );
     return false;
   }
+
+  const hidden = useAtOnce(atOnce, submit);
+  if (hidden) return null;
 
   return (
     <FormDialog title={title} saving={saving} failure={failure} hasErrors={false} onClose={onClose} onSubmit={submit} submitLabel={submitLabel}>

@@ -15,17 +15,21 @@
 //!   and custody are untouched (they were settled by the confirmation, not by the payment).
 //! - The reference, the reasons and the note are never logged and never audited.
 
+use std::collections::BTreeSet;
+
 use access::Caller;
 use audit::{Action, Actor, AuditEvent, RequestMeta};
 use chrono::{DateTime, NaiveDate, Utc};
 use db::TenantTx;
-use kernel::{AppError, CivilDate, Money, Timestamp};
+use kernel::{AppError, CivilDate, EmployeeRef, Money, Timestamp};
 use loans::loans::PayoutMethod;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sqlx::Row;
 use uuid::Uuid;
 
+use crate::earlier_months::{Step, refuse_owed};
+use crate::exit_close;
 use crate::settlements::{self, Settlement, SettlementStatus};
 use crate::{Eos, SETTLEMENT_MANAGE, conflict, field_error, invalid, query_failed};
 
@@ -57,6 +61,9 @@ pub struct SettlementPayment {
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub payee_note: Option<String>,
     pub recorded_by_membership_id: Uuid,
+    /// Who recorded it. Absent for a user without an employee record.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub recorded_by: Option<EmployeeRef>,
     pub recorded_at: Timestamp,
 }
 
@@ -69,6 +76,9 @@ pub struct SettlementPaymentReversal {
     /// Why the record was wrong, as HR typed it.
     pub reason: String,
     pub reversed_by_membership_id: Uuid,
+    /// Who took it back. Absent for a user without an employee record.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reversed_by: Option<EmployeeRef>,
     pub reversed_at: Timestamp,
 }
 
@@ -178,6 +188,15 @@ fn check(input: &SettlementPaymentInput, today: NaiveDate) -> Result<Fields, App
     })
 }
 
+/// The ways [`check_method`] accepts today.
+async fn offered_methods(tx: &mut TenantTx) -> Result<Vec<PayoutMethod>, AppError> {
+    let mut methods = vec![PayoutMethod::BankTransfer];
+    if tenancy::settings::pays_wages_in_cash(tx).await? {
+        methods.push(PayoutMethod::Cash);
+    }
+    Ok(methods)
+}
+
 /// 400 `method` for a way the company may not pay wages in (as for salaries).
 async fn check_method(tx: &mut TenantTx, method: PayoutMethod) -> Result<(), AppError> {
     match method {
@@ -235,7 +254,7 @@ fn key_reused() -> AppError {
 }
 
 /// The settlement, row-locked (404): two people paying or reversing the same one wait for each other.
-async fn lock(tx: &mut TenantTx, settlement_id: Uuid) -> Result<Settlement, AppError> {
+pub(crate) async fn lock(tx: &mut TenantTx, settlement_id: Uuid) -> Result<Settlement, AppError> {
     sqlx::query("SELECT id FROM eos_settlements WHERE tenant_id = $1 AND id = $2 FOR UPDATE")
         .bind(tx.tenant().tenant_id.as_uuid())
         .bind(settlement_id)
@@ -269,8 +288,8 @@ async fn refuse_own(
 /// 404 unknown; 400 bad fields (see [`SettlementPaymentInput`]), `settlement_id` OWN_SETTLEMENT
 /// (nobody records his own payment), `method` CASH_NOT_EXEMPT / NOT_OFFERED; 409 `status`
 /// NOT_CONFIRMED, `payment` ALREADY_PAID, `net_amount` NOTHING_TO_PAY (nothing is owed to the
-/// employee), `idempotency_key` KEY_REUSED. Audited (amount, date, method — never the reference,
-/// the reason or the note).
+/// employee), `owed_months.YYYY-MM` EARLIER_MONTH_UNDECIDED / EARLIER_MONTH_NOT_PAID, `idempotency_key` KEY_REUSED. Audited (amount,
+/// date, method — never the reference, the reason or the note).
 pub async fn record(
     module: &Eos,
     caller: &Caller<'_>,
@@ -285,6 +304,7 @@ pub async fn record(
         .begin_tenant(&caller.principal.tenant)
         .await?;
     caller.require(&mut tx, SETTLEMENT_MANAGE).await?;
+    exit_close::lock_case_of(&mut tx, settlement_id).await?;
     let settlement = lock(&mut tx, settlement_id).await?;
     if let Some((id, of, stored)) = stored_under(&mut tx, key).await? {
         let live = settlement.payment.as_ref().is_some_and(|p| p.id == id);
@@ -319,6 +339,7 @@ pub async fn record(
         ));
     }
     check_method(&mut tx, fields.method).await?;
+    refuse_owed(&mut tx, settlement.employee_id, Step::Pay).await?;
     // After a reversal the payment names it: the database lets in one payment per reversal (0123).
     let stored: Option<Uuid> = sqlx::query_scalar(
         "INSERT INTO eos_settlement_payments (tenant_id, settlement_id, amount, paid_on, method, reference, \
@@ -365,6 +386,8 @@ pub async fn record(
     let paid = settlements::load(&mut tx, settlement_id)
         .await?
         .ok_or_else(AppError::internal)?;
+    let actor = Actor::from_principal(&caller.principal);
+    exit_close::settled(&mut tx, (&actor, meta), &paid).await?;
     tx.commit().await?;
     Ok(paid)
 }
@@ -387,8 +410,8 @@ fn check_reason(reason: &str) -> Result<&str, AppError> {
 /// the same content answers with the settlement as it is, and stores nothing again.
 ///
 /// 404 unknown; 400 `reason` REQUIRED / LENGTH, `settlement_id` OWN_SETTLEMENT, `payment_id`
-/// NOT_FOUND (no payment of this settlement); 409 `payment_id` ALREADY_REVERSED, `idempotency_key`
-/// KEY_REUSED. Audited (payment, amount, date, method — never the reason, the reference or the note).
+/// NOT_FOUND (no payment of this settlement); 409 `payment_id` ALREADY_REVERSED,
+/// OTHER_OPEN_CASE (his exit case cannot open again beside another open one), `idempotency_key` KEY_REUSED. Audited (payment, amount, date, method — never the reason, the reference or the note).
 pub async fn reverse(
     module: &Eos,
     caller: &Caller<'_>,
@@ -402,6 +425,7 @@ pub async fn reverse(
         .begin_tenant(&caller.principal.tenant)
         .await?;
     caller.require(&mut tx, SETTLEMENT_MANAGE).await?;
+    exit_close::lock_case_of(&mut tx, settlement_id).await?;
     let settlement = lock(&mut tx, settlement_id).await?;
     let repeated: Option<(Uuid, String)> = sqlx::query_as(
         "SELECT payment_id, reason FROM eos_settlement_payment_reversals \
@@ -473,6 +497,8 @@ pub async fn reverse(
     let unpaid = settlements::load(&mut tx, settlement_id)
         .await?
         .ok_or_else(AppError::internal)?;
+    let actor = Actor::from_principal(&caller.principal);
+    exit_close::unsettled(&mut tx, (&actor, meta), &unpaid).await?;
     tx.commit().await?;
     Ok(unpaid)
 }
@@ -485,6 +511,10 @@ pub(crate) async fn fill(
 ) -> Result<(), AppError> {
     if settlements.is_empty() {
         return Ok(());
+    }
+    let methods = offered_methods(tx).await?;
+    for settlement in settlements.iter_mut() {
+        settlement.payment_methods.clone_from(&methods);
     }
     let ids: Vec<Uuid> = settlements.iter().map(|s| s.id).collect();
     let rows = sqlx::query(
@@ -516,6 +546,37 @@ pub(crate) async fn fill(
         }
         settlement.payment = Some(payment);
     }
+    name_people(tx, settlements).await
+}
+
+/// The employee of each settlement, and who recorded and took back its payments.
+async fn name_people(tx: &mut TenantTx, settlements: &mut [Settlement]) -> Result<(), AppError> {
+    let wanted: BTreeSet<Uuid> = settlements
+        .iter()
+        .flat_map(|one| {
+            let live = one.payment.iter().map(|p| p.recorded_by_membership_id);
+            let back = one.payment_reversals.iter().flat_map(|r| {
+                [
+                    r.reversed_by_membership_id,
+                    r.payment.recorded_by_membership_id,
+                ]
+            });
+            std::iter::once(one.employee_id).chain(live).chain(back)
+        })
+        .collect();
+    let wanted: Vec<Uuid> = wanted.into_iter().collect();
+    let people = people::insights::refs_by_employee_or_membership(tx, &wanted).await?;
+    let named = |id: Uuid| people.get(&id).cloned();
+    for one in settlements {
+        one.employee = named(one.employee_id);
+        if let Some(payment) = one.payment.as_mut() {
+            payment.recorded_by = named(payment.recorded_by_membership_id);
+        }
+        for reversal in &mut one.payment_reversals {
+            reversal.reversed_by = named(reversal.reversed_by_membership_id);
+            reversal.payment.recorded_by = named(reversal.payment.recorded_by_membership_id);
+        }
+    }
     Ok(())
 }
 
@@ -533,6 +594,7 @@ fn to_reversal(
         payment: payment.clone(),
         reason: row.try_get("reason")?,
         reversed_by_membership_id: row.try_get("reversed_by_membership_id")?,
+        reversed_by: None,
         reversed_at: Timestamp::from_datetime(reversed_at),
     }))
 }
@@ -553,6 +615,7 @@ fn to_payment(row: &sqlx::postgres::PgRow) -> Result<(Uuid, SettlementPayment), 
             method_reason: row.try_get("method_reason")?,
             payee_note: row.try_get("payee_note")?,
             recorded_by_membership_id: row.try_get("recorded_by_membership_id")?,
+            recorded_by: None,
             recorded_at: Timestamp::from_datetime(recorded_at),
         },
     ))

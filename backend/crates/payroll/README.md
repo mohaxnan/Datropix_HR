@@ -59,7 +59,7 @@ digits) decides when two spellings are one name; the first spelling stays. Every
 - Codes and names of lines the calculation writes itself (`SYSTEM_LABELS` + everyday names such as "absence") are refused for
   entries and company components: such a code would count as pay not earned and escape the Art. 93 limit. Exception:
   `ADVANCE_RECOVERY` as a manual deduction (a listed type). Rows saved before the rule stay readable and calculate as before.
-- `GET /v1/payroll/entry-names?kind=&q=` (`payroll.run.edit_amounts`) offers names; `other_kind` = the name exists in the other kind.
+- `GET /v1/payroll/entry-names?kind=&q=` (`payroll.run.edit_amounts`) offers names; `other_kind` = the name exists in the other kind; `overtime_ways` = how overtime is paid in that pay group (s3o-9).
 - The note is for HR only. Names and notes are in no audit row, log or notification (the audit row has the code, and the `reason` when one was given).
 
 **A save that is sent again (q406-1).** `POST …/entries` takes an optional `idempotency_key` (UUID, one per opened form). The same
@@ -101,6 +101,14 @@ deleted one, with its events oldest first: time, who (his employee record; null 
 - **Later pay** (a later change, contract or allowance): 409 `LATER_PAY_EXISTS` with the amounts it moves (`later[]` of the read has the
   same) until `keep_later_changes`. What was entered for a later date
   stays and is always named, also when it equals the pay before it; the rest follows and is named in `moved_later` (b970-2, q970-12).
+- **The kind** (src/salary_kinds.rs, migration 0171, T-0280 S7): `kind` RAISE or CORRECTION, kept with the change and in the employment history. A correction starts
+  in his open payroll month: 409 MONTH_CLOSED before it, also with `check`, and CORRECTION_SCHEDULED after it. Without a kind everything is as before.
+- **A raise whose closed months are not paid** needs a choice and a reason of its own (`past_not_paid`: `agreed_from`, `reason`); without it they are paid (next
+  point). It is recorded from the first day after his last closed month (409 NOT_FIRST_OPEN_DAY), so the closed months go on reading the pay they had: no changed
+  day, correction or reopening brings it back or takes it away. Whoever approves the first run that pays it (a skipped one pays nobody) reads
+  who, why, and per month whether it is unpaid, open again, skipped, paid by a later change or only partly paid by one (with both amounts): `GET /v1/payroll/runs/{run_id}/raises-without-past-pay`. Whoever chose it
+  does not approve that run in somebody's place, the account owner excepted. A later raise dated in those months pays it too, and its preview says so per month (`raise_left_unpaid`, part
+  of `check`).
 - **Dated in a closed month** (src/salary_preview.rs, T-0280 S7): `POST …/salary-changes/preview` shows what the change would owe per closed
   month and stores nothing. A LOCKED month of his legal entity is worked out at the pay before and at the
   new pay, from the days and minutes of its payslip (after its corrections), with the day rules and formulas its run kept. Typed amounts,
@@ -134,10 +142,32 @@ deleted one, with its events oldest first: time, who (his employee record; null 
   refused while a run that is sent or approved settles a changed day of the month (409 `draft.start_from` DAY_IN_SENT_RUN): that run has the price of
   before. A correction is not taken back as a mistake once a sent, approved or locked run settled a changed day at its pay (409 `status` DAY_PRICED):
   the run is sent back, or after the lock a new correction settles the month and the day.
+- **Days taken off by hand that a correction changes** (q1094-3) move what a changed day of the month is worth where its days without pay are counted
+  together (a change of pay inside it, or a day basis somebody chose). A later difference counts the days by hand of the last correction that stands. A correction that works the
+  whole month out at the pay of today prices a settled day again; one that keeps or types a part of the pay does not, so it is refused once a sent,
+  approved or locked run settled such a day (409 `draft.lines` DAYS_BESIDE_SETTLED_DAY), and it is not taken back after that (DAY_PRICED).
+  The lines of the other days without pay are not kept beside such a change (400 `draft.keep[n]` MOVES_WITH_DAYS_BY_HAND, q1094-6).
 - **Who may save it:** the rights below are enough, `payroll.run.edit_amounts` is not asked for (q1057-3). Whoever may change a salary decides what
   is owed, never for himself, and the paying run still needs its approval, where he counts as a maker.
 - **Two closed runs of one month that paid him** (no run is made so today): his pay group of the month names one of them, so the other refuses the
   raise (409 `effective_from` NOT_IN_RUN) instead of counting it twice. Way out: a later date, or a correction of the payslip by hand.
+- **Somebody who joined in a month whose run was locked without him** (src/late_joiners.rs, migration 0167, T-0280 S7): each month from
+  the one he joined in until his first payslip whose run was locked without him is a row of every run that covers him, until somebody decides; he joined at
+  most 12 months before the run (`MONTHS_BACK`), older is not looked for: `GET /v1/payroll/runs/{run_id}/late-joiners`. The amount is what the locked run would have
+  paid: its day rules, the formulas it kept, his days and his pay. The days and minutes of a confirmed attendance sheet count; without one nothing is taken off, and
+  `attendance` NO_SHEET says it. Overtime and additions are entered in the open run. No loan, penalty or limit, and no share of social insurance: the insurable
+  wage is named and reported by hand. Nobody is paid before somebody decides: until then his payslip has the warning JOINED_IN_CLOSED_MONTH, which does
+  not keep the run from being sent: a month that is still undecided when it is locked is a row of the next run again. PAY (with the `check` of what was shown) is paid once by the
+  next run that covers him, on lines EARLIER_MONTH_PAY with `earlier_month`: one for each part of his pay where that run shows the days before joining on lines of
+  their own, else one ("other earnings" in the bank file; no wage of this month for the limits of deductions). PAID_OTHERWISE needs a reason and pays nothing; it is the only
+  answer where the month cannot be worked out, and where he was in another legal entity, which owes it to him itself. Either is taken back, with a
+  reason, in an open run of his pay group and until a run that pays it is sent. Until then the month is worked out again: when his first day, his pay or
+  his sheet of it changed, the decision is `changed`, no run pays it, the warning stands and it is decided again. What a change after that gives, a raise
+  from before it too (`not_calculated` PAID_WITH_LATER_RUN), is entered by hand. Who left before the month of the run is covered by none: the
+  runs of his last pay group go on naming him (`left_on`, `problem` LEFT), only PAID_OTHERWISE answers, and his final settlement reads what is open
+  from `late_joiners::owed_to`, months of any age, and answers it (`answer_for_settlement`): PAID_OTHERWISE, or IN_SETTLEMENT with the addition that pays it. Without
+  that addition the month is open again (`released_by_settlement`). A deleted run leaves it owed. While a decision stands the locked run is not reopened (409 `run` RUN_HAS_LATE_JOINERS,
+  and a trigger). Nobody decides about himself, and who decided PAY does not approve the paying run in somebody's place.
 - `expected_version` belongs to one date: read the salary again when the date changes.
 - Rights: `people.employee.write` + `payroll.run.read`, and `payroll.component.manage` when an allowance changes, company-wide. Never
   one's own (409 `OWN_RECORD`).
@@ -176,6 +206,21 @@ one row for each pay group that is on, for the landing page. `GET /v1/payroll/ru
 - `blocked_by`: `month_order::oldest_unclosed`, the function that refuses a new run with PREVIOUS_UNCLOSED. It does not say
   that a new run would be accepted: EARLIER_THAN_LATEST and MEMBER_MONTH_UNRUN are refusals of their own.
 - A group that is turned off is not listed, also for a month in which it had a run; that run is in the run list.
+- `steps` (T-0280): `month::steps_of` for the group, and `month::say_who` names whom each waits for, the one way of the month state too. The
+  managers of a group stand beside the holders of the company right, as far as their role goes (`group_rights::managers_with`).
+- `unrun_months`: every month of the rule of `oldest_unrun_month`, in one statement for all groups.
+- `health` (src/month_health.rs): what the check of the month counts as stopped, from the stored payslips and the bank facts of today. Nothing is
+  stored for it: a check of a month without a run leaves no share. A new reason that STOPS a salary in `month::check` belongs here too.
+
+## Page of all months and of a run (src/employee_months.rs, run_added_people.rs, run_activity.rs, T-0280)
+- `GET /v1/payroll/months/of-employee`: the group that pays somebody in each month. A month with a payslip is that of its run, whatever his
+  placement says today. Who may not know of leavers is told nothing after the month the group runs next.
+- `GET /v1/payroll/runs/{run_id}/added-people`: `pay_groups::crew` less the payslips; before the first calculation who was recorded or placed
+  since the run was opened.
+- `GET /v1/payroll/runs/{run_id}/activity`: the audit log of the run and the decisions of its approval requests (`approvals::decisions`). A
+  reason leaves the log only for whoever may read it; `reason_withheld` says that there is one. Amounts of a person are never in it. The
+  return of an approval and the reopening it causes are one line.
+- All three answer a payroll manager of a group for his groups only.
 
 ## Attendance of a run (src/attendance_month.rs, attendance_difference.rs, run_attendance.rs, T-0149 part 3)
 `payroll.attendance_source`: `CONFIRMED_SHEET` (default), `LIVE` (as before; this is how a company turns the rule off) or `NONE`.
@@ -407,7 +452,9 @@ way HOUSING is worked out is set here (next section).
   has another name: 409 `code: CODE_HAS_OTHER_NAME`. A new allowance gets a random code (`PAY_` + 64 bits, `components::fresh_code`), or the reserved one
   when it has the name of a ready allowance; never one made from its name, so the code of a deleted item does not come back. A sent code that no allowance
   has: 400 `code: UNKNOWN_CODE`. Codes from older releases stay. A correction names an allowance the payslip does not have as the list does.
-- **Delete** only what nobody ever used (`ITEM_USED`; the database refuses it too). Ready items are switched off, not deleted (`READY_ITEM`), and keep both
+- **Delete** only what nobody ever used (409 `ITEM_USED`, with one detail per kind of use whose code is the number of people or runs; the database refuses it
+  too). A ready item nobody used leaves the list (`removed_at`, and `stopped_at` with it, 0162), stands in `removed_items` of the list and comes back with
+  `POST …/pay-items/{kind}/{code}/restore`. A ready item keeps both
   names (400 `name_ar: NOT_ALLOWED`; the same names may be sent). A name that a company gave a ready allowance before that rule stays.
 - **Seven are ready** (`components::READY_ALLOWANCES`). The first use stores the ready names, not the spelling that was sent. The codes `PAY_READY_…` can stand for
   nothing a company has. A company with the same allowance of its own, by name or by an older code (FOOD, PHONE), keeps that one and does not see the ready one.
@@ -416,6 +463,11 @@ way HOUSING is worked out is set here (next section).
 - **Housing** takes a description of the company (`payroll_item_settings.description`), and its `version` is the one of its setting. Nothing else of it changes here.
 - **What was printed stays:** `PayslipFacts::words` below 2 prints the names BASIC, HOUSING and TRANSPORT had before (`payslip_pdf::OLD_NAMES`).
 - A new deduction needs its `legal_basis` here. A name typed in a run is remembered as before, without one.
+- **Locked switch** (`switch_lock`): EXPENSE_CLAIM and BUSINESS_TRIP stay on while nothing fills them; switching off is refused.
+- **The switch of HOUSING** is refused while a contract that runs, or a planned change of one, has housing, with the number of people. While it is off, every
+  write of housing into a contract is refused with ITEM_OFF (`people::housing_item`, and the triggers of 0162). Both sides take the lock `housing_item:<tenant>`.
+- **The example line** of a deduction of attendance (`item_example.rs`): `base-check` with a `sample` works the line out with the code of a run from the numbers
+  typed. It reads no employee and saves nothing.
 - `calculation`: FIXED_AMOUNT, or FORMULA for an allowance the company works out by one (next section).
 - An allowance that the formula of another item names is neither deleted nor switched off (409 `IN_FORMULA`, and a trigger, 23503).
 - `expected_version`: 409 STALE_VERSION. A ready item nobody changed has version 0 and no row.
@@ -465,6 +517,10 @@ way HOUSING is worked out is set here (next section).
   Excel table (column OUTSIDE_RUN and a note). Whether it was paid is recorded apart (next section).
 - **On paper** (s3f-3): the payslip PDF shows them in a box of its own under the net (`payslip_pdf::outside_inputs`), the summary PDF in a section after the items. Both say "on record, to be paid by
   hand", outside every total. The approver of the run reads people and sum in the request (`outside_run_people`, `outside_run_total`), those of left-out people too.
+- **Two figures, never set off** (s3m4-1, `columns::OutsideSum`): what is to be paid (`outside_run_total`, `outside_run` of a row and of the summary, `amount` of an item) counts the amounts above zero;
+  what was recorded too much (`outside_run_excess`, `excess` of an item) stands beside it without its sign. One amount = one person and one code. Both PDFs, the Excel table and the facts of the
+  request take the first; the request says the second apart, only above zero (`outside_run_excess_people`, `outside_run_excess`). Facts of a run sent before keep the figure they were sent with.
+  Papers made anew for a run that was sent before this release show both figures apart, while its request and its stored payslips keep the old one.
 - **Whom the run pays, in the request**: `net_total` and `employee_count` are of everybody with a payslip. `left_out_people` and `paid_net_total` (= the summary's `counts.left_out` and
   `in_run.net`, when it was sent) are in every request of a run; one without them was sent before they existed.
 - **The switch per pay group** (`src/entry_switches.rs`, s3a-5): `enabled` of the group's row, for a ready type and an own name, wins over the company both ways; null = follows. Every place that
@@ -494,6 +550,8 @@ way HOUSING is worked out is set here (next section).
 - **One amount** = one person, one code, one run: the sum of that code in `facts.outside_run` of his payslip, whatever it is for. A new kind of amount
   outside the run is covered as soon as it stands there, with a code of its own. People the run leaves out are included.
 - **No record = due.** Only of a LOCKED run; the day of payment may be earlier. No run, payslip or total changes, and the system sends no money.
+- **Below zero** (q1047-7): a later difference of overtime by hand can be negative. More was then recorded by hand than is due, and NOTHING takes it back by itself: not this
+  run, not a later one, not the end of service. It is listed as NOTHING_TO_PAY, is in no sum and cannot be recorded; the company settles it with him.
 - **Taken back** with a reason: due again, the record stays in the history. A standing record keeps the run locked (409 RUN_PAID_BY_HAND, and a trigger).
 - The right is its own: `payroll.run.pay_outside`, or the role of a pay group with PAY_OUTSIDE. Nobody does it for himself, the account owner excepted.
 - Not built: a list over all months, the employee's own view and the payslip PDF (it says "to be paid by hand", also after it was).
@@ -546,7 +604,7 @@ cost per nationality (`payroll_ticket_costs`).
 - **No policy = the contract**, weekly hours over work days, as before: no amount changes until a company chooses. At most one policy is the default, for whoever was not placed; taking the
   default off it goes back to the contract. The default is not deleted (409 DEFAULT_POLICY). Each number of hours once (HOURS_TAKEN).
 - One policy per employee. Placing him in another takes him out of the first, and `moved` says out of which. `PUT` names who is added and removed, not everybody.
-- **Overtime:** ÷ 30 ÷ the hours of the policy, at most 8, whatever `payroll.overtime_day_hours` says; below `calc::least_overtime` the line is raised (`OvertimeBasis::raised_to`, or `LineFormula::raised_to` with a base).
+- **Overtime:** ÷ the day basis, at most 30, ÷ the hours of the policy, at most 8, whatever `payroll.overtime_day_hours` says; below `calc::least_overtime` the line is raised (`OvertimeBasis::raised_to`, or `LineFormula::raised_to` with a base).
 - **Late, early leave, short hours:** ÷ the longer of the policy and his real day (`EmployeeMonth::hours_taken_off`), so an hour never costs more than he earns in one. His real day is the contract's, not the schedule's. The
   minutes of one day still count up to the contract's day.
 - **Formulas:** `HOURS_IN_DAY` is the policy's hours; on a line taken off, the hours it was divided by.
@@ -670,6 +728,11 @@ difference, the reason. Spec and reasons: card T-0203, slice 1.
 - Days added by hand are paid at the highest pay of the month, also after a cut, as overtime is; whoever wants another amount types it. The
   wage of social insurance stays at the pay of his last day.
 - Readers of lines: `PayLine::component()`, as for the days before joining.
+- `facts.salary_changes` of the payslip says what each change was: its first day, the days before it, the full monthly wage and every part that
+  moved, before and after; `days_without_contract` are beside both pays. The amounts are kept with the payslip. Who entered it is `recorded`: for
+  each part the last one who entered THAT part for the day, with when, why and the history line, read from `contract_pay_changes` when one payslip of a run is read.
+  It is never stored and never told to the employee himself; the reason and the line need `people.employee.read`. Only what was recorded
+  before the run was calculated counts. An allowance added on its own or another contract has no author.
 
 ## One column per item (src/columns.rs, T-0180)
 `GET /v1/payroll/runs/{id}/columns` (`payroll.run.read`): every code + kind on the stored payslips with its printed name, sum and
@@ -784,7 +847,32 @@ RECALCULATED. Every file of an operation is removed `KEPT_DAYS` (7) after it was
   at the `NON_SAUDI` rate; everything else, and everybody without a recorded fact = the usual shares. The payslip says
   `facts.gosi_basis` RECORDED or ASSUMED, and `facts.gosi_reduction` when a share is left out. A changed fact calculates nothing:
   the calculated open runs are marked (`time_locks.rs`), locked ones stay. The ages and the early pension are to be confirmed
-  by counsel; until then the usual shares go on.
+  by counsel; until then the usual shares go on. Also ASSUMED: a citizen of another Gulf state, and a registered Saudi of pension
+  age without a recorded case.
+- A fact holds from its month (T-0291 S-A2, 0161): every way to pay reads a person through `people::payroll::employees_for_period`, which
+  answers with the facts of the month asked for, so a correction or a reopening of January counts with those of January. A
+  correction by the data of today says `insurance_fact_changed` when the shares differ and a fact does, not only the wage.
+- The rates by branch (annuities, SANED, hazards): `GosiRate.branches`, for the ready versions from `gosi::ready_branches`, else as
+  entered or null. The payslip keeps them (`facts.gosi_branches`) and `social_insurance.branches` splits the two shares it has:
+  whole halalas rounded down, the branch with the highest rate (the first of equal ones) takes the rest. No share is counted from them.
+- Another nationality, or another birth date of a Saudi, marks the calculated runs (`time_locks::RecordFollows`).
+- The fixed monthly commission in the contribution wage (T-0291 S-E, 0169): a rate version says whether it counts
+  (`GosiRate.counts_commission`), each law for itself; left out = as the version before. A ready version has no word on it
+  (`carry_commission`): never read the column without it. `gosi::in_month` puts the amount entered for him into `GosiTerms.commission`, before the bounds and the days; the
+  payslip keeps it in `facts.insurable_commission`. A commission typed into a run never counts (question for counsel). A version that
+  changes what counts reaches no locked month (409 LOCKED_MONTH); other versions are taken from any day, as the page says.
+- A new rate version marks the calculated runs it holds for `needs_recalculation` (`gosi::mark_runs`). Whatever calculates, checks or locks a
+  run holds the rates of the company (`gosi::hold_rates`, a shared lock until commit); entering a version takes them alone and never
+  waits: 409 PAYROLL_BUSY. A caller that calculates inside a savepoint takes them before it (`inputs::changed_since_calculation`): undoing
+  a savepoint lets go of the locks taken in it. A rate of NON_SAUDI also marks the runs of pensioners it stands in for. So no version falls between the reading of a calculation and its commit, or beside a lock.
+- The list of the employees and their social insurance (`insurance_people.rs`, T-0291 S-B, `GET /v1/payroll/insurance/people` and
+  `/export`): what the next run of each employee's pay group will take. It has no rule of its own: the law, the rates and the doubts are
+  `gosi::in_month`, the amounts `GosiTerms::contribution`, both also used by the calculation; `insurance_people_db.rs` compares every row
+  with the payslip. A change of the insurance goes into those two, never into the list. Read: `payroll.run.read`, or a role in the pay
+  group for its people; file: `payroll.run.export`, or a role that exports. One row per employee and group: who moves can be in the next
+  run of both. In neither, he stands with the first month his group still owes him, only for who `knows_leavers`. A sent or approved run
+  takes what its payslips say: `from_payslip`, and the remarks stay those of today's record. The age and the masked identity number only with `people.employee.read`
+  for the whole company, the number audited as `people.personal.list_view`; the file as `payroll.insurance.export_people`, without the searched text.
 
 ## Boundaries
 People data only through `people::payroll` (contracts, bank details) and `people::directory`; attendance through
@@ -879,16 +967,17 @@ numbers and is never logged (the audit row holds counts only).
   never `company_source` alone. A run opened while its group states nothing follows the company's setting live, as before 0128.
 - **Pay day** (`pay_date` of a run): the group's day in the run's own month, the last day in a shorter month. Display, and what the web
   proposes as the date of the bank file; `wps` still takes today when no date is sent. No amount reads it.
-- **Day bases: only DAYS_30 is offered** (`OFFERED_DAY_BASES`). What CALENDAR_DAYS lacks: card T-0280, S1.
+- **Day bases:** DAYS_30, CALENDAR_DAYS, DAYS_24 and DAYS_26 (`OFFERED_DAY_BASES`, T-0286).
 
 ## Calculation settings per pay group (src/calculation_settings.rs, T-0251 S1, migration 0114)
-- Two settings, the day rules of a run (`calc::DayRules`): `day_basis` (DAYS_30 built in / CALENDAR_DAYS: what the
+- Two settings, the day rules of a run (`calc::DayRules`): `day_basis` (DAYS_30 built in / CALENDAR_DAYS / DAYS_24 / DAYS_26: what the
   monthly wage is divided by for the wage of a day) and `proration` (CALENDAR_DAYS built in / DAY_BASIS: how a month
   worked in part is paid). The built-in values are the behaviour before the settings, so nothing changes for a company
   that never opens them.
 - Third setting (T-0278 S7, migration 0126): `joiner_difference`, how a payslip shows the days before joining (next section). It
   changes no net. The third `proration`, DAYS_BEFORE_JOINING, is known and calculated but not offered (ADR-0018);
-  `proration_choices[]` of the answer says for each value in which months it pays less than the days of the calendar.
+  `proration_choices[]` of the answer says for each value in which months it pays less than the days of the calendar: none since
+  T-0286, where the calculation raises such a month to its calendar share (`PaidPart::of`).
 - Fourth setting (T-0280 S7, migration 0149): `paid_leave_difference`, the days of annual leave on lines of their own (section "The days of
   annual leave"). It changes no net either.
 - Fifth setting (T-0280 S7, migration 0151): `salary_change_in_month`, what the days before a salary change inside the month are paid
@@ -899,16 +988,26 @@ numbers and is never logged (the audit row holds counts only).
   `/v1/payroll/pay-groups/{pay_group_id}/calculation-settings` (`payroll.run.read` / `payroll.component.manage`); the
   answer marks what is inherited and lists the values that can be chosen. Audited `payroll.calculation_setting.update`
   with the old and the new value.
-- A run takes the values of its group when it is opened and keeps them (`payroll_runs.day_basis`, `.proration`, triggers
-  `payroll_runs_take_settings` / `_keep_settings`; shown as `PayrollRun.day_rules`). A change reaches the runs opened
-  after it; an open month and a closed month keep theirs. To calculate an open month with new values, delete the run and
-  open it again.
-- What follows the day basis in `calc::calculate`: absence, unpaid leave, the unpaid share of sick days, days added or
-  taken off by hand, and the minute wage (late, early leave, short hours). What never does: overtime (30 days, Art. 107
-  with the ministry's divisor), the Art. 70 penalty cap, and the GOSI wage of a part month (always by the days of the
-  month).
-- Offered today: the built-in values only (`OFFERED_DAY_BASES`, `OFFERED_PRORATIONS`; another value = 400 NOT_OFFERED).
-  Before more is offered: (1) the law check of the day basis that the card asks for; (2) the places that price a day
-  outside `calculate` must read the run's rules: `corrections` (`calc::days_line`), `sick_review::right_amount`,
-  `attendance_difference` (`Taken::pay`), `work_days` (`day_divisor` on the payslip). A third basis (working days of the
-  month) is not built: it needs the law check and a source for the work days of a month.
+- A run takes the values of its group when it is opened (triggers `payroll_runs_take_settings` / `_keep_settings`; shown as
+  `PayrollRun.day_rules`). **Day basis and part month follow a change while the run is DRAFT or CALCULATED and was never locked**
+  (T-0286, migration 0164): `set` gives them to a draft at once and marks a calculated run, and the calculation takes what is in
+  force (`runs::months_of`) and writes it. A run sent, approved, locked or reopened keeps its own, and every run keeps the other three
+  settings. `open_runs` of the answer names the runs a change reaches; `expected_version` refuses a change of a page that is behind.
+- What follows the day basis (`calc::DayPrice`, T-0286), for the full wage: a day taken off (absence, unpaid leave, the unpaid share
+  of sick days, days taken off by hand) and the minute wage (late, early leave, short hours) divide by the basis, **at least 30**; a
+  day added and the hour of overtime divide by the basis, **at most 30**. A base of an item's own divides by the basis itself, and
+  the line is then held to the law (`item_base::at_its_base`). What never follows it: the least an overtime hour may pay
+  (`calc::least_overtime`, 1 / 30), the Art. 70 penalty cap, and the GOSI wage of a part month (always by the days of the month).
+- The places outside `calculate` read the rules of their run too: `corrections` (`DayWages`), `sick_review::right_amount`,
+  `attendance_difference` (`Taken::month`) and the payslip's `work_days.day_divisor`.
+- **The built-in rules never move:** `src/saved_amounts.rs` holds some 700 months calculated with the code before T-0286.
+- A run with another basis than 30 (`DayRules::chosen`) never takes more for the unpaid days of a month together than its days are
+  paid; for everybody else that is the open row q953-2.
+- Overtime follows the basis by our own reading; the reference's figure is not confirmed. The one line to change: `DayPrice::added`
+  where the hour of overtime is priced.
+- Part month BY_PARTS (T-0287, migration 0165): the worked days, by the calendar or of 24, 26 or 30 (`calc::WorkedDays`), at the wage of a
+  day of the day basis, raised to the days of the calendar and never above the wage (`PaidPart::of`). They belong to the scope that
+  states the proration. Refused with a day basis of 24 or 26 (400 PAIR_NOT_OFFERED): how a joiner is counted then is not known.
+  `preview` gives examples before saving, by the shares the run uses. Leave days counted apart are not built: no leave settlement yet.
+- Offered today: every day basis, and the part month by the calendar or BY_PARTS (`OFFERED_PRORATIONS`; another value = 400
+  NOT_OFFERED). A basis of the real working days of the month is not built: it needs the law check and a source for those days.

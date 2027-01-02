@@ -26,6 +26,8 @@ export const REFUSED: Record<string, string> = {
   READY_ITEM: 'paySettings.items.refused.ready',
   CONTRACT_ITEM: 'paySettings.items.refused.contract',
   STALE_VERSION: 'paySettings.items.refused.stale',
+  SWITCH_LOCKED: 'paySettings.items.refused.locked',
+  IN_CONTRACTS: 'paySettings.items.refused.inContracts',
 };
 
 export interface DialogProps {
@@ -65,6 +67,8 @@ export interface FormProps extends Omit<DialogProps, 'item' | 'onSaved'> {
   sameNamed: (typed: string) => PayItem | undefined;
   /** Leads to joining this item into the other one; absent when they cannot be joined. */
   onJoin?: (item: PayItem, into: string) => void;
+  /** Puts a ready item back whose name was typed. */
+  onRestore?: (code: string) => void;
   /** The form is left after only a part was saved, or without knowing what was. */
   onHalf?: (item: PayItem, how: HalfSaved) => void;
   /** `recalculate`: what was calculated before is not right any more. */
@@ -82,6 +86,7 @@ export function useItemForm({
   read,
   sameNamed,
   onJoin,
+  onRestore,
   onClose,
   onSaved,
   onHalf,
@@ -97,6 +102,8 @@ export function useItemForm({
   const [saving, setSaving] = useState(false);
   const [doubt, setDoubt] = useState(false);
   const [taken, setTaken] = useState(false);
+  /** The name is that of a ready item that was taken off the list: its code. */
+  const [removed, setRemoved] = useState<string | null>(null);
   /** An earlier try of this form saved a part: whether a run has to be calculated again for it, and whether the way of working out was saved for one scope. */
   const [before, setBefore] = useState<{ recalculate: boolean; value: boolean } | null>(null);
   /** This form added the item, and is not done with it. */
@@ -115,7 +122,10 @@ export function useItemForm({
   function change(next: Partial<Values>) {
     setValues((before) => ({ ...before, ...next }));
     setErrors((before) => Object.fromEntries(Object.entries(before).filter(([field]) => !(field in next))));
-    if ('name_ar' in next) setTaken(false);
+    if ('name_ar' in next) {
+      setTaken(false);
+      setRemoved(null);
+    }
   }
 
   function check(): Errors {
@@ -154,6 +164,7 @@ export function useItemForm({
     if (Object.keys(found).length === 0) return false;
     setErrors(found);
     setTaken(nameTaken);
+    setRemoved(failure.details.find(({ field }) => field === 'removed_item')?.code ?? null);
     return true;
   }
 
@@ -187,6 +198,7 @@ export function useItemForm({
     const found = check();
     setErrors(found);
     setTaken(false);
+    setRemoved(null);
     trouble.clear();
     const valueHolds = value?.check() ?? true;
     if (Object.keys(found).length > 0 || !valueHolds) return true;
@@ -290,7 +302,14 @@ export function useItemForm({
   const twin = taken ? sameNamed(values.name_ar) : undefined;
   const joinTo = twin && !twin.stopped_at && item?.source === 'COMPANY' && kind !== 'ALLOWANCE' && onJoin ? twin : undefined;
   const taking =
-    joinTo && item ? (
+    removed && onRestore ? (
+      <InlineMessage role="status">
+        <p>{t('paySettings.items.removed.taken')}</p>
+        <Button type="button" size="sm" variant="outline" className="mt-2 max-sm:h-11" onClick={() => onRestore(removed)}>
+          {t('paySettings.items.removed.restoreNamed', { name: cleanName(values.name_ar) })}
+        </Button>
+      </InlineMessage>
+    ) : joinTo && item ? (
       <InlineMessage role="status">
         <p>{t('names.takenHelp')}</p>
         <Button type="button" size="sm" variant="outline" className="mt-2 max-sm:h-11" onClick={() => onJoin?.(item, joinTo.code)}>

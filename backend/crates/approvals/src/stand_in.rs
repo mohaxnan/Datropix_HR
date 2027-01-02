@@ -13,11 +13,13 @@
 //! A step that waits for a role is taken over only while one person alone could decide it, or nobody:
 //! with two, the other one decides.
 
+use std::sync::Arc;
+
 use access::{Caller, Target};
 use audit::{Action, Actor, AuditEvent, RequestMeta};
 use db::TenantTx;
 use kernel::{AppError, ErrorCode};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::json;
 use uuid::Uuid;
 
@@ -26,8 +28,8 @@ use crate::requests::{
     ApprovalRequest, Decision, HistoryEvent, RequestStatus, conclude, named, subject_target,
 };
 use crate::{
-    Approvals, REQUEST_ACT_FOR, StandInAttempt, conflict, field_error, query_failed,
-    require_module_access,
+    Approvals, DecideAttempt, DecideGuard, REQUEST_ACT_FOR, StandInAttempt, conflict, field_error,
+    query_failed, require_module_access,
 };
 
 pub const STEP_HANDED_OVER: Action = Action::new("approvals.request.hand_over");
@@ -232,7 +234,7 @@ pub(crate) async fn check_ordinary_approval(
 // --- the rules ------------------------------------------------------------------------------------
 
 /// The request, locked and waiting at `activation`, and its approver: the assigned person, or the only
-/// one who could decide for the role (none: nobody could).
+/// one who can approve for the role (none: nobody can).
 async fn open(
     engine: &Approvals,
     tx: &mut TenantTx,
@@ -271,23 +273,33 @@ async fn open(
             "This request changed since you opened it. Reload it.",
         ));
     }
-    let approver = match assignee {
-        Assignee::Member(member) => Some(*member),
+    let (approver, for_him) = match assignee {
+        Assignee::Member(member) => {
+            let free = able_to_approve(engine, tx, &request, &[*member]).await?;
+            (Some(*member), !free.is_empty())
+        }
         Assignee::Role(_) => {
             let deciders =
                 crate::remind::deciders(tx, engine.org.as_ref(), &request, assignee, engine.now())
                     .await?;
-            if deciders.len() > 1 {
+            let free = able_to_approve(engine, tx, &request, &deciders).await?;
+            if free.len() > 1 {
                 return Err(refused(
                     "assignee",
                     "SEVERAL_APPROVERS",
                     "More than one person can decide this step: another one of them decides.",
                 ));
             }
-            deciders.first().copied()
+            // One of several may still approve it: it waits for him alone, and he can be away (q1109-5). None of several: as if there
+            // were nobody, or the request would wait for ever (q1076-2).
+            match (free.as_slice(), deciders.as_slice()) {
+                ([only], _) => (Some(*only), true),
+                (_, [only]) => (Some(*only), false),
+                _ => (None, false),
+            }
         }
     };
-    if approver == Some(me) {
+    if approver == Some(me) && for_him {
         return Err(refused(
             "assignee",
             "WAITS_FOR_YOU",
@@ -447,6 +459,191 @@ async fn is_party(
         return Ok(false);
     };
     Ok(subject.membership_id == Some(member))
+}
+
+/// Those of `deciders` whom the owning module lets approve the active step. Everybody when it lets nobody approve now: its reason is
+/// then not the person.
+pub(crate) async fn free_to_approve(
+    guards: &[Arc<dyn DecideGuard>],
+    tx: &mut TenantTx,
+    request: &RequestRow,
+    deciders: &[Uuid],
+) -> Result<Vec<Uuid>, AppError> {
+    let last = usize::try_from(request.current_step.unwrap_or(0))
+        .is_ok_and(|step| step >= request.steps.len());
+    let of = || engine::PathOf::of(request);
+    let approve = |who| (Decision::Approve, who);
+    if !engine::guards_allow(guards, tx, of(), approve(None), last).await? {
+        return Ok(deciders.to_vec());
+    }
+    let mut free = Vec::new();
+    for decider in deciders {
+        if engine::guards_allow(guards, tx, of(), approve(Some(*decider)), last).await? {
+            free.push(*decider);
+        }
+    }
+    Ok(free)
+}
+
+/// Those of `deciders` whose approval the decision itself would take: [`free_to_approve`], and nobody who decided or gave away another
+/// step ([`check_ordinary_approval`]). Otherwise two people could each be sent to the other, and none of them may (q1109-2).
+async fn able_to_approve(
+    engine: &Approvals,
+    tx: &mut TenantTx,
+    request: &RequestRow,
+    deciders: &[Uuid],
+) -> Result<Vec<Uuid>, AppError> {
+    let mut able = Vec::new();
+    for decider in free_to_approve(&engine.decide_guards, tx, request, deciders).await? {
+        let on_behalf_of = on_behalf_of(request, decider);
+        match check_ordinary_approval(engine, tx, request, decider, on_behalf_of).await {
+            Ok(()) => able.push(decider),
+            Err(error) if error.is_server_error() => return Err(error),
+            Err(_) => {}
+        }
+    }
+    Ok(able)
+}
+
+/// Whose delegate `member` is when he decides the active step: the person it waits for, if that is somebody else.
+fn on_behalf_of(request: &RequestRow, member: Uuid) -> Option<Uuid> {
+    match request.assignee {
+        Some(Assignee::Member(assigned)) if assigned != member => Some(assigned),
+        _ => None,
+    }
+}
+
+/// Does request `id` wait for people of whom the owning module lets none approve? No permission check, for that module: it warns. The
+/// step then goes on when somebody else gets it or decides it ([`hand_over`], [`decide_for`]).
+pub async fn nobody_may_approve(
+    engine: &Approvals,
+    tx: &mut TenantTx,
+    id: Uuid,
+) -> Result<bool, AppError> {
+    let Some(request) = engine::load(tx, id, false).await? else {
+        return Ok(false);
+    };
+    let Some(assignee) = request
+        .assignee
+        .as_ref()
+        .filter(|_| request.status == RequestStatus::InApproval)
+    else {
+        return Ok(false);
+    };
+    let org = engine.org.as_ref();
+    let deciders = crate::remind::deciders(tx, org, &request, assignee, engine.now()).await?;
+    let free = able_to_approve(engine, tx, &request, &deciders).await?;
+    Ok(!deciders.is_empty() && free.is_empty())
+}
+
+/// How a step goes on that you may not approve.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum ApproveNext {
+    /// Somebody else it waits for can approve it.
+    AnotherApprover,
+    /// Nobody it waits for can: whoever holds `approvals.request.act_for` gives it to another person or decides it in their place.
+    HandOver,
+    /// Nobody can approve it now, whoever he is: first what the reason names has to change.
+    ReasonFirst,
+}
+
+/// Why you may not approve the step that waits for you: what the decision APPROVE would answer with 409 (q1092-3).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct ApproveRefusal {
+    pub field: String,
+    /// E.g. PREPARED_THE_SETTLEMENT, DECIDES_TWICE, STATEMENT_WINDOW_OPEN. An unknown one: show `message`.
+    pub code: String,
+    /// In English, for whoever does not know `code`.
+    pub message: String,
+    pub next: ApproveNext,
+}
+
+/// Why `member`, for whom `request` waits, may not approve it now; `None` when he may. Asks what the decision asks, and changes nothing.
+/// `listed`: for one of many requests, where only the modules' rules about people are asked.
+pub(crate) async fn approve_refusal(
+    engine: &Approvals,
+    tx: &mut TenantTx,
+    request: &RequestRow,
+    member: Uuid,
+    listed: bool,
+) -> Result<Option<ApproveRefusal>, AppError> {
+    let Some(assignee) = request
+        .assignee
+        .as_ref()
+        .filter(|_| request.status == RequestStatus::InApproval)
+    else {
+        return Ok(None);
+    };
+    let guards: Vec<Arc<dyn DecideGuard>> = engine
+        .decide_guards
+        .iter()
+        .filter(|guard| !listed || guard.judges_people())
+        .cloned()
+        .collect();
+    let last_step = usize::try_from(request.current_step.unwrap_or(0))
+        .is_ok_and(|step| step >= request.steps.len());
+    let mut asked = Ok(());
+    if !listed {
+        let on_behalf_of = on_behalf_of(request, member);
+        asked = check_ordinary_approval(engine, tx, request, member, on_behalf_of).await;
+    }
+    if asked.is_ok() {
+        let attempt = DecideAttempt {
+            request_type_code: &request.type_code,
+            module: request.module.as_deref(),
+            entity_ref: request.entity_ref,
+            decision: Decision::Approve,
+            last_step,
+            decider: Some(member),
+        };
+        asked = crate::ask_decide_guards(&guards, tx, attempt).await;
+    }
+    let error = match asked {
+        Ok(()) => return Ok(None),
+        Err(error) if error.is_server_error() => return Err(error),
+        Err(error) => error,
+    };
+    let system = (Decision::Approve, None);
+    let of = engine::PathOf::of(request);
+    let next = if engine::guards_allow(&guards, tx, of, system, last_step).await? {
+        let org = engine.org.as_ref();
+        let deciders = crate::remind::deciders(tx, org, request, assignee, engine.now()).await?;
+        let free = able_to_approve(engine, tx, request, &deciders).await?;
+        if free.iter().any(|decider| *decider != member) {
+            ApproveNext::AnotherApprover
+        } else {
+            ApproveNext::HandOver
+        }
+    } else {
+        ApproveNext::ReasonFirst
+    };
+    let (field, code) = error.details.into_iter().next().map_or_else(
+        || ("request_id".to_owned(), "NOT_ALLOWED".to_owned()),
+        |detail| (detail.field, detail.code),
+    );
+    Ok(Some(ApproveRefusal {
+        field,
+        code,
+        message: error.message,
+        next,
+    }))
+}
+
+/// Does the owning module let `member` take a step of `request` over?
+pub(crate) async fn module_lets_take(
+    engine: &Approvals,
+    tx: &mut TenantTx,
+    request: &RequestRow,
+    member: Uuid,
+) -> Result<bool, AppError> {
+    match ask_module(engine, tx, request, member).await {
+        Ok(()) => Ok(true),
+        Err(error) if error.is_server_error() => Err(error),
+        Err(_) => Ok(false),
+    }
 }
 
 async fn ask_module(

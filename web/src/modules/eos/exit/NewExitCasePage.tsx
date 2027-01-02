@@ -22,7 +22,7 @@ import { EOS_PATHS } from '../paths';
 import { useEosTranslation } from '../useEosTranslation';
 import { exitApi } from './exitApi';
 import { DetailFields, NoticeLine, PersonSelect, TypeFields } from './ExitFields';
-import { EMPTY_EXIT, type ExitCaseInput, type ExitErrors, type ExitReason, type ExitValues, TYPE_FIELDS, changed, detailErrors, hasCode, isSameCase, serverErrors, toInput, typeErrors } from './exitModel';
+import { EMPTY_EXIT, type ExitCaseInput, type ExitErrors, type ExitReason, type ExitValues, TYPE_FIELDS, changed, detailErrors, hasCode, isOpen, isSameCase, serverErrors, toInput, typeErrors } from './exitModel';
 import { Fact, FactCard } from './exitUi';
 import { LeaveDialog } from './LeaveDialog';
 
@@ -60,11 +60,11 @@ function ForEmployee({ id, mine }: { id: string; mine: string | null }) {
   if (found) {
     return (
       <EmptyState
-        title={t('exit.form.openTitle')}
-        description={t('exit.form.openText')}
+        title={t(isOpen(found.status) ? 'exit.form.openTitle' : 'exit.form.leftTitle')}
+        description={t(isOpen(found.status) ? 'exit.form.openText' : 'exit.form.leftText')}
         action={
           <Button asChild>
-            <Link href={EOS_PATHS.exitCase(found.id)}>{t('exit.form.openCase')}</Link>
+            <Link href={EOS_PATHS.exitCase(found.id)}>{t(isOpen(found.status) ? 'exit.form.openCase' : 'exit.form.leftCase')}</Link>
           </Button>
         }
       />
@@ -86,8 +86,8 @@ function ForEmployee({ id, mine }: { id: string; mine: string | null }) {
   return <ExitForm person={person.state.data} mine={mine} />;
 }
 
-/** What is known after saving did not go through. `exists`: he has an open case that is not what was sent; `maybeOurs`: he has one, and it cannot be read. */
-type Trouble = { kind: 'unknown' | 'notSaved' | 'maybeOurs' | 'employee' } | { kind: 'exists'; id: string | null } | { kind: 'own' } | { kind: 'failed'; failure: ApiFailure };
+/** What is known after saving did not go through. `exists`: he has an open case that is not what was sent; `gone`: he left with a completed one; `maybeOurs`: he has one, and it cannot be read. */
+type Trouble = { kind: 'unknown' | 'notSaved' | 'maybeOurs' | 'employee' } | { kind: 'exists' | 'gone'; id: string | null } | { kind: 'own' } | { kind: 'failed'; failure: ApiFailure };
 
 function ExitForm({ person, mine }: { person: Employee | null; mine: string | null }) {
   const { t } = useEosTranslation();
@@ -167,8 +167,9 @@ function ExitForm({ person, mine }: { person: Employee | null; mine: string | nu
     if (outcome.ok) return done(outcome.data.id);
     const { failure } = outcome;
     const taken = hasCode(failure, 'OPEN_CASE');
+    const completed = hasCode(failure, 'CASE_COMPLETED');
     if (isUnsure(failure)) maybeStored.current = true;
-    if (isUnsure(failure) || taken) return look(input, taken);
+    if (isUnsure(failure) || taken || completed) return look(input, taken ? 'exists' : completed ? 'gone' : null);
     setSaving(false);
     const wrong = serverErrors(failure);
     // Opened from a file, the form has no field for the employee.
@@ -178,13 +179,13 @@ function ExitForm({ person, mine }: { person: Employee | null; mine: string | nu
   }
 
   /** The answer was lost, or he has an open case: what is there? Sending again is safe, as one employee has one open case. */
-  async function look(input: ExitCaseInput, taken: boolean) {
+  async function look(input: ExitCaseInput, taken: 'exists' | 'gone' | null) {
     const now = mayRead ? await callApi(() => exitApi.openOf(client, input.employee_id)) : null;
-    if (now?.ok && maybeStored.current && isSameCase(now.data, input)) return done(now.data.id);
+    if (now?.ok && maybeStored.current && isOpen(now.data.status) && isSameCase(now.data, input)) return done(now.data.id);
     setSaving(false);
-    if (now?.ok) setTrouble({ kind: 'exists', id: now.data.id });
+    if (now?.ok) setTrouble({ kind: isOpen(now.data.status) ? 'exists' : 'gone', id: now.data.id });
     else if (now?.failure.code === 'NOT_FOUND') setTrouble({ kind: 'notSaved' });
-    else setTrouble(!taken ? { kind: 'unknown' } : maybeStored.current ? { kind: 'maybeOurs' } : { kind: 'exists', id: null });
+    else setTrouble(!taken ? { kind: 'unknown' } : taken === 'exists' && maybeStored.current ? { kind: 'maybeOurs' } : { kind: taken, id: null });
   }
 
   function done(id: string) {
@@ -240,7 +241,7 @@ function ExitForm({ person, mine }: { person: Employee | null; mine: string | nu
             className="max-md:h-11"
             aria-disabled={saving || undefined}
             aria-busy={saving || undefined}
-            disabled={trouble?.kind === 'exists' || trouble?.kind === 'own'}
+            disabled={trouble?.kind === 'exists' || trouble?.kind === 'gone' || trouble?.kind === 'own'}
           >
             {t(step === 'review' ? (saving ? 'exit.form.saving' : 'exit.form.save') : 'exit.form.next')}
           </Button>
@@ -272,11 +273,11 @@ function TroubleNote({ of: trouble }: { of: Trouble }) {
   const { t } = useEosTranslation();
   if (trouble.kind === 'failed') return <SaveFailureMessage failure={trouble.failure} denied={t('exit.form.denied')} />;
   return (
-    <InlineMessage tone={trouble.kind === 'own' || trouble.kind === 'exists' ? 'danger' : 'warning'} role="alert">
+    <InlineMessage tone={['own', 'exists', 'gone'].includes(trouble.kind) ? 'danger' : 'warning'} role="alert">
       {t(trouble.kind === 'own' ? 'exit.form.own' : `exit.trouble.${trouble.kind}`)}{' '}
-      {trouble.kind === 'exists' && trouble.id ? (
+      {(trouble.kind === 'exists' || trouble.kind === 'gone') && trouble.id ? (
         <Link href={EOS_PATHS.exitCase(trouble.id)} className="underline underline-offset-4">
-          {t('exit.form.openCase')}
+          {t(trouble.kind === 'gone' ? 'exit.form.leftCase' : 'exit.form.openCase')}
         </Link>
       ) : null}
     </InlineMessage>

@@ -110,16 +110,25 @@ pub struct OpenDifferenceSum {
 
 impl OpenDifferenceSum {
     pub(crate) fn of(items: &[OpenAttendanceDifference]) -> Self {
-        let (mut to_pay, mut to_take, mut without_amount) = (0, 0, 0);
-        for item in items {
-            match item.amount.map(|amount| amount.halalas()) {
+        Self::of_amounts(
+            items
+                .iter()
+                .map(|item| item.amount.map(|amount| amount.halalas())),
+        )
+    }
+
+    fn of_amounts(amounts: impl IntoIterator<Item = Option<i64>>) -> Self {
+        let (mut count, mut to_pay, mut to_take, mut without_amount) = (0, 0, 0, 0);
+        for amount in amounts {
+            count += 1;
+            match amount {
                 None => without_amount += 1,
                 Some(amount) if amount < 0 => to_take += amount,
                 Some(amount) => to_pay += amount,
             }
         }
         OpenDifferenceSum {
-            count: i64::try_from(items.len()).unwrap_or(i64::MAX),
+            count,
             to_pay: Money::from_halalas(to_pay),
             to_take: Money::from_halalas(to_take),
             without_amount,
@@ -213,6 +222,31 @@ pub async fn waits_for_somebody(tx: &mut TenantTx, employee: Uuid) -> Result<boo
     }
     let holders = attendance_difference::holders(tx, &[employee]).await?;
     Ok(days.iter().any(|day| !holders.contains_key(&day.id)))
+}
+
+/// What [`waits_for_somebody`] found, with what it is worth where that is known (T-0293). None = nothing. No permission check: the caller
+/// checks its own.
+pub async fn sum_of_person(
+    tx: &mut TenantTx,
+    employee: Uuid,
+) -> Result<Option<OpenDifferenceSum>, AppError> {
+    let mut days = attendance::sheet::open_days(tx, None).await?;
+    days.retain(|day| day.employee == employee);
+    if days.is_empty() {
+        return Ok(None);
+    }
+    let holders = attendance_difference::holders(tx, &[employee]).await?;
+    days.retain(|day| !holders.contains_key(&day.id));
+    if days.is_empty() {
+        return Ok(None);
+    }
+    let unpaid_types = leave::payroll::unpaid_type_codes(tx).await?;
+    let mut amounts = Vec::with_capacity(days.len());
+    for day in &days {
+        let worth = attendance_difference::worth(tx, day, &unpaid_types).await?;
+        amounts.push(worth.map(|(amount, _)| amount));
+    }
+    Ok(Some(OpenDifferenceSum::of_amounts(amounts)))
 }
 
 /// What the check of `(legal entity, month)` names before its run. Read it in the transaction in which the run

@@ -53,6 +53,8 @@ pub const HAS_PAYMENTS: &str = "RUN_HAS_PAYMENTS";
 pub const PAID_BY_HAND: &str = "RUN_PAID_BY_HAND";
 /// 409 `run`: a payslip of the run was corrected.
 pub const HAS_CORRECTIONS: &str = "RUN_HAS_CORRECTIONS";
+/// 409 `run`: the pay of somebody who joined in the month and has no payslip in the run was decided (T-0280 S7).
+pub const HAS_LATE_JOINERS: &str = "RUN_HAS_LATE_JOINERS";
 /// 409 `run`: a later run of the same legal entity was sent for approval.
 pub const LATER_RUN_SENT: &str = "LATER_RUN_SENT";
 /// 409 `run`: the lock settled deductions of loans, penalties or custody charges.
@@ -60,7 +62,7 @@ pub const SETTLED_DEDUCTIONS: &str = "RUN_SETTLED_DEDUCTIONS";
 /// 409 `acknowledge_bank_file`: the bank file of this version was exported and the request did not say it knows.
 pub const BANK_FILE_EXPORTED: &str = "BANK_FILE_EXPORTED";
 /// The `reason` code of the audit entry (the other reopenings are refused locks and returned approvals).
-const BY_HAND: &str = "REOPENED_BY_HAND";
+pub(crate) const BY_HAND: &str = "REOPENED_BY_HAND";
 /// A reopening was asked for with `Prefer: respond-async`: who, which operation and the written reason.
 pub const REOPEN_REQUESTED: audit::Action = audit::Action::new("payroll.run.reopen_requested");
 
@@ -160,7 +162,8 @@ fn settled_line_codes() -> [&'static str; 6] {
 }
 
 /// Needs `payroll.run.reopen`. 400 `reason` LENGTH; 404 unknown run (also another company's); 409
-/// `expected_reopen_count` STALE_VERSION, `status` RUN_NOT_LOCKED, `run` RUN_HAS_PAYMENTS / RUN_PAID_BY_HAND / RUN_HAS_CORRECTIONS /
+/// `expected_reopen_count` STALE_VERSION, `status` RUN_NOT_LOCKED, `run` RUN_HAS_PAYMENTS / RUN_PAID_BY_HAND /
+/// RUN_HAS_CORRECTIONS / RUN_HAS_LATE_JOINERS /
 /// LATER_RUN_SENT / RUN_SETTLED_DEDUCTIONS, with RUN_HAS_CORRECTIONS also `salary_change:<YYYY-MM-DD>` UNPAID / SETTLED for
 /// each salary change that left a difference there, `acknowledge_bank_file` BANK_FILE_EXPORTED. Under the row locks of the run and
 /// of every later run of its legal entity (s776-1: a later run sent meanwhile waits, or is seen as sent); the payslips
@@ -481,7 +484,7 @@ async fn in_the_way(tx: &mut db::TenantTx, run: &PayrollRun) -> Result<InTheWay,
     // of 0097 does not name it yet (claude-orch: a later migration, T-0116).
     let mut settled_codes = settled_line_codes().to_vec();
     settled_codes.push(crate::holds::LINE_CODE);
-    let (paid, corrected, later_sent, settled, exported): (bool, bool, bool, bool, bool) = sqlx::query_as(
+    let (paid, corrected, later_sent, settled, exported, late): (bool, bool, bool, bool, bool, bool) = sqlx::query_as(
         "SELECT \
            EXISTS (SELECT 1 FROM payroll_salary_places p WHERE p.tenant_id = $1 \
                    AND (p.run_id = $2 OR (p.home_run_id = $2 AND NOT (p.state = 'CARRIED' AND p.closed_at IS NULL)))), \
@@ -491,7 +494,8 @@ async fn in_the_way(tx: &mut db::TenantTx, run: &PayrollRun) -> Result<InTheWay,
            EXISTS (SELECT 1 FROM payroll_payslips s CROSS JOIN LATERAL jsonb_array_elements(s.lines) AS l (line) \
                    WHERE s.tenant_id = $1 AND s.run_id = $2 AND l.line->>'code' = ANY($5)), \
            EXISTS (SELECT 1 FROM payroll_runs r WHERE r.tenant_id = $1 AND r.id = $2 AND r.wps_exported_at IS NOT NULL \
-                   AND (r.reopened_at IS NULL OR r.wps_exported_at > r.reopened_at))",
+                   AND (r.reopened_at IS NULL OR r.wps_exported_at > r.reopened_at)), \
+           EXISTS (SELECT 1 FROM payroll_late_joiners j WHERE j.tenant_id = $1 AND j.run_id = $2 AND j.taken_back_at IS NULL)",
     )
     .bind(tenant)
     .bind(run.id)
@@ -516,6 +520,11 @@ async fn in_the_way(tx: &mut db::TenantTx, run: &PayrollRun) -> Result<InTheWay,
         Some((
             "A payslip of this payroll run was corrected: it stays locked.",
             HAS_CORRECTIONS,
+        ))
+    } else if late {
+        Some((
+            "The pay of somebody who joined in this month was decided after the lock: the run stays locked. Take that decision back first.",
+            HAS_LATE_JOINERS,
         ))
     } else if later_sent {
         Some((

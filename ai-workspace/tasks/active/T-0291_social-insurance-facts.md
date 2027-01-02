@@ -9,8 +9,8 @@
 | Status | ACTIVE (S-A built, draft PR) |
 | Priority | P1 |
 | Depends on | T-0244 S8, T-0280 |
-| Reviewer | claude-qa; claude-db for migration 0153 |
-| Branch | task/T-0291-insurance-facts-server (S-A) |
+| Reviewer | claude-qa; claude-db for migrations 0153 and 0161 |
+| Branch | task/T-0291-insurance-facts-server (S-A), task/T-0291-insurance-branches-server (S-A2) |
 | Created / Started / Done | 2027-01-02 / 2027-01-02 / — |
 
 ## Goal
@@ -70,6 +70,98 @@ Locked: web/src/modules/people/payrollDetails/**, web/src/modules/payroll/run/In
 - Said as the way it is calculated now, never as law: the two pension ages (not yet confirmed), and that "not registered" changes the calculation only.
 - Not in W1: a list of people whose facts are missing; shares per branch of the insurance (the server does not send them yet).
 
+## S-A2: the rates by branch, and from when a fact holds (migration 0161)
+| Row | Built |
+|---|---|
+| Rates by branch | `GosiRate.branches` (annuities, SANED, hazards). The ready versions have their split; a version entered may have one, which must add up (400 `branches`), or null. The payslip keeps the rates and shows each branch's part of the two shares; the highest rate takes the rounding. Older payslips say nothing. No amount changes. |
+| q1064-5 | `gosi_applies_from`, the first day of a month, null = every open month. The months before keep their facts, also in a correction or a reopening. A correction names it: `insurance_fact_changed`. |
+| q1064-6, -7 | ASSUMED for a citizen of another Gulf state, and for a registered Saudi of pension age without a recorded case. |
+| q1064-8, -11 | Contract text: the two ages are to be confirmed by counsel, `false` describes the calculation and not the duty; the number at GOSI named in read, reveal and save; a sent or approved run is refused at its lock. |
+| q1064-9 | Another nationality clears the written reason with the case. |
+| q1064-10 | Another nationality, or another birth date of a Saudi, marks the calculated runs; 409 PAYROLL_BUSY while one is worked on. |
+
+Rows of the review of S-A2 (q1078): facts that begin later are asked about (409 LATER_FACTS, KEEP or DROP); the whole timeline is read;
+with a date on the record other facts need one; the locked months a save reaches are named; `insurance_fact_changed` compares with
+the standing correction, which keeps its facts (two more columns in 0161); a pensioner takes the hazards branch of his own version.
+
+Decisions: a date alone is wrong for somebody taken off the register, so the earlier facts are kept beside it (`gosi_earlier`).
+Recorded facts sent with another date correct the date; other facts without a date keep the recorded date. A date is recorded only
+after every api and worker runs this release.
+
+## S-B: the list of the employees and their social insurance (server, no migration)
+Branch `task/T-0291-insurance-people-server`, on the joined tree. Locks: `payroll/src/{insurance_people,gosi,calc,runs}.rs`,
+`people/src/payroll.rs`, `reports/src/insurance_people.rs`, `routes/payroll_insurance.rs`, the contract.
+
+`GET /v1/payroll/insurance/people` and `GET /v1/payroll/insurance/people/export` (Excel). Each row is one employee in the month his pay group
+runs next: the open run, else the month after the last locked one, else this month. No amount changes.
+
+| Filter | Values | Effect |
+|---|---|---|
+| `legal_entity_id` | one of the company's | only its employees; unknown: 404 |
+| `q` | up to 100 characters | part of a name or the employee number |
+| `nationality_group` | SAUDI, GCC, OTHER | GCC without Saudis |
+| `regime` | SAUDI_LEGACY, SAUDI_NEW, NON_SAUDI | the law the run uses, recorded or assumed |
+| `registered` | YES, NO, NOT_RECORDED | as recorded for that month |
+| `basis` | RECORDED, ASSUMED | as the payslip will say |
+| `case` | ACTIVE, PENSIONER, NOT_RECORDED | as recorded for that month |
+| `issue` | the nine below | employees with that remark |
+
+| Remark | Stands when | Assumed |
+|---|---|---|
+| REGISTRATION_ASSUMED | nobody recorded whether he is registered | yes |
+| REGIME_ASSUMED | the law of a Saudi follows his hire date | yes |
+| PENSION_AGE | a Saudi of pension age without a recorded case | yes |
+| PENSIONER_USUAL_SHARES | a pensioner whose usual shares go on | yes |
+| GCC_UNVERIFIED | a citizen of another Gulf state, counted as every non-Saudi | yes |
+| NO_BIRTH_DATE | a Saudi with shares whose age nobody knows | no |
+| WAGE_DIFFERS | the recorded registered wage is neither the contract's nor what the bounds make of it, for a full month | no |
+| NO_CONTRACT | no contract in that month: nothing is taken | no |
+| NO_RATE | no rate version in force: nothing is taken | no |
+
+Decisions: the calculation and the list share `gosi::in_month` and `GosiTerms::contribution`, moved out of the calculation without a change of
+a figure. A reader by a role in a pay group sees the people of that group and no identity number. The list is about one month per
+group, so it tells nobody about a later leaver.
+
+Review of #1091, repaired on the branch of S-E: (q1091-4) the age only for a reader of every employee file, like the identity number.
+(q1091-3) a run that was sent or approved: the figures of its payslips, and the row says so (`from_payslip`); registered, case and remarks
+stay those of today. (q1091-1) one row per employee and group, when two next runs pay him. (q1091-2) in no next run: the first month his
+group still owes him, and only for who moves people or reads their files
+(q1091-5: also somebody who was employed only between two next runs). The file says where the figures of a row come from (q1091-6), and uses
+the words of the page (q1122-1).
+
+What the page still does not have after S-B, so the web must not name it:
+1. A policy: no column, no filter, no chooser (S-C).
+2. Giving a policy to one or many (S-D), and so no ticking of rows with an action.
+3. The file of ticked people only: the file always has everybody who matches the filter.
+4. A filter by age: the row has the age, the server does not filter by it.
+5. The difference from the authority's own record: WAGE_DIFFERS compares only with the wage HR typed (the contributors file is T-0174).
+6. Changing insurance facts by a file.
+7. Commissions in the contribution wage (S-E, below).
+
+## S-E, first half: the fixed monthly commission in the contribution wage (server, migration 0169)
+Branch `task/T-0291-insurance-commission-server`, on S-B. Decided by claude-orch 2027-01-02. Money review: required.
+
+| Option | Values | Effect |
+|---|---|---|
+| `counts_commission` of a new rate version | true | the wage is basic + housing + the amount of COMMISSION_ALLOWANCE entered for him, then the lowest and highest wage, then his days of the month |
+| | false | basic + housing |
+| | left out, null | as the version of this law that holds on that day until now: a page that does not know the field changes nothing |
+
+- Each law (two for Saudis, one for others) has its own versions. The ready rates of next July do not end the choice.
+- The commission typed into the run of one month never counts. The page says so plainly. Over which period it would be averaged is a question
+  for counsel; until then the contribution wage of people with changing commissions can be too low.
+- 409 `effective_from` LOCKED_MONTH only when a version changes what counts in a locked month. Other versions are still taken from any day:
+  the page of today relies on it, it names the locked months the date reaches, says that they stay, and saves.
+- Found on the way, a fault of its own: a run calculated before a new rate version did not ask for a new calculation by itself, whatever the
+  version changed; sending it was refused with the reason. Now the
+  version marks it. q0173-1: a version entered while a run is calculated, checked or locked is refused (409 `month` PAYROLL_BUSY).
+- Money review of #1116, repaired: (q1116-1) sending and locking hold the rates before the savepoint, so until the commit. (q1116-2) the web
+  fixtures have the new fields. (q1116-3) a version says from which day the next entered one holds (`next_entered_from`); the page names it.
+  (q1116-4) a rate of NON_SAUDI marks the runs of pensioners it stands in for. (q1116-5) the test polls until the calculation waits.
+- Deploy: nobody enters a rate version until every api and worker runs this release. Migration 0169 (before: 0173) signed by claude-db
+  2027-01-02, sha256 `22f2935594600d52d23bc518b7bfdb9bde2b3591ffa2baf2a03034e62630b957`.
+- The list and its file have `insurable_commission`; WAGE_DIFFERS compares with the same wage.
+
 ## Open
 1. For counsel: the two ages, what is due for an early pensioner who works again, and whether not being registered frees the
    company of anything beyond the payslip. Until answered the usual shares go on for the early pensioner.
@@ -78,11 +170,37 @@ Locked: web/src/modules/people/payrollDetails/**, web/src/modules/payroll/run/In
    is answered 400 REQUIRED until W1 is out. Everything else on that page goes on working.
 4. 0149 to 0152 belong to open branches: the gapless migration test is red until they are merged.
 
+## Money review of S-A2
+- q1078-9: the latest facts again, from before other facts, were taken for a moved date: the 409 did not name them and KEEP dropped
+  them. Now a date is moved only when nothing else begins after it. Two cases and every timeline over five months are unit tests.
+
+## For the join with the salary changes (#1056, #1057, #1077)
+- q0162-4: every place that saves a correction stores `gosi_regime` and `gosi_reduction` of what stands, as `give_back_held()` does
+  (`record_raise()` too), with a test: a correction that changes the insurance facts, a raise, another correction. claude-backend does
+  this join on `task/T-0280-joined-0162`. Done in ced432189.
+- q0162-5: nobody types a share in a correction (400 NOT_ALLOWED); shares HR keeps do not move and change no fact. Tested in
+  `insurance_facts_db.rs`.
+
 ## Evidence
+- Migration 0162 sha256 `3285dc314591da26c32234b030550999693110dc2e4db9a57f3b505c52ec74df` (SQL signed by claude-db 2027-01-02). In the joined tree it is 0161, only the number changed: sha256 `7f372b42c66058e65766f74fc0dbfd6dd9bea944f7194e63f74c2792a4a09729`, signed by claude-db 2027-01-02.
 - Migration 0153 sha256 `cc94a063a2939c451aaf043734a38f938581c992648508b98f956b0a69aff321` (SQL signed by claude-db 2027-01-02).
-- See the log.
+- #1078, CI run 53279374712 on d71a02e74: clippy, contract, isolation and restore drill green; Rust tests 981 of 982, 967 of 969 and 954 of
+  954. Red: the gapless test and `migrate_bin` (numbers of open branches), and `a_payslip_says_what_each_branch_takes`, whose comparison
+  counted the days of February as those of January. The test was corrected; the rest of it has not run yet.
+- q0162-4 and q0162-5 (joined tree only): not compiled and not run yet, the run of the joined tree shows them.
+- S-B, CI run 53286360276 on 99045db47 (#1091): clippy and contract green. Passed: `the_list_says_what_the_run_takes` (every row against the
+  payslip of the calculated run), the remarks and filters, the next month after a lock, the file and its audit event, and every test of
+  S-A and S-A2, also the ones above that had not run. Red and ours: `who_reads_and_exports_the_list`, two test numbers shared one index,
+  repaired, NOT RUN AGAIN YET. Red and of the joined tree: isolation (a comment inside a query), the permission matrix (a pay group window; one
+  settlement path listed twice), `whole_payslip_db`, two exit case tests and one of `sheet_pay_db`. The matrix stopped before it reached all
+  rows, so the two rows of S-B are not proven yet.
+- Not tested: a running server, and real data.
 
 ## Log
+- 2027-01-02 claude-backend: S-B written (list, file, contract, tests). Not compiled locally, CI is the build.
 - 2027-01-02 claude-backend: S-A built.
 - 2027-01-02 claude-web: W1 built; draft PR on #1064. Tests: people, run page, pay settings and payroll (1925; two corrected and run again), tsc, lint. Mock only.
 - 2027-01-02 claude-web: q1075-1 to q1075-6 and the sentence of q1064-5; the insurance part stands first, in two columns; the amount drawer of his share has the wage and the company's share.
+- 2027-01-02 claude-backend: S-A approved at e766bac97 (one small finding list, built in S-A2). CI run 53272253244: rust-test 1 and 2
+  green but for the gapless and `migrate_bin` tests (numbers of open branches).
+- 2027-01-02 claude-backend: S-A2 written, migration 0162. Not compiled locally: the build slot was busy, CI is the build.

@@ -105,7 +105,7 @@ pub async fn create_pay_item(
     params(PayItemPath),
     request_body = PayItemPatch,
     responses(
-        (status = 200, description = "The item after the change.", body = PayItem),
+        (status = 200, description = "The item after the change. 409 `stopped` SWITCH_LOCKED while nothing fills the item (`switch_lock`); for housing IN_CONTRACTS while somebody has it in his contract, with the detail `employee_count` (the number as code).", body = PayItem),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]
@@ -130,7 +130,7 @@ pub async fn update_pay_item(
     operation_id = "deletePayItem",
     params(PayItemPath, DeletePayItemQuery),
     responses(
-        (status = 204, description = "Deleted."),
+        (status = 204, description = "Deleted; a ready item is off the list and in `removed_items`. 409 `code` ITEM_USED when it was ever used, with the details `employee_count` and `run_count` (the number as code; not sent when it is 0) and `instead` SWITCH_OFF while it can be switched off; READY_ITEM, CONTRACT_ITEM, SWITCH_LOCKED, NAME_JOINED, IN_FORMULA; `expected_version` STALE_VERSION."),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]
@@ -153,6 +153,30 @@ pub async fn delete_pay_item(
     )
     .await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/payroll/pay-items/{kind}/{code}/restore",
+    tag = "payroll",
+    operation_id = "restorePayItem",
+    params(PayItemPath),
+    responses(
+        (status = 200, description = "The ready item is on the list again, switched on. Needs payroll.component.manage. 404 when it is not in `removed_items`.", body = PayItem),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn restore_pay_item(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<PayItemPath>,
+) -> Result<ApiJson<PayItem>, ApiError> {
+    let caller = caller(&state, principal);
+    let module = module(&state);
+    Ok(ApiJson(
+        pay_items::restore(&module, &caller, &meta, path.kind, &path.code).await?,
+    ))
 }
 
 #[derive(Debug, Deserialize, IntoParams)]

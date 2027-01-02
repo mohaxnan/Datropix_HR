@@ -185,7 +185,7 @@ async fn world() -> World {
 
 async fn scan(w: &World, at: DateTime<Utc>) -> today::notify::Scanned {
     let mut tx = w.db.app_worker().begin_tenant(&w.tenant).await.unwrap();
-    let scanned = today::notify::scan(&mut tx, at).await.unwrap();
+    let scanned = today::notify::scan(&mut tx, &[], at).await.unwrap();
     tx.commit().await.unwrap();
     scanned
 }
