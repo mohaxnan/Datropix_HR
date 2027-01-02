@@ -96,7 +96,7 @@ describe('a paper with a leave request (T-0208)', () => {
     expect(await dialog.findByText(/Optional\. You can also add it later\./)).toBeInTheDocument();
     await user.clear(dialog.getByLabelText(/^To/));
     await user.type(dialog.getByLabelText(/^To/), '2027-03-09');
-    expect(await dialog.findByText(/This request is not taken without a paper\./, {}, { timeout: 4000 })).toBeInTheDocument();
+    expect(await dialog.findByText(/This request is not taken without a paper\./)).toBeInTheDocument();
     expect(dialog.getByText(/Your manager sees that a paper is attached, not its name or content\./)).toBeInTheDocument();
 
     await user.click(dialog.getByRole('button', { name: 'Send request' }));
@@ -139,7 +139,7 @@ describe('who sees what', () => {
     const dialog = within(await screen.findByRole('dialog'));
     expect(dialog.getByText(/ask HR to remove it/)).toBeInTheDocument();
     fireEvent.change(await dialog.findByTestId('attachments-file'), { target: { files: [photo()] } });
-    expect(await dialog.findByRole('button', { name: 'Open photo.jpg' }, { timeout: 4000 })).toBeInTheDocument();
+    expect(await dialog.findByRole('button', { name: 'Open photo.jpg' })).toBeInTheDocument();
     expect(dialog.queryByRole('button', { name: /^Remove/ })).toBeNull();
     await user.click(dialog.getAllByRole('button', { name: 'Close' }).at(-1)!);
     expect(await screen.findByText('Paper attached')).toBeInTheDocument();

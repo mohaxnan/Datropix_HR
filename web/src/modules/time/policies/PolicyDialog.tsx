@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Field, InlineMessage, Input, Select } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import { type ApiFailure, callApi, useApiLoad } from '@/lib/apiResult';
+import { useDateFormatters, useTodayCivilDate } from '@/lib/date';
 import { CheckboxField, FormDialog, usePersonLabel, usePick } from '@/modules/approvals/approvalsUi';
 import { useVisibleEmployees } from '@/modules/people/employeeDirectory';
 import { groupsApi } from '@/modules/people/groups/groupsApi';
@@ -19,6 +20,7 @@ import { policiesApi } from './policiesApi';
 import {
   EXCUSE_KINDS,
   EXCUSE_REASONS,
+  type ExcuseRules,
   LEGAL_MINIMUM_BP,
   NAME_MAX,
   OVERTIME_LIMITS,
@@ -37,6 +39,7 @@ import {
   chosenBasisPoints,
   formOf,
   hasConflictNews,
+  latenessNotes,
   readPolicyRefusal,
   shownPaths,
   toPolicyInput,
@@ -95,7 +98,8 @@ export function PolicyDialog({
 }) {
   const { t } = useScheduleTranslation();
   const client = useApiClient();
-  const [form, setForm] = useState<PolicyForm>(() => formOf(policy));
+  const today = useTodayCivilDate();
+  const [form, setForm] = useState<PolicyForm>(() => formOf(policy, today));
   const [errors, setErrors] = useState<PolicyErrors>({});
   const [general, setGeneral] = useState<string[]>([]);
   const [failure, setFailure] = useState<ApiFailure | null>(null);
@@ -119,7 +123,7 @@ export function PolicyDialog({
   async function submit(): Promise<boolean> {
     setFailure(null);
     setGeneral([]);
-    const found = validatePolicy(kind, form);
+    const found = validatePolicy(kind, form, today, policy?.excuse?.whole_lateness_from);
     setErrors(found);
     if (Object.keys(found).length > 0) return true;
     setSaving(true);
@@ -196,7 +200,7 @@ export function PolicyDialog({
       </Field>
       <Audience form={form} update={update} error={error} />
       {kind === 'OVERTIME' ? <OvertimeFields form={form} update={update} error={error} /> : null}
-      {kind === 'EXCUSE' ? <ExcuseFields form={form} update={update} error={error} /> : null}
+      {kind === 'EXCUSE' ? <ExcuseFields form={form} update={update} error={error} saved={policy?.excuse ?? null} today={today} /> : null}
       {kind === 'PUNCH_CORRECTION' ? <CorrectionFields form={form} update={update} error={error} /> : null}
       {kind === 'PUNCH_LOCATION' ? <LocationFields form={form} update={update} error={error} wasDefault={policy?.is_default ?? false} /> : null}
     </FormDialog>
@@ -419,8 +423,9 @@ function OvertimeFields({ form, update, error }: PartProps) {
   );
 }
 
-function ExcuseFields({ form, update, error }: PartProps) {
+function ExcuseFields({ form, update, error, saved, today }: PartProps & { saved: ExcuseRules | null; today: string }) {
   const { t } = useScheduleTranslation();
+  const dates = useDateFormatters();
   const reasons = (['personal', 'work'] as const).filter((reason) => (reason === 'personal' ? allowsPersonal(form.reasons) : allowsWork(form.reasons)));
   return (
     <>
@@ -434,7 +439,7 @@ function ExcuseFields({ form, update, error }: PartProps) {
             onChange={(on) => update({ kinds: on ? [...form.kinds, excuseKind] : form.kinds.filter((other) => other !== excuseKind) }, 'excuse.kinds')}
           />
         ))}
-        {form.kinds.includes('FULL_DAY') ? <p className="text-xs text-muted-foreground">{t('policies.form.fullDayNotYet')}</p> : null}
+        {form.kinds.includes('FULL_DAY') ? <p className="text-xs text-muted-foreground">{t('policies.form.fullDayEffect')}</p> : null}
         <GroupError text={error('excuse.kinds')} />
       </Group>
       <Group legend={t('policies.form.reasons')}>
@@ -470,9 +475,36 @@ function ExcuseFields({ form, update, error }: PartProps) {
         </Group>
       ))}
       <Group legend={t('policies.form.lateness')}>
-        <CheckboxField name="whole_lateness" label={t('policies.form.wholeLateness')} checked={form.whole_lateness} onChange={(whole_lateness) => update({ whole_lateness })} />
+        <CheckboxField name="whole_lateness" label={t('policies.form.wholeLateness')} checked={form.whole_lateness} onChange={(whole_lateness) => update({ whole_lateness }, 'excuse.whole_lateness_from')} />
         <p className="text-xs text-muted-foreground">{t('policies.form.wholeLatenessHint')}</p>
-        {form.whole_lateness ? <InlineMessage tone="warning">{t('policies.form.wholeLatenessNotYet')}</InlineMessage> : null}
+        {form.whole_lateness ? (
+          <>
+            <InlineMessage tone="warning">{t('policies.form.wholeLatenessEffect')}</InlineMessage>
+            <Field
+              className="max-w-60"
+              label={t('policies.form.latenessFrom')}
+              required
+              hint={t('policies.form.latenessFromHint')}
+              error={error('excuse.whole_lateness_from')}
+            >
+              {(control) => (
+                <Input
+                  {...control}
+                  name="whole_lateness_from"
+                  type="date"
+                  dir="ltr"
+                  value={form.whole_lateness_from}
+                  onChange={(event) => update({ whole_lateness_from: event.target.value }, 'excuse.whole_lateness_from')}
+                />
+              )}
+            </Field>
+          </>
+        ) : null}
+        {latenessNotes(saved, form, today).map(({ key, date }) => (
+          <p key={key} className="text-sm text-muted-foreground">
+            {t(`policies.form.${key}`, { date: date ? dates.civil(date) : '' })}
+          </p>
+        ))}
       </Group>
     </>
   );

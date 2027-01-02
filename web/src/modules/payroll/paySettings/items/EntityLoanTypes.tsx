@@ -7,6 +7,7 @@ import { useApiClient } from '@/lib/api';
 import { FormDialog } from '@/modules/approvals/approvalsUi';
 import type { LoanPolicyEntity, LoanType } from '@/modules/loans/loanTypes';
 import { usePayrollTranslation } from '../../usePayrollTranslation';
+import { useSettingsGroup } from '../settingsGroup';
 import { LoanTypePage } from './LoanTypePage';
 import { LoanTypeDeleteDialog } from './LoanTypeDialogs';
 import { TypeAbout, useTypeCount } from './LoanTypes';
@@ -32,6 +33,7 @@ const ownParts = ({ of_entity: own }: LoanType) => [...(own && !own.switch_inher
 /** The types of loan as one legal entity has them (T-0280 S4c): on or off, and how they are paid out. Their names are the company's. */
 export function EntityLoanTypes({ entity, mayAdd, onSaved }: { entity: LoanPolicyEntity; /** He may change the company's list too. */ mayAdd: boolean; onSaved: () => void }) {
   const { t } = usePayrollTranslation();
+  const { inSetup } = useSettingsGroup();
   const nameOf = useItemName();
   const { state, reload, setData, read } = useLoanTypes(entity.id);
   const countOf = useTypeCount();
@@ -88,7 +90,7 @@ export function EntityLoanTypes({ entity, mayAdd, onSaved }: { entity: LoanPolic
       actions: mayChange ? (
         <>
           {own.length > 0 ? button('reset', <Undo2Icon aria-hidden="true" />) : null}
-          {mayAdd ? button('delete', <Trash2Icon aria-hidden="true" />) : null}
+          {mayAdd && !inSetup ? button('delete', <Trash2Icon aria-hidden="true" />) : null}
           {button('payout', <PencilIcon aria-hidden="true" />)}
           {isHeldBack(type) ? null : <RowSwitch on={type.offered} busy={task?.type.id === type.id && (task.what === 'on' || task.what === 'off')} label={t('paySettings.items.use', { name })} onPress={() => (task ? undefined : open({ what: type.offered ? 'off' : 'on', type }))} />}
         </>

@@ -14,6 +14,7 @@ import { monthOf } from '@/modules/leave/leaveModel';
 import { renderScreen } from '@/test/fakeApi';
 import { holdsApi } from '../holds/holdsApi';
 import { PayrollRunPage } from '../PayrollRunPage';
+import type { Violation } from '@/modules/discipline/disciplineTypes';
 import { payrollApi } from '../payrollApi';
 import { formatSar } from '../payrollModel';
 import type { RunEntryInput } from '../payrollTypes';
@@ -33,14 +34,14 @@ const READ = [PERMISSION.employeeRead, PERMISSION.payrollRunRead];
 const HR_RIGHTS = [...READ, PERMISSION.payrollRunManage, PERMISSION.payrollRunEditAmounts, PERMISSION.disciplineRead];
 const HR = grantedPermissions(HR_RIGHTS);
 
-async function setup({ entries = [], extra, prepare }: { entries?: Array<Partial<RunEntryInput> & { who: number }>; extra?: (db: PayrollDb) => RequestHandler[]; prepare?: (db: PayrollDb, runId: string) => void } = {}) {
+async function setup({ entries = [], extra, prepare, penalties }: { /** The violations of the first one, with their parts of his pay. */ penalties?: (all: Violation[]) => Array<[Violation, number]>; entries?: Array<Partial<RunEntryInput> & { who: number }>; extra?: (db: PayrollDb) => RequestHandler[]; prepare?: (db: PayrollDb, runId: string) => void } = {}) {
   const people = createPeopleDb({ count: 8 });
   const db = createPayrollDb({ people });
   const discipline = createDisciplineDb({ people });
   const run = db.runs.find((one) => one.month === monthOf(todayCivilDate()))!;
   const paid = people.employees.filter((one) => one.legal_entity_id === run.legal_entity_id && one.status === 'ACTIVE');
   const penalty = discipline.violations.find((one) => one.deduction_status === 'DEDUCTED')!;
-  db.history.sources.set(paid[0]!.id, [{ code: 'DISCIPLINARY_DEDUCTION', record_kind: 'VIOLATION', record_id: penalty.id, amount: 7_500 }]);
+  db.history.sources.set(paid[0]!.id, (penalties?.(discipline.violations) ?? [[penalty, 7_500] as const]).map(([{ id }, amount]) => ({ code: 'DISCIPLINARY_DEDUCTION', record_kind: 'VIOLATION', record_id: id, amount })));
   prepare?.(db, run.id);
   const client = createMockApiClient([...(extra?.(db) ?? []), ...createPeopleHandlers(people), ...createDisciplineHandlers(discipline), ...createPayrollHandlers(db)]);
   for (const { who, ...body } of entries) {
@@ -564,13 +565,16 @@ describe('one amount', () => {
       return within(await screen.findByRole('dialog'));
     };
     const panel = await open(first.user);
-    expect(panel.getByText('من المخالفات والجزاءات')).toBeInTheDocument();
+    expect(panel.getByText('لائحة الجزاءات')).toBeInTheDocument();
+    // One alone is the amount above it: no heading, and no second box for where it comes from.
+    expect(panel.queryByRole('heading', { name: /^تفاصيل المبلغ/ })).toBeNull();
+    expect(panel.queryByText('المصدر')).toBeNull();
     expect(panel.queryByRole('button', { name: /^(تعديل|حذف)/ })).toBeNull();
     await waitFor(() => expect(trail(panel)).toEqual([expect.stringMatching(/^النظام.*حُسب بمبلغ 75\.00$/)]));
     await first.user.click(panel.getByRole('button', { name: 'تفاصيل المخالفة' }));
     const record = await drawer('تفاصيل المخالفة');
     expect(await record.findByText('الغياب يومًا دون عذر')).toBeInTheDocument();
-    expect([...screen.getByRole('dialog', { name: 'تفاصيل المخالفة' }).querySelectorAll('dt')].map((one) => one.textContent)).toEqual(['المخالفة', 'التاريخ', 'الجزاء', 'الحالة']);
+    expect([...screen.getByRole('dialog', { name: 'تفاصيل المخالفة' }).querySelectorAll('dt')].map((one) => one.textContent)).toEqual(['المخالفة', 'التاريخ', 'الجزاء', 'أجر اليوم', 'مبلغ الجزاء', 'خُصم حتى الآن', 'الحالة']);
     await first.user.click(record.getByRole('button', { name: 'عودة' }));
     await waitFor(() => expect(panel.getByRole('button', { name: 'تفاصيل المخالفة' })).toHaveFocus());
     first.unmount();
@@ -578,6 +582,33 @@ describe('one amount', () => {
     const other = api.show(grantedPermissions(READ));
     const seen = await open(other.user);
     expect(seen.queryByRole('button', { name: 'تفاصيل المخالفة' })).toBeNull();
+    expect(seen.getByRole('region', { name: /^تفاصيل المبلغ 1: / })).toHaveTextContent('75.00');
+    expect(seen.queryByText('أجر اليوم')).toBeNull();
+  });
+
+  it('two violations in one amount: a card for each, with its amount and how it was worked out', async () => {
+    const api = await setup({
+      penalties: (all) => {
+        const [spread, amended] = all.filter((one) => one.penalty.kind === 'DEDUCTION');
+        // Three days of 166.67 that were counted before rounding; a part of them was taken by an earlier run.
+        Object.assign(spread!, { penalty: { kind: 'DEDUCTION', deduction_bp: 30_000, suspension_days: null }, daily_wage: 16_667, deduction_amount: 50_000, effective_amount: 50_000, deducted_amount: 20_000 });
+        Object.assign(amended!, { penalty: { kind: 'DEDUCTION', deduction_bp: 5_000, suspension_days: null }, daily_wage: 20_000, deduction_amount: 10_000, effective_amount: 4_000, deducted_amount: 0 });
+        return [[spread!, 30_000], [amended!, 4_000]];
+      },
+    });
+    const first = api.show();
+    await first.user.click((await api.row(0)).getByRole('button', { name: /^340\.00 .*\(.*، / }));
+    const card = async (n: number) => within(await screen.findByRole('region', { name: new RegExp(`^تفاصيل المبلغ ${n}: `) }));
+    const facts = (one: Awaited<ReturnType<typeof card>>) => one.getAllByRole('term').map((term) => [term.textContent, term.nextElementSibling!.textContent!.replace(/[^\d.]/g, '').replace(/\.$/, '')]);
+    await waitFor(async () =>
+      expect(facts(await card(1))).toEqual([['المبلغ', '300.00'], ['الجزاء', expect.stringContaining('3')], ['أجر اليوم', '166.67'], ['مبلغ الجزاء', '500.00'], ['خُصم حتى الآن', '200.00'], ['محسوب على', '']]),
+    );
+    expect((await card(1)).getByRole('heading', { name: /^تفاصيل المبلغ 1: / })).toBeInTheDocument();
+    expect((await card(1)).getByText(/مقسومًا على 30.*معروض هنا مقرّبًا/)).toBeInTheDocument();
+    await waitFor(async () => expect(facts(await card(2))).toEqual([['المبلغ', '40.00'], ['الجزاء', expect.stringContaining('50')], ['أجر اليوم', '200.00'], ['مبلغ الجزاء', '100.00'], ['المبلغ بعد الاعتراض', '40.00'], ['محسوب على', '']]));
+    expect((await card(2)).queryByText(/مقرّبًا/)).toBeNull();
+    await first.user.click((await card(2)).getByRole('button', { name: 'تفاصيل المخالفة (2)' }));
+    expect(await (await drawer('تفاصيل المخالفة')).findByText('المبلغ بعد الاعتراض')).toBeInTheDocument();
   });
 
   it('done by a user without an employee record, without a reason or a place; a payslip without its records', async () => {

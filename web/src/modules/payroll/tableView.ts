@@ -1,4 +1,4 @@
-import type { RunItem } from './payrollModel';
+import { type RunItem, itemKey } from './payrollModel';
 import type { PayslipEmployee } from './payrollTypes';
 import { ROW_FACTS, type RowFact, factNames, isIdentityFact, payMethodOf } from './runSelectionModel';
 
@@ -16,7 +16,8 @@ export const TOTAL_COLUMNS = ['fixedPay', 'additionTotal', 'gross', 'deductionTo
 export type TotalColumn = (typeof TOTAL_COLUMNS)[number];
 /**
  * One item of the run as a column of its own: `itemKey` of its lines. A loan item of several types has a column for each
- * type instead: the key and the id of the type, or `rest` for what is of none (T-0280).
+ * type instead: the key and the id of the type, or `rest` for what is of none (T-0280). The pay of earlier months has one for
+ * the basic salary and one for the allowances, whose keys end with the part (`itemKey`).
  */
 export type ItemColumn = `${'EARNING' | 'DEDUCTION'}:${string}`;
 /** The way to somebody's payslip or to the notes on him, as a column: nothing to sort by, and no amount. */
@@ -83,7 +84,7 @@ export function changedChoices(view: TableView): number {
 /** The table shows an ID number or an account: only then are they read. */
 export const showsIdentity = (view: TableView): boolean => (view.layout === 'compact' ? view.columns : extraOf(view)).some(isIdentityFact);
 
-export const isItemColumn = (id: string): id is ItemColumn => /^(EARNING|DEDUCTION):\w{1,64}(:([\da-f-]{36}|rest))?$/i.test(id);
+export const isItemColumn = (id: string): id is ItemColumn => /^(EARNING|DEDUCTION):\w{1,64}(\/(BASIC|ALLOWANCES))?(:([\da-f-]{36}|rest))?$/i.test(id);
 /** The whole item of a column that may be a part of it; any other column is itself. */
 export const wholeItem = (id: string): string => id.split(':', 2).join(':');
 /** The type of loan of a column: its id, `rest`, or undefined for a whole item. */
@@ -98,7 +99,7 @@ export function offeredColumns(facts: readonly RowFact[], items: Record<'allowan
   return [
     ...facts,
     ...AMOUNT_COLUMNS.flatMap((id): ColumnId[] =>
-      id === 'gosi' ? [id, ...beside] : id === 'allowances' || id === 'deductions' ? [id, ...items[id].map((item) => `${item.kind}:${item.code}`).filter(isItemColumn)] : [id],
+      id === 'gosi' ? [id, ...beside] : id === 'allowances' || id === 'deductions' ? [id, ...items[id].map((item) => itemKey(item)).filter(isItemColumn)] : [id],
     ),
   ];
 }

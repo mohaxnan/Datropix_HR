@@ -19,6 +19,8 @@ import {
   remainingLimits,
   staysAbsent,
   validateShortAbsence,
+  wholeDayProblem,
+  WHOLE_REFUSALS,
 } from './shortAbsenceModel';
 
 const DATE = '2026-12-14';
@@ -90,6 +92,15 @@ describe('the form and the answers of the server', () => {
     }
   });
 
+  it('the whole day needs no times, and what the server says about them gets its own sentence (T-0237)', () => {
+    expect(validateShortAbsence(values('', ''), '2026-12-01', null, true)).toEqual({});
+    expect(readRefusal([{ field: 'starts_at', code: 'OVERLAPS' }], true)).toEqual({ errors: {}, general: ['time:short.wholeRefused.OVERLAPS'], policy: null });
+    expect(readRefusal([{ field: 'starts_at', code: 'KIND_NOT_ALLOWED' }], true).policy).toBe('KIND_NOT_ALLOWED');
+    expect(wholeDayProblem('NOT_A_WORK_DAY')).toBe('short.wholeRefused.NOT_A_WORK_DAY');
+    expect(wholeDayProblem('MONTHLY_LIMIT')).toBeNull();
+    for (const locale of ['ar', 'en'] as const) expect(Object.keys(timeResources[locale].short.wholeRefused).sort()).toEqual([...WHOLE_REFUSALS].sort());
+  });
+
   it('keeps a refusal of the excuse policy apart: it is said with what is left, not as a field error', () => {
     expect(readRefusal([{ field: 'minutes', code: 'OVER_MONTHLY_MINUTES' }])).toEqual({ errors: {}, general: [], policy: 'OVER_MONTHLY_MINUTES' });
     expect(readRefusal([{ field: 'reason_kind', code: 'OVER_MONTHLY_REQUESTS' }]).policy).toBe('OVER_MONTHLY_REQUESTS');
@@ -138,11 +149,12 @@ describe('the form and the answers of the server', () => {
     expect(excuseProblemKey('KIND_NOT_ALLOWED', 'LATE_ARRIVAL')).toBe('short.policy.kindNotAllowed.LATE_ARRIVAL');
     expect(excuseProblemKey('KIND_NOT_ALLOWED', 'EARLY_LEAVE')).toBe('short.policy.kindNotAllowed.EARLY_LEAVE');
     expect(excuseProblemKey('KIND_NOT_ALLOWED', 'MID_DAY')).toBe('short.policy.kindNotAllowed.MID_DAY');
-    for (const unknown of [null, undefined, 'FULL_DAY'] as const) expect(excuseProblemKey('KIND_NOT_ALLOWED', unknown)).toBe('short.policy.problem.KIND_NOT_ALLOWED');
+    expect(excuseProblemKey('KIND_NOT_ALLOWED', 'FULL_DAY')).toBe('short.policy.kindNotAllowed.FULL_DAY');
+    for (const unknown of [null, undefined] as const) expect(excuseProblemKey('KIND_NOT_ALLOWED', unknown)).toBe('short.policy.problem.KIND_NOT_ALLOWED');
     expect(excuseProblemKey('OVER_MONTHLY_MINUTES', 'LATE_ARRIVAL')).toBe('short.policy.problem.OVER_MONTHLY_MINUTES');
     for (const locale of ['ar', 'en'] as const) {
       const { policy, form, limit } = timeResources[locale].short;
-      expect(Object.keys(policy.kindNotAllowed).sort()).toEqual(['EARLY_LEAVE', 'LATE_ARRIVAL', 'MID_DAY']);
+      expect(Object.keys(policy.kindNotAllowed).sort()).toEqual(['EARLY_LEAVE', 'FULL_DAY', 'LATE_ARRIVAL', 'MID_DAY']);
       // u878-2: the policy has one name in every sentence about it.
       const name = locale === 'ar' ? /سياسة الاستئذان/ : /excuse policy/;
       const sentences = [...Object.values(policy.problem), ...Object.values(policy.kindNotAllowed), form.reasonKindHint];

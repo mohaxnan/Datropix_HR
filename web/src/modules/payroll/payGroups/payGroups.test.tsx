@@ -112,6 +112,41 @@ describe('the pay groups screen (T-0250 S1)', () => {
     expect(cardOf('فرع قديم').getByText('غير محسوب')).toBeInTheDocument();
   });
 
+  describe('with one group alone', () => {
+    /** A company of one legal entity and its main group. */
+    const alone = () => {
+      const api = setup([http.get('*/v1/payroll/pay-groups', () => HttpResponse.json({ items: [only] }))]);
+      const only = defaultGroupOf(api.payroll, LIVE.id);
+      return { api, only };
+    };
+
+    it('its page opens at once, and has what the list had for all of them', async () => {
+      const { api, only } = alone();
+      const first = renderScreen(<PayGroupsPage />, { client: api.client, permissions: HR });
+      await waitFor(() => expect(window.location.pathname).toBe(PAYROLL_PATHS.payGroup(only.id)));
+      expect(screen.queryByRole('link', { name: /^الإعدادات/ })).toBeNull();
+      first.unmount();
+      await openGroup(api, only.id);
+      expect(screen.getByRole('link', { name: 'مجموعة جديدة' })).toHaveAttribute('href', PAYROLL_PATHS.newGroup);
+      expect(await screen.findByRole('link', { name: 'إعدادات حساب الرواتب' })).toHaveAttribute('href', PAYROLL_PATHS.calculationSettings);
+    });
+
+    it('a reader gets no way to a new one', async () => {
+      const { api, only } = alone();
+      await openGroup(api, only.id, undefined, grantedPermissions(READ));
+      expect(await screen.findByRole('link', { name: 'إعدادات حساب الرواتب' })).toBeInTheDocument();
+      expect(screen.queryByRole('link', { name: 'مجموعة جديدة' })).toBeNull();
+    });
+  });
+
+  it('beside other groups the page of one has neither the new one nor what holds for all', async () => {
+    const api = setup();
+    await openGroup(api, factoryOf(api).id);
+    await screen.findByRole('heading', { name: 'مشاركة قسيمة الراتب' });
+    expect(screen.queryByRole('link', { name: 'مجموعة جديدة' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'إعدادات حساب الرواتب' })).toBeNull();
+  });
+
   it('the card names the currency the company pays in, to who may read its settings', async () => {
     const api = setup(createSettingsHandlers());
     const first = await openGroups(api, grantedPermissions([...MANAGE, PERMISSION.settingsRead]));

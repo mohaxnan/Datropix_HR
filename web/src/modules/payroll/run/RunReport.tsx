@@ -10,7 +10,7 @@ import { useThemeScope } from '@/lib/themeScope';
 import { cn } from '@/lib/utils';
 import { usePick } from '@/modules/approvals/approvalsUi';
 import { useMonthLabel } from '@/modules/time/timeUi';
-import { formatSar } from '../payrollModel';
+import { formatSar, itemKey } from '../payrollModel';
 import type { PayrollRun } from '../payrollTypes';
 import { RunStatusBadge, Sar } from '../payrollUi';
 import { type LoadedRunSummary, type RunSummaryData, type SummaryGroup, type SummaryItem, groupTotalOf, summaryGroupOf } from '../RunSummary';
@@ -357,7 +357,7 @@ function Shares({ summary }: { summary: RunSummaryData }) {
   const { totals, counts } = summary;
   const wholeRun = counts.left_out > 0;
   const ordered = inPayOrder(summary.by_item);
-  const sliceOf = (item: SummaryItem): Slice => ({ key: `${item.kind}:${item.code}`, label: pick(item.name_ar, item.name_en), amount: item.amount, people: item.employee_count });
+  const sliceOf = (item: SummaryItem): Slice => ({ key: itemKey(item), label: pick(item.name_ar, item.name_en), amount: item.amount, people: item.employee_count });
   const of = (group: SummaryGroup) => ordered.filter((item) => summaryGroupOf(item) === group).map(sliceOf);
   const ungrouped = of('EARNING');
   const employer = of('EMPLOYER');

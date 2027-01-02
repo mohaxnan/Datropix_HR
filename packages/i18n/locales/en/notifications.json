@@ -353,8 +353,7 @@
       "saving": "Saving…",
       "saved": "E-mail choices saved.",
       "company_off": "Your company does not send notifications by e-mail now, so you get them in the app only.",
-      "company_off_title": "E-mail is not on in your company",
-      "digest_soon": "Summary e-mails start arriving soon."
+      "company_off_title": "E-mail is not on in your company"
     },
     "log": {
       "title": "Mail log",

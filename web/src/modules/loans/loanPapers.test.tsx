@@ -28,7 +28,7 @@ describe('the signed paper of a loan (T-0208)', () => {
     const dialog = within(await screen.findByRole('dialog'));
     expect(dialog.getByText(/Only you and HR can open them\./)).toBeInTheDocument();
     fireEvent.change(await dialog.findByTestId('attachments-photo'), { target: { files: [photo()] } });
-    expect(await dialog.findByRole('button', { name: 'Open signed.jpg' }, { timeout: 4000 })).toBeInTheDocument();
+    expect(await dialog.findByRole('button', { name: 'Open signed.jpg' })).toBeInTheDocument();
     expect(dialog.queryByRole('button', { name: /^Remove/ })).toBeNull();
     await user.click(dialog.getAllByRole('button', { name: 'Close' }).at(-1)!);
     expect(await screen.findByRole('button', { name: /^Papers: 1/ })).toBeInTheDocument();

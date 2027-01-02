@@ -36,6 +36,16 @@ export const versionOn = (versions: readonly FormulaVersion[], day: string): For
 export const nextAfter = (versions: readonly FormulaVersion[], from: string): string | null =>
   versions.filter(({ effective_from, replaced }) => !replaced && effective_from > from).map(({ effective_from }) => effective_from).sort()[0] ?? null;
 
+/** The allowances a formula names, each once. */
+export const allowancesOf = (parts: readonly FormulaPart[]): string[] => [...new Set(parts.flatMap((part) => (part.type === 'ITEM' ? [part.code] : [])))];
+
+/** Those that saved versions name and that are not in use any more. */
+export const offCodes = ({ formulas, groups }: Pick<SettlementFormulas, 'formulas' | 'groups'>): string[] => {
+  const inUse = new Set(formulas.flatMap(({ words }) => words.items.map(({ code }) => code)));
+  const named = groups.flatMap(({ versions }) => versions.flatMap(({ stated }) => allowancesOf(stated?.parts ?? [])));
+  return [...new Set(named)].filter((code) => !inUse.has(code));
+};
+
 const same = (a: readonly FormulaPart[] | null, b: readonly FormulaPart[] | null) => (a === null || b === null ? a === b : sameParts(a, b));
 /** What was sent is the version that was saved last, and it was not there before. */
 export function formulaStands(now: SettlementFormulas, groupId: string, sent: SettlementFormulaInput): boolean {

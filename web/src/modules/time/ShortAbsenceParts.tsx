@@ -6,7 +6,7 @@ import { type ApiFailure, callApi } from '@/lib/apiResult';
 import { useDateFormatters } from '@/lib/date';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { Badge, FormDialog, useMyMembershipId } from '@/modules/approvals/approvalsUi';
-import { WITHDRAW_REASON, excuseProblemKey, figureRows, leftOfLimit, mayWithdraw, remainingLimits, staysAbsent } from './shortAbsenceModel';
+import { WITHDRAW_REASON, becomesExcused, excuseProblemKey, figureRows, isWholeDay, leftOfLimit, mayWithdraw, remainingLimits, staysAbsent } from './shortAbsenceModel';
 import { timeApi } from './timeApi';
 import type { ExcusePolicyProblem, ExcuseRemaining, ShortAbsence, ShortAbsenceDayEffect, ShortAbsenceExcusePolicy, ShortAbsencePreview, ShortAbsenceStatus } from './timeTypes';
 import { ClockRange, useDuration, useMonthLabel, useMyEmployee } from './timeUi';
@@ -29,6 +29,12 @@ export function ShortAbsenceStatusBadge({ status }: { status: ShortAbsenceStatus
       {t(`short.status.${status}`)}
     </Badge>
   );
+}
+
+/** When he is away: the hours, or that it is the whole work day. */
+export function ShortAbsenceTime({ absence }: { absence: Pick<ShortAbsence, 'kind' | 'starts_at' | 'ends_at'> }) {
+  const { t } = useTimeTranslation();
+  return isWholeDay(absence) ? <span>{t('short.kind.FULL_DAY')}</span> : <ClockRange from={absence.starts_at} to={absence.ends_at} />;
 }
 
 /** Whether this user is offered to take an approved one back. Until the server says who he is, he is not. */
@@ -171,6 +177,7 @@ export function DayEffectFigures({ effect, month }: { effect: ShortAbsenceDayEff
         <p>{t('short.figures.notOver')}</p>
       )}
       {staysAbsent(effect) ? <InlineMessage tone="warning">{t('short.figures.absent')}</InlineMessage> : null}
+      {becomesExcused(effect) ? <InlineMessage tone="info">{t('short.figures.excused')}</InlineMessage> : null}
       <dl className="grid grid-cols-1 gap-x-6 gap-y-2 sm:grid-cols-2">
         <div>
           <dt className="text-xs text-muted-foreground">{t('short.figures.monthExcuse', { month: monthLabel(month) })}</dt>
@@ -241,7 +248,7 @@ export function WithdrawShortAbsenceDialog({
       title={t('short.withdraw.title')}
       description={
         <>
-          {dates.civil(absence.work_date)} · <ClockRange from={absence.starts_at} to={absence.ends_at} />
+          {dates.civil(absence.work_date)} · <ShortAbsenceTime absence={absence} />
         </>
       }
       saving={saving}
@@ -261,7 +268,7 @@ export function WithdrawShortAbsenceDialog({
       ) : (
         <>
           <InlineMessage tone="warning">
-            <p>{t('short.withdraw.effect')}</p>
+            <p>{t(isWholeDay(absence) ? 'short.withdraw.effectWhole' : 'short.withdraw.effect')}</p>
             {own ? null : <p className="mt-1">{t('short.withdraw.told')}</p>}
           </InlineMessage>
           <Field label={t('short.withdraw.reason')} required hint={t(own ? 'short.withdraw.length' : 'short.withdraw.reasonHint', WITHDRAW_REASON)} error={error ?? undefined}>

@@ -162,9 +162,9 @@ export interface Fact {
 }
 
 /** Facts one under the other: what it is at the start, its value at the end. */
-export function FactRows({ facts }: { facts: readonly Fact[] }) {
+export function FactRows({ facts, bare = false }: { facts: readonly Fact[]; /** Inside a card that has its own frame. */ bare?: boolean }) {
   return (
-    <dl className="flex flex-col gap-3.5 rounded-card border border-border px-3.5 py-3 text-sm">
+    <dl className={cn('flex flex-col gap-3.5 text-sm', !bare && 'rounded-card border border-border px-3.5 py-3')}>
       {facts.map(({ label, value }) => (
         <div key={label} className="flex items-baseline justify-between gap-4">
           <dt className="text-muted-foreground">{label}</dt>

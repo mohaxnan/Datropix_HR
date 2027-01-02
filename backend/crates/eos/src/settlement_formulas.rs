@@ -11,7 +11,7 @@
 //!
 //! Read with `eos.settlement.read`, save with `eos.rule.manage`. Nothing here reads an employee.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use access::Caller;
 use audit::{Action, Actor, AuditEvent, RequestMeta};
@@ -19,10 +19,11 @@ use chrono::{DateTime, NaiveDate, Utc};
 use db::TenantTx;
 use kernel::{AppError, CivilDate, EmployeeRef, ErrorCode, Money, Timestamp};
 use payroll::formula::{
-    Formula, Limits, LineProblem, Part, Problem, Sentence, Variable, Vocabulary, sentence,
+    Formula, ItemName, Limits, LineProblem, Part, Problem, Sentence, Variable, sentence,
 };
 use payroll::item_settings::{
-    FormulaCheck, FormulaProblem, FormulaWords, ItemFormula, as_detail, words_without_items,
+    FormulaAllowances, FormulaCheck, FormulaItem, FormulaProblem, FormulaWords, ItemFormula,
+    as_detail, formula_names,
 };
 use payroll::pay_groups::PayGroup;
 use serde::{Deserialize, Serialize};
@@ -55,7 +56,12 @@ pub struct SettlementFormulaBase {
     pub formula: SettlementFormulaKind,
     /// The article of the Labour Law that sets its least amount: 84, 85, 111 or 77.
     pub article: String,
-    /// `items` is empty: no allowance is named. The first variable is the monthly wage of this formula, and it is the only
+    /// `items`: the allowances in use (ML-1206). One counts with its amount of a month on the last working day, as it stands in the wage of the
+    /// settlement (`wage_parts`): of one with a formula what that gives for a full month; 0 for somebody who does not have it. The
+    /// monthly wage already holds every allowance of the company's list. HOUSING and OTHER of the contract are in it too, except in AWARD_WAGE and
+    /// LEAVE_WAGE under rules of the company that leave them out (`in_award` and `in_leave` of `wage_parts` say it): named here they still count.
+    /// A formula that names an allowance which is switched off later stays as it is, and the allowance counts for whoever
+    /// still has it; a new version cannot name it (ITEM_OFF). The first variable is the monthly wage of this formula, and it is the only
     /// one it has: AWARD_WAGE, LEAVE_WAGE, or FULL_PACKAGE for ART_77. Show its description, which says what it counts.
     pub words: FormulaWords,
     /// The company's rules in force today written as a formula: what an editor starts from. Saved as it is, it pays what
@@ -110,6 +116,10 @@ pub struct SettlementFormulas {
     pub formulas: Vec<SettlementFormulaBase>,
     /// Every pay group, by legal entity, the default one first; also those turned off.
     pub groups: Vec<GroupSettlementFormulas>,
+    /// The names of the allowances that a version in `groups` names and that are switched off, so not in `words.items`: to show a saved
+    /// formula, not to offer them. Not sent when there are none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub items_off: Vec<FormulaItem>,
     /// Settlements are calculated with them. Always true since they are.
     pub in_effect: bool,
     /// The caller may save a version.
@@ -158,8 +168,8 @@ pub struct SettlementFormulaPreviewInput {
     #[serde(default)]
     pub effective_from: Option<CivilDate>,
     /// Null or left out: the numbers of `sample` in SettlementFormulaBase. Field `sample.<name>` OUT_OF_RANGE: a wage from 0.01 to
-    /// 1,000,000,000 SAR, service of 1 to 21,960 days, leave of 0 to 2,000 days, 0 to 21,960 days left;
-    /// `sample.basic_salary` ABOVE_WAGE.
+    /// 1,000,000,000 SAR, service of 1 to 21,960 days, leave of 0 to 2,000 days, 0 to 21,960 days left, at most 400 `allowances`, each
+    /// `sample.allowances.<n>.amount` from 0 to 1,000,000,000 SAR; `sample.basic_salary` ABOVE_WAGE; `sample.allowances.<n>.code` DUPLICATE.
     #[serde(default)]
     pub sample: Option<SettlementFormulaSample>,
 }
@@ -181,7 +191,7 @@ pub struct SettlementFormulaCase {
 impl From<&TooLow> for SettlementFormulaCase {
     fn from(low: &TooLow) -> Self {
         SettlementFormulaCase {
-            sample: low.sample,
+            sample: low.sample.clone(),
             amount: low.formula.ok().map(Money::from_halalas),
             problem: low.formula.err(),
             least: Money::from_halalas(low.least),
@@ -311,6 +321,15 @@ pub(crate) async fn stated_on(
         _ => None,
     };
     let versions = stored(tx, only).await?;
+    let named = versions.iter().filter_map(|one| one.parts.as_ref());
+    let names = if named
+        .flatten()
+        .any(|part| matches!(part, Part::Item { .. }))
+    {
+        formula_names(tx).await?
+    } else {
+        BTreeMap::new()
+    };
     Ok(groups
         .iter()
         .flat_map(|group| SettlementFormulaKind::ALL.map(|kind| (*group, kind)))
@@ -320,6 +339,7 @@ pub(crate) async fn stated_on(
                 version_id: version.id,
                 from: version.from,
                 parts: version.parts.clone()?,
+                names: names.clone(),
             };
             Some(((group, kind), stated))
         })
@@ -335,19 +355,26 @@ pub(crate) async fn any_stated(tx: &mut TenantTx) -> Result<bool, AppError> {
         .map_err(query_failed("look for formulas of settlements"))
 }
 
-fn in_words(parts: Vec<Part>) -> ItemFormula {
+/// Code of an allowance → its name.
+type Names = BTreeMap<String, ItemName>;
+
+fn in_words(parts: Vec<Part>, names: &Names) -> ItemFormula {
     ItemFormula {
-        sentence: say(&parts),
+        sentence: say(&parts, names),
         parts,
     }
 }
 
-fn say(parts: &[Part]) -> Sentence {
-    sentence(parts, "", &BTreeMap::new())
+fn say(parts: &[Part], names: &Names) -> Sentence {
+    sentence(parts, "", names)
 }
 
-fn base(kind: SettlementFormulaKind, rules: &EosRules) -> SettlementFormulaBase {
-    let mut words = words_without_items(&kind.variables());
+fn base(
+    kind: SettlementFormulaKind,
+    rules: &EosRules,
+    allowances: &FormulaAllowances,
+) -> SettlementFormulaBase {
+    let mut words = allowances.words(&kind.variables());
     for word in &mut words.variables {
         if word.key == Variable::FullPackage {
             word.description_ar = Some(
@@ -365,7 +392,7 @@ fn base(kind: SettlementFormulaKind, rules: &EosRules) -> SettlementFormulaBase 
         formula: kind,
         article: kind.article().to_owned(),
         words,
-        rules_formula: in_words(rules_as_formula(kind, rules)),
+        rules_formula: in_words(rules_as_formula(kind, rules), &Names::new()),
         sample: formula_rules::example(kind),
     }
 }
@@ -373,7 +400,7 @@ fn base(kind: SettlementFormulaKind, rules: &EosRules) -> SettlementFormulaBase 
 fn of_group(
     group: PayGroup,
     versions: &[Stored],
-    people: &HashMap<Uuid, EmployeeRef>,
+    (people, names): (&HashMap<Uuid, EmployeeRef>, &Names),
     today: NaiveDate,
 ) -> GroupSettlementFormulas {
     let current: HashSet<Uuid> = SettlementFormulaKind::ALL
@@ -392,7 +419,7 @@ fn of_group(
             id: one.id,
             formula: one.kind,
             effective_from: CivilDate::from_naive(one.from),
-            stated: one.parts.clone().map(in_words),
+            stated: one.parts.clone().map(|parts| in_words(parts, names)),
             in_force: current.contains(&one.id),
             replaced: own
                 .get(at + 1)
@@ -426,12 +453,43 @@ async fn groups(
     members.sort_unstable();
     members.dedup();
     let people = people::insights::refs_by_employee_or_membership(tx, &members).await?;
+    let names = formula_names(tx).await?;
     Ok(payroll::pay_groups::all(tx, None)
         .await?
         .into_iter()
         .filter(|group| only.is_none_or(|only| only == group.id))
-        .map(|group| of_group(group, &versions, &people, module.today()))
+        .map(|group| of_group(group, &versions, (&people, &names), module.today()))
         .collect())
+}
+
+/// What a version of `groups` names and `allowances` no longer offers.
+fn items_off(
+    groups: &[GroupSettlementFormulas],
+    allowances: &FormulaAllowances,
+    mut names: Names,
+) -> Vec<FormulaItem> {
+    let in_use = allowances.words(&[]).items;
+    let versions = groups.iter().flat_map(|group| &group.versions);
+    let stated = versions.filter_map(|version| version.stated.as_ref());
+    let named: BTreeSet<&str> = stated
+        .flat_map(|stated| &stated.parts)
+        .filter_map(|part| match part {
+            Part::Item { code } => Some(code.as_str()),
+            _ => None,
+        })
+        .filter(|code| in_use.iter().all(|item| item.code != *code))
+        .collect();
+    named
+        .into_iter()
+        .filter_map(|code| {
+            let name = names.remove(code)?;
+            Some(FormulaItem {
+                code: code.to_owned(),
+                name_ar: name.ar,
+                name_en: name.en,
+            })
+        })
+        .collect()
 }
 
 /// Needs `eos.settlement.read`.
@@ -449,13 +507,17 @@ pub async fn get(module: &Eos, caller: &Caller<'_>) -> Result<SettlementFormulas
         Err(error) => return Err(error),
     };
     let groups = groups(module, &mut tx, None).await?;
+    let allowances = FormulaAllowances::read(&module.payroll, &mut tx).await?;
+    let names = formula_names(&mut tx).await?;
     tx.commit().await?;
+    let items_off = items_off(&groups, &allowances, names);
     Ok(SettlementFormulas {
         formulas: SettlementFormulaKind::ALL
             .into_iter()
-            .map(|kind| base(kind, &rules))
+            .map(|kind| base(kind, &rules, &allowances))
             .collect(),
         groups,
+        items_off,
         in_effect: true,
         may_change,
     })
@@ -463,12 +525,12 @@ pub async fn get(module: &Eos, caller: &Caller<'_>) -> Result<SettlementFormulas
 
 // --- checking and saving -------------------------------------------------------------------------
 
-fn read(kind: SettlementFormulaKind, parts: &[Part]) -> Result<Formula, Vec<Problem>> {
-    let known = Vocabulary {
-        variables: kind.variables(),
-        items: BTreeMap::new(),
-        own: String::new(),
-    };
+fn read(
+    kind: SettlementFormulaKind,
+    parts: &[Part],
+    allowances: &FormulaAllowances,
+) -> Result<Formula, Vec<Problem>> {
+    let known = allowances.vocabulary(kind.variables());
     Formula::read(parts, Limits::WHOLE, Some(&known))
 }
 
@@ -485,8 +547,12 @@ fn riyals(halalas: i64) -> String {
     format!("{text}.{:02}", halalas % 100)
 }
 
-/// The numbers of a case that its formula reads, in words.
-fn case_text(kind: SettlementFormulaKind, sample: &SettlementFormulaSample) -> String {
+/// The numbers of a case that its formula reads, in words. `names_allowances`: the formula names one.
+fn case_text(
+    kind: SettlementFormulaKind,
+    sample: &SettlementFormulaSample,
+    names_allowances: bool,
+) -> String {
     let mut text = format!(
         "a monthly wage of {} (basic salary {}) after {} days of service",
         riyals(sample.monthly_wage.halalas()),
@@ -510,12 +576,19 @@ fn case_text(kind: SettlementFormulaKind, sample: &SettlementFormulaSample) -> S
         }
         SettlementFormulaKind::Art77 => text.push_str(" under a contract without an end"),
     }
+    if names_allowances && sample.allowances.is_empty() {
+        text.push_str(", without any allowance that the formula names");
+    }
+    for one in &sample.allowances {
+        let amount = riyals(one.amount.halalas());
+        text.push_str(&format!(", with the allowance {} of {amount}", one.code));
+    }
     text
 }
 
 /// 400 for a formula below the law or one that cannot be worked out.
-fn refused(kind: SettlementFormulaKind, low: &TooLow) -> AppError {
-    let case = case_text(kind, &low.sample);
+fn refused(kind: SettlementFormulaKind, formula: &Formula, low: &TooLow) -> AppError {
+    let case = case_text(kind, &low.sample, !formula.items().is_empty());
     let (code, message) = match low.formula {
         Ok(given) => (
             "BELOW_LEGAL_MINIMUM",
@@ -554,12 +627,26 @@ fn check_sample(sample: &SettlementFormulaSample) -> Result<(), AppError> {
             "remaining_contract_days",
             (0..=MAX_DAYS).contains(&sample.remaining_contract_days),
         ),
+        ("allowances", sample.allowances.len() <= Limits::WHOLE.parts),
     ];
     let mut problems: Vec<_> = fields
         .into_iter()
         .filter(|(_, fits)| !fits)
         .map(|(field, _)| field_error(format!("sample.{field}"), "OUT_OF_RANGE"))
         .collect();
+    if problems.is_empty() {
+        let mut seen = HashSet::new();
+        for (at, one) in sample.allowances.iter().enumerate() {
+            if !(0..=MAX_WAGE).contains(&one.amount.halalas()) {
+                let field = format!("sample.allowances.{at}.amount");
+                problems.push(field_error(field, "OUT_OF_RANGE"));
+            }
+            if !seen.insert(one.code.as_str()) {
+                let field = format!("sample.allowances.{at}.code");
+                problems.push(field_error(field, "DUPLICATE"));
+            }
+        }
+    }
     if problems.is_empty() && sample.basic_salary > sample.monthly_wage {
         problems.push(field_error("sample.basic_salary", "ABOVE_WAGE"));
     }
@@ -577,7 +664,7 @@ fn worked_example(
     sample: SettlementFormulaSample,
 ) -> SettlementFormulaExample {
     let case = Case::from(&sample);
-    let given = amount(formula, &case, rules.days_per_year);
+    let given = amount(formula, &case, &sample.items(), rules.days_per_year);
     let due = by_rules(kind, rules, &case);
     let texts = given.err().map(LineProblem::texts);
     SettlementFormulaExample {
@@ -605,17 +692,21 @@ pub async fn preview(
         .await?;
     caller.require(&mut tx, SETTLEMENT_READ).await?;
     let kind = input.formula;
-    let sample = input.sample.unwrap_or_else(|| formula_rules::example(kind));
+    let typed = input.sample.clone();
+    let sample = typed.unwrap_or_else(|| formula_rules::example(kind));
     check_sample(&sample)?;
     ensure_setup(&mut tx).await?;
     let on = input
         .effective_from
         .map_or_else(|| module.today(), |day| day.as_naive());
     let InForce { rules, .. } = rules_on(&mut tx, on).await?;
+    let allowances = FormulaAllowances::read(&module.payroll, &mut tx).await?;
+    let names = formula_names(&mut tx).await?;
     tx.commit().await?;
     // A list that is too long is not read out.
-    let said = say(&input.parts[..input.parts.len().min(Limits::WHOLE.parts)]);
-    Ok(match read(kind, &input.parts) {
+    let shown = input.parts.len().min(Limits::WHOLE.parts);
+    let said = say(&input.parts[..shown], &names);
+    Ok(match read(kind, &input.parts, &allowances) {
         Err(problems) => {
             let check = FormulaCheck::of(&problems, said);
             SettlementFormulaPreview {
@@ -679,13 +770,14 @@ pub async fn create(
     let before = in_force(&versions, pay_group_id, kind, from).and_then(|one| one.parts.as_ref());
     match &input.parts {
         Some(parts) => {
-            let formula = read(kind, parts).map_err(|problems| {
+            let allowances = FormulaAllowances::read(&module.payroll, &mut tx).await?;
+            let formula = read(kind, parts, &allowances).map_err(|problems| {
                 AppError::validation(problems.iter().map(|p| as_detail("parts", p)).collect())
             })?;
             ensure_setup(&mut tx).await?;
             let InForce { rules, .. } = rules_on(&mut tx, from).await?;
             if let Some(low) = compare(kind, &formula, &rules).law {
-                return Err(refused(kind, &low));
+                return Err(refused(kind, &formula, &low));
             }
         }
         None if before.is_none() => return Err(invalid("parts", "NOTHING_TO_END")),
@@ -805,20 +897,35 @@ mod tests {
         let one = |field: &str, code: &str| vec![(format!("sample.{field}"), code.to_owned())];
         let less = SettlementFormulaSample {
             monthly_wage: Money::from_halalas(1),
-            ..good
+            ..good.clone()
         };
         assert_eq!(told(less), one("basic_salary", "ABOVE_WAGE"));
         let none = SettlementFormulaSample {
             service_days: 0,
-            ..good
+            ..good.clone()
         };
         assert_eq!(told(none), one("service_days", "OUT_OF_RANGE"));
+        let allowance = |code: &str, amount| formula_rules::SettlementFormulaAllowance {
+            code: code.to_owned(),
+            amount: Money::from_halalas(amount),
+        };
+        let twice = SettlementFormulaSample {
+            allowances: vec![allowance("FOOD", 0), allowance("FOOD", 1)],
+            ..good.clone()
+        };
+        assert_eq!(told(twice), one("allowances.1.code", "DUPLICATE"));
+        let below = SettlementFormulaSample {
+            allowances: vec![allowance("FOOD", -1)],
+            ..good
+        };
+        assert_eq!(told(below), one("allowances.0.amount", "OUT_OF_RANGE"));
     }
 
     #[test]
     fn the_wage_of_every_formula_says_what_it_counts() {
         for kind in SettlementFormulaKind::ALL {
-            let base = base(kind, &crate::rules::default_rules());
+            let none = FormulaAllowances::default();
+            let base = base(kind, &crate::rules::default_rules(), &none);
             let wage = &base.words.variables[0];
             assert_eq!(wage.key, kind.wage());
             assert!(wage.description_ar.is_some() && wage.description_en.is_some());

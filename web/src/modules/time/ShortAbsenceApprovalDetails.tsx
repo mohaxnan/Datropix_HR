@@ -8,12 +8,12 @@ import { useDateFormatters, useTodayCivilDate } from '@/lib/date';
 import { Ltr, NotSet, Notice } from '@/modules/approvals/approvalsUi';
 import type { ApprovalRequest } from '@/modules/approvals/approvalsTypes';
 import { RecordedDay } from './CorrectionApprovalDetails';
-import { DayEffectFigures, ShortAbsenceStatusBadge, WithdrawShortAbsenceDialog, WithdrawalNote, useMayWithdraw } from './ShortAbsenceParts';
+import { DayEffectFigures, ShortAbsenceStatusBadge, ShortAbsenceTime, WithdrawShortAbsenceDialog, WithdrawalNote, useMayWithdraw } from './ShortAbsenceParts';
 import { TIME_PATHS } from './paths';
-import { readShortAbsenceFacts } from './shortAbsenceModel';
+import { isWholeDay, readShortAbsenceFacts } from './shortAbsenceModel';
 import { timeApi } from './timeApi';
 import { SHORT_ABSENCE_TYPE_CODE, type ShortAbsence } from './timeTypes';
-import { ClockRange, useDuration, useMonthLabel, useMyEmployee } from './timeUi';
+import { useDuration, useMonthLabel, useMyEmployee } from './timeUi';
 import { useTimeTranslation } from './useTimeTranslation';
 
 /** True for an approvals request that a short absence created. */
@@ -61,7 +61,9 @@ export function ShortAbsenceApprovalDetails({ request, employeeName }: { request
     {
       label: t('short.detail.hours'),
       value:
-        facts.from && facts.to ? (
+        absence && isWholeDay(absence) ? (
+          t('short.kind.FULL_DAY')
+        ) : facts.from && facts.to ? (
           <>
             <Ltr>{facts.from}</Ltr> – <Ltr>{facts.to}</Ltr>
           </>
@@ -82,7 +84,7 @@ export function ShortAbsenceApprovalDetails({ request, employeeName }: { request
           ...(absence.work_date < today
             ? [{ label: t('approval.recorded'), value: <RecordedDay employeeId={absence.employee_id} date={absence.work_date} /> }]
             : []),
-          ...(absence.kind ? [{ label: t('short.detail.kind'), value: t(`short.kind.${absence.kind}`) }] : []),
+          ...(absence.kind && !isWholeDay(absence) ? [{ label: t('short.detail.kind'), value: t(`short.kind.${absence.kind}`) }] : []),
           ...(absence.reason_kind ? [{ label: t('short.detail.reasonKind'), value: t(`short.reasonKind.${absence.reason_kind}`) }] : []),
           { label: t('short.form.reason'), value: <span className="break-words">{absence.reason}</span> },
           // Until the decision has reached the record, its old state would contradict the request.
@@ -127,7 +129,7 @@ export function ShortAbsenceApprovalDetails({ request, employeeName }: { request
       {absence && month ? <OthersOfMonth absence={absence} month={month} /> : null}
       {waits ? <p className="text-sm text-muted-foreground">{t('short.detail.applying')}</p> : null}
       {request.status === 'IN_APPROVAL' ? (
-        <p className="text-xs text-muted-foreground">{t('short.detail.effect')}</p>
+        <p className="text-xs text-muted-foreground">{t(absence && isWholeDay(absence) ? 'short.detail.effectWhole' : 'short.detail.effect')}</p>
       ) : null}
       {absence ? (
         <div className="flex flex-wrap items-center gap-4 text-sm">
@@ -190,7 +192,7 @@ function OthersOfMonth({ absence, month }: { absence: ShortAbsence; month: strin
         {others.map((other) => (
           <li key={other.id} className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <span>{dates.civil(other.work_date)}</span>
-            <ClockRange from={other.starts_at} to={other.ends_at} />
+            <ShortAbsenceTime absence={other} />
             <span>{duration(other.minutes)}</span>
             <ShortAbsenceStatusBadge status={other.status} />
           </li>

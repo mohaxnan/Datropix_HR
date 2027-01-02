@@ -24,11 +24,18 @@ import {
   monthUse,
   readRefusal,
   validateShortAbsence,
+  wholeDayProblem,
 } from './shortAbsenceModel';
 import { type Errors, REASON_MAX } from './timeModel';
 import type { ExcusePolicyProblem, ExcuseReasonKind, ShortAbsence, ShortAbsencePeriod, ShortAbsencePreview } from './timeTypes';
 import { ClockRange, useDuration, useMonthLabel } from './timeUi';
 import { useTimeTranslation } from './useTimeTranslation';
+
+/** What is asked for: hours of the day, or the whole of it. */
+const SPANS = ['hours', 'whole'] as const;
+type Span = (typeof SPANS)[number];
+/** Stands for the two times while the whole day is asked for. */
+const WHOLE = 'whole';
 
 /** A time field changes with every key: the server is asked once the typing stops. */
 const SETTLE_MS = 300;
@@ -46,7 +53,7 @@ const NOTHING: ClientResult<null> = { data: null, response: new Response() };
 const NO_PERIODS: readonly ShortAbsencePeriod[] = [];
 
 /**
- * Ask to be away for some hours of one work day (T-0207). While the form is filled the server says what the
+ * Ask to be away for some hours of one work day (T-0207), or for the whole of it (T-0237: `whole_day`, no times). While the form is filled the server says what the
  * hours cover, what is left of the month's limit and what an approval would do; nothing is stored before sending.
  * Since T-0237 slice 2 the request names its kind of reason (personal / work): the employee's excuse policy limits
  * each apart, and the preview answers with that policy, what it leaves, why it would refuse, and the day's minutes
@@ -71,6 +78,8 @@ export function ShortAbsenceDialog({
   const dates = useDateFormatters();
   const today = useTodayCivilDate();
   const [values, setValues] = useState<ShortAbsenceValues>({ work_date: date ?? today, from: '', to: '', reason: '' });
+  const [span, setSpan] = useState<Span>('hours');
+  const whole = span === 'whole';
   const [errors, setErrors] = useState<Errors<ShortAbsenceField>>({});
   const [general, setGeneral] = useState<string[]>([]);
   const [failure, setFailure] = useState<ApiFailure | null>(null);
@@ -79,6 +88,7 @@ export function ShortAbsenceDialog({
   /** The excuse policy's refusal of the request as it was sent; gone with the next change of the form. */
   const [sentProblem, setSentProblem] = useState<ExcusePolicyProblem | null>(null);
   const reasonKindId = useId();
+  const spanId = useId();
 
   const askable = isRealDay(values.work_date) && values.work_date <= addDays(today, SHORT_DAYS_AHEAD) ? values.work_date : '';
   const day = useApiLoad<ShortAbsencePreview | null>(
@@ -90,17 +100,19 @@ export function ShortAbsenceDialog({
   const periods = schedule?.periods ?? NO_PERIODS;
   const hours = hoursOf(values, periods);
 
-  const typed = useSettled(schedule && hours && !schedule.problem ? `${hours.starts_at}|${hours.ends_at}` : '');
+  const inForm = whole ? WHOLE : hours ? `${hours.starts_at}|${hours.ends_at}` : '';
+  const typed = useSettled(schedule && !schedule.problem ? inForm : '');
   const [starts_at = '', ends_at = ''] = typed.split('|');
+  const asked = typed === WHOLE ? { whole_day: true } : starts_at && ends_at ? { starts_at, ends_at } : null;
   const check = useApiLoad<ShortAbsencePreview | null>(
     () =>
-      askable && starts_at && ends_at
-        ? timeApi.previewShortAbsence(client, { work_date: askable, starts_at, ends_at, employee_id: employeeId, reason_kind: reasonKind })
+      askable && asked
+        ? timeApi.previewShortAbsence(client, { work_date: askable, ...asked, employee_id: employeeId, reason_kind: reasonKind })
         : Promise.resolve(NOTHING),
-    [client, askable, starts_at, ends_at, employeeId, reasonKind],
+    [client, askable, typed, employeeId, reasonKind],
   );
-  // The answer counts only for the hours that are in the form now.
-  const current = hours !== null && typed === `${hours.starts_at}|${hours.ends_at}`;
+  // The answer counts only for what is in the form now.
+  const current = inForm !== '' && typed === inForm;
   const checked = current && check.state.status === 'ready' && check.state.data?.work_date === askable ? check.state.data : null;
   // For one render after the kind of reason changed the hook still holds the answer for the other kind.
   const answer = checked && (checked.reason_kind ?? reasonKind) === reasonKind ? checked : null;
@@ -109,10 +121,20 @@ export function ShortAbsenceDialog({
   const policyProblem = problem ? null : (sentProblem ?? answer?.policy_problem ?? null);
   const policyPlace = policyProblem ? EXCUSE_PROBLEM_PLACE[policyProblem] : null;
   const remaining = answer?.policy?.remaining ?? null;
+  const kind = whole ? 'FULL_DAY' : answer?.kind;
+  // The whole day has no time field: a refusal of it stands at the choice itself. A day that is no work day is said at the day.
+  const wholeProblem = whole && !schedule?.problem ? wholeDayProblem(problem) : null;
 
   function set(field: ShortAbsenceField, value: string) {
     setValues((prev) => ({ ...prev, [field]: value }));
     setErrors((prev) => ({ ...prev, [field]: undefined }));
+    setGeneral([]);
+    setSentProblem(null);
+  }
+
+  function chooseSpan(next: Span) {
+    setSpan(next);
+    setErrors((prev) => ({ ...prev, from: undefined, to: undefined }));
     setGeneral([]);
     setSentProblem(null);
   }
@@ -128,14 +150,16 @@ export function ShortAbsenceDialog({
     setGeneral([]);
     setSentProblem(null);
     let known: Hours | null = hours;
-    if (!schedule && askable) {
+    if (!whole && !schedule && askable) {
       // Sent before the day was read: where the night ends depends on it.
       const read = await callApi(() => timeApi.previewShortAbsence(client, { work_date: askable, employee_id: employeeId }));
       known = hoursOf(values, read.ok ? read.data.periods : NO_PERIODS);
     }
-    const found = validateShortAbsence(values, today, known);
+    const found = validateShortAbsence(values, today, known, whole);
     setErrors(found);
-    if (Object.keys(found).length > 0 || !known) return true;
+    if (Object.keys(found).length > 0 || (!whole && !known)) return true;
+    // Said already at the choice of the whole day.
+    if (wholeProblem) return false;
     if (problem) {
       const field = PROBLEM_FIELD[problem];
       if (field) setErrors({ [field]: `time:short.refused.${problem}` });
@@ -145,12 +169,12 @@ export function ShortAbsenceDialog({
     if (refusedByPolicy) {
       // Said already where it belongs (the field, the kind of reason, or with the figures): nothing is sent.
       const place = EXCUSE_PROBLEM_PLACE[refusedByPolicy];
-      return place === 'from' || place === 'work_date';
+      return (!whole && place === 'from') || place === 'work_date';
     }
     setSaving(true);
     const body = {
       work_date: values.work_date,
-      ...known,
+      ...(whole ? { whole_day: true } : known),
       reason: values.reason.trim(),
       reason_kind: reasonKind,
       ...(employeeId ? { employee_id: employeeId } : {}),
@@ -161,7 +185,7 @@ export function ShortAbsenceDialog({
       onSubmitted(outcome.data);
       return false;
     }
-    const refusal = readRefusal(outcome.failure.details);
+    const refusal = readRefusal(outcome.failure.details, whole);
     const onFields = Object.keys(refusal.errors).length > 0;
     setErrors(refusal.errors);
     setGeneral(refusal.general);
@@ -172,14 +196,14 @@ export function ShortAbsenceDialog({
       check.reload();
     } else setFailure(outcome.failure);
     const policyField = refusal.policy ? EXCUSE_PROBLEM_PLACE[refusal.policy] : null;
-    return onFields || policyField === 'from' || policyField === 'work_date';
+    return onFields || (!whole && policyField === 'from') || policyField === 'work_date';
   }
 
   const shownProblem = (field: ShortAbsenceField) =>
-    problem && PROBLEM_FIELD[problem] === field
+    problem && !wholeProblem && PROBLEM_FIELD[problem] === field
       ? `time:short.refused.${problem}`
       : policyProblem && policyPlace === field
-        ? `time:${excuseProblemKey(policyProblem, answer?.kind)}`
+        ? `time:${excuseProblemKey(policyProblem, kind)}`
         : undefined;
   const error = (field: ShortAbsenceField) => {
     const key = errors[field] ?? shownProblem(field);
@@ -240,26 +264,50 @@ export function ShortAbsenceDialog({
               ))}
             </>
           ) : (
-            t('short.form.openDay')
+            t(whole ? 'short.form.openDayWhole' : 'short.form.openDay')
           )}
         </p>
       ) : null}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        {(['from', 'to'] as const).map((field) => (
-          <div key={field} className="flex flex-col items-start gap-2">
-            <Field label={t(`short.form.${field}`)} required hint={t('short.form.timeHint')} error={error(field)} className="w-full">
-              {(control) => (
-                <Input {...control} type="time" dir="ltr" name={field} value={values[field]} onChange={(event) => set(field, event.target.value)} />
-              )}
-            </Field>
-            {edges ? (
-              <Button type="button" size="sm" variant="outline" className="max-sm:h-11" aria-pressed={values[field] === edges[field]} onClick={() => set(field, edges[field])}>
-                {t(`short.form.edge_${field}`)} <bdi dir="ltr">{edges[field]}</bdi>
-              </Button>
-            ) : null}
-          </div>
-        ))}
-      </div>
+      <fieldset className="flex flex-col gap-1" aria-describedby={whole ? `${spanId}-hint` : undefined}>
+        <legend className="text-sm font-medium">{t('short.form.span')}</legend>
+        <div className="flex flex-wrap gap-x-6">
+          {SPANS.map((option) => (
+            <label key={option} className="flex min-h-(--control-height) items-center gap-2 text-sm">
+              <input type="radio" name="span" className="size-4 accent-primary" checked={span === option} onChange={() => chooseSpan(option)} />
+              {t(`short.form.spans.${option}`)}
+            </label>
+          ))}
+        </div>
+        {whole ? (
+          <p id={`${spanId}-hint`} className="text-xs text-muted-foreground">
+            {t('short.form.wholeHint')}
+          </p>
+        ) : null}
+        {wholeProblem ? (
+          <InlineMessage tone="danger" role="alert">
+            {t(wholeProblem)}
+          </InlineMessage>
+        ) : null}
+        {whole && policyProblem && policyPlace === 'from' ? <ExcuseProblemMessage problem={policyProblem} remaining={remaining} kind={kind} /> : null}
+      </fieldset>
+      {whole ? null : (
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          {(['from', 'to'] as const).map((field) => (
+            <div key={field} className="flex flex-col items-start gap-2">
+              <Field label={t(`short.form.${field}`)} required hint={t('short.form.timeHint')} error={error(field)} className="w-full">
+                {(control) => (
+                  <Input {...control} type="time" dir="ltr" name={field} value={values[field]} onChange={(event) => set(field, event.target.value)} />
+                )}
+              </Field>
+              {edges ? (
+                <Button type="button" size="sm" variant="outline" className="max-sm:h-11" aria-pressed={values[field] === edges[field]} onClick={() => set(field, edges[field])}>
+                  {t(`short.form.edge_${field}`)} <bdi dir="ltr">{edges[field]}</bdi>
+                </Button>
+              ) : null}
+            </div>
+          ))}
+        </div>
+      )}
       <fieldset className="flex flex-col gap-1" aria-describedby={`${reasonKindId}-hint`}>
         <legend className="text-sm font-medium">{t('short.form.reasonKind')}</legend>
         <div className="flex flex-wrap gap-x-6">
@@ -273,16 +321,17 @@ export function ShortAbsenceDialog({
         <p id={`${reasonKindId}-hint`} className="text-xs text-muted-foreground">
           {t('short.form.reasonKindHint')}
         </p>
-        {policyProblem && policyPlace === 'reason_kind' ? <ExcuseProblemMessage problem={policyProblem} remaining={remaining} kind={answer?.kind} /> : null}
+        {policyProblem && policyPlace === 'reason_kind' ? <ExcuseProblemMessage problem={policyProblem} remaining={remaining} kind={kind} /> : null}
       </fieldset>
       <Outcome
         month={values.work_date.slice(0, 7)}
         schedule={schedule}
         answer={answer}
-        checking={hours !== null && !answer && check.state.status !== 'failed'}
-        refusedByPolicy={policyProblem !== null}
+        whole={whole}
+        checking={inForm !== '' && !answer && !schedule?.problem && check.state.status !== 'failed'}
+        refused={policyProblem !== null || wholeProblem !== null}
       />
-      {policyProblem && policyPlace === null ? <ExcuseProblemMessage problem={policyProblem} remaining={remaining} kind={answer?.kind} /> : null}
+      {policyProblem && policyPlace === null ? <ExcuseProblemMessage problem={policyProblem} remaining={remaining} kind={kind} /> : null}
       {answer?.day_effect && !policyProblem ? <DayEffectFigures effect={answer.day_effect} month={values.work_date.slice(0, 7)} /> : null}
       <Field label={t('short.form.reason')} required hint={t('short.form.reasonHint', { max: REASON_MAX })} error={error('reason')}>
         {(control) => (
@@ -306,21 +355,23 @@ function Outcome({
   month,
   schedule,
   answer,
+  whole,
   checking,
-  refusedByPolicy,
+  refused,
 }: {
   month: string;
   schedule: ShortAbsencePreview | null;
   answer: ShortAbsencePreview | null;
+  whole: boolean;
   checking: boolean;
-  /** The excuse policy refuses the request: what an approval would do is not said, nothing can be approved (u878-3). */
-  refusedByPolicy: boolean;
+  /** The excuse policy or the day refuses the request: what an approval would do is not said, nothing can be approved (u878-3). */
+  refused: boolean;
 }) {
   const { t } = useTimeTranslation();
   const duration = useDuration();
   const monthLabel = useMonthLabel();
   const shown = answer ?? schedule;
-  if (!shown || shown.problem === 'NOT_A_WORK_DAY') return null;
+  if (!shown || schedule?.problem === 'NOT_A_WORK_DAY') return null;
   const use = monthUse(shown);
   const stopped = shown.problem === 'MONTHLY_LIMIT';
   return (
@@ -357,9 +408,9 @@ function Outcome({
         <InlineMessage tone={stopped ? 'danger' : 'warning'}>{t(stopped ? 'short.limit.stop' : 'short.limit.warn', { over: duration(use.over) })}</InlineMessage>
       ) : null}
       {answer?.policy ? <ExcusePolicyFacts policy={answer.policy} /> : null}
-      {refusedByPolicy ? null : (
+      {refused ? null : (
         <InlineMessage tone={shown.effect === 'SHEET' ? 'info' : 'warning'}>
-          <p>{t(`short.effect.${shown.effect}`)}</p>
+          <p>{t(whole && shown.effect === 'SHEET' ? 'short.effect.SHEET_WHOLE' : `short.effect.${shown.effect}`)}</p>
         </InlineMessage>
       )}
     </div>
