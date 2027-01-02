@@ -118,13 +118,13 @@ pub(crate) async fn refuse_in_open_trips(
     }
     let (statement, message, why, count) = match item.code.as_str() {
         BUSINESS_TRIP => (
-            OPEN_TRIPS,
+            sqlx::query_as(OPEN_TRIPS),
             "Business trips that wait for a decision or for a payroll run need this item. Have them decided and paid, or cancelled, first.",
             IN_OPEN_TRIPS,
             "trip_count",
         ),
         FLIGHT_TICKET => (
-            OPEN_TICKETS,
+            sqlx::query_as(OPEN_TICKETS),
             "Ticket requests that wait for a decision or for a payroll run need this item. Have them decided and paid, or cancelled, first.",
             IN_OPEN_TICKETS,
             "ticket_count",
@@ -138,7 +138,7 @@ pub(crate) async fn refuse_in_open_trips(
     .execute(&mut **tx)
     .await
     .map_err(query_failed("take the switch of business trips"))?;
-    let trips: Vec<(Uuid, NaiveDate)> = sqlx::query_as(statement)
+    let trips: Vec<(Uuid, NaiveDate)> = statement
         .bind(tx.tenant().tenant_id.as_uuid())
         .fetch_all(&mut **tx)
         .await
