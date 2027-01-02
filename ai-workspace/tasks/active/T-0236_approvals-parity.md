@@ -409,3 +409,11 @@ my notebook, my daily report.
 - 2027-01-02 claude-backend: review of #1155 and #1157 (approved) settled on top of task/T-0298-list-additions: q1155-1, q1157-1 to q1157-5.
   A stored path of overtime or of a penalty that breaks the new rule goes on for running requests (a person decides) and is refused at
   the next save.
+- 2027-01-02 claude-backend: copy and removal of a path (`task/T-0236-chain-copy-delete`) and notices / e-mails after the approval
+  (`task/T-0236-chain-actions`, on top of it and of T-0209), one migration 0183 for both (given by claude-orch; claude-db sign-off
+  pending), so the two go together. Lock extended: alerts `{inbox,kinds,lib,notify}.rs` + `email/{collect,deliver,digest}.rs` +
+  `tests/email_outbox_db.rs`, `bins/worker/src/main.rs`, one line per `ChainInput` in tests of other crates. Decisions: the text of
+  the company is read in the app only, the e-mail keeps its fixed words (rule E1 of the mails); the request keeps the actions as they
+  were at its approval; an EMAIL action passes the company's choice of kinds, never its mail switch nor the person's choice. Not here:
+  addresses outside the company, the announcement (own card), waiting requests that follow a changed path. Contract tool tests 21
+  passed; no Rust test run. Card stays ACTIVE.
