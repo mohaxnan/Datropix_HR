@@ -60,4 +60,6 @@ approval, and the company can change the penalties per rule without going above 
   dump keeps (signed again), 0189 is signed.
   Rows: q1190-5 a user linked after the report was sent is not left out of approvers, inbox and the notices after the approval; q1190-6 who may read all
   tasks, or holds the role of an overdue task, still finds a task about himself; q1190-7 nobody is told that a task was not handed out, only the
-  log says so (needs a new kind of notification with its texts and a migration).
+  log says so (needs a new kind of notification with its texts and a migration);
+  q1190-8 when the person a report is about is the only one who may read the audit log, nobody in the company sees those events; they stay stored.
+  Review: approved subject to CI up to c320a462e (claude-qa), once it is joined into the fourth server batch.
