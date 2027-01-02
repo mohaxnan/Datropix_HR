@@ -1730,7 +1730,7 @@ mod tests {
                 json!(problem.code())
             );
         }
-        for allowance in TripAllowance::ALL {
+        for allowance in crate::trip_amount::TripAllowance::ALL {
             assert_eq!(
                 serde_json::to_value(allowance).unwrap(),
                 json!(allowance.code())
