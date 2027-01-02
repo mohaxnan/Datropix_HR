@@ -1017,6 +1017,50 @@ async fn the_days_before_the_first_run_of_a_group_stand_on_its_sheet() {
     w.db.drop_database().await;
 }
 
+/// The group has a run of January and of March and none of February, so its sheet of February goes to the 28th. E2 is in a group of
+/// calendar months from March on and brings the days from 26 February there: his days on the sheet of February end on the 25th, and no
+/// day of his stands twice or nowhere.
+#[tokio::test]
+async fn who_leaves_a_group_after_a_month_without_a_run_has_each_day_once() {
+    let w = world().await;
+    let cut = w.default_group().await;
+    let calendar = group(&w, "مجموعة ب").await;
+    punches(&w, &[]).await;
+    choose(&w, cut, Some(25), Some(ConfirmedSheet))
+        .await
+        .unwrap();
+    let of = of_group(&w, cut);
+    confirm(&w, of, "2027-01").await;
+    locked(&w, w.open(cut, "2027-01").await).await;
+    placed(&w, 1, calendar, "2027-03").await;
+    w.open(cut, "2027-03").await;
+    assert_eq!(
+        sheet_days(&w, of, "2027-02").await,
+        (day(1, 26), day(2, 28))
+    );
+    for month in ["2027-02", "2027-03"] {
+        confirm(&w, of, month).await;
+    }
+    confirm(&w, w.entity, "2027-03").await;
+    assert_eq!(
+        confirmed_days(&w, 0).await,
+        [
+            (day(1, 1), true, day(1, 1), day(1, 25)),
+            (day(2, 1), true, day(1, 26), day(2, 28)),
+            (day(3, 1), true, day(3, 1), day(3, 25)),
+        ]
+    );
+    assert_eq!(
+        confirmed_days(&w, 1).await,
+        [
+            (day(1, 1), true, day(1, 1), day(1, 25)),
+            (day(2, 1), true, day(1, 26), day(2, 25)),
+            (day(3, 1), false, day(2, 26), day(3, 31)),
+        ]
+    );
+    w.db.drop_database().await;
+}
+
 /// The group gave up its cut-off day, so its March begins on 26 February. Somebody came from a group of calendar months that had no run
 /// when the sheet was confirmed, so he stands on it from that day; then his old group paid all of February. His payslip of March counts
 /// from the first and names no days: the run is not sent with the days of February on its sheet (q1103-6). January is confirmed and was
