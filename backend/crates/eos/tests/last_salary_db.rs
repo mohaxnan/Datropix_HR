@@ -41,6 +41,8 @@ use payroll::runs::{EntryKind, PayrollRun, PayrollRunInput, RunEntryInput};
 use serde_json::Value;
 use uuid::Uuid;
 
+mod last_salary_blocks;
+
 /// The operator's check: the facts of a request are those of its record.
 const FACT_CHECK: &str = include_str!("../../../bins/api/ops/builtin_request_facts.sql");
 const REASON: &str = "synthetic: payroll pays it";
@@ -1011,6 +1013,9 @@ async fn an_unpaid_salary_before_it_stays_with_its_run() {
         (back.status, back.amount),
         (SalaryPaymentStatus::Due, row.amount)
     );
+    let whole = Some((row.amount.halalas(), false));
+    let page = last_salary_blocks::blocks(&w, january).await;
+    assert_eq!(last_salary_blocks::of_him(&page, one), whole);
     let page = payments::list(&w.payroll, &hr, february).await.unwrap();
     let of_him = page.items.iter().chain(&page.earlier);
     assert_eq!(
