@@ -456,6 +456,8 @@ async fn the_salary_destination_is_sealed_checked_audited_and_read_by_payroll() 
     // A foreign account without its bank is incomplete: the bank file has no account for him.
     let foreign = PayrollDetailsInput {
         foreign_account: Some(Some("GB82WEST12345698765432".into())),
+        // Left out, his GOSI history is cleared: a change, so with a reason.
+        gosi_change_reason: Some("Entered for the wrong person".into()),
         ..details(SalaryDestination::ForeignBankAccount)
     };
     let saved = payroll_details::update(&ctx, &meta(), person.id, &foreign)
