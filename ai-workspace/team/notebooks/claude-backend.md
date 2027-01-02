@@ -2244,3 +2244,5 @@
 - 2027-01-02 T-0289 and filters of the group people (branch `task/T-0289-small-server`, on #1022, no migration): built and tested. An update is checked on the days it changes (`rules::changed_days`), never on the whole range of the record.
 - 2027-01-02 T-0280 S3h/S3i: what is taken from one person on the attendance sheet is `Records::policy` (company + his pay group), never `scope.policy`; a confirmed version keeps both (0140). State and next steps: `reports/daily/2027-01-02_claude-backend_T-0280-s3h-s3i.md`.
 - 2027-01-02 A test Postgres on a tmpfs of 3 GB fills up in a long payroll run and then every later test fails with "recovery mode": give it 5 GB, `max_wal_size=256MB` and `wal_level=minimal`.
+- 2027-01-02 A matrix row that changes or deletes a record needs a real one in the fixture (`PayrollIds`), and DELETE names the version the PATCH before it left: a 404 is red for who may. When
+  a new route enters the matrix, run `permission_matrix` locally once; the suites of the crates do not see it.

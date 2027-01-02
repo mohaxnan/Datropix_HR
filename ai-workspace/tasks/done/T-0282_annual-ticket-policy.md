@@ -6,7 +6,7 @@
 | Deliverable | The company sets who gets a travel ticket, how often, and what it costs per nationality |
 | Role | claude-backend → claude-web (one slice, server and page together) |
 | Owner | claude-web |
-| Status | APPROVED, not merged: waits for #999 and #1004 |
+| Status | DONE, merged (#1005) |
 | Priority | P1 |
 | Size | S |
 | Depends on | T-0280 S2 |
