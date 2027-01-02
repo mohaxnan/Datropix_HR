@@ -25,6 +25,7 @@ use serde::Serialize;
 use uuid::Uuid;
 
 use crate::group_rights::{GroupRight, holds, on_run};
+use crate::payslips::PayComponentName;
 use crate::runs::{PayrollRun, RunStatus, load};
 use crate::salary::{
     EmployeeSalaryChangeInput, State, is_open, last_closed, month_closed, month_of, month_text,
@@ -205,6 +206,8 @@ pub struct RaiseWithoutPastPay {
     pub reason: Option<String>,
     /// What changed, as in the employment history.
     pub changes: Vec<FieldChange>,
+    /// The names of the allowances in `changes` (fields `allowance:<code>`), one per code, as his own records say them last.
+    pub allowance_names: Vec<PayComponentName>,
     /// Null for a user without an employee record, and to the employee himself.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub recorded_by: Option<EmployeeRef>,
@@ -250,6 +253,7 @@ pub async fn list(
     for one in raises {
         let himself = own == Some(one.employee_id);
         let months = months_between(&mut tx, &one).await?;
+        let allowance_names = allowance_names(&mut tx, &one).await?;
         let employee = names.get(&one.employee_id).cloned();
         let recorded_by = names.get(&one.recorded_by_membership_id).cloned();
         let history = (reads_history && !himself).then_some((one.reason, one.history_event_id));
@@ -262,6 +266,7 @@ pub async fn list(
             not_paid_reason: one.past.reason,
             reason,
             changes: one.changes,
+            allowance_names,
             recorded_by: recorded_by.filter(|_| !himself),
             recorded_at: Timestamp::from_datetime(one.recorded_at),
             history_event_id,
@@ -270,6 +275,24 @@ pub async fn list(
     tx.commit().await?;
     items.sort_by_key(|one| (one.employee.employee_code.clone(), one.recorded_at));
     Ok(RaiseWithoutPastPayList { items })
+}
+
+/// An allowance of the raise can be in no payslip of the run, so its name comes with it.
+async fn allowance_names(
+    tx: &mut TenantTx,
+    raise: &RaiseWithoutPast,
+) -> Result<Vec<PayComponentName>, AppError> {
+    let fields: Vec<&str> = raise.amounts().map(|(field, ..)| field).collect();
+    let mut names = crate::payslip_pdf::component_names(tx, raise.employee_id).await?;
+    names.retain(|(code, ..)| fields.contains(&pay_changes::allowance_field(code).as_str()));
+    Ok(names
+        .into_iter()
+        .map(|(code, name_ar, name_en)| PayComponentName {
+            code,
+            name_ar,
+            name_en,
+        })
+        .collect())
 }
 
 /// Who chose, for a raise that `run_id` pays first, not to pay its past.
