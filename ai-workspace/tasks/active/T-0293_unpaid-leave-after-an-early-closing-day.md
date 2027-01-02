@@ -27,7 +27,8 @@ The sheet keeps no day after its closing day. `verdict` in `attendance/src/sheet
 - The settlement keeps the warning and names the amount. #1127 builds it (`attendance_differences`, one shape, agreed); this branch has only `sum_of_person`. Taking differences there by itself is a row of its own.
 - Months without a confirmed sheet, and the list of months that are wrong already: T-0294.
 - No exemption from the refusal of the next confirmation, but it names the differences (`difference:<id>`, at most 50).
-- Branch of its own on top of #1106.
+- Branch of its own on top of #1106, now `task/T-0293-joined-batch-server` on the batch of T-0287 (10586bf81).
+- Release: #1127 is not released before this card.
 
 ## Built
 - `PayrollLocks::locked_at`, `SheetPorts`, `Known::at_lock`, `late_leave`; `priced_at` and `Stored::against` use the leave at the lock.
