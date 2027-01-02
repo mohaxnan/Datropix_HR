@@ -18,11 +18,13 @@ use eos::settlements::{self, RecalculateInput, Settlement, SettlementInput, Sett
 use jobs::{Registry as JobRegistry, Retry, Worker, WorkerConfig};
 use kernel::{AppError, CivilDate, ErrorCode, FakeClock, Money, TenantContext};
 use payroll::Payroll;
+use payroll::carry::SalaryCarryInput;
 use payroll::holds::{SalaryHoldDebtKind, SalaryHoldInput, SalaryHoldReasonCode};
 use payroll::last_salary::{
     SettlementSalaryDecision, SettlementSalaryMonth, SettlementSalaryMonthInput,
     SettlementSalaryMonthState as State, SettlementSalaryProblem as Problem,
 };
+use payroll::payments::{self, SalaryPaymentStatus, SalaryPaymentTarget};
 use payroll::runs::{EntryKind, PayrollRun, PayrollRunInput, RunEntryInput};
 use serde_json::Value;
 use uuid::Uuid;
@@ -688,6 +690,63 @@ async fn a_sent_run_keeps_its_month() {
     );
     assert!(says(&early, PAID_TOO_LONG));
     assert_eq!(paid(&early), (0, 0));
+    w.db.drop_database().await;
+}
+
+/// January is locked and was not paid; HR let it go with February, which the settlement then pays. January stays a salary of its own run: it is
+/// due there again, once, and no part of the settlement.
+#[tokio::test]
+async fn an_unpaid_salary_before_it_stays_with_its_run() {
+    let w = world().await;
+    let (one, hr) = (w.people[0], caller(&w.hr));
+    const JANUARY: &str = "SELECT p.run_id FROM payroll_payslips p JOIN payroll_runs r ON r.id = p.run_id \
+         WHERE p.employee_id = $1 AND r.period_start = DATE '2027-01-01'";
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let january: Uuid = sqlx::query_scalar(JANUARY)
+        .bind(one)
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+    drop(tx);
+    let february = open(&w, "2027-02").await;
+    let his = async || {
+        let page = payments::list(&w.payroll, &hr, january).await.unwrap();
+        let mut items = page.items.into_iter();
+        items.find(|item| item.employee.employee_id == one).unwrap()
+    };
+    let row = his().await;
+    let later = SalaryCarryInput {
+        payslips: vec![SalaryPaymentTarget {
+            payslip_id: row.payslip_id,
+            expected_version: row.version,
+        }],
+        reason: REASON.into(),
+        idempotency_key: Uuid::now_v7(),
+    };
+    payroll::carry::carry(&w.payroll, &hr, &meta(), january, &later)
+        .await
+        .unwrap();
+    assert_eq!(his().await.carried.unwrap().run_id, Some(february));
+
+    let s = draft(&w, one, day(2, 20)).await;
+    let months: Vec<&str> = s.salary_months.iter().map(|m| m.month.as_str()).collect();
+    assert_eq!(months, ["2027-02"]);
+    submit(&w, s.id).await.unwrap();
+    locked(&w, february).await;
+    let back = his().await;
+    assert!(back.carried.is_none(), "{back:?}");
+    assert_eq!(
+        (back.status, back.amount),
+        (SalaryPaymentStatus::Due, row.amount)
+    );
+    let page = payments::list(&w.payroll, &hr, february).await.unwrap();
+    let of_him = page.items.iter().chain(&page.earlier);
+    assert_eq!(
+        of_him
+            .filter(|item| item.employee.employee_id == one)
+            .count(),
+        0
+    );
     w.db.drop_database().await;
 }
 
