@@ -47,12 +47,18 @@ export function usePersonWords(groups: readonly PayGroup[]) {
     const group = groups.find((one) => one.id === id);
     return group ? groupName(group) : t('paySettings.people.unnamed');
   };
+  const nextMoveOf = ({ next_move: next }: GroupPerson) => (next ? t('paySettings.people.nextMove', { group: groupOf(next.pay_group_id), month: monthLabel(next.from_month) }) : null);
   return {
     nameOf,
     labelOf: (person: GroupPerson) => `${nameOf(person)} · ${person.employee.employee_code}`,
     unitOf: (person: GroupPerson) => pick(person.org_unit_name_ar ?? '', person.org_unit_name_en ?? ''),
     groupOf,
-    nextMoveOf: ({ next_move: next }: GroupPerson) => (next ? t('paySettings.people.nextMove', { group: groupOf(next.pay_group_id), month: monthLabel(next.from_month) }) : null),
+    nextMoveOf,
+    /** Why no month is named for him to move to `target`, as far as this reader is told: nothing for who was never asked about. */
+    whyNotOf: (person: GroupPerson, target: string) => {
+      const why = person.not_movable ? t(`paySettings.people.why.${person.not_movable}`, { group: groupOf(target) }) : null;
+      return [nextMoveOf(person), why].filter(Boolean).join(' ') || null;
+    },
   };
 }
 
@@ -87,6 +93,27 @@ export function MorePeople({ list: { more } }: { list: MemberPages }) {
       </p>
       <Button type="button" variant="outline" className="max-md:h-11" aria-disabled={more.state === 'loading' || undefined} onClick={more.show}>
         {t(more.state === 'loading' ? 'paySettings.people.loadingMore' : 'paySettings.people.showMore')}
+      </Button>
+    </div>
+  );
+}
+
+/** Who is chosen and does not stand in the list on screen: filtered out, searched past, or on a page that is not read. */
+export const awayFrom = ({ state, people }: MemberPages, chosen: readonly GroupPerson[]): GroupPerson[] => {
+  if (state.status !== 'ready') return [];
+  const here = new Set(people.map(({ employee }) => employee.id));
+  return chosen.filter(({ employee }) => !here.has(employee.id));
+};
+
+/** They go with the others, so it is said how many they are, with the way to leave them out. */
+export function ChosenAway({ away, disabled, onClear }: { away: readonly GroupPerson[]; disabled?: boolean; onClear: (people: readonly GroupPerson[]) => void }) {
+  const { t } = usePayrollTranslation();
+  if (away.length === 0) return null;
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-warning-fg">
+      <p role="status">{t('paySettings.people.away', { n: away.length })}</p>
+      <Button type="button" variant="outline" size="sm" className="max-md:h-11" disabled={disabled} onClick={() => onClear(away)}>
+        {t('paySettings.people.clearAway')}
       </Button>
     </div>
   );
