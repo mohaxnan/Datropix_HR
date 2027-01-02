@@ -4,7 +4,7 @@ Branch `task/T-0278-run-table-parity` on `task/T-0285-second-web-batch`. Draft p
 
 **Found in the browser only:** the bar of the days could not be pressed, because the lines of the days lay over it. Repaired by its place in the document.
 
-**Checked:** see the Evidence of the pull request. Mock data only; no real server.
+**Checked:** see the Evidence of the card, S13. Mock data only; no real server.
 
 ## HANDOFF
 - Review by somebody else. Nothing here is released by itself: the cut-off date still waits for `VITE_PAY_GROUP_CUTOFF`.
