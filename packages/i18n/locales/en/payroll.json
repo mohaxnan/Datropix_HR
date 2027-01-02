@@ -5614,7 +5614,7 @@
       "trip": {
         "title": "Business trip",
         "about": "What a trip policy sets: accommodation, transport and food, by city.",
-        "later": "The city of every trip an employee asks for comes from these policies. The rule for the amount over the days of a trip is not set yet, so a trip with an amount above 0 does not get its final approval until it is.",
+        "later": "The amount of a trip is worked out from these policies: the amounts of the city for each day or night, for at most the travel days entered for it. Without a policy, or when the policy does not have the city, the trip can still be approved and HR types its amount.",
         "trips": "Trips of the employees",
         "policies": "Business trip policies",
         "add": "Add a new policy",

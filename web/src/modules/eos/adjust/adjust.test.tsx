@@ -482,6 +482,18 @@ describe('approved trips and tickets, and how an addition is paid (T-0290, 0181)
     await waitFor(() => expect(screen.queryByRole('region', { name: 'Additions paid by hand outside this settlement' })).toBeNull());
   });
 
+  it('what an amount typed by hand may pay already is not ticked from the start; the other kind is', async () => {
+    const { open, settlement: s } = await unpaid();
+    s.unpaid_trips!.by_hand = 60_000;
+    const { user } = open();
+    const list = within(await region(title));
+    expect(list.getByText(/The additions have an amount typed by hand/)).toBeInTheDocument();
+    expect(list.getByRole('checkbox', { name: /^Business trip/ })).not.toBeChecked();
+    expect(list.getByRole('checkbox', { name: /^Flight tickets/ })).toBeChecked();
+    await user.click(list.getByRole('checkbox', { name: /^Business trip/ }));
+    expect(list.getByRole('checkbox', { name: /^Business trip/ })).toBeChecked();
+  });
+
   it('one is refused: why stands at its line, nothing was added, and the rest can be added without it', async () => {
     const { open, settlement: s, extra } = await unpaid();
     let refuses = true;

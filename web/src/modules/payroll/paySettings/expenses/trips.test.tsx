@@ -58,9 +58,9 @@ const closed = () => waitFor(() => expect(screen.queryByRole('dialog')).toBeNull
 afterEach(() => window.history.replaceState(null, '', '/'));
 
 describe('the page', () => {
-  it('says that the rule for the amount is not set yet, and shows each with its table', async () => {
+  it('says how the amount of a trip is worked out, and shows each with its table', async () => {
     open({ prepare: two });
-    expect(await screen.findByText(/ولم تُحدَّد بعد قاعدة حساب المبلغ على أيام الرحلة/)).toBeInTheDocument();
+    expect(await screen.findByText(/من هذه السياسات يُحسب مبلغ الرحلة/)).toBeInTheDocument();
     const table = within(screen.getByRole('table', { name: 'وجهات السياسة: سياسة أولى' }));
     expect(table.getByRole('rowheader', { name: 'مدينة ألف' })).toBeInTheDocument();
     expect(table.getByText('يوم واحد')).toBeInTheDocument();

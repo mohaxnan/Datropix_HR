@@ -5,14 +5,18 @@ a settlement names unpaid trips and tickets, takes them, and pays an addition wi
 run also carries the days before the last one (q1138-10); the three points of q1165-1. Branch `task/T-0270-trip-amount-web`, on the third
 server batch with #1163 joined.
 
-**Checked:** typecheck, same keys in Arabic and English (trips, tickets, approvals, eos), private paths. Mock data only.
+**After the review:** the sentence of the trip policies says how the amount is worked out; an earlier month paid by an addition outside the
+settlement says that HR pays it by hand; what an amount typed by hand may pay already is not ticked from the start; additions of a request
+are not offered for an earlier month; four texts are exact now.
 
-**Not run (disk full):** vitest, lint, build, pictures, a real server. The new and rewritten tests in `trips.test.tsx`, `adjust.test.tsx`,
-`openAttendance.test.tsx` and `salary.test.tsx` have never been executed.
+**Checked:** typecheck, and 619 of 625 tests of the touched folders. The other 6 were wrong tests, repaired afterwards (CI or the next local run
+confirms them). Lint before the repairs. Same keys in Arabic and English, private paths. Mock data only.
+
+**Not run (disk full):** build, pictures, a real server.
 
 ## HANDOFF
-- The web of the trip amount and its server ship together: merge this branch into `task/T-0290-third-server-batch`. CI there is the first run of these tests.
-- Repair what that run finds, then take pictures (Arabic 1440 and 390, English 1440) and run the build for its CSS and size checks.
+- The web of the trip amount and its server ship together: merge this branch into `task/T-0290-third-server-batch`.
+- Take pictures (Arabic 1440 and 390, English 1440) and run the build for its CSS and size checks.
 - Our choice for now, asked and not confirmed: one ticket request per calendar year, full cost for a family member, no waiting time,
   and the three trip allowances. The web only shows them; the server decides.
 - For the lawyer: row w-0181-1 in the card T-0290.
