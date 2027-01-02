@@ -390,3 +390,30 @@ describe('the rules behind the page', () => {
     expect(isUnknown({ ...failure, code: 'NETWORK' })).toBe(true);
   });
 });
+
+describe('the attendance reviewer (T-0288)', () => {
+  const card = () => within(screen.getByRole('region', { name: 'مراجع الحضور' }));
+
+  it('is one person, named and taken away again, saved apart from the rest', async () => {
+    const api = setup();
+    const { user } = await open(api);
+    await user.click(card().getByRole('button', { name: 'اختيار مراجع الحضور' }));
+    await choose(user, 'بدر');
+    await user.click(card().getByRole('button', { name: SAVE }));
+    await waitFor(() => expect(api.team.reviewer).toBe(b));
+    expect(await card().findByText('حُفظت التغييرات.')).toBeInTheDocument();
+    await user.click(card().getByRole('button', { name: /^حذف/ }));
+    await user.click(card().getByRole('button', { name: SAVE }));
+    await waitFor(() => expect(api.team.reviewer).toBeNull());
+  });
+
+  it('who may not name him reads who it is, and that he lost his access', async () => {
+    const api = setup();
+    Object.assign(api.store, { mayReviewer: false });
+    api.team.reviewer = gone;
+    await open(api);
+    expect(card().getByText('وليد المثالي')).toBeInTheDocument();
+    expect(card().getByText(/^لم يعد له دخول إلى النظام/)).toBeInTheDocument();
+    expect(card().queryByRole('button')).toBeNull();
+  });
+});

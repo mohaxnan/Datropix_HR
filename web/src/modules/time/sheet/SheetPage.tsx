@@ -27,7 +27,7 @@ import { ItemsSection, type UnitOption } from './ItemsSection';
 import { ConfirmedNote, SheetFiles, SheetHistory } from './SheetRecord';
 import { confirmBlockers, isPaySent, isWithoutPunches, openRowsOf } from './confirmModel';
 import { sheetApi } from './sheetApi';
-import { type EntityRow, chooseSheet, findSheets, lastSheetMonth, ownDays, readSheetKey, rowKey, sheetKeyText } from './sheetEntities';
+import { type EntityRow, chooseSheet, findSheets, isNamedReviewer, lastSheetMonth, ownDays, readSheetKey, rowKey, sheetKeyText } from './sheetEntities';
 import { unsetPolicies } from './sheetModel';
 import type { SheetEmployee, SheetKey, TimeSheet } from './sheetTypes';
 import {
@@ -69,6 +69,7 @@ function rememberEntity(id: string) {
 export function SheetPage() {
   const { t } = useSheetTranslation();
   const client = useApiClient();
+  const permissions = usePermissions();
   const sheetName = useSheetName();
   const today = useTodayCivilDate();
   const monthLabel = useMonthLabel();
@@ -96,6 +97,7 @@ export function SheetPage() {
         key={`${sheetKeyText(chosen)}|${month}`}
         sheetKey={{ entity: chosen.id, group: chosen.group, month }}
         entityName={current ? sheetName(current) : null}
+        named={isNamedReviewer(current, permissions)}
         // The default is last month until its sheet is confirmed, then this month.
         onConfirmed={asked ? undefined : () => go({ month: thisMonth })}
       />
@@ -197,7 +199,7 @@ function StatusBadge({ status }: { status: 'open' | 'running' | 'reopened' | 'co
 
 type SheetState = { status: 'loading' } | { status: 'failed'; failure: ApiFailure } | { status: 'ready'; sheet: TimeSheet };
 
-function Sheet({ sheetKey, entityName, onConfirmed }: { sheetKey: SheetKey; entityName: string | null; onConfirmed?: () => void }) {
+function Sheet({ sheetKey, entityName, named, onConfirmed }: { sheetKey: SheetKey; entityName: string | null; /** He is the reviewer of this pay group. */ named: boolean; onConfirmed?: () => void }) {
   const { t } = useSheetTranslation();
   const client = useApiClient();
   const permissions = usePermissions();
@@ -310,9 +312,9 @@ function Sheet({ sheetKey, entityName, onConfirmed }: { sheetKey: SheetKey; enti
   );
 
   const isOpen = state.status === 'ready' && state.sheet.status === 'OPEN';
-  const manages = permissions.can(PERMISSION.timeSheetManage);
+  const manages = named || permissions.can(PERMISSION.timeSheetManage);
   const reviews = !manages && permissions.can(PERMISSION.timeSheetReview);
-  const confirms = permissions.can(PERMISSION.timeSheetConfirm);
+  const confirms = named || permissions.can(PERMISSION.timeSheetConfirm);
   const isConfirmed = state.status === 'ready' && state.sheet.status === 'CONFIRMED';
   const canDecide = manages && isOpen;
   const canReview = reviews && isOpen;

@@ -1,17 +1,20 @@
 import { addDays, formatCivilDate, todayCivilDate } from '@datropix/date-utils';
 import { screen, waitFor, within } from '@testing-library/react';
-import { http } from 'msw';
+import { http, HttpResponse } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_DATE_DISPLAY_SETTINGS } from '@/lib/date';
 import { monthDays, monthOf, shiftMonth } from '@/modules/leave/leaveModel';
+import { PERMISSION, grantedPermissions } from '@/lib/permissions';
 import { renderScreen } from '@/test/fakeApi';
 import { TIME_PATHS } from '../paths';
 import { isoWeekday } from '../timeModel';
 import { IssuesBoardPage } from './board/IssuesBoardPage';
 import { sheetApi } from './sheetApi';
-import { chooseSheet, lastSheetMonth, ownDays } from './sheetEntities';
+import { mayLeaveOut, waitingSheetOf } from './confirmModel';
+import { chooseSheet, isNamedReviewer, lastSheetMonth, ownDays } from './sheetEntities';
 import { SheetPage } from './SheetPage';
-import { DAYS, ENTITY, HR, MONTH, type Setup, open, setUp } from './sheetTestKit';
+import type { TimeSheet } from './sheetTypes';
+import { DAYS, ENTITY, HR, MANAGER, MONTH, type Setup, open, setUp } from './sheetTestKit';
 
 /** The attendance sheet of a pay group with a cut-off day (T-0288): its own people, its own days. */
 
@@ -135,4 +138,75 @@ describe('which sheet and which month', () => {
     expect(ownDays('2026-11', { from: '2026-11-01', to: '2026-11-30' })).toBeNull();
     expect(ownDays('2026-11', { from: '2026-10-26', to: '2026-11-25' })).toEqual({ from: '2026-10-26', to: '2026-11-25' });
   });
+});
+
+describe('the named reviewer of a pay group', () => {
+  const EMPLOYEE = grantedPermissions([PERMISSION.timeAttendanceRead]);
+
+  it('decides and confirms on the sheet the server lists for him, without any right of the sheets', async () => {
+    await open(withGroup(), { permissions: EMPLOYEE });
+    expect(screen.getByRole('button', { name: 'Confirm the sheet' })).toBeInTheDocument();
+  });
+
+  it('who only reads attendance is no reviewer: no list of sheets, or the sheet of a legal entity', () => {
+    const row = { id: ENTITY, name_ar: 'أ', name_en: 'A', group: GROUP, sheet: { status: 'OPEN' as const, employees: 1 } };
+    expect(isNamedReviewer(row, EMPLOYEE)).toBe(true);
+    expect(isNamedReviewer({ ...row, sheet: null }, EMPLOYEE)).toBe(false);
+    expect(isNamedReviewer({ ...row, group: null }, EMPLOYEE)).toBe(false);
+    expect(isNamedReviewer(row, MANAGER)).toBe(false);
+  });
+});
+
+describe('leaving the whole sheet out of pay', () => {
+  const askOut = async (setup: Setup) => {
+    const { user } = await open(setup);
+    await user.click(screen.getByRole('button', { name: 'Confirm the sheet' }));
+    await user.click(await screen.findByRole('button', { name: 'Leave the whole sheet out of pay' }));
+    return { user, dialog: screen.getByRole('dialog') };
+  };
+
+  it('is offered while rows are undecided, needs a reason, and says afterwards what it did', async () => {
+    const setup = withGroup();
+    setup.drop(1, DAYS[2]!);
+    const { user, dialog } = await askOut(setup);
+    expect(within(dialog).getByRole('heading', { name: /out of pay$/ })).toHaveFocus();
+    expect(dialog).toHaveTextContent('Nobody on this sheet has absence or lateness deducted');
+    const send = within(dialog).getByRole('button', { name: 'Leave the sheet out' });
+    await user.click(send);
+    expect(setup.seen.some(({ path }) => path.endsWith('/confirm'))).toBe(false);
+    await user.type(within(dialog).getByLabelText(/^Reason for leaving it out/), 'The devices were down');
+    await user.click(send);
+    expect(await screen.findByText(/^The whole sheet was left out of pay/)).toBeInTheDocument();
+    expect(setup.seen.find(({ path }) => path.endsWith('/confirm'))!.body).toEqual({ facts_key: expect.any(String), left_out: true, reason: 'The devices were down' });
+    expect(screen.getByText(/left out of pay$/)).toBeInTheDocument();
+  });
+
+  it('who stands on the sheet himself is told that somebody else has to do it', async () => {
+    const setup = withGroup({
+      extra: [http.post('*/v1/time/sheets/:entity/:month/confirm', () => HttpResponse.json({ error: { code: 'FORBIDDEN', message: 'x', request_id: 'r', details: [{ field: 'left_out', code: 'OWN_RECORD' }] } }, { status: 403 }))],
+    });
+    const { user, dialog } = await askOut(setup);
+    await user.type(within(dialog).getByLabelText(/^Reason for leaving it out/), 'The devices were down');
+    await user.click(within(dialog).getByRole('button', { name: 'Leave the sheet out' }));
+    expect(await screen.findByText(/^You are on this sheet yourself/)).toBeInTheDocument();
+  });
+
+  it('is not offered where nobody punched: that month is confirmed without effect', () => {
+    const sheet = { no_punches: true, facts_key: 'k' } as TimeSheet;
+    expect(mayLeaveOut(sheet, [])).toBe(false);
+    expect(mayLeaveOut({ ...sheet, no_punches: false }, [{ code: 'MUST', count: 2 }])).toBe(true);
+    expect(mayLeaveOut({ ...sheet, no_punches: false }, [{ code: 'NOT_OVER' }])).toBe(false);
+  });
+});
+
+it('a difference of an earlier month that waits on another sheet is named, with the way there', async () => {
+  const setup = withGroup({
+    extra: [http.post('*/v1/time/sheets/:entity/:month/confirm', () => HttpResponse.json({ error: { code: 'CONFLICT', message: 'x', request_id: 'r', details: [{ field: 'differences', code: 'ITEMS_OPEN' }, { field: 'sheet:2026-10', code: 'ITEMS_OPEN' }] } }, { status: 409 }))],
+  });
+  const { user } = await open(setup);
+  await user.click(screen.getByRole('button', { name: 'Confirm the sheet' }));
+  await user.click(await within(await screen.findByRole('dialog')).findByRole('button', { name: 'Confirm the sheet' }));
+  expect(await screen.findByText(/^The difference is on the October 2026 sheet of the legal entity/)).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'View the sheet' })).toHaveAttribute('href', TIME_PATHS.sheet(ENTITY, '2026-10'));
+  expect(waitingSheetOf([{ field: `sheet:2026-10/${GROUP.id}` }])).toEqual({ month: '2026-10', group: GROUP.id });
 });

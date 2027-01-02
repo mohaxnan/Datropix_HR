@@ -18,7 +18,7 @@ import { TIME_PATHS, readIssuesQuery } from '../../paths';
 import { MonthNav, useMonthLabel } from '../../timeUi';
 import { SearchAndUnit, type UnitOption, useTyped } from '../ItemsSection';
 import { type BoardQuery, sheetApi } from '../sheetApi';
-import { chooseSheet, findSheets, lastSheetMonth, readSheetKey, rowKey, sheetKeyText } from '../sheetEntities';
+import { chooseSheet, findSheets, isNamedReviewer, lastSheetMonth, readSheetKey, rowKey, sheetKeyText } from '../sheetEntities';
 import { useSheetName } from '../sheetUi';
 import type { SheetBoardAction, SheetBoardActionResult, SheetBoardIssue, SheetBoardKind, SheetBoardState, SheetKey, TimeSheet } from '../sheetTypes';
 import { useSheetTranslation } from '../useSheetTranslation';
@@ -57,6 +57,7 @@ export function IssuesBoardPage() {
   const sheetName = useSheetName();
   const today = useTodayCivilDate();
   const monthLabel = useMonthLabel();
+  const permissions = usePermissions();
   const query = readIssuesQuery(useLocationSearch());
   const thisMonth = monthOf(today);
   // The running month first: the board is worked day by day.
@@ -84,6 +85,7 @@ export function IssuesBoardPage() {
         month={month}
         today={today}
         entityName={current ? sheetName(current) : null}
+        named={isNamedReviewer(current, permissions)}
         initial={{ from: query.from, to: query.to, employee: query.employee }}
       />
     );
@@ -132,6 +134,7 @@ function Board({
   month,
   today,
   entityName,
+  named,
   initial,
 }: {
   entity: string;
@@ -142,6 +145,8 @@ function Board({
   month: string;
   today: string;
   entityName: string | null;
+  /** He is the reviewer of this pay group. */
+  named: boolean;
   initial: { from: string | null; to: string | null; employee: string | null };
 }) {
   const { t } = useSheetTranslation();
@@ -149,7 +154,7 @@ function Board({
   const pick = usePick();
   const label = useActionLabel();
   const permissions = usePermissions();
-  const manages = permissions.can(PERMISSION.timeSheetManage);
+  const manages = named || permissions.can(PERMISSION.timeSheetManage);
   const sheetKey: SheetKey = useMemo(() => ({ entity, group, month }), [entity, group, month]);
   const bounds: Period = listed ?? monthRange(month);
   const last = lastJudgedDay(bounds, today);

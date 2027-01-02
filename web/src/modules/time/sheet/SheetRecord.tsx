@@ -37,7 +37,7 @@ export function ConfirmedNote() {
           <p className="font-semibold">
             {sheet.confirmed_by ? t('confirmed.by', { name: text.name(sheet.confirmed_by), date, n }) : t('confirmed.at', { date, n })}
           </p>
-          {sheet.without_effect ? <p>{t('confirmed.withoutEffect')}</p> : null}
+          {sheet.left_out ? <p>{t('confirmed.leftOut')}</p> : sheet.without_effect ? <p>{t('confirmed.withoutEffect')}</p> : null}
           <p>{t('confirmed.readOnly')}</p>
           {sent && (confirms || manages) ? <p>{t(`reopen.why.${sent}`)}</p> : null}
           {!sent && !confirms && manages ? <p>{t('reopen.why.noRight')}</p> : null}
@@ -252,7 +252,7 @@ function HistoryRow({ event }: { event: SheetEvent }) {
       <div className="flex min-w-0 flex-col gap-0.5">
         <p className="font-medium">
           {t(`history.${event.kind}`, { n: event.version_no ?? '' })}
-          {event.without_effect ? ` · ${t('history.withoutEffect')}` : null}
+          {event.left_out ? ` · ${t('history.leftOut')}` : event.without_effect ? ` · ${t('history.withoutEffect')}` : null}
         </p>
         <p className="text-xs text-muted-foreground">
           {event.actor ? t('history.by', { name: text.name(event.actor), date }) : t('history.at', { date })}

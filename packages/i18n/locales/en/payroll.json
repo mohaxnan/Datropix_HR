@@ -4586,7 +4586,8 @@
       "noAccess": {
         "approver": "This person no longer has access to the system. In a run sent now, this step goes to HR admin or, if there is none, to the owner.",
         "manager": "This person no longer has access to the system, so the role gives nothing.",
-        "decide": "He cannot open approval requests now. His step in a run sent now goes to the HR admin, or to the owner when there is none."
+        "decide": "He cannot open approval requests now. His step in a run sent now goes to the HR admin, or to the owner when there is none.",
+        "reviewer": "No longer has access to the system. Whoever has the right to attendance sheets confirms the sheet."
       },
       "err": {
         "person": "Choose the person, or remove the row.",
@@ -4618,7 +4619,13 @@
         "stay": "Stay on the page",
         "go": "Leave without saving"
       },
-      "ownRun": "When the only approver sent the run himself, the HR admin decides, or the owner when there is none."
+      "ownRun": "When the only approver sent the run himself, the HR admin decides, or the owner when there is none.",
+      "reviewer": {
+        "title": "Attendance reviewer",
+        "about": "Reviews and confirms the attendance sheets of this group, beside whoever has the right to attendance sheets. Does not decide on their own days.",
+        "choose": "Choose an attendance reviewer",
+        "none": "No reviewer is named. Whoever has the right to attendance sheets confirms the sheet."
+      }
     },
     "calc": {
       "open": "Go to the settings",

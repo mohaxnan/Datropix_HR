@@ -3,6 +3,7 @@ import type { ClientResult } from '@/lib/apiResult';
 import { reportsApi } from '@/modules/reports/reportsApi';
 import { sheetApi } from './sheetApi';
 import { monthOf, monthRange, shiftMonth } from '@/modules/leave/leaveModel';
+import { PERMISSION, type Permissions } from '@/lib/permissions';
 import type { TimeSheetListItem } from './sheetTypes';
 
 /** A sheet the caller may open: of a legal entity, or of one of its pay groups. `sheet` = what the list of sheets says about this month. */
@@ -38,6 +39,15 @@ export async function findSheets(client: ApiClient, month: string): Promise<Clie
     response: entities.response,
   };
 }
+
+const SHEET_CODES = [PERMISSION.timeSheetReview, PERMISSION.timeSheetManage, PERMISSION.timeSheetConfirm];
+
+/**
+ * The reader is the named reviewer of this sheet's pay group (T-0288): the server lists it for him although he holds none of
+ * the rights of the sheets. He decides and confirms there, and nowhere else.
+ */
+export const isNamedReviewer = (row: EntityRow | undefined, { can }: Permissions): boolean =>
+  !!row?.group && row.sheet !== null && !SHEET_CODES.some((code) => can(code));
 
 /** Tells the sheets of a list apart: a legal entity can have one of its own and one for each pay group. */
 export const rowKey = ({ id, group }: Pick<EntityRow, 'id' | 'group'>): string => (group ? `${id}|${group.id}` : id);

@@ -650,6 +650,7 @@ function liveSheet(db: SheetDb, scope: Scope): TimeSheet {
         ]
       : [],
     without_effect: false,
+    left_out: false,
     facts_key: db.narrowReach ? null : keyOf([items.map((item) => [item.employee.id, item.facts_key, item.decision?.id]), [...db.exclusions.keys()]]),
     pay_run_state: db.payRuns.get(scope.key) ?? 'NONE',
     differences: countsOf(db, scope),
@@ -724,10 +725,10 @@ function recordOf(db: SheetDb, scope: Scope): SheetRecord {
 }
 
 /** Stores the sheet as it is now as its next version (no checks: the handler and the demo data do those). */
-export function confirmSheet(db: SheetDb, scope: Scope, withoutEffect: boolean, reason: string | null) {
+export function confirmSheet(db: SheetDb, scope: Scope, withoutEffect: boolean, reason: string | null, leftOut = false) {
   const live = liveSheet(db, scope);
   const record = recordOf(db, scope);
-  const event = eventOf(db, { kind: 'CONFIRMED', version_no: record.version + 1, closed_through: scope.computedTo, without_effect: withoutEffect, reason });
+  const event = eventOf(db, { kind: 'CONFIRMED', version_no: record.version + 1, closed_through: scope.computedTo, without_effect: withoutEffect, left_out: leftOut, reason });
   const days = new Map<string, SheetDayValue>();
   for (const employee of scope.people) {
     if (withoutEffect || db.exclusions.has(`${scope.key}|${employee.id}`)) continue;
@@ -743,6 +744,7 @@ export function confirmSheet(db: SheetDb, scope: Scope, withoutEffect: boolean, 
       confirmed_at: event.at,
       confirmed_by: event.actor,
       without_effect: withoutEffect,
+      left_out: leftOut,
       facts_key: null,
     },
     people: scope.people.map((employee) => personOf(db, scope, employee)),
@@ -763,7 +765,7 @@ const hasEffect = (value: SheetDayValue) =>
 function reconcile(db: SheetDb, entity: string) {
   for (const [key, record] of db.records) {
     const version = record.confirmed;
-    if (!version || !key.startsWith(`${entity}|`)) continue;
+    if (!version || version.sheet.left_out || !key.startsWith(`${entity}|`)) continue;
     const [, month = '', group = null] = key.split('|');
     const scope = scopeOf(db, entity, month, group);
     for (const employee of scope.people) {
@@ -1121,18 +1123,19 @@ export function createSheetHandlers(db: SheetDb): RequestHandler[] {
       guard(async () => {
         const current = scope(params, request);
         const input = (await request.json()) as SheetConfirmInput;
-        const reason = input.without_effect ? reasonOf(input.reason) : null;
+        const without = Boolean(input.without_effect || input.left_out);
+        const reason = without ? reasonOf(input.reason) : null;
         const sheet = sheetOf(db, current);
         if (db.narrowReach) throw new Refused(403, 'FORBIDDEN', [{ field: 'employees', code: 'OUT_OF_REACH' }]);
         if (sheet.status === 'CONFIRMED') throw conflict('month', 'ALREADY_CONFIRMED');
         if (db.time.today <= sheet.closes_on) throw conflict('month', 'NOT_OVER');
         if (db.payrollBusy) throw conflict('month', 'PAYROLL_BUSY');
-        if (input.without_effect && !sheet.no_punches) throw conflict('without_effect', 'HAS_PUNCHES');
+        if (input.without_effect && !input.left_out && !sheet.no_punches) throw conflict('without_effect', 'HAS_PUNCHES');
         if (input.facts_key !== sheet.facts_key) throw conflict('facts_key', 'SHEET_CHANGED');
         if (sheet.differences.earlier > 0) throw conflict('differences', 'ITEMS_OPEN');
         const open = db.policy.open_exceptions === 'STOP' ? sheet.counts.open_items : sheet.counts.must_items;
-        if (!input.without_effect && open > 0) throw conflict('items', 'ITEMS_OPEN');
-        const event = confirmSheet(db, current, Boolean(input.without_effect), reason);
+        if (!without && open > 0) throw conflict('items', 'ITEMS_OPEN');
+        const event = confirmSheet(db, current, without, reason, Boolean(input.left_out));
         return HttpResponse.json({ status: 'CONFIRMED', version_no: event.version_no, at: event.at });
       }),
     ),

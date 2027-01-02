@@ -45,6 +45,9 @@ export const payGroupsApi = {
   /** The switch and the approvers in their order; needs `approvals.type.manage`. */
   setApproval: (client: ApiClient, payGroupId: string, body: Schemas['PayGroupApprovalInput']) =>
     client.PUT('/v1/payroll/pay-groups/{pay_group_id}/approval', { params: ofGroup(payGroupId), body }),
+  /** The one who reviews its attendance sheets, or nobody (T-0288); needs `platform.role.assign` and the rights of the sheets. */
+  setReviewer: (client: ApiClient, payGroupId: string, body: Schemas['PayGroupAttendanceReviewerInput']) =>
+    client.PUT('/v1/payroll/pay-groups/{pay_group_id}/attendance-reviewer', { params: ofGroup(payGroupId), body }),
   /** All managers of the group; needs `platform.role.assign` and every right of a role that is given or taken. */
   setManagers: (client: ApiClient, payGroupId: string, body: Schemas['PayGroupManagersInput']) =>
     client.PUT('/v1/payroll/pay-groups/{pay_group_id}/managers', { params: ofGroup(payGroupId), body }),

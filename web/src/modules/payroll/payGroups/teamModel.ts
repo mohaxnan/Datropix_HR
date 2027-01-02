@@ -47,6 +47,11 @@ export const approvalOf = (team: Team): ApprovalDraft => ({
 export const managersOf = (team: Team): ManagersDraft =>
   team.managers.map(({ membership_id: id, employee, active, role }) => ({ key: id, id, employee, active, canDecide: true, role }));
 
+/** Who reviews the attendance sheets of the group; null = nobody is named. */
+export const reviewerOf = ({ attendance_reviewer: one }: Team): Person | null =>
+  one ? { id: one.membership_id, employee: one.employee, active: one.active, canDecide: true } : null;
+export const sameReviewer = (a: Person | null, b: Person | null): boolean => (a?.id ?? '') === (b?.id ?? '');
+
 const sameOrder = (a: readonly TeamRow[], b: readonly TeamRow[]) => a.length === b.length && a.every(({ id }, index) => id === b[index]!.id);
 
 /** The order counts: they decide one after the other. */
