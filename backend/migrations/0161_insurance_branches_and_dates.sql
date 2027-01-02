@@ -1,4 +1,4 @@
--- 0162 — T-0291 S-A2: what a GOSI rate is made of, and from when the insurance facts of a person apply.
+-- 0161 — T-0291 S-A2: what a GOSI rate is made of, and from when the insurance facts of a person apply.
 --
 -- payroll_gosi_rates + branches             jsonb: one object per insurance branch, {branch, employee_rate_bp, employer_rate_bp},
 --                                           branch ANNUITIES, SANED or HAZARDS. The api writes it only when both sides add up to
@@ -24,7 +24,7 @@
 -- recorded only after every api and worker runs this release. Rollback: drop the columns; lost are the splits entered, the dates
 -- and the earlier facts, and the facts of today apply to every open month again.
 --
--- Written by claude-backend (card T-0291 S-A2, 0162 given by claude-orch); the claude-db sign-off and the hash are in AREA.md.
+-- Written by claude-backend (card T-0291 S-A2, 0161 given by claude-orch); the claude-db sign-off and the hash are in AREA.md.
 
 ALTER TABLE payroll_gosi_rates
     ADD COLUMN branches jsonb,

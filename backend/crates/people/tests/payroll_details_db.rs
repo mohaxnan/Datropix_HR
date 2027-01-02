@@ -1351,7 +1351,7 @@ async fn the_insurance_facts_are_kept_sealed_audited_and_read_by_payroll() {
     db.drop_database().await;
 }
 
-/// T-0291 S-A2 (migration 0162, q1064-5): a fact holds from its month; the months before keep what was recorded for them, and payroll
+/// T-0291 S-A2 (migration 0161, q1064-5): a fact holds from its month; the months before keep what was recorded for them, and payroll
 /// reads each month with its own facts.
 #[tokio::test]
 async fn an_insurance_fact_holds_from_its_month() {

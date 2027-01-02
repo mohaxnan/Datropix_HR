@@ -1,4 +1,4 @@
-//! What the insurance rates are made of (T-0291 S-A2, migration 0162): the ready versions have their split, a version entered with one
+//! What the insurance rates are made of (T-0291 S-A2, migration 0161): the ready versions have their split, a version entered with one
 //! must add up, and a payslip says what each branch takes of the same two shares. Synthetic data only.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 

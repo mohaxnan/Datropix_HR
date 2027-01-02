@@ -790,7 +790,7 @@ RECALCULATED. Every file of an operation is removed `KEPT_DAYS` (7) after it was
   the calculated open runs are marked (`time_locks.rs`), locked ones stay. The ages and the early pension are to be confirmed
   by counsel; until then the usual shares go on. Also ASSUMED: a citizen of another Gulf state, and a registered Saudi of pension
   age without a recorded case.
-- A fact holds from its month (T-0291 S-A2, 0162): every way to pay reads a person through `people::payroll::employees_for_period`, which
+- A fact holds from its month (T-0291 S-A2, 0161): every way to pay reads a person through `people::payroll::employees_for_period`, which
   answers with the facts of the month asked for, so a correction or a reopening of January counts with those of January. A
   correction by the data of today says `insurance_fact_changed` when the shares differ and a fact does, not only the wage.
 - The rates by branch (annuities, SANED, hazards): `GosiRate.branches`, for the ready versions from `gosi::ready_branches`, else as

@@ -38,7 +38,7 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
-- T-0291 S-A2 (0162): insurance facts hold from a month. `employees_for_period` resolves them for its `from`, so every pay path is
+- T-0291 S-A2 (0161): insurance facts hold from a month. `employees_for_period` resolves them for its `from`, so every pay path is
   right without knowing it: never read `gosi_registered` or `gosi_case` of `employees` directly for a past month. The branch split is
   only shown, never calculated with. `sheet_dates()` of the api is `payroll::time_locks::RecordFollows`, so an employee update can answer
   409 PAYROLL_BUSY.

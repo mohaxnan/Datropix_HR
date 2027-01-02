@@ -9,7 +9,7 @@
 | Status | ACTIVE (S-A built, draft PR) |
 | Priority | P1 |
 | Depends on | T-0244 S8, T-0280 |
-| Reviewer | claude-qa; claude-db for migrations 0153 and 0162 |
+| Reviewer | claude-qa; claude-db for migrations 0153 and 0161 |
 | Branch | task/T-0291-insurance-facts-server (S-A), task/T-0291-insurance-branches-server (S-A2) |
 | Created / Started / Done | 2027-01-02 / 2027-01-02 / — |
 
@@ -70,7 +70,7 @@ Locked: web/src/modules/people/payrollDetails/**, web/src/modules/payroll/run/In
 - Said as the way it is calculated now, never as law: the two pension ages (not yet confirmed), and that "not registered" changes the calculation only.
 - Not in W1: a list of people whose facts are missing; shares per branch of the insurance (the server does not send them yet).
 
-## S-A2: the rates by branch, and from when a fact holds (migration 0162)
+## S-A2: the rates by branch, and from when a fact holds (migration 0161)
 | Row | Built |
 |---|---|
 | Rates by branch | `GosiRate.branches` (annuities, SANED, hazards). The ready versions have their split; a version entered may have one, which must add up (400 `branches`), or null. The payslip keeps the rates and shows each branch's part of the two shares; the highest rate takes the rounding. Older payslips say nothing. No amount changes. |
@@ -82,7 +82,7 @@ Locked: web/src/modules/people/payrollDetails/**, web/src/modules/payroll/run/In
 
 Rows of the review of S-A2 (q1078): facts that begin later are asked about (409 LATER_FACTS, KEEP or DROP); the whole timeline is read;
 with a date on the record other facts need one; the locked months a save reaches are named; `insurance_fact_changed` compares with
-the standing correction, which keeps its facts (two more columns in 0162); a pensioner takes the hazards branch of his own version.
+the standing correction, which keeps its facts (two more columns in 0161); a pensioner takes the hazards branch of his own version.
 
 Decisions: a date alone is wrong for somebody taken off the register, so the earlier facts are kept beside it (`gosi_earlier`).
 Recorded facts sent with another date correct the date; other facts without a date keep the recorded date. A date is recorded only
@@ -106,7 +106,7 @@ after every api and worker runs this release.
   this join on `task/T-0280-joined-0155`.
 
 ## Evidence
-- Migration 0162 sha256 `3285dc314591da26c32234b030550999693110dc2e4db9a57f3b505c52ec74df` (SQL signed by claude-db 2027-01-02).
+- Migration 0162 sha256 `3285dc314591da26c32234b030550999693110dc2e4db9a57f3b505c52ec74df` (SQL signed by claude-db 2027-01-02). In the joined tree it is 0161, only the number changed: sha256 `7f372b42c66058e65766f74fc0dbfd6dd9bea944f7194e63f74c2792a4a09729`, signature pending.
 - Migration 0153 sha256 `cc94a063a2939c451aaf043734a38f938581c992648508b98f956b0a69aff321` (SQL signed by claude-db 2027-01-02).
 - See the log.
 

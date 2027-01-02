@@ -1,4 +1,4 @@
-//! From when the insurance facts of a person apply (T-0291 S-A2, 0162).
+//! From when the insurance facts of a person apply (T-0291 S-A2, 0161).
 //!
 //! Registered or not and his case belong to months: who was taken off the register in March had his January share rightly. The
 //! record of the employee holds the facts of today with the first month they apply to, and beside them the earlier facts, so
@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::payroll_details::{GosiCase, GosiLaterFacts};
 
-/// What `employees.gosi_earlier` holds at most (its CHECK, 0162).
+/// What `employees.gosi_earlier` holds at most (its CHECK, 0161).
 pub(crate) const MAX_EARLIER: usize = 100;
 
 /// The facts that hold from `from` (`None` = from the beginning) until the next ones.
