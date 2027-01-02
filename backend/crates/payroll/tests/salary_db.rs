@@ -1841,7 +1841,7 @@ impl World {
             .unwrap();
         }
         tx.commit().await.unwrap();
-        access::testing::member_with_roles(
+        access::testing::member(
             self.db.migrator(),
             self.db.app_user(),
             self.tenant,
