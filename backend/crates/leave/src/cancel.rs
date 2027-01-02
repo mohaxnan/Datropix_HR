@@ -24,6 +24,7 @@ use std::pin::Pin;
 
 use access::Caller;
 use alerts::{EntityType, Notice, NotificationKind, NotificationParams};
+use attendance::PayrollLocks;
 use attendance::sheet::{FactDays, SheetDifferenceCause, fact_changed};
 use audit::{Action, Actor, AuditEvent, RequestMeta};
 use chrono::{DateTime, NaiveDate, Utc};
@@ -36,7 +37,6 @@ use serde_json::json;
 use uuid::Uuid;
 
 use crate::balances::balance_of;
-use crate::calendar::LeaveCalendar;
 use crate::law::BalanceRule;
 use crate::requests::{LeaveRequest, LeaveStatus, hide_private, load};
 use crate::types::{LeaveType, current_versions};
@@ -97,8 +97,9 @@ pub type PayRunsFuture<'a> =
 /// What leave needs to know of payroll (payroll depends on leave, so it comes in through this port;
 /// `payroll::time_locks::LockedMonths` implements it): the runs with a day of `days` that hold a
 /// payslip of the employee or belong to one of his legal entities, oldest first. `hold` keeps them
-/// from moving until the caller's transaction ends; 409 `PAYROLL_BUSY` while one is being processed.
-pub trait PayRuns: Send + Sync {
+/// from moving until the caller's transaction ends; 409 `PAYROLL_BUSY` while one is being processed. It answers the confirmed
+/// attendance sheets too (T-0293).
+pub trait PayRuns: PayrollLocks {
     fn with_days_of<'a>(
         &'a self,
         tx: &'a mut TenantTx,
@@ -306,7 +307,7 @@ pub async fn cancel(
     };
     // Boxed: it computes the days again, a large future inside this one.
     Box::pin(fact_changed(
-        &LeaveCalendar,
+        leave.sheet_ports(),
         &mut tx,
         &[fact],
         SheetDifferenceCause::Leave,

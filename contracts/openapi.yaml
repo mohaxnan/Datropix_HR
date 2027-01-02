@@ -55001,6 +55001,13 @@ components:
             WAGE_CHANGED (not confirmed yet, and the wage of the last working day is not the one it was calculated with:
             recalculate. Once sent only an amount entered in the contract or the allowances counts, not a formula changed since;
             its approval then sends it back to DRAFT; said by the settlement and its document, not in the list).
+        attendance_differences:
+          oneOf:
+            - $ref: "#/components/schemas/OpenDifferenceSum"
+            - type: "null"
+          description: |-
+            How many changed attendance days of his no run has now, and what they are worth where that is known (T-0293). They are
+            not in `net_amount`. Only when one settlement is read and it is not confirmed yet; not sent when there are none.
     SettlementExit:
       type: object
       description: What the settlement keeps of its exit case, frozen with the amounts.

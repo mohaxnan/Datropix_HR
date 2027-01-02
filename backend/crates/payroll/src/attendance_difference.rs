@@ -326,26 +326,28 @@ async fn priced_at(
     let Some(mut corrected) = corrected else {
         return Ok(None);
     };
-    if corrected.paid_without {
-        // That run took the leave it knew, which was the leave in force when it was locked (T-0288 S2d).
-        let dates = || corrected.after.keys().copied();
-        if let (Some(first), Some(last)) = (dates().min(), dates().max()) {
-            let counted =
-                leave::payroll::leave_counted(tx, employee, (first, last), locked_at).await?;
-            for (date, value) in &corrected.after {
-                if let Some(leave) = value.leave_alone(*date, &counted) {
-                    corrected.before.entry(*date).or_insert(leave);
-                }
+    // A day nobody judged before was paid in full, but the leave the run knew was taken with it: the one in force when it was locked
+    // (T-0288 S2d, T-0293), or today's while it is open. A leave approved after the lock was taken by nobody.
+    let unjudged: Vec<NaiveDate> = corrected
+        .after
+        .iter()
+        .filter(|(date, value)| {
+            !corrected.before.contains_key(*date)
+                && (corrected.paid_without || value.status == DayStatus::OnLeave)
+        })
+        .map(|(date, _)| *date)
+        .collect();
+    if let (Some(first), Some(last)) = (unjudged.iter().min(), unjudged.iter().max()) {
+        let counted =
+            leave::payroll::leave_counted(tx, employee, (*first, *last), locked_at).await?;
+        for date in &unjudged {
+            let taken = corrected
+                .after
+                .get(date)
+                .and_then(|value| value.leave_alone(*date, &counted));
+            if let Some(leave) = taken {
+                corrected.before.insert(*date, leave);
             }
-        }
-    }
-    // A day nobody judged before was paid in full, but a leave on it was already the leave module's.
-    for (date, value) in &corrected.after {
-        if value.status == DayStatus::OnLeave && !corrected.paid_without {
-            corrected
-                .before
-                .entry(*date)
-                .or_insert_with(|| value.clone());
         }
     }
     let counted_at = if corrected.paid_without {

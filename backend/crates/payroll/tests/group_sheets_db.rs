@@ -1379,7 +1379,7 @@ async fn changed(
     };
     let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
     let calendar = leave::calendar::LeaveCalendar;
-    sheet::fact_changed(&calendar, &mut tx, &[days], cause)
+    sheet::fact_changed((&calendar, &LockedMonths), &mut tx, &[days], cause)
         .await
         .unwrap();
     tx.commit().await.unwrap();

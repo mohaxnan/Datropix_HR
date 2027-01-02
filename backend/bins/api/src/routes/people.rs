@@ -62,6 +62,7 @@ pub(super) fn ctx<'a>(state: &'a AppState, caller: &'a Caller<'a>) -> people::Ct
 pub(super) fn sheet_dates() -> attendance::sheet::SheetDates {
     attendance::sheet::SheetDates {
         calendar: Arc::new(leave::calendar::LeaveCalendar),
+        payroll_locks: Arc::new(payroll::time_locks::LockedMonths),
     }
 }
 

@@ -1,6 +1,6 @@
 # T-0293 — Unpaid leave on days after an early closing day is never taken
 
-- **Status:** design, waits for claude-orch
+- **Status:** in progress; written, not compiled
 - **Agent role:** claude-backend
 - **Found by:** the re-check of T-0288 S2d; the rule is on `main` too
 
@@ -22,7 +22,19 @@ The sheet keeps no day after its closing day. `verdict` in `attendance/src/sheet
 9. No migration. Nothing is opened for months of the past by itself.
 10. Tests: 600.00 once; a leave the run knew, nothing; absence then leave, one day; half a day; a run not locked; a group with a cut-off day and a legal entity.
 
-## Open questions
-- Months paid without a confirmed sheet (source LIVE or NONE): by reading the code, the run takes the unpaid leave approved when it is calculated (`leave::payroll::unpaid_days_x100`), and no later run looks back. So an unpaid leave approved after the lock is lost there on every day of the month, not only after a closing day. Not shown by a test yet. In this card, or a card of its own?
-- Taking back an approved leave with a day in a locked run is refused (PAYROLL_LOCKED, `leave/src/cancel.rs`), so this card is mostly about late approvals.
-- Months that are wrong already: only a list for HR, or nothing?
+## Decided by claude-orch (2027-01-02)
+- Nothing is charged or lost by itself: the difference opens, HR decides it with a reason or adds it to a salary. This is how every difference works already (state UNDECIDED), so this kind needs no rule of its own. The one place that opens it is `late_leave` in `attendance/src/sheet/reconcile.rs`.
+- The settlement keeps the warning and names the amount (`attendance_differences` on the settlement). Taking differences there by itself is a row of its own.
+- Months that are wrong already: only a list for HR. Not built.
+- Branch of its own on top of #1106.
+
+## Built
+- `PayrollLocks::locked_at`, `SheetPorts`, `Known::at_lock`, `late_leave`; `priced_at` and `Stored::against` use the leave at the lock.
+- A leave that is paid in full opens nothing. A half day is not seen: a confirmed sheet stores no half yet, and the company switch for half days is refused.
+- The runs of the sheet are held while such a day is judged: 409 PAYROLL_BUSY, or the job tries again.
+
+## Found, not solved
+- **Months without a confirmed sheet** (source LIVE or NONE), by reading the code: the run takes the unpaid leave approved when it is calculated, and no later run looks back. A leave approved after the lock is lost on every day of the month.
+- An undecided difference does not stop a run, but it does stop the confirmation of the next month's sheet (`refuse_open`), as every difference does.
+- Opening a locked run again and locking it: the leave is in the run then, and a waiting difference of it is worth 0 until HR closes it.
+- Taking back an approved leave with a day in a locked run is refused (PAYROLL_LOCKED), so this is about late approvals.

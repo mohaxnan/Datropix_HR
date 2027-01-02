@@ -547,5 +547,9 @@ async fn an_open_attendance_difference_is_told_on_the_settlement() {
         .unwrap();
     assert!(after.warnings.iter().any(|code| code == CODE));
     assert_eq!(after.net_amount, before.net_amount);
+    // Whoever reads it sees how many they are; this one has no payslip to price it from (T-0293).
+    let read = eos::settlements::get(&w.eos, &hr, before.id).await.unwrap();
+    let sum = read.attendance_differences.unwrap();
+    assert_eq!((sum.count, sum.without_amount), (1, 1));
     w.db.drop_database().await;
 }

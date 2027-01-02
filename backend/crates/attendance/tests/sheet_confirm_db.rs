@@ -246,7 +246,7 @@ async fn a_fact_during_a_confirmation_is_in_it_or_a_difference() {
     let at = instant(1, 8, 0);
     punch(&mut tx, w.staff_employee, PunchDirection::In, vec![at]).await;
     sheet::fact_changed(
-        w.calendar.as_ref(),
+        w.module.ports(),
         &mut tx,
         &[FactDays::of_punch(
             w.staff_employee,
@@ -538,7 +538,7 @@ async fn settling_checks_the_right_before_it_waits() {
     let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
     let at = instant(2, 8, 0);
     sheet::fact_changed(
-        w.calendar.as_ref(),
+        w.module.ports(),
         &mut tx,
         &[FactDays::of_punch(
             w.hr_employee,
@@ -576,7 +576,7 @@ async fn nobody_settles_a_difference_about_himself() {
     let at = instant(1, 8, 0);
     punch(&mut tx, w.hr_employee, PunchDirection::In, vec![at]).await;
     sheet::fact_changed(
-        w.calendar.as_ref(),
+        w.module.ports(),
         &mut tx,
         &[FactDays::of_punch(
             w.hr_employee,
@@ -621,7 +621,7 @@ async fn leave_holidays_and_corrections_reach_a_confirmed_day() {
         to: nov(10),
     };
     sheet::fact_changed(
-        w.calendar.as_ref(),
+        w.module.ports(),
         &mut tx,
         &[fact],
         SheetDifferenceCause::Leave,
@@ -645,7 +645,7 @@ async fn leave_holidays_and_corrections_reach_a_confirmed_day() {
             }
         }
         let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
-        sheet::holiday_changed(w.calendar.as_ref(), &mut tx, nov(1), nov(1))
+        sheet::holiday_changed(w.module.ports(), &mut tx, nov(1), nov(1))
             .await
             .unwrap();
         tx.commit().await.unwrap();
@@ -1131,6 +1131,7 @@ async fn a_move_between_two_confirmations_leaves_no_day_out() {
 fn dates(w: &World) -> sheet::SheetDates {
     sheet::SheetDates {
         calendar: w.calendar.clone(),
+        payroll_locks: w.runs.clone(),
     }
 }
 

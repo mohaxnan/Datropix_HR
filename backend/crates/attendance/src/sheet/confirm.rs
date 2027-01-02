@@ -243,26 +243,25 @@ pub async fn confirm(
     )
     .await?;
 
-    let calendar = module.calendar.as_ref();
     if !without_effect {
         // Their salary takes nothing from attendance now; HR settles their days later.
         let left_out: Vec<EmployeeFacts> = excluded.iter().map(|p| p.facts.clone()).collect();
         let judged = Judged {
             sheet: scope.key(),
+            group: of.group,
             places: &scope.places,
             people: &left_out,
             from: scope.from,
             to: version.closed_through,
             cause: SheetDifferenceCause::Exclusion,
         };
-        reconcile::judge_whole(calendar, &mut tx, &version, &judged).await?;
+        reconcile::judge_whole(module.ports(), &mut tx, &version, &judged).await?;
     }
     if review.is_none() {
-        let locks = module.payroll_locks.as_ref();
-        unpaid::settle((calendar, locks), &mut tx, (of, scope.month), &version).await?;
+        unpaid::settle(module.ports(), &mut tx, (of, scope.month), &version).await?;
     }
     if of.group.is_none() && last_day(scope.month) < module.today() {
-        reconcile::judge_later_days(calendar, &mut tx, sheet).await?;
+        reconcile::judge_later_days(module.ports(), &mut tx, sheet).await?;
     }
     // A sheet under review is not confirmed yet: its people are told when the chain approves it.
     if review.is_none() {
@@ -318,7 +317,7 @@ async fn judge_earlier_months(
     let (grants, scope) = open_for_write(module, &mut tx, caller, SHEET_CONFIRM, of, range).await?;
     require_everyone(&mut tx, caller, &grants, &scope).await?;
     month_end::judge_later_days(
-        module.calendar.as_ref(),
+        module.ports(),
         &mut tx,
         of.entity,
         Some(scope.month),

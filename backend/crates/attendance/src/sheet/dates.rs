@@ -9,12 +9,13 @@ use people::service_dates::{DatesFuture, ServiceDates, ServiceDaysChanged};
 
 use super::reconcile::{self, FactDays, fact_changed};
 use super::{SheetDifferenceCause, last_day};
-use crate::{AbsenceCalendar, query_failed};
+use crate::{AbsenceCalendar, PayrollLocks, query_failed};
 
 /// The confirmed sheets follow the dates of service.
 #[derive(Clone)]
 pub struct SheetDates {
     pub calendar: Arc<dyn AbsenceCalendar>,
+    pub payroll_locks: Arc<dyn PayrollLocks>,
 }
 
 impl ServiceDates for SheetDates {
@@ -41,8 +42,8 @@ impl ServiceDates for SheetDates {
                 from: days.from.max(first),
                 to: days.to.map_or(last, |to| to.min(last)),
             };
-            let calendar = self.calendar.as_ref();
-            fact_changed(calendar, tx, &[fact], SheetDifferenceCause::Employment).await
+            let ports = (self.calendar.as_ref(), self.payroll_locks.as_ref());
+            fact_changed(ports, tx, &[fact], SheetDifferenceCause::Employment).await
         })
     }
 }

@@ -255,7 +255,9 @@ async fn drain(w: &World) {
     registry
         .register_job(
             leave::decision::DECISION_JOB,
-            leave::decision::DecisionHandler,
+            leave::decision::DecisionHandler {
+                payroll_locks: Arc::new(attendance::NoPayrollLocks),
+            },
             jobs::JobOptions::default(),
         )
         .unwrap();

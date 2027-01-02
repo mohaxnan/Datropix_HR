@@ -562,6 +562,20 @@ pub trait PayrollLocks: Send + Sync {
         Box::pin(async { Ok(sheet::PaidWithout::default()) })
     }
 
+    /// When the run that paid `employees` for the month of the sheet `of` was locked (T-0293): it took the leave that was in force then.
+    /// Whoever is missing was not paid for good yet. `hold` keeps the runs that read the sheet until the transaction ends, so none
+    /// is locked meanwhile; 409 `PAYROLL_BUSY` (field `month`) while one is being processed. Nobody unless the implementation knows runs.
+    fn locked_at<'a>(
+        &'a self,
+        _tx: &'a mut TenantTx,
+        _of: sheet::SheetOf,
+        _month: NaiveDate,
+        _employees: &'a [Uuid],
+        _hold: bool,
+    ) -> CalendarFuture<'a, std::collections::HashMap<Uuid, chrono::DateTime<chrono::Utc>>> {
+        Box::pin(async { Ok(std::collections::HashMap::new()) })
+    }
+
     /// The pay groups with a sheet of their own for the month that starts on `month`, and who stands where because of them (T-0288
     /// S2). Empty unless the implementation knows pay groups: then everybody stands on the sheet of his legal entity.
     fn sheet_places<'a>(
@@ -643,6 +657,9 @@ pub trait PayrollLocks: Send + Sync {
     }
 }
 
+/// What a confirmed sheet needs to judge a day again: the leave, and when payroll took it.
+pub type SheetPorts<'a> = (&'a dyn AbsenceCalendar, &'a dyn PayrollLocks);
+
 /// No payroll (tests, and a deployment without the payroll module).
 #[derive(Debug, Clone, Copy, Default)]
 pub struct NoPayrollLocks;
@@ -670,6 +687,11 @@ pub struct Attendance {
 }
 
 impl Attendance {
+    /// Leave and payroll, as the confirmed sheets ask them ([`sheet::fact_changed`]).
+    pub fn ports(&self) -> SheetPorts<'_> {
+        (self.calendar.as_ref(), self.payroll_locks.as_ref())
+    }
+
     pub fn new(
         database: Database,
         clock: Arc<dyn Clock>,

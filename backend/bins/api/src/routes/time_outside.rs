@@ -95,7 +95,8 @@ pub async fn accept_outside_punch(
     ApiJson(input): ApiJson<OutsidePunchAcceptInput>,
 ) -> Result<(StatusCode, ApiJson<OutsidePunch>), ApiError> {
     let caller = caller(&state, principal);
-    let accepted = outside::accept(&module(&state), &caller, &meta, path.punch_id, &input).await?;
+    let accepted =
+        outside::accept(&time_module(&state), &caller, &meta, path.punch_id, &input).await?;
     Ok((StatusCode::CREATED, ApiJson(accepted)))
 }
 
@@ -117,6 +118,6 @@ pub async fn unaccept_outside_punch(
     ApiPath(path): ApiPath<OutsidePunchPath>,
 ) -> Result<StatusCode, ApiError> {
     let caller = caller(&state, principal);
-    outside::unaccept(&module(&state), &caller, &meta, path.punch_id).await?;
+    outside::unaccept(&time_module(&state), &caller, &meta, path.punch_id).await?;
     Ok(StatusCode::NO_CONTENT)
 }

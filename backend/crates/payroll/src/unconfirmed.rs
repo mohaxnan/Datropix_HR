@@ -9,7 +9,7 @@
 //! - **A sheet confirmed after the run was sent** changes nothing in it. What it says about them becomes differences against "paid in full"
 //!   ([`attendance::sheet`], `unpaid`), which HR settles with a later month. Until then the run and the month keep naming the open sheet.
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use attendance::sheet::{PaidPerson, PaidWithout, SheetKey, SheetOf};
 use chrono::{DateTime, NaiveDate, Utc};
@@ -269,14 +269,10 @@ const PAID_ON_SHEET: &str = "SELECT p.employee_id, used.sheet->>'version_id' IS 
        AND (used.sheet->>'pay_group_id')::uuid IS NOT DISTINCT FROM $4 \
      ORDER BY p.employee_id";
 
-/// [`attendance::PayrollLocks::paid_without`].
-pub(crate) async fn paid_without(
-    tx: &mut TenantTx,
-    of: SheetOf,
-    month: NaiveDate,
-) -> Result<PaidWithout, AppError> {
+/// Holds every run of the month that reads the sheet `of`, or whose payslips name it, until the transaction ends: their status. 409
+/// PAYROLL_BUSY while one is being processed.
+async fn hold(tx: &mut TenantTx, of: SheetOf, month: NaiveDate) -> Result<Vec<String>, AppError> {
     let tenant = *tx.tenant().tenant_id.as_uuid();
-    // Held first: a run that is being sent is either sent now or finds the sheet confirmed.
     let failed = |error: sqlx::Error| {
         if is_lock_not_available(&error) {
             busy()
@@ -301,6 +297,51 @@ pub(crate) async fn paid_without(
         .await
         .map_err(failed)?;
     held.extend(naming);
+    Ok(held)
+}
+
+/// When the locked run of the month was locked that paid each of `$5`: a run that reads the sheet, or whose payslip of him names it.
+const LOCKED_AT: &str = "SELECT p.employee_id, max(r.locked_at) \
+     FROM payroll_runs r JOIN payroll_payslips p ON p.tenant_id = r.tenant_id AND p.run_id = r.id \
+     WHERE r.tenant_id = $1 AND r.period_start = $3 AND NOT r.is_trial AND r.status = 'LOCKED' AND r.locked_at IS NOT NULL \
+       AND p.employee_id = ANY($5) \
+       AND ((r.legal_entity_id = $2 AND CASE WHEN $4::uuid IS NULL THEN r.window_to IS NULL ELSE r.pay_group_id = $4 END) \
+            OR EXISTS (SELECT 1 FROM jsonb_array_elements(p.facts->'attendance'->'sheets') AS used(sheet) \
+                       WHERE (used.sheet->>'legal_entity_id')::uuid = $2 \
+                         AND (used.sheet->>'pay_group_id')::uuid IS NOT DISTINCT FROM $4)) \
+     GROUP BY p.employee_id";
+
+/// [`attendance::PayrollLocks::locked_at`].
+pub(crate) async fn locked_at(
+    tx: &mut TenantTx,
+    (of, month): (SheetOf, NaiveDate),
+    employees: &[Uuid],
+    held: bool,
+) -> Result<HashMap<Uuid, DateTime<Utc>>, AppError> {
+    if held {
+        hold(tx, of, month).await?;
+    }
+    let rows: Vec<(Uuid, DateTime<Utc>)> = sqlx::query_as(LOCKED_AT)
+        .bind(tx.tenant().tenant_id.as_uuid())
+        .bind(of.entity)
+        .bind(month)
+        .bind(of.group)
+        .bind(employees)
+        .fetch_all(&mut **tx)
+        .await
+        .map_err(query_failed("read when the runs of a sheet were locked"))?;
+    Ok(rows.into_iter().collect())
+}
+
+/// [`attendance::PayrollLocks::paid_without`].
+pub(crate) async fn paid_without(
+    tx: &mut TenantTx,
+    of: SheetOf,
+    month: NaiveDate,
+) -> Result<PaidWithout, AppError> {
+    let tenant = *tx.tenant().tenant_id.as_uuid();
+    // Held first: a run that is being sent is either sent now or finds the sheet confirmed.
+    let held = hold(tx, of, month).await?;
     let sent = held
         .iter()
         .any(|status| ["REVIEWED", "APPROVED", "LOCKED"].contains(&status.as_str()));

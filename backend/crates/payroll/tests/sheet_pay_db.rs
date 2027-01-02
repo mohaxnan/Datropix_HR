@@ -497,9 +497,14 @@ async fn approved_leave(w: &World, employee: Uuid, code: &str, start: NaiveDate,
         to: end,
     };
     let calendar = leave::calendar::LeaveCalendar;
-    sheet::fact_changed(&calendar, &mut tx, &[days], SheetDifferenceCause::Leave)
-        .await
-        .unwrap();
+    sheet::fact_changed(
+        (&calendar, &LockedMonths),
+        &mut tx,
+        &[days],
+        SheetDifferenceCause::Leave,
+    )
+    .await
+    .unwrap();
     tx.commit().await.unwrap();
 }
 
@@ -525,9 +530,14 @@ async fn taken_back(w: &World, employee: Uuid, start: NaiveDate, end: NaiveDate)
         to: end,
     };
     let calendar = leave::calendar::LeaveCalendar;
-    sheet::fact_changed(&calendar, &mut tx, &[days], SheetDifferenceCause::Leave)
-        .await
-        .unwrap();
+    sheet::fact_changed(
+        (&calendar, &LockedMonths),
+        &mut tx,
+        &[days],
+        SheetDifferenceCause::Leave,
+    )
+    .await
+    .unwrap();
     tx.commit().await.unwrap();
 }
 
@@ -2394,6 +2404,71 @@ async fn add_all_differences(w: &World, employee: Uuid) {
             .await
             .unwrap();
     }
+}
+
+/// T-0293: the sheet closes on the 25th and November is paid. An unpaid leave of the days after it, approved after the lock, is one
+/// difference for each day and is taken once; what the run knew already, and a leave that is paid in full, open none.
+#[tokio::test]
+async fn an_unpaid_leave_after_the_closing_day_and_the_lock_is_taken_once() {
+    use OpenDifferenceState::{InRun, Undecided};
+    let w = world().await;
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    set(&mut tx, "time.sheet_close_day", "25").await;
+    tx.commit().await.unwrap();
+    approved_leave(&w, w.extra, "unpaid", nov(29), nov(29)).await;
+    confirm(&w).await;
+    let november = paid_november(&w).await;
+    let slip = payslip(&w, november, w.extra).await;
+    assert_eq!(line(&slip, "UNPAID_LEAVE"), Some((Some(1), 20_000)));
+
+    approved_leave(&w, w.refused, "unpaid", nov(29), nov(30)).await;
+    approved_leave(&w, w.errand, "annual", nov(29), nov(30)).await;
+    let waiting = all_open(&w).await;
+    let days: Vec<_> = waiting
+        .items
+        .iter()
+        .map(|item| (item.employee.id, item.work_date.as_naive(), told(item)))
+        .collect();
+    let undecided = (Undecided, Some(-20_000), None, None);
+    assert_eq!(
+        days,
+        [
+            (w.refused, nov(29), undecided),
+            (w.refused, nov(30), undecided)
+        ]
+    );
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let sum = open_differences::sum_of_person(&mut tx, w.refused)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!((sum.count, sum.without_amount), (2, 0));
+    assert_eq!(sum.to_take, Money::from_halalas(-40_000));
+    let none = open_differences::sum_of_person(&mut tx, w.extra).await;
+    assert_eq!(none.unwrap(), None);
+    tx.commit().await.unwrap();
+
+    // Nobody decided it, so no salary takes it.
+    let december = run_of(&w, DECEMBER).await;
+    let slip = payslip(&w, december, w.refused).await;
+    assert_eq!((line(&slip, DIFFERENCE), waits(&slip)), (None, vec![]));
+    add_all_differences(&w, w.refused).await;
+    calculate(&w, december).await;
+    let slip = payslip(&w, december, w.refused).await;
+    let without_consent = (DIFFERENCE, 40_000, CarryReason::ConsentMissing);
+    assert_eq!(waits(&slip), [without_consent]);
+    consent(&w, december, w.refused, -40_000).await.unwrap();
+    calculate(&w, december).await;
+    let slip = payslip(&w, december, w.refused).await;
+    assert_eq!(line(&slip, DIFFERENCE), Some((None, 40_000)));
+    let states: Vec<_> = all_open(&w).await.items.iter().map(|d| d.state).collect();
+    assert_eq!(states, [InRun, InRun]);
+    w.clock
+        .set(Utc.with_ymd_and_hms(2027, 2, 2, 9, 0, 0).unwrap());
+    let january = run_of(&w, JANUARY).await;
+    let slip = payslip(&w, january, w.refused).await;
+    assert_eq!((line(&slip, DIFFERENCE), waits(&slip)), (None, vec![]));
+    w.db.drop_database().await;
 }
 
 /// T-0228: the difference of a sick leave taken back gives back what each day lost in ITS sick year, and the

@@ -8,6 +8,9 @@
 //! - The days after an early closing day, and the week that ends in them, are judged once when the
 //!   month is over: [`judge_later_days`] writes them as differences and marks the version.
 //!
+//! - A LEAVE on a day without a confirmed value is the leave module's while his run is not locked. After that only the leave the run
+//!   counted is, and every other one opens a difference ([`late_leave`], T-0293), which waits for HR like all of them.
+//!
 //! Locks: facts and rules share the legal entity's advisory lock, which a confirmation, a reopening
 //! and a settlement hold alone. After it, the confirmed sheet row is locked, so two facts of one day
 //! are judged one after the other and the second sees the first.
@@ -20,7 +23,7 @@
 //! company first ([`super::SheetDates`]), so the change is in the version or it is judged here. A
 //! fact holds the rows of its people, so it and such a change are judged one after the other.
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use chrono::{DateTime, Duration, Months, NaiveDate, Utc};
 use db::TenantTx;
@@ -34,11 +37,12 @@ use super::days::SheetDay;
 use super::switches;
 use super::value::{Effect, with_short};
 use super::{
-    Places, SheetDayValue, SheetDifferenceCause, Stored, Version, last_day, members_of, refusal,
-    stored_columns, to_stored,
+    Places, SheetDayValue, SheetDifferenceCause, SheetOf, Stored, Version, last_day, members_of,
+    refusal, stored_columns, to_stored,
 };
+use crate::compute::DayStatus;
 use crate::report::{compute_days, week_start};
-use crate::{AbsenceCalendar, LeaveSpan, query_failed};
+use crate::{AbsenceCalendar, LeaveSpan, SheetPorts, query_failed};
 
 /// The last day on which a sheet can begin its month and still hold `day`.
 fn sheets_until(day: NaiveDate) -> NaiveDate {
@@ -207,21 +211,33 @@ struct Known {
     /// His run was sent before the sheet was confirmed, and the day it paid is not the one HR found (T-0288 S2d): what it paid, None = in
     /// full. Without this the two pay the same.
     paid_before: Option<Option<SheetDayValue>>,
+    /// Nothing of the day is stored, but his run is locked: the leave it took for the day, None = it paid the day in full (T-0293).
+    at_lock: Option<Option<SheetDayValue>>,
 }
 
 impl Known {
     /// What was paid for the day; none when attendance had no effect on it.
     fn paid(&self) -> Option<&SheetDayValue> {
-        let in_month = match &self.paid_before {
+        let in_month = match self.paid_before.as_ref().or(self.at_lock.as_ref()) {
             Some(paid) => paid.as_ref(),
             None => self.confirmed.as_ref(),
         };
         self.settled.as_ref().or(in_month)
     }
 
-    /// His run paid the day in full and counted no leave on it: a leave on it now is not taken yet.
+    /// His run paid the day in full before HR confirmed it.
     fn paid_in_full(&self) -> bool {
         self.settled.is_none() && self.paid_before == Some(None)
+    }
+
+    /// His run counted no leave on the day: a leave on it now is not taken yet.
+    fn leave_not_taken(&self) -> bool {
+        self.paid_in_full() || (self.settled.is_none() && self.at_lock == Some(None))
+    }
+
+    /// The sheet says nothing of what was paid for the day.
+    fn unknown(&self) -> bool {
+        self.confirmed.is_none() && self.settled.is_none() && self.paid_before.is_none()
     }
 
     /// The day whose answers still hold.
@@ -340,7 +356,7 @@ fn verdict(now: &SheetDay, version: &Version, known: &Known, whole: bool) -> Ver
     // a leave alone is no difference there.
     let paid = before.map_or_else(
         || Effect {
-            leave: effect.leave.clone().filter(|_| !known.paid_in_full()),
+            leave: effect.leave.clone().filter(|_| !known.leave_not_taken()),
             ..Effect::default()
         },
         |b| b.effect(&version.policy),
@@ -361,10 +377,65 @@ fn verdict(now: &SheetDay, version: &Version, known: &Known, whole: bool) -> Ver
     }
 }
 
+/// The days of `computed` with a leave and nothing stored whose run is locked: what that run took for each, so that a leave it did not
+/// know is found (T-0293). A run that is not locked takes the leave of today. The caller holds the locks of the sheet.
+async fn late_leave(
+    (calendar, locks): SheetPorts<'_>,
+    tx: &mut TenantTx,
+    (of, month): (SheetOf, NaiveDate),
+    computed: &HashMap<Uuid, Vec<SheetDay>>,
+    known: &mut HashMap<Day, Known>,
+) -> Result<(), AppError> {
+    let mut days: BTreeMap<Uuid, Vec<&SheetDay>> = BTreeMap::new();
+    for (employee, his) in computed {
+        for day in his {
+            let stored = known.get(&(*employee, day.date));
+            if day.status == DayStatus::OnLeave && stored.is_none_or(Known::unknown) {
+                days.entry(*employee).or_default().push(day);
+            }
+        }
+    }
+    if days.is_empty() {
+        return Ok(());
+    }
+    let people: Vec<Uuid> = days.keys().copied().collect();
+    let locked = locks.locked_at(tx, of, month, &people, true).await?;
+    for (employee, days) in days {
+        let Some(at) = locked.get(&employee) else {
+            continue;
+        };
+        let dates = || days.iter().map(|day| day.date);
+        let (Some(first), Some(last)) = (dates().min(), dates().max()) else {
+            continue;
+        };
+        let taken = calendar
+            .leave_in_force(tx, &[employee], (first, last), *at)
+            .await?;
+        for day in days {
+            let was = day.value().leave_alone(day.date, &taken);
+            // A leave that is paid in full takes nothing, so nobody has to decide it.
+            let costs = match (&was, day.leave_type_code.as_deref()) {
+                (None, Some(code)) => {
+                    calendar
+                        .lost_share(tx, employee, day.date, code, None)
+                        .await?
+                }
+                _ => 1,
+            };
+            if costs > 0 {
+                known.entry((employee, day.date)).or_default().at_lock = Some(was);
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Days to judge again on one confirmed sheet.
 pub(super) struct Judged<'a> {
     /// The sheet and who stands on it: only their days on it are judged.
     pub sheet: (Uuid, NaiveDate),
+    /// The pay group whose sheet it is.
+    pub group: Option<Uuid>,
     pub places: &'a Places,
     pub people: &'a [EmployeeFacts],
     pub from: NaiveDate,
@@ -379,7 +450,7 @@ fn wire(value: &SheetDayValue) -> Result<serde_json::Value, AppError> {
 /// Computes `judged` again and keeps the differences of `version` up to date. The caller holds the
 /// locks. Returns the number of differences it opened or changed.
 async fn judge(
-    calendar: &dyn AbsenceCalendar,
+    ports: SheetPorts<'_>,
     tx: &mut TenantTx,
     version: &Version,
     judged: &Judged<'_>,
@@ -390,10 +461,32 @@ async fn judge(
         return Ok(0);
     }
     // Confirmed days only, all of them over: no clock.
-    let computed = compute_days(calendar, tx, judged.people, (from, to), None).await?;
+    let mut computed: HashMap<Uuid, Vec<SheetDay>> =
+        compute_days(ports.0, tx, judged.people, (from, to), None)
+            .await?
+            .into_iter()
+            .map(|(employee, days)| (employee, days.iter().map(SheetDay::from).collect()))
+            .collect();
     let histories = entity_histories(tx, judged.people).await?;
     let ids: Vec<Uuid> = judged.people.iter().map(|p| p.id).collect();
-    let known = known_days(tx, version.id, &ids, (from, to)).await?;
+    for (employee, days) in &mut computed {
+        let history = histories.get(employee);
+        days.retain(|day| {
+            history.is_some_and(|history| {
+                judged
+                    .places
+                    .here(judged.sheet, *employee, history, day.date)
+            })
+        });
+    }
+    let mut known = known_days(tx, version.id, &ids, (from, to)).await?;
+    if !version.left_out {
+        let of = SheetOf {
+            entity: judged.sheet.0,
+            group: judged.group,
+        };
+        late_leave(ports, tx, (of, judged.sheet.1), &computed, &mut known).await?;
+    }
     let unknown = Known::default();
     // As the month was confirmed, his pay group included (T-0280).
     let switches = switches::kept(tx, version.id).await?.unwrap_or_default();
@@ -405,21 +498,9 @@ async fn judge(
             ..*version
         };
         for day in computed.get(&employee).into_iter().flatten() {
-            let here = histories.get(&employee).is_some_and(|history| {
-                let places = judged.places;
-                places.here(judged.sheet, employee, history, day.date)
-            });
-            if !here {
-                continue;
-            }
             let key = (employee, day.date);
             let stored = known.get(&key).unwrap_or(&unknown);
-            let verdict = verdict(
-                &SheetDay::from(day),
-                version,
-                stored,
-                whole(employee, day.date),
-            );
+            let verdict = verdict(day, version, stored, whole(employee, day.date));
             if matches!(verdict, Verdict::Open(_) | Verdict::Change(..)) {
                 waiting += 1;
             }
@@ -621,12 +702,12 @@ pub(super) async fn paid_at_lock(
 
 /// [`judge`] for days that nobody judged yet: all of each day counts.
 pub(super) async fn judge_whole(
-    calendar: &dyn AbsenceCalendar,
+    ports: SheetPorts<'_>,
     tx: &mut TenantTx,
     version: &Version,
     judged: &Judged<'_>,
 ) -> Result<u64, AppError> {
-    judge(calendar, tx, version, judged, &|_, _| true).await
+    judge(ports, tx, version, judged, &|_, _| true).await
 }
 
 // --- facts ----------------------------------------------------------------------------------------
@@ -656,7 +737,7 @@ impl FactDays {
 /// it changes become differences. It waits for a running confirmation, so the fact is either in the
 /// new version or a difference. Nothing happens on an open sheet.
 pub async fn fact_changed(
-    calendar: &dyn AbsenceCalendar,
+    ports: SheetPorts<'_>,
     tx: &mut TenantTx,
     facts: &[FactDays],
     cause: SheetDifferenceCause,
@@ -717,13 +798,14 @@ pub async fn fact_changed(
         };
         let judged = Judged {
             sheet: on,
+            group: sheet.group,
             places: &places,
             people: &mine,
             from: week_start(from).max(version.counted_from.unwrap_or(sheet.month)),
             to: (week_start(to) + Duration::days(6)).min(sheet.judged_through(&version)),
             cause,
         };
-        judge(calendar, tx, &version, &judged, &|employee, date| {
+        judge(ports, tx, &version, &judged, &|employee, date| {
             days.get(&employee)
                 .is_some_and(|spans| spans.iter().any(|(from, to)| *from <= date && date <= *to))
         })
@@ -736,7 +818,7 @@ pub async fn fact_changed(
 /// who works or has a confirmed day on one of them. Whose holiday it is (the whole company or chosen
 /// places) does not matter here: a day whose facts did not change makes no difference.
 pub async fn holiday_changed(
-    calendar: &dyn AbsenceCalendar,
+    ports: SheetPorts<'_>,
     tx: &mut TenantTx,
     from: NaiveDate,
     to: NaiveDate,
@@ -763,7 +845,7 @@ pub async fn holiday_changed(
             to,
         })
         .collect();
-    fact_changed(calendar, tx, &facts, SheetDifferenceCause::Holiday).await
+    fact_changed(ports, tx, &facts, SheetDifferenceCause::Holiday).await
 }
 
 // --- days after the closing day -------------------------------------------------------------------
@@ -798,7 +880,7 @@ pub(super) async fn sheets_with_later_days(
 /// they become differences and the version is marked. Call it only when the month is over, with the
 /// legal entity locked alone. A second call does nothing.
 pub(super) async fn judge_later_days(
-    calendar: &dyn AbsenceCalendar,
+    ports: SheetPorts<'_>,
     tx: &mut TenantTx,
     sheet: Uuid,
 ) -> Result<u64, AppError> {
@@ -838,13 +920,14 @@ pub(super) async fn judge_later_days(
     people.extend(people::directory::employee_facts_of(tx, &missing).await?);
     let judged = Judged {
         sheet: on,
+        group: stored.group,
         places: &places,
         people: &people,
         from,
         to: end,
         cause: SheetDifferenceCause::AfterClose,
     };
-    let waiting = judge(calendar, tx, &version, &judged, &|_, date| {
+    let waiting = judge(ports, tx, &version, &judged, &|_, date| {
         date > version.closed_through
     })
     .await?;
@@ -960,7 +1043,6 @@ mod tests {
     };
 
     use super::*;
-    use crate::compute::DayStatus;
 
     fn date(day: u32) -> NaiveDate {
         NaiveDate::from_ymd_opt(2026, 11, day).unwrap()
@@ -1144,6 +1226,41 @@ mod tests {
             verdict(&unpaid, &v, &Known::default(), true),
             Verdict::Nothing
         );
+    }
+
+    /// T-0293: after the lock only the leave the run knew is taken.
+    #[test]
+    fn a_leave_the_locked_run_did_not_know_is_a_difference() {
+        let v = version(false);
+        let mut unpaid = day(DayStatus::OnLeave, 0, 0);
+        unpaid.leave_type_code = Some("unpaid".into());
+        let id = Uuid::from_u128(7);
+        let mut stored = Known {
+            at_lock: Some(None),
+            ..Known::default()
+        };
+        let found = verdict(&unpaid, &v, &stored, true);
+        assert_eq!(found, Verdict::Open(Box::new(unpaid.value())));
+        // It was found absent first: the day is one difference, and the leave takes its place.
+        stored.pending = Some((id, day(DayStatus::Absent, 0, 0).value()));
+        let found = verdict(&unpaid, &v, &stored, true);
+        assert_eq!(found, Verdict::Change(id, Box::new(unpaid.value())));
+        // The run knew it.
+        stored.at_lock = Some(Some(SheetDayValue::on_leave("unpaid")));
+        assert_eq!(verdict(&unpaid, &v, &stored, true), Verdict::Void(id));
+        // HR left it, or a salary took it: it does not come back.
+        let left = Known {
+            ignored: Some(unpaid.value()),
+            at_lock: Some(None),
+            ..Known::default()
+        };
+        let settled = Known {
+            settled: Some(unpaid.value()),
+            ..Known::default()
+        };
+        for stored in [left, settled] {
+            assert_eq!(verdict(&unpaid, &v, &stored, true), Verdict::Nothing);
+        }
     }
 
     #[test]

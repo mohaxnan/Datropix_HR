@@ -26527,6 +26527,11 @@ export interface components {
         Settlement: {
             /** Format: uuid */
             approval_request_id: string | null;
+            /**
+             * @description How many changed attendance days of his no run has now, and what they are worth where that is known (T-0293). They are
+             *     not in `net_amount`. Only when one settlement is read and it is not confirmed yet; not sent when there are none.
+             */
+            attendance_differences?: components["schemas"]["OpenDifferenceSum"] | null;
             award_amount: components["schemas"]["Money"];
             /** @description The fraction applied ("1/1", "1/3", "0/1", …). */
             award_fraction: string;
