@@ -139,7 +139,7 @@ describe('employee groups list (T-0172)', () => {
     const named = (kind: GroupUse['kind'], id: string, code: string | null = null) => ({ kind, id, code, name_ar: id, name_en: id });
     api.people.groups.usesOf = (id) =>
       id === operations!.id
-        ? [named('REQUEST_TYPE_AUDIENCE', 'r1'), named('REQUEST_TYPE_AUDIENCE', 'r2'), named('APPROVAL_PATH_CONDITION', 'r3'), named('LEAVE_TYPE_AUDIENCE', 'l1'), named('TIME_POLICY_TARGET', 't1', 'EXCUSE')]
+        ? [named('REQUEST_TYPE_AUDIENCE', 'r1'), named('REQUEST_TYPE_AUDIENCE', 'r2'), named('APPROVAL_PATH_CONDITION', 'r3'), named('LEAVE_TYPE_AUDIENCE', 'l1'), named('TIME_POLICY_TARGET', 't1', 'EXCUSE'), named('TIME_POLICY_TARGET', 't2', 'PUNCH_LOCATION')]
         : [];
     const { user } = render(<GroupsPage />, api);
     const row = within(await screen.findByRole('listitem', { name: 'Operations past probation' }));
@@ -152,6 +152,7 @@ describe('employee groups list (T-0172)', () => {
       '/admin/request-types/r3?tab=paths',
       '/admin/leave',
       '/admin/time/policies?kind=EXCUSE',
+      '/admin/time/punch-places?tab=policies',
     ]);
   });
 

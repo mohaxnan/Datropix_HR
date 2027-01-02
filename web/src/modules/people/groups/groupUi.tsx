@@ -21,6 +21,7 @@ export function hrefOfUse(use: GroupUse): string {
     case 'LEAVE_TYPE_AUDIENCE':
       return '/admin/leave';
     case 'TIME_POLICY_TARGET':
+      if (use.code === 'PUNCH_LOCATION') return TIME_PATHS.punchPlaces('policies');
       return use.code === 'EXCUSE' || use.code === 'PUNCH_CORRECTION' ? `${TIME_PATHS.policies}?kind=${use.code}` : TIME_PATHS.policies;
   }
 }
