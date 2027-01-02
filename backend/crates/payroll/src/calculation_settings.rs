@@ -622,6 +622,19 @@ async fn reach_open_runs(tx: &mut TenantTx) -> Result<(), AppError> {
     Ok(())
 }
 
+/// The changes of one company wait for each other, whatever scope they are of: what a group states and what it follows are checked
+/// together ([`refuse_pairs`]), and two changes at once would not see each other (q0165-1).
+async fn one_change_at_a_time(tx: &mut TenantTx) -> Result<(), AppError> {
+    sqlx::query(
+        "SELECT pg_advisory_xact_lock(hashtextextended('payroll.calculation_settings:' || $1::text, 0))",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .execute(&mut **tx)
+    .await
+    .map_err(query_failed("wait for another change of calculation settings"))?;
+    Ok(())
+}
+
 /// 400 [`PAIR_NOT_OFFERED`] when the company or one of its pay groups has BY_PARTS with 24 or 26 days now.
 async fn refuse_pairs(tx: &mut TenantTx) -> Result<(), AppError> {
     let found: bool = sqlx::query_scalar(
@@ -751,6 +764,7 @@ pub async fn set(
     if let Some(group) = pay_group_id {
         known_group(&mut tx, group).await?;
     }
+    one_change_at_a_time(&mut tx).await?;
     let (before, version) = stated_for_change(&mut tx, pay_group_id).await?;
     if input.expected_version.is_some_and(|read| read != version) {
         return Err(stale());

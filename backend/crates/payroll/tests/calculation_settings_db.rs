@@ -703,6 +703,41 @@ async fn a_part_month_by_parts_reaches_the_run_and_is_refused_with_24_or_26_days
     w.db.drop_database().await;
 }
 
+/// q0165-1: the company takes 24 days while a group takes its part month by parts. Each is allowed alone, and the second one is refused
+/// also when neither had been saved as the other began.
+#[tokio::test]
+async fn two_changes_at_once_never_leave_a_pair_that_is_not_offered() {
+    let w = world().await;
+    let branch = group(&w, "مجموعة الفرع").await;
+    for _ in 0..5 {
+        let of_24 = CalculationSettingsInput {
+            day_basis: Some(DayBasis::Days24),
+            ..CalculationSettingsInput::default()
+        };
+        let by_parts = CalculationSettingsInput {
+            proration: Some(Proration::ByParts),
+            ..CalculationSettingsInput::default()
+        };
+        let none = CalculationSettingsInput::default();
+        let change = async |scope: Option<Uuid>, input: &CalculationSettingsInput| {
+            calculation_settings::set(&w.module, &caller(&w.hr), &meta(), scope, input).await
+        };
+        let (company, of_branch) =
+            tokio::join!(change(None, &of_24), change(Some(branch), &by_parts));
+        assert_ne!(company.is_ok(), of_branch.is_ok(), "one of the two");
+        let error = company.err().or(of_branch.err()).unwrap();
+        refused(
+            &error,
+            ErrorCode::ValidationFailed,
+            "proration",
+            "PAIR_NOT_OFFERED",
+        );
+        change(None, &none).await.unwrap();
+        change(Some(branch), &none).await.unwrap();
+    }
+    w.db.drop_database().await;
+}
+
 /// T-0286, acceptance: all days of a month absent never cost more than the month, whatever it is divided by, and the day is held to
 /// 1 / 30.
 #[tokio::test]

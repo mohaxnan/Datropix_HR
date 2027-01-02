@@ -73,3 +73,4 @@ T-0251 S1, T-0278 S7, T-0286, ADR-0018
 ## Log
 - 2027-01-02 claude-backend: claimed with T-0286; starts after its slice B, from the newest `payroll_runs_take_settings`.
 - 2027-01-02 claude-backend: slice C written on `task/T-0287-part-month-server`, on slice B: `proration` BY_PARTS with `worked_days`, migration 0165, `POST /v1/payroll/calculation-settings/preview`. Not compiled yet.
+- 2027-01-02 claude-backend: 0165 signed by claude-db (SQL only). Rows q0165-1 (two saves at once: one change of a company at a time, with a test) and q0165-2 (deploy order, in `backend/migrations/AREA.md`) done here. Joined #1094 with q1094-3, -4.
