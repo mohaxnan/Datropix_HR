@@ -5531,7 +5531,7 @@ fn people_cases(fixture: &Fixture) -> Vec<Case> {
             format!("/v1/people/employees/{employee}/events"),
             None,
         ),
-        // T-0280 S7: no such line of his, so 404 with the rights.
+        // T-0280 S7: nobody is told, as he has no user; the line of the pay change is his.
         case(
             "POST",
             "/v1/people/employees/{employee_id}/events/{event_id}/notify",
