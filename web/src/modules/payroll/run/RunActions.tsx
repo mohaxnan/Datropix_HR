@@ -182,6 +182,8 @@ export function RunActions({
   const [without, setWithout] = useState<number | null>(null);
   /** The mark of those the run was calculated for without attendance: it goes with the run. */
   const accepted = useRef<string | undefined>(undefined);
+  /** The figures to send could not be read again; the number = how often. */
+  const [notRead, setNotRead] = useState(0);
   /** An earlier month has a confirmed sheet and no run: it comes first. */
   const [unpaidMonth, setUnpaidMonth] = useState<{ month: string; calculatedAt: string | null; count: number } | null>(null);
   const monthLabel = useMonthLabel();
@@ -215,14 +217,30 @@ export function RunActions({
   async function askSend() {
     setSendFailure(null);
     setSheetRefused(0);
+    setNotRead(0);
     accepted.current = undefined;
     if (known?.state === 'OPEN') {
       // It may have been confirmed in another tab or by somebody else since the page was opened.
       const now = await attendance.refresh();
       if (now?.state === 'OPEN' && !withoutSheet(now)) return;
       if (now?.state === 'CHANGED') return sheetChanged();
+      // The yes is of an earlier calculation, and this page may not have seen it: its answer was lost, or somebody else did it (q1131-1).
+      if (accepted.current && !(await isReadAgain())) return;
     }
     await askLast();
+  }
+
+  /** The run as it is now stands on the page, and can still be sent. */
+  async function isReadAgain(): Promise<boolean> {
+    setBusy('review');
+    const fresh = await callApi(() => payrollApi.getRun(client, run.id));
+    setBusy(null);
+    if (!fresh.ok) {
+      setNotRead((n) => n + 1);
+      return false;
+    }
+    onChanged(fresh.data, null);
+    return fresh.data.status === 'CALCULATED' && !fresh.data.needs_recalculation;
   }
 
   /** The sheet is open: false = not sent now, because it is asked about or refused. Without `unconfirmed` the server does not know how to send it so. */
@@ -614,6 +632,11 @@ export function RunActions({
         {run.needs_recalculation && sendRefused > 0 && !late ? (
           <RunLine key="entries" tone="danger" turn={sendRefused}>
             <span className="font-semibold">{t('send.refusedTitle')}</span> {t('send.refused')}
+          </RunLine>
+        ) : null}
+        {notRead > 0 && run.status === 'CALCULATED' ? (
+          <RunLine key="unread" tone="danger" turn={notRead} actions={<LineButton onClick={() => void askSend()}>{t('approval.retry')}</LineButton>}>
+            {t('send.unread')}
           </RunLine>
         ) : null}
         {decision.isLate ? (

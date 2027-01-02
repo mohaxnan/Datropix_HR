@@ -113,7 +113,8 @@
     "confirm": "Yes, send for approval",
     "refusedTitle": "The run was not sent for approval.",
     "refused": "Something that affects pay changed after the last calculation, so its numbers are out of date. Press “Recalculate”, check the numbers, then send it again.",
-    "saving": "Sending…"
+    "saving": "Sending…",
+    "unread": "The current figures of the run couldn't be read, so it was not sent for approval. Try again."
   },
   "late": {
     "refusedUnnamed": "Something that affects pay changed after the last calculation, so the numbers of this run are out of date.",
