@@ -283,7 +283,8 @@ impl Places {
         silent: &[&Person],
     ) -> Result<(), AppError> {
         let end = last_day(month);
-        // A day of another confirmed sheet is not his here: when that one is opened again, it must find it.
+        // A day of another confirmed sheet is not his here: when that one is opened again, it must find it. The days of a sheet follow
+        // each other, so two sheets of one person meet at an end and one span is enough (q0163-8).
         let own = |employee: Uuid, (first, last): Span| {
             let days: Vec<NaiveDate> = first
                 .iter_days()
