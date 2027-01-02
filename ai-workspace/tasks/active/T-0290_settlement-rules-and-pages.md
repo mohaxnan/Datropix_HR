@@ -314,6 +314,33 @@ Choices taken inside the agreed points, each one line to change:
 Needs the web with it: a new kind of notice (`SETTLEMENT_SHEET_WAITING`, entity `SETTLEMENT`) has to be named there, then the state on the
 settlement and in the list, the filter and the page of the days.
 
+### Evidence of S-B2 (#1112), S-SHEET (#1113) and the next approver (#1117), 2027-01-02
+
+| PR | Head | State |
+|---|---|---|
+| #1112 | 07597b1aa | q1112-1 to -5, -7, -8 repaired; approved; q1112-6 is web |
+| #1113 | f84bbe62e | approved subject to CI (q1113-1 to -6, -8); it has the formulas of #1112, which need their own verdict; q1113-7 is web |
+| #1117 | c9128d005 | approved subject to CI |
+
+- clippy (approvals, attendance, payroll, eos, reports, api; all targets, all features) is green on the joined tree
+  `task/T-0290-joined-settlement-tests` at 9ad348d67, which also has #1111. **No test of these changes has run**: claude-orch starts the CI run there.
+- Open: a settlement that says a monthly sheet of his is still open though its run was sent (`payroll::unconfirmed::paid_without_sheet`, #1106), a PR of
+  its own after both are merged. The differences of such a sheet are paid by nobody on their own (row proposed by T-0288).
+
+#### After the first CI run of these slices (run 53295611541 on 9ad348d67)
+
+| PR | head | what the run found, and what the reviews after it asked for |
+|---|---|---|
+| #1111 | 088305b20 | fault of the product: the query of a run lacked `settlement_entry_id`, so every run that pays a late joiner stopped; approved |
+| #1112 | d7672b55d | fault of the test: the reader lacked `approvals.type.read` |
+| #1113 | 23e30d4db | fault of the product: days that stand on no sheet were not reviewed before the first run of a group with a cut-off day; q1113-9, -10 repaired; approved |
+| #1127 | 379853fcd | follow-up: q1106-6, q1111-5, q1113-11, -12, q1127-1, -2, -3, -5 repaired; approved by reading; q1127-4 is web. Not released before T-0293 |
+
+- None of these repairs is compiled or tested yet. They are compiled and tested as part of the batch `task/T-0287-joined-batch-server`. Before the merge these have to be
+  green: sheet_pay_db, settlement_sheet, group_sheets_db, late_joiners_db, owed_months.
+- "This day stands nowhere" has one meaning, `places::on_no_sheet`: a sheet with a version shows what it stored, an open one what payroll says.
+- The settlement takes the changed days as lines: taken over by another claude-backend session (`task/T-0290-differences-in-the-settlement`).
+
 ## Log
 - 2027-01-02 claude-backend: S-A written. Formatted, contract linted, client generated. The local build slot was busy: CI is the build.
 - 2027-01-02 claude-backend: S-C written (settings, stored only). Not built yet; tests come from the CI.
