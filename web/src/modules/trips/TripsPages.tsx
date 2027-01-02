@@ -14,10 +14,11 @@ import { APPROVALS_PATHS } from '@/modules/approvals/paths';
 import { usePaged } from '@/modules/approvals/usePaged';
 import { ForChosenEmployee } from '@/modules/people/ForChosenEmployee';
 import { EmployeeSelect, useEmployeeDirectory, useMyEmployee } from '@/modules/time/timeUi';
+import { SetTripAmountDialog } from './SetTripAmountDialog';
 import { TripAmount, TripDayLines, TripStatusBadge, TripWithdrawalNote, WithdrawTripDialog, useAllowanceNames, useTripDays } from './TripParts';
 import { TripRequestDialog } from './TripRequestDialog';
 import { TRIPS_PATHS } from './paths';
-import { TRIP_STATUSES, chosenOf } from './tripModel';
+import { TRIP_STATUSES, chosenOf, needsAmount } from './tripModel';
 import type { Trip, TripStatus } from './tripTypes';
 import { type TripQuery, tripsApi } from './tripsApi';
 import { useTripsTranslation } from './useTripsTranslation';
@@ -25,8 +26,8 @@ import { mayOpenTripPolicies } from './ways';
 
 const useTrips = (query: Omit<TripQuery, 'cursor'>) => {
   const client = useApiClient();
-  const { employee_id, status, q } = query;
-  return usePaged((cursor) => tripsApi.list(client, { employee_id, status, q, cursor }), [client, employee_id, status, q]);
+  const { employee_id, status, q, needs_amount } = query;
+  return usePaged((cursor) => tripsApi.list(client, { employee_id, status, q, needs_amount, cursor }), [client, employee_id, status, q, needs_amount]);
 };
 
 /** `/trips/mine`: the reader's own business trips, and asking for one (`?ask=1` opens the form). */
@@ -85,7 +86,7 @@ function MyTrips({ employeeId }: { employeeId: string }) {
   );
 }
 
-type Filter = TripStatus | 'ALL';
+type Filter = TripStatus | 'ALL' | 'NO_AMOUNT';
 
 /** `/trips/manage`: the business trips of the employees, and asking for one of them (`?for=` opens the form for him). */
 export function TripsPage() {
@@ -93,6 +94,8 @@ export function TripsPage() {
   const { can } = usePermissions();
   const mayPolicies = mayOpenTripPolicies(can);
   const mayFile = can(PERMISSION.tripRequestOnBehalf);
+  // Those who can type one: what waits for them is found in one press.
+  const filters: readonly Filter[] = ['ALL', ...(can(PERMISSION.tripManage) && can(PERMISSION.payrollRunRead) ? (['NO_AMOUNT'] as const) : []), ...TRIP_STATUSES];
   const directory = useEmployeeDirectory();
   const me = useMyEmployee();
   const myId = me.state.status === 'ready' ? me.state.data.employee_id : null;
@@ -171,8 +174,8 @@ export function TripsPage() {
         <EmptyState icon={UsersIcon} title={t('manage.chooseTitle')} description={t('manage.choose')} />
       ) : (
         <>
-          <FilterTabs label={t('manage.filter')} tabs={(['ALL', ...TRIP_STATUSES] as const).map((key) => ({ key, label: key === 'ALL' ? t('manage.all') : t(`status.${key}`) }))} value={filter} onChange={setFilter} />
-          <StaffTrips key={round} query={{ employee_id: employee || undefined, status: filter === 'ALL' ? undefined : filter, q: q || undefined }} myId={myId} onNotice={setNotice} />
+          <FilterTabs label={t('manage.filter')} tabs={filters.map((key) => ({ key, label: key === 'ALL' ? t('manage.all') : key === 'NO_AMOUNT' ? t('manage.noAmount') : t(`status.${key}`) }))} value={filter} onChange={setFilter} />
+          <StaffTrips key={round} query={{ employee_id: employee || undefined, ...(filter === 'NO_AMOUNT' ? { needs_amount: true } : { status: filter === 'ALL' ? undefined : filter }), q: q || undefined }} myId={myId} onNotice={setNotice} />
         </>
       )}
       {asking ? <TripRequestDialog onBehalf onDoubt={again} onClose={() => setAsking(false)} onSubmitted={sent(() => setAsking(false))} /> : null}
@@ -213,6 +216,7 @@ function Trips({
   const { t } = useTripsTranslation();
   const [withdrawing, setWithdrawing] = useState<Trip | null>(null);
   const [cancelling, setCancelling] = useState<Trip | null>(null);
+  const [changing, setChanging] = useState<Trip | null>(null);
   const replace = (trip: Trip) => list.update((items) => items.map((item) => (item.id === trip.id ? trip : item)));
 
   if (list.state.status === 'loading') return <LoadingState lines={5} />;
@@ -220,7 +224,7 @@ function Trips({
   if (list.items.length === 0) return <EmptyState icon={BriefcaseIcon} title={empty.title} description={empty.text} />;
   return (
     <>
-      <TripsTable trips={list.items} withEmployee={withEmployee} onWithdraw={setWithdrawing} onCancel={setCancelling} />
+      <TripsTable trips={list.items} withEmployee={withEmployee} onWithdraw={setWithdrawing} onCancel={setCancelling} onAmount={setChanging} />
       <LoadMore hasMore={list.hasMore} loading={list.loadingMore} failure={list.moreFailure} onClick={() => void list.loadMore()} />
       {withdrawing ? (
         <WithdrawTripDialog
@@ -237,6 +241,20 @@ function Trips({
           }}
         />
       ) : null}
+      {changing ? (
+        <SetTripAmountDialog
+          trip={changing}
+          onClose={(stale) => {
+            setChanging(null);
+            if (stale) list.reload();
+          }}
+          onSaved={(trip) => {
+            setChanging(null);
+            replace(trip);
+            onNotice(t('setAmount.done'));
+          }}
+        />
+      ) : null}
       {cancelling?.approval_request_id ? (
         <CancelDialog
           request={{ id: cancelling.approval_request_id }}
@@ -247,7 +265,7 @@ function Trips({
           }}
           onCancelled={() => {
             // The trip follows its request a moment later (worker), so the row is changed here.
-            replace({ ...cancelling, status: 'CANCELLED', problem: null, open_allowances: [] });
+            replace({ ...cancelling, status: 'CANCELLED', problem: null, may_change_amount: false });
             setCancelling(null);
             onNotice(t('cancelled'));
           }}
@@ -257,7 +275,7 @@ function Trips({
   );
 }
 
-function TripsTable({ trips, withEmployee, onWithdraw, onCancel }: { trips: readonly Trip[]; withEmployee: boolean; onWithdraw: (trip: Trip) => void; onCancel: (trip: Trip) => void }) {
+function TripsTable({ trips, withEmployee, onWithdraw, onCancel, onAmount }: { trips: readonly Trip[]; withEmployee: boolean } & Record<'onWithdraw' | 'onCancel' | 'onAmount', (trip: Trip) => void>) {
   const { t } = useTripsTranslation();
   const pick = usePick();
   const days = useTripDays();
@@ -322,8 +340,7 @@ function TripsTable({ trips, withEmployee, onWithdraw, onCancel }: { trips: read
                 </td>
                 <td data-label={t('col.status')} className={tdClasses}>
                   <TripStatusBadge status={trip.status} />
-                  {trip.problem && trip.status === 'PENDING' ? <span className="mt-1 block max-w-xs text-xs text-muted-foreground">{t(`row.problem.${trip.problem}`, { names: names(trip.open_allowances) })}</span> : null}
-                  {trip.problem && trip.status === 'APPROVED' ? <span className="mt-1 block max-w-xs text-xs text-muted-foreground">{t('row.policyMoved')}</span> : null}
+                  {needsAmount(trip) ? <span className="mt-1 block max-w-xs text-xs text-muted-foreground">{t('row.needsAmount')}</span> : null}
                   {trip.withdrawal ? (
                     <div className="mt-1 max-w-xs text-xs text-muted-foreground">
                       <TripWithdrawalNote trip={trip} />
@@ -333,7 +350,12 @@ function TripsTable({ trips, withEmployee, onWithdraw, onCancel }: { trips: read
                 <td data-label={t('col.amount')} className={tdClasses}>
                   <TripAmount trip={trip} />
                 </td>
-                <td className={tdClasses}>
+                <td className={cn(tdClasses, 'space-y-2')}>
+                  {trip.may_change_amount ? (
+                    <Button type="button" size="sm" variant="outline" className="max-sm:h-11" aria-label={of('row.amountOf')} onClick={() => onAmount(trip)}>
+                      {t('row.amount')}
+                    </Button>
+                  ) : null}{' '}
                   {trip.status === 'PENDING' && request && me !== null && trip.requested_by_membership_id === me ? (
                     <Button type="button" size="sm" variant="outline" className="max-sm:h-11" aria-label={of('row.cancelOf')} onClick={() => onCancel(trip)}>
                       {t('row.cancel')}

@@ -69,5 +69,5 @@ export function readTicketFacts(facts: unknown): TicketFacts {
 export const readYes = (value: unknown): boolean | null => (value === true || value === 'YES' ? true : value === false || value === 'NO' ? false : null);
 
 /** Why an approved one is not cancelled now: keys under `withdraw.refused`. */
-export const WITHDRAW_REFUSED = ['NOT_APPROVED', 'IN_PAYROLL', 'BANK_FILE_EXPORTED'] as const;
+export const WITHDRAW_REFUSED = ['OWN_RECORD', 'NOT_APPROVED', 'IN_PAYROLL', 'BANK_FILE_EXPORTED', 'IN_SETTLEMENT'] as const;
 export type WithdrawRefusal = (typeof WITHDRAW_REFUSED)[number];

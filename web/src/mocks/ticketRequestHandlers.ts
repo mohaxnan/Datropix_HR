@@ -40,6 +40,12 @@ export const createTicketRequestsDb = (parts: Pick<TicketRequestsDb, 'tickets' |
     const problem = row && offer(db, row.employee.id, row.family_members).problem;
     return problem ? { field: 'ticket', code: problem } : null;
   };
+  const seen = parts.approvals.amountOf;
+  parts.approvals.amountOf = (request) => {
+    if (request.request_type_code !== TICKET_TYPE_CODE) return seen?.(request);
+    const row = db.rows.find(({ id }) => id === request.entity_ref);
+    return row && offer(db, row.employee.id, row.family_members).amount;
+  };
   return db;
 };
 
@@ -89,6 +95,8 @@ function shown(db: TicketRequestsDb, row: Ticket, single = false): Ticket {
     amount: amounts ? now.amount : null,
     payment: amounts ? row.payment : null,
     paid_in_month: amounts ? (db.paidIn.get(row.employee.id) ?? null) : null,
+    // Never said to himself: a settlement can be prepared before he knows.
+    in_settlement: row.in_settlement && !own && db.may.amounts,
     may_withdraw: row.status === 'APPROVED' && (own ? db.may.request : db.may.manage),
   };
 }
@@ -172,6 +180,7 @@ export function createTicketRequestHandlers(db: TicketRequestsDb): RequestHandle
       if (row.employee.id === employeeId(0) ? !db.may.request : !db.may.manage) return refused(403);
       if (row.status === 'WITHDRAWN') return HttpResponse.json(shown(db, row));
       if (row.status !== 'APPROVED') return refused(409, [{ field: 'status', code: 'NOT_APPROVED' }]);
+      if (row.in_settlement) return row.employee.id === employeeId(0) ? refused(403, [{ field: 'ticket_id', code: 'OWN_RECORD' }]) : refused(409, [{ field: 'status', code: 'IN_SETTLEMENT' }]);
       if (row.payment && db.held) return refused(409, [{ field: 'status', code: db.held }]);
       Object.assign(row, { status: 'WITHDRAWN', payment: null, withdrawal: { at: new Date().toISOString(), by: mockPersonOf(MOCK_ME), by_membership_id: MOCK_ME, reason: reason.trim() } });
       return HttpResponse.json(shown(db, row));
@@ -204,6 +213,7 @@ export function storeTicket(db: TicketRequestsDb, employee: Employee, family: nu
     terms: null,
     amount: null,
     payment: null,
+    in_settlement: false,
     may_withdraw: false,
     approval_request_id: approval.id,
     requested_by: mockPersonOf(requester),

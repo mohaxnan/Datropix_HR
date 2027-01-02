@@ -1,4 +1,4 @@
-import { BanIcon, CheckIcon, ClockIcon, HourglassIcon, Undo2Icon, XIcon } from 'lucide-react';
+import { BanIcon, CheckIcon, ClockIcon, Undo2Icon, XIcon } from 'lucide-react';
 import { type ComponentProps, useState } from 'react';
 import { Link } from '@/app/router';
 import { Field, InlineMessage, Input } from '@/components/ui/field';
@@ -6,11 +6,12 @@ import { useApiClient } from '@/lib/api';
 import { type ApiFailure, callApi } from '@/lib/apiResult';
 import { useDateFormatters } from '@/lib/date';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
+import { cn } from '@/lib/utils';
 import { Badge, FormDialog, useMyMembershipId, usePick } from '@/modules/approvals/approvalsUi';
 import { formatSar } from '@/modules/payroll/payrollModel';
 import { useMonthLabel } from '@/modules/time/timeUi';
-import { ALLOWANCES, FIELD_OF, TEXT, WITHDRAW_REFUSED, type WithdrawRefusal, fits } from './tripModel';
-import type { Trip, TripAllowance, TripProblem, TripStatus, TripTerms } from './tripTypes';
+import { ALLOWANCES, FIELD_OF, TEXT, WITHDRAW_REFUSED, type WithdrawRefusal, fits, paidOutside, typedAmount } from './tripModel';
+import type { Trip, TripAllowance, TripStatus, TripTerms, TripWorking } from './tripTypes';
 import { tripsApi } from './tripsApi';
 import { useTripsTranslation } from './useTripsTranslation';
 
@@ -74,15 +75,23 @@ export function TripAmount({ trip }: { trip: Trip }) {
   const month = useMonthLabel();
   if (trip.status !== 'PENDING' && trip.status !== 'APPROVED' && trip.status !== 'WITHDRAWN') return <>—</>;
   if (!trip.amounts_shown) return <span className="text-muted-foreground">{t('amount.hidden')}</span>;
-  if (trip.amount === null) return <span className="text-muted-foreground">{t(trip.status === 'PENDING' ? 'amount.later' : 'amount.none')}</span>;
+  const outside = paidOutside(trip) && trip.status !== 'WITHDRAWN' ? <span className="block text-xs text-muted-foreground">{t('amount.paidOutside')}</span> : null;
+  if (trip.amount === null)
+    return (
+      <>
+        <span className="text-muted-foreground">{t('amount.none')}</span>
+        {outside}
+      </>
+    );
   if (trip.status === 'PENDING')
     return (
       <>
         <Sar halalas={trip.amount} />
-        <span className="block text-xs text-muted-foreground">{t('amount.expected')}</span>
+        <span className="block text-xs text-muted-foreground">{t(typedAmount(trip) === null ? 'amount.expected' : 'amount.typed')}</span>
+        {outside}
       </>
     );
-  const paid = trip.amount > 0 && trip.status === 'APPROVED';
+  const paid = trip.amount > 0 && trip.status === 'APPROVED' && !outside;
   return (
     <>
       <Sar halalas={trip.amount} />
@@ -91,13 +100,14 @@ export function TripAmount({ trip }: { trip: Trip }) {
           {trip.payment ? t(`amount.way.${trip.payment.way}`, { month: month(trip.payment.month) }) : t(trip.in_settlement ? 'amount.inSettlement' : 'amount.noRun')}
         </span>
       ) : null}
+      {outside}
       {trip.status === 'WITHDRAWN' && trip.amount > 0 ? <span className="block text-xs text-muted-foreground">{t('amount.withdrawn')}</span> : null}
     </>
   );
 }
 
-/** What the policy says of the city, as it is written there. */
-export function TripTermsList({ terms, waiting }: { terms: TripTerms; waiting: boolean }) {
+/** What the policy says of the city for one day, as it is written there: for who asks for a trip. */
+export function TripTermsList({ terms }: { terms: TripTerms }) {
   const { t } = useTripsTranslation();
   const { destination: place } = terms;
   return (
@@ -114,14 +124,14 @@ export function TripTermsList({ terms, waiting }: { terms: TripTerms; waiting: b
         ))}
         <div>
           <dt className="text-xs text-muted-foreground">{t('terms.travelDays')}</dt>
-          <dd className="tabular-nums">{place.travel_days}</dd>
+          <dd className="tabular-nums">{place.travel_days === 0 ? t('terms.noLimit') : place.travel_days}</dd>
         </div>
         <div>
           <dt className="text-xs text-muted-foreground">{t('terms.basis')}</dt>
           <dd>{t(`terms.basisOf.${terms.stay_basis}`)}</dd>
         </div>
       </dl>
-      <p className="text-xs text-muted-foreground">{t(waiting ? 'terms.noteNow' : 'terms.noteThen')}</p>
+      <p className="text-xs text-muted-foreground">{t('terms.note')}</p>
     </section>
   );
 }
@@ -132,40 +142,95 @@ function PoliciesLink() {
   if (!can(PERMISSION.payrollComponentManage)) return null;
   return (
     <Link href={POLICIES} className="font-medium underline underline-offset-4">
-      {t('blocked.toPolicies')}
+      {t('needsAmount.toPolicies')}
     </Link>
   );
 }
 
-/** Why the last approval of a waiting trip is refused today: what is missing, that nothing happens to the request, and who can do what. */
-export function TripBlocked({ problem, open }: { problem: TripProblem; open: readonly TripAllowance[] }) {
+/** Nobody has an amount for it: why, that it is approved all the same, and that nothing is paid until HR types one. */
+export function TripNoAmount({ trip }: { trip: Pick<Trip, 'problem' | 'status'> }) {
   const { t } = useTripsTranslation();
-  const rule = problem === 'TRIP_AMOUNT_RULE_OPEN';
+  if (!trip.problem) return null;
+  const waiting = trip.status === 'PENDING';
   return (
     <InlineMessage tone="warning">
-      <p className="flex items-center gap-2 font-medium">
-        <HourglassIcon className="size-4 shrink-0" aria-hidden="true" />
-        {t('blocked.title')}
+      <p className="font-medium">{t('needsAmount.title')}</p>
+      <p className="mt-1">{t(`needsAmount.why.${trip.problem}`)}</p>
+      <p className="mt-1">
+        {t(waiting ? 'needsAmount.waiting' : 'needsAmount.approved')} {waiting ? <PoliciesLink /> : null}
       </p>
-      <p className="mt-1">{t(`blocked.why.${problem}`)}</p>
-      {rule && open.length > 0 ? (
-        <ul aria-label={t('blocked.open')} className="mt-1 list-disc ps-5">
-          {open.map((one) => (
-            <li key={one}>{t(`allowance.${one}`)}</li>
-          ))}
-        </ul>
-      ) : null}
-      <p className="mt-2">{t('blocked.stays')}</p>
-      <dl className="mt-2 flex flex-col gap-1">
-        {(['approver', 'requester', 'policies'] as const).map((who) => (
-          <div key={who} className="flex flex-wrap gap-x-1">
-            <dt className="font-medium">{t(`blocked.who.${who}`)}</dt>
-            <dd>
-              {t(`blocked.can.${who}.${problem}`)} {who === 'policies' && !rule ? <PoliciesLink /> : null}
-            </dd>
-          </div>
-        ))}
-      </dl>
+    </InlineMessage>
+  );
+}
+
+/** How the policy's amount comes about: each chosen allowance by its days or nights, as the server worked it out. */
+export function TripWorkingTable({ terms, working, trip }: { terms: TripTerms; working: TripWorking; trip: Pick<Trip, 'calendar_days' | 'status' | 'amount_change'> }) {
+  const { t } = useTripsTranslation();
+  const limit = terms.destination.travel_days;
+  const head = 'pb-1 text-start text-xs font-normal text-muted-foreground';
+  return (
+    <section aria-label={t('working.title')} className="flex flex-col gap-2 rounded-card border border-border bg-muted px-4 py-3 text-sm">
+      <p className="font-medium">{t('terms.policy', { name: terms.policy.name, city: terms.destination.city_name })}</p>
+      {working.parts.length > 0 ? (
+        <table className="w-full">
+          <caption className="sr-only">{t('working.title')}</caption>
+          <thead>
+            <tr>
+              <th scope="col" className={head}>{t('working.allowance')}</th>
+              <th scope="col" className={head}>{t('working.rate')}</th>
+              <th scope="col" className={head}>{t('working.units')}</th>
+              <th scope="col" className={cn(head, 'text-end')}>{t('col.amount')}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {working.parts.map(({ allowance, rate, units, amount }) => (
+              <tr key={allowance} className="border-t border-border">
+                <th scope="row" className="py-1.5 pe-2 text-start font-normal">{t(`allowance.${allowance}`)}</th>
+                <td className="py-1.5 pe-2 tabular-nums">
+                  <bdi dir="ltr">{formatSar(rate)}</bdi>
+                </td>
+                <td className="py-1.5 pe-2">{t(allowance === 'ACCOMMODATION' && terms.stay_basis === 'PER_NIGHT' ? 'working.nights' : 'working.days', { n: units })}</td>
+                <td className="py-1.5 text-end tabular-nums">
+                  <bdi dir="ltr">{formatSar(amount)}</bdi>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+          <tfoot>
+            <tr className="border-t border-border font-medium">
+              <th scope="row" colSpan={3} className="py-1.5 pe-2 text-start font-medium">{t('working.total')}</th>
+              <td className="py-1.5 text-end">
+                <Sar halalas={working.total} />
+              </td>
+            </tr>
+          </tfoot>
+        </table>
+      ) : (
+        <p>{t('form.noAllowance')}</p>
+      )}
+      {working.counted_days < trip.calendar_days ? <p>{t('working.limited', { n: working.counted_days, all: trip.calendar_days, limit })}</p> : null}
+      {typedAmount(trip) !== null ? <p>{t('working.notPaid')}</p> : null}
+      <p className="text-xs text-muted-foreground">{t(trip.status === 'PENDING' ? 'working.noteNow' : 'working.noteThen')}</p>
+    </section>
+  );
+}
+
+/** What HR said about the amount, who and when, and why. */
+export function TripAmountNote({ trip }: { trip: Trip }) {
+  const { t } = useTripsTranslation();
+  const dates = useDateFormatters();
+  const me = useMyMembershipId();
+  const pick = usePick();
+  const { amount_change: change } = trip;
+  if (!change) return null;
+  const what = change.amount !== null ? (change.paid_outside_run ? 'both' : 'typed') : 'outside';
+  const date = dates.instant(change.at);
+  const mine = me !== null && change.by_membership_id === me;
+  return (
+    <InlineMessage tone="info">
+      <p>{t(`change.${what}`)}</p>
+      <p>{mine ? t('change.byYou', { date }) : change.by ? t('change.by', { date, name: pick(change.by.full_name_ar, change.by.full_name_en) }) : t('change.at', { date })}</p>
+      <p className="break-words">{t('change.note', { note: change.note })}</p>
     </InlineMessage>
   );
 }

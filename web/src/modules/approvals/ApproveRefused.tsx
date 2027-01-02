@@ -4,7 +4,7 @@ import { LoanPaperLink } from './requestFactsUi';
 import { useApprovalsTranslation } from './useApprovalsTranslation';
 
 /** The reasons the server gives that have a sentence of their own here; any other is shown in its own (English) words. */
-const KNOWN: readonly string[] = ['PREPARED_THE_SETTLEMENT', 'PREPARED_THE_RUN', 'DECIDES_TWICE', 'LATER_STEP', 'CONSENT_REQUIRED', 'CONSENT_REFUSED', 'INSUFFICIENT_BALANCE', 'STATEMENT_WINDOW_OPEN', 'DECISION_TOO_LATE', 'INACTIVE', 'EARLIER_MONTH_UNDECIDED', 'EARLIER_MONTH_NOT_PAID', 'NO_TRIP_POLICY', 'CITY_NOT_IN_POLICY', 'TRIP_AMOUNT_RULE_OPEN', 'NO_TICKET_POLICY', 'TICKET_BY_CONTRACT_OPEN', 'TOO_MANY_FAMILY_MEMBERS', 'NO_TICKET_COST'];
+const KNOWN: readonly string[] = ['PREPARED_THE_SETTLEMENT', 'PREPARED_THE_RUN', 'DECIDES_TWICE', 'LATER_STEP', 'CONSENT_REQUIRED', 'CONSENT_REFUSED', 'INSUFFICIENT_BALANCE', 'STATEMENT_WINDOW_OPEN', 'DECISION_TOO_LATE', 'INACTIVE', 'EARLIER_MONTH_UNDECIDED', 'EARLIER_MONTH_NOT_PAID', 'CHANGED_THE_AMOUNT', 'NO_TICKET_POLICY', 'TICKET_BY_CONTRACT_OPEN', 'TOO_MANY_FAMILY_MEMBERS', 'NO_TICKET_COST'];
 /** Time does not run back: nothing but rejecting remains, and the reason says so. */
 const FOR_GOOD = 'DECISION_TOO_LATE';
 

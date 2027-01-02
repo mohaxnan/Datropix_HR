@@ -97,7 +97,8 @@
     "way": {
       "IN_RUN": "In the run of {{month}}, with the salary",
       "OUTSIDE_RUN": "In the run of {{month}}, paid by hand outside it"
-    }
+    },
+    "inSettlement": "No payroll run takes it: it belongs to the settlement of the employee. Check there that its amount is included"
   },
   "terms": {
     "title": "What the ticket policy says",
@@ -212,7 +213,9 @@
     "refused": {
       "NOT_APPROVED": "The request is not approved any more. Close this window to see its status now.",
       "IN_PAYROLL": "The amount of the tickets is in a payroll run that was sent for approval, approved or locked. That run is returned or reopened first, then the tickets can be cancelled.",
-      "BANK_FILE_EXPORTED": "The bank file of the run that carries the amount of the tickets was exported, so the money may be on its way. The tickets cannot be cancelled now."
+      "BANK_FILE_EXPORTED": "The bank file of the run that carries the amount of the tickets was exported, so the money may be on its way. The tickets cannot be cancelled now.",
+      "OWN_RECORD": "You cannot cancel these tickets of yours yourself now. Ask HR to.",
+      "IN_SETTLEMENT": "The amount of the tickets is in the employee's settlement. Its addition is deleted there or the settlement is cancelled first, then the tickets can be cancelled."
     }
   }
 }

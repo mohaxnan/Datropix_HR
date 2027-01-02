@@ -2,16 +2,15 @@ import { addDays } from '@datropix/date-utils';
 import { http, HttpResponse, type RequestHandler } from 'msw';
 import { asApiObject } from '@/modules/approvals/approvalsTypes';
 import type { Employee } from '@/modules/people/peopleTypes';
-import { ALLOWANCES, FIELD_OF, MAX_DAYS, chosenOf, fits } from '@/modules/trips/tripModel';
-import { TRIP_TYPE_CODE, type Trip, type TripAllowance, type TripForm, type TripInput, type TripPage, type TripProblem, type TripTerms } from '@/modules/trips/tripTypes';
+import { FIELD_OF, MAX_DAYS, amountStays, chosenOf, fits, paidOutside, typedAmount } from '@/modules/trips/tripModel';
+import { TRIP_TYPE_CODE, type Trip, type TripAmountInput, type TripForm, type TripInput, type TripPage, type TripProblem, type TripTerms, type TripWorking } from '@/modules/trips/tripTypes';
 import { type ApprovalsDb, MOCK_COLLEAGUE, MOCK_ME, MOCK_TYPE_DEFAULTS, assignMock, mockPersonOf, submitMockRequest } from './approvalsHandlers';
 import { employeeId } from './peopleData';
 import { type TripsMock, tripId } from './tripPolicyHandlers';
 
 /**
  * The business trips API as the server answers it (T-0270, `payroll::trips`): cities and amounts come from the policies of
- * `tripPolicyHandlers`, a waiting trip is checked against today's policy, and the last approval of one with an open allowance above 0
- * is refused. What a trip pays is no rule of this mock: a test writes the amount. Synthetic only.
+ * `tripPolicyHandlers`, and a waiting trip pays what today's policy gives (`trip_amount::working`) or what HR typed. Synthetic only.
  */
 export interface TripRequestsDb {
   rows: Trip[];
@@ -21,8 +20,6 @@ export interface TripRequestsDb {
   today: string;
   /** What the signed-in user may do; he is the first employee. */
   may: { readAll: boolean; request: boolean; forOthers: boolean; manage: boolean; amounts: boolean };
-  /** The allowances whose rule is not settled. */
-  open: TripAllowance[];
   /** The item "business trip" is off for everybody here (`trip_switch`). */
   stopped?: boolean;
   /** Why the run that carries a trip does not let it go. */
@@ -30,14 +27,19 @@ export interface TripRequestsDb {
 }
 
 export const createTripRequestsDb = (parts: Pick<TripRequestsDb, 'trips' | 'employees' | 'approvals' | 'today'>): TripRequestsDb => {
-  const db: TripRequestsDb = { ...parts, rows: [], may: { readAll: true, request: true, forOthers: true, manage: true, amounts: true }, open: [...ALLOWANCES] };
+  const db: TripRequestsDb = { ...parts, rows: [], may: { readAll: true, request: true, forOthers: true, manage: true, amounts: true } };
   addTripRequestType(parts.approvals);
   const before = parts.approvals.lastApproval;
   parts.approvals.lastApproval = (request) => {
     if (request.request_type_code !== TRIP_TYPE_CODE) return before?.(request) ?? null;
     const row = db.rows.find(({ id }) => id === request.entity_ref);
-    const problem = row && offer(db, row).problem;
-    return problem ? { field: 'trip', code: problem } : null;
+    return row?.amount_change?.by_membership_id === MOCK_ME ? { field: 'member', code: 'CHANGED_THE_AMOUNT' } : null;
+  };
+  const seen = parts.approvals.amountOf;
+  parts.approvals.amountOf = (request) => {
+    if (request.request_type_code !== TRIP_TYPE_CODE) return seen?.(request);
+    const row = db.rows.find(({ id }) => id === request.entity_ref);
+    return row && payOf(db, row).amount;
   };
   return db;
 };
@@ -51,14 +53,26 @@ const destinationOf = (db: TripRequestsDb, place: ReturnType<typeof rawPlace> & 
 const rawPlace = (db: TripRequestsDb, employee: string, city: string) => policyOf(db, employee)?.destinations.find(({ city_id }) => city_id === city);
 
 /** What the policy of today says of a trip (`trip_amount::offer`). */
-function offer(db: TripRequestsDb, trip: Pick<Trip, 'employee' | 'city' | 'allowances'>): { terms: TripTerms | null; problem: TripProblem | null; open: TripAllowance[] } {
+function offer(db: TripRequestsDb, trip: Trip): { terms: TripTerms | null; working: TripWorking | null; problem: TripProblem | null } {
   const policy = policyOf(db, trip.employee.id);
-  if (!policy) return { terms: null, problem: 'NO_TRIP_POLICY', open: [] };
+  if (!policy) return { terms: null, working: null, problem: 'NO_TRIP_POLICY' };
   const place = rawPlace(db, trip.employee.id, trip.city.id);
-  if (!place) return { terms: null, problem: 'CITY_NOT_IN_POLICY', open: [] };
-  const open = chosenOf(trip.allowances).filter((one) => db.open.includes(one) && place[FIELD_OF[one]] > 0);
+  if (!place) return { terms: null, working: null, problem: 'CITY_NOT_IN_POLICY' };
   const terms = { policy: { id: policy.id, name: policy.name }, stay_basis: policy.stay_basis, destination: destinationOf(db, place) };
-  return { terms, problem: open.length > 0 ? 'TRIP_AMOUNT_RULE_OPEN' : null, open };
+  const counted_days = place.travel_days === 0 ? trip.calendar_days : Math.min(trip.calendar_days, place.travel_days);
+  const parts = chosenOf(trip.allowances).map((allowance) => {
+    const units = allowance === 'ACCOMMODATION' && policy.stay_basis === 'PER_NIGHT' ? counted_days - 1 : counted_days;
+    const rate = place[FIELD_OF[allowance]];
+    return { allowance, rate, units, amount: rate * units };
+  });
+  return { terms, working: { counted_days, parts, total: parts.reduce((sum, { amount }) => sum + amount, 0) }, problem: null };
+}
+
+/** With what HR typed in place of it. */
+function payOf(db: TripRequestsDb, trip: Trip) {
+  const now = offer(db, trip);
+  const typed = typedAmount(trip);
+  return { ...now, amount: typed ?? now.working?.total ?? null, problem: typed === null ? now.problem : null };
 }
 
 /** The decision of the request reaches the trip (the server's worker does it). */
@@ -67,9 +81,8 @@ function sync(db: TripRequestsDb) {
     const approval = db.approvals.requests.find(({ id }) => id === row.approval_request_id);
     const status = approval?.status;
     if (row.status !== 'PENDING' || (status !== 'APPROVED' && status !== 'REJECTED' && status !== 'CANCELLED')) continue;
-    const { terms, problem } = offer(db, row);
     Object.assign(row, { status, decided_at: approval?.decided_at ?? new Date().toISOString() });
-    if (status === 'APPROVED') Object.assign(row, problem ? { problem } : { terms, amount: 0 });
+    if (status === 'APPROVED') Object.assign(row, payOf(db, row));
   }
 }
 
@@ -78,15 +91,17 @@ function shown(db: TripRequestsDb, row: Trip, single = false): Trip {
   const own = row.employee.id === employeeId(0);
   const decides = single && db.approvals.requests.some(({ id, assignee_membership_id }) => id === row.approval_request_id && assignee_membership_id === MOCK_ME);
   const amounts = own || db.may.amounts || decides;
-  const now = row.status === 'PENDING' ? offer(db, row) : { terms: row.terms, problem: row.problem, open: [] };
+  const now = row.status === 'PENDING' ? payOf(db, row) : row;
   return {
     ...row,
     problem: now.problem,
-    open_allowances: now.open,
     amounts_shown: amounts,
     terms: amounts ? now.terms : null,
+    working: amounts ? now.working : null,
     // While it waits: what it would pay if it were approved now.
-    amount: !amounts ? null : row.status === 'PENDING' ? (now.problem ? null : 0) : row.amount,
+    amount: amounts ? now.amount : null,
+    amount_change: amounts ? row.amount_change : null,
+    may_change_amount: !own && db.may.manage && db.may.amounts && (row.status === 'PENDING' || row.status === 'APPROVED'),
     payment: amounts ? row.payment : null,
     // Never said to himself: a settlement can be prepared before he knows.
     in_settlement: row.in_settlement && !own && db.may.amounts,
@@ -114,11 +129,13 @@ export function createTripRequestHandlers(db: TripRequestsDb): RequestHandler[] 
         stopped: db.stopped ?? false,
         policy: policy && { id: policy.id, name: policy.name },
         stay_basis: policy?.stay_basis ?? null,
-        open_allowances: policy ? db.open : [],
-        destinations: (policy?.destinations ?? []).map((place) => {
-          const destination = destinationOf(db, place);
-          return { city: { id: place.city_id, name: destination.city_name }, destination: sees ? destination : null };
-        }),
+        destinations: [
+          ...(policy?.destinations ?? []).map((place) => {
+            const destination = destinationOf(db, place);
+            return { city: { id: place.city_id, name: destination.city_name }, in_policy: true, destination: sees ? destination : null };
+          }),
+          ...db.trips.cities.filter(({ id }) => !policy?.destinations.some(({ city_id }) => city_id === id)).map((city) => ({ city: { ...city }, in_policy: false, destination: null })),
+        ],
       } satisfies TripForm);
     }),
     http.get('*/v1/payroll/trips', ({ request }) => {
@@ -128,6 +145,7 @@ export function createTripRequestHandlers(db: TripRequestsDb): RequestHandler[] 
       const q = query.get('q')?.trim().toLowerCase();
       const found = db.rows
         .filter((row) => (!who || row.employee.id === who) && (!query.get('status') || row.status === query.get('status')))
+        .filter((row) => query.get('needs_amount') !== 'true' || (row.status === 'APPROVED' && row.amount === null && !paidOutside(row)))
         .filter(({ employee }) => !q || [employee.full_name_ar, employee.full_name_en].some((name) => name.toLowerCase().includes(q)))
         .toSorted((a, b) => b.first_day.localeCompare(a.first_day) || b.id.localeCompare(a.id));
       const start = Number(query.get('cursor') ?? 0);
@@ -159,11 +177,30 @@ export function createTripRequestHandlers(db: TripRequestsDb): RequestHandler[] 
       if (!employee) return refused(403);
       if (input.first_day < employee.hire_date) return refused(409, [{ field: 'first_day', code: 'NOT_EMPLOYED' }]);
       if (db.stopped) return refused(409, [{ field: 'employee_id', code: 'TRIPS_STOPPED' }]);
-      if (!policyOf(db, employee.id)) return refused(409, [{ field: 'employee_id', code: 'NO_TRIP_POLICY' }]);
-      if (!rawPlace(db, employee.id, input.city_id)) return refused(409, [{ field: 'city_id', code: 'CITY_NOT_IN_POLICY' }]);
+      if (!db.trips.cities.some(({ id }) => id === input.city_id)) return refused(400, [{ field: 'city_id', code: 'NOT_FOUND' }]);
       if (db.rows.some((row) => row.employee.id === employee.id && (row.status === 'PENDING' || row.status === 'APPROVED') && row.first_day <= input.last_day && row.last_day >= input.first_day))
         return refused(409, [{ field: 'first_day', code: 'TRIP_OVERLAPS' }]);
       return HttpResponse.json(shown(db, storeTrip(db, employee, input)), { status: 201 });
+    }),
+    http.put('*/v1/payroll/trips/:id/amount', async ({ request, params }) => {
+      sync(db);
+      const input = (await request.json()) as TripAmountInput;
+      const amount = input.amount ?? null;
+      const why = amount !== null || input.paid_outside_run;
+      if (amount !== null && (amount < 0 || amount > 1_000_000_000)) return refused(400, [{ field: 'amount', code: 'OUT_OF_RANGE' }]);
+      if (why && !fits(input.note ?? '')) return refused(400, [{ field: 'note', code: 'INVALID_LENGTH' }]);
+      const row = db.rows.find(({ id }) => id === params.id);
+      if (!row) return refused(404);
+      if (!db.may.manage || !db.may.amounts) return refused(403);
+      if (row.employee.id === employeeId(0)) return refused(403, [{ field: 'trip_id', code: 'OWN_RECORD' }]);
+      if (row.status !== 'PENDING' && row.status !== 'APPROVED') return refused(409, [{ field: 'status', code: 'NOT_OPEN' }]);
+      if (row.in_settlement) return refused(409, [{ field: 'status', code: 'IN_SETTLEMENT' }]);
+      if (row.payment && db.held) return refused(409, [{ field: 'status', code: db.held }]);
+      if (amountStays(row) && amount !== typedAmount(row)) return refused(409, [{ field: 'amount', code: 'ALREADY_APPROVED' }]);
+      row.amount_change = why ? { amount, paid_outside_run: input.paid_outside_run, note: input.note!.trim(), at: new Date().toISOString(), by: mockPersonOf(MOCK_ME), by_membership_id: MOCK_ME } : null;
+      if (row.status === 'APPROVED' && amount !== null) Object.assign(row, { amount, problem: null });
+      if (input.paid_outside_run) row.payment = null;
+      return HttpResponse.json(shown(db, row));
     }),
     http.post('*/v1/payroll/trips/:id/withdrawal', async ({ request, params }) => {
       sync(db);
@@ -176,6 +213,7 @@ export function createTripRequestHandlers(db: TripRequestsDb): RequestHandler[] 
       if (row.status === 'WITHDRAWN') return HttpResponse.json(shown(db, row));
       if (row.status !== 'APPROVED') return refused(409, [{ field: 'status', code: 'NOT_APPROVED' }]);
       if (own && row.first_day <= db.today) return refused(403, [{ field: 'trip_id', code: 'OWN_RECORD' }]);
+      if (row.in_settlement) return own ? refused(403, [{ field: 'trip_id', code: 'OWN_RECORD' }]) : refused(409, [{ field: 'status', code: 'IN_SETTLEMENT' }]);
       if (row.payment && db.held) return refused(409, [{ field: 'status', code: db.held }]);
       Object.assign(row, { status: 'WITHDRAWN', payment: null, withdrawal: { at: new Date().toISOString(), by: mockPersonOf(MOCK_ME), by_membership_id: MOCK_ME, reason: reason.trim() } });
       return HttpResponse.json(shown(db, row));
@@ -206,10 +244,12 @@ export function storeTrip(db: TripRequestsDb, employee: Employee, input: Omit<Tr
     allowances: input.allowances,
     status: 'PENDING',
     problem: null,
-    open_allowances: [],
     amounts_shown: true,
     terms: null,
+    working: null,
     amount: null,
+    amount_change: null,
+    may_change_amount: false,
     payment: null,
     in_settlement: false,
     may_withdraw: false,
@@ -227,7 +267,7 @@ export function storeTrip(db: TripRequestsDb, employee: Employee, input: Omit<Tr
 /** An approved one with what the approval froze: the amount is the test's own number, no rule. */
 export function approveTrip(db: TripRequestsDb, row: Trip, amount: number, payment: Trip['payment'] = null) {
   const at = new Date().toISOString();
-  Object.assign(row, { status: 'APPROVED', decided_at: at, terms: offer(db, row).terms, amount, payment });
+  Object.assign(row, { status: 'APPROVED', decided_at: at, ...offer(db, row), problem: null, amount, payment });
   const request = db.approvals.requests.find(({ id }) => id === row.approval_request_id);
   if (request) Object.assign(request, { status: 'APPROVED', decided_at: at, current_step: null, assignee: null, assignee_membership_id: null, step_due_at: null });
 }
@@ -262,8 +302,8 @@ export function seedTripPolicy(db: TripRequestsDb, people = 4) {
     name: 'رحلات داخل المملكة',
     stay_basis: 'PER_NIGHT',
     destinations: [
-      { city_id: riyadh.id, travel_days: 1, accommodation: 45_000, transport: 15_000, food: 12_000 },
-      { city_id: jeddah.id, travel_days: 1, accommodation: 50_000, transport: 0, food: 12_000 },
+      { city_id: riyadh.id, travel_days: 0, accommodation: 45_000, transport: 15_000, food: 12_000 },
+      { city_id: jeddah.id, travel_days: 5, accommodation: 50_000, transport: 0, food: 12_000 },
     ],
     employees: db.employees.slice(0, people).map(({ id }) => id),
   });
@@ -282,6 +322,11 @@ export function seedTrips(db: TripRequestsDb) {
   storeTrip(db, me, { city_id: jeddah.id, first_day: day(12), last_day: day(13), purpose: 'معرض الموارد البشرية', allowances: { ...all, food: false } });
   const paid = storeTrip(db, third, { city_id: riyadh.id, first_day: day(-9), last_day: day(-7), purpose: 'تدريب فرع الرياض', allowances: all });
   approveTrip(db, paid, 120_000, { run_id: '90000000-0000-4000-8000-000000000001', month: db.today.slice(0, 7), way: 'OUTSIDE_RUN' });
+  const abroad = { id: tripId(db.trips, 'c'), name: 'تبوك' };
+  db.trips.cities.push(abroad);
+  const bare = storeTrip(db, fourth, { city_id: abroad.id, first_day: day(-4), last_day: day(-3), purpose: 'افتتاح فرع تبوك', allowances: all });
+  approveTrip(db, bare, 0);
+  Object.assign(bare, { amount: null, problem: 'CITY_NOT_IN_POLICY' });
   const plain = storeTrip(db, me, { city_id: riyadh.id, first_day: day(20), last_day: day(20), purpose: 'اجتماع ربع سنوي', allowances: { accommodation: false, transport: false, food: false } });
   approveTrip(db, plain, 0);
   const cancelled = storeTrip(db, fourth, { city_id: jeddah.id, first_day: day(3), last_day: day(4), purpose: 'جرد مستودع جدة', allowances: all });

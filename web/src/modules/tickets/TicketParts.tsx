@@ -67,7 +67,7 @@ export function TicketAmount({ ticket }: { ticket: Ticket }) {
           ? t('amount.withdrawn')
           : ticket.payment
             ? t(`amount.way.${ticket.payment.way}`, { month: month(ticket.payment.month) })
-            : t('amount.noRun');
+            : t(ticket.in_settlement ? 'amount.inSettlement' : 'amount.noRun');
   return (
     <>
       <Sar halalas={ticket.amount} />

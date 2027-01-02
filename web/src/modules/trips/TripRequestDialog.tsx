@@ -7,8 +7,8 @@ import { useDateFormatters, useTodayCivilDate } from '@/lib/date';
 import { CheckboxField, FormDialog, usePick } from '@/modules/approvals/approvalsUi';
 import type { DirectoryEmployee } from '@/modules/people/employeeDirectory';
 import { EmployeeSelect, useEmployeeDirectory } from '@/modules/time/timeUi';
-import { TripTermsList, useAllowanceNames } from './TripParts';
-import { ALLOWANCES, FIELD_OF, TEXT, type TripErrors, type TripField, type TripValues, checkTrip, chosenOf, emptyTrip, inputOf, isSame, policyMoved, readRefusal, waitingFor } from './tripModel';
+import { TripTermsList } from './TripParts';
+import { ALLOWANCES, FIELD_OF, TEXT, type TripErrors, type TripField, type TripValues, checkTrip, chosenOf, emptyTrip, formMoved, inputOf, isSame, readRefusal } from './tripModel';
 import type { Trip, TripForm } from './tripTypes';
 import { tripsApi } from './tripsApi';
 import { useTripsTranslation } from './useTripsTranslation';
@@ -16,8 +16,8 @@ import { useTripsTranslation } from './useTripsTranslation';
 const NOTHING: ClientResult<null> = { data: null, response: new Response() };
 
 /**
- * Ask for a business trip (T-0270): why, when, to which city of the employee's trip policy, and which of its three allowances. What the
- * policy says of the city is shown as it is written there, for who may see it. `onBehalf`: for somebody else, `employee` when he was
+ * Ask for a business trip (T-0270): why, when, to which city, and which of the three allowances. What the policy says of the city
+ * is shown as it is written there, for who may see it; without a policy, or for a city it does not have, HR types the amount. `onBehalf`: for somebody else, `employee` when he was
  * chosen before.
  */
 export function TripRequestDialog({
@@ -42,7 +42,6 @@ export function TripRequestDialog({
   const today = useTodayCivilDate();
   const dates = useDateFormatters();
   const pick = usePick();
-  const names = useAllowanceNames();
   const [chosen, setChosen] = useState(employee?.id ?? '');
   const [values, setValues] = useState<TripValues>(emptyTrip);
   const [errors, setErrors] = useState<TripErrors>({});
@@ -56,10 +55,11 @@ export function TripRequestDialog({
   const form = load.state.status === 'ready' && (!onBehalf || load.state.data?.employee.id === chosen) ? load.state.data : null;
   /** Trips are off for his pay group: said before anything is filled in. */
   const stopped = form?.stopped === true;
-  const noPolicy = !stopped && form?.policy === null;
-  const noCity = form !== null && !stopped && !noPolicy && form.destinations.length === 0;
-  const place = form?.destinations.find(({ city }) => city.id === values.city_id)?.destination ?? null;
-  const waits = form ? waitingFor(form, values) : { open: [], sure: false };
+  const noPolicy = form !== null && !stopped && form.policy === null;
+  const noCity = form !== null && !stopped && form.destinations.length === 0;
+  const choice = form?.destinations.find(({ city }) => city.id === values.city_id) ?? null;
+  const place = choice?.destination ?? null;
+  const groups = ([['inPolicy', true], ['others', false]] as const).map(([key, mine]) => ({ key, cities: (form?.destinations ?? []).filter(({ in_policy }) => in_policy === mine) })).filter(({ cities }) => cities.length > 0);
 
   function set(change: Partial<TripValues>, ...fields: TripField[]) {
     setValues((prev) => ({ ...prev, ...change }));
@@ -71,7 +71,7 @@ export function TripRequestDialog({
     const found: TripErrors = { ...checkTrip(values, today), ...(ready ? {} : { employee_id: 'form.required' }) };
     setErrors(found);
     if (Object.keys(found).length > 0) return true;
-    if (!form?.policy) return false;
+    if (!form) return false;
     const input = inputOf(values, askedFor);
     setSaving(true);
     const outcome = await callApi(() => tripsApi.submit(client, input));
@@ -90,7 +90,7 @@ export function TripRequestDialog({
     setDoubt(unsure && !there?.ok);
     const refused = readRefusal(outcome.failure.details);
     setErrors(refused);
-    if (policyMoved(refused)) load.reload();
+    if (formMoved(refused)) load.reload();
     if (Object.keys(refused).length > 0) return true;
     setFailure(outcome.failure);
     return false;
@@ -130,7 +130,7 @@ export function TripRequestDialog({
             set({ city_id: '' }, 'employee_id', 'city_id');
           }}
         />
-      ) : errors.employee_id && !noPolicy && !stopped ? (
+      ) : errors.employee_id && !stopped ? (
         <InlineMessage tone="danger" role="alert">
           {error('employee_id')}
         </InlineMessage>
@@ -146,9 +146,9 @@ export function TripRequestDialog({
           )}
         </InlineMessage>
       ) : null}
-      {stopped || noPolicy || noCity ? (
+      {stopped || noCity ? (
         <InlineMessage tone="warning" role="alert">
-          {t(`form.${stopped ? 'stopped' : noPolicy ? 'noPolicy' : 'noCity'}${onBehalf ? 'Other' : ''}`)}
+          {t(stopped ? (onBehalf ? 'form.stoppedOther' : 'form.stopped') : 'form.noCity')}
         </InlineMessage>
       ) : null}
       <Field label={t('form.purpose')} required hint={t('form.textHint', TEXT)} error={error('purpose')}>
@@ -174,15 +174,24 @@ export function TripRequestDialog({
           {(control) => <Input {...control} type="date" dir="ltr" name="last_day" min={values.first_day || undefined} value={values.last_day} onChange={(event) => set({ last_day: event.target.value }, 'last_day')} />}
         </Field>
       </div>
-      <Field label={t('form.city')} required hint={form?.policy ? t('form.cityHint', { name: form.policy.name }) : ready ? undefined : t('form.employeeFirst')} error={error('city_id')}>
+      <Field label={t('form.city')} required hint={form?.policy && form.destinations.some(({ in_policy }) => in_policy) ? t('form.cityHint', { name: form.policy.name }) : ready ? undefined : t('form.employeeFirst')} error={error('city_id')}>
         {(control) => (
           <Select {...control} name="city_id" disabled={!form?.destinations.length} value={values.city_id} onChange={(event) => set({ city_id: event.target.value }, 'city_id')}>
             <option value="">{t('form.chooseCity')}</option>
-            {(form?.destinations ?? []).map(({ city }) => (
-              <option key={city.id} value={city.id}>
-                {city.name}
-              </option>
-            ))}
+            {groups.map(({ key, cities }) => {
+              const options = cities.map(({ city }) => (
+                <option key={city.id} value={city.id}>
+                  {city.name}
+                </option>
+              ));
+              return groups.length > 1 ? (
+                <optgroup key={key} label={t(`form.${key}`)}>
+                  {options}
+                </optgroup>
+              ) : (
+                options
+              );
+            })}
           </Select>
         )}
       </Field>
@@ -201,11 +210,10 @@ export function TripRequestDialog({
         </div>
         {chosenOf(values.allowances).length === 0 ? <p className="text-xs text-muted-foreground">{t('form.noAllowance')}</p> : null}
       </fieldset>
-      {form?.policy && form.stay_basis && place ? <TripTermsList terms={{ policy: form.policy, stay_basis: form.stay_basis, destination: place }} waiting /> : null}
-      {values.city_id && waits.open.length > 0 ? (
-        <InlineMessage tone="warning" role="status">
-          <p>{t(waits.sure ? 'form.open' : 'form.openMaybe', { names: names(waits.open) })}</p>
-          <p className="mt-1">{t('form.openNext')}</p>
+      {form?.policy && form.stay_basis && place ? <TripTermsList terms={{ policy: form.policy, stay_basis: form.stay_basis, destination: place }} /> : null}
+      {noPolicy || choice?.in_policy === false ? (
+        <InlineMessage tone="info" role="status">
+          {t(noPolicy ? (onBehalf ? 'form.noPolicyOther' : 'form.noPolicy') : 'form.cityOutside')}
         </InlineMessage>
       ) : null}
     </FormDialog>

@@ -193,21 +193,24 @@
         "DECIDES_TWICE": "You approved another step of this request or gave it away, and one person never decides two. Ask a colleague with the same permission.",
         "LATER_STEP": "A later step of this request waits for you alone, and one person never decides two. Ask a colleague with the same permission.",
         "PREPARED_THE_RUN": "You helped prepare this payroll run (opened, calculated or sent it, added items, or decided a custody amount that it deducts), and whoever prepared a run never approves it. Somebody who took no part must approve it.",
-        "PREPARED_THE_SETTLEMENT": "You took part in preparing this settlement, and whoever prepared a settlement does not approve it. Another approver of this step decides. If there is none, a colleague who took no part gives the step to someone else, or the account owner decides in your place. You can still reject it or send it back."
+        "PREPARED_THE_SETTLEMENT": "You took part in preparing this settlement, and whoever prepared a settlement does not approve it. Another approver of this step decides. If there is none, a colleague who took no part gives the step to someone else, or the account owner decides in your place. You can still reject it or send it back.",
+        "CHANGED_THE_AMOUNT": "You typed the amount of this trip, so you do not give it its final approval. Somebody else or the account owner approves it. You can still reject it or return it."
       },
       "them": {
         "OWN_REQUEST": "This person sent the request or it is about them. Choose someone else.",
         "DECIDES_TWICE": "This person approved another step of this request or gave it away, and one person never decides two. Choose someone else.",
         "LATER_STEP": "A later step of this request waits for this person alone, and one person never decides two. Choose someone else.",
         "PREPARED_THE_RUN": "This person helped prepare the payroll run (opened, calculated or sent it, added items, or decided a custody amount that it deducts), and whoever prepared a run never approves it. Choose someone who took no part.",
-        "PREPARED_THE_SETTLEMENT": "This person took part in preparing this settlement, and whoever prepared a settlement does not approve it. Choose someone who took no part."
+        "PREPARED_THE_SETTLEMENT": "This person took part in preparing this settlement, and whoever prepared a settlement does not approve it. Choose someone who took no part.",
+        "CHANGED_THE_AMOUNT": "This person typed the amount of the trip, so they do not give it its final approval. Choose someone else."
       },
       "NOT_ALLOWED": "Nobody can act on this step in the approver's place. The approver decides it, or whoever the approver delegates.",
       "caller": {
         "DECIDES_TWICE": "You approved another step of this request or gave it away. Giving a step away counts like deciding it, and one person never decides two. Ask a colleague with the same permission to give it.",
         "LATER_STEP": "A later step of this request waits for you alone, so you cannot choose who decides an earlier one. Ask a colleague with the same permission to give it.",
         "PREPARED_THE_RUN": "You helped prepare this payroll run (opened, calculated or sent it, added items, or decided a custody amount that it deducts), so you cannot choose who approves it. Ask a colleague who took no part to give the step.",
-        "PREPARED_THE_SETTLEMENT": "You took part in preparing this settlement, so you cannot choose who approves it. Ask a colleague who took no part to give the step, or the account owner to decide."
+        "PREPARED_THE_SETTLEMENT": "You took part in preparing this settlement, so you cannot choose who approves it. Ask a colleague who took no part to give the step, or the account owner to decide.",
+        "CHANGED_THE_AMOUNT": "You typed the amount of this trip, so you do not choose who approves it. Ask a colleague with the same permission, or the account owner."
       }
     }
   },
@@ -363,11 +366,6 @@
     "decided_APPROVE": "Your decision was recorded: approved.",
     "decided_REJECT": "Your decision was recorded: rejected.",
     "decided_RETURN": "Your decision was recorded: returned for changes.",
-    "trip": {
-      "TRIP_AMOUNT_RULE_OPEN": "This trip cannot get its final approval now: the rule for the amount of one or more of its allowances is not set yet. Your decision was not saved and the request stays as it is. The trip on the request page says which allowances, and who can do what.",
-      "NO_TRIP_POLICY": "This trip cannot get its final approval now: the employee is in no trip policy any more. Your decision was not saved and the request stays as it is. Add the employee to a policy, then approve it.",
-      "CITY_NOT_IN_POLICY": "This trip cannot get its final approval now: its city is not in the employee's policy any more. Your decision was not saved and the request stays as it is. Add the city to the policy, then approve it."
-    },
     "ticket": {
       "NO_TICKET_POLICY": "These tickets cannot get their final approval now: the ticket policy does not say any more when tickets are paid. Your decision was not saved and the request stays as it is. Set it in the policy, then approve it.",
       "TICKET_BY_CONTRACT_OPEN": "These tickets cannot get their final approval now: the policy is by contract, and how that is paid is not set yet. Your decision was not saved and the request stays as it is.",
@@ -377,7 +375,21 @@
     "consentRequired": "This loan cannot get its final approval: the deduction is above the limit from which the employee's consent is asked for, and there is none. The employee answers from their own account, or a paper they signed is attached to the loan. Your decision was not saved.",
     "toLoanPaper": "Open the loan at the signed paper",
     "consentRefused": "This loan cannot be approved: the employee said no to its deduction, and a paper attached now does not change that. This request cannot be edited: reject it, then a new one with a smaller installment is sent. Your decision was not saved.",
-    "insufficientBalance": "The employee's balance no longer covers this request's days: the balance changed, or the request's days were counted again since it was sent. Your decision was not saved. You can reject it or return it for changes, or adjust the balance first."
+    "insufficientBalance": "The employee's balance no longer covers this request's days: the balance changed, or the request's days were counted again since it was sent. Your decision was not saved. You can reject it or return it for changes, or adjust the balance first.",
+    "seen": {
+      "amount": "The amount you approve:",
+      "sar": "SAR",
+      "typed": "HR typed it in place of the policy's. Reason: {{note}}",
+      "outside": "The employee got it outside payroll, so no payroll run pays it.",
+      "none": "No amount is entered.",
+      "noneTrip": "This trip has no amount yet. It can be approved, and nothing is paid for it until HR types the amount.",
+      "noneTicket": "These tickets have no amount now.",
+      "hidden": "The amount of this request is not shown to you. If it has one, your final approval is not accepted; somebody who sees the amount approves it.",
+      "failed": "The amount could not be loaded, and the request is not approved before you see it.",
+      "reading": "Loading the amount…"
+    },
+    "amountChanged": "The amount changed after you opened this window, so your decision was not saved. The amount now is below: check it, then decide.",
+    "amountHidden": "Your decision was not saved: this request has an amount that is not shown to you, and somebody who sees it approves it."
   },
   "cannotApprove": {
     "title": "You cannot approve this request.",
@@ -394,13 +406,11 @@
       "DECISION_TOO_LATE": "The time limit to impose this penalty has passed (Labour Law, Article 69), so nobody can approve it any more. What remains is to reject it.",
       "EARLIER_MONTH_UNDECIDED": "An earlier month was not paid to the employee and nobody decided about it. Somebody who manages settlements says on the settlement how it was settled; then it can be approved.",
       "EARLIER_MONTH_NOT_PAID": "A payroll run was to pay an earlier month of the employee, and no run that pays it was sent yet. It can be approved once that run is sent, or once somebody who manages settlements says how the month was settled.",
-      "NO_TRIP_POLICY": "The employee is in no trip policy any more, so what the trip pays is not known. They are added to a policy, then the request can be approved.",
-      "CITY_NOT_IN_POLICY": "The city of the trip is not in the employee's policy any more, so what it pays is not known. The city is added to the policy, then the request can be approved.",
-      "TRIP_AMOUNT_RULE_OPEN": "The rule for the amount of one or more allowances of this trip is not set yet, and nobody is paid a guessed amount.",
       "NO_TICKET_POLICY": "The ticket policy does not say any more when tickets are paid, so the amount is not known. Set it in the policy, then the request can be approved.",
       "TICKET_BY_CONTRACT_OPEN": "The ticket policy is by contract now, and how that is paid is not set yet, so the amount is not known.",
       "TOO_MANY_FAMILY_MEMBERS": "The request has more family members than the policy allows, or more than the file of the employee has for travel tickets.",
-      "NO_TICKET_COST": "No ticket cost is written for the nationality of the employee. It is written in the ticket policy, then the request can be approved."
+      "NO_TICKET_COST": "No ticket cost is written for the nationality of the employee. It is written in the ticket policy, then the request can be approved.",
+      "CHANGED_THE_AMOUNT": "You typed the amount of this trip, so you do not give it its final approval."
     },
     "next": {
       "ANOTHER_APPROVER": "Another approver of this step can approve it.",
