@@ -527,8 +527,11 @@ it('a long part shows its first ten, and whatever was chosen further down, until
   expect(screen.getByRole('checkbox', { name: 'قسم 12' })).toBeChecked();
   await user.click(screen.getByRole('button', { name: 'عرض الكل (13)' }));
   expect(screen.getAllByRole('checkbox')).toHaveLength(13);
+  // Ticked now and not yet applied, it counts as well, so it stays in sight (q1110-1).
+  await user.click(screen.getByRole('checkbox', { name: 'قسم 11' }));
   await user.click(screen.getByRole('button', { name: 'عرض أول 10 فقط' }));
-  expect(screen.getAllByRole('checkbox')).toHaveLength(11);
+  expect(screen.getAllByRole('checkbox')).toHaveLength(12);
+  expect(screen.getByRole('checkbox', { name: 'قسم 11' })).toBeChecked();
 });
 
 describe('the filter drawer with a limit (q1041-5)', () => {

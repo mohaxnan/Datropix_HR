@@ -98,7 +98,7 @@ export function FilterDrawer<Fact extends NamedFact = FilterFact>({
                   {t('tools.filter.limit', { max: limit })}
                 </p>
               ) : null}
-              <Choices name={nameOf(fact)} choices={choices} searched={choices.length > LONG_LIST} isTicked={({ value }) => filters[fact]?.includes(value) ?? false}>
+              <Choices name={nameOf(fact)} choices={choices} searched={choices.length > LONG_LIST} isTicked={({ value }) => !!filters[fact]?.includes(value) || !!wanted[fact]?.includes(value)}>
                 {({ value, label }) => {
                   const checked = wanted[fact]?.includes(value) ?? false;
                   return <CheckRow key={value} name={`filter-${fact}`} label={label} checked={checked} fixed={!checked && !fits(fact, value)} onChange={(ticked) => tick(fact, value, ticked)} />;
@@ -117,7 +117,7 @@ const LONG_LIST = 12;
 /** So many are shown before "show all". */
 const FIRST = 10;
 
-function Choices({ name, choices, searched, isTicked, children }: { name: string; choices: readonly FilterOption[]; searched: boolean; /** Chosen when the drawer opened. */ isTicked: (choice: FilterOption) => boolean; children: (choice: FilterOption) => ReactNode }) {
+function Choices({ name, choices, searched, isTicked, children }: { name: string; choices: readonly FilterOption[]; searched: boolean; /** Chosen when the drawer opened, or now. */ isTicked: (choice: FilterOption) => boolean; children: (choice: FilterOption) => ReactNode }) {
   const { t, i18n } = usePayrollTranslation();
   const [typed, setTyped] = useState('');
   const [all, setAll] = useState(false);
