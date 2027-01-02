@@ -50,7 +50,7 @@ pub enum OpenDifferenceState {
     /// sent with.
     FinalSettlement,
     /// The same, but his final settlement is confirmed without it, so nothing takes it by itself: pay or take it by hand, then mark it as
-    /// settled outside on the attendance sheet.
+    /// settled outside on the attendance sheet. One the company does not take back needs only that mark.
     AfterSettlement,
     /// A calculated run has it. It is settled when that run is locked.
     InRun,
@@ -297,7 +297,11 @@ pub async fn sum_beside(
     let mut aside = Vec::new();
     if let Some(settlement) = settlement {
         aside.extend(settlement.not_taken);
-        aside.extend(added_by_person(&days).remove(&employee).unwrap_or_default());
+        // While a later run covers him it takes what was added.
+        let waits = corrections::waits_for(tx, &[employee]).await?;
+        if waits.get(&employee) == Some(&PayslipCorrectionWaitsFor::FinalSettlement) {
+            aside.extend(added_by_person(&days).remove(&employee).unwrap_or_default());
+        }
     }
     let unpaid_types = leave::payroll::unpaid_type_codes(tx).await?;
     let mut amounts = Vec::with_capacity(days.len());
@@ -308,7 +312,7 @@ pub async fn sum_beside(
     Ok(Some(OpenDifferenceSum::of_amounts(amounts)))
 }
 
-/// The days of each person that HR added to a salary.
+/// The days of each person that HR added to a salary, also those a payslip took.
 fn added_by_person(days: &[OpenDay]) -> HashMap<Uuid, Vec<Uuid>> {
     let mut added: HashMap<Uuid, Vec<Uuid>> = HashMap::new();
     for day in days.iter().filter(|day| day.salary_month.is_some()) {
@@ -436,7 +440,7 @@ fn state_of(
 async fn read(
     module: &Payroll,
     tx: &mut TenantTx,
-    (days, added): (Vec<OpenDay>, HashMap<Uuid, Vec<Uuid>>),
+    (days, mut added): (Vec<OpenDay>, HashMap<Uuid, Vec<Uuid>>),
     check: Option<RunOfCheck>,
 ) -> Result<Vec<OpenAttendanceDifference>, AppError> {
     if days.is_empty() {
@@ -447,6 +451,10 @@ async fn read(
     let employees: HashSet<Uuid> = days.iter().map(|day| day.employee).collect();
     let employees: Vec<Uuid> = employees.into_iter().collect();
     let holders = attendance_difference::holders(tx, &employees).await?;
+    // What a payslip took stays ADDED.
+    for his in added.values_mut() {
+        his.retain(|id| !holders.contains_key(id));
+    }
     let held_back = attendance_difference::held_back(tx, &employees).await?;
     let waits = corrections::waits_for(tx, &employees).await?;
     let claimed = crate::settlement_differences::claimed_of(tx, &employees).await?;

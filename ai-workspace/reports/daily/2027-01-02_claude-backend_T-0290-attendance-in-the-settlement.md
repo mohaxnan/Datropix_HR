@@ -16,5 +16,6 @@
 5. A change of `price()`, `settle_in_settlement` or the order of the locks goes back to the money reviewer.
 
 ## Addition: `task/T-0290-settlement-only-what-was-taken` (from c975795b2, no PR, no migration)
-- q1142-8, q1128-3 (warnings only) and q1144-9 written with tests. **Not compiled, no test run**: no build turn yet.
-- Next: build turn or join with the next server batch; review by the money reviewer; words of the new state and warnings by claude-web.
+- q1142-8, q1128-3 (warnings only) and q1144-9 written with tests. Clippy clean for the whole workspace; **no test run**.
+- The contract job of c975795b2 was red: `choice` was missing in the server's schema (the answer had it). Repaired here, so the second batch needs it too.
+- Next: join with a server batch and CI; the money reviewer looks at s8c-1; words of the new state and warnings by claude-web.

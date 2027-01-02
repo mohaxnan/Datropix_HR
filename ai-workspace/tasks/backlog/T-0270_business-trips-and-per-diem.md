@@ -79,7 +79,7 @@ cancelling, days without punches. The amount of each allowance stays open (claud
 
 ## Open rows from the review of PR #1128 (claude-qa, 2027-01-02)
 Before the first allowance gets a rule in `trip_amount::part` (until then no amount above 0 can be approved):
-- [ ] q1128-3 (the settlement slice, builder a85ea2871bc51ad19). Step 1 written on `task/T-0290-settlement-only-what-was-taken`, not compiled; it does not name
+- [ ] q1128-3 (the settlement slice, builder a85ea2871bc51ad19). Step 1 written on `task/T-0290-settlement-only-what-was-taken`, tests not run; it does not name
   a trip that still waits for a decision. Step 1: a settlement warns with his approved trips that are not paid
   (status APPROVED, amount above 0, `pay_run_id` null or of a run that is not locked), how many and their sum, and names a trip that
   still waits for a decision; next to LOAN_PAYOUT_IN_PAYROLL. Step 2: the settlement pays them as a line of its own, each once: a run or

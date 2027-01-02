@@ -45,7 +45,8 @@ const TAKEN_REASON: &str = "المخالصة النهائية / Final settlement
 pub enum SettlementDifferenceState {
     /// It is in the net.
     Taken,
-    /// HR left it out with a reason.
+    /// HR left it out with a reason. A later change of the day is measured as if nothing had been paid or taken for it, also when it was
+    /// settled by hand.
     LeftOut,
     /// Overtime of the day waits for an answer (`accepted_minutes`).
     OvertimeOpen,
@@ -138,9 +139,17 @@ pub struct SettlementDifferenceLine {
     /// The day as it is now; sent back with the choice.
     pub facts_key: String,
     /// What somebody chose about it in this settlement; null when nobody did.
-    #[serde(skip_deserializing)]
+    // Not `skip_deserializing`: that also takes the field out of the schema.
+    #[serde(default, deserialize_with = "never_kept")]
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub choice: Option<SettlementDifferenceChosen>,
+}
+
+/// A settlement keeps its lines without the choice: it stands in its own table.
+fn never_kept<'de, D: serde::Deserializer<'de>>(
+    kept: D,
+) -> Result<Option<SettlementDifferenceChosen>, D::Error> {
+    serde::de::IgnoredAny::deserialize(kept).map(|_| None)
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -867,6 +876,27 @@ mod tests {
             facts_key: String::new(),
             choice: None,
         }
+    }
+
+    #[test]
+    fn a_line_answers_the_choice_and_is_read_back_without_it() {
+        let mut chosen = line(1, SettlementDifferenceState::LeftOut, -300);
+        chosen.choice = Some(SettlementDifferenceChosen {
+            choice: SettlementDifferenceChoice::LeaveOut,
+            accepted_minutes: None,
+            reason: Some("synthetic reason".to_owned()),
+            chosen_by: None,
+            chosen_at: Timestamp::from_datetime(DateTime::UNIX_EPOCH),
+        });
+        let mut sent = serde_json::to_value(&chosen).unwrap();
+        assert_eq!(sent["choice"]["choice"], "LEAVE_OUT");
+        chosen.choice = None;
+        let read = |sent: &serde_json::Value| {
+            serde_json::from_value::<SettlementDifferenceLine>(sent.clone()).unwrap()
+        };
+        assert_eq!(read(&sent), chosen);
+        sent.as_object_mut().unwrap().remove("choice");
+        assert_eq!(read(&sent), chosen);
     }
 
     #[test]

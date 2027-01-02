@@ -2335,3 +2335,4 @@
   price the decided ones first. (2) A rule for one day ("not taken back") must be asked again for its share of the month: two days can cost something only together. (3) An answer that is stored about a day must be checked against the day
   of today when it is written. (4) Join first, then one `cargo clippy --keep-going`: it lists every error of all branches in one round. (5) Without `--locked --workspace` from `backend` nothing is said about `tests/isolation`: it is a workspace of its own.
   NEXT: the CI run of `task/T-0290-second-server-batch`, then q1142-8 and q1128-3.
+- utoipa leaves a field with `#[serde(skip_deserializing)]` out of the schema although the answer sends it. Use `serde(default, deserialize_with = …)` and `schema(required = true)`. Clippy does not see it; the contract job does.
