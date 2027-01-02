@@ -119,6 +119,8 @@ function WhatStays({ item: { amount } }: { item: LateLeave }) {
     <InlineMessage>
       {amount === null ? (
         t('lateLeave.noAmount')
+      ) : amount === 0 ? (
+        t('lateLeave.stays.nothing')
       ) : (
         <>
           {t(amount > 0 ? 'lateLeave.stays.toPay' : 'lateLeave.stays.toTake')} <Sar halalas={Math.abs(amount)} unit />

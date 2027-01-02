@@ -284,6 +284,15 @@ pub trait Leavers: Send + Sync {
         tx: &'a mut TenantTx,
         employees: &'a [uuid::Uuid],
     ) -> MonthsFuture<'a, std::collections::HashMap<uuid::Uuid, NaiveDate>>;
+
+    /// Those of `employees` who have a settlement that is not cancelled with the addition `code` typed by hand, each with the last working
+    /// day of the latest such settlement. What this item stands for up to that day is paid there, so no run takes it (q1150-1).
+    fn settled_by_hand<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        employees: &'a [uuid::Uuid],
+        code: &'a str,
+    ) -> MonthsFuture<'a, std::collections::HashMap<uuid::Uuid, NaiveDate>>;
 }
 
 /// No payroll lock is known (unit tests): every month counts as open. Production wires

@@ -6,6 +6,7 @@ import type { PayrollRun, Payslip } from '@/modules/payroll/payrollTypes';
 import type { OpenDifference, OpenDifferenceSum } from '@/modules/payroll/waiting/waitingModel';
 import { groupSettingsOf, payDateIn } from './payGroupPageMock';
 import { defaultGroupOf, groupIdOfRun, groupOfEmployee, payGroupsOf, unrunMonthsBefore, unrunMonthsOf } from './payGroupsMock';
+import { lateLeaveSum } from './lateLeaveMock';
 import { type PayrollDb, calculate, contractOf, paidIn } from './payrollHandlers';
 import { MOCK_LEGAL_ENTITIES, type PeopleDb } from './peopleData';
 
@@ -105,7 +106,7 @@ function check(db: PayrollDb, entity: string, month: string): MonthCheck {
     items,
     open_differences: waiting,
     open_differences_sum: sumOf(waiting),
-    late_unpaid_leave: sumOf((db.lateLeave ?? []).filter((row) => row.state === 'OPEN' && row.legal_entity_id === entity && row.month < month)),
+    late_unpaid_leave: lateLeaveSum((db.lateLeave ?? []).filter((row) => row.state === 'OPEN' && row.legal_entity_id === entity && row.month < month)),
     unrun_pay_group_months: unrunMonthsOf(db, entity, month),
   };
 }

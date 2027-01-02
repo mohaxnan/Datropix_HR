@@ -88,7 +88,7 @@ export function TripAmount({ trip }: { trip: Trip }) {
       <Sar halalas={trip.amount} />
       {paid ? (
         <span className="block text-xs text-muted-foreground">
-          {trip.payment ? t(`amount.way.${trip.payment.way}`, { month: month(trip.payment.month) }) : t('amount.noRun')}
+          {trip.payment ? t(`amount.way.${trip.payment.way}`, { month: month(trip.payment.month) }) : t(trip.in_settlement ? 'amount.inSettlement' : 'amount.noRun')}
         </span>
       ) : null}
       {trip.status === 'WITHDRAWN' && trip.amount > 0 ? <span className="block text-xs text-muted-foreground">{t('amount.withdrawn')}</span> : null}

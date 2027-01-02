@@ -1,4 +1,4 @@
-import { screen } from '@testing-library/react';
+import { screen, within } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { PERMISSION, grantedPermissions } from '@/lib/permissions';
@@ -62,11 +62,12 @@ describe('what attendance still holds about a leaver (#1127)', () => {
   });
 
   it('salaries with another unpaid leave than is right now: both directions, what to do, and the way there for who may read runs (T-0294)', async () => {
-    const patch: Partial<Settlement> = { warnings: ['LATE_UNPAID_LEAVE'], late_unpaid_leave: { count: 3, to_pay: 20_000, to_take: -50_000, without_amount: 1 } };
+    const patch: Partial<Settlement> = { warnings: ['LATE_UNPAID_LEAVE'], late_unpaid_leave: { count: 5, to_pay: 20_000, to_take: -50_000, without_amount: 1, without_effect: 2 } };
     const first = show(patch, { permissions: [P.eosRead, P.payrollRunRead] });
     expect(await screen.findByText('In favour of the employee:')).toHaveTextContent('200.00');
     expect(screen.getByText('Against the employee:')).toHaveTextContent('500.00');
     expect(screen.getByText('Salaries without an amount, so in none of the amounts here: 1.')).toBeInTheDocument();
+    expect(screen.getByText('Salaries without a difference, because the correction changes no amount: 2.')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Show these salaries' }).getAttribute('href')).toMatch(/^\/payroll\/late-unpaid-leave\?employee=/);
     first.unmount();
     show(patch);
@@ -74,20 +75,54 @@ describe('what attendance still holds about a leaver (#1127)', () => {
     expect(screen.queryByRole('link', { name: 'Show these salaries' })).toBeNull();
   });
 
-  it('trips no run pays: how many and how much, and an addition only while it is a draft', async () => {
-    const patch = { warnings: ['BUSINESS_TRIPS_UNPAID', 'BUSINESS_TRIP_BY_HAND'], unpaid_trips: { count: 2, amount: 90_000 } };
-    const draft = show({ ...patch, status: 'DRAFT' });
-    expect(await screen.findByText(/Trips: 2\. Together:/)).toHaveTextContent('900.00');
-    expect(screen.getByText(/add their amount here or pay them outside/)).toHaveTextContent('This note stays after you add it.');
-    expect(screen.getByText(/Check that the trip is not paid twice/)).toBeInTheDocument();
-    draft.unmount();
-    const confirmed = show(patch);
-    expect(await screen.findByText(/HR pays them outside this settlement, unless an addition here already holds them/)).toBeInTheDocument();
-    expect(screen.queryByText(/add their amount here/)).toBeNull();
-    confirmed.unmount();
-    show({ ...patch, status: 'CANCELLED' });
-    expect(await screen.findByText(/Trips: 2/)).toBeInTheDocument();
-    expect(screen.queryByText(/Check that the trip is not paid twice/)).toBeNull();
+  it('only salaries whose correction changes no amount: nothing is said to be settled (q1161-1)', async () => {
+    show({ warnings: ['LATE_UNPAID_LEAVE'], late_unpaid_leave: { count: 1, to_pay: 0, to_take: 0, without_amount: 0, without_effect: 1 } });
+    expect(await screen.findByText(/^Correct the payslip so that it gives these days their right name/)).toBeInTheDocument();
+    expect(screen.queryByText(/to settle the difference/)).toBeNull();
+    expect(screen.queryByText(/the employee:$/)).toBeNull();
+  });
+
+  describe('trips no run pays (q1150-1 to q1150-3)', () => {
+    const trips = [
+      { trip_id: 't1', first_day: '2026-03-02', last_day: '2026-03-04', amount: 60_000 },
+      { trip_id: 't2', first_day: '2026-03-20', last_day: '2026-03-20', amount: 30_000 },
+    ];
+    const patch = (by_hand = 0): Partial<Settlement> => ({ warnings: ['BUSINESS_TRIPS_UNPAID'], unpaid_trips: { count: 2, amount: 90_000, by_hand, trips } });
+
+    it('each by its days and amount; a draft takes them as an addition, or its amount is corrected', async () => {
+      const draft = show({ ...patch(), status: 'DRAFT' });
+      expect(await screen.findByText(/^Trips: 2\. Together:/)).toHaveTextContent('900.00');
+      const [first, second] = within(screen.getByText(/^Trips: 2/).parentElement!).getAllByRole('listitem');
+      expect(first).toHaveTextContent(/02 Mar 2026 to .*04 Mar 2026: 600\.00/);
+      expect(second).toHaveTextContent(/20 Mar 2026: 300\.00/);
+      expect(screen.getByText(/^To pay them, add the business trip item with their sum/)).toBeInTheDocument();
+      expect(screen.queryByText(/^Entered in this settlement/)).toBeNull();
+      draft.unmount();
+      show({ ...patch(50_000), status: 'DRAFT' });
+      expect(await screen.findByText('Entered in this settlement for business trips:')).toHaveTextContent('500.00');
+      expect(screen.getByText(/^This is not the sum of the trips/)).toBeInTheDocument();
+    });
+
+    it('while it waits for approval it can still become a draft; confirmed, HR settles the rest outside and the note stays', async () => {
+      const waiting = show({ ...patch(), status: 'PENDING_APPROVAL' });
+      expect(await screen.findByText(/^Additions cannot change while the settlement waits for approval/)).toBeInTheDocument();
+      expect(screen.queryByText(/outside it/)).toBeNull();
+      waiting.unmount();
+      show(patch());
+      expect(await screen.findByText(/HR settles the difference with the employee outside it\. This note stays afterwards too/)).toBeInTheDocument();
+    });
+
+    it('a cancelled one pays nothing, so its additions are not counted', async () => {
+      show({ ...patch(50_000), status: 'CANCELLED', warnings: ['BUSINESS_TRIPS_UNPAID', 'BUSINESS_TRIP_BY_HAND'] });
+      expect(await screen.findByText(/^This settlement is cancelled and pays nothing/)).toBeInTheDocument();
+      expect(screen.queryByText(/^Entered in this settlement/)).toBeNull();
+      expect(screen.queryByText(/nothing is paid twice/)).toBeNull();
+    });
+
+    it('more by hand than his unpaid trips is said without any trip to name', async () => {
+      show({ warnings: ['BUSINESS_TRIP_BY_HAND'], unpaid_trips: null });
+      expect(await screen.findByText(/the addition is more than the trips that are not paid yet\. Check that nothing is paid twice/)).toBeInTheDocument();
+    });
   });
 
   it('overtime paid by hand is said although the two sums are 0 (q1127-4)', async () => {

@@ -178,6 +178,8 @@ function Row({ item, entity, onAsk }: { item: LateLeave; /** null = the company 
         <p className={item.amount !== null && item.amount < 0 ? 'font-semibold text-warning-fg' : 'font-semibold'}>
           {item.amount === null ? (
             <span className="font-normal text-muted-foreground">{t('lateLeave.noAmount')}</span>
+          ) : item.amount === 0 ? (
+            t('lateLeave.noEffect')
           ) : (
             <>
               {t(item.amount > 0 ? 'waiting.diff.forHim' : 'waiting.diff.againstHim')} <Sar halalas={Math.abs(item.amount)} unit />
@@ -202,7 +204,7 @@ function Row({ item, entity, onAsk }: { item: LateLeave; /** null = the company 
             </p>
           </div>
         ) : (
-          <p className="text-xs text-muted-foreground">{t(`lateLeave.waits.${item.waits_for}`)}</p>
+          <p className="text-xs text-muted-foreground">{t(`lateLeave.waits.${item.amount === 0 ? 'NOTHING' : item.waits_for}`)}</p>
         )}
         {item.own_record ? <p className="text-xs text-muted-foreground">{t('lateLeave.own')}</p> : null}
         <div className="mt-1 flex flex-wrap gap-2">

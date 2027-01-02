@@ -143,6 +143,7 @@
       "PENALTY_CHANGED": "a penalty, or an objection to it, changed",
       "CUSTODY_DAMAGE_CHANGED": "an amount for a damaged or lost custody item, or an objection to it, changed",
       "GOSI_CHANGED": "GOSI contribution changed",
+      "SETTLED_BY_HAND": "the run holds an amount that the settlement of this employee pays, such as a business trip; calculating again takes it off",
       "PAY_CHANGED": "something else that affects pay changed, such as a company setting",
       "none": "net changed with the recalculation"
     },
@@ -2333,7 +2334,8 @@
       "emptyTitle": "No attendance differences waiting",
       "empty": "Every day that changed after its sheet was confirmed was paid or taken by a locked salary, or settled outside payroll.",
       "noneFoundTitle": "No differences for this choice",
-      "nothingInRun": "No amount in the run"
+      "nothingInRun": "No amount in the run",
+      "withoutEffect": "No difference in the amount"
     },
     "pay": {
       "title": "Not paid yet",
@@ -3798,7 +3800,11 @@
       "choices": "Payment and attendance",
       "choicesText": "Optional. You can change them later in the settings of the group.",
       "choicesLost": "The group was created, but we could not confirm that the pay day and the attendance choice were saved. Check them in the",
-      "choicesLink": "settings of the group"
+      "choicesLink": "settings of the group",
+      "added": "Who was added",
+      "from": "From {{month}} on",
+      "remove": "Remove {{name}}",
+      "until": "until {{last}}, then the group “{{group}}” pays"
     },
     "calculation": "Show the calculation",
     "payment": "Show the payment",
@@ -6670,10 +6676,10 @@
     "sinceSent": "The run was sent for approval. It covers them only if it comes back and is calculated again. The last calculation did not have them: {{at}}."
   },
   "lateLeave": {
-    "title": "Unpaid leave its salary did not count",
+    "title": "Unpaid leave that changed after the run was locked",
     "subtitle": "Locked salaries that took another unpaid leave than is right now: leave approved after the run was locked, or leave that was taken off and cancelled afterwards.",
     "todo": "Nothing is taken or paid by itself. For each salary: correct the payslip, or leave it as it was paid and write the reason.",
-    "amountAbout": "The amount is the daily wage of that payslip times the days. You see the final amount before you save the correction.",
+    "amountAbout": "The amount is what the correction changes. That can be nothing, as for a day the salary took as an absence before unpaid leave was approved for it. You see the final amount before you save the correction.",
     "line_one": "1 locked salary took another unpaid leave than is right now",
     "line_other": "{{count}} locked salaries took another unpaid leave than is right now",
     "lineUnknown": "Locked salaries may have taken another unpaid leave than is right now: they could not be counted",
@@ -6695,12 +6701,13 @@
       "half": "half a day",
       "whole": "a whole day"
     },
-    "dayWas": "The salary took for it: {{taken}}. Right is: {{due}}.",
-    "daysWere": "The salary took for each of them: {{taken}}. Right is: {{due}}.",
+    "dayWas": "The salary took for unpaid leave: {{taken}}. Right is: {{due}}.",
+    "daysWere": "The salary took for unpaid leave on each of them: {{taken}}. Right is: {{due}}.",
     "noAmount": "Amount not known: the daily wage of this payslip could not be worked out.",
     "waits": {
       "NEXT_RUN": "Once the payslip is corrected, the difference goes into a coming run.",
-      "FINAL_SETTLEMENT": "The employee has left: once the payslip is corrected, the difference goes into the final settlement."
+      "FINAL_SETTLEMENT": "The employee has left: once the payslip is corrected, the difference goes into the final settlement.",
+      "NOTHING": "The correction does not change the net. It gives these days their right name on the payslip."
     },
     "leftBy": "Left by {{name}}, {{at}}",
     "own": "This is your own salary, so a colleague decides about it.",
@@ -6726,12 +6733,14 @@
     },
     "stays": {
       "toPay": "Not paid to the employee while it is left:",
-      "toTake": "Not taken from the employee while it is left:"
+      "toTake": "Not taken from the employee while it is left:",
+      "nothing": "No amount changes, whether it is left or corrected."
     },
     "moved": {
       "changed": "The days or the amount changed after you opened the page, so nothing was saved. Check what is shown now.",
       "already": "Somebody else left this salary before you, so your reason was not saved. It is under “Left as paid”.",
       "gone": "This salary is not here as it was: its payslip was corrected, the leave changed, or it was decided on. The list is up to date now."
-    }
+    },
+    "noEffect": "No difference in the amount: nothing is owed on either side"
   }
 }

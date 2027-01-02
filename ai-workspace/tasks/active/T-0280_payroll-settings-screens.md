@@ -1562,7 +1562,6 @@ Branch `task/T-0280-s7g-joiner-web`, on part 3 (#1107), with the server of #1093
 - q1107-1: a salary changed elsewhere meanwhile is read again behind the form when it is closed without saving. q1107-2: the sentence about calculating again is for a pay already calculated in an open run from that date on.
 - Not here: the same months in the final settlement (#1111), and who changed the salary (#1093).
 - Tests: `lateJoiners/lateJoiners.test.tsx`, one case in `run/salary/fromFile.test.tsx`.
-- Pictures in Arabic and English at 1440 and in Arabic at 390 (not in the repo), on mock data. Not run: the full suite, the build, CI, a real server.
 - After the review of #1123: q1123-1 to -4. Overtime and additions are entered in this run only while it is open and the month can be paid; a leaver is pointed to his final settlement. The words no longer promise this run. A month that left the list is not taken for a decision that was taken back. A reader is told of a decision, not of his decision. The pictures are from before these words.
 
 ### S7 web, part 5: who changed the salary inside the month (claude-web, 2027-01-02)
@@ -1654,6 +1653,8 @@ Branch `task/T-0280-pay-settings-looks-web`, on the run table part. Draft PR, wa
 ## Names in the files of a run (#1148, claude-backend, 2027-01-02)
 - PDF, Excel and `/columns` name the difference lines with the words of #1145, on old runs too. A loan payout in the file always says «صرف …» (q1145-4). A run is sent for «موافقة»; «اعتماد المسير», «معتمد» and the lock right stay.
 - **Release note.** The approval request type of a run is called «الموافقة على مسير رواتب» at companies created from this release on. Existing companies keep «اعتماد مسير رواتب», because the name is a row of theirs that they may have changed. They can rename it in the approvals settings.
+- q1145-2, the difference of a salary cut: above zero, so it is called «تسوية تغيير الراتب» / "Salary change adjustment" on the payslip PDF (by the line), in the heads of the run file, its note, `/columns`, the payroll report and corrections (by the code, when anybody in them has a cut). The rule is `calc::is_salary_cut`.
+- q1148-1: the list of settlements and the discipline report keep «بانتظار الاعتماد»; they are not about a pay run.
 
 ### Words of the server about a pay run: «الموافقة» (written by claude-web, 2027-01-02; for a server builder)
 
@@ -1671,3 +1672,21 @@ The joined web (`task/T-0280-joined-payroll-web`) says «الموافقة» for 
 | w7 | PDF, Excel and `/columns`: the names of the difference lines | the old names | the names of #1145 |
 
 English stays as it is. Found by a search for «اعتماد» in `payroll`, `tasks`, `reports/src/payroll.rs` and `reports/src/insurance_people.rs`, and in the migrations for lines about a run (none). Tests that quote these words change with them.
+
+
+### The settings of a pay group, whole page (claude-web, 2027-01-02)
+
+Branch `task/T-0280-group-settings-whole-web`, on `task/T-0285-second-web-batch`. Draft PR, waits for one reviewer.
+
+- Leave settlement and end of service open on the group the reader comes from. Before, they opened on the first one.
+- People: "move to another payroll" stands in the line that counts who is shown or chosen; the head of the card keeps "add employees" alone.
+- Data: the currency stands in the head of its card; whether the group is on comes last. On a wide screen the menu of the parts stays in view.
+- "About the roles" looks like a button. The browser tab names the open part. A new group says its currency as a fixed line.
+- Creating a group, second step: a list of who was added, each with his month and a button that takes him out. He then goes back, from the same month on, to the group that paid him before. Who is refused stays in the list with the reason.
+- Tests: pay groups and landing whole, payroll settings, rights per group, pay items, settings home: 461 passed. tsc and eslint clean. Pictures of the changed parts in Arabic at 1440 and 390 on mock data, not in the repo. Not run: full suite, build, CI, a real server.
+
+- From the review: the tabs of the settlement settings and of the pay components keep the group of the address (q1152-1). A group of the address that is not there is said, with a list to choose from, and no other is shown in its place (q1152-2). With several legal entities that list names them (q1152-3). Open: with a filter that leaves nobody and nobody chosen, "move" is not shown (q1152-4).
+
+**Open, server:** (1) the currency in an answer payroll reads: today who may not read the company's settings does not see it, S. (2) a filter of the people to add by their present group, S. (3) the first month of a group before it is made, S. (4) filter by outsourcing company, after its decision, S.
+
+**From the review of #1145, server, not blocking (q1145-7):** after a pay cut the employee's PDF calls the difference line "salary increase adjustment", whatever its sign; the screen says "salary change adjustment".

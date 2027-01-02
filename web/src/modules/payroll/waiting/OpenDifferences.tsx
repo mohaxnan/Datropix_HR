@@ -35,7 +35,7 @@ import {
 } from './waitingModel';
 
 /** How many, and the two sums: for the employees and against them are never set off against each other. */
-export function DifferenceSums({ sum }: { sum: Pick<OpenDifferenceSum, 'count' | 'to_pay' | 'to_take' | 'without_amount'> }) {
+export function DifferenceSums({ sum }: { sum: Pick<OpenDifferenceSum, 'count' | 'to_pay' | 'to_take' | 'without_amount'> & { /** Those whose amount is 0. */ without_effect?: number } }) {
   const { t } = usePayrollTranslation();
   return (
     <dl className="mb-4 flex flex-wrap gap-x-8 gap-y-2 text-sm">
@@ -55,6 +55,12 @@ export function DifferenceSums({ sum }: { sum: Pick<OpenDifferenceSum, 'count' |
         <div>
           <dt className="text-xs text-muted-foreground">{t('waiting.diff.withoutAmount')}</dt>
           <dd className="font-semibold tabular-nums">{sum.without_amount}</dd>
+        </div>
+      ) : null}
+      {sum.without_effect ? (
+        <div>
+          <dt className="text-xs text-muted-foreground">{t('waiting.diff.withoutEffect')}</dt>
+          <dd className="font-semibold tabular-nums">{sum.without_effect}</dd>
         </div>
       ) : null}
     </dl>

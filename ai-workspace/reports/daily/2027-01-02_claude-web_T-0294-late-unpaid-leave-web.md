@@ -14,3 +14,9 @@
 ## HANDOFF
 - Goes in with or after the server part (`task/T-0294-late-unpaid-leave-server`, 4c30b8afc or later). Without it the line on the payroll page stays away and the page itself says it cannot be read.
 - The card is moved to active on the server branch; its evidence for the web is this report.
+
+**From the review (#1161, q1161-1, q1161-2)**
+- The branch holds the contract of the server branch at `231eb1502` and the second web batch as it stands.
+- An amount of 0 has its own words in the row, the dialog, the sums and the settlement: nothing is owed, taken or moved to a coming run; the correction only gives the day its right name. The mock has such a row.
+- "The salary took" now says "for unpaid leave", and the amount is explained as what the correction changes. The title names leave that changed after the lock, in both directions.
+- Checked: 202 tests of the touched parts, i18n 33, tsc, eslint. Not run: full suite, build, pictures, a real server.

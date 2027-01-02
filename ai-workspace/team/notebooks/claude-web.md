@@ -2428,7 +2428,6 @@
 - Amounts by hand: `byHandSums` (`overtimeHours.ts`) gives what is to be paid and the excess; never add them with their signs.
 - A choice in a list is kept with the state it was made for (`stateOfItem`), or a list read again turns it into another action.
 - Tests that fail only when the machine is loaded (load above 60) pass with `--maxWorkers=3`; run them again alone before looking for a fault.
-- 2027-01-02: leave lines (`task/T-0280-s7b-paid-leave-lines-web`). A count of days on a payslip goes through `quantityText` (`payrollUi.tsx`): `quantity` alone is rounded down in a month with half a day. A run line that is a part of a component is listed once, in `PARTS` of `lineSource.ts`.
 
 ## 2027-01-02 — T-0280: run page as a whole, deciding on it, months page
 - A net beside a number of people paid comes from `paidFiguresOf` (`run/paidFigures.ts`, shown by `PaidFacts.tsx`), never from `run.net_total` or from the facts of the request: both hold the left-out people.
@@ -2467,3 +2466,6 @@
 - 2027-01-02: controls of the payroll settings (`task/T-0280-pay-settings-looks-web`). Their look comes from `useControlLook()` in `lib/themeScope.tsx`, set by the shell; `Select` is then a box with the control inside, so `className` sizes the box.
 - 2027-01-02: late unpaid leave (`modules/payroll/lateLeave/`, T-0294). Amounts keep the server's sign (below 0 = against the employee) and are shown as two sides, never netted. The pages it is pointed at from: payroll page, month check, settlement warning.
 - 2027-01-02: the pay group of the payroll settings lives in the address only (`paySettings/settingsGroup.ts`, `keep(href)`, in #1152): a new tab, form or way back goes through it, never through state of its own.
+- The loaders of the settings, catalogue and access pages are in `web/src/app/settingsPages.ts`, loaded with the first of them; new pages of that kind go there, not into `pages.tsx` (budget of the page table: 45 kB).
+- 2027-01-02: run table part 4 (#1145, #1147) approved; names of pay lines must change on server and web together (`payslipNames.test.tsx` reads `payslip_pdf.rs`).
+- 2027-01-02: page of a pay group. `SettingsHead part=` names the open part in the browser tab for a page with its own menu. Links from a group carry `&group=`. The currency shows only with a right on the company settings: tests need `createSettingsHandlers()` and `settingsRead`.

@@ -67,19 +67,40 @@ export function OpenSheets({ settlement: s }: { settlement: Settlement }) {
   );
 }
 
-/** Approved trips that no run pays, and who pays them then. */
+/** What can be done about the trips: only a draft takes an addition, and a cancelled settlement pays none. */
+function tripsAdvice({ status }: Settlement, typed: number) {
+  if (status === 'DRAFT') return typed > 0 ? 'tripsDraftOther' : 'tripsDraft';
+  if (status === 'PENDING_APPROVAL') return 'tripsPending';
+  return status === 'CANCELLED' ? 'tripsCancelled' : 'tripsOutside';
+}
+
+/** Approved trips that no run pays, each by its days, and what the additions here hold of them: not exactly their sum. */
 export function UnpaidTrips({ settlement: s }: { settlement: Settlement }) {
   const { t } = useEosTranslation();
-  const trips = s.unpaid_trips;
+  const dates = useDateFormatters();
+  const sum = s.unpaid_trips;
+  if (!sum) return null;
+  // The additions of a cancelled settlement pay nothing.
+  const typed = s.status === 'CANCELLED' ? 0 : sum.by_hand;
   return (
-    <span className="block">
-      {trips ? (
+    <div>
+      <span className="block">
+        {t('openAttendance.trips', { number: sum.count })} <Money halalas={sum.amount} unit />
+      </span>
+      <ul className="list-disc ps-5">
+        {sum.trips.map((trip) => (
+          <li key={trip.trip_id}>
+            {trip.first_day === trip.last_day ? dates.civil(trip.first_day) : t('openAttendance.days', { from: dates.civil(trip.first_day), to: dates.civil(trip.last_day) })}: <Money halalas={trip.amount} unit />
+          </li>
+        ))}
+      </ul>
+      {typed > 0 ? (
         <span className="block">
-          {t('openAttendance.trips', { number: trips.count })} <Money halalas={trips.amount} unit />
+          {t('openAttendance.tripsTyped')} <Money halalas={typed} unit />
         </span>
       ) : null}
-      <span className="block">{t(s.status === 'DRAFT' ? 'openAttendance.tripsDraft' : 'openAttendance.tripsOutside')}</span>
-    </span>
+      <span className="block">{t(`openAttendance.${tripsAdvice(s, typed)}`)}</span>
+    </div>
   );
 }
 
@@ -101,7 +122,8 @@ export function LateLeave({ settlement: s }: { settlement: Settlement }) {
         </span>
       ) : null}
       {sum && sum.without_amount > 0 ? <span className="block">{t('openAttendance.lateLeaveNoAmount', { number: sum.without_amount })}</span> : null}
-      <span className="block">{t('openAttendance.lateLeaveHow')}</span>
+      {sum && sum.without_effect > 0 ? <span className="block">{t('openAttendance.lateLeaveNoEffect', { number: sum.without_effect })}</span> : null}
+      <span className="block">{t(sum && sum.count > 0 && sum.without_effect === sum.count ? 'openAttendance.lateLeaveHowName' : 'openAttendance.lateLeaveHow')}</span>
       {mayRead ? (
         <Link href={PAYROLL_PATHS.lateUnpaidLeave({ employee: s.employee_id })} className="font-medium underline underline-offset-4">
           {t('openAttendance.lateLeaveLink')}

@@ -12,3 +12,7 @@ Branch `task/T-0285-second-web-batch`, on the first batch (#1139 at a0388f553). 
 - Merge after the first batch, and together with the second server batch: the names on a payslip and in its PDF only agree with it.
 - Missing: words for `AFTER_SETTLEMENT`, `BUSINESS_TRIPS_UNPAID`, `BUSINESS_TRIP_BY_HAND` and `unpaid_trips` of the last server head. The author of the settlement web writes them.
 - The Arabic payroll words are at 495.3 of 500 kB and the page table at 49.7 of 51 kB: the next larger page has to split its words first.
+
+## Last join (server head 3ba196780)
+- Joined the server head, the page table and the trip words of q1150-1 to q1150-4. #1152 is not in it: changes were requested.
+- HANDOFF: CI of the pushed head. Next: the ticket web (#1154) after its server, then the last salary in the settlement.

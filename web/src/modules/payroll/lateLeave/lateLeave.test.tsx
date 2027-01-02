@@ -48,8 +48,8 @@ describe('the list', () => {
     expect(first.getByText(/^على الموظف/)).not.toHaveTextContent('-');
     // Two days in a row, then a half day of its own.
     expect(within(first.getByRole('list', { name: 'الأيام' })).getAllByRole('listitem')).toHaveLength(2);
-    expect(first.getByText('خصم الراتب عن كل يوم منها: لا شيء. والصحيح: يوم كامل.')).toBeInTheDocument();
-    expect(first.getByText('خصم الراتب عنه: لا شيء. والصحيح: نصف يوم.')).toBeInTheDocument();
+    expect(first.getByText('خصم الراتب عن كل يوم منها للإجازة بدون راتب: لا شيء. والصحيح: يوم كامل.')).toBeInTheDocument();
+    expect(first.getByText('خصم الراتب عنه للإجازة بدون راتب: لا شيء. والصحيح: نصف يوم.')).toBeInTheDocument();
     expect(first.getByText('بعد تصحيح القسيمة يدخل الفرق في مسير قادم.')).toBeInTheDocument();
     const second = await rowOf(back);
     expect(second.getByText(/^للموظف/)).toHaveTextContent('200.00');
@@ -59,6 +59,20 @@ describe('the list', () => {
     expect(first.getByRole('link', { name: /^افتح القسيمة/ })).toHaveAttribute('href', PAYROLL_PATHS.payslip(taken.run_id, taken.employee.id));
     expect(screen.queryByRole('link', { name: /^صحّح القسيمة/ })).toBeNull();
     expect(screen.queryByRole('button', { name: /^اتركها/ })).toBeNull();
+  });
+
+  it('a salary whose correction changes no amount: nothing is said to be owed, to be taken or to come (q1161-1)', async () => {
+    const api = setup();
+    const { user } = open(api);
+    const row = await rowOf(api.all[3]!);
+    expect(row.getByText('لا فرق في المبلغ: لا شيء للموظف ولا عليه')).toBeInTheDocument();
+    expect(row.getByText(/^التصحيح لا يغيّر الصافي/)).toBeInTheDocument();
+    expect(row.queryByText(/^على الموظف|0\.00|مسير قادم/)).toBeNull();
+    expect(screen.getByText('بلا فرق في المبلغ').parentElement).toHaveTextContent(/1$/);
+    await user.click(row.getByRole('button', { name: /^اتركها كما صُرفت/ }));
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(dialog.getByText('لا يتغيّر أي مبلغ بتركه ولا بتصحيحه.')).toBeInTheDocument();
+    expect(dialog.queryByText(/0\.00/)).toBeNull();
   });
 
   it('asks the server for the person, the legal entity and the month of the address', async () => {
@@ -81,7 +95,7 @@ describe('the list', () => {
     expect(await screen.findByRole('button', { name: 'إعادة المحاولة' })).toBeInTheDocument();
     down.unmount();
     open(setup(), grantedPermissions([P.employeeRead]));
-    expect(screen.queryByText('إجازات بدون راتب لم تُحتسب في راتبها')).toBeNull();
+    expect(screen.queryByText('إجازات بدون راتب تغيّرت بعد قفل المسير')).toBeNull();
   });
 });
 
@@ -176,7 +190,7 @@ describe('the answers', () => {
 describe('where it is pointed at', () => {
   it('a line on the payroll page only while something waits; a failed count is not hidden', async () => {
     const some = renderScreen(<PayrollRunsPage />, { client: setup().client, permissions: READER });
-    expect(await screen.findByRole('link', { name: /^3 رواتب مقفلة خصمت للإجازة بدون راتب/ })).toHaveAttribute('href', PAYROLL_PATHS.lateUnpaidLeave());
+    expect(await screen.findByRole('link', { name: /^4 رواتب مقفلة خصمت للإجازة بدون راتب/ })).toHaveAttribute('href', PAYROLL_PATHS.lateUnpaidLeave());
     some.unmount();
     const none = renderScreen(<PayrollRunsPage />, { client: setup({ rows: () => [] }).client, permissions: READER });
     await screen.findByRole('region', { name: /^الجدول الزمني/ });
@@ -189,7 +203,7 @@ describe('where it is pointed at', () => {
   it('the check of a month says both sides and leads to those of the legal entity', () => {
     const { client, all } = setup();
     const entity = all[0]!.legal_entity_id;
-    renderScreen(<MonthLateLeave entity={entity} sum={{ count: 3, to_pay: 20_000, to_take: -50_000, without_amount: 1 }} />, { client, permissions: READER });
+    renderScreen(<MonthLateLeave entity={entity} sum={{ count: 4, to_pay: 20_000, to_take: -50_000, without_amount: 1, without_effect: 1 }} />, { client, permissions: READER });
     expect(screen.getByText(/لا توقف هذا المسير/)).toBeInTheDocument();
     expect(screen.getByText('200.00')).toBeInTheDocument();
     expect(screen.getByText('500.00')).toBeInTheDocument();

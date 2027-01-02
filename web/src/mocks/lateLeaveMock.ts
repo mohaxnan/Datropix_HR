@@ -1,12 +1,15 @@
 import { http, HttpResponse, type RequestHandler } from 'msw';
-import type { LateLeave } from '@/modules/payroll/lateLeave/lateLeaveModel';
+import type { LateLeave, LateLeaveSum } from '@/modules/payroll/lateLeave/lateLeaveModel';
 import type { PayrollDb } from './payrollHandlers';
 import { matchesName, pageOf, sumOf } from './payrollMonthHandlers';
 
 const refuse = (status: number, code: string, field?: string, why?: string) =>
   HttpResponse.json({ error: { code, message: 'mock', request_id: 'mock-request', details: field && why ? [{ field, code: why }] : [] } }, { status });
 
-/** Three payslips of the last locked run, synthetic amounts: too little taken, too much taken of somebody who left, and one whose wage is not known. */
+/** The sums of these rows; those with the amount 0 are counted apart. */
+export const lateLeaveSum = (rows: readonly LateLeave[]): LateLeaveSum => ({ ...sumOf(rows), without_effect: rows.filter(({ amount }) => amount === 0).length });
+
+/** Four payslips of the last locked run, synthetic amounts: too little taken, too much taken of somebody who left, one whose wage is not known, and one whose day was taken as an absence already. */
 export function exampleLateLeave(db: PayrollDb): LateLeave[] {
   const run = db.runs.findLast((one) => one.status === 'LOCKED');
   if (!run) return [];
@@ -15,6 +18,7 @@ export function exampleLateLeave(db: PayrollDb): LateLeave[] {
     { days: [day(10, 0, 100), day(11, 0, 100), day(13, 0, 50)], amount: -50_000 },
     { days: [day(20, 100, 0)], amount: 20_000 },
     { days: [day(5, 0, 100)], amount: null },
+    { days: [day(7, 0, 100)], amount: 0 },
   ];
   return (db.payslips.get(run.id) ?? []).slice(0, examples.length).flatMap((slip, index): LateLeave[] => {
     const employee = db.people.employees.find((one) => one.id === slip.employee_id);
@@ -61,7 +65,7 @@ export function createLateLeaveHandlers(db: PayrollDb): RequestHandler[] {
             matchesName(row.employee, asked('q')),
         )
         .sort((a, b) => a.month.localeCompare(b.month));
-      return HttpResponse.json({ sum: sumOf(found), ...pageOf(found, url) });
+      return HttpResponse.json({ sum: lateLeaveSum(found), ...pageOf(found, url) });
     }),
     http.put(LEFT, async ({ params, request }) => {
       const row = rowOf(params);
