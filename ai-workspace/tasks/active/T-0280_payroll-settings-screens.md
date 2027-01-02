@@ -1685,8 +1685,21 @@ Branch `task/T-0280-group-settings-whole-web`, on `task/T-0285-second-web-batch`
 - Creating a group, second step: a list of who was added, each with his month and a button that takes him out. He then goes back, from the same month on, to the group that paid him before. Who is refused stays in the list with the reason.
 - Tests: pay groups and landing whole, payroll settings, rights per group, pay items, settings home: 461 passed. tsc and eslint clean. Pictures of the changed parts in Arabic at 1440 and 390 on mock data, not in the repo. Not run: full suite, build, CI, a real server.
 
-- From the review: the tabs of the settlement settings and of the pay components keep the group of the address (q1152-1). A group of the address that is not there is said, with a list to choose from, and no other is shown in its place (q1152-2). With several legal entities that list names them (q1152-3). Open: with a filter that leaves nobody and nobody chosen, "move" is not shown (q1152-4).
+- From the review: the tabs of the settlement settings and of the pay components keep the group of the address (q1152-1). A group of the address that is not there is said, with a list to choose from, and no other is shown in its place (q1152-2). With several legal entities that list names them (q1152-3). Open: with a filter that leaves nobody and nobody chosen, "move" is not shown (q1152-4). After a second press of "create" the last message names the old group twice; one line with the first month would do (q1152-7).
 
 **Open, server:** (1) the currency in an answer payroll reads: today who may not read the company's settings does not see it, S. (2) a filter of the people to add by their present group, S. (3) the first month of a group before it is made, S. (4) filter by outsourcing company, after its decision, S.
 
 **From the review of #1145, server, not blocking (q1145-7):** after a pay cut the employee's PDF calls the difference line "salary increase adjustment", whatever its sign; the screen says "salary change adjustment".
+
+### Formula box, settlement settings, drawer of the hour (claude-web, 2027-01-02)
+
+Branch `task/T-0280-pay-items-live-look-web`, on `task/T-0280-group-settings-whole-web`. Draft PR, waits for one reviewer.
+
+- Formula box: the buttons stand under the formula inside the box, "remove" is red with a bin. The final sentence is a box of its own.
+- Settlement and leave settlement: each card opens on the own formula. Where none is saved, the rules of the company stand there written as a formula; "in force today" says so, and "save" works only after a change. Opening the page saves nothing. Example, date and versions of a card are folded, as are the formula of a resignation (marked when it has its own), the explanations and the company rules. Nothing was removed.
+- A card nobody changed follows what somebody else saved.
+- A formula of the shape "wage × the rest of the company rules" shows the wage alone in the box and all of it in the sentence, which is open at first. More than one part is saved between brackets. Any other shape, Article 77 included, stands in the box whole; "edit the whole formula" shows the rest too. Nothing written, or written and taken back: the stored formula stays as it is, its own brackets included.
+- From the review: the line "in force today" names the day from which another shown formula counts (q1167-1), and a version saved for a later day is said when the page opens (q1167-2). Open: to the rules, another day, and back leaves the formula of the first day in the box (q1167-3).
+- Hours: new words in the drawer, and the example is one sentence with the days of the group; the rest is folded.
+- Not possible now: saving the rules of the company unchanged as an own formula.
+- Tests: payroll settings, settlement settings, formula, calculation settings: 603 passed before the box showed the wage alone; after it, settlement settings, formula and pay items again; i18n 33; tsc and eslint clean. Pictures in Arabic at 1440 and 390 on mock data, not in the repo. Not run: full suite, build, CI, a real server.

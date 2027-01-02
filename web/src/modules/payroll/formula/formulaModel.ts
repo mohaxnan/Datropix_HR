@@ -305,6 +305,32 @@ export function frameAround(whole: readonly FormulaPart[], base: readonly Formul
   return at < 0 ? null : { before: whole.slice(0, at + 1), after: whole.slice(at + 1 + base.length) };
 }
 
+/**
+ * What follows the wage in a formula of the shape "wage × …" or "wage ÷ …"; null when it has another shape, or names that wage again:
+ * then changing the first one alone would change what the formula means.
+ */
+export function restOf(standard: readonly FormulaPart[]): readonly FormulaPart[] | null {
+  const [wage, sign] = standard;
+  const rest = standard.slice(1);
+  const joins = sign?.type === 'OPERATOR' && (sign.name === 'TIMES' || sign.name === 'DIVIDED_BY');
+  return wage?.type === 'VARIABLE' && joins && !rest.some((part) => sameParts([part], [wage])) ? rest : null;
+}
+
+/** What stands for the wage in front of `rest`: one part, or what is between the brackets that hold all of it. Null: another shape. */
+export function headOf(parts: readonly FormulaPart[], rest: readonly FormulaPart[] | null): readonly FormulaPart[] | null {
+  const end = parts.length - (rest?.length ?? 0);
+  if (!rest || end < 1 || !sameParts(parts.slice(end), rest)) return null;
+  const head = parts.slice(0, end);
+  if (head.length === 1) return ['VARIABLE', 'ITEM', 'NUMBER'].includes(head[0]!.type) ? head : null;
+  let depth = 0;
+  const closes = head.findIndex((part) => (depth += part.type === 'OPEN' ? 1 : part.type === 'CLOSE' ? -1 : 0) === 0);
+  return head.length > 2 && head[0]!.type === 'OPEN' && closes === end - 1 ? head.slice(1, -1) : null;
+}
+
+/** What stands around a head: more than one part is held by brackets, so that the rest counts for all of it. */
+export const aroundHead = (head: readonly FormulaPart[], rest: readonly FormulaPart[]): Frame =>
+  head.length === 1 ? { before: [], after: rest } : { before: [{ type: 'OPEN' }], after: [{ type: 'CLOSE' }, ...rest] };
+
 // ---- How it reads ----
 
 const SIGN_TEXT: Record<FormulaOperator, string> = { PLUS: '+', MINUS: '−', TIMES: '×', DIVIDED_BY: '÷', EQUAL: '=', LESS: '<', LESS_OR_EQUAL: '≤', MORE: '>', MORE_OR_EQUAL: '≥' };
