@@ -9,4 +9,7 @@ Branch `task/T-0261-payment-blocks-web`, draft, on the second web batch and the 
 - Not run: CI, a real server, the whole web suite. Pictures are of the mock.
 - Bundle: the Arabic payroll words are at 496.2 of 500 kB: new words need a file of their own. The page table is at 40.0 of 45 kB.
 - Waits: the menu entry of the log (T-0281), account and identity columns on a transfer (server).
-- Review rows q1162-1 to q1162-4 are in. Before the merge: compare the T-0261 parts of `contracts/openapi.yaml` with the pushed head of #1153.
+- Review rows q1162-1 to q1162-4 are in.
+- Later the same day, the log only: filters behind a button, removable chips, rows that open, actions on hover, 25 rows and more on scroll; the link to it on the payment page is a button. The blocks themselves stay as they are until their page was seen.
+- Waits for the server's next commit: the search of the log. Everything else of the page waits until it was seen.
+- Compared with #1153 at 9328ff772: the T-0261 parts of the contract are the same.

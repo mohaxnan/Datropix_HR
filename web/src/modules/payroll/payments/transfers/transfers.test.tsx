@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import type { Schemas } from '@datropix/api-client';
 import { http, HttpResponse, type RequestHandler } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -346,9 +346,15 @@ describe('the log of transfers', () => {
     const view = api.open(PAYROLL_PATHS.transfers());
     const table = await screen.findByRole('table', { name: 'سجل الدفعات' });
     expect(within(table).getAllByRole('row')).toHaveLength(3);
+    await view.user.click(screen.getByRole('button', { name: 'تصفية' }));
     await view.user.selectOptions(screen.getByRole('combobox', { name: 'الحالة' }), 'PREPARED');
     expect(window.location.search).toBe('?state=PREPARED');
     await waitFor(() => expect(within(screen.getByRole('table')).getAllByRole('row')).toHaveLength(2));
+    await view.user.click(screen.getByRole('button', { name: 'إزالة التصفية: بانتظار الصرف' }));
+    expect(window.location.search).toBe('');
+    await waitFor(() => expect(within(screen.getByRole('table')).getAllByRole('row')).toHaveLength(3));
+    await view.user.click(within(screen.getByRole('table')).getAllByText('موظفان')[0]!);
+    expect(window.location.pathname).toBe(PAYROLL_PATHS.transfer(waiting.id));
     view.unmount();
 
     const { user } = api.open(PAYROLL_PATHS.transfer(waiting.id));
@@ -373,6 +379,25 @@ describe('the log of transfers', () => {
     second.unmount();
     api.open(PAYROLL_PATHS.transfer('7f000000-0000-4000-8000-00000000ffff'));
     expect(await screen.findByText(/^لم نجد ما تبحث عنه/)).toBeInTheDocument();
+  });
+
+  it('the next rows are read when the end of the list comes into sight', async () => {
+    let seen: (entries: Array<{ isIntersecting: boolean }>) => void = () => undefined;
+    vi.stubGlobal('IntersectionObserver', class {
+      constructor(callback: typeof seen) {
+        seen = callback;
+      }
+      observe() {}
+      disconnect() {}
+    });
+    const api = setup();
+    for (let n = 0; n < 26; n += 1) Object.assign(preparedByColleague(api.db, api.run, api.slips.slice(1, 2), COLLEAGUE), { state: 'CANCELLED' });
+    api.open(PAYROLL_PATHS.transfers());
+    const table = await screen.findByRole('table', { name: 'سجل الدفعات' });
+    expect(within(table).getAllByRole('row')).toHaveLength(26);
+    act(() => seen([{ isIntersecting: true }]));
+    await waitFor(() => expect(within(table).getAllByRole('row')).toHaveLength(27));
+    vi.unstubAllGlobals();
   });
 
   it('a phone gets cards', async () => {

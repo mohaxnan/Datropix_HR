@@ -204,7 +204,7 @@ describe.each(GROUP_ROLES)('the role %s in one group', (role) => {
     await screen.findByText('سجّل هنا من دفعت لهم. النظام لا يحوّل أي مبلغ.');
     expect(screen.queryAllByRole('button', { name: /^تسجيل الصرف|^تسجيل صرف الباقين/ }).length > 0).toBe(rights.pays);
     // The transfers of his run, and then its people one by one.
-    await user.click(screen.getByRole('link', { name: 'دفعات هذا المسير' }));
+    await user.click(screen.getByRole('link', { name: 'متابعة حالة الدفع' }));
     expect(await screen.findByText('لا دفعات بهذه التصفية.')).toBeInTheDocument();
     await user.click(screen.getByRole('link', { name: 'العودة إلى صرف المسير' }));
     await user.click(await screen.findByRole('link', { name: 'حسب الموظف' }));

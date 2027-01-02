@@ -116,7 +116,7 @@
       "empty": "Nobody here is left unpaid.",
       "none": "There is nobody to choose for this way of payment now."
     },
-    "ofRun": "Transfers of this run",
+    "ofRun": "Follow the payment",
     "noBlocks": "This run has no salaries to pay.",
     "clear": "Clear the filters",
     "why": {
@@ -185,12 +185,17 @@
       "amount": "Amount",
       "from": "From",
       "to": "To",
-      "ofOneRun": "Transfers of one run only.",
+      "ofOneRun": "Transfers of one run only",
       "toRun": "Back to the payment of the run",
       "emptyTitle": "No transfers yet",
       "empty": "Every transfer you prepare or mark as paid appears here.",
       "noneTitle": "No results",
-      "none": "No transfers match these filters."
+      "none": "No transfers match these filters.",
+      "filter": "Filter",
+      "filteredBy": "Filtered by:",
+      "drop": "Remove the filter: {{name}}",
+      "view": "Show transfer no. {{number}}",
+      "fileOf": "Bank file of transfer no. {{number}}"
     },
     "one": {
       "title": "Transfer no. {{number}}",

@@ -1,4 +1,4 @@
-import { BanknoteIcon, TriangleAlertIcon } from 'lucide-react';
+import { BanknoteIcon, ClockIcon, TriangleAlertIcon } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { Link, navigate, useLocationSearch } from '@/app/router';
 import { ApiFailureState, EmptyState, LoadingState, SaveFailureMessage } from '@/components/states';
@@ -142,12 +142,15 @@ function Blocks({ run, page, onPage, onReread }: { run: PayrollRun; page: RunPay
         )
       ) : (
         <>
-          <p className="mb-4 flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1 text-sm">
-            <span>{t('payments.lead')}</span>
-            <Link href={PAYROLL_PATHS.transfers(transferSearch({ run: run.id }))} className="text-primary underline-offset-4 hover:underline max-md:inline-flex max-md:min-h-11 max-md:items-center">
-              {t('transfers.ofRun')}
-            </Link>
-          </p>
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-x-6 gap-y-2 text-sm">
+            <p>{t('payments.lead')}</p>
+            <Button asChild variant="outline" className="max-md:h-11">
+              <Link href={PAYROLL_PATHS.transfers(transferSearch({ run: run.id }))}>
+                <ClockIcon aria-hidden="true" />
+                {t('transfers.ofRun')}
+              </Link>
+            </Button>
+          </div>
           {noExcel ? (
             <div className="mb-4">
               <p className="mb-1 text-sm font-semibold">{t('transfers.excel.failed')}</p>

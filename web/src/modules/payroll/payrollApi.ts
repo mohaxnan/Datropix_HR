@@ -404,7 +404,7 @@ export const payrollApi = {
   paymentBlockXlsx: (client: ApiClient, runId: string, way: Schemas['SalaryPaymentWay']) =>
     client.GET('/v1/payroll/runs/{run_id}/payment-blocks/export', { params: { path: { run_id: runId }, query: { way } }, parseAs: 'blob' }),
   createTransfer: (client: ApiClient, runId: string, body: TransferInput) => client.POST('/v1/payroll/runs/{run_id}/transfers', { params: run(runId), body }),
-  transfers: (client: ApiClient, query: TransfersQuery) => client.GET('/v1/payroll/transfers', { params: { query: compact({ limit: PAYROLL_PAGE_SIZE, ...query }) } }),
+  transfers: (client: ApiClient, query: TransfersQuery) => client.GET('/v1/payroll/transfers', { params: { query: compact({ limit: 25, ...query }) } }),
   transfer: (client: ApiClient, id: string) => client.GET('/v1/payroll/transfers/{transfer_id}', { params: { path: { transfer_id: id } } }),
   payTransfer: (client: ApiClient, id: string, body: { expected_version: number; paid: TransferPaid }) =>
     client.POST('/v1/payroll/transfers/{transfer_id}/pay', { params: { path: { transfer_id: id } }, body }),
