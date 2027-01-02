@@ -11,6 +11,8 @@ export const PEOPLE_PATHS = {
   employeePay: (id: string) => `/people/employees/${encodeURIComponent(id)}?tab=pay`,
   /** The employee's file opened on his place and its changes (T-0200). */
   employeeJob: (id: string) => `/people/employees/${encodeURIComponent(id)}?tab=job`,
+  /** The employee's file opened on his history: the papers of a decision, and telling people of it. */
+  employeeHistory: (id: string) => `/people/employees/${encodeURIComponent(id)}?tab=history`,
   /** The employee's file opened on his contracts (T-0202). */
   employeeContract: (id: string) => `/people/employees/${encodeURIComponent(id)}?tab=contract`,
   /** The employee's file opened on the company's own fields; `unsaved` = the values typed on adding him were not saved. */

@@ -5,6 +5,9 @@ export type SalaryChange = Schemas['EmployeeSalaryChange'];
 export type SalaryChangeInput = Schemas['EmployeeSalaryChangeInput'];
 export type LaterSalary = Schemas['LaterSalary'];
 export type SalaryPreview = Schemas['EmployeeSalaryChangePreview'];
+/** What a change is; nobody has to say it. */
+export type SalaryChangeKind = Schemas['SalaryChangeKind'];
+export type PastNotPaid = Schemas['PastNotPaid'];
 export type RecordedDifference = Schemas['RecordedSalaryDifference'];
 
 const ofEmployee = (employeeId: string) => ({ employee_id: employeeId });

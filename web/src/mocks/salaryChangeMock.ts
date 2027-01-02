@@ -267,6 +267,49 @@ function pastOf(db: PayrollDb, employeeId: string, input: Input, before: Salary)
   return { preview: { check: hash.toString(16), effective_from: from, months, not_calculated, total: months.reduce((sum, { difference }) => sum + difference, 0) }, corrected };
 }
 
+/** What `salary_kinds::check` refuses of a correction and of a raise whose closed months are not paid. */
+function checkKind(db: PayrollDb, employeeId: string, { kind, past_not_paid: past, effective_from: from, check }: Input) {
+  if (kind === 'CORRECTION') {
+    const closed = lastClosed(runsOf(db, employeeId, monthOf(from)));
+    if (closed) refuse('effective_from', 'MONTH_CLOSED', 409, [{ field: `closed_month:${closed.month}`, code: closed.status }]);
+    const now = monthOf(todayCivilDate());
+    if (monthOf(from) > (lastClosed(runsOf(db, employeeId, now)) ? shiftMonth(now, 1) : now)) refuse('effective_from', 'CORRECTION_SCHEDULED');
+  }
+  if (!past) return;
+  if (kind !== 'RAISE') refuse('past_not_paid', 'NOT_ALLOWED', 400);
+  if (check != null) refuse('check', 'NOT_ALLOWED', 400);
+  const length = [...past.reason.trim()].length;
+  if (length < 10 || length > 300) refuse('past_not_paid.reason', 'LENGTH', 400);
+  if (past.agreed_from >= from) refuse('past_not_paid.agreed_from', 'NOT_BEFORE', 400);
+  const last = lastClosed(runsOf(db, employeeId, monthOf(past.agreed_from)));
+  if (!last) refuse('past_not_paid', 'NO_CLOSED_MONTH');
+  if (from !== `${shiftMonth(last!.month, 1)}-01`) refuse('effective_from', 'NOT_FIRST_OPEN_DAY');
+}
+
+/** The raises that `run` pays first and whose closed months are not paid (`salary_kinds::list`), from the history. Simplified: paid in the month they start in. */
+function unpaidRaisesOf(db: PayrollDb, run: PayrollDb['runs'][number]): Schemas['RaiseWithoutPastPay'][] {
+  if (run.status === 'SKIPPED') return [];
+  return db.people.employees.flatMap((person) =>
+    person.legal_entity_id !== run.legal_entity_id ? [] : (db.people.events.get(person.id) ?? []).flatMap((event) => {
+      const past = event.past_not_paid;
+      if (!past || monthOf(event.effective_date) !== run.month) return [];
+      const runs = runsOf(db, person.id, monthOf(past.agreed_from)).filter(({ month }) => month < run.month);
+      return [{
+        employee: { id: person.id, employee_code: person.employee_code, full_name_ar: person.full_name_ar, full_name_en: person.full_name_en },
+        agreed_from: past.agreed_from,
+        effective_from: event.effective_date,
+        months: db.unpaidMonths ?? runs.map(({ month, status }) => ({ month, state: status === 'SKIPPED' ? 'SKIPPED' as const : isOpen(status) ? 'OPEN' as const : 'NOT_PAID' as const, agreed_amount: null, paid_amount: null })).sort((a, b) => a.month.localeCompare(b.month)),
+        not_paid_reason: past.reason,
+        reason: event.reason ?? null,
+        changes: event.changes,
+        recorded_by: null,
+        recorded_at: event.created_at,
+        history_event_id: event.id,
+      }];
+    }),
+  );
+}
+
 /** Records a change as the server does; a refusal is thrown. Tests use it for what somebody else saves meanwhile. */
 export function changeSalary(db: PayrollDb, employeeId: string, input: Input): Change;
 /** `onlyShown`: what the preview answers, and nothing is recorded. */
@@ -280,6 +323,7 @@ export function changeSalary(db: PayrollDb, employeeId: string, input: Input, on
   if (db.myEmployeeId === employeeId) refuse('employee_id', 'OWN_RECORD');
   const from = input.effective_from;
   const before = salaryOn(db, employeeId, from);
+  checkKind(db, employeeId, input);
   const runs = runsOf(db, employeeId, monthOf(from));
   const closed = lastClosed(runs);
   if (closed && !onlyShown && input.check == null) refuse('effective_from', 'MONTH_CLOSED', 409, [{ field: `closed_month:${closed.month}`, code: closed.status }]);
@@ -347,6 +391,8 @@ export function changeSalary(db: PayrollDb, employeeId: string, input: Input, on
       effective_date: from,
       changes: Object.entries(entered).map(([field, after]) => ({ field, before: String(old[field as keyof Pay]), after: String(after) })),
       reason: input.reason.trim(),
+      ...(input.kind ? { salary_change_kind: input.kind } : {}),
+      ...(input.past_not_paid ? { past_not_paid: input.past_not_paid } : {}),
       created_at: new Date().toISOString(),
     },
     ...(db.people.events.get(employeeId) ?? []),
@@ -393,6 +439,10 @@ function answer(run: () => object, status = 200) {
 
 export function createSalaryChangeHandlers(db: PayrollDb): RequestHandler[] {
   return [
+    http.get('*/v1/payroll/runs/:run/raises-without-past-pay', ({ params }) => {
+      const run = db.runs.find(({ id }) => id === params.run);
+      return answer(() => (run ? { items: unpaidRaisesOf(db, run) } : refuse('run_id', 'NOT_FOUND', 404)));
+    }),
     http.get('*/v1/payroll/employees/:employeeId/salary', ({ params, request }) => {
       const on = new URL(request.url).searchParams.get('on');
       return answer(() => salaryOn(db, String(params.employeeId), on && isCivilDate(on) ? on : todayCivilDate()));

@@ -351,7 +351,12 @@
       "caption": "Employment history",
       "change": "{{field}}: from {{before}} to {{after}}",
       "emptyTitle": "No history",
-      "empty": "No employment events are recorded for this employee."
+      "empty": "No employment events are recorded for this employee.",
+      "kind": {
+        "RAISE": "Kind: a raise or another change of the salary",
+        "CORRECTION": "Kind: correction of an amount that was entered wrong"
+      },
+      "notPaid": "The raise was agreed from {{from}} and is paid from {{paid}}. The locked months between are not paid. Reason:"
     },
     "deactivate": {
       "action": "End employment",
@@ -2890,5 +2895,31 @@
       "submit": "Yes, save"
     }
   },
-  "maskedNumberShort": "Hidden number"
+  "maskedNumberShort": "Hidden number",
+  "tell": {
+    "open": "Tell people",
+    "title": "Tell people of: {{of}}",
+    "about": "They get a notice in the app that the pay changed and from which day. It has no amount, no reason and no paper. Add the paper of the decision first.",
+    "learn": "Everybody you choose learns that the pay of this employee changed, also people who may not open the employee file.",
+    "people": "Whom to tell",
+    "missing": "Choose at least one person.",
+    "send": "Tell them",
+    "close": "Close",
+    "result": "What came of it",
+    "denied": "Telling people needs the rights to read and to change employees.",
+    "state": {
+      "TOLD": "Got the notice.",
+      "TOLD_BEFORE": "Was told of this change before, so nothing new was sent.",
+      "NO_USER": "Has no user that can sign in, so was not told."
+    },
+    "opens": "May open the employment history and the paper of the decision.",
+    "opensNot": "May not open the employment history or the paper. The notice gives no right.",
+    "opensNotOwn": "It is this employee’s own pay. The paper cannot be opened in the app.",
+    "refused": {
+      "unsure": "The server did not answer, so the notice may have been sent. Send it again: nobody gets it twice.",
+      "own": "You cannot tell people of your own pay.",
+      "gone": "This change can no longer be found. Refresh the page.",
+      "person": "One of the people you chose can no longer be found. Nobody was told. Remove that person, then send."
+    }
+  }
 }

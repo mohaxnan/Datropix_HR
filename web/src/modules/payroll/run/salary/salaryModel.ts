@@ -2,7 +2,7 @@ import { addDays } from '@datropix/date-utils';
 import type { ApiFailure } from '@/lib/apiResult';
 import { readUnits } from '@/lib/numbers';
 import { closedMonths } from './pastModel';
-import type { LaterSalary, Salary, SalaryChangeInput } from './salaryApi';
+import type { LaterSalary, PastNotPaid, Salary, SalaryChangeInput, SalaryChangeKind } from './salaryApi';
 
 // What HR types about a salary (T-0278 S6). Whole halalas only. What a run or a month pays of it is the server's alone: it is said
 // where the server worked it out for this very change, and never predicted here (#1097).
@@ -60,10 +60,12 @@ export function newTotal(parts: readonly NewPart[]): number | null {
 }
 
 /** The body, once every part is an amount: also what did not change, as the server asks. */
-export function toInput(salary: Salary, parts: readonly NewPart[], reason: string, keepLater: boolean): SalaryChangeInput {
+export function toInput(salary: Salary, parts: readonly NewPart[], reason: string, keepLater: boolean, { kind = null, past = null }: { kind?: SalaryChangeKind | null; past?: PastNotPaid | null } = {}): SalaryChangeInput {
   const next = (key: PartKey) => parts.find((part) => part.key === key)?.next ?? 0;
   return {
     effective_from: salary.on,
+    ...(kind ? { kind } : {}),
+    ...(past ? { past_not_paid: past } : {}),
     basic_salary: next('basic_salary'),
     housing_allowance: next('housing_allowance'),
     other_allowances: next('other_allowances'),
@@ -125,7 +127,7 @@ export const laterShown = (later: readonly LaterSalary[]) => later.filter(({ amo
 
 export const changedParts = (parts: readonly NewPart[]) => parts.filter(({ amount, next }) => next !== amount);
 
-export type FieldKey = PartKey | 'effective_from' | 'reason' | 'keep_later_changes';
+export type FieldKey = PartKey | 'effective_from' | 'reason' | 'past_reason' | 'keep_later_changes';
 
 /** A sentence of `editSalary.*` with its values; `month` and `status` are put into words where it is shown. */
 export interface Said {
@@ -144,6 +146,8 @@ export interface Refusal {
 }
 
 const DATE_CODES: readonly string[] = ['NO_CONTRACT', 'BEFORE_CONTRACT_START', 'CONTRACT_ENDED', 'AFTER_LAST_WORKING_DAY'];
+/** Of a correction, and of a raise whose closed months are not paid. */
+const KIND_CODES: Readonly<Record<string, string>> = { CORRECTION_SCHEDULED: 'kind.scheduled', NOT_FIRST_OPEN_DAY: 'notPaid.moved' };
 /** Why what closed months owe is not worked out. */
 const PAST_CODES: readonly string[] = ['TOO_MANY_CLOSED_MONTHS', 'LAST_MONTH_CLOSED', 'FORMULA_STOPPED', 'NOT_IN_RUN', 'CHANGED_DAY_UNKNOWN', 'TOO_MANY_CORRECTIONS'];
 /** Sent, but not locked yet: its month can neither be paid again nor corrected. */
@@ -166,7 +170,10 @@ export function refusalOf(failure: ApiFailure, sent: readonly PartKey[] = []): R
       // A sentence about a month needs the month.
       const named = !['TOO_MANY_CLOSED_MONTHS', 'LAST_MONTH_CLOSED'].includes(code);
       fields.effective_from = named && !month ? { key: 'date.cannotCount' } : { key: `date.${code}`, month };
-    } else if (field === 'effective_from') fields.effective_from = { key: DATE_CODES.includes(code) ? `date.${code}` : 'date.invalid' };
+    } else if (field === 'effective_from' && KIND_CODES[code]) fields.effective_from = { key: KIND_CODES[code] };
+    else if (field === 'past_not_paid.reason') fields.past_reason = { key: 'notPaid.reasonLength' };
+    else if (field === 'past_not_paid' || field === 'past_not_paid.agreed_from') fields.effective_from = { key: code === 'BEFORE_CONTRACT_START' ? 'date.BEFORE_CONTRACT_START' : 'notPaid.noClosedMonth' };
+    else if (field === 'effective_from') fields.effective_from = { key: DATE_CODES.includes(code) ? `date.${code}` : 'date.invalid' };
     else if (field === 'reason') fields.reason = { key: 'reasonLength' };
     else if (OWN_AMOUNTS.includes(field)) fields[field as PartKey] = { key: 'amount' };
     else if (at?.[2] === 'amount' && sent[Number(at[1])]) fields[sent[Number(at[1])]!] = { key: 'amount' };

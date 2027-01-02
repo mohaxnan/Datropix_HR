@@ -94,6 +94,7 @@ function Month({ month: one, employeeId }: { month: SalaryPreview['months'][numb
       ) : (
         <p className="text-muted-foreground">{t('editSalary.past.nothingMoves')}</p>
       )}
+      {one.raise_left_unpaid ? <InlineMessage>{t('editSalary.past.leftUnpaid')}</InlineMessage> : null}
       <Beside {...one} />
       {was !== null && now !== null && was !== now ? (
         <p data-insured="">

@@ -9,6 +9,7 @@ import { useDateFormatters, useTodayCivilDate } from '@/lib/date';
 import { monthOf, shiftMonth } from '@/modules/leave/leaveModel';
 import { usePick } from '@/modules/approvals/approvalsUi';
 import { useMonthLabel, useMyEmployee } from '@/modules/time/timeUi';
+import { reasonFits } from '../../lateJoiners/lateJoinersModel';
 import { formatSar, reasonError } from '../../payrollModel';
 import type { PayrollRun } from '../../payrollTypes';
 import { RiyalText, typed as asTyped } from '../../RiyalText';
@@ -16,9 +17,10 @@ import { usePayrollTranslation } from '../../usePayrollTranslation';
 import type { DrawerPerson } from '../AmountDrawer';
 import { DrawerForm, PersonHead, SideDrawer } from '../SideDrawer';
 import { BeforeAfter, LaterPay, Saved, usePartName } from './salaryParts';
+import { KindChoice, PastChoice } from './ChangeKind';
 import { LoweredMonths, PastMonths } from './PastMonths';
 import { shownFor, startsInClosedMonth } from './pastModel';
-import { type Salary, type SalaryChange, type SalaryPreview, salaryApi } from './salaryApi';
+import { type Salary, type SalaryChange, type SalaryChangeKind, type SalaryPreview, salaryApi } from './salaryApi';
 import {
   type FieldKey,
   type Moved,
@@ -86,6 +88,13 @@ export function EditSalary({
   const [typed, setTyped] = useState<Typed>({});
   const [reason, setReason] = useState('');
   const [keep, setKeep] = useState(false);
+  const [kind, setKind] = useState<SalaryChangeKind | null>(null);
+  /** The closed months since the date are not paid, on purpose: the change starts on this day, the first one that is open. */
+  const [opensOn, setOpensOn] = useState<string | null>(null);
+  const [whyNot, setWhyNot] = useState('');
+  const notPaid = opensOn !== null && day < opensOn;
+  /** The day the pay is read for and changes on. */
+  const target = notPaid ? opensOn : day;
   const [errors, setErrors] = useState<Partial<Record<FieldKey, Said>>>({});
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState<Problem | null>(null);
@@ -137,7 +146,7 @@ export function EditSalary({
     const found = first ? await readFirst(client, person.id, period) : { day: next, outcome: await callApi(() => salaryApi.on(client, person.id, next)) };
     if (mine !== turn.current) return;
     setReading(false);
-    setDay(found.day);
+    if (first) setDay(found.day);
     if (found.outcome.ok) show(found.outcome.data);
     else readFailed(found.outcome.failure);
   }
@@ -154,8 +163,11 @@ export function EditSalary({
     // Whether the first try was saved stays an open question on every date.
     setProblem((prev) => (prev?.kind === 'unknown' ? prev : null));
     // A year that is still being typed is no question for the server.
-    if (isCivilDate(next) && next >= '2000') void read(next);
-    else {
+    if (isCivilDate(next) && next >= '2000') {
+      const skips = opensOn !== null && next < opensOn;
+      if (!skips) setOpensOn(null);
+      void read(skips ? opensOn : next);
+    } else {
       turn.current++;
       setReading(false);
       setSalary(null);
@@ -169,14 +181,39 @@ export function EditSalary({
   const notPaidThen = salary && !reading ? (Object.keys(typed) as PartKey[]).filter((key) => typed[key] !== undefined && !parts.some((part) => part.key === key)) : [];
   const own = me.state.status === 'ready' && me.state.data.employee_id === person.id;
 
-  const inPast = !!salary && !reading && salary.on === day && startsInClosedMonth(salary);
+  const closedStart = !!salary && !reading && !notPaid && salary.on === day && startsInClosedMonth(salary);
+  /** What the closed months owe is worked out before it is saved. A correction never starts in one of them. */
+  const inPast = closedStart && kind !== 'CORRECTION';
+  const input = (from: Salary, why: string) => toInput(from, parts, why, keep, { kind: notPaid ? 'RAISE' : kind, past: notPaid ? { agreed_from: day, reason: whyNot.trim() } : null });
   const ready = parts.every(({ next }) => next !== null);
-  const current = inPast && salary && past !== null && ready && past.key === shownFor(toInput(salary, parts, '', keep)) ? past : null;
+  const current = inPast && salary && past !== null && ready && past.key === shownFor(input(salary, '')) ? past : null;
 
   /** The form shows the pay of the date in its field, never of another one: after a lost answer the date may have been changed. */
   function refresh(now: Salary) {
-    if (now.on === day) show(now);
-    else void read(day);
+    if (now.on === target) show(now);
+    else void read(target);
+  }
+
+  function chooseKind(next: SalaryChangeKind | null) {
+    setKind(next);
+    clear('effective_from');
+    setProblem((prev) => (prev?.kind === 'unknown' ? prev : null));
+    // Only a raise leaves closed months unpaid.
+    if (notPaid && next !== 'RAISE') payPast();
+  }
+  function skipPast(from: string) {
+    setKind('RAISE');
+    setOpensOn(from);
+    setPast(null);
+    clear('effective_from');
+    setProblem((prev) => (prev?.kind === 'unknown' ? prev : null));
+    void read(from);
+  }
+  function payPast() {
+    setOpensOn(null);
+    clear('effective_from', 'past_reason');
+    setProblem((prev) => (prev?.kind === 'unknown' ? prev : null));
+    void read(day);
   }
 
   function settle(result: Settled, sent: Lost) {
@@ -209,26 +246,34 @@ export function EditSalary({
       onStale();
       // The first day that is open is another one now.
       const mine = turn.current;
-      void callApi(() => salaryApi.on(client, person.id, sent.sent.effective_from)).then((fresh) => (fresh.ok && mine === turn.current ? show(fresh.data) : undefined));
+      void callApi(() => salaryApi.on(client, person.id, sent.sent.effective_from)).then((fresh) => {
+        if (!fresh.ok || mine !== turn.current) return;
+        const opens = fresh.data.earliest_change;
+        // The closed months are still not paid: the raise starts after the one that was closed meanwhile.
+        if (notPaid && opens !== opensOn) {
+          setOpensOn(opens);
+          void read(opens);
+        } else show(fresh.data);
+      });
     }
     setProblem(refusal ? (refusal.message ? { kind: 'said', said: refusal.message } : null) : { kind: 'failed', failure: result.failure });
   }
 
   /** What the closed months owe with what is typed now; `changed`: after a save that was refused because of it. */
   async function showPast(from: Salary, changed: boolean): Promise<boolean> {
-    const input = toInput(from, parts, reason, keep);
+    const asked = input(from, reason);
     busy.current = true;
     setSaving(true);
-    const result: PreviewResult = await previewSalary(client, person.id, input, lost !== null);
+    const result: PreviewResult = await previewSalary(client, person.id, asked, lost !== null);
     busy.current = false;
     setSaving(false);
     if (result.kind === 'shown') {
-      setPast({ key: shownFor(input), preview: result.preview, changed });
+      setPast({ key: shownFor(asked), preview: result.preview, changed });
       return false;
     }
     setPast(null);
     if (result.kind === 'stale') {
-      settle(result, { before: from, sent: input, shown: null });
+      settle(result, { before: from, sent: asked, shown: null });
       return true;
     }
     const refusal = refusalOf(result.failure, parts.flatMap(({ allowance, key }) => (allowance ? [key] : [])));
@@ -240,8 +285,8 @@ export function EditSalary({
   async function submit(): Promise<boolean> {
     if (!salary || reading || busy.current) return !!errors.effective_from;
     // The pay on the screen is of another date: it is read for the one in the field, and nothing is sent.
-    if (salary.on !== day) {
-      void read(day);
+    if (salary.on !== target) {
+      void read(target);
       return false;
     }
     const wrong: Partial<Record<FieldKey, Said>> = {};
@@ -249,6 +294,8 @@ export function EditSalary({
     const unclear = reasonError(reason, 'edit');
     // The differences are shown before the reason is asked for.
     if (unclear && (!inPast || current)) wrong.reason = { key: unclear === 'reason.error.length' ? 'reasonLength' : 'reasonMissing' };
+    if (closedStart && kind === 'CORRECTION') wrong.effective_from = { key: 'kind.closed' };
+    if (notPaid && !reasonFits(whyNot)) wrong.past_reason = { key: 'notPaid.reasonLength' };
     if (mustKeep && !keep) wrong.keep_later_changes = { key: 'later.confirm' };
     const nothing = Object.keys(wrong).length === 0 && !isChanged(parts);
     setErrors(wrong);
@@ -256,7 +303,7 @@ export function EditSalary({
     if (nothing || Object.keys(wrong).length > 0) return !nothing;
     if (inPast && !current) return showPast(salary, false);
     const shown = current?.preview ?? null;
-    const sent: Lost = { before: salary, sent: { ...toInput(salary, parts, reason, keep), ...(shown ? { check: shown.check } : {}) }, shown };
+    const sent: Lost = { before: salary, sent: { ...input(salary, reason), ...(shown ? { check: shown.check } : {}) }, shown };
     busy.current = true;
     setSaving(true);
     const result = await saveSalary(client, person.id, salary, sent.sent, lost !== null);
@@ -319,7 +366,8 @@ export function EditSalary({
   const errorOf = (key: FieldKey) => {
     const said = errors[key];
     if (!said) return undefined;
-    return say(said);
+    // A correction has no closed months to work out.
+    return say(kind === 'CORRECTION' && (said.key === 'date.closed' || said.key === 'date.closedSomewhere') ? { key: 'kind.closed' } : said);
   };
   return (
     <DrawerForm
@@ -331,7 +379,7 @@ export function EditSalary({
       submitLabel={t(!inPast ? 'edit.save' : current ? 'editSalary.savePast' : past ? 'editSalary.showPastAgain' : 'editSalary.showPast')}
       savingLabel={inPast && !current ? t('editSalary.counting') : undefined}
       submitDisabled={!salary || reading}
-      unsaved={!!reason.trim() || Object.values(typed).some((text) => text !== undefined)}
+      unsaved={!!reason.trim() || !!whyNot.trim() || Object.values(typed).some((text) => text !== undefined)}
     >
       {whose}
       {/* What is being saved stays what it is until the answer is here. */}
@@ -339,12 +387,27 @@ export function EditSalary({
         <Field
           label={t('editSalary.from')}
           required
-          hint={salary ? t('editSalary.fromHint', { date: dates.civil(salary.earliest_change) }) : undefined}
+          hint={notPaid ? t('editSalary.notPaid.fromHint') : salary ? t('editSalary.fromHint', { date: dates.civil(salary.earliest_change) }) : undefined}
           error={errorOf('effective_from')}
         >
           {(control) => <Input {...control} ref={dayField} type="date" value={day} onChange={(event) => chooseDay(event.target.value)} />}
         </Field>
-        {unread ? <ApiFailureState failure={unread} onRetry={() => void read(day)} headingLevel={3} /> : null}
+        <KindChoice value={kind} onChange={chooseKind} />
+        {notPaid || inPast ? (
+          <PastChoice
+            notPaid={notPaid}
+            opensOn={notPaid ? opensOn : salary!.earliest_change}
+            why={whyNot}
+            error={errorOf('past_reason')}
+            onPay={payPast}
+            onSkip={() => skipPast(salary!.earliest_change)}
+            onWhy={(text) => {
+              setWhyNot(text);
+              clear('past_reason');
+            }}
+          />
+        ) : null}
+        {unread ? <ApiFailureState failure={unread} onRetry={() => void read(target)} headingLevel={3} /> : null}
         {reading && !salary ? <LoadingState lines={5} label={t('editSalary.reading')} /> : null}
         {salary ? (
           <>

@@ -85,6 +85,8 @@ const GOSI_CAP = 4_500_000;
 export type HeldByRun = Partial<Record<'loan_installments' | 'loan_payouts' | 'penalties' | 'refunds' | 'corrections' | 'attendance_differences', number>>;
 
 export interface PayrollDb {
+  /** What became of the months of a raise whose past is not paid; put in by the test, else from the runs. */
+  unpaidMonths?: Schemas['RaiseWithoutPastMonth'][];
   /** Who entered a change of the pay inside a month, for the one payslip; put in by the test. */
   salaryRecords?: (employeeId: string, change: SalaryChangeOfMonth) => SalaryChangeOfMonth['recorded'];
   /** Months whose runs were locked without somebody who had joined (T-0280 S7). */

@@ -6,8 +6,8 @@ import type { RecordedDifference, Salary, SalaryChangeInput, SalaryPreview } fro
 /** Before the first day a change may start by itself: a closed month is in it. */
 export const startsInClosedMonth = ({ on, earliest_change }: Pick<Salary, 'on' | 'earliest_change'>) => on < earliest_change;
 
-/** What the figures were worked out for. The reason is no part of it: it may still be written. */
-export const shownFor = (input: SalaryChangeInput) => JSON.stringify({ ...input, reason: '', check: null });
+/** What the figures were worked out for. The reason is no part of it, and neither is the kind: both may still be said. */
+export const shownFor = (input: SalaryChangeInput) => JSON.stringify({ ...input, kind: null, reason: '', check: null });
 
 /** Nothing is owed for any of the closed months, by a run or by hand. Not known while one of them was not worked out, or has days settled outside payroll. */
 export const owesNothing = ({ months, not_calculated }: Pick<SalaryPreview, 'months' | 'not_calculated'>) =>

@@ -2,7 +2,9 @@ import { useId } from 'react';
 import { InlineMessage } from '@/components/ui/field';
 import { useDateFormatters } from '@/lib/date';
 import { cn } from '@/lib/utils';
+import { Link } from '@/app/router';
 import { usePick } from '@/modules/approvals/approvalsUi';
+import { PEOPLE_PATHS } from '@/modules/people/paths';
 import { useMonthLabel } from '@/modules/time/timeUi';
 import { formatSar } from '../../payrollModel';
 import { Sar } from '../../payrollUi';
@@ -168,6 +170,11 @@ export function Saved({ change, now, shown, employeeId }: { change: SalaryChange
       {calculate.length > 0 ? <InlineMessage tone="warning">{t('editSalary.saved.calculate', { months: calculate.join(t('common.comma')) })}</InlineMessage> : null}
       {drafts.length > 0 ? <p className="text-sm">{t('editSalary.saved.draft', { months: drafts.join(t('common.comma')) })}</p> : null}
       {change ? null : <InlineMessage tone="warning">{t('editSalary.saved.runsUnknown')}</InlineMessage>}
+      <p className="text-sm">
+        <Link href={PEOPLE_PATHS.employeeHistory(employeeId)} className="font-medium text-primary underline underline-offset-4">
+          {t('editSalary.saved.history')}
+        </Link>
+      </p>
     </>
   );
 }

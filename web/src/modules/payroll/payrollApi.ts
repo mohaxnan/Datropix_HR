@@ -325,6 +325,8 @@ export const payrollApi = {
     draft(client).GET<Payslip>('/v1/payroll/runs/{run_id}/payslips/{employee_id}', {
       params: { path: { run_id: runId, employee_id: employeeId } },
     }),
+  /** The raises this run pays first whose closed months are not paid, for whoever approves it (T-0280 S7). */
+  unpaidRaises: (client: ApiClient, runId: string) => client.GET('/v1/payroll/runs/{run_id}/raises-without-past-pay', { params: { path: { run_id: runId } } }),
   /** The months since joining that were locked without somebody, and what is decided about them (T-0280 S7). */
   lateJoiners: (client: ApiClient, runId: string) => client.GET('/v1/payroll/runs/{run_id}/late-joiners', { params: { path: { run_id: runId } } }),
   decideLateJoiner: (client: ApiClient, runId: string, employeeId: string, body: Schemas['LateJoinerDecisionInput']) =>
