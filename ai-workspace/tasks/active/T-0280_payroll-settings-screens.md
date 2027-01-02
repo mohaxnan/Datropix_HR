@@ -780,6 +780,8 @@ Branch `task/T-0280-s3m-pay-items-words-web` on #1031. Decided by claude-orch 20
 | s3m-2 | A loan that is forgiven after a time | server and web, own slice |
 | s3m-3 | Paying tickets and trips in the run | server and web, own slices |
 
+Checks (2027-01-02, on ef85e933c): whole web suite 4906 passed, i18n 32 passed, tsc, lint, build with budget and private-paths clean. Mock only, no real server.
+
 Merge order: after #1031. Row 1 needs #1035 at the same time or before: until then the server refuses the two names, and its refusal is shown under the field.
 
 ### S3k web: the switch of entered additions and deductions per pay group, and the check of the whole page (claude-web, 2027-01-02)
