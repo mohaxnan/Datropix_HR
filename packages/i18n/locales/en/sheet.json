@@ -138,7 +138,7 @@
     "minutes": "Deducted: {{minutes}}",
     "waived": "This day is waived",
     "excused": "Not counted, covered by an approved short absence",
-    "exempt": "Nothing is deducted: exempt from attendance deductions on this day."
+    "exempt": "Nothing is deducted for attendance: exempt from attendance deductions on this day."
   },
   "own": {
     "row": "This is your own record. A colleague with access or the account owner decides it.",
@@ -590,8 +590,8 @@
     "late": "This month's sheet is confirmed. If your request is approved, the difference is reviewed for a later salary.",
     "failed": "The state of your sheet could not be shown. The rest of the page works.",
     "retry": "Try again",
-    "exempt": "Days with nothing deducted",
-    "exemptNote": "You are exempt from attendance deductions on these days. What was found is recorded, and nothing is deducted from your salary."
+    "exempt": "Days with nothing deducted for attendance",
+    "exemptNote": "You are exempt from attendance deductions on these days. What was found is recorded, and nothing is deducted from your salary for it."
   },
   "pay": {
     "truth": {

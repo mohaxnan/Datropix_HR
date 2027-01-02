@@ -109,7 +109,7 @@ type Sent = { ok: true; answers: ReadonlyMap<string, string | null> } | { ok: fa
  * Sends the ids in calls of at most 200, each answered on its own. An answer that never came is asked for (`standing`: what
  * is done now, null = not readable): what is there counts as done, and after that nothing more is sent.
  */
-async function inBatches(ids: readonly string[], size: number, send: (some: readonly string[]) => Promise<Sent>, standing: () => Promise<((id: string) => boolean) | null>, onProgress: (at: number) => void): Promise<Map<string, Answer>> {
+async function inBatches(ids: readonly string[], size: number, send: (some: readonly string[]) => Promise<Sent>, standing: () => Promise<((id: string) => Answer) | null>, onProgress: (at: number) => void): Promise<Map<string, Answer>> {
   const all = new Map<string, Answer>(ids.map((id) => [id, 'untried']));
   for (let start = 0; start < ids.length; start += size) {
     const some = ids.slice(start, start + size);
@@ -126,8 +126,8 @@ async function inBatches(ids: readonly string[], size: number, send: (some: read
       for (const id of some) all.set(id, { why: reasonOf(sent.failure) });
       continue;
     }
-    const isDone = await standing();
-    for (const id of some) all.set(id, isDone === null ? 'unknown' : isDone(id) ? null : 'untried');
+    const now = await standing();
+    for (const id of some) all.set(id, now === null ? 'unknown' : now(id));
     break;
   }
   return all;
@@ -143,6 +143,9 @@ function toSent(outcome: { ok: true; data: EmployeeRuleBatchResult } | { ok: fal
 
 const said = (answer: Answer | undefined): Pick<Outcome, 'result' | 'why'> => (answer === null ? { result: 'done' } : typeof answer === 'object' ? { result: 'refused', why: answer.why } : { result: answer ?? 'untried' });
 
+/** Later than every date. */
+const NEVER = '9999-12-31';
+
 interface Named {
   id: string;
   label: string;
@@ -154,17 +157,22 @@ interface Named {
  */
 export async function exemptAll(client: ApiClient, kind: ExemptionKind, people: readonly Named[], rule: EmployeeRuleDetails, again: boolean, onProgress: (at: number) => void): Promise<Outcome[]> {
   const standing = async () => {
-    // An exemption of past days is there too, although the list leaves it out.
-    const now = await callApi(() => readKind(client, kind, (one) => one.effective_from === rule.effective_from && one.effective_to === (rule.effective_to ?? null)));
+    // An exemption of past days is there too, although the list leaves it out. The dates may have been changed since the first try (q1034-5).
+    const from = rule.effective_from;
+    const to = rule.effective_to ?? NEVER;
+    const now = await callApi(() => readKind(client, kind, (one) => one.effective_from <= to && (one.effective_to ?? NEVER) >= from));
     if (!now.ok) return null;
-    const his = new Set(now.data.map((one) => one.employee_id));
-    return (id: string) => his.has(id);
+    return (id: string): Answer => {
+      const his = now.data.filter((one) => one.employee_id === id);
+      if (his.some((one) => one.effective_from <= from && (one.effective_to ?? NEVER) >= to)) return null;
+      return his.length > 0 ? { why: 'OVERLAPS' } : 'untried';
+    };
   };
-  const before = again ? await standing() : () => false;
+  const before = again ? await standing() : (): Answer => 'untried';
   if (before === null) return people.map(({ id, label }) => ({ id, label, result: 'unknown' }));
-  const left = people.filter(({ id }) => !before(id)).map(({ id }) => id);
+  const left = people.filter(({ id }) => before(id) === 'untried').map(({ id }) => id);
   const answers = await inBatches(left, BATCH, async (ids) => toSent(await callApi(() => scheduleApi.createRules(client, { employee_ids: [...ids], rule }))), standing, onProgress);
-  return people.map(({ id, label }) => ({ id, label, ...said(before(id) ? null : answers.get(id)) }));
+  return people.map(({ id, label }) => ({ id, label, ...said(before(id) === 'untried' ? answers.get(id) : before(id)) }));
 }
 
 /**
@@ -180,15 +188,19 @@ export async function endAll(client: ApiClient, people: readonly (Named & { rule
       if (!now.ok) return null;
       for (const rule of now.data) ids.add(rule.id);
     }
-    return (id: string) => !ids.has(id);
+    return (id: string): Answer => (ids.has(id) ? 'untried' : null);
   };
-  const gone = again ? await readStanding() : () => false;
-  if (gone === null) return people.map(({ id, label }) => ({ id, label, result: 'unknown' }));
+  const standing = again ? await readStanding() : (): Answer => 'untried';
+  if (standing === null) return people.map(({ id, label }) => ({ id, label, result: 'unknown' }));
+  const gone = (id: string) => standing(id) === null;
   const rules = people.flatMap((one) => one.rules).filter(({ id }) => !gone(id));
   const begun = rules.filter((rule) => rule.effective_from < today).map(({ id }) => id);
-  const later = rules.filter((rule) => rule.effective_from >= today).map(({ id }) => id);
   const ended = await inBatches(begun, BATCH, async (ids) => toSent(await callApi(() => scheduleApi.endRules(client, { rule_ids: [...ids], effective_to: addDays(today, -1) })), ENDED), readStanding, onProgress);
   const stopped = [...ended.values()].some((answer) => typeof answer === 'string');
+  // Where an earlier one of his was refused, the later one stays too (q1026-10).
+  const held = new Set(rules.filter(({ id }) => ended.get(id)).map((rule) => rule.employee_id));
+  const coming = rules.filter((rule) => rule.effective_from >= today);
+  const later = coming.filter((rule) => !held.has(rule.employee_id)).map(({ id }) => id);
   // One that begins later is taken back whole, and there is no call for several.
   const deleted = stopped
     ? new Map<string, Answer>(later.map((id) => [id, 'untried']))
@@ -197,7 +209,7 @@ export async function endAll(client: ApiClient, people: readonly (Named & { rule
         return !failure || failure.code === 'NOT_FOUND' ? { ok: true, answers: new Map([[id!, null]]) } : { ok: false, failure };
       }, readStanding, (at) => onProgress(begun.length + at));
   return people.map(({ id, label, rules: his }) => {
-    const answers = his.map((rule) => (gone(rule.id) ? null : (ended.get(rule.id) ?? deleted.get(rule.id) ?? null)));
+    const answers = his.map((rule) => (gone(rule.id) ? null : ended.has(rule.id) ? ended.get(rule.id)! : deleted.has(rule.id) ? deleted.get(rule.id)! : 'untried'));
     // The refusal is said before "we do not know": it names what to do.
     const worst = answers.find((one) => one !== null && typeof one === 'object') ?? answers.find((one) => one === 'unknown') ?? answers.find((one) => one === 'untried') ?? null;
     return { id, label, ...said(worst), some: worst !== null && answers.includes(null) ? true : undefined };

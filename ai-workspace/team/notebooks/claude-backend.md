@@ -1,3 +1,4 @@
+> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2027-01-02 (T-0279 S3 server, PR #1030: guarantors and description only added to, settlements with files; traps: what he agreed to is read from the installments of schedule version 1, never worked out again from principal and count; a new column on `loans` also goes into the fingerprint of `eos/tests/loan_types`)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-29 (T-0279 S1 built, PR #951: loan months skip / undo / amount; traps: a company skip moves ONE installment (`loans::payroll::move_to_the_end`), runs are locked before loans through `PayrollMonths::hold_runs`, a trial run holds no installment; `tests/isolation` is its own cargo workspace and its static scan wants SQL as literal, concat! or CONST)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-28 (T-0250 group correctness, q852-1/-4/-5/-6)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-28 (T-0251 S1 #868: main with 0112 + 0113 merged, local checks green)
@@ -43,6 +44,10 @@
   the scratchpad folder is shared by parallel agents, so logs go in a subfolder; look at `df` before each cargo run.
   Days and minutes are priced from `EmployeeMonth::wage_of_days`, never from `monthly_wage`; a variable is offered only when a run has a real value for it; a code
   of an allowance is random and only the server gives it (tests that need a fixed code insert the item by SQL).
+- 2027-01-02 T-0280 S5 lesson: a setting with two levels that writes the company's value through a shared helper must ask first which level it is for;
+  only the test found that a group's switch moved the company's. A matrix row needs a record that exists (2xx), a 404 fails it.
+- 2027-01-02 T-0279 S3 payout in the request: what a request states about the payout follows the rights of the later change (`start_of`), so a
+  client shows the fields by `LoanPreview.payout`; `require_on_employee` answers 403 out of scope, 404 only for another company.
 - 2027-01-01 T-0279 S4 own types of loan, server (branch `task/T-0279-s4-loan-types-server`, migration 0130). Traps: the rule of a loan is its `kind`,
   never its type's name or id; a raw `INSERT INTO loans` needs no type (trigger `loans_give_type`); the payout ways are stored and read by nobody
   until S5; the policy of loans is one row per key in `tenant_settings`, so "per legal entity" is its own slice (S4b in the card).
@@ -749,13 +754,7 @@
   a run that was never sent, with a preview (the same work, rolled back); `release_run` in loans and discipline frees what it held and names the
   people; later CALCULATED runs with them get `needs_recalculation`. `reviewed_at` and `approval_request_id` are never cleared; the trigger also looks
   for the approval request. Payslip corrections are freed as well (`corrections::held_by_run`). Not compiled locally.
-- 2026-12-17 IN REVIEW T-0223 follow-up (branch task/T-0223-busy-company, worktree `.claude/worktrees/T-0223b`, no migration): the look before a
-  payroll run is sent or locked counts only what may move its pay (`payroll/src/inputs.rs`: `NO_INPUT_ACTIONS`, `pay_moved_since`).
-  RULE: whoever makes the calculation read something new takes its audit action out of that list (T-0149 part 3: `time.sheet.*` is not in it).
-- 2026-12-17 IN REVIEW T-0226 server, points 1, 3, 4 (branch task/T-0226-server, worktree `.claude/worktrees/t0226s`; the card is on the web branch, PR #513).
-  `components::code_for` gives an allowance its code: the one the company uses for that name, else `PAY_` + hash of the name (the same after a deletion).
   `entry_import/workbook.rs` has a Hours column (`Cell::Time` = whole minutes). Not compiled locally. Point 2 (delete a run) follows with migration 0058.
-  LESSONS: check the GRANTs before promising "no migration" (0020 gives no DELETE on `payroll_runs`); Excel turns a typed 2.5 into a date in some
   languages, so a column for hours is a text column.
 >>=======
   migration 0055 became 0054.
@@ -773,11 +772,6 @@
   LESSONS: a new built-in request type needs entries in `approvals::money`, `request_names`, `approvals_db.rs`, `money_types.rs`,
   `ops/builtin_request_facts.sql` and one request in the permission matrix fixture; a new cause or notice kind also in the contract;
   a new company setting is listed by name twice in `tenancy_db.rs`.
-- 2026-12-17 IN REVIEW T-0210 server of slice 3 (branch …-s3 on top of s2, worktree `.claude/worktrees/t0210-s3`, migration 0053): `people::drafts` (one sealed
-  JSON per row, `version`, ends after 30 days, job `people.employee_drafts.clean`) and `reports::person_summary` (PDF of chosen parts).
-  `employees::create_in` and `contracts::create_in` = create inside the caller's transaction.
-  LESSONS: a new tenant table needs an entry in `db/tests/common` (length + seed), `tests/isolation` registry (table + each foreign key) and the
-  restore drill seed; a very long shell command is refused on Windows: write the script with the Write tool; `python -` and `cat >>` wait forever.
 - 2026-12-16 IN REVIEW T-0210 server of slice 2, the employee list (branch …-s2 on top of s1, worktree `.claude/worktrees/t0210-s2`):
   `people::employees::matching` is the ONE query of the list and of its Excel file (`reports::employee_list`). A new column = the field in
   `EmployeeSummary` + a line in `columns!`. The chosen view lives in the browser, like the payroll run's columns.
@@ -2245,4 +2239,15 @@
 - 2027-01-02 T-0280 S4c loan policy and types per legal entity (branch `task/T-0280-s4c-loan-policy-entity`, migration 0137). Lessons: (1) "wider than himself" is not a right on an
   entity: ask `Grants::covers(Target::LegalEntity(id))`, and for a request take the employee and check the right on him. (2) A number that counts the whole company needs the company's right,
   also in an answer about one entity. (3) `FOR KEY SHARE OF t` with a LEFT JOIN locks t only and can read the joined row as it was before the wait: lock first, read in a second statement.
+- 2027-01-02 T-0280 S5 run table server (branch `task/T-0280-s5-run-table-server`, migration 0141). Lessons: (1) a filter on totals can show one person's pay: ask who may see
+  the parts, not only who may see the sum. (2) Whether an item is fixed pay is judged over the whole run, so read the groups before filtering. (3) A list of names beside payslips
+  takes the words of those payslips. (4) The matrix test stops at its first wrong row: after a fix, later rows are unproven until it runs again. (5) The first loan makes its loan
+  type by trigger (0130): a seed that adds one makes two.
+- 2027-01-02 T-0280 S5 printed papers and the switch per pay group (branch `task/T-0280-s5-run-print-server`, no migration). Lessons: (1) an English name of a company item can be the name of a later
+  ready type too; only the types that came later give way, the old ones were always found first, and turning that round would save a file twice. (2) A list of ids in an audit entry needs parts of 500.
+  (3) A switch with two levels changes every place that reads `stopped_at` of a name: offered, typed, chosen, file, and who blocks the switch. NEXT: web row s5p-1.
+- 2027-01-02 T-0289 and filters of the group people (branch `task/T-0289-small-server`, on #1022, no migration): built and tested. An update is checked on the days it changes (`rules::changed_days`), never on the whole range of the record.
 - 2027-01-02 T-0280 S3h/S3i: what is taken from one person on the attendance sheet is `Records::policy` (company + his pay group), never `scope.policy`; a confirmed version keeps both (0140). State and next steps: `reports/daily/2027-01-02_claude-backend_T-0280-s3h-s3i.md`.
+- 2027-01-02 A test Postgres on a tmpfs of 3 GB fills up in a long payroll run and then every later test fails with "recovery mode": give it 5 GB, `max_wal_size=256MB` and `wal_level=minimal`.
+- 2027-01-02 A matrix row that changes or deletes a record needs a real one in the fixture (`PayrollIds`), and DELETE names the version the PATCH before it left: a 404 is red for who may. When
+  a new route enters the matrix, run `permission_matrix` locally once; the suites of the crates do not see it.

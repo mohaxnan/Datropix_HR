@@ -36,7 +36,7 @@ async fn set_ways(
         .unwrap();
     let input = PayItemSettingInput {
         expected_version: now.version,
-        enabled: scope.is_none().then_some(now.enabled),
+        enabled: Some(scope.is_none().then_some(now.enabled)),
         payment_way: way,
         default_payment_way: default,
         ..Default::default()
@@ -209,7 +209,7 @@ async fn an_addition_outside_the_run_is_shown_and_counted_nowhere() {
     assert!(nobody(&sheet).contains(&"ADD_READY_EID".to_owned()));
     let of_people: i64 = sheet.rows.iter().map(|row| row.outside_run.halalas()).sum();
     assert_eq!(of_people, 70_001);
-    let summary = payroll::summary::summary(&w.module, &caller(&w.hr), run)
+    let summary = payroll::summary::summary(&w.module, &caller(&w.hr), run, &Default::default())
         .await
         .unwrap();
     assert_eq!(summary.outside_run.unwrap().halalas(), 70_001);
@@ -236,6 +236,18 @@ async fn an_addition_outside_the_run_is_shown_and_counted_nowhere() {
     );
     let slip = &slips(&w, run).await[0];
     assert_eq!(slip.facts.outside_run.len(), 1);
+    // Who approved it was told of what is left outside (q1017-5), apart from the net.
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let facts: serde_json::Value =
+        sqlx::query_scalar("SELECT facts FROM approval_requests WHERE id = $1")
+            .bind(last.approval_request_id.unwrap())
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+    tx.rollback().await.unwrap();
+    assert_eq!(facts["outside_run_people"], 2);
+    assert_eq!(facts["outside_run_total"], 20_001);
+    assert_eq!(facts["net_total"], last.net_total.halalas());
     assert_eq!(
         slip.lines
             .iter()
@@ -285,7 +297,7 @@ async fn what_left_out_people_get_outside_the_run_is_told_apart() {
         ),
         (80_000, 30_000)
     );
-    let summary = payroll::summary::summary(&w.module, &caller(&w.hr), run)
+    let summary = payroll::summary::summary(&w.module, &caller(&w.hr), run, &Default::default())
         .await
         .unwrap();
     assert_eq!(
@@ -418,7 +430,7 @@ async fn a_way_the_item_does_not_have_is_refused() {
     for (kind, code) in [(Allowance, "TRANSPORT"), (Deduction, "TRAFFIC_FINE")] {
         for way in [PaymentWay::OutsideRun, PaymentWay::Both] {
             let input = PayItemSettingInput {
-                enabled: Some(true),
+                enabled: Some(Some(true)),
                 payment_way: Some(way),
                 ..Default::default()
             };

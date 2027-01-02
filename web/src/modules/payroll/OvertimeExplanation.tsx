@@ -31,7 +31,7 @@ export function OvertimeSteps({ basis, line }: { basis: Schemas['OvertimeBasis']
   const hours = hoursOf(basis.day_minutes);
   const day = t('overtime.dayHours', { count: hours, h: ltr(String(hours)) });
   const steps = [
-    t('overtime.wage', { month: sar(basis.monthly_wage), days, day, hour: sar(basis.hourly_wage) }),
+    t(line.formula ? 'overtime.base' : 'overtime.wage', { month: sar(basis.monthly_wage), days, day, hour: sar(basis.hourly_wage) }),
     t('overtime.basic', { month: sar(basis.monthly_basic), days, day, hour: sar(basis.hourly_basic) }),
     t('overtime.hour', {
       wage: sar(basis.hourly_wage),
@@ -39,7 +39,8 @@ export function OvertimeSteps({ basis, line }: { basis: Schemas['OvertimeBasis']
       basic: sar(basis.hourly_basic),
       hour: sar(basis.hour_amount),
     }),
-    line.quantity === null
+    // Raised to the least of the law, the amount is not these hours times this hour: the formula below says it.
+    line.quantity === null || line.formula?.raised_to != null
       ? null
       : t('overtime.amount', { hours: ltr(formatHours(line.quantity)), hour: sar(basis.hour_amount), amount: sar(line.amount) }),
   ].filter((step) => step !== null);

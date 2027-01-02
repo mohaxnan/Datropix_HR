@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-web
 
-> Role: React/Vite web app, UI system (Tailwind/shadcn/Motion), RTL, i18n, Hijri display (team/ROSTER.md) · Last updated: 2027-01-02 (T-0280 S6: group settings)
+> Role: React/Vite web app, UI system (Tailwind/shadcn/Motion), RTL, i18n, Hijri display (team/ROSTER.md) · Last updated: 2027-01-02 (T-0279 S3: loans in the file)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: `web/**`, `packages/i18n/**`, `packages/design-tokens/**`, `packages/date-utils/**` (`packages/ui/**` if created).
@@ -11,9 +11,17 @@
 ## 2. Current state of my area (true today)
 - 2027-01-02, T-0284 web (#1034, on #1032): two kinds of exempt employees. `NoDeductionNote` (`time/timeUi.tsx`) is the one line for an exempt day; `costsNothing` in `sheetModel.ts` takes the
   decision away from an exempt absence or missing punch. Lesson: the decisions board and the sheet show nothing until a legal entity is chosen, a picture script must choose one first.
+- 2027-01-02, T-0279 S3, second review: what must outlive a dialog, a page and a reload goes through `useKeptInTab` (`lib/thisTab.ts`): write it BEFORE sending, drop it when the server answered. Look up in this order: the record with its version first,
+  then its rows, and retry with that version. A warning above a long form is out of sight for who presses at the bottom: `InSight`. Mock mode has no service worker: to lose an answer in Playwright, route `mockApiClient.ts`.
+- 2027-01-02, T-0279 S3, PR #1029: loans in the employee's file (`loans/file/`), the drawer of the run opened without a run (`run: null`, `inFile`). Lessons: a file of a settlement is uploaded after the
+  payment is recorded, so a failed upload is said as its own problem and the payment is never sent twice; two controls with one name break the tests and the screen reader; guarantors stay out of lists, titles and file names.
 - 2027-01-02, T-0280 S6 and review of #1016: create page with three steps (`payroll/landing/firstChoices.ts`), exempt employees (`payroll/paySettings/exempt/`, `runEach` = one call per person with an
   answer each, a lost answer is asked for). Lessons: a new group has no settings to read before it exists, so the company's attendance source is read from another group; "remove" of a dated rule ends it
   yesterday, a delete would judge past days again; a page with an unsaved guard is left by a link, never by `navigate`.
+- 2027-01-02, T-0280 S3k: the list of loan types stays mounted (hidden) while the page of a type is open in its place (`loanPage.tsx`, portal), so the chosen legal entity and the message survive. Attendance differences of a locked month are priced from the rates kept in its payslip: never promise that correcting a formula helps them.
+- 2027-01-02, T-0280 S3i/S3j: an addition can be paid outside the run, so no form may say by itself that an amount enters the net; `EntryDialog` hands `pays` to `description` and `monthField`.
+  A setting that is stated as a whole (`PUT …/setting`) must carry every field it may state, also the switch of a group, or it is cleared.
+  Overtime, penalties and attendance deductions share one tab and one form (`AttendanceTab`, `AttendanceItemPage`, by `attendanceKind`); whether a row takes anything is `has_effect`.
 - 2026-12-30, T-0280 S2, PR #985, review answered: settings menu on every settings page, pay components in four tabs (`payroll/paySettings/items/`), new insurance rate version. Lesson: a sentence on what a pay setting reaches is written from the server code that reads it (request, approval, payout, postponement, lock), never from the comment beside the key.
   Company settings have no version: save them with `saveSettings` there (reads again before, and after a lost answer). A deduction that is
   turned on may still take nothing: early leave and short hours need the source CONFIRMED_SHEET. Text in two languages in one cell: `<span class="block"><bdi>`,
@@ -1017,13 +1025,6 @@
 - Lint refuses `left` and `right` as property names, also in mocks: name them otherwise.
 - In a test, `/^Delete/` finds every delete button of the run page: name the thing.
 
-## 62. 2026-12-17 — T-0227 web leftovers of the reviews (IN REVIEW, branch `task/T-0227-web-leftovers`, on #520)
-- `useLeaveGuard(unsaved, home)` also holds the browser's Back through a second history entry of the same page. Leave such a page with `guard.goTo`.
-- The search of `/all-requests` is state, not address (`searchOfOpened` brings it back from a request). A new filter that is a name: the same way.
-- `comparedItems(comparison)` decides whether there is a last month to compare with; do not test `previous_run_id` yourself.
-- A settings link with `needs` is offered only to the holder of that permission.
-- `refusalOf`: `member` = who decides (or would get the step), `caller` = who gives it away.
-- `isMe` of `useAssignmentSteps` is null while unknown: compare with `=== false`.
 
 ## 62. 2026-12-17 — T-0150 web of slice 1: paying the month (IN REVIEW, branch `task/T-0150-s1-web`, on #509)
 - `payroll/payments/`: `PaymentsPage` (list), `PaymentDialogs` (record, undo; `usePaymentSave` has the refusals, the key and the lost answer),
@@ -1370,7 +1371,6 @@
 - T-0236 lock on approvals/** was idle (no active web agent) → noted in its card and went ahead.
 - Review claude-ux APPROVE (u664-1..8 → T-0116).
 
-
 ## 2026-12-26 — T-0252 S2 screen: annual availability (IN REVIEW, PR #666, branch `task/T-0252-s2-web` from 03ffd7ec)
 - Setting `leave.annual_availability` (ACCRUED | FULL_YEAR) = CHOICES `annual_availability` + AFFECTS + key/value/key_syn/
   affects strings in admin.json; mock + `adminFixtures` rows (the settings label test reads every fixture key).
@@ -1396,7 +1396,6 @@
   `accrualBalanceOf` removed.
 - Mock `mocks/leaveBalanceYearHandlers.ts` (`db.sent`, `db.next`, `db.me`, `yearEndLine()`, `yearAround()`).
 - Review claude-ux APPROVE (8072532366, records #676); u675-1..11 → T-0116.
-
 
 ## 2026-12-25 — T-0263 S1 screen: structure overview (IN REVIEW, PR #677, branch `task/T-0263-s1-web` from f417543f)
 - `people/structure/`: `StructurePage` (`/people/structure`, tiles; company-only numbers hidden on `limited`), `StructureGapPage`
@@ -1513,7 +1512,6 @@
   head office → Central, Jeddah → Western; `presentPlace`, `placeAreaRefusal`, `applyPlaceArea` used by jobChangeHandlers);
   `createCatalogueDb(manager, areaDb)`; `namesRefusal` exported from catalogueHandlers.
 - Server: empty zone = fixed Saudi offset (not `general.timezone`) → copy says «توقيت الشركة (توقيت السعودية)». Label «التوقيت».
-
 
 ## 2026-12-26 — T-0264 S1 screens: the new hire fills his own file (IN REVIEW, branch `task/T-0264-s1-web` from 378ee034)
 - Module `web/src/modules/prehire/`: `prehireApi.ts`, `prehireModel.ts` (catalogue, progress, refusals, `toPrehireData`
@@ -1751,7 +1749,6 @@
   only `entity_type=payroll_run`, everything else falls through.
 - RUN_SETTLED_DEDUCTIONS sentence names the court-ordered salary hold as the orch asked; the server list gets SALARY_HELD with
   #779 (q779-B1), not on main yet.
-
 
 ## 2026-12-27 T-0244 S8 + S9a web (branch task/T-0244-s8-web)
 - Bank file naming: always «ملف البنك (حماية الأجور)» / "Bank file (WPS)", never a Mudad file. The run page opens `BankFileDialog`
@@ -2318,14 +2315,6 @@
 - `RowSwitch` without `onPress` is locked; its label says that it cannot be turned off. Who may change nothing on the page sees none.
 - Typecheck is `tsc -p tsconfig.json`. In tests the buttons of a form page stand in the head, outside the `form` role.
 
-## 2027-01-02 — T-0280 S3e (branch `task/T-0280-s3e-deductions-web`)
-- `attendanceRules.ts` holds which attendance item is a company setting and what it holds while on (`deductsOf`: a missing punch DAY_RATE, the others MINUTE_RATE).
-- `PUT /v1/payroll/attendance-items/{code}` replaces what is stated, so always send base and switch together; `enabled` only where `may_switch`, else 400.
-- The fixed part around a base is found with `frameAround` from the server's own formula; never build it in the web.
-- The mock has no pay group of its own, so the picker does not show: create one at `/payroll/runs/new-group` in the same page load (the demo API lives in the page, there is no service worker).
-- Names of variables come from the server and from `formula.frame.*`: compare them with `formula/parts.rs`, the mock had another word.
-- `time.test.tsx` ran red across midnight: a test that stores "now" needs a fixed clock.
-
 ## 2027-01-01 — T-0280 S4a web: what the wage of a settlement is made of (branch `task/T-0280-s4a-eos-web`)
 - `wage_parts` is absent in an old settlement: `wagePartsOf` gives null and the page says nothing of parts. Only `in_award` parts add up to `wage_base`.
 - WAGE_CHANGED is added when a settlement is read, not in the list; a sent one cannot be recalculated, so it has another sentence.
@@ -2338,6 +2327,22 @@
 - `PayLine` in `payrollTypes.ts` is written by hand, not taken from the contract: a new field of a line has to be added there.
 - Lines merged into one row go through `withName`, which drops what is true of only one of them (`name_*`, `of_code`).
 
+## 2027-01-02 — T-0280 S3e (branch `task/T-0280-s3e-deductions-web`)
+- `attendanceRules.ts` holds which attendance item is a company setting and what it holds while on (`deductsOf`: a missing punch DAY_RATE, the others MINUTE_RATE).
+- `PUT /v1/payroll/attendance-items/{code}` replaces what is stated, so always send base and switch together; `enabled` only where `may_switch`, else 400.
+- The fixed part around a base is found with `frameAround` from the server's own formula; never build it in the web.
+- The mock has no pay group of its own, so the picker does not show: create one at `/payroll/runs/new-group` in the same page load (the demo API lives in the page, there is no service worker).
+- Names of variables come from the server and from `formula.frame.*`: compare them with `formula/parts.rs`, the mock had another word.
+- `time.test.tsx` ran red across midnight: a test that stores "now" needs a fixed clock.
+
+## 2027-01-02 — T-0280 S3i: variable pay (branch `task/T-0280-s3i-variable-pay-web`)
+- An entry outside the run has the same code as one inside it: whatever matches entries to a line goes through `entriesOfLine`, which leaves it out. Sums of entries take a way (`uncalculatedChanges(..., way)`).
+- `RunEntry` and `RunEntryInput` are written by hand in `payrollTypes.ts`; a new field of the contract has to be added there.
+- The way is sent only when the item has both, when it is outside, or when an entry is edited.
+- A new standard column of the run table: add it to `EXTRA_COLUMNS` and `DEFAULT_EXTRA`, raise `SINCE`, and say in `loadView` from which number it is added once.
+- An Arabic string without an Arabic letter fails the i18n test, so a pure pattern like `{{text}} ({{way}})` needs a word.
+- Two branches that both added keys at one place of the locale files: merge the JSON by keys from the three stages of the index, not by lines.
+
 ## 2027-01-02 — T-0280 S5 run table, part 1 (branch `task/T-0280-s5-run-table-web`)
 - `isNotPaid` decides the dashes, for everybody the run leaves out. What is entered after the calculation still shows beside the dash.
 - The head of an entered column has the word as its description (`aria-describedby`), not in its name; in tests read heads with `headText`.
@@ -2349,3 +2354,19 @@
 - Two siblings with the same `key` leave the old one on the page, with only a console warning: give each its own prefix.
 - `SettingsHistory` takes a `source` for a log that is kept under another entity type.
 - The loans mock has one legal entity; `seedLoanEntities` adds the second.
+
+## 2027-01-02 — T-0279 S3 web: review of #1029
+- After NETWORK / INTERNAL / SERVICE_UNAVAILABLE (`isUnsure`) never offer "try again" for money: `loans/lostAnswer.ts` looks it up, `useLoanSave(..., look)` locks the button. Test it with `losingAnswers` (`test/lostAnswers.ts`): the mock does the work, the answer is lost.
+- Give the look the state of before the dialog opened, or an equal earlier payment passes for the new one.
+- The payout is left out of the key of the preview: it only comes with the preview, and would ask for a second one.
+- `getResponse` mocks know no rights: `LoansDb.decidesPayout = false` plays who may not say how a loan is paid out.
+
+## 2027-01-02 — T-0280 S5 run table, part 2 (branch `task/T-0280-s5-run-table-web-2`)
+- What a person leaves in the browser and must not outlive his session goes through `lib/untilSignOut.ts` (per person and company, cleared in `logout`).
+- `run/tableAddress.ts` holds who is shown. The table can be built anew by its `key`: whatever wants a fresh one calls `forgetShown` first.
+- `test/setup.ts` clears the address and the history entry after each test; a test that shows a page twice clears them itself.
+
+## 2027-01-02 — T-0280 S5 run table, part 3 (branch `task/T-0280-s5-run-table-web-3`)
+- A drawer with previous and next: whatever it reads or keeps of one person needs `key={employee id}` on that part. Not on the whole drawer, or the button just pressed loses the focus.
+- `lib/personalParams.ts`: a page names the address keys that belong to the person; the way back after sign-in drops them.
+- `run/rowKeys.ts`: a cell that opens but is no Tab stop must carry `data-amount` or `data-cell-button`, or the arrows miss it.

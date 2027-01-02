@@ -1,5 +1,7 @@
 import type { ApiClient, Schemas } from '@datropix/api-client';
 import { type ApiFailure, NETWORK_FAILURE, callApi, failureFromResponse } from '@/lib/apiResult';
+import { forgetThisTab } from '@/lib/thisTab';
+import { forgetAtSignOut } from '@/lib/untilSignOut';
 import { browser, isSafeExternalUrl } from './browser';
 import { savePendingLogin } from './pendingLogin';
 import { CSRF_HEADER, type SessionView } from './session';
@@ -87,7 +89,11 @@ export async function switchCompany(client: ApiClient, tenantId: string, returnT
 export async function logout(client: ApiClient): Promise<ApiFailure | null> {
   try {
     const { response, error } = await client.POST('/v1/auth/logout');
-    if (response.ok || response.status === 401) return null;
+    if (response.ok || response.status === 401) {
+      forgetAtSignOut();
+      forgetThisTab();
+      return null;
+    }
     return failureFromResponse(response, error);
   } catch {
     return NETWORK_FAILURE;

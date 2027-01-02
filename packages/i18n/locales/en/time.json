@@ -28,7 +28,7 @@
     "corrected": "Corrected",
     "missingPunch": "Missing punch",
     "exempt": "Exempt from punching",
-    "noDeductions": "Exempt from attendance deductions: nothing is deducted"
+    "noDeductions": "Nothing is deducted for attendance: exempt"
   },
   "direction": {
     "IN": "In",

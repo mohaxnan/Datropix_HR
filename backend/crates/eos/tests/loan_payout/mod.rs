@@ -38,7 +38,10 @@ fn of(item: &LoanType, principal: i64, count: i32, first: &str) -> LoanInput {
 }
 
 async fn way(w: &World, who: &Principal, loan: Uuid, way: LoanPayoutWay) -> Result<Loan, AppError> {
-    let input = LoanPayoutWayInput { payout_way: way };
+    let input = LoanPayoutWayInput {
+        payout_way: way,
+        payout_due_on: None,
+    };
     run_payout::set_way(&w.loans, &caller(who), &meta(), loan, input).await
 }
 

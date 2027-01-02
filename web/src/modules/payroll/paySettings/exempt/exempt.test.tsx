@@ -196,14 +196,16 @@ describe('taking people out', () => {
     expect(api.sent.map(({ method }) => method)).toEqual(['POST', 'DELETE']);
   });
 
-  it('one that is refused and one that is taken back: only some of his ended', async () => {
+  it('ends the oldest first: one that a locked month refuses leaves the later one too (q1026-10)', async () => {
     const api = setup({ first: [http.post('*/v1/time/employee-rules/end', async ({ request }) => row(((await request.json()) as { rule_ids: string[] }).rule_ids[0]!, 'PAYROLL_LOCKED'))] });
     api.schedule.rules = [api.rule(api.one, { id: 'e0000000-0000-4000-8000-00000000ffff', effective_from: addDays(TODAY, 3) }), api.rule(api.one)];
     const user = api.open();
     await user.click((await screen.findAllByRole('button', { name: /^إزالة .+ من الإعفاء$/ }))[0]!);
     const dialog = within(await screen.findByRole('dialog'));
     await user.click(dialog.getByRole('button', { name: 'إزالة من الإعفاء' }));
-    expect(await dialog.findByText('انتهت بعض إعفاءاتهم فقط، وما زالوا معفيين:')).toBeInTheDocument();
+    expect(await dialog.findByText('لم يتغير:')).toBeInTheDocument();
+    expect(api.sent.map(({ method }) => method)).toEqual(['POST']);
+    expect(api.schedule.rules).toHaveLength(2);
     expect(dialog.getByText('يمس التغيير شهرًا مسيره مقفل.')).toBeInTheDocument();
   });
 
@@ -342,6 +344,34 @@ describe('adding people', () => {
     down = false;
     await submit();
     await screen.findByText('أُعفي موظف واحد من الخصميات.');
+    expect(api.sent).toHaveLength(1);
+  });
+
+  it.each([
+    ['a later day is inside the first one: he is exempt already', 3, 'أُعفي موظف واحد من الخصميات.'],
+    ['an earlier day is not: it says that there is one with other dates', -3, 'يوجد إعفاء من النوع نفسه في بعض هذه الأيام بتواريخ أخرى. راجعه في الحالات الخاصة.'],
+  ])('other dates after a lost answer make no second exemption (q1034-5): %s', async (_what, move, said) => {
+    let down = false;
+    const api = setup({
+      first: [
+        http.post('*/v1/time/employee-rules/batch', () => {
+          down = true;
+          api.schedule.rules.push(api.rule(api.three, { ...DEDUCTIONS, effective_from: TODAY }));
+          return HttpResponse.error();
+        }),
+        http.get('*/v1/time/employee-rules', () => (down ? HttpResponse.error() : undefined)),
+      ],
+    });
+    const { user, dialog, submit } = await adding(api);
+    await user.click(await dialog.findByRole('checkbox', { name: new RegExp(api.three.employee_code) }));
+    await submit();
+    await dialog.findByText(/ولا نعرف هل حُفظ/);
+    down = false;
+    const from = dialog.getByLabelText(/^من/);
+    await user.clear(from);
+    await user.type(from, addDays(TODAY, move));
+    await submit();
+    expect(await screen.findByText(said)).toBeInTheDocument();
     expect(api.sent).toHaveLength(1);
   });
 

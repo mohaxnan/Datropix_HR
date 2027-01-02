@@ -266,6 +266,7 @@ mod tests {
                 "net_total",
                 "earlier_salary_total",
                 "above_half_total",
+                "outside_run_total",
             ],
         ),
         (
@@ -280,6 +281,7 @@ mod tests {
             false,
             &[
                 "principal",
+                "monthly_amount",
                 "installment_share_bp",
                 "installment_share_band",
             ],

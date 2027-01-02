@@ -25,14 +25,18 @@
 -- (the values of the request day), the legal entity names of a payroll run, the legal entity names and the number of
 -- people of an attendance sheet review, and the answers to extra form fields (f1, f2 …).
 -- A payroll request sent before T-0185 has no gross_total / deduction_total: both are listed for it.
--- A loan request sent before T-0194 has no first_month: that alone is not listed; a wrong month is.
+-- A loan request sent before T-0194 has no first_month, one before T-0279 S3 no monthly_amount (the largest installment of
+-- the schedule as sent): that alone is not listed; a wrong value is.
 -- A loan change keeps what its approver was shown in its own record (`payload.facts`, T-0193; older ones have none).
 -- A leave of a private type version carries `leave_type_code` = 'private' (T-0178 R8, T-0248 s592-5): compared so.
 -- A new built-in type must be added to `record` (test: permission_matrix.rs).
 WITH record AS (
     SELECT 'loan' AS type_code, id, approval_request_id,
            jsonb_build_object('kind', kind, 'principal', principal, 'installment_count', installment_count,
-                              'first_month', to_char(first_month, 'YYYY-MM')) AS facts
+                              'first_month', to_char(first_month, 'YYYY-MM'),
+                              'monthly_amount', (SELECT max(i.amount) FROM loan_installments i
+                                                 WHERE i.tenant_id = loans.tenant_id AND i.loan_id = loans.id
+                                                   AND i.schedule_version = 1)) AS facts
     FROM loans
     UNION ALL
     SELECT 'loan_change', id, approval_request_id,
@@ -130,7 +134,8 @@ CROSS JOIN LATERAL (
         FROM jsonb_object_keys(q.facts || coalesce(own.facts, named.facts)) AS k (fact_key)
         WHERE (q.facts -> k.fact_key) IS DISTINCT FROM (coalesce(own.facts, named.facts) -> k.fact_key)
           AND k.fact_key !~ '^f[0-9]+$'
-          AND NOT (q.type_code = 'loan' AND k.fact_key = 'first_month' AND NOT q.facts ? 'first_month')
+          AND NOT (q.type_code = 'loan' AND k.fact_key IN ('first_month', 'monthly_amount')
+                   AND NOT q.facts ? k.fact_key)
           AND (q.type_code, k.fact_key) NOT IN (SELECT n.type_code, n.fact_key FROM not_compared n)
         ORDER BY k.fact_key
     ) AS fact_keys

@@ -366,9 +366,10 @@ describe('the rows (T-0278 S2)', () => {
     const quiet = api.slips()[2]!;
     quiet.warnings = ['ATTENDANCE_NOT_PRICED'];
     Object.assign(quiet.facts, { short_minutes: 45, attendance: null });
+    window.history.replaceState(null, '', `${window.location.pathname}?payment=CASH`);
     const { user } = api.show();
     await table();
-    // A search that would hide him.
+    // A filter and a search that would hide him.
     await user.type(screen.getByRole('searchbox'), 'zzz');
     await waitFor(() => expect(shownPeople()).toEqual([]));
     await user.click((await openNotes(user)).getByRole('button', { name: 'عرض الموظفين' }));
@@ -395,7 +396,7 @@ describe('the rows (T-0278 S2)', () => {
     const grid = await table();
     const housing = within(within(grid).getAllByRole('row')[1]!).getAllByRole('columnheader').findIndex((head) => head.textContent === 'بدل سكن');
     const cell = (id: string) => grid.querySelectorAll(`tr[data-employee="${id}"] > *`)[housing]!;
-    expect(cell(first!.employee_id)).toHaveTextContent(/^0\.00$/);
+    expect(cell(first!.employee_id)).toHaveTextContent(/^0\.00 \(بدل سكن، /);
     expect(cell(second!.employee_id)).toHaveTextContent(/^—$/);
   });
 

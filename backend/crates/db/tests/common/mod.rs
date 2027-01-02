@@ -872,6 +872,15 @@ pub const TENANT_TABLES: &[TenantTable] = &[
                  INSERT INTO payroll_run_entries (tenant_id, run_id, employee_id, kind, code, amount) \
                  SELECT r.tenant_id, r.id, e.id, 'ADDITION', 'BONUS', 100 FROM r, employees e LIMIT 1",
     },
+    // T-0280 S5 (0141): a note on a person in a run.
+    TenantTable {
+        name: "payroll_run_notes",
+        insert: "WITH r AS (INSERT INTO payroll_runs (tenant_id, legal_entity_id, period_start, period_end) \
+                 SELECT $1, id, DATE '2070-01-01' + (('x' || left(md5($2::text), 6))::bit(24)::int % 3000), DATE '2090-01-01' \
+                 FROM legal_entities LIMIT 1 RETURNING tenant_id, id) \
+                 INSERT INTO payroll_run_notes (tenant_id, run_id, employee_id, body, created_by_membership_id) \
+                 SELECT r.tenant_id, r.id, e.id, 'Synthetic', m.id FROM r, employees e, user_memberships m LIMIT 1",
+    },
     TenantTable {
         name: "payroll_runs",
         insert: "INSERT INTO payroll_runs (tenant_id, legal_entity_id, period_start, period_end) \
@@ -1021,6 +1030,13 @@ pub const TENANT_TABLES: &[TenantTable] = &[
                  SELECT $1, id, 'LOAN', 1000, 1, DATE '2027-01-01' FROM employees LIMIT 1 RETURNING tenant_id, id) \
                  INSERT INTO loan_skipped_months (tenant_id, loan_id, month, amount, counted, skipped_by_membership_id) \
                  SELECT tenant_id, id, DATE '2027-01-01', 1000, false, $3 FROM l",
+    },
+    TenantTable {
+        name: "loan_additions",
+        insert: "WITH l AS (INSERT INTO loans (tenant_id, employee_id, kind, principal, installment_count, first_month) \
+                 SELECT $1, id, 'LOAN', 1000, 1, DATE '2027-01-01' FROM employees LIMIT 1 RETURNING tenant_id, id) \
+                 INSERT INTO loan_additions (tenant_id, loan_id, field, body, added_by_membership_id) \
+                 SELECT tenant_id, id, 'GUARANTORS', 'Synthetic', $3 FROM l",
     },
     TenantTable {
         name: "loan_payments",
@@ -1717,6 +1733,9 @@ pub async fn insert_platform_rows(pool: &PgPool, tenant: Uuid, user: Uuid, membe
         "INSERT INTO payroll_run_entries (tenant_id, run_id, employee_id, kind, code, overtime_minutes, created_by_membership_id) \
          SELECT $1, r.id, e.id, 'OVERTIME', 'OVERTIME', 60, $3 FROM payroll_runs r JOIN employees e ON e.tenant_id = r.tenant_id \
          WHERE r.tenant_id = $1",
+        "INSERT INTO payroll_run_notes (tenant_id, run_id, employee_id, body, created_by_membership_id) \
+         SELECT $1, r.id, e.id, 'Synthetic', $3 FROM payroll_runs r JOIN employees e ON e.tenant_id = r.tenant_id \
+         WHERE r.tenant_id = $1",
         "INSERT INTO payroll_payslips (tenant_id, run_id, employee_id, employee_code, days_in_period, employed_days, \
          gross_amount, deduction_amount, net_amount, employer_contribution, lines, facts) \
          SELECT $1, r.id, e.id, e.employee_code, 31, 31, 100000, 0, 100000, 0, '[]', '{}' \
@@ -1795,6 +1814,9 @@ pub async fn insert_platform_rows(pool: &PgPool, tenant: Uuid, user: Uuid, membe
         // T-0279: a skipped month of the loan.
         "INSERT INTO loan_skipped_months (tenant_id, loan_id, month, amount, counted, skipped_by_membership_id) \
          SELECT $1, id, DATE '2026-02-01', 120000, false, $3 FROM loans WHERE tenant_id = $1 LIMIT 1",
+        // T-0279 S3: a text added to the loan.
+        "INSERT INTO loan_additions (tenant_id, loan_id, field, body, added_by_membership_id) \
+         SELECT $1, id, 'GUARANTORS', 'Synthetic', $3 FROM loans WHERE tenant_id = $1 LIMIT 1",
         // T-0228: his answer about the loan.
         "INSERT INTO loan_consents (tenant_id, loan_id, seq, answer, principal, installment, month, together, \
          monthly_wage, share_bp, limit_bp, loans, answered_by_membership_id) \

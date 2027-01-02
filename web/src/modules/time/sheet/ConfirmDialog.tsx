@@ -397,6 +397,7 @@ function Summary({
           </div>
         ))}
       </dl>
+      {numbers && summary && summary.deduction_exempt_days > 0 ? <p className="text-sm">{t('people.exemptNote')}</p> : null}
       {summary ? null : <InlineMessage tone="info">{t('confirm.large')}</InlineMessage>}
       {numbers && sheet.counts.open_items > 0 ? (
         <InlineMessage tone="warning">{t('confirm.left', { count: sheet.counts.open_items })}</InlineMessage>

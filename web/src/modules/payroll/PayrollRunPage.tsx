@@ -3,6 +3,7 @@ import { type RefObject, Suspense, lazy, useEffect, useRef, useState } from 'rea
 import { navigate, useLocationSearch } from '@/app/router';
 import { ApiFailureState, EmptyState, LoadingState } from '@/components/states';
 import { Button } from '@/components/ui/button';
+import { InlineMessage } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import { type ApiFailure, callApi, useApiLoad } from '@/lib/apiResult';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
@@ -10,7 +11,7 @@ import { useIsWide } from '@/lib/useIsWide';
 import { TableRegion, usePick } from '@/modules/approvals/approvalsUi';
 import { useMonthLabel } from '@/modules/time/timeUi';
 import { CellEntriesDialog } from './CellEntriesDialog';
-import { DeleteEntryDialog, EntryDialog } from './EntryDialog';
+import { DeleteEntryDialog, EntryDialog, type EntryPays } from './EntryDialog';
 import { EntryFileDialog, type EntryFileEnd } from './EntryFileDialog';
 import { EntryFilesButton, EntryFilesDialog, hasFiles } from './EntryFiles';
 import { EditEntryButton, EditEntryDialog } from './EntryList';
@@ -20,6 +21,7 @@ import { type LateChanges, lateDifferences, lateNow } from './lateChanges';
 import { LateChangesPanel } from './LateChangesPanel';
 import { LegalHint, LegalHintsProvider } from './LegalHints';
 import { usePayGroups, useRunOwner } from './payGroups/PayGroupUi';
+import { otherGroups } from './payGroups/payGroupsModel';
 import { PAYROLL_PATHS } from './paths';
 import { payrollApi } from './payrollApi';
 import type { EntryKind, PayrollRun, RunEntry } from './payrollTypes';
@@ -33,6 +35,7 @@ import { readPayslips } from './run/payslips';
 import type { Picking } from './run/picking';
 import { type PageItem, RunActions } from './run/RunActions';
 import { type RunData, useKept, useRunData } from './run/runData';
+import { RunChanged } from './run/RunChanged';
 import { RunDrawer } from './run/RunDrawer';
 import { RunFigures } from './run/RunFigures';
 import { DesignSwitch, LeftOutButton, RunHeader } from './run/RunHeader';
@@ -43,8 +46,11 @@ import { RunNotes, SendNotes } from './run/RunNotes';
 import { RunStages, SkippedStages } from './run/RunStages';
 import { RunToast, type Said } from './run/RunToast';
 import { SideDrawer } from './run/SideDrawer';
+import { forgetShown } from './run/tableAddress';
 import { RunAttendanceDetails, SheetOvertime } from './RunAttendanceBlock';
 import { useRunAttendance } from './runAttendance';
+import { isOutside } from './EntryWayField';
+import { OutsideMark } from './OutsideRun';
 import { type ChangedEntry, uncalculatedChanges, withDeleted, withEdited } from './runEntries';
 import type { Chosen } from './RunSelection';
 import { useRunSummary } from './RunSummary';
@@ -65,6 +71,8 @@ const ReopenHistory = lazy(() => import('./reopen/ReopenHistory').then((module) 
 const SalaryStop = lazy(() => import('./run/SalaryStop').then((module) => ({ default: module.SalaryStop })));
 /** Only once somebody edits a salary (T-0278 S6): its own chunk. */
 const EditSalary = lazy(() => import('./run/salary/EditSalary').then((module) => ({ default: module.EditSalary })));
+/** Only once somebody is moved to another group (T-0280 S5): its own chunk. */
+const MovePerson = lazy(() => import('./payGroups/MovePerson').then((module) => ({ default: module.MovePerson })));
 /** Only for a skipped run (T-0244 S5): its own chunk. */
 const SkippedRun = lazy(() => import('./skip/SkippedRun').then((module) => ({ default: module.SkippedRun })));
 /** Only for a calculated run and a holder of payroll.run.export (T-0244 S9): its own chunk. */
@@ -121,6 +129,14 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
   /** Somebody is choosing people: the table has its boxes. */
   const [selecting, setSelecting] = useState(false);
   const [salary, setSalary] = useState<{ person: { id: string; name: string }; held: boolean } | null>(null);
+  /** Somebody left out who is to be paid by another group. */
+  const [moving, setMoving] = useState<{ id: string; code: string; name: string } | null>(null);
+  /** A move that was not done, or is not known: it stands over the list until the next one or until the list closes. */
+  const [unmoved, setUnmoved] = useState<string | null>(null);
+  const unmovedRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (unmoved) unmovedRef.current?.focus();
+  }, [unmoved]);
   const [editingSalary, setEditingSalary] = useState<DrawerPerson | null>(null);
   /** Whose salary was changed here, and after which calculation: the server says only that the run is out of date. */
   const [newSalaries, setNewSalaries] = useState<{ after: string | null; ids: ReadonlySet<string> }>({ after: null, ids: new Set() });
@@ -223,18 +239,21 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
 
   function saved(entry: RunEntry, now: PayrollRun) {
     showEntries([...items, entry]);
-    void reread(t(now.status === 'DRAFT' ? 'saved.draft' : 'saved.calculated'));
+    void reread(t(isOutside(entry) ? 'saved.outside' : now.status === 'DRAFT' ? 'saved.draft' : 'saved.calculated'));
   }
 
   function savedMany(added: RunEntry[]) {
     showEntries([...items, ...added]);
     // Done for this group: the bar with the recalculation takes its place.
     endSelecting();
-    void reread(t('saved.many', { count: added.length }));
+    const text = t('saved.many', { count: added.length });
+    void reread(added.some(isOutside) ? `${text} ${t('saved.manyOutside')}` : text);
   }
 
   /** From the run notes to the people behind them: nothing else that was searched or filtered hides one of them. */
   function showWarned() {
+    // Neither a search nor a filter of before may hide them.
+    forgetShown(tableView.who);
     setWarned(({ turn }) => ({ on: true, turn: turn + 1 }));
     showTab('employees');
   }
@@ -277,7 +296,7 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
   function edited(before: RunEntry, after: RunEntry) {
     showEntries(items.map((item) => (item.id === after.id ? after : item)));
     setChangedEntries((prev) => withEdited(prev, before, after, run.calculated_at));
-    void reread(t('saved.edited'));
+    void reread(t(isOutside(after) && !isOutside(before) ? 'saved.nowOutside' : 'saved.edited'));
   }
 
   const month: RunMonth = {
@@ -316,6 +335,9 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once for each time it is asked for
   }, [missingReport]);
   const editable = open && mayEditAmounts;
+  const ownGroup = payGroups.groups.find(({ id }) => id === run.pay_group_id);
+  // A trial run has nobody of its own; moving somebody is for the whole company only.
+  const mayMove = mayManage && !isTrial(run) && ownGroup !== undefined && otherGroups(payGroups.groups, ownGroup).length > 0;
   const leftOutCount = exclusions.total;
   const readAgain = () => {
     void refreshEntries();
@@ -348,7 +370,18 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
     { key: 'notes', icon: InfoIcon, label: t('runPage.notes.title'), onSelect: () => setPanel({ kind: 'notes' }) },
   ];
   // Kept between the pages of a skipped and a restored month.
-  const toast = <RunToast said={said} />;
+  const toast = (
+    <>
+      <RunChanged
+        run={run}
+        onReload={(fresh) => {
+          onRun(fresh);
+          void refreshEntries();
+        }}
+      />
+      <RunToast said={said} />
+    </>
+  );
 
   if (run.status === 'SKIPPED') {
     // A skipped month has no totals, tabs or stages (u831-6): what it is, the notice, and earlier reopenings.
@@ -500,9 +533,28 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
         </Suspense>
       ) : null}
       {panel?.kind === 'leftOut' ? (
-        <SideDrawer title={t('runPage.leftOut')} description={leftOutCount === 0 ? undefined : t('exclusions.lead')} onClose={() => setPanel(null)}>
-          <RunExclusions run={run} exclusions={exclusions} outdated={outdated} onPayAgain={month.onSalary && ((person) => month.onSalary?.(person, true))} />
+        <SideDrawer title={t('runPage.leftOut')} description={leftOutCount === 0 ? undefined : t('exclusions.lead')} onClose={() => { setPanel(null); setUnmoved(null); }}>
+          <div ref={unmovedRef} role="status" aria-live="polite" tabIndex={-1} className="outline-none empty:hidden">
+            {unmoved ? <InlineMessage tone="warning" className="whitespace-pre-line">{unmoved}</InlineMessage> : null}
+          </div>
+          <RunExclusions run={run} exclusions={exclusions} outdated={outdated} onPayAgain={month.onSalary && ((person) => month.onSalary?.(person, true))} onMove={mayMove ? (person) => { setUnmoved(null); setMoving(person); } : null} />
         </SideDrawer>
+      ) : null}
+      {moving ? (
+        <Suspense fallback={null}>
+          <MovePerson
+            run={run}
+            person={moving}
+            groups={payGroups.groups}
+            onClose={() => setMoving(null)}
+            onMoved={(message, complete) => {
+              setMoving(null);
+              // The drawer under it says nothing of a later month.
+              if (complete) saidNow(message);
+              else setUnmoved(message);
+            }}
+          />
+        </Suspense>
       ) : null}
       {panel?.kind === 'attendance' ? (
         <RunDrawer title={t('runAttendance.title')} returnTo={panel.returnTo} onClose={() => setPanel(null)}>
@@ -603,6 +655,13 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
   );
 }
 
+/** The address with or without the report; whom the table shows stays in it. */
+const searchWith = (search: string, report: boolean) => {
+  const rest = search.replace(/^\?/, '').split('&').filter((part) => part && part.split('=')[0] !== 'report');
+  const all = report ? [...rest, 'report'] : rest;
+  return all.length > 0 ? `?${all.join('&')}` : '';
+};
+
 /** The report is a place of its own (`?report`): it can be sent as a link, and Back closes it with the page as it was. */
 function useReportInUrl(runId: string) {
   const isOpen = new URLSearchParams(useLocationSearch()).has('report');
@@ -611,18 +670,18 @@ function useReportInUrl(runId: string) {
     isOpen,
     open: () => {
       opened.current = true;
-      navigate(`${PAYROLL_PATHS.run(runId)}?report`);
+      navigate(`${PAYROLL_PATHS.run(runId)}${searchWith(window.location.search, true)}`);
     },
     close: () => {
       // Opened from this page: its own step in the history goes. By a link: there is no page before it to go back to.
       if (opened.current) window.history.back();
-      else navigate(PAYROLL_PATHS.run(runId), { replace: true });
+      else navigate(`${PAYROLL_PATHS.run(runId)}${searchWith(window.location.search, false)}`, { replace: true });
       opened.current = false;
     },
     /** There is no report to open. */
     drop: () => {
       opened.current = false;
-      navigate(PAYROLL_PATHS.run(runId), { replace: true });
+      navigate(`${PAYROLL_PATHS.run(runId)}${searchWith(window.location.search, false)}`, { replace: true });
     },
   };
 }
@@ -658,6 +717,9 @@ function EmployeesSection({
 }) {
   const { t } = usePayrollTranslation();
   const monthLabel = useMonthLabel();
+  /** When the amount shows and when it enters the net; outside the run it never does. */
+  const entersOf = (pays: EntryPays) =>
+    t(pays === 'UNKNOWN' ? 'row.month' : pays === 'OUTSIDE' ? 'row.outside' : run.status === 'DRAFT' ? 'row.entersDraft' : 'row.entersCalculated', { month: monthLabel(run.month) });
   const { run, entries, items, editable } = month;
   const [adding, setAdding] = useState<{ kind: EntryKind; employeeId: string; name: string; item?: Parameters<AddEntry>[1] } | null>(null);
   const [addingMany, setAddingMany] = useState<EntryKind | null>(null);
@@ -706,7 +768,7 @@ function EmployeesSection({
           drawer
           item={adding.item && { ...adding.item, whose: <Whose name={adding.name} code={codeOf(adding.employeeId)} /> }}
           title={(kind) => (adding.item ? t('drawer.addTitle', { item: adding.item.label }) : t(`row.title.${kind}`, { name: adding.name }))}
-          description={adding.item ? undefined : t(run.status === 'DRAFT' ? 'row.entersDraft' : 'row.entersCalculated', { month: monthLabel(run.month) })}
+          description={adding.item ? undefined : entersOf}
           submitLabel={(kind) => t(adding.item ? 'drawer.add' : `add.save.${kind}`)}
           onClose={(unsure) => {
             setAdding(null);
@@ -730,7 +792,7 @@ function EmployeesSection({
           initialKind={addingMany}
           fixedKind
           title={(kind) => t(`many.title.${kind}`, { count: chosen.size })}
-          description={t(run.status === 'DRAFT' ? 'row.entersDraft' : 'row.entersCalculated', { month: monthLabel(run.month) })}
+          description={entersOf}
           submitLabel={(kind) => t(`add.save.${kind}`)}
           onClose={(unsure) => {
             setAddingMany(null);
@@ -829,7 +891,7 @@ function EntriesPanel({ month, onUpload }: { month: RunMonth; onUpload: () => vo
                   <th scope="row" className={thClasses}>{nameOf(entry.employee_id)}</th>
                   <td className={tdClasses}>{t(`kind.${entry.kind}`)}</td>
                   <td className={tdClasses}>
-                    {lineLabel(entry)}
+                    {lineLabel(entry)} <OutsideMark entry={entry} />
                     {isNew(entry) ? null : <CorrectedNote entry={entry} stale={run.needs_recalculation} />}
                     <LegalHint entry={entry} />
                   </td>

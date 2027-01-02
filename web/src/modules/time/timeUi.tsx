@@ -191,8 +191,10 @@ export function EmployeeSelect({
   onChange,
   placeholder,
   name = 'employee_id',
+  disabled,
 }: {
   control: FieldControlProps;
+  disabled?: boolean;
   employees: readonly DirectoryEmployee[];
   value: string;
   onChange: (id: string) => void;
@@ -201,7 +203,7 @@ export function EmployeeSelect({
 }) {
   const pick = usePick();
   return (
-    <Select {...control} name={name} value={value} onChange={(event) => onChange(event.target.value)}>
+    <Select {...control} name={name} disabled={disabled} value={value} onChange={(event) => onChange(event.target.value)}>
       <option value="">{placeholder}</option>
       {employees.map((employee) => (
         <option key={employee.id} value={employee.id}>

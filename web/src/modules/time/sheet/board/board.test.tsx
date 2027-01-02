@@ -80,7 +80,7 @@ describe('the board', () => {
     await user.selectOptions(screen.getByLabelText('State'), '');
     const row = (await screen.findByText(setup.name(1))).closest('li')!;
     expect(within(row).getByText('Waived')).toBeInTheDocument();
-    expect(within(row).getByText('Nothing is deducted: exempt from attendance deductions on this day.')).toBeInTheDocument();
+    expect(within(row).getByText('Nothing is deducted for attendance: exempt from attendance deductions on this day.')).toBeInTheDocument();
     expect(within(row).queryByRole('button')).toBeNull();
     expect(within(row).queryByRole('checkbox')).toBeNull();
   });

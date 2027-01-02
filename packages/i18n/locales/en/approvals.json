@@ -1112,6 +1112,8 @@
       "above_half_total": "Total above the half",
       "earlier_salary_people": "Also paid: employees with an unpaid earlier salary",
       "earlier_salary_total": "Their total, not part of the net",
+      "outside_run_people": "Employees with additions to pay by hand outside the run",
+      "outside_run_total": "Total outside the run, not part of the net",
       "net_total": "Net",
       "letter_type": "Letter type",
       "language": "Letter language",
@@ -1159,7 +1161,8 @@
       "custody_category": "Category",
       "custody_type": "Requested type",
       "wanted_on": "Needed from",
-      "expected_return_on": "Expected return"
+      "expected_return_on": "Expected return",
+      "loan_monthly": "Monthly installment, the largest one"
     },
     "record": {
       "note": "Note with the request",

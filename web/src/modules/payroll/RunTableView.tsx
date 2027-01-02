@@ -1,11 +1,13 @@
 import { ArrowDownIcon, ArrowUpIcon, ChevronsUpDownIcon, Columns3Icon, EllipsisVerticalIcon, FileDiffIcon, FunnelIcon, SlidersHorizontalIcon, XIcon } from 'lucide-react';
-import { type ReactNode, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Field, Select } from '@/components/ui/field';
+import { personalParams } from '@/lib/personalParams';
 import { cn } from '@/lib/utils';
 import { useOptionalSession } from '@/modules/auth/session';
-import { type ColumnId, FILTER_FACTS, type FilterFact, type FilterOptions, type Filters, type Sort, type SortBy, type TableView, changedChoices, loadView, nextSort, saveView } from './tableView';
+import { type ColumnId, FILTER_FACTS, type FilterFact, type FilterOptions, type Filters, type Sort, type SortBy, type TableView, changedChoices, loadView, nextSort, saveView, withoutLostSort } from './tableView';
+import { TABLE_PARAMS, sortInAddress, writeSort } from './run/tableAddress';
 import { FilterDrawer } from './run/FilterDrawer';
 import { usePayrollTranslation } from './usePayrollTranslation';
 
@@ -15,12 +17,25 @@ import { usePayrollTranslation } from './usePayrollTranslation';
 export function useTableView() {
   const session = useOptionalSession()?.state;
   const who = session?.status === 'signed-in' ? session.session.membership_id : undefined;
-  const [view, setView] = useState(() => loadView(who));
+  // A link with an order shows that order; it is remembered only once the reader changes something.
+  const [view, setView] = useState(() => {
+    const own = loadView(who);
+    const asked = sortInAddress(window.location.search);
+    return asked ? withoutLostSort({ ...own, sort: asked }) : own;
+  });
+  // The remembered order stands in the address too: a link sent from here shows the same order.
+  const [atFirst] = useState(view.sort);
+  useEffect(() => {
+    personalParams(TABLE_PARAMS);
+    writeSort(atFirst);
+  }, [atFirst]);
   return {
+    who,
     view,
     change(next: TableView) {
       setView(next);
       saveView(who, next);
+      writeSort(next.sort);
     },
   };
 }
@@ -115,6 +130,7 @@ export function TableTools({
   filters,
   options,
   onFilters,
+  onClear,
   checks,
   tabs,
   actions,
@@ -129,6 +145,8 @@ export function TableTools({
   filters: Filters;
   options: FilterOptions;
   onFilters: (next: Filters) => void;
+  /** Everybody of the tab again, the search too; absent where the empty table offers it. */
+  onClear?: () => void;
   checks: readonly FilterCheck[];
   tabs?: ReactNode;
   actions?: ReactNode;
@@ -215,6 +233,22 @@ export function TableTools({
               </Button>
             </li>
           ))}
+          {onClear ? (
+            <li>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="max-md:h-11"
+                onClick={() => {
+                  onClear();
+                  filterButton.current?.focus();
+                }}
+              >
+                {t('view.clear')}
+              </Button>
+            </li>
+          ) : null}
         </ul>
       ) : null}
     </>

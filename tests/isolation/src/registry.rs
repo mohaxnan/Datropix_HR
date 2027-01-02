@@ -1259,6 +1259,18 @@ pub const TENANT_TABLES: &[TenantTable] = &[
              SELECT r.tenant_id, r.id, e.id, 'ADDITION', 'BONUS', 100, p.marker FROM r, e, p"
         ),
     },
+    // T-0280 S5 (0141): a note on a person in a run.
+    TenantTable {
+        name: "public.payroll_run_notes",
+        insert: with_params!(
+            employee_cte!(),
+            ", r AS (INSERT INTO payroll_runs (tenant_id, legal_entity_id, period_start, period_end) \
+                    SELECT tenant_id, id, DATE '2026-01-01', DATE '2026-01-31' FROM l RETURNING tenant_id, id) \
+             INSERT INTO payroll_run_notes (tenant_id, run_id, employee_id, body, created_by_membership_id) \
+             SELECT r.tenant_id, r.id, e.id, p.marker, m.id FROM r, e, p, \
+                    LATERAL (SELECT id FROM user_memberships WHERE tenant_id = p.tenant_id LIMIT 1) m"
+        ),
+    },
     TenantTable {
         name: "public.payroll_runs",
         insert: with_params!(
@@ -1410,6 +1422,16 @@ pub const TENANT_TABLES: &[TenantTable] = &[
                     SELECT e.tenant_id, e.id, 'LOAN', 1000, 1, DATE '2027-01-01', p.marker FROM e, p RETURNING tenant_id, id) \
              INSERT INTO loan_skipped_months (tenant_id, loan_id, month, amount, counted, skipped_by_membership_id) \
              SELECT n.tenant_id, n.id, DATE '2027-01-01', 1000, false, p.membership_id FROM n, p"
+        ),
+    },
+    TenantTable {
+        name: "public.loan_additions",
+        insert: with_params!(
+            employee_cte!(),
+            ", n AS (INSERT INTO loans (tenant_id, employee_id, kind, principal, installment_count, first_month) \
+                    SELECT tenant_id, id, 'LOAN', 1000, 1, DATE '2027-01-01' FROM e RETURNING tenant_id, id) \
+             INSERT INTO loan_additions (tenant_id, loan_id, field, body, added_by_membership_id) \
+             SELECT n.tenant_id, n.id, 'GUARANTORS', p.marker, p.membership_id FROM n, p"
         ),
     },
     TenantTable {
@@ -3085,6 +3107,31 @@ pub const FK_PROBES: &[FkProbe] = &[
                     AND r.status = 'DRAFT' LIMIT 1",
     },
     FkProbe {
+        constraint: "public.payroll_run_notes.payroll_run_notes_run_fk",
+        target: FkTarget::PayrollRun,
+        statement: "INSERT INTO payroll_run_notes (tenant_id, run_id, employee_id, body, created_by_membership_id) \
+                    SELECT $2, $1::uuid, e.id, 'probe', $3 FROM employees e WHERE e.tenant_id = $2 LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.payroll_run_notes.payroll_run_notes_employee_fk",
+        target: FkTarget::Employee,
+        statement: "INSERT INTO payroll_run_notes (tenant_id, run_id, employee_id, body, created_by_membership_id) \
+                    SELECT $2, r.id, $1::uuid, 'probe', $3 FROM payroll_runs r WHERE r.tenant_id = $2 LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.payroll_run_notes.payroll_run_notes_created_by_fk",
+        target: FkTarget::Membership,
+        statement: "INSERT INTO payroll_run_notes (tenant_id, run_id, employee_id, body, created_by_membership_id) \
+                    SELECT $2, r.id, e.id, 'probe', $1::uuid FROM payroll_runs r \
+                    JOIN employees e ON e.tenant_id = r.tenant_id WHERE r.tenant_id = $2 LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.payroll_run_notes.payroll_run_notes_updated_by_fk",
+        target: FkTarget::Membership,
+        statement: "UPDATE payroll_run_notes SET updated_by_membership_id = $1::uuid, updated_at = now() WHERE tenant_id = $2 \
+                    AND id = (SELECT id FROM payroll_run_notes WHERE tenant_id = $2 ORDER BY id LIMIT 1)",
+    },
+    FkProbe {
         constraint: "public.payroll_payslips.payroll_payslips_run_fk",
         target: FkTarget::PayrollRun,
         statement: "INSERT INTO payroll_payslips (tenant_id, run_id, employee_id, employee_code, days_in_period, \
@@ -3699,6 +3746,20 @@ pub const FK_PROBES: &[FkProbe] = &[
         statement: "UPDATE loan_skipped_months SET undone_at = now(), undone_by_membership_id = $1::uuid \
                     WHERE tenant_id = $2 AND id = (SELECT id FROM loan_skipped_months WHERE tenant_id = $2 \
                     AND undone_at IS NULL ORDER BY id LIMIT 1)",
+    },
+    FkProbe {
+        constraint: "public.loan_additions.loan_additions_loan_fk",
+        target: FkTarget::Loan,
+        statement: "INSERT INTO loan_additions (tenant_id, loan_id, field, body, added_by_membership_id) \
+                    SELECT $2, $1::uuid, 'GUARANTORS', 'Synthetic', id FROM user_memberships WHERE tenant_id = $2 \
+                    ORDER BY id LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.loan_additions.loan_additions_added_by_fk",
+        target: FkTarget::Membership,
+        statement: "INSERT INTO loan_additions (tenant_id, loan_id, field, body, added_by_membership_id) \
+                    SELECT $2, id, 'DESCRIPTION', 'Synthetic', $1::uuid FROM loans WHERE tenant_id = $2 \
+                    ORDER BY id LIMIT 1",
     },
     FkProbe {
         constraint: "public.loan_payments.loan_payments_loan_fk",

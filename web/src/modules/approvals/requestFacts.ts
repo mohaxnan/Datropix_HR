@@ -113,6 +113,8 @@ export const FACT_LABELS = [
   'above_half_total',
   'earlier_salary_people',
   'earlier_salary_total',
+  'outside_run_people',
+  'outside_run_total',
   'letter_type',
   'language',
   'leave_type_code',
@@ -121,6 +123,7 @@ export const FACT_LABELS = [
   'loan_kind',
   'principal',
   'installment_count',
+  'loan_monthly',
   'first_month',
   'installment_share_bp',
   'installment_share_band',
@@ -199,6 +202,9 @@ const SPECS: Record<string, readonly FactSpec[]> = {
     // Unpaid salaries of earlier months paid with this run, apart from its net (T-0150 slice 3).
     { key: 'earlier_salary_people', label: 'earlier_salary_people', read: count },
     { key: 'earlier_salary_total', label: 'earlier_salary_total', read: money },
+    // Additions paid by hand outside the run, in none of its totals (T-0280 S3f).
+    { key: 'outside_run_people', label: 'outside_run_people', read: count },
+    { key: 'outside_run_total', label: 'outside_run_total', read: money },
     { key: 'above_half_count', label: 'above_half_count', read: count },
     { key: 'above_half_total', label: 'above_half_total', read: money },
   ],
@@ -232,6 +238,8 @@ const SPECS: Record<string, readonly FactSpec[]> = {
     { key: 'kind', label: 'loan_kind', read: names('loanKind') },
     { key: 'principal', label: 'principal', read: money, line: true },
     { key: 'installment_count', label: 'installment_count', read: count, line: true, lineLabel: true },
+    // The largest installment, as on the printed request (T-0279 S3).
+    { key: 'monthly_amount', label: 'loan_monthly', read: money },
     // Only in requests sent since T-0194; for an older one the page reads it from the loan.
     { key: 'first_month', label: 'first_month', read: month },
     { key: 'installment_share_bp', label: 'installment_share_bp', read: share },

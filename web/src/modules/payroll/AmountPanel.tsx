@@ -15,16 +15,18 @@ import { carriedOf, itemKey, linesOfKind } from './payrollModel';
 import type { ComparisonItem, PayLine, PayrollRun, Payslip, RunComparison, RunEntry } from './payrollTypes';
 import { Sar } from './payrollUi';
 import { RiyalText } from './RiyalText';
+import { Steps } from './run/SideDrawer';
 import { usePayrollTranslation } from './usePayrollTranslation';
 import { WorkDaysSection } from './WorkDays';
 
-/** An amount of the table as the button that opens its parts. Nothing is in a zero, so it stays a figure. */
-export function AmountButton({ halalas, signed, about, quiet = false, info = false, zero = false, onOpen }: { halalas: number; signed?: boolean; /** Column and person. */ about: string; /** Underlined only under the pointer or the keyboard: a table full of amounts. */ quiet?: boolean; /** With the sign that says there is more behind it. */ info?: boolean; /** Something stands behind a 0.00 too: a skipped installment. */ zero?: boolean; onOpen: () => void }) {
+/** An amount of the table as the button that opens its parts. A zero stays a figure, unless `zero` says that it opens. */
+export function AmountButton({ halalas, signed, about, quiet = false, info = false, zero = false, byArrows = false, onOpen }: { halalas: number; signed?: boolean; /** Column and person. */ about: string; /** Underlined only under the pointer or the keyboard: a table full of amounts. */ quiet?: boolean; /** With the sign that says there is more behind it. */ info?: boolean; /** Something stands behind a 0.00 too: a skipped installment. */ zero?: boolean; /** No stop of the Tab key: the arrow keys of the row lead to it. */ byArrows?: boolean; onOpen: () => void }) {
   if (halalas === 0 && !zero) return quiet ? <span className="font-normal text-muted-foreground"><Sar halalas={0} /></span> : <Sar halalas={0} />;
   return (
     <button
       type="button"
       data-amount
+      tabIndex={byArrows ? -1 : undefined}
       aria-haspopup="dialog"
       className={cn(
         'cursor-pointer rounded-input underline-offset-4 outline-none focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-11',
@@ -41,7 +43,7 @@ export function AmountButton({ halalas, signed, about, quiet = false, info = fal
 }
 
 /** The frame of both panels: beside the table, and the focus goes back to the amount. */
-function Frame({ title, description, onClose, children }: { title: string; description: ReactNode; onClose: () => void; children: (leaveFor: (next: () => void) => void) => ReactNode }) {
+function Frame({ title, description, steps, onClose, children }: { title: string; description: ReactNode; /** To the person before and after. */ steps?: ReactNode; onClose: () => void; children: (leaveFor: (next: () => void) => void) => ReactNode }) {
   const { t } = usePayrollTranslation();
   const [opener] = useState(() => document.activeElement);
   const next = useRef<(() => void) | null>(null);
@@ -58,7 +60,10 @@ function Frame({ title, description, onClose, children }: { title: string; descr
       >
         <div className="flex flex-col gap-1 border-b border-border px-4 py-4 sm:px-6">
           <DialogTitle>{title}</DialogTitle>
-          <DialogDescription>{description}</DialogDescription>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <DialogDescription>{description}</DialogDescription>
+            {steps}
+          </div>
         </div>
         <div className="flex min-h-0 grow flex-col gap-6 overflow-y-auto px-4 py-4 sm:px-6">
           {children((then) => {
@@ -95,6 +100,8 @@ export function AmountPanel({
   diff,
   comparison,
   groups,
+  onPrevious,
+  onNext,
   onWhole,
   onClose,
 }: {
@@ -112,6 +119,9 @@ export function AmountPanel({
   lineLabel: (line: PayLine) => string;
   diff: ComparisonItem | undefined;
   comparison: RunComparison | null;
+  /** The same column of the person before and after him in the table; null = at its end. */
+  onPrevious: (() => void) | null;
+  onNext: (() => void) | null;
   /** Opens everything about his pay. */
   onWhole: () => void;
   onClose: () => void;
@@ -120,6 +130,8 @@ export function AmountPanel({
   const monthLabel = useMonthLabel();
   const lines = linesOf(payslip.lines, column, groups);
   const parts = { entries, lineLabel, facts: payslip.facts };
+  /** His net of the month before; without one there is nothing to compare with. */
+  const wasPaid = diff?.previous_net;
   const changed = (diff?.changed_codes ?? []).map((code) => {
     const printed = comparison?.names?.find((one) => one.code === code);
     return lineLabel({ code, name_ar: printed?.name_ar, name_en: printed?.name_en } as PayLine);
@@ -132,6 +144,7 @@ export function AmountPanel({
           <bdi dir="ltr" className="font-mono">{payslip.employee_code}</bdi> · {t('panel.month', { month: monthLabel(run.month) })}
         </>
       }
+      steps={<Steps onPrevious={onPrevious} onNext={onNext} />}
       onClose={onClose}
     >
       {(leaveFor) => (
@@ -148,25 +161,29 @@ export function AmountPanel({
             <>
               <dl className="flex flex-col gap-2 text-sm">
                 {[
-                  { label: t('amount.now', { month: monthLabel(run.month) }), halalas: diff?.current_net ?? 0 },
-                  { label: t('amount.before', { month: comparison ? monthLabel(comparison.previous_month) : '' }), halalas: diff?.previous_net ?? 0 },
-                ].map(({ label, halalas }) => (
+                  { label: t('amount.now', { month: monthLabel(run.month) }), value: <Sar halalas={diff?.current_net ?? payslip.net_amount} /> },
+                  { label: t('amount.before', { month: comparison ? monthLabel(comparison.previous_month) : '' }), value: typeof wasPaid === 'number' ? <Sar halalas={wasPaid} /> : diff ? t('diff.NOT_PREVIOUS') : '—' },
+                ].map(({ label, value }) => (
                   <div key={label} className="flex justify-between gap-4 border-b border-border pb-2">
                     <dt>{label}</dt>
-                    <dd><Sar halalas={halalas} /></dd>
+                    <dd>{value}</dd>
                   </div>
                 ))}
-                <div className="flex justify-between gap-4 font-semibold">
-                  <dt>{columnLabel}</dt>
-                  <dd><Sar halalas={diff?.net_difference ?? 0} signed unit /></dd>
-                </div>
+                {typeof wasPaid === 'number' ? (
+                  <div className="flex justify-between gap-4 font-semibold">
+                    <dt>{columnLabel}</dt>
+                    <dd><Sar halalas={diff?.net_difference ?? 0} signed unit /></dd>
+                  </div>
+                ) : null}
               </dl>
-              {changed.length > 0 ? (
+              {changed.length > 0 && typeof wasPaid === 'number' ? (
                 <Section title={t('amount.changed')}>
                   <ChangedItems
+                    // What was read of one person never stands under the name of the next.
+                    key={payslip.employee_id}
                     items={changed.map((label, index) => ({ code: diff!.changed_codes[index]!, label }))}
                     payslip={payslip}
-                    previousRun={comparison?.previous_run_id && diff?.previous_net !== null ? comparison.previous_run_id : null}
+                    previousRun={comparison?.previous_run_id ?? null}
                   />
                 </Section>
               ) : null}

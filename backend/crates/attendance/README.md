@@ -6,7 +6,7 @@ monthly attendance sheet with its daily issues board. Migrations 0019, 0033, 003
 | Module | What |
 |--------|------|
 | `shifts`, `patterns`, `book` | work patterns and who has which one on a day (temporary › standing › org unit › default) |
-| `roster`, `rules` | draft → publish, my schedule; special cases (punch exemption, exemption from deductions alone, Ramadan hours) |
+| `roster`, `rules` | draft → publish, my schedule; special cases (punch exemption, exemption from deductions alone, Ramadan hours); a change is checked against past days, locked months and confirmed sheets on the days it changes only (`rules::changed_days`, T-0289) |
 | `punches` | by hand (with an optional note) and from a CSV file; `any_punch` for payroll |
 | `compute` | pure: punches + pattern + leave → one judged day, and the totals of days |
 | `report` | `compute` = the days of many employees in one transaction (payroll uses it too); summary; own days |

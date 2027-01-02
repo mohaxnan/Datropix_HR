@@ -683,7 +683,7 @@ describe('my own month', () => {
     setup.drop(0, DAYS[2]!);
     await confirmNow(setup);
     const { section } = await mine(setup);
-    const days = within(section).getByRole('list', { name: 'Days with nothing deducted' });
+    const days = within(section).getByRole('list', { name: 'Days with nothing deducted for attendance' });
     expect(within(days).getByRole('listitem')).toHaveTextContent(/Absence/);
     expect(within(section).queryByRole('heading', { name: 'Days to check' })).toBeNull();
     expect(within(section).getByText('Days exempt from deductions').nextElementSibling).toHaveTextContent(/^\d+$/);

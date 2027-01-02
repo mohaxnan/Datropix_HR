@@ -408,7 +408,7 @@ describe('a person exempt from attendance deductions (T-0284)', () => {
     const { user } = await open(setup);
     expect(screen.queryByText('1 row needs a decision')).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Settled by company policy (1)' }));
-    expect(await screen.findByText('Nothing is deducted: exempt from attendance deductions on this day.')).toBeInTheDocument();
+    expect(await screen.findByText('Nothing is deducted for attendance: exempt from attendance deductions on this day.')).toBeInTheDocument();
     expect(screen.queryByText(/^Effect by policy/)).toBeNull();
     expect(screen.queryByRole('button', { name: /^Waive/ })).toBeNull();
   });

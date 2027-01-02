@@ -22,10 +22,11 @@ use kernel::{AppError, Money, Timestamp};
 use serde::Serialize;
 use uuid::Uuid;
 
-use crate::columns::{RunColumn, RunGroupTotals, columns_in, totals_in};
+use crate::columns::{self, RunColumn, RunGroupTotals, RunOutsideItem, columns_with, totals_with};
 use crate::group_rights::{GroupRight, may_on_run};
 use crate::one_calculation::{Calculation, being_calculated};
 use crate::payslips::{ComparisonChange, PaymentDestination, PaymentMethod, Payslip, compare};
+use crate::run_people::RunPeople;
 use crate::runs::{PayrollRun, RunStatus, load};
 use crate::{Payroll, RUN_READ};
 use people::contracts::EmploymentKind;
@@ -140,6 +141,9 @@ pub struct RunSummary {
     /// `breakdown_withheld`. Always sent.
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub outside_run: Option<Money>,
+    /// The items of `outside_run`, by code. Empty when there is none and when `breakdown_withheld`. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub outside_run_items: Vec<RunOutsideItem>,
     /// Of `outside_run`, what belongs to the people the run leaves out (`counts.left_out`). Leaving somebody out stops his
     /// salary only: these amounts are outside the run, so nothing here holds them back. Null when `breakdown_withheld`. Always
     /// sent.
@@ -176,10 +180,14 @@ pub struct RunSummary {
 
 /// Needs `payroll.run.read`, or to be a party to the run's approval request (see the module). 403 otherwise, also
 /// for an unknown run of a caller without the right; 404 unknown run; 409 `status` NOT_CALCULATED for a DRAFT run.
+///
+/// With `people` every figure is of those people only, in this run and in the previous one (T-0280 S5). Not for a party to the
+/// approval request: the totals of a few people are their pay (403).
 pub async fn summary(
     module: &Payroll,
     caller: &Caller<'_>,
     run_id: Uuid,
+    people: &RunPeople,
 ) -> Result<RunSummary, AppError> {
     let mut tx = module
         .database()
@@ -195,8 +203,12 @@ pub async fn summary(
             return Err(access::AccessDenied.into());
         }
     };
+    if !payroll_reader && !people.everybody() {
+        tracing::info!(permission = %RUN_READ, "access denied: a party to the run's approval filters its summary");
+        return Err(access::AccessDenied.into());
+    }
     // A party without the payroll right reads the run's totals and counts only (security review of #594).
-    let found = build(&mut tx, run, !payroll_reader).await?;
+    let found = build(&mut tx, run, !payroll_reader, people).await?;
     tx.commit().await?;
     Ok(found)
 }
@@ -208,9 +220,13 @@ pub(crate) async fn build(
     tx: &mut TenantTx,
     run: PayrollRun,
     breakdown_withheld: bool,
+    people: &RunPeople,
 ) -> Result<RunSummary, AppError> {
     let run_id = run.id;
-    let calculation = Calculation::read(tx, run_id).await?;
+    let mut calculation = Calculation::read(tx, run_id).await?;
+    // Of everybody: whether an item is fixed pay must not depend on whom is asked for.
+    let items = columns::Groups::read(tx, &calculation.payslips).await?;
+    people.keep(tx, &mut calculation).await?;
     let run = &calculation.run;
     if run.status == RunStatus::Draft {
         return Err(crate::conflict(
@@ -220,7 +236,7 @@ pub(crate) async fn build(
         ));
     }
     let payslips = calculation.payslips.as_slice();
-    let columns = columns_in(tx, &calculation).await?;
+    let columns = columns_with(tx, &calculation, &items).await?;
     let groups = if breakdown_withheld {
         Groups::default()
     } else {
@@ -232,8 +248,10 @@ pub(crate) async fn build(
         previous_locked(tx, run).await?
     };
     let previous = match previous_run {
-        Some(previous) => {
-            let totals = totals_in(tx, &previous).await?;
+        Some(mut previous) => {
+            let items = columns::Groups::read(tx, &previous.payslips).await?;
+            people.keep(tx, &mut previous).await?;
+            let totals = totals_with(&previous, &items);
             Some((previous, totals))
         }
         None => None,
@@ -305,6 +323,11 @@ pub(crate) async fn build(
         in_run,
         net_plus_employer: in_run.map(|paid| paid.net_plus_employer()),
         outside_run: (!breakdown_withheld).then_some(columns.outside_run_total),
+        outside_run_items: if breakdown_withheld {
+            Vec::new()
+        } else {
+            columns.outside_run
+        },
         outside_run_left_out: (!breakdown_withheld).then_some(columns.outside_run_left_out),
         by_item: if breakdown_withheld {
             Vec::new()

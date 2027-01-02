@@ -8,8 +8,9 @@
 //! - way of working out: a formula for an allowance of the company's list and for the contract's housing, for the company or a
 //!   pay group. Additions and deductions are amounts somebody enters. Basic and other allowances are what the contract says
 //!   (409 CONTRACT_ITEM). The amount of housing stays in the contract, and no formula pays less than it ([`crate::item_rules`]).
-//! - switch: the company's. Housing has none: what a contract grants is owed. It is the switch of the item itself ([`crate::pay_items`], with its refusals). One per pay group
-//!   has no effect on the entries of a run yet.
+//! - switch: the company's. Housing has none: what a contract grants is owed. It is the switch of the item itself ([`crate::pay_items`], with its refusals). A pay
+//!   group can state its own for an addition or a deduction that is entered, and wins with it ([`crate::entry_switches`]); not
+//!   for an allowance, which stands on the employees' salaries.
 //! - payment way: of an addition in the run, outside it, or both with a default ([`crate::entry_ways`]); everything else is
 //!   paid in the run. The way and its default go together: both of the group, or both of the company. An entry keeps the way it
 //!   was saved with, so a change marks no run.
@@ -30,7 +31,7 @@ use access::Caller;
 use audit::{Action, Actor, AuditEvent, RequestMeta};
 use db::TenantTx;
 use kernel::{AppError, FieldError};
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Value as Json, json};
 use uuid::Uuid;
 
@@ -130,8 +131,8 @@ pub struct PayItemSetting {
     /// states anything. Null for a fixed amount.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub formula: Option<ItemFormula>,
-    /// `enabled` can be changed here. Not for a pay group today: send null. Not for housing either, which the contract owes:
-    /// the company sends true.
+    /// `enabled` can be changed here: by the company, and for an addition or a deduction by a pay group too. Where a pay group
+    /// cannot, send null. Not for housing, which the contract owes: the company sends true.
     pub may_switch: bool,
     /// The ways that can be chosen; another one is refused (400 NOT_OFFERED).
     pub offered_payment_ways: Vec<PaymentWay>,
@@ -140,16 +141,20 @@ pub struct PayItemSetting {
 }
 
 /// What the company or the pay group states from now on. It replaces what was stated: a value that is null or left out is not
-/// stated.
+/// stated. Only `enabled` cannot be left out where it can be changed.
 #[derive(Debug, Clone, Default, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(deny_unknown_fields)]
 pub struct PayItemSettingInput {
     /// The `version` that was read.
     pub expected_version: i32,
-    /// The company always says it (REQUIRED); a pay group cannot yet (NOT_OFFERED).
-    #[serde(default)]
-    pub enabled: Option<bool>,
+    /// The company always says it (REQUIRED). For an addition or a deduction a pay group always says it too: true, false, or null to
+    /// follow the company; left out it is REQUIRED, so no switch is cleared unsaid. For an allowance a pay group cannot
+    /// (NOT_OFFERED): null or left out. Switching off: 409 `stopped` IN_OPEN_RUN while an open run it reaches has an amount of
+    /// the item.
+    #[cfg_attr(feature = "openapi", schema(value_type = Option<bool>))]
+    #[serde(default, deserialize_with = "present")]
+    pub enabled: Option<Option<bool>>,
     /// For an addition also OUTSIDE_RUN or BOTH. Entries that exist keep their way.
     #[serde(default)]
     pub payment_way: Option<PaymentWay>,
@@ -161,6 +166,11 @@ pub struct PayItemSettingInput {
     /// Needed with FORMULA (REQUIRED), NOT_ALLOWED without it. At most 400 parts.
     #[serde(default)]
     pub formula: Option<Vec<Part>>,
+}
+
+/// A field that is there (`Some`), with its value or null.
+fn present<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Option<bool>>, D::Error> {
+    Option::<bool>::deserialize(deserializer).map(Some)
 }
 
 /// A formula to look at without saving it.
@@ -354,6 +364,12 @@ fn has_formula(item: &PayItem) -> bool {
         && (item.source != PayItemSource::Contract || item.code == HOUSING)
 }
 
+/// Whether the company, or this pay group, has a switch of the item.
+fn may_switch(item: &PayItem, pay_group_id: Option<Uuid>) -> bool {
+    item.source != PayItemSource::Contract
+        && (pay_group_id.is_none() || item.kind != PayItemKind::Allowance)
+}
+
 /// The setting as it is in force for the company or the group.
 fn answer(
     item: &PayItem,
@@ -396,7 +412,7 @@ fn answer(
             sentence: sentence(&parts, &item.code, names),
             parts,
         }),
-        may_switch: pay_group_id.is_none() && item.source != PayItemSource::Contract,
+        may_switch: may_switch(item, pay_group_id),
         offered_payment_ways: offered_payment_ways(item.kind).to_vec(),
         offered_calculations: offered_calculations(item),
     }
@@ -683,7 +699,7 @@ fn circle_in(
 
 /// Needs `payroll.component.manage`. What the company (`pay_group_id` None) or one pay group states about the item from now on.
 /// 404 unknown item or pay group.
-/// 400: `enabled` REQUIRED (company) or NOT_OFFERED (pay group); `payment_way`, `calculation` NOT_OFFERED;
+/// 400: `enabled` REQUIRED (company; pay group where it has a switch and does not say true, false or null) or NOT_OFFERED (pay group); `payment_way`, `calculation` NOT_OFFERED;
 /// `default_payment_way` NOT_ALLOWED; `formula` REQUIRED or NOT_ALLOWED; `formula` or `formula.<place of the part>` with a [`ProblemCode`], and for CIRCLE one `circle:<code>` for each
 /// item, and `pay_group:<id>` when the circle is in a group the company's setting reaches.
 /// 409: `code` CONTRACT_ITEM (not for housing, except when it is switched off) or NAME_JOINED; `expected_version` STALE_VERSION; `stopped` IN_OPEN_RUN or [`IN_FORMULA`].
@@ -738,7 +754,8 @@ pub async fn set(
 
     // The company's switch is the item's own: its rules, its audit entry. It raises the version of the row below (trigger).
     let mut item = item;
-    if let Some(enabled) = input.enabled
+    if let Some(Some(enabled)) = input.enabled
+        && pay_group_id.is_none()
         && enabled == item.stopped_at.is_some()
     {
         let patch = PayItemPatch {
@@ -748,12 +765,18 @@ pub async fn set(
         };
         item = pay_items::update_in(module, &mut tx, caller, meta, (kind, code), &patch).await?;
     }
+    // The switch of a pay group stands in its own row; the company's never does.
+    let switch = input.enabled.flatten().filter(|_| pay_group_id.is_some());
+    let switched = own.enabled != switch;
+    if switched && was.enabled && !switch.unwrap_or(item.stopped_at.is_none()) {
+        pay_items::refuse_in_open_run(&mut tx, &item, pay_group_id).await?;
+    }
     let moved = own.calculation != input.calculation || own.formula != input.formula;
-    if moved || own.ways != ways {
+    if moved || switched || own.ways != ways {
         if moved {
             refuse_circle(&mut tx, code, pay_group_id, input).await?;
         }
-        write(&mut tx, (kind, code), pay_group_id, input, ways).await?;
+        write(&mut tx, (kind, code), pay_group_id, input, ways, switch).await?;
         if moved {
             mark_runs(&mut tx, (kind, code), pay_group_id, false).await?;
         }
@@ -782,8 +805,13 @@ fn offered(
     input: &PayItemSettingInput,
 ) -> Result<Option<ItemWays>, AppError> {
     match (pay_group_id, input.enabled) {
-        (None, None) => return Err(invalid("enabled", "REQUIRED")),
-        (Some(_), Some(_)) => return Err(invalid("enabled", NOT_OFFERED)),
+        (None, None | Some(None)) => return Err(invalid("enabled", "REQUIRED")),
+        (Some(_), None) if may_switch(item, pay_group_id) => {
+            return Err(invalid("enabled", "REQUIRED"));
+        }
+        (Some(_), Some(Some(_))) if !may_switch(item, pay_group_id) => {
+            return Err(invalid("enabled", NOT_OFFERED));
+        }
         _ => {}
     }
     if input
@@ -848,6 +876,7 @@ async fn write(
     pay_group_id: Option<Uuid>,
     input: &PayItemSettingInput,
     ways: Option<ItemWays>,
+    switch: Option<bool>,
 ) -> Result<(), AppError> {
     let formula = input
         .formula
@@ -857,10 +886,10 @@ async fn write(
         .map_err(|_| AppError::internal())?;
     sqlx::query(
         "INSERT INTO payroll_item_settings (tenant_id, pay_group_id, item_kind, item_code, payment_way, calculation, formula, \
-         default_way) VALUES ($1, $2, $3, $4, $5, $6, $7, $8) \
+         default_way, enabled) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) \
          ON CONFLICT ON CONSTRAINT payroll_item_settings_scope DO UPDATE SET \
              payment_way = EXCLUDED.payment_way, calculation = EXCLUDED.calculation, formula = EXCLUDED.formula, \
-             default_way = EXCLUDED.default_way",
+             default_way = EXCLUDED.default_way, enabled = EXCLUDED.enabled",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(pay_group_id)
@@ -873,6 +902,7 @@ async fn write(
         ways.filter(|ways| ways.way == PaymentWay::Both)
             .map(|ways| ways.default.as_db()),
     )
+    .bind(switch)
     .execute(&mut **tx)
     .await
     .map_err(query_failed("write the setting of a pay item"))?;

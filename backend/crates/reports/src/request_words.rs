@@ -33,6 +33,8 @@ pub(crate) const FACTS: &[(&str, &str, &str, Kind)] = &[
     ("earlier_salary_total", "مجموعها، وليس ضمن الصافي", "Their total, not part of the net", Kind::Money),
     ("above_half_count", "موظفون يُخصم منهم أكثر من نصف الأجر بحكم محكمة", "Employees deducted above half of the wage, by a court decision", Kind::Count),
     ("above_half_total", "مجموع الزيادة على النصف", "Total above the half", Kind::Money),
+    ("outside_run_people", "لهم إضافات تُصرف يدويًا خارج المسير", "Employees with additions to pay by hand outside the run", Kind::Count),
+    ("outside_run_total", "مجموع الإضافات خارج المسير، وليس ضمن الصافي", "Total outside the run, not part of the net", Kind::Money),
     ("letter_type", "نوع الخطاب", "Letter type", Kind::Code),
     ("language", "لغة الخطاب", "Letter language", Kind::Code),
     ("leave_type_code", "نوع الإجازة", "Leave type", Kind::LeaveType),
@@ -76,6 +78,13 @@ pub(crate) const FACTS: &[(&str, &str, &str, Kind)] = &[
 
 /// (type, fact, Arabic, English): where the words of [`FACTS`] would say something else about this type.
 const OF_TYPE: &[(&str, &str, &str, &str)] = &[
+    // Nothing is new in the plan of a request (q1030-1).
+    (
+        "loan",
+        "monthly_amount",
+        "القسط الشهري، أكبر قسط",
+        "Monthly installment, the largest one",
+    ),
     // Nothing is corrected on that day: he asks to be away for some hours of it (T-0207).
     (
         "short_absence",
@@ -202,6 +211,15 @@ mod tests {
             day("overtime_request"),
             ("يوم العمل الإضافي", "Day of the overtime")
         );
+        let monthly = |code: &str| {
+            let (_, ar, en, _) = FACTS
+                .iter()
+                .find(|(key, ..)| *key == "monthly_amount")
+                .unwrap();
+            label(code, "monthly_amount", (*ar, *en)).1
+        };
+        assert_eq!(monthly("loan"), "Monthly installment, the largest one");
+        assert_eq!(monthly("loan_change"), "New monthly installment");
         // Each exception is about a fact the paper prints.
         for (_, fact, _, _) in OF_TYPE {
             assert!(FACTS.iter().any(|(key, ..)| key == fact), "{fact}");

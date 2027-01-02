@@ -433,6 +433,8 @@ pub const BUILTIN_FACTS: &[(&str, &[FactDef])] = &[
             fact("earlier_salary_total", Amount),
             fact("above_half_count", Number),
             fact("above_half_total", Amount),
+            fact("outside_run_people", Number),
+            fact("outside_run_total", Amount),
         ],
     ),
     (
@@ -441,6 +443,8 @@ pub const BUILTIN_FACTS: &[(&str, &[FactDef])] = &[
             code("kind", &["LOAN", "ADVANCE"]),
             fact("principal", Amount),
             fact("installment_count", Number),
+            // The largest installment (q1030-1).
+            fact("monthly_amount", Amount),
             fact("first_month", Month),
             fact("installment_share_bp", ShareBp),
             code(

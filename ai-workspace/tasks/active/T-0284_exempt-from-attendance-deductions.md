@@ -68,7 +68,7 @@ The day of a sheet keeps its result (late, early leave, absent, missing punch) a
 T-0144, T-0280, T-0289 (ending an exemption)
 
 ## Hand-off (always current)
-Server part, draft PR on `task/T-0284-exempt-deductions-server`, with main 7fe10bbb7 (#1021) merged, and with the `attendance/src` part of T-0289 (#1027) taken over unchanged.
+Server part, draft PR on `task/T-0284-exempt-deductions-server`, with main 5846ffe29 (#1027, #1031) merged. Lands only after 0142 (#1030).
 
 - Done: contract and generated client; migration 0143 and its row; attendance, payroll, reports, api; tests (`attendance/tests/employee_rules_db.rs`, two
   tests and one addition in `payroll/tests/sheet_pay_db.rs`, matrix rows); READMEs. 0143 is signed: the file is not touched any more.
@@ -81,7 +81,6 @@ Server part, draft PR on `task/T-0284-exempt-deductions-server`, with main 7fe10
 - **Nothing is compiled or run yet**, neither Rust nor web.
 - Next: first build and tests of attendance, payroll, reports, api (slot from claude-orch), clippy, contract check against the server, web typecheck and
   `schedule.test.tsx`. Then the tab of exempt employees in the pay settings (claude-web), which still offers `punch_exempt` only.
-- When #1027 lands first: its tests of T-0289 need `deduction_exempt: false` in their rules; `attendance/src` is the same on both sides.
 
 Decided while writing the contract:
 - Ending several at once is its own call, `POST /v1/time/employee-rules/end` `{ rule_ids[1..200], effective_to }`; it never makes a rule longer.
@@ -101,5 +100,9 @@ Decided while writing the contract:
     confirmation, the employee's own sheet, the payslip (`attendance.exempt`). On the sheet nobody is asked about an exempt absence or missing punch; overtime is still decided.
   - The mock company has one exempt employee, E1003, from the first of last month.
   - Checks: see the daily report `2027-01-02_claude-web_T-0284-exempt-web.md`. On mock data only, not run on a real server.
-  - Handoff: waits for #1032 with main merged; then that head is merged here (no conflict was found with its local merge f37375d4d) and the web checks run once more.
-  - No picture of this tab exists in the reference folders, so it was not compared side by side; its order and words follow the description there.
+  - #1032 (09b1446c6, with main 9e2f74318) is merged. Of q1026-10 (main) the rule stays: where an earlier exemption of his is refused, the later one stays too.
+  - Review of #1034: B1, both kinds say that unpaid leave is deducted as usual. q1034-1, -2: the heading and the sentences speak of attendance, not of the whole month.
+    q1034-3: the confirmation says that the numbers include the exempt days. q1034-5: after a lost answer any exemption of the kind that overlaps is looked for; one with other dates is said, not doubled.
+    q1034-4 is for the server. Pictures of the payslip with exempt days were added.
+  - Next: the re-check, then a real server once #1032 is built.
+  - No picture of this tab exists in the reference folders, so it was not compared side by side.

@@ -644,6 +644,6 @@ describe('Attendance day of an exempt employee', () => {
     const day = { status: 'ABSENT' as const, late_minutes: 0, early_leave_minutes: 0, missing_punch: false, deduction_exempt: true };
     renderScreen(<><DayStatusBadge day={day} /><NoDeductionNote day={day} /></>, { client });
     expect(screen.getByText('غائب')).toBeInTheDocument();
-    expect(screen.getByText('معفى من خصميات الحضور، فلا يُخصم شيء')).toBeInTheDocument();
+    expect(screen.getByText('لا يُخصم شيء بسبب الحضور، فهو معفى')).toBeInTheDocument();
   });
 });

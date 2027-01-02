@@ -3,19 +3,22 @@ import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { InlineMessage } from '@/components/ui/field';
 import { cn } from '@/lib/utils';
-import { DamageLineNote } from '../CarriedForward';
+import { CarriedForwardSection, DamageLineNote } from '../CarriedForward';
 import { DeleteEntryDialog, EntryDialog } from '../EntryDialog';
 import { EntryFilesButton, EntryFilesDialog } from '../EntryFiles';
+import { isWithheld } from '../groupedTable';
+import { isOutside } from '../EntryWayField';
 import type { UncalculatedChanges } from '../runEntries';
 import { entriesOfLine, lineSource } from '../lineSource';
 import { OvertimeSteps } from '../OvertimeExplanation';
 import { LineFormula, StoppedNote } from '../formula/LineFormula';
-import { PRIOR_OVERPAYMENT, formatHours, itemKey } from '../payrollModel';
+import { PRIOR_OVERPAYMENT, carriedOf, formatHours, formatSar, itemKey } from '../payrollModel';
 import type { PayLine, Payslip, RunEntry } from '../payrollTypes';
 import { CorrectedNote, Sar, entryText } from '../payrollUi';
 import { usePayrollTranslation } from '../usePayrollTranslation';
 import { useDateFormatters } from '@/lib/date';
 import { EntryTrail } from './EntryTrail';
+import { NoValue } from './NoValue';
 import type { RunMonth } from './runMonth';
 import { type Fact, FactRows, PersonHead, SideDrawer, Steps } from './SideDrawer';
 import { SourceButtons } from './SourceDrawer';
@@ -59,7 +62,7 @@ export function AmountDrawer({
   label: string;
   lineLabel: (line: Pick<PayLine, 'code' | 'name_ar' | 'name_en'>) => string;
   changes: UncalculatedChanges;
-  /** The people beside him who have this item, in the order of the table. */
+  /** The people before and after him in the table; null = at its end. */
   before: string | null;
   after: string | null;
   onPerson: (id: string) => void;
@@ -88,21 +91,31 @@ export function AmountDrawer({
   const mine = items.filter((entry) => entry.employee_id === person.id);
   const entries = entriesOfLine(line, mine);
   const deduction = line.kind === 'DEDUCTION';
+  /** His lines were not sent although he has pay: the amount is not known, which is not nothing. */
+  const withheld = isWithheld(payslip);
+  /** What the legal limit moves to the next month, perhaps all of it: then there is no line. */
+  const carried = deduction ? carriedOf(payslip).filter(({ code }) => code === line.code) : [];
   /** Its formula could not be worked out: there is no line, and nobody entered it by hand either. */
-  const stopped = lines.length === 0 && payslip.facts.formula_stops?.some(({ code }) => code === line.code) === true;
+  const stopped = !withheld && lines.length === 0 && payslip.facts.formula_stops?.some(({ code }) => code === line.code) === true;
   const source = lines[0] ? lineSource(lines[0], entries, payslip.facts) : stopped ? 'component' : 'entered';
   /** The entries of the month could not be read. */
   const unread = month.entries.state.status === 'failed';
   const byHand = source === 'entered' || source === 'sheetAndEntered';
   // What stands here is the last calculation; what was changed since is not in it.
   const gone = entriesOfLine(line, changes.gone.filter((entry) => entry.employee_id === person.id)).length > 0;
+  /** The same item paid by hand outside the run: in no amount here (T-0280 S3f). */
+  const outside = mine.filter((entry) => isOutside(entry) && entry.code === line.code && line.kind === 'EARNING');
+  /** Neither calculated nor entered: no source to name. */
+  const sourceless = lines.length === 0 && entries.length === 0 && !stopped && !gone && !unread;
+  /** Nothing of this item in this month. */
+  const none = sourceless && !withheld && carried.length === 0 && outside.length === 0;
   const mayTrail = usePermissions().can(PERMISSION.payrollRunRead);
-  const outdated = byHand && (entries.some(isNew) || gone || (entries.length === 0 && !unread && run.needs_recalculation));
+  const outdated = byHand && (entries.some(isNew) || outside.some(isNew) || gone || (entries.length === 0 && !unread && !sourceless && run.needs_recalculation));
   const quantity = lines.length === 1 ? lines[0]! : null;
   // The column stands for every type of loan; his own has its name.
   const title = quantity?.code === 'LOAN_PAYOUT' ? lineLabel(quantity) : label;
   const facts: Fact[] = [
-    { label: t('drawer.amount'), value: <Sar halalas={amount} unit /> },
+    { label: t('drawer.amount'), value: withheld ? <NoValue why={t('drawer.notKnown')} /> : <Sar halalas={amount} unit /> },
     // Several loans paid out in one run: each with the name of its type.
     ...(lines.length > 1 && line.code === 'LOAN_PAYOUT' ? lines.map((one) => ({ label: lineLabel(one), value: <Sar halalas={one.amount} unit /> })) : []),
     ...(quantity?.quantity != null && quantity.unit
@@ -114,7 +127,7 @@ export function AmountDrawer({
         ]
       : []),
     ...(quantity?.rate_bp != null ? [{ label: t('drawer.rate'), value: <bdi dir="ltr">{(quantity.rate_bp / 100).toFixed(2)}%</bdi> }] : []),
-    ...(stopped ? [] : [{ label: t('drawer.source'), value: t(source === 'entered' ? 'drawer.byHand' : `panel.source.${source}`) }]),
+    ...(stopped || sourceless || withheld ? [] : [{ label: t('drawer.source'), value: t(source === 'entered' ? 'drawer.byHand' : `panel.source.${source}`) }]),
   ];
   const whose = <PersonHead name={person.name} code={person.code} job={person.job} />;
   // Of several entries each says its own value; one alone says the calculated amount when it is another.
@@ -128,15 +141,20 @@ export function AmountDrawer({
       <div ref={amountRef} tabIndex={-1} className="rounded-card bg-muted px-4 py-5 text-center outline-none">
         <p className="text-sm text-muted-foreground">{t('drawer.totalOf', { item: title })}</p>
         <p className={cn('mt-1 text-xl font-bold', deduction && amount > 0 && 'text-danger-fg')}>
-          <Sar halalas={deduction ? -amount : amount} signed={deduction && amount > 0} unit />
+          {withheld ? <NoValue why={t('drawer.notKnown')} /> : <Sar halalas={deduction ? -amount : amount} signed={deduction && amount > 0} unit />}
         </p>
       </div>
       {outdated ? <InlineMessage tone="warning">{t('drawer.outdated')}</InlineMessage> : null}
+      {none ? <p className="text-sm text-muted-foreground">{t('drawer.none')}</p> : null}
+      {withheld ? <InlineMessage tone="warning">{t('drawer.withheld')}</InlineMessage> : null}
       <FactRows facts={facts} />
-      <DamageLineNote code={line.code} />
-      {line.code === 'LOAN_PAYOUT' ? <InlineMessage>{t(run.is_trial ? 'runLoans.payout.trial' : 'runLoans.payout.about')}</InlineMessage> : null}
+      {outside.length > 0 ? <InlineMessage>{t('outsideRun.also', { amount: formatSar(outside.reduce((sum, entry) => sum + (entry.amount ?? 0), 0)) })}</InlineMessage> : null}
+      <CarriedForwardSection lines={carried} />
+      {/* About an amount that is there: not with the 0.00 of somebody who has none of it. */}
+      {lines.length > 0 ? <DamageLineNote code={line.code} /> : null}
+      {lines.length > 0 && line.code === 'LOAN_PAYOUT' ? <InlineMessage>{t(run.is_trial ? 'runLoans.payout.trial' : 'runLoans.payout.about')}</InlineMessage> : null}
       {lines.map((one, index) => (one.overtime ? <OvertimeSteps key={index} line={one} basis={one.overtime} /> : null))}
-      {lines.map((one, index) => (one.formula ? <LineFormula key={index} basis={one.formula} /> : null))}
+      {lines.map((one, index) => (one.formula ? <LineFormula key={index} basis={one.formula} code={one.code} /> : null))}
       <StoppedNote payslip={payslip} code={line.code} />
       {entries.map((entry) => (
         <div key={entry.id} className="flex flex-col gap-2 text-sm" data-entry={entry.id}>

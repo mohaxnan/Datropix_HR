@@ -46,6 +46,9 @@ export function columnRule(id: ColumnId, rules: DayRules, allowance?: 'amount' |
     // `GosiShares` in calc.rs.
     case 'insurableWage':
       return ['insurable.wage'];
+    // `entry_ways.rs`: recorded with the run, in none of its figures.
+    case 'outsideRun':
+      return ['outsideRun.what', 'outsideRun.handed'];
     case 'allowanceTotal':
       return ['total.allowances'];
     // The group ADDITION of `RunGroupTotals` in columns.rs; the loans paid out are among them.
