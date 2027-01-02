@@ -16,6 +16,9 @@
   1. `loans/src/settlement.rs`: without a settled run, instalments that no run holds counted as held by a run, so "loans in payroll" was too high. The deduction itself was right.
   2. `payroll/src/last_salary.rs`: when the run of the month was sent or locked between the sending and the approval of a settlement, the approval put the settlement back to draft and nobody paid the month. Now the month stands as it was sent. Open: a change of his data after the sending is then not seen; the money reviewer decides how it is shown.
 
+- Money review (claude-security) of the second defect: q1138-12, a month that stands needs its penalties and custody charges still open, else the settlement goes back to draft; q1138-13, warning SALARY_RUN_CLOSED for the approver, kept after the confirmation. Both built in 6f29b5731 and approved; their tests passed in the second run.
+- Second CI run 53324833977 on f12386cfa: 6 of 3436 Rust tests red, one lint in eos, one isolation control. All were old expectations or test data. Clippy stopped at eos again: api is still not linted.
+
 ## Joined for the next head
 - #1153 payment blocks (0177), #1158 late unpaid leave (0178), #1159 gaps of a pay group, the web `task/T-0270-trip-amount-web`.
 - New tests across 0176 and 0177: `eos/tests/last_salary_blocks` (card T-0261, cases 1 to 8).
@@ -24,5 +27,5 @@
 - #1168 company tasks (0179): the migrations have no gap any more. Findings of its own first run (53323001369) are repaired by its builder.
 
 ## HANDOFF
-- Next: the second CI run on the new head; clippy has not yet seen eos and api in this batch. Findings in #1153, #1158 and #1159 go to their builders.
+- Next: the third CI run on the head with the repairs of the second one; clippy has not yet seen api in this batch.
 - Server and page of 0181 go out together (q1181-3). Deploy order of 0180: q0180-2 in card T-0270.
