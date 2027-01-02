@@ -2005,7 +2005,7 @@ async fn a_settlement_learns_which_sheets_a_run_was_sent_without() {
     };
     let sum = async || {
         let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
-        let sum = payroll::open_differences::waiting_sum(&mut tx, w.people[0]).await;
+        let sum = payroll::open_differences::sum_of_person(&mut tx, w.people[0]).await;
         sum.unwrap()
     };
     let run = w.open(cut, "2027-02").await;

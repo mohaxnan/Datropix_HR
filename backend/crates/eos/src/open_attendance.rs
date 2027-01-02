@@ -44,7 +44,7 @@ pub(crate) async fn say(tx: &mut TenantTx, s: &mut Settlement) -> Result<(), App
         return Ok(());
     }
     let last_day = s.last_working_day.as_naive();
-    s.attendance_differences = open_differences::waiting_sum(tx, s.employee_id).await?;
+    s.attendance_differences = open_differences::sum_of_person(tx, s.employee_id).await?;
     s.unconfirmed_sheets = unconfirmed::paid_without_sheet(tx, s.employee_id, last_day)
         .await?
         .into_iter()

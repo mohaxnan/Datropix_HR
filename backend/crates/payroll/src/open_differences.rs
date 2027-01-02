@@ -110,10 +110,14 @@ pub struct OpenDifferenceSum {
 
 impl OpenDifferenceSum {
     pub(crate) fn of(items: &[OpenAttendanceDifference]) -> Self {
-        Self::of_amounts(items.iter().map(|item| item.amount.map(Money::halalas)))
+        Self::of_amounts(
+            items
+                .iter()
+                .map(|item| item.amount.map(|amount| amount.halalas())),
+        )
     }
 
-    fn of_amounts(amounts: impl Iterator<Item = Option<i64>>) -> Self {
+    fn of_amounts(amounts: impl IntoIterator<Item = Option<i64>>) -> Self {
         let (mut count, mut to_pay, mut to_take, mut without_amount) = (0, 0, 0, 0);
         for amount in amounts {
             count += 1;
@@ -220,9 +224,9 @@ pub async fn waits_for_somebody(tx: &mut TenantTx, employee: Uuid) -> Result<boo
     Ok(days.iter().any(|day| !holders.contains_key(&day.id)))
 }
 
-/// How many of [`waits_for_somebody`] and what they are worth now; `None` = there is none. Nobody pays or takes them by himself: HR settles
-/// them by hand. No permission check: the caller checks its own.
-pub async fn waiting_sum(
+/// What [`waits_for_somebody`] found, with what it is worth where that is known (T-0293). None = nothing. No permission check: the caller
+/// checks its own.
+pub async fn sum_of_person(
     tx: &mut TenantTx,
     employee: Uuid,
 ) -> Result<Option<OpenDifferenceSum>, AppError> {
@@ -242,7 +246,7 @@ pub async fn waiting_sum(
         let worth = attendance_difference::worth(tx, day, &unpaid_types).await?;
         amounts.push(worth.map(|(amount, _)| amount));
     }
-    Ok(Some(OpenDifferenceSum::of_amounts(amounts.into_iter())))
+    Ok(Some(OpenDifferenceSum::of_amounts(amounts)))
 }
 
 /// What the check of `(legal entity, month)` names before its run. Read it in the transaction in which the run
