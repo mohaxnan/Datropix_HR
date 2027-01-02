@@ -11220,8 +11220,14 @@ export interface components {
             offered_day_bases: components["schemas"]["DayBasis"][];
             /** @description The values of `joiner_difference` that can be chosen; every other value is refused (400 `joiner_difference` NOT_OFFERED). Always sent. */
             offered_joiner_differences?: components["schemas"]["JoinerDifference"][];
+            /** @description The values of `paid_leave_difference` that can be chosen; every other value is refused (400 `paid_leave_difference` NOT_OFFERED). Always sent. */
+            offered_paid_leave_differences?: components["schemas"]["PaidLeaveDifference"][];
             /** @description The prorations that can be chosen; every other value is refused (400 `proration` NOT_OFFERED). */
             offered_prorations: components["schemas"]["Proration"][];
+            /** @description How the payslips of the runs opened from now on show the days of annual leave (T-0280 S7). It changes no net. Always sent. */
+            paid_leave_difference?: components["schemas"]["PaidLeaveDifference"];
+            /** @description `paid_leave_difference` is not stated here, as `proration_inherited`. Always sent. */
+            paid_leave_difference_inherited?: boolean;
             /**
              * Format: uuid
              * @description The pay group these are the settings of; null = the company default.
@@ -11242,6 +11248,8 @@ export interface components {
             day_basis?: null | components["schemas"]["DayBasis"];
             /** @description One of `offered_joiner_differences`, or null (T-0278 S7). */
             joiner_difference?: null | components["schemas"]["JoinerDifference"];
+            /** @description One of `offered_paid_leave_differences`, or null (T-0280 S7). */
+            paid_leave_difference?: null | components["schemas"]["PaidLeaveDifference"];
             /** @description One of `offered_prorations`, or null. */
             proration?: null | components["schemas"]["Proration"];
         };
@@ -12519,6 +12527,8 @@ export interface components {
             day_basis: components["schemas"]["DayBasis"];
             /** @description How the payslips of the run show the days before joining (T-0278 S7). Always sent. */
             joiner_difference?: components["schemas"]["JoinerDifference"];
+            /** @description How the payslips of the run show the days of annual leave (T-0280 S7). Always sent. */
+            paid_leave_difference?: components["schemas"]["PaidLeaveDifference"];
             proration: components["schemas"]["Proration"];
         };
         /** @description A month worked in part counted as 30 days (T-0278 S7); the three add up to 30. */
@@ -19864,6 +19874,15 @@ export interface components {
             sheet_id: string;
         };
         /**
+         * @description How a payslip shows what somebody is paid for the days of his approved annual leave (T-0280 S7).
+         *     IN_PAY = the leave is inside each fixed component (the built-in value); OWN_LINES = each component is without those
+         *     days, and lines of their own (PAID_LEAVE_BASIC, PAID_LEAVE_ALLOWANCE) carry them, each day at the wage of a day, and all
+         *     of the component when he was on leave the whole month. An allowance that a formula works out keeps its one line.
+         *     The gross, the deductions and the net are the same.
+         * @enum {string}
+         */
+        PaidLeaveDifference: "IN_PAY" | "OWN_LINES";
+        /**
          * @description FIXED = clock-time periods; OPEN = hours only (no lateness, only missing hours).
          * @enum {string}
          */
@@ -20516,6 +20535,8 @@ export interface components {
              * @description Stable English code: BASIC, HOUSING, OTHER, a recurring component code, JOINER_DIFFERENCE_BASIC,
              *     JOINER_DIFFERENCE_ALLOWANCE (the days before joining, one line for the basic salary and one for each
              *     allowance, `of_code` says which; only in a run whose `day_rules.joiner_difference` is OWN_LINES, T-0278 S7),
+             *     PAID_LEAVE_BASIC, PAID_LEAVE_ALLOWANCE (the days of annual leave in the same way, above zero; only in a run whose
+             *     `day_rules.paid_leave_difference` is OWN_LINES, T-0280 S7),
              *     OVERTIME, ABSENCE,
              *     UNPAID_LEAVE, SICK_LEAVE_REDUCED, LATE, EARLY_LEAVE, SHORT_HOURS, MISSING_PUNCH, ATTENDANCE_DIFFERENCE_yyyy_mm (a day of
              *     that month changed after its sheet was confirmed; its name carries the month, T-0149), GOSI_EMPLOYEE,
@@ -20539,8 +20560,10 @@ export interface components {
             /** @description The English name of `name_ar`. Not sent when there is none. */
             name_en?: string | null;
             /**
-             * @description Only with JOINER_DIFFERENCE_BASIC and JOINER_DIFFERENCE_ALLOWANCE: the code of the component whose days before
-             *     joining these are (T-0278 S7). `quantity` is then those days. Not sent for any other line.
+             * @description Only with JOINER_DIFFERENCE_BASIC and JOINER_DIFFERENCE_ALLOWANCE (the days before joining, T-0278 S7), and with
+             *     PAID_LEAVE_BASIC and PAID_LEAVE_ALLOWANCE (the days of annual leave, T-0280 S7). It is the code of the component whose
+             *     days these are, and `quantity` is those days. All lines of one component together are what is paid of it. Not sent
+             *     for any other line.
              */
             of_code?: string | null;
             overtime?: components["schemas"]["OvertimeBasis"] | null;
@@ -20551,9 +20574,9 @@ export interface components {
             quantity: number | null;
             /**
              * Format: int64
-             * @description Only with ABSENCE and UNPAID_LEAVE of a month with a half-day leave (T-0253 S2): the days in hundredths,
-             *     50 = half a day, 150 = a day and a half; `quantity` is then rounded down. Not sent for whole days and for
-             *     any other line.
+             * @description Only in a month with a half-day leave, with ABSENCE and UNPAID_LEAVE (T-0253 S2), with PAID_LEAVE_BASIC and
+             *     PAID_LEAVE_ALLOWANCE and the components they belong to (T-0280 S7). The days in hundredths, 50 = half a day,
+             *     150 = a day and a half; `quantity` is then rounded down. Not sent for whole days and for any other line.
              */
             quantity_x100?: number | null;
             /**
@@ -24005,7 +24028,8 @@ export interface components {
          * @description Where an item of a run stands on the run page and in its Excel file (T-0235).
          *     FIXED_PAY = an earning of the contract (BASIC, HOUSING, OTHER) or of a recurring pay component of the
          *     employee, and what the days before joining take off them (JOINER_DIFFERENCE_BASIC, JOINER_DIFFERENCE_ALLOWANCE,
-         *     last in the group and below zero, so that the total of the group is what is paid; T-0278 S7); ADDITION = any other earning (overtime, entries of the month, days added, differences of earlier
+         *     last in the group and below zero, so that the total of the group is what is paid; T-0278 S7), and the days of annual
+         *     leave shown apart from them (PAID_LEAVE_BASIC, PAID_LEAVE_ALLOWANCE; T-0280 S7); ADDITION = any other earning (overtime, entries of the month, days added, differences of earlier
          *     months, corrections, refunds); DEDUCTION = every line of kind DEDUCTION; EMPLOYER = the employer's share;
          *     PAYMENT = net and how it is paid, never the group of an item.
          * @enum {string}
@@ -24317,7 +24341,7 @@ export interface components {
         RunGroupTotals: {
             /** @description The items of group ADDITION: the total additions. */
             additions: components["schemas"]["Money"];
-            /** @description `fixed_pay` without the basic wage (BASIC, JOINER_DIFFERENCE_BASIC): the total allowances (T-0278 S10). Always sent. */
+            /** @description `fixed_pay` without the basic wage (BASIC, PAID_LEAVE_BASIC, JOINER_DIFFERENCE_BASIC): the total allowances (T-0278 S10). Always sent. */
             allowances?: components["schemas"]["Money"];
             /**
              * @description What the month costs the company (T-0278 S10, T-0280): earnings + additions without `loan_payouts` − deductions without
@@ -24635,10 +24659,11 @@ export interface components {
         };
         /**
          * @description A column of the salary table. The employee (number and name) always comes first and is not named.
-         *     WORK_DAYS = days paid; ALLOWANCES = every earning but the basic wage, overtime and the two JOINER_DIFFERENCE
+         *     WORK_DAYS = days paid; ALLOWANCES = every earning but the basic wage, overtime, the two PAID_LEAVE and the two JOINER_DIFFERENCE
          *     items (T-0278 S7: BASIC and ALLOWANCES are the full month's pay of a run that shows the days before joining on
          *     lines of their own; ask for the items as columns of their own, else the file says that they are not
-         *     in it); DEDUCTIONS = every
+         *     in it; the same with the two PAID_LEAVE items, T-0280 S7, without which BASIC and ALLOWANCES lack the days of annual
+         *     leave); DEDUCTIONS = every
          *     deduction but the GOSI share; GOSI = the employee's GOSI share; DIFFERENCE = net of this month less the
          *     net of the previous month; ITEM = one item of the run, `code` and `kind` as in `RunColumn`;
          *     FIXED_PAY_TOTAL / ADDITIONS_TOTAL = the earnings of group FIXED_PAY / ADDITION (T-0235); GROSS = every
@@ -38505,7 +38530,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The settings after the change. What the company states replaces what it stated; a value that is null or left out is not stated (the built-in value holds). The runs opened after the change take it; an open month and a closed month keep the values of their run (`PayrollRun.day_rules`). 400 `day_basis` / `proration` / `joiner_difference` NOT_OFFERED for a value outside `offered_day_bases` / `offered_prorations` / `offered_joiner_differences`. Needs payroll.component.manage. Audited with the old and the new value. */
+            /** @description The settings after the change. What the company states replaces what it stated; a value that is null or left out is not stated (the built-in value holds). The runs opened after the change take it; an open month and a closed month keep the values of their run (`PayrollRun.day_rules`). 400 `day_basis` / `proration` / `joiner_difference` / `paid_leave_difference` NOT_OFFERED for a value outside `offered_day_bases` / `offered_prorations` / `offered_joiner_differences` / `offered_paid_leave_differences`. Needs payroll.component.manage. Audited with the old and the new value. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -39587,7 +39612,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The settings of the group after the change. What the group states replaces what it stated; a value that is null or left out is inherited from the company default. The runs of the group opened after the change take it; an open month and a closed month keep the values of their run, and no other group changes. 404 unknown group; 400 `day_basis` / `proration` / `joiner_difference` NOT_OFFERED. Needs payroll.component.manage. Audited with the old and the new value. */
+            /** @description The settings of the group after the change. What the group states replaces what it stated; a value that is null or left out is inherited from the company default. The runs of the group opened after the change take it; an open month and a closed month keep the values of their run, and no other group changes. 404 unknown group; 400 `day_basis` / `proration` / `joiner_difference` / `paid_leave_difference` NOT_OFFERED. Needs payroll.component.manage. Audited with the old and the new value. */
             200: {
                 headers: {
                     [name: string]: unknown;

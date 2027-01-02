@@ -866,6 +866,71 @@ Checks (2027-01-02): whole web suite 4902 passed on 1f7953ccb (after it only one
 
 Merge order: after #1028 and #1023.
 
+### S7 server: what of the salary is shown apart (claude-backend, 2027-01-02)
+
+Accepted by claude-orch on 2027-01-02. S = how the reference does it, O = our rule from before, P = proposal, accepted. If the reference is seen to do
+otherwise, it wins. Order: (b), (c) part 1, a raise inside the open month, (c) parts 2 and 3, (d).
+
+**(b) The days of annual leave on lines of their own (built, migration 0149).** `day_rules.paid_leave_difference` (IN_PAY / OWN_LINES) of the company and of a pay
+group, built in IN_PAY; an open run keeps what it was opened with. Lines PAID_LEAVE_BASIC and PAID_LEAVE_ALLOWANCE (`of_code`), no total moves. The rules are in
+`backend/crates/payroll/README.md`, "The days of annual leave". Annual leave only. Chosen by us and open to correction: a day is priced as an
+absent day is (1 / 30 of the month), a whole month of leave is all of it; a leave approved after the run was calculated or sent does not stop the run.
+Release step: OWN_LINES is chosen only after the last api and worker of the release before are gone (bank file).
+For the web: a `PUT` of the calculation settings replaces every value, so send `paid_leave_difference` as it was read.
+
+**(c) A raise dated in a closed month.**
+
+| Question | Rule | |
+|---|---|---|
+| Which months | every month from the date on that a locked real run of ours paid him in, each whole month at the new pay | S/O |
+| A month that is sent or approved | the change is refused | P |
+| A month that was skipped or is before our first run | not calculated; named, paid by hand | O/P |
+| How far back | at most 12 closed months | P |
+| The closed payslip | never touched | S |
+| The amount | each month calculated twice from the facts it kept, at the old and at the new pay; the difference is what is owed | S/P |
+| Basic, contract and recurring allowances | new less old, for the share of the month that was paid | S |
+| Items by formula | with the formula that run kept; one that cannot be worked out refuses the change and names the month | P |
+| Overtime hours | at the new hour; what was paid by hand stays by hand | P |
+| Absence, unpaid leave, sick days, minutes, missing punches, days by hand | priced again at the new pay | P |
+| Typed amounts and penalties | stay | O |
+| Loans | instalments and consents stay; the difference raises neither the half-wage limit nor the share of a consent | O/P |
+| A day of a closed month that changes later | priced at the new pay | P |
+| A typed correction | stays | P |
+| Rounding | per item and month, then new less old | P |
+| Social insurance | no share until counsel answers; the run names the base per month, and it is reported by hand | P |
+| End of service, leave pay | follow by themselves; an approved settlement stays | O |
+| A second raise | starts from the pay with the first one in it; one change and one month are paid once, guarded in the database, also with two runs at once | P |
+| Lowered pay | refused | P |
+| He left | his last open month pays it; after it the change is refused and belongs to the final settlement | P |
+| He moved to another legal entity | only the months of the entity he is in | P |
+| Who pays it | the next open real run he is in; a trial only shows it; with a skipped or deleted run it stays owed; a calculated run asks to be calculated again | O |
+| A closed month is reopened | not paid yet: the month pays the new wage itself and its difference goes; paid by a locked run: the reopening is refused | P |
+| On the payslip | lines per month, for the basic salary and for each allowance; with IN_PAY inside them and the month in the details | S/P |
+| Comparison with last month, bank file | not read as a raise; "other earnings" | S/P |
+| Before saving | the form shows the sum per month; saving sends it back and is refused when it changed meanwhile | P |
+| Approval | who recorded the raise is a maker of the run; nobody approves his own raise, also not as approver of a group | O/P |
+| Old data | a raise recorded before this release creates no difference; who wants only the new wage from now on dates it in the open month | P |
+
+**A raise inside the open month.** A setting of its own, today's rule at the start (the whole month at the new pay). The other way: the days before it at the old
+pay, on a line of its own: old less new for those days, by the same share as for a joiner; below zero for a raise, above for a cut. Joined and raised in one month:
+the days before joining first.
+
+**(d) Joined in a month that is closed.**
+
+| Question | Rule | |
+|---|---|---|
+| Who | joined in a month whose run is locked, without a payslip there, and in the open run now | S |
+| How far back | one month | P |
+| Who decides | the run proposes; HR says yes, or "paid otherwise" with a reason | P |
+| The amount | what that run would have paid: its day rules, his days and pay, its kept formulas | S/P |
+| Attendance | the days of a confirmed sheet count; without one nothing is taken off, and it is said | P |
+| Overtime, additions | entered by HR | P |
+| Social insurance | as in (c) | P |
+| Loans, penalties, limits | none | P |
+| Lines | as `joiner_difference` says | S |
+| How often | once per person and month | P |
+| He left, or another entity | as in (c) | P |
+
 ## Log
 - 2027-01-02 claude-backend: S5 run table server written with tests (draft PR); see its section for what was run.
 - 2026-12-29 claude-orch: card created after the Owner approved the settings design. Nothing built.
