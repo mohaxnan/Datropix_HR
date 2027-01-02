@@ -24,7 +24,7 @@ import type { SettableGroups } from './ItemValueFields';
 import type { Said } from './ItemsCard';
 import { LeaveQuestion } from './LeaveQuestion';
 import { switchEffects } from './attendanceEffects';
-import { type Stated, changeAttendanceItem, statedOf, useAttendanceItems, useGroupSource } from './attendanceItemChanges';
+import { type Stated, type Words, changeAttendanceItem, statedOf, useAttendanceItems, useGroupSource } from './attendanceItemChanges';
 import { type AttendanceCode, attendanceKind, groupItemsHref } from './itemPaths';
 import { useTrouble } from './itemTrouble';
 import { MAX_DESCRIPTION } from './useItemForm';
@@ -71,7 +71,7 @@ export function AttendanceItemPage(props: Props) {
   const waits = group !== '' && (groups.loading || company.state.status === 'loading');
   if (mayChange && list.state.status === 'ready' && item && !waits) {
     const ofCompany = company.state.status === 'ready' ? company.state.data.items.find((one) => one.code === code) : undefined;
-    return <AttendanceForm {...props} title={title} opened={item} company={group ? ofCompany : undefined} words={list.state.data.base_words} wholeWords={list.state.data.formula_words ?? null} />;
+    return <AttendanceForm {...props} title={title} opened={item} company={group ? ofCompany : undefined} openedWords={{ base: list.state.data.base_words, whole: list.state.data.formula_words ?? null }} />;
   }
   return (
     <>
@@ -92,7 +92,7 @@ export function AttendanceItemPage(props: Props) {
 
 const takeOf = ({ enabled }: Stated): Take => (enabled === null ? 'AS_COMPANY' : enabled ? 'ON' : 'OFF');
 
-function AttendanceForm({ code, group, groups, onSaid, title, opened, company, words, wholeWords }: Props & { title: string; opened: AttendanceItem; company?: AttendanceItem; words: Vocabulary['words']; /** What a whole formula may be made of; null: none can be written now. */ wholeWords: Vocabulary['words'] | null }) {
+function AttendanceForm({ code, group, groups, onSaid, title, opened, company, openedWords }: Props & { title: string; opened: AttendanceItem; company?: AttendanceItem; openedWords: Words }) {
   const { t } = usePayrollTranslation();
   const kind = attendanceKind(code);
   const client = useApiClient();
@@ -100,6 +100,7 @@ function AttendanceForm({ code, group, groups, onSaid, title, opened, company, w
   const sentenceOf = useServerSentence();
   const language = currentLocale(usePayrollTranslation().i18n) === 'en' ? 'en' : 'ar';
   const [item, setItem] = useState(opened);
+  const [{ base: words, whole: wholeWords }, setWords] = useState(openedWords);
   const wayOf = (one: AttendanceItem): Way => (group && one.base_inherited ? 'AS_COMPANY' : one.whole_formula ? 'WHOLE' : 'FORMULA');
   const baseOf = (one: AttendanceItem) => (one.whole_formula ? START_BASE : one.base);
   const [way, setWay] = useState<Way>(() => wayOf(opened));
@@ -116,6 +117,8 @@ function AttendanceForm({ code, group, groups, onSaid, title, opened, company, w
   const [answer, setAnswer] = useState<{ key: string; problems: FormulaProblem[]; sentence?: FormulaCheck['sentence']; failed?: boolean } | null>(null);
   /** What tries without an answer have sent: it may be saved, so the screen alone says what is wanted. */
   const tried = useRef({ base: false, take: false, text: false });
+  /** Letters were dropped from the formula, perhaps by the very press on "save": what would be saved is not what he typed. */
+  const dropped = useRef(false);
   const source = useGroupSource(group);
   const trouble = useTrouble({});
   const formRef = useRef<HTMLFormElement>(null);
@@ -177,7 +180,8 @@ function AttendanceForm({ code, group, groups, onSaid, title, opened, company, w
   }
 
   /** It is saved otherwise now: that is shown where nothing was changed here, and the rest stays. After a try without an answer it may be this very form. */
-  function rebase(now: AttendanceItem) {
+  function rebase(now: AttendanceItem, words?: Words) {
+    if (words) setWords(words);
     // A whole formula that can be written no longer cannot stay in the field.
     const closed = way === 'WHOLE' && baseChanged && now.may_write_formula !== true;
     if (closed || (!baseChanged && !tried.current.base)) {
@@ -218,7 +222,7 @@ function AttendanceForm({ code, group, groups, onSaid, title, opened, company, w
       return 'closed';
     }
     if (outcome.kind === 'stale' || outcome.kind === 'closed') {
-      rebase(outcome.item);
+      rebase(outcome.item, outcome.words);
       tried.current = { base: false, take: false, text: false };
     } else if (outcome.kind === 'refused' && outcome.failure.details.some(({ field }) => field === 'description')) {
       setRefusedText(true);
@@ -233,6 +237,12 @@ function AttendanceForm({ code, group, groups, onSaid, title, opened, company, w
     if (saving || ended.current) return;
     trouble.clear();
     setAsked(true);
+    if (writes && dropped.current) {
+      // Said under the field; the next press saves what stands there.
+      dropped.current = false;
+      formRef.current?.querySelector<HTMLElement>('[data-formula] input')?.focus();
+      return;
+    }
     let result: Awaited<ReturnType<typeof save>> = 'atField';
     // A stored base nobody touched does not stand in the way.
     if (!tooLong && (!baseChanged || problems.length === 0)) {
@@ -257,11 +267,13 @@ function AttendanceForm({ code, group, groups, onSaid, title, opened, company, w
   const names = lineNames(code);
   const family = code === 'OVERTIME' ? 'OVERTIME' : code === 'DISCIPLINARY_DEDUCTION' ? 'PENALTY' : 'TAKEN';
   // The built-in full wage follows the company's day for overtime; the legal least is worked out for every other base (`calc.rs`, overtime_line).
-  const inForce = way === 'FORMULA' ? parts : way === 'WHOLE' ? [] : (company ?? item).base;
-  const byWhole = way === 'WHOLE' || (way === 'AS_COMPANY' && (company ?? item).whole_formula === true);
+  /** What the group would follow; undefined: the company's could not be read. */
+  const followed = company ?? (item.base_inherited ? item : undefined);
+  const inForce = way === 'FORMULA' ? parts : way === 'WHOLE' ? [] : followed?.base;
+  const byWhole = way === 'WHOLE' || (way === 'AS_COMPANY' && followed?.whole_formula === true);
   /** A whole formula is in force, and the company switched the writing of such formulas off. */
   const kept = byWhole && !mayWrite;
-  const ofFullWage = sameParts(inForce, [{ type: 'VARIABLE', key: 'FULL_PACKAGE' }]);
+  const ofFullWage = inForce !== undefined && sameParts(inForce, [{ type: 'VARIABLE', key: 'FULL_PACKAGE' }]);
   const rules = code === 'OVERTIME' && can(PERMISSION.timeAttendanceRead) ? { href: TIME_PATHS.policies, text: t('paySettings.items.openPolicy') } : code === 'DISCIPLINARY_DEDUCTION' && can(PERMISSION.disciplineRuleManage) ? { href: '/discipline/table', text: t('paySettings.items.basis.DISCIPLINARY_DEDUCTION') } : rule && attendance?.readCodes.some(can) ? { href: `${attendance.href}?focus=${rule}`, text: t('paySettings.items.amount.rulesLink') } : null;
   return (
     <>
@@ -344,7 +356,10 @@ function AttendanceForm({ code, group, groups, onSaid, title, opened, company, w
           ) : null}
           <Field label={t('paySettings.items.value.way')} required>
             {(control) => (
-              <Select {...control} disabled={saving} className="max-md:h-11" value={way} onChange={({ target }) => setWay(target.value as Way)}>
+              <Select {...control} disabled={saving} className="max-md:h-11" value={way} onChange={({ target }) => {
+                  dropped.current = false;
+                  setWay(target.value as Way);
+                }}>
                 {[...(group ? (['AS_COMPANY'] as const) : []), 'FORMULA' as const, ...(offersWhole ? (['WHOLE'] as const) : [])].map((one) => (
                   <option key={one} value={one}>
                     {t(`paySettings.items.value.ways.${one === 'FORMULA' && offersWhole ? 'BASE' : one}`)}
@@ -367,12 +382,13 @@ function AttendanceForm({ code, group, groups, onSaid, title, opened, company, w
               frame={way === 'WHOLE' ? null : frame}
               // In place of a whole formula the fixed part is not known here: the server says the sentence.
               sentence={way === 'FORMULA' && !frame ? (said?.sentence ? withNamesApart(said.sentence[language], language) : null) : undefined}
+              onDropped={(now) => (dropped.current = now)}
               onChange={way === 'WHOLE' ? setWhole : setParts}
             />
           ) : way === 'WHOLE' ? (
             <FormulaSentence title={t('paySettings.items.amount.whole.inForce')} text={sentenceOf(item)} />
-          ) : company || item.base_inherited ? (
-            <FormulaSentence title={t('paySettings.items.value.companyFormula')} text={sentenceOf(company ?? item)} />
+          ) : followed ? (
+            <FormulaSentence title={t('paySettings.items.value.companyFormula')} text={sentenceOf(followed)} />
           ) : null}
           {kept ? (
             <InlineMessage>
@@ -385,7 +401,7 @@ function AttendanceForm({ code, group, groups, onSaid, title, opened, company, w
             </InlineMessage>
           ) : null}
           {baseChanged && !takeChanged && family !== 'PENALTY' ? <p role="status" className="text-sm">{t('paySettings.items.turn.reach.runs')}</p> : null}
-          <InlineMessage>{t(`paySettings.items.amount.limit.${family !== 'OVERTIME' ? family : byWhole ? 'OVERTIME_WHOLE' : ofFullWage ? 'OVERTIME_FULL' : 'OVERTIME'}`)}</InlineMessage>
+          {family === 'OVERTIME' && way === 'AS_COMPANY' && !followed ? null : <InlineMessage>{t(`paySettings.items.amount.limit.${family !== 'OVERTIME' ? family : byWhole ? 'OVERTIME_WHOLE' : ofFullWage ? 'OVERTIME_FULL' : 'OVERTIME'}`)}</InlineMessage>}
         </SettingsCard>
         {rules ? (
           <SettingsCard id="item-rules" title={t(`paySettings.items.amount.rules.${family}`)} about={t(`paySettings.items.amount.rulesAbout.${family}`)}>

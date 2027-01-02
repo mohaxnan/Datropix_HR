@@ -1417,7 +1417,7 @@ function RunTableRegion({ label, bounded, summary, children }: { label: string; 
   );
 }
 
-/** "2:00 hours × 79.34" under the overtime: what one hour was worth, from the payslip itself. */
+/** "2:00 hours × 79.34" under the overtime: what one hour was worth, from the payslip itself. By a whole formula of the company the hours alone: one hour can pay more than another. */
 function OvertimeRate({ payslip }: { payslip: Payslip }) {
   const { t } = usePayrollTranslation();
   const line = payslip.lines.find((one) => one.kind === 'EARNING' && one.code === 'OVERTIME');
@@ -1427,9 +1427,11 @@ function OvertimeRate({ payslip }: { payslip: Payslip }) {
     <span className="flex flex-col items-end text-xs text-muted-foreground">
       <span>{t('payslip.hours', { h: formatHours(line.quantity) })}</span>{' '}
       {fromSheet > 0 ? <span>{t('runAttendance.accepted', { h: formatHours(fromSheet) })}</span> : null}{' '}
-      <span>
-        × <Sar halalas={Math.round((line.amount * 60) / line.quantity)} />
-      </span>
+      {line.overtime?.whole_formula ? null : (
+        <span>
+          × <Sar halalas={Math.round((line.amount * 60) / line.quantity)} />
+        </span>
+      )}
     </span>
   );
 }

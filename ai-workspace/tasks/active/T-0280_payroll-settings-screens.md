@@ -860,8 +860,13 @@ Branch `task/T-0280-s3n-overtime-editor-web` on #1036, on the contract of #1039 
 | 8 | The payment way of overtime | not here: s3n-1, next slice |
 | q1036-10 | Today board: refreshed while "mark as read" is being saved, the alerts are read again, so the row does not stay unread | built, with a test that fails without it |
 | q1036-11 | Turning an attendance item on or off for a pay group: the message names the group | built |
+| q1046-1 | Half a word in the formula when "save" is pressed: nothing is saved, the field says what was dropped, and the next press saves what stands there | built, with a test of these steps that fails without it |
+| q1046-2 | While the company's list cannot be read, the form of a group says nothing of the company's formula | built |
+| q1046-3 | A sure refusal (NOT_OFFERED) stays sure when the read after it fails | built |
+| q1046-4 | What may be written comes from the fresh read after somebody else's change | built |
 
 - The form of overtime always says `formula`, null to take a whole one back (left out, the server refuses it: REQUIRED). The average in `hour_amount` is never shown as the price of an hour.
+- The run table worked out the same average itself (amount over hours, "× price"), and two lists said what the usual hour is worth. Found after the first push: under a whole formula the table has the hours alone, and the sentence is left out once the run is calculated.
 - Of letters that are no function nothing is kept, and the field says so.
 - Checks (2027-01-02): whole web suite 4996 passed (277 files), i18n 32 passed, tsc, lint, build with budget and private-paths clean. Mock only, no real server.
 - A wrong number of values in a function is found by the server (asked while typing rests, and at saving), not by the page.
