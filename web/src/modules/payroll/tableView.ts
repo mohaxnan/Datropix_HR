@@ -16,8 +16,9 @@ export const TOTAL_COLUMNS = ['fixedPay', 'additionTotal', 'gross', 'deductionTo
 export type TotalColumn = (typeof TOTAL_COLUMNS)[number];
 /** One item of the run as a column of its own: `itemKey` of its lines. */
 export type ItemColumn = `${'EARNING' | 'DEDUCTION'}:${string}`;
-/** The way to somebody's payslip, as a column: nothing to sort by, and no amount. */
-export type LinkColumn = 'payslip';
+/** The way to somebody's payslip or to the notes on him, as a column: nothing to sort by, and no amount. */
+export type LinkColumn = 'payslip' | 'notes';
+export const isLinkColumn = (id: string): id is LinkColumn => id === 'payslip' || id === 'notes';
 export type ColumnId = RowFact | AmountColumn | TotalColumn | ItemColumn | LinkColumn;
 export type SortBy = 'employee' | ColumnId;
 export interface Sort {
@@ -51,12 +52,14 @@ export interface TableView {
 }
 
 /** The columns the reader may add to the grouped table. */
-export const EXTRA_COLUMNS = ['jobTitle', 'idNumber', 'department', 'businessUnit', 'location', 'nationality', 'hireDate', 'bank', 'account', 'payment', 'code', 'employmentKind', 'workDays', 'gross', 'cost', 'employer', 'insurableWage', 'insuranceTotal', 'establishment', 'diff', 'payslip'] as const;
+export const EXTRA_COLUMNS = ['jobTitle', 'idNumber', 'department', 'businessUnit', 'location', 'nationality', 'hireDate', 'bank', 'account', 'payment', 'code', 'employmentKind', 'workDays', 'gross', 'cost', 'employer', 'insurableWage', 'insuranceTotal', 'establishment', 'diff', 'notes', 'payslip'] as const;
 export type ExtraColumn = (typeof EXTRA_COLUMNS)[number];
 export const isExtraColumn = (id: unknown): id is ExtraColumn => (EXTRA_COLUMNS as readonly unknown[]).includes(id);
 /** On from the start in the new view, beside every pay item: the salary stands next to the name, and only the net is pinned. */
 const SINCE_S11: readonly ExtraColumn[] = ['insurableWage', 'insuranceTotal', 'establishment', 'bank', 'account'];
-const DEFAULT_EXTRA: readonly ExtraColumn[] = ['workDays', 'employer', ...SINCE_S11, 'payment', 'payslip'];
+/** The same of T-0280 S5. */
+const SINCE_S5: readonly ExtraColumn[] = ['notes'];
+const DEFAULT_EXTRA: readonly ExtraColumn[] = ['workDays', 'employer', ...SINCE_S11, 'payment', ...SINCE_S5, 'payslip'];
 
 export const DEFAULT_VIEW: TableView = { design: 'new', layout: 'grouped', columns: AMOUNT_COLUMNS, extra: DEFAULT_EXTRA, extraOld: [], hidden: [], hideEmpty: false, dense: false, sort: null };
 
@@ -202,7 +205,7 @@ const OLD_KEY = 'datropix.payroll.run-columns';
 export const viewKey = (who: string) => `datropix.payroll.table.${who}`;
 
 /** Which standard columns a stored view knows. */
-const SINCE = 11;
+const SINCE = 12;
 
 /** The view this person left in this browser; nothing is remembered for nobody in particular. Only column ids are stored, no names and no amounts. Storage may be blocked. */
 export function loadView(who: string | undefined): TableView {
@@ -228,7 +231,7 @@ export function loadView(who: string | undefined): TableView {
     // Stored before T-0278 S8 (no `extraOld`) nobody had turned the new standard columns off: they are added to his own.
     const before = !Array.isArray(stored?.extraOld);
     // The same once more with what came in S11 (`since`), before how he is paid.
-    const added = before ? DEFAULT_EXTRA : stored?.since === SINCE ? [] : SINCE_S11;
+    const added = before ? DEFAULT_EXTRA : stored?.since === SINCE ? [] : stored?.since === 11 ? SINCE_S5 : [...SINCE_S11, ...SINCE_S5];
     const extra = chosen ? [...added, ...chosen.filter((id) => !added.includes(id))] : DEFAULT_EXTRA;
     const extraOld = extrasOf(before ? stored?.extra : stored?.extraOld) ?? [];
     const hideEmpty = stored?.hideEmpty === true;

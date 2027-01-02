@@ -112,6 +112,23 @@ export const payrollApi = {
   /** The people and columns of the table on screen as Excel; every amount in it is read by the server (T-0201). */
   runTable: (client: ApiClient, runId: string, body: RunTableInput) =>
     client.POST('/v1/payroll/runs/{run_id}/table/xlsx', { params: { path: { run_id: runId } }, body, parseAs: 'blob' }),
+  /** The same table as a PDF (T-0280 S5). */
+  runTablePdf: (client: ApiClient, runId: string, body: RunTableInput) =>
+    client.POST('/v1/payroll/runs/{run_id}/table/pdf', { params: { path: { run_id: runId } }, body, parseAs: 'blob' }),
+  /** What the payroll team wrote about one person in this run (T-0280 S5). */
+  runNotes: (client: ApiClient, runId: string, employeeId: string) =>
+    client.GET('/v1/payroll/runs/{run_id}/employees/{employee_id}/notes', { params: ofPayslip(runId, employeeId) }),
+  addRunNote: (client: ApiClient, runId: string, employeeId: string, body: Schemas['PayrollRunNoteInput']) =>
+    client.POST('/v1/payroll/runs/{run_id}/employees/{employee_id}/notes', { params: ofPayslip(runId, employeeId), body }),
+  changeRunNote: (client: ApiClient, runId: string, employeeId: string, noteId: string, body: Schemas['PayrollRunNotePatch']) =>
+    client.PATCH('/v1/payroll/runs/{run_id}/employees/{employee_id}/notes/{note_id}', { params: { path: { run_id: runId, employee_id: employeeId, note_id: noteId } }, body }),
+  deleteRunNote: (client: ApiClient, runId: string, employeeId: string, noteId: string, version: number) =>
+    client.DELETE('/v1/payroll/runs/{run_id}/employees/{employee_id}/notes/{note_id}', { params: { path: { run_id: runId, employee_id: employeeId, note_id: noteId }, query: { expected_version: version } } }),
+  /** Every note of the run, but those on the reader himself. */
+  runNotesXlsx: (client: ApiClient, runId: string, language: 'AR' | 'EN') =>
+    client.GET('/v1/payroll/runs/{run_id}/notes/xlsx', { params: { path: { run_id: runId }, query: { language } }, parseAs: 'blob' }),
+  runNotesPdf: (client: ApiClient, runId: string, language: 'AR' | 'EN') =>
+    client.GET('/v1/payroll/runs/{run_id}/notes/pdf', { params: { path: { run_id: runId }, query: { language } }, parseAs: 'blob' }),
   addComponent: (client: ApiClient, employeeId: string, body: PayComponentInput) =>
     draft(client).POST<PayComponent>('/v1/payroll/employees/{employee_id}/pay', {
       params: { path: { employee_id: employeeId } },

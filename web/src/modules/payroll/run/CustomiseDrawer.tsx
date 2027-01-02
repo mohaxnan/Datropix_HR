@@ -4,7 +4,7 @@ import { ColumnPanel } from '@/components/common/ColumnPanel';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/field';
 import { type Band, type BandColumns, inBandOf, isPayInfo } from '../groupedTable';
-import { type ColumnId, DEFAULT_VIEW, type ExtraColumn, type ItemColumn, type TableLayout, type TableView, extraOf, isFactColumn, isItemColumn, withoutLostSort } from '../tableView';
+import { type ColumnId, DEFAULT_VIEW, type ExtraColumn, type ItemColumn, type TableLayout, type TableView, extraOf, isFactColumn, isItemColumn, isLinkColumn, withoutLostSort } from '../tableView';
 import { usePayrollTranslation } from '../usePayrollTranslation';
 import { CheckRow, DrawerSection } from './drawerParts';
 import { SideDrawer } from './SideDrawer';
@@ -51,7 +51,7 @@ export function CustomiseDrawer({
   const amongItems = itemBands.flatMap(({ band }) => inBandOf(band, extraOffered));
   const facts = extraOffered.filter((id) => isFactColumn(id) && !isPayInfo(id) && !amongItems.includes(id));
   const payInfo = extraOffered.filter(isPayInfo);
-  const others: readonly ExtraColumn[] = extraOffered.filter((id) => id === 'diff' || id === 'payslip');
+  const others: readonly ExtraColumn[] = extraOffered.filter((id) => id === 'diff' || isLinkColumn(id));
   const beside = extraOffered.filter((id) => !isFactColumn(id) && !others.includes(id) && !amongItems.includes(id));
   const items = itemBands.flatMap((band) => band.items);
   const counted = (on: number, ids: readonly ExtraColumn[], of = on) => `${on + ids.filter((id) => draft.extra.includes(id)).length}/${of + ids.length}`;

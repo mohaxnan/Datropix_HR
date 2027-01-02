@@ -57,7 +57,7 @@ export const isPayInfo = (id: ExtraColumn): boolean => PAY_INFO.includes(id);
 /** In the new look the days paid stand in the salary group, and everything about the insurance in its own. */
 export const inBandOf = (band: Band, ids: readonly ExtraColumn[]): ExtraColumn[] =>
   band === 'salary' ? ids.filter((id) => id === 'workDays') : band === 'insurance' ? OF_INSURANCE.filter((id) => ids.includes(id)) : [];
-const EXTRA_BAND: readonly ExtraColumn[] = ['diff', 'payslip'];
+const EXTRA_BAND: readonly ExtraColumn[] = ['diff', 'notes', 'payslip'];
 const SUMMARY: readonly ExtraColumn[] = ['gross', 'cost'];
 const APART: readonly ExtraColumn[] = [...PAY_INFO, ...EXTRA_BAND, ...SUMMARY, ...OF_INSURANCE.filter((id) => !isFactColumn(id))];
 
@@ -113,8 +113,8 @@ export function groupedColumns(
  * payslip, the social insurance of a run that has any, the gross and the cost (`split`: the server's groups are there), and the difference from last month, unless the run is known to have no month to
  * compare with. `previous` null = not known yet (loading or failed): the place stays, so nothing jumps.
  */
-export function extraOffered(facts: readonly RowFact[], previous: boolean | null, split = true, insured = false): ExtraColumn[] {
-  return EXTRA_COLUMNS.filter((id) => (id === 'insurableWage' || id === 'insuranceTotal' ? insured : isFactColumn(id) ? facts.includes(id) : id === 'diff' ? previous !== false : id === 'payslip' || split));
+export function extraOffered(facts: readonly RowFact[], previous: boolean | null, split = true, insured = false, notes = false): ExtraColumn[] {
+  return EXTRA_COLUMNS.filter((id) => (id === 'insurableWage' || id === 'insuranceTotal' ? insured : isFactColumn(id) ? facts.includes(id) : id === 'diff' ? previous !== false : id === 'notes' ? notes : id === 'payslip' || split));
 }
 
 /**

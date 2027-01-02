@@ -30,6 +30,7 @@ import type {
   UnpaidDays,
 } from '@/modules/payroll/payrollTypes';
 import { createEntryFileHandlers } from './entryFileHandlers';
+import { noteCount, runNotesHandlers } from './runNotesMock';
 import { type MonthMock, createPayrollMonthHandlers } from './payrollMonthHandlers';
 import type { OpenDifference } from '@/modules/payroll/waiting/waitingModel';
 import { type AttendanceMock, attendanceOf, attendanceRefusal, createAttendanceMock, markOutdated, paidTwice, runAttendanceHandlers, sheetMoved } from './runAttendanceMock';
@@ -652,7 +653,7 @@ function groupTotals(db: PayrollDb, slip: Payslip): Required<RunGroupTotals> {
 
 /** `GET …/columns` as a whole: the columns, the run's sums by group and each payslip's, by employee code. */
 export function runColumnsOf(db: PayrollDb, runId: string, slips: readonly Payslip[]) {
-  const rows = [...slips].sort((a, b) => a.employee_code.localeCompare(b.employee_code)).map((slip) => ({ employee_id: slip.employee_id, totals: groupTotals(db, slip) }));
+  const rows = [...slips].sort((a, b) => a.employee_code.localeCompare(b.employee_code)).map((slip) => ({ employee_id: slip.employee_id, totals: groupTotals(db, slip), note_count: noteCount(db, runId, slip.employee_id) }));
   const totals = rows.reduce<Required<RunGroupTotals>>(
     (sum, { totals: row }) => ({
       fixed_pay: sum.fixed_pay + row.fixed_pay,
@@ -978,6 +979,7 @@ export function createPayrollHandlers(db: PayrollDb): RequestHandler[] {
     !editable(run) ? notOpen() : run.reviewed_at || run.approval_request_id ? error(409, 'CONFLICT', [{ field: 'status', code: 'WAS_SENT' }]) : null;
 
   return [
+    ...runNotesHandlers(db),
     // First: trial runs refuse before the general routes answer (T-0244 S9).
     ...createTrialHandlers(db, (legalEntityId, month) => newRun(db, legalEntityId, month)),
     ...createPayGroupHandlers(db, (legalEntityId, month) => newRun(db, legalEntityId, month)),
@@ -1241,7 +1243,7 @@ export function createPayrollHandlers(db: PayrollDb): RequestHandler[] {
         establishment: { legal_entity_id: id, name_ar, name_en, gosi_registration_no: '900000001' },
       });
     }),
-    http.post('*/v1/payroll/runs/:runId/table/xlsx', async ({ params, request }) => {
+    http.post(/\/v1\/payroll\/runs\/(?<runId>[^/]+)\/table\/(?<kind>xlsx|pdf)$/, async ({ params, request }) => {
       const run = findRun(String(params.runId));
       if (!run) return error(404, 'NOT_FOUND');
       const slips = db.payslips.get(run.id) ?? [];
@@ -1255,6 +1257,11 @@ export function createPayrollHandlers(db: PayrollDb): RequestHandler[] {
         ...columns.flatMap(({ column, kind, code }, n) => (column === 'ITEM' && !items.has(`${kind}:${code}`) ? [{ field: `columns[${n}]`, code: 'NOT_IN_RUN' }] : [])),
       ];
       if (refused.length > 0) return error(400, 'VALIDATION_FAILED', refused);
+      if (params.kind === 'pdf') {
+        // As many cells as one PDF takes.
+        if (employee_ids.length * columns.length > 40_000) return error(400, 'VALIDATION_FAILED', [{ field: 'columns', code: 'TOO_MANY_TO_PRINT' }]);
+        return new HttpResponse(new Blob(['%PDF-mock'], { type: 'application/pdf' }), { headers: { 'Content-Type': 'application/pdf' } });
+      }
       const type = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
       return new HttpResponse(new Blob(['PK-mock'], { type }), { headers: { 'Content-Type': type } });
     }),
