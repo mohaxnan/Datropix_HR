@@ -668,6 +668,21 @@ async fn a_ticket_settled_by_hand_is_in_no_run() {
         w.calculate(run).await;
         assert_eq!(carrier(&w, ticket).await, carried, "{settled:?}");
     }
+
+    // Typed after the calculation: the run is not sent, and says why. HR reads that a settlement pays it; he does not.
+    *settlements.0.lock().unwrap() = [(w.people[0], asked_on)].into();
+    let sent = payroll::runs::review(&w.module, &caller(&w.hr), &meta(), run).await;
+    let error = sent.unwrap_err();
+    let codes: Vec<&str> = error.details.iter().map(|one| one.code.as_str()).collect();
+    assert_eq!(codes, ["INPUTS_CHANGED", "SETTLED_BY_HAND"]);
+    w.calculate(run).await;
+    let himself = member(&w, DefaultRole::Employee).await;
+    w.link(w.people[0], &himself).await;
+    assert!(read(&w, ticket).await.in_settlement);
+    let his = tickets::get(&w.module, &caller(&himself), ticket)
+        .await
+        .unwrap();
+    assert!(his.amount.is_some() && !his.in_settlement);
     w.db.drop_database().await;
 }
 

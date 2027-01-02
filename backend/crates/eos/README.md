@@ -108,7 +108,9 @@ Data comes only through `people::payroll` (contract), `leave::payroll::annual_av
 - Business trips (q1128-3): `unpaid_trips` names the approved ones that no run has or will have, with their days. Somebody adds the trip item to
   the settlement; from then on no run takes a trip that began up to the last working day, also not one that is returned or reopened
   (`leavers::settled_by_hand`, q1150-1), until the item is deleted or the settlement cancelled. Nothing links the item to a trip:
-  BUSINESS_TRIPS_UNPAID stays while it is less than the trips. A run that carries a trip beside the item: BUSINESS_TRIP_BY_HAND. A line of its own waits for the rule of the amount (T-0270, step 2).
+  BUSINESS_TRIPS_UNPAID stays while it is not exactly their sum. A run that carries a trip beside the item, or an item above the sum of the
+  unpaid trips (also when there is none, for a locked run may have paid it): BUSINESS_TRIP_BY_HAND. An item of exactly that sum which is
+  meant for another journey is not noticed (q1150-3). A line of its own waits for the rule of the amount (T-0270, step 2).
 - Flight tickets (q1151-3) the same way: `unpaid_tickets` with their year, FLIGHT_TICKETS_UNPAID, FLIGHT_TICKET_BY_HAND. They count from 1 January of
   their year, or from the day he asked when that is later: a settlement he had before he came back does not pay what he asked for since.
 

@@ -407,7 +407,7 @@ pub struct Settlement {
     /// Approved business trips of his that no payroll run has or will have, each with its days, and their sum. They are in no amount of this
     /// settlement by themselves: add the item of business trips (ADD_READY_BUSINESS_TRIP) to it. From then on no run takes a trip that began up
     /// to the last working day, until the addition is deleted or the settlement cancelled. Warning BUSINESS_TRIPS_UNPAID while the additions
-    /// with that item are less than the trips. Null when there is none. Filled where `attendance_differences` is. Always sent.
+    /// with that item are not exactly the sum of the trips. Null when there is none. Filled where `attendance_differences` is. Always sent.
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub unpaid_trips: Option<SettlementUnpaidTrips>,
     /// The same for his approved flight tickets and their item (ADD_READY_FLIGHT_TICKET, warning FLIGHT_TICKETS_UNPAID): with that addition no
@@ -451,10 +451,12 @@ pub struct Settlement {
     /// to the last working day, then recalculate; one that starts on that very day is corrected), RULES_CORRECTED (the version
     /// used was corrected after the calculation: a draft takes the correction at its next calculation; one already sent keeps its
     /// amounts, and to take the correction its approval is rejected or withdrawn: it is a draft then, to be calculated again; said by the settlement and its document until it is confirmed, not in the list), NET_NEGATIVE, LOANS_IN_PAYROLL, RULES_NEED_VERIFICATION, NO_ANNUAL_LEAVE_TYPE,
-    /// BUSINESS_TRIPS_UNPAID (`unpaid_trips`: approved trips that no run pays any more, and more than the additions with that item; it stops
-    /// nothing; not in the list), BUSINESS_TRIP_BY_HAND (an addition of this settlement is the item of business trips while a run that is not
-    /// locked, or was locked after it was added, carries a trip of his: see that he is not paid twice; an open run that was never locked lets
-    /// it go at its next calculation; it stops nothing; not in the list),
+    /// BUSINESS_TRIPS_UNPAID (`unpaid_trips`: approved trips that no run pays any more, and the additions with that item are not exactly their
+    /// sum; it stops nothing; not in the list), BUSINESS_TRIP_BY_HAND (an addition of this settlement is the item of business trips while a run
+    /// that is not locked, or was locked after it was added, carries a trip of his, or those additions are more than his unpaid trips: see
+    /// that he is not paid twice. A run that was never locked can be
+    /// neither sent nor locked with it, 409 `run` INPUTS_CHANGED with SETTLED_BY_HAND, and lets it go when it is calculated again; one that
+    /// was locked before keeps it. It stops nothing here; not in the list),
     /// FLIGHT_TICKETS_UNPAID (`unpaid_tickets`) and FLIGHT_TICKET_BY_HAND: the same two for approved flight tickets and their item,
     /// CUSTODY_OUTSTANDING (blocks sending), CUSTODY_WAIVED, LOANS_CHANGED, CUSTODY_CHANGED,
     /// ATTENDANCE_DIFFERENCES_OPEN (`attendance_differences`: changed attendance days that neither a run nor this settlement has; they are not in

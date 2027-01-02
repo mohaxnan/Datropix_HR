@@ -209,9 +209,13 @@ pub struct Trip {
     /// The caller has the right to use `setPayrollTripAmount` on this trip as it is now.
     pub may_change_amount: bool,
     /// Null while no run carries it: an approved trip with an amount above 0 that was not paid outside payroll enters the next
-    /// calculation of an open run of its first month or a later one.
+    /// calculation of an open run of its first month or a later one, unless a settlement pays it (`in_settlement`).
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub payment: Option<TripPayment>,
+    /// A settlement of his that is not cancelled has the item of business trips, so no payroll run takes this trip while `payment` is null:
+    /// it is paid there. Said only to who holds `payroll.run.read` on him and is not he himself: a settlement can be prepared before he
+    /// knows. Otherwise false.
+    pub in_settlement: bool,
     /// APPROVED and the caller has the right to cancel it today. The run that carries its amount can still refuse it.
     pub may_withdraw: bool,
     /// The approvals request (decide / cancel / history at `/v1/approvals/requests/{id}`).
@@ -542,6 +546,16 @@ impl Stored {
     }
 }
 
+impl Stored {
+    /// Approved with an amount, not paid outside payroll, and no run carries it.
+    fn waits_for_a_run(&self) -> bool {
+        self.status == TripStatus::Approved
+            && self.payment.is_none()
+            && !self.outside()
+            && self.amount.is_some_and(|amount| amount > 0)
+    }
+}
+
 // --- who sees and may do what ---------------------------------------------------------------------------------------------
 
 /// Needs `permission` on the employee. 404 for an unknown one.
@@ -646,6 +660,16 @@ impl Viewer {
         self.own == Some(employee) || Self::covers(&self.payroll, caller, of)
     }
 
+    /// May he know that a settlement pays it? Never the employee himself: a draft says that he leaves.
+    pub(crate) fn reads_settlement(
+        &self,
+        caller: &Caller<'_>,
+        employee: Uuid,
+        of: Option<&Subject>,
+    ) -> bool {
+        self.own != Some(employee) && Self::covers(&self.payroll, caller, of)
+    }
+
     fn may_withdraw(
         &self,
         caller: &Caller<'_>,
@@ -659,6 +683,19 @@ impl Viewer {
             } else {
                 self.manages(caller, of)
             }
+    }
+}
+
+/// Up to which day a settlement of each of `people` pays the item `code` by hand.
+pub(crate) async fn settled_of(
+    module: &Payroll,
+    tx: &mut TenantTx,
+    people: &[Uuid],
+    code: &str,
+) -> Result<HashMap<Uuid, NaiveDate>, AppError> {
+    match &module.leavers {
+        Some(leavers) if !people.is_empty() => leavers.settled_by_hand(tx, people, code).await,
+        _ => Ok(HashMap::new()),
     }
 }
 
@@ -693,12 +730,23 @@ async fn shown(
     let policies = of_employees(tx, &waiting).await?;
     let viewer = Viewer::of(tx, caller, RIGHTS).await?;
     let today = module.today();
+    let free: Vec<Uuid> = trips
+        .iter()
+        .filter(|trip| trip.waits_for_a_run())
+        .map(|trip| trip.employee_id)
+        .collect();
+    let settled = settled_of(module, tx, &free, BUSINESS_TRIP).await?;
     trips
         .into_iter()
         .map(|trip| {
             let subject = subjects.get(&trip.employee_id);
             let amounts_shown = decides || viewer.sees_amounts(caller, trip.employee_id, subject);
             let may_withdraw = viewer.may_withdraw(caller, &trip, subject, today);
+            let in_settlement = trip.waits_for_a_run()
+                && viewer.reads_settlement(caller, trip.employee_id, subject)
+                && settled
+                    .get(&trip.employee_id)
+                    .is_some_and(|to| trip.days.first.as_naive() <= *to);
             let (problem, terms, amount) = match (trip.status, &trip.agreed) {
                 // Approved a moment ago; the job has not applied it yet.
                 (TripStatus::Pending, Some(agreed)) => {
@@ -752,6 +800,7 @@ async fn shown(
                 }),
                 may_change_amount,
                 payment: trip.payment.filter(|_| amounts_shown),
+                in_settlement,
                 may_withdraw,
                 approval_request_id: trip.approval_request_id,
                 requested_by: refs.get(&trip.requested_by).cloned(),
