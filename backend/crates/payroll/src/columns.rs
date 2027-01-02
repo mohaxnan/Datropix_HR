@@ -24,6 +24,7 @@ use crate::entry_names::{is_remembered, is_reserved_code};
 use crate::entry_ways::OutsideRunAmount;
 use crate::exclusions::PayrollExclusionReason;
 use crate::group_rights::{GroupRight, on_run};
+use crate::loan_columns::{LoanTypes, RunColumnLoanType, RunRowLoanType};
 use crate::one_calculation::Calculation;
 use crate::pay_items::{PayItem, PayItemKind};
 use crate::payslip_pdf::SYSTEM_LABELS;
@@ -73,6 +74,10 @@ pub struct RunColumn {
     pub amount: Money,
     /// Payslips with this item.
     pub employee_count: i64,
+    /// Only of LOAN_INSTALLMENT, ADVANCE_RECOVERY and LOAN_PAYOUT, and empty for every other item: its parts by loan type, which add
+    /// up to `amount`. By Arabic name, the part without a type last. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub loan_types: Vec<RunColumnLoanType>,
 }
 
 /// The sums of the groups (T-0235). `fixed_pay` + `additions` = `gross`; `gross` − `deductions` = `net`.
@@ -131,7 +136,7 @@ impl RunGroupTotals {
 }
 
 /// The sums of the groups of one payslip of the run.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct RunRowTotals {
     pub employee_id: Uuid,
@@ -149,6 +154,9 @@ pub struct RunRowTotals {
     /// The notes of the payroll team on him in this run (T-0280 S5); 0 on the caller's own row. Always sent.
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub note_count: i64,
+    /// His parts of the columns with `loan_types`, by code; a type he does not have is not here. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub loan_types: Vec<RunRowLoanType>,
 }
 
 /// An addition recorded in the run and paid by hand outside it (T-0280), over all its payslips. It is no column of the run: no
@@ -286,6 +294,7 @@ fn others_than(columns: &[RunColumn], in_use: Vec<PayItem>) -> Vec<RunColumn> {
             group,
             amount: Money::from_halalas(0),
             employee_count: 0,
+            loan_types: Vec::new(),
         });
     }
     others
@@ -323,6 +332,7 @@ pub(crate) async fn columns_with(
             column.name_en.clone_from(&name.name_en);
         }
     }
+    groups.loan_types.fill(&mut columns, payslips);
     let rows = rows_of(calculation, groups);
     Ok(RunColumns {
         run_id: calculation.run.id,
@@ -373,6 +383,7 @@ fn rows_of(calculation: &Calculation, groups: &Groups) -> Vec<RunRowTotals> {
                 outside_run: Money::from_halalas(outside.due),
                 outside_run_excess: Money::from_halalas(outside.excess),
                 note_count: 0,
+                loan_types: groups.loan_types.of_slip(slip),
             }
         })
         .collect()
@@ -438,9 +449,14 @@ fn outside_items(payslips: &[Payslip]) -> Vec<RunOutsideItem> {
     items.into_values().collect()
 }
 
-/// The group of every item (code and kind) of some payslips.
+/// What the items of some payslips are, beyond their lines.
 #[derive(Debug, Clone, Default)]
-pub(crate) struct Groups(HashMap<(String, LineKind), RunColumnGroup>);
+pub(crate) struct Groups {
+    /// The group of every item (code and kind).
+    of_items: HashMap<(String, LineKind), RunColumnGroup>,
+    /// The types of the loans behind them.
+    pub(crate) loan_types: LoanTypes,
+}
 
 impl Groups {
     /// Reads which codes of these payslips are the company's recurring pay components.
@@ -461,7 +477,10 @@ impl Groups {
         .await
         .map_err(crate::query_failed("read pay component codes"))?;
         let components: HashSet<String> = components.into_iter().map(|(code,)| code).collect();
-        Ok(Self::of(payslips, &components))
+        Ok(Self {
+            loan_types: LoanTypes::read(tx, payslips).await?,
+            ..Self::of(payslips, &components)
+        })
     }
 
     /// `components` = the codes the company has recurring pay components of.
@@ -470,15 +489,16 @@ impl Groups {
         for line in payslips.iter().flat_map(|slip| &slip.lines) {
             *counted.entry((line.code.clone(), line.kind)).or_default() |= by_month_days(line);
         }
-        Groups(
-            counted
+        Groups {
+            of_items: counted
                 .into_iter()
                 .map(|((code, kind), counted)| {
                     let group = group_of(&code, kind, counted, components);
                     ((code, kind), group)
                 })
                 .collect(),
-        )
+            loan_types: LoanTypes::default(),
+        }
     }
 
     pub(crate) fn of_line(&self, line: &PayLine) -> RunColumnGroup {
@@ -486,7 +506,7 @@ impl Groups {
     }
 
     pub(crate) fn get(&self, code: &str, kind: LineKind) -> RunColumnGroup {
-        self.0
+        self.of_items
             .get(&(code.to_owned(), kind))
             .copied()
             .unwrap_or_else(|| group_of(code, kind, false, &HashSet::new()))
@@ -604,6 +624,7 @@ fn columns_of(payslips: &[Payslip], groups: &Groups) -> Vec<RunColumn> {
                         name_en: String::new(),
                         amount: Money::from_halalas(0),
                         employee_count: 0,
+                        loan_types: Vec::new(),
                     });
                     columns.len() - 1
                 });
@@ -636,7 +657,7 @@ fn columns_of(payslips: &[Payslip], groups: &Groups) -> Vec<RunColumn> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     /// q994-6: an allowance and an addition of one code are one column.
@@ -669,7 +690,7 @@ mod tests {
     use crate::calc::PayLine;
     use crate::payslips::PayslipFacts;
 
-    fn payslip(lines: &[(&str, LineKind, i64)]) -> Payslip {
+    pub(crate) fn payslip(lines: &[(&str, LineKind, i64)]) -> Payslip {
         Payslip {
             work_days: crate::work_days::work_days(30, 30, true, &[], None, Default::default()),
             id: Uuid::nil(),
@@ -843,6 +864,7 @@ mod tests {
                 outside_run: Money::from_halalas(0),
                 outside_run_excess: Money::from_halalas(0),
                 note_count: 0,
+                loan_types: Vec::new(),
             })
             .collect();
         let first = rows[0].totals;
@@ -995,6 +1017,7 @@ mod tests {
             left_out: None,
             totals: t,
             note_count: 0,
+            loan_types: Vec::new(),
         };
         assert_eq!(
             sum_of_rows([&row, &row]).cost.halalas(),

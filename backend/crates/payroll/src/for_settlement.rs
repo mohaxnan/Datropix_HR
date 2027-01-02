@@ -17,7 +17,7 @@ pub use attendance::sheet::{
 
 use crate::entry_names::{self, EntryItem, EntryNameList};
 use crate::entry_switches::EntrySwitches;
-use crate::pay_groups::PayGroup;
+use crate::pay_groups::{PayGroup, Placed};
 use crate::runs::EntryKind;
 use crate::{invalid, query_failed};
 
@@ -30,19 +30,21 @@ pub struct NamedItem {
     pub name_en: Option<String>,
 }
 
-/// The pay group that pays `employee_id` in the month of `day`.
+/// The pay group that pays `employee_id` in the month of `day`; `legal_entity_id` = his legal entity on that day.
 pub async fn pay_group_on(
     tx: &mut TenantTx,
     employee_id: Uuid,
     legal_entity_id: Uuid,
     day: NaiveDate,
 ) -> Result<Uuid, AppError> {
-    let month = day.with_day(1).ok_or_else(AppError::internal)?;
-    crate::pay_groups::employee_group_at(tx, employee_id, legal_entity_id, month).await
+    crate::pay_groups::of_people_on(tx, day, &[(employee_id, legal_entity_id)])
+        .await?
+        .remove(&employee_id)
+        .ok_or_else(AppError::internal)
 }
 
-/// [`pay_group_on`] for a list: the group of each (employee, his legal entity, day), by employee and day. One query per month among
-/// the days.
+/// [`pay_group_on`] for a list: the group of each (employee, his legal entity on the day, day), by employee and day. One query per
+/// month among the days.
 pub async fn pay_groups_on(
     tx: &mut TenantTx,
     people: &[(Uuid, Uuid, NaiveDate)],
@@ -66,7 +68,7 @@ pub async fn pay_groups_on(
             .iter()
             .map(|(person, entity, _)| (*person, *entity))
             .collect();
-        let places = crate::pay_groups::groups_of_people(tx, month, &asked, &defaults).await?;
+        let places = crate::pay_groups::placed(tx, month, &asked, &defaults, Placed::OnDay).await?;
         for (person, _, day) in of_month {
             if let Some(group) = places.get(&person).and_then(|id| by_id.get(id)) {
                 found.insert((person, day), group.clone());
@@ -188,7 +190,8 @@ pub async fn unreviewed_days(
         .await?
         .ok_or_else(AppError::internal)?;
     let month = last_day.with_day(1).ok_or_else(AppError::internal)?;
-    let group = pay_group_on(tx, employee_id, person.legal_entity_id, last_day).await?;
+    let entity = people::entities::entity_on(tx, &person, last_day).await?;
+    let group = pay_group_on(tx, employee_id, entity, last_day).await?;
     if crate::attendance_month::source_of_month(tx, group, month).await?
         == SheetAttendanceSource::None
     {

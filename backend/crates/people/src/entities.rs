@@ -106,6 +106,32 @@ pub(crate) async fn histories_of(
         .collect())
 }
 
+/// The legal entity of each of `people` (employee, his legal entity of today) on `day`, by employee.
+pub async fn entities_on(
+    tx: &mut TenantTx,
+    people: &[(Uuid, Uuid)],
+    day: NaiveDate,
+) -> Result<HashMap<Uuid, Uuid>, AppError> {
+    let histories = histories_of(tx, people).await?;
+    Ok(histories
+        .into_iter()
+        .map(|(person, history)| (person, history.on(day)))
+        .collect())
+}
+
+/// [`entities_on`] of one.
+pub async fn entity_on(
+    tx: &mut TenantTx,
+    person: &EmployeeFacts,
+    day: NaiveDate,
+) -> Result<Uuid, AppError> {
+    let of = entities_on(tx, &[(person.id, person.legal_entity_id)], day).await?;
+    Ok(of
+        .get(&person.id)
+        .copied()
+        .unwrap_or(person.legal_entity_id))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

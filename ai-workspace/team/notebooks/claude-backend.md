@@ -2319,5 +2319,10 @@
   module knows: the API asks for the ids, then that module, and hands the numbers in; the crate keeps its layer. (2) A cursor of an order
   by name is the person's place, looked up again on the next page. (3) `CivilDate::as_naive` takes `&self`: `option.map(CivilDate::as_naive)`
   does not compile, a closure does. NEXT: its first CI run.
+- 2027-01-02 T-0295 the legal entity of the last working day (written, not compiled). Lessons: (1) `employees` knows only today's legal
+  entity: what was true of a past day is `people::entities::{entity_on, entities_on}`. (2) "The group of a day" is not "the group of the
+  month as a run reads it": `pay_groups::of_people_on` for a day, `groups_of_people` for runs. (3) Some columns of `employees` take no
+  INSERT from the app, only UPDATE: a test set-up writes them in two steps.
 - 2027-01-02 T-0286 B, T-0287, months slice of T-0280. Lessons: (1) a setting that reaches only open runs must also reach a sent run when it comes back (`calculation_settings::reach_returned_run`). (2) The lock for a change of settings comes
-  before the row of the run. (3) The Rust build lock has a written order: `~/dev/take-build-lock.sh <id>`; a script that waits for quiet minutes is passed by everybody. NEXT: the CI run of `task/T-0287-joined-check-server`.
+  before the row of the run. (3) The Rust build lock has a written order: `~/dev/take-build-lock.sh <id>`; a script that waits for quiet minutes is passed by everybody. (4) A trigger condition that compares two
+  rows (`(a, b) IS DISTINCT FROM (c, d)`) fails the restore drill: write it as comparisons with OR. (5) A month stays locked once a later one was ever sent, also when that one came back. NEXT: the CI run of `task/T-0287-joined-batch-server`.

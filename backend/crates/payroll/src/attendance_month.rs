@@ -32,8 +32,8 @@ use uuid::Uuid;
 
 use crate::attendance_difference::{self, DueDifferences, PaidDifference, WaitingDifference};
 use crate::calc::{
-    AttendanceMinutes, DAY_X100, DEDUCTED_DAYS_MAY_REPEAT, EmployeeMonth, LateRule, PayBefore,
-    SICK_LEAVE_REDUCED, WORK_DAYS_ADDED, WageStretch, day_minutes,
+    AttendanceMinutes, DAY_X100, DEDUCTED_DAYS_MAY_REPEAT, EmployeeMonth, KeptPay, LateRule,
+    PayBefore, SICK_LEAVE_REDUCED, WORK_DAYS_ADDED, WageStretch, day_minutes,
 };
 use crate::item_base::{ItemBase, LATE, UNPAID_LEAVE};
 use crate::item_switches::Switches;
@@ -196,6 +196,10 @@ pub struct AttendanceRates {
     /// back later give back what they took. Sent when the run had that limit: with `stretches`, or with a day basis or a part month that somebody chose; a payslip from before this field has none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fixed_pay: Option<i64>,
+    /// So many days without pay take all of `fixed_pay`: the days he worked in a month he was there for in part, where the run paid it
+    /// by parts (q1134-1). Not sent for any other month.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub all_taken_at: Option<i64>,
     /// The overtime of his attendance sheet was paid by hand (T-0280): a later change of it is too. Not sent when it was not.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub overtime_by_hand: bool,
@@ -221,6 +225,9 @@ pub(crate) struct RaisedRates {
     /// As in [`AttendanceRates`]: what the fixed components of the month pay now.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fixed_pay: Option<i64>,
+    /// As in [`AttendanceRates`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub all_taken_at: Option<i64>,
     /// The differences of this month that salaries had settled before the raise. The correction pays what they are worth more
     /// now, so a run that prices them again keeps the pay from before it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -239,6 +246,7 @@ impl RaisedRates {
             days_beside: month.unpaid_beside_the_sheet(),
             before_month: month.pay_before(),
             fixed_pay: month.kept_fixed_pay(),
+            all_taken_at: month.days_that_take_all(),
             settled: Vec::new(),
         }
     }
@@ -250,6 +258,14 @@ impl RaisedRates {
 }
 
 impl AttendanceRates {
+    /// For [`crate::calc::calculate_up_to`].
+    pub(crate) fn kept_pay(&self) -> KeptPay {
+        KeptPay {
+            fixed: self.fixed_pay,
+            all_at: self.all_taken_at,
+        }
+    }
+
     /// The days without pay of this month have a limit or a lower pay together, so what one of them costs depends on the others.
     pub(crate) fn days_count_together(&self) -> bool {
         self.fixed_pay.is_some() || !self.stretches.is_empty()
@@ -266,6 +282,7 @@ impl AttendanceRates {
             days_beside: raise.days_beside,
             before_month: raise.before_month.clone(),
             fixed_pay: raise.fixed_pay,
+            all_taken_at: raise.all_taken_at,
             ..self
         }
     }
@@ -1101,6 +1118,7 @@ impl RunMonth {
                 days_beside: month.unpaid_beside_the_sheet(),
                 before_month: month.pay_before(),
                 fixed_pay: month.kept_fixed_pay(),
+                all_taken_at: month.days_that_take_all(),
                 overtime_by_hand: entered.sheet_by_hand,
             }),
             differences: if month.is_some() { due } else { Vec::new() },
