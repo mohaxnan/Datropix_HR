@@ -109,10 +109,13 @@ export function assignMock(request: ApprovalRequest, membershipId: string | null
 /** A stored request: the summary plus its steps snapshot and (T-0147) answers with the fields of its form version. */
 export type MockRequest = ApprovalRequest & { steps: StepSpec[]; answers?: Record<string, unknown> | null; form_fields?: FormField[] };
 
+export type StoredChain = Omit<Chain, 'people'>;
+
 export interface ApprovalsDb {
   me: string;
   types: RequestType[];
-  chains: Chain[];
+  /** As they are stored; `chainView` adds whom the steps name. */
+  chains: StoredChain[];
   /** Form versions + draft per request type id (T-0147). */
   forms: Record<string, TypeForms>;
   requests: MockRequest[];
@@ -213,7 +216,7 @@ export function createApprovalsDb({ withRequests = true }: { withRequests?: bool
     updated_at: T0,
     ...MOCK_TYPE_DEFAULTS,
   };
-  const chains: Chain[] = [
+  const chains: StoredChain[] = [
     {
       id: uuid('20000000', 1),
       request_type_id: leave.id,
@@ -368,6 +371,15 @@ function matches(condition: Chain['condition'], facts: Record<string, unknown>):
       return leaf.op === 'gt' ? a > b : leaf.op === 'gte' ? a >= b : leaf.op === 'lt' ? a < b : a <= b;
     }
   }
+}
+
+/** Nobody with this id, or he is no active user any more. */
+const isActiveMember = (db: ApprovalsDb, id: string) => db.members.find((member) => member.membership_id === id)?.status === 'ACTIVE';
+
+/** A path as the server sends it: with everybody its steps name, each once. */
+function chainView(db: ApprovalsDb, chain: StoredChain): Chain {
+  const ids = new Set(chain.steps.flatMap((step) => [step.membership_id, step.reassign_to_membership_id]).filter((id) => typeof id === 'string'));
+  return { ...chain, people: [...ids].map((id) => ({ membership_id: id, active: isActiveMember(db, id), person: mockPersonOf(id) })) };
 }
 
 /** Who gets a step. With a `reason` nobody was found for it, and it goes to the HR admin role. */
@@ -1239,7 +1251,7 @@ export function createApprovalsHandlers(db: ApprovalsDb = createApprovalsDb()): 
       guard(() => {
         if (!db.types.some((type) => type.id === params.id)) throw new MockError(404, 'NOT_FOUND');
         const items = db.chains.filter((chain) => chain.request_type_id === params.id).sort((a, b) => b.priority - a.priority);
-        return HttpResponse.json({ items, page: { has_more: false, next_cursor: null } });
+        return HttpResponse.json({ items: items.map((chain) => chainView(db, chain)), page: { has_more: false, next_cursor: null } });
       }),
     ),
     http.get('*/v1/approvals/request-types/:id/condition-facts', ({ params }) =>
@@ -1260,7 +1272,7 @@ export function createApprovalsHandlers(db: ApprovalsDb = createApprovalsDb()): 
         if (input.active && db.chains.some((c) => c.request_type_id === typeId && c.active && c.priority === input.priority)) {
           throw new MockError(409, 'CONFLICT', [{ field: 'priority', code: 'DUPLICATE' }]);
         }
-        const chain: Chain = {
+        const chain: StoredChain = {
           id: next(db, '20000000'),
           request_type_id: typeId,
           condition: null,
@@ -1270,7 +1282,7 @@ export function createApprovalsHandlers(db: ApprovalsDb = createApprovalsDb()): 
           updated_at: at(),
         };
         db.chains.push(chain);
-        return HttpResponse.json(chain, { status: 201 });
+        return HttpResponse.json(chainView(db, chain), { status: 201 });
       }),
     ),
     http.put('*/v1/approvals/chains/:id', async ({ request, params }) =>
@@ -1294,7 +1306,7 @@ export function createApprovalsHandlers(db: ApprovalsDb = createApprovalsDb()): 
           throw new MockError(409, 'CONFLICT', [{ field: 'priority', code: 'DUPLICATE' }]);
         }
         Object.assign(chain, { condition: null, ...input, version: chain.version + 1, updated_at: at() });
-        return HttpResponse.json(chain);
+        return HttpResponse.json(chainView(db, chain));
       }),
     ),
 
