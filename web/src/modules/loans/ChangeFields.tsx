@@ -4,6 +4,7 @@ import { Field, InlineMessage, Input } from '@/components/ui/field';
 import { CONSENT_MISSING, REASON_MAX, freeInstallments } from './loansModel';
 import { Money, useMonthLabel } from './loansUi';
 import type { Loan } from './loanTypes';
+import type { Doubt } from './lostAnswer';
 import { useLoansTranslation } from './useLoansTranslation';
 
 /** One choice of a few, as radio buttons. */
@@ -39,6 +40,16 @@ export function Choice<K extends string>({
       ))}
     </fieldset>
   );
+}
+
+/** What is known after an answer that never came. */
+export function DoubtNote({ of: doubt }: { of: Doubt | null }) {
+  const { t } = useLoansTranslation();
+  return doubt ? (
+    <InlineMessage tone="warning" role="alert">
+      {t(`lost.${doubt}`)}
+    </InlineMessage>
+  ) : null;
 }
 
 /** Why the loan is changed. HR must say it; the employee may. */

@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
+import { Attachments, UNSENT_OWNER_TYPE, type UnsentFiles, noUnsentFiles, unsentIds, unsentProblem } from '@/components/attachments';
 import { Field, InlineMessage, Input, Select } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
-import { type ApiFailure, callApi, useApiLoad } from '@/lib/apiResult';
+import { type ApiFailure, callApi, isUnsure, useApiLoad } from '@/lib/apiResult';
 import { Button } from '@/components/ui/button';
 import { useTodayCivilDate } from '@/lib/date';
+import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { FormDialog, usePick } from '@/modules/approvals/approvalsUi';
 import type { DirectoryEmployee } from '@/modules/people/employeeDirectory';
 import { monthOf } from '@/modules/leave/leaveModel';
@@ -22,12 +24,16 @@ import {
   parseCount,
   payrollConflictKey,
   requestRefusal,
+  requestedPayout,
   validateLoan,
+  wayOf,
 } from './loansModel';
 import { Choice } from './ChangeFields';
 import { Money, useMonthLabel } from './loansUi';
+import { type Doubt, type Look, loansOf, lookForRequest } from './lostAnswer';
+import { RequestPayout } from './RequestPayout';
 import { ConsentQuestion } from './LoanConsent';
-import type { EligibilityCheck, Loan, LoanPreview } from './loanTypes';
+import type { EligibilityCheck, Loan, LoanInput, LoanPayoutChoice, LoanPreview } from './loanTypes';
 import { useLoanTypeName } from './useLoanTypeName';
 import { useLoansTranslation } from './useLoansTranslation';
 
@@ -39,7 +45,13 @@ const SERVER_FIELD: Record<string, keyof LoanFormValues> = {
   first_month: 'first_month',
   note: 'note',
   guarantor_names: 'guarantors',
+  payout_way: 'payout_way',
+  payout_due_on: 'payout_due_on',
+  file_ids: 'files',
 };
+
+/** What a request takes of files. */
+const FILES_MAX = 10;
 
 const SERVER_CODE: Record<string, string> = {
   OUT_OF_RANGE: 'form.invalid',
@@ -51,6 +63,14 @@ const SERVER_CODE: Record<string, string> = {
   NOT_LINKED: 'request.error.notLinked',
   TOO_LONG: 'form.tooLong',
   LOCKED_MONTH: 'conflict.LOCKED_MONTH',
+  REQUIRED: 'form.required',
+};
+
+/** Words of their own where the code alone says something else at another field. */
+const AT_FIELD: Partial<Record<keyof LoanFormValues, Record<string, string>>> = {
+  payout_way: { NOT_OFFERED: 'request.payout.wayGone', NOT_ALLOWED: 'request.payout.wayGone' },
+  payout_due_on: { OUT_OF_RANGE: 'payout.dueRange' },
+  files: { TOO_MANY: 'request.files.tooMany', NOT_FOUND: 'request.files.gone', NOT_UPLOADED: 'request.files.not_uploaded', HARMFUL: 'request.files.unusable', CHECK_FAILED: 'request.files.unusable' },
 };
 
 /** The employee stops typing for this long before the server is asked what the request would take. */
@@ -61,6 +81,7 @@ const PREVIEW_DELAY_MS = 500;
  * note — with the installment plan shown as it is typed. `onBehalf` = HR files for an employee.
  * The request goes to approval at once (PENDING). When it takes more of the wage than the limit, the employee reads how
  * much and may give his consent: it belongs to exactly these values, and only his own request carries it (T-0228).
+ * Who may decide about the payout also says how it is paid out, and when if by hand (T-0279 S3).
  */
 export function RequestLoanDialog({
   onBehalf,
@@ -102,6 +123,15 @@ export function RequestLoanDialog({
   const [conflict, setConflict] = useState<string | null>(null);
   /** The rules of the loan policy that stand against the request as a whole. */
   const [rules, setRules] = useState<string[]>([]);
+  const [held, setHeld] = useState<UnsentFiles>(noUnsentFiles);
+  const { can } = usePermissions();
+  /** The payout of exactly this person and type, as the last preview answered it. */
+  const [payout, setPayout] = useState<{ of: string; choice: LoanPayoutChoice | null } | null>(null);
+  const payoutOf = `${borrower ?? ''}|${type?.id ?? ''}`;
+  const choice = payout?.of === payoutOf ? payout.choice : null;
+  const [doubt, setDoubt] = useState<Doubt | null>(null);
+  /** The requests whose answer was lost, and the loans there were before them. */
+  const lost = useRef<{ before: readonly Loan[] | null; bodies: LoanInput[] } | null>(null);
 
   const set = (key: keyof LoanFormValues, value: string) => setTyped((current) => ({ ...current, [key]: value }));
   const amount = parseSar(values.amount);
@@ -113,24 +143,27 @@ export function RequestLoanDialog({
 
   const plan = values.by === 'count' ? byCount : amount && monthly && monthly <= amount && month ? monthlyPlan(amount, monthly, values.first_month) : [];
 
-  const body = validateLoan(values, { onBehalf, currentMonth }).body;
+  const plain = validateLoan(values, { onBehalf, currentMonth }).body;
+  const body = plain && { ...plain, ...requestedPayout(choice, values) };
   const key = body ? JSON.stringify(body) : null;
   const [preview, setPreview] = useState<{ key: string; data: LoanPreview } | null>(null);
   const [agreedTo, setAgreedTo] = useState<string | null>(null);
   const shown = preview && preview.key === key && preview.data.consent_required ? preview.data : null;
-  const asked = useRef({ client, body });
+  const asked = useRef({ client, body, payoutOf });
   useEffect(() => {
-    asked.current = { client, body };
+    asked.current = { client, body, payoutOf };
   });
   useEffect(() => {
     if (!key) return;
     let active = true;
     const timer = window.setTimeout(() => {
-      const { client: api, body: now } = asked.current;
+      const { client: api, body: now, payoutOf: of } = asked.current;
       if (!now) return;
       // A refusal here is said when the request is sent.
       void callApi(() => loansApi.preview(api, now)).then((outcome) => {
-        if (active && outcome.ok) setPreview({ key, data: outcome.data });
+        if (!active || !outcome.ok) return;
+        setPreview({ key, data: outcome.data });
+        setPayout({ of, choice: outcome.data.payout ?? null });
       });
     }, PREVIEW_DELAY_MS);
     return () => {
@@ -140,16 +173,28 @@ export function RequestLoanDialog({
   }, [key]);
 
   async function submit() {
-    const { errors: next, body } = validateLoan(values, { onBehalf, currentMonth });
+    if (doubt === 'unknown' && lost.current) {
+      setSaving(true);
+      ended(await look());
+      return false;
+    }
+    const { errors: next, body: written } = validateLoan(values, { onBehalf, currentMonth });
+    const waiting = unsentProblem(held.files);
+    const ids = unsentIds(held.files);
+    if (waiting) next.files = `request.files.${waiting}`;
+    else if (ids.length > FILES_MAX) next.files = 'request.files.tooMany';
+    if (choice && wayOf(choice, values.payout_way) === 'OUTSIDE' && !values.payout_due_on) next.payout_due_on = 'form.required';
     setErrors(next);
-    if (!body) return true;
+    if (!written || Object.keys(next).length > 0) return true;
+    const body = { ...written, ...requestedPayout(choice, values) };
     setSaving(true);
     setFailure(null);
     setConflict(null);
     setRules([]);
+    setDoubt(null);
     let needed = preview?.key === key ? preview.data : null;
     if (!needed) {
-      // Never sent before he could read that his consent is asked for.
+      // Never sent before he could read that his consent is asked for, or how the loan would be paid out.
       const before = await callApi(() => loansApi.preview(client, body));
       if (!before.ok) {
         setSaving(false);
@@ -157,6 +202,14 @@ export function RequestLoanDialog({
       }
       needed = before.data;
       setPreview({ key: JSON.stringify(body), data: needed });
+      const offers = needed.payout ?? null;
+      setPayout({ of: payoutOf, choice: offers });
+      if (offers && !choice) {
+        setSaving(false);
+        if (wayOf(offers, values.payout_way) !== 'OUTSIDE' || values.payout_due_on) return false;
+        setErrors({ payout_due_on: 'request.payout.now' });
+        return true;
+      }
       if (needed.consent_required) {
         setSaving(false);
         requestAnimationFrame(() => document.getElementById('loan-consent')?.focus());
@@ -164,13 +217,35 @@ export function RequestLoanDialog({
       }
     }
     const consent = !onBehalf && needed.consent_required && agreedTo === key ? { consent: true } : {};
-    const outcome = await callApi(() => loansApi.request(client, { ...body, ...consent }));
-    setSaving(false);
+    const before = lost.current ? lost.current.before : await loansOf(client, borrower);
+    const outcome = await callApi(() => loansApi.request(client, { ...body, ...consent, ...(ids.length > 0 ? { file_ids: ids } : {}) }));
     if (outcome.ok) {
+      setSaving(false);
       onCreated(outcome.data);
       return false;
     }
+    const unsure = isUnsure(outcome.failure);
+    if (unsure || lost.current) {
+      // It may be there already: sent once more there would be two requests (q1029-1).
+      lost.current = { before, bodies: [...(lost.current?.bodies ?? []), body] };
+      const seen = await look();
+      if (unsure || seen.kind !== 'notSaved') {
+        ended(seen);
+        return false;
+      }
+    }
+    setSaving(false);
     return refused(outcome.failure, needed.checks);
+  }
+
+  async function look(): Promise<Look<Loan>> {
+    const { before, bodies } = lost.current!;
+    return lookForRequest(client, borrower, before, bodies);
+  }
+  function ended(seen: Look<Loan>) {
+    setSaving(false);
+    if (seen.kind === 'saved') onCreated(seen.data);
+    else setDoubt(seen.kind);
   }
 
   /** The type is not taken any more: the list is read again, and nothing else is picked for him. */
@@ -186,8 +261,9 @@ export function RequestLoanDialog({
     if (fields.loan_type_id) void pickAgain();
     setRules(policy.rules);
     for (const detail of problem.details) {
-      const field = SERVER_FIELD[detail.field] ?? (detail.code === 'NOT_LINKED' ? 'amount' : undefined);
-      if (field && !fields[field]) fields[field] = SERVER_CODE[detail.code] ?? 'form.invalid';
+      // One file of several: `file_ids[2]`.
+      const field = SERVER_FIELD[detail.field.replace(/\[\d+\]$/, '')] ?? (detail.code === 'NOT_LINKED' ? 'amount' : undefined);
+      if (field && !fields[field]) fields[field] = AT_FIELD[field]?.[detail.code] ?? SERVER_CODE[detail.code] ?? 'form.invalid';
     }
     if (Object.keys(fields).length > 0) {
       setErrors(fields);
@@ -213,7 +289,7 @@ export function RequestLoanDialog({
       hasErrors={Object.values(errors).some(Boolean)}
       onClose={onClose}
       onSubmit={submit}
-      submitLabel={t('request.submit')}
+      submitLabel={t(doubt === 'unknown' ? 'request.lost.look' : 'request.submit')}
       submitDisabled={types.state.status !== 'ready' || offered.length === 0}
     >
       {onBehalf ? (
@@ -302,10 +378,41 @@ export function RequestLoanDialog({
           <Input {...control} type="month" name="first_month" min={currentMonth} value={values.first_month} onChange={(event) => set('first_month', event.target.value)} />
         )}
       </Field>
-      <Field label={t('request.note')} hint={t('request.noteHint', { max: NOTE_MAX })} error={err('note')}>
+      {choice ? (
+        <RequestPayout
+          choice={choice}
+          way={wayOf(choice, values.payout_way)}
+          due={values.payout_due_on}
+          errors={{ way: err('payout_way'), due: err('payout_due_on') }}
+          onWay={(way) => {
+            set('payout_way', way);
+            setErrors((before) => ({ ...before, payout_way: undefined, payout_due_on: undefined }));
+          }}
+          onDue={(day) => {
+            set('payout_due_on', day);
+            setErrors((before) => ({ ...before, payout_due_on: undefined }));
+          }}
+        />
+      ) : onBehalf && (can(PERMISSION.loansDisburse) || can(PERMISSION.loansManage)) && payout?.of !== payoutOf ? (
+        <p className="text-sm text-muted-foreground">{t('request.payout.later')}</p>
+      ) : null}
+      <Attachments
+        ownerType={UNSENT_OWNER_TYPE}
+        ownerId={held.owner}
+        title={t('request.files.field')}
+        help={`${t('request.files.optional')} ${t(onBehalf ? 'paper.audience' : 'paper.audienceMine')}`}
+        error={err('files')}
+        max={FILES_MAX}
+        onFilesChange={(files) => {
+          if (JSON.stringify(files) === JSON.stringify(held.files)) return;
+          setHeld((before) => ({ ...before, files }));
+          setErrors((before) => ({ ...before, files: undefined }));
+        }}
+      />
+      <Field label={t('request.note')} hint={`${t('request.noteHint', { max: NOTE_MAX })}${onBehalf ? ` ${t('words.read')}` : ''}`} error={err('note')}>
         {(control) => <Input {...control} name="note" maxLength={NOTE_MAX} value={values.note} onChange={(event) => set('note', event.target.value)} />}
       </Field>
-      <Field label={t('words.guarantors')} hint={t('words.guarantorsHint')} error={err('guarantors')}>
+      <Field label={t('words.guarantors')} hint={`${t('words.guarantorsHint')}${onBehalf ? ` ${t('words.read')}` : ''}`} error={err('guarantors')}>
         {(control) => <Input {...control} name="guarantors" maxLength={NOTE_MAX} value={values.guarantors} onChange={(event) => set('guarantors', event.target.value)} />}
       </Field>
       <div aria-live="polite" className="rounded-card bg-muted p-3 text-sm">
@@ -337,6 +444,11 @@ export function RequestLoanDialog({
               <li key={rule}>{t(rule)}</li>
             ))}
           </ul>
+        </InlineMessage>
+      ) : null}
+      {doubt ? (
+        <InlineMessage tone="warning" role="alert">
+          {t(`request.lost.${doubt === 'unknown' ? 'unknown' : 'notSaved'}`)}
         </InlineMessage>
       ) : null}
       {conflict ? (

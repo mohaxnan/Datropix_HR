@@ -3,25 +3,28 @@ import { ACCEPT, type Problem, checkFile } from '@/components/attachments/fileRu
 import { useAttachmentsTranslation } from '@/components/attachments/useAttachmentsTranslation';
 import { Field, InlineMessage, Input } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
+import { useApiLoad } from '@/lib/apiResult';
 import { useDateFormatters, useTodayCivilDate } from '@/lib/date';
 import { FormDialog } from '@/modules/approvals/approvalsUi';
 import { sarInputValue } from '@/modules/payroll/payrollModel';
-import { Refused } from './ChangeFields';
+import { DoubtNote, Refused } from './ChangeFields';
 import { loansApi } from './loansApi';
 import { EMPTY_PAYMENT, type PaymentValues, type SettleValues, closedFor, validatePayment, validateSettle } from './loansModel';
 import { Money } from './loansUi';
+import { type SentPayment, lookForPayment } from './lostAnswer';
 import type { LoadState } from '@/lib/apiResult';
 import type { EarlySettlement, Loan, LoanChangeRequest } from './loanTypes';
 import { PaymentFields } from './PaymentFields';
 import { SettleFields } from './SettleFields';
-import { attachToSettlement } from './settlementFiles';
+import { type FileResult, attachToSettlement } from './settlementFiles';
 import { useLoanSave } from './useLoanSave';
 import { useLoansTranslation } from './useLoansTranslation';
 
 /**
  * HR records what the employee paid early, outside payroll. With `answers`, an approved request of the
  * employee: its amount is filled in and the payment closes the request. Without one, nothing is sent
- * until the requests are read (they are read again after a refusal). Its file goes up once the payment is recorded.
+ * until the requests are read (they are read again after a refusal), nor until the payments of before are known: after a
+ * lost answer they tell whether this one is recorded (q1029-1). Its file goes up once the payment is recorded.
  */
 export function SettleDialog({
   loan,
@@ -38,7 +41,7 @@ export function SettleDialog({
   onReadRequests: () => void;
   onClose: () => void;
   /** `problem`: it is recorded, and its file did not get there. */
-  onSettled: (result: EarlySettlement, problem: Problem | null) => void;
+  onSettled: (result: EarlySettlement, problem: FileResult | null) => void;
   onRefused: () => void;
 }) {
   const { t } = useLoansTranslation();
@@ -46,19 +49,26 @@ export function SettleDialog({
   const client = useApiClient();
   const today = useTodayCivilDate();
   const dates = useDateFormatters();
-  const [amounts, setAmounts] = useState<SettleValues>(() => ({
-    part: answers?.amount ? 'part' : 'all',
-    amount: answers?.amount ? sarInputValue(answers.amount) : '',
-    effect: answers?.effect ?? 'FEWER_INSTALLMENTS',
-  }));
+  const [amounts, setAmounts] = useState<SettleValues>(() => amountsOf(answers));
+  // A request that is read while the dialog is open fills its amounts in too.
+  const [filled, setFilled] = useState(answers?.id);
+  if (answers && answers.id !== filled) {
+    setFilled(answers.id);
+    setAmounts(amountsOf(answers));
+  }
   const [payment, setPayment] = useState<PaymentValues>(EMPTY_PAYMENT);
   const [file, setFile] = useState<File | null>(null);
   const [fileProblem, setFileProblem] = useState<Problem | null>(null);
-  const notThere = useRef<Problem | null>(null);
-  const { saving, errors, setErrors, refused, failure, save } = useLoanSave({ fields: ['amount', 'paid_on', 'method', 'reference', 'note'], onRefused });
+  const [attaching, setAttaching] = useState(false);
+  const { saving, errors, setErrors, refused, failure, doubt, save } = useLoanSave({ fields: ['amount', 'paid_on', 'method', 'reference', 'note'], onRefused });
 
-  const reading = !answers && requests === 'loading';
-  const unread = !answers && requests === 'failed';
+  const [{ loanId }] = useState({ loanId: loan.id });
+  /** The payments of before, read once: what is new after a lost answer is not among them. */
+  const before = useApiLoad(() => loansApi.settlements(client, loanId), [client, loanId]);
+  const sent = useRef<SentPayment[]>([]);
+
+  const reading = (!answers && requests === 'loading') || before.state.status === 'loading';
+  const unread = (!answers && requests === 'failed') || before.state.status === 'failed';
 
   async function pick(chosen: File | null) {
     setFile(chosen);
@@ -68,10 +78,12 @@ export function SettleDialog({
   }
 
   async function submit() {
-    if (unread) {
-      onReadRequests();
+    if (before.state.status !== 'ready' || unread) {
+      if (before.state.status === 'failed') before.reload();
+      if (!answers && requests === 'failed') onReadRequests();
       return false;
     }
+    const known = new Set(before.state.data.items.map(({ id }) => id));
     const what = validateSettle(amounts);
     const paid = validatePayment(payment, today);
     const wrongFile = file ? await checkFile(file) : null;
@@ -82,27 +94,41 @@ export function SettleDialog({
     }
     const body = { ...what.body, ...paid.body, schedule_version: loan.schedule_version, change_request_id: answers?.id ?? null };
     return save(
-      async () => {
-        const result = await loansApi.settle(client, loan.id, body);
-        const id = result.data?.payment_id;
-        notThere.current = file && id ? await attachToSettlement(client, id, file) : null;
-        return result;
+      () => {
+        sent.current.push({ ...paid.body!, amount: body.amount ?? loan.outstanding - loan.in_payroll });
+        return loansApi.settle(client, loan.id, body);
       },
-      (result) => onSettled(result, notThere.current),
+      (result) => void finish(result),
+      () => lookForPayment(client, loan.id, known, sent.current),
     );
+  }
+
+  /** It is recorded; what happens to its file changes nothing about that. */
+  async function finish(result: EarlySettlement) {
+    if (!file || !result.payment_id) return onSettled(result, null);
+    setAttaching(true);
+    onSettled(result, await attachToSettlement(client, result.payment_id, file));
   }
 
   return (
     <FormDialog
       title={t('settle.title')}
       description={t(amounts.part === 'all' ? 'settle.hint' : 'settle.hintPart')}
-      saving={saving || reading}
+      saving={saving || reading || attaching}
+      savingLabel={attaching ? t('settle.attaching') : undefined}
       failure={failure}
       hasErrors={Object.keys(errors).length > 0 || fileProblem !== null}
       onClose={onClose}
       onSubmit={submit}
-      submitLabel={t(unread ? 'settle.readAgain' : 'settle.confirm')}
+      submitLabel={t(unread ? 'settle.readAgain' : doubt === 'unknown' ? 'lost.look' : 'settle.confirm')}
     >
+      {attaching ? (
+        <InlineMessage tone="success" role="status">
+          {t('settle.recorded')}
+        </InlineMessage>
+      ) : (
+        <DoubtNote of={doubt} />
+      )}
       {answers ? <InlineMessage tone="info">{t('settle.answers', { date: dates.instant(answers.created_at) })}</InlineMessage> : null}
       <BalanceLines loan={loan} />
       <SettleFields values={amounts} error={errors.amount} onChange={(change) => setAmounts((current) => ({ ...current, ...change }))} />
@@ -121,6 +147,12 @@ export function SettleDialog({
     </FormDialog>
   );
 }
+
+const amountsOf = (answers: LoanChangeRequest | null): SettleValues => ({
+  part: answers?.amount ? 'part' : 'all',
+  amount: answers?.amount ? sarInputValue(answers.amount) : '',
+  effect: answers?.effect ?? 'FEWER_INSTALLMENTS',
+});
 
 /** What is left, and the part of it that a calculated run already holds: both as the server gives them. */
 export function BalanceLines({ loan }: { loan: Loan }) {

@@ -3,8 +3,9 @@ import { useId } from 'react';
 import { RecordPapers } from '@/components/attachments/RecordPapers';
 import { ApiFailureState, EmptyState, LoadingState } from '@/components/states';
 import { Button } from '@/components/ui/button';
+import { InlineMessage } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
-import { useApiLoad } from '@/lib/apiResult';
+import { type LoadState, useApiLoad } from '@/lib/apiResult';
 import { useDateFormatters } from '@/lib/date';
 import { usePermissions } from '@/lib/permissions';
 import { usePick } from '@/modules/approvals/approvalsUi';
@@ -19,7 +20,7 @@ import { SETTLEMENT_FILE_OWNER_TYPE } from '../settlementFiles';
 import { useLoansTranslation } from '../useLoansTranslation';
 
 /** What he paid back early, the newest first, each with its notes and its file (K8). `manages`: his right, and never his own loan. */
-export function Settlements({ loan, own, manages, may, waiting, revision, onAdd, onFiles }: { loan: Loan; own: boolean; manages: boolean; /** A payment can be recorded now. */ may: boolean; /** Changes of the schedule wait: the payment would meet another schedule. */ waiting: boolean; revision: number; onAdd: () => void; onFiles: () => void }) {
+export function Settlements({ loan, own, manages, may, requests, onReadRequests, waiting, revision, onAdd, onFiles }: { loan: Loan; own: boolean; manages: boolean; /** A payment can be recorded now. */ may: boolean; /** His requests: a payment closes the approved one, so it waits until they are read. */ requests: LoadState<unknown>['status']; onReadRequests: () => void; /** Changes of the schedule wait: the payment would meet another schedule. */ waiting: boolean; revision: number; onAdd: () => void; onFiles: () => void }) {
   const { t } = useLoansTranslation();
   const client = useApiClient();
   const heading = useId();
@@ -32,10 +33,18 @@ export function Settlements({ loan, own, manages, may, waiting, revision, onAdd,
       </h3>
       {may ? (
         <>
-          <Button type="button" variant="outline" className="w-fit max-md:h-11" aria-haspopup="dialog" disabled={waiting} onClick={onAdd}>
+          <Button type="button" variant="outline" className="w-fit max-md:h-11" aria-haspopup="dialog" disabled={waiting || requests !== 'ready'} onClick={onAdd}>
             <PlusIcon aria-hidden="true" />
             {t('inFile.settlements.add')}
           </Button>
+          {requests === 'failed' ? (
+            <InlineMessage tone="warning" role="alert">
+              <p>{t('settle.unread')}</p>
+              <Button type="button" size="sm" variant="outline" className="mt-2 max-md:h-11" onClick={onReadRequests}>
+                {t('settle.readAgain')}
+              </Button>
+            </InlineMessage>
+          ) : null}
           {waiting ? <p className="text-sm text-muted-foreground">{t('inFile.actions.first')}</p> : null}
         </>
       ) : null}

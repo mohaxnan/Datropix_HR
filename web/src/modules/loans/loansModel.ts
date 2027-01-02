@@ -3,7 +3,7 @@ import { toLatinDigits } from '@/lib/digits';
 import { shiftMonth } from '@/modules/leave/leaveModel';
 import { parseSar } from '@/modules/payroll/payrollModel';
 import { PERMISSION } from '@/lib/permissions';
-import type { CorrectDisbursementInput, DisburseInput, EligibilityCheck, Loan, LoanInput, LoanInstallment, LoanKind, PayoutMethod, PlanInput, SettleEffect, SettleInput } from './loanTypes';
+import type { CorrectDisbursementInput, DisburseInput, EligibilityCheck, Loan, LoanInput, LoanInstallment, LoanKind, LoanPayoutChoice, LoanPayoutWay, PayoutMethod, PlanInput, SettleEffect, SettleInput } from './loanTypes';
 
 /**
  * Loan rules on the web side: the installment plan preview (the server builds the real one the same
@@ -51,9 +51,14 @@ export interface LoanFormValues {
   note: string;
   /** Names separated by commas, as written. */
   guarantors: string;
+  /** '' = the type's own way. Sent only when the preview offers it. */
+  payout_way: LoanPayoutWay | '';
+  payout_due_on: string;
+  /** Stands for the files of the request, for their error. */
+  files: string;
 }
 
-export const EMPTY_LOAN_FORM: LoanFormValues = { employee_id: '', loan_type_id: '', kind: 'LOAN', amount: '', by: 'count', installments: '', monthly: '', first_month: '', note: '', guarantors: '' };
+export const EMPTY_LOAN_FORM: LoanFormValues = { employee_id: '', loan_type_id: '', kind: 'LOAN', amount: '', by: 'count', installments: '', monthly: '', first_month: '', note: '', guarantors: '', payout_way: '', payout_due_on: '', files: '' };
 export const NOTE_MAX = 500;
 const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
 
@@ -109,6 +114,17 @@ export function validateLoan(
   };
   if (onBehalf) body.employee_id = values.employee_id;
   return { errors, body };
+}
+
+/** The way that is sent: what was chosen while it is offered, else the type's own. */
+export const wayOf = (choice: LoanPayoutChoice, chosen: LoanPayoutWay | ''): LoanPayoutWay =>
+  chosen && choice.payout_ways.includes(chosen) ? chosen : choice.payout_ways.includes(choice.default_payout) ? choice.default_payout : (choice.payout_ways[0] ?? choice.default_payout);
+
+/** The payout of a request, always with its way; by hand also the day it is due. */
+export function requestedPayout(choice: LoanPayoutChoice | null, values: Pick<LoanFormValues, 'payout_way' | 'payout_due_on'>): Pick<LoanInput, 'payout_way' | 'payout_due_on'> {
+  if (!choice) return {};
+  const way = wayOf(choice, values.payout_way);
+  return { payout_way: way, ...(way === 'OUTSIDE' && values.payout_due_on ? { payout_due_on: values.payout_due_on } : {}) };
 }
 
 /** The policy's rules about the whole request (409 `eligibility`), each with its sentence `request.policy.*`. */

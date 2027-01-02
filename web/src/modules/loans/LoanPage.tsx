@@ -3,7 +3,6 @@ import { useState } from 'react';
 import { mayListRoute } from '@/app/routePermissions';
 import { Link, usePathname } from '@/app/router';
 import { PageHeader } from '@/components/common/PageHeader';
-import type { Problem } from '@/components/attachments/fileRules';
 import { ApiFailureState, LoadingState } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { InlineMessage } from '@/components/ui/field';
@@ -33,6 +32,7 @@ import { LOANS_PATHS, readConsentPath, readLoanPath } from './paths';
 import { PayoutDialog } from './PayoutDialog';
 import { PayoutWayDialog } from './PayoutWay';
 import { SettleDialog } from './SettleDialog';
+import type { FileResult } from './settlementFiles';
 import { useDoneText } from './useDoneText';
 import { useLoanTypeName } from './useLoanTypeName';
 import { useLoansTranslation } from './useLoansTranslation';
@@ -77,7 +77,7 @@ function LoanView({ loan, onChange }: { loan: Loan; onChange: (loan: Loan) => vo
   const directory = useEmployeeDirectory();
   const me = useMyEmployee();
   const [dialog, setDialog] = useState<Action | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<{ text: string; tone: 'success' | 'warning' } | null>(null);
   /** Grows with every change made here: the requests and the history are read again. */
   const [revision, setRevision] = useState(0);
   const changes = useApiLoad(() => loansApi.changeRequests(client, loan.id), [client, loan.id, revision]);
@@ -128,18 +128,18 @@ function LoanView({ loan, onChange }: { loan: Loan; onChange: (loan: Loan) => vo
     setDialog(action);
   }
 
-  function saved(next: Loan, text: string) {
+  function saved(next: Loan, text: string, tone?: 'warning') {
     onChange(next);
-    done(text);
+    done(text, tone);
   }
 
-  function done(text: string) {
+  function done(text: string, tone: 'success' | 'warning' = 'success') {
     close();
-    setNotice(text);
+    setNotice({ text, tone });
     setRevision((current) => current + 1);
   }
 
-  const settled = (result: EarlySettlement, problem: Problem | null) => saved(result.loan, doneText.settled(result, problem));
+  const settled = (result: EarlySettlement, problem: FileResult | null) => saved(result.loan, doneText.settled(result, problem, 'inFile'), problem ? 'warning' : undefined);
   const paidOut = (next: Loan) => saved(next, doneText.paidOut(loan, next));
   const wayChanged = (next: Loan) => saved(next, doneText.wayChanged(loan, next));
 
@@ -179,7 +179,7 @@ function LoanView({ loan, onChange }: { loan: Loan; onChange: (loan: Loan) => vo
             : null
         }
       />
-      <Notice text={notice} />
+      <Notice text={notice?.text ?? null} tone={notice?.tone} />
       {me.state.status === 'failed' && mightAct ? (
         <InlineMessage tone="warning" className="mb-4">
           {t('detail.ownerUnknown')}{' '}

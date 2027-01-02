@@ -122,6 +122,27 @@
       "title": "How are the installments worked out?",
       "count": "By number of months",
       "amount": "By amount per month"
+    },
+    "payout": {
+      "usual": "{{way}} (usual for this type)",
+      "dueHint": "The day the loan is to be paid by hand. The payment itself is recorded after the request is approved.",
+      "later": "Once the amount and the installments are written, how and when it is paid out is asked here.",
+      "now": "Choose the day it is to be paid out, then send the request.",
+      "wayGone": "This way is no longer offered for the type. Choose another."
+    },
+    "files": {
+      "field": "Files of the request",
+      "optional": "Optional, 10 files at most. A signed consent to the deduction is added to the loan itself after the request is sent.",
+      "tooMany": "Attach 10 files at most.",
+      "gone": "One of the files is no longer there. Remove it and attach it again.",
+      "uploading": "Wait until the files are uploaded.",
+      "not_uploaded": "One of the files was not uploaded. Upload it again or remove it.",
+      "unusable": "One of the files did not pass the check. Remove it or attach another."
+    },
+    "lost": {
+      "notSaved": "The server did not answer, and we checked that the request was not sent. You can send it again.",
+      "unknown": "The server did not answer, and we do not know whether the request was sent. Look at the employee's loans before a new request: nothing is sent from here until we know.",
+      "look": "Check whether it was sent"
     }
   },
   "detail": {
@@ -161,8 +182,8 @@
     "amount": "Amount in SAR",
     "effectLabel": "What should the part payment change?",
     "answers": "This payment closes the employee's approved request of {{date}}.",
-    "unread": "The employee's requests could not be read, so an early payment cannot be recorded now. There may be an approved request that the payment must close.",
-    "readAgain": "Read the requests again",
+    "unread": "The employee's requests and payments could not be read, so an early payment cannot be recorded now. There may be an approved request that the payment must close.",
+    "readAgain": "Read them again",
     "donePart": "A payment of {{amount}} SAR is recorded. {{remaining}} SAR is left, as the loan schedule shows.",
     "part": {
       "all": "All that is left outside calculated payroll runs",
@@ -172,7 +193,9 @@
       "FEWER_INSTALLMENTS": "Fewer installments of the same amount",
       "SMALLER_INSTALLMENTS": "The same number at a lower amount"
     },
-    "reading": "Reading the employee's requests: a payment is recorded on the approved request if there is one."
+    "reading": "Reading the employee's requests and payments: a payment is recorded on the approved request if there is one.",
+    "attaching": "Uploading the file…",
+    "recorded": "The payment is recorded. Its file is being uploaded."
   },
   "conflict": {
     "PAYROLL_BUSY": "Another change is being saved right now, so this change was not saved. Wait a moment, then try again.",
@@ -262,11 +285,12 @@
       "startsAfter": "Installments start only after the month of the payroll run that pays this loan. If the first month shown is not after that month, the months move later.",
       "startsAfterMonth": "Installments start only after {{month}}, the month of the payroll run that pays this loan. The months shown are those requested, and they move later when the payout is recorded."
     },
-    "due": "Due on",
+    "due": "Due date of the payment",
     "dueHint": "Optional. The day the loan is to be paid by hand.",
-    "dueRange": "Choose a day from the day of the request to two years from now.",
+    "dueRange": "Choose a day from two years before today to two years after.",
     "dueDone": "The due date of the payout was saved.",
-    "dueNone": "The due date of the payout was removed."
+    "dueNone": "The due date of the payout was removed.",
+    "notPaid": "Not paid yet"
   },
   "awaitingPayout": {
     "staff": "The loan is approved but its payout is not recorded yet. Pay the employee outside the system, then record the payout here. No installment is deducted from salary before that.",
@@ -827,7 +851,10 @@
       "addFile": "Add file",
       "audience": "Opened by the employee and by whoever manages, pays out or requests loans for him.",
       "fileHint": "Optional. A picture or PDF of up to 10 MB.",
-      "fileFailed": "The payment was recorded, but the file was not uploaded: {{why}} Add it from the payment itself."
+      "fileFailed": "The payment was recorded, but the file was not uploaded: {{why}}",
+      "fileMaybe": "The payment was recorded, and its file may not have been uploaded.",
+      "addFileHere": "If it is not there, add it from the payment itself.",
+      "addFileInFile": "Add it in the employee's file: open the loan in the pay tab, then “Early payments”."
     }
   },
   "words": {
@@ -846,5 +873,11 @@
     "save": "Add",
     "done": "Added to the loan.",
     "read": "The employee can read this."
+  },
+  "lost": {
+    "notSaved": "The server did not answer, and we checked that nothing was recorded. You can try again.",
+    "moved": "The server did not answer, and the schedule of the loan changed after you sent. Close this window and read the schedule before you try again.",
+    "unknown": "The server did not answer, and we do not know whether what you sent was recorded. Nothing is sent again until we know.",
+    "look": "Check whether it was recorded"
   }
 }

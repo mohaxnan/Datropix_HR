@@ -43,6 +43,9 @@ export function failureFromResponse(response: Response, body: unknown): ApiFailu
 
 export const NETWORK_FAILURE: ApiFailure = { kind: 'error', code: 'NETWORK', requestId: null, details: [] };
 
+/** No answer, or one that does not say whether anything was saved. */
+export const isUnsure = ({ code }: Pick<ApiFailure, 'code'>): boolean => ['NETWORK', 'INTERNAL', 'SERVICE_UNAVAILABLE'].includes(code);
+
 export type CallOutcome<T> = { ok: true; data: T } | { ok: false; failure: ApiFailure };
 
 /** Runs one generated-client call and folds every failure (HTTP or network) into an `ApiFailure`. */

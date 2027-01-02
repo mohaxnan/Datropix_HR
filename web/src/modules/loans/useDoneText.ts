@@ -1,9 +1,9 @@
-import type { Problem } from '@/components/attachments/fileRules';
 import { useAttachmentsTranslation } from '@/components/attachments/useAttachmentsTranslation';
 import { formatSar } from '@/modules/payroll/payrollModel';
 import { freeInstallments } from './loansModel';
 import { useMonthLabel } from './loansUi';
 import type { EarlySettlement, Loan } from './loanTypes';
+import type { FileResult } from './settlementFiles';
 import { useLoansTranslation } from './useLoansTranslation';
 
 /** What a saved change did, in words, from the loan before and after: on its own page and in the employee's file. */
@@ -12,9 +12,12 @@ export function useDoneText() {
   const { t: tFiles } = useAttachmentsTranslation();
   const monthLabel = useMonthLabel();
   return {
-    /** `problem`: the payment is recorded, and its file did not get there. */
-    settled({ loan: next, settled_amount }: EarlySettlement, problem: Problem | null): string {
-      if (problem) return t('inFile.settlements.fileFailed', { why: tFiles(`problem.${problem}`, { n: 10 }) });
+    /** `problem`: the payment is recorded, and its file did not get there. `where`: the page shows the payments, or only his file does. */
+    settled({ loan: next, settled_amount }: EarlySettlement, problem: FileResult | null, where: 'here' | 'inFile'): string {
+      if (problem) {
+        const what = problem === 'MAYBE' ? t('inFile.settlements.fileMaybe') : t('inFile.settlements.fileFailed', { why: tFiles(`problem.${problem}`, { n: 10 }) });
+        return `${what} ${t(`inFile.settlements.addFile${where === 'here' ? 'Here' : 'InFile'}`)}`;
+      }
       if (next.stage === 'REPAID') return t('settle.done');
       if (next.in_payroll === next.outstanding) return t('settle.donePartial', { remaining: formatSar(next.in_payroll) });
       return t('settle.donePart', { amount: formatSar(settled_amount), remaining: formatSar(next.outstanding) });

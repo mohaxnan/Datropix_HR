@@ -10,7 +10,6 @@ import type { Loan, LoanPayoutWay } from './loanTypes';
 import type { PayoutRun } from './loansModel';
 import { loansApi } from './loansApi';
 import { useMonthLabel } from './loansUi';
-import { useTodayCivilDate } from '@/lib/date';
 import { useLoanSave } from './useLoanSave';
 import { useLoansTranslation } from './useLoansTranslation';
 
@@ -41,7 +40,6 @@ export function PayoutWayDialog({ loan, run, onClose, onSaved, onRefused }: { lo
   const now = loan.payout_way ?? 'OUTSIDE';
   const ways = loan.payout_ways ?? [];
   const [chosen, setChosen] = useState<LoanPayoutWay>(now);
-  const today = useTodayCivilDate();
   const [due, setDue] = useState(loan.payout_due_on ?? '');
   const { saving, errors, refused, failure, save } = useLoanSave<'payout_due_on'>({ fields: ['payout_due_on'], onRefused });
   // The type may have changed meanwhile: only what is allowed now is sent.
@@ -61,7 +59,7 @@ export function PayoutWayDialog({ loan, run, onClose, onSaved, onRefused }: { lo
       {ways.length > 1 ? <Choice label={t('payout.way.label')} name="payout-way" options={ways.map((key) => ({ key, label: t(`payout.way.${key}`), about: t(`payout.way.about.${key}`) }))} value={way} onChange={setChosen} /> : null}
       {way === 'OUTSIDE' ? (
         <Field label={t('payout.due')} hint={t('payout.dueHint')} error={errors.payout_due_on ? t('payout.dueRange') : undefined}>
-          {(control) => <Input {...control} type="date" name="payout_due_on" min={today} value={due} onChange={(event) => setDue(event.target.value)} />}
+          {(control) => <Input {...control} type="date" name="payout_due_on" value={due} onChange={(event) => setDue(event.target.value)} />}
         </Field>
       ) : null}
       {run && way === 'OUTSIDE' && way !== now ? (

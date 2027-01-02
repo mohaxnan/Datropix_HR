@@ -13,7 +13,7 @@ import { LOAN_PAPER_OWNER_TYPE, mayOpenPapers } from '../LoanPapers';
 import { AddToLoanDialog } from '../LoanWords';
 import { loansApi } from '../loansApi';
 import { loanActions, payoutWayChange } from '../loansModel';
-import type { Loan } from '../loanTypes';
+import type { Loan, LoanChangeRequest } from '../loanTypes';
 import { PayoutDialog } from '../PayoutDialog';
 import { PayoutWayDialog } from '../PayoutWay';
 import { SettleDialog } from '../SettleDialog';
@@ -44,7 +44,9 @@ export function FileLoan({ loan, whose, name, own, known, onLoan, onClose }: { l
   const payoutRun = usePayoutRun(loan, revision);
   const requests = useApiLoad(() => loansApi.changeRequests(client, loan.id), [client, loan.id, revision]);
   /** An early payment closes his approved request; without the link it could be recorded twice. */
-  const answers = requests.state.status === 'ready' ? (requests.state.data.items.find(({ kind, status }) => kind === 'SETTLE' && status === 'APPROVED') ?? null) : null;
+  const approved = requests.state.status === 'ready' ? (requests.state.data.items.find(({ kind, status }) => kind === 'SETTLE' && status === 'APPROVED') ?? null) : null;
+  /** The request the dialog opened with: it keeps its link when it is closed meanwhile, and the server refuses a second payment. */
+  const [answering, setAnswering] = useState<LoanChangeRequest | null>(null);
   const allowed = loanActions(loan, { own, can });
   const manages = known && !own && can(PERMISSION.loansManage);
   const open = loan.status === 'PENDING' || loan.status === 'ACTIVE';
@@ -62,6 +64,7 @@ export function FileLoan({ loan, whose, name, own, known, onLoan, onClose }: { l
   }
   const ask = (next: Dialog) => {
     setNotice(null);
+    setAnswering(next === 'settle' ? approved : null);
     setDialog(next);
   };
   const actions: ReadonlyArray<{ key: Dialog; label: string; icon?: LucideIcon; may: boolean }> = [
@@ -114,7 +117,7 @@ export function FileLoan({ loan, whose, name, own, known, onLoan, onClose }: { l
               </section>
             ) : null,
           settlements: (waiting) => (
-            <Settlements loan={loan} own={own} manages={manages} may={known && allowed.settle} waiting={waiting} revision={revision} onAdd={() => ask('settle')} onFiles={() => setRevision((n) => n + 1)} />
+            <Settlements loan={loan} own={own} manages={manages} may={known && allowed.settle} requests={requests.state.status} onReadRequests={requests.reload} waiting={waiting} revision={revision} onAdd={() => ask('settle')} onFiles={() => setRevision((n) => n + 1)} />
           ),
         }}
         whose={
@@ -149,10 +152,10 @@ export function FileLoan({ loan, whose, name, own, known, onLoan, onClose }: { l
       {dialog === 'settle' ? (
         <SettleDialog
           {...dialogProps}
-          answers={answers}
+          answers={answering ?? approved}
           requests={requests.state.status}
           onReadRequests={requests.reload}
-          onSettled={(result, problem) => saved(result.loan, doneText.settled(result, problem), problem ? 'warning' : 'success')}
+          onSettled={(result, problem) => saved(result.loan, doneText.settled(result, problem, 'here'), problem ? 'warning' : 'success')}
         />
       ) : null}
     </>

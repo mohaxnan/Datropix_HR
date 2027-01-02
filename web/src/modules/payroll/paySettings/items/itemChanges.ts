@@ -1,7 +1,7 @@
 import type { ApiClient } from '@datropix/api-client';
 import { useCallback } from 'react';
 import { useApiClient } from '@/lib/api';
-import { type ApiFailure, type CallOutcome, callApi, useApiLoad } from '@/lib/apiResult';
+import { type ApiFailure, type CallOutcome, callApi, isUnsure, useApiLoad } from '@/lib/apiResult';
 import { nameKey } from '../../entryName';
 import { callDelete, payrollApi } from '../../payrollApi';
 import type { PayItem, PayItemInput, PayItemKind, PayItemList, PayItemPatch } from '../../payrollTypes';
@@ -23,8 +23,7 @@ export type Outcome<T> =
   | { kind: 'refused'; failure: ApiFailure };
 export type ItemOutcome = Outcome<PayItem>;
 
-/** No answer, or one that does not say whether the change was saved. */
-export const isUnsure = ({ code }: ApiFailure) => ['NETWORK', 'INTERNAL', 'SERVICE_UNAVAILABLE'].includes(code);
+export { isUnsure };
 export const says = (failure: ApiFailure, code: string) => failure.details.some((detail) => detail.code === code);
 
 /** Reads the list again: the items, or null when they cannot be read. The page shows them at once. */
