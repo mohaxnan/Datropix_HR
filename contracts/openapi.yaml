@@ -53488,7 +53488,9 @@ components:
         - created_at
       properties:
         employee:
-          $ref: "#/components/schemas/EmployeeRef"
+          oneOf:
+            - $ref: "#/components/schemas/EmployeeRef"
+            - type: "null"
           description: The employee's number and names.
         payment_methods:
           type: array
@@ -53790,7 +53792,9 @@ components:
         - recorded_at
       properties:
         recorded_by:
-          $ref: "#/components/schemas/EmployeeRef"
+          oneOf:
+            - $ref: "#/components/schemas/EmployeeRef"
+            - type: "null"
           description: Who recorded it. Absent for a user without an employee record.
         amount:
           $ref: "#/components/schemas/Money"
@@ -53874,7 +53878,9 @@ components:
         - reversed_at
       properties:
         reversed_by:
-          $ref: "#/components/schemas/EmployeeRef"
+          oneOf:
+            - $ref: "#/components/schemas/EmployeeRef"
+            - type: "null"
           description: Who took it back. Absent for a user without an employee record.
         id:
           type: string

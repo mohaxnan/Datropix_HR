@@ -25992,7 +25992,7 @@ export interface components {
              */
             due_by?: components["schemas"]["CivilDate"] | null;
             /** @description The employee's number and names. */
-            employee?: components["schemas"]["EmployeeRef"];
+            employee?: components["schemas"]["EmployeeRef"] | null;
             /** Format: uuid */
             employee_id: string;
             /**
@@ -26211,7 +26211,7 @@ export interface components {
             payee_note: string | null;
             recorded_at: components["schemas"]["Timestamp"];
             /** @description Who recorded it. Absent for a user without an employee record. */
-            recorded_by?: components["schemas"]["EmployeeRef"];
+            recorded_by?: components["schemas"]["EmployeeRef"] | null;
             /** Format: uuid */
             recorded_by_membership_id: string;
             /** @description The transfer or cheque number. */
@@ -26254,7 +26254,7 @@ export interface components {
             reason: string;
             reversed_at: components["schemas"]["Timestamp"];
             /** @description Who took it back. Absent for a user without an employee record. */
-            reversed_by?: components["schemas"]["EmployeeRef"];
+            reversed_by?: components["schemas"]["EmployeeRef"] | null;
             /** Format: uuid */
             reversed_by_membership_id: string;
         };
