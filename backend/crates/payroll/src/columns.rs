@@ -902,6 +902,7 @@ mod tests {
             name_ar: "بند تجريبي".to_owned(),
             name_en: "Synthetic item".to_owned(),
             amount,
+            correction: None,
             minutes: None,
             overtime: None,
             formula: None,

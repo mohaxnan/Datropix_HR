@@ -7383,6 +7383,7 @@ fn the_matrix_lists_every_documented_operation() {
             exit_case: Uuid::nil(),
             exit_employee: Uuid::nil(),
             exit_to_cancel: Uuid::nil(),
+            exit_to_close: Uuid::nil(),
         },
         letter: Uuid::nil(),
         failed_letter: Uuid::nil(),
