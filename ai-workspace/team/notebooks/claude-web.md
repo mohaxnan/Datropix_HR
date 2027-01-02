@@ -2465,3 +2465,11 @@
 - A new lazy i18n namespace is listed in the i18n test as well.
 - Two calendars make a range too long for a table cell: `TripDayLines` puts from, to and the count on lines of their own.
 - 2027-01-02: controls of the payroll settings (`task/T-0280-pay-settings-looks-web`). Their look comes from `useControlLook()` in `lib/themeScope.tsx`, set by the shell; `Select` is then a box with the control inside, so `className` sizes the box.
+
+## 2027-01-02 — T-0297: flight ticket requests (branch `task/T-0297-ticket-requests-web`)
+- `modules/tickets/`, built like `modules/trips/`. `blockedBy` says what closes the form; a missing cost does not, such a request is sent and waits.
+- The year and the most family members come from the form of the server, never from today's date or the policy.
+- A yes or no among the facts of a request is a boolean: `yesNo` in `requestFacts.ts`.
+- A pay item that open requests keep on: `OPEN_REQUESTS` and `offRequests` in `paySettings/items/itemTrouble.tsx`.
+- `rolesModel.test.ts` reads the server's catalogue: a self-service right added here fails until the server branch is joined.
+- Taking a whole file from another branch can bring back older words: take the lines that are new.
