@@ -130,6 +130,8 @@ pub enum NotificationKind {
     OvertimeRequestWithdrawn,
     /// HR cancelled an approved business trip of yours (`due_date` = its first day, T-0270).
     BusinessTripWithdrawn,
+    /// HR cancelled an approved ticket request of yours (`period` = its year, T-0297).
+    FlightTicketWithdrawn,
     /// A request of yours that waited was closed because the shift of its day was removed or replaced in the
     /// roster (T-0262 S3; `request_type_code` = `overtime_request` / `short_absence`, `due_date` = its day).
     RequestClosedShiftRemoved,
@@ -166,7 +168,7 @@ pub enum NotificationKind {
 }
 
 impl NotificationKind {
-    pub const ALL: [NotificationKind; 65] = [
+    pub const ALL: [NotificationKind; 66] = [
         NotificationKind::ApprovalWaiting,
         NotificationKind::RequestApproved,
         NotificationKind::RequestRejected,
@@ -220,6 +222,7 @@ impl NotificationKind {
         NotificationKind::ShortAbsenceWithdrawn,
         NotificationKind::OvertimeRequestWithdrawn,
         NotificationKind::BusinessTripWithdrawn,
+        NotificationKind::FlightTicketWithdrawn,
         NotificationKind::RequestClosedShiftRemoved,
         NotificationKind::SalaryPaid,
         NotificationKind::SalaryReceiptReminder,
@@ -289,6 +292,7 @@ impl NotificationKind {
             NotificationKind::ShortAbsenceWithdrawn => "SHORT_ABSENCE_WITHDRAWN",
             NotificationKind::OvertimeRequestWithdrawn => "OVERTIME_REQUEST_WITHDRAWN",
             NotificationKind::BusinessTripWithdrawn => "BUSINESS_TRIP_WITHDRAWN",
+            NotificationKind::FlightTicketWithdrawn => "FLIGHT_TICKET_WITHDRAWN",
             NotificationKind::RequestClosedShiftRemoved => "REQUEST_CLOSED_SHIFT_REMOVED",
             NotificationKind::SalaryPaid => "SALARY_PAID",
             NotificationKind::SalaryReceiptReminder => "SALARY_RECEIPT_REMINDER",
@@ -421,7 +425,7 @@ pub struct NotificationParams {
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub threshold_days: Option<i32>,
     /// PAYSLIP_AVAILABLE, SALARY_*, and the approval kinds of a `payroll_run`: the payroll month `YYYY-MM`;
-    /// ATTENDANCE_*: the attendance month.
+    /// ATTENDANCE_*: the attendance month. FLIGHT_TICKET_WITHDRAWN: the year `YYYY` of the tickets.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub period: Option<String>,
     /// PAYSLIP_AVAILABLE, SALARY_*: the payroll run of the payslip.

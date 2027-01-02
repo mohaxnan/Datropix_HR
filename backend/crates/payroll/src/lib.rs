@@ -160,6 +160,7 @@ pub mod stand_in;
 pub mod summary;
 pub mod summary_pdf;
 pub mod ticket_policy;
+pub mod tickets;
 pub mod time_locks;
 pub mod trial;
 pub mod trip_amount;
@@ -215,6 +216,16 @@ pub const TRIP_REQUEST_ON_BEHALF: Permission = Permission::new("payroll.trip.req
 /// Cancel approved business trips of other employees in scope.
 pub const TRIP_MANAGE: Permission = Permission::new("payroll.trip.manage");
 
+/// View flight ticket requests of people in scope (T-0297).
+pub const TICKET_READ: Permission = Permission::new("payroll.ticket.read");
+/// Request flight tickets for oneself.
+pub const TICKET_REQUEST: Permission = Permission::new("payroll.ticket.request");
+/// Request flight tickets for another employee in scope.
+pub const TICKET_REQUEST_ON_BEHALF: Permission =
+    Permission::new("payroll.ticket.request_on_behalf");
+/// Cancel approved flight tickets of other employees in scope.
+pub const TICKET_MANAGE: Permission = Permission::new("payroll.ticket.manage");
+
 const EVERYONE: &[DefaultRole] = &[
     DefaultRole::HrAdmin,
     DefaultRole::HrOfficer,
@@ -223,7 +234,7 @@ const EVERYONE: &[DefaultRole] = &[
 ];
 
 /// Every permission this crate checks, with its default roles (OWNER holds every permission). The
-/// descriptions equal the catalog rows of migrations 0020, 0099, 0104, 0148 and 0173.
+/// descriptions equal the catalog rows of migrations 0020, 0099, 0104, 0148, 0173 and 0175.
 pub const PERMISSIONS: &[PermissionDef] = &[
     PermissionDef {
         permission: RUN_READ,
@@ -291,6 +302,27 @@ pub const PERMISSIONS: &[PermissionDef] = &[
     PermissionDef {
         permission: TRIP_MANAGE,
         description: "Cancel approved business trips of employees in scope",
+        roles: &[DefaultRole::HrAdmin],
+    },
+    // T-0297: the roles of the same rights on trips; migration 0175 gives them to every role that held those.
+    PermissionDef {
+        permission: TICKET_READ,
+        description: "View flight ticket requests of people in scope",
+        roles: EVERYONE,
+    },
+    PermissionDef {
+        permission: TICKET_REQUEST,
+        description: "Request flight tickets for oneself",
+        roles: EVERYONE,
+    },
+    PermissionDef {
+        permission: TICKET_REQUEST_ON_BEHALF,
+        description: "Request flight tickets for another employee in scope",
+        roles: &[DefaultRole::HrAdmin, DefaultRole::HrOfficer],
+    },
+    PermissionDef {
+        permission: TICKET_MANAGE,
+        description: "Cancel approved flight tickets of employees in scope",
         roles: &[DefaultRole::HrAdmin],
     },
 ];
@@ -369,7 +401,8 @@ impl Payroll {
 pub async fn ensure_setup(tx: &mut TenantTx) -> Result<(), AppError> {
     gosi::seed_defaults(tx).await?;
     approvals::config::ensure_builtin_type(tx, &approval_type()).await?;
-    approvals::config::ensure_builtin_type(tx, &trips::approval_type()).await
+    approvals::config::ensure_builtin_type(tx, &trips::approval_type()).await?;
+    approvals::config::ensure_builtin_type(tx, &tickets::approval_type()).await
 }
 
 /// Logs a failed statement by SQLSTATE only (never values) and maps it to the API error.

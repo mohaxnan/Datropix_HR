@@ -309,6 +309,30 @@ pub const REQUEST_KINDS: &[RequestKindDescriptor] = &[
             on_returned: true,
         },
     },
+    // Flight tickets (T-0297): as a business trip, paid by the ticket policy.
+    RequestKindDescriptor {
+        code: "flight_ticket",
+        module: "payroll",
+        money: true,
+        needs_person: false,
+        person_rejects: false,
+        reader_right: None,
+        pay_facts: pay("payroll.run.read", true, &[]),
+        share_fact: None,
+        condition_facts: &[
+            "ticket_year",
+            "ticket_count",
+            "family_members",
+            "hire_date",
+            "ticket_paid_this_year",
+        ],
+        record_type: None,
+        task_event: None,
+        decision: DecisionJob {
+            job: "payroll.run.decided",
+            on_returned: true,
+        },
+    },
     // Employee loan / advance.
     RequestKindDescriptor {
         code: "loan",

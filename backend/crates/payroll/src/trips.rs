@@ -40,6 +40,7 @@ use crate::payments::month_of;
 use crate::trip_amount::{
     Offer, TripAllowance, TripAllowances, TripDays, TripProblem, TripTerms, offer, open_allowances,
 };
+use crate::trip_pay::BUSINESS_TRIP;
 use crate::trip_policies::{
     TripCity, TripDestination, TripPolicyRef, TripPolicySummary, TripStayBasis, of_employees,
 };
@@ -117,12 +118,12 @@ impl TripStatus {
         }
     }
 
-    fn from_db(value: &str) -> Option<Self> {
+    pub(crate) fn from_db(value: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|one| one.db_value() == value)
     }
 }
 
-/// The run that carries the amount of the trip.
+/// The run that carries the amount of a business trip or a ticket request.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[cfg_attr(feature = "openapi", schema(as = PayrollTripPayment))]
@@ -130,11 +131,11 @@ pub struct TripPayment {
     pub run_id: Uuid,
     /// `YYYY-MM`.
     pub month: String,
-    /// As the business trip item said when the run was calculated.
+    /// As the pay item said when the run was calculated.
     pub way: EntryPaymentWay,
 }
 
-/// Who cancelled an approved trip, when and why.
+/// Who cancelled an approved business trip or ticket request, when and why.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[cfg_attr(feature = "openapi", schema(as = PayrollTripWithdrawal))]
@@ -264,7 +265,7 @@ pub struct TripInput {
     pub allowances: TripAllowances,
 }
 
-/// Cancel an approved trip.
+/// Cancel an approved business trip or ticket request.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[cfg_attr(feature = "openapi", schema(as = PayrollTripWithdrawInput))]
@@ -430,7 +431,7 @@ impl Stored {
 // --- who sees and may do what ---------------------------------------------------------------------------------------------
 
 /// Needs `permission` on the employee. 404 for an unknown one.
-async fn require_on_employee(
+pub(crate) async fn require_on_employee(
     tx: &mut TenantTx,
     caller: &Caller<'_>,
     permission: Permission,
@@ -449,19 +450,32 @@ async fn require_on_employee(
     Ok(facts)
 }
 
-/// Whose trip it is to be: his own with [`TRIP_REQUEST`], another one's with [`TRIP_REQUEST_ON_BEHALF`] on him.
-async fn resolve_employee(
+/// The rights on one kind of request that payroll pays: business trips, flight tickets ([`crate::tickets`]).
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct RequestRights {
+    pub request: Permission,
+    pub on_behalf: Permission,
+    pub manage: Permission,
+}
+
+const RIGHTS: RequestRights = RequestRights {
+    request: TRIP_REQUEST,
+    on_behalf: TRIP_REQUEST_ON_BEHALF,
+    manage: TRIP_MANAGE,
+};
+
+/// Who the request is for: himself with `rights.request`, another employee with `rights.on_behalf` on him.
+pub(crate) async fn resolve_employee(
     tx: &mut TenantTx,
     caller: &Caller<'_>,
+    rights: RequestRights,
     employee_id: Option<Uuid>,
 ) -> Result<EmployeeFacts, AppError> {
     let own = people::directory::employee_of_membership(tx, caller.principal.membership_id).await?;
     match employee_id {
-        Some(id) if Some(id) != own => {
-            require_on_employee(tx, caller, TRIP_REQUEST_ON_BEHALF, id).await
-        }
+        Some(id) if Some(id) != own => require_on_employee(tx, caller, rights.on_behalf, id).await,
         _ => {
-            caller.grants(tx, TRIP_REQUEST).await?;
+            caller.grants(tx, rights.request).await?;
             let own = own.ok_or_else(|| invalid("employee_id", "NOT_LINKED"))?;
             people::directory::employee_facts(tx, own)
                 .await?
@@ -470,23 +484,31 @@ async fn resolve_employee(
     }
 }
 
-/// What the caller holds, once for all trips of an answer.
-struct Viewer {
-    own: Option<Uuid>,
+/// What the caller holds, once for all requests of an answer.
+pub(crate) struct Viewer {
+    pub own: Option<Uuid>,
     payroll: Grants,
-    requests: bool,
+    pub requests: bool,
     manage: Grants,
 }
 
 impl Viewer {
-    async fn of(tx: &mut TenantTx, caller: &Caller<'_>) -> Result<Self, AppError> {
+    pub(crate) async fn of(
+        tx: &mut TenantTx,
+        caller: &Caller<'_>,
+        rights: RequestRights,
+    ) -> Result<Self, AppError> {
         let me = &caller.principal;
         // Not `Caller::grants`: holding a right nowhere is an answer here, not a 403.
         Ok(Viewer {
             own: people::directory::employee_of_membership(tx, me.membership_id).await?,
             payroll: caller.access.grants(tx, me, RUN_READ).await?,
-            requests: !caller.access.grants(tx, me, TRIP_REQUEST).await?.is_empty(),
-            manage: caller.access.grants(tx, me, TRIP_MANAGE).await?,
+            requests: !caller
+                .access
+                .grants(tx, me, rights.request)
+                .await?
+                .is_empty(),
+            manage: caller.access.grants(tx, me, rights.manage).await?,
         })
     }
 
@@ -497,7 +519,16 @@ impl Viewer {
             })
     }
 
-    fn sees_amounts(&self, caller: &Caller<'_>, employee: Uuid, of: Option<&Subject>) -> bool {
+    pub(crate) fn manages(&self, caller: &Caller<'_>, of: Option<&Subject>) -> bool {
+        Self::covers(&self.manage, caller, of)
+    }
+
+    pub(crate) fn sees_amounts(
+        &self,
+        caller: &Caller<'_>,
+        employee: Uuid,
+        of: Option<&Subject>,
+    ) -> bool {
         self.own == Some(employee) || Self::covers(&self.payroll, caller, of)
     }
 
@@ -512,7 +543,7 @@ impl Viewer {
             && if self.own == Some(trip.employee_id) {
                 self.requests && trip.days.first.as_naive() > today
             } else {
-                Self::covers(&self.manage, caller, of)
+                self.manages(caller, of)
             }
     }
 }
@@ -545,7 +576,7 @@ async fn shown(
     let refs = people::insights::refs_by_employee_or_membership(tx, &named).await?;
     let subjects = people::directory::subjects_of(tx, &people).await?;
     let policies = of_employees(tx, &waiting).await?;
-    let viewer = Viewer::of(tx, caller).await?;
+    let viewer = Viewer::of(tx, caller, RIGHTS).await?;
     let today = module.today();
     trips
         .into_iter()
@@ -629,14 +660,14 @@ pub async fn form(
         .database()
         .begin_tenant(&caller.principal.tenant)
         .await?;
-    let employee = resolve_employee(&mut tx, caller, employee_id).await?;
+    let employee = resolve_employee(&mut tx, caller, RIGHTS, employee_id).await?;
     let today = module.today();
-    let stopped = trip_switch::is_off(&mut tx, &employee, today, today).await?;
+    let stopped = trip_switch::is_off(&mut tx, BUSINESS_TRIP, &employee, today, today).await?;
     let policy = of_employees(&mut tx, &[employee.id])
         .await?
         .remove(&employee.id);
     let subject = people::directory::subject_of_employee(&mut tx, employee.id).await?;
-    let viewer = Viewer::of(&mut tx, caller).await?;
+    let viewer = Viewer::of(&mut tx, caller, RIGHTS).await?;
     let sees = viewer.sees_amounts(caller, employee.id, subject.as_ref());
     let employee = people::insights::employee_refs(&mut tx, &[employee.id])
         .await?
@@ -704,10 +735,10 @@ pub async fn submit(
         .database()
         .begin_tenant(&caller.principal.tenant)
         .await?;
-    let employee = resolve_employee(&mut tx, caller, input.employee_id).await?;
+    let employee = resolve_employee(&mut tx, caller, RIGHTS, input.employee_id).await?;
     trip_switch::hold_on(&mut tx).await?;
-    if trip_switch::is_off(&mut tx, &employee, first, module.today()).await? {
-        return Err(trip_switch::stopped());
+    if trip_switch::is_off(&mut tx, BUSINESS_TRIP, &employee, first, module.today()).await? {
+        return Err(trip_switch::stopped(BUSINESS_TRIP));
     }
     ensure_setup(&mut tx).await?;
     // Two requests about one employee are checked one after the other.
@@ -867,7 +898,7 @@ pub async fn list(
         .access
         .grants(&mut tx, &caller.principal, TRIP_REQUEST_ON_BEHALF)
         .await?;
-    let viewer = Viewer::of(&mut tx, caller).await?;
+    let viewer = Viewer::of(&mut tx, caller, RIGHTS).await?;
     let mut answer = TripPage {
         items: Vec::new(),
         total: 0,

@@ -1088,6 +1088,16 @@ pub const TENANT_TABLES: &[TenantTable] = &[
                  WHERE NOT EXISTS (SELECT 1 FROM time_trip_days d WHERE d.trip_id = t.id) ORDER BY t.id LIMIT 1) t ON true"
         ),
     },
+    // T-0297 (0175): the tickets of a new employee for a year.
+    TenantTable {
+        name: "public.payroll_ticket_requests",
+        insert: with_params!(
+            employee_cte!(),
+            " INSERT INTO payroll_ticket_requests (tenant_id, employee_id, year, family_members, requested_by_membership_id) \
+             SELECT e.tenant_id, e.id, 2026, 1, m.id \
+             FROM e, p, LATERAL (SELECT id FROM user_memberships WHERE tenant_id = p.tenant_id LIMIT 1) m"
+        ),
+    },
     TenantTable {
         name: "public.payroll_hour_policies",
         insert: with_params!(
@@ -3418,6 +3428,40 @@ pub const FK_PROBES: &[FkProbe] = &[
         statement: "INSERT INTO time_trip_days (tenant_id, employee_id, trip_id, first_day, last_day) \
                     SELECT $2, e.id, $1::uuid, DATE '2026-02-01', DATE '2026-02-01' FROM employees e WHERE e.tenant_id = $2 \
                     ORDER BY e.id LIMIT 1",
+    },
+    // T-0297 (0175): tickets of B's employee, asked for by B's member; the approval request, who cancelled it and the run that carries it
+    // (the fixture has an approved request with an amount, and one that waits).
+    FkProbe {
+        constraint: "public.payroll_ticket_requests.payroll_ticket_requests_employee_fk",
+        target: FkTarget::Employee,
+        statement: "INSERT INTO payroll_ticket_requests (tenant_id, employee_id, year, family_members, requested_by_membership_id) \
+                    SELECT $2, $1::uuid, 2030, 0, t.requested_by_membership_id FROM payroll_ticket_requests t \
+                    WHERE t.tenant_id = $2 LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.payroll_ticket_requests.payroll_ticket_requests_requested_by_fk",
+        target: FkTarget::Membership,
+        statement: "INSERT INTO payroll_ticket_requests (tenant_id, employee_id, year, family_members, requested_by_membership_id) \
+                    SELECT $2, t.employee_id, 2031, 0, $1::uuid FROM payroll_ticket_requests t WHERE t.tenant_id = $2 LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.payroll_ticket_requests.payroll_ticket_requests_approval_fk",
+        target: FkTarget::ApprovalRequest,
+        statement: "UPDATE payroll_ticket_requests SET approval_request_id = $1::uuid WHERE tenant_id = $2 AND id = ( \
+                    SELECT id FROM payroll_ticket_requests WHERE tenant_id = $2 AND approval_request_id IS NULL ORDER BY id LIMIT 1)",
+    },
+    FkProbe {
+        constraint: "public.payroll_ticket_requests.payroll_ticket_requests_withdrawn_by_fk",
+        target: FkTarget::Membership,
+        statement: "UPDATE payroll_ticket_requests SET status = 'WITHDRAWN', withdrawn_at = now(), \
+                    withdrawn_by_membership_id = $1::uuid, withdraw_reason = 'Synthetic reason' WHERE tenant_id = $2 AND id = ( \
+                    SELECT id FROM payroll_ticket_requests WHERE tenant_id = $2 AND status = 'APPROVED' ORDER BY id LIMIT 1)",
+    },
+    FkProbe {
+        constraint: "public.payroll_ticket_requests.payroll_ticket_requests_run_fk",
+        target: FkTarget::PayrollRun,
+        statement: "UPDATE payroll_ticket_requests SET pay_run_id = $1::uuid, pay_way = 'IN_RUN' WHERE tenant_id = $2 AND id = ( \
+                    SELECT id FROM payroll_ticket_requests WHERE tenant_id = $2 AND status = 'APPROVED' ORDER BY id LIMIT 1)",
     },
     // T-0285: B's hour policy, and B's employee. The employee next to B's policy is one without a policy.
     FkProbe {

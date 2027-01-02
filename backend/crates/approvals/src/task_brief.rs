@@ -29,6 +29,7 @@ const SHOWN: &[(&str, &[&str])] = &[
     ("overtime_request", &["work_date", "minutes"]),
     ("custody_request", &["kind", "category"]),
     ("business_trip", &["city", "first_day", "last_day"]),
+    ("flight_ticket", &["ticket_year", "ticket_count"]),
     ("letter", &["letter_type", "language"]),
     (
         "payroll_run",

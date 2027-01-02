@@ -1,7 +1,7 @@
 //! The annual ticket policy of the company (T-0282, migration 0133): who gets a travel ticket, when it is paid, and what it
 //! costs per nationality.
 //!
-//! - **Stored only.** No run, payslip or settlement reads it yet; paying a ticket is a slice of its own.
+//! - An approved ticket request takes its amount from it ([`crate::tickets`], T-0297); [`rule`] is what they read.
 //! - One policy per company. Nothing saved yet = version 0, no time of payment chosen, no family, no cost.
 //! - **Costs.** The list has every nationality of an active employee, and every one that has a cost. A nationality without a
 //!   cost has none (null), which is not a cost of 0.
@@ -32,7 +32,8 @@ pub const MAX_FAMILY_MEMBERS: i32 = 10;
 /// Highest cost of a ticket, in halalas (migration 0133 CHECK).
 const MAX_COST: i64 = 1_000_000_000;
 
-/// When a ticket is paid. YEARLY: every year. BY_CONTRACT: as the contract of the employee says.
+/// When a ticket is paid. YEARLY: one request every calendar year. BY_CONTRACT: as the contract of the employee says; no ticket can be
+/// asked for with it yet (409 TICKET_BY_CONTRACT_OPEN).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
@@ -71,7 +72,8 @@ pub struct TicketCost {
     pub amount: Option<Money>,
 }
 
-/// The annual ticket policy of the company (T-0282). Stored only: no run pays a ticket yet.
+/// The annual ticket policy of the company (T-0282). An approved ticket request takes its amount from it (T-0297). BY_CONTRACT: no
+/// ticket can be asked for yet.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct TicketPolicy {
@@ -141,6 +143,32 @@ fn decode(row: &sqlx::postgres::PgRow) -> Result<(Uuid, Stored, i32), sqlx::Erro
         max_family_members: i32::from(members),
     };
     Ok((row.try_get("id")?, stored, row.try_get("version")?))
+}
+
+/// What the policy says for tickets of people of some nationalities.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct TicketRule {
+    pub pays: Option<TicketPayment>,
+    /// 0 without family.
+    pub max_family_members: i32,
+    pub version: i32,
+    /// Halalas, by nationality; a nationality without a cost is missing.
+    pub costs: BTreeMap<String, i64>,
+}
+
+/// The policy with every cost, for [`crate::tickets`]; nothing saved yet reads as no time of payment.
+pub(crate) async fn rule(tx: &mut TenantTx) -> Result<TicketRule, AppError> {
+    let policy = read(tx, false).await?;
+    Ok(TicketRule {
+        pays: policy.pays,
+        max_family_members: policy.max_family_members,
+        version: policy.version,
+        costs: policy
+            .costs
+            .into_iter()
+            .filter_map(|cost| Some((cost.nationality, cost.amount?.halalas())))
+            .collect(),
+    })
 }
 
 async fn read(tx: &mut TenantTx, may_change: bool) -> Result<TicketPolicy, AppError> {

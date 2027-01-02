@@ -1425,6 +1425,19 @@ async fn seed_tenant(pool: &PgPool, label: &str) -> Tenant {
     .execute(&mut *tx)
     .await
     .expect("days of a business trip");
+    // T-0297: an approved ticket request that can be cancelled or taken by a run, and one that waits.
+    sqlx::query(
+        "INSERT INTO payroll_ticket_requests (tenant_id, employee_id, year, family_members, requested_by_membership_id, status, \
+         decided_at, terms, amount) VALUES ($1, $2, 2026, 0, $3, 'APPROVED', now(), \
+         jsonb_build_object('nationality', 'SAU', 'cost', 100, 'tickets', 1, 'policy_version', 1), 100), \
+         ($1, $2, 2027, 1, $3, 'PENDING', NULL, NULL, NULL)",
+    )
+    .bind(id)
+    .bind(tenant.employee)
+    .bind(tenant.owner_membership)
+    .execute(&mut *tx)
+    .await
+    .expect("ticket requests");
     // T-0250 S3: the approvers of that group, as a chain of its own.
     tenant.approval_chain = sqlx::query_scalar(
         "INSERT INTO approval_chains (tenant_id, request_type_id, name, priority, steps, active, bound_to) \

@@ -140,6 +140,10 @@ WITH record AS (
     FROM payroll_trips t
     JOIN payroll_trip_cities c ON c.tenant_id = t.tenant_id AND c.id = t.city_id
     UNION ALL
+    SELECT 'flight_ticket', id, approval_request_id,
+           jsonb_build_object('ticket_year', year, 'ticket_count', family_members + 1, 'family_members', family_members)
+    FROM payroll_ticket_requests
+    UNION ALL
     SELECT 'letter', id, approval_request_id, jsonb_build_object('letter_type', letter_type, 'language', language)
     FROM hr_letters
     UNION ALL
@@ -184,6 +188,8 @@ not_compared (type_code, fact_key) AS (
            ('payroll_run', 'attendance_unconfirmed_people'), ('payroll_run', 'attendance_unconfirmed_sheets'),
            ('payroll_run', 'attendance_unconfirmed_overtime_minutes'), ('payroll_run', 'raises_without_past_count'),
            ('payroll_run', 'outside_run_excess_people'), ('payroll_run', 'outside_run_excess'),
+           -- As they were when it was asked for: the hire date can be corrected, a run can be locked later.
+           ('flight_ticket', 'hire_date'), ('flight_ticket', 'ticket_paid_this_year'),
            ('attendance_review', 'legal_entity_name_ar'), ('attendance_review', 'legal_entity_name_en'),
            ('attendance_review', 'employee_count'), ('attendance_review', 'pay_group_name_ar'),
            ('attendance_review', 'pay_group_name_en'), ('attendance_review', 'left_out'),

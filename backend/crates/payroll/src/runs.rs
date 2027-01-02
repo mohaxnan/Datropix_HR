@@ -382,7 +382,8 @@ pub struct RunEntry {
     pub payment_way: EntryPaymentWay,
     /// A deduction that the system may also take by itself: the code of that line, ABSENCE, GOSI_EMPLOYEE or DISCIPLINARY_DEDUCTION
     /// (T-0280). A warning: when it does, both are taken, each on its own line. ADD_READY_BUSINESS_TRIP on an addition of that code:
-    /// an approved trip of his is not paid yet and comes into a run by itself. Not sent for any other entry.
+    /// an approved trip of his is not paid yet and comes into a run by itself; ADD_READY_FLIGHT_TICKET the same of an approved ticket
+    /// request. Not sent for any other entry.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub also_taken_by_system: Option<String>,
 }
@@ -2565,7 +2566,7 @@ pub(crate) async fn calculate_up_to(
     let days_in_period = (to - from).num_days() + 1;
     let mut entries = entries_of(tx, run_id).await?;
     use_current_names(tx, entries.iter_mut()).await?;
-    // The approved business trips it pays (T-0270), as additions; which of them it really carries is said at the end.
+    // The approved business trips (T-0270) and flight tickets (T-0297) it pays, as additions; which of them it really carries is said at the end.
     let trips = crate::trip_pay::for_run(
         tx,
         &run,

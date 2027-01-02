@@ -1008,6 +1008,8 @@ struct PayrollIds {
     /// T-0270: a city of the trip policy that has the fixture employee, and an APPROVED trip of his to it.
     trip_city: Uuid,
     trip: Uuid,
+    /// T-0297: an APPROVED ticket request of the fixture employee for this year.
+    ticket: Uuid,
     /// T-0244 S9: a third legal entity without any run, where a trial run may be made.
     trial_entity: Uuid,
     /// T-0250 S1: a second pay group of the fixture's legal entity, with nobody in it and no run.
@@ -2136,6 +2138,7 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
         reopenable,
         trip_city,
         trip,
+        ticket,
         trial_entity,
         pay_group,
     } = fixture.payroll;
@@ -2857,6 +2860,45 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
             Some(json!({"reason": "Synthetic reason"})),
             ADMINS,
         ),
+        // T-0297: as the trips. A new request is for another employee: the fixture employee has his of this year.
+        case(
+            "GET",
+            "/v1/payroll/tickets",
+            "/v1/payroll/tickets".to_owned(),
+            None,
+            EVERYONE,
+        ),
+        case(
+            "POST",
+            "/v1/payroll/tickets",
+            "/v1/payroll/tickets".to_owned(),
+            Some(json!({
+                "employee_id": salary_holder, "family_members": 0,
+                "year": chrono::Datelike::year(&approvals::saudi_date(chrono::Utc::now())),
+            })),
+            HR,
+        ),
+        case(
+            "GET",
+            "/v1/payroll/tickets/form",
+            format!("/v1/payroll/tickets/form?employee_id={employee}"),
+            None,
+            HR,
+        ),
+        case(
+            "GET",
+            "/v1/payroll/tickets/{ticket_id}",
+            format!("/v1/payroll/tickets/{ticket}"),
+            None,
+            HR,
+        ),
+        case(
+            "POST",
+            "/v1/payroll/tickets/{ticket_id}/withdrawal",
+            format!("/v1/payroll/tickets/{ticket}/withdrawal"),
+            Some(json!({"reason": "Synthetic reason"})),
+            ADMINS,
+        ),
         case(
             "GET",
             "/v1/payroll/company-entry-names",
@@ -3559,6 +3601,7 @@ async fn payroll_ids(
     .unwrap()
     .id;
     let (trip_city, trip) = trip_of(db, &module, &as_owner, employee_id).await;
+    let ticket = ticket_of(db, &module, &as_owner, employee_id).await;
     PayrollIds {
         fresh_entity,
         draft: draft.id,
@@ -3585,9 +3628,57 @@ async fn payroll_ids(
         reopenable,
         trip_city,
         trip,
+        ticket,
         trial_entity,
         pay_group,
     }
+}
+
+/// T-0297: a ticket policy that pays every year, and the request of this employee for this year, approved as the decision job would
+/// approve one while no cost is written for his nationality: nothing is paid for it.
+async fn ticket_of(
+    db: &TestDb,
+    module: &payroll::Payroll,
+    as_owner: &access::Caller<'_>,
+    employee_id: Uuid,
+) -> Uuid {
+    let meta = audit::RequestMeta::default();
+    payroll::ticket_policy::set(
+        module,
+        as_owner,
+        &meta,
+        &payroll::ticket_policy::TicketPolicyInput {
+            pays: payroll::ticket_policy::TicketPayment::Yearly,
+            includes_family: false,
+            max_family_members: 0,
+            expected_version: 0,
+        },
+    )
+    .await
+    .unwrap();
+    let ticket = payroll::tickets::submit(
+        module,
+        as_owner,
+        &meta,
+        &payroll::tickets::TicketInput {
+            employee_id: Some(employee_id),
+            year: chrono::Datelike::year(&module.today()),
+            family_members: 0,
+        },
+    )
+    .await
+    .unwrap();
+    let tenant = as_owner.principal.tenant;
+    let mut tx = db.app_worker().begin_tenant(&tenant).await.unwrap();
+    sqlx::query(
+        "UPDATE payroll_ticket_requests SET status = 'APPROVED', decided_at = now(), amount_problem = 'NO_TICKET_COST' WHERE id = $1",
+    )
+    .bind(ticket.id)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    ticket.id
 }
 
 /// T-0270: a trip policy with one city and this employee, and his trip to it, approved as the decision job would approve one whose
@@ -7673,6 +7764,7 @@ fn the_matrix_lists_every_documented_operation() {
             reopenable: Uuid::nil(),
             trip_city: Uuid::nil(),
             trip: Uuid::nil(),
+            ticket: Uuid::nil(),
             trial_entity: Uuid::nil(),
             pay_group: Uuid::nil(),
         },
@@ -8362,6 +8454,7 @@ async fn the_builtin_request_fact_check_lists_only_what_differs() {
         ("overtime_request", json!({"minutes": 600})),
         // The purpose of a trip is never a fact: one that appears is reported.
         ("business_trip", json!({"days": 300, "purpose": "x"})),
+        ("flight_ticket", json!({"ticket_count": 9})),
         ("time.device_binding", json!({"platform": "IOS"})),
         ("attendance_review", json!({"month": "2020-01"})),
         // The reason of a resignation is never a fact: one that appears is reported.

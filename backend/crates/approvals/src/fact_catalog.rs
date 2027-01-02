@@ -435,6 +435,18 @@ pub const BUILTIN_FACTS: &[(&str, &[FactDef])] = &[
         ],
     ),
     (
+        "flight_ticket",
+        &[
+            fact("ticket_year", Number),
+            // His own and those of his family.
+            fact("ticket_count", Number),
+            fact("family_members", Number),
+            fact("hire_date", Date),
+            // When it was asked for: a locked run of that year has a flight ticket of his.
+            fact("ticket_paid_this_year", FactValueType::YesNo),
+        ],
+    ),
+    (
         "payroll_run",
         &[
             // One month, or several joined by commas.

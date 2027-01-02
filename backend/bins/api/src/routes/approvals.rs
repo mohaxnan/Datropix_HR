@@ -73,6 +73,7 @@ pub(crate) fn engine(state: &AppState) -> Approvals {
         .with_taken_back(Arc::new(::attendance::short_absence::TakenBackAbsences))
         .with_taken_back(Arc::new(::attendance::overtime_request::TakenBackOvertime))
         .with_taken_back(Arc::new(payroll::trips::TakenBackTrips))
+        .with_taken_back(Arc::new(payroll::tickets::TakenBackTickets))
 }
 
 /// The modules' decide guards of the generic engine.
@@ -81,6 +82,7 @@ fn decide_guards() -> Vec<Arc<dyn approvals::DecideGuard>> {
         discipline::decide_guard(Arc::new(SystemClock)),
         loans::decide_guard(Arc::new(SystemClock)),
         Arc::new(payroll::trips::AmountGuard),
+        Arc::new(payroll::tickets::AmountGuard),
         Arc::new(eos::settlement_makers::MakersGuard),
         Arc::new(eos::earlier_months::EarlierMonthsGuard),
         ::leave::approval_check::decide_guard(),
@@ -112,7 +114,7 @@ mod tests {
             assert_eq!(access::catalog::meta(code).scoped, !pay.company_wide);
             checked += 1;
         }
-        assert_eq!(checked, 6);
+        assert_eq!(checked, 7);
         // The rights that open a request besides its path (s876-1).
         for kind in approvals::kinds::REQUEST_KINDS {
             if let Some(right) = kind.reader_right {

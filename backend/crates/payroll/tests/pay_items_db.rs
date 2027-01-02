@@ -1026,8 +1026,8 @@ async fn a_ready_item_nobody_used_leaves_the_list_and_comes_back() {
     w.db.drop_database().await;
 }
 
-/// T-0280 S3q: nothing fills the expense claim yet: on, it stays on; off, it can be switched on. Business trips are paid since T-0270 and
-/// are switched like any other item.
+/// T-0280 S3q: nothing fills the expense claim yet: on, it stays on; off, it can be switched on. Business trips are paid since T-0270,
+/// flight tickets since T-0297, and both are switched like any other item.
 #[tokio::test]
 async fn an_item_nothing_fills_yet_is_locked_while_it_is_on() {
     let w = world().await;
@@ -1054,7 +1054,11 @@ async fn an_item_nothing_fills_yet_is_locked_while_it_is_on() {
         let answer = set(&w, (Addition, code), scope, &input).await;
         refused(answer, conflict, "stopped", "SWITCH_LOCKED");
     }
-    for free in ["BONUS", "ADD_READY_BUSINESS_TRIP"] {
+    for free in [
+        "BONUS",
+        "ADD_READY_BUSINESS_TRIP",
+        "ADD_READY_FLIGHT_TICKET",
+    ] {
         assert_eq!(read(&w, Addition, free).await.switch_lock, None);
     }
     let trips = read(&w, Addition, "ADD_READY_BUSINESS_TRIP").await;

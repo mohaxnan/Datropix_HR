@@ -232,6 +232,22 @@ pub async fn active_by_nationality(tx: &mut TenantTx) -> Result<Vec<(String, i64
     .map_err(query_failed("count employees by nationality"))
 }
 
+/// The nationality code of each of these employees (flight tickets, T-0297); unknown ids are missing from the map.
+pub async fn nationalities_of(
+    tx: &mut TenantTx,
+    ids: &[Uuid],
+) -> Result<std::collections::HashMap<Uuid, String>, AppError> {
+    let rows: Vec<(Uuid, String)> = sqlx::query_as(
+        "SELECT id, nationality FROM employees WHERE tenant_id = $1 AND id = ANY($2)",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(ids)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read nationalities"))?;
+    Ok(rows.into_iter().collect())
+}
+
 /// The ids of the employees with these codes (attendance file import, T-0120); unknown codes are
 /// missing from the map.
 pub async fn employees_by_code(

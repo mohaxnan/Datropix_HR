@@ -142,6 +142,17 @@ const OLD_BUILTIN: &[(&str, &str, &[&str])] = &[
         &["city", "first_day", "last_day", "days", "allowances"],
     ),
     (
+        "flight_ticket",
+        "payroll",
+        &[
+            "ticket_year",
+            "ticket_count",
+            "family_members",
+            "hire_date",
+            "ticket_paid_this_year",
+        ],
+    ),
+    (
         "payroll_run",
         "payroll",
         &[

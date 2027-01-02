@@ -13,6 +13,7 @@ fn all_builtin_types() -> Vec<BuiltinType> {
         loans::change_approval_type(),
         payroll::approval_type(),
         payroll::trips::approval_type(),
+        payroll::tickets::approval_type(),
         eos::approval_type(),
         letters::approval_type(),
         attendance::approval_type(),
@@ -52,6 +53,7 @@ fn every_builtin_type_is_classified_and_money_types_never_auto_approve() {
         [
             "business_trip",
             "eos_settlement",
+            "flight_ticket",
             "loan",
             "loan_change",
             "payroll_run"

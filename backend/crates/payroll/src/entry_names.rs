@@ -59,9 +59,9 @@ const fn ready(code: &'static str, name_ar: &'static str, name_en: &'static str)
     }
 }
 
-/// In the order of the list. The trip and the expense claim have no amount of their own yet: it is entered by hand until the
-/// approved request brings it (T-0270, T-0177).
-const READY_ADDITIONS: [ReadyType; 10] = [
+/// In the order of the list. An approved trip (T-0270) and an approved ticket request (T-0297) bring their amount; that of an expense
+/// claim is entered by hand until T-0177.
+const READY_ADDITIONS: [ReadyType; 11] = [
     ready(
         "ADD_READY_SPECIAL_ALLOWANCE",
         "بدل خاص",
@@ -89,6 +89,10 @@ const READY_ADDITIONS: [ReadyType; 10] = [
     ReadyType {
         way: PaymentWay::OutsideRun,
         ..ready("ADD_READY_BUSINESS_TRIP", "رحلة عمل", "Business trip")
+    },
+    ReadyType {
+        way: PaymentWay::OutsideRun,
+        ..ready("ADD_READY_FLIGHT_TICKET", "تذكرة الطيران", "Flight ticket")
     },
     ReadyType {
         way: PaymentWay::OutsideRun,
@@ -160,6 +164,10 @@ pub(crate) fn about_type(code: &str) -> Option<(&'static str, &'static str)> {
             "ما يستحقه الموظف عن رحلة عمل كلفه بها صاحب العمل",
             "What the employee is due for a business trip he was sent on",
         ),
+        "ADD_READY_FLIGHT_TICKET" => (
+            "قيمة تذكرة السفر السنوية للموظف ومن تشمله السياسة من أسرته",
+            "The value of the yearly travel ticket of the employee and of the family his policy covers",
+        ),
         "ADD_READY_EXPENSE_CLAIM" => (
             "مبلغ دفعه الموظف عن العمل ويُعاد إليه",
             "Money the employee paid for work and gets back",
@@ -213,7 +221,7 @@ pub(crate) fn about_type(code: &str) -> Option<(&'static str, &'static str)> {
 }
 
 /// The listed types of each kind, in the order the web offers them.
-const LISTED_ADDITIONS: [&str; 15] = [
+const LISTED_ADDITIONS: [&str; 16] = [
     "BONUS",
     "COMMISSION",
     "ADD_READY_SPECIAL_ALLOWANCE",
@@ -225,6 +233,7 @@ const LISTED_ADDITIONS: [&str; 15] = [
     "ADD_READY_EID",
     "ADD_READY_TRIP_EXPENSES",
     "ADD_READY_BUSINESS_TRIP",
+    "ADD_READY_FLIGHT_TICKET",
     "ADD_READY_EXPENSE_CLAIM",
     "ALLOWANCE_DIFFERENCE",
     "PRIOR_UNDERPAYMENT",

@@ -534,8 +534,8 @@ way HOUSING is worked out is set here (next section).
 - **The switch per pay group** (`src/entry_switches.rs`, s3a-5): `enabled` of the group's row, for a ready type and an own name, wins over the company both ways; null = follows. Every place that
   refuses or offers a name takes `EntrySwitches`. Off is refused (`IN_OPEN_RUN`) while an open run it reaches has an amount, so no switch moves an amount and no run is marked.
 - A new reader of `payroll_run_entries` that adds amounts must leave OUTSIDE_RUN out.
-- **Business trip and expense claim** (S3m-3) start outside the run; the company may choose another way. The amount of an approved
-  trip comes by itself (T-0270, below); that of a claim is entered by hand until T-0177.
+- **Business trip, flight ticket and expense claim** (S3m-3, T-0297) start outside the run; the company may choose another way. The amount of an approved
+  trip or ticket comes by itself (T-0270 and T-0297, below); that of a claim is entered by hand until T-0177.
 - **Ready additions** (`entry_names::READY_ADDITIONS`): codes `ADD_READY_…`, which no company can have. A company that has one of these names as its own keeps it, and is not offered the ready one.
 - **Ready deductions of S3l** (`READY_DEDUCTIONS`, same rule): `DED_READY_PENALTY` for a penalty that was not recorded as a violation (a recorded one is taken by the discipline module, line
   `DISCIPLINARY_DEDUCTION`), and `DED_READY_ADJUSTMENT`. The penalty, and an own deduction called absence or social insurance, answer `also_taken_by_system`: a warning, the system may take it too, and then both lines are taken.
@@ -602,10 +602,20 @@ way HOUSING is worked out is set here (next section).
 ## The annual ticket policy (src/ticket_policy.rs, T-0282, migration 0133)
 `/v1/payroll/ticket-policy` (read `payroll.run.read`, change `payroll.component.manage`): one policy per company (`payroll_ticket_policies`) and a
 cost per nationality (`payroll_ticket_costs`).
-- **Stored only.** Nothing in a run, a payslip or a settlement reads it; paying a ticket is its own slice.
+- A ticket request takes its family limit and its cost from here (next section); no run reads the policy itself. `BY_CONTRACT` can be stored, but no ticket is asked for while it is chosen.
 - `GET` lists every nationality of an active employee and every one with a cost, with the number of employees. No cost = null, never 0.
 - `PUT` saves the policy, `PUT …/costs/{nationality}` one cost. A cost can come before the policy: `pays` is null until it is chosen.
 - One version for both (409 STALE_VERSION); 0 = nothing was ever saved. Without family 0 members are stored.
+
+## Flight tickets (src/tickets.rs, src/trip_pay.rs, T-0297, migration 0175)
+`/v1/payroll/tickets` (`payroll.ticket.read`, `.request`, `.request_on_behalf`, `.manage`). Who decides is the chain of the built-in type `flight_ticket`; a step of it opens the request without a right on it.
+- **Our decisions until the rule is known, each in one place.** The year is the calendar year in Riyadh (`tickets::year_of`) and only the current one can be asked for; one request per year that waits or is approved
+  (`ONE_A_YEAR`, and a unique index). No waiting time: whoever decides sees `hire_date`, `service_months` and `paid_in_month` (a locked run of that year already paid a ticket, by request or by hand). Every
+  family member gets the full cost of the employee's nationality (`Today::terms`), up to the policy's number and to how many of his file are kept for travel tickets. The company pays the amount; it books nothing.
+- **What stops a payment** is one `TicketProblem`. By contract, without a policy or with too many family members the request is refused. Without a cost it is accepted and only the last approval is refused
+  (409 `ticket` NO_TICKET_COST): somebody with `payroll.component.manage` enters the cost first.
+- **Frozen in the decision job, paid once, cancelled, switched** as a business trip: `trip_pay::KINDS` and `trip_switch` serve both. Codes `TICKETS_STOPPED`, `IN_OPEN_TICKETS`. The first open run that ends in its year or later.
+- The facts for conditions hold no amount. Not covered: the final settlement does not know an unpaid ticket (as for trips).
 
 ## The hour rate policies (src/hour_policies.rs, T-0285, migration 0150)
 `/v1/payroll/hour-policies` (read `payroll.run.read`, change `payroll.component.manage`): how many hours (3 to 12, whole) the day of a group of employees has when an hour is priced.

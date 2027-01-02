@@ -711,6 +711,12 @@ pub const TENANT_TABLES: &[TenantTable] = &[
                  SELECT $1, t.employee_id, t.id, t.first_day, t.last_day FROM payroll_trips t \
                  WHERE $2::uuid IS NOT NULL AND $3::uuid IS NOT NULL LIMIT 1",
     },
+    // T-0297 (0175): the tickets of another year than the seed's.
+    TenantTable {
+        name: "payroll_ticket_requests",
+        insert: "INSERT INTO payroll_ticket_requests (tenant_id, employee_id, year, family_members, requested_by_membership_id) \
+                 SELECT $1, e.id, 2030, 1, $3 FROM employees e WHERE $2::uuid IS NOT NULL LIMIT 1",
+    },
     // T-0288 (0154): a month of its own for each row, as a group has one window a month.
     TenantTable {
         name: "payroll_pay_group_windows",
@@ -1999,6 +2005,9 @@ pub async fn insert_platform_rows(pool: &PgPool, tenant: Uuid, user: Uuid, membe
          WHERE c.tenant_id = $1",
         "INSERT INTO time_trip_days (tenant_id, employee_id, trip_id, first_day, last_day) \
          SELECT tenant_id, employee_id, id, first_day, last_day FROM payroll_trips WHERE tenant_id = $1 LIMIT 1",
+        // T-0297: the tickets of an employee for a year.
+        "INSERT INTO payroll_ticket_requests (tenant_id, employee_id, year, family_members, requested_by_membership_id) \
+         SELECT $1, id, 2029, 1, $3 FROM employees WHERE tenant_id = $1 LIMIT 1",
         // T-0288: one month of the default pay group ends earlier.
         "INSERT INTO payroll_pay_group_windows (tenant_id, pay_group_id, month, ends_on) \
          SELECT $1, id, DATE '2030-01-01', DATE '2030-01-20' FROM payroll_pay_groups WHERE tenant_id = $1 AND is_default LIMIT 1",

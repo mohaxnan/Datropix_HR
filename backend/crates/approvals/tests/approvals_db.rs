@@ -678,6 +678,12 @@ fn builtin_facts(code: &str) -> (&'static str, serde_json::Value, &'static str) 
             json!({"work_date": "2026-12-01", "minutes": 180, "worked_minutes": 120}),
             "minutes",
         ),
+        "flight_ticket" => (
+            "payroll",
+            json!({"ticket_year": 2026, "ticket_count": 3, "family_members": 2, "hire_date": "2024-01-01",
+                "ticket_paid_this_year": false}),
+            "ticket_count",
+        ),
         "business_trip" => (
             "payroll",
             json!({"city": "Synthetic city", "first_day": "2026-12-01", "last_day": "2026-12-03", "days": 3,

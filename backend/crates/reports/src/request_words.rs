@@ -61,6 +61,12 @@ pub(crate) const FACTS: &[(&str, &str, &str, Kind)] = &[
     ("last_day", "آخر يوم", "Last day", Kind::Day),
     ("days", "عدد الأيام", "Days", Kind::Count),
     ("allowances", "البدلات المطلوبة", "Allowances asked for", Kind::Code),
+    // T-0297: flight tickets.
+    ("ticket_year", "سنة التذاكر", "Year of the tickets", Kind::Count),
+    ("ticket_count", "عدد التذاكر", "Tickets", Kind::Count),
+    ("family_members", "منها لأفراد الأسرة", "Of them for family members", Kind::Count),
+    ("hire_date", "تاريخ المباشرة", "Hire date", Kind::Day),
+    ("ticket_paid_this_year", "صُرفت له تذكرة هذه السنة", "A ticket of this year was paid", Kind::YesNo),
     ("work_date", "اليوم المطلوب تصحيحه", "Day to correct", Kind::Day),
     ("from_time", "من الساعة", "From", Kind::Time),
     ("to_time", "إلى الساعة", "To", Kind::Time),

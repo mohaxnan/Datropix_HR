@@ -166,6 +166,21 @@ pub const METADATA: &[PermissionMeta] = &[
         &["payroll.trip.read"],
     ),
     m("payroll.trip.manage", true, true, &["payroll.trip.read"]),
+    // T-0297: flight tickets, with the reaches of the trips.
+    m("payroll.ticket.read", true, false, &[]),
+    m("payroll.ticket.request", false, false, &[]),
+    m(
+        "payroll.ticket.request_on_behalf",
+        true,
+        false,
+        &["payroll.ticket.read"],
+    ),
+    m(
+        "payroll.ticket.manage",
+        true,
+        true,
+        &["payroll.ticket.read"],
+    ),
     m("loans.loan.read", true, false, &[]),
     m("loans.loan.request", false, false, &[]),
     m(

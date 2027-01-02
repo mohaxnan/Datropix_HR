@@ -453,6 +453,10 @@ INSERT INTO payroll_trips (tenant_id, employee_id, city_id, first_day, last_day,
 SELECT e.tenant_id, e.id, c.id, DATE '2026-03-10', DATE '2026-03-12', 'Synthetic trip', true, true, false,
        (SELECT id FROM user_memberships WHERE tenant_id = e.tenant_id ORDER BY id LIMIT 1)
 FROM employees e JOIN payroll_trip_cities c ON c.tenant_id = e.tenant_id WHERE e.tenant_id = :'tenant'::uuid;
+-- T-0297 (migration 0175): the tickets of every employee for a year; the worker approves them at the end of this file.
+INSERT INTO payroll_ticket_requests (tenant_id, employee_id, year, family_members, requested_by_membership_id)
+SELECT e.tenant_id, e.id, 2026, 0, (SELECT id FROM user_memberships WHERE tenant_id = e.tenant_id ORDER BY id LIMIT 1)
+FROM employees e WHERE e.tenant_id = :'tenant'::uuid;
 -- T-0285 (migration 0150): an hour policy with every employee.
 INSERT INTO payroll_hour_policies (tenant_id, name_ar, name_en, name_ar_key, name_en_key, hours, is_default)
 VALUES (:'tenant'::uuid, 'دوام تجريبي', 'Synthetic hours', 'دوام تجريبي', 'synthetic hours', 8, true);
@@ -926,5 +930,8 @@ UPDATE payroll_trips SET status = 'APPROVED', decided_at = now(), terms = '{"syn
 WHERE tenant_id = :'tenant'::uuid;
 INSERT INTO time_trip_days (tenant_id, employee_id, trip_id, first_day, last_day)
 SELECT tenant_id, employee_id, id, first_day, last_day FROM payroll_trips WHERE tenant_id = :'tenant'::uuid;
+-- T-0297: the same of a ticket request.
+UPDATE payroll_ticket_requests SET status = 'APPROVED', decided_at = now(), terms = '{"synthetic": true}'::jsonb, amount = 90000
+WHERE tenant_id = :'tenant'::uuid;
 COMMIT;
 \connect datropix app_user

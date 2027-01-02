@@ -729,7 +729,7 @@ fn circle_in(
 /// `default_payment_way` NOT_ALLOWED; `formula` REQUIRED or NOT_ALLOWED; `formula` or `formula.<place of the part>` with a [`ProblemCode`], and for CIRCLE one `circle:<code>` for each
 /// item, and `pay_group:<id>` when the circle is in a group the company's setting reaches.
 /// 409: `code` CONTRACT_ITEM (not for housing) or NAME_JOINED; `expected_version` STALE_VERSION; `stopped` IN_OPEN_RUN, [`pay_items::IN_CONTRACTS`] (housing),
-/// [`trip_switch::IN_OPEN_TRIPS`] (business trips), [`pay_items::SWITCH_LOCKED`] or [`IN_FORMULA`].
+/// [`trip_switch::IN_OPEN_TRIPS`] (business trips), [`trip_switch::IN_OPEN_TICKETS`] (flight tickets), [`pay_items::SWITCH_LOCKED`] or [`IN_FORMULA`].
 /// Audited.
 pub async fn set(
     module: &Payroll,

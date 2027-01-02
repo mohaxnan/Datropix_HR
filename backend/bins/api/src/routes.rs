@@ -49,6 +49,7 @@ pub mod payroll_payments;
 pub mod payroll_run_notes;
 pub mod payroll_salary;
 pub mod payroll_ticket_policy;
+pub mod payroll_tickets;
 pub mod payroll_trip_policies;
 pub mod payroll_trips;
 pub mod people;
@@ -684,6 +685,13 @@ fn payroll_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
         .routes(routes!(payroll_trips::get_payroll_trip_form))
         .routes(routes!(payroll_trips::get_payroll_trip))
         .routes(routes!(payroll_trips::withdraw_payroll_trip))
+        .routes(routes!(
+            payroll_tickets::list_payroll_tickets,
+            payroll_tickets::submit_payroll_ticket
+        ))
+        .routes(routes!(payroll_tickets::get_payroll_ticket_form))
+        .routes(routes!(payroll_tickets::get_payroll_ticket))
+        .routes(routes!(payroll_tickets::withdraw_payroll_ticket))
         .routes(routes!(
             payroll_pay_items::get_pay_item_setting,
             payroll_pay_items::set_pay_item_setting

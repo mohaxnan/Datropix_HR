@@ -243,6 +243,7 @@ mod tests {
     const OLD_MONEY_TYPES: &[&str] = &[
         "payroll_run",
         "business_trip",
+        "flight_ticket",
         "loan",
         "loan_change",
         "eos_settlement",
@@ -278,6 +279,7 @@ mod tests {
             ],
         ),
         ("business_trip", "payroll.run.read", true, &[]),
+        ("flight_ticket", "payroll.run.read", true, &[]),
         (
             "eos_settlement",
             "eos.settlement.read",
