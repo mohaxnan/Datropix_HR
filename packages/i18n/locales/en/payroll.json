@@ -2265,7 +2265,7 @@
       "PASSED": "The salary of {{month}} was sent or locked without it: the next run takes it once that one is locked",
       "CONSENT_MISSING": "Against the employee, waiting for his written consent: record its date in the run of {{runMonth}}",
       "OVER_LIMIT": "Against the employee, and it did not fit the deduction limit in {{runMonth}}: the next run tries again",
-      "FINAL_SETTLEMENT": "He left and no run covers him: settle it in his final settlement",
+      "FINAL_SETTLEMENT": "He left and no run covers him: his final settlement takes it by itself, so do not enter it there by hand",
       "IN_RUN": "Calculated in the run of {{runMonth}}; settled once it is locked",
       "NOT_PRICED": "Cannot be priced automatically: settle it by hand",
       "other": "Waits for a step this version of the screen does not know"
@@ -2285,7 +2285,7 @@
       "sheet": "Open the attendance sheet",
       "newRun": "Create the run of {{month}}",
       "run": "Open the run",
-      "settlement": "Open the settlement calculator"
+      "settlement": "Open the final settlements"
     },
     "diff": {
       "title": "Attendance differences waiting",

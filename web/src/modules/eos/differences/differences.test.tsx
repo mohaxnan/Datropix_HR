@@ -227,6 +227,32 @@ describe('the changed attendance days of a leaver (T-0290)', () => {
     expect(within(section).queryByRole('button')).toBeNull();
   });
 
+  it('minutes accepted before are not said once no overtime of the day waits, or it was left out (q1144-2)', async () => {
+    const choice = { choice: 'TAKE' as const, accepted_minutes: 60, reason: null, chosen_at: '2026-03-31T08:00:00Z', chosen_by: null };
+    world([differenceLine('2026-01-12', { choice }), overtime({ state: 'LEFT_OUT', choice: { ...choice, choice: 'LEAVE_OUT', accepted_minutes: null, reason: 'Paid cash in March' } })]).show();
+    const section = await card();
+    expect(section).not.toHaveTextContent('Overtime minutes accepted');
+    expect(section).toHaveTextContent(/Overtime that waits for an answer: 1.*30/);
+  });
+
+  it('the paper names what is or may be in his favour and is not in the net, and nothing that is against him (q1144-7)', async () => {
+    world([
+      differenceLine('2026-01-11', { amount: 7_700 }),
+      differenceLine('2026-01-12', { amount: 12_300, state: 'LEFT_OUT' }),
+      differenceLine('2026-01-13', { amount: -4_500, state: 'LEFT_OUT' }),
+      differenceLine('2026-01-14', { amount: -3_000, by_hand: -500, state: 'NOT_TAKEN_BACK' }),
+      differenceLine('2026-01-15', { amount: null, state: 'NOT_PRICED', cause: 'PAID_BEFORE' }),
+      overtime(),
+    ]).show();
+    expect(within(await card()).getByText(/above what is right/)).not.toHaveTextContent('HR settles it by hand');
+    const block = screen.getByRole('region', { name: 'Not in this settlement' });
+    expect(within(block).getAllByRole('term')).toHaveLength(3);
+    expect(block).toHaveTextContent('123.00');
+    expect(block).toHaveTextContent('Counted in a run that was sent before the sheet was confirmed');
+    expect(within(block).getAllByText('No amount calculated')).toHaveLength(2);
+    for (const no of ['77.00', '45.00', '30.00']) expect(block).not.toHaveTextContent(no);
+  });
+
   it('who only reads sees the days without a button, in Arabic too; a settlement without such days has no card', async () => {
     const w = world([differenceLine('2026-01-12'), overtime()]);
     const first = w.show([P.employeeRead, P.eosRead], 'ar');

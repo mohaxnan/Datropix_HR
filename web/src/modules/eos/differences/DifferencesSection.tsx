@@ -6,7 +6,7 @@ import { useApiClient } from '@/lib/api';
 import { useDateFormatters } from '@/lib/date';
 import { Badge, FormDialog } from '@/modules/approvals/approvalsUi';
 import { textareaClasses } from '@/modules/time/scheduleUi';
-import { useMonthLabel } from '@/modules/time/timeUi';
+import { useDuration, useMonthLabel } from '@/modules/time/timeUi';
 import { type DraftDialogProps, type DraftSectionProps, MadeBy, SaveNotes } from '../adjust/DraftParts';
 import { useDraftSave } from '../adjust/useDraftSave';
 import { eosApi } from '../eosApi';
@@ -34,6 +34,7 @@ export function DifferencesSection({ settlement: s, editable, headingRef, onOpen
   const dates = useDateFormatters();
   const month = useMonthLabel();
   const cause = useCause();
+  const duration = useDuration();
   const [asked, setAsked] = useState<SettlementDifferenceLine | null>(null);
   const lines = linesOf(s);
   const warnings = shownDifferenceWarnings(s);
@@ -67,13 +68,15 @@ export function DifferencesSection({ settlement: s, editable, headingRef, onOpen
               ) : null}
               {line.by_hand !== null && line.by_hand !== 0 ? (
                 <p>
-                  {t(line.by_hand > 0 ? 'openAttendance.handToPay' : 'openAttendance.handToTake')} <Money halalas={Math.abs(line.by_hand)} unit />. {t('differences.handApart')}
+                  {t(line.by_hand > 0 ? 'openAttendance.handToPay' : 'openAttendance.handToTake')} <Money halalas={Math.abs(line.by_hand)} unit />. {line.state === 'NOT_TAKEN_BACK' && line.by_hand < 0 ? null : t('differences.handApart')}
                 </p>
               ) : null}
+              {line.overtime_waiting_minutes > 0 && (line.state === 'LEFT_OUT' || line.state === 'OVERTIME_OPEN') ? <p>{t('differences.waiting', { time: duration(line.overtime_waiting_minutes) })}</p> : null}
               {line.state === 'TAKEN' || line.state === 'LEFT_OUT' ? null : <p>{t(`differences.why.${line.state}`)}</p>}
               {line.choice ? (
                 <>
-                  {line.choice.accepted_minutes !== null ? <p>{t('differences.accepted', { number: line.choice.accepted_minutes })}</p> : null}
+                  {/* An answer of before stays in the choice when the overtime is gone: none of it is accepted then. */}
+                  {line.choice.accepted_minutes !== null && line.state === 'TAKEN' && line.overtime_waiting_minutes > 0 ? <p>{t('differences.accepted', { number: line.choice.accepted_minutes })}</p> : null}
                   {line.choice.reason ? <p className="wrap-anywhere whitespace-pre-line">{t('months.because', { reason: line.choice.reason })}</p> : null}
                   <MadeBy by={line.choice.chosen_by} at={line.choice.chosen_at} />
                 </>

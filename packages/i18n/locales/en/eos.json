@@ -105,7 +105,10 @@
     "leaveSet": "Leave balance pay that is paid",
     "setByHand": "Difference set by hand",
     "attendanceToPay": "Attendance differences in favour of the employee",
-    "attendanceToTake": "Attendance differences against the employee"
+    "attendanceToTake": "Attendance differences against the employee",
+    "outside": "Not in this settlement",
+    "outsideHint": "Days whose attendance changed in favour of the employee, or whose amount is not calculated yet. What stands here is not in the net amount above.",
+    "outsideUnknown": "No amount calculated"
   },
   "col": {
     "tier": "Period",
@@ -1587,7 +1590,7 @@
     },
     "warning": {
       "ATTENDANCE_CHOICE_OUTDATED": "A day changed after somebody chose what happens with its difference. Choose again before sending the settlement.",
-      "ATTENDANCE_DIFFERENCES_CHANGED": "The amount of one of these days changed before the final approval, so the settlement is a draft again. Check the days, then send it again.",
+      "ATTENDANCE_DIFFERENCES_CHANGED": "The amount of one of these days changed before the final approval, so the settlement is a draft again. Recalculate and check the days, then send it again.",
       "ATTENDANCE_OVERTIME_BY_HAND": "Some of these days have overtime of a month that paid it by hand. That part is not in the settlement: HR settles it by hand."
     },
     "notSent": {
@@ -1595,6 +1598,7 @@
       "ATTENDANCE_CHOICE_OUTDATED": "The settlement was not sent: a day changed after somebody chose what happens with its difference. Recalculate to see which day it is, then choose again.",
       "ATTENDANCE_LINES_CHANGED": "The settlement was not sent: more is now deducted for attendance differences than at the last calculation. Recalculate, check the days, then send it.",
       "PAYROLL_BUSY": "The settlement was not sent: a payroll run with these days is being processed. Wait a moment, then send it again."
-    }
+    },
+    "waiting": "Overtime that waits for an answer: {{time}}."
   }
 }

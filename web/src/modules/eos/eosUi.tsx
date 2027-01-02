@@ -14,7 +14,8 @@ import type { Settlement, SettlementStatus, SettlementWagePart } from './eosType
 import { entriesOf, partOf } from './adjust/adjustModel';
 import { SHEET_WARNINGS } from './attendance/attendanceModel';
 import { OpenDifferences, OpenSheets } from './attendance/OpenAttendance';
-import { DIFFERENCE_WARNINGS, takenOf } from './differences/differencesModel';
+import { useDuration } from '@/modules/time/timeUi';
+import { DIFFERENCE_WARNINGS, outsideOf, takenOf } from './differences/differencesModel';
 import { useCause } from './differences/useCause';
 import { MONTH_WARNINGS } from './months/monthsModel';
 import { RulesBelowLaw } from './RulesBelowLaw';
@@ -120,6 +121,8 @@ export function EosBreakdown({ settlement, hireDate, print = false }: { settleme
   const custody = useCustodyTranslation();
   const pick = usePick();
   const cause = useCause();
+  const duration = useDuration();
+  const outside = s.status === 'CANCELLED' ? [] : outsideOf(s);
   const award = partOf(s, 'AWARD');
   const leave = partOf(s, 'LEAVE');
   // The additions, then the deductions, each in the order they were added.
@@ -325,6 +328,32 @@ export function EosBreakdown({ settlement, hireDate, print = false }: { settleme
           <Money halalas={Math.abs(s.net_amount)} unit />
         </span>
       </div>
+      {outside.length > 0 ? (
+        <section aria-labelledby="eos-outside" className="break-inside-avoid">
+          <h2 id="eos-outside" className="mb-1 text-base font-semibold">{t('breakdown.outside')}</h2>
+          <p className="mb-2 text-muted-foreground">{t('breakdown.outsideHint')}</p>
+          <dl className="divide-y divide-border">
+            {outside.map(({ line, amount, byHand, waiting }) => (
+              <Row
+                key={line.difference_id}
+                label={
+                  <>
+                    {dates.civil(line.work_date)} · {cause(line)}
+                    {waiting > 0 ? <span className="block text-xs">{t('differences.waiting', { time: duration(waiting) })}</span> : null}
+                    {byHand > 0 ? (
+                      <span className="block text-xs">
+                        {t('openAttendance.handToPay')} <Money halalas={byHand} unit />
+                      </span>
+                    ) : null}
+                  </>
+                }
+              >
+                {amount === null ? t('breakdown.outsideUnknown') : amount > 0 ? <Money halalas={amount} unit /> : null}
+              </Row>
+            ))}
+          </dl>
+        </section>
+      ) : null}
       {!print && warnings.length > 0 ? (
         <InlineMessage tone="warning" className="print:hidden">
           <ul className="list-disc ps-5">

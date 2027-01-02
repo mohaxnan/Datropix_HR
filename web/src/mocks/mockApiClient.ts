@@ -266,7 +266,7 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
   // Days of closed months that changed: one in the net, one left out, one whose overtime waits for an answer.
   eos.differences.set(rejected.id, [
     differenceLine(addDays(people.today, -52), { amount: 18_500 }),
-    differenceLine(addDays(people.today, -47), { amount: -6_000, state: 'LEFT_OUT', choice: { choice: 'LEAVE_OUT', accepted_minutes: null, reason: 'سدّده نقدًا الشهر الماضي', chosen_at: rejected.created_at, chosen_by: null } }),
+    differenceLine(addDays(people.today, -47), { amount: 6_000, state: 'LEFT_OUT', choice: { choice: 'LEAVE_OUT', accepted_minutes: null, reason: 'صُرف له نقدًا الشهر الماضي', chosen_at: rejected.created_at, chosen_by: null } }),
     differenceLine(addDays(people.today, -45), { cause: 'PUNCH', state: 'OVERTIME_OPEN', amount: null, priced: 9_000, overtime_waiting_minutes: 90, overtime_offered_minutes: 60 }),
   ]);
   recalculateMockSettlement(eos, rejected);

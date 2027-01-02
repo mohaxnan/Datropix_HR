@@ -171,6 +171,8 @@ describe('moving an added difference', () => {
     const a = api.staff[0]!;
     api.db.openDifferences = [api.row(1, a, { state: 'FINAL_SETTLEMENT', left_on: '2026-10-31' })];
     const { user } = api.show();
+    // His settlement takes it by itself: whoever enters it there by hand pays it twice (q1144-1).
+    expect((await rowOf(a.full_name_ar)).getByText(/تأخذه مخالصته النهائية من تلقاء نفسها، فلا تُدخله فيها يدويًا/)).toBeInTheDocument();
     await user.click((await rowOf(a.full_name_ar)).getByRole('button', { name: /^سُوّي خارج المسير/ }));
     const dialog = within(await screen.findByRole('dialog'));
     const reason = await dialog.findByRole('textbox', { name: /^السبب/ });

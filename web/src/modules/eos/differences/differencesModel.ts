@@ -19,6 +19,19 @@ export const shownDifferenceWarnings = (s: Settlement) => DIFFERENCE_WARNINGS.fi
 export const linesOf = (s: Settlement): SettlementDifferenceLine[] => s.attendance_lines ?? [];
 export const takenOf = (s: Settlement): SettlementDifferenceLine[] => linesOf(s).filter(({ state }) => state === 'TAKEN');
 
+/**
+ * What is or may be in his favour and is not in the net: the paper he signs names it. `amount` null: not calculated. Nothing about what
+ * is against him, which he is not asked for here.
+ */
+export const outsideOf = (s: Settlement): { line: SettlementDifferenceLine; amount: number | null; byHand: number; waiting: number }[] =>
+  linesOf(s).flatMap((line) => {
+    const byHand = Math.max(0, line.by_hand ?? 0);
+    const inNet = line.state === 'TAKEN';
+    const amount = inNet || line.state === 'NOT_TAKEN_BACK' ? 0 : line.amount === null ? null : Math.max(0, line.amount);
+    const waiting = inNet || line.state === 'NOT_TAKEN_BACK' ? 0 : line.overtime_waiting_minutes;
+    return amount === 0 && byHand === 0 && waiting === 0 ? [] : [{ line, amount, byHand, waiting }];
+  });
+
 /** What can be chosen about a day: nothing while its sheet is in review or the company takes nothing back; without an amount only to leave it out. */
 export function choicesFor({ state }: SettlementDifferenceLine): readonly DifferenceChoice[] {
   if (state === 'IN_REVIEW' || state === 'NOT_TAKEN_BACK') return [];
