@@ -81,7 +81,7 @@ describe('correcting a locked payslip (T-0203)', () => {
     ]);
     api.form();
     await screen.findByRole('heading', { name: 'ما في القسيمة والصحيح' });
-    expect(screen.queryAllByText(/تغيّرت بيانات الموظف في التأمينات لهذا الشهر/)).toHaveLength(insurance_fact_changed ? 1 : 0);
+    expect(screen.queryAllByText(/^بيانات الموظف في التأمينات لهذا الشهر غير التي/)).toHaveLength(insurance_fact_changed ? 1 : 0);
   });
 
   it('offers to start from the payslip when a formula cannot be worked out with the data of today', async () => {

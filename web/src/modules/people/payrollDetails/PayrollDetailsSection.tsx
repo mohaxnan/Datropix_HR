@@ -42,6 +42,7 @@ import {
   detailsValues,
   droppedNumber,
   errorFieldOf,
+  fromHint,
   gosiParts,
   heldToday,
   isAssumed,
@@ -739,14 +740,13 @@ function InsuranceFacts({
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <Field
             label={t('payrollDetails.field.gosi_applies_from')}
-            hint={t(`payrollDetails.from.hint.${values.gosi_from}`)}
+            hint={t(`payrollDetails.from.hint.${fromHint(values, details)}`)}
             error={errors.gosi_applies_from && values.gosi_from !== 'MONTH' ? t(errors.gosi_applies_from) : undefined}
           >
             {(control) => (
               <Select {...control} name="gosi_from" value={values.gosi_from} onChange={(event) => set('gosi_from', event.target.value)}>
-                {timelineOf(details).length > 0 ? (
-                  <option value="RECORDED">{changesFacts(values, details) ? t('payrollDetails.from.choose') : t('payrollDetails.from.RECORDED', { from: words.from(details.gosi_applies_from ?? null) })}</option>
-                ) : null}
+                {/* Nothing is chosen for him: from the beginning reaches every month that is not locked. */}
+                <option value="RECORDED">{changesFacts(values, details) ? t('payrollDetails.from.choose') : t('payrollDetails.from.RECORDED', { from: words.from(details.gosi_applies_from ?? null) })}</option>
                 <option value="BEGINNING">{t('payrollDetails.from.BEGINNING')}</option>
                 <option value="MONTH">{t('payrollDetails.from.MONTH')}</option>
               </Select>

@@ -99,6 +99,9 @@ after every api and worker runs this release.
   lost answer a version counts as saved only with the same branches.
 - The insurance part of a person in the run shows both shares by branch. The correction says when a fact of his insurance has changed.
 - The employee form says that nothing was saved while a run that pays him is being worked on.
+- Review of #1118. B1: the hint of the day says that a date corrected alone moves the facts, and that "from the beginning" leaves locked months
+  and kept later facts as they are. q1118-1: no day is preselected, for any change of the two facts. q1118-2: the correction names the payslip or its
+  last correction. q1118-3 stays: the server refuses it too.
 - Not built: the locked months of a change of nationality or birth date (the server does not name them there).
 
 ## Open

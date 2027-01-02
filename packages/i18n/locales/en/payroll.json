@@ -1435,7 +1435,7 @@
       "typeRest": "If you type the hours of overtime here, type only those paid with the salary.",
       "changed": "By the data of today the hours paid by hand, or their amount, are not those of the payslip. This correction does not settle that difference."
     },
-    "insuranceFact": "The employee’s GOSI details for this month have changed since his payslip was calculated, so the GOSI shares are different."
+    "insuranceFact": "The employee’s GOSI details for this month are not those his payslip, or its last correction, was calculated with, so the GOSI shares are different."
   },
   "hist": {
     "title": "Previous salaries",

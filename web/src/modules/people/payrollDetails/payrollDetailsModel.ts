@@ -51,7 +51,7 @@ export type Registered = 'UNKNOWN' | 'YES' | 'NO';
 export const REGISTERED: readonly Registered[] = ['UNKNOWN', 'YES', 'NO'];
 export const GOSI_CASES = ['ACTIVE', 'PENSIONER'] as const satisfies readonly Schemas['GosiCase'][];
 
-/** As it is recorded, from the beginning, or from a month that is typed. */
+/** As it is recorded (or not chosen yet, once the facts change), from the beginning, or from a month that is typed. */
 export type FactsFrom = 'RECORDED' | 'BEGINNING' | 'MONTH';
 export type DatedFacts = Schemas['GosiDatedFacts'];
 
@@ -169,7 +169,7 @@ export function detailsValues(details: PayrollDetails): DetailsValues {
     clear_gosi_number: false,
     gosi_registered_on: details.gosi_registered_on ?? '',
     gosi_case: details.gosi_case ?? '',
-    gosi_from: timelineOf(details).length > 0 ? 'RECORDED' : 'BEGINNING',
+    gosi_from: 'RECORDED',
     gosi_from_month: '',
     gosi_later_facts: null,
     gosi_change_reason: '',
@@ -232,6 +232,15 @@ function changedFacts(values: DetailsValues, details: PayrollDetails): Pick<Payr
 }
 /** The registration or the case is another one than the latest recorded. */
 export const changesFacts = (values: DetailsValues, details: PayrollDetails): boolean => Object.keys(changedFacts(values, details)).length > 0;
+/**
+ * What the choice of the day does, as the server records it: facts that stay the same are moved to the month, so the months between
+ * the two dates go back to what was recorded before.
+ */
+export const fromHint = (values: DetailsValues, details: PayrollDetails): FactsFrom | 'MOVED' | 'CHOOSE' => {
+  const changes = changesFacts(values, details);
+  if (values.gosi_from === 'RECORDED') return changes ? 'CHOOSE' : 'RECORDED';
+  return values.gosi_from === 'MONTH' && !changes ? 'MOVED' : values.gosi_from;
+};
 /** From when it holds is asked with every change of them, and can be corrected once something is recorded. */
 export const asksFrom = (values: DetailsValues, details: PayrollDetails): boolean => changesFacts(values, details) || timelineOf(details).length > 0;
 

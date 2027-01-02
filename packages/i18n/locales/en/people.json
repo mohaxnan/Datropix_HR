@@ -2737,8 +2737,10 @@
       "before": "Before {{month}}",
       "hint": {
         "RECORDED": "This is about the registration and the status at GOSI.",
-        "BEGINNING": "Every month is calculated with it, earlier and later ones.",
-        "MONTH": "From the first day of this month. What was before it stays as it was."
+        "CHOOSE": "Choose the month in which the registration or status changed, or “From the beginning” if it was always so.",
+        "BEGINNING": "Every month that is not locked is calculated with it, earlier and later ones. A locked month does not change unless it is corrected or reopened. If details that begin later are kept, it applies until they begin.",
+        "MONTH": "From the first day of this month. What was before it stays as it was.",
+        "MOVED": "Only the recorded date is corrected. If you choose a later month, the months between the two dates are calculated with what was recorded before it, or as if he were registered when nothing was."
       }
     },
     "later": {
