@@ -8,7 +8,10 @@
 //! - **What is right** is the leave that is approved today, on the days the payslip counted.
 //! - **A day with a difference** is not here, whatever HR answered: the difference settles it. A month whose sheet is open, although its run
 //!   was sent without it, is not here either: the sheet will judge those days.
-//! - **The amount** is the daily wage of that payslip times the days. The preview of the correction has the figures that count.
+//! - **The amount** is what a correction would move, never more than the month paid. In a month paid from live attendance a day without a
+//!   punch was an absence already, so the leave moves nothing there: the calculation of the correction says it
+//!   ([`crate::corrections::days_off_moved`]). Every other month took nothing for such a day, and the amount is the daily wage of the
+//!   payslip times the days.
 //! - **Nothing is taken by itself.** HR corrects the payslip ([`crate::corrections`]), or leaves the row with a reason ([`leave`], migration
 //!   0178). That holds for exactly these days and this amount: when one of them moves, the row is open again. It can be taken back.
 //! - Nobody leaves his own row, except the account owner.
@@ -33,7 +36,7 @@ use uuid::Uuid;
 
 use crate::attendance_month::{AttendanceRates, RaisedRates};
 use crate::calc::{DayBasis, DayPrice, LineKind, LineUnit, PayLine, counted, mul_div};
-use crate::corrections::{PayslipCorrectionWaitsFor, month_text, waits_for};
+use crate::corrections::{PayslipCorrectionWaitsFor, days_off_moved, month_text, waits_for};
 use crate::item_base::{ItemBase, UNPAID_LEAVE, days_at_their_base};
 use crate::open_differences::month_filter;
 use crate::open_payments::{matches, needle};
@@ -100,8 +103,9 @@ pub struct LateUnpaidLeave {
     pub taken_days_x100: i64,
     /// The sum of `right_x100` of `days`.
     pub right_days_x100: i64,
-    /// What a correction would move, by the daily wage of that payslip: below zero = to be taken from him, above zero = he gets it. The
-    /// preview of the correction has the figures that count. Null when that wage is not known.
+    /// What a correction would move: below zero = to be taken from him, above zero = he gets it. 0: nothing. In a month paid from live
+    /// attendance the salary took the day as an absence already, or it stays one without the leave; the correction only gives it its right
+    /// name. Null when it cannot be worked out. The preview of the correction has the figures that count.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub amount: Option<Money>,
     /// Who pays or takes it once the payslip is corrected.
@@ -126,17 +130,21 @@ pub struct LateUnpaidLeaveSum {
     pub to_take: Money,
     /// Payslips without an amount: they are in no sum.
     pub without_amount: i64,
+    /// Payslips whose amount is 0: nothing is owed on either side.
+    pub without_effect: i64,
 }
 
 impl LateUnpaidLeaveSum {
     fn of(amounts: impl IntoIterator<Item = Option<i64>>) -> Self {
-        let (mut count, mut to_pay, mut to_take, mut without_amount) = (0, 0, 0, 0);
+        let (mut count, mut to_pay, mut to_take) = (0, 0, 0);
+        let (mut without_amount, mut without_effect) = (0, 0);
         for amount in amounts {
             count += 1;
             match amount {
                 Some(amount) => {
                     to_pay += amount.max(0);
                     to_take += amount.min(0);
+                    without_effect += i64::from(amount == 0);
                 }
                 None => without_amount += 1,
             }
@@ -146,6 +154,7 @@ impl LateUnpaidLeaveSum {
             to_pay: Money::from_halalas(to_pay),
             to_take: Money::from_halalas(to_take),
             without_amount,
+            without_effect,
         }
     }
 }
@@ -208,7 +217,7 @@ struct Found {
 }
 
 /// (run, employee, legal entity, month start and end, facts, day basis of the run, what a later correction priced the month from, what HR
-/// left: mark, reason, who, when)
+/// left: mark, reason, who, when, gross pay)
 type Row = (
     Uuid,
     Uuid,
@@ -222,6 +231,7 @@ type Row = (
     Option<String>,
     Option<Uuid>,
     Option<DateTime<Utc>>,
+    i64,
 );
 
 /// The locked payslips of those whose leave changed after the lock. The window of a run can begin in the month before its own.
@@ -236,7 +246,7 @@ async fn payslips_of_changed(
     let changed: Vec<DateTime<Utc>> = leaves.iter().map(UnpaidLeave::changed_at).collect();
     sqlx::query_as(
         "SELECT p.run_id, p.employee_id, r.legal_entity_id, r.period_start, r.period_end, p.facts, r.day_basis, raised.attendance_rates, \
-                l.facts_digest, l.reason, l.left_by_membership_id, l.left_at \
+                l.facts_digest, l.reason, l.left_by_membership_id, l.left_at, p.gross_amount \
          FROM payroll_runs r JOIN payroll_payslips p ON p.tenant_id = r.tenant_id AND p.run_id = r.id \
          LEFT JOIN LATERAL (SELECT k.attendance_rates FROM payroll_payslip_corrections k \
              WHERE k.tenant_id = p.tenant_id AND k.run_id = p.run_id AND k.employee_id = p.employee_id \
@@ -364,6 +374,15 @@ fn worth(
         .sum()
 }
 
+/// What the month paid for its days: no number of them costs more (31 days at a thirtieth each would).
+fn most(rates: Option<&AttendanceRates>, employment: Option<&Employment>, gross: i64) -> i64 {
+    let wage = match rates {
+        Some(rates) => Some(rates.fixed_pay.unwrap_or(rates.monthly_wage)),
+        None => employment.map(Employment::wage_of_days),
+    };
+    wage.unwrap_or(gross).min(gross).max(0)
+}
+
 fn mark(days: &[LateUnpaidLeaveDay], amount: Option<i64>) -> Result<String, AppError> {
     let text = serde_json::to_vec(&(days, amount)).map_err(|_| AppError::internal())?;
     let hash = digest::digest(&digest::SHA256, &text);
@@ -374,7 +393,7 @@ fn mark(days: &[LateUnpaidLeaveDay], amount: Option<i64>) -> Result<String, AppE
         .collect())
 }
 
-async fn find(tx: &mut TenantTx, scope: Scope) -> Result<Vec<Found>, AppError> {
+async fn find(module: &Payroll, tx: &mut TenantTx, scope: Scope) -> Result<Vec<Found>, AppError> {
     let leaves = leave::payroll::unpaid_leaves(tx, scope.employee).await?;
     if leaves.is_empty() {
         return Ok(Vec::new());
@@ -417,7 +436,21 @@ async fn find(tx: &mut TenantTx, scope: Scope) -> Result<Vec<Found>, AppError> {
 
     let mut found = Vec::with_capacity(changed.len());
     for (
-        (run_id, employee, entity, month, last, facts, day_basis, raised, kept, reason, by, left),
+        (
+            run_id,
+            employee,
+            entity,
+            month,
+            last,
+            facts,
+            day_basis,
+            raised,
+            kept,
+            reason,
+            by,
+            left,
+            gross,
+        ),
         mut days,
     ) in changed
     {
@@ -440,12 +473,22 @@ async fn find(tx: &mut TenantTx, scope: Scope) -> Result<Vec<Found>, AppError> {
             employment,
             ..
         } = facts.0;
+        let live = attendance
+            .as_ref()
+            .is_some_and(|used| used.source == SheetAttendanceSource::Live);
         let rates = attendance.and_then(|used| used.rates);
         let rates = rates.map(|rates| match &raised {
             Some(raised) => rates.at(raised),
             None => rates,
         });
-        let amount = worth(&days, rates.as_ref(), employment.as_ref(), price);
+        let amount = if live {
+            // Boxed: it is the reading half of a calculation.
+            Box::pin(days_off_moved(module, tx, run_id, employee)).await?
+        } else {
+            let paid = most(rates.as_ref(), employment.as_ref(), gross);
+            worth(&days, rates.as_ref(), employment.as_ref(), price)
+                .map(|amount| amount.clamp(-paid, paid))
+        };
         let check = mark(&days, amount)?;
         let left = kept
             .filter(|kept| *kept == check)
@@ -607,7 +650,7 @@ pub async fn list(
         entity: filter.legal_entity_id,
         before: None,
     };
-    let found = find(&mut tx, scope).await?;
+    let found = find(module, &mut tx, scope).await?;
     let mut items = shown(module, &mut tx, caller, found).await?;
     let after = match after {
         Some((month, run, employee)) => {
@@ -671,6 +714,7 @@ fn parse_cursor(cursor: &str) -> Result<(String, Uuid, Uuid), AppError> {
 
 /// What the check of `(legal entity, month)` names before its run: the open rows of earlier months.
 pub(crate) async fn before_run(
+    module: &Payroll,
     tx: &mut TenantTx,
     (entity, month): (Uuid, NaiveDate),
 ) -> Result<LateUnpaidLeaveSum, AppError> {
@@ -679,12 +723,13 @@ pub(crate) async fn before_run(
         entity: Some(entity),
         before: Some(month),
     };
-    Ok(open_sum(&find(tx, scope).await?))
+    Ok(open_sum(&find(module, tx, scope).await?))
 }
 
 /// The open rows of one person, for his final settlement: he may never be in a run again. None = nothing. No permission check: the caller
 /// checks its own.
 pub async fn sum_of_person(
+    module: &Payroll,
     tx: &mut TenantTx,
     employee: Uuid,
 ) -> Result<Option<LateUnpaidLeaveSum>, AppError> {
@@ -692,7 +737,7 @@ pub async fn sum_of_person(
         employee: Some(employee),
         ..Scope::default()
     };
-    let sum = open_sum(&find(tx, scope).await?);
+    let sum = open_sum(&find(module, tx, scope).await?);
     Ok((sum.count > 0).then_some(sum))
 }
 
@@ -701,12 +746,16 @@ fn open_sum(found: &[Found]) -> LateUnpaidLeaveSum {
     LateUnpaidLeaveSum::of(open.map(|one| one.amount))
 }
 
-async fn one_row(tx: &mut TenantTx, (run, employee): (Uuid, Uuid)) -> Result<Found, AppError> {
+async fn one_row(
+    module: &Payroll,
+    tx: &mut TenantTx,
+    (run, employee): (Uuid, Uuid),
+) -> Result<Found, AppError> {
     let scope = Scope {
         employee: Some(employee),
         ..Scope::default()
     };
-    let found = find(tx, scope).await?;
+    let found = find(module, tx, scope).await?;
     let mut found = found.into_iter().filter(|one| one.run_id == run);
     found.next().ok_or_else(AppError::not_found)
 }
@@ -747,7 +796,7 @@ pub async fn leave(
     if !REASON.contains(&reason.chars().count()) {
         return Err(invalid("reason", "LENGTH"));
     }
-    let row = one_row(&mut tx, place).await?;
+    let row = one_row(module, &mut tx, place).await?;
     if row.check != input.check {
         return Err(conflict(
             "The days or the amount changed since you looked: look at the row again.",
@@ -853,7 +902,7 @@ async fn finish(
     caller: &Caller<'_>,
     place: (Uuid, Uuid),
 ) -> Result<LateUnpaidLeave, AppError> {
-    let row = one_row(&mut tx, place).await?;
+    let row = one_row(module, &mut tx, place).await?;
     let mut row = shown(module, &mut tx, caller, vec![row]).await?;
     tx.commit().await?;
     row.pop().ok_or_else(AppError::internal)
@@ -932,6 +981,18 @@ mod tests {
             taken_x100,
             right_x100,
         };
+        // A whole month of 31 days costs no more than it paid (q1158-2).
+        let his = Employment {
+            first_day: CivilDate::from_naive(nov(1)),
+            last_day: CivilDate::from_naive(nov(30)),
+            monthly_wage: 600_000,
+            days_wage: None,
+            days_of_thirty: None,
+        };
+        assert_eq!(cost(3_100, 600_000, None, price), Some(620_000));
+        assert_eq!(most(None, Some(&his), 650_000), 600_000);
+        assert_eq!(most(None, Some(&his), 250_000), 250_000);
+        assert_eq!(most(None, None, 250_000), 250_000);
         // No wage is known.
         assert_eq!(worth(&[day(0, 100)], None, None, price), None);
         assert_ne!(

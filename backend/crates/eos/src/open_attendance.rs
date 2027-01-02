@@ -10,12 +10,16 @@
 //! - All are worked out anew at each reading, in every state of the settlement: a sheet can be confirmed, and a day can change, after he was
 //!   paid (q1139-1). They stop nothing and change no amount.
 
+use std::sync::Arc;
+
 use db::TenantTx;
 use kernel::{AppError, CivilDate};
-use payroll::{late_unpaid_leave, open_differences, unconfirmed};
+use leave::calendar::LeaveCalendar;
+use payroll::{Payroll, late_unpaid_leave, open_differences, unconfirmed};
 use serde::Serialize;
 use uuid::Uuid;
 
+use crate::Eos;
 use crate::settlement_differences;
 use crate::settlements::{Settlement, SettlementStatus};
 
@@ -47,7 +51,11 @@ pub struct UnconfirmedSheet {
 
 /// Fills `unconfirmed_sheets`, `attendance_differences` and `late_unpaid_leave` of a settlement that is read on its own, and says their
 /// warnings.
-pub(crate) async fn say(tx: &mut TenantTx, s: &mut Settlement) -> Result<(), AppError> {
+pub(crate) async fn say(
+    module: &Eos,
+    tx: &mut TenantTx,
+    s: &mut Settlement,
+) -> Result<(), AppError> {
     let last_day = s.last_working_day.as_naive();
     // A cancelled settlement settles nothing.
     let handled = match s.status {
@@ -55,7 +63,15 @@ pub(crate) async fn say(tx: &mut TenantTx, s: &mut Settlement) -> Result<(), App
         _ => settlement_differences::handled(&s.attendance_lines),
     };
     s.attendance_differences = open_differences::sum_beside(tx, s.employee_id, &handled).await?;
-    s.late_unpaid_leave = late_unpaid_leave::sum_of_person(tx, s.employee_id).await?;
+    // It asks the correction of a payslip what it would move.
+    let payroll = Payroll::new(
+        module.database.clone(),
+        module.approvals.clock.clone(),
+        Arc::new(LeaveCalendar),
+        None,
+    );
+    let late = late_unpaid_leave::sum_of_person(&payroll, tx, s.employee_id);
+    s.late_unpaid_leave = Box::pin(late).await?;
     s.unconfirmed_sheets = unconfirmed::paid_without_sheet(tx, s.employee_id, last_day)
         .await?
         .into_iter()

@@ -55611,7 +55611,7 @@ components:
           oneOf:
             - $ref: "#/components/schemas/Money"
             - type: "null"
-          description: "What a correction would move, by the daily wage of that payslip: below zero = to be taken from him, above zero = he gets it. The preview of the correction has the figures that count. Null when that wage is not known."
+          description: "What a correction would move: below zero = to be taken from him, above zero = he gets it. 0: nothing. In a month paid from live attendance the salary took the day as an absence already, or it stays one without the leave; the correction only gives it its right name. Null when it cannot be worked out. The preview of the correction has the figures that count."
         waits_for:
           $ref: "#/components/schemas/PayslipCorrectionWaitsFor"
           description: "Who pays or takes it once the payslip is corrected."
@@ -55629,7 +55629,7 @@ components:
     LateUnpaidLeaveSum:
       type: object
       description: "How many payslips are open, and their amounts on both sides."
-      required: [ count, to_pay, to_take, without_amount ]
+      required: [ count, to_pay, to_take, without_amount, without_effect ]
       properties:
         count:
           type: integer
@@ -55644,6 +55644,10 @@ components:
           type: integer
           format: int64
           description: "Payslips without an amount: they are in no sum."
+        without_effect:
+          type: integer
+          format: int64
+          description: "Payslips whose amount is 0: nothing is owed on either side."
     LateUnpaidLeavePage:
       type: object
       required: [ sum, items, page ]
@@ -59461,7 +59465,8 @@ components:
             CUSTODY_OUTSTANDING (blocks sending), CUSTODY_WAIVED, LOANS_CHANGED, CUSTODY_CHANGED,
             ATTENDANCE_DIFFERENCES_OPEN (`attendance_differences`: changed attendance days that neither a run nor this settlement has; they
             are not in `net_amount`; it stops nothing; read on its own or as a document, this is the state of now, also after the payment),
-            LATE_UNPAID_LEAVE (`late_unpaid_leave`: an unpaid leave his salaries did not take, or took and should not have; it stops nothing),
+            LATE_UNPAID_LEAVE (`late_unpaid_leave`: an unpaid leave his salaries do not show, or show and should not; its amounts say what is still
+            open, 0 where the salary took the day as an absence already; it stops nothing),
             ATTENDANCE_CHOICE_OUTDATED (a day changed after somebody chose about its difference: blocks sending until he chooses again, line
             CHANGED), ATTENDANCE_OVERTIME_BY_HAND (a TAKEN line has `by_hand`, or a NOT_TAKEN_BACK one has it in his favour: HR settles that
             part by hand), ATTENDANCE_DIFFERENCES_CHANGED (one of `attendance_lines` was worth

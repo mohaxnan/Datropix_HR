@@ -20,7 +20,7 @@ A month paid with the source LIVE or NONE has no sheet, so a late unpaid leave o
    A sheet that HR left out as a whole opens no difference either, so a late leave is lost on all its days: those payslips belong here too (q1137-3).
 5. A day with a difference, in any state, is not listed: the sheet settles it.
 6. Each row: the run, the month, the employee, the days taken, the days that are right, the amount, and who pays it once it is corrected.
-7. The amount is the daily wage of that payslip times the days. The preview of the correction has the figures that count.
+7. The amount is what a correction would move, at most what the month paid. In a month paid from live attendance it comes from the calculation of the correction: 0.00 where the salary took the day as an absence already (q1158-1). Elsewhere it is the daily wage of that payslip times the days. The preview of the correction has the figures that count.
 8. HR decides per row: correct the payslip (exists, with consent), or leave it with a reason. Leaving is stored with who and when, for exactly these days; another leave opens the row again. This needs one small table: a migration.
 9. The month check of the next run names how many rows are open and their sum. It stops nothing. The settlement of a leaver counts them too.
 10. Tests: LIVE and NONE, 600.00 once; corrected, gone; left with a reason, gone; one more day, back; an old month with an early closing day; a day with a difference, not listed; a month of another company, not seen.

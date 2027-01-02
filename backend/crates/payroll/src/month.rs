@@ -220,7 +220,8 @@ pub async fn check(
     ))
     .await?;
 
-    let late_unpaid_leave = Box::pin(late_unpaid_leave::before_run(&mut tx, of_month)).await?;
+    let late_unpaid_leave =
+        Box::pin(late_unpaid_leave::before_run(module, &mut tx, of_month)).await?;
 
     let with_reasons: Vec<Uuid> = found.keys().copied().collect();
     let mut names = module

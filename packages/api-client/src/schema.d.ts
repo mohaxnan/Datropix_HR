@@ -18294,7 +18294,7 @@ export interface components {
         LaterSalaryKind: "SALARY_CHANGE" | "CONTRACT" | "ALLOWANCE";
         /** @description A locked payslip that took another unpaid leave than is right today, on days no attendance sheet settles. */
         LateUnpaidLeave: {
-            /** @description What a correction would move, by the daily wage of that payslip: below zero = to be taken from him, above zero = he gets it. The preview of the correction has the figures that count. Null when that wage is not known. */
+            /** @description What a correction would move: below zero = to be taken from him, above zero = he gets it. 0: nothing. In a month paid from live attendance the salary took the day as an absence already, or it stays one without the leave; the correction only gives it its right name. Null when it cannot be worked out. The preview of the correction has the figures that count. */
             amount: components["schemas"]["Money"] | null;
             /** @description The mark of these days and this amount, to send back as `check`. */
             check: string;
@@ -18383,6 +18383,11 @@ export interface components {
              * @description Payslips without an amount: they are in no sum.
              */
             without_amount: number;
+            /**
+             * Format: int64
+             * @description Payslips whose amount is 0: nothing is owed on either side.
+             */
+            without_effect: number;
         };
         /**
          * @description ACCRUED = earned by the request's last day; FULL_YEAR = the whole leave year of the last day (T-0252 S2, S3).
@@ -29019,7 +29024,8 @@ export interface components {
              *     CUSTODY_OUTSTANDING (blocks sending), CUSTODY_WAIVED, LOANS_CHANGED, CUSTODY_CHANGED,
              *     ATTENDANCE_DIFFERENCES_OPEN (`attendance_differences`: changed attendance days that neither a run nor this settlement has; they
              *     are not in `net_amount`; it stops nothing; read on its own or as a document, this is the state of now, also after the payment),
-             *     LATE_UNPAID_LEAVE (`late_unpaid_leave`: an unpaid leave his salaries did not take, or took and should not have; it stops nothing),
+             *     LATE_UNPAID_LEAVE (`late_unpaid_leave`: an unpaid leave his salaries do not show, or show and should not; its amounts say what is still
+             *     open, 0 where the salary took the day as an absence already; it stops nothing),
              *     ATTENDANCE_CHOICE_OUTDATED (a day changed after somebody chose about its difference: blocks sending until he chooses again, line
              *     CHANGED), ATTENDANCE_OVERTIME_BY_HAND (a TAKEN line has `by_hand`, or a NOT_TAKEN_BACK one has it in his favour: HR settles that
              *     part by hand), ATTENDANCE_DIFFERENCES_CHANGED (one of `attendance_lines` was worth

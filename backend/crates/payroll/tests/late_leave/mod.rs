@@ -145,6 +145,41 @@ async fn a_leave_that_was_taken_back_after_the_lock_is_owed_to_him() {
     w.db.drop_database().await;
 }
 
+/// A month paid from live attendance took the day without a punch as an absence. The leave that came later moves no money, and neither
+/// does taking it back: no list asks for the day a second time (q1158-1).
+#[tokio::test]
+async fn a_day_that_was_taken_as_an_absence_is_not_asked_for_again() {
+    let w = world().await;
+    source(&w, "LIVE").await;
+    let november = paid_november(&w).await;
+    let slip = payslip(&w, november, w.absent).await;
+    assert_eq!(line(&slip, "ABSENCE"), Some((Some(1), 20_000)));
+    let nothing = LateUnpaidLeaveSum {
+        count: 1,
+        without_effect: 1,
+        ..LateUnpaidLeaveSum::default()
+    };
+    for (taken, right) in [(0, 100), (100, 0)] {
+        if right == 100 {
+            approved_leave(&w, w.absent, "unpaid", nov(8), nov(8)).await;
+        } else {
+            taken_back(&w, w.absent, nov(8), nov(8)).await;
+        }
+        let found = open(&w).await;
+        assert_eq!(days(&found[0]), [(nov(8), taken, right)]);
+        assert_eq!(halalas(&found[0]), Some(0), "{right}");
+        assert_eq!(checked(&w, DECEMBER).await, nothing);
+        let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+        let of_him = late::sum_of_person(&w.module, &mut tx, w.absent).await;
+        assert_eq!(of_him.unwrap(), Some(nothing), "his settlement");
+        tx.commit().await.unwrap();
+        let draft = PayslipCorrectionDraft::default();
+        assert_eq!(correct_his(&w, november, w.absent, draft).await, 0);
+        assert!(open(&w).await.is_empty(), "{right}");
+    }
+    w.db.drop_database().await;
+}
+
 /// HR leaves exactly what it saw: one more day, and the row is back with both.
 #[tokio::test]
 async fn a_row_that_was_left_comes_back_when_its_days_change() {
@@ -172,7 +207,9 @@ async fn a_row_that_was_left_comes_back_when_its_days_change() {
     assert_eq!(rows(&w, LateUnpaidLeaveState::Left).await.len(), 1);
     assert_eq!(checked(&w, DECEMBER).await, LateUnpaidLeaveSum::default());
     let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
-    let of_him = late::sum_of_person(&mut tx, w.refused).await.unwrap();
+    let of_him = late::sum_of_person(&w.module, &mut tx, w.refused)
+        .await
+        .unwrap();
     assert_eq!(of_him, None);
     tx.commit().await.unwrap();
     let again = leave_it(&w, &w.hr, &first).await.unwrap_err();
