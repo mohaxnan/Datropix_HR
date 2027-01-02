@@ -5228,7 +5228,7 @@ paths:
         required: true
       responses:
         "200":
-          description: "The replaced payroll details, numbers masked. Needs people.employee.write. An omitted `payroll_card_number` / `foreign_account` is kept while the destination stays its own (cleared for any other destination); null clears it. 400 NOT_FOR_DESTINATION or a wrong number; GOSI parts: BOTH_OR_NONE (basic with housing, any wage with its date), WITHOUT_BASIC (a commission without them), TOTAL_MISMATCH (`gosi_registered_wage` not their sum), NEGATIVE, OUT_OF_RANGE; 409 `salary_destination` CASH_NOT_EXEMPT. Cache-Control: no-store."
+          description: "The replaced payroll details, numbers masked. Needs people.employee.write. An omitted `payroll_card_number` / `foreign_account` is kept while the destination stays its own (cleared for any other destination); null clears it. 400 NOT_FOR_DESTINATION or a wrong number; GOSI parts: BOTH_OR_NONE (basic with housing, any wage with its date), WITHOUT_BASIC (a commission without them), TOTAL_MISMATCH (`gosi_registered_wage` not their sum), NEGATIVE, OUT_OF_RANGE; 409 `salary_destination` CASH_NOT_EXEMPT. The facts at GOSI (T-0291) stay when they are left out; a change of one, or of `gosi_prior_periods`, needs `gosi_change_reason` (REQUIRED), calculates nothing and marks the calculated open runs that pay him `needs_recalculation`; 409 `month` PAYROLL_BUSY while one of his open runs is being worked on; a locked run never changes. Cache-Control: no-store."
           content:
             application/json:
               schema:
@@ -47534,6 +47534,23 @@ components:
           description: |-
             Its part of the line (halalas). Null when several leave requests share one line: the month is priced in days,
             not request by request.
+    GosiBasis:
+      type: string
+      description: |-
+        Do the insurance shares of a payslip rest on what HR recorded (T-0291)? RECORDED: he is recorded as registered or as not
+        registered, and of a registered Saudi also which law he is under. ASSUMED: one of them is not recorded, or he is a pensioner
+        whose usual shares go on.
+      enum:
+        - RECORDED
+        - ASSUMED
+    GosiReduction:
+      type: string
+      description: |-
+        What of the usual insurance shares a payslip leaves out (T-0291). NOT_REGISTERED: no share of either side. HAZARDS_ONLY: a
+        pensioner, only the employer's hazards share.
+      enum:
+        - NOT_REGISTERED
+        - HAZARDS_ONLY
     PayslipFacts:
       type: object
       description: What a payslip was calculated from.
@@ -47560,6 +47577,20 @@ components:
           description: |-
             The wage the social insurance shares were counted on, in halalas (T-0278 S10). Read `social_insurance` of the payslip
             instead. Not sent for payslips calculated before, and without GOSI terms.
+        gosi_basis:
+          description: |-
+            Whether the social insurance shares rest on what HR recorded about him (T-0291). Not sent without a contract, and for
+            payslips calculated before.
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/GosiBasis"
+        gosi_reduction:
+          description: |-
+            What of the usual shares he does not have: NOT_REGISTERED = none at all, HAZARDS_ONLY = a pensioner, only the employer's
+            hazards share (T-0291). Not sent when he has the usual ones, and for payslips calculated before.
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/GosiReduction"
         words:
           type: integer
           format: int32
@@ -50138,10 +50169,39 @@ components:
           type:
             - string
             - "null"
+        gosi_case:
+          description: |-
+            Saudis only (T-0291), cleared by a change of the nationality; null = not recorded: calculated as ACTIVE. PENSIONER: only the employer's hazards share, once he has
+            reached the pension age of his law on the first day of the month; before it, or without a birth date, the usual shares.
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/GosiCase"
+        gosi_change_reason:
+          description: "Why `gosi_registered`, `gosi_number`, `gosi_registered_on`, `gosi_case` or `gosi_prior_periods` was last changed."
+          type:
+            - string
+            - "null"
+        gosi_number_masked:
+          description: "His number at GOSI (T-0291), masked as `iban_masked`. The reveal shows it whole."
+          type:
+            - string
+            - "null"
         gosi_prior_periods:
           type:
             - boolean
             - "null"
+        gosi_registered:
+          description: |-
+            Is he registered at GOSI (T-0291)? false = no share is calculated, his or the employer's; null = not recorded: calculated as
+            registered.
+          type:
+            - boolean
+            - "null"
+        gosi_registered_on:
+          description: "The day he was registered (T-0291). For the record: no amount follows from it."
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/CivilDate"
         gosi_registered_basic:
           description: "The basic wage registered at GOSI (null on a row from before the split: only the total is known)."
           oneOf:
@@ -50198,10 +50258,42 @@ components:
           type:
             - string
             - "null"
+        gosi_case:
+          description: "Saudis only (NOT_SAUDI). Omitted: what is recorded stays; null clears it."
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/GosiCase"
+        gosi_change_reason:
+          description: |-
+            1-500 characters. REQUIRED when `gosi_registered`, `gosi_number`, `gosi_registered_on`, `gosi_case` or `gosi_prior_periods`
+            changes; not stored otherwise. It is kept in the audit log: no identity or account number in it.
+          type:
+            - string
+            - "null"
+        gosi_number:
+          description: |-
+            1-15 digits, spaces allowed on input (INVALID_FORMAT); a new one only with `gosi_registered` true (WITHOUT_REGISTRATION).
+            Omitted, or the masked number of a read sent back: what is recorded stays; null clears it.
+          type:
+            - string
+            - "null"
         gosi_prior_periods:
+          description: "Changing it needs `gosi_change_reason` (T-0291)."
           type:
             - boolean
             - "null"
+        gosi_registered:
+          description: "Omitted: what is recorded stays; null clears it (T-0291)."
+          type:
+            - boolean
+            - "null"
+        gosi_registered_on:
+          description: |-
+            Not after today (IN_FUTURE); a new one only with `gosi_registered` true (WITHOUT_REGISTRATION). Omitted: what is recorded
+            stays; null clears it.
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/CivilDate"
         gosi_registered_basic:
           description: "Halalas >= 0, with `gosi_registered_housing`."
           oneOf:
@@ -50233,6 +50325,12 @@ components:
         salary_destination:
           $ref: "#/components/schemas/SalaryDestination"
       additionalProperties: false
+    GosiCase:
+      type: string
+      description: "What a Saudi is at GOSI (T-0291): a contributor like everybody, or a person who draws a pension and works again."
+      enum:
+        - ACTIVE
+        - PENSIONER
     IdentityNumberField:
       type: string
       description: "An identity number of the employee record that the reveal shows whole."
@@ -50293,6 +50391,7 @@ components:
         - IBAN
         - PAYROLL_CARD_NUMBER
         - FOREIGN_ACCOUNT
+        - GOSI_NUMBER
     PayrollNumberRevealInput:
       type: object
       description: "Which number to show."
