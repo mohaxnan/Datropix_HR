@@ -1251,11 +1251,15 @@ async fn table_of_joiner(w: &World, run: Uuid, employee: Uuid) -> Vec<f64> {
         column,
         code: None,
         kind: None,
+        loan_type_id: None,
+        loan_type_rest: false,
     };
     let item = |code: &str| RunTableColumn {
         column: Name::Item,
         code: Some(code.to_owned()),
         kind: Some(payroll::calc::LineKind::Earning),
+        loan_type_id: None,
+        loan_type_rest: false,
     };
     let file = payroll::run_table::xlsx(
         &w.module,
