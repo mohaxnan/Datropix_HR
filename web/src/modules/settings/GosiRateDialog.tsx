@@ -4,6 +4,7 @@ import { Field, InlineMessage, Input, Select } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import { useDateFormatters } from '@/lib/date';
 import { type ApiFailure, callApi, type ClientResult, useApiLoad } from '@/lib/apiResult';
+import { readAllPages } from '@/lib/apiPages';
 import { readUnits } from '@/lib/numbers';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { useAdminTranslation } from '@/lib/useAdminTranslation';
@@ -37,6 +38,8 @@ interface Values {
   /** Whether the fixed monthly commission counts in the contribution wage; null = nobody chose: as the version of that day. */
   counts_commission: boolean | null;
 }
+/** What comes from the version that holds on the day, until somebody changes one of them. */
+const OF_THE_DAY = ['employee_rate_bp', 'employer_rate_bp', 'min_wage', 'max_wage', 'split', 'branches'] as const satisfies ReadonlyArray<keyof Values>;
 type Errors = Partial<Record<keyof Values, string>>;
 
 const NO_BRANCHES: Values['branches'] = { ANNUITIES: { employee: '', employer: '' }, SANED: { employee: '', employer: '' }, HAZARDS: { employee: '', employer: '' } };
@@ -179,11 +182,13 @@ export function GosiRateDialog({
   // Who may read the runs is told of the locked months; for the others, and when they cannot be read, the text above says the rule.
   const mayReadRuns = can(PERMISSION.payrollRunRead);
   const { state: runs } = useApiLoad(
-    async (): Promise<ClientResult<{ items: LockedRun[] }>> =>
-      mayReadRuns ? client.GET('/v1/payroll/runs', { params: { query: { status: 'LOCKED', limit: 200 } } }) : { data: { items: [] }, response: new Response() },
+    async (): Promise<ClientResult<LockedRun[]>> =>
+      mayReadRuns ? readAllPages((cursor) => client.GET('/v1/payroll/runs', { params: { query: { status: 'LOCKED', limit: 200, cursor } } })) : { data: [], response: new Response() },
     [client, mayReadRuns],
   );
   const [values, setValues] = useState<Values>(() => (start ? { ...EMPTY, ...figuresOn(rates, start.regime, start.effective_from), ...start } : EMPTY));
+  /** One of the figures is the reader's own: another date leaves them all as they are. */
+  const [typed, setTyped] = useState(false);
   const [errors, setErrors] = useState<Errors>({});
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<ApiFailure | null>(null);
@@ -196,6 +201,12 @@ export function GosiRateDialog({
     setErrors((now) => Object.fromEntries(Object.entries(now).filter(([key]) => !(key in change) && !(rates && key === 'branches'))));
     setFailure(null);
     setNotice(null);
+  }
+
+  /** What the reader changed. The figures go with the date, like the commission, as long as none of them is his own. */
+  function change<Key extends keyof Values>(key: Key, value: Values[Key]) {
+    if (OF_THE_DAY.some((one) => one === key)) setTyped(true);
+    set({ ...(key === 'effective_from' && !typed ? figuresOn(rates, values.regime, String(value) || today) : {}), [key]: value });
   }
 
   // Unless somebody chooses, the commission goes on as on the day of the version, whichever day that becomes.
@@ -244,13 +255,13 @@ export function GosiRateDialog({
     return Object.keys(refused).length > 0;
   }
 
-  const locked = runs.status === 'ready' ? lockedMonth(runs.data.items, rates, values) : null;
+  const locked = runs.status === 'ready' ? lockedMonth(runs.data, rates, values) : null;
   // The commission changes in no locked month; everything else of a version may begin before one.
-  const closed = runs.status === 'ready' && counts !== countsNow ? lockedMonth(runs.data.items, rates.filter((rate) => !rate.needs_verification), values) : null;
+  const closed = runs.status === 'ready' && counts !== countsNow ? lockedMonth(runs.data, rates.filter((rate) => !rate.needs_verification), values) : null;
   const error = (key: keyof Values) => (errors[key] ? t(`hub.gosi.add.error.${errors[key]}`) : undefined);
   const text = (key: Exclude<keyof Values, 'regime' | 'split' | 'branches' | 'counts_commission'>, label: string, more: { type?: string; inputMode?: 'decimal'; required?: boolean } = {}) => (
     <Field label={label} error={error(key)} required={more.required ?? true}>
-      {(control) => <Input {...control} name={key} type={more.type} inputMode={more.inputMode} value={values[key]} disabled={saving} onChange={({ target }) => set({ [key]: target.value })} />}
+      {(control) => <Input {...control} name={key} type={more.type} inputMode={more.inputMode} value={values[key]} disabled={saving} onChange={({ target }) => change(key, target.value)} />}
     </Field>
   );
 
@@ -264,7 +275,10 @@ export function GosiRateDialog({
       <InlineMessage tone="warning">{t('hub.gosi.add.final')}</InlineMessage>
       <Field label={t('hub.gosi.col.regime')} error={error('regime')} required>
         {(control) => (
-          <Select {...control} name="regime" value={values.regime} disabled={saving} onChange={({ target: { value } }) => set({ regime: value as Values['regime'], ...figuresOn(rates, value as Values['regime'], values.effective_from || today), counts_commission: null })}>
+          <Select {...control} name="regime" value={values.regime} disabled={saving} onChange={({ target: { value } }) => {
+              setTyped(false);
+              set({ regime: value as Values['regime'], ...figuresOn(rates, value as Values['regime'], values.effective_from || today), counts_commission: null });
+            }}>
             <option value="">{t('hub.gosi.add.choose')}</option>
             {REGIMES.map((regime) => (
               <option key={regime} value={regime}>
@@ -304,7 +318,7 @@ export function GosiRateDialog({
       ) : null}
       <div>
         <label className="flex min-h-(--control-height) items-center gap-2 text-sm max-md:min-h-11">
-          <input type="checkbox" name="split" className="size-4 accent-primary" aria-describedby={`${id}-split`} checked={values.split} disabled={saving} onChange={({ target }) => set({ split: target.checked })} />
+          <input type="checkbox" name="split" className="size-4 accent-primary" aria-describedby={`${id}-split`} checked={values.split} disabled={saving} onChange={({ target }) => change('split', target.checked)} />
           {t('hub.gosi.add.split')}
         </label>
         <p id={`${id}-split`} className="text-xs text-muted-foreground">
@@ -326,7 +340,7 @@ export function GosiRateDialog({
                       aria-invalid={errors.branches ? true : undefined}
                       value={values.branches[branch][side]}
                       disabled={saving}
-                      onChange={({ target }) => set({ branches: { ...values.branches, [branch]: { ...values.branches[branch], [side]: target.value } } })}
+                      onChange={({ target }) => change('branches', { ...values.branches, [branch]: { ...values.branches[branch], [side]: target.value } })}
                     />
                   )}
                 </Field>
