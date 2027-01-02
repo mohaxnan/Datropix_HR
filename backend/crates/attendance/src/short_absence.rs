@@ -1,12 +1,14 @@
 //! Short absences (card T-0207): an employee, or HR for him, asks to be away for some hours of ONE
-//! work day. Asking writes the absence and its approvals request (type [`APPROVAL_TYPE_CODE`]) in one
+//! work day, or for the whole of it (T-0237). Asking writes the absence and its approvals request (type [`APPROVAL_TYPE_CODE`]) in one
 //! transaction; the decision comes back through [`crate::decision`].
 //!
 //! - Approved: the monthly sheet does not count those hours as late, early leave or short hours
 //!   ([`crate::compute::Away`]). On a confirmed day that becomes a difference. Payroll reads both
 //!   the same way (T-0149 part 3, [`crate::report::ComputedDay::settled`]).
-//! - A whole day is a leave, not a short absence. A day without a single punch stays an absence,
-//!   whatever was approved.
+//! - The whole day is asked for as such (`whole_day`), and only when his excuse policy allows it. Approved: the day
+//!   without a punch is an absence that deducts nothing and that nobody has to answer; no leave balance is used. A
+//!   leave on that day wins. Hours that only add up to the whole day are refused, and a day without a single punch
+//!   stays an absence when only hours of it were approved.
 //! - The company sets a limit of minutes per month, which warns or stops. Requests that wait count.
 //! - While it waits it is cancelled in its approval request. Once approved, the employee takes it back
 //!   before it begins, HR ([`SHEET_MANAGE`]) at any time, nobody his own after it began.
@@ -142,9 +144,15 @@ pub struct ShortAbsenceInput {
     pub employee_id: Option<Uuid>,
     /// The work day: past, or at most 62 days ahead.
     pub work_date: CivilDate,
-    /// Its Saudi date is the work date or the next day (night shift); the same for `ends_at`.
-    pub starts_at: Timestamp,
-    pub ends_at: Timestamp,
+    /// Its Saudi date is the work date or the next day (night shift); the same for `ends_at`. Both are required for
+    /// hours, and left out with `whole_day`.
+    #[serde(default)]
+    pub starts_at: Option<Timestamp>,
+    #[serde(default)]
+    pub ends_at: Option<Timestamp>,
+    /// The whole work day instead of hours of it: the kind FULL_DAY of the excuse policy.
+    #[serde(default)]
+    pub whole_day: bool,
     /// 1–500 characters.
     pub reason: String,
     /// PERSONAL when left out. The employee's excuse policy limits each reason kind separately.
@@ -156,7 +164,8 @@ pub struct ShortAbsenceInput {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct ShortAbsenceDayFigures {
-    /// No punch at all on a work day: the day is an absence, whatever is approved inside it.
+    /// No punch at all on a work day: the day is an absence, whatever hours are approved inside it. False when the
+    /// whole day is approved: nothing is deducted for it.
     pub absent: bool,
     pub late_minutes: i64,
     pub early_leave_minutes: i64,
@@ -284,6 +293,8 @@ pub struct PreviewQuery {
     pub employee_id: Option<Uuid>,
     pub work_date: CivilDate,
     pub hours: Option<(Timestamp, Timestamp)>,
+    /// The whole work day; `hours` is then None.
+    pub whole_day: bool,
     pub reason_kind: ExcuseReasonKind,
 }
 
@@ -344,10 +355,11 @@ pub struct ShortAbsencePeriod {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum ShortAbsenceProblem {
-    /// Rest day, holiday, approved leave, no work pattern, exempt from punching, or not employed.
+    /// Rest day, holiday, approved leave, no work pattern, exempt from punching, or not employed. For the whole day
+    /// also a pattern of hours per week: a day of it has no hours of its own.
     NotAWorkDay,
     OutsideWorkHours,
-    /// Nothing of the day is left: ask for a leave.
+    /// The hours leave nothing of the day: ask for the whole day (`whole_day`), or for a leave.
     WholeDay,
     /// Another one of his waits or is approved for a part of these hours.
     Overlaps,
@@ -449,6 +461,42 @@ struct Day {
     spans: Vec<Away>,
     /// The minutes of work in it.
     whole: i64,
+    /// The week has the hours, not the day.
+    of_week: bool,
+}
+
+/// What is asked for.
+#[derive(Debug, Clone, Copy)]
+enum Ask {
+    Hours(Away),
+    WholeDay,
+}
+
+/// Hours to be away on a day; `whole_day` = all of its work, whatever its schedule becomes (T-0237).
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct AskedAway {
+    pub hours: Away,
+    pub whole_day: bool,
+}
+
+impl AskedAway {
+    fn of(ask: Ask, day: Option<&Day>) -> Option<Self> {
+        match ask {
+            Ask::Hours(hours) => Some(AskedAway {
+                hours,
+                whole_day: false,
+            }),
+            Ask::WholeDay => {
+                let spans = &day?.spans;
+                let from = spans.iter().map(|span| span.from).min()?;
+                let to = spans.iter().map(|span| span.to).max()?;
+                Some(AskedAway {
+                    hours: Away { from, to },
+                    whole_day: true,
+                })
+            }
+        }
+    }
 }
 
 /// None when he has nothing to be away from on `date`.
@@ -501,7 +549,11 @@ async fn schedule_of(
                 .flat_map(|span| without(span, leave.away))
                 .collect();
             let whole = spans.iter().map(|s| (s.to - s.from).num_minutes()).sum();
-            Day { spans, whole }
+            Day {
+                spans,
+                whole,
+                of_week: false,
+            }
         }
         PlanKind::Open(open) => {
             let (from, to) = window;
@@ -513,6 +565,7 @@ async fn schedule_of(
             Day {
                 spans: vec![Away { from, to }],
                 whole,
+                of_week: open.mode == OpenMode::Weekly,
             }
         }
     }))
@@ -538,6 +591,8 @@ fn without(span: Away, leave: Option<Away>) -> Vec<Away> {
 }
 
 struct Checked {
+    /// The hours asked for; None without any, and for a whole day that is no work day.
+    asked: Option<AskedAway>,
     periods: Vec<ShortAbsencePeriod>,
     minutes: Option<i64>,
     /// Of the month, without this one.
@@ -567,10 +622,13 @@ async fn check(
     tx: &mut TenantTx,
     employee: &EmployeeFacts,
     date: NaiveDate,
-    hours: Option<Away>,
+    ask: Option<Ask>,
     reason: ExcuseReasonKind,
 ) -> Result<Checked, AppError> {
     let policy = tenancy::settings::short_absence_policy(tx).await?;
+    let day = schedule_of(module, tx, employee, date).await?;
+    let asked = ask.and_then(|ask| AskedAway::of(ask, day.as_ref()));
+    let hours = asked.map(|asked| asked.hours);
     let month = date.with_day(1).unwrap_or(date);
     // What counts in the month, what he has on this day, and whether one of them meets these hours
     // (one of the day before may end after midnight).
@@ -591,6 +649,7 @@ async fn check(
     .await
     .map_err(query_failed("read short absences of a month"))?;
     let mut checked = Checked {
+        asked,
         periods: Vec::new(),
         minutes: None,
         month_minutes,
@@ -601,7 +660,7 @@ async fn check(
         policy: None,
         policy_problem: None,
     };
-    let Some(day) = schedule_of(module, tx, employee, date).await? else {
+    let Some(day) = day else {
         checked.problem = Some(ShortAbsenceProblem::NotAWorkDay);
         return Ok(checked);
     };
@@ -626,20 +685,25 @@ async fn check(
             ends_at: Timestamp::from_datetime(span.to),
         })
         .collect();
-    let Some(hours) = hours else {
+    let Some(AskedAway { hours, whole_day }) = asked else {
         return Ok(checked);
     };
-    let minutes: i64 = day
-        .spans
-        .iter()
-        .map(|span| span.minutes_in(hours.from, hours.to))
-        .sum();
+    let minutes: i64 = if whole_day {
+        day.whole
+    } else {
+        day.spans
+            .iter()
+            .map(|span| span.minutes_in(hours.from, hours.to))
+            .sum()
+    };
     checked.minutes = (minutes > 0).then_some(minutes);
-    checked.problem = if minutes == 0 {
+    checked.problem = if whole_day && day.of_week {
+        Some(ShortAbsenceProblem::NotAWorkDay)
+    } else if minutes == 0 {
         Some(ShortAbsenceProblem::OutsideWorkHours)
-    } else if overlaps {
+    } else if overlaps || (whole_day && day_minutes > 0) {
         Some(ShortAbsenceProblem::Overlaps)
-    } else if day_minutes + minutes >= day.whole {
+    } else if !whole_day && day_minutes + minutes >= day.whole {
         Some(ShortAbsenceProblem::WholeDay)
     } else if policy.stop && checked.over_limit() {
         Some(ShortAbsenceProblem::MonthlyLimit)
@@ -647,7 +711,11 @@ async fn check(
         None
     };
     if minutes > 0 {
-        let kind = kind_of(&day.spans, &hours);
+        let kind = if whole_day {
+            ExcuseKind::FullDay
+        } else {
+            kind_of(&day.spans, &hours)
+        };
         checked.kind = Some(kind);
         if let Some(rules) = excuse.rules() {
             let ask = ExcuseAsk {
@@ -704,7 +772,7 @@ fn figures(day: &ComputedDay, policy: &tenancy::settings::SheetPolicy) -> ShortA
         }
     };
     ShortAbsenceDayFigures {
-        absent: result.status == DayStatus::Absent,
+        absent: result.status == DayStatus::Absent && !result.absence_excused,
         late_minutes: result.late_minutes,
         early_leave_minutes: result.early_leave_minutes,
         short_minutes: result.short_minutes,
@@ -720,14 +788,14 @@ fn ports(module: &Attendance) -> (&dyn AbsenceCalendar, &dyn PayrollLocks) {
     (module.calendar.as_ref(), module.payroll_locks.as_ref())
 }
 
-/// What approving `hours` on `date` changes, at `now`: the day as it is counted and as it would be, and the
-/// month so far. `except` = the request itself, left out of the month's other excuses. With `hours` = None the
+/// What approving `asked` on `date` changes, at `now`: the day as it is counted and as it would be, and the
+/// month so far. `except` = the request itself, left out of the month's other excuses. With `asked` = None the
 /// day is read as it stands (an absence that is already approved).
 async fn effect_of(
     (calendar, payroll): (&dyn AbsenceCalendar, &dyn PayrollLocks),
     tx: &mut TenantTx,
     employee: &EmployeeFacts,
-    (date, hours): (NaiveDate, Option<Away>),
+    (date, asked): (NaiveDate, Option<AskedAway>),
     except: Option<Uuid>,
     now: DateTime<Utc>,
 ) -> Result<ShortAbsenceDayEffect, AppError> {
@@ -751,9 +819,9 @@ async fn effect_of(
             .map(|day| figures(day, &rules))
     };
     let before = of_day(as_it_is);
-    let after = match (hours, before) {
-        (Some(hours), Some(_)) => {
-            let also = Some((employee.id, date, hours));
+    let after = match (asked, before) {
+        (Some(asked), Some(_)) => {
+            let also = Some((employee.id, date, asked));
             let as_if =
                 compute_days_as_if(calendar, tx, people, (month, last), Some(now), also).await?;
             of_day(as_if.get(&employee.id).map_or(&[][..], Vec::as_slice))
@@ -874,6 +942,11 @@ pub async fn preview(
 ) -> Result<ShortAbsencePreview, AppError> {
     let date = query.work_date.as_naive();
     let hours = hours_of(module, date, query.hours).map_err(AppError::validation)?;
+    let ask = if query.whole_day {
+        Some(Ask::WholeDay)
+    } else {
+        hours.map(Ask::Hours)
+    };
     let mut tx = module
         .database
         .begin_tenant(&caller.principal.tenant)
@@ -882,10 +955,10 @@ pub async fn preview(
     let zones = LocationZones::of(&mut tx, &[employee.id]).await?;
     own_work_date(&zones, employee.id, date, hours.as_ref())?;
     ensure_setup(&mut tx).await?;
-    let checked = check(module, &mut tx, &employee, date, hours, query.reason_kind).await?;
-    let day_effect = match hours.filter(|_| checked.minutes.is_some()) {
-        Some(hours) => {
-            let asked = (date, Some(hours));
+    let checked = check(module, &mut tx, &employee, date, ask, query.reason_kind).await?;
+    let day_effect = match checked.asked.filter(|_| checked.minutes.is_some()) {
+        Some(asked) => {
+            let asked = (date, Some(asked));
             let (ports, now) = (ports(module), module.now());
             Some(Box::pin(effect_of(ports, &mut tx, &employee, asked, None, now)).await?)
         }
@@ -933,15 +1006,25 @@ pub async fn submit(
     let date = input.work_date.as_naive();
     let reason = input.reason.trim();
     let reason_ok = (1..=MAX_REASON).contains(&reason.chars().count());
-    let hours = match hours_of(module, date, Some((input.starts_at, input.ends_at))) {
-        Ok(Some(hours)) if reason_ok => hours,
-        other => {
-            let mut problems = other.err().unwrap_or_default();
-            if !reason_ok {
-                problems.push(field_error("reason", "INVALID_VALUE"));
-            }
-            return Err(AppError::validation(problems));
+    let sent = input.starts_at.zip(input.ends_at);
+    let (hours, mut problems) = match hours_of(module, date, sent) {
+        Ok(hours) => (hours, Vec::new()),
+        Err(problems) => (None, problems),
+    };
+    for (field, at) in [("starts_at", input.starts_at), ("ends_at", input.ends_at)] {
+        match (input.whole_day, at) {
+            (true, Some(_)) => problems.push(field_error(field, "NOT_WITH_WHOLE_DAY")),
+            (false, None) => problems.push(field_error(field, "REQUIRED")),
+            _ => {}
         }
+    }
+    if !reason_ok {
+        problems.push(field_error("reason", "INVALID_VALUE"));
+    }
+    let ask = match hours {
+        _ if !problems.is_empty() => return Err(AppError::validation(problems)),
+        Some(hours) => Ask::Hours(hours),
+        None => Ask::WholeDay,
     };
     let mut tx = module
         .database
@@ -949,7 +1032,7 @@ pub async fn submit(
         .await?;
     let employee = resolve_employee(&mut tx, caller, input.employee_id).await?;
     let zones = LocationZones::of(&mut tx, &[employee.id]).await?;
-    own_work_date(&zones, employee.id, date, Some(&hours))?;
+    own_work_date(&zones, employee.id, date, hours.as_ref())?;
     ensure_setup(&mut tx).await?;
     // Two requests about one employee are counted one after the other.
     sqlx::query(
@@ -960,7 +1043,7 @@ pub async fn submit(
     .await
     .map_err(query_failed("lock short absences of an employee"))?;
     let reason_kind = input.reason_kind.unwrap_or_default();
-    let checked = check(module, &mut tx, &employee, date, Some(hours), reason_kind).await?;
+    let checked = check(module, &mut tx, &employee, date, Some(ask), reason_kind).await?;
     if let Some(problem) = checked.problem {
         return Err(problem.refusal());
     }
@@ -974,9 +1057,11 @@ pub async fn submit(
     }
     let minutes = checked.minutes.ok_or_else(AppError::internal)?;
     let kind = checked.kind.ok_or_else(AppError::internal)?;
+    let away = checked.asked.ok_or_else(AppError::internal)?;
+    let hours = away.hours;
     let policy_id = checked.policy.as_ref().and_then(|policy| policy.policy_id);
     // What an approval would change, as the approver is shown it.
-    let asked = (date, Some(hours));
+    let asked = (date, Some(away));
     let now = module.now();
     let effect = Box::pin(effect_of(
         ports(module),
@@ -1045,8 +1130,8 @@ pub async fn submit(
     .await
     .map_err(query_failed("link approval request"))?;
     let after = json!({
-        "employee_id": employee.id, "work_date": input.work_date, "starts_at": input.starts_at,
-        "ends_at": input.ends_at, "minutes": minutes, "month_minutes": month_minutes,
+        "employee_id": employee.id, "work_date": input.work_date, "starts_at": Timestamp::from_datetime(hours.from),
+        "ends_at": Timestamp::from_datetime(hours.to), "minutes": minutes, "month_minutes": month_minutes,
         "approval_request_id": approval.id, "kind": kind, "policy_id": policy_id,
         "work_related": reason_kind == ExcuseReasonKind::Work,
     });
@@ -1073,11 +1158,14 @@ pub async fn get(
         require_on_employee(&mut tx, caller, ATTENDANCE_READ, absence.employee_id).await?;
     if absence.status == ShortAbsenceStatus::Pending {
         // Whoever decides reads the day as it is now, not as it was when it was asked for.
-        let hours = Away {
-            from: absence.starts_at.as_datetime(),
-            to: absence.ends_at.as_datetime(),
+        let asked = AskedAway {
+            hours: Away {
+                from: absence.starts_at.as_datetime(),
+                to: absence.ends_at.as_datetime(),
+            },
+            whole_day: absence.kind == Some(ExcuseKind::FullDay),
         };
-        let asked = (absence.work_date.as_naive(), Some(hours));
+        let asked = (absence.work_date.as_naive(), Some(asked));
         let now = module.now();
         let live = Box::pin(effect_of(
             ports(module),
@@ -1288,8 +1376,9 @@ pub(crate) async fn decide(
 ) -> Result<bool, AppError> {
     // An approval keeps what it changed, counted while the request still waits (so "before" is without it), at
     // the time the approvals engine decided. A refusal leaves the figures of the request as they were.
-    let waiting: Option<(Uuid, NaiveDate, DateTime<Utc>, DateTime<Utc>)> = sqlx::query_as(
-        "SELECT employee_id, work_date, starts_at, ends_at FROM time_short_absences \
+    type Waiting = (Uuid, NaiveDate, DateTime<Utc>, DateTime<Utc>, bool);
+    let waiting: Option<Waiting> = sqlx::query_as(
+        "SELECT employee_id, work_date, starts_at, ends_at, COALESCE(kind = 'FULL_DAY', false) FROM time_short_absences \
          WHERE tenant_id = $1 AND id = $2 AND approval_request_id = $3 AND status = 'PENDING' FOR UPDATE",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
@@ -1298,7 +1387,7 @@ pub(crate) async fn decide(
     .fetch_optional(&mut **tx)
     .await
     .map_err(query_failed("lock short absence to decide"))?;
-    let Some((employee_id, date, from, to)) = waiting else {
+    let Some((employee_id, date, from, to, whole_day)) = waiting else {
         return Ok(false);
     };
     let mut effect: Option<Value> = None;
@@ -1308,7 +1397,8 @@ pub(crate) async fn decide(
         let now = approvals::requests::decided_at(tx, request)
             .await?
             .unwrap_or_else(Utc::now);
-        let asked = (date, Some(Away { from, to }));
+        let hours = Away { from, to };
+        let asked = (date, Some(AskedAway { hours, whole_day }));
         let counted = Box::pin(effect_of(
             (calendar, payroll),
             tx,
@@ -1438,6 +1528,51 @@ pub(crate) async fn approved(
             .push(Away { from, to });
     }
     Ok(map)
+}
+
+/// The work days somebody was allowed to be away from as a whole (T-0237), and those he was and is not any more.
+#[derive(Debug, Default)]
+pub(crate) struct WholeDays(HashMap<(Uuid, NaiveDate), bool>);
+
+impl WholeDays {
+    pub(crate) fn approved(&self, employee: Uuid, date: NaiveDate) -> bool {
+        self.0.get(&(employee, date)) == Some(&true)
+    }
+
+    /// The approval was taken back, and there is no other one.
+    pub(crate) fn taken_back(&self, employee: Uuid, date: NaiveDate) -> bool {
+        self.0.get(&(employee, date)) == Some(&false)
+    }
+
+    /// As if it were approved.
+    pub(crate) fn allow(&mut self, employee: Uuid, date: NaiveDate) {
+        self.0.insert((employee, date), true);
+    }
+}
+
+pub(crate) async fn whole_days(
+    tx: &mut TenantTx,
+    employees: &[Uuid],
+    from: NaiveDate,
+    to: NaiveDate,
+) -> Result<WholeDays, AppError> {
+    let rows: Vec<(Uuid, NaiveDate, bool)> = sqlx::query_as(
+        "SELECT employee_id, work_date, bool_or(status = 'APPROVED') FROM time_short_absences \
+         WHERE tenant_id = $1 AND employee_id = ANY($2) AND work_date BETWEEN $3 AND $4 AND kind = 'FULL_DAY' \
+         AND status IN ('APPROVED', 'WITHDRAWN') GROUP BY employee_id, work_date",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(employees)
+    .bind(from)
+    .bind(to)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read whole days allowed to be away"))?;
+    Ok(WholeDays(
+        rows.into_iter()
+            .map(|(employee, date, approved)| ((employee, date), approved))
+            .collect(),
+    ))
 }
 
 /// What the rows of a sheet show: the absences that wait or were approved, per employee and day.

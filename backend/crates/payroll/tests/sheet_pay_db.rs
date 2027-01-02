@@ -3934,6 +3934,7 @@ async fn a_two_step_chain_lets_the_run_through_after_its_last_step_only() {
         reassign_to_membership_id: None,
     };
     let chain = approvals::config::ChainInput {
+        after_actions: None,
         name: "HR, then a second reviewer".into(),
         priority: 10,
         condition: None,

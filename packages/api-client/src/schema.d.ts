@@ -652,6 +652,22 @@ export interface paths {
         get?: never;
         put: operations["updateApprovalChain"];
         post?: never;
+        delete: operations["deleteApprovalChain"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/approvals/chains/{chain_id}/copy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["copyApprovalChain"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1372,7 +1388,7 @@ export interface paths {
         /** @description Needs `tasks.rule.manage`. The new content of a task, the checks as on create; an assignee who has left meanwhile may stay as he is. Counts for every approval path that opens the task, for the tasks opened from now on: a task that is open keeps its words and who does it. `version` is required (400 `version` REQUIRED); 409 `version` STATE_CHANGED when it is stale. 404 unknown or removed. Audited. */
         put: operations["updateCompanyTask"];
         post?: never;
-        /** @description Needs `tasks.rule.manage`. Takes a task off the list for good; the tasks it opened stay. 409 `task` IN_USE while an approval path opens it, also a draft path (`used_by` names them): take it off the path first, or switch the task off. 409 `version` STATE_CHANGED when `version` is stale; 404 unknown or removed. Audited. */
+        /** @description Needs `tasks.rule.manage`. Takes a task off the list for good; the tasks it opened stay. 409 `task` IN_USE while an approval path opens it, also a draft path (`used_by` names them): take it off the path first, or switch the task off. 409 `task` WAITING_REQUESTS while requests still wait on a removed path that opens it. 409 `version` STATE_CHANGED when `version` is stale; 404 unknown or removed. Audited. */
         delete: operations["removeCompanyTask"];
         options?: never;
         head?: never;
@@ -10650,7 +10666,9 @@ export interface paths {
          *     UNKNOWN_ID / TOO_MANY; `overtime` / `excuse` / `punch_correction` REQUIRED / NOT_FOR_KIND; `overtime` NO_COMPENSATION;
          *     `overtime.money.multiplier_bp` REQUIRED / BELOW_LEGAL_MINIMUM (below 1.5, Labor Law Art. 107) / TOO_HIGH (above 5) /
          *     NOT_THE_RATE; `overtime.limits` AT_LEAST_ONE; a limit INVALID_VALUE; `excuse.kinds` INVALID_VALUE; `excuse.personal` /
-         *     `excuse.work` REASON_NOT_ALLOWED. 409 `name` NAME_TAKEN; `kind` TOO_MANY (200).
+         *     `excuse.work` REASON_NOT_ALLOWED; `excuse.whole_lateness_from` INVALID_VALUE (more than 366 days from today).
+         *     409 `name` NAME_TAKEN; `kind` TOO_MANY (200); `excuse.whole_lateness_from` SHEET_CONFIRMED (a day of a confirmed
+         *     attendance sheet would change).
          */
         post: operations["createTimePolicy"];
         delete?: never;
@@ -11616,15 +11634,17 @@ export interface paths {
         get: operations["listShortAbsences"];
         put?: never;
         /**
-         * Ask to be away for some hours of one work day.
+         * Ask to be away for some hours of one work day, or for the whole of it.
          * @description For yourself: `time.correction.submit`; for another employee: `time.correction.submit_on_behalf` covering him.
          *     Built-in request type `short_absence`, default path: the direct manager. Approved, the monthly sheet does not count
          *     these hours as late, early leave or short hours; on a confirmed sheet that is a difference (cause SHORT_ABSENCE).
-         *     Payroll never deducts them (T-0149). A day without any punch stays
-         *     an absence.
+         *     Payroll never deducts them (T-0149). A day without any punch stays an absence when only hours of it were approved.
+         *     With `whole_day` (T-0237, kind FULL_DAY of the excuse policy) the day without a punch is allowed: an absence that
+         *     deducts nothing and that nobody has to answer. No leave balance is used; a leave on that day wins. Both times are
+         *     REQUIRED without `whole_day` and NOT_WITH_WHOLE_DAY with it.
          *     400 `work_date` TOO_FAR_AHEAD (more than 62 days) / NOT_A_WORK_DAY; `starts_at` OUTSIDE_WORK_DATE /
-         *     OUTSIDE_WORK_HOURS; `ends_at` BEFORE_START / OUTSIDE_WORK_DATE / WHOLE_DAY (ask for a leave); `reason`
-         *     INVALID_VALUE; `employee_id` NOT_LINKED. 409 `starts_at` OVERLAPS; `minutes` MONTHLY_LIMIT when the company stops
+         *     OUTSIDE_WORK_HOURS; `ends_at` BEFORE_START / OUTSIDE_WORK_DATE / WHOLE_DAY (the hours leave
+         *     nothing of the day: send `whole_day`, or ask for a leave); `reason` INVALID_VALUE; `employee_id` NOT_LINKED. 409 `starts_at` OVERLAPS; `minutes` MONTHLY_LIMIT when the company stops
          *     above its limit (settings `time.short_absence_month_minutes`, `time.short_absence_over_limit`).
          */
         post: operations["submitShortAbsence"];
@@ -11687,7 +11707,8 @@ export interface paths {
          * @description The rights of `submitShortAbsence`. Without the two times only the day and the limit are answered.
          *     With them (T-0237): `kind`, the employee's excuse `policy` with what is left of the reason kind, `policy_problem`,
          *     and `day_effect` (the minutes of the day before and after an approval, and the month so far).
-         *     400 `starts_at` / `ends_at` REQUIRED when only one of them is given; the format errors of `submitShortAbsence`.
+         *     400 `starts_at` / `ends_at` REQUIRED when only one of them is given, NOT_WITH_WHOLE_DAY when one is given
+         *     with `whole_day`; the format errors of `submitShortAbsence`.
          */
         get: operations["previewShortAbsence"];
         put?: never;
@@ -11897,6 +11918,35 @@ export interface components {
          * @enum {string}
          */
         ActorKind: "USER" | "SYSTEM" | "PLATFORM";
+        /**
+         * @description One thing a path does after the approval (T-0236). The request takes a copy of the actions when it is approved: a later change of the path changes neither who is told nor a text that somebody has. Nobody is told the same thing twice; an action without a text adds no second notification for somebody the request already told.
+         *     EMAIL is sent also when the company does not mail approvals, but only when the company sends e-mail at all, and it follows what the person chose for his e-mail (off, this kind muted, a digest). The e-mail has fixed words and a link; the text is read in the app.
+         */
+        AfterAction: {
+            kind: components["schemas"]["AfterActionKind"];
+            /** @description 1–500 characters, shown under the notification; null = the fixed words only. Never part of the e-mail. */
+            text_ar?: string | null;
+            text_en?: string | null;
+            to: components["schemas"]["AfterActionTo"];
+        };
+        /**
+         * @description NOTICE = a notification in the app. EMAIL = the same notification and an e-mail about it.
+         * @enum {string}
+         */
+        AfterActionKind: "NOTICE" | "EMAIL";
+        /** @description Who an action tells; at least one of them. Whoever is no active user of the company at the approval is told nothing. */
+        AfterActionTo: {
+            /** @description The direct manager of that person. */
+            manager?: boolean;
+            /** @description Up to 20 people of the company. */
+            membership_ids?: string[];
+            /** @description Who sent the request. */
+            requester?: boolean;
+            /** @description Up to 10 role codes: their members company-wide. */
+            role_codes?: string[];
+            /** @description The person the request is about, when he is a user. */
+            subject?: boolean;
+        };
         /** @description Who is told after the final decision (the requester always is). In-app notices carry the type and the request only, never answers. */
         AfterApproval: {
             /** @description The subject's direct manager. */
@@ -11905,7 +11955,12 @@ export interface components {
             notify_membership_ids?: string[];
             /** @description Up to 10 role codes; their members company-wide are told on approval. */
             notify_role_codes?: string[];
+            /**
+             * @description Default true. The person a request is about is told of the approval when somebody else sent it;
+             *     who sent his own is told as the requester.
+             */
             notify_subject_on_approve?: boolean;
+            /** @description Default true. The same for a refusal. */
             notify_subject_on_reject?: boolean;
         };
         Alert: {
@@ -12045,7 +12100,7 @@ export interface components {
             assignee_role_code: string | null;
             /**
              * Format: int64
-             * @description How many files are attached to the request itself.
+             * @description How many files are attached to the request itself. 0 in the opened request for the person it is about when somebody else sent it: its files are withheld from him.
              */
             attachment_count?: number;
             /**
@@ -12411,6 +12466,8 @@ export interface components {
         };
         /** @description One computed day of one employee. */
         AttendanceDay: {
+            /** @description T-0237: ABSENT, and an approved short absence allows the whole day: nothing is deducted for it. Always sent. */
+            absence_excused?: boolean | null;
             check_in: components["schemas"]["Timestamp"] | null;
             check_out: components["schemas"]["Timestamp"] | null;
             /** @description An approved attendance correction changed this day. */
@@ -12925,7 +12982,7 @@ export interface components {
             code: string;
             description_ar: string | null;
             description_en: string | null;
-            /** @description The published fields (for a built-in type: its extra fields only). */
+            /** @description The published fields (none for a built-in type). */
             fields: components["schemas"]["FormField"][];
             /** Format: int32 */
             form_version: number | null;
@@ -13283,12 +13340,14 @@ export interface components {
         CarryReason: "ART_70_MONTHLY_PENALTY_CAP" | "ART_93_HALF_WAGE_CAP" | "ART_91_MONTHLY_DAMAGE_CAP" | "OBJECTION_PENDING" | "OBJECTION_WINDOW" | "NO_CONTRACT" | "CONSENT_MISSING";
         Chain: {
             active: boolean;
+            /** @description What is done once a request on this path is approved (T-0236). A path of a pay group has none. */
+            after_actions: components["schemas"]["AfterAction"][];
             condition: Record<string, never> | null;
             created_at: components["schemas"]["Timestamp"];
             /** Format: uuid */
             id: string;
             name: string;
-            /** @description Everybody the steps name (`membership_id`, `reassign_to_membership_id`), each person once (T-0236). */
+            /** @description Everybody the steps (`membership_id`, `reassign_to_membership_id`) and the actions name, each person once (T-0236). */
             people: components["schemas"]["ChainPerson"][];
             /** Format: int32 */
             priority: number;
@@ -13302,9 +13361,16 @@ export interface components {
              */
             version: number;
         };
+        /** @description The name of a copied chain. */
+        ChainCopyInput: {
+            /** @description 1–200 characters. */
+            name: string;
+        };
         /** @description A chain (create and full replace). */
         ChainInput: {
             active: boolean;
+            /** @description Up to 10, done in this order once a request on this path is approved (400 `after_actions…` TOO_MANY / REQUIRED / NOT_FOUND / INVALID_VALUE). Left out or null: none on a new path, and a changed path keeps those it has. */
+            after_actions?: components["schemas"]["AfterAction"][] | null;
             /** @description Safe condition (`all` / `any` / `{field, op, value}`); null = matches everything (fallback). Besides form and module facts, `request.on_behalf` (yes/no, set by the server: someone other than the employee filed it) is on every type. The facts a condition may read, with their types and operators: `GET /v1/approvals/request-types/{request_type_id}/condition-facts`. */
             condition?: Record<string, never> | null;
             /** @description 1–200 characters. */
@@ -13324,7 +13390,7 @@ export interface components {
         };
         /** @description A person the steps of a path name. */
         ChainPerson: {
-            /** @description False: he is no active user of the company any more, so he can take no step. */
+            /** @description False: he is no active user of the company any more, so he can take no step and is told nothing. */
             active: boolean;
             /** Format: uuid */
             membership_id: string;
@@ -16960,7 +17026,11 @@ export interface components {
             /** @description Limits of personal reasons; only when personal reasons are allowed. */
             personal: components["schemas"]["ExcuseReasonLimits"] | null;
             reasons: components["schemas"]["ExcuseReasons"];
-            /** @description Late beyond the allowed lateness counts as late from the start of the shift, not only beyond it. */
+            /** @description The earlier times the switch was on: days in them stay counted that way. Written by the server; what is sent is not read. Not sent when there are none. */
+            whole_lateness_before?: components["schemas"]["WholeLatenessPeriod"][];
+            /** @description The first work day `whole_lateness_over_grace` counts on. Left out when it is switched on: today; when it was on already: the day it has. An earlier day is accepted while no attendance sheet with a day from it on is confirmed (409 SHEET_CONFIRMED). In an answer: null while the switch is off, and on a policy that was switched on before the rule had an effect: it counts nothing until the policy is saved again. */
+            whole_lateness_from?: components["schemas"]["CivilDate"] | null;
+            /** @description Late beyond the allowed lateness (the grace of the shift) counts as late from the start of the shift, not only beyond it, also when the shift says otherwise. False: each shift's own rule. It counts on the days from `whole_lateness_from`. */
             whole_lateness_over_grace: boolean;
             /** @description Limits of work reasons; only when work reasons are allowed. */
             work: components["schemas"]["ExcuseReasonLimits"] | null;
@@ -22225,6 +22295,8 @@ export interface components {
             kind: components["schemas"]["NotificationKind"];
             /** @description The legal entity it is about (a payroll run, T-0191); left out when there is none. */
             legal_entity?: null | components["schemas"]["NotificationLegalEntity"];
+            /** @description What the company wrote for it (REQUEST_APPROVED from an action of the approval path, T-0236): show it under the sentence. Left out when it wrote nothing. */
+            message?: null | components["schemas"]["NotificationMessage"];
             params: components["schemas"]["NotificationParams"];
             read: boolean;
         };
@@ -22252,6 +22324,11 @@ export interface components {
             id: string;
             name_ar: string;
             name_en: string;
+        };
+        /** @description What the company wrote for a notification (T-0236), read live; at least one of the two. */
+        NotificationMessage: {
+            text_ar: string | null;
+            text_en: string | null;
         };
         NotificationPage: {
             items: components["schemas"]["Notification"][];
@@ -22286,6 +22363,11 @@ export interface components {
             legal_entity_id?: string | null;
             /** @description LETTER_READY: the letter type code. */
             letter_type: string | null;
+            /**
+             * Format: int32
+             * @description REQUEST_APPROVED: the action of the approval path that sent it (T-0236); its text is the notification's `message`, read live.
+             */
+            message_no?: number | null;
             /**
              * Format: int32
              * @description APPROVAL_PENDING_LONG: the days-waiting threshold reached. CUSTODY_UNACKNOWLEDGED: the real
@@ -25456,6 +25538,8 @@ export interface components {
             created_by: components["schemas"]["EmployeeRef"] | null;
             /** @description The last bank file made of it. */
             file_exported_at: components["schemas"]["Timestamp"] | null;
+            /** @description The day the bank pays that file. The file made again keeps it; another day is asked for (`acknowledge_bank_file`). Null: no file, or nobody knows its day. */
+            file_value_date: components["schemas"]["CivilDate"] | null;
             /** Format: uuid */
             id: string;
             /** Format: uuid */
@@ -27895,10 +27979,10 @@ export interface components {
             enabled: boolean;
             /**
              * Format: int32
-             * @description Fields of the published form (0 without one).
+             * @description Fields of the published form (0 without one, and for a built-in type).
              */
             fields_count: number;
-            /** @description An unpublished form draft exists (the designer's "unpublished changes" bar). */
+            /** @description An unpublished form draft exists (the designer's "unpublished changes" bar). Always false for a built-in type. */
             has_draft_form: boolean;
             /** Format: uuid */
             id: string;
@@ -27917,6 +28001,8 @@ export interface components {
             requester_can_cancel: boolean;
             submit_limit: components["schemas"]["SubmitLimit"];
             submit_mode: components["schemas"]["SubmitMode"];
+            /** @description false for a built-in type, by its module or its code: it takes no form fields. */
+            takes_fields: boolean;
             updated_at: components["schemas"]["Timestamp"];
         };
         /**
@@ -32601,7 +32687,7 @@ export interface components {
         };
         /** @description The minutes of one day that count against him. */
         ShortAbsenceDayFigures: {
-            /** @description No punch at all on a work day: the day is an absence, whatever is approved inside it. */
+            /** @description No punch at all on a work day: the day is an absence, whatever hours are approved inside it. False when the whole day is approved: nothing is deducted for it. */
             absent: boolean;
             /**
              * Format: int64
@@ -32639,20 +32725,22 @@ export interface components {
             /** @description What is left for this reason kind before this request. */
             remaining: components["schemas"]["ExcuseRemaining"];
         };
-        /** @description A new short absence. */
+        /** @description A new short absence: hours of a work day (`starts_at` and `ends_at`), or the whole of it (`whole_day`). */
         ShortAbsenceInput: {
             /**
              * Format: uuid
              * @description Omit for yourself (your user must be linked to an employee).
              */
             employee_id?: string | null;
-            ends_at: components["schemas"]["Timestamp"];
+            ends_at?: components["schemas"]["Timestamp"] | null;
             /** @description 1–500 characters. */
             reason: string;
             /** @description PERSONAL when left out. The employee's excuse policy limits each reason kind separately. */
             reason_kind?: components["schemas"]["ExcuseReasonKind"] | null;
-            /** @description Its Saudi date is the work date or the next day (night shift); the same for `ends_at`. */
-            starts_at: components["schemas"]["Timestamp"];
+            /** @description Its Saudi date is the work date or the next day (night shift); the same for `ends_at`. Both are required for hours, and left out with `whole_day`. */
+            starts_at?: components["schemas"]["Timestamp"] | null;
+            /** @description The whole work day instead of hours of it: the kind FULL_DAY of the excuse policy. False when left out. */
+            whole_day?: boolean;
             /** @description The work day: past, or at most 62 days ahead. */
             work_date: components["schemas"]["CivilDate"];
         };
@@ -32706,7 +32794,7 @@ export interface components {
             work_date: components["schemas"]["CivilDate"];
         };
         /**
-         * @description NOT_A_WORK_DAY = rest day, holiday, approved leave, no work pattern, exempt from punching or not employed; WHOLE_DAY = nothing of the day is left, ask for a leave; OVERLAPS = another one waits or is approved for a part of these hours; MONTHLY_LIMIT = above the limit, and the company stops there.
+         * @description NOT_A_WORK_DAY = rest day, holiday, approved leave, no work pattern, exempt from punching or not employed; WHOLE_DAY = the hours leave nothing of the day, ask for the whole day or for a leave; OVERLAPS = another one waits or is approved for a part of these hours; MONTHLY_LIMIT = above the limit, and the company stops there.
          * @enum {string}
          */
         ShortAbsenceProblem: "NOT_A_WORK_DAY" | "OUTSIDE_WORK_HOURS" | "WHOLE_DAY" | "OVERLAPS" | "MONTHLY_LIMIT";
@@ -34882,6 +34970,11 @@ export interface components {
             /** @description CONSENT_MISSING, or ART_93_HALF_WAGE_CAP: it does not fit into half of the wage due. It is never split. */
             reason: components["schemas"]["CarryReason"];
         };
+        /** @description Days on which a policy counted the whole lateness, both included. */
+        WholeLatenessPeriod: {
+            from: components["schemas"]["CivilDate"];
+            to: components["schemas"]["CivilDate"];
+        };
         /** @description The employee withdraws his approved early-payment request before it is paid. */
         WithdrawLoanChangeInput: {
             /** @description Up to 300 characters. */
@@ -35271,15 +35364,19 @@ export interface components {
         };
         /** @description Whom the bank file is for. */
         WpsFileInput: {
+            /** @description With `transfer_id`: true = the person knows that a bank file of this transfer was made before and may be at the bank, and makes another one. Another `value_date` or `wage_type` is a new file for the bank, which would pay both; without this it is 409 `acknowledge_bank_file` BANK_FILE_EXPORTED. The same file again needs none. Default false. */
+            acknowledge_bank_file?: boolean;
             /** @description Employees of the run; omit for everyone. 400 `employee_ids` REQUIRED (an empty list); `employee_ids[n]` NOT_IN_RUN. */
             employee_ids?: string[] | null;
             language?: null | components["schemas"]["FileLanguage"];
             /**
              * Format: uuid
-             * @description Only the people of this PREPARED transfer of the run (T-0261); not with `employee_ids` (400 `transfer_id` NOT_ALLOWED). 400 `transfer_id` NOT_IN_RUN; 409 `transfer_id` NOT_PREPARED; whom the file leaves out (`skipped`, with the reason) leaves the transfer too and is to be paid again, because paying the transfer pays everybody in it; 409 `people[<employee id>]` with the reason when nobody would be left. Without it, people of a prepared transfer are left out (IN_TRANSFER).
+             * @description Only the people of this PREPARED transfer of the run (T-0261); not with `employee_ids` (400 `transfer_id` NOT_ALLOWED). 400 `transfer_id` NOT_IN_RUN; 409 `transfer_id` NOT_PREPARED; whom the file leaves out (`skipped`, with the reason) leaves the transfer too and is to be paid again, because paying the transfer pays everybody in it; 409 `people[<employee id>]` with the reason when nobody would be left. Made again, it pays the same people: 409 `transfer_id` BANK_FILE_EXPORTED and `people[<employee id>]` with the reason when it would leave somebody out who was in the file before (repair his data, or cancel the transfer). Without it, people of a prepared transfer are left out (IN_TRANSFER).
              */
             transfer_id?: string | null;
+            /** @description The day the bank pays (`[32A-VAL]`). Omit for today (Saudi time); for a transfer whose file was made before, for the day of that file. 400 `value_date` IN_THE_PAST. */
             value_date?: null | components["schemas"]["CivilDate"];
+            /** @description Omit for WAGES; for a transfer whose file was made before, for the kind of that file. */
             wage_type?: null | components["schemas"]["WageType"];
         };
         /**
@@ -36600,6 +36697,73 @@ export interface operations {
             };
         };
     };
+    deleteApprovalChain: {
+        parameters: {
+            query?: {
+                /** @description The `version` of the chain the person saw (q569-1). Another one now: 409 `expected_version` STALE_VERSION and nothing changes. Omitted = not checked; a path reorder always sends it. */
+                expected_version?: number;
+            };
+            header?: never;
+            path: {
+                chain_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Taken off the list of its type for good. Requests that wait on it go on and keep the tasks and the actions it had. 409 `chain` LAST_FALLBACK for the last active chain without conditions; `expected_version` STALE_VERSION when the chain changed since the version named. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    copyApprovalChain: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                chain_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChainCopyInput"];
+            };
+        };
+        responses: {
+            /** @description The new chain: the same conditions, steps, priority and tasks, switched off. Checked like a new chain: 400 names a stored step that is refused today. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Chain"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     setChainTasks: {
         parameters: {
             query?: never;
@@ -37279,7 +37443,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The form fields of that version. */
+            /** @description The form fields of that version. Of a built-in type: fields stored on it earlier, which are kept but not in use. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -37314,7 +37478,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The saved draft (errors name `fields[i].…`; removing a field a chain condition uses → 409). */
+            /** @description The saved draft (errors name `fields[i].…`; removing a field a chain condition uses → 409). 400 `fields` NOT_ALLOWED for a built-in type: its module asks what it needs. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -37345,7 +37509,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The unpublished draft is discarded; the published version stays. */
+            /** @description The unpublished draft is discarded; the published version stays. 400 `fields` NOT_ALLOWED for a built-in type: what is stored there is kept. */
             204: {
                 headers: {
                     [name: string]: unknown;
@@ -52312,6 +52476,8 @@ export interface operations {
                 /** @description The month of the run, `YYYY-MM`. */
                 month?: string;
                 pay_group_id?: string;
+                /** @description The number of the transfer (`12` or `#12`), or a part of the name of its pay group or of its `reference`; up to 100 characters, else 400 `q` TOO_LONG. */
+                q?: string;
                 run_id?: string;
                 state?: components["schemas"]["PayrollTransferState"];
                 /** @description Up to this day, as `from`. */
@@ -63370,6 +63536,8 @@ export interface operations {
                 reason_kind?: "PERSONAL" | "WORK";
                 /** @description Together with `ends_at`. */
                 starts_at?: components["schemas"]["Timestamp"];
+                /** @description True: the whole work day; then without the two times. */
+                whole_day?: boolean;
                 work_date: string;
             };
             header?: never;

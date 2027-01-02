@@ -218,7 +218,7 @@ impl SheetDay {
             check_out: self.check_out.map(Timestamp::from_datetime),
             missing_punch: self.missing_punch,
             missing_punch_not_worked: false,
-            absence_excused: false,
+            absence_excused: self.absence_excused,
             minutes_waived: false,
             late_minutes: self.late_minutes,
             early_leave_minutes: self.early_leave_minutes,
@@ -249,7 +249,8 @@ impl SheetDay {
         let Some(before) = before else {
             return value;
         };
-        value.absence_excused = value.status == DayStatus::Absent && before.absence_excused;
+        value.absence_excused |=
+            value.status == DayStatus::Absent && before.absence_excused && !self.excuse_taken_back;
         value.minutes_waived = before.minutes_waived && before.minutes() == value.minutes();
         value.missing_punch_not_worked = before.missing_punch_not_worked
             && self.may_be_not_worked()
@@ -334,6 +335,8 @@ pub(super) mod tests {
             overtime_requested_minutes: None,
             deduction_exempt: false,
             punch_exempt: false,
+            absence_excused: false,
+            excuse_taken_back: false,
         }
     }
 

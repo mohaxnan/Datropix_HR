@@ -193,6 +193,10 @@ pub struct SheetDay {
     pub deduction_exempt: bool,
     /// He need not punch on it, so it is not judged and has no row. Not known of a confirmed day.
     pub punch_exempt: bool,
+    /// ABSENT, and an approved short absence allows the whole day (T-0237): excused without an answer, so no row.
+    pub absence_excused: bool,
+    /// Such an approval was taken back: what it excused counts again. Not known of a confirmed day.
+    pub excuse_taken_back: bool,
 }
 
 impl From<&ComputedDay> for SheetDay {
@@ -235,6 +239,8 @@ impl From<&ComputedDay> for SheetDay {
             overtime_requested_minutes: day.overtime_requested_minutes,
             deduction_exempt: day.deduction_exempt,
             punch_exempt: result.exempt,
+            absence_excused: result.absence_excused,
+            excuse_taken_back: day.excuse_taken_back,
         }
     }
 }
@@ -243,7 +249,7 @@ impl SheetDay {
     /// The sheet has this row on this day.
     pub fn has(&self, item: Decidable) -> bool {
         match item {
-            Decidable::Absence => self.status == DayStatus::Absent,
+            Decidable::Absence => self.status == DayStatus::Absent && !self.absence_excused,
             Decidable::MissingPunch => self.missing_punch,
             Decidable::Overtime => self.overtime_minutes > 0,
             Decidable::NoPattern => self.no_pattern,
@@ -347,6 +353,7 @@ mod tests {
             over_cap_minutes: 0,
             exempt: false,
             excused_minutes: 0,
+            absence_excused: false,
         }
     }
 
@@ -360,6 +367,7 @@ mod tests {
             with_absence: None,
             overtime_requested_minutes: None,
             deduction_exempt: false,
+            excuse_taken_back: false,
         })
     }
 
@@ -401,6 +409,35 @@ mod tests {
         assert!(
             absent.has_punch(),
             "the punch outside the allowed time is shown"
+        );
+    }
+
+    /// T-0237: a day he was allowed to be away is an absence nobody has to answer.
+    #[test]
+    fn an_absence_allowed_for_the_whole_day_has_no_row_and_is_excused() {
+        let allowed = day(DayResult {
+            absence_excused: true,
+            excused_minutes: 480,
+            ..result(DayStatus::Absent)
+        });
+        assert_eq!(rows(&allowed), vec![]);
+        assert_eq!(
+            allowed.excused_minutes, 0,
+            "the sheet counts days of it, not minutes"
+        );
+        assert!(allowed.value().absence_excused);
+        // Taken back after the month was confirmed: the excuse it gave is gone, an excuse of HR stays.
+        let policy = policy(SheetDeductionRule::None);
+        let mut back = day(result(DayStatus::Absent));
+        assert!(
+            back.value_after(&policy, Some(&allowed.value()))
+                .absence_excused
+        );
+        back.excuse_taken_back = true;
+        assert!(
+            !back
+                .value_after(&policy, Some(&allowed.value()))
+                .absence_excused
         );
     }
 
@@ -490,6 +527,7 @@ mod tests {
                 with_absence: None,
                 overtime_requested_minutes: None,
                 deduction_exempt: false,
+                excuse_taken_back: false,
             })
         };
         assert_eq!(rows(&unscheduled(None, false)), vec![Decidable::NoPattern]);

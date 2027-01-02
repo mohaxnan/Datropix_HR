@@ -351,7 +351,8 @@ pub struct ApprovalRequest {
     /// waits for you. Left out otherwise.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub bulk_refusal: Option<crate::bulk::BulkRefusal>,
-    /// How many files are attached to the request itself.
+    /// How many files are attached to the request itself. 0 in the opened request for the person it is about when somebody
+    /// else sent it: its files are withheld from him.
     #[serde(default)]
     pub attachment_count: i64,
 }
@@ -1731,6 +1732,9 @@ pub async fn get(
         &mut history,
     )
     .await?;
+    if !sees_answers {
+        view.attachment_count = 0;
+    }
     tx.commit().await?;
     Ok(RequestDetail {
         steps: request.steps.clone(),

@@ -22,6 +22,7 @@ pub mod notify;
 pub mod recipients;
 pub mod settings;
 
+use std::collections::HashMap;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -100,6 +101,31 @@ pub trait EmployeeNames: Send + Sync {
     fn names<'a>(&'a self, tx: &'a mut TenantTx, ids: &'a [Uuid]) -> NamesFuture<'a>;
 }
 
+/// What the company wrote for a notification (T-0236), read live; at least one of the two.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct NotificationMessage {
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub text_ar: Option<String>,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub text_en: Option<String>,
+}
+
+/// The future returned by [`NoticeTexts::texts`].
+pub type NoticeTextsFuture<'a> = Pin<
+    Box<
+        dyn Future<Output = Result<HashMap<(Uuid, i32), NotificationMessage>, AppError>>
+            + Send
+            + 'a,
+    >,
+>;
+
+/// Port to the approvals module: the text of the company for each (request, `message_no`), read in the caller's
+/// transaction. What has none is missing from the result.
+pub trait NoticeTexts: Send + Sync {
+    fn texts<'a>(&'a self, tx: &'a mut TenantTx, of: &'a [(Uuid, i32)]) -> NoticeTextsFuture<'a>;
+}
+
 /// Knows no employee (tests, or a deployment without the people module).
 #[derive(Debug, Clone, Copy, Default)]
 pub struct NoNames;
@@ -110,12 +136,19 @@ impl EmployeeNames for NoNames {
     }
 }
 
-/// The module: database, clock and the names port. Cheap to clone.
+impl NoticeTexts for NoNames {
+    fn texts<'a>(&'a self, _tx: &'a mut TenantTx, _of: &'a [(Uuid, i32)]) -> NoticeTextsFuture<'a> {
+        Box::pin(async { Ok(HashMap::new()) })
+    }
+}
+
+/// The module: database, clock and the ports. Cheap to clone.
 #[derive(Clone)]
 pub struct Alerts {
     pub database: Database,
     pub clock: Arc<dyn Clock>,
     pub names: Arc<dyn EmployeeNames>,
+    pub texts: Arc<dyn NoticeTexts>,
 }
 
 impl Alerts {
@@ -124,7 +157,14 @@ impl Alerts {
             database,
             clock,
             names,
+            texts: Arc::new(NoNames),
         }
+    }
+
+    /// Without it a notification shows its fixed words only.
+    pub fn with_texts(mut self, texts: Arc<dyn NoticeTexts>) -> Self {
+        self.texts = texts;
+        self
     }
 
     pub fn now(&self) -> DateTime<Utc> {

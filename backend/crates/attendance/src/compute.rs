@@ -16,6 +16,8 @@
 //! - hours of an approved short absence ([`Away`], T-0207) are taken out first: the minutes he was late
 //!   or left early outside them are judged with the same grace, a check-in is not too late when the
 //!   absence reached up to it, and missing hours shrink by the hours he was really away;
+//! - an approved short absence for the WHOLE day ([`DayFacts::whole_day_away`], T-0237): a day without a punch is
+//!   still ABSENT, and excused ([`DayResult::absence_excused`]): nothing is deducted and nobody has to answer it;
 //! - the hours of a half-day leave ([`DayFacts::leave_half`], T-0253 S2) are taken out the same way and by the
 //!   same code: the day is judged on its other half only. What the leave covers is never counted as excused by a
 //!   short absence, the half takes its share of the scheduled minutes and of the unpaid break, and a half that
@@ -822,6 +824,8 @@ pub struct DayFacts<'a> {
     pub correction: Option<Correction>,
     /// The approved short absences of the day; none = the day as payroll reads it today.
     pub away: &'a [Away],
+    /// T-0237: one of them was approved for the whole day, whatever its schedule is now.
+    pub whole_day_away: bool,
     /// T-0253 S2: the hours of an approved half-day leave of the day ([`crate::half_leave::day_leave`]); the day
     /// is judged on the rest. Empty on every other day. Both halves are a leave day (`leave`), never given here.
     pub leave_half: &'a [Away],
@@ -855,6 +859,8 @@ pub struct DayResult {
     /// Late, early-leave and missing minutes that [`DayFacts::away`] covers; the fields above are
     /// without them.
     pub excused_minutes: i64,
+    /// ABSENT only, T-0237: he was allowed to be away the whole day. Nothing is deducted for it.
+    pub absence_excused: bool,
 }
 
 impl DayResult {
@@ -874,6 +880,7 @@ impl DayResult {
             over_cap_minutes: 0,
             exempt: false,
             excused_minutes: 0,
+            absence_excused: false,
         }
     }
 }
@@ -1006,14 +1013,8 @@ pub fn compute_day(facts: &DayFacts<'_>) -> DayResult {
                 .unwrap_or(0),
             (PlanKind::Open(open), _) if open.mode == OpenMode::Weekly => 0,
             // The leave half is not expected work: the target is what is left of the day.
-            (PlanKind::Fixed(periods), _) => {
-                let on_leave: i64 = periods
-                    .iter()
-                    .map(|period| {
-                        let bounds = period.bounds_at(facts.date, plan.offset);
-                        leave_part(period.net_minutes(), bounds, facts.leave_half)
-                    })
-                    .sum();
+            (PlanKind::Fixed(_), _) => {
+                let on_leave = leave_minutes(facts, plan);
                 (result.worked_minutes - (plan.target_minutes() - on_leave)).max(0)
             }
             _ => (result.worked_minutes - plan.target_minutes()).max(0),
@@ -1023,7 +1024,28 @@ pub fn compute_day(facts: &DayFacts<'_>) -> DayResult {
         }
         result.over_cap_minutes = (result.worked_minutes - plan.overtime.daily_cap_minutes).max(0);
     }
+    if result.status == DayStatus::Absent && facts.whole_day_away {
+        result.absence_excused = true;
+        result.excused_minutes = match &plan.kind {
+            PlanKind::Fixed(_) => plan.target_minutes() - leave_minutes(facts, plan),
+            PlanKind::Open(open) => open.required_minutes,
+        };
+    }
     result
+}
+
+/// The scheduled minutes of a FIXED day that its half-day leave takes.
+fn leave_minutes(facts: &DayFacts<'_>, plan: &DayPlan) -> i64 {
+    let PlanKind::Fixed(periods) = &plan.kind else {
+        return 0;
+    };
+    periods
+        .iter()
+        .map(|period| {
+            let bounds = period.bounds_at(facts.date, plan.offset);
+            leave_part(period.net_minutes(), bounds, facts.leave_half)
+        })
+        .sum()
 }
 
 fn book_overtime(result: &mut DayResult, plan: &DayPlan, minutes: i64) {
@@ -1298,7 +1320,8 @@ pub struct AttendanceTotals {
     /// it as half a day.
     pub absent_days: i64,
     /// The absence in hundredths of a day (T-0253 S2): 100 for an absent day, 50 for the other half of a
-    /// half-day leave, as payroll deducts it. `absent_days` x 100 without such a day. Always sent.
+    /// half-day leave, 0 for a day he was allowed to be away (T-0237), as payroll deducts it. `absent_days` x 100
+    /// without such a day. Always sent.
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub absent_x100: i64,
     pub leave_days: i64,
@@ -1340,7 +1363,7 @@ impl AttendanceTotals {
             DayStatus::Absent => {
                 self.scheduled_days += 1;
                 self.absent_days += 1;
-                self.absent_x100 += crate::half_leave::WHOLE_DAY_X100;
+                self.absent_x100 += crate::half_leave::absent_x100(day, None);
             }
             DayStatus::OnLeave => self.leave_days += 1,
             DayStatus::Holiday => self.holiday_days += 1,
@@ -1405,6 +1428,7 @@ mod tests {
             punches,
             correction: None,
             away: &[],
+            whole_day_away: false,
             leave_half: &[],
             accepted: &[],
         }
@@ -1553,6 +1577,37 @@ mod tests {
         assert_eq!(result.late_minutes, 0);
         assert!(!result.missing_punch);
         assert_eq!(result.worked_minutes, 540);
+    }
+
+    #[test]
+    fn a_whole_day_away_excuses_the_absence_and_nothing_else() {
+        let plan = day_shift().plan(sunday(), false);
+        let away = [Away {
+            from: at(sunday(), 8, 0),
+            to: at(sunday(), 17, 0),
+        }];
+        let hours_only = compute_day(&DayFacts {
+            away: &away,
+            ..facts(&plan, &[])
+        });
+        assert_eq!(hours_only.status, DayStatus::Absent);
+        assert!(!hours_only.absence_excused);
+        let allowed = compute_day(&DayFacts {
+            away: &away,
+            whole_day_away: true,
+            ..facts(&plan, &[])
+        });
+        assert_eq!(allowed.status, DayStatus::Absent);
+        assert!(allowed.absence_excused);
+        assert_eq!(allowed.excused_minutes, 540);
+        // A leave on the day wins: there is no absence to excuse.
+        let on_leave = compute_day(&DayFacts {
+            leave: true,
+            away: &away,
+            whole_day_away: true,
+            ..facts(&plan, &[])
+        });
+        assert!(!on_leave.absence_excused);
     }
 
     #[test]

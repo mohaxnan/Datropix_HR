@@ -558,6 +558,9 @@ pub struct ShortAbsencePreviewQuery {
     pub starts_at: Option<Timestamp>,
     #[param(value_type = Option<Timestamp>)]
     pub ends_at: Option<Timestamp>,
+    /// True: the whole work day; then without the two times.
+    #[serde(default)]
+    pub whole_day: bool,
     /// PERSONAL when left out: the excuse policy limits each reason kind separately.
     #[param(inline)]
     pub reason_kind: Option<attendance::policies::ExcuseReasonKind>,
@@ -597,7 +600,7 @@ pub async fn list_short_absences(
     operation_id = "submitShortAbsence",
     request_body = ShortAbsenceInput,
     responses(
-        (status = 201, description = "The short absence, PENDING in its approval chain. 400 `work_date` TOO_FAR_AHEAD / NOT_A_WORK_DAY; `starts_at` OUTSIDE_WORK_DATE / OUTSIDE_WORK_HOURS; `ends_at` BEFORE_START / OUTSIDE_WORK_DATE / WHOLE_DAY (ask for a leave). 409 `starts_at` OVERLAPS; `minutes` MONTHLY_LIMIT when the company stops above its limit. By the employee's excuse policy (T-0237): 400 `employee_id` NO_POLICY; `starts_at` KIND_NOT_ALLOWED; `reason_kind` REASON_NOT_ALLOWED; `work_date` TOO_FAR_BACK; 409 `minutes` OVER_DAILY_MINUTES / OVER_MONTHLY_MINUTES; `reason_kind` OVER_MONTHLY_REQUESTS (the message says what is left; personal and work requests are counted apart).", body = ShortAbsence),
+        (status = 201, description = "The short absence, PENDING in its approval chain. 400 `work_date` TOO_FAR_AHEAD / NOT_A_WORK_DAY; `starts_at` OUTSIDE_WORK_DATE / OUTSIDE_WORK_HOURS; `ends_at` BEFORE_START / OUTSIDE_WORK_DATE / WHOLE_DAY (the hours leave nothing of the day: send `whole_day`, or ask for a leave); both times REQUIRED without `whole_day` and NOT_WITH_WHOLE_DAY with it. 409 `starts_at` OVERLAPS; `minutes` MONTHLY_LIMIT when the company stops above its limit. By the employee's excuse policy (T-0237): 400 `employee_id` NO_POLICY; `starts_at` KIND_NOT_ALLOWED; `reason_kind` REASON_NOT_ALLOWED; `work_date` TOO_FAR_BACK; 409 `minutes` OVER_DAILY_MINUTES / OVER_MONTHLY_MINUTES; `reason_kind` OVER_MONTHLY_REQUESTS (the message says what is left; personal and work requests are counted apart).", body = ShortAbsence),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]
@@ -620,7 +623,7 @@ pub async fn submit_short_absence(
     operation_id = "previewShortAbsence",
     params(ShortAbsencePreviewQuery),
     responses(
-        (status = 200, description = "The work periods of the day, the company's limit, and whether the request would be accepted. With hours: the kind they make, the employee's excuse policy with what is left of the reason kind, `policy_problem`, and `day_effect` (the minutes of the day before and after an approval, and the month so far). Nothing is stored. 400 `ends_at` REQUIRED when only one of the two times is given.", body = ShortAbsencePreview),
+        (status = 200, description = "The work periods of the day, the company's limit, and whether the request would be accepted. With hours: the kind they make, the employee's excuse policy with what is left of the reason kind, `policy_problem`, and `day_effect` (the minutes of the day before and after an approval, and the month so far). Nothing is stored. 400 `ends_at` REQUIRED when only one of the two times is given, NOT_WITH_WHOLE_DAY when one is given with `whole_day`.", body = ShortAbsencePreview),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]
@@ -631,8 +634,20 @@ pub async fn preview_short_absence(
 ) -> Result<ApiJson<ShortAbsencePreview>, ApiError> {
     let caller = caller(&state, principal);
     let hours = match (query.starts_at, query.ends_at) {
-        (Some(from), Some(to)) => Some((from, to)),
+        (Some(from), Some(to)) if !query.whole_day => Some((from, to)),
         (None, None) => None,
+        (from, _) if query.whole_day => {
+            let field = if from.is_some() {
+                "starts_at"
+            } else {
+                "ends_at"
+            };
+            return Err(AppError::validation(vec![kernel::FieldError {
+                field: field.to_owned(),
+                code: "NOT_WITH_WHOLE_DAY".to_owned(),
+            }])
+            .into());
+        }
         (from, _) => {
             let field = if from.is_none() {
                 "starts_at"
@@ -650,6 +665,7 @@ pub async fn preview_short_absence(
         employee_id: query.employee_id,
         work_date: query.work_date,
         hours,
+        whole_day: query.whole_day,
         reason_kind: query.reason_kind.unwrap_or_default(),
     };
     Ok(ApiJson(

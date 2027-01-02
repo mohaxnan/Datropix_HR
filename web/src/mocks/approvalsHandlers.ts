@@ -70,6 +70,7 @@ export const MOCK_TYPE_DEFAULTS: Pick<
   | 'lifecycle'
   | 'published_form_version'
   | 'has_draft_form'
+  | 'takes_fields'
   | 'audience'
   | 'submit_limit'
   | 'requester_can_cancel'
@@ -85,11 +86,12 @@ export const MOCK_TYPE_DEFAULTS: Pick<
   lifecycle: 'PUBLISHED',
   published_form_version: null,
   has_draft_form: false,
+  takes_fields: true,
   audience: {},
   submit_limit: { kind: 'NONE', days: null },
   requester_can_cancel: true,
   reference_prefix: null,
-  after_approval: {},
+  after_approval: { notify_subject_on_approve: true, notify_subject_on_reject: true },
   fields_count: 0,
   chains_count: 1,
   publishable: true,
@@ -837,8 +839,10 @@ function withCounts(db: ApprovalsDb, type: RequestType): RequestType {
   return {
     ...type,
     published_form_version: published?.version ?? null,
-    has_draft_form: !!forms?.draft,
-    fields_count: published?.fields.length ?? 0,
+    // Fields stored on a built-in type are not in use (T-0236).
+    takes_fields: !type.module,
+    has_draft_form: !type.module && !!forms?.draft,
+    fields_count: type.module ? 0 : (published?.fields.length ?? 0),
     chains_count: db.chains.filter((chain) => chain.request_type_id === type.id && chain.active).length,
   };
 }
@@ -1006,7 +1010,7 @@ function createDesignerHandlers(db: ApprovalsDb): RequestHandler[] {
               description_en: type.description_en,
               submit_mode: type.submit_mode,
               form_version: form?.version ?? null,
-              fields: form?.fields ?? [],
+              fields: type.module ? [] : (form?.fields ?? []),
               limit_reached: limit.reached,
               next_allowed_on: limit.next,
             };
@@ -1035,6 +1039,7 @@ function createDesignerHandlers(db: ApprovalsDb): RequestHandler[] {
     http.put('*/v1/approvals/request-types/:id/form', async ({ request, params }) =>
       guard(async () => {
         const type = typeOf(params.id);
+        if (type.module) throw new MockError(400, 'VALIDATION_FAILED', [{ field: 'fields', code: 'NOT_ALLOWED' }]);
         const forms = formsOf(type);
         const input = (await request.json()) as { fields: FormField[] };
         const current = forms.draft ?? latestPublished(forms)?.fields ?? [];
@@ -1136,7 +1141,8 @@ function createDesignerHandlers(db: ApprovalsDb): RequestHandler[] {
         const input = (await request.json()) as { request_type_id: string; subject_employee_id?: string | null; answers?: Record<string, unknown> | null; use_draft?: boolean };
         const type = typeOf(input.request_type_id);
         const forms = formsOf(type);
-        const fields = input.use_draft ? (forms.draft ?? latestPublished(forms)?.fields ?? []) : (latestPublished(forms)?.fields ?? []);
+        const stored = input.use_draft ? (forms.draft ?? latestPublished(forms)?.fields ?? []) : (latestPublished(forms)?.fields ?? []);
+        const fields = type.module ? [] : stored;
         const answers = input.answers ?? {};
         const subject = input.subject_employee_id ?? myEmployee();
         const facts = factsFromAnswers(fields, answers, today());

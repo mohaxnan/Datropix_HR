@@ -39,6 +39,7 @@ use crate::payments::{
 };
 use crate::payslips::PayslipEmployee;
 use crate::runs::{PayrollRun, load};
+use crate::wps::WageType;
 use crate::{Payroll, conflict, field_error, invalid, query_failed, receipts};
 
 pub const TRANSFER_CREATED: Action = Action::new("payroll.transfer.create");
@@ -49,6 +50,7 @@ pub const TRANSFER_DAY_CHANGED: Action = Action::new("payroll.transfer.update_da
 /// People one transfer takes.
 pub const MAX_PEOPLE: usize = 5_000;
 const MAX_REFERENCE: usize = 60;
+const MAX_SEARCH: usize = 100;
 
 /// PREPARED: the people are chosen, nothing is paid. PAID. CANCELLED: its salaries are free again.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -145,6 +147,10 @@ pub struct PayrollTransfer {
     /// The last bank file made of it.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub file_exported_at: Option<Timestamp>,
+    /// The day the bank pays that file. The file made again keeps it; another day is asked for (`acknowledge_bank_file`). Null: no
+    /// file, or nobody knows its day.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub file_value_date: Option<CivilDate>,
     /// Send it back as `expected_version`.
     pub version: i32,
     pub allowed_actions: Vec<PayrollTransferAction>,
@@ -307,6 +313,8 @@ pub struct TransferFilter {
     /// Inclusive, on the day it was paid, else the planned day, else the day it was made.
     pub from: Option<CivilDate>,
     pub to: Option<CivilDate>,
+    /// The number of a transfer (with or without `#`), or a part of its pay group's name or of its reference. Up to 100 characters.
+    pub q: Option<String>,
 }
 
 // --- rows ---------------------------------------------------------------------------------------
@@ -368,6 +376,7 @@ struct Stored {
     cancelled: Option<(Uuid, DateTime<Utc>)>,
     cancel_reason: Option<String>,
     file_exported_at: Option<DateTime<Utc>>,
+    file_value_date: Option<NaiveDate>,
     version: i32,
 }
 
@@ -404,6 +413,7 @@ fn to_stored(row: &sqlx::postgres::PgRow) -> Result<Stored, sqlx::Error> {
         cancelled: cancelled_by.zip(row.try_get("cancelled_at")?),
         cancel_reason: row.try_get("cancel_reason")?,
         file_exported_at: row.try_get("file_exported_at")?,
+        file_value_date: row.try_get("file_value_date")?,
         version: row.try_get("version")?,
     })
 }
@@ -424,6 +434,7 @@ struct Wanted<'a> {
     state: Option<PayrollTransferState>,
     from: Option<NaiveDate>,
     to: Option<NaiveDate>,
+    search: Option<&'a str>,
     /// Numbers below this one.
     before: Option<i64>,
     limit: Option<i64>,
@@ -437,7 +448,7 @@ async fn stored(
     let rows = sqlx::query(
         "SELECT t.id, t.number, t.run_id, t.way, t.state, t.recorded_singly, t.planned_on, t.paid_on, t.reference, t.reason, \
                 t.created_by_membership_id, t.created_at, t.paid_by_membership_id, t.paid_at, t.cancelled_by_membership_id, \
-                t.cancelled_at, t.cancel_reason, t.file_exported_at, t.version, r.period_start, r.legal_entity_id, \
+                t.cancelled_at, t.cancel_reason, t.file_exported_at, t.file_value_date, t.version, r.period_start, r.legal_entity_id, \
                 r.pay_group_id, g.name_ar AS group_ar, g.name_en AS group_en, \
                 sums.people, sums.amount, sums.has_others, sums.has_own, sums.has_received \
          FROM payroll_transfers t \
@@ -465,6 +476,8 @@ async fn stored(
            AND ($13::date IS NULL \
                 OR COALESCE(t.paid_on, t.planned_on, (t.created_at AT TIME ZONE 'Asia/Riyadh')::date) <= $13) \
            AND ($14::bigint IS NULL OR t.number < $14) \
+           AND ($16::text IS NULL OR t.number = $17 OR strpos(lower(g.name_ar), lower($16)) > 0 \
+                OR strpos(lower(g.name_en), lower($16)) > 0 OR strpos(lower(t.reference), lower($16)) > 0) \
          ORDER BY t.number DESC LIMIT $15::bigint",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
@@ -482,6 +495,8 @@ async fn stored(
     .bind(wanted.to)
     .bind(wanted.before)
     .bind(wanted.limit)
+    .bind(wanted.search)
+    .bind(wanted.search.and_then(number_in))
     .fetch_all(&mut **tx)
     .await
     .map_err(query_failed("read transfers"))?;
@@ -489,6 +504,16 @@ async fn stored(
         .map(to_stored)
         .collect::<Result<Vec<_>, _>>()
         .map_err(query_failed("decode transfers"))
+}
+
+/// The number that somebody searches for: `12` or `#12`.
+fn number_in(search: &str) -> Option<i64> {
+    let digits = search.strip_prefix('#').unwrap_or(search).trim();
+    digits
+        .bytes()
+        .all(|b| b.is_ascii_digit())
+        .then(|| digits.parse().ok())
+        .flatten()
 }
 
 /// The caller's own salary is in the bank file of it: taken out now, it would be open again and sent a second time.
@@ -582,6 +607,7 @@ async fn show(
                 cancelled_by: by(t.cancelled),
                 cancel_reason: t.cancel_reason,
                 file_exported_at: t.file_exported_at.map(Timestamp::from_datetime),
+                file_value_date: t.file_value_date.map(CivilDate::from_naive),
                 version: t.version,
             }
         })
@@ -617,7 +643,7 @@ async fn one(tx: &mut TenantTx, own: Option<Uuid>, id: Uuid) -> Result<Stored, A
 // --- read ---------------------------------------------------------------------------------------
 
 /// Needs `payroll.run.read`, or a role in a pay group: then the transfers of its runs. The newest first, the cancelled ones
-/// too.
+/// too. 400 `q` TOO_LONG.
 pub async fn list(
     module: &Payroll,
     caller: &Caller<'_>,
@@ -625,6 +651,13 @@ pub async fn list(
     page: &PageRequest,
 ) -> Result<PayrollTransferPage, AppError> {
     let month = month_filter("month", filter.month.as_deref())?;
+    let search = trimmed(filter.q.as_deref());
+    if search
+        .as_ref()
+        .is_some_and(|text| text.chars().count() > MAX_SEARCH)
+    {
+        return Err(invalid("q", "TOO_LONG"));
+    }
     let before = page
         .cursor
         .as_deref()
@@ -647,6 +680,7 @@ pub async fn list(
         state: filter.state,
         from: filter.from.map(|day| day.as_naive()),
         to: filter.to.map(|day| day.as_naive()),
+        search: search.as_deref(),
         before,
         limit: Some(i64::from(page.limit) + 1),
         ..Wanted::default()
@@ -1642,16 +1676,31 @@ pub(crate) async fn lock_for_file(
     Ok(())
 }
 
-/// Whose salaries the bank file of a PREPARED transfer pays: run of the payslip → employees. 400 `transfer_id` NOT_IN_RUN;
-/// 409 `transfer_id` NOT_PREPARED. The caller holds the lock of the run.
+/// A PREPARED transfer whose bank file is made.
+pub(crate) struct ForFile {
+    /// Whose salaries it pays: run of the payslip → employees.
+    pub by_run: BTreeMap<Uuid, BTreeSet<Uuid>>,
+    pub before: Option<FileBefore>,
+}
+
+/// Its bank file was made before.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct FileBefore {
+    /// The value date and the kind of money of the one made last; None = made before they were kept.
+    pub of: Option<(NaiveDate, WageType)>,
+}
+
+/// Whose salaries the bank file of a PREPARED transfer pays, and the file before. 400 `transfer_id` NOT_IN_RUN; 409 `transfer_id`
+/// NOT_PREPARED. The caller holds the lock of the run.
 pub(crate) async fn for_file(
     tx: &mut TenantTx,
     run_id: Uuid,
     transfer_id: Uuid,
-) -> Result<BTreeMap<Uuid, BTreeSet<Uuid>>, AppError> {
+) -> Result<ForFile, AppError> {
     let tenant = *tx.tenant().tenant_id.as_uuid();
-    let state: Option<String> = sqlx::query_scalar(
-        "SELECT state FROM payroll_transfers WHERE tenant_id = $1 AND id = $2 AND run_id = $3",
+    let found: Option<(String, bool, Option<NaiveDate>, Option<String>)> = sqlx::query_as(
+        "SELECT state, file_exported_at IS NOT NULL, file_value_date, file_wage_type FROM payroll_transfers \
+         WHERE tenant_id = $1 AND id = $2 AND run_id = $3",
     )
     .bind(tenant)
     .bind(transfer_id)
@@ -1659,7 +1708,7 @@ pub(crate) async fn for_file(
     .fetch_optional(&mut **tx)
     .await
     .map_err(query_failed("find the transfer of a bank file"))?;
-    let Some(state) = state else {
+    let Some((state, made_before, day, kind)) = found else {
         return Err(invalid("transfer_id", "NOT_IN_RUN"));
     };
     if state != PayrollTransferState::Prepared.db_value() {
@@ -1682,7 +1731,11 @@ pub(crate) async fn for_file(
     for (run, employee) in people {
         by_run.entry(run).or_default().insert(employee);
     }
-    Ok(by_run)
+    let of = day.zip(kind.as_deref().and_then(WageType::from_db));
+    Ok(ForFile {
+        by_run,
+        before: made_before.then_some(FileBefore { of }),
+    })
 }
 
 /// The bank file of this transfer was made now, without `left_out` (run of the payslip, employee): they leave it. They are stored
@@ -1690,6 +1743,7 @@ pub(crate) async fn for_file(
 pub(crate) async fn file_made(
     tx: &mut TenantTx,
     transfer_id: Uuid,
+    (value_date, wage_type): (NaiveDate, WageType),
     left_out: &[(Uuid, Uuid)],
 ) -> Result<(), AppError> {
     let (runs, employees): (Vec<Uuid>, Vec<Uuid>) = left_out.iter().copied().unzip();
@@ -1707,12 +1761,15 @@ pub(crate) async fn file_made(
     .await
     .map_err(query_failed("take out whom a bank file leaves out"))?;
     sqlx::query(
-        "UPDATE payroll_transfers SET file_exported_at = clock_timestamp(), version = version + $3 \
+        "UPDATE payroll_transfers SET file_exported_at = clock_timestamp(), version = version + $3, \
+                file_value_date = $4, file_wage_type = $5 \
          WHERE tenant_id = $1 AND id = $2",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(transfer_id)
     .bind(i32::from(!left_out.is_empty()))
+    .bind(value_date)
+    .bind(wage_type.db_value())
     .execute(&mut **tx)
     .await
     .map_err(query_failed("record the bank file of a transfer"))?;
@@ -1789,6 +1846,15 @@ mod tests {
             one,
             hash_of(run, &form(vec![target(1)], "Synthetic reason"))
         );
+    }
+
+    #[test]
+    fn a_number_is_searched_with_or_without_its_sign() {
+        assert_eq!(number_in("12"), Some(12));
+        assert_eq!(number_in("#12"), Some(12));
+        for other in ["", "#", "TRX-12", "-12", "99999999999999999999"] {
+            assert_eq!(number_in(other), None, "{other}");
+        }
     }
 
     #[test]

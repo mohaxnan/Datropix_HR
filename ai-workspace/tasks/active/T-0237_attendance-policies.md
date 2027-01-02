@@ -49,6 +49,12 @@
 - `packages/i18n/locales/{ar,en}/{schedule,time,leave}.json` (values in place, new keys at the end of their block; no calendar key), `web/AREA.md`
 - `ai-workspace/tasks/backlog/T-0116_hardening-backlog.md` (nine rows marked DONE, no other row)
 
+### Locks of the excuse rules that had no effect (2027-01-02, claude-backend, branch `task/T-0237-excuse-policy`)
+- `backend/crates/attendance/src/{compute,half_leave,now,punch_reminders,report,short_absence}.rs`, `src/policies/{mod,manage}.rs`,
+  `src/sheet/{days,mod,read,reconcile,value}.rs`, `tests/{short_absence_db,roster_requests_db}.rs`, `README.md`
+- `backend/bins/api/src/routes/{time,time_policies}.rs`, `backend/bins/api/tests/permission_matrix.rs` (one literal)
+- `contracts/openapi.yaml`, `packages/api-client/src/schema.d.ts` (generated). No migration.
+
 ## Goal (one line)
 A company names its own overtime, excuse and punch-correction rules, orders them, applies them to everybody or to chosen units
 and employees, and the rule higher in the list wins for an employee in several.
@@ -361,3 +367,15 @@ Run locally on the Mac against a throwaway PostgreSQL 17, own target folder:
 - 2027-01-02 claude-web: overtime page on `task/T-0236-conditions-by-name`: number of policies on each tab, columns with "limited to", links to the
   approval of the requests and to the overtime pay item, and how an hour is worked out in the form. Reading the three counts makes the server
   write the default policy of each kind at the first visit (before: when its tab was opened). Mocks only.
+
+### Evidence — whole lateness and whole-day excuse (claude-backend, 2027-01-02, branch `task/T-0237-excuse-policy`, no migration)
+- `excuse.whole_lateness_over_grace` has an effect: from `whole_lateness_from` (default: the day it is switched on) lateness beyond the grace
+  counts from the start of the shift for the employees of the policy, in the attendance pages, the sheet and payroll. Switching off keeps the
+  days before. A day back that touches a confirmed sheet is refused (409 SHEET_CONFIRMED). Policies switched on before this have no day and
+  count nothing until they are saved again.
+- `whole_day` on a short absence: allowed when the policy has FULL_DAY; approved, the day without a punch deducts nothing and needs no answer.
+- Tests written: `compute.rs` 1, `policies/mod.rs` 1, `sheet/days.rs` 1, `short_absence_db.rs` 4 (whole day until it is taken back, after a
+  confirmation, refusals; whole lateness with day back, switch-off and confirmed month).
+- NOT run here: clippy and all tests (no disk space on the machine); formatted with rustfmt, client generated. CI started by claude-orch.
+- Open: does "allowed lateness" mean the grace of the shift (built) or the monthly allowance; do the hour limits of a policy apply to a whole
+  day (built: yes); who belongs to a policy is read as of now.
