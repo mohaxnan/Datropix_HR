@@ -22555,8 +22555,12 @@ export interface components {
             name_en?: string | null;
         };
         PayGroupList: {
+            /** @description ISO 4217: the currency of every group, that of the company (`SAR` in v1). Always sent. */
+            currency?: string;
             /** @description By legal entity, the default group first, then by Arabic name. */
             items: components["schemas"]["PayGroup"][];
+            /** @description `YYYY-MM`: the month a group that is made now runs first, in whatever legal entity. Somebody whose month is opened in his present group already comes into it later (`movable_from` of the people). Always sent. */
+            new_group_month?: string;
         };
         /** @description One payroll manager of the group. */
         PayGroupManager: {
@@ -45463,6 +45467,8 @@ export interface operations {
                 cursor?: string;
                 /** @description FULL_TIME or PART_TIME of the contract, comma-separated. */
                 employment_type?: string;
+                /** @description Only whom one of these groups pays in that month: ids of groups of the same legal entity, comma-separated, at most 100 (400 INVALID_VALUE, TOO_MANY). */
+                from_pay_group_id?: string;
                 /** @description REGISTERED or NOT_REGISTERED, comma-separated: whether the wage registered at GOSI is recorded in the employee's file (T-0280 S6b). */
                 insurance?: string;
                 /** @description Items per page (1-200, default 50). */

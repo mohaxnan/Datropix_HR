@@ -156,6 +156,8 @@ pub struct PayGroupMembersQuery {
     pub who: Option<PayGroupPeopleFilter>,
     /// Part of the name or the employee number, at most 100 characters.
     pub q: Option<String>,
+    /// Only whom one of these groups pays in that month: ids of groups of the same legal entity, comma-separated, at most 100.
+    pub from_pay_group_id: Option<String>,
     /// Only these people (T-0280 S6), by their record of today: ids of departments, comma-separated, at most 100; NONE = nobody set one. A department under it is not counted in. This filter and the six below all have to hold, each for one of its values.
     pub org_unit_id: Option<String>,
     /// Ids of work locations, comma-separated, or NONE.
@@ -200,6 +202,7 @@ pub async fn list_pay_group_members(
         month: query.month,
         who: query.who.unwrap_or_default(),
         q: query.q,
+        from_groups: query.from_pay_group_id,
         people: RunPeopleText {
             department_id: query.org_unit_id,
             location_id: query.work_location_id,

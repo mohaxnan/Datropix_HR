@@ -1751,6 +1751,12 @@ paths:
           required: false
           schema:
             type: string
+        - name: from_pay_group_id
+          in: query
+          description: "Only whom one of these groups pays in that month: ids of groups of the same legal entity, comma-separated, at most 100 (400 INVALID_VALUE, TOO_MANY)."
+          required: false
+          schema:
+            type: string
         - name: org_unit_id
           in: query
           description: "Only these people (T-0280 S6), by their record of today: ids of departments, comma-separated, at most 100; NONE = nobody set one. A department under it is not counted in. This filter and the six below all have to hold, each for one of its values."
@@ -27557,6 +27563,12 @@ components:
           items:
             $ref: "#/components/schemas/PayGroup"
           description: "By legal entity, the default group first, then by Arabic name."
+        currency:
+          type: string
+          description: "ISO 4217: the currency of every group, that of the company (`SAR` in v1). Always sent."
+        new_group_month:
+          type: string
+          description: "`YYYY-MM`: the month a group that is made now runs first, in whatever legal entity. Somebody whose month is opened in his present group already comes into it later (`movable_from` of the people). Always sent."
     GroupRight:
       type: string
       description: |-

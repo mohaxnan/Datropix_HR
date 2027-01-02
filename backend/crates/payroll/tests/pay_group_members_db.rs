@@ -550,3 +550,61 @@ async fn the_list_is_filtered_by_what_the_record_says() {
     }
     w.db.drop_database().await;
 }
+
+/// The picker of a group by the group that pays somebody in that month, and what the page shows before the group is made (SG-1, SG-2, SG-6).
+#[tokio::test]
+async fn who_can_be_added_is_filtered_by_his_present_group() {
+    let w = world().await;
+    let list_of = async || {
+        payroll::pay_groups::list(&w.module, &caller(&w.hr), None)
+            .await
+            .unwrap()
+    };
+    let before = list_of().await;
+    assert_eq!(before.currency, "SAR");
+    let (main, a, b) = (
+        w.default_group().await,
+        group(&w, "أ").await,
+        group(&w, "ب").await,
+    );
+    // The month that was named is the one the new group shows.
+    let mine = read(&w, &w.hr, a, PayGroupMemberFilter::default())
+        .await
+        .unwrap();
+    assert_eq!(mine.month, before.new_group_month);
+
+    move_to(&w, a, w.people[0], "2027-01", None).await.unwrap();
+    move_to(&w, a, w.people[1], "2027-02", None).await.unwrap();
+    let from = |groups: String, month: &str| PayGroupMemberFilter {
+        from_groups: Some(groups),
+        month: Some(month.into()),
+        ..others()
+    };
+    for (groups, month, expected) in [
+        (a.to_string(), "2027-01", vec!["E1"]),
+        (a.to_string(), "2027-02", vec!["E1", "E2"]),
+        (main.to_string(), "2027-02", vec!["E3"]),
+        (format!("{main},{a}"), "2027-02", vec!["E1", "E2", "E3"]),
+        (b.to_string(), "2027-02", vec![]),
+    ] {
+        let page = read(&w, &w.hr, b, from(groups.clone(), month))
+            .await
+            .unwrap();
+        assert_eq!(codes(&page), expected, "{groups} {month}");
+        assert_eq!(page.total, expected.len() as i64);
+    }
+    for (groups, code) in [
+        ("nonsense".to_owned(), "INVALID_VALUE"),
+        (w.entity.to_string(), "INVALID_VALUE"),
+        (vec![a.to_string(); 101].join(","), "TOO_MANY"),
+    ] {
+        let answer = read(&w, &w.hr, b, from(groups, "2027-02")).await;
+        refused(
+            answer,
+            ErrorCode::ValidationFailed,
+            "from_pay_group_id",
+            code,
+        );
+    }
+    w.db.drop_database().await;
+}

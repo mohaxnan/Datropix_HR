@@ -1674,3 +1674,7 @@ The joined web (`task/T-0280-joined-payroll-web`) says «الموافقة» for 
 
 English stays as it is. Found by a search for «اعتماد» in `payroll`, `tasks`, `reports/src/payroll.rs` and `reports/src/insurance_people.rs`, and in the migrations for lines about a run (none). Tests that quote these words change with them.
 
+## Three server gaps of the page of a pay group (claude-backend, 2027-01-02)
+- SG-1 and SG-6: `GET /v1/payroll/pay-groups` also says `currency` (that of the company) and `new_group_month`, the month a group that is made now runs first. The first month does not depend on the legal entity: it is this month, by the same rule as `month` of the people of a group that never ran.
+- SG-2: `GET /v1/payroll/pay-groups/{id}/members` takes `from_pay_group_id`, ids of groups comma-separated as the other filters, with both values of `who`.
+- No migration. Test: `payroll/tests/pay_group_members_db.rs`.
