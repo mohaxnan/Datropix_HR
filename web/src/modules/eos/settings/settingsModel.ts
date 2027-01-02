@@ -22,8 +22,8 @@ export type GroupFormulas = Schemas['GroupSettlementFormulas'];
 
 export const MIN_DAYS = Array.from({ length: 31 }, (_, index) => index + 1);
 
-/** The pay group of the address, or the first one. */
-export const groupOf = <T extends { pay_group_id: string }>(groups: readonly T[], asked: string | null): T | undefined => groups.find(({ pay_group_id }) => pay_group_id === asked) ?? groups[0];
+/** The pay group of the address, or the first one when it names none. One that is not there is never replaced by another: what is changed would be changed for that one (q1152-2). */
+export const groupOf = <T extends { pay_group_id: string }>(groups: readonly T[], asked: string | null): T | undefined => (asked ? groups.find(({ pay_group_id }) => pay_group_id === asked) : groups[0]);
 
 // ---- Versions of a formula ----
 

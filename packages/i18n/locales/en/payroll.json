@@ -3799,7 +3799,11 @@
       "choices": "Payment and attendance",
       "choicesText": "Optional. You can change them later in the settings of the group.",
       "choicesLost": "The group was created, but we could not confirm that the pay day and the attendance choice were saved. Check them in the",
-      "choicesLink": "settings of the group"
+      "choicesLink": "settings of the group",
+      "added": "Who was added",
+      "from": "From {{month}} on",
+      "remove": "Remove {{name}}",
+      "until": "until {{last}}, then the group “{{group}}” pays"
     },
     "calculation": "Show the calculation",
     "payment": "Show the payment",
