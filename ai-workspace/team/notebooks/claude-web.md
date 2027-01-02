@@ -2420,3 +2420,9 @@
 - A decision is stored when the server answers; the run follows later by a job. `run/useDecision.ts` closes the question at once and reads on.
 - The month check can find nobody stopped and the month still cannot be sent: read `month_notes` too.
 - In the mock a request is assigned to the owner role: set `assignee_membership_id` to let the reader decide; an empty `approvals.onClosed` plays the job that has not run.
+
+## 2027-01-02 — T-0270: trip request (branch `task/T-0270-s1-trip-request-web`)
+- `modules/trips/`. The problem of a trip comes from `problem` and `open_allowances` of the trip; `approve_refusal` of the request carries one code only and never the names of the allowances.
+- A new request kind needs: `ownScreen.ts`, `requestFacts.ts`, `requestFactsUi.tsx`, `resubmitFacts.tsx`, `ApproveRefused.tsx`, `standIn.ts`, the notifications model, `conditionSources.ts`, and both languages.
+- A new lazy i18n namespace is listed in the i18n test as well.
+- Two calendars make a range too long for a table cell: `TripDayLines` puts from, to and the count on lines of their own.

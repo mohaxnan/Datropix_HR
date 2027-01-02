@@ -5318,7 +5318,7 @@
       "trip": {
         "title": "Business trip",
         "about": "What a trip policy sets: accommodation, transport and food, by city.",
-        "later": "These policies are only saved for now; paying trips in the run comes later.",
+        "later": "The city of every trip an employee asks for comes from these policies. The rule for the amount over the days of a trip is not set yet, so a trip with an amount above 0 does not get its final approval until it is.",
         "policies": "Business trip policies",
         "add": "Add a new policy",
         "none": "There are no business trip policies yet.",

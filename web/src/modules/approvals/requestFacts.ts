@@ -28,6 +28,7 @@ const CODES = {
     'ADVANCE_DISABLED',
     'WAGE_UNKNOWN',
   ],
+  tripAllowance: ['ACCOMMODATION', 'TRANSPORT', 'FOOD'],
   penaltyKind: [
     'WRITTEN_WARNING',
     'DEDUCTION',
@@ -73,6 +74,8 @@ export type FactValue =
   | { kind: 'monthMinutes'; minutes: number; limit: number | null }
   /** A name in both languages (the company's legal entity). */
   | { kind: 'name'; ar: string; en: string }
+  /** A name as the company wrote it, in one language (a city). */
+  | { kind: 'text'; text: string }
   /** Names of one or more choices: keys under `fact.value.` in the approvals strings. */
   | { kind: 'names'; keys: FactCodes[] }
   /** The violation is named by its own record, not by the request. */
@@ -92,6 +95,7 @@ const date = matching(/^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/, (text) =>
 const CLOCK = /^([01]\d|2[0-3]):[0-5]\d$/;
 const clock = (value: unknown): value is string => typeof value === 'string' && CLOCK.test(value);
 const whole = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+const written: FactSpec['read'] = (value) => (typeof value === 'string' && value.trim() ? { kind: 'text', text: value } : null);
 const violation = matching(/\S/, () => ({ kind: 'violation' }));
 /** Basis points of the monthly wage (3333 = 33.33%). */
 const share = (value: unknown): FactValue | null =>
@@ -168,6 +172,10 @@ export const FACT_LABELS = [
   'overtime_worked',
   'custody_kind',
   'custody_category',
+  'trip_city',
+  'trip_first_day',
+  'trip_last_day',
+  'trip_allowances',
 ] as const;
 type FactLabel = (typeof FACT_LABELS)[number];
 
@@ -277,6 +285,14 @@ const SPECS: Record<string, readonly FactSpec[]> = {
     { key: 'settle_amount', label: 'settle_amount', read: money, line: true },
     { key: 'effect', label: 'settle_effect', read: names('settleEffect') },
     { key: 'intended_on', label: 'intended_on', read: date },
+  ],
+  // Where, when and with which allowances; what it pays is on its own card (T-0270).
+  business_trip: [
+    { key: 'city', label: 'trip_city', read: written, line: true },
+    { key: 'first_day', label: 'trip_first_day', read: date, line: true },
+    { key: 'last_day', label: 'trip_last_day', read: date },
+    { key: 'days', label: 'days', read: count, line: true, lineLabel: true },
+    { key: 'allowances', label: 'trip_allowances', read: names('tripAllowance') },
   ],
   custody_request: [
     { key: 'kind', label: 'custody_kind', read: names('custodyKind') },

@@ -273,6 +273,19 @@ describe('facts of the built-in request types (T-0184)', () => {
     expectNothingRaw(facts);
   });
 
+  it('business_trip: the line has the city, the first day and the number of days (T-0270)', async () => {
+    const facts = { city: 'الرياض', first_day: '2027-01-10', last_day: '2027-01-12', days: 3, allowances: 'ACCOMMODATION,FOOD' };
+    expect(readFacts('business_trip', facts)).toMatchObject({
+      rows: [{ label: 'trip_city' }, { label: 'trip_first_day' }, { label: 'trip_last_day' }, { label: 'days' }, { label: 'trip_allowances', value: { keys: ['tripAllowance.ACCOMMODATION', 'tripAllowance.FOOD'] } }],
+      texts: [],
+      hidden: 0,
+    });
+    const { client, db } = mockApi();
+    const request = makeBuiltIn(db, 'business_trip', facts);
+    renderScreen(<InboxPage />, { client, permissions: NOBODY });
+    await waitFor(() => expect(document.querySelector(`[data-request-link="${request.id}"]`)?.closest('tr')).toHaveTextContent(/الرياض · .*10 يناير 2027 · عدد الأيام 3/));
+  });
+
   it('the page says that something is missing instead of showing the key', async () => {
     const { client, db } = mockApi();
     const request = makeBuiltIn(db, 'loan', { principal: 100_000, brand_new_total: 999_999 });

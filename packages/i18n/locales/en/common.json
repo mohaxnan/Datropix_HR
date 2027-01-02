@@ -67,6 +67,7 @@
       "inbox": "Approvals",
       "all": "All requests",
       "loans": "My loans",
+      "trips": "My business trips",
       "custody": "My custody",
       "letters": "My letters"
     },
@@ -95,6 +96,7 @@
       "corrections": "Payslip corrections",
       "names": "Addition and deduction names",
       "loans": "Loans",
+      "trips": "Business trips",
       "eos": "Final settlement"
     },
     "admin": {

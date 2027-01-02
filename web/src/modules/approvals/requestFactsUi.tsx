@@ -66,6 +66,8 @@ function useFactText() {
       }
       case 'name':
         return pick(value.ar, value.en);
+      case 'text':
+        return value.text;
       case 'names':
         return value.keys.map((key) => t(`fact.value.${key}`)).join(t('fact.separator'));
     }

@@ -48,6 +48,7 @@ const MY_THINGS = pagesAt({
   '/letters/mine': 'approvals.letters',
   '/custody/mine': 'approvals.custody',
   '/loans/mine': 'approvals.loans',
+  '/trips/mine': 'approvals.trips',
 });
 const MY_TIME = pagesAt({
   '/leave/mine': 'leave.mine',
@@ -136,6 +137,7 @@ export const COMPANY_NAV: NavMenu = {
         '/payroll/corrections': 'payroll.corrections',
         '/payroll/names': 'payroll.names',
         '/loans/manage': 'payroll.loans',
+        '/trips/manage': 'payroll.trips',
       }),
       also: ['/payroll', '/eos', '/loans'],
     },
