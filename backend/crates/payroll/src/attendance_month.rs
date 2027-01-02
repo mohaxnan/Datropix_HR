@@ -277,15 +277,6 @@ pub(crate) enum Reading {
     From(SheetAttendanceSource),
 }
 
-impl Reading {
-    pub(crate) fn source(self) -> SheetAttendanceSource {
-        match self {
-            Reading::Before => SheetAttendanceSource::Live,
-            Reading::From(source) => source,
-        }
-    }
-}
-
 /// How `run` is read: as `basis` keeps it, else as it chose.
 pub(crate) async fn reading_of(
     tx: &mut TenantTx,
@@ -1597,7 +1588,8 @@ pub(crate) mod tests {
         let source = SheetAttendanceSource::ConfirmedSheet;
         assert_eq!(source_of(Some("CONFIRMED_SHEET")), source);
         assert!(Used::default().only(source));
-        let sheet = (Uuid::nil(), NaiveDate::from_ymd_opt(2026, 11, 1).unwrap());
+        let month = NaiveDate::from_ymd_opt(2026, 11, 1).unwrap();
+        let sheet = SheetKey::of_entity(Uuid::nil(), month);
         let version = Uuid::from_u128(7);
         let with = |version| Used {
             sources: Vec::new(),

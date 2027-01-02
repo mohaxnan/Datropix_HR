@@ -365,7 +365,7 @@ async fn who_joins_or_leaves_after_the_cut_off_stands_on_the_next_sheet() {
     sql(&w, leaves, w.people[2]).await.unwrap();
 
     assert_eq!(people_of(&w, of_group(&w, cut), "2027-02").await, [0, 2]);
-    assert_eq!(people_of(&w, w.entity, "2027-02").await, []);
+    assert!(people_of(&w, w.entity, "2027-02").await.is_empty());
     for month in ["2027-02", "2027-03"] {
         confirm(&w, of_group(&w, cut), month).await;
         locked(&w, w.open(cut, month).await).await;
