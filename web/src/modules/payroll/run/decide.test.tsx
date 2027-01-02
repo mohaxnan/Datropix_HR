@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { HttpResponse, type RequestHandler, http } from 'msw';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { PERMISSION, grantedPermissions } from '@/lib/permissions';
 import { MOCK_COLLEAGUE, MOCK_ME, createApprovalsDb, createApprovalsHandlers } from '@/mocks/approvalsHandlers';
 import { createMockApiClient } from '@/mocks/mockApiClient';
@@ -14,6 +14,8 @@ import { runAction, runActions } from './runPageTestKit';
 
 // Whoever the run waits for decides on the run page itself (T-0280).
 vi.setConfig({ testTimeout: 20_000 });
+
+beforeEach(() => window.history.replaceState(null, '', '/payroll/runs/x'));
 
 const READER = grantedPermissions([PERMISSION.payrollRunRead, PERMISSION.employeeRead]);
 
@@ -94,4 +96,26 @@ it('whoever it does not wait for is led to the request and is offered no decisio
   expect(screen.queryByRole('button', { name: 'اعتماد المسير' })).toBeNull();
   expect(screen.queryByRole('button', { name: 'رفض المسير' })).toBeNull();
   expect(await runActions(user)).not.toContain('إعادة المسير للتعديل');
+});
+
+describe('a link that asks for the decision', () => {
+  it('opens it once, for whom the run waits', async () => {
+    window.history.replaceState(null, '', '/payroll/runs/x?ask=reject');
+    const api = await setup();
+    const { user } = api.show();
+    const dialog = within(await screen.findByRole('dialog', { name: /^رفض هذا الطلب/ }));
+    expect(window.location.search).toBe('');
+    await user.click(dialog.getByRole('button', { name: 'إلغاء' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(api.request.status).toBe('IN_APPROVAL');
+  });
+
+  it('opens nothing for anybody else', async () => {
+    window.history.replaceState(null, '', '/payroll/runs/x?ask=approve');
+    const api = await setup({ sender: MOCK_ME });
+    api.show();
+    await screen.findByRole('link', { name: 'افتح طلب الموافقة' });
+    await waitFor(() => expect(window.location.search).toBe(''));
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
 });

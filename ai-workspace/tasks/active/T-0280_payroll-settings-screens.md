@@ -1301,11 +1301,28 @@ Branch `task/T-0280-run-approve-send-health-web`, on #1084. Web only.
 1. The refusal also carries `unconfirmed_people:<n>` and `unconfirmed_check:<mark>`; `review` takes `accept_unconfirmed=<mark>`, as `accept_repeats` does. Another list by then: 409 `accept_unconfirmed` CHANGED with the new mark. One yes for the whole run.
 2. The amounts are seen before the yes: calculating takes the mark and gives the final amounts, sending repeats it. The run says that it was calculated so, for how many and by whom; a plain calculation drops the yes; a sheet confirmed before sending asks for a new calculation.
 3. `getRunAttendance` says `unconfirmed { people, check }`: people the run pays, if possible who they are.
-4. A setting of the company that keeps the refusal, with a code of its own.
-5. To decide by claude-orch: the pay of these people. Proposed: attendance takes and pays nothing now, overtime included, and what the confirmed sheet says later becomes a difference. The warning must say it.
+4. Decided by claude-orch: no company setting.
+5. Decided by claude-orch: attendance takes and pays nothing for these people now, overtime included; the sheet confirmed later becomes a difference. The warning says exactly that, with the number of people and of the waiting overtime hours, so the server must send those hours too. The run page and the month keep naming the open sheet. Whether overtime may be paid later is a question for the lawyer.
 6. A sheet confirmed after sending does not stop the lock (today `moved_since_sent` does).
 7. The yes, by whom and for how many, in the audit log and in the facts the approver reads.
 
 **Needed from the server (2): health without a check.** A cheap share of the month for each legal entity (people, people with something that stops their salary, time), stored by the last calculation or check, so the ring is there when the page opens.
 
 **Needed from the server (3): all months never run.** `unrun` names only the oldest month of a group, so a later one that was never run gets no "late" chip (q1084-8). Needed: every such month.
+
+### Months, page of a group, filter (claude-web, 2027-01-02)
+
+Branch `task/T-0280-months-group-filter-web`, on `task/T-0280-run-approve-send-health-web`. Web only.
+
+- Menu of a row: send, approve and reject (they open the run page with the question, `?ask=`; that page decides whether the reader may), skip, undo of a skip, handover sheet, bank file, report.
+- The name of the step opens the three steps and how the attendance sheet stands. Month names stand over the days. The bar says "data collected" when the sheet is confirmed and no request of the month waits, before the first calculation. Its colour: red when the pay day is over, amber from three days before, blue while it is being worked on, grey otherwise.
+- Page of a group: a menu in the head (check of the month, add employees), a filter by state and by month from and to, and the start of the next month once this one is finished.
+- Undo of a skipped month in the row of both views and on the page of the group.
+- A long part of the filter shows its first ten values and whatever is chosen, then all.
+
+**Left out, needed from the server:**
+1. Steps, and whose turn it is, for every pay group: `months/state` speaks of the default group of a legal entity only. Without it a group of the company's own has no approve and reject in its menu, no state of the sheet and no "data collected".
+2. A log of what was done with a run (who, what, when): for "activity log".
+3. The people added to an open run since it was created or last calculated: for "newly added employees".
+4. A search over the months by employee: which group he is in, in that month.
+5. The cut-off days of a run (T-0288): the second bar over the days and the change of the period.

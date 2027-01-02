@@ -98,7 +98,7 @@ export function FilterDrawer<Fact extends NamedFact = FilterFact>({
                   {t('tools.filter.limit', { max: limit })}
                 </p>
               ) : null}
-              <Choices name={nameOf(fact)} choices={choices} searched={choices.length > LONG_LIST}>
+              <Choices name={nameOf(fact)} choices={choices} searched={choices.length > LONG_LIST} isTicked={({ value }) => filters[fact]?.includes(value) ?? false}>
                 {({ value, label }) => {
                   const checked = wanted[fact]?.includes(value) ?? false;
                   return <CheckRow key={value} name={`filter-${fact}`} label={label} checked={checked} fixed={!checked && !fits(fact, value)} onChange={(ticked) => tick(fact, value, ticked)} />;
@@ -114,12 +114,17 @@ export function FilterDrawer<Fact extends NamedFact = FilterFact>({
 
 /** From this many choices on a search stands over them. */
 const LONG_LIST = 12;
+/** So many are shown before "show all". */
+const FIRST = 10;
 
-function Choices({ name, choices, searched, children }: { name: string; choices: readonly FilterOption[]; searched: boolean; children: (choice: FilterOption) => ReactNode }) {
+function Choices({ name, choices, searched, isTicked, children }: { name: string; choices: readonly FilterOption[]; searched: boolean; /** Chosen when the drawer opened. */ isTicked: (choice: FilterOption) => boolean; children: (choice: FilterOption) => ReactNode }) {
   const { t, i18n } = usePayrollTranslation();
   const [typed, setTyped] = useState('');
+  const [all, setAll] = useState(false);
   const needle = typed.trim().toLocaleLowerCase(i18n.language);
   const found = needle ? choices.filter(({ label }) => label.toLocaleLowerCase(i18n.language).includes(needle)) : choices;
+  // A chosen value further down is never hidden, and a search looks at them all.
+  const cut = searched && !all && !needle;
   return (
     <>
       {searched ? <Input type="search" className="mb-2" aria-label={t('tools.filter.find', { name })} placeholder={t('tools.filter.find', { name })} value={typed} onChange={({ target }) => setTyped(target.value)} /> : null}
@@ -128,7 +133,12 @@ function Choices({ name, choices, searched, children }: { name: string; choices:
           {t('tools.filter.findNone')}
         </p>
       ) : null}
-      {found.map(children)}
+      {(cut ? found.filter((choice, index) => index < FIRST || isTicked(choice)) : found).map(children)}
+      {searched && !needle ? (
+        <Button type="button" variant="ghost" className="mt-1 max-md:h-11" aria-expanded={all} onClick={() => setAll(!all)}>
+          {all ? t('tools.filter.showFirst', { n: FIRST }) : t('tools.filter.showAll', { n: choices.length })}
+        </Button>
+      ) : null}
     </>
   );
 }

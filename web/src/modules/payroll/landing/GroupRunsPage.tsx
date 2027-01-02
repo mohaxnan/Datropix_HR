@@ -1,15 +1,18 @@
-import { CalendarDaysIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, EyeIcon, FilterIcon } from 'lucide-react';
-import { useId, useState } from 'react';
+import { CalendarDaysIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, EyeIcon, FilterIcon, Undo2Icon } from 'lucide-react';
+import { Popover } from 'radix-ui';
+import { useId, useMemo, useState } from 'react';
 import { Link } from '@/app/router';
 import { PageHeader } from '@/components/common/PageHeader';
 import { ApiFailureState, LoadingState } from '@/components/states';
 import { Button } from '@/components/ui/button';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { Field, Input, Select } from '@/components/ui/field';
+import { cn } from '@/lib/utils';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { useTodayCivilDate } from '@/lib/date';
 import { TableRegion } from '@/modules/approvals/approvalsUi';
 import { NotFoundPage } from '@/modules/home/NotFoundPage';
 import { useMonthLabel } from '@/modules/time/timeUi';
-import type { PayGroup } from '../payGroups/payGroupsModel';
+import { type PayGroup, hasLaterRun } from '../payGroups/payGroupsModel';
 import { PAYROLL_PATHS } from '../paths';
 import type { PayrollRun } from '../payrollTypes';
 import { Sar, useLegalEntities } from '../payrollUi';
@@ -17,10 +20,10 @@ import { pageCount, pageRows } from '../run/runPageModel';
 import { usePayrollTranslation } from '../usePayrollTranslation';
 import { ExportMenu } from './ExportMenu';
 import { bodyCell, headCell } from './GroupList';
-import { GroupMenu } from './GroupMenu';
-import { useGroupPeople, useLandingData, useUnrunMonths } from './landingData';
-import { type GroupRow, RUNS_FILTERS, RUNS_PER_PAGE, type RunsFilter, alertOf, currentMonthOf, employeesOf, filterRuns, rowOf, startOf, statusOf } from './landingModel';
-import { EntitiesFailure, IconHint, MonthAlert, PayDate, PayDayChip, RunFacts, StatusChips, TextPopover, usePeriod, useRowName } from './parts';
+import { GroupHeadMenu, GroupMenu, mayUnskip } from './GroupMenu';
+import { useGroupPeople, useLandingData, useStepPeople, useUnrunMonths } from './landingData';
+import { type GroupRow, NO_FILTER, RUNS_PER_PAGE, RUN_STATES, type RunsFilter, type StepPeople, alertOf, currentMonthOf, employeesOf, filterRuns, nextStartOf, rowOf, startOf, statusOf, stepPeopleOf } from './landingModel';
+import { EntitiesFailure, IconHint, MonthAlert, PayDate, PayDayChip, RunFacts, StatusChips, TextPopover, UnskipButton, popoverClasses, usePeriod, useRowName } from './parts';
 import { RunLinks } from './Timeline';
 import { type GroupTasks, useGroupTasks } from './useGroupTasks';
 import { RolesGate } from '../groupRights';
@@ -48,7 +51,9 @@ function GroupRuns({ groupId }: { groupId: string }) {
   const month = currentMonthOf(data?.runs ?? NO_RUNS, today);
   const unrun = useUnrunMonths((data?.groups ?? NO_GROUPS).filter((item) => item.legal_entity_id === group?.legal_entity_id), month);
   const { people, payDates } = useGroupPeople(month);
-  const tasks = useGroupTasks({ data, entities, onChanged: reload, retryMonths: unrun.reload });
+  const own = useMemo(() => (group ? [group] : NO_GROUPS), [group]);
+  const steps = useStepPeople(own, month, unrun.states);
+  const tasks = useGroupTasks({ data, entities, onChanged: () => { reload(); unrun.reload(); steps.reload(); }, retryMonths: unrun.reload });
   if (data && !group) return <NotFoundPage />;
   const { name, beside } = group ? nameOf(group) : { name: '', beside: null };
   return (
@@ -66,6 +71,7 @@ function GroupRuns({ groupId }: { groupId: string }) {
                   <Link href={PAYROLL_PATHS.payGroup(groupId)}>{t('landing.menu.settings')}</Link>
                 </Button>
               ) : null}
+              {group ? <GroupHeadMenu group={group} month={month} tasks={tasks} /> : null}
             </>
           ) : null
         }
@@ -78,8 +84,8 @@ function GroupRuns({ groupId }: { groupId: string }) {
           <ApiFailureState failure={state.failure} onRetry={reload} />
         ) : group ? (
           <>
-            <CurrentRun people={people} payDate={payDates.get(group.id) ?? null} row={rowOf(group, state.data.runs, month, unrun.months.find(({ pay_group_id: id }) => id === group.id)?.month ?? null, unrun.failed.length > 0)} checking={unrun.loading} month={month} name={name} tasks={tasks} />
-            <AllRuns runs={state.data.runs} tasks={tasks} />
+            <CurrentRun stepPeople={steps.of} people={people} payDate={payDates.get(group.id) ?? null} row={rowOf(group, state.data.runs, month, unrun.months.find(({ pay_group_id: id }) => id === group.id)?.month ?? null, unrun.failed.length > 0)} checking={unrun.loading} month={month} name={name} tasks={tasks} />
+            <AllRuns group={group} runs={state.data.runs} tasks={tasks} />
           </>
         ) : null}
       </div>
@@ -119,7 +125,7 @@ function OtherGroups({ groups, nameOf }: { groups: readonly PayGroup[]; nameOf: 
   );
 }
 
-function CurrentRun({ row, people, payDate: groupPayDate, checking, month, name, tasks }: { row: GroupRow; /** The people of each group; null = not known. */ people: ReadonlyMap<string, number> | null; /** The day the group pays, also without a run. */ payDate: string | null; /** Whether an earlier month comes first is still being asked. */ checking: boolean; month: string; name: string; tasks: GroupTasks }) {
+function CurrentRun({ row, stepPeople, people, payDate: groupPayDate, checking, month, name, tasks }: { row: GroupRow; stepPeople: ReadonlyMap<string, StepPeople>; /** The people of each group; null = not known. */ people: ReadonlyMap<string, number> | null; /** The day the group pays, also without a run. */ payDate: string | null; /** Whether an earlier month comes first is still being asked. */ checking: boolean; month: string; name: string; tasks: GroupTasks }) {
   const { t } = usePayrollTranslation();
   const monthLabel = useMonthLabel();
   const today = useTodayCivilDate();
@@ -129,6 +135,8 @@ function CurrentRun({ row, people, payDate: groupPayDate, checking, month, name,
   const alert = alertOf(row, month);
   const start = startOf(row, month, today);
   const payDate = run?.pay_date ?? groupPayDate;
+  const next = tasks.mayRun(group) ? nextStartOf(row, month, today) : null;
+  const toPay = !!run && statusOf(run) === 'toPay';
   return (
     <section aria-labelledby={headingId}>
       <h2 id={headingId} className="mb-2.5 text-base font-semibold">{t('landing.group.current')}</h2>
@@ -138,12 +146,19 @@ function CurrentRun({ row, people, payDate: groupPayDate, checking, month, name,
           <p className="font-semibold">{monthLabel(month)}</p>
           <PayDayChip row={row} payDate={payDate} month={month} today={today} employees={employeesOf(row, people)} />
           <span className="ms-auto flex flex-wrap items-center gap-x-4 gap-y-2">
-            {run && statusOf(run) === 'toPay' ? (
+            {run && toPay ? (
               // Locked: what is left is to pay it.
               <Button asChild className="max-md:h-11">
                 <Link href={PAYROLL_PATHS.payments(run.id)}>{t('landing.payment')}</Link>
               </Button>
             ) : null}
+            {next ? (
+              // This month is finished; while it is not paid, its payment comes first.
+              <Button type="button" variant={toPay ? 'outline' : 'default'} className="max-md:h-11" aria-haspopup="dialog" onClick={() => tasks.open({ what: 'start', group, month: next })}>
+                {t('landing.group.startNext', { month: monthLabel(next) })}
+              </Button>
+            ) : null}
+            {run ? <UnskipButton run={run} later={row.later} group={group} name={name} tasks={tasks} /> : null}
             {run ? (
               <Button asChild variant="outline" className="max-md:h-11">
                 <Link href={PAYROLL_PATHS.run(run.id)}>{t('landing.group.go')}</Link>
@@ -153,7 +168,7 @@ function CurrentRun({ row, people, payDate: groupPayDate, checking, month, name,
                 {t('landing.start')}
               </Button>
             ) : null}
-            <GroupMenu group={group} name={name} month={month} tasks={tasks} trial={start === 'open' && !checking} ownPage />
+            <GroupMenu group={group} name={name} month={month} tasks={tasks} trial={start === 'open' && !checking} run={run} later={row.later} decides={stepPeopleOf(row, month, today, stepPeople)?.decides} ownPage />
           </span>
         </div>
         {run ? (
@@ -177,12 +192,12 @@ function CurrentRun({ row, people, payDate: groupPayDate, checking, month, name,
   );
 }
 
-function AllRuns({ runs, tasks }: { runs: readonly PayrollRun[]; tasks: GroupTasks }) {
+function AllRuns({ group, runs, tasks }: { group: PayGroup; runs: readonly PayrollRun[]; tasks: GroupTasks }) {
   const { t } = usePayrollTranslation();
   const monthLabel = useMonthLabel();
   const period = usePeriod();
   const headingId = useId();
-  const [filter, setFilter] = useState<RunsFilter>('all');
+  const [filter, setFilter] = useState<RunsFilter>(NO_FILTER);
   const [page, setPage] = useState(1);
   const found = filterRuns(runs, filter);
   const pages = pageCount(found.length, RUNS_PER_PAGE);
@@ -192,26 +207,11 @@ function AllRuns({ runs, tasks }: { runs: readonly PayrollRun[]; tasks: GroupTas
     <section aria-labelledby={headingId}>
       <div className="mb-3 flex items-center justify-between gap-3">
         <h2 id={headingId} className="text-base font-semibold">{t('landing.group.all')}</h2>
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button type="button" variant="outline" size="icon" className="size-8.5 max-md:size-11" aria-label={`${t('landing.group.filter')}: ${t(`landing.group.filters.${filter}`)}`}>
-              <FilterIcon aria-hidden="true" />
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="p-1.5">
-            <DropdownMenuRadioGroup value={filter} onValueChange={(next) => { setFilter(next as RunsFilter); setPage(1); }}>
-              {RUNS_FILTERS.map((item) => (
-                <DropdownMenuRadioItem key={item} value={item} className="min-h-9 max-md:min-h-11">
-                  {t(`landing.group.filters.${item}`)}
-                </DropdownMenuRadioItem>
-              ))}
-            </DropdownMenuRadioGroup>
-          </DropdownMenuContent>
-        </DropdownMenu>
+        <RunsFilterButton filter={filter} onChange={(next) => { setFilter(next); setPage(1); }} />
       </div>
       {/* Said to a screen reader too: the filter takes rows away. */}
       <p role="status" className={shown.length === 0 ? 'rounded-card border border-border bg-card px-4 py-10 text-center text-sm text-muted-foreground' : 'sr-only'}>
-        {shown.length === 0 ? t('landing.group.none') : t(`landing.group.filters.${filter}`)}
+        {shown.length === 0 ? t('landing.group.none') : t(`landing.group.filters.${filter.state}`)}
       </p>
       {shown.length === 0 ? null : (
         <TableRegion label={t('landing.group.all')}>
@@ -259,6 +259,13 @@ function AllRuns({ runs, tasks }: { runs: readonly PayrollRun[]; tasks: GroupTas
                         <p>{period.full({ from: run.period_start, to: run.period_end })}</p>
                         <PayDate date={run.pay_date} />
                       </TextPopover>
+                      {mayUnskip(run, hasLaterRun(runs, run.month), group, tasks) ? (
+                        <IconHint text={t('skip.undo.button')}>
+                          <Button type="button" variant="ghost" size="icon" className="max-md:size-11" aria-haspopup="dialog" aria-label={t('skip.undo.button')} aria-describedby={`run-month-${run.id}`} onClick={() => tasks.open({ what: 'unskip', run })}>
+                            <Undo2Icon aria-hidden="true" />
+                          </Button>
+                        </IconHint>
+                      ) : null}
                       <ExportMenu run={run} monthId={`run-month-${run.id}`} onBankFile={() => tasks.open({ what: 'bankFile', run })} />
                     </span>
                   </td>
@@ -284,5 +291,45 @@ function AllRuns({ runs, tasks }: { runs: readonly PayrollRun[]; tasks: GroupTas
         </nav>
       ) : null}
     </section>
+  );
+}
+
+/** The runs by the word of their state and by month; what is chosen counts at once. */
+function RunsFilterButton({ filter, onChange }: { filter: RunsFilter; onChange: (next: RunsFilter) => void }) {
+  const { t } = usePayrollTranslation();
+  const on = filter.state !== 'all' || filter.from !== '' || filter.to !== '';
+  const reversed = filter.from !== '' && filter.to !== '' && filter.to < filter.from;
+  return (
+    <Popover.Root>
+      <Popover.Trigger asChild>
+        <Button type="button" variant="outline" size="icon" className={cn('size-8.5 max-md:size-11', on ? 'border-2 border-foreground' : undefined)} aria-label={on ? `${t('landing.group.filter')}: ${t('landing.group.filterOn')}` : t('landing.group.filter')}>
+          <FilterIcon aria-hidden="true" />
+        </Button>
+      </Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Content data-theme-scope="payroll" align="end" sideOffset={6} collisionPadding={16} aria-label={t('landing.group.filter')} className={cn(popoverClasses, 'flex w-72 flex-col gap-3')}>
+          <Field label={t('landing.col.status')}>
+            {(control) => (
+              <Select {...control} value={filter.state} onChange={({ target }) => onChange({ ...filter, state: RUN_STATES.find((item) => item === target.value) ?? 'all' })}>
+                {RUN_STATES.map((item) => (
+                  <option key={item} value={item}>
+                    {t(`landing.group.filters.${item}`)}
+                  </option>
+                ))}
+              </Select>
+            )}
+          </Field>
+          <Field label={t('landing.group.filterFrom')}>{(control) => <Input {...control} type="month" value={filter.from} onChange={({ target }) => onChange({ ...filter, from: target.value })} />}</Field>
+          <Field label={t('landing.group.filterTo')} error={reversed ? t('landing.group.filterOrder') : undefined}>
+            {(control) => <Input {...control} type="month" value={filter.to} onChange={({ target }) => onChange({ ...filter, to: target.value })} />}
+          </Field>
+          {on ? (
+            <Button type="button" variant="ghost" className="max-md:h-11" onClick={() => onChange(NO_FILTER)}>
+              {t('landing.group.filterClear')}
+            </Button>
+          ) : null}
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover.Root>
   );
 }

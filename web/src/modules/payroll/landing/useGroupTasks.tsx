@@ -19,6 +19,7 @@ import { RunPeopleOf } from '../run/RunPeopleOf';
 
 const PeoplePicker = lazy(() => import('../payGroups/PeoplePicker').then((module) => ({ default: module.PeoplePicker })));
 const SkipRunDialog = lazy(() => import('../skip/SkipRunDialog').then((module) => ({ default: module.SkipRunDialog })));
+const UnskipDialog = lazy(() => import('../skip/SkippedRun').then((module) => ({ default: module.UnskipDialog })));
 const BankFileDialog = lazy(() => import('../bankFile/BankFileDialog').then((module) => ({ default: module.BankFileDialog })));
 
 export type GroupTask =
@@ -28,7 +29,7 @@ export type GroupTask =
   | { what: 'place'; group: PayGroup }
   /** `name`: of the group of the run. */
   | { what: 'people'; run: PayrollRun; name: string }
-  | { what: 'skip' | 'leftOut' | 'bankFile'; run: PayrollRun };
+  | { what: 'skip' | 'unskip' | 'leftOut' | 'bankFile'; run: PayrollRun };
 
 export interface GroupTasks {
   open: (task: GroupTask) => void;
@@ -148,6 +149,20 @@ export function useGroupTasks({ data, entities, first = null, onFirstDone, onCha
               onSkipped={(next) => {
                 close();
                 say(t('landing.skipped', { month: monthLabel(next.month) }));
+                onChanged();
+              }}
+              onRefused={() => {
+                close();
+                onChanged();
+              }}
+            />
+          ) : task?.what === 'unskip' ? (
+            <UnskipDialog
+              run={task.run}
+              onClose={close}
+              onUnskipped={() => {
+                close();
+                say(t('skip.undo.done'));
                 onChanged();
               }}
               onRefused={() => {

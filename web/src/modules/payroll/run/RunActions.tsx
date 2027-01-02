@@ -13,7 +13,7 @@ import {
   Trash2Icon,
 } from 'lucide-react';
 import { Fragment, type ReactNode, Suspense, lazy, useEffect, useRef, useState } from 'react';
-import { Link, navigate } from '@/app/router';
+import { Link, navigate, useLocationSearch } from '@/app/router';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { InlineMessage } from '@/components/ui/field';
@@ -32,7 +32,7 @@ import { type LateChanges, type LatePerson, calculatedSince, isRunBusy, latePeop
 import { LateChangesLine, RunBusy } from '../LateChangesPanel';
 import { moneyWarnings } from '../MoneyWarnings';
 import { PaidTwiceDialog } from '../PaidTwiceDialog';
-import { PAYROLL_PATHS } from '../paths';
+import { PAYROLL_PATHS, RUN_ASKS } from '../paths';
 import { isNobodyToPay } from '../payGroups/PayGroupUi';
 import { payrollApi } from '../payrollApi';
 import { actionsFor } from '../payrollModel';
@@ -321,6 +321,26 @@ export function RunActions({
   const asked = waitsForApproval && request.state.status === 'ready' && request.state.data?.request.id === run.approval_request_id ? request.state.data : null;
   /** It is his turn: he decides here, as on the page of the request. The server says so and judges it again. */
   const mayDecide = asked?.can_decide === true;
+  // A link of the lists asked for a question (`?ask=`): opened once, and only where its button would stand here.
+  const search = useLocationSearch();
+  const wanted = RUN_ASKS.find((ask) => ask === new URLSearchParams(search).get('ask')) ?? null;
+  const unread = wanted === 'send' ? maySend && (attendance.state.status === 'loading' || (stops.items === null && !stops.failed)) : returned.kind === 'loading' || request.state.status === 'loading';
+  const askNow = useRef<() => void>(() => {});
+  useEffect(() => {
+    askNow.current = () => {
+      if (wanted === 'send') {
+        if (maySend && !busy) void askSend();
+      } else if (wanted && mayDecide) setDeciding(wanted === 'approve' ? 'APPROVE' : 'REJECT');
+    };
+  });
+  useEffect(() => {
+    if (!wanted || unread) return;
+    const rest = new URLSearchParams(window.location.search);
+    rest.delete('ask');
+    const query = rest.toString();
+    navigate(`${window.location.pathname}${query ? `?${query}` : ''}`, { replace: true });
+    askNow.current();
+  }, [wanted, unread]);
   // The one next step of the run: calculate it, send it, open its approval, lock it, pay it.
   let main: ReactNode = null;
   if (maySend) {

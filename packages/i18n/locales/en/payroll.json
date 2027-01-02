@@ -3488,7 +3488,8 @@
       "toPay": "The run awaits payment",
       "confirmed": "The run is complete",
       "locked": "The run is confirmed",
-      "skipped": "This month was skipped"
+      "skipped": "This month was skipped",
+      "collected": "Data collected"
     },
     "step": {
       "none": "Data collection step",
@@ -3518,7 +3519,12 @@
       "all": "Show all runs",
       "people": "Employees",
       "place": "Add employees",
-      "settings": "Settings"
+      "settings": "Settings",
+      "send": "Send run for approval",
+      "approve": "Approve the run",
+      "reject": "Reject the run",
+      "check": "Check the salaries of the month",
+      "head": "More actions for the group"
     },
     "skipped": "The {{month}} run was skipped.",
     "view": {
@@ -3585,11 +3591,19 @@
       "view": "View",
       "export": "Export",
       "filters": {
-        "all": "All",
-        "finished": "Confirmed",
-        "open": "Not confirmed"
+        "all": "Any state",
+        "preparing": "In preparation",
+        "review": "In review",
+        "confirmed": "Confirmed",
+        "skipped": "Skipped"
       },
-      "others": "Other pay groups"
+      "others": "Other pay groups",
+      "startNext": "Start payroll of {{month}}",
+      "filterFrom": "From month",
+      "filterTo": "To month",
+      "filterClear": "Clear the filter",
+      "filterOn": "Filter on",
+      "filterOrder": "The last month cannot be before the first."
     },
     "create": {
       "title": "Create payroll group",
@@ -3662,6 +3676,16 @@
       "left_other": "{{count}} days to pay day",
       "late_one": "{{count}} day late",
       "late_other": "{{count}} days late"
+    },
+    "steps": {
+      "title": "Steps of the run",
+      "now": "(current step)",
+      "attendance": {
+        "DONE": "The attendance sheet is confirmed",
+        "NOW": "The attendance sheet is not confirmed yet",
+        "LATER": "The attendance sheet is not confirmed yet",
+        "PASSED": "The run was sent before the attendance sheet was confirmed"
+      }
     }
   },
   "reason": {
@@ -4004,7 +4028,9 @@
       "entriesOff": "The kinds of items couldn't be loaded, so people with additions or deductions can't be picked out now. Refresh the page and try again.",
       "limit": "You reached the limit: {{max}} values of this part. Remove one to choose another.",
       "find": "Search in: {{name}}",
-      "findNone": "No choice with this name."
+      "findNone": "No choice with this name.",
+      "showAll": "Show all ({{n}})",
+      "showFirst": "Show the first {{n}} only"
     },
     "leftOut": {
       "reason": "Reason",
