@@ -78,5 +78,15 @@ Worked out by hand (7,200.00 a month, all basic, contract day 8 hours; 2 hours o
 - Built: a new employee is in no policy by himself; the default, else his contract, holds for him.
 - Open for the web: the payslip page explains the overtime hour from `day_rule`; with `policy_hours` it has to say the policy, and `raised_to` when it is there.
 
+## Hand-off (always current)
+Server, draft PR from `task/T-0285-hour-policies-server` on #1048. Migration 0150 (its row in the payroll AREA.md; the signature of claude-db is open).
+- Ran here: clippy of the workspace, contract check, payroll `--lib` (291) and five database suites. Isolation, matrix and migrations: CI.
+- Tests: `payroll/tests/hour_policies_db.rs` (3: the amounts of the table, the sent and the locked and reopened run, moves, default, delete, versions, two writers, another company), two unit tests in
+  `calc.rs`, one in `attendance_difference.rs`; rows in the permission matrix and the isolation suite.
+- With it, q1048-3: `people_count` of the months overview is null for a month after the one the group runs next, for a reader without `payroll.run.manage` or `people.employee.read`. The web takes it as a number in
+  `payroll/landing/landingData.ts`: claude-web adapts it in the web part.
+- Meets the editor of the overtime formula (#1039, #1042): `overtime_values()` there must take `overtime_day_of_his()` in place of `overtime_day(self.overtime_day)`.
+- Next: first CI run; web part; q1032-6 and q1032-7 once #1032 is in this branch.
+
 ## Related
 T-0280 S5, T-0251, ADR-0018

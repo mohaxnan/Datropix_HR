@@ -2255,3 +2255,8 @@
   read its own exit code, not that of `tail`. (2) A helper for sqlx takes `sql: &'static str`. (3) Before a new refusal, look what the lock does: it calculates again and refuses with INPUTS_CHANGED.
 - 2027-01-02 T-0280 S3l gaps of the pay items (#1035, no migration), S6b settings of a pay group (branch `task/T-0280-s6b-group-settings-server`, no migration). Lessons: (1) a plan card can be wrong about today: the hours of a day
   come from the contract, not from one company number (s6b-4). (2) A list that says "not possible" says why in the same answer. NEXT: rows s6b-1 to s6b-4.
+- 2027-01-02 T-0285 hour rate policies (branch `task/T-0285-hour-policies-server`, migration 0150). Lessons: (1) what prices an hour is kept in three places: the line (`OvertimeBasis`), the attendance of the payslip
+  (`AttendanceRates`, for later differences) and the run (`payroll_runs.hour_policies`, for a locked run that is opened again); a new factor goes into all three. (2) The test policy of attendance gives 30 minutes free.
+- 2027-01-02 q1034-6: confirming a sheet ends what no longer holds (`end_stale`). "The day has no row" is not "the day changed": a day that is not judged (exempt from punching) keeps its decisions. A test that goes through several states of
+  one month finds this; one state at a time does not.
+- 2027-01-02 A database test that never ends with every connection idle: a transaction is still open when `drop_database` closes the pool, which waits for it for ever. `drop(tx)` or commit first.
