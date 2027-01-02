@@ -322,37 +322,40 @@ function AcceptDialog({ punch, directory, onClose, onDone, onOvertaken }: Dialog
         onChange={setDay}
         options={choices.map((date) => ({ value: date, label: dates.civil(date) }))}
       />
-      <DaysNow employeeId={punch.employee_id} from={choices[0] ?? punch.work_date} to={choices.at(-1) ?? punch.work_date} />
+      <DaysNow employeeId={punch.employee_id} days={choices} />
       <InlineMessage tone="info">{t('outsideWindow.effect')}</InlineMessage>
     </FormDialog>
   );
 }
 
-/** The two days as they are counted now, so that the choice is not made blind. */
-function DaysNow({ employeeId, from, to }: { employeeId: string; from: string; to: string }) {
+/** The two days as they are counted now, so that the choice is not made blind. The server counts up to yesterday. */
+function DaysNow({ employeeId, days }: { employeeId: string; days: readonly string[] }) {
   const { t } = useTimeTranslation();
   const client = useApiClient();
   const dates = useDateFormatters();
+  const [from, to] = [days[0] ?? '', days.at(-1) ?? ''];
   const { state } = useApiLoad(() => timeApi.employeeAttendance(client, employeeId, from, to), [client, employeeId, from, to]);
   if (state.status === 'loading') return <LoadingState lines={2} />;
   if (state.status === 'failed') return <p className="text-sm text-muted-foreground">{t('outsideWindow.daysUnknown')}</p>;
   return (
     <section aria-labelledby="outside-days-now" className="text-sm">
       <h3 id="outside-days-now" className="mb-2 font-medium">{t('outsideWindow.daysNow')}</h3>
-      {state.data.days.length === 0 ? <p className="text-muted-foreground">{t('calendar.notComputed')}</p> : null}
       <ul className="flex flex-col gap-2">
-        {state.data.days.map((day) => (
-          <li key={day.date} className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            <span>{dates.civil(day.date)}</span>
-            <DayStatusBadge day={day} />
-            {day.check_in || day.check_out ? (
-              <span>
-                {t('direction.IN')} <Clock instant={day.check_in} /> · {t('direction.OUT')} <Clock instant={day.check_out} />
-              </span>
-            ) : null}
-            {day.missing_punch ? <span className="text-muted-foreground">{t('day.missingPunch')}</span> : null}
-          </li>
-        ))}
+        {days.map((date) => {
+          const day = state.data.days.find((one) => one.date === date);
+          return (
+            <li key={date} className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <span>{dates.civil(date)}</span>
+              {day ? <DayStatusBadge day={day} /> : <span className="text-muted-foreground">{t('board.notComputed')}</span>}
+              {day?.check_in || day?.check_out ? (
+                <span>
+                  {t('direction.IN')} <Clock instant={day.check_in} /> · {t('direction.OUT')} <Clock instant={day.check_out} />
+                </span>
+              ) : null}
+              {day?.missing_punch ? <span className="text-muted-foreground">{t('day.missingPunch')}</span> : null}
+            </li>
+          );
+        })}
       </ul>
     </section>
   );

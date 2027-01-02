@@ -107,6 +107,20 @@ describe('Punches outside the window (T-0255)', () => {
     expect(await within(dialog).findByText('This needs the right to manage the punches of this employee.')).toBeInTheDocument();
   });
 
+  it('names the day that is not worked out yet, and says what a locked run does', async () => {
+    const { client, db, marked } = setup();
+    const { punch, employee } = marked('OUTSIDE_DAY');
+    db.today = saudiDateOf(punch.punched_at); // a punch of today: the server counts up to yesterday
+    const { user } = renderScreen(<PunchesPage />, { client, locale: 'en' });
+    await user.click(within(await rowOf(employee.full_name_en)).getByRole('button', { name: 'Accept punch' }));
+    const dialog = await screen.findByRole('dialog');
+    const list = (await within(dialog).findByText('The two days as they count now')).parentElement!;
+    const items = within(list).getAllByRole('listitem');
+    expect(items).toHaveLength(2);
+    expect(items[1]).toHaveTextContent('Not computed yet');
+    expect(within(dialog).getByText(/A locked payroll run does not change\.$/)).toBeInTheDocument();
+  });
+
   it('refuses a period longer than the server takes, without asking', async () => {
     const { client } = setup();
     const { user } = renderScreen(<PunchesPage />, { client, locale: 'en' });

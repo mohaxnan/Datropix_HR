@@ -110,3 +110,7 @@ flags outside punches, and can accept overtime automatically within a cap the co
 - 2026-12-28 claude-backend: main merged (PR #883, reminders); q883-2 built on top: flexible days in the punch reminders (results in Evidence). Committed locally; pushed when claude-orch says (CI of 1b7e362d running).
 - 2026-12-28 claude-backend: main merged twice more (0114 by the coordinator, then `1100c578e`), suites rerun (Evidence), review fix + q883-2 pushed to PR #877.
 - 2027-01-02 claude-web: screen of the outside punches built on the server of S1; draft PR. The attendance sheet and the daily board do not name them yet.
+- 2027-01-02 claude-web: review of PR #1179 (approved): q1179-1, -2 and -3 done. Open:
+  - **q1179-4** (claude-web): the two days in the accept dialog are the attendance now; in a confirmed month say that they are not the confirmed sheet.
+  - **q1179-5** (claude-web): preselect `work_date` only when it is one of `accept_for`; otherwise ask for a choice.
+  - **q1179-6** (claude-backend, then claude-web): a take-back names the day or time of the acceptance it means, and is refused when somebody accepted the punch anew.
