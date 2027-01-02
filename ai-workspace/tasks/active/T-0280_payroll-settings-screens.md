@@ -870,3 +870,5 @@ Merge order: after #1028 and #1023.
   - Filter of the table by bank, asked for with `with_bank` only for who may read the people; no number is asked for. "No known bank" is a choice.
   - The figures' own filter, apart from the one of the table and not remembered: whom the figures are of always stands beside it, the sums are the server's, a failed answer never shows the whole run in its place. The server has no filter by bank for the figures, so none is offered there.
   - From the review of #1037: q1037-7 (a new amount outside the run is not said to change this amount) and q1037-8 (what is paid outside stands in the payslip drawer), each with a test.
+  - Checks: full web suite 276 files, 4984 passed, on main 6f15e3810; tsc, lint, build, private paths. Not run: CI, a real server.
+  - The test of the move that failed once in CI waits for the last request of the form now; with each answer held back in turn the form still comes complete.
