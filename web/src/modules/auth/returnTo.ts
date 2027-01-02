@@ -1,3 +1,5 @@
+import { withoutPersonalParams } from '@/lib/personalParams';
+
 /**
  * Where to go after signing in. Only an in-app path is accepted (no open redirect): it must start
  * with one `/`, stay on this origin and not point back into the sign-in pages. Anything else → `/`.
@@ -15,9 +17,12 @@ export function safeReturnPath(raw: string | null | undefined): string {
   }
 }
 
-/** The current in-app location (path + query), e.g. to come back here after signing in. */
+/**
+ * The current in-app location (path + query), e.g. to come back here after signing in. Without what this person chose on
+ * the page: somebody else may sign in, or the same person in another company.
+ */
 export function currentLocation(): string {
-  return `${window.location.pathname}${window.location.search}`;
+  return `${window.location.pathname}${withoutPersonalParams()}`;
 }
 
 function withNext(path: string, next: string, extra: Record<string, string> = {}): string {

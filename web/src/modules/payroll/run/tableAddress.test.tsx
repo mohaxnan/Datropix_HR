@@ -1,7 +1,9 @@
 import { todayCivilDate } from '@datropix/date-utils';
 import { screen, waitFor, within } from '@testing-library/react';
+import { HttpResponse, type RequestHandler, http } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PERMISSION, grantedPermissions } from '@/lib/permissions';
+import { currentLocation } from '@/modules/auth/returnTo';
 import { forgetAtSignOut, keepUntilSignOut, readUntilSignOut } from '@/lib/untilSignOut';
 import { createMockApiClient } from '@/mocks/mockApiClient';
 import { calculate, createPayrollDb, createPayrollHandlers, runColumnsOf } from '@/mocks/payrollHandlers';
@@ -33,9 +35,10 @@ function setup(count = 6) {
   const db = createPayrollDb({ people });
   const run = db.runs.find((one) => one.month === monthOf(todayCivilDate()))!;
   calculate(db, run);
-  const client = createMockApiClient([...createPeopleHandlers(people), ...createPayrollHandlers(db)]);
+  const handlers = [...createPeopleHandlers(people), ...createPayrollHandlers(db)];
+  const client = createMockApiClient(handlers);
   const slips = () => db.payslips.get(run.id)!;
-  return { db, run, slips, nameOf: (id: string) => people.employees.find((one) => one.id === id)!.full_name_ar, show: (permissions = HR) => renderScreen(<PayrollRunPage runId={run.id} />, { client, permissions, locale: 'ar' }) };
+  return { db, run, slips, nameOf: (id: string) => people.employees.find((one) => one.id === id)!.full_name_ar, show: (permissions = HR, extra: RequestHandler[] = []) => renderScreen(<PayrollRunPage runId={run.id} />, { client: extra.length > 0 ? createMockApiClient([...extra, ...handlers]) : client, permissions, locale: 'ar' }) };
 }
 const table = () => screen.findByRole('table', { name: /رواتب الموظفين في هذا المسير/ });
 const shownPeople = () => [...document.querySelectorAll('tr[data-employee]')].map((row) => row.getAttribute('data-employee'));
@@ -107,6 +110,27 @@ describe('who is shown', () => {
     forgetAtSignOut();
     expect(readUntilSignOut('payroll.people', 'member-1')).toBeNull();
     expect(window.localStorage.getItem('something.else')).toBe('1');
+  });
+
+  it('another tab that is still open after the sign-out does not bring it back', async () => {
+    const api = setup();
+    const { user } = api.show();
+    await table();
+    // Signed out in another tab.
+    forgetAtSignOut();
+    await filterBy(user, 'دوام كامل');
+    expect(readUntilSignOut('payroll.people', 'member-1')).toBeNull();
+  });
+
+  it('the way back after a session that ended has nothing of it, only what belongs to the page', async () => {
+    window.history.replaceState(null, '', `${PATH}?tab=x&show=in&payment=CASH&payment=BANK_TRANSFER`);
+    saveView('member-1', { ...DEFAULT_VIEW, sort: { by: 'net', down: true } });
+    const api = setup();
+    api.show();
+    await table();
+    // The remembered order stands in the address from the start.
+    expect(window.location.search).toContain('sort=-net');
+    expect(currentLocation()).toBe(`${PATH}?tab=x`);
   });
 
   it('a link goes before what is remembered', async () => {
@@ -187,5 +211,49 @@ describe('behind the cells', () => {
     expect(await title()).toContain(api.nameOf(ids[2]!));
     await user.click(steps()[0]!);
     expect(await title()).toContain(api.nameOf(ids[0]!));
+  });
+
+  it('the change from last month of the next person is his own, and somebody new has nothing to compare with', async () => {
+    const api = setup(4);
+    const [first, second] = api.slips();
+    const item = (slip: typeof first, previous: number | null) => ({
+      employee_id: slip!.employee_id, employee_code: slip!.employee_code, change: previous === null ? 'NEW' : 'CHANGED', previous_net: previous, current_net: slip!.net_amount,
+      net_difference: slip!.net_amount - (previous ?? 0), previous_gross: previous, current_gross: slip!.gross_amount, changed_codes: ['BASIC'],
+    });
+    const items = [item(first, 111_100), item(second, null), ...api.slips().slice(2).map((slip) => item(slip, 222_200))];
+    saveView('member-1', { ...DEFAULT_VIEW, extra: [...DEFAULT_VIEW.extra, 'diff'] });
+    const { user } = api.show(HR, [
+      http.get('*/v1/payroll/runs/:id/comparison', () =>
+        HttpResponse.json({ run_id: api.run.id, previous_run_id: 'before', previous_month: '2026-01', previous_net_total: 0, current_net_total: 0, net_difference: 0, items, names: [] })),
+      http.get('*/v1/payroll/runs/before/payslips/:employee', ({ params }) =>
+        HttpResponse.json({ ...first, employee_id: params.employee, lines: [{ ...first!.lines[0]!, code: 'BASIC', kind: 'EARNING', amount: params.employee === first!.employee_id ? 123_400 : 567_800 }] })),
+    ]);
+    await table();
+    await waitFor(() => expect(cellOf(first!.employee_id, 'diff').getByRole('button')).toBeInTheDocument());
+    await user.click(cellOf(first!.employee_id, 'diff').getByRole('button'));
+    const drawer = within(await screen.findByRole('dialog'));
+    expect(await drawer.findByText(/1,234\.00/)).toBeVisible();
+    const next = () => user.click(drawer.getByRole('button', { name: 'الموظف التالي' }));
+    await next();
+    expect(drawer.getByText('ليس في مسير الشهر السابق')).toBeVisible();
+    expect(drawer.queryByText(/1,234\.00/)).toBeNull();
+    expect(drawer.queryByText(/1,111\.00/)).toBeNull();
+    await next();
+    expect(await drawer.findByText(/5,678\.00/)).toBeVisible();
+    expect(drawer.queryByText(/1,234\.00/)).toBeNull();
+  });
+
+  it('every drawer of somebody the run does not pay says so', async () => {
+    const api = setup(4);
+    const him = api.slips()[0]!.employee_id;
+    leaveOut(api.db, api.run.id, him, 'NO_CONTRACT');
+    const { user } = api.show();
+    await table();
+    await waitFor(() => expect(cellOf(him, 'net').getByText('مستبعد')).toBeInTheDocument());
+    for (const [column, title] of [['payment', 'معلومات الدفع'], ['bank', 'معلومات الدفع']] as const) {
+      const drawer = await open(api, 0, column, title, user);
+      expect(drawer.getByText(/لا يوجد عقد للشهر/)).toBeVisible();
+      await user.keyboard('{Escape}');
+    }
   });
 });

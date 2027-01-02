@@ -18,6 +18,9 @@ const SORT = 'sort';
 /** What is searched for may be a name or an ID number: it stays with this entry of the history, for this person alone, never in the address or the storage. */
 const SEARCH = 'runSearch';
 
+/** All that the table writes into the address. */
+export const TABLE_PARAMS: readonly string[] = [TAB, SORT, ...FILTER_FACTS];
+
 const isTab = (value: unknown): value is PeopleTab => value === 'all' || value === 'in' || value === 'out';
 const textsOf = (value: unknown) => (Array.isArray(value) ? value.filter((one): one is string => typeof one === 'string') : []);
 

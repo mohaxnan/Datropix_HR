@@ -130,6 +130,8 @@ export function AmountPanel({
   const monthLabel = useMonthLabel();
   const lines = linesOf(payslip.lines, column, groups);
   const parts = { entries, lineLabel, facts: payslip.facts };
+  /** His net of the month before; without one there is nothing to compare with. */
+  const wasPaid = diff?.previous_net;
   const changed = (diff?.changed_codes ?? []).map((code) => {
     const printed = comparison?.names?.find((one) => one.code === code);
     return lineLabel({ code, name_ar: printed?.name_ar, name_en: printed?.name_en } as PayLine);
@@ -159,25 +161,29 @@ export function AmountPanel({
             <>
               <dl className="flex flex-col gap-2 text-sm">
                 {[
-                  { label: t('amount.now', { month: monthLabel(run.month) }), halalas: diff?.current_net ?? 0 },
-                  { label: t('amount.before', { month: comparison ? monthLabel(comparison.previous_month) : '' }), halalas: diff?.previous_net ?? 0 },
-                ].map(({ label, halalas }) => (
+                  { label: t('amount.now', { month: monthLabel(run.month) }), value: <Sar halalas={diff?.current_net ?? payslip.net_amount} /> },
+                  { label: t('amount.before', { month: comparison ? monthLabel(comparison.previous_month) : '' }), value: typeof wasPaid === 'number' ? <Sar halalas={wasPaid} /> : diff ? t('diff.NOT_PREVIOUS') : '—' },
+                ].map(({ label, value }) => (
                   <div key={label} className="flex justify-between gap-4 border-b border-border pb-2">
                     <dt>{label}</dt>
-                    <dd><Sar halalas={halalas} /></dd>
+                    <dd>{value}</dd>
                   </div>
                 ))}
-                <div className="flex justify-between gap-4 font-semibold">
-                  <dt>{columnLabel}</dt>
-                  <dd><Sar halalas={diff?.net_difference ?? 0} signed unit /></dd>
-                </div>
+                {typeof wasPaid === 'number' ? (
+                  <div className="flex justify-between gap-4 font-semibold">
+                    <dt>{columnLabel}</dt>
+                    <dd><Sar halalas={diff?.net_difference ?? 0} signed unit /></dd>
+                  </div>
+                ) : null}
               </dl>
-              {changed.length > 0 ? (
+              {changed.length > 0 && typeof wasPaid === 'number' ? (
                 <Section title={t('amount.changed')}>
                   <ChangedItems
+                    // What was read of one person never stands under the name of the next.
+                    key={payslip.employee_id}
                     items={changed.map((label, index) => ({ code: diff!.changed_codes[index]!, label }))}
                     payslip={payslip}
-                    previousRun={comparison?.previous_run_id && diff?.previous_net !== null ? comparison.previous_run_id : null}
+                    previousRun={comparison?.previous_run_id ?? null}
                   />
                 </Section>
               ) : null}

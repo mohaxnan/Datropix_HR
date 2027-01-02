@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { focusRingClasses } from '@/components/ui/field';
+import { InlineMessage, focusRingClasses } from '@/components/ui/field';
 import { cn } from '@/lib/utils';
 import { usePick } from '@/modules/approvals/approvalsUi';
 import type { Payslip, PayslipEmployee, RunEstablishment, RunGroupTotals } from '../payrollTypes';
@@ -43,6 +43,7 @@ export function CellDrawer({
   tableNumbers,
   establishment,
   sums,
+  leftOut,
   before,
   after,
   onPerson,
@@ -56,6 +57,8 @@ export function CellDrawer({
   tableNumbers: TableNumbers;
   establishment: RunEstablishment | undefined;
   sums: RunGroupTotals | undefined;
+  /** Why the run does not pay him; null = it does. */
+  leftOut: string | null;
   before: string | null;
   after: string | null;
   onPerson: (id: string) => void;
@@ -68,6 +71,11 @@ export function CellDrawer({
       <PersonHead {...person}>
         <Steps onPrevious={step(before)} onNext={step(after)} />
       </PersonHead>
+      {leftOut !== null ? (
+        <InlineMessage tone="warning">
+          {t('person.leftOut')} {leftOut}
+        </InlineMessage>
+      ) : null}
       {subject === 'payment' ? (
         <>
           <Payment key={person.id} runId={runId} employeeId={person.id} facts={facts} tableNumbers={tableNumbers} />

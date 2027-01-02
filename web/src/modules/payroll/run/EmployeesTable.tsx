@@ -1236,6 +1236,7 @@ export function EmployeesTable({
           tableNumbers={tableNumbers}
           establishment={establishment}
           sums={rowSums.get(subject.id)}
+          leftOut={isLeftOut(subject.id) ? leftOutReason(subject.id) : null}
           before={neighbour(subject.id, -1)}
           after={neighbour(subject.id, 1)}
           onPerson={(id) => setSubject({ ...subject, id })}
