@@ -777,6 +777,7 @@ mod tests {
     #[test]
     fn an_amount_outside_the_run_is_compared_too() {
         let by_hand = |code: &str, minutes, amount| crate::entry_ways::OutsideRunAmount {
+            correction: None,
             code: code.to_owned(),
             name_ar: "قديم".to_owned(),
             name_en: "Old".to_owned(),

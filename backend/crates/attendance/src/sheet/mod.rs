@@ -83,7 +83,7 @@ pub use month_end::{
 pub use pay::{
     AddedDifference, ChangedDays, CorrectedMonth, OpenDay, PayDays, PayMonth, PaySheet, PayVersion,
     added_differences, confirmations, corrected_month, differences_of, open_days, pay_month,
-    versions_in_force,
+    settled_outside, versions_in_force,
 };
 pub use read::{ItemFilter, PeopleFilter, employees, items, sheet};
 pub use ready::{clear_ready, mark_ready, ready_days};

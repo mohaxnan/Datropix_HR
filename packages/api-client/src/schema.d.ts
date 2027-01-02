@@ -11116,6 +11116,11 @@ export interface components {
             };
             /**
              * Format: int64
+             * @description With `stretches`, days without pay that the attendance sheet does not count, taken off by hand or sick without pay. They took the lower pay first too, so a day that changes later is priced beside them. Not sent when there are none.
+             */
+            days_beside?: number;
+            /**
+             * Format: int64
              * @description Halalas: the monthly wage a day or a minute taken off this month is priced from, when it is not `monthly_wage`: in a
              *     month worked in part in which the formula of an allowance pays less for a day than in a full month (T-0280), and in a
              *     month whose pay changed inside it, where the days taken off are laid on the days of the lower pay first and this is their
@@ -20158,9 +20163,11 @@ export interface components {
             amount: number;
             /**
              * @description The code of the addition; OVERTIME for all hours of this month that are paid by hand; the code of the line of an earlier
-             *     month for a later change of its overtime.
+             *     month for a later change of its overtime; SALARY_DIFFERENCE_yyyy_mm for what a salary change adds to the overtime of a
+             *     closed month.
              */
             code: string;
+            correction?: components["schemas"]["CorrectedPayslip"] | null;
             formula?: components["schemas"]["LineFormula"] | null;
             /**
              * Format: int64
@@ -20179,7 +20186,10 @@ export interface components {
             before: components["schemas"]["Money"];
             /** @description What is still to be paid by hand; below zero when these hours are worth less now. */
             difference: components["schemas"]["Money"];
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description The minutes of the month itself. 0 when only hours that changed after the month was closed were paid by hand.
+             */
             minutes: number;
             /** @description At the new pay. */
             now: components["schemas"]["Money"];
@@ -22342,6 +22352,8 @@ export interface components {
         };
         /** @description Attendance in a correction (T-0149). */
         PayslipCorrectionAttendance: {
+            /** @description The days of this month whose change HR settled outside payroll, when a correction from the data of today moves what the days and hours of the month are priced from. It does not price them again, and what they are worth more or less is settled outside payroll too. Else empty. Always sent. */
+            days_settled_outside?: string[];
             /**
              * Format: int64
              * @description Changed days HR added to a salary already.
@@ -22464,10 +22476,12 @@ export interface components {
             insurable_wage_before: components["schemas"]["Money"] | null;
             /** @description At the new pay. */
             insurable_wage_now: components["schemas"]["Money"] | null;
+            /** @description His overtime of that month that was paid by hand. The run that pays the correction names the difference among the amounts outside it (`outside_run` of the payslip), and HR pays it by hand. In no amount of the correction. Not sent when nothing of it moved. */
+            outside_run?: components["schemas"]["OutsideRunDifference"];
         };
         /** @description What one run pays or takes of a correction. */
         PayslipCorrectionSettlement: {
-            /** @description > 0; the direction is that of the correction. */
+            /** @description The direction is that of the correction. 0 = this run only names the hours that are paid by hand. */
             amount: components["schemas"]["Money"];
             /** @description `YYYY-MM` of that run. */
             month: string;
@@ -22482,7 +22496,7 @@ export interface components {
          */
         PayslipCorrectionStart: "DATA" | "PAID";
         /**
-         * @description WAITING = something is owed and no run that is not locked yet has it. IN_RUN = a run that is not locked yet has it, or a part of it. SETTLED = nothing is owed: locked runs or the final settlement settled it, or it moved no money. CANCELLED = taken back as a mistake.
+         * @description WAITING = something is owed and no run that is not locked yet has it. IN_RUN = a run that is not locked yet has it, or a part of it. SETTLED = nothing is owed: locked runs or the final settlement settled it, or it moved no money. Hours that are paid by hand (`salary_change.outside_run`) wait in the same way for the run that names them, with `still_owed` 0. CANCELLED = taken back as a mistake.
          * @enum {string}
          */
         PayslipCorrectionStatus: "WAITING" | "IN_RUN" | "SETTLED" | "CANCELLED";
@@ -23717,11 +23731,13 @@ export interface components {
              * @description The correction of the payslip of that month. The corrections of the payslip say what was paid of it; `/v1/payroll/payslip-corrections/{correction_id}/cancel` takes it back while no sent run has it.
              */
             correction_id: string;
+            /** @description The days of that month whose change HR settled outside payroll. The new pay does not price them again, and what they are worth more is settled outside payroll too. In no sum; empty without one. Always sent. */
+            days_settled_outside?: string[];
             /** @description 0 when what rose and what fell are the same, or only hours paid by hand move. */
             difference: components["schemas"]["Money"];
             /** @description `YYYY-MM`. */
             month: string;
-            /** @description His overtime of that month that was paid by hand, as the preview showed it. The correction does not pay it and no run does, HR pays it by hand. Not sent otherwise. */
+            /** @description His overtime of that month that was paid by hand, as the preview showed it. No run pays it; the run that pays the correction names it among the amounts outside it, and HR pays it by hand. Not sent otherwise. */
             outside_run?: components["schemas"]["OutsideRunDifference"];
             /**
              * Format: uuid
@@ -25718,6 +25734,8 @@ export interface components {
         };
         /** @description What one closed month owes him. */
         SalaryDifferenceMonth: {
+            /** @description The days of that month whose change HR settled outside payroll. The new pay does not price them again, and what they are worth more is settled outside payroll too. In no sum; empty without one. Always sent. */
+            days_settled_outside?: string[];
             /** @description All items together, 0 or more. */
             difference: components["schemas"]["Money"];
             /** @description The wage social insurance is counted on in that month, at the pay before. Null without social insurance. No share is taken with the difference: the company reports the new wage by hand. */
@@ -39973,7 +39991,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description What a salary change would owe for months that are closed. Nothing is stored. Each month that a LOCKED run of his legal entity paid him in, from `effective_from` on, is worked out at the pay before and at the new pay, from the days and minutes its payslip counted; amounts that somebody typed, loans, penalties and the differences of other months do not move, and social insurance is not in the sum. Before is the pay that is recorded today, not what was paid; a month where the two differ has `paid_differs`. Overtime that was paid by hand is in `outside_run` of its month and in no sum, and HR pays it by hand. A change that starts in a LOCKED or SKIPPED month is saved with the `check` of this answer. Needs what the change needs, and refuses what it refuses, except that `reason` is not read; also 409 `effective_from` MONTH_CLOSED only for a month that is REVIEWED or APPROVED, TOO_MANY_CLOSED_MONTHS (more than 12), LAST_MONTH_CLOSED (he left, and his last month is closed), FORMULA_STOPPED or NOT_IN_RUN (with `closed_month:<YYYY-MM>`), and 409 `salary` LOWERED_IN_CLOSED_MONTH (with `closed_month:<YYYY-MM>` for each month that would be paid less). */
+            /** @description What a salary change would owe for months that are closed. Nothing is stored. Each month that a LOCKED run of his legal entity paid him in, from `effective_from` on, is worked out at the pay before and at the new pay, from the days and minutes its payslip counted; amounts that somebody typed, loans, penalties and the differences of other months do not move, and social insurance is not in the sum. Before is the pay that is recorded today, not what was paid; a month where the two differ has `paid_differs`. Overtime that was paid by hand is in `outside_run` of its month and in no sum, and HR pays it by hand. A change that starts in a LOCKED or SKIPPED month is saved with the `check` of this answer. Needs what the change needs, and refuses what it refuses, except that `reason` is not read; also 409 `effective_from` MONTH_CLOSED only for a month that is REVIEWED or APPROVED, TOO_MANY_CLOSED_MONTHS (more than 12), LAST_MONTH_CLOSED (he left, and his last month is closed), FORMULA_STOPPED, NOT_IN_RUN or CHANGED_DAY_UNKNOWN (a later salary settled a changed day of that month, and its payslip does not name the sheet of it; each with `closed_month:<YYYY-MM>`), and 409 `salary` LOWERED_IN_CLOSED_MONTH (with `closed_month:<YYYY-MM>` for each month that would be paid less). */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -41470,7 +41488,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The correction, closed without a run; it stays in the list and no run pays or takes it any more. MISTAKE: only the last one of a payslip, and only while no sent, approved or locked run has a part of it. FINAL_SETTLEMENT: HR entered what was still owed in the final settlement of an employee who left; what locked runs settled stays settled. Needs payroll.run.manage and payroll.run.edit_amounts. 404 unknown; 403 `employee_id` OWN_PAYSLIP; 409 `status` CANCELLED (closed already) / IN_SENT_RUN, `seq` LATER_CORRECTION, `reason` NOT_LEFT / NOTHING_OWED. Audited. */
+            /** @description The correction, closed without a run; it stays in the list and no run pays or takes it any more. MISTAKE: only the last one of a payslip, and only while no sent, approved or locked run has a part of it or settled a changed day of the month at its pay (409 `status` DAY_PRICED with `priced_month:<YYYY-MM>`, where the code says whether that run is sent, approved or locked. Send it back, or make a new correction after its lock). FINAL_SETTLEMENT: HR entered what was still owed in the final settlement of an employee who left; what locked runs settled stays settled. Needs payroll.run.manage and payroll.run.edit_amounts. 404 unknown; 403 `employee_id` OWN_PAYSLIP; 409 `status` CANCELLED (closed already) / IN_SENT_RUN, `seq` LATER_CORRECTION, `reason` NOT_LEFT / NOTHING_OWED. Audited. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -43173,7 +43191,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Paid, right and difference as the draft would store them; nothing is stored. Needs payroll.run.manage. 404 unknown run or no payslip of that employee; 403 `employee_id` OWN_PAYSLIP; 409 `status` NOT_LOCKED, `draft.start_from` NOT_IN_RUN / NO_CONTRACT (the month cannot be calculated again for him: start from PAID) / WAGE_UNKNOWN (start from DATA); 400 `draft.lines[n].code` NOT_ALLOWED / ONE_VALUE / DUPLICATE / USE_SHEET (the payslip used a confirmed attendance sheet: correct the day there), `.days` / `.minutes` / `.amount` OUT_OF_RANGE, `.minutes` NEEDS_DATA, `draft.keep[n]` INVALID_FORMAT / ALSO_IN_LINES. */
+            /** @description Paid, right and difference as the draft would store them; nothing is stored. Needs payroll.run.manage. 404 unknown run or no payslip of that employee; 403 `employee_id` OWN_PAYSLIP; 409 `status` NOT_LOCKED, `draft.start_from` NOT_IN_RUN / NO_CONTRACT (the month cannot be calculated again for him: start from PAID) / WAGE_UNKNOWN (start from DATA) / FORMULA_STOPPED or CHANGED_DAY_UNKNOWN (the month, or a changed day of it that a later salary settled, cannot be worked out again: start from PAID) / DAY_IN_SENT_RUN (a run that is sent or approved settles a changed day of this month at the pay before, with `sent_month:<YYYY-MM>`: lock it first or send it back); 400 `draft.lines[n].code` NOT_ALLOWED / ONE_VALUE / DUPLICATE / USE_SHEET (the payslip used a confirmed attendance sheet: correct the day there), `.days` / `.minutes` / `.amount` OUT_OF_RANGE, `.minutes` NEEDS_DATA, `draft.keep[n]` INVALID_FORMAT / ALSO_IN_LINES. */
             200: {
                 headers: {
                     [name: string]: unknown;

@@ -34,7 +34,8 @@ use kernel::{
     AppError, CivilDate, ErrorCode, FakeClock, Money, PageRequest, TenantContext, Timestamp,
 };
 use payroll::Payroll;
-use payroll::calc::LineKind;
+use payroll::calc::{LineKind, SalaryChangeInMonth};
+use payroll::calculation_settings::{self, CalculationSettingsInput};
 use payroll::corrections::{
     self, PayslipCorrectedLine, PayslipCorrectionDraft, PayslipCorrectionInput,
     PayslipCorrectionPreview,
@@ -48,6 +49,8 @@ use payroll::payslips::{CarryReason, Payslip};
 use payroll::run_attendance::{RunAttendance, RunAttendanceState};
 use payroll::run_operations::{self, OperationStatus, RunAction, RunActionHandler};
 use payroll::runs::{EntryKind, PayrollRun, PayrollRunInput, RunEntryInput, RunStatus};
+use payroll::salary::{self, EmployeeSalaryChangeInput};
+use payroll::salary_preview::{self, EmployeeSalaryChangePreview, RecordedSalaryDifference};
 use payroll::time_locks::LockedMonths;
 use uuid::Uuid;
 
@@ -3751,5 +3754,537 @@ async fn overtime_of_the_sheet_goes_the_way_its_run_was_calculated_with() {
         .unwrap();
     let only = seen.differences.iter().map(|one| (one.amount, one.by_hand));
     assert_eq!(only.collect::<Vec<_>>(), [(0, Some(-7_083))]);
+    w.db.drop_database().await;
+}
+
+/// A new basic salary from 1 November, which is closed, as the owner saves it after looking at what it owes.
+async fn raised(w: &World, employee: Uuid, basic: i64) -> EmployeeSalaryChangePreview {
+    raised_from(w, employee, nov(1), basic).await.0
+}
+
+/// The same from any day, with what saving it answered.
+async fn raised_from(
+    w: &World,
+    employee: Uuid,
+    from: NaiveDate,
+    basic: i64,
+) -> (EmployeeSalaryChangePreview, Vec<RecordedSalaryDifference>) {
+    let input = raise_form(w, employee, from, basic).await;
+    let shown = looked_at(w, employee, &input).await;
+    let input = EmployeeSalaryChangeInput {
+        check: Some(shown.check.clone()),
+        ..input
+    };
+    let saved = salary::change(&w.module, &caller(&w.owner), &meta(), employee, &input)
+        .await
+        .unwrap();
+    (shown, saved.differences)
+}
+
+async fn looked_at(
+    w: &World,
+    employee: Uuid,
+    input: &EmployeeSalaryChangeInput,
+) -> EmployeeSalaryChangePreview {
+    salary_preview::preview(&w.module, &caller(&w.owner), employee, input)
+        .await
+        .unwrap()
+}
+
+async fn raise_form(
+    w: &World,
+    employee: Uuid,
+    from: NaiveDate,
+    basic: i64,
+) -> EmployeeSalaryChangeInput {
+    let owner = caller(&w.owner);
+    let from = CivilDate::from_naive(from);
+    let now = salary::salary_on(&w.module, &owner, employee, Some(from))
+        .await
+        .unwrap();
+    EmployeeSalaryChangeInput {
+        effective_from: from,
+        basic_salary: Money::from_halalas(basic),
+        housing_allowance: now.housing_allowance,
+        other_allowances: now.other_allowances,
+        allowances: Vec::new(),
+        reason: "Synthetic reason".to_owned(),
+        expected_version: now.version,
+        keep_later_changes: false,
+        check: None,
+    }
+}
+
+/// T-0280 S7: a day of a closed month changes after a raise reached back over it. Given back or taken, it has the price of the
+/// new pay: 7,500.00 a month is 250.00 a day, and it was 200.00.
+#[tokio::test]
+async fn a_day_that_changes_after_a_raise_has_the_price_of_the_new_pay() {
+    let w = world().await;
+    confirm(&w).await;
+    let november = paid_november(&w).await;
+    for employee in [w.absent, w.refused] {
+        let shown = raised(&w, employee, 650_000).await;
+        assert_eq!(shown.months.len(), 1);
+        assert!(shown.total.halalas() > 0);
+    }
+    let paid = payslip(&w, november, w.absent).await;
+    // He was there: the absence comes back at what it takes now.
+    let change = he_was_there(&w).await;
+    add_to_december(&w, change).await;
+    // And a day of leave without pay that was not known.
+    approved_leave(&w, w.refused, "unpaid", nov(8), nov(8)).await;
+    add_difference(&w, w.refused).await;
+
+    let december = run_of(&w, "2026-12").await;
+    let of = async |employee| line(&payslip(&w, december, employee).await, DIFFERENCE);
+    assert_eq!(of(w.absent).await, Some((None, 25_000)));
+    assert_eq!(
+        waits(&payslip(&w, december, w.refused).await),
+        [(DIFFERENCE, 25_000, CarryReason::ConsentMissing)]
+    );
+    consent(&w, december, w.refused, -25_000).await.unwrap();
+    calculate(&w, december).await;
+    assert_eq!(of(w.refused).await, Some((None, 25_000)));
+    assert_eq!(payslip(&w, november, w.absent).await, paid);
+    w.db.drop_database().await;
+}
+
+/// The other order: a salary settled the day at the old pay, then the raise comes. The raise itself pays what the day is worth
+/// more, and the next raise starts from there.
+#[tokio::test]
+async fn a_raise_prices_the_days_again_that_a_salary_settled_before_it() {
+    let w = world().await;
+    confirm(&w).await;
+    paid_november(&w).await;
+    let change = he_was_there(&w).await;
+    add_to_december(&w, change).await;
+    source(&w, "LIVE").await;
+    let december = run_of(&w, "2026-12").await;
+    let settled = line(&payslip(&w, december, w.absent).await, DIFFERENCE);
+    assert_eq!(settled, Some((None, 20_000)));
+    send(&w, december).await.unwrap();
+    approve_and_lock(&w, december).await.unwrap();
+
+    let day = |shown: &EmployeeSalaryChangePreview| {
+        let november = &shown.months[0];
+        assert_eq!(november.month, MONTH);
+        let item = november.items.iter().find(|one| one.code == DIFFERENCE);
+        let item = item.unwrap();
+        [item.before, item.now, item.difference].map(Money::halalas)
+    };
+    let first = raised(&w, w.absent, 650_000).await;
+    assert_eq!(day(&first), [20_000, 25_000, 5_000]);
+    let second = raised(&w, w.absent, 800_000).await;
+    assert_eq!(day(&second), [25_000, 30_000, 5_000]);
+
+    // January pays both raises and not the day once more.
+    w.clock
+        .set(Utc.with_ymd_and_hms(2027, 2, 2, 9, 0, 0).unwrap());
+    let january = run_of(&w, "2027-01").await;
+    let slip = payslip(&w, january, w.absent).await;
+    assert_eq!(line(&slip, DIFFERENCE), None);
+    let differences = slip
+        .lines
+        .iter()
+        .filter(|line| line.code == "CORRECTION_ADDED");
+    assert_eq!(
+        differences.map(|line| line.amount).sum::<i64>(),
+        first.total.halalas() + second.total.halalas()
+    );
+    w.db.drop_database().await;
+}
+
+/// 6,000.00 a month, closed with fifteen days taken off by hand and one absence. Then a raise to 7,500.00 from the 16th is saved:
+/// the fifteen days take the lower pay, so the absence costs 250.00 and is worth that when it is given back, whether a salary
+/// gives it back after the raise or had given it back at 200.00 before.
+#[tokio::test]
+async fn a_raise_that_splits_a_closed_month_prices_a_day_beside_those_taken_off_by_hand() {
+    for given_back_before in [false, true] {
+        let w = world().await;
+        let owner = caller(&w.owner);
+        let from_its_day = CalculationSettingsInput {
+            salary_change_in_month: Some(SalaryChangeInMonth::FromItsDay),
+            ..CalculationSettingsInput::default()
+        };
+        calculation_settings::set(&w.module, &owner, &meta(), None, &from_its_day)
+            .await
+            .unwrap();
+        confirm(&w).await;
+        let november = run_of(&w, MONTH).await;
+        let off = by_hand(w.absent, EntryKind::Deduction, (None, Some(15)));
+        payroll::runs::add_entry(&w.module, &owner, &meta(), november, &off)
+            .await
+            .unwrap();
+        calculate(&w, november).await;
+        send(&w, november).await.unwrap();
+        approve_and_lock(&w, november).await.unwrap();
+
+        if given_back_before {
+            the_day_is_settled_in_december(&w).await;
+        }
+        let (shown, _) = raised_from(&w, w.absent, nov(16), 650_000).await;
+        let items = &shown.months[0].items;
+        // Half a month of 1,500.00 more, less 50.00 for the absence.
+        let own = items.iter().filter(|one| one.code != DIFFERENCE);
+        let own: i64 = own.map(|one| one.difference.halalas()).sum();
+        assert_eq!(own, 70_000);
+        let given = items.iter().find(|one| one.code == DIFFERENCE);
+        let given = given.map(|one| [one.before, one.now].map(Money::halalas));
+        if given_back_before {
+            assert_eq!(given, Some([20_000, 25_000]));
+        } else {
+            assert_eq!(given, None);
+            let change = he_was_there(&w).await;
+            add_to_december(&w, change).await;
+            let december = run_of(&w, DECEMBER).await;
+            let slip = payslip(&w, december, w.absent).await;
+            assert_eq!(line(&slip, DIFFERENCE), Some((None, 25_000)));
+        }
+        w.db.drop_database().await;
+    }
+}
+
+/// HR settled the absence outside payroll at 200.00. The raise does not price it again, and says so before and after saving; who
+/// looked before that was settled has to look again.
+#[tokio::test]
+async fn a_raise_names_the_days_that_were_settled_outside_payroll() {
+    let w = world().await;
+    confirm(&w).await;
+    let november = paid_november(&w).await;
+    he_was_there(&w).await;
+    let mut early = raise_form(&w, w.absent, nov(1), 650_000).await;
+    let shown = looked_at(&w, w.absent, &early).await;
+    assert!(shown.months[0].days_settled_outside.is_empty());
+    settle(&w, w.absent, SheetDifferenceAction::SettleOutside).await;
+    early.check = Some(shown.check);
+    let error = salary::change(&w.module, &caller(&w.owner), &meta(), w.absent, &early)
+        .await
+        .unwrap_err();
+    assert_eq!(refusal(&error), [("check", "CHANGED")]);
+
+    let days = vec![CivilDate::from_naive(nov(8))];
+    let (shown, saved) = raised_from(&w, w.absent, nov(1), 650_000).await;
+    assert_eq!(shown.months.len(), 1);
+    assert_eq!(shown.months[0].days_settled_outside, days);
+    // 1,500.00 more, less 50.00 for the absence that the payslip took; what the day is worth more is in no sum.
+    assert_eq!(shown.months[0].difference.halalas(), 145_000);
+    assert_eq!(saved.len(), 1);
+    assert_eq!(saved[0].days_settled_outside, days);
+
+    // Taken back and corrected from the data of today: the same day is named. A correction that moves no pay names none.
+    corrections::cancel(
+        &w.module,
+        &caller(&w.owner),
+        &meta(),
+        saved[0].correction_id,
+        corrections::PayslipCorrectionCancelReason::Mistake,
+    )
+    .await
+    .unwrap();
+    let today = PayslipCorrectionDraft::default();
+    let named = async || {
+        let preview =
+            corrections::preview(&w.module, &caller(&w.owner), november, w.absent, &today);
+        preview.await.unwrap().attendance.days_settled_outside
+    };
+    assert_eq!(named().await, days);
+    correct(&w, november, today.clone()).await;
+    assert!(named().await.is_empty());
+    w.db.drop_database().await;
+}
+
+/// A raise whose rest was settled when he left still holds: a day that changed has its price.
+#[tokio::test]
+async fn a_raise_closed_with_the_final_settlement_still_prices_the_days() {
+    let w = world().await;
+    confirm(&w).await;
+    paid_november(&w).await;
+    let (_, saved) = raised_from(&w, w.absent, nov(1), 650_000).await;
+    let change = he_was_there(&w).await;
+    add_to_december(&w, change).await;
+    leaves_on(&w, w.absent, nov(30)).await;
+    let amount = async || all_open(&w).await.items[0].amount.map(Money::halalas);
+    assert_eq!(amount().await, Some(25_000));
+    corrections::cancel(
+        &w.module,
+        &caller(&w.owner),
+        &meta(),
+        saved[0].correction_id,
+        corrections::PayslipCorrectionCancelReason::FinalSettlement,
+    )
+    .await
+    .unwrap();
+    assert_eq!(amount().await, Some(25_000));
+    w.db.drop_database().await;
+}
+
+/// q1077-2: a raise is taken back before a run paid it, and the month is corrected from the data of today, which has the new pay. A
+/// day that changes later has that pay, and one that a salary had settled at the old pay is paid up once, by the correction.
+#[tokio::test]
+async fn a_correction_from_the_data_of_today_prices_the_days_as_a_raise_does() {
+    for settled_before in [false, true] {
+        let w = world().await;
+        confirm(&w).await;
+        let november = paid_november(&w).await;
+        if settled_before {
+            the_day_is_settled_in_december(&w).await;
+        }
+        let (_, saved) = raised_from(&w, w.absent, nov(1), 650_000).await;
+        corrections::cancel(
+            &w.module,
+            &caller(&w.owner),
+            &meta(),
+            saved[0].correction_id,
+            corrections::PayslipCorrectionCancelReason::Mistake,
+        )
+        .await
+        .unwrap();
+        let today = PayslipCorrectionDraft::default();
+        let of_the_day = async || {
+            let preview = shown(&w, november, &today).await;
+            let day = preview.figures.lines.iter().find(|l| l.code == DIFFERENCE);
+            (preview.changed, day.map(|line| line.difference.halalas()))
+        };
+        let moved = settled_before.then_some(5_000);
+        assert_eq!(of_the_day().await, (true, moved));
+        assert!(correct(&w, november, today.clone()).await > 0);
+        let (changed, day) = of_the_day().await;
+        assert!(!changed && day.unwrap_or(0) == 0, "once: {day:?}");
+        // One by hand after it keeps no prices of its own: those of the correction hold.
+        let by_hand = PayslipCorrectionDraft {
+            start_from: Some(corrections::PayslipCorrectionStart::Paid),
+            ..typed("BONUS", None, Some(5_000))
+        };
+        assert_eq!(correct(&w, november, by_hand).await, 5_000);
+        if !settled_before {
+            let change = he_was_there(&w).await;
+            add_to_december(&w, change).await;
+            let december = run_of(&w, DECEMBER).await;
+            let slip = payslip(&w, december, w.absent).await;
+            assert_eq!(line(&slip, DIFFERENCE), Some((None, 25_000)));
+        }
+        w.db.drop_database().await;
+    }
+}
+
+/// He was there on 8 November after all, and December, which is closed, gave the day back at the pay of then.
+async fn the_day_is_settled_in_december(w: &World) {
+    let change = he_was_there(w).await;
+    add_to_december(w, change).await;
+    source(w, "LIVE").await;
+    let december = run_of(w, DECEMBER).await;
+    let slip = payslip(w, december, w.absent).await;
+    assert_eq!(line(&slip, DIFFERENCE), Some((None, 20_000)));
+    send(w, december).await.unwrap();
+    approve_and_lock(w, december).await.unwrap();
+}
+
+/// q1077-5: the payslip no longer says what its days were priced from, which no release writes. The raise is refused with a reason of
+/// its own, and not with one about a formula.
+#[tokio::test]
+async fn a_settled_day_without_a_known_price_refuses_the_raise() {
+    let w = world().await;
+    confirm(&w).await;
+    let november = paid_november(&w).await;
+    the_day_is_settled_in_december(&w).await;
+    // A locked run refuses the change; only a superuser gets past its trigger.
+    let admin = w.db.admin_pool().await;
+    let mut tx = admin.begin().await.unwrap();
+    sqlx::query("SET LOCAL session_replication_role = replica")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let done = sqlx::query(
+        "UPDATE payroll_payslips SET facts = facts #- '{attendance,rates}' WHERE run_id = $1 AND employee_id = $2",
+    )
+    .bind(november)
+    .bind(w.absent)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    assert_eq!(done.rows_affected(), 1);
+    tx.commit().await.unwrap();
+    admin.close().await;
+    let input = raise_form(&w, w.absent, nov(1), 650_000).await;
+    let error = salary_preview::preview(&w.module, &caller(&w.owner), w.absent, &input)
+        .await
+        .unwrap_err();
+    assert_eq!(
+        refusal(&error),
+        [
+            ("effective_from", "CHANGED_DAY_UNKNOWN"),
+            ("closed_month:2026-11", "LOCKED"),
+        ]
+    );
+    w.db.drop_database().await;
+}
+
+/// q1077-8: December is sent and gives the day back at the old pay. A correction that brings the new pay to November would break its
+/// lock, so it is refused with the month to look at; once December is locked it pays the difference of the day itself.
+#[tokio::test]
+async fn a_correction_waits_for_a_sent_run_that_settles_a_day_of_its_month() {
+    let w = world().await;
+    confirm(&w).await;
+    let november = paid_november(&w).await;
+    let (_, saved) = raised_from(&w, w.absent, nov(1), 650_000).await;
+    corrections::cancel(
+        &w.module,
+        &caller(&w.owner),
+        &meta(),
+        saved[0].correction_id,
+        corrections::PayslipCorrectionCancelReason::Mistake,
+    )
+    .await
+    .unwrap();
+    let change = he_was_there(&w).await;
+    add_to_december(&w, change).await;
+    source(&w, "LIVE").await;
+    let december = run_of(&w, DECEMBER).await;
+    let slip = payslip(&w, december, w.absent).await;
+    assert_eq!(line(&slip, DIFFERENCE), Some((None, 20_000)));
+    send(&w, december).await.unwrap();
+
+    let today = PayslipCorrectionDraft::default();
+    let error = corrections::preview(&w.module, &caller(&w.owner), november, w.absent, &today)
+        .await
+        .unwrap_err();
+    assert_eq!(
+        refusal(&error),
+        [
+            ("draft.start_from", "DAY_IN_SENT_RUN"),
+            ("sent_month:2026-12", "REVIEWED"),
+        ]
+    );
+    approve_and_lock(&w, december).await.unwrap();
+    let preview = shown(&w, november, &today).await;
+    let day = preview.figures.lines.iter().find(|l| l.code == DIFFERENCE);
+    assert_eq!(day.unwrap().difference.halalas(), 5_000);
+    w.db.drop_database().await;
+}
+
+/// The pay in his contract from its first day on, as a repaired mistake leaves it.
+async fn contract_pays(w: &World, employee: Uuid, basic: i64) {
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query("UPDATE contracts SET basic_salary = $2 WHERE employee_id = $1")
+        .bind(employee)
+        .bind(basic)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+}
+
+/// q1077-11: a correction lowers November, and December has no room to take anything for it. December still gives a changed day of
+/// November back at the lower pay, so the correction is not taken back any more: the day would stay short. A new one settles both.
+#[tokio::test]
+async fn a_correction_that_priced_a_day_of_a_sent_run_is_not_taken_back() {
+    let w = world().await;
+    confirm(&w).await;
+    let november = paid_november(&w).await;
+    contract_pays(&w, w.absent, 300_000).await;
+    let draft = PayslipCorrectionDraft::default();
+    let input = PayslipCorrectionInput {
+        check: shown(&w, november, &draft).await.check,
+        draft: draft.clone(),
+        reason: REASON.into(),
+        consent_on: Some(CivilDate::from_naive(
+            NaiveDate::from_ymd_opt(2026, 12, 10).unwrap(),
+        )),
+    };
+    let owner = caller(&w.owner);
+    let lowered = corrections::create(&w.module, &owner, &meta(), november, w.absent, &input)
+        .await
+        .unwrap();
+
+    let change = he_was_there(&w).await;
+    add_to_december(&w, change).await;
+    source(&w, "LIVE").await;
+    let december = run_of(&w, DECEMBER).await;
+    let limit = payslip(&w, december, w.absent).await;
+    let limit = limit.facts.deduction_limit.unwrap();
+    let mut typed = by_hand(w.absent, EntryKind::Deduction, (None, None));
+    typed.amount = Some(Money::from_halalas(limit.half - limit.statutory));
+    add(&w, december, &typed).await;
+    calculate(&w, december).await;
+    let slip = payslip(&w, december, w.absent).await;
+    assert_eq!(line(&slip, DIFFERENCE), Some((None, 13_333)));
+    assert_eq!(line(&slip, "CORRECTION_DEDUCTED"), None, "no room");
+    send(&w, december).await.unwrap();
+
+    let take_back = async || {
+        let why = corrections::PayslipCorrectionCancelReason::Mistake;
+        corrections::cancel(&w.module, &owner, &meta(), lowered.id, why).await
+    };
+    for status in ["REVIEWED", "LOCKED"] {
+        if status == "LOCKED" {
+            approve_and_lock(&w, december).await.unwrap();
+        }
+        let error = take_back().await.unwrap_err();
+        assert_eq!(
+            refusal(&error),
+            [("status", "DAY_PRICED"), ("priced_month:2026-12", status)]
+        );
+    }
+
+    // The way on: with the right pay again, a new correction brings November and the day back to it.
+    contract_pays(&w, w.absent, 500_000).await;
+    let preview = shown(&w, november, &draft).await;
+    let day = preview.figures.lines.iter().find(|l| l.code == DIFFERENCE);
+    assert_eq!(day.unwrap().difference.halalas(), 6_667);
+    w.db.drop_database().await;
+}
+
+/// q1077-10: the fixed pay stays, but the days typed off move what a day is priced from in a month that a raise split. A sent run with a
+/// changed day of it would refuse its lock, so the correction waits.
+#[tokio::test]
+async fn days_typed_off_move_the_price_of_a_day_in_a_split_month() {
+    let w = world().await;
+    let from_its_day = CalculationSettingsInput {
+        salary_change_in_month: Some(SalaryChangeInMonth::FromItsDay),
+        ..CalculationSettingsInput::default()
+    };
+    calculation_settings::set(&w.module, &caller(&w.owner), &meta(), None, &from_its_day)
+        .await
+        .unwrap();
+    confirm(&w).await;
+    let november = paid_november(&w).await;
+    raised_from(&w, w.absent, nov(16), 650_000).await;
+    let change = he_was_there(&w).await;
+    add_to_december(&w, change).await;
+    source(&w, "LIVE").await;
+    let december = run_of(&w, DECEMBER).await;
+    let slip = payslip(&w, december, w.absent).await;
+    assert_eq!(line(&slip, DIFFERENCE), Some((None, 20_000)));
+    send(&w, december).await.unwrap();
+
+    // Nothing moves without the fifteen days; with them the absence takes the higher pay.
+    let today = PayslipCorrectionDraft::default();
+    assert_eq!(
+        shown(&w, november, &today)
+            .await
+            .figures
+            .net_difference
+            .halalas(),
+        0
+    );
+    let typed = PayslipCorrectionDraft {
+        lines: Some(vec![PayslipCorrectedLine {
+            code: "WORK_DAYS_DEDUCTED".into(),
+            days: Some(15),
+            minutes: None,
+            amount: None,
+        }]),
+        ..today
+    };
+    let error = corrections::preview(&w.module, &caller(&w.owner), november, w.absent, &typed)
+        .await
+        .unwrap_err();
+    assert_eq!(
+        refusal(&error),
+        [
+            ("draft.start_from", "DAY_IN_SENT_RUN"),
+            ("sent_month:2026-12", "REVIEWED"),
+        ]
+    );
     w.db.drop_database().await;
 }

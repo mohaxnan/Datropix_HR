@@ -1112,7 +1112,7 @@ impl EmployeeMonth {
     }
 
     /// The fixed components by code, as they are entered or, with a formula, what it gives in a full month.
-    fn components(&self) -> impl Iterator<Item = (&str, i64)> {
+    pub(crate) fn components(&self) -> impl Iterator<Item = (&str, i64)> {
         let fixed = [
             ("BASIC", self.basic),
             (HOUSING, self.housing),
@@ -1163,15 +1163,28 @@ impl EmployeeMonth {
     /// Days of the month that pay nothing, in hundredths: absence, unpaid leave, a missing punch, sick days without pay and days
     /// taken off by hand.
     fn unpaid_x100(&self) -> i64 {
-        let sick: i64 = self
-            .sick_reduced
-            .iter()
-            .filter(|sick| sick.deducted_bp == WHOLE_DAY_BP)
-            .map(|sick| sick.days)
-            .sum();
         self.absent_x100()
             + self.unpaid_leave_x100()
-            + (sick + self.not_worked_days + self.days_deducted) * DAY_X100
+            + (self.unpaid_sick_days() + self.not_worked_days + self.days_deducted) * DAY_X100
+    }
+
+    /// Sick days that pay nothing.
+    pub(crate) fn unpaid_sick_days(&self) -> i64 {
+        let whole = |sick: &&SickReduction| sick.deducted_bp == WHOLE_DAY_BP;
+        self.sick_reduced
+            .iter()
+            .filter(whole)
+            .map(|sick| sick.days)
+            .sum()
+    }
+
+    /// Of a month whose pay changed inside it, for its payslip to keep beside [`Self::wage_stretches`]: the unpaid days that come
+    /// from no attendance sheet. 0 without a change.
+    pub(crate) fn unpaid_beside_the_sheet(&self) -> i64 {
+        if self.earlier_pay.is_empty() {
+            return 0;
+        }
+        self.days_deducted + self.unpaid_sick_days()
     }
 
     /// What the days before the change move: for each component the pay of those days less what the new pay counts for them, by
@@ -1849,7 +1862,14 @@ fn at_most_all_of(fixed: i64, lines: &mut [PayLine]) {
         .filter(|line| of_days(line))
         .max_by_key(|line| (line.code != WORK_DAYS_DEDUCTED, line.amount));
     if let Some(line) = largest {
-        line.amount = (line.amount - (taken - fixed).max(0)).max(0);
+        let amount = (line.amount - (taken - fixed).max(0)).max(0);
+        if amount < line.amount {
+            line.amount = amount;
+            // The printed steps end at what is taken.
+            if let Some(rule) = &mut line.formula {
+                rule.lowered_to = Some(amount);
+            }
+        }
     }
 }
 
@@ -3810,7 +3830,7 @@ mod tests {
             lowered_to: None,
         };
         // Transport is a tenth of the basic wage; absence is priced from the basic wage alone.
-        let at = |basic: i64| {
+        let priced = |basic: i64, of_days: i64| {
             let mut month = EmployeeMonth {
                 basic,
                 housing: 0,
@@ -3829,7 +3849,7 @@ mod tests {
             month.bases.insert(
                 ABSENCE.to_owned(),
                 ItemBase {
-                    monthly: Exact::from_halalas(basic),
+                    monthly: Exact::from_halalas(of_days),
                     rule: rule(),
                     problem: None,
                     own: None,
@@ -3837,6 +3857,7 @@ mod tests {
             );
             month
         };
+        let at = |basic: i64| priced(basic, basic);
         let mut input = at(900_000);
         input.set_earlier_pay(vec![EarlierPay::of(&at(600_000), 10)]);
         input.absent_days = 1;
@@ -3845,6 +3866,27 @@ mod tests {
         assert_eq!((line.amount, line.component()), (-10_000, "TRANSPORT"));
         assert_eq!(amount_of(&result, SALARY_CHANGE_BASIC), -100_000);
         assert_eq!(amount_of(&result, ABSENCE), 20_000);
+        assert_eq!(steps_end_at(&result), None, "nothing was lowered");
+
+        // A month of 31 days without a paid one: the cap takes the line down, and the printed steps end there too (q1056-8).
+        let whole = |basic: i64| EmployeeMonth {
+            days_in_period: 31,
+            employed_days: 31,
+            absent_days: 31,
+            ..priced(basic, basic + basic / 10)
+        };
+        let mut input = whole(900_000);
+        input.set_earlier_pay(vec![EarlierPay::of(&whole(900_000), 10)]);
+        let result = calculate(&input);
+        let amount = amount_of(&result, ABSENCE);
+        assert_eq!(result.net, 0);
+        assert_eq!(steps_end_at(&result), Some(amount));
+    }
+
+    /// Where the printed steps of the absence end when they give more than the line.
+    fn steps_end_at(result: &Calculated) -> Option<i64> {
+        let rule = line_of(result, ABSENCE).formula.as_ref();
+        rule.unwrap().lowered_to
     }
 
     /// An allowance that ended has only the line of its days; two changes are one line.
