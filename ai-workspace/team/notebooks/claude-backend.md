@@ -2320,3 +2320,5 @@
   does not compile, a closure does. NEXT: its first CI run.
 - 2027-01-02 T-0286 B, T-0287, months slice of T-0280. Lessons: (1) a setting that reaches only open runs must also reach a sent run when it comes back (`calculation_settings::reach_returned_run`). (2) The lock for a change of settings comes
   before the row of the run. (3) The Rust build lock has a written order: `~/dev/take-build-lock.sh <id>`; a script that waits for quiet minutes is passed by everybody. NEXT: the CI run of `task/T-0287-joined-check-server`.
+- 2027-01-02 T-0280 facts and loan columns of a run (#1140, no migration). Lessons: (1) what a line is made of is read from `PayslipSource`, never from its code: several loan types share one. (2) A new fact of a request has five lists: `approvals` catalogue,
+  kinds and names, `reports` words, `ops/builtin_request_facts.sql`. (3) Check that an edit script ran to its end before the commit in the same command. NEXT: compile and CI with the batch.
