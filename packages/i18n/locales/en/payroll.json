@@ -3700,6 +3700,7 @@
       "reading": "Checking the first month paid with it…",
       "unsure": "The contracts and the last working day couldn't be loaded, so the first month paid with the new salary is not known here.",
       "firstFor": "{{items}}: the first month paid with the new amount is {{month}}.",
+      "someDays": "{{items}}: the new amount may be paid for some days of {{month}} only. The calculation of that month's run shows it.",
       "never": {
         "entered": "{{items}}: no month changes, because another amount is recorded from {{date}}.",
         "ended": "{{items}}: no month changes, because the allowance ends on {{date}}, before the last paid day of its month.",
@@ -3715,8 +3716,8 @@
       },
       "runSame": "The amounts of this {{run}} run do not change.",
       "calculateAnyway": "The system will ask for a new calculation of the run before it is sent.",
-      "whole": "A month is paid in full with the salary in force on the employee's last paid day in it. It is not split between two salaries.",
-      "fromDay": "In this run the days before the date are paid at the old salary, and the rest at the new one.",
+      "whole": "The month of this run is paid in full with the salary in force on the employee's last paid day in it. It is not split between two salaries.",
+      "daysBefore": "The days before {{date}} in this {{run}} run are paid at the old salary.",
       "notThis": "This {{run}} run does not change.",
       "draft": "The new salary enters when the run is calculated.",
       "calculate": "The run must be calculated again to include the new salary."
@@ -3787,7 +3788,9 @@
       "draft": "The new salary was saved, from {{date}}. It enters the run when it is calculated.",
       "same": "The new salary was saved, from {{date}}. The amounts of this run do not change, but it has to be calculated again.",
       "sameDraft": "The new salary was saved, from {{date}}. The amounts of this run do not change.",
-      "notHere": "The new salary was saved, from {{date}}. This run does not change."
+      "notHere": "The new salary was saved, from {{date}}. This run does not change.",
+      "maybe": "The new salary was saved, from {{date}}. Recalculate the run: it may enter it for some days of the month only.",
+      "maybeDraft": "The new salary was saved, from {{date}}. When the run is calculated it may enter it for some days of the month only."
     }
   },
   "drawer": {
@@ -5582,7 +5585,7 @@
       "changeColumn": "For somebody whose allowance changed in the month: the difference of the days before the change is not in this column. It has a column of its own."
     },
     "total": {
-      "allowances": "All monthly allowances together, after what is taken off for the days before joining.",
+      "allowances": "All monthly allowances together, with what is taken off for the days before joining and the difference of the days before a salary change in the month.",
       "additions": "Everything paid on top of the salary and the allowances in this run, overtime included.",
       "payouts": "Loans paid out with the salary are part of this total.",
       "deductions": "Everything taken off in this run, loan installments and the employee's social insurance share included.",
@@ -5879,5 +5882,5 @@
     "noneDueText": "The others are under \"All\"."
   },
   "beforeChange": "Days before the salary change: {{name}}",
-  "changeNote": "The salary changed inside the month: days and minutes taken off are taken from the days of the lower pay first, and overtime is paid at the days that give the most for an hour."
+  "changeNote": "The salary changed inside the month: days and minutes taken off are taken from the days of the lower pay first, overtime is paid at the days that give the most for an hour, and work days added are paid at the higher pay."
 }

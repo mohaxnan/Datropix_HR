@@ -106,7 +106,7 @@ const SAME_PAY: ReadonlySet<string> = new Set(['PAID_LEAVE_BASIC', 'PAID_LEAVE_A
 export const comparedCode = ({ code, of_code }: Pick<PayLine, 'code' | 'of_code'>): string => (SAME_PAY.has(code) && of_code) || code;
 
 const isSalaryChange = ({ code }: Pick<PayLine, 'code'>): boolean => code === 'SALARY_CHANGE_BASIC' || code === 'SALARY_CHANGE_ALLOWANCE';
-const isCounted = ({ code, kind, unit }: Pick<PayLine, 'code' | 'kind' | 'unit'>) => code === 'OVERTIME' || (kind === 'DEDUCTION' && unit !== null);
+const isCounted = ({ code, kind, unit }: Pick<PayLine, 'code' | 'kind' | 'unit'>) => code === 'OVERTIME' || code === 'WORK_DAYS_ADDED' || (kind === 'DEDUCTION' && unit !== null);
 /** The pay changed inside the month, and one of these lines is of days or hours that are priced by it: then `changeNote` says how, as the PDF (`change_note` in payslip_pdf.rs). */
 export const pricedAfterChange = (all: readonly PayLine[], of: readonly PayLine[] = all): boolean => all.some(isSalaryChange) && of.some(isCounted);
 

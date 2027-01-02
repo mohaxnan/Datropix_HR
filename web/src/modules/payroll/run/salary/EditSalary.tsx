@@ -21,6 +21,7 @@ import {
   type Moved,
   type Part,
   type PartKey,
+  type Reach,
   type Said,
   type Terms,
   type Typed,
@@ -84,7 +85,7 @@ export function EditSalary({
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState<Problem | null>(null);
   const [lost, setLost] = useState<Lost | null>(null);
-  const [done, setDone] = useState<{ change: SalaryChange | null; now: Salary; counts: boolean } | null>(null);
+  const [done, setDone] = useState<{ change: SalaryChange | null; now: Salary; counts: Reach } | null>(null);
   const [terms, setTerms] = useState<Terms | null | undefined>(undefined);
   /** An answer for a date that was left meanwhile is dropped. */
   const turn = useRef(0);
@@ -250,13 +251,13 @@ export function EditSalary({
   }
 
   /** Closed after it was saved: the page says it, and reads the run again. */
-  function finish(change: SalaryChange | null, now: Salary, counts: boolean) {
+  function finish(change: SalaryChange | null, now: Salary, counts: Reach) {
     const mine = change?.runs.find(({ run_id }) => run_id === run.id);
     // Without the answer only the date says it: this run pays him from it on, or ended before.
     const inRun = change ? mine !== undefined : now.on <= run.period_end;
     const draft = (mine?.status ?? run.status) === 'DRAFT';
-    const what = !inRun ? 'notHere' : counts ? (draft ? 'draft' : 'calculate') : draft ? 'sameDraft' : 'same';
-    onSaved(t(`editSalary.done.${what}`, { date: dates.civil(now.on) }), inRun && counts);
+    const what = !inRun ? 'notHere' : counts === 'yes' ? (draft ? 'draft' : 'calculate') : counts === 'maybe' ? (draft ? 'maybeDraft' : 'maybe') : draft ? 'sameDraft' : 'same';
+    onSaved(t(`editSalary.done.${what}`, { date: dates.civil(now.on) }), inRun && counts !== 'no');
   }
 
   const whose = <PersonHead name={person.name} code={person.code} job={person.job} />;

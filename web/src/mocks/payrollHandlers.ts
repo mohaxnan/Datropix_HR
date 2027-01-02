@@ -377,9 +377,10 @@ function insuranceOf(db: PayrollDb, { id, nationality, birth_date }: PeopleDb['e
   return ofAge ? { gosi_basis, gosi_reduction: 'HAZARDS_ONLY' } : { gosi_basis: 'ASSUMED' };
 }
 
+type WageStretch = Schemas['WageStretch'];
 /** The days before a salary change inside the month, on lines of their own (`salary_change_lines` in calc.rs). Basic salary, housing and the other allowances of the contract only. */
-function showChange(db: PayrollDb, lines: PayLine[], run: PayrollRun, stored: Parameters<typeof payOn>[1], now: ReturnType<typeof payOn>) {
-  if (run.day_rules?.salary_change_in_month !== 'FROM_ITS_DAY') return;
+function showChange(db: PayrollDb, lines: PayLine[], run: PayrollRun, stored: Parameters<typeof payOn>[1], now: ReturnType<typeof payOn>): WageStretch[] {
+  if (run.day_rules?.salary_change_in_month !== 'FROM_ITS_DAY') return [];
   const length = Number(run.period_end.slice(8));
   const pays = Array.from({ length }, (_, day) => payOn(db.people, stored, `${run.month}-${String(day + 1).padStart(2, '0')}`));
   for (const [code, part] of [['BASIC', 'basic_salary'], ['HOUSING', 'housing_allowance'], ['OTHER', 'other_allowances']] as const) {
@@ -388,6 +389,15 @@ function showChange(db: PayrollDb, lines: PayLine[], run: PayrollRun, stored: Pa
     const amount = Math.round(moved.reduce((sum, one) => sum + one, 0) / length);
     if (amount !== 0) lines.push({ code: code === 'BASIC' ? 'SALARY_CHANGE_BASIC' : 'SALARY_CHANGE_ALLOWANCE', kind: 'EARNING', of_code: code, amount, quantity: moved.length, unit: 'DAYS', rate_bp: null });
   }
+  // The days of each pay, in their order; nothing when it is the same all month.
+  const stretches: WageStretch[] = [];
+  for (const pay of pays) {
+    const monthly_wage = pay.basic_salary + pay.housing_allowance + pay.other_allowances;
+    const last = stretches.at(-1);
+    if (last && last.monthly_basic === pay.basic_salary && last.monthly_wage === monthly_wage) last.days++;
+    else stretches.push({ days: 1, monthly_basic: pay.basic_salary, monthly_wage, days_wage: monthly_wage });
+  }
+  return stretches.length > 1 ? stretches : [];
 }
 
 export function calculate(db: PayrollDb, run: PayrollRun) {
@@ -415,7 +425,7 @@ export function calculate(db: PayrollDb, run: PayrollRun) {
     earn('OTHER', contract.other_allowances);
     for (const one of paid) if (one.code !== 'HOUSING') pay(one);
     showLeave(lines, run, db.annualLeave?.get(employee.id) ?? 0);
-    showChange(db, lines, run, stored, contract);
+    const stretches = showChange(db, lines, run, stored, contract);
     const entries = db.entries.filter((entry) => entry.run_id === run.id && entry.employee_id === employee.id);
     let overtimeMinutes = 0;
     /** Of these, entered to be paid by hand. */
@@ -495,7 +505,8 @@ export function calculate(db: PayrollDb, run: PayrollRun) {
     for (const { month, by_hand } of attended.facts.differences) {
       if (by_hand) outside.push({ code: `ATTENDANCE_DIFFERENCE_${month.replace('-', '_')}`, name_ar: `فرق حضور ${month}`, name_en: `Attendance difference, ${month}`, amount: by_hand });
     }
-    if (sheetByHand && attended.minutes > 0) attended.facts.rates = { monthly_basic: contract.basic_salary, monthly_wage: monthly, overtime_by_hand: true, overtime_day: 'EIGHT_OR_CONTRACT', weekly_hours: 48, work_days_per_week: 6 };
+    const byHandToo = sheetByHand && attended.minutes > 0;
+    if (byHandToo || stretches.length > 0) attended.facts.rates = { monthly_basic: contract.basic_salary, monthly_wage: monthly, ...(byHandToo ? { overtime_by_hand: true } : {}), ...(stretches.length > 0 ? { stretches } : {}), overtime_day: 'EIGHT_OR_CONTRACT', weekly_hours: 48, work_days_per_week: 6 };
     lines.push(...attended.lines, ...correctionLines(db, run, employee.id));
     // The amounts of other modules, each with its record (T-0278 S3).
     const sources = [...(db.history.sources.get(employee.id) ?? []), ...(db.loans?.take(run, employee.id) ?? [])];

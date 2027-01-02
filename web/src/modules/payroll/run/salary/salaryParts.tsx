@@ -10,7 +10,7 @@ import { Sar } from '../../payrollUi';
 import { RiyalText, typed } from '../../RiyalText';
 import { usePayrollTranslation } from '../../usePayrollTranslation';
 import type { LaterSalary, Salary, SalaryChange } from './salaryApi';
-import { type NewPart, type Part, type Terms, effectsOf, newTotal } from './salaryModel';
+import { type NewPart, type Part, type Terms, beforeTheDate, effectsOf, newTotal } from './salaryModel';
 
 // What stands around the fields of "edit salary": before and after, what it does to the months, what is recorded for later.
 
@@ -90,6 +90,7 @@ export function Effects({ salary, parts, run, terms }: { salary: Salary; parts: 
   const dates = useDateFormatters();
   const monthLabel = useMonthLabel();
   const partName = usePartName();
+  const split = beforeTheDate(salary, parts, run, terms);
   const nameOf = (key: string) => parts.filter((part) => part.key === key).map(partName).join('');
   return (
     <InlineMessage className="flex flex-col gap-1.5">
@@ -108,8 +109,7 @@ export function Effects({ salary, parts, run, terms }: { salary: Salary; parts: 
           </p>
         ))
       )}
-      {/* As the pay group of this run chose it; a run from before the choice pays the whole month. */}
-      <p>{t(run.day_rules?.salary_change_in_month === 'FROM_ITS_DAY' ? 'editSalary.effect.fromDay' : 'editSalary.effect.whole')}</p>
+      {split ? <p>{t(`editSalary.effect.${split}`, { run: monthLabel(run.month), date: dates.civil(salary.on) })}</p> : null}
     </InlineMessage>
   );
 }

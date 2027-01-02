@@ -1292,6 +1292,10 @@ Branch `task/T-0280-s7g-raise-inside-month-web`, on `task/T-0280-joined-0155`. D
 - "Edit salary" says for the run it stands in whether the days before the date keep the old salary.
 - Tests: `run/raiseInMonth.test.tsx`, and cases in `run/tools.test.tsx`, `corrections.test.tsx` and `calcSettings`.
 - Checks: 2170 tests of `payroll` and `me`: 2169 passed, one (`run/runPage.test.tsx`, q955-1) ran into its time limit of 40 s on the loaded machine and passed alone in 35 s. tsc, lint, private paths. Pictures in Arabic and English at 1440 and in Arabic at 390 (not in the repo), on mock data. Not run: the full suite, the build, CI, a real server.
+- Review of #1087, second round:
+  - B1: "edit salary" says "no month changes" and "this run stays the same" only where it is sure. Where the new amount is in force on some days of a month and not on its last paid one, it says that these days may be paid with it, for this run when it pays from the day, and for every other month, whose rule the web does not know. The message after saving says the same. 6000 generated cases check it day by day.
+  - B2: the sentence about the days before the date stands only when the date is in the month of this run, after his first paid day, and the run pays something of the change. It says nothing about the rest of the month.
+  - q1087-1 to -4: work days added in the note, as on the PDF; the total of the allowances names the days before a change; the column of an allowance that a formula gives says it too; tests with two changes in one month, and with dates before, in and after the month.
 
 **For the server, after (d)** (decided by claude-orch, 2027-01-02; not in this slice):
 

@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { ApiFailure } from '@/lib/apiResult';
+import type { PayrollRun } from '../../payrollTypes';
 import type { Salary } from './salaryApi';
-import { type Terms, type Typed, countsInRun, effectsOf, goesOn, isChanged, movedEnds, movedParts, newParts, newTotal, partsOf, paysWhatWasSent, readAmount, refusalOf, toInput } from './salaryModel';
+import { type Terms, type Typed, beforeTheDate, countsInRun, effectsOf, goesOn, isChanged, movedEnds, movedParts, newParts, newTotal, partsOf, paysWhatWasSent, readAmount, refusalOf, toInput } from './salaryModel';
 
 const transport = { id: 'a-1', code: 'TRANSPORT', name_ar: 'بدل النقل', name_en: 'Transport allowance', amount: 50_000, effective_from: '2026-01-01', effective_to: null };
 const phone = { ...transport, id: 'a-2', code: 'PHONE', name_ar: 'بدل الاتصال', name_en: 'Phone allowance', amount: 30_000 };
@@ -113,7 +114,7 @@ describe('which months the new amounts reach', () => {
       { key: 'runSame' },
       { key: 'calculateAnyway' },
     ]);
-    expect(countsInRun(now, newParts(now, { basic_salary: '9000' }), run, terms())).toBe(false);
+    expect(countsInRun(now, newParts(now, { basic_salary: '9000' }), run, terms())).toBe('no');
     expect(lines(on('2026-11-11'), { basic_salary: '9000' })).toEqual([{ key: 'before', month: '2026-11' }, { key: 'calculate' }]);
   });
 
@@ -141,6 +142,43 @@ describe('which months the new amounts reach', () => {
     const renewed = terms({ contracts: [{ id: 'c-2', start_date: '2026-12-20', end_date: null, created_at: '2026-01-01T00:00:00Z' }, { id: 'c-1', start_date: '2025-12-20', end_date: '2026-12-19', created_at: '2025-01-01T00:00:00Z' }] });
     expect(lines(on('2026-12-01'), { basic_salary: '9000' }, renewed)[0]).toEqual({ key: 'never.contract', parts: ['basic_salary'], date: '2026-12-20' });
     expect(lines(on('2027-01-01'), { basic_salary: '9000' })).toEqual([{ key: 'after', month: '2027-01' }, { key: 'notThis' }]);
+  });
+
+  describe('a run that pays a change from its day', () => {
+    const fromDay = { ...run, day_rules: { salary_change_in_month: 'FROM_ITS_DAY' } as PayrollRun['day_rules'] };
+    const said = (now: Salary, typed: Typed, known: Terms, of: Parameters<typeof effectsOf>[2] = fromDay) => {
+      const parts = newParts(now, typed);
+      return { lines: effectsOf(now, parts, of, known), counts: countsInRun(now, parts, of, known), before: beforeTheDate(now, parts, of, known) };
+    };
+    const raised = { basic_salary: '9000' };
+    const renewed = terms({ contracts: [{ id: 'c-2', start_date: '2026-12-20', end_date: null, created_at: '2026-01-01T00:00:00Z' }, { id: 'c-1', start_date: '2025-12-20', end_date: '2026-12-19', created_at: '2025-01-01T00:00:00Z' }] });
+
+    it.each([
+      ['another amount is recorded later in the month', on('2026-12-10', { later: [later('2026-12-20', amount('BASIC_SALARY', 1_100_000))] }), raised, terms()],
+      ['the allowance ends inside the month', on('2026-12-10', { allowances: [{ ...transport, effective_to: '2026-12-25' }] }), { 'allowance:TRANSPORT': '700' } as Typed, terms()],
+      ['another contract starts later in the month', on('2026-12-10'), raised, renewed],
+    ])('%s: the days between may be paid, and nothing says that the run stays the same', (_, now, typed, known) => {
+      const key = Object.keys(typed);
+      const some = [{ key: 'someDays', parts: key, month: '2026-12' }];
+      expect(said(now, typed, known)).toEqual({ lines: [...some, { key: 'calculateAnyway' }], counts: 'maybe', before: 'daysBefore' });
+      expect(said(now, typed, known, { ...fromDay, status: 'DRAFT' }).lines).toEqual(some);
+      // Paid whole, the month has one pay: the later one.
+      expect(said(now, typed, known, run)).toMatchObject({ counts: 'no', before: null });
+      // Of another month than this run's the rule is not known.
+      expect(said(now, typed, known, { ...run, month: '2027-01' }).lines[0]).toEqual(some[0]);
+    });
+
+    it('the days before the date are spoken of only where there are some', () => {
+      const before = (day: string, of: typeof fromDay | typeof run = fromDay, known: Terms | null = terms()) => beforeTheDate(on(day), newParts(on(day), raised), of, known);
+      expect(before('2026-12-10')).toBe('daysBefore');
+      expect(before('2026-12-10', run)).toBe('whole');
+      // The first of the month, a date in the month before, one in the month after, his first day, and nothing known of him.
+      expect(['2026-12-01', '2026-11-15', '2027-01-10'].map((day) => [before(day), before(day, run)])).toEqual([[null, null], [null, null], [null, null]]);
+      const joined = '2026-12-10';
+      expect(before(joined, fromDay, terms({ hired: joined }))).toBeNull();
+      expect(before(joined, fromDay, terms({ contracts: [{ id: 'c-1', start_date: joined, created_at: '2020-01-01T00:00:00Z' }] }))).toBeNull();
+      expect(before('2026-12-10', fromDay, null)).toBeNull();
+    });
   });
 
   it('claims nothing without a change, or while his contracts cannot be read', () => {

@@ -3,14 +3,14 @@ import { type ApiFailure, type CallOutcome, callApi } from '@/lib/apiResult';
 import type { PayrollRun } from '../../payrollTypes';
 import { isOurs } from '../loans/saveLoan';
 import { type Salary, type SalaryChange, type SalaryChangeInput, salaryApi } from './salaryApi';
-import { type Terms, paysWhatWasSent, refusalOf } from './salaryModel';
+import { type Reach, type Terms, paysWhatWasSent, refusalOf } from './salaryModel';
 
 /** What was sent, for which nobody knows yet whether it was saved. */
 export interface Lost {
   before: Salary;
   sent: SalaryChangeInput;
   /** The run the form was opened from pays something of it. */
-  counts: boolean;
+  counts: Reach;
 }
 
 export type SaveResult =
@@ -79,5 +79,5 @@ export async function readFirst(client: ApiClient, employeeId: string, run: Pick
 /** Null = not known: then nothing is said about the months. */
 export async function readTerms(client: ApiClient, employeeId: string): Promise<Terms | null> {
   const [employee, contracts] = await Promise.all([callApi(() => salaryApi.employee(client, employeeId)), callApi(() => salaryApi.contracts(client, employeeId))]);
-  return employee.ok && contracts.ok ? { lastDay: employee.data.end_date ?? null, contracts: contracts.data.items } : null;
+  return employee.ok && contracts.ok ? { lastDay: employee.data.end_date ?? null, hired: employee.data.hire_date, contracts: contracts.data.items } : null;
 }
