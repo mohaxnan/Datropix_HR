@@ -23524,6 +23524,7 @@ paths:
               - OPEN
               - CLOSED
               - EXEMPTED
+              - EXPIRED
         - name: category
           in: query
           description: "The category of the rule, e.g. WORK_HOURS."
@@ -23636,6 +23637,7 @@ paths:
               - OPEN
               - CLOSED
               - EXEMPTED
+              - EXPIRED
         - name: category
           in: query
           description: "The category of the rule, e.g. WORK_HOURS."

@@ -40233,7 +40233,7 @@ export interface operations {
                 /** @description Default NUMBER (the newest violation has the highest). NAME_AR, NAME_EN: the full name. SEVERITY: violations without one last either way. */
                 sort?: "NUMBER" | "OCCURRED_ON" | "NAME_AR" | "NAME_EN" | "SEVERITY";
                 /** @description Default: all. */
-                state?: "OPEN" | "CLOSED" | "EXEMPTED";
+                state?: "OPEN" | "CLOSED" | "EXEMPTED" | "EXPIRED";
                 /** @description Occurred on or before this day (`YYYY-MM-DD`); 400 BEFORE_FROM. */
                 to?: string;
             };
@@ -40281,7 +40281,7 @@ export interface operations {
                 /** @description Default NUMBER (the newest violation has the highest). NAME_AR, NAME_EN: the full name. SEVERITY: violations without one last either way. */
                 sort?: "NUMBER" | "OCCURRED_ON" | "NAME_AR" | "NAME_EN" | "SEVERITY";
                 /** @description Default: all. */
-                state?: "OPEN" | "CLOSED" | "EXEMPTED";
+                state?: "OPEN" | "CLOSED" | "EXEMPTED" | "EXPIRED";
                 /** @description Occurred on or before this day (`YYYY-MM-DD`); 400 BEFORE_FROM. */
                 to?: string;
             };

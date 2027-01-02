@@ -46,6 +46,9 @@ reason; HR may tell the employee instead of the system.
 ## Open points
 - For the lawyer: a violation counts as an earlier one for at most 180 days (Labour Law Art. 68). Is that the right limit, and does it run
   from the notice to the employee?
+- For the lawyer (q1197-8, Labour Law Art. 71): when HR tells the employee, the system keeps only the word of HR that he was told, by whom and
+  when, and sends no written notice. Is that enough, or must a written notice be given and kept?
+- For the web (q1197-6): texts in both languages for the task `tasks.auto.violation_tell` and the notice VIOLATION_NOT_TOLD.
 - q0327-1: decided by claude-orch: expiry does not cancel an approved penalty; the contract says so.
 - q0327-2, q0327-3: closed (the owner gets the task, else NOBODY_TO_TELL; names instead of codes on paper and in request names).
 - Review by reading at 73f55dbd9 (approved): q1197-1 to q1197-5 and q1197-7 done in the commit after it (probe of the key of who told him, late events,
