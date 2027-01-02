@@ -1,4 +1,4 @@
-import { CheckIcon, UserPlusIcon } from 'lucide-react';
+import { CheckIcon, Trash2Icon, UserPlusIcon } from 'lucide-react';
 import { type FormEvent, useEffect, useId, useRef, useState } from 'react';
 import { Link } from '@/app/router';
 import { PageHeader } from '@/components/common/PageHeader';
@@ -9,6 +9,8 @@ import { useApiClient } from '@/lib/api';
 import { type ClientResult, useApiLoad } from '@/lib/apiResult';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { cn } from '@/lib/utils';
+import { shiftMonth } from '@/modules/leave/leaveModel';
+import { useMonthLabel } from '@/modules/time/timeUi';
 import { useGroupForm } from '../payGroups/groupForm';
 import { cutoffReleased, payDaysAfter } from '../payGroups/cutoffModel';
 import { ChoiceRow, SwitchRow } from '../payGroups/GroupSettingsCards';
@@ -16,8 +18,11 @@ import { type AttendanceSource, type GroupSettings, PAY_DAYS } from '../payGroup
 import { GroupTeam } from '../payGroups/GroupTeam';
 import { payGroupsApi } from '../payGroups/payGroupsApi';
 import type { PayGroup } from '../payGroups/payGroupsModel';
-import { useGroupName, usePayGroups } from '../payGroups/PayGroupUi';
+import { Riyal, useGroupName, usePayGroups } from '../payGroups/PayGroupUi';
 import { PeoplePicker } from '../payGroups/PeoplePicker';
+import { type Person, type Placed, PlacingResults, usePlacing } from '../payGroups/placing';
+import { usePaidInSar } from '../payGroups/usePaidInSar';
+import { FactStrips } from '../paySettings/SettingsHead';
 import { PAYROLL_PATHS } from '../paths';
 import { useLegalEntities } from '../payrollUi';
 import { usePayrollTranslation } from '../usePayrollTranslation';
@@ -48,6 +53,7 @@ function StepsForm({ entities }: { entities: ReturnType<typeof useLegalEntities>
   const [group, setGroup] = useState<PayGroup | null>(null);
   const [step, setStep] = useState<'info' | 'people' | 'team'>('info');
   const before = usePayGroups();
+  const inSar = usePaidInSar();
   const company = useCompanySource(mayChoose ? before.groups[0]?.id : undefined);
   const [choices, setChoices] = useState<FirstChoices>({ cutoffDay: null, payDay: null, attendance: null });
   const [finishing, setFinishing] = useState(false);
@@ -141,6 +147,7 @@ function StepsForm({ entities }: { entities: ReturnType<typeof useLegalEntities>
             <StepHead title={t('landing.create.infoTitle')} text={t('landing.create.infoText')} />
             {form.failure ? <SaveFailureMessage failure={form.failure} /> : null}
             {form.fields}
+            {inSar ? <FactStrips facts={[{ label: t('paySettings.currency.name'), value: <Riyal /> }]} /> : null}
             {mayChoose ? <Choices value={choices} company={company} disabled={busy} onChange={setChoices} /> : null}
           </form>
         )}
@@ -236,28 +243,67 @@ function StepHead({ title, text, headingRef }: { title: string; text: string; he
   );
 }
 
-/** The people of the new group, some at a time, each time from the month chosen for them. */
+/** A move into the new group that was saved here. */
+interface Stay {
+  month: string;
+  /** The group that paid him in that month. */
+  before: string | undefined;
+  /** From that month on another group pays him again. */
+  until: Person['until'];
+}
+/** One person with every month he was added from, the earliest first: each is a move of its own (q1152-5). */
+interface Added {
+  person: Person;
+  stays: readonly Stay[];
+}
+
+function withStay(list: readonly Added[], { person, month }: Placed): readonly Added[] {
+  const old = list.find((one) => one.person.id === person.id)?.stays ?? [];
+  const mine = (until: Person['until']) => old.some((stay) => stay.month === until?.month);
+  const stays = [...old.filter((stay) => stay.month !== month), { month, before: person.expected, until: mine(person.until) ? undefined : person.until }].sort((a, b) => a.month.localeCompare(b.month));
+  // Who is added again from the month he was sent back in goes on without a break.
+  const joined = stays.map((stay) => (stay.month < month && stay.until && stay.until.month === month ? { ...stay, until: undefined } : stay));
+  return [...list.filter((one) => one.person.id !== person.id), { person, stays: joined }];
+}
+
+/** The people of the new group, some at a time, each time from the month chosen for them; who was added by mistake is taken out again. */
 function PeopleStep({ group, entity, headingRef }: { group: PayGroup; entity: string; headingRef: React.Ref<HTMLHeadingElement> }) {
   const { t } = usePayrollTranslation();
   const groupName = useGroupName();
   // To say which group pays each of them now.
   const { groups } = usePayGroups(group.legal_entity_id);
-  const [placed, setPlaced] = useState<readonly string[]>([]);
+  const [added, setAdded] = useState<readonly Added[]>([]);
+  /** What was done last, and about whom it is not known. */
+  const [said, setSaid] = useState('');
   const [placing, setPlacing] = useState(false);
+  const saidRef = useRef<HTMLDivElement>(null);
   return (
     <div className="flex flex-col gap-4">
       <StepHead title={t('landing.create.peopleTitle', { group: groupName(group) })} text={t('landing.create.peopleText')} headingRef={headingRef} />
-      <div role="status" className="text-sm">
-        {placed.length === 0 ? (
-          <p className="rounded-card border border-border px-4 py-6 text-center text-muted-foreground">{t('landing.create.nobody')}</p>
-        ) : (
-          <ul className="divide-y divide-border rounded-card border border-border">
-            {placed.map((message, index) => (
-              <li key={index} className="px-4 py-3">{message}</li>
-            ))}
-          </ul>
-        )}
+      <div ref={saidRef} role="status" tabIndex={-1} className="text-sm whitespace-pre-line outline-none empty:hidden">
+        {said}
       </div>
+      {added.length === 0 ? (
+        <p className="rounded-card border border-border px-4 py-6 text-center text-sm text-muted-foreground">{t('landing.create.nobody')}</p>
+      ) : (
+        <ul aria-label={t('landing.create.added')} className="divide-y divide-border rounded-card border border-border text-sm">
+          {added.map((one) => (
+            <AddedPerson
+              key={one.person.id}
+              one={one}
+              group={group}
+              groups={groups}
+              onStays={(stays) => setAdded((now) => now.map((who) => (who.person.id === one.person.id ? { ...who, stays } : who)))}
+              onRemoved={(message) => {
+                setAdded((now) => now.filter(({ person }) => person.id !== one.person.id));
+                setSaid(message);
+                // His row, and the button in it, are gone.
+                saidRef.current?.focus();
+              }}
+            />
+          ))}
+        </ul>
+      )}
       <Button type="button" variant="outline" className="self-center max-md:h-11" aria-haspopup="dialog" onClick={() => setPlacing(true)}>
         <UserPlusIcon aria-hidden="true" />
         {t('landing.create.add')}
@@ -268,12 +314,74 @@ function PeopleStep({ group, entity, headingRef }: { group: PayGroup; entity: st
           groups={groups}
           entity={entity}
           onClose={() => setPlacing(false)}
-          onPlaced={(message) => {
+          onPlaced={(message, _complete, moved) => {
             setPlacing(false);
-            setPlaced((before) => [...before, message]);
+            setSaid(message);
+            setAdded((now) => moved.reduce(withStay, now));
           }}
         />
       ) : null}
     </div>
+  );
+}
+
+/**
+ * Taken out, he is paid again by the group that paid him before, in every month he was added from. The latest goes first: a move only
+ * holds until the next saved one. Where one is refused the others stay, and so does he in the list, with what is still stored.
+ */
+function AddedPerson({ one: { person, stays }, group, groups, onStays, onRemoved }: { one: Added; group: PayGroup; groups: readonly PayGroup[]; onStays: (stays: readonly Stay[]) => void; onRemoved: (message: string) => void }) {
+  const { t } = usePayrollTranslation();
+  const monthLabel = useMonthLabel();
+  const groupName = useGroupName();
+  const back = usePlacing(group);
+  const [removing, setRemoving] = useState(false);
+  const homeOf = ({ before }: Stay) => groups.find(({ id }) => id === before);
+  // One whose group is not known could only be taken out by halves.
+  const known = stays.every(homeOf);
+
+  async function remove() {
+    if (removing) return;
+    setRemoving(true);
+    let left = stays;
+    let said: Array<{ to: string; message: string }> = [];
+    for (;;) {
+      const last = left.at(-1);
+      const home = last && homeOf(last);
+      if (!home) break;
+      const { rest, summary } = await back.place([{ ...person, expected: group.id, until: last.until }], last.month, home);
+      if (rest.length > 0) break;
+      // From an earlier month on into the same group: that says the later one too.
+      if (summary) said = [{ to: home.id, message: summary.message }, ...(said[0]?.to === home.id ? said.slice(1) : said)];
+      left = left.slice(0, -1).map((stay, index, all) => (index === all.length - 1 && !stay.until ? { ...stay, until: { group: groupName(home), month: last.month } } : stay));
+      onStays(left);
+    }
+    setRemoving(false);
+    if (left.length === 0) onRemoved(said.map(({ message }) => message).join('\n'));
+  }
+
+  return (
+    <li className="flex flex-col gap-2 px-4 py-2.5">
+      <div className="flex items-center justify-between gap-3">
+        <div className="min-w-0 wrap-anywhere">
+          <bdi className="font-semibold">{person.label}</bdi>
+          {/* A later month goes on from the one before it, unless another group pays him in between. */}
+          {stays.map(({ month, until }, index) =>
+            index > 0 && !stays[index - 1]!.until && !until ? null : (
+              <span key={month} className="block text-muted-foreground">
+                {t('landing.create.from', { month: monthLabel(month) })}
+                {until ? ` ${t('landing.create.until', { last: monthLabel(shiftMonth(until.month, -1)), group: until.group })}` : null}
+              </span>
+            ),
+          )}
+        </div>
+        {known ? (
+          <Button type="button" size="icon" variant="ghost" className="shrink-0 max-md:size-11" aria-label={t('landing.create.remove', { name: person.label })} title={t('landing.create.remove', { name: person.label })} aria-disabled={removing || undefined} aria-busy={removing || undefined} onClick={() => void remove()}>
+            <Trash2Icon aria-hidden="true" />
+          </Button>
+        ) : null}
+      </div>
+      {back.failure ? <SaveFailureMessage failure={back.failure} /> : null}
+      <PlacingResults results={back.results.filter(({ result }) => result !== 'moved')} groupOff={back.groupOff} />
+    </li>
   );
 }

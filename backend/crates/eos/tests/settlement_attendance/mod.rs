@@ -1108,8 +1108,11 @@ async fn a_day_that_was_not_taken_back_is_not_given_back() {
     confirm(&w, &draft).await;
     changed(&w, &later, 8, overtime(0)).await;
     assert_eq!(open_beside(&w, draft.id).await, (1, 0, 0));
+    // Two of one day stand in the order of their ids.
+    let mut both = listed(&w, &later).await;
+    both.sort_by_key(|one| one.2);
     assert_eq!(
-        listed(&w, &later).await,
+        both,
         [
             (on_the_8th, OpenDifferenceState::AfterSettlement, Some(-DAY)),
             (on_the_8th, OpenDifferenceState::Undecided, Some(0)),
@@ -1231,7 +1234,8 @@ async fn approved_trips_that_no_run_pays_are_named() {
     assert_eq!(trips_of(&w, draft.id).await, (unpaid, true, false));
     let again = recalculated(&w, draft.id).await;
     assert_eq!(again.net_amount, draft.net_amount);
-    let named = again.unpaid_trips.unwrap();
+    // Only a settlement that is read says them, not the answer of a change.
+    let named = read(&w, draft.id).await.unpaid_trips.unwrap();
     assert_eq!(named.by_hand, Money::from_halalas(0));
     for one in &named.trips {
         assert_eq!(
