@@ -1,4 +1,4 @@
-import { CalendarOffIcon, CalendarRangeIcon, CheckIcon, ChevronLeftIcon, ClipboardListIcon, DownloadIcon, EllipsisVerticalIcon, FileSpreadsheetIcon, FlaskConicalIcon, ListChecksIcon, SendIcon, SettingsIcon, Undo2Icon, UserPlusIcon, XIcon } from 'lucide-react';
+import { HistoryIcon, UsersIcon, CalendarOffIcon, CalendarRangeIcon, CheckIcon, ChevronLeftIcon, ClipboardListIcon, DownloadIcon, EllipsisVerticalIcon, FileSpreadsheetIcon, FlaskConicalIcon, ListChecksIcon, SendIcon, SettingsIcon, Undo2Icon, UserPlusIcon, XIcon } from 'lucide-react';
 import { DropdownMenu as Menu } from 'radix-ui';
 import { Fragment, type ReactNode, type RefObject, useRef } from 'react';
 import { navigate } from '@/app/router';
@@ -45,6 +45,11 @@ function useRunItems(run: PayrollRun, { group, later, decides, tasks, ask }: { g
     [
       ...(tasks.mayManage(group) && maySkip(run) && !trial ? [{ key: 'skip', icon: <CalendarOffIcon aria-hidden="true" />, label: t('skip.button'), onSelect: () => ask(() => tasks.open({ what: 'skip', run })) }] : []),
       ...(mayUnskip(run, later, group, tasks) ? [{ key: 'unskip', icon: <Undo2Icon aria-hidden="true" />, label: t('skip.undo.button'), onSelect: () => ask(() => tasks.open({ what: 'unskip', run })) }] : []),
+    ],
+    [
+      // Once it is locked or skipped nobody comes to it any more.
+      ...(run.status === 'LOCKED' || run.status === 'SKIPPED' ? [] : [{ key: 'added', icon: <UsersIcon aria-hidden="true" />, label: t('addedPeople.open'), onSelect: () => ask(() => tasks.open({ what: 'added', run })) }]),
+      { key: 'activity', icon: <HistoryIcon aria-hidden="true" />, label: t('runLog.title'), onSelect: () => ask(() => tasks.open({ what: 'activity', run })) },
     ],
     [
       ...(files.handover ? [{ key: 'handover', icon: <ClipboardListIcon aria-hidden="true" />, label: t('hs.title'), onSelect: go(PAYROLL_PATHS.handover(run.id)) }] : []),

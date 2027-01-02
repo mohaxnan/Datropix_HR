@@ -3538,7 +3538,8 @@
       "unrun": "The group has employees in {{open}} without a run for that month, so its run comes first.",
       "all": "Show all",
       "skip": "Skip",
-      "unknown": "It could not be checked whether an earlier month of the group is open, so {{month}} cannot be started now."
+      "unknown": "It could not be checked whether an earlier month of the group is open, so {{month}} cannot be started now.",
+      "unrunMore": "Also without a run: {{months}}."
     },
     "month": {
       "previous": "Previous month",
@@ -3593,7 +3594,8 @@
       "searchTitle": "No group has this name",
       "search": "Try another name or clear the search.",
       "stateTitle": "No groups in this state",
-      "state": "No group of this month has the chosen status."
+      "state": "No group of this month has the chosen status.",
+      "searchBothTitle": "No group or employee has this name"
     },
     "health": {
       "title": "Payroll status",
@@ -3615,7 +3617,10 @@
         "fair": "Fair",
         "poor": "Needs review"
       },
-      "ofPart": "{{text}} (only what was checked)"
+      "ofPart": "{{text}} (only what was checked)",
+      "ofCalculated": "{{text}} (only what was calculated)",
+      "notCalculated": "Not calculated yet: {{names}}.",
+      "stored": "From the last calculation: {{time}}. What changed since shows in a check."
     },
     "group": {
       "title": "Payroll of {{group}}",
@@ -3731,6 +3736,15 @@
       "change": "Change the cut-off date",
       "sheet": "View the attendance sheet",
       "saved": "The attendance period of {{month}} was saved"
+    },
+    "searchBoth": "Search by group or employee",
+    "matches": {
+      "title": "Employees found",
+      "nobody": "No group pays this employee in {{month}}",
+      "payslip": "Payslip",
+      "notYet": "No payslip in the run yet",
+      "more": "There are more. Write the whole name or the employee number.",
+      "failed": "We could not search the employees. The results below are for groups only."
     }
   },
   "reason": {
@@ -6035,5 +6049,54 @@
     "agreed": "{{name}} agreed on {{date}} to pay without a confirmed sheet.",
     "agreedAt": "It was agreed on {{date}} to pay without a confirmed sheet.",
     "chip": "Attendance sheet still not confirmed"
+  },
+  "runLog": {
+    "title": "Activity log",
+    "about": "What was done with the {{month}} run, by whom and when. Changes of amounts are in the history of each item.",
+    "none": "No activity is recorded for this run.",
+    "act": {
+      "CREATED": "The run was created",
+      "CALCULATED": "The run was calculated",
+      "OUT_OF_DATE": "Not sent: something in the pay changed after the calculation, so it had to be calculated again",
+      "SENT": "Sent for approval",
+      "APPROVED": "Step {{step}} was approved",
+      "REJECTED": "Rejected at step {{step}}",
+      "RETURNED": "Returned for changes at step {{step}}",
+      "SEND_CANCELLED": "The approval request was taken back",
+      "LOCKED": "The run was locked",
+      "REOPENED": "The run was opened again",
+      "REOPENED_BY_CHANGE": "Not locked: something changed after it was sent, so it went back to the calculation",
+      "SKIPPED": "The month was skipped",
+      "UNSKIPPED": "The skip was taken back",
+      "BANK_FILE": "The bank file was made",
+      "SUMMARY_FILE": "The report of the run was made",
+      "other": "Something else was done with the run"
+    },
+    "by": {
+      "USER": "A user without an employee record",
+      "SYSTEM": "The system",
+      "PLATFORM": "A platform administrator"
+    },
+    "people_one": "{{count}} employee",
+    "people_other": "{{count}} employees",
+    "withheld": "A reason or comment was written. You may not read it."
+  },
+  "addedPeople": {
+    "open": "View newly added employees",
+    "title": "Newly added employees",
+    "sinceCalculated": "The next calculation pays them, and the last one did not have them: {{at}}.",
+    "sinceOpened": "Added after the run was created: {{at}}. It is not calculated yet.",
+    "none": "Nobody was added.",
+    "tab": {
+      "new": "New ({{n}})",
+      "moved": "Moved ({{n}})"
+    },
+    "empty": {
+      "new": "No new employees.",
+      "moved": "Nobody was moved to this group."
+    },
+    "hired": "Joining date",
+    "from": "From group",
+    "otherGroup": "Another group"
   }
 }

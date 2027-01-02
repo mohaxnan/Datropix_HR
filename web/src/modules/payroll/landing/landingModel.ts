@@ -1,8 +1,9 @@
 import type { Schemas } from '@datropix/api-client';
 import { daysBetween } from '@datropix/date-utils';
 import { monthOf, monthRange, shiftMonth } from '@/modules/leave/leaveModel';
-import { type PayGroup, type PayGroupUnrunMonth, hasLaterRun } from '../payGroups/payGroupsModel';
+import { type PayGroup, hasLaterRun, hasOwnGroups } from '../payGroups/payGroupsModel';
 import type { PayrollRun } from '../payrollTypes';
+import type { MonthHealth } from './monthsContract';
 import { stagesOf } from '../run/runPageModel';
 
 // The payroll landing page (T-0278 S5): the pay groups in one month. Pure: no React, no client. What a row says comes
@@ -17,8 +18,8 @@ export interface GroupRow {
   run: PayrollRun | null;
   /** The oldest earlier month of the group that is neither locked nor skipped: the server refuses this month until then. */
   unfinished: PayrollRun | null;
-  /** The oldest month people of the group have no run for, as the server names it; `closed`: a later run stands in its way. */
-  unrun: { month: string; closed: boolean } | null;
+  /** The oldest month people of the group have no run for, as the server names it, and the later ones; `closed`: a later run stands in its way. */
+  unrun: { month: string; closed: boolean; more: readonly string[] } | null;
   /** The months never run could not be read: an earlier one may be open, and the page cannot tell. */
   unknown: boolean;
   /** The group has a run of a later month: a run of this month would be refused. */
@@ -26,26 +27,34 @@ export interface GroupRow {
 }
 
 /** One row for a group and month. `runs` are all runs of the group. */
-export function rowOf(group: PayGroup, runs: readonly PayrollRun[], month: string, unrun: string | null = null, unknown = false): GroupRow {
+export function rowOf(group: PayGroup, runs: readonly PayrollRun[], month: string, unrun: readonly string[] = [], unknown = false): GroupRow {
+  const [oldest, ...more] = unrun;
   const open = runs.filter((run) => run.month < month && !run.is_trial && isUnfinished(run)).sort((a, b) => a.month.localeCompare(b.month));
   return {
     group,
     run: runs.find((run) => run.month === month) ?? null,
     unfinished: open[0] ?? null,
-    unrun: unrun ? { month: unrun, closed: hasLaterRun(runs, unrun) } : null,
+    unrun: oldest ? { month: oldest, closed: hasLaterRun(runs, oldest), more } : null,
     unknown,
     later: hasLaterRun(runs, month),
   };
 }
 
 /** The groups as the page shows them. A group that is off is named only for a month it has a run of. */
-export function rowsOf(groups: readonly PayGroup[], runs: readonly PayrollRun[], month: string, unrun: readonly PayGroupUnrunMonth[] = [], unknownEntities: readonly string[] = []): GroupRow[] {
+export function rowsOf(groups: readonly PayGroup[], runs: readonly PayrollRun[], month: string, unrun: ReadonlyMap<string, readonly string[]> = new Map(), unknown: (group: PayGroup) => boolean = () => false): GroupRow[] {
   const byGroup = new Map<string, PayrollRun[]>();
   for (const run of runs) if (run.pay_group_id) byGroup.set(run.pay_group_id, [...(byGroup.get(run.pay_group_id) ?? []), run]);
   return groups
-    .map((group) => rowOf(group, byGroup.get(group.id) ?? [], month, unrun.find(({ pay_group_id: id }) => id === group.id)?.month ?? null, unknownEntities.includes(group.legal_entity_id)))
+    .map((group) => rowOf(group, byGroup.get(group.id) ?? [], month, unrun.get(group.id), unknown(group)))
     .filter(({ group, run }) => group.active || run !== null);
 }
+
+/**
+ * The months the group never ran are not here, not yet or not at all. Only where a legal entity has groups of its own:
+ * nobody can be placed elsewhere.
+ */
+export const unrunUnread = (group: PayGroup, groups: readonly PayGroup[], unrun: ReadonlyMap<string, readonly string[]>): boolean =>
+  group.active && hasOwnGroups(groups, group.legal_entity_id) && !unrun.has(group.id);
 
 /** The rows under their legal entity, in the order the server gives them. */
 export function byEntity(rows: readonly GroupRow[]): Array<{ entity: string; rows: GroupRow[] }> {
@@ -54,7 +63,7 @@ export function byEntity(rows: readonly GroupRow[]): Array<{ entity: string; row
   return [...found].map(([entity, own]) => ({ entity, rows: own }));
 }
 
-export type RowAlert = { kind: 'unfinished'; run: PayrollRun } | { kind: 'unrun'; month: string; closed: boolean } | { kind: 'unknown' };
+export type RowAlert = { kind: 'unfinished'; run: PayrollRun } | { kind: 'unrun'; month: string; closed: boolean; more: readonly string[] } | { kind: 'unknown' };
 
 /** The earlier month in the way, the oldest first, or that it is not known whether there is one; nothing once the group has its run of the month. */
 export function alertOf({ group, run, unfinished, unrun, unknown, later }: GroupRow, month: string): RowAlert | null {
@@ -123,11 +132,11 @@ export function hasState(row: GroupRow, month: string, state: GroupState): boole
 export const readGroupState = (search: string): GroupState | null => GROUP_STATES.find((state) => state === new URLSearchParams(search).get('state')) ?? null;
 
 /**
- * Whether the row is late is not known: the months never run of its legal entity are still read, or could not be. Every
+ * Whether the row is late is not known: its months never run are still read, or could not be (`unread`). Every
  * other state comes from the runs alone, and those are all here or the page shows no rows.
  */
-export const mayBeLate = (row: GroupRow, month: string, unread: readonly string[]): boolean =>
-  !row.run && unread.includes(row.group.legal_entity_id) && !hasState(row, month, 'late');
+export const mayBeLate = (row: GroupRow, month: string, unread: boolean): boolean =>
+  !row.run && unread && !hasState(row, month, 'late');
 
 /**
  * The people of a group in the month: those the calculated run covers, else those it pays as the month overview counts
@@ -153,6 +162,27 @@ export function employeesIn(rows: readonly GroupRow[], people: ReadonlyMap<strin
   };
 }
 
+export interface StoredHealth {
+  people: number;
+  stopped: number;
+  /** The oldest of the calculations. */
+  at: string;
+  /** Groups with somebody to pay and no calculation yet. */
+  missing: PayGroup[];
+}
+
+/** The salaries in order over the last calculation of every group; null when none has one that still matters. */
+export function storedHealth(rows: readonly GroupRow[], health: ReadonlyMap<string, MonthHealth | null>, people: ReadonlyMap<string, number> | null): StoredHealth | null {
+  const known = rows.flatMap(({ group }) => health.get(group.id) ?? []);
+  if (known.length === 0) return null;
+  return {
+    people: known.reduce((sum, one) => sum + one.people_count, 0),
+    stopped: known.reduce((sum, one) => sum + one.stopped_count, 0),
+    at: known.map((one) => one.calculated_at).sort()[0]!,
+    missing: rows.filter((row) => (!row.run || isUnfinished(row.run)) && !health.get(row.group.id) && (people?.get(row.group.id) ?? 0) > 0).map(({ group }) => group),
+  };
+}
+
 /** Whom the step to do now waits for: at most ten by name, `count` of them all. */
 export interface StepPeople {
   /** The run it was said about; null = the month has none. */
@@ -163,7 +193,7 @@ export interface StepPeople {
   decides?: boolean;
 }
 
-/** What the server says of the steps of a month, for the default group of a legal entity. */
+/** What the server says of the steps of a month for a group. */
 export interface MonthSteps {
   runId: string | null;
   attendance: Schemas['PayrollMonthStepState'];
@@ -174,14 +204,14 @@ export interface MonthSteps {
 /** The steps of this very row; null when the server speaks of another run, or says nothing of the group. */
 export function monthStepsOf(row: GroupRow, of: ReadonlyMap<string, MonthSteps>): MonthSteps | null {
   const found = of.get(row.group.id);
-  return found && !row.run?.is_trial && found.runId === (row.run?.id ?? null) ? found : null;
+  return found && found.runId === (row.run?.id ?? null) ? found : null;
 }
 
 /** Whom the row waits for; null when nothing can be done in it now, or the server speaks of another run. */
 export function stepPeopleOf(row: GroupRow, month: string, today: string, of: ReadonlyMap<string, StepPeople>): StepPeople | null {
   const found = of.get(row.group.id);
   if (!found || found.runId !== (row.run?.id ?? null)) return null;
-  return row.run ? (row.run.is_trial ? null : found) : startOf(row, month, today) === 'open' ? found : null;
+  return row.run ? found : startOf(row, month, today) === 'open' ? found : null;
 }
 
 // --- the days ----------------------------------------------------------------------------------------
