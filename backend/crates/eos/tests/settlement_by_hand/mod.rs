@@ -13,6 +13,7 @@ use eos::settlement_remarks::{
 };
 use eos::settlements::SettlementCustodyInput;
 use files::{FileAction, FileOwner};
+use payroll::entry_ways::EntryPaymentWay;
 use payroll::runs::EntryKind;
 
 use super::*;
@@ -38,6 +39,7 @@ async fn entry(w: &World, settlement: Uuid, kind: EntryKind, amount: i64) -> Set
         code: first_item(w, settlement, kind).await,
         amount: sar(amount),
         note: Some("synthetic private note".to_owned()),
+        payment_way: None,
         idempotency_key: Uuid::now_v7(),
     }
 }
@@ -71,6 +73,7 @@ fn adds_up(s: &Settlement) -> bool {
     let entries = s
         .entries
         .iter()
+        .filter(|e| e.payment_way != Some(EntryPaymentWay::OutsideRun))
         .map(|e| signed(e.kind == EntryKind::Addition, e.amount.halalas()));
     lines.chain(entries).sum::<i64>() == s.net_amount.halalas()
 }
@@ -87,7 +90,7 @@ async fn stored_agrees(w: &World, settlement: Uuid) {
     .await
     .unwrap();
     let sums: (i64, i64) = sqlx::query_as(
-        "SELECT coalesce(sum(amount) FILTER (WHERE kind = 'ADDITION'), 0)::bigint, \
+        "SELECT coalesce(sum(amount) FILTER (WHERE kind = 'ADDITION' AND payment_way IS DISTINCT FROM 'OUTSIDE_RUN'), 0)::bigint, \
                 coalesce(sum(amount) FILTER (WHERE kind = 'DEDUCTION'), 0)::bigint \
          FROM eos_settlement_entries WHERE settlement_id = $1",
     )
@@ -187,6 +190,7 @@ async fn additions_and_deductions_are_part_of_the_net() {
     let change = |version| SettlementEntryUpdate {
         amount: sar(100_000),
         note: None,
+        payment_way: None,
         expected_version: version,
     };
     let ids = (draft.id, added.id);
@@ -499,6 +503,106 @@ async fn an_edited_amount_stands_beside_the_calculated_one() {
     }
 }
 
+/// Point 18: an addition takes the payout way of its item, HR may choose the other one, and what is paid outside is in no total and told to
+/// the approver. One from before the ways is paid with the settlement.
+#[tokio::test]
+async fn an_addition_is_paid_with_the_settlement_or_outside_it() {
+    let w = world().await;
+    let hr = caller(&w.hr);
+    let worker = employee(&w, "S705", "INDEFINITE").await;
+    let draft = settle(&w, worker, TerminationType::ContractEnd).await;
+    let add = async |code: &str, amount, way| {
+        let input = SettlementEntryInput {
+            code: code.to_owned(),
+            payment_way: way,
+            ..entry(&w, draft.id, EntryKind::Addition, amount).await
+        };
+        amounts::add_entry(&w.eos, &hr, &meta(), draft.id, &input).await
+    };
+    let (inside, outside) = (EntryPaymentWay::InRun, EntryPaymentWay::OutsideRun);
+    let net = draft.net_amount.halalas();
+    let sums = |s: &Settlement| {
+        assert!(adds_up(s));
+        let (with, beside) = (s.additions_total, s.additions_outside_total);
+        (
+            s.net_amount.halalas() - net,
+            with.halalas(),
+            beside.halalas(),
+        )
+    };
+    // The way of the item when nobody chooses: an expense claim is paid outside until somebody states something else.
+    let claim = add("ADD_READY_EXPENSE_CLAIM", 4_000, None).await.unwrap();
+    assert_eq!(claim.entries[0].payment_way, Some(outside));
+    assert_eq!(sums(&claim), (0, 0, 4_000));
+    add("BONUS", 1_000, None).await.unwrap();
+    let both = add("BONUS", 200, Some(outside)).await.unwrap();
+    assert_eq!(sums(&both), (1_000, 1_000, 4_200));
+    stored_agrees(&w, draft.id).await;
+
+    let change = |amount, way, version| SettlementEntryUpdate {
+        amount: sar(amount),
+        note: None,
+        payment_way: way,
+        expected_version: version,
+    };
+    let key = (draft.id, claim.entries[0].id);
+    for (way, version, expected) in [
+        (Some(inside), 1, (5_000, 5_000, 200)),
+        (None, 2, (5_000, 5_000, 200)),
+        (Some(outside), 3, (1_000, 1_000, 4_200)),
+    ] {
+        let input = change(4_000, way, version);
+        let after = amounts::change_entry(&w.eos, &hr, &meta(), key, &input)
+            .await
+            .unwrap();
+        assert_eq!(sums(&after), expected);
+    }
+
+    // A deduction has no way.
+    let taken = SettlementEntryInput {
+        payment_way: Some(inside),
+        ..entry(&w, draft.id, EntryKind::Deduction, 50).await
+    };
+    let error = amounts::add_entry(&w.eos, &hr, &meta(), draft.id, &taken)
+        .await
+        .unwrap_err();
+    refused(
+        &error,
+        ErrorCode::ValidationFailed,
+        "payment_way",
+        "NOT_ALLOWED",
+    );
+
+    // As the release before wrote it.
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query("UPDATE eos_settlement_entries SET payment_way = NULL WHERE id = $1")
+        .bind(both.entries[1].id)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let old = settlements::get(&w.eos, &hr, draft.id).await.unwrap();
+    assert_eq!(old.entries[1].payment_way, Some(inside));
+    assert_eq!(sums(&old), (1_000, 1_000, 4_200));
+
+    let sent = settlements::submit(&w.eos, &hr, &meta(), draft.id)
+        .await
+        .unwrap();
+    let mut tx = db::testing::owner_tenant_tx(w.db.migrator(), &w.tenant)
+        .await
+        .unwrap();
+    let facts: serde_json::Value =
+        sqlx::query_scalar("SELECT facts FROM approval_requests WHERE id = $1")
+            .bind(sent.approval_request_id)
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+    assert_eq!(facts["settlement_additions"], 1_000);
+    assert_eq!(facts["settlement_additions_outside"], 4_200);
+    let differs = sqlx::query(FACT_CHECK).fetch_all(&mut *tx).await.unwrap();
+    assert!(differs.is_empty(), "the facts are those of the record");
+}
+
 /// The compensation of the contract is typed on the exit lines: the law's amount stays beside it, and the history has both.
 #[tokio::test]
 async fn the_typed_compensation_is_in_the_history() {
@@ -579,6 +683,7 @@ async fn nobody_handles_his_own_settlement_but_the_owner() {
     let other_amount = SettlementEntryUpdate {
         amount: sar(2_000),
         note: None,
+        payment_way: None,
         expected_version: 1,
     };
     let other_text = SettlementRemarkUpdate {

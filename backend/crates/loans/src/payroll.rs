@@ -118,6 +118,22 @@ pub async fn release_run(tx: &mut TenantTx, run_id: Uuid) -> Result<Vec<Uuid>, A
     .map_err(query_failed("release installments"))
 }
 
+/// Frees what the runs `runs` hold of `employee`: inside a calculation that is undone (T-0290).
+pub async fn release_of(tx: &mut TenantTx, employee: Uuid, runs: &[Uuid]) -> Result<(), AppError> {
+    sqlx::query(
+        "UPDATE loan_installments i SET payroll_run_id = NULL FROM loans l \
+         WHERE i.tenant_id = $1 AND i.payroll_run_id = ANY($3) AND i.status = 'SCHEDULED' \
+           AND l.tenant_id = i.tenant_id AND l.id = i.loan_id AND l.employee_id = $2",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(employee)
+    .bind(runs)
+    .execute(&mut **tx)
+    .await
+    .map_err(query_failed("release the installments of one person"))?;
+    Ok(())
+}
+
 /// Holds the due installments of the employees in `budgets` for `run_id` (month starting
 /// `month_start`), each employee within his Art. 93 budget (halalas; T-0125), and returns what is
 /// held / carried per employee. A `trial` run only reads (T-0279): it holds no installment and tells nobody, so it

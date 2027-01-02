@@ -40,10 +40,12 @@ function setup(extra: (db: ReturnType<typeof createTripRequestsDb>) => RequestHa
   const cities = seedTripPolicy(db);
   const sent: Array<{ path: string; body: unknown }> = [];
   const client = createMockApiClient([
-    http.post('*', async ({ request }) => {
-      sent.push({ path: new URL(request.url).pathname, body: await request.clone().json() });
-      return undefined;
-    }),
+    ...[http.post, http.put].map((on) =>
+      on('*', async ({ request }) => {
+        sent.push({ path: new URL(request.url).pathname, body: await request.clone().json() });
+        return undefined;
+      }),
+    ),
     ...extra(db),
     http.get('*/v1/auth/session', () => HttpResponse.json(testSession({ membership_id: MOCK_ME }))),
     ...createPeopleHandlers(people),
@@ -70,12 +72,11 @@ describe('asking for a trip', () => {
     await user.selectOptions(await form.findByLabelText(/المدينة/), w.cities.riyadh.id);
     const terms = form.getByRole('region', { name: ar.terms.title });
     expect(terms).toHaveTextContent('450.00');
-    expect(terms).toHaveTextContent(ar.terms.noteNow);
+    expect(terms).toHaveTextContent(ar.terms.note);
     // 450 + 150 + 120: a sum of the policy is not what the trip pays, so it is nowhere.
     expect(form.queryByText(/720\.00/)).toBeNull();
     expect(form.getByText(ar.form.noAllowance)).toBeVisible();
     await user.click(form.getByLabelText(ar.allowance.ACCOMMODATION));
-    expect(form.getByText('لم تُحدَّد بعد قاعدة حساب المبلغ لهذه البدلات: السكن.')).toBeVisible();
     await user.click(form.getByRole('button', { name: ar.form.submit }));
     expect(await screen.findByText(ar.sent)).toBeVisible();
     expect(w.sent.at(-1)).toEqual({
@@ -84,31 +85,36 @@ describe('asking for a trip', () => {
     });
     const row = await screen.findByRole('row', { name: /زيارة عميل/ });
     expect(row).toHaveTextContent(ar.status.PENDING);
-    expect(row).toHaveTextContent(ar.amount.later);
+    // 2 nights x 450: worked out by the server.
+    expect(row).toHaveTextContent(/900\.00.*المتوقع/);
     expect(window.location.search).toBe('');
   });
 
-  it('an allowance the policy pays 0 for stops nothing and is not named', async () => {
+  it('without a policy, and for a city his policy does not have, it can be sent: HR types the amount', async () => {
     const w = setup();
+    const abroad = { id: 'c0000000-0000-4000-8000-000000000099', name: 'تبوك' };
+    w.db.trips.cities.push(abroad);
     window.history.replaceState(null, '', '/trips/mine?ask=1');
-    const { user } = w.show(<MyTripsPage />);
-    const form = within(await screen.findByRole('dialog'));
+    const { user, unmount } = w.show(<MyTripsPage />);
+    let form = within(await screen.findByRole('dialog'));
     await waitFor(() => expect(form.getByLabelText(/المدينة/)).toBeEnabled());
-    await user.selectOptions(form.getByLabelText(/المدينة/), w.cities.jeddah.id);
-    await user.click(form.getByLabelText(ar.allowance.TRANSPORT));
-    expect(form.queryByText(ar.form.openNext)).toBeNull();
-    await user.click(form.getByLabelText(ar.allowance.FOOD));
-    expect(form.getByText('لم تُحدَّد بعد قاعدة حساب المبلغ لهذه البدلات: الطعام.')).toBeVisible();
-  });
-
-  it('without a policy nothing can be sent, and it says whom to ask', async () => {
-    const w = setup();
+    const others = form.getByRole('group', { name: ar.form.others });
+    expect(within(others).getAllByRole('option').map((one) => one.textContent)).toEqual(['تبوك']);
+    expect(form.queryByText(ar.form.cityOutside)).toBeNull();
+    await user.selectOptions(form.getByLabelText(/المدينة/), abroad.id);
+    expect(form.getByText(ar.form.cityOutside)).toBeVisible();
+    expect(form.queryByRole('region', { name: ar.terms.title })).toBeNull();
+    unmount();
     w.db.trips.policies[0]!.employees = [];
-    window.history.replaceState(null, '', '/trips/mine?ask=1');
-    w.show(<MyTripsPage />);
-    const form = within(await screen.findByRole('dialog'));
+    const again = w.show(<MyTripsPage />);
+    form = within(await screen.findByRole('dialog'));
     expect(await form.findByText(ar.form.noPolicy)).toBeVisible();
-    expect(form.getByRole('button', { name: ar.form.submit })).toBeDisabled();
+    await again.user.type(form.getByLabelText(/الغرض من الرحلة/), 'زيارة عميل');
+    await again.user.type(form.getByLabelText(/أول يوم/), day(5));
+    await again.user.selectOptions(form.getByLabelText(/المدينة/), abroad.id);
+    await again.user.click(form.getByRole('button', { name: ar.form.submit }));
+    expect(await screen.findByText(ar.sent)).toBeVisible();
+    expect(await screen.findByRole('row', { name: /زيارة عميل/ })).toHaveTextContent(ar.row.needsAmount);
   });
 
   it.each([false, true])('trips are off for his pay group: said before he fills in, and nothing can be sent (on behalf: %s)', async (onBehalf) => {
@@ -234,31 +240,74 @@ describe('the request of a trip', () => {
     return trip;
   }
 
-  it('says which allowances wait for their rule, that the request stays, and what each person can do; approving is not offered', async () => {
+  const approve = async (user: ReturnType<typeof renderScreen>['user']) => {
+    await user.click(await screen.findByRole('button', { name: 'اعتماد' }));
+    return within(await screen.findByRole('dialog'));
+  };
+  const press = (user: ReturnType<typeof renderScreen>['user'], dialog: ReturnType<typeof within>) => user.click(dialog.getByRole('button', { name: /اعتماد/ }));
+
+  it('shows how the policy gives the amount, by days and nights, and the approval sends the amount it showed', async () => {
     const w = setup();
-    const trip = waiting(w, { ...ALL, food: false });
-    w.show(<RequestDetailPage id={trip.approval_request_id!} />);
-    const card = within(await screen.findByRole('region', { name: ar.detail.title }));
-    const open = await card.findByRole('list', { name: ar.blocked.open });
-    expect(within(open).getAllByRole('listitem').map((one) => one.textContent)).toEqual(['السكن', 'المواصلات']);
-    expect(card.getByText(ar.blocked.stays)).toBeVisible();
-    for (const who of ['approver', 'requester', 'policies'] as const) expect(card.getByText(ar.blocked.can[who].TRIP_AMOUNT_RULE_OPEN)).toBeVisible();
-    expect(card.getByText('تسليم المشروع')).toBeVisible();
-    expect(screen.getByText(/لم تُحدَّد بعد قاعدة حساب المبلغ لبدل أو أكثر/)).toBeVisible();
-    expect(screen.queryByRole('button', { name: 'اعتماد' })).toBeNull();
-    expect(screen.getByRole('button', { name: 'رفض' })).toBeVisible();
+    const trip = waiting(w);
+    const { user } = w.show(<RequestDetailPage id={trip.approval_request_id!} />);
+    const working = within(await screen.findByRole('region', { name: ar.working.title }));
+    // 3 days: 2 nights x 450, 3 days x 150, 3 days x 120.
+    expect(working.getByRole('row', { name: /السكن/ })).toHaveTextContent(/450\.00.*ليالٍ: 2.*900\.00/);
+    expect(working.getByRole('row', { name: /الطعام/ })).toHaveTextContent(/120\.00.*أيام: 3.*360\.00/);
+    expect(working.getByRole('row', { name: new RegExp(ar.working.total) })).toHaveTextContent('1,710.00');
+    const dialog = await approve(user);
+    expect(await dialog.findByText('1,710.00')).toBeVisible();
+    await press(user, dialog);
+    expect(await screen.findByText(/تم تسجيل قرارك/)).toBeVisible();
+    expect(w.sent.at(-1)!.body).toMatchObject({ decision: 'APPROVE', seen_amount: 171_000 });
   });
 
-  it('the approval is refused when the policy lost the city after the page was opened: the decision was not saved', async () => {
+  it('the amount changed after the window was opened: nothing is saved, the new one is shown, and he decides again', async () => {
     const w = setup();
-    const trip = waiting(w, NONE);
+    const trip = waiting(w);
     const { user } = w.show(<RequestDetailPage id={trip.approval_request_id!} />);
-    await user.click(await screen.findByRole('button', { name: 'اعتماد' }));
-    w.db.trips.policies[0]!.destinations = [];
-    const dialog = within(await screen.findByRole('dialog'));
-    await user.click(dialog.getByRole('button', { name: /اعتماد/ }));
-    expect(await dialog.findByText(/لم تعد مدينتها في سياسة الموظف\. لم يُحفظ قرارك/)).toBeVisible();
+    const dialog = await approve(user);
+    expect(await dialog.findByText('1,710.00')).toBeVisible();
+    w.db.trips.policies[0]!.destinations[0]!.food = 20_000;
+    await press(user, dialog);
+    expect(await dialog.findByText(/^تغيّر المبلغ بعد أن فتحت هذه النافذة/)).toBeVisible();
+    expect(await dialog.findByText('1,950.00')).toBeVisible();
     expect(w.approvals.requests.at(-1)!.status).toBe('IN_APPROVAL');
+    await press(user, dialog);
+    expect(await screen.findByText(/تم تسجيل قرارك/)).toBeVisible();
+    expect(w.sent.at(-1)!.body).toMatchObject({ seen_amount: 195_000 });
+  });
+
+  it('the amount cannot be read: nothing is approved before it is seen; a rejection needs none', async () => {
+    let down = false;
+    const w = setup(() => [http.get('*/v1/payroll/trips/:id', () => (down ? HttpResponse.error() : undefined))]);
+    const trip = waiting(w);
+    const { user } = w.show(<RequestDetailPage id={trip.approval_request_id!} />);
+    await screen.findByRole('region', { name: ar.working.title });
+    down = true;
+    const dialog = await approve(user);
+    expect(await dialog.findByText(/^تعذّر تحميل المبلغ/)).toBeVisible();
+    expect(dialog.getByRole('button', { name: 'اعتماد' })).toBeDisabled();
+    await user.keyboard('{Escape}');
+    await user.click(await screen.findByRole('button', { name: 'رفض' }));
+    const other = within(await screen.findByRole('dialog'));
+    expect(other.queryByText(/المبلغ/)).toBeNull();
+    expect(other.getByRole('button', { name: 'رفض' })).toBeEnabled();
+  });
+
+  it('a trip without an amount is approved all the same, and says that nothing is paid until HR types one', async () => {
+    const w = setup();
+    w.db.trips.policies[0]!.employees = [];
+    const trip = waiting(w);
+    const { user } = w.show(<RequestDetailPage id={trip.approval_request_id!} />);
+    const card = within(await screen.findByRole('region', { name: ar.detail.title }));
+    expect(await card.findByText(ar.needsAmount.title)).toBeVisible();
+    expect(card.getByText(ar.needsAmount.why.NO_TRIP_POLICY)).toBeVisible();
+    const dialog = await approve(user);
+    expect(await dialog.findByText(/^لا مبلغ لهذه الرحلة بعد/)).toBeVisible();
+    await press(user, dialog);
+    expect(await screen.findByText(ar.needsAmount.approved)).toBeVisible();
+    expect(w.sent.at(-1)!.body).toMatchObject({ seen_amount: null });
   });
 
   it('one without allowances is approved', async () => {
@@ -269,7 +318,6 @@ describe('the request of a trip', () => {
     await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: /اعتماد/ }));
     const card = within(await screen.findByRole('region', { name: ar.detail.title }));
     expect(await card.findByText(ar.status.APPROVED)).toBeVisible();
-    expect(card.queryByText(ar.blocked.title)).toBeNull();
   });
 
   it('shows what the request says when the trip cannot be read', async () => {
@@ -307,7 +355,7 @@ describe('the request of a trip', () => {
     const w = setup((db) => [
       http.get('*/v1/payroll/trips/:id', () => {
         const trip = db.rows[0]!;
-        return HttpResponse.json({ ...trip, amounts_shown: true, amount: 216_000, problem: null, open_allowances: [] });
+        return HttpResponse.json({ ...trip, amounts_shown: true, amount: 216_000, problem: null });
       }),
     ]);
     w.db.may.amounts = false;
@@ -323,25 +371,114 @@ describe('the request of a trip', () => {
     expect(row).toHaveTextContent(ar.amount.hidden);
   });
 
-  it('no amount is expected while something stands in the way of the approval', async () => {
+});
+
+describe('what HR says about the amount', () => {
+  const MONEY = [...HR, PERMISSION.payrollRunRead];
+  const store = (w: ReturnType<typeof setup>, purpose = 'تدريب') => storeTrip(w.db, colleague(w), { city_id: w.cities.riyadh.id, first_day: day(1), last_day: day(2), purpose, allowances: ALL }, MOCK_COLLEAGUE);
+
+  it('another amount with a reason: it stands in the row and on the card, and who typed it is offered no approval', async () => {
     const w = setup();
-    w.db.may.amounts = false;
-    const trip = waiting(w);
-    w.show(<RequestDetailPage id={trip.approval_request_id!} />);
-    const card = within(await screen.findByRole('region', { name: ar.detail.title }));
-    expect(await card.findByText(ar.amount.later)).toBeVisible();
-    expect(card.queryByText(ar.amount.expected)).toBeNull();
-    // A step of the chain sees the terms too.
-    expect(card.getByRole('region', { name: ar.terms.title })).toHaveTextContent('450.00');
+    const trip = store(w);
+    assignMock(w.approvals.requests.at(-1)!, MOCK_ME);
+    const { user, unmount } = w.show(<TripsPage />, MONEY);
+    await user.click(within(await screen.findByRole('row', { name: /تدريب/ })).getByRole('button', { name: /^تعديل مبلغ رحلة/ }));
+    const dialog = within(await screen.findByRole('dialog', { name: ar.setAmount.title }));
+    // 1 night x 450, 2 days x 150, 2 days x 120.
+    expect(dialog.getByText('990.00')).toBeVisible();
+    await user.click(dialog.getByLabelText(ar.setAmount.typed));
+    await user.type(dialog.getByLabelText(/المبلغ بالريال/), '1,000');
+    await user.click(dialog.getByRole('button', { name: ar.setAmount.save }));
+    // The reason is missing.
+    expect(dialog.getByLabelText(/^السبب/)).toBeInvalid();
+    await user.type(dialog.getByLabelText(/^السبب/), 'مبلغ مقطوع متفق عليه');
+    await user.click(dialog.getByRole('button', { name: ar.setAmount.save }));
+    expect(await screen.findByText(ar.setAmount.done)).toBeVisible();
+    expect(w.sent.at(-1)).toEqual({ path: `/v1/payroll/trips/${trip.id}/amount`, body: { amount: 100_000, paid_outside_run: false, note: 'مبلغ مقطوع متفق عليه' } });
+    expect(screen.getByRole('row', { name: /تدريب/ })).toHaveTextContent(/1,000\.00.*كتبته الموارد البشرية/);
+    unmount();
+    w.show(<RequestDetailPage id={trip.approval_request_id!} />, MONEY);
+    expect(await screen.findByText('السبب: مبلغ مقطوع متفق عليه')).toBeVisible();
+    expect(screen.getByText(ar.working.notPaid)).toBeVisible();
+    expect(screen.getByText(/^غيّرت أنت مبلغ هذه الرحلة أو ما سُجّل عن صرفه، فلا تعطيها اعتمادها الأخير/)).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'اعتماد' })).toBeNull();
   });
 
-  it('an approval that came as the policy changed has no amount, and says why', async () => {
+  it('approved with an amount: only that it was paid outside payroll is asked, and the amount is sent as it was', async () => {
     const w = setup();
-    const trip = waiting(w);
-    approveTrip(w.db, trip, 0);
-    Object.assign(trip, { terms: null, amount: null, problem: 'NO_TRIP_POLICY' });
-    w.show(<RequestDetailPage id={trip.approval_request_id!} />);
-    expect(await screen.findByText(ar.detail.moved.NO_TRIP_POLICY)).toBeVisible();
+    const trip = store(w);
+    approveTrip(w.db, trip, 99_000);
+    const { user } = w.show(<TripsPage />, MONEY);
+    await user.click(within(await screen.findByRole('row', { name: /تدريب/ })).getByRole('button', { name: /^تعديل مبلغ رحلة/ }));
+    const dialog = within(await screen.findByRole('dialog', { name: ar.setAmount.title }));
+    expect(dialog.queryByRole('radio')).toBeNull();
+    await user.click(dialog.getByLabelText(ar.setAmount.outside));
+    await user.type(dialog.getByLabelText(/^السبب/), 'استلمه نقدًا');
+    await user.click(dialog.getByRole('button', { name: ar.setAmount.save }));
+    expect(await screen.findByText(ar.setAmount.done)).toBeVisible();
+    expect(w.sent.at(-1)!.body).toEqual({ amount: null, paid_outside_run: true, note: 'استلمه نقدًا' });
+    const row = screen.getByRole('row', { name: /تدريب/ });
+    expect(row).toHaveTextContent(ar.amount.paidOutside);
+    expect(row).not.toHaveTextContent(ar.amount.noRun);
+  });
+
+  it('those approved without an amount are found in one press, by who can type one only', async () => {
+    const w = setup();
+    store(w, 'أخرى');
+    const bare = storeTrip(w.db, colleague(w), { city_id: w.cities.riyadh.id, first_day: day(8), last_day: day(8), purpose: 'بلا سياسة', allowances: ALL }, MOCK_COLLEAGUE);
+    approveTrip(w.db, bare, 0);
+    Object.assign(bare, { amount: null, working: null, terms: null, problem: 'NO_TRIP_POLICY' });
+    const { user, unmount } = w.show(<TripsPage />, MONEY);
+    await screen.findByRole('row', { name: /أخرى/ });
+    await user.click(screen.getByRole('button', { name: ar.manage.noAmount }));
+    await waitFor(() => expect(screen.queryByRole('row', { name: /أخرى/ })).toBeNull());
+    await user.click(within(await screen.findByRole('row', { name: /بلا سياسة/ })).getByRole('button', { name: /^تعديل مبلغ رحلة/ }));
+    const dialog = within(await screen.findByRole('dialog', { name: ar.setAmount.title }));
+    expect(dialog.getByText(ar.setAmount.once)).toBeVisible();
+    await user.type(dialog.getByLabelText(/المبلغ بالريال/), '500');
+    await user.type(dialog.getByLabelText(/^السبب/), 'حسب الاتفاق');
+    await user.click(dialog.getByRole('button', { name: ar.setAmount.save }));
+    expect(await screen.findByText(ar.setAmount.done)).toBeVisible();
+    expect(bare.amount).toBe(50_000);
+    unmount();
+    w.show(<TripsPage />);
+    await screen.findByRole('row', { name: /أخرى/ });
+    expect(screen.queryByRole('button', { name: ar.manage.noAmount })).toBeNull();
+  });
+
+  it.each(['IN_PAYROLL', 'IN_SETTLEMENT', 'PARTY_TO_THE_TRIP', 'BEING_APPROVED'] as const)('refused with %s says why and offers no second try', async (code) => {
+    const w = setup(() => [http.put('*/v1/payroll/trips/:id/amount', () => HttpResponse.json({ error: { code: 'CONFLICT', message: 'x', request_id: null, details: [{ field: code === 'PARTY_TO_THE_TRIP' ? 'member' : 'status', code }] } }, { status: 409 }))]);
+    store(w);
+    const { user } = w.show(<TripsPage />, MONEY);
+    await user.click(within(await screen.findByRole('row', { name: /تدريب/ })).getByRole('button', { name: /^تعديل مبلغ رحلة/ }));
+    const dialog = within(await screen.findByRole('dialog', { name: ar.setAmount.title }));
+    await user.click(dialog.getByRole('button', { name: ar.setAmount.save }));
+    expect(await dialog.findByText(ar.setAmount.refused[code])).toBeVisible();
+    expect(dialog.queryByRole('button', { name: ar.setAmount.save })).toBeNull();
+  });
+
+  it('a lost answer is looked up: saved is said only when it stands there', async () => {
+    let arrives = true;
+    const w = setup((db) => [
+      http.put('*/v1/payroll/trips/:id/amount', async ({ request }) => {
+        const body = (await request.clone().json()) as { amount: number; paid_outside_run: boolean; note: string };
+        if (arrives) db.rows[0]!.amount_change = { ...body, at: new Date().toISOString(), by: null, by_membership_id: MOCK_ME };
+        return HttpResponse.error();
+      }),
+    ]);
+    store(w);
+    arrives = false;
+    const { user } = w.show(<TripsPage />, MONEY);
+    await user.click(within(await screen.findByRole('row', { name: /تدريب/ })).getByRole('button', { name: /^تعديل مبلغ رحلة/ }));
+    const dialog = within(await screen.findByRole('dialog', { name: ar.setAmount.title }));
+    await user.click(dialog.getByLabelText(ar.setAmount.outside));
+    await user.type(dialog.getByLabelText(/^السبب/), 'استلمه نقدًا');
+    await user.click(dialog.getByRole('button', { name: ar.setAmount.save }));
+    expect(await dialog.findByRole('alert')).toBeVisible();
+    expect(screen.queryByText(ar.setAmount.done)).toBeNull();
+    arrives = true;
+    await user.click(dialog.getByRole('button', { name: ar.setAmount.save }));
+    expect(await screen.findByText(ar.setAmount.done)).toBeVisible();
   });
 });
 

@@ -37,6 +37,7 @@
 //! - [`corrections`] — the correction of one locked payslip: paid, right, difference; paid by the next
 //!   open run as a line that names its month (T-0203);
 //! - [`sick_review`] — locked payslips that took too much for sick leave, a list for HR (T-0228);
+//! - [`late_unpaid_leave`] — locked payslips that took another unpaid leave than is right today, on days no sheet settles (T-0294, 0178);
 //! - [`month`] — before the run: who will not be paid, or not rightly, and the next step (T-0202);
 //! - [`month_overview`] — every pay group of a month on one page: people, run, step, what blocks it (T-0278);
 //! - [`employee_months`] — which group and run an employee is in, month by month (T-0280);
@@ -52,6 +53,8 @@
 //! - [`summary`] — the summary of a run: totals, items, payment methods, people, the previous locked run (T-0244);
 //! - `overtime` — open runs whose overtime was priced with another company rule (T-0218);
 //! - [`payments`] — who was paid from a locked run and who is still due: a record, no transfer (T-0150);
+//! - [`payment_blocks`] — the payment page of a locked run: its salaries by way of payment, adding up to its net (T-0261);
+//! - [`transfers`] — salaries paid together: prepared, paid, cancelled, and the log of them (T-0261);
 //! - [`open_differences`] — attendance differences that no locked salary has paid or taken (T-0231);
 //! - [`open_payments`] — who is still due over all months, in one list (T-0231);
 //! - [`receipts`] — did the salary arrive: the employee's answer, the signed sheet, one reminder (T-0150);
@@ -69,6 +72,7 @@
 //! leave data come only through those crates (`people::payroll`, `attendance::report`,
 //! `leave::payroll`).
 
+pub mod agreed;
 pub mod attendance_difference;
 pub mod attendance_items;
 pub mod attendance_month;
@@ -109,7 +113,9 @@ pub mod item_example;
 pub mod item_rules;
 pub mod item_settings;
 pub(crate) mod item_switches;
+pub mod last_salary;
 pub mod late_joiners;
+pub mod late_unpaid_leave;
 mod legal_limits;
 pub mod loan_columns;
 pub mod month;
@@ -128,6 +134,8 @@ pub mod pay_group_people;
 pub mod pay_group_settings;
 pub mod pay_groups;
 pub mod pay_items;
+pub mod payment_block_file;
+pub mod payment_blocks;
 pub mod payments;
 pub mod payslip_files;
 pub mod payslip_pdf;
@@ -160,7 +168,9 @@ pub mod stand_in;
 pub mod summary;
 pub mod summary_pdf;
 pub mod ticket_policy;
+pub mod tickets;
 pub mod time_locks;
+pub mod transfers;
 pub mod trial;
 pub mod trip_amount;
 pub mod trip_pay;
@@ -215,6 +225,16 @@ pub const TRIP_REQUEST_ON_BEHALF: Permission = Permission::new("payroll.trip.req
 /// Cancel approved business trips of other employees in scope.
 pub const TRIP_MANAGE: Permission = Permission::new("payroll.trip.manage");
 
+/// View flight ticket requests of people in scope (T-0297).
+pub const TICKET_READ: Permission = Permission::new("payroll.ticket.read");
+/// Request flight tickets for oneself.
+pub const TICKET_REQUEST: Permission = Permission::new("payroll.ticket.request");
+/// Request flight tickets for another employee in scope.
+pub const TICKET_REQUEST_ON_BEHALF: Permission =
+    Permission::new("payroll.ticket.request_on_behalf");
+/// Cancel approved flight tickets of other employees in scope.
+pub const TICKET_MANAGE: Permission = Permission::new("payroll.ticket.manage");
+
 const EVERYONE: &[DefaultRole] = &[
     DefaultRole::HrAdmin,
     DefaultRole::HrOfficer,
@@ -223,7 +243,7 @@ const EVERYONE: &[DefaultRole] = &[
 ];
 
 /// Every permission this crate checks, with its default roles (OWNER holds every permission). The
-/// descriptions equal the catalog rows of migrations 0020, 0099, 0104, 0148 and 0173.
+/// descriptions equal the catalog rows of migrations 0020, 0099, 0104, 0148, 0173 and 0175.
 pub const PERMISSIONS: &[PermissionDef] = &[
     PermissionDef {
         permission: RUN_READ,
@@ -290,7 +310,28 @@ pub const PERMISSIONS: &[PermissionDef] = &[
     },
     PermissionDef {
         permission: TRIP_MANAGE,
-        description: "Cancel approved business trips of employees in scope",
+        description: "Change the amount of business trips and cancel approved ones of employees in scope",
+        roles: &[DefaultRole::HrAdmin],
+    },
+    // T-0297: the roles of the same rights on trips; migration 0175 gives them to every role that held those.
+    PermissionDef {
+        permission: TICKET_READ,
+        description: "View flight ticket requests of people in scope",
+        roles: EVERYONE,
+    },
+    PermissionDef {
+        permission: TICKET_REQUEST,
+        description: "Request flight tickets for oneself",
+        roles: EVERYONE,
+    },
+    PermissionDef {
+        permission: TICKET_REQUEST_ON_BEHALF,
+        description: "Request flight tickets for another employee in scope",
+        roles: &[DefaultRole::HrAdmin, DefaultRole::HrOfficer],
+    },
+    PermissionDef {
+        permission: TICKET_MANAGE,
+        description: "Cancel approved flight tickets of employees in scope",
         roles: &[DefaultRole::HrAdmin],
     },
 ];
@@ -369,7 +410,8 @@ impl Payroll {
 pub async fn ensure_setup(tx: &mut TenantTx) -> Result<(), AppError> {
     gosi::seed_defaults(tx).await?;
     approvals::config::ensure_builtin_type(tx, &approval_type()).await?;
-    approvals::config::ensure_builtin_type(tx, &trips::approval_type()).await
+    approvals::config::ensure_builtin_type(tx, &trips::approval_type()).await?;
+    approvals::config::ensure_builtin_type(tx, &tickets::approval_type()).await
 }
 
 /// Logs a failed statement by SQLSTATE only (never values) and maps it to the API error.

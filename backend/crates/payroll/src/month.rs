@@ -33,6 +33,7 @@ use crate::attendance_month::{
 };
 use crate::deduction_limit::NEEDS_CONSENT;
 use crate::group_rights::{GroupRight, GroupRole, managers_with};
+use crate::late_unpaid_leave::{self, LateUnpaidLeaveSum};
 use crate::open_differences::{self, OpenAttendanceDifference, OpenDifferenceSum};
 use crate::pay_groups::PayGroupUnrunMonth;
 use crate::payslips::{Payslip, payslips_of};
@@ -159,6 +160,10 @@ pub struct PayrollMonthCheck {
     /// The sums of `open_differences`.
     #[serde(default)]
     pub open_differences_sum: OpenDifferenceSum,
+    /// Locked payslips of earlier months of this legal entity that took another unpaid leave than is right today and that nobody answered
+    /// (T-0294): `/v1/payroll/late-unpaid-leave`. They stop nothing. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub late_unpaid_leave: LateUnpaidLeaveSum,
     /// `run_id` is the run of the default pay group only. These are the pay groups of the legal entity that have
     /// somebody placed for a month up to this one and never ran it (T-0250, q852-6): nobody pays those people for it
     /// until the group runs or skips that month. Empty for a legal entity without placed people.
@@ -215,6 +220,9 @@ pub async fn check(
     ))
     .await?;
 
+    let late_unpaid_leave =
+        Box::pin(late_unpaid_leave::before_run(module, &mut tx, of_month)).await?;
+
     let with_reasons: Vec<Uuid> = found.keys().copied().collect();
     let mut names = module
         .attendance
@@ -253,6 +261,7 @@ pub async fn check(
         items,
         open_differences_sum: OpenDifferenceSum::of(&open_differences),
         open_differences,
+        late_unpaid_leave,
         unrun_pay_group_months,
     })
 }
@@ -289,7 +298,7 @@ async fn payslips_now(
     if stored.is_none() {
         let by = caller.principal.membership_id;
         let group = crate::pay_groups::default_group(tx, legal_entity_id).await?;
-        if let Some(id) = insert_run(tx, legal_entity_id, group, days, by).await? {
+        if let Some(id) = insert_run(tx, legal_entity_id, group, days, Some(by)).await? {
             // Boxed: the calculation is a large future.
             Box::pin(calculate_in(module, tx, id)).await?;
             return Ok((None, payslips_of(tx, id, None).await?));
@@ -372,6 +381,7 @@ async fn salary_reasons(
                 // Only after the lock, or only from the payslip lines; [`skip_reasons`] never says them.
                 SkipReason::AlreadyPaid
                 | SkipReason::WithLaterSalary
+                | SkipReason::InTransfer
                 | SkipReason::SplitMismatch => None,
                 // Without a contract there is nothing to pay anyway.
                 SkipReason::NetNotPositive => has_contract

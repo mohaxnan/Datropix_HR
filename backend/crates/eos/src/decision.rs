@@ -25,6 +25,10 @@
 //! DRAFT with [`settlement_differences::DIFFERENCES_CHANGED`]. At the confirmation each gets its final decision on its sheet; back to DRAFT the
 //! runs and sheets may have them again.
 //!
+//! And for the last salary (T-0290 S-F1): its months are worked out again, and another amount sends it back to DRAFT with
+//! [`last_salary::CHANGED`]. At the confirmation the penalties and custody charges in them count as deducted; back to DRAFT the runs have him again. A month
+//! whose run closed since the sending stands as it was sent, and the confirmed settlement keeps [`last_salary::RUN_CLOSED`] (q1138-13).
+//!
 //! Idempotent: a settlement that is no longer PENDING_APPROVAL with that request is left alone (the
 //! row is locked while the job decides). Events of other modules are ignored.
 
@@ -34,7 +38,7 @@ use uuid::Uuid;
 
 use crate::earlier_months::{self, EARLIER_MONTH_OWED};
 use crate::settlements::{self, SettlementStatus};
-use crate::{MODULE, exit_close, settlement_differences};
+use crate::{Eos, MODULE, exit_close, last_salary, settlement_differences};
 
 /// The job every approvals decision event is fanned out to.
 pub const DECISION_JOB: JobKind = JobKind::from_static("eos.settlement.decided");
@@ -82,17 +86,20 @@ pub enum Applied {
 }
 
 /// The [`DECISION_JOB`] handler (registered and subscribed in `bins/worker`).
-#[derive(Debug, Clone, Copy, Default)]
-pub struct DecisionHandler;
+#[derive(Clone)]
+pub struct DecisionHandler {
+    /// Works the last salary out again.
+    pub module: Eos,
+}
 
 impl JobHandler for DecisionHandler {
     fn run<'a>(&'a self, job: &'a JobContext) -> BoxFuture<'a, Result<(), JobFailure>> {
-        Box::pin(async move { apply(job).await.map(|_| ()) })
+        Box::pin(async move { apply(&self.module, job).await.map(|_| ()) })
     }
 }
 
 /// Applies one decision event (see the module docs).
-pub async fn apply(job: &JobContext) -> Result<Applied, JobFailure> {
+pub async fn apply(module: &Eos, job: &JobContext) -> Result<Applied, JobFailure> {
     let payload: Payload = job.payload_as()?;
     let next = match payload.event_type.as_str() {
         "request.approved" => SettlementStatus::Confirmed,
@@ -212,6 +219,26 @@ pub async fn apply(job: &JobContext) -> Result<Applied, JobFailure> {
             warning = Some(settlement_differences::DIFFERENCES_CHANGED);
         }
     }
+    // Of the sending: what it gives back or takes.
+    let of_salary = settlements::load(&mut tx, id)
+        .await
+        .map_err(|_| JobFailure::retry("read settlement failed"))?
+        .ok_or_else(|| JobFailure::retry("read settlement failed"))?;
+    if next == SettlementStatus::Confirmed
+        && last_salary::changed_since_sent(module, &mut tx, &of_salary)
+            .await
+            .map_err(|_| JobFailure::retry("work out the last salary failed"))?
+    {
+        next = SettlementStatus::Draft;
+        warning = Some(last_salary::CHANGED);
+    }
+    if next == SettlementStatus::Confirmed
+        && payroll::last_salary::closed_since(&mut tx, employee_id, &of_salary.salary_kept)
+            .await
+            .map_err(|_| JobFailure::retry("read the runs of the last salary failed"))?
+    {
+        warning = Some(last_salary::RUN_CLOSED);
+    }
     sqlx::query(
         "UPDATE eos_settlements SET status = $3, \
          confirmed_at = CASE WHEN $3 = 'CONFIRMED' THEN now() ELSE confirmed_at END, \
@@ -230,12 +257,25 @@ pub async fn apply(job: &JobContext) -> Result<Applied, JobFailure> {
         payroll::settlement_differences::release(&mut tx, id)
             .await
             .map_err(|_| JobFailure::retry("give back the attendance differences failed"))?;
+        payroll::last_salary::release(&mut tx, employee_id, &of_salary.salary_kept)
+            .await
+            .map_err(|_| JobFailure::retry("give back the last salary failed"))?;
     } else if knows_attendance {
         payroll::settlement_differences::settle(&mut tx, id, employee_id)
             .await
             .map_err(|_| JobFailure::retry("settle the attendance differences failed"))?;
     }
     if next == SettlementStatus::Confirmed {
+        let whose = (id, employee_id);
+        let taken = payroll::last_salary::settle(&mut tx, whose, &of_salary.salary_kept)
+            .await
+            .map_err(|_| JobFailure::retry("settle the last salary failed"))?;
+        if !taken {
+            // Given up or taken between the two reads: the retry works it out again.
+            return Err(JobFailure::retry(
+                "a penalty or charge moved during confirmation",
+            ));
+        }
         let settled = loans::settlement::settle_for_eos(&mut tx, employee_id, id)
             .await
             .map_err(|_| JobFailure::retry("settle loans failed"))?;

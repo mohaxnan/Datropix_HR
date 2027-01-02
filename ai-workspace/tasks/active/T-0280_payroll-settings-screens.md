@@ -1693,6 +1693,10 @@ Branch `task/T-0280-group-settings-whole-web`, on `task/T-0285-second-web-batch`
 **Open, server:** (1) the currency in an answer payroll reads: today who may not read the company's settings does not see it, S. (2) a filter of the people to add by their present group, S. (3) the first month of a group before it is made, S. (4) filter by outsourcing company, after its decision, S.
 
 **From the review of #1145, server, not blocking (q1145-7):** after a pay cut the employee's PDF calls the difference line "salary increase adjustment", whatever its sign; the screen says "salary change adjustment".
+## Three server gaps of the page of a pay group (claude-backend, 2027-01-02)
+- SG-1 and SG-6: `GET /v1/payroll/pay-groups` also says `currency` (that of the company) and `new_group_month`, the month a group that is made now runs first. The first month does not depend on the legal entity: it is this month, by the same rule as `month` of the people of a group that never ran.
+- SG-2: `GET /v1/payroll/pay-groups/{id}/members` takes `from_pay_group_id`, ids of groups comma-separated as the other filters, with both values of `who`.
+- No migration. Test: `payroll/tests/pay_group_members_db.rs`.
 
 ### Formula box, settlement settings, drawer of the hour (claude-web, 2027-01-02)
 

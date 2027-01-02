@@ -4,7 +4,8 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use kernel::PageRequest;
 use payroll::trips::{
-    self, Trip, TripFilter, TripForm, TripInput, TripPage, TripStatus, TripWithdrawInput,
+    self, Trip, TripAmountInput, TripFilter, TripForm, TripInput, TripPage, TripStatus,
+    TripWithdrawInput,
 };
 use serde::Deserialize;
 use utoipa::IntoParams;
@@ -40,6 +41,8 @@ pub struct ListPayrollTripsQuery {
     /// Part of the employee's name or number, at most 100 characters.
     #[param(max_length = 100)]
     pub q: Option<String>,
+    /// true: only approved trips without an amount that were not paid outside payroll.
+    pub needs_amount: Option<bool>,
     /// Page size, 1–200 (default 50).
     #[param(minimum = 1, maximum = 200)]
     pub limit: Option<u32>,
@@ -77,6 +80,7 @@ pub async fn list_payroll_trips(
         employee_id: query.employee_id,
         status: query.status,
         q: query.q,
+        needs_amount: query.needs_amount.unwrap_or_default(),
     };
     Ok(ApiJson(
         trips::list(&module(&state), &caller, &filter, &page).await?,
@@ -112,7 +116,7 @@ pub async fn submit_payroll_trip(
     operation_id = "getPayrollTripForm",
     params(PayrollTripFormQuery),
     responses(
-        (status = 200, description = "His trip policy with its cities and amounts, or null when none has him. The rights of submitPayrollTrip.", body = TripForm),
+        (status = 200, description = "His trip policy, or null when none has him, and the cities a trip can go to. The rights of submitPayrollTrip.", body = TripForm),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]
@@ -146,6 +150,31 @@ pub async fn get_payroll_trip(
     let caller = caller(&state, principal);
     Ok(ApiJson(
         trips::get(&module(&state), &caller, path.trip_id).await?,
+    ))
+}
+
+#[utoipa::path(
+    put,
+    path = "/v1/payroll/trips/{trip_id}/amount",
+    tag = "payroll",
+    operation_id = "setPayrollTripAmount",
+    params(PayrollTripPath),
+    request_body = TripAmountInput,
+    responses(
+        (status = 200, description = "The trip. Needs payroll.trip.manage and payroll.run.read covering the employee. Audited.", body = Trip),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn set_payroll_trip_amount(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<PayrollTripPath>,
+    ApiJson(input): ApiJson<TripAmountInput>,
+) -> Result<ApiJson<Trip>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        trips::set_amount(&module(&state), &caller, &meta, path.trip_id, &input).await?,
     ))
 }
 

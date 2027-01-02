@@ -365,6 +365,22 @@ pub(crate) struct Basis {
     pub keep_rules: bool,
     /// The day on which the last day to object to a custody charge must have passed (T-0154); None = today.
     pub objections_on: Option<NaiveDate>,
+    /// Only this person's month is worked out, for his final settlement ([`crate::last_salary`], T-0290).
+    pub leaver: Option<Leaver>,
+}
+
+/// Whose final settlement pays the month.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Leaver {
+    pub employee: Uuid,
+    /// His last working day, or the last day of the month when that is earlier.
+    pub last_day: NaiveDate,
+    /// It is the month of his last working day. Only that one counts attendance past its cut-off day: what is after the cut-off of an earlier
+    /// month is counted by the next one, as in runs.
+    pub is_last: bool,
+    /// The attendance sheet of the settlement is confirmed for the days of today: an open monthly sheet counts as it stands, with the
+    /// overtime the reviewer saw. Else nothing of an open sheet counts.
+    pub reviewed: bool,
 }
 
 impl Basis {
@@ -377,6 +393,7 @@ impl Basis {
             before_limits: sent.is_some_and(|p| p.facts.deduction_limit.is_none()),
             keep_rules: !run.status.is_open(),
             objections_on: None,
+            leaver: None,
             reading: sent.map(|payslip| match &payslip.facts.attendance {
                 Some(attendance) => Reading::From(attendance.source),
                 None => Reading::Before,
@@ -598,6 +615,10 @@ pub(crate) async fn read(
     (basis, reading, switches): (Basis, Reading, Switches),
 ) -> Result<RunMonth, AppError> {
     let (from, to) = run.attendance_window.days();
+    let to = match basis.leaver {
+        Some(leaver) if leaver.is_last => leaver.last_day,
+        _ => to,
+    };
     let ids: Vec<Uuid> = people.iter().map(|person| person.id).collect();
     attendance::ensure_setup(tx).await?;
     let today = module.today();
@@ -662,9 +683,15 @@ pub(crate) async fn read(
         Reading::From(SheetAttendanceSource::None) => {}
         Reading::From(SheetAttendanceSource::ConfirmedSheet) => {
             let SheetKey { of, month: first } = sheet_of_run(run);
-            let accepted = run.unconfirmed_accepted.is_some();
-            let sheets =
+            let accepted = match basis.leaver {
+                Some(leaver) => !leaver.reviewed,
+                None => run.unconfirmed_accepted.is_some(),
+            };
+            let mut sheets =
                 attendance::sheet::pay_month(&module.attendance, tx, of, first, people).await?;
+            if basis.leaver.is_some_and(|leaver| leaver.reviewed) {
+                accept_overtime(&mut sheets);
+            }
             let own = sheets.sheets.iter().find(|sheet| sheet.sheet == of);
             let last = own.map_or(yesterday, |sheet| sheet.last);
             let own_version = own.and_then(|sheet| sheet.version);
@@ -703,7 +730,8 @@ pub(crate) async fn read(
             }
         }
     }
-    if let Reading::From(source) = reading {
+    // The settlement takes his differences of earlier months itself (0174).
+    if let (Reading::From(source), None) = (reading, basis.leaver) {
         month.differences = attendance_difference::due(tx, run, &ids).await?;
         let before = source_before(tx, run).await?;
         if before.is_some_and(|before| before != source) {
@@ -755,6 +783,23 @@ pub(crate) async fn source_of_month(
 /// What the company chose.
 pub(crate) async fn company_source(tx: &mut TenantTx) -> Result<SheetAttendanceSource, AppError> {
     Ok(tenancy::settings::sheet_policy(tx).await?.attendance_source)
+}
+
+/// The overtime of the open sheets that waits for an answer counts as accepted: whoever confirmed the sheet of a settlement saw it.
+fn accept_overtime(month: &mut PayMonth) {
+    let open: HashSet<SheetOf> = month
+        .sheets
+        .iter()
+        .filter(|sheet| sheet.version.is_none())
+        .map(|sheet| sheet.sheet)
+        .collect();
+    let parts = month.people.values_mut().flatten();
+    for part in parts.filter(|part| open.contains(&part.sheet)) {
+        for (_, day) in &mut part.days {
+            day.overtime_accepted_minutes += day.overtime_waiting_minutes;
+            day.overtime_waiting_minutes = 0;
+        }
+    }
 }
 
 /// The days of one person as they are now; only those of `only`, when it is given.

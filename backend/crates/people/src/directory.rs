@@ -232,6 +232,22 @@ pub async fn active_by_nationality(tx: &mut TenantTx) -> Result<Vec<(String, i64
     .map_err(query_failed("count employees by nationality"))
 }
 
+/// The nationality code of each of these employees (flight tickets, T-0297); unknown ids are missing from the map.
+pub async fn nationalities_of(
+    tx: &mut TenantTx,
+    ids: &[Uuid],
+) -> Result<std::collections::HashMap<Uuid, String>, AppError> {
+    let rows: Vec<(Uuid, String)> = sqlx::query_as(
+        "SELECT id, nationality FROM employees WHERE tenant_id = $1 AND id = ANY($2)",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(ids)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read nationalities"))?;
+    Ok(rows.into_iter().collect())
+}
+
 /// The ids of the employees with these codes (attendance file import, T-0120); unknown codes are
 /// missing from the map.
 pub async fn employees_by_code(
@@ -583,6 +599,14 @@ impl OrgDirectory for PeopleDirectory {
         Box::pin(crate::insights::refs_by_employee_or_membership(tx, refs))
     }
 
+    fn work_of<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        membership_id: Uuid,
+    ) -> OrgFuture<'a, Option<approvals::org::RequesterWork>> {
+        Box::pin(work_of(tx, membership_id))
+    }
+
     fn subjects<'a>(
         &'a self,
         tx: &'a mut TenantTx,
@@ -663,6 +687,65 @@ impl OrgDirectory for PeopleDirectory {
     ) -> OrgFuture<'a, std::collections::HashSet<Uuid>> {
         Box::pin(crate::groups::lock_shared(tx, groups))
     }
+}
+
+/// The department, the work location and the kind of job of the employee behind `membership_id`.
+async fn work_of(
+    tx: &mut TenantTx,
+    membership_id: Uuid,
+) -> Result<Option<approvals::org::RequesterWork>, AppError> {
+    use approvals::org::{RequesterEmploymentKind, RequesterUnit, RequesterWork};
+
+    use crate::contracts::EmploymentKind;
+
+    type Unit = (Option<Uuid>, Option<String>, Option<String>);
+    let row = sqlx::query(
+        "SELECT u.id AS unit_id, u.name_ar AS unit_ar, u.name_en AS unit_en, \
+           l.id AS place_id, l.name_ar AS place_ar, l.name_en AS place_en, \
+           (SELECT c.employment_kind FROM contracts c WHERE c.tenant_id = e.tenant_id AND c.employee_id = e.id \
+            ORDER BY c.start_date DESC, c.id DESC LIMIT 1) AS employment_kind \
+         FROM employees e \
+         LEFT JOIN org_units u ON u.tenant_id = e.tenant_id AND u.id = e.org_unit_id \
+         LEFT JOIN work_locations l ON l.tenant_id = e.tenant_id AND l.id = e.work_location_id \
+         WHERE e.tenant_id = $1 AND e.membership_id = $2",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(membership_id)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(query_failed("read where a requester works"))?;
+    let Some(row) = row else {
+        return Ok(None);
+    };
+    let unit = |(id, name_ar, name_en): Unit| {
+        Some(RequesterUnit {
+            id: id?,
+            name_ar: name_ar?,
+            name_en: name_en?,
+        })
+    };
+    let read = || -> Result<RequesterWork, sqlx::Error> {
+        let kind: Option<String> = row.try_get("employment_kind")?;
+        Ok(RequesterWork {
+            department: unit((
+                row.try_get("unit_id")?,
+                row.try_get("unit_ar")?,
+                row.try_get("unit_en")?,
+            )),
+            work_location: unit((
+                row.try_get("place_id")?,
+                row.try_get("place_ar")?,
+                row.try_get("place_en")?,
+            )),
+            employment_kind: kind.map(|kind| match EmploymentKind::from_db(&kind) {
+                EmploymentKind::FullTime => RequesterEmploymentKind::FullTime,
+                EmploymentKind::PartTime => RequesterEmploymentKind::PartTime,
+            }),
+        })
+    };
+    Ok(Some(
+        read().map_err(query_failed("read where a requester works"))?,
+    ))
 }
 
 /// (employee id, own user, legal entity, org unit, hire date).

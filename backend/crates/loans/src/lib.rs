@@ -293,6 +293,15 @@ pub trait Leavers: Send + Sync {
         employees: &'a [uuid::Uuid],
         code: &'a str,
     ) -> MonthsFuture<'a, std::collections::HashMap<uuid::Uuid, NaiveDate>>;
+
+    /// Those of `requests`, approved requests that are paid as the addition `code`, that a settlement which is not cancelled pays by an
+    /// addition of its own (q1150-3): no run takes them.
+    fn requests_in_settlement<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        code: &'a str,
+        requests: &'a [uuid::Uuid],
+    ) -> MonthsFuture<'a, std::collections::HashSet<uuid::Uuid>>;
 }
 
 /// No payroll lock is known (unit tests): every month counts as open. Production wires

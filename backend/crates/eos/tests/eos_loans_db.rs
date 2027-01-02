@@ -232,7 +232,9 @@ async fn drain(w: &World) {
     registry
         .register_job(
             eos::decision::DECISION_JOB,
-            eos::decision::DecisionHandler,
+            eos::decision::DecisionHandler {
+                module: w.eos.clone(),
+            },
             jobs::JobOptions::default(),
         )
         .unwrap();
@@ -925,12 +927,12 @@ async fn approval_rechecks_the_loan_balance() {
             .iter()
             .all(|i| i.status == InstallmentStatus::Scheduled)
     );
-    // Recalculated: only the two installments no run holds; then confirmed.
+    // Recalculated: the run is open, so the settlement pays December and takes the whole loan (0176); then confirmed.
     let draft =
         eos::settlements::recalculate(&w.eos, &hr, &meta(), draft.id, &RecalculateInput::default())
             .await
             .unwrap();
-    assert_eq!(draft.loan_deduction.halalas(), 800_000);
+    assert_eq!(draft.loan_deduction.halalas(), 1_200_000);
     assert!(!draft.warnings.contains(&loans_changed));
     let pending = eos::settlements::submit(&w.eos, &hr, &meta(), draft.id)
         .await
@@ -947,10 +949,12 @@ async fn approval_rechecks_the_loan_balance() {
     let confirmed = eos::settlements::get(&w.eos, &hr, draft.id).await.unwrap();
     assert_eq!(confirmed.status, SettlementStatus::Confirmed);
     let loan = loans::loans::get(&w.loans, &hr, loan.id).await.unwrap();
-    assert_eq!(loan.installments[0].status, InstallmentStatus::Scheduled);
-    assert_eq!(loan.installments[0].payroll_run_id, Some(run.id));
-    assert_eq!(loan.installments[1].status, InstallmentStatus::Settled);
-    assert_eq!(loan.installments[2].status, InstallmentStatus::Settled);
+    assert_eq!(loan.status, LoanStatus::Completed);
+    let mut parts = loan.installments.iter();
+    assert!(
+        parts.all(|i| i.status == InstallmentStatus::Settled && i.payroll_run_id.is_none()),
+        "no run holds a part of it any more"
+    );
 
     // --- case 2: a new loan becomes ACTIVE while the settlement is pending ----------------------
     let junior_input = SettlementInput {
@@ -1117,6 +1121,20 @@ async fn approval_rechecks_the_last_wage() {
     tx.commit().await.unwrap();
     assert_eq!(again.wage_base.halalas(), paid);
 
+    // The run pays his December: a salary of the settlement would follow the formula below (SALARY_CHANGED).
+    let again =
+        eos::settlements::recalculate(&w.eos, &hr, &meta(), draft.id, &RecalculateInput::default())
+            .await
+            .unwrap();
+    let to_the_run = payroll::last_salary::SettlementSalaryMonthInput {
+        decision: payroll::last_salary::SettlementSalaryDecision::LeaveOut,
+        reason: Some("Synthetic: the run pays it".to_owned()),
+        seen_amount: again.salary_months[0].amount,
+    };
+    let of_december = (draft.id, "2026-12");
+    let again = eos::last_salary::decide(&w.eos, &hr, &meta(), of_december, &to_the_run)
+        .await
+        .unwrap();
     let pending = eos::settlements::submit(&w.eos, &hr, &meta(), draft.id)
         .await
         .unwrap();

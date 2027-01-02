@@ -428,6 +428,31 @@ async fn a_loan_is_paid_once_with_its_run_and_repaid_from_the_next_month() {
         "payslips[0]",
         "LOAN_REPAID",
     );
+    // Nor can the transfer that paid him be cancelled (T-0261).
+    let blocks = payroll::transfers::blocks(&w.payroll, &caller(&w.hr), december)
+        .await
+        .unwrap();
+    let person = blocks
+        .blocks
+        .iter()
+        .flat_map(|block| &block.people)
+        .find(|person| person.transfer_id.is_some())
+        .unwrap();
+    let transfer = blocks
+        .blocks
+        .iter()
+        .flat_map(|block| &block.transfers)
+        .find(|transfer| Some(transfer.id) == person.transfer_id)
+        .unwrap();
+    let input = payroll::transfers::PayrollTransferCancelInput {
+        expected_version: transfer.version,
+        reason: "Synthetic reason".into(),
+        acknowledge_bank_file: false,
+    };
+    let ended =
+        payroll::transfers::cancel(&w.payroll, &caller(&w.hr), &meta(), transfer.id, &input).await;
+    let his = format!("people[{}]", person.employee.employee_id);
+    refused(ended, &his, "LOAN_REPAID");
     let paid = is(&w, loan, LoanStage::Repaying, Some(december)).await;
     assert_eq!(paid.repaid.halalas(), 50_000);
     let story = loans::timeline::timeline(&w.loans, &caller(&w.hr), loan)
@@ -649,8 +674,13 @@ async fn a_loan_waits_while_it_cannot_be_paid_and_a_leaver_is_settled_without_it
     tx.commit().await.unwrap();
     let now = is(&w, loan, waits, None).await;
     assert_eq!(now.payout_way, LoanPayoutWay::Outside);
+    // The settlement pays his December as well (0176), so the run has no payslip of his.
     calculate(&w, december).await;
-    assert_eq!(payslip_line(&w, december, w.senior, LINE).await, None);
+    is(&w, loan, waits, None).await;
+    let page = PageRequest::new(None, None).unwrap();
+    let slips = payroll::payslips::list(&w.payroll, &caller(&w.owner), december, &page).await;
+    let mut slips = slips.unwrap().items.into_iter();
+    assert!(slips.all(|slip| slip.employee_id != w.senior));
     w.db.drop_database().await;
 }
 
@@ -695,7 +725,9 @@ async fn no_run_pays_a_loan_once_the_settlement_is_sent() {
     registry
         .register_job(
             job.clone(),
-            eos::decision::DecisionHandler,
+            eos::decision::DecisionHandler {
+                module: eos.clone(),
+            },
             jobs::JobOptions::default(),
         )
         .unwrap();

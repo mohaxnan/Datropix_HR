@@ -74,6 +74,9 @@ WITH record AS (
                'formulas_not_worked_out', NULLIF((SELECT count(*) FROM jsonb_array_elements(coalesce(calculation -> 'formulas', '[]')) AS f
                    WHERE f ->> 'problem' IS NOT NULL AND NOT (f ->> 'formula' = 'ART_77' AND contract_compensation IS NOT NULL)), 0),
                'settlement_additions', NULLIF(additions_total, 0),
+               -- T-0290 (0181): additions that are paid by hand outside it.
+               'settlement_additions_outside', (SELECT sum(x.amount)::bigint FROM eos_settlement_entries AS x
+                   WHERE x.tenant_id = s.tenant_id AND x.settlement_id = s.id AND x.payment_way = 'OUTSIDE_RUN'),
                'settlement_deductions', NULLIF(deductions_total, 0),
                -- T-0290: the changed attendance days of closed months, and those HR left out.
                'attendance_to_pay', NULLIF(attendance_to_pay, 0),
@@ -81,6 +84,13 @@ WITH record AS (
                'attendance_days_left_out', NULLIF(a.days, 0),
                'attendance_left_out_to_pay', NULLIF(a.to_pay, 0),
                'attendance_left_out_to_take', NULLIF(a.to_take, 0),
+               -- T-0290 S-F1: the last salary, how many of its months HR left to a payroll run, and how many were skipped without a word.
+               'salary_to_pay', NULLIF(salary_to_pay, 0),
+               'salary_to_take', NULLIF(salary_to_take, 0),
+               'salary_months_left_out', NULLIF((SELECT count(*) FROM jsonb_array_elements(coalesce(calculation -> 'salary', '[]')) AS o
+                   WHERE o ->> 'decision' = 'LEAVE_OUT'), 0),
+               'salary_months_skipped', NULLIF((SELECT count(*) FROM jsonb_array_elements(coalesce(calculation -> 'salary', '[]')) AS o
+                   WHERE o ->> 'state' = 'SKIPPED' AND o ->> 'decision' IS NULL), 0),
                -- T-0280 S7: the months before, as they were answered when it was sent.
                'earlier_months_paid_less', NULLIF(m.paid_less, 0),
                'earlier_months_in_settlement', NULLIF(m.in_settlement, 0),
@@ -140,6 +150,10 @@ WITH record AS (
     FROM payroll_trips t
     JOIN payroll_trip_cities c ON c.tenant_id = t.tenant_id AND c.id = t.city_id
     UNION ALL
+    SELECT 'flight_ticket', id, approval_request_id,
+           jsonb_build_object('ticket_year', year, 'ticket_count', family_members + 1, 'family_members', family_members)
+    FROM payroll_ticket_requests
+    UNION ALL
     SELECT 'letter', id, approval_request_id, jsonb_build_object('letter_type', letter_type, 'language', language)
     FROM hr_letters
     UNION ALL
@@ -184,6 +198,8 @@ not_compared (type_code, fact_key) AS (
            ('payroll_run', 'attendance_unconfirmed_people'), ('payroll_run', 'attendance_unconfirmed_sheets'),
            ('payroll_run', 'attendance_unconfirmed_overtime_minutes'), ('payroll_run', 'raises_without_past_count'),
            ('payroll_run', 'outside_run_excess_people'), ('payroll_run', 'outside_run_excess'),
+           -- As they were when it was asked for: the hire date can be corrected, a run can be locked later.
+           ('flight_ticket', 'hire_date'), ('flight_ticket', 'ticket_paid_this_year'),
            ('attendance_review', 'legal_entity_name_ar'), ('attendance_review', 'legal_entity_name_en'),
            ('attendance_review', 'employee_count'), ('attendance_review', 'pay_group_name_ar'),
            ('attendance_review', 'pay_group_name_en'), ('attendance_review', 'left_out'),

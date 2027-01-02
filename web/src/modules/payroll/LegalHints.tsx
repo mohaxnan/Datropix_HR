@@ -55,7 +55,7 @@ export function LegalHint({ entry }: { entry: RunEntry }) {
   );
 }
 
-/** An addition typed for a business trip of somebody whose approved trip comes into a run by itself: he could be paid twice. */
+/** An addition typed for a business trip or flight tickets of somebody whose approved request comes into a run by itself: he could be paid twice. */
 export function TripTwiceHint({ entry }: { entry: RunEntry }) {
   const { t } = usePayrollTranslation();
   const twice = entry.kind === 'ADDITION' ? takenLine(entry.also_taken_by_system) : null;

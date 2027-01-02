@@ -108,7 +108,11 @@
     "attendanceToTake": "Attendance differences against the employee",
     "outside": "Days not counted as attendance differences",
     "outsideHint": "Days whose attendance changed in favour of the employee, or whose amount is not calculated. They are not counted here as attendance differences; their amount may have been paid in another way or be among the additions above.",
-    "outsideUnknown": "No amount calculated"
+    "outsideUnknown": "No amount calculated",
+    "salaryToPay": "Salary up to the last working day",
+    "salaryToTake": "Deductions of the last salary above it",
+    "byHand": "Additions paid by hand outside this settlement",
+    "byHandHint": "They are not in the net below; HR pays them to the employee separately."
   },
   "col": {
     "tier": "Period",
@@ -152,8 +156,11 @@
     "PAID_WITHOUT_SHEET": "A payroll run with this employee was sent before the attendance sheet of its month was confirmed, and the sheet is still open. What it will show is not known yet, and this net has no amount for it:",
     "differencesNow": "Attendance differences of this employee are in no payroll run, and not in this net amount.",
     "differencesAfterConfirmed": "When this settlement was last calculated, attendance differences of this employee were in no payroll run, and they are not in this net amount. They may have been settled since: the list of open differences shows what is left, so check it before paying or deducting anything.",
-    "BUSINESS_TRIPS_UNPAID": "This employee has approved business trips that no payroll run has paid or will pay. This settlement does not count them by itself.",
-    "BUSINESS_TRIP_BY_HAND": "This settlement has an addition for business trips, and one of two things is true: a payroll run also carries a trip of this employee, or the addition is more than the trips that are not paid yet. Check that nothing is paid twice. A run that was never locked drops the trip when it is calculated again."
+    "BUSINESS_TRIPS_UNPAID": "This employee has approved business trips that no payroll run pays. This settlement does not count them by itself.",
+    "BUSINESS_TRIP_BY_HAND": "The employee may be paid twice for business trips, for one of these reasons: the settlement has an addition for them and a payroll run also carries a trip, or the addition is more than the trips that are not paid yet, or an amount for them was typed by hand in the run of a month that this settlement pays. Check that nothing is paid twice. A run that was never locked drops the trip when it is calculated again.",
+    "BUSINESS_TRIPS_NO_AMOUNT": "This employee has an approved business trip without an amount, so nobody pays it until HR types its amount on the trip itself.",
+    "FLIGHT_TICKETS_UNPAID": "This employee has approved flight tickets that no payroll run pays. This settlement does not count them by itself.",
+    "FLIGHT_TICKET_BY_HAND": "The employee may be paid twice for flight tickets, for one of these reasons: the settlement has an addition for them and a payroll run also carries tickets, or the addition is more than the tickets that are not paid yet, or an amount for them was typed by hand in the run of a month that this settlement pays. Check that nothing is paid twice. A run that was never locked drops the tickets when it is calculated again."
   },
   "custody": {
     "title": "Unreturned custody",
@@ -282,7 +289,6 @@
     "sendConfirm": "Yes, send for approval",
     "cancelPerson": "Cancelling does not change the employee's status.",
     "cancelExit": "This does not cancel the exit case and does not change the employee's status.",
-    "lastSalary": "The salary of the last month is not part of this settlement: it is calculated in the payroll run. The same last day to pay applies to it (Article 88), so make sure it is paid in time.",
     "unread": "The settlement couldn't be read again after the last change, so warnings may be missing on this page."
   },
   "terms": {
@@ -311,7 +317,19 @@
     },
     "signature": "Signature and date",
     "footer": "Dues calculated under the Saudi Labour Law (Articles 84, 85 and 87) with the rules in force from {{date}}. Amounts in Saudi riyals.",
-    "footerSet": "The calculated amounts follow the Saudi Labour Law (Articles 84, 85 and 87) and the rules in force from {{date}}. Amounts marked as set by hand were set by the company. Amounts in Saudi riyals."
+    "footerSet": "The calculated amounts follow the Saudi Labour Law (Articles 84, 85 and 87) and the rules in force from {{date}}. Amounts marked as set by hand were set by the company. Amounts in Saudi riyals.",
+    "ackMonth": {
+      "run": "{{month}} (paid in the payroll run)",
+      "leftOut": "{{month}} (left out of this settlement)",
+      "not": "{{month}} (not in this settlement)"
+    },
+    "ackListed": "I, {{name}}, confirm that I received the dues listed in this settlement.",
+    "ackMonths": "This does not cover the salary of these months, because it is not in this settlement: {{months}}.",
+    "ackNoSalary": "This does not cover any salary, because no month of the salary is in this settlement.",
+    "ackByHand": "It does not cover overtime and additions that are paid by hand outside its amount: {{months}}.",
+    "ackHandMonth": "{{month}} ({{amount}} SAR)",
+    "ackOutside": "It does not cover the additions that are paid by hand outside this settlement: {{items}}.",
+    "ackOutsideOne": "{{name}} ({{amount}} SAR)"
   },
   "exitLines": {
     "title": "Exit amounts",
@@ -1118,7 +1136,7 @@
     },
     "entries": {
       "title": "Additions and deductions",
-      "hint": "Paid or deducted with this settlement and in no payroll run.",
+      "hint": "In no payroll run. Paid or deducted with this settlement, except an addition you chose to pay by hand outside it.",
       "kind": {
         "ADDITION": "Additions",
         "DEDUCTION": "Deductions"
@@ -1146,7 +1164,8 @@
       "added": "The item was added and the net recalculated.",
       "changed": "The item was saved and the net recalculated.",
       "deleted": "The item was deleted and the net recalculated.",
-      "tripHere": "While this item is in the settlement, no payroll run takes business trips that began up to the last working day. Enter the sum of all trips of the employee that are not paid yet, and check that no run has paid them."
+      "tripHere": "While this item is in the settlement, no payroll run takes business trips that began up to the last working day. If the amount is for a trip shown under \"Approved trips and tickets paid nowhere else\", add it from there instead of typing it, and check that no run has paid it.",
+      "ticketHere": "While this item is in the settlement, no payroll run takes approved flight tickets of the employee. If the amount is for tickets shown under \"Approved trips and tickets paid nowhere else\", add them from there instead of typing it, and check that no run has paid them."
     },
     "remarks": {
       "title": "Remarks",
@@ -1206,7 +1225,52 @@
       "NOT_HERE": "Your choice was not saved: this difference is no longer here, because a payroll run has it or it was settled. Close this window and recalculate the settlement.",
       "IN_REVIEW": "Your choice was not saved: the sheet of that month is in review now. Close this window and choose once the sheet is approved.",
       "NOT_TAKEN_BACK": "Your choice was not saved: the company is set not to take back attendance differences, so this one stays out. Close this window.",
-      "PAYROLL_BUSY": "Nothing was saved: a payroll run of this employee is being processed. Close this window and try again in a moment."
+      "PAYROLL_BUSY": "Nothing was saved: a payroll run of this employee is being processed. Close this window and try again in a moment.",
+      "NOT_IN_SETTLEMENT": "Nothing was saved: the settlement no longer decides about this month. Close this window and recalculate the settlement.",
+      "FROM_REQUEST": "Nothing was saved: this is the amount of an approved request, so it does not change here. Close this window and check the item."
+    },
+    "requests": {
+      "title": "Approved trips and tickets paid nowhere else",
+      "hint": "No payroll run pays them, and this settlement does not either unless they are added to it. Choose from them: each becomes an addition with its amount.",
+      "typed": "The additions have an amount typed by hand for trips or tickets:",
+      "typedNext": "If it is for these, delete it first, so that the employee is not paid twice.",
+      "way": "Each addition starts with the payout way of its item; business trips are by default paid by hand outside the settlement. You can change the way under \"Edit\" afterwards.",
+      "take": "Add the chosen ones to the settlement",
+      "trip": "Business trip, days from {{from}} to {{to}}",
+      "tripDay": "Business trip, {{date}}",
+      "tickets": "Flight tickets of {{year}}",
+      "done": "The chosen ones were added and the net recalculated.",
+      "doneOutside": "The chosen ones were added and the settlement recalculated. Some or all of them are paid by hand outside it, so they are not in its net. Change that under \"Edit\" of each addition.",
+      "none": "Nothing was added, because of what stands under the line concerned. Clear its mark, then add the rest.",
+      "doubt": "The connection was lost and we don't know whether the chosen ones were added. Press the button again; nothing is added twice.",
+      "notSaved": "Nothing was added. Try again.",
+      "noRoom": "The settlement has room for only this many more additions and deductions: {{n}}.",
+      "fixed": "This is the amount of the approved request, so it does not change here.",
+      "editHint": "This addition is for an approved request. Its note and payout way can change, its amount cannot.",
+      "deleteHint": "After that a payroll run can take the request, or it can be added here again.",
+      "refused": {
+        "NOT_FOUND": "This request is no longer there.",
+        "NOT_APPROVED": "This request is no longer approved.",
+        "PAID_OUTSIDE": "It is recorded that the employee got the amount of this trip outside payroll.",
+        "NO_AMOUNT": "This request has no amount yet.",
+        "AFTER_LAST_DAY": "This trip began after the last working day.",
+        "IN_PAYROLL": "This request is in a run that was locked, so it may have been paid.",
+        "IN_SETTLEMENT": "This request is in another settlement of the employee.",
+        "CHANGED": "A payroll run took this request at the same moment. Try again."
+      }
+    },
+    "way": {
+      "label": "How it is paid",
+      "IN_RUN": "With this settlement",
+      "OUTSIDE_RUN": "By hand, outside the settlement",
+      "about": {
+        "IN_RUN": "The amount counts in the net of the settlement.",
+        "OUTSIDE_RUN": "The amount is recorded here and does not count in the net; HR pays it to the employee separately."
+      },
+      "standard": "usual for this item",
+      "unknown": "If you choose nothing, it is as the item is set in the employee's pay group.",
+      "isOutside": "Paid by hand outside the settlement, so not in its net.",
+      "outsideTotal": "Paid by hand outside the settlement:"
     }
   },
   "attendance": {
@@ -1232,7 +1296,7 @@
       "ATTENDANCE_SHEET_CHANGED": "The settlement was not sent: the last days or their attendance changed after the review. Ask for the review again."
     },
     "about": "About this review",
-    "noPay": "These days are in no confirmed monthly sheet and in no locked payroll run. The review is for the settlement only: it confirms no day for pay.",
+    "noPay": "These days are in no confirmed monthly sheet and in no locked payroll run. If the pay group is paid by the monthly sheet and that sheet is not confirmed, the salary in this settlement counts with these days once they are reviewed. The review confirms no day for a payroll run.",
     "employee": "Employee",
     "lastDay": "Last working day",
     "condition": "Before the settlement is sent",
@@ -1284,7 +1348,7 @@
     "confirm": {
       "open": "Confirm the days",
       "title": "Confirm the last days of {{name}}?",
-      "text": "You confirm that you reviewed the days shown, for this settlement. This confirms no day for pay and changes no attendance.",
+      "text": "You confirm that you reviewed the days shown, for this settlement. The salary in it may count with them. This confirms no day for a payroll run and changes no attendance.",
       "submit": "Confirm",
       "done": "The days were confirmed for this settlement."
     },
@@ -1363,7 +1427,7 @@
     "question": "Answer",
     "pick": "Choose",
     "sentHint": "The settlement was sent, so no amount can be added to it now.",
-    "addFirst": "This settlement has no addition. First add the amount under \"Additions and deductions\" on this page, then come back here.",
+    "addFirst": "This settlement has no addition that can pay it. First add the amount under \"Additions and deductions\" on this page, then come back here.",
     "entry": "Which addition pays it?",
     "entryHint": "One addition can cover more than one month.",
     "entryOption": "{{name}}: SAR {{amount}}",
@@ -1400,7 +1464,8 @@
       "NOT_OPEN": "Your answer was not saved: this month no longer waits for an answer. Close this window and check the list.",
       "UNREAD": "Your answer was not saved: what was decided for this month changed meanwhile, and it could not be read. Close this window and reload the page.",
       "amount": "The amount the run is to pay:"
-    }
+    },
+    "byHand": "HR pays it by hand outside this settlement, and it is not in its net"
   },
   "settings": {
     "coming": "Coming soon",
@@ -1566,12 +1631,15 @@
     "inDraft": "Those that wait for an answer stand under \"Attendance differences\" on this page. Those that appeared after the last calculation come in when you recalculate.",
     "overtimeWaiting": "Overtime of these days that waits for a decision, in none of the amounts here: {{time}}.",
     "trips": "Trips: {{number}}. Together:",
-    "tripsDraft": "To pay them, add the business trip item with their sum under \"Additions and deductions\". From then on no payroll run takes these trips, unless the addition is deleted or the settlement is cancelled.",
-    "tripsOutside": "The amounts of this settlement no longer change, so HR settles the difference with the employee outside it. This note stays afterwards too, because the system does not see what is settled outside it.",
-    "tripsTyped": "Entered in this settlement for business trips:",
-    "tripsDraftOther": "This is not the sum of the trips. Correct the amount of the addition: while it is here, no payroll run takes these trips.",
-    "tripsPending": "Additions cannot change while the settlement waits for approval. If it is rejected or its request is withdrawn, it becomes a draft again and can be corrected.",
-    "tripsCancelled": "This settlement is cancelled and pays nothing. The trips can be added to a new settlement for the employee."
+    "tripsTyped": "Typed by hand in this settlement for business trips:",
+    "unpaidPending": "Additions cannot change while the settlement waits for approval. If it is rejected or its request is withdrawn, it becomes a draft again and can be corrected.",
+    "unpaidCancelled": "This settlement is cancelled and pays nothing. They can be added to a new settlement for the employee.",
+    "unpaidOutside": "The amounts of this settlement no longer change, so HR settles the difference with the employee outside it. This note stays afterwards too, because the system does not see what is settled outside it.",
+    "tickets": "Ticket requests: {{number}}. Together:",
+    "ticketsTyped": "Typed by hand in this settlement for flight tickets:",
+    "unpaidDraft": "To pay them, add them under \"Additions and deductions\" on this page. From then on no payroll run takes them, unless the addition is deleted or the settlement is cancelled.",
+    "unpaidDraftOther": "What was typed by hand is not their sum. It is clearer to delete it and add each of them under \"Additions and deductions\" on this page, so that each is known by itself.",
+    "toTrips": "Open the trips of the employees"
   },
   "differences": {
     "title": "Attendance differences",
@@ -1621,8 +1689,90 @@
       "choose": "The settlement was not sent: a day changed after somebody chose what happens with its difference. Choose again, then send it.",
       "ATTENDANCE_CHOICE_OUTDATED": "The settlement was not sent: a day changed after somebody chose what happens with its difference. Recalculate to see which day it is, then choose again.",
       "ATTENDANCE_LINES_CHANGED": "The settlement was not sent: more is now deducted for attendance differences than at the last calculation. Recalculate, check the days, then send it.",
-      "PAYROLL_BUSY": "The settlement was not sent: a payroll run with these days is being processed. Wait a moment, then send it again."
+      "PAYROLL_BUSY": "The settlement was not sent: a payroll run of this employee is being processed. Wait a moment, then send it again."
     },
     "waiting": "Overtime nobody accepted: {{time}}."
+  },
+  "salary": {
+    "title": "Salary up to the last working day",
+    "hint": "Each month that no payroll run has paid, calculated as a run does it. The last day to pay (Article 88) applies to the salary too, whether it is paid here or in a run.",
+    "none": "No month of the salary is in this settlement.",
+    "noneDraft": "No month of the salary is in this settlement: payroll runs paid the salary up to the last working day, or the pay group has no run at all, or the month was locked without the employee and stands under \"Earlier months\", or the settlement was calculated before the salary was part of it. Recalculate to be sure, and if salary is left, pay it in time.",
+    "changed": "One of these months was worth another amount at the final approval, so the settlement went back to draft. Recalculate, check the months, then send it again.",
+    "stuck": "The settlement is not sent while a month in it cannot be calculated. Repair the cause and recalculate, or leave the month out with a reason.",
+    "paidDays": "Days paid: {{paid}} of {{of}}",
+    "toPay": "Amount of the month:",
+    "toTake": "The deductions of the month are more than its salary; the employee owes the rest:",
+    "outside": "Overtime and additions paid by hand, not in this amount:",
+    "keptBack": "Penalties and custody charges above what a month may be deducted, not taken from this month:",
+    "held": "Kept back of this month for a court order, already taken off its amount:",
+    "lines": "Lines of the month",
+    "stand": {
+      "HERE": "In the net",
+      "STUCK": "Cannot be calculated",
+      "LEFT_OUT": "Left out of the settlement",
+      "SKIPPED": "Skipped month",
+      "RUN": "Paid by a run",
+      "TOO_LONG": "Days paid after the last one",
+      "SENT_TOO_LONG": "Sent run has days after the last one"
+    },
+    "why": {
+      "LEFT_OUT": "This settlement does not pay it. It is paid only if a payroll run includes the employee, so make sure that one does.",
+      "SKIPPED": "The run of this month was skipped. The settlement pays it only if you choose so.",
+      "RUN": "The run of this month was sent with this employee in it, so the run pays it and this settlement does not.",
+      "TOO_LONG": "A locked run paid these days, and they are after the last working day. Nothing is taken back by itself. If they must be taken back, add them as a deduction under \"Additions and deductions\".",
+      "SENT_TOO_LONG": "This run has days after the last working day; it was sent and is not locked. Nothing is paid yet, so deduct nothing: return the run and calculate it again."
+    },
+    "problem": {
+      "NO_CONTRACT": "No contract covers this month. Add the contract, then recalculate.",
+      "FORMULA_STOPPED": "A formula in the employee's pay cannot be worked out. Correct it or its data, then recalculate.",
+      "OTHER_LEGAL_ENTITY": "The employee belonged to another legal entity in this month, and that entity owes the salary of the month.",
+      "RUN_CLOSED": "The run of this month was sent or locked without the employee.",
+      "OVER_LIMIT": "The deductions entered for the employee are above what may be taken of a month, or need their consent. Change them as for a run, then recalculate.",
+      "OTHER_AMOUNTS": "An amount waits for the employee in this month that only a run can pay: a payslip correction, an earlier month, a business trip or a penalty given back. If it is a business trip, add its item to this settlement, then recalculate.",
+      "NOT_CALCULATED": "The pay of this month cannot be calculated now; a run of it could not be calculated either."
+    },
+    "attendance": {
+      "MONTHLY_SHEET": "Attendance comes from the confirmed monthly sheet.",
+      "SETTLEMENT_SHEET": "Attendance comes from the review of the last days for this settlement.",
+      "RECORDS": "Attendance as it is recorded: the pay group does not wait for a sheet.",
+      "NOT_REVIEWED": "Nobody confirmed the attendance of these days, so nothing is added or deducted for attendance.",
+      "NOT_USED": "The pay of this pay group does not depend on attendance."
+    },
+    "attendanceTo": "It counts up to {{date}}.",
+    "choose": "Choose",
+    "change": "Change the choice",
+    "leaveOut": "Leave it out",
+    "dialog": "Salary of {{month}}",
+    "dialogText": "The draft is calculated again after saving. Whoever chooses here does not approve the settlement.",
+    "question": "What happens with the salary of this month?",
+    "how": {
+      "PAY": "This settlement pays it",
+      "LEAVE_OUT": "Leave it out with a reason"
+    },
+    "reasonLength": "Write {{min}} to {{max}} characters.",
+    "amountChanged": "Nothing was saved: the amount of this month changed since the last calculation. Close this window and recalculate the settlement, then choose again.",
+    "done": "The choice was saved and the settlement calculated again.",
+    "goTo": "Go to the salary",
+    "notSent": {
+      "repair": "The settlement was not sent: the salary of a month in it cannot be calculated. Repair the cause and recalculate, or leave the month out with a reason.",
+      "SALARY_NOT_CALCULATED": "The settlement was not sent: the salary of a month in it cannot be calculated. Recalculate to see which month and why.",
+      "SALARY_CHANGED": "The settlement was not sent: the salary up to the last working day changed since the last calculation. Recalculate, check the months, then send it."
+    },
+    "busy": "Nothing was saved: a payroll run of this employee is being processed. Try again in a moment.",
+    "paper": {
+      "month": "Salary of {{month}}",
+      "run": "Paid in the payroll run",
+      "not": "Not in this settlement"
+    },
+    "outsideHere": "HR pays it; no payroll run lists it any more.",
+    "keptBackHere": "They stay open, and no later run takes them.",
+    "bankFile": "The run of this month was locked before and its bank file was exported, then the run was reopened. Make sure the bank did not pay the employee, so that nothing is paid twice.",
+    "days": "Days from {{from}} to {{to}}",
+    "sentBefore": "It also pays the days of this month up to the last working day, so this settlement does not pay them while that run is sent.",
+    "runClosed": "The payroll run of one of these months was sent or locked after this settlement was sent, so the month was not calculated again. Check whether the salary, leave or attendance of that month changed since. This stops nothing.",
+    "runClosedPay": "The payroll run of a salary month in this settlement was sent or locked after the settlement was sent, so the month was not calculated again. Before you pay, check whether the salary, leave or attendance of that month changed since.",
+    "runClosedWays": "There are two ways out: HR returns or reopens that run and then recalculates the settlement, or you leave the month out with a reason and add the salary by hand under \"Additions and deductions\".",
+    "leftOutClosed": "This settlement does not calculate it, and its run was sent or locked without the employee. The salary is paid only if it is added by hand under \"Additions and deductions\", or if the run is returned or reopened to include the employee."
   }
 }

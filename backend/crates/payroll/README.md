@@ -273,6 +273,18 @@ settlement, priced by the same `attendance_difference::priced`, the days of a mo
 `payroll_settlement_differences` keeps the choice and, from the sending on, the claim: `due` leaves a claimed one out, and the database refuses
 to lock a run that names one. Lock order: settlement, sheets of the legal entity, runs that are not locked (`FOR SHARE NOWAIT`), claim.
 
+**The last salary in a final settlement (src/last_salary.rs, T-0290 S-F1, migration 0176).** The months up to the last working day that no
+sent or locked run has are paid by the settlement. There is no second arithmetic: each month is really calculated by `calculate_up_to`, for him
+alone and as if he had left, in a savepoint that is undone. A rule added to a run is therefore in the settlement too. What a run settles besides
+its own month (a correction, an earlier month, a given-back penalty) must be added to `only_a_run_pays`, else the settlement pays it and
+the run pays it again. Approved trips and flight tickets are not offered to that calculation at all: the settlement names them and HR takes each in
+(`trip_pay::take`, q1138-9), and the sending frees those the open runs of its months carry (`trip_pay::let_go`).
+A run that was locked before keeps its own (`trip_pay::keeps_one`): that month is OTHER_AMOUNTS, HR leaves it out and the run pays both (q1181-1). Their item typed by hand into the
+open run is paid with the month as any entry, and the settlement warns while a request is left. From the sending on the days stand in `payroll_settled_days`: `pay_groups::crew` leaves him out of their months and the
+database refuses to lock a run that has him. Only the month of the last working day counts attendance past the cut-off day (`Leaver::is_last`);
+an earlier month stops at it, for the next one starts after it. The sending also frees the loan instalments the open runs of these months hold
+(`runs_of`), since the settlement takes the whole loan. Lock order: settlement, sheets, open runs (`FOR UPDATE NOWAIT`), loans, payslips, claim.
+
 ## What the law asks for before a salary is cut (src/deduction_limit.rs, src/sending.rs, T-0229, migration 0060)
 - **Half of the wage due (Art. 93).** Every calculation stores `facts.deduction_limit` (wage due, half, taken, social insurance). Typed entries are
   never cut or moved; somebody above the half stops the sending. Social insurance alone above it stops nothing: nobody can split it (lawyer).
@@ -304,6 +316,25 @@ constant `PAYMENT_RECORD`), `GET /v1/payroll/payslips/{payslip_id}/payment-histo
   never recorded anew (T-0229).
 - The bank file (`wps.rs`) needs a LOCKED run and leaves out whoever has an open place (`ALREADY_PAID`); it takes chosen people.
 - The employee sees status, date and method (`PayslipPayment`), never the reference, the reason, the note or who recorded it.
+
+## Salaries paid together (src/transfers.rs, src/payment_blocks.rs, T-0261 S1, migration 0177)
+`GET /v1/payroll/runs/{id}/payment-blocks` and the transfers of a run: make, pay, cancel, another day, one, the log. Rights as for "Who was paid",
+with the roles of the pay group. It still only records; nothing is sent to a bank.
+- A block = the salaries of a LOCKED run with one way of payment. `way_of()` is the one place that decides it. A salary that is paid or in a transfer stays in
+  the block of that transfer, whatever his file says later (OTHER_WAY_NOW tells).
+- Blocks = `net_total` − `below_zero` − `with_later` + `earlier`; the answer has every part. Without those three the sum is the net.
+- A transfer is PREPARED (it holds its salaries: IN_TRANSFER for every other payment or carry, and the run is not reopened: RUN_HAS_TRANSFER), PAID or
+  CANCELLED. One live transfer per salary: partial unique index `payroll_transfer_people_open`.
+- Paying and cancelling go through `payments::pay_out` and `take_back`, so loans, history, audit and notices are those of a single record. What is
+  recorded for people is a transfer too (`recorded_singly`), one per way. Undoing the last salary alone cancels its transfer with that reason.
+- Nobody pays himself: his salary stays in the rest and the answer names him (`left_out`). After the bank file of a transfer was made with him in it he cannot
+  mark it paid (409 `people` OWN_SALARY_IN_FILE): he would be open again and go to the bank twice.
+- The bank file takes `transfer_id`. Whom it leaves out (`skipped`) leaves the transfer (NOT_IN_FILE) and is open again, since paying it pays everybody in it. They are
+  stored as CANCELLED and told apart by their time: `closed_at` not after `file_exported_at`. Cancelling a prepared one after its file was made
+  asks for `acknowledge_bank_file`. Every run that has somebody in it is marked as exported; without it, people of a prepared transfer are left out (IN_TRANSFER).
+- `GET …/payment-blocks/export?way=` is one block as a workbook (rows `src/payment_block_file.rs`, sheet `reports::payment_block`): account and identity number masked,
+  only for a reader of every employee file. Needs the right of the bank file.
+- Payments recorded before 0177 have no transfer: they are in the block of how they were paid.
 
 ## Did it arrive (src/receipts.rs, T-0150 slice 2, migration 0057)
 `POST /v1/me/payslips/{run_id}/receipt` (`payroll.payslip.read_own`, the caller's own salary only), `POST …/payments/received` and
@@ -534,8 +565,8 @@ way HOUSING is worked out is set here (next section).
 - **The switch per pay group** (`src/entry_switches.rs`, s3a-5): `enabled` of the group's row, for a ready type and an own name, wins over the company both ways; null = follows. Every place that
   refuses or offers a name takes `EntrySwitches`. Off is refused (`IN_OPEN_RUN`) while an open run it reaches has an amount, so no switch moves an amount and no run is marked.
 - A new reader of `payroll_run_entries` that adds amounts must leave OUTSIDE_RUN out.
-- **Business trip and expense claim** (S3m-3) start outside the run; the company may choose another way. The amount of an approved
-  trip comes by itself (T-0270, below); that of a claim is entered by hand until T-0177.
+- **Business trip, flight ticket and expense claim** (S3m-3, T-0297) start outside the run; the company may choose another way. The amount of an approved
+  trip or ticket comes by itself (T-0270 and T-0297, below); that of a claim is entered by hand until T-0177.
 - **Ready additions** (`entry_names::READY_ADDITIONS`): codes `ADD_READY_…`, which no company can have. A company that has one of these names as its own keeps it, and is not offered the ready one.
 - **Ready deductions of S3l** (`READY_DEDUCTIONS`, same rule): `DED_READY_PENALTY` for a penalty that was not recorded as a violation (a recorded one is taken by the discipline module, line
   `DISCIPLINARY_DEDUCTION`), and `DED_READY_ADJUSTMENT`. The penalty, and an own deduction called absence or social insurance, answer `also_taken_by_system`: a warning, the system may take it too, and then both lines are taken.
@@ -602,10 +633,21 @@ way HOUSING is worked out is set here (next section).
 ## The annual ticket policy (src/ticket_policy.rs, T-0282, migration 0133)
 `/v1/payroll/ticket-policy` (read `payroll.run.read`, change `payroll.component.manage`): one policy per company (`payroll_ticket_policies`) and a
 cost per nationality (`payroll_ticket_costs`).
-- **Stored only.** Nothing in a run, a payslip or a settlement reads it; paying a ticket is its own slice.
+- A ticket request takes its family limit and its cost from here (next section); no run reads the policy itself. `BY_CONTRACT` can be stored, but no ticket is asked for while it is chosen.
 - `GET` lists every nationality of an active employee and every one with a cost, with the number of employees. No cost = null, never 0.
 - `PUT` saves the policy, `PUT …/costs/{nationality}` one cost. A cost can come before the policy: `pays` is null until it is chosen.
 - One version for both (409 STALE_VERSION); 0 = nothing was ever saved. Without family 0 members are stored.
+
+## Flight tickets (src/tickets.rs, src/trip_pay.rs, T-0297, migration 0175)
+`/v1/payroll/tickets` (`payroll.ticket.read`, `.request`, `.request_on_behalf`, `.manage`). Who decides is the chain of the built-in type `flight_ticket`; a step of it opens the request without a right on it.
+- **Our decisions until the rule is known, each in one place.** The year is the calendar year in Riyadh (`tickets::year_of`) and only the current one can be asked for; one request per year that waits or is approved
+  (`ONE_A_YEAR`, and a unique index). No waiting time: whoever decides sees `hire_date`, `service_months` and `paid_in_month` (a locked run already paid a ticket for that year: a request counts for its own year, an item typed by hand for the year of its run). Every
+  family member gets the full cost of the employee's nationality (`Today::terms`), up to the policy's number and to how many of his file are kept for travel tickets. The company pays the amount; it books nothing.
+- **What stops a payment** is one `TicketProblem`. By contract, without a policy or with too many family members the request is refused. Without a cost it is accepted and only the last approval is refused
+  (409 `ticket` NO_TICKET_COST): somebody with `payroll.component.manage` enters the cost first.
+- **Frozen at the approval, paid once, cancelled, switched** as a business trip: `trip_pay::KINDS` and `trip_switch` serve both. Codes `TICKETS_STOPPED`, `IN_OPEN_TICKETS`. The first open run that ends in its year or later.
+- The facts for conditions hold no amount. Somebody who leaves: his final settlement names the ticket and its ticket item pays it, as for a
+  trip; what he asks for after the last working day of that settlement is paid by a run again (`trip_pay::TICKETS`).
 
 ## The hour rate policies (src/hour_policies.rs, T-0285, migration 0150)
 `/v1/payroll/hour-policies` (read `payroll.run.read`, change `payroll.component.manage`): how many hours (3 to 12, whole) the day of a group of employees has when an hour is priced.
@@ -621,24 +663,28 @@ cost per nationality (`payroll_ticket_costs`).
 
 ## The business trip policies (src/trip_policies.rs, T-0283, migration 0136)
 `/v1/payroll/trip-policies` and `/v1/payroll/trip-cities` (read `payroll.run.read`, change and list of candidates `payroll.component.manage`).
-- An approved trip takes its amounts from here (next section). PER_DAY / PER_NIGHT says how days of stay will be counted; no total changes by it.
+- An approved trip takes its amounts from here (next section). PER_DAY / PER_NIGHT says how the stay is counted; `total` of a destination is for one day.
 - A policy is saved whole, with destinations and employees under one version (409 STALE_VERSION). `total` of a destination = its three amounts added.
 - One trip policy per employee: 409 IN_OTHER_POLICY at `employee_ids[n]`; `GET …/candidates` names the other policy. Only active employees can be added;
   whoever leaves stays until he is taken out.
 - One change of policies and cities per company at a time (advisory lock). Cities are added and listed, not renamed or deleted.
 
-## Business trips (src/trips.rs, src/trip_amount.rs, src/trip_pay.rs, T-0270, migration 0173)
+## Business trips (src/trips.rs, src/trip_amount.rs, src/trip_pay.rs, src/agreed.rs, T-0270, migrations 0173 and 0180)
 `/v1/payroll/trips` (`payroll.trip.read`, `.request`, `.request_on_behalf`, `.manage`). Who decides is the chain of the built-in type `business_trip`; a step of it opens the trip without a right on it.
-- **The rule of the amount is open.** `trip_amount::part` has one line per allowance and each answers `None` until it is known how the amount follows from the days. The last approval of a trip with such an
-  amount above 0 is refused (409 `trip` TRIP_AMOUNT_RULE_OPEN, one `allowance` per open one). An answer changes one line there and its test.
-- **Frozen in the decision job**, not in the decide guard: a guard is also asked when a request is only opened, so it must only read. A policy that changed in between leaves `amount_problem` and nothing is paid.
+- **The amount** (`trip_amount::working`): the policy's amount for one day × the days of the trip; accommodation by the night has one less. The travel days of the city are a limit (0 = none). Nothing is
+  rounded. `working` shows the parts. It is a proposal: `PUT …/{id}/amount` (`.manage` and `payroll.run.read`) types another one with a note, or says that it was paid outside payroll: then no run takes it.
+- **No trip waits for a policy.** Without one, or for a city it does not have, the trip has no amount (`problem`) and is approved all the same. HR types the amount before, or once after, the approval; after
+  it only somebody who neither asked nor decided (PARTY_TO_THE_TRIP), the account owner excepted. `needs_amount=true` lists these trips.
+- **Four eyes.** Whoever changed the amount, also back again, does not give the last approval (CHANGED_THE_AMOUNT), the account owner excepted. Nobody sets the amount of his own trip.
+- **The approver approves the amount he saw** (src/agreed.rs, q1151-2), for trips and tickets: the decision carries `seen_amount`; another amount by now is 409 AMOUNT_CHANGED. A missing one means he saw none.
+  What he saw is stored in `agreed` in the same transaction (`approvals::LastApproval`) and the decision job copies it. An approval by the system has no `agreed`: the job works the amount out.
 - **Paid once.** `pay_run_id` is the one run that carries a trip. `trip_pay::for_run` offers the trips to a calculation, `hold` keeps those on a payslip and frees the rest, `release` frees them when the run is
   deleted or its month skipped. First open run that does not end before the trip begins. The database refuses a change once the run was sent.
 - **Cancelling** takes it off an open run (`needs_recalculation`); 409 IN_PAYROLL in a sent, approved or locked one.
 - **Its item** (src/trip_switch.rs) is switched like the others, for the company or a pay group. Off: no new trip (`TRIPS_STOPPED`). It stays
   on while trips it reaches wait for a decision or a run (`IN_OPEN_TRIPS`) or an open run carries one (`IN_OPEN_RUN`). An approved trip is always paid, also in a group where the item is off.
 - **Its days** are `time_trip_days` of attendance: no punch is asked for from the approval on; a confirmed sheet gets a difference (`BUSINESS_TRIP`).
-- Somebody who leaves and is in no later run: his final settlement names the trip, and its trip item pays it. No run takes it then (`Leavers::settled_by_hand`, q1150-1): one that carries it is neither sent nor locked (INPUTS_CHANGED, SETTLED_BY_HAND) until it is calculated again. Only a run that was locked before keeps it, and the settlement warns.
+- Somebody who leaves and is in no later run: his final settlement pays the trip, by an addition that names it or by the trip item typed by hand. No run takes it then (`trip_pay::settled`, q1150-1, q1150-3), nobody cancels one that is named there, and it no longer keeps the item switched on: one that carries it is neither sent nor locked (INPUTS_CHANGED, SETTLED_BY_HAND) until it is calculated again. Only a run that was locked before keeps it, and the settlement warns.
 - Not covered: the answer of a run deletion does not count released trips.
 
 ## The company's names, put in order (src/company_names.rs, T-0170, migration 0044)

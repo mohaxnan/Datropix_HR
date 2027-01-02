@@ -441,3 +441,97 @@ describe('adjustModel', () => {
     expect(amountStands({ award_edit: edit } as unknown as Settlement, 'AWARD', { amount: 5, reason: 'r' })).toBe(false);
   });
 });
+
+describe('approved trips and tickets, and how an addition is paid (T-0290, 0181)', () => {
+  const TRIP = { trip_id: 'd0000000-0000-4000-8000-000000000001', first_day: '2026-06-02', last_day: '2026-06-04', amount: 60_000 };
+  const TICKET = { ticket_request_id: 'd0000000-0000-4000-8000-000000000002', year: 2026, amount: 240_000 };
+  const title = 'Approved trips and tickets paid nowhere else';
+  async function unpaid() {
+    const w = await draft();
+    w.db.unpaid = new Map([[w.settlement.id, { trips: [TRIP], tickets: [TICKET] }]]);
+    Object.assign(w.settlement, { unpaid_trips: { count: 1, amount: 60_000, by_hand: 0, trips: [TRIP] }, unpaid_tickets: { count: 1, amount: 240_000, by_hand: 0, tickets: [TICKET] } });
+    return w;
+  }
+
+  it('the chosen ones become additions; the trip is paid by hand outside, so neither the net nor the receipt has it, until its way is changed', async () => {
+    const { open, settlement: s, extra } = await unpaid();
+    const sent: unknown[] = [];
+    extra.push(http.post(`${ONE}/requests`, async ({ request }) => void sent.push(await request.clone().json())));
+    extra.push(http.put(`${ONE}/entries/:entry`, async ({ request }) => void sent.push(await request.clone().json())));
+    const net = s.net_amount;
+    const { user } = open();
+    const list = within(await region(title));
+    expect(list.getByText(/^Flight tickets of 2026/)).toBeInTheDocument();
+    await user.click(list.getByRole('button', { name: 'Add the chosen ones to the settlement' }));
+    expect(await screen.findByText(/^The chosen ones were added.*Some or all of them are paid by hand outside it/)).toBeInTheDocument();
+    expect(sent[0]).toEqual({ requests: [{ kind: 'BUSINESS_TRIP', request_id: TRIP.trip_id }, { kind: 'FLIGHT_TICKET', request_id: TICKET.ticket_request_id }] });
+    expect(screen.queryByRole('region', { name: title })).toBeNull();
+    expect(s.net_amount).toBe(net + 240_000);
+    const paper = within(screen.getByRole('article'));
+    expect(within(paper.getByRole('region', { name: 'Additions paid by hand outside this settlement' })).getByText('Business trip')).toBeInTheDocument();
+    expect(paper.getByText(/It does not cover the additions that are paid by hand outside this settlement: Business trip \(600\.00 SAR\)\.$/)).toBeInTheDocument();
+
+    await press(user, 'Edit Business trip');
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(dialog.queryByLabelText(/^Amount/)).toBeNull();
+    expect(dialog.getByRole('radio', { name: 'By hand, outside the settlement' })).toBeChecked();
+    await user.click(dialog.getByRole('radio', { name: 'With this settlement' }));
+    await user.click(dialog.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(s.net_amount).toBe(net + 300_000));
+    expect(sent[1]).toEqual({ amount: 60_000, note: null, payment_way: 'IN_RUN', expected_version: 1 });
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Additions paid by hand outside this settlement' })).toBeNull());
+  });
+
+  it('what an amount typed by hand may pay already is not ticked from the start; the other kind is', async () => {
+    const { open, settlement: s } = await unpaid();
+    s.unpaid_trips!.by_hand = 60_000;
+    const { user } = open();
+    const list = within(await region(title));
+    expect(list.getByText(/The additions have an amount typed by hand/)).toBeInTheDocument();
+    expect(list.getByRole('checkbox', { name: /^Business trip/ })).not.toBeChecked();
+    expect(list.getByRole('checkbox', { name: /^Flight tickets/ })).toBeChecked();
+    await user.click(list.getByRole('checkbox', { name: /^Business trip/ }));
+    expect(list.getByRole('checkbox', { name: /^Business trip/ })).toBeChecked();
+  });
+
+  it('one is refused: why stands at its line, nothing was added, and the rest can be added without it', async () => {
+    const { open, settlement: s, extra } = await unpaid();
+    let refuses = true;
+    extra.push(http.post(`${ONE}/requests`, () => (refuses ? HttpResponse.json({ error: { code: 'CONFLICT', message: 'x', request_id: null, details: [{ field: `requests.${TRIP.trip_id}`, code: 'IN_PAYROLL' }] } }, { status: 409 }) : undefined)));
+    const { user } = open();
+    const list = within(await region(title));
+    await user.click(list.getByRole('button'));
+    expect(await list.findByText('This request is in a run that was locked, so it may have been paid.')).toBeInTheDocument();
+    expect(list.getByText(/^Nothing was added, because of what stands under the line concerned/)).toBeInTheDocument();
+    expect(s.entries ?? []).toHaveLength(0);
+    refuses = false;
+    await user.click(list.getByRole('checkbox', { name: /^Business trip/ }));
+    await user.click(list.getByRole('button'));
+    expect(await screen.findByText('The chosen ones were added and the net recalculated.')).toBeInTheDocument();
+    expect(s.entries!.map(({ code }) => code)).toEqual(['ADD_READY_FLIGHT_TICKET']);
+  });
+
+  it('a lost answer: added is said only when they are there', async () => {
+    const { open, extra, settlement: s } = await unpaid();
+    extra.push(http.post(`${ONE}/requests`, () => HttpResponse.error()));
+    const { user } = open();
+    const list = within(await region(title));
+    await user.click(list.getByRole('button'));
+    expect(await list.findByText('Nothing was added. Try again.')).toBeInTheDocument();
+    expect(s.entries ?? []).toHaveLength(0);
+  });
+
+  it('an addition typed by hand asks how it is paid; a deduction does not', async () => {
+    const { open, extra } = await draft();
+    const sent: SettlementEntryInput[] = [];
+    extra.push(http.post(`${ONE}/entries`, async ({ request }) => void sent.push((await request.clone().json()) as SettlementEntryInput)));
+    const { user } = open();
+    const dialog = within(await fillAddition(user));
+    await user.click(dialog.getByRole('radio', { name: /^By hand, outside the settlement/ }));
+    await user.click(dialog.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Paid by hand outside the settlement, so not in its net.')).toBeInTheDocument();
+    expect(sent[0]).toMatchObject({ kind: 'ADDITION', amount: 150_000, payment_way: 'OUTSIDE_RUN' });
+    await user.click(screen.getByRole('button', { name: 'Add a deduction' }));
+    expect(within(await screen.findByRole('dialog')).queryByRole('radio')).toBeNull();
+  });
+});

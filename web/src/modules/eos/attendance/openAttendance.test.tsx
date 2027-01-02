@@ -74,12 +74,12 @@ describe('what attendance still holds about a leaver (#1127)', () => {
       const [first, second] = within(screen.getByText(/^Trips: 2/).parentElement!).getAllByRole('listitem');
       expect(first).toHaveTextContent(/02 Mar 2026 to .*04 Mar 2026: 600\.00/);
       expect(second).toHaveTextContent(/20 Mar 2026: 300\.00/);
-      expect(screen.getByText(/^To pay them, add the business trip item with their sum/)).toBeInTheDocument();
-      expect(screen.queryByText(/^Entered in this settlement/)).toBeNull();
+      expect(screen.getByText(/^To pay them, add them under "Additions and deductions" on this page/)).toBeInTheDocument();
+      expect(screen.queryByText(/^Typed by hand in this settlement/)).toBeNull();
       draft.unmount();
       show({ ...patch(50_000), status: 'DRAFT' });
-      expect(await screen.findByText('Entered in this settlement for business trips:')).toHaveTextContent('500.00');
-      expect(screen.getByText(/^This is not the sum of the trips/)).toBeInTheDocument();
+      expect(await screen.findByText('Typed by hand in this settlement for business trips:')).toHaveTextContent('500.00');
+      expect(screen.getByText(/^What was typed by hand is not their sum/)).toBeInTheDocument();
     });
 
     it('while it waits for approval it can still become a draft; confirmed, HR settles the rest outside and the note stays', async () => {
@@ -94,14 +94,22 @@ describe('what attendance still holds about a leaver (#1127)', () => {
     it('a cancelled one pays nothing, so its additions are not counted', async () => {
       show({ ...patch(50_000), status: 'CANCELLED', warnings: ['BUSINESS_TRIPS_UNPAID', 'BUSINESS_TRIP_BY_HAND'] });
       expect(await screen.findByText(/^This settlement is cancelled and pays nothing/)).toBeInTheDocument();
-      expect(screen.queryByText(/^Entered in this settlement/)).toBeNull();
+      expect(screen.queryByText(/^Typed by hand in this settlement/)).toBeNull();
       expect(screen.queryByText(/nothing is paid twice/)).toBeNull();
     });
 
     it('more by hand than his unpaid trips is said without any trip to name', async () => {
       show({ warnings: ['BUSINESS_TRIP_BY_HAND'], unpaid_trips: null });
-      expect(await screen.findByText(/the addition is more than the trips that are not paid yet\. Check that nothing is paid twice/)).toBeInTheDocument();
+      expect(await screen.findByText(/the addition is more than the trips that are not paid yet.*Check that nothing is paid twice/)).toBeInTheDocument();
     });
+  });
+
+  it('tickets no run pays are said like the trips, each by its year; a trip without an amount leads to the trips', async () => {
+    show({ status: 'DRAFT', warnings: ['FLIGHT_TICKETS_UNPAID', 'BUSINESS_TRIPS_NO_AMOUNT'], unpaid_tickets: { count: 1, amount: 240_000, by_hand: 0, tickets: [{ ticket_request_id: 'k1', year: 2026, amount: 240_000 }] } }, { permissions: [P.eosRead, P.tripManage] });
+    expect(await screen.findByText(/^Ticket requests: 1\. Together:/)).toHaveTextContent('2,400.00');
+    expect(screen.getByText(/^Flight tickets of 2026/)).toHaveTextContent('2,400.00');
+    expect(screen.getByText(/has an approved business trip without an amount, so nobody pays it/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open the trips of the employees' })).toHaveAttribute('href', '/trips/manage');
   });
 
   it('overtime paid by hand is said although the two sums are 0 (q1127-4)', async () => {

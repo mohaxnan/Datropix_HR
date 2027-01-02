@@ -9,6 +9,7 @@ import { useApiClient } from '@/lib/api';
 import { type ApiFailure, callApi } from '@/lib/apiResult';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { EmployeeSelect, useEmployeeDirectory } from '@/modules/time/timeUi';
+import { isPayrollBusy } from './salary/salaryModel';
 import { eosApi } from './eosApi';
 import { type CalculatorErrors, type CalculatorValues, EMPTY_CALCULATOR, NOTE_MAX, validateCalculator } from './eosModel';
 import { TERMINATION_TYPES, type TerminationType } from './eosTypes';
@@ -50,6 +51,7 @@ export function EosCalculatorPage() {
   const [values, setValues] = useState<CalculatorValues>(() => ({ ...EMPTY_CALCULATOR, employee_id: readCalculatorQuery(search).employee ?? '' }));
   const [errors, setErrors] = useState<CalculatorErrors>({});
   const [failure, setFailure] = useState<ApiFailure | null>(null);
+  const [payrollBusy, setPayrollBusy] = useState(false);
   const [conflict, setConflict] = useState(false);
   const [busy, setBusy] = useState(false);
   const formRef = useRef<HTMLFormElement>(null);
@@ -69,6 +71,7 @@ export function EosCalculatorPage() {
     const hire = directory.byId.get(values.employee_id)?.hire_date ?? null;
     const next = validateCalculator(values, hire);
     setErrors(next);
+    setPayrollBusy(false);
     setConflict(false);
     if (Object.keys(next).length > 0) {
       focusFirstError();
@@ -87,6 +90,10 @@ export function EosCalculatorPage() {
     setBusy(false);
     if (outcome.ok) {
       navigate(`${EOS_PATHS.settlement(outcome.data.id)}?new=1`);
+      return;
+    }
+    if (isPayrollBusy(outcome.failure)) {
+      setPayrollBusy(true);
       return;
     }
     if (outcome.failure.code === 'CONFLICT') {
@@ -149,6 +156,11 @@ export function EosCalculatorPage() {
         </div>
         {values.termination_type ? <p className="text-sm text-muted-foreground">{t(`typeHint.${values.termination_type}`)}</p> : null}
         {failure ? <SaveFailureMessage failure={failure} /> : null}
+        {payrollBusy ? (
+          <InlineMessage tone="warning" role="alert">
+            {t('salary.busy')}
+          </InlineMessage>
+        ) : null}
         {conflict ? (
           <InlineMessage tone="warning" role="alert">
             {t('calc.error.open')}{' '}

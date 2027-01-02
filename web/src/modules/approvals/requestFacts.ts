@@ -30,6 +30,7 @@ const CODES = {
     'WAGE_UNKNOWN',
   ],
   tripAllowance: ['ACCOMMODATION', 'TRANSPORT', 'FOOD'],
+  yesNo: ['YES', 'NO'],
   penaltyKind: [
     'WRITTEN_WARNING',
     'DEDUCTION',
@@ -113,6 +114,11 @@ const names =
       : null;
   };
 
+/** A yes or no: as itself or as its code. */
+const yesNo = (value: unknown) => names('yesNo')(typeof value === 'boolean' ? (value ? 'YES' : 'NO') : value);
+/** A year is no quantity. */
+const year = (value: unknown): FactValue | null => (typeof value === 'number' && Number.isSafeInteger(value) ? { kind: 'text', text: String(value) } : null);
+
 export const FACT_LABELS = [
   'month',
   'legal_entity',
@@ -191,6 +197,10 @@ export const FACT_LABELS = [
   'attendance_to_take',
   'attendance_days_left_out',
   'attendance_left_out_to_take',
+  'salary_to_pay',
+  'salary_to_take',
+  'salary_months_left_out',
+  'salary_months_skipped',
   'absence_date',
   'absence_hours',
   'absence_minutes',
@@ -204,6 +214,11 @@ export const FACT_LABELS = [
   'trip_first_day',
   'trip_last_day',
   'trip_allowances',
+  'ticket_year',
+  'ticket_count',
+  'ticket_family',
+  'ticket_hired',
+  'ticket_paid',
 ] as const;
 type FactLabel = (typeof FACT_LABELS)[number];
 
@@ -346,6 +361,14 @@ const SPECS: Record<string, readonly FactSpec[]> = {
     { key: 'days', label: 'days', read: count, line: true, lineLabel: true },
     { key: 'allowances', label: 'trip_allowances', read: names('tripAllowance') },
   ],
+  // For which year and how many, and what the system does not check but the approver may (T-0297).
+  flight_ticket: [
+    { key: 'ticket_year', label: 'ticket_year', read: year, line: true },
+    { key: 'ticket_count', label: 'ticket_count', read: count, line: true, lineLabel: true },
+    { key: 'family_members', label: 'ticket_family', read: count },
+    { key: 'hire_date', label: 'ticket_hired', read: date },
+    { key: 'ticket_paid_this_year', label: 'ticket_paid', read: yesNo },
+  ],
   custody_request: [
     { key: 'kind', label: 'custody_kind', read: names('custodyKind') },
     { key: 'category', label: 'custody_category', read: names('custodyCategory'), line: true },
@@ -362,6 +385,9 @@ const SPECS: Record<string, readonly FactSpec[]> = {
     { key: 'earlier_months_paid_less', label: 'earlier_months_paid_less', read: money, line: true, lineLabel: true },
     // And what he is owed for changed attendance days that was left out with a reason.
     { key: 'attendance_left_out_to_pay', label: 'attendance_left_out_to_pay', read: money, line: true, lineLabel: true },
+    // And months of his salary that the settlement does not pay.
+    { key: 'salary_months_left_out', label: 'salary_months_left_out', read: count, line: true, lineLabel: true },
+    { key: 'salary_months_skipped', label: 'salary_months_skipped', read: count, line: true, lineLabel: true },
     { key: 'award_below_calculated', label: 'award_below_calculated', read: money, line: true, lineLabel: true },
     { key: 'leave_below_calculated', label: 'leave_below_calculated', read: money, line: true, lineLabel: true },
     { key: 'termination_type', label: 'termination_type', read: names('terminationType'), line: true },
@@ -382,6 +408,8 @@ const SPECS: Record<string, readonly FactSpec[]> = {
     { key: 'formulas_not_worked_out', label: 'formulas_not_worked_out', read: count },
     { key: 'settlement_additions', label: 'settlement_additions', read: money },
     { key: 'settlement_deductions', label: 'settlement_deductions', read: money },
+    { key: 'salary_to_pay', label: 'salary_to_pay', read: money },
+    { key: 'salary_to_take', label: 'salary_to_take', read: money },
     { key: 'attendance_to_pay', label: 'attendance_to_pay', read: money },
     { key: 'attendance_to_take', label: 'attendance_to_take', read: money },
     { key: 'attendance_days_left_out', label: 'attendance_days_left_out', read: count },

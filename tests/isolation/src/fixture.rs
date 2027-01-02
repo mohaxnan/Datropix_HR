@@ -72,6 +72,7 @@ pub struct Tenant {
     pub violation: Uuid,
     /// T-0148: a task template, a task rule, a task series and a task of this tenant (tasks FK probes).
     pub task_template: Uuid,
+    pub company_task: Uuid,
     pub task_rule: Uuid,
     pub task_series: Uuid,
     pub task_rule_run: Uuid,
@@ -101,11 +102,15 @@ pub struct Tenant {
     /// T-0242: a punch of the tenant's employee and a punch location group (punch places FK probes).
     pub time_punch: Uuid,
     pub punch_location_group: Uuid,
+    /// T-0261: a prepared transfer without people, number 800001.
+    pub payroll_transfer: Uuid,
     /// T-0152: a DRAFT exit case of this tenant's employee (exit case FK probes).
     pub exit_case: Uuid,
     /// T-0152 S2: a CONFIRMED settlement of this tenant, one of three without a payment (payment fixtures and
     /// FK probes; the table fixture pays the first by id).
     pub eos_settlement: Uuid,
+    /// T-0290 (0181): an addition of that settlement (request FK probe).
+    pub eos_settlement_entry: Uuid,
     /// T-0290 (0160): a version of the end-of-service rules of this tenant (correction FK probe).
     pub eos_rules: Uuid,
     pub eos_settlement_payment: Uuid,
@@ -490,14 +495,14 @@ async fn seed_tenant(pool: &PgPool, label: &str) -> Tenant {
     .fetch_one(&mut *tx)
     .await
     .expect("payroll run");
-    // T-0150: four locked months with a payslip of the employee. A payment needs one, and an INSERT fixture
+    // T-0150: eight locked months with a payslip of the employee. A payment needs one, and an INSERT fixture
     // cannot lock a run: it takes the first month that is not paid yet. Their ids sort last, so whoever takes
     // the first run of the tenant still gets the DRAFT one above.
     for statement in [
         "INSERT INTO payroll_runs (id, tenant_id, legal_entity_id, period_start, period_end) \
          SELECT overlay(gen_random_uuid()::text PLACING 'ffffffff' FROM 1 FOR 8)::uuid, e.tenant_id, \
          e.legal_entity_id, m::date, (m + interval '1 month - 1 day')::date FROM employees e, \
-         generate_series(TIMESTAMP '2025-01-01', TIMESTAMP '2025-04-01', interval '1 month') AS m \
+         generate_series(TIMESTAMP '2025-01-01', TIMESTAMP '2025-08-01', interval '1 month') AS m \
          WHERE e.tenant_id = $1 AND e.id = $2",
         "INSERT INTO payroll_payslips (tenant_id, run_id, employee_id, employee_code, days_in_period, employed_days, \
          gross_amount, deduction_amount, net_amount, employer_contribution, lines, facts) \
@@ -621,6 +626,7 @@ async fn seed_tenant(pool: &PgPool, label: &str) -> Tenant {
         custody_assignment: Uuid::nil(),
         violation,
         task_template: Uuid::nil(),
+        company_task: Uuid::nil(),
         task_rule: Uuid::nil(),
         task_series: Uuid::nil(),
         task_rule_run: Uuid::nil(),
@@ -640,8 +646,10 @@ async fn seed_tenant(pool: &PgPool, label: &str) -> Tenant {
         custom_field: Uuid::nil(),
         time_punch: Uuid::nil(),
         punch_location_group: Uuid::nil(),
+        payroll_transfer: Uuid::nil(),
         exit_case: Uuid::nil(),
         eos_settlement: Uuid::nil(),
+        eos_settlement_entry: Uuid::nil(),
         eos_rules: Uuid::nil(),
         eos_settlement_payment: Uuid::nil(),
         eos_settlement_payment_reversal: Uuid::nil(),
@@ -752,6 +760,16 @@ async fn seed_tenant(pool: &PgPool, label: &str) -> Tenant {
     .fetch_one(&mut *tx)
     .await
     .expect("task template");
+    tenant.company_task = sqlx::query_scalar(
+        "INSERT INTO company_tasks (tenant_id, module, name_ar, name_en, due_days, assignee_kind, assignee_membership_id) \
+         VALUES ($1, 'GENERAL', 'مهمة', $2, 3, 'PERSON', $3) RETURNING id",
+    )
+    .bind(id)
+    .bind(&tenant.marker)
+    .bind(tenant.owner_membership)
+    .fetch_one(&mut *tx)
+    .await
+    .expect("company task");
     tenant.task_rule = sqlx::query_scalar(
         "INSERT INTO task_rules (tenant_id, event_code, name_ar, name_en, lines, enabled) \
          VALUES ($1, 'REQUEST_APPROVED', 'قاعدة', $2, jsonb_build_array(jsonb_build_object('title', $2::text)), false) \
@@ -969,6 +987,17 @@ async fn seed_tenant(pool: &PgPool, label: &str) -> Tenant {
     .fetch_one(&mut *tx)
     .await
     .expect("custom field");
+    // T-0261: a prepared transfer of a locked month.
+    tenant.payroll_transfer = sqlx::query_scalar(
+        "INSERT INTO payroll_transfers (tenant_id, number, run_id, way, state, recorded_singly, created_by_membership_id) \
+         SELECT $1, 800001, id, 'DIRECT', 'PREPARED', true, $2 FROM payroll_runs \
+         WHERE tenant_id = $1 AND payments_tracked ORDER BY period_start LIMIT 1 RETURNING id",
+    )
+    .bind(id)
+    .bind(tenant.owner_membership)
+    .fetch_one(&mut *tx)
+    .await
+    .expect("prepared transfer");
     // T-0152: a DRAFT exit case of the tenant's employee.
     tenant.exit_case = sqlx::query_scalar(
         "INSERT INTO exit_cases (tenant_id, employee_id, initiated_by, legal_reason, notice_date, last_working_day, \
@@ -999,6 +1028,20 @@ async fn seed_tenant(pool: &PgPool, label: &str) -> Tenant {
     .fetch_all(&mut *tx)
     .await
     .expect("settlements to pay");
+    // T-0290 (0181): while it is a draft; the amount is in no sum, the database does not check that.
+    // Its id sorts last as theirs do: whoever takes the first entry gets one of a DRAFT, which takes an UPDATE.
+    tenant.eos_settlement_entry = sqlx::query_scalar(
+        "INSERT INTO eos_settlement_entries (id, tenant_id, settlement_id, kind, code, name_ar, amount, note, idempotency_key, \
+           created_by_membership_id) \
+         VALUES (overlay(gen_random_uuid()::text PLACING 'ffffffff' FROM 1 FOR 8)::uuid, $1, $2, 'ADDITION', 'SYNTHETIC', 'إضافة', 100, left($3, 300), gen_random_uuid(), $4) RETURNING id",
+    )
+    .bind(id)
+    .bind(settlements.iter().max().expect("a settlement"))
+    .bind(&tenant.marker)
+    .bind(tenant.owner_membership)
+    .fetch_one(&mut *tx)
+    .await
+    .expect("settlement entry");
     for status in ["PENDING_APPROVAL", "CONFIRMED"] {
         sqlx::query("UPDATE eos_settlements SET status = $3, confirmed_at = CASE WHEN $3 = 'CONFIRMED' THEN now() END \
              WHERE tenant_id = $1 AND id = ANY($2)",
@@ -1425,6 +1468,19 @@ async fn seed_tenant(pool: &PgPool, label: &str) -> Tenant {
     .execute(&mut *tx)
     .await
     .expect("days of a business trip");
+    // T-0297: an approved ticket request that can be cancelled or taken by a run, and one that waits.
+    sqlx::query(
+        "INSERT INTO payroll_ticket_requests (tenant_id, employee_id, year, family_members, requested_by_membership_id, status, \
+         decided_at, terms, amount) VALUES ($1, $2, 2026, 0, $3, 'APPROVED', now(), \
+         jsonb_build_object('nationality', 'SAU', 'cost', 100, 'tickets', 1, 'policy_version', 1), 100), \
+         ($1, $2, 2027, 1, $3, 'PENDING', NULL, NULL, NULL)",
+    )
+    .bind(id)
+    .bind(tenant.employee)
+    .bind(tenant.owner_membership)
+    .execute(&mut *tx)
+    .await
+    .expect("ticket requests");
     // T-0250 S3: the approvers of that group, as a chain of its own.
     tenant.approval_chain = sqlx::query_scalar(
         "INSERT INTO approval_chains (tenant_id, request_type_id, name, priority, steps, active, bound_to) \

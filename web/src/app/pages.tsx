@@ -122,6 +122,8 @@ const ReportsRoutePage = lazy(() =>
 const MyLoansPage = lazy(() => import('@/modules/loans/LoansPages').then((module) => ({ default: module.MyLoansPage })));
 const MyTripsPage = lazy(() => import('@/modules/trips/TripsPages').then((module) => ({ default: module.MyTripsPage })));
 const TripsPage = lazy(() => import('@/modules/trips/TripsPages').then((module) => ({ default: module.TripsPage })));
+const MyTicketsPage = lazy(() => import('@/modules/tickets/TicketsPages').then((module) => ({ default: module.MyTicketsPage })));
+const TicketsPage = lazy(() => import('@/modules/tickets/TicketsPages').then((module) => ({ default: module.TicketsPage })));
 const MissingConsentPage = lazy(() => import('@/modules/loans/MissingConsent').then((module) => ({ default: module.MissingConsentPage })));
 const UnderpaidSickPage = lazy(() =>
   import('@/modules/payroll/UnderpaidSickLeave').then((module) => ({ default: module.UnderpaidSickPage })),
@@ -310,6 +312,8 @@ export const ROUTES: Readonly<Record<string, ComponentType>> = {
   '/loans/missing-consent': MissingConsentPage,
   '/trips/mine': MyTripsPage,
   '/trips/manage': TripsPage,
+  '/tickets/mine': MyTicketsPage,
+  '/tickets/manage': TicketsPage,
   '/custody': AssetsPage,
   '/custody/assets': AssetsPage,
   '/custody/assignments': AssignmentsPage,

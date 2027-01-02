@@ -187,6 +187,23 @@ fn right_in_a_changed_month(
     (back > 0).then(|| (paid.amount - back).max(0))
 }
 
+/// The days a payslip of the month `from..=to` counted (T-0288): a leave never begins before he was hired.
+pub(crate) fn days_counted(
+    facts: &PayslipFacts,
+    (from, to): (NaiveDate, NaiveDate),
+) -> (NaiveDate, NaiveDate) {
+    let employment = facts.employment.as_ref();
+    let first = employment.map_or(from, |e| e.first_day.as_naive());
+    let last = employment.map_or(to, |e| e.last_day.as_naive());
+    let window = facts.attendance.as_ref();
+    let window = window.and_then(|used| used.window.as_ref());
+    match window.map(|window| (window.from.as_naive(), window.to.as_naive())) {
+        Some((begins, ends)) if first == from => (begins, last.min(ends)),
+        Some((_, ends)) => (first, last.min(ends)),
+        None => (first, last),
+    }
+}
+
 /// Needs `payroll.run.read`. Every locked payslip of the company that took more for sick leave than the sick
 /// year of Art. 117 allows and is not corrected yet. Reads only.
 pub async fn list(
@@ -248,11 +265,7 @@ pub async fn list(
             .max();
         let lines: Vec<PayLine> =
             serde_json::from_value(lines).map_err(|_| AppError::internal())?;
-        let window = facts
-            .attendance
-            .as_ref()
-            .and_then(|used| used.window.as_ref());
-        let window = window.map(|window| (window.from.as_naive(), window.to.as_naive()));
+        let days = days_counted(&facts, (from, to));
         // The base of that run (T-0280 S3d).
         let rates = facts.attendance.and_then(|used| used.rates);
         let raised: Option<RaisedRates> = raised
@@ -268,14 +281,6 @@ pub async fn list(
             .filter(|rates| !rates.stretches.is_empty() || rates.fixed_pay.is_some());
         let base = rates.and_then(|mut rates| rates.bases.remove(SICK_LEAVE_REDUCED));
         let employment = facts.employment;
-        let first = employment.as_ref().map_or(from, |e| e.first_day.as_naive());
-        let last = employment.as_ref().map_or(to, |e| e.last_day.as_naive());
-        // The days it counted (T-0288): a leave never begins before he was hired.
-        let days = match window {
-            Some((begins, ends)) if first == from => (begins, last.min(ends)),
-            Some((_, ends)) => (first, last.min(ends)),
-            None => (first, last),
-        };
         spans.push(SickSpan {
             employee_id,
             first: days.0,

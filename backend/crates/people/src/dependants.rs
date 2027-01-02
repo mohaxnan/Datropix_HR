@@ -122,6 +122,26 @@ pub async fn list(
     Ok(DependantList { items })
 }
 
+/// How many family members the file of each of these employees keeps for this purpose (flight tickets, T-0297): only the number, nothing
+/// about them. Nobody with none is in the map.
+pub async fn count_for(
+    tx: &mut TenantTx,
+    employees: &[Uuid],
+    purpose: DependantPurpose,
+) -> Result<std::collections::HashMap<Uuid, i64>, AppError> {
+    let rows: Vec<(Uuid, i64)> = sqlx::query_as(
+        "SELECT employee_id, count(*) FROM employee_dependants \
+         WHERE tenant_id = $1 AND employee_id = ANY($2) AND $3 = ANY(purposes) GROUP BY employee_id",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(employees)
+    .bind(purpose.db_value())
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("count family members by purpose"))?;
+    Ok(rows.into_iter().collect())
+}
+
 /// Needs `people.personal.write`. 409 LIMIT_REACHED at [`MAX_DEPENDANTS`]. Audited.
 pub async fn create(
     ctx: &Ctx<'_>,

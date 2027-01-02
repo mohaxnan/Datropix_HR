@@ -153,6 +153,18 @@ const BUILT_IN: Array<{ code: string; facts: Record<string, unknown>; shown: Arr
     ],
     line: 'فروقات حضور لصالح الموظف تُركت خارج المخالصة 10.00 ر.س · صافي المستحقات 45,000.00 ر.س',
   },
+  // The salary up to the last working day (T-0290 S-F1): a month that is not in it comes first.
+  {
+    code: 'eos_settlement',
+    facts: { net_amount: 4_500_000, salary_to_pay: 385_000, salary_to_take: 1_500, salary_months_left_out: 1, salary_months_skipped: 2 },
+    shown: [
+      ['عدد أشهر الراتب التي تُركت خارج المخالصة بسبب مكتوب', '1'],
+      ['عدد أشهر الراتب المتخطّاة التي لا تصرفها المخالصة ولم يُقرَّر فيها شيء', '2'],
+      ['الراتب حتى آخر يوم عمل، يُصرف في المخالصة', '3,850.00 ر.س'],
+      ['ما زاد من خصومات آخر راتب عليه، ويُخصم في المخالصة', '15.00 ر.س'],
+    ],
+    line: 'عدد أشهر الراتب التي تُركت خارج المخالصة بسبب مكتوب 1 · عدد أشهر الراتب المتخطّاة التي لا تصرفها المخالصة ولم يُقرَّر فيها شيء 2 · صافي المستحقات 45,000.00 ر.س',
+  },
   // Formulas of the pay group (T-0290 S-B).
   {
     code: 'eos_settlement',
@@ -319,6 +331,19 @@ describe('facts of the built-in request types (T-0184)', () => {
     const request = makeBuiltIn(db, 'business_trip', facts);
     renderScreen(<InboxPage />, { client, permissions: NOBODY });
     await waitFor(() => expect(document.querySelector(`[data-request-link="${request.id}"]`)?.closest('tr')).toHaveTextContent(/الرياض · .*10 يناير 2027 · عدد الأيام 3/));
+  });
+
+  it.each([true, false, 'YES', 'NO'])('flight_ticket: the line has the year and the number of tickets; paid this year as %s is a yes or no (T-0297)', async (paid) => {
+    const facts = { ticket_year: 2027, ticket_count: 3, family_members: 2, hire_date: '2024-05-01', ticket_paid_this_year: paid };
+    expect(readFacts('flight_ticket', facts)).toMatchObject({
+      rows: [{ value: { kind: 'text', text: '2027' } }, { value: { kind: 'count', n: 3 } }, { label: 'ticket_family' }, { label: 'ticket_hired' }, { label: 'ticket_paid', value: { keys: [`yesNo.${paid === true || paid === 'YES' ? 'YES' : 'NO'}`] } }],
+      texts: [],
+      hidden: 0,
+    });
+    const { client, db } = mockApi();
+    const request = makeBuiltIn(db, 'flight_ticket', facts);
+    renderScreen(<InboxPage />, { client, permissions: NOBODY });
+    await waitFor(() => expect(document.querySelector(`[data-request-link="${request.id}"]`)?.closest('tr')).toHaveTextContent(/2027 · عدد التذاكر 3/));
   });
 
   it('the page says that something is missing instead of showing the key', async () => {

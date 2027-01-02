@@ -32,7 +32,7 @@ pub struct TicketCostPath {
     tag = "payroll",
     operation_id = "getTicketPolicy",
     responses(
-        (status = 200, description = "The annual ticket policy of the company (T-0282): when a ticket is paid, family members, and the cost per nationality with the number of its active employees. Stored only: no run pays a ticket yet. Needs payroll.run.read.", body = TicketPolicy),
+        (status = 200, description = "The annual ticket policy of the company (T-0282): when a ticket is paid, family members, and the cost per nationality with the number of its active employees. An approved ticket request takes its amount from it (T-0297). Needs payroll.run.read.", body = TicketPolicy),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]

@@ -6,6 +6,9 @@
 //! - **Additions and deductions** are items of the payroll list that the pay group of the person's last month uses. They are paid with
 //!   the settlement and with nothing else: no run, no social insurance, no wage of the award. [`ENTRY_IN_OPEN_RUN`] warns when an
 //!   open run has the same item for him.
+//! - **The payout way** of an addition starts as the one of its item and HR may choose the other one (migration 0181): with the settlement, or
+//!   by hand outside it. The second is recorded, told to the approver ([`Settlement::additions_outside_total`]), and in no total.
+//! - **An approved trip or ticket request** is an addition too, with the amount of the request: [`crate::settlement_requests`].
 //! - **An edited amount** is paid instead of the calculated one, which stays beside it. It may be below it, never in silence: the
 //!   caller says that he saw that ([`SettlementAmountInput::accept_below_calculated`]), the settlement shows by how much, and so
 //!   does the request of the approver. The calculated amount is what the law and the rules of the company give.
@@ -22,6 +25,7 @@ use chrono::{DateTime, NaiveDate, Utc};
 use db::TenantTx;
 use kernel::{AppError, EmployeeRef, Money, Timestamp};
 use payroll::entry_names::EntryNameList;
+use payroll::entry_ways::EntryPaymentWay;
 use payroll::for_settlement;
 use payroll::runs::EntryKind;
 use serde::{Deserialize, Serialize};
@@ -36,6 +40,7 @@ use crate::rules::{EosLine, EosLineKind};
 use crate::settlement_differences;
 use crate::settlement_makers;
 use crate::settlement_remarks::{self, PartFiles};
+use crate::settlement_requests::{self, SettlementEntryRequest};
 use crate::settlements::{self, Settlement, lock_draft, recalculate_in};
 use crate::{
     Eos, SETTLEMENT_MANAGE, SETTLEMENT_READ, conflict, field_error, invalid, query_failed,
@@ -86,12 +91,27 @@ pub struct SettlementEntry {
     /// Who added it; null for a user without an employee record.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub created_by: Option<EmployeeRef>,
+    /// Of an ADDITION. IN_RUN: paid with this settlement. OUTSIDE_RUN: by hand outside it: recorded, in `additions_outside_total` and not in
+    /// `net_amount`. Null for a deduction. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub payment_way: Option<EntryPaymentWay>,
+    /// The approved trip or ticket request it pays (`POST …/requests`): its amount cannot be changed here. Null for what somebody typed.
+    /// Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub request: Option<SettlementEntryRequest>,
     /// Files that can be opened or are still being checked (`/v1/files`, owner type `eos_settlement_entry`).
     pub file_count: i64,
     /// Files that nobody can open: refused as harmful, or the check could not be done. Not in `file_count`.
     pub unusable_file_count: i64,
     #[serde(skip)]
     created_by_membership_id: Uuid,
+}
+
+impl SettlementEntry {
+    /// Paid by hand outside the settlement.
+    fn is_outside(&self) -> bool {
+        self.payment_way == Some(EntryPaymentWay::OutsideRun)
+    }
 }
 
 /// The amount somebody set instead of the calculated one.
@@ -247,6 +267,7 @@ pub(crate) async fn by_hand_of(
         let amount = entry.amount.halalas();
         match entry.kind {
             EntryKind::Deduction => by_hand.deductions += amount,
+            _ if entry.is_outside() => {}
             _ => by_hand.additions += amount,
         }
     }
@@ -267,13 +288,21 @@ async fn entries_of(
 ) -> Result<Vec<(Uuid, SettlementEntry)>, AppError> {
     let decode = |row: &PgRow| -> Result<(Uuid, SettlementEntry), sqlx::Error> {
         let kind: String = row.try_get("kind")?;
+        let kind = EntryKind::from_db(&kind)
+            .ok_or_else(|| sqlx::Error::Decode("unknown entry kind".into()))?;
+        let way: Option<String> = row.try_get("payment_way")?;
+        let way = way
+            .map(|way| {
+                EntryPaymentWay::from_db(&way)
+                    .ok_or_else(|| sqlx::Error::Decode("unknown payment way".into()))
+            })
+            .transpose()?;
         let at: DateTime<Utc> = row.try_get("created_at")?;
         Ok((
             row.try_get("settlement_id")?,
             SettlementEntry {
                 id: row.try_get("id")?,
-                kind: EntryKind::from_db(&kind)
-                    .ok_or_else(|| sqlx::Error::Decode("unknown entry kind".into()))?,
+                kind,
                 code: row.try_get("code")?,
                 name_ar: row.try_get("name_ar")?,
                 name_en: row.try_get("name_en")?,
@@ -282,6 +311,9 @@ async fn entries_of(
                 version: row.try_get("version")?,
                 created_at: Timestamp::from_datetime(at),
                 created_by: None,
+                // One from before the ways (migration 0181) is paid with the settlement.
+                payment_way: (kind != EntryKind::Deduction).then(|| way.unwrap_or_default()),
+                request: None,
                 file_count: 0,
                 unusable_file_count: 0,
                 created_by_membership_id: row.try_get("created_by_membership_id")?,
@@ -289,7 +321,7 @@ async fn entries_of(
         ))
     };
     sqlx::query(
-        "SELECT settlement_id, id, kind, code, name_ar, name_en, amount, note, version, created_at, created_by_membership_id \
+        "SELECT settlement_id, id, kind, code, name_ar, name_en, amount, note, version, created_at, created_by_membership_id, payment_way \
          FROM eos_settlement_entries WHERE tenant_id = $1 AND settlement_id = ANY($2) ORDER BY created_at, id",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
@@ -361,8 +393,14 @@ pub(crate) async fn fill(
         return Ok(());
     }
     let ids: Vec<Uuid> = settlements.iter().map(|s| s.id).collect();
-    for (of, entry) in entries_of(tx, &ids).await? {
+    let mut requests = settlement_requests::of_entries(tx, &ids).await?;
+    for (of, mut entry) in entries_of(tx, &ids).await? {
+        entry.request = requests.remove(&entry.id);
         if let Some(settlement) = settlements.iter_mut().find(|s| s.id == of) {
+            if entry.is_outside() {
+                let sum = settlement.additions_outside_total.halalas() + entry.amount.halalas();
+                settlement.additions_outside_total = Money::from_halalas(sum);
+            }
             settlement.entries.push(entry);
         }
     }
@@ -547,7 +585,10 @@ pub async fn offered(
 }
 
 /// By his legal entity of the last working day, as the list of exit cases.
-async fn pay_group_of(tx: &mut TenantTx, settlement: &Settlement) -> Result<Uuid, AppError> {
+pub(crate) async fn pay_group_of(
+    tx: &mut TenantTx,
+    settlement: &Settlement,
+) -> Result<Uuid, AppError> {
     let facts = people::directory::employee_facts(tx, settlement.employee_id)
         .await?
         .ok_or_else(AppError::internal)?;
@@ -591,11 +632,12 @@ pub(crate) async fn draft_for(
 }
 
 pub(crate) async fn recalculated(
+    module: &Eos,
     tx: &mut TenantTx,
     draft: &Settlement,
 ) -> Result<Settlement, AppError> {
     let last_day = draft.last_working_day.as_naive();
-    recalculate_in(tx, draft, draft.termination_type, last_day).await
+    recalculate_in(module, tx, draft, draft.termination_type, last_day).await
 }
 
 // --- additions and deductions --------------------------------------------------------------------
@@ -613,21 +655,36 @@ pub struct SettlementEntryInput {
     pub amount: Money,
     /// Up to 500 characters (TOO_LONG).
     pub note: Option<String>,
+    /// Of an ADDITION (a deduction: NOT_ALLOWED): IN_RUN = with this settlement, OUTSIDE_RUN = by hand outside it, in no total. Both are free
+    /// to choose. Null or absent = as the item says in his pay group.
+    #[serde(default)]
+    pub payment_way: Option<EntryPaymentWay>,
     /// A UUID made once per opened form and sent again with every retry: stored once. With other content: 409 KEY_REUSED.
     pub idempotency_key: Uuid,
 }
 
-/// Replaces the amount and the note of an entry. Its item stays: delete it and add another one.
+/// Replaces the amount, the note and the payout way of an entry. Its item stays: delete it and add another one.
 #[derive(Debug, Clone, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(deny_unknown_fields)]
 pub struct SettlementEntryUpdate {
-    /// Halalas 1 – 100 000 000 000 (OUT_OF_RANGE).
+    /// Halalas 1 – 100 000 000 000 (OUT_OF_RANGE). With a `request` it stays as it is: another one is 409 FROM_REQUEST.
     pub amount: Money,
     /// Up to 500 characters (TOO_LONG); null or absent = no note.
     pub note: Option<String>,
+    /// As in the input; null or absent = it stays.
+    #[serde(default)]
+    pub payment_way: Option<EntryPaymentWay>,
     /// `version` of the entry as it was read: 409 STALE_VERSION when somebody changed it since.
     pub expected_version: i32,
+}
+
+/// 400 `payment_way` NOT_ALLOWED: a deduction has none.
+fn check_way(kind: EntryKind, way: Option<EntryPaymentWay>) -> Result<(), AppError> {
+    if kind == EntryKind::Deduction && way.is_some() {
+        return Err(invalid("payment_way", "NOT_ALLOWED"));
+    }
+    Ok(())
 }
 
 fn check_entry(amount: Money, note: Option<&str>) -> Result<Option<String>, AppError> {
@@ -647,10 +704,11 @@ fn check_entry(amount: Money, note: Option<&str>) -> Result<Option<String>, AppE
 }
 
 /// What the audit keeps of an entry: never its note.
-fn entry_facts(entry: &SettlementEntry, settlement: &Settlement) -> serde_json::Value {
+pub(crate) fn entry_facts(entry: &SettlementEntry, settlement: &Settlement) -> serde_json::Value {
     json!({
         "entry_id": entry.id, "kind": entry.kind, "code": entry.code, "amount": entry.amount,
-        "has_note": entry.note.is_some(), "net_amount": settlement.net_amount,
+        "has_note": entry.note.is_some(), "net_amount": settlement.net_amount, "payment_way": entry.payment_way,
+        "request_id": entry.request.as_ref().map(|request| request.request_id),
     })
 }
 
@@ -682,6 +740,9 @@ pub(crate) fn entry_in(settlement: &Settlement, entry_id: Uuid) -> Option<&Settl
     settlement.entries.iter().find(|entry| entry.id == entry_id)
 }
 
+/// An entry as it was stored: settlement, kind, code, amount, note, payment way.
+type StoredEntry = (Uuid, String, String, i64, Option<String>, Option<String>);
+
 /// Needs `eos.settlement.manage`. 404 unknown; 409 NOT_DRAFT, `idempotency_key` KEY_REUSED; 400 `settlement_id` OWN_SETTLEMENT,
 /// `entries` TOO_MANY (more than [`MAX_ENTRIES`]) and those of [`SettlementEntryInput`]. Recalculates. Audited without the note.
 pub async fn add_entry(
@@ -692,20 +753,21 @@ pub async fn add_entry(
     input: &SettlementEntryInput,
 ) -> Result<Settlement, AppError> {
     let note = check_entry(input.amount, input.note.as_deref())?;
+    check_way(input.kind, input.payment_way)?;
     let mut tx = module
         .database
         .begin_tenant(&caller.principal.tenant)
         .await?;
     let before = draft_for(&mut tx, caller, id).await?;
-    let stored: Option<(Uuid, String, String, i64, Option<String>)> = sqlx::query_as(
-        "SELECT settlement_id, kind, code, amount, note FROM eos_settlement_entries WHERE tenant_id = $1 AND idempotency_key = $2",
+    let stored: Option<StoredEntry> = sqlx::query_as(
+        "SELECT settlement_id, kind, code, amount, note, payment_way FROM eos_settlement_entries WHERE tenant_id = $1 AND idempotency_key = $2",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(input.idempotency_key)
     .fetch_optional(&mut *tx)
     .await
     .map_err(query_failed("read settlement entry by key"))?;
-    if let Some(stored) = stored {
+    if let Some((of, kind, code, amount, said, way)) = stored {
         let sent = (
             id,
             input.kind.db_value().to_owned(),
@@ -713,7 +775,11 @@ pub async fn add_entry(
             input.amount.halalas(),
             note,
         );
-        if stored == sent {
+        // A way that was not sent was taken from the item then, whatever it says now.
+        let same_way = input
+            .payment_way
+            .is_none_or(|wanted| way.as_deref() == Some(wanted.as_db()));
+        if (of, kind, code, amount, said) == sent && same_way {
             return Ok(before);
         }
         return Err(conflict(
@@ -727,9 +793,15 @@ pub async fn add_entry(
     }
     let group = pay_group_of(&mut tx, &before).await?;
     let item = for_settlement::item(&mut tx, input.kind, &input.code, group).await?;
+    let way = match input.payment_way {
+        None if input.kind != EntryKind::Deduction => {
+            Some(for_settlement::default_way(&mut tx, group, &item.code).await?)
+        }
+        wanted => wanted,
+    };
     let entry_id: Uuid = sqlx::query_scalar(
         "INSERT INTO eos_settlement_entries (tenant_id, settlement_id, kind, code, name_ar, name_en, amount, note, \
-         idempotency_key, created_by_membership_id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id",
+         idempotency_key, created_by_membership_id, payment_way) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(id)
@@ -741,10 +813,11 @@ pub async fn add_entry(
     .bind(&note)
     .bind(input.idempotency_key)
     .bind(caller.principal.membership_id)
+    .bind(way.map(EntryPaymentWay::as_db))
     .fetch_one(&mut *tx)
     .await
     .map_err(query_failed("insert settlement entry"))?;
-    let after = recalculated(&mut tx, &before).await?;
+    let after = recalculated(module, &mut tx, &before).await?;
     let entry = entry_in(&after, entry_id).ok_or_else(AppError::internal)?;
     let facts = entry_facts(entry, &after);
     record(&mut tx, caller, meta, (ENTRY_ADDED, id), None, Some(facts)).await?;
@@ -770,7 +843,7 @@ fn current(
     }
 }
 
-/// Needs `eos.settlement.manage`. 404 unknown settlement or entry; 409 NOT_DRAFT, STALE_VERSION; 400 `settlement_id`
+/// Needs `eos.settlement.manage`. 404 unknown settlement or entry; 409 NOT_DRAFT, STALE_VERSION, `amount` FROM_REQUEST; 400 `settlement_id`
 /// OWN_SETTLEMENT and those of [`SettlementEntryUpdate`]. Recalculates. Audited without the note.
 pub async fn change_entry(
     module: &Eos,
@@ -786,17 +859,26 @@ pub async fn change_entry(
         .await?;
     let before = draft_for(&mut tx, caller, id).await?;
     let stored = current(&before, entry_id, input.expected_version)?;
+    check_way(stored.kind, input.payment_way)?;
+    if stored.request.is_some() && input.amount != stored.amount {
+        return Err(conflict(
+            "This addition pays an approved request, with the amount that was approved.",
+            "amount",
+            settlement_requests::FROM_REQUEST,
+        ));
+    }
     sqlx::query(
-        "UPDATE eos_settlement_entries SET amount = $3, note = $4, version = version + 1 WHERE tenant_id = $1 AND id = $2",
+        "UPDATE eos_settlement_entries SET amount = $3, note = $4, payment_way = COALESCE($5, payment_way), version = version + 1 WHERE tenant_id = $1 AND id = $2",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(entry_id)
     .bind(input.amount.halalas())
     .bind(&note)
+    .bind(input.payment_way.map(EntryPaymentWay::as_db))
     .execute(&mut *tx)
     .await
     .map_err(query_failed("change settlement entry"))?;
-    let after = recalculated(&mut tx, &before).await?;
+    let after = recalculated(module, &mut tx, &before).await?;
     let changed = entry_in(&after, entry_id).ok_or_else(AppError::internal)?;
     let facts = (entry_facts(stored, &before), entry_facts(changed, &after));
     record(
@@ -813,7 +895,7 @@ pub async fn change_entry(
 }
 
 /// Needs `eos.settlement.manage`. 404 unknown settlement or entry; 409 NOT_DRAFT, STALE_VERSION; 400 `settlement_id`
-/// OWN_SETTLEMENT. Recalculates. Its files go with it, and a month it paid is owed again. Audited without the note.
+/// OWN_SETTLEMENT. Recalculates. Its files go with it, a month it paid is owed again, and a request it paid is free. Audited without the note.
 pub async fn delete_entry(
     module: &Eos,
     caller: &Caller<'_>,
@@ -830,6 +912,7 @@ pub async fn delete_entry(
     PartFiles::Entry
         .remove(&mut tx, caller, meta, entry_id)
         .await?;
+    settlement_requests::let_go(&mut tx, entry_id).await?;
     sqlx::query("DELETE FROM eos_settlement_entries WHERE tenant_id = $1 AND id = $2")
         .bind(tx.tenant().tenant_id.as_uuid())
         .bind(entry_id)
@@ -837,7 +920,7 @@ pub async fn delete_entry(
         .await
         .map_err(query_failed("delete settlement entry"))?;
     earlier_months::released(&mut tx, caller, meta, (id, Some(entry_id))).await?;
-    let after = recalculated(&mut tx, &before).await?;
+    let after = recalculated(module, &mut tx, &before).await?;
     record(
         &mut tx,
         caller,
@@ -913,7 +996,7 @@ pub async fn set_amount(
         .await?;
     let before = draft_for(&mut tx, caller, id).await?;
     // The calculated amount of today, not of the last calculation.
-    let today = recalculated(&mut tx, &before).await?;
+    let today = recalculated(module, &mut tx, &before).await?;
     let (calculated, standing) = part_of(&today, input.part);
     if input.seen_calculated != calculated {
         return Err(conflict(
@@ -956,7 +1039,7 @@ pub async fn set_amount(
         Some(reason),
     )
     .await?;
-    let after = recalculated(&mut tx, &today).await?;
+    let after = recalculated(module, &mut tx, &today).await?;
     let facts = |s: &Settlement| {
         let (calculated, edit) = part_of(s, input.part);
         json!({
@@ -1096,11 +1179,15 @@ pub(crate) fn facts_of(s: &Settlement) -> serde_json::Map<String, serde_json::Va
         facts.insert(names[0].to_owned(), json!(used.amount));
         facts.insert(names[1].to_owned(), json!(used.by_rules));
     }
-    for (name, value) in settlement_differences::facts_of(s) {
+    for (name, value) in settlement_differences::facts_of(s)
+        .into_iter()
+        .chain(crate::last_salary::facts_of(s))
+    {
         facts.insert(name.to_owned(), json!(value));
     }
     for (name, sum) in [
         ("settlement_additions", s.additions_total),
+        ("settlement_additions_outside", s.additions_outside_total),
         ("settlement_deductions", s.deductions_total),
     ] {
         if sum.halalas() > 0 {

@@ -61,6 +61,12 @@ pub(crate) const FACTS: &[(&str, &str, &str, Kind)] = &[
     ("last_day", "آخر يوم", "Last day", Kind::Day),
     ("days", "عدد الأيام", "Days", Kind::Count),
     ("allowances", "البدلات المطلوبة", "Allowances asked for", Kind::Code),
+    // T-0297: flight tickets.
+    ("ticket_year", "سنة التذاكر", "Year of the tickets", Kind::Count),
+    ("ticket_count", "عدد التذاكر", "Tickets", Kind::Count),
+    ("family_members", "منها لأفراد الأسرة", "Of them for family members", Kind::Count),
+    ("hire_date", "تاريخ المباشرة", "Hire date", Kind::Day),
+    ("ticket_paid_this_year", "صُرفت له تذكرة هذه السنة", "A ticket of this year was paid", Kind::YesNo),
     ("work_date", "اليوم المطلوب تصحيحه", "Day to correct", Kind::Day),
     ("from_time", "من الساعة", "From", Kind::Time),
     ("to_time", "إلى الساعة", "To", Kind::Time),
@@ -105,6 +111,7 @@ pub(crate) const FACTS: &[(&str, &str, &str, Kind)] = &[
     ("compensation_raised_to_rules", "رُفع التعويض إلى الحد النظامي", "The compensation was raised to the legal amount", Kind::Money),
     ("formulas_not_worked_out", "عدد معادلات مجموعة الرواتب التي تعذر حسابها، فاحتُسب المبلغ بقواعد الشركة", "Formulas of the pay group that could not be worked out, paid by the company's rules", Kind::Count),
     ("settlement_additions", "إضافات على المخالصة", "Additions to the settlement", Kind::Money),
+    ("settlement_additions_outside", "إضافات تُصرف يدويًا خارج المخالصة", "Additions paid by hand outside the settlement", Kind::Money),
     ("settlement_deductions", "خصومات على المخالصة", "Deductions from the settlement", Kind::Money),
     // T-0290: the changed attendance days of closed months.
     ("attendance_to_pay", "فروق حضور أشهر سابقة تُصرف في التسوية", "Attendance differences of closed months paid in the settlement", Kind::Money),
@@ -112,6 +119,11 @@ pub(crate) const FACTS: &[(&str, &str, &str, Kind)] = &[
     ("attendance_days_left_out", "عدد أيام فروق الحضور التي استُبعدت من التسوية بسبب", "Attendance differences left out of the settlement with a reason", Kind::Count),
     ("attendance_left_out_to_pay", "فروق حضور لصالح الموظف استُبعدت", "Attendance differences in his favour that were left out", Kind::Money),
     ("attendance_left_out_to_take", "فروق حضور على الموظف استُبعدت", "Attendance differences against him that were left out", Kind::Money),
+    // T-0290 S-F1: the salary up to the last working day.
+    ("salary_to_pay", "راتب آخر المدة الذي تصرفه التسوية", "The last salary paid in the settlement", Kind::Money),
+    ("salary_to_take", "ما زاد من خصومات آخر راتب ويُخصم في التسوية", "What the deductions of the last salary are above it, deducted in the settlement", Kind::Money),
+    ("salary_months_left_out", "عدد أشهر الراتب التي استُبعدت من التسوية بسبب", "Salary months left out of the settlement with a reason", Kind::Count),
+    ("salary_months_skipped", "عدد أشهر الراتب المتخطاة التي لا تصرفها التسوية ولم يُقرَّر فيها شيء", "Skipped salary months that nobody decided about and the settlement does not pay", Kind::Count),
     // T-0280 S7, q1111-3: the months before whose run was locked without him.
     ("earlier_months_paid_less", "إضافات الأشهر السابقة أقل من المبلغ الذي تقرر صرفه بمقدار", "The additions for earlier months are below the amount decided for them by", Kind::Money),
     ("earlier_months_in_settlement", "عدد الأشهر السابقة التي تُصرف بإضافة في المخالصة", "Earlier months to be paid by an addition of this settlement", Kind::Count),

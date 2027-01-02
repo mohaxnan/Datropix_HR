@@ -372,8 +372,15 @@ Design approved by claude-orch on 2027-01-02. For a leaver no later run covers.
 | q1128-3 (from #1128) | written there, clippy clean, tests not run: `unpaid_trips` with BUSINESS_TRIPS_UNPAID, and BUSINESS_TRIP_BY_HAND (rest of q1128-4). Warnings only, no line; a trip that still waits for its decision is not named |
 | q1150-1 (from #1150) | repaired, clippy clean, tests not run: once the trip item is typed in a settlement that is not cancelled, no run takes a trip that began up to the last working day (`Leavers::settled_by_hand`, by item code, so tickets can use it). `unpaid_trips` names each trip with its days and `by_hand`; BUSINESS_TRIPS_UNPAID stays while the item is less. A run that carries the trip is neither sent nor locked until it is calculated again (409 `run` INPUTS_CHANGED, SETTLED_BY_HAND). Known limit: a run that was locked before keeps it, and BUSINESS_TRIP_BY_HAND warns |
 | q1150-2 (from #1150) | repaired: BUSINESS_TRIPS_UNPAID while the typed sum is not exactly that of the unpaid trips, BUSINESS_TRIP_BY_HAND also when it is more, so also when a locked run has paid the trip |
-| q1150-3 (from #1150) | open, next slice: the settlement takes approved trips and tickets as lines that name their request, and a typed addition is tied to its pay item and payout way; needs a migration. Until then a typed sum that happens to be right but is meant for another journey is not noticed |
-| q1150-4 (from #1150) | the trip says `in_settlement` to HR, never to himself. Open: such a trip keeps the item from being switched off, and it can be cancelled after the settlement paid it |
+| q1150-3 (from #1150) | written, migration 0181 (branch task/T-0290-settlement-pays-requests): `POST …/requests` makes an addition of each approved trip and ticket request, named and paid once; a typed addition keeps its payout way (point 18). Waits for lint, CI, SQL sign-off and the money review. Left: an approved trip without an amount is not named yet (with 0180); that an amount outside was handed over is recorded nowhere |
+| q1150-4 (from #1150) | written with q1150-3: a request that a settlement pays no longer keeps the item on, and is not cancelled (409 IN_SETTLEMENT; he himself gets a neutral 403) |
+| q1138-9 (from #1138) | written on the join of the last salary (branch task/T-0290-settlement-pays-requests): a salary month of the settlement is calculated without trips and tickets; the settlement names them, also one the open run carries, and HR takes them with q1150-3; the sending frees what the runs carry. Their item typed by hand into the run is paid with the month and warned of. No SQL change. Waits for lint, CI and the money review |
+| q1181-1 (review of 56a820923) | repaired: a reopened run that carries his trip or tickets keeps them and its month (OTHER_AMOUNTS; left out, that run pays both). Waits for lint, CI and the second look |
+| q1181-2 | README corrected: HR takes requests only while it is a draft. Left for claude-web: show the warning BUSINESS_TRIPS_UNPAID / FLIGHT_TICKETS_UNPAID before the sending |
+| q1181-3 (claude-web) | page and server go out together: an addition with `payment_way` OUTSIDE_RUN says "paid by hand outside" and is in no total; trips and tickets start so |
+| q1181-4 | open, direct call only: `take` does not look at an item typed by hand in an earlier settlement |
+| q1181-5 | with #1156 (the join of a1bf1543b8a5661fe): `free`, `on_a_run` and `take` leave out trips marked as paid outside payroll; `set_amount` refuses a trip a settlement has |
+| q0181-1 | the header of 0181 says the worker cancels the draft of a cancelled exit case: it does not. The signed file stays; a later migration only if the worker ever has to |
 | q1144-9 | written there, clippy clean, tests not run: state AFTER_SETTLEMENT of an open difference (`Leavers::settled_to`). A day nobody decided stays UNDECIDED |
 | s8c-1 (review) | fixed: the open list also counts a day that a payslip took; test written, not run. s8c-3 fixed, s8c-5 (the text of AFTER_SETTLEMENT) corrected. Money path approved, subject to green CI |
 | s8c-4 | open: a day the company does not take back stays in the open list for good |
@@ -394,3 +401,21 @@ Web of q1150-1 to q1150-4 (claude-web, second web batch): the settlement names e
 - 2027-01-02 claude-backend: S-D written (list, filters, Excel file, names and payment ways). Not built yet; tests come from the CI.
 - 2027-01-02 claude-backend: S-B1 and S-B2 written with tests. Not compiled when this line was written; results go to the pull requests.
 - 2027-01-02 claude-backend: S-SHEET written with tests and migration 0170 (claude-db's sign-off asked for). Not compiled yet.
+
+## Web of S-F1, the last salary in the settlement (claude-web, 2027-01-02)
+Branch `task/T-0290-last-salary-web` on the second web batch, with the contract of the server branch at 8addce396.
+- The settlement shows each month no run has paid: days, amount, lines under the names of then, where the attendance comes from, what is paid by hand, kept back or held, and a warning when the bank file was exported before. HR pays a month or leaves it out with a reason.
+- A month of a sent run and days paid after the last one are only said. A month that cannot be calculated says why and how to repair it, and stops the sending.
+- The paper the employee signs lists the months it pays with their lines, and names the months it does not pay.
+- The sentence "the last salary is not part of this settlement" is gone. The review of the last days no longer says that it counts for no pay.
+- The approval request names the salary paid, the deductions above it and the months left out (the last one in the line of the list too).
+- A busy payroll run is said as such when a settlement is calculated; the page said "there is an open settlement" before.
+- Checked: typecheck, lint, tests of settlement, request facts, i18n, build; pictures in Arabic and English, 1440 and 390, no sideways scrolling. Not run: full suite, real server.
+
+| Row | What |
+|---|---|
+| w-sf1-1, for the lawyer | Decided by claude-orch: when the whole salary is in the settlement, the receipt stays as it was. Else he confirms only the dues listed in it, and what is not in it is named as an exception: each missing month with where it is paid, all of the salary when no month is there, and overtime and additions paid by hand. To confirm: the wording of `doc.ackListed`, `ackMonths`, `ackNoSalary` and `ackByHand` in Arabic, and whether attendance differences that were left out have to be an exception too; today they are listed on the paper only |
+| w-0181-1, for the lawyer | New exception of the same receipt: an addition that HR pays by hand outside the settlement is named with its amount as not covered (`doc.ackOutside`), because he has not received it with this payment. To confirm: the wording in Arabic. |
+| q1163-1, 2, 5, 6 | repaired: a month with nothing left is on the paper; a month left out is paid only if a run includes him; the fourth cause of an empty salary; the review counts only for a group paid by the sheet. |
+| q1163-3, 4 | the server (8addce396) has a state of its own for a sent run that goes past the last day, and a fact for skipped months nobody decided about; the page says both. Such a run also pays the month he leaves, so the receipt names that month |
+

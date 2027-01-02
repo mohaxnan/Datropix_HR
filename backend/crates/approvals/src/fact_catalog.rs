@@ -435,6 +435,18 @@ pub const BUILTIN_FACTS: &[(&str, &[FactDef])] = &[
         ],
     ),
     (
+        "flight_ticket",
+        &[
+            fact("ticket_year", Number),
+            // His own and those of his family.
+            fact("ticket_count", Number),
+            fact("family_members", Number),
+            fact("hire_date", Date),
+            // When it was asked for: a locked run of that year has a flight ticket of his.
+            fact("ticket_paid_this_year", FactValueType::YesNo),
+        ],
+    ),
+    (
         "payroll_run",
         &[
             // One month, or several joined by commas.
@@ -536,12 +548,17 @@ pub const BUILTIN_FACTS: &[(&str, &[FactDef])] = &[
             fact("leave_calculated", Amount),
             fact("leave_edited", Amount),
             fact("settlement_additions", Amount),
+            fact("settlement_additions_outside", Amount),
             fact("settlement_deductions", Amount),
             fact("attendance_to_pay", Amount),
             fact("attendance_to_take", Amount),
             fact("attendance_days_left_out", Number),
             fact("attendance_left_out_to_pay", Amount),
             fact("attendance_left_out_to_take", Amount),
+            fact("salary_to_pay", Amount),
+            fact("salary_to_take", Amount),
+            fact("salary_months_left_out", Number),
+            fact("salary_months_skipped", Number),
             fact("award_by_formula", Amount),
             fact("award_raised_to_rules", Amount),
             fact("leave_by_formula", Amount),

@@ -47,6 +47,7 @@
     "short_absence": "The short absence request",
     "overtime_request": "The overtime request",
     "business_trip": "The business trip request",
+    "flight_ticket": "The flight ticket request",
     "custody_request": "custody request"
   },
   "payrollRun": {
@@ -141,6 +142,7 @@
     "SHORT_ABSENCE_WITHDRAWN": "HR cancelled your approved short absence of {{date}}. The reason is on the request page.",
     "OVERTIME_REQUEST_WITHDRAWN": "HR cancelled your approved overtime request of {{date}}. The reason is on the request page.",
     "BUSINESS_TRIP_WITHDRAWN": "Your approved business trip that starts on {{date}} was cancelled. The reason is on the request page.",
+    "FLIGHT_TICKET_WITHDRAWN": "Your approved flight tickets of {{period}} were cancelled. The reason is on the request page.",
     "REQUEST_CLOSED_SHIFT_REMOVED": "{{type}} for {{name}} on {{date}} was closed without a decision, because the shift of that day was removed or changed in the roster. If it is still needed, send a new request.",
     "CUSTODY_DISPUTED": "{{name}} objects to an item handed over on {{date}}. Correct or cancel the hand-over.",
     "CUSTODY_REQUEST_WAITING": "A custody request of {{name}} waits for you. Wanted on {{date}}.",

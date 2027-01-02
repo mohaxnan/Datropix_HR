@@ -1,6 +1,6 @@
 //! The head of an org unit (T-0171) or of a work location (T-0236): set / clear, the units without
 //! one, and who answers an approval step of a head kind (department head, main department head,
-//! branch manager).
+//! branch manager, and the managers of an area, a business unit or an employee group).
 //!
 //! A head CAN APPROVE when he is an ACTIVE employee with an active user in this company. Leaving
 //! (`employees::deactivate`) makes him INACTIVE at once, also when the end date is still ahead, so
@@ -349,7 +349,7 @@ macro_rules! can_answer {
 /// The heads who may answer a step of each kind for employee $2 (tenant $1), nearest first. THE
 /// lookup per kind (T-0236): a new kind of [`HeadOf`] = one row here (a unit test checks every
 /// kind has exactly one). Static text only (isolation rule I-SQL-10).
-const CANDIDATES: [(HeadOf, &str); 3] = [
+const CANDIDATES: [(HeadOf, &str); 6] = [
     // His unit, else the nearest unit above.
     (
         HeadOf::Department,
@@ -383,11 +383,64 @@ const CANDIDATES: [(HeadOf, &str); 3] = [
             can_answer!()
         ),
     ),
+    // Only the manager of the area of his work location (also a switched-off one: it is still his).
+    (
+        HeadOf::Area,
+        concat!(
+            "SELECT e.membership_id FROM employees s \
+             JOIN work_locations l ON l.tenant_id = s.tenant_id AND l.id = s.work_location_id \
+             JOIN areas a ON a.tenant_id = l.tenant_id AND a.id = l.area_id \
+             JOIN employees e ON e.tenant_id = a.tenant_id AND e.id = a.manager_employee_id \
+             WHERE s.tenant_id = $1 AND s.id = $2 AND ",
+            can_answer!()
+        ),
+    ),
+    // Only the manager of his business unit.
+    (
+        HeadOf::BusinessUnit,
+        concat!(
+            "SELECT e.membership_id FROM employees s \
+             JOIN business_units b ON b.tenant_id = s.tenant_id AND b.id = s.business_unit_id \
+             JOIN employees e ON e.tenant_id = b.tenant_id AND e.id = b.manager_employee_id \
+             WHERE s.tenant_id = $1 AND s.id = $2 AND ",
+            can_answer!()
+        ),
+    ),
+    // The main managers of the groups $4 he is a member of today ([`groups_of`]: membership is never
+    // stored), oldest group first.
+    (
+        HeadOf::Group,
+        concat!(
+            "SELECT e.membership_id FROM employee_groups g \
+             JOIN employees e ON e.tenant_id = g.tenant_id AND e.id = g.manager_employee_id \
+             WHERE g.tenant_id = $1 AND g.id = ANY($4) AND $2::uuid IS NOT NULL AND ",
+            can_answer!(),
+            " ORDER BY g.created_at, g.id"
+        ),
+    ),
 ];
 
+/// The employee groups with a main manager that this employee is a member of today.
+async fn groups_of(tx: &mut TenantTx, employee_id: Uuid) -> Result<Vec<Uuid>, AppError> {
+    let managed: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM employee_groups WHERE tenant_id = $1 AND manager_employee_id IS NOT NULL",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("list managed groups"))?;
+    let today = today(tx).await?;
+    let members = crate::groups::resolve::resolve(tx, &managed, Some(employee_id), today).await?;
+    Ok(members
+        .into_iter()
+        .filter(|(_, members)| !members.is_empty())
+        .map(|(group, _)| group)
+        .collect())
+}
+
 /// The membership that answers a head step of kind `of` for this employee: the first candidate
-/// ([`CANDIDATES`]) with an active user. `None`: not an employee, no unit / location, or no
-/// such head. `excluded` (requester, subject) never answers.
+/// ([`CANDIDATES`]) with an active user. `None`: not an employee, no unit / location / area / group,
+/// or no such head. `excluded` (requester, subject) never answers.
 pub(crate) async fn approver_for(
     tx: &mut TenantTx,
     of: HeadOf,
@@ -398,10 +451,14 @@ pub(crate) async fn approver_for(
         .iter()
         .position(|(kind, _)| *kind == of)
         .ok_or_else(AppError::internal)?;
-    let heads: Vec<Uuid> = sqlx::query_scalar(CANDIDATES[at].1)
-        .bind(tx.tenant().tenant_id.as_uuid())
+    let mut query = sqlx::query_scalar(CANDIDATES[at].1)
+        .bind(*tx.tenant().tenant_id.as_uuid())
         .bind(employee_id)
-        .bind(excluded)
+        .bind(excluded);
+    if of == HeadOf::Group {
+        query = query.bind(groups_of(tx, employee_id).await?);
+    }
+    let heads: Vec<Uuid> = query
         .fetch_all(&mut **tx)
         .await
         .map_err(query_failed("find head"))?;

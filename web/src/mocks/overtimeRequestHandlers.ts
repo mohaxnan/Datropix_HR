@@ -279,6 +279,7 @@ export function addOvertimeRequestType(db: TimeDb) {
   approvals.chains.push({
     id: '20000000-0000-4000-8000-000000002072',
     request_type_id: id,
+    people: [],
     name: 'المدير المباشر',
     priority: 100,
     condition: null,

@@ -419,6 +419,29 @@ pub struct OutsideState {
     pub objection_open: bool,
 }
 
+/// What is still to be taken of each of the penalties `ids` of `employee` that [`deduct_in_settlement`] would take now: open, and without an
+/// objection that waits. Read without a lock.
+pub async fn open_amounts(
+    tx: &mut TenantTx,
+    employee: Uuid,
+    ids: &[Uuid],
+) -> Result<HashMap<Uuid, i64>, AppError> {
+    let rows: Vec<(Uuid, i64)> = sqlx::query_as(concat!(
+        "SELECT v.id, ",
+        effective_amount!(),
+        " - v.deducted_total FROM discipline_violations v WHERE v.tenant_id = $1 AND v.employee_id = $2 AND v.id = ANY($3) \
+         AND v.status = 'APPROVED' AND v.deducted_at IS NULL AND v.waived_at IS NULL AND NOT ",
+        objection_open!()
+    ))
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(employee)
+    .bind(ids)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read what is open of the penalties of a last salary"))?;
+    Ok(rows.into_iter().collect())
+}
+
 /// The run that holds penalty `id` now, read without a lock (the caller locks that run first). None: unknown or
 /// held by none.
 pub async fn holder_of(tx: &mut TenantTx, id: Uuid) -> Result<Option<Uuid>, AppError> {
@@ -492,6 +515,54 @@ pub async fn settle_outside(
     .await
     .map_err(query_failed("settle a penalty outside payroll"))?;
     Ok(())
+}
+
+/// Frees what the runs `runs` hold of `employee`: inside a calculation that is undone (T-0290).
+pub async fn release_of(tx: &mut TenantTx, employee: Uuid, runs: &[Uuid]) -> Result<(), AppError> {
+    sqlx::query(
+        "UPDATE discipline_violations SET payroll_run_id = NULL, held_amount = 0 \
+         WHERE tenant_id = $1 AND employee_id = $2 AND payroll_run_id = ANY($3) AND deducted_at IS NULL",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(employee)
+    .bind(runs)
+    .execute(&mut **tx)
+    .await
+    .map_err(query_failed("release the penalties of one person"))?;
+    Ok(())
+}
+
+/// The confirmed final `settlement` of `employee` took `amount` of his penalty `id` with his last salary (T-0290): it counts as deducted, as a
+/// locked run's share does ([`confirm_run`]). Returns the run that held it, which has to be calculated again. None: it is not open for
+/// that amount any more, and nothing changed.
+pub async fn deduct_in_settlement(
+    tx: &mut TenantTx,
+    (settlement, employee): (Uuid, Uuid),
+    id: Uuid,
+    amount: i64,
+) -> Result<Option<Option<Uuid>>, AppError> {
+    let Some(now) = lock_for_outside(tx, id).await? else {
+        return Ok(None);
+    };
+    if !now.open || now.objection_open || amount <= 0 || now.remaining < amount {
+        return Ok(None);
+    }
+    let done = sqlx::query(concat!(
+        "UPDATE discipline_violations v SET held_amount = 0, payroll_run_id = NULL, deducted_total = v.deducted_total + $3, \
+         deducted_at = CASE WHEN v.deducted_total + $3 >= ",
+        effective_amount!(),
+        " THEN now() END, deducted_by_settlement_id = $4 \
+         WHERE v.tenant_id = $1 AND v.id = $2 AND v.employee_id = $5"
+    ))
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(id)
+    .bind(amount)
+    .bind(settlement)
+    .bind(employee)
+    .execute(&mut **tx)
+    .await
+    .map_err(query_failed("deduct a penalty in a settlement"))?;
+    Ok((done.rows_affected() == 1).then_some(now.held_by))
 }
 
 /// The company gives up what is left of penalty `id` (migration 0105): it is never held again. A hold of another

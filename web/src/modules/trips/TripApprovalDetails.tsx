@@ -6,8 +6,9 @@ import { type ClientResult, useApiLoad } from '@/lib/apiResult';
 import { NotSet, Notice } from '@/modules/approvals/approvalsUi';
 import type { ApprovalRequest } from '@/modules/approvals/approvalsTypes';
 import { useMyEmployee } from '@/modules/time/timeUi';
-import { TripAmount, TripBlocked, TripStatusBadge, TripTermsList, TripWithdrawalNote, WithdrawTripDialog, useAllowanceNames, useTripDays } from './TripParts';
-import { chosenOf, readTripFacts } from './tripModel';
+import { SetTripAmountDialog } from './SetTripAmountDialog';
+import { TripAmount, TripAmountNote, TripNoAmount, TripStatusBadge, TripWithdrawalNote, TripWorkingTable, WithdrawTripDialog, useAllowanceNames, useTripDays } from './TripParts';
+import { chosenOf, needsAmount, paidOutside, readTripFacts } from './tripModel';
 import type { Trip } from './tripTypes';
 import { tripsApi } from './tripsApi';
 import { useTripsTranslation } from './useTripsTranslation';
@@ -16,8 +17,8 @@ const NO_RECORD: ClientResult<null> = { data: null, response: new Response() };
 
 /**
  * Request detail of a business trip (T-0270): who, where, when, which allowances and what the trip pays. City, days and allowances also
- * stand in the request itself, so they are there when the trip cannot be read. While it waits and the last approval would be refused, it
- * says what is missing, that the request stays as it is, and who can do what.
+ * stand in the request itself, so they are there when the trip cannot be read. A trip without an amount is approved all the same: it says
+ * that nothing is paid until HR types one.
  */
 export function TripApprovalDetails({ request, employeeName }: { request: ApprovalRequest; employeeName: string }) {
   const { t } = useTripsTranslation();
@@ -27,6 +28,7 @@ export function TripApprovalDetails({ request, employeeName }: { request: Approv
   const me = useMyEmployee();
   const headingId = useId();
   const [withdrawing, setWithdrawing] = useState(false);
+  const [changing, setChanging] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const id = request.entity_ref;
   // A decision changes the trip too, so it is read again with the state of the request.
@@ -68,8 +70,7 @@ export function TripApprovalDetails({ request, employeeName }: { request: Approv
           <TripWithdrawalNote trip={trip} />
         </InlineMessage>
       ) : null}
-      {trip?.problem && waits && trip.status === 'PENDING' ? <TripBlocked problem={trip.problem} open={trip.open_allowances} /> : null}
-      {trip?.problem && trip.status === 'APPROVED' ? <InlineMessage tone="warning">{t(`detail.moved.${trip.problem}`)}</InlineMessage> : null}
+      {trip && needsAmount(trip) && !applying ? <TripNoAmount trip={trip} /> : null}
       <dl className="grid grid-cols-1 gap-x-8 gap-y-4 sm:grid-cols-2">
         {items.map(({ label, value }) => (
           <div key={label} className="flex flex-col gap-1">
@@ -78,7 +79,8 @@ export function TripApprovalDetails({ request, employeeName }: { request: Approv
           </div>
         ))}
       </dl>
-      {trip?.terms && !applying ? <TripTermsList terms={trip.terms} waiting={trip.status === 'PENDING'} /> : null}
+      {trip?.terms && trip.working && !applying ? <TripWorkingTable terms={trip.terms} working={trip.working} trip={trip} /> : null}
+      {trip ? <TripAmountNote trip={trip} /> : null}
       {record.state.status === 'loading' ? <p className="text-sm text-muted-foreground">{t('detail.reading')}</p> : null}
       {record.state.status === 'failed' ? (
         <InlineMessage tone="warning">
@@ -91,11 +93,34 @@ export function TripApprovalDetails({ request, employeeName }: { request: Approv
         </InlineMessage>
       ) : null}
       {applying ? <p className="text-sm text-muted-foreground">{t('detail.applying')}</p> : null}
-      {waits ? <p className="text-xs text-muted-foreground">{t('detail.effect')}</p> : null}
-      {trip?.may_withdraw ? (
-        <Button type="button" size="sm" variant="outline" className="self-start max-sm:h-11" onClick={() => setWithdrawing(true)}>
-          {t('row.withdraw')}
-        </Button>
+      {waits ? <p className="text-xs text-muted-foreground">{t(trip && paidOutside(trip) ? 'detail.effectOutside' : 'detail.effect')}</p> : null}
+      {trip && !applying ? (
+        <div className="flex flex-wrap gap-2 empty:hidden">
+          {trip.may_change_amount ? (
+            <Button type="button" size="sm" variant="outline" className="max-sm:h-11" onClick={() => setChanging(true)}>
+              {t('row.amount')}
+            </Button>
+          ) : null}
+          {trip.may_withdraw ? (
+            <Button type="button" size="sm" variant="outline" className="max-sm:h-11" onClick={() => setWithdrawing(true)}>
+              {t('row.withdraw')}
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
+      {changing && trip ? (
+        <SetTripAmountDialog
+          trip={trip}
+          onClose={(stale) => {
+            setChanging(false);
+            if (stale) record.reload();
+          }}
+          onSaved={(now) => {
+            setChanging(false);
+            record.setData(now);
+            setNotice(t('setAmount.done'));
+          }}
+        />
       ) : null}
       {withdrawing && trip ? (
         <WithdrawTripDialog

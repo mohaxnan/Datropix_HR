@@ -161,7 +161,7 @@ pub async fn choose(
     if !settlement_differences::choose(&mut tx, by, whose, difference, input).await? {
         return Ok(before);
     }
-    let after = recalculated(&mut tx, &before).await?;
+    let after = recalculated(module, &mut tx, &before).await?;
     let facts = |s: &Settlement| {
         let line = s
             .attendance_lines

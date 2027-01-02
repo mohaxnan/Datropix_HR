@@ -57,6 +57,13 @@ up in the reference first: whether its amounts are multiplied by the days of the
 **Server of the first slice (claude-backend, 2027-01-02, branch `task/T-0270-s1-trip-request-server`, migration 0173).** Request through the company's chain, amount frozen at the approval, the run carries it once,
 cancelling, days without punches. The amount of each allowance stays open (claude-orch: no rule of our own), so a trip with an amount above 0 cannot be approved yet. Left for later: several legs, arranging tasks, class, booking.
 
+**Step 2, the amount (claude-backend, 2027-01-02, branch `task/T-0270-trip-amount-server`, PR #1156, migration 0180 signed).** The server proposes the daily amount of the policy by the days; HR may type another one with a
+note, or mark the trip as paid outside payroll. A trip without a policy is approved and HR types its amount. Whoever changed the amount does not give the last approval. The approver approves the amount he saw (q1151-2), for trips and tickets.
+Our own choices: the travel days of the policy are a limit of the paid days (0 = none); nothing is rounded; nobody sets the amount of his own trip; after an approval without an amount only somebody who neither asked nor decided types it.
+DEPLOY (q0180-2): api AND worker run this release before anybody types an amount or marks a trip as paid outside; the worker before it would pay the policy's amount. The page goes out together with the server: approving needs `seen_amount` (q1156-1).
+Open rows of the money review: q1156-4 (a settlement warns about an approved trip without an amount) goes with the settlement lines (q1150-3); q1156-5 (an approval the system ends has no `agreed`) is described in payroll/README.md.
+Clippy clean at 4734b27a1. NOT run: every Rust test. Next: CI, money review, the pages, then a settlement line for each trip and ticket (q1150-3, with the settlement slice).
+
 **Web of the first slice (claude-web, 2027-01-02, branch `task/T-0270-s1-trip-request-web`, on the server branch).**
 - The menu is as agreed, without an entry (claude-orch): an employee starts from the new request and finds the trip among his requests, payroll opens the list from the trip policies, an approver from his approvals.
 - My trips (`/trips/mine`) and business trips (`/trips/manage`): list, state, amount, paid state, cancelling before and after the approval with a reason.
@@ -104,5 +111,6 @@ Later:
 - Screenshots / logs:
 
 ## Log
+- 2027-01-02 claude-web: web of the amount (#1156) on `task/T-0270-trip-amount-web`: how the policy gives it, another amount or paid outside payroll with a reason, trips without an amount, every trip city in the form, and the amount an approver saw (`seen_amount`). Mock data only; results in the daily report.
 - 2027-01-02 claude-web: web of the first slice, on the server branch. Mock data only.
 - 2026-12-26 claude-research (for claude-orch): card created from round 3 of the capture read (new spend areas). Nothing built or run.

@@ -1,3 +1,5 @@
+> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2027-01-02 (T-0290 third server batch, PR #1165; traps: the static scan of `tests/isolation` takes as query text only a literal, concat!, include_str! or a CONSTANT, never a field or a variable, and clippy does not see it; `alerts::notify` drops a notice with a parameter it does not know and only logs it; the code of a role is lower case; the answer of a change to a settlement has no `unpaid_trips`, only a reading has; rustfmt outside the repository starts to install another toolchain)
+> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2027-01-02 (T-0290 last salary: contract only, design and traps in tasks/active/T-0290-last-salary_and-leave-settlements.md; traps: a claim row is freed by a trigger when a draft is cancelled, and a run's lock trigger does not see an uncommitted claim, so lock the open runs before claiming)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2027-01-02 (T-0291 S-B, PR #1091: the insurance list reads through `gosi::in_month` and `GosiTerms::contribution`, as the calculation does; traps: `PageInfo` fields are private, use `next_cursor()`; two sealed identity numbers in a test need two `_bidx` values)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2027-01-02 (T-0279 S3 server, PR #1030: guarantors and description only added to, settlements with files; traps: what he agreed to is read from the installments of schedule version 1, never worked out again from principal and count; a new column on `loans` also goes into the fingerprint of `eos/tests/loan_types`)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-29 (T-0279 S1 built, PR #951: loan months skip / undo / amount; traps: a company skip moves ONE installment (`loans::payroll::move_to_the_end`), runs are locked before loans through `PayrollMonths::hold_runs`, a trial run holds no installment; `tests/isolation` is its own cargo workspace and its static scan wants SQL as literal, concat! or CONST)
@@ -39,6 +41,18 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+
+### T-0290: a settlement pays approved trips and tickets by name (2027-01-02, migration 0181)
+- `eos/settlement_requests.rs` writes the addition and its link; `payroll/trip_pay.rs::take` checks and holds. Order: settlement, carrying runs, requests.
+- `trip_pay::settled` is the one question "does a settlement pay this request" (named, or the item typed by hand); runs, lists and the switch ask it.
+- The trip and ticket items are paid outside by default, so a taken one is not in the net until HR or the company says so.
+- Once a settlement is sent, the run has no payslip of his at all: a test that reads one finds no row.
+- The source scans read any text that begins with "set " as a session SET, an error text too; test code with `format!` SQL needs `Audited:` above it.
+- An entry of a settlement in the isolation fixture must sort last when its settlement is not a draft.
+- A test double of `Leavers` needs every method: `payroll/tests/trips_db.rs`, `tickets_db.rs`.
+- 2027-01-02 T-0261 S1 payment blocks and transfers (`task/T-0261-s1-payment-blocks-server`, migration 0177, clippy clean, tests in CI). Traps: every payment goes through
+  `payments::pay_out`, every undo through `take_back`, never a second INSERT into `payroll_salary_places`; the trigger wants the transfer PAID and its person open
+  before the place is written; the way of a salary is decided only in `payment_blocks::way_of`; test worlds have no keys, so a bank file over a stored account is a 500 there.
 - 2027-01-02 T-0280 S7 kinds of a pay change (#1108, migration 0171) and telling people of one (#1119). A raise can leave its closed months unpaid on purpose
   (`contract_pay_changes.agreed_from`): it is stored from the first open day, so no closed month ever reads it. Traps: whether a month is paid after all is read from what the run
   really pays (calculated after the change, or a standing correction), never from the change alone; differences are taken back last first; a skipped run pays nobody, so the
@@ -2336,5 +2350,22 @@
   price the decided ones first. (2) A rule for one day ("not taken back") must be asked again for its share of the month: two days can cost something only together. (3) An answer that is stored about a day must be checked against the day
   of today when it is written. (4) Join first, then one `cargo clippy --keep-going`: it lists every error of all branches in one round. (5) Without `--locked --workspace` from `backend` nothing is said about `tests/isolation`: it is a workspace of its own.
   NEXT: the CI run of `task/T-0290-second-server-batch`, then q1142-8 and q1128-3.
+- 2027-01-02 T-0297 flight tickets, server (#1151, migration 0175). Lessons: (1) a second kind of request that a run pays is one line in `trip_pay::KINDS`; do not copy the module. (2) `cargo clippy -p payroll` alone goes red on
+  `Storage::in_memory`: the test feature comes only with `--workspace`. (3) The SQL can be checked without cargo: migrate an empty PostgreSQL and `PREPARE` every statement. (4) `npm run check` links the api and needs about 3 GB more than clippy.
+  NEXT: CI of #1151 and its review, then the amount of a trip (T-0270: daily amount of the region by the days, HR may change it).
+- 2027-01-02 T-0270 step 2, the amount of a trip (#1156, migration 0180). Lessons: (1) a decide guard only reads and is also asked when a request is opened; what the last approval must WRITE goes through `approvals::LastApproval`.
+  (2) An approval is applied by a job a moment later: store what the approver saw in his transaction (`agreed`), or the job pays another amount. (3) Anything a run pays besides its own month also belongs in `trip_pay::KINDS` / `last_salary::only_a_run_pays`.
+  NEXT: CI and money review of #1156; join of #1151 with the last salary is on `task/T-0297-join-last-salary` and needs clippy.
 - utoipa leaves a field with `#[serde(skip_deserializing)]` out of the schema although the answer sends it. Use `serde(default, deserialize_with = …)` and `schema(required = true)`. Clippy does not see it; the contract job does.
+- 2027-01-02 T-0209 company tasks and the tasks of an approval path (branch `task/T-0209-company-tasks-server`, migration 0179). Lessons: (1) "a new kind of rule" = a row in `task_rules` under a private
+  event that the release before never asks for; the engine, its log and its once-per-request key come for free. (2) A forecast that calls the engine's own functions cannot say something else than what opens.
+  (3) `task_rules` is listed in `rules::list`: every new kind must be left out there and in `update`. (4) A new part of a request's page takes
+  the result of `sees_answers`, not only its error, and what `get` withholds. NEXT: CI of #1168 (joined in #1169).
 - The check of sending and locking a run calculates it again and compares (`inputs.rs`). So whatever a new calculation would leave out is refused by itself, if `for_run` leaves it out also for a sent run; only add the plain reason. Look there before writing a check of your own (q1150-1). A flag that says "a settlement has it" tells an employee that he leaves: never show it to himself.
+- 2027-01-02 T-0290 S-F1 the last salary in the settlement (branch `task/T-0290-last-salary-server`, migration 0176). Lessons: (1) do not write a second payroll arithmetic: calculate the month for one person in a savepoint and undo it; take
+- 2027-01-02 T-0290 S-F1 repairs: a trigger function may have been replaced since the migration that made it (`payroll_runs_check_skip`: 0101, then 0110 per pay group). Before CREATE OR REPLACE take the body of the NEWEST migration that names it: `grep -n 'FUNCTION <name>' backend/migrations/*.sql`.
+  every lock before the savepoint. (2) Then anything a run settles besides its own month has to be named as not payable here, or it is paid twice. (3) New facts of a request also belong in `bins/api/ops/builtin_request_facts.sql`.
+  NEXT: CI, signature of 0176, money review.
+- 2027-01-02 T-0294 late unpaid leave of a month without a sheet (#1158, migration 0178) and the gaps of the pay groups (#1159). Lessons: (1) an amount that a list shows for a correction must come from the correction itself: a daily wage
+  times the days was false where live attendance had taken the day as an absence. (2) A new field of a struct breaks the unit tests that build it: search all `Struct {` also below `mod tests`. (3) A date in the contract is `$ref: CivilDate` or
+  `Timestamp`, never `type: string`. (4) Look at `df` during a build turn: others fill the disk too. NEXT: the `rust` job of the third batch; the fixed deduction amount waits on `task/T-0280-fixed-deduction-server` for a word of claude-orch.

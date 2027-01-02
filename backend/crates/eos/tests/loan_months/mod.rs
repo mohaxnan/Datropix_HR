@@ -889,7 +889,7 @@ async fn a_month_added_after_the_end_of_service_is_in_the_final_settlement() {
     assert_eq!(show(&loan), "01:0 02:500 03:500");
     assert!(loan.ends_after_exit);
     let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
-    let left = loans::settlement::outstanding_of(&mut tx, w.senior)
+    let left = loans::settlement::outstanding_of(&mut tx, w.senior, &[])
         .await
         .unwrap();
     assert_eq!((left.free, left.in_payroll), (100_000, 0));

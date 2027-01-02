@@ -10,6 +10,7 @@ import { formatSar } from '@/modules/payroll/payrollModel';
 import { textareaClasses } from '@/modules/time/scheduleUi';
 import { useMonthLabel } from '@/modules/time/timeUi';
 import { type DraftDialogProps, MadeBy, SaveNotes } from '../adjust/DraftParts';
+import { isOutside } from '../adjust/adjustModel';
 import { useDraftSave } from '../adjust/useDraftSave';
 import { eosApi } from '../eosApi';
 import type { AnsweredEarlierMonth, EarlierMonthAnswerInput, Settlement } from '../eosTypes';
@@ -130,10 +131,12 @@ function AnswerText({ settlement: s, one }: { settlement: Settlement; one: Answe
   const { t } = useEosTranslation();
   const pick = usePick();
   const entry = additionsOf(s).find(({ id }) => id === one.entry_id);
+  // Outside the settlement: its payment says nothing about this money.
+  const how = entry && isOutside(entry) ? 'months.byHand' : s.payment && one.entry_id ? 'months.paidHere' : `months.how.${one.answer}`;
   return (
     <>
       <p>
-        {t(s.payment && one.entry_id ? 'months.paidHere' : `months.how.${one.answer}`)}
+        {t(how)}
         {one.entry_id ? (
           <>
             {': '}
@@ -173,7 +176,8 @@ function AnswerDialog({ settlement: s, month, onRead, onDone, onClose }: DraftDi
   const draft = s.status === 'DRAFT';
   const here = how === 'IN_SETTLEMENT';
   // An addition deleted meanwhile is not chosen any more.
-  const chosen = additions.some(({ id }) => id === entry) ? entry : '';
+  const picked = additions.find(({ id }) => id === entry);
+  const chosen = picked?.id ?? '';
 
   function submit() {
     const text = reason.trim();
@@ -247,6 +251,7 @@ function AnswerDialog({ settlement: s, month, onRead, onDone, onClose }: DraftDi
             )}
           </Field>
         ) : null}
+        {here && picked && isOutside(picked) ? <p className="text-sm">{t('months.byHand')}</p> : null}
         <Field label={t('adjust.reason')} hint={t('months.reasonHint', { min: MONTH_REASON_MIN, max: MONTH_REASON_MAX })} required error={said('reason', 'months.reasonLength')}>
           {(control) => <textarea {...control} name="reason" rows={3} className={textareaClasses} value={reason} onChange={(event) => setReason(event.target.value)} />}
         </Field>

@@ -227,7 +227,9 @@ export interface paths {
         /**
          * Delete a custom role that no user holds.
          * @description Permission: `platform.role.manage` (scope ALL). 400 `role_code` SYSTEM_ROLE for a default role; 409
-         *     CONFLICT `role_code` ROLE_IN_USE while any user holds it. Audited (`access.role.delete`, before).
+         *     CONFLICT `role_code` ROLE_IN_USE while any user holds it, ROLE_ON_TASK while a company task gives its work
+         *     to it (`message` names the task), ROLE_NAMED while something else names it, such as an opened task.
+         *     Audited (`access.role.delete`, before).
          */
         delete: operations["deleteRole"];
         options?: never;
@@ -608,6 +610,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/approvals/all-requests/counts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["countAllRequests"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/approvals/all-requests/xlsx": {
         parameters: {
             query?: never;
@@ -633,6 +651,23 @@ export interface paths {
         };
         get?: never;
         put: operations["updateApprovalChain"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/approvals/chains/{chain_id}/tasks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** @description Needs `tasks.rule.manage`. Gives an approval path all its tasks at once, in order; an empty list = none. Counts for the requests approved from now on, also those that wait on this path already. All tasks of a path open together at the approval, once per request, and end with the request when it is taken back. 400 `task_ids` TOO_MANY (20), `task_ids[i]` DUPLICATE or NOT_FOUND. 409 `version` STATE_CHANGED when somebody else changed the tasks of this path. 404 unknown path. Audited. */
+        put: operations["setChainTasks"];
         post?: never;
         delete?: never;
         options?: never;
@@ -696,6 +731,38 @@ export interface paths {
             cookie?: never;
         };
         get: operations["listApprovalInbox"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/approvals/my-approvals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listMyApprovals"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/approvals/my-approvals/counts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["countMyApprovals"];
         put?: never;
         post?: never;
         delete?: never;
@@ -779,6 +846,23 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["previewRequestAudience"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/approvals/request-types/{request_type_id}/chain-tasks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Needs `tasks.rule.manage`. Every approval path of a request type with the tasks it opens after the approval, in the order of `listApprovalChains`. They open beside the tasks the rules of the type open (`listTaskRules`). A path that belongs to a pay group is not listed and has no tasks of its own. 404 unknown type. */
+        get: operations["listChainTasks"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1025,6 +1109,55 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/approvals/requests/{request_id}/tasks-after-approval": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description For whoever may open the request (`getRequest`: the same 403 and 404). The tasks that open once the request is approved, and for whom: those of its type, then those of its approval path. A forecast on the data of today: what is changed before the approval counts. `waiting` false with no items when the request does not wait for approval; once it is approved its tasks are read from the task pages. Nobody is told more than by the request itself (`withheld` true): the person it is about gets no items when somebody else sent it; a reader from whom a fact is withheld (an amount, the exact share of a wage) gets no task that depends on a fact or an amount, whether it would open or not. Without `tasks.rule.manage` a `doer` with `missing` true has no `person`: the answer says which role gets the task, not why. */
+        get: operations["getTasksAfterApproval"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/approvals/requests/counts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["countMyRequests"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/approvals/requests/decisions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["decideRequests"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/approvals/requests/dry-run": {
         parameters: {
             query?: never;
@@ -1204,6 +1337,59 @@ export interface paths {
          *     Audited (`identity.session.switch`) in the target company.
          */
         post: operations["switchCompany"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/company-tasks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Needs `tasks.rule.manage`. Every task of the company, those that are off included: by module in the order of the codes, then by Arabic name. The first read gives the company a few ready tasks as examples (`ready_made`), done by the HR admins: it changes, switches off or removes them like its own, and a removed one does not come back. */
+        get: operations["listCompanyTasks"];
+        put?: never;
+        /** @description Needs `tasks.rule.manage`. A new task, on from the start. 400 every problem: `name_ar` / `name_en` (3–200 characters) REQUIRED, TOO_SHORT, TOO_LONG, UNKNOWN_PLACEHOLDER (only `{employee}`, `{record_number}` and `{date}` may stand in braces; `{employee}` becomes the name of whom the request is about); `details` TOO_LONG (4000); `due_days` OUT_OF_RANGE (0–365, 3 when left out); `assignee.kind` NOT_ALLOWED (only PERSON or ROLE); `assignee.membership_id` / `assignee.role_id` REQUIRED, NOT_FOUND, NOT_ALLOWED (the id of the other kind); `assignee.membership_id` HAS_LEFT (his last working day has passed). `assignee` null = nobody yet (then `assignee.missing` is true and `assignee.stand_in` says who gets the task meanwhile). Audited. */
+        post: operations["createCompanyTask"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/company-tasks/{task_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** @description Needs `tasks.rule.manage`. The new content of a task, the checks as on create; an assignee who has left meanwhile may stay as he is. Counts for every approval path that opens the task, for the tasks opened from now on: a task that is open keeps its words and who does it. `version` is required (400 `version` REQUIRED); 409 `version` STATE_CHANGED when it is stale. 404 unknown or removed. Audited. */
+        put: operations["updateCompanyTask"];
+        post?: never;
+        /** @description Needs `tasks.rule.manage`. Takes a task off the list for good; the tasks it opened stay. 409 `task` IN_USE while an approval path opens it, also a draft path (`used_by` names them): take it off the path first, or switch the task off. 409 `version` STATE_CHANGED when `version` is stale; 404 unknown or removed. Audited. */
+        delete: operations["removeCompanyTask"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/company-tasks/{task_id}/active": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Needs `tasks.rule.manage`. Switches a task off or on. Off: it stays on its approval paths and opens nothing until it is on again; the tasks it opened stay. 409 `version` STATE_CHANGED; 404 unknown or removed. Audited. */
+        post: operations["setCompanyTaskActive"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2499,6 +2685,43 @@ export interface paths {
         put: operations["changeEosSettlementRemark"];
         post?: never;
         delete: operations["deleteEosSettlementRemark"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/eos/settlements/{settlement_id}/requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["addEosSettlementRequests"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/eos/settlements/{settlement_id}/salary-months/{month}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * @description Says what the settlement does with one month of `salary_months` (T-0290). A month no run has paid is paid by the settlement unless it is
+         *     left out with a reason; then a payroll run pays it, as it pays everybody. Needs
+         *     `eos.settlement.manage`; whoever decides does not approve the settlement. Audited, without the reason.
+         */
+        put: operations["decideEosSettlementSalaryMonth"];
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -4857,6 +5080,48 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/payroll/late-unpaid-leave": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listLateUnpaidLeave"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payroll/late-unpaid-leave/{run_id}/{employee_id}/left": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * @description Leaves the payslip as it was paid, with a reason. It holds for exactly these days and this amount: when one of them changes, the row
+         *     is OPEN again by itself. Needs `payroll.run.manage`. Nobody leaves his own, the account owner excepted: 403 `employee_id` OWN_RECORD.
+         *     404 no such row. 400 `reason` LENGTH. 409 `check` CHANGED (other days or another amount now: read the list again), `state` LEFT
+         *     (somebody left it already). Audited, without the reason.
+         */
+        put: operations["leaveLateUnpaidLeave"];
+        post?: never;
+        /**
+         * @description Takes it back: the row is OPEN again. Needs `payroll.run.manage`; 403 `employee_id` OWN_RECORD as for leaving it; 404 no such row, or
+         *     nobody left it. Audited.
+         */
+        delete: operations["takeBackLeftUnpaidLeave"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/payroll/months/check": {
         parameters: {
             query?: never;
@@ -5269,6 +5534,8 @@ export interface paths {
          *     `code` IN_OPEN_TRIPS), with one more detail (field `trip_count`, code = how many). A run that carries a trip is named as
          *     IN_OPEN_RUN.
          *
+         *     Flight tickets (ADDITION, ADD_READY_FLIGHT_TICKET): the same for ticket requests, with IN_OPEN_TICKETS and `ticket_count`.
+         *
          *     HOUSING stands in the contracts: it is switched off only while nobody has it there, today or from a later day on. Else 409
          *     `stopped` IN_CONTRACTS with one more detail, field `employee_count`, code = the number of people. While it is off, a
          *     contract or a salary change with a housing amount above 0 is 409 `housing_allowance` ITEM_OFF.
@@ -5375,7 +5642,7 @@ export interface paths {
          *     `calculation` NOT_OFFERED; `formula` REQUIRED or NOT_ALLOWED. 400 `formula` or `formula.<place of the part, from 0>`
          *     with a code of FormulaProblemCode; for CIRCLE also `circle:<code>` for each item of it, and `pay_group:<id>` when it
          *     would arise in a pay group that follows the company. 409 `code` CONTRACT_ITEM (BASIC and OTHER) or NAME_JOINED,
-         *     `expected_version` STALE_VERSION, `stopped` IN_OPEN_RUN, IN_OPEN_TRIPS, IN_FORMULA, IN_CONTRACTS or SWITCH_LOCKED (see
+         *     `expected_version` STALE_VERSION, `stopped` IN_OPEN_RUN, IN_OPEN_TRIPS, IN_OPEN_TICKETS, IN_FORMULA, IN_CONTRACTS or SWITCH_LOCKED (see
          *     updatePayItem).
          *     Audited.
          */
@@ -6102,6 +6369,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/payroll/runs/{run_id}/payment-blocks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getRunPaymentBlocks"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payroll/runs/{run_id}/payment-blocks/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["exportRunPaymentBlock"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/payroll/runs/{run_id}/payments": {
         parameters: {
             query?: never;
@@ -6543,6 +6842,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/payroll/runs/{run_id}/transfers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["createPayrollTransfer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/payroll/runs/{run_id}/unskip": {
         parameters: {
             query?: never;
@@ -6606,6 +6921,162 @@ export interface paths {
         get?: never;
         put: operations["setTicketCost"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payroll/tickets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Flight ticket requests (T-0297), latest first.
+         * @description Needs `payroll.ticket.read`: on the employee when filtered, company-wide for the whole company, otherwise the caller's own.
+         */
+        get: operations["listPayrollTickets"];
+        put?: never;
+        /**
+         * Ask for the flight tickets of a year.
+         * @description For yourself: `payroll.ticket.request`; for another employee: `payroll.ticket.request_on_behalf` covering him. Built-in request type
+         *     `flight_ticket`; who decides is the approval chain of the company.
+         *     400 `employee_id` NOT_LINKED; `year` NOT_THIS_YEAR (the calendar year of today is the only one for now); `family_members`
+         *     OUT_OF_RANGE (0-10). 409 `employee_id` TICKETS_STOPPED (flight tickets are switched off in the pay items for the company or his pay
+         *     group) / NOT_EMPLOYED (not employed today) / NO_TICKET_POLICY / TICKET_BY_CONTRACT_OPEN (see PayrollTicketProblem);
+         *     `family_members` TOO_MANY_FAMILY_MEMBERS; `year` ONE_A_YEAR (another request of his for the year waits or is approved).
+         *     A nationality without a cost refuses nothing here: the request waits, and only its approval is refused.
+         */
+        post: operations["submitPayrollTicket"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payroll/tickets/{ticket_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description `payroll.ticket.read` covering the employee, or the caller is a step of the approval chain of the request (he needs no right for it). 404 for an unknown id. */
+        get: operations["getPayrollTicket"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payroll/tickets/{ticket_id}/withdrawal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cancel an approved ticket request.
+         * @description Your own: `payroll.ticket.request`. Anybody else's: `payroll.ticket.manage` covering him. Its amount comes off an open run, which
+         *     then asks for a new calculation, and the year is free for another request. Sent again: the same answer. He is told when somebody
+         *     else did it. A request that waits is cancelled in its approval request.
+         *     409 `status` NOT_APPROVED, IN_PAYROLL (a run that was sent, approved or locked carries the amount), BANK_FILE_EXPORTED (the run was
+         *     reopened after its bank file was exported), IN_SETTLEMENT (his settlement pays it: its addition is deleted or the settlement
+         *     cancelled first; he himself gets 403 `ticket_id` OWN_RECORD instead); 400 `reason` INVALID_LENGTH.
+         */
+        post: operations["withdrawPayrollTicket"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payroll/tickets/form": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What a new ticket request of one employee can be today.
+         * @description The rights of `submitPayrollTicket`. 400 `employee_id` NOT_LINKED.
+         */
+        get: operations["getPayrollTicketForm"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payroll/transfers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listPayrollTransfers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payroll/transfers/{transfer_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getPayrollTransfer"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["changePayrollTransferDay"];
+        trace?: never;
+    };
+    "/v1/payroll/transfers/{transfer_id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["cancelPayrollTransfer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payroll/transfers/{transfer_id}/pay": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["payPayrollTransfer"];
         delete?: never;
         options?: never;
         head?: never;
@@ -6710,10 +7181,10 @@ export interface paths {
          * @description For yourself: `payroll.trip.request`; for another employee: `payroll.trip.request_on_behalf` covering him. Built-in request type
          *     `business_trip`; who decides is the approval chain of the company.
          *     400 `employee_id` NOT_LINKED; `last_day` BEFORE_FIRST_DAY / TOO_LONG (more than 366 days); `first_day` OUT_OF_RANGE (more than 366
-         *     days from today); `purpose` INVALID_LENGTH. 409 `employee_id` TRIPS_STOPPED (business trips are switched off in the pay items for
-         *     the company or his pay group) / NO_TRIP_POLICY (no trip policy has him); `city_id`
-         *     CITY_NOT_IN_POLICY; `first_day` TRIP_OVERLAPS (another trip of his that waits or is approved has one of the days) /
-         *     NOT_EMPLOYED (he is not employed on every day).
+         *     days from today); `purpose` INVALID_LENGTH; `city_id` NOT_FOUND (no trip city of the company). 409 `employee_id` TRIPS_STOPPED
+         *     (business trips are switched off in the pay items for the company or his pay group); `first_day` TRIP_OVERLAPS (another trip of his
+         *     that waits or is approved has one of the days) / NOT_EMPLOYED (he is not employed on every day). Without a trip policy, or with a
+         *     city his policy does not have, the trip has no amount until HR types it (`setPayrollTripAmount`).
          */
         post: operations["submitPayrollTrip"];
         delete?: never;
@@ -6739,6 +7210,34 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/payroll/trips/{trip_id}/amount": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Change what a trip pays, or say that it was paid outside payroll.
+         * @description Needs `payroll.trip.manage` and `payroll.run.read` covering the employee. What is sent replaces what was said before: an `amount` in
+         *     place of the policy's, `paid_outside_run`, and why; no amount and `paid_outside_run` false = as the policy says.
+         *     While the trip waits: any time before the last approval. Whoever changed the amount does not give that approval (409 `member`
+         *     CHANGED_THE_AMOUNT on the decision), the account owner excepted. Approved without an amount: the amount can be typed once, by somebody
+         *     who neither asked for the trip nor decided it, or the account owner. Any approved trip: paid outside payroll, or not after all; it
+         *     comes off an open run, which then asks for a new calculation. The same again changes nothing. Audited.
+         *     400 `amount` OUT_OF_RANGE; `note` INVALID_LENGTH. 403 `trip_id` OWN_RECORD. 409 `status` NOT_OPEN (refused or cancelled) /
+         *     BEING_APPROVED (decided a moment ago: read it again) / IN_PAYROLL / BANK_FILE_EXPORTED / IN_SETTLEMENT (as when it is cancelled); `amount`
+         *     ALREADY_APPROVED; `member` PARTY_TO_THE_TRIP.
+         */
+        put: operations["setPayrollTripAmount"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/payroll/trips/{trip_id}/withdrawal": {
         parameters: {
             query?: never;
@@ -6755,7 +7254,8 @@ export interface paths {
          *     difference. Sent again: the same answer. He is told when somebody else did it. A trip that waits is cancelled in its approval
          *     request.
          *     403 `trip_id` OWN_RECORD for your own from its first day on; 409 `status` NOT_APPROVED, IN_PAYROLL (a run that was sent, approved
-         *     or locked carries the amount), BANK_FILE_EXPORTED (the run was reopened after its bank file was exported); 400 `reason`
+         *     or locked carries the amount), BANK_FILE_EXPORTED (the run was reopened after its bank file was exported), IN_SETTLEMENT (his
+         *     settlement pays it: its addition is deleted or the settlement cancelled first; he himself gets 403 OWN_RECORD instead); 400 `reason`
          *     INVALID_LENGTH.
          */
         post: operations["withdrawPayrollTrip"];
@@ -11330,6 +11830,16 @@ export interface components {
             /** Format: uuid */
             assignee_membership_id: string | null;
             assignee_role_code: string | null;
+            /**
+             * Format: int64
+             * @description How many files are attached to the request itself.
+             */
+            attachment_count?: number;
+            /**
+             * @description It waits for you and is decided on its own page only, never with others (`decideRequests`): why. Only in the list of what
+             *     waits for you. Left out otherwise.
+             */
+            bulk_refusal?: components["schemas"]["BulkRefusal"] | null;
             /** Format: uuid */
             chain_id: string;
             /** Format: int32 */
@@ -12279,6 +12789,62 @@ export interface components {
             label: string;
             platform: components["schemas"]["DevicePlatform"];
         };
+        /**
+         * @description What is decided on every chosen request.
+         * @enum {string}
+         */
+        BulkDecision: "APPROVE" | "REJECT";
+        BulkDecisionInput: {
+            /** @description Written on every request. Up to 2000 characters. */
+            comment?: string | null;
+            decision: components["schemas"]["BulkDecision"];
+            /** @description 1 to 50 requests, each one once. */
+            requests: components["schemas"]["BulkDecisionRequest"][];
+        };
+        /** @description What happened to one chosen request. */
+        BulkDecisionItem: {
+            /**
+             * @description Why it was not decided; null when it was. CARRIES_MONEY and DECIDED_ALONE (`BulkRefusal`), NOT_WAITING_FOR_YOU (decided
+             *     meanwhile, never yours, or unknown), CHANGED (it changed since you read it), the code `decideRequest` answers with (such as
+             *     INSUFFICIENT_BALANCE or STATEMENT_WINDOW_OPEN), REFUSED (a rule without a code), FAILED (an error of the server: read
+             *     the request again). An unknown one: show `message`.
+             */
+            code: string | null;
+            /** @description In English, for whoever does not know `code`. */
+            message: string | null;
+            outcome: components["schemas"]["BulkOutcome"];
+            /** Format: uuid */
+            request_id: string;
+            /** @description Its state after the decision: IN_APPROVAL when a further step waits. Null when it was not decided. */
+            status: null | components["schemas"]["RequestStatus"];
+        };
+        /** @description One chosen request, as the list shows it. */
+        BulkDecisionRequest: {
+            /**
+             * Format: int32
+             * @description The request's `activation` the decider saw; a different current value: CHANGED.
+             */
+            activation: number;
+            /** Format: uuid */
+            request_id: string;
+        };
+        BulkDecisionResult: {
+            /**
+             * Format: int32
+             * @description How many of `items` were decided.
+             */
+            decided: number;
+            /** @description In the order asked. */
+            items: components["schemas"]["BulkDecisionItem"][];
+        };
+        /** @enum {string} */
+        BulkOutcome: "DECIDED" | "NOT_DECIDED";
+        /**
+         * @description Why a request is not decided together with others. CARRIES_MONEY: its type moves money or names an amount, or its form asks for
+         *     one. DECIDED_ALONE: it opens the pay of a month or ends an employment.
+         * @enum {string}
+         */
+        BulkRefusal: "CARRIES_MONEY" | "DECIDED_ALONE";
         /** @description A business unit of the company. */
         BusinessUnit: {
             active: boolean;
@@ -12509,6 +13075,8 @@ export interface components {
             /** Format: uuid */
             id: string;
             name: string;
+            /** @description Everybody the steps name (`membership_id`, `reassign_to_membership_id`), each person once (T-0236). */
+            people: components["schemas"]["ChainPerson"][];
             /** Format: int32 */
             priority: number;
             /** Format: uuid */
@@ -12540,6 +13108,43 @@ export interface components {
         ChainPage: {
             items: components["schemas"]["Chain"][];
             page: components["schemas"]["PageInfo"];
+        };
+        /** @description A person the steps of a path name. */
+        ChainPerson: {
+            /** @description False: he is no active user of the company any more, so he can take no step. */
+            active: boolean;
+            /** Format: uuid */
+            membership_id: string;
+            /** @description Null for a user without an employee record. */
+            person: null | components["schemas"]["EmployeeRef"];
+        };
+        /** @description An approval path with the tasks it opens after the approval. */
+        ChainTasks: {
+            /** @description The path is in use (not a draft). */
+            chain_active: boolean;
+            /** Format: uuid */
+            chain_id: string;
+            chain_name: string;
+            /** @description In the order they were given; one that is off opens nothing. */
+            tasks: components["schemas"]["CompanyTask"][];
+            /**
+             * Format: int32
+             * @description Of the tasks of this path, not of the path. 0 = nobody ever gave it tasks.
+             */
+            version: number;
+        };
+        /** @description All tasks of a path, in order; empty = none. */
+        ChainTasksInput: {
+            task_ids: string[];
+            /**
+             * Format: int32
+             * @description The `version` the person saw (0 for a path that never had tasks).
+             */
+            version: number;
+        };
+        ChainTasksList: {
+            /** @description Every path of the type, in the order the paths are tried. */
+            items: components["schemas"]["ChainTasks"][];
         };
         /** @description Another amount for one month; the last open installment takes the difference. */
         ChangeLoanMonthAmountInput: {
@@ -12681,6 +13286,71 @@ export interface components {
         };
         CompanySettingsUpdate: {
             changes: components["schemas"]["SettingChange"][];
+        };
+        /** @description One named task of the company. */
+        CompanyTask: {
+            /** @description Off: it stays on its paths and opens nothing. */
+            active: boolean;
+            assignee: components["schemas"]["TaskDoer"];
+            /** @description What to do; whoever gets the task reads it. */
+            details: string | null;
+            /**
+             * Format: int32
+             * @description Due so many days after the approval.
+             */
+            due_days: number;
+            /** Format: uuid */
+            id: string;
+            module: components["schemas"]["CompanyTaskModule"];
+            /** @description Also the title of the tasks it opens. */
+            name_ar: string;
+            name_en: string;
+            /** @description One of the examples the company started with. */
+            ready_made: boolean;
+            updated_at: components["schemas"]["Timestamp"];
+            /** @description The approval paths that open it. */
+            used_by: components["schemas"]["CompanyTaskUse"][];
+            /** Format: int32 */
+            version: number;
+        };
+        CompanyTaskActiveInput: {
+            active: boolean;
+            /** Format: int32 */
+            version: number;
+        };
+        /** @description A new task, or the new content of one (`version` is required then). `assignee.kind` is PERSON or ROLE. */
+        CompanyTaskInput: {
+            /** @description Null = nobody yet, named later. Such a task may stand on any approval path, also one in use: until somebody is named it opens for the HR admins, or the owners when no HR admin is active. Never left out (400), so an edit does not clear it by accident. */
+            assignee: components["schemas"]["TaskAssigneeSpec"] | null;
+            details?: string | null;
+            /** Format: int32 */
+            due_days?: number | null;
+            module: components["schemas"]["CompanyTaskModule"];
+            name_ar: string;
+            name_en: string;
+            /** Format: int32 */
+            version?: number | null;
+        };
+        CompanyTaskList: {
+            /** @description By module, in the order of its codes, then by name. */
+            items: components["schemas"]["CompanyTask"][];
+        };
+        /**
+         * @description The group a task of the company is listed under. GENERAL = none of the others.
+         * @enum {string}
+         */
+        CompanyTaskModule: "GENERAL" | "LEAVE" | "ATTENDANCE" | "PAYROLL" | "LOANS" | "EXPENSES" | "TRIPS" | "TICKETS" | "VISAS" | "LETTERS" | "CUSTODY" | "DISCIPLINE" | "INSURANCE" | "OFFBOARDING";
+        /** @description An approval path that opens the task. */
+        CompanyTaskUse: {
+            /** @description The path is in use (not a draft). */
+            chain_active: boolean;
+            /** Format: uuid */
+            chain_id: string;
+            chain_name: string;
+            /** Format: uuid */
+            request_type_id: string;
+            request_type_name_ar: string;
+            request_type_name_en: string;
         };
         /** @enum {string} */
         ComparisonChange: "NEW" | "REMOVED" | "CHANGED" | "SAME";
@@ -13803,6 +14473,8 @@ export interface components {
             decision: components["schemas"]["Decision"];
             /** @description 10 to 500 characters. Everybody who may open the request reads it. */
             reason: string;
+            /** @description As in DecisionInput. */
+            seen_amount?: components["schemas"]["Money"] | null;
         };
         /**
          * @description A step decision.
@@ -13818,6 +14490,8 @@ export interface components {
             /** @description Up to 2000 characters. */
             comment?: string | null;
             decision: components["schemas"]["Decision"];
+            /** @description The `amount` the decider saw on a business trip or a flight ticket request; omitted or null: he saw none. Read only when this approval approves such a request: 409 `seen_amount` AMOUNT_CHANGED when it is another one by now. */
+            seen_amount?: components["schemas"]["Money"] | null;
         };
         /**
          * @description What allows a deduction (Labor Law Art. 92), as HR recorded it. The system does not check it and calculates
@@ -14080,7 +14754,7 @@ export interface components {
             /** Format: uuid */
             assignee_membership_id: string | null;
             assignee_role_code: string | null;
-            /** @description `no_actor` (missing manager, inactive person …), `no_department_head` (nobody heads the unit or a unit above it) or `self_actor`: the step goes to HR admin. `skipped`: the step is passed over. `auto_approved` / `auto_rejected`: the system decides the step (T-0236; after a rejection no further step is listed); `auto_held`: the system may not approve it (money type), so HR admin decides. */
+            /** @description `no_actor` (missing manager, empty role, nobody of the head kind asked for …), `chosen_person_left` (the person named in the step is no active user any more), `no_department_head` (nobody heads the unit or a unit above it) or `self_actor`: the step goes to HR admin. `skipped`: the step is passed over. `auto_approved` / `auto_rejected`: the system decides the step (T-0236; after a rejection no further step is listed); `auto_held`: the system may not approve it (money type), so HR admin decides. */
             fallback_reason: string | null;
             /** Format: int32 */
             manager_level: number | null;
@@ -14095,7 +14769,7 @@ export interface components {
             answer: components["schemas"]["EarlierMonthAnswer"];
             /**
              * Format: uuid
-             * @description Of IN_SETTLEMENT: an ADDITION of this settlement (400 REQUIRED, NOT_FOUND, NOT_AN_ADDITION). With PAID_OUTSIDE: 400 NOT_ALLOWED.
+             * @description Of IN_SETTLEMENT: an ADDITION of this settlement (400 REQUIRED, NOT_FOUND, NOT_AN_ADDITION, PAYS_A_REQUEST: it has the amount of a trip or ticket request). With PAID_OUTSIDE: 400 NOT_ALLOWED.
              */
             entry_id?: string | null;
             /** @description 10–300 characters after trimming (400 LENGTH). */
@@ -15837,7 +16511,8 @@ export interface components {
             amount: number;
             /**
              * @description EOS_FIRST_PERIOD, EOS_LATER_PERIOD, RESIGNATION_REDUCTION, LEAVE_ENCASHMENT, LOAN_OUTSTANDING,
-             *     CUSTODY_CHARGE, NOTICE_PAY, NOTICE_OWED, ART_77_COMPENSATION; AWARD_BY_FORMULA and LEAVE_BY_FORMULA: what the
+             *     CUSTODY_CHARGE, NOTICE_PAY, NOTICE_OWED, ART_77_COMPENSATION; SALARY_TO_PAY and SALARY_TO_TAKE: the
+             *     sums of `salary_months`; AWARD_BY_FORMULA and LEAVE_BY_FORMULA: what the
              *     formula of his pay group gives above the lines of the rules (T-0290).
              */
             code: string;
@@ -17498,7 +18173,11 @@ export interface components {
             /** Format: uuid */
             id: string;
             occurred_at: components["schemas"]["Timestamp"];
-            /** @description Whose delegate acted (T-0140); null when nobody. */
+            /**
+             * @description Whose delegate acted (T-0140); null when nobody. On a row of the system (`acted_as` SYSTEM): the person the
+             *     path chose for the step, who could not take it; `reason` says why: chosen_person_left (no active user of the
+             *     company any more) or self_actor (a party of the request) (T-0236).
+             */
             on_behalf_of: null | components["schemas"]["EmployeeRef"];
             /** Format: uuid */
             on_behalf_of_membership_id: string | null;
@@ -18250,6 +18929,101 @@ export interface components {
         };
         /** @enum {string} */
         LaterSalaryKind: "SALARY_CHANGE" | "CONTRACT" | "ALLOWANCE";
+        /** @description A locked payslip that took another unpaid leave than is right today, on days no attendance sheet settles. */
+        LateUnpaidLeave: {
+            /** @description What a correction would move: below zero = to be taken from him, above zero = he gets it. 0: nothing. In a month paid from live attendance the salary took the day as an absence already, or it stays one without the leave; the correction only gives it its right name. Null when it cannot be worked out. The preview of the correction has the figures that count. */
+            amount: components["schemas"]["Money"] | null;
+            /** @description The mark of these days and this amount, to send back as `check`. */
+            check: string;
+            /** @description Only the days that differ, oldest first. */
+            days: components["schemas"]["LateUnpaidLeaveDay"][];
+            employee: components["schemas"]["EmployeeRef"];
+            /** @description Only with LEFT, else null. */
+            left: components["schemas"]["LateUnpaidLeaveLeft"] | null;
+            /** Format: uuid */
+            legal_entity_id: string;
+            /** @description `YYYY-MM`, of the run. */
+            month: string;
+            /** @description The caller's own row, and he is not the account owner: somebody else leaves it or takes that back. */
+            own_record: boolean;
+            /**
+             * Format: int64
+             * @description The sum of `right_x100` of `days`.
+             */
+            right_days_x100: number;
+            /**
+             * Format: uuid
+             * @description Correct it at `/v1/payroll/runs/{run_id}/payslips/{employee.id}/corrections`.
+             */
+            run_id: string;
+            state: components["schemas"]["LateUnpaidLeaveState"];
+            /**
+             * Format: int64
+             * @description The sum of `taken_x100` of `days`, in hundredths of a day.
+             */
+            taken_days_x100: number;
+            /** @description Who pays or takes it once the payslip is corrected. */
+            waits_for: components["schemas"]["PayslipCorrectionWaitsFor"];
+        };
+        /** @description A day that was paid another way than is right today. */
+        LateUnpaidLeaveDay: {
+            date: components["schemas"]["CivilDate"];
+            /**
+             * Format: int64
+             * @description What is right today.
+             */
+            right_x100: number;
+            /**
+             * Format: int64
+             * @description What the salary took of the day for unpaid leave, in hundredths: 0, 50 or 100.
+             */
+            taken_x100: number;
+        };
+        /** @description Leaves a row as it was paid. */
+        LateUnpaidLeaveInput: {
+            /** @description `check` of the row that was read. */
+            check: string;
+            /** @description 10 to 300 characters after trimming (400 `reason` LENGTH). Kept with who and when. */
+            reason: string;
+        };
+        /** @description Why HR left a row, who and when. */
+        LateUnpaidLeaveLeft: {
+            at: components["schemas"]["Timestamp"];
+            /** @description Null when he is no employee. */
+            by: components["schemas"]["EmployeeRef"] | null;
+            reason: string;
+        };
+        LateUnpaidLeavePage: {
+            /** @description The oldest month first, then by employee code. */
+            items: components["schemas"]["LateUnpaidLeave"][];
+            page: components["schemas"]["PageInfo"];
+            /** @description Of everything that matches the filter, on every page. */
+            sum: components["schemas"]["LateUnpaidLeaveSum"];
+        };
+        /**
+         * @description OPEN: nobody decided, so correct the payslip or leave it with a reason. LEFT: HR left it as it was paid (`left`).
+         * @enum {string}
+         */
+        LateUnpaidLeaveState: "OPEN" | "LEFT";
+        /** @description How many payslips are open, and their amounts on both sides. */
+        LateUnpaidLeaveSum: {
+            /** Format: int64 */
+            count: number;
+            /** @description In favour of employees, 0 or above. */
+            to_pay: components["schemas"]["Money"];
+            /** @description Against employees, 0 or below. */
+            to_take: components["schemas"]["Money"];
+            /**
+             * Format: int64
+             * @description Payslips without an amount: they are in no sum.
+             */
+            without_amount: number;
+            /**
+             * Format: int64
+             * @description Payslips whose amount is 0: nothing is owed on either side.
+             */
+            without_effect: number;
+        };
         /**
          * @description ACCRUED = earned by the request's last day; FULL_YEAR = the whole leave year of the last day (T-0252 S2, S3).
          * @enum {string}
@@ -20643,6 +21417,25 @@ export interface components {
          * @enum {string}
          */
         MudadLevel: "ERROR" | "VIOLATION" | "ALERT" | "UNCHECKED";
+        /** @description A request that waits for you or on which you decided. */
+        MyApproval: {
+            request: components["schemas"]["ApprovalRequest"];
+            /** @description It waits for your decision now. Only then `request` has `bulk_refusal` and `approve_refusal`. */
+            waiting: boolean;
+        };
+        /** @description For the chips above `listMyApprovals`. */
+        MyApprovalCounts: {
+            states: components["schemas"]["RequestStatusCounts"];
+            /**
+             * Format: int64
+             * @description Wait for your decision now.
+             */
+            waiting: number;
+        };
+        MyApprovalPage: {
+            items: components["schemas"]["MyApproval"][];
+            page: components["schemas"]["PageInfo"];
+        };
         /** @description A day of this month that changed after the confirmation and was added to a later salary. */
         MyAttendanceDifference: {
             /** @description `YYYY-MM`. */
@@ -21059,10 +21852,10 @@ export interface components {
          */
         NotificationEntityType: "APPROVAL_REQUEST" | "HR_LETTER" | "PAYSLIP" | "CUSTODY_ASSIGNMENT" | "VIOLATION" | "EMPLOYEE" | "IDENTITY_DOCUMENT" | "CONTRACT" | "SCHEDULE" | "TASK" | "LOAN" | "ATTENDANCE_SHEET" | "LEAVE_REQUEST" | "CUSTODY_REQUEST" | "CUSTODY_DAMAGE_CASE" | "EMAIL_SENDING" | "SETTLEMENT";
         /**
-         * @description What happened. Events: APPROVAL_WAITING (a request waits for your decision), REQUEST_APPROVED / REQUEST_REJECTED (your request, or a request about you), LETTER_READY, PAYSLIP_AVAILABLE (the payroll run was locked), CUSTODY_ASSIGNED, VIOLATION_DECIDED, BANK_ACCOUNT_CHANGED (an employee's IBAN changed; the value is never sent). Daily scan: DOCUMENT_EXPIRING, CONTRACT_ENDING, PROBATION_ENDING (at the company's lead days, and 0 = the date has come), CUSTODY_UNACKNOWLEDGED, APPROVAL_PENDING_LONG. Discipline (T-0142): VIOLATION_RECORDED (to the employee: a charge was recorded, `due_date` = last day of his statement window), OBJECTION_SUBMITTED (to the deciders, `due_date` = answer deadline), OBJECTION_DECIDED (to the employee, `decision` = ACCEPTED / AMENDED / REJECTED), OBJECTION_UNANSWERED (daily scan, to the deciders and the employee, `due_date` = the passed answer deadline). Loans (T-0154, to the employee, `period` = YYYY-MM): LOAN_DISBURSED, LOAN_SHIFTED (the schedule moved; `period` = new first month), LOAN_CARRIED (an instalment waits for a later month, or the company skipped its payroll month), LOAN_COMPLETED, LOAN_CHANGE_DECIDED (`decision` = APPLIED / APPROVED / NOT_APPLIED / REJECTED), LOAN_CONSENT_ASKED (his loans would take more of his wage than the limit: he says whether he agrees, T-0228). LOAN_CONSENT_ANSWERED goes to whoever requested the loan for him (`decision` = AGREED / REFUSED). Attendance sheet (T-0149, to the employee, `period` = the attendance month): ATTENDANCE_OPEN_DAYS (the month ended and days of his still need something; daily scan), ATTENDANCE_CONFIRMED, ATTENDANCE_DIFFERENCE_ADDED (a difference of his is in a salary: the pay run that takes it was locked). Leave (T-0221, to the employee): LEAVE_CANCELLED (HR took back an approved leave of his, `due_date` = its first day). Approvals (T-0206): APPROVAL_REMINDER (a request still waits for your decision: somebody reminded you, or the time limit is near; `due_date` = the limit or null, `pending_days` = days since it was sent), APPROVAL_STEP_TAKEN (a step that waited for you was given to somebody else or decided in your place; `decision` = HANDED_OVER / APPROVED / REJECTED / RETURNED, with `actor` and `given_to`). Custody (T-0154): CUSTODY_DISPUTED (to the custody officers: an employee reported a problem with a hand-over), CUSTODY_REQUEST_WAITING (to the custody officers: a request waits for the hand-over or the collection, `due_date` = the day wanted), CUSTODY_RETURN_DUE (to the employee: an item he holds is expected back on `due_date`), CUSTODY_RETURN_OVERDUE (daily scan, to the custody officers), CUSTODY_REQUEST_CLOSED (to the employee: HR closed his approved request; the reason stands on it), CUSTODY_CHARGED (to the employee; his time to object starts when he opens the case), CUSTODY_CHARGE_OBJECTED (to who may answer it), CUSTODY_CHARGE_DECIDED (to the employee, `decision` = ACCEPTED / REDUCED / REJECTED / WAIVED). Attendance (T-0207, to the employee): SHORT_ABSENCE_WITHDRAWN (HR took back an approved short absence of his, `due_date` = its day), OVERTIME_REQUEST_WITHDRAWN (the same of an overtime request), REQUEST_CLOSED_SHIFT_REMOVED (T-0262 S3, to the requester and the employee: a request that waited was closed because the shift of its day was removed or replaced in the roster; `request_type_code` = overtime_request / short_absence, `due_date` = its day). Business trips (T-0270, to the employee): BUSINESS_TRIP_WITHDRAWN (somebody cancelled an approved trip of his, `due_date` = its first day). Salary payment (T-0150, `period` = the salary month): SALARY_PAID (to the employee: recorded as paid, did it arrive?), SALARY_RECEIPT_REMINDER (daily scan, once, to the employee who has not answered), SALARY_NOT_RECEIVED (to HR: an employee says that nothing arrived), SALARY_SHEET_RECORDED (to the employee: HR recorded that he signed for it; he can say that nothing arrived), SALARY_RECORD_UNDONE (to the employee: the record was withdrawn), SALARY_CARRY_FAILED (to who can record payments: an unpaid salary could not go with the next one, because the employee is not in that run; it is due in its own month again). E-mail (T-0173 E10): EMAIL_DELIVERY_FAILING (to who holds `alerts.email.manage` company-wide, at most once per `state` and Saudi day, in-app only: the company's notice e-mails are not getting out; `state` = AUTH_FAILED (sending is paused: the server refused the sign-in) or FAILING (since the last sent mail and within 24 hours: one mail failed at the server, or 5 failed for any reason); `entity_type` EMAIL_SENDING, `entity_id` = the company). Punch reminders (T-0265): PUNCH_REMINDER (to an employee who checks in himself, on a work day of his published schedule with fixed hours, never on leave, a holiday or a rest day; in-app only; `due_date` = the work day, `state` = BEFORE_START (the shift starts soon and he has no punch yet), BEFORE_LATE (the late grace ends soon and he has no punch yet), BEFORE_END (the shift ends soon and he is in) or AFTER_END (the shift ended and he has not checked out); once per employee, day and state; `entity_type` EMPLOYEE, `entity_id` = his own employee id; the minutes are the company settings `time.punch_reminder.*`). Attendance sheet (T-0278): ATTENDANCE_SHEET_REMINDER (to whoever can confirm the monthly attendance sheet of a legal entity: payroll waits for it; at most once per Saudi day; `entity_type` ATTENDANCE_SHEET, `period` = the month, `legal_entity` = whose sheet). SETTLEMENT_SHEET_WAITING (to whoever can confirm the last days of a leaver before his settlement, or to the one it was handed to: `entity_type` SETTLEMENT, `entity_id` = the settlement; open its attendance sheet, T-0290). Salary change (T-0280): SALARY_CHANGED (to whom a colleague chose to tell: the pay of `employee` changes from `due_date` on; `state` = OWN to the employee himself; in-app only, once per change, never an amount; `entity_type` EMPLOYEE).
+         * @description What happened. Events: APPROVAL_WAITING (a request waits for your decision), REQUEST_APPROVED / REQUEST_REJECTED (your request, or a request about you), LETTER_READY, PAYSLIP_AVAILABLE (the payroll run was locked), CUSTODY_ASSIGNED, VIOLATION_DECIDED, BANK_ACCOUNT_CHANGED (an employee's IBAN changed; the value is never sent). Daily scan: DOCUMENT_EXPIRING, CONTRACT_ENDING, PROBATION_ENDING (at the company's lead days, and 0 = the date has come), CUSTODY_UNACKNOWLEDGED, APPROVAL_PENDING_LONG. Discipline (T-0142): VIOLATION_RECORDED (to the employee: a charge was recorded, `due_date` = last day of his statement window), OBJECTION_SUBMITTED (to the deciders, `due_date` = answer deadline), OBJECTION_DECIDED (to the employee, `decision` = ACCEPTED / AMENDED / REJECTED), OBJECTION_UNANSWERED (daily scan, to the deciders and the employee, `due_date` = the passed answer deadline). Loans (T-0154, to the employee, `period` = YYYY-MM): LOAN_DISBURSED, LOAN_SHIFTED (the schedule moved; `period` = new first month), LOAN_CARRIED (an instalment waits for a later month, or the company skipped its payroll month), LOAN_COMPLETED, LOAN_CHANGE_DECIDED (`decision` = APPLIED / APPROVED / NOT_APPLIED / REJECTED), LOAN_CONSENT_ASKED (his loans would take more of his wage than the limit: he says whether he agrees, T-0228). LOAN_CONSENT_ANSWERED goes to whoever requested the loan for him (`decision` = AGREED / REFUSED). Attendance sheet (T-0149, to the employee, `period` = the attendance month): ATTENDANCE_OPEN_DAYS (the month ended and days of his still need something; daily scan), ATTENDANCE_CONFIRMED, ATTENDANCE_DIFFERENCE_ADDED (a difference of his is in a salary: the pay run that takes it was locked). Leave (T-0221, to the employee): LEAVE_CANCELLED (HR took back an approved leave of his, `due_date` = its first day). Approvals (T-0206): APPROVAL_REMINDER (a request still waits for your decision: somebody reminded you, or the time limit is near; `due_date` = the limit or null, `pending_days` = days since it was sent), APPROVAL_STEP_TAKEN (a step that waited for you was given to somebody else or decided in your place; `decision` = HANDED_OVER / APPROVED / REJECTED / RETURNED, with `actor` and `given_to`). Custody (T-0154): CUSTODY_DISPUTED (to the custody officers: an employee reported a problem with a hand-over), CUSTODY_REQUEST_WAITING (to the custody officers: a request waits for the hand-over or the collection, `due_date` = the day wanted), CUSTODY_RETURN_DUE (to the employee: an item he holds is expected back on `due_date`), CUSTODY_RETURN_OVERDUE (daily scan, to the custody officers), CUSTODY_REQUEST_CLOSED (to the employee: HR closed his approved request; the reason stands on it), CUSTODY_CHARGED (to the employee; his time to object starts when he opens the case), CUSTODY_CHARGE_OBJECTED (to who may answer it), CUSTODY_CHARGE_DECIDED (to the employee, `decision` = ACCEPTED / REDUCED / REJECTED / WAIVED). Attendance (T-0207, to the employee): SHORT_ABSENCE_WITHDRAWN (HR took back an approved short absence of his, `due_date` = its day), OVERTIME_REQUEST_WITHDRAWN (the same of an overtime request), REQUEST_CLOSED_SHIFT_REMOVED (T-0262 S3, to the requester and the employee: a request that waited was closed because the shift of its day was removed or replaced in the roster; `request_type_code` = overtime_request / short_absence, `due_date` = its day). Business trips (T-0270, to the employee): BUSINESS_TRIP_WITHDRAWN (somebody cancelled an approved trip of his, `due_date` = its first day). Flight tickets (T-0297, to the employee): FLIGHT_TICKET_WITHDRAWN (somebody cancelled an approved ticket request of his, `period` = its year `YYYY`). Salary payment (T-0150, `period` = the salary month): SALARY_PAID (to the employee: recorded as paid, did it arrive?), SALARY_RECEIPT_REMINDER (daily scan, once, to the employee who has not answered), SALARY_NOT_RECEIVED (to HR: an employee says that nothing arrived), SALARY_SHEET_RECORDED (to the employee: HR recorded that he signed for it; he can say that nothing arrived), SALARY_RECORD_UNDONE (to the employee: the record was withdrawn), SALARY_CARRY_FAILED (to who can record payments: an unpaid salary could not go with the next one, because the employee is not in that run; it is due in its own month again). E-mail (T-0173 E10): EMAIL_DELIVERY_FAILING (to who holds `alerts.email.manage` company-wide, at most once per `state` and Saudi day, in-app only: the company's notice e-mails are not getting out; `state` = AUTH_FAILED (sending is paused: the server refused the sign-in) or FAILING (since the last sent mail and within 24 hours: one mail failed at the server, or 5 failed for any reason); `entity_type` EMAIL_SENDING, `entity_id` = the company). Punch reminders (T-0265): PUNCH_REMINDER (to an employee who checks in himself, on a work day of his published schedule with fixed hours, never on leave, a holiday or a rest day; in-app only; `due_date` = the work day, `state` = BEFORE_START (the shift starts soon and he has no punch yet), BEFORE_LATE (the late grace ends soon and he has no punch yet), BEFORE_END (the shift ends soon and he is in) or AFTER_END (the shift ended and he has not checked out); once per employee, day and state; `entity_type` EMPLOYEE, `entity_id` = his own employee id; the minutes are the company settings `time.punch_reminder.*`). Attendance sheet (T-0278): ATTENDANCE_SHEET_REMINDER (to whoever can confirm the monthly attendance sheet of a legal entity: payroll waits for it; at most once per Saudi day; `entity_type` ATTENDANCE_SHEET, `period` = the month, `legal_entity` = whose sheet). SETTLEMENT_SHEET_WAITING (to whoever can confirm the last days of a leaver before his settlement, or to the one it was handed to: `entity_type` SETTLEMENT, `entity_id` = the settlement; open its attendance sheet, T-0290). Salary change (T-0280): SALARY_CHANGED (to whom a colleague chose to tell: the pay of `employee` changes from `due_date` on; `state` = OWN to the employee himself; in-app only, once per change, never an amount; `entity_type` EMPLOYEE).
          * @enum {string}
          */
-        NotificationKind: "APPROVAL_WAITING" | "REQUEST_APPROVED" | "REQUEST_REJECTED" | "LETTER_READY" | "PAYSLIP_AVAILABLE" | "CUSTODY_ASSIGNED" | "VIOLATION_DECIDED" | "BANK_ACCOUNT_CHANGED" | "DOCUMENT_EXPIRING" | "CONTRACT_ENDING" | "PROBATION_ENDING" | "CUSTODY_UNACKNOWLEDGED" | "APPROVAL_PENDING_LONG" | "VIOLATION_RECORDED" | "OBJECTION_SUBMITTED" | "OBJECTION_DECIDED" | "OBJECTION_UNANSWERED" | "SCHEDULE_PUBLISHED" | "TASK_ASSIGNED" | "TASK_DUE_SOON" | "TASK_DUE_TODAY" | "TASK_OVERDUE" | "TASK_ESCALATED" | "TASK_REMINDER" | "TASK_MENTION" | "TASK_DONE" | "TASK_REASSIGNED" | "TASK_CANCELLED" | "LOAN_DISBURSED" | "LOAN_SHIFTED" | "LOAN_CARRIED" | "LOAN_COMPLETED" | "LOAN_FORGIVEN" | "LOAN_CHANGE_DECIDED" | "LOAN_CONSENT_ASKED" | "LOAN_CONSENT_ANSWERED" | "ATTENDANCE_OPEN_DAYS" | "ATTENDANCE_CONFIRMED" | "ATTENDANCE_DIFFERENCE_ADDED" | "LEAVE_CANCELLED" | "APPROVAL_REMINDER" | "APPROVAL_STEP_TAKEN" | "CUSTODY_DISPUTED" | "CUSTODY_REQUEST_WAITING" | "CUSTODY_RETURN_DUE" | "CUSTODY_RETURN_OVERDUE" | "CUSTODY_CHARGED" | "CUSTODY_CHARGE_OBJECTED" | "CUSTODY_CHARGE_DECIDED" | "CUSTODY_REQUEST_CLOSED" | "SHORT_ABSENCE_WITHDRAWN" | "OVERTIME_REQUEST_WITHDRAWN" | "REQUEST_CLOSED_SHIFT_REMOVED" | "BUSINESS_TRIP_WITHDRAWN" | "SALARY_PAID" | "SALARY_RECEIPT_REMINDER" | "SALARY_NOT_RECEIVED" | "SALARY_SHEET_RECORDED" | "SALARY_RECORD_UNDONE" | "SALARY_CARRY_FAILED" | "EMAIL_DELIVERY_FAILING" | "PUNCH_REMINDER" | "ATTENDANCE_SHEET_REMINDER" | "SETTLEMENT_SHEET_WAITING" | "SALARY_CHANGED";
+        NotificationKind: "APPROVAL_WAITING" | "REQUEST_APPROVED" | "REQUEST_REJECTED" | "LETTER_READY" | "PAYSLIP_AVAILABLE" | "CUSTODY_ASSIGNED" | "VIOLATION_DECIDED" | "BANK_ACCOUNT_CHANGED" | "DOCUMENT_EXPIRING" | "CONTRACT_ENDING" | "PROBATION_ENDING" | "CUSTODY_UNACKNOWLEDGED" | "APPROVAL_PENDING_LONG" | "VIOLATION_RECORDED" | "OBJECTION_SUBMITTED" | "OBJECTION_DECIDED" | "OBJECTION_UNANSWERED" | "SCHEDULE_PUBLISHED" | "TASK_ASSIGNED" | "TASK_DUE_SOON" | "TASK_DUE_TODAY" | "TASK_OVERDUE" | "TASK_ESCALATED" | "TASK_REMINDER" | "TASK_MENTION" | "TASK_DONE" | "TASK_REASSIGNED" | "TASK_CANCELLED" | "LOAN_DISBURSED" | "LOAN_SHIFTED" | "LOAN_CARRIED" | "LOAN_COMPLETED" | "LOAN_FORGIVEN" | "LOAN_CHANGE_DECIDED" | "LOAN_CONSENT_ASKED" | "LOAN_CONSENT_ANSWERED" | "ATTENDANCE_OPEN_DAYS" | "ATTENDANCE_CONFIRMED" | "ATTENDANCE_DIFFERENCE_ADDED" | "LEAVE_CANCELLED" | "APPROVAL_REMINDER" | "APPROVAL_STEP_TAKEN" | "CUSTODY_DISPUTED" | "CUSTODY_REQUEST_WAITING" | "CUSTODY_RETURN_DUE" | "CUSTODY_RETURN_OVERDUE" | "CUSTODY_CHARGED" | "CUSTODY_CHARGE_OBJECTED" | "CUSTODY_CHARGE_DECIDED" | "CUSTODY_REQUEST_CLOSED" | "SHORT_ABSENCE_WITHDRAWN" | "OVERTIME_REQUEST_WITHDRAWN" | "REQUEST_CLOSED_SHIFT_REMOVED" | "BUSINESS_TRIP_WITHDRAWN" | "FLIGHT_TICKET_WITHDRAWN" | "SALARY_PAID" | "SALARY_RECEIPT_REMINDER" | "SALARY_NOT_RECEIVED" | "SALARY_SHEET_RECORDED" | "SALARY_RECORD_UNDONE" | "SALARY_CARRY_FAILED" | "EMAIL_DELIVERY_FAILING" | "PUNCH_REMINDER" | "ATTENDANCE_SHEET_REMINDER" | "SETTLEMENT_SHEET_WAITING" | "SALARY_CHANGED";
         /** @description The legal entity a notification is about, read live (T-0191). */
         NotificationLegalEntity: {
             /** Format: uuid */
@@ -21112,7 +21905,7 @@ export interface components {
             pending_days: number | null;
             /**
              * @description PAYSLIP_AVAILABLE, SALARY_*, and the approval kinds of a `payroll_run`: the payroll month `YYYY-MM`;
-             *     ATTENDANCE_*: the attendance month.
+             *     ATTENDANCE_*: the attendance month. FLIGHT_TICKET_WITHDRAWN: the year `YYYY` of the tickets.
              */
             period: string | null;
             /** @description APPROVAL_* / REQUEST_*: the request type code. */
@@ -21248,7 +22041,7 @@ export interface components {
          */
         ObjectionStatus: "SUBMITTED" | "ACCEPTED" | "AMENDED" | "REJECTED" | "WITHDRAWN";
         /**
-         * @description What happens when a step stays undecided for `sla_days`. A skip passes the owning module's rules like a person's approval; refused → HR admin (`auto_held`). REASSIGN = the step's `reassign_to_membership_id` takes it (a party, someone who left or the holder himself → ESCALATE).
+         * @description What happens when a step stays undecided for `sla_days`. AUTO_SKIP and AUTO_APPROVE pass the step; silence never approves a request: on the last step that a person decides, also when automatic steps follow it, both are refused on save (`NOT_ON_LAST_STEP` on `steps[i].on_timeout`), and on every step of a path that carries money or that a person must approve (its type, or its form has an AMOUNT field) `NOT_ALLOWED_FOR_MONEY`; a path stored before the rule escalates (T-0160, T-0236). A skip passes the owning module's rules like a person's approval; refused → HR admin (`auto_held`). REASSIGN = the step's `reassign_to_membership_id` takes it, allowed on every step of every path; a party or someone who left → ESCALATE, and the history row names him in `on_behalf_of` with `reason` self_actor or chosen_person_left; the holder himself → ESCALATE.
          * @enum {string}
          */
         OnTimeout: "ESCALATE" | "AUTO_SKIP" | "DELEGATE" | "AUTO_APPROVE" | "REASSIGN";
@@ -22418,8 +23211,12 @@ export interface components {
             name_en?: string | null;
         };
         PayGroupList: {
+            /** @description ISO 4217: the currency of every group, that of the company (`SAR` in v1). Always sent. */
+            currency?: string;
             /** @description By legal entity, the default group first, then by Arabic name. */
             items: components["schemas"]["PayGroup"][];
+            /** @description `YYYY-MM`: the month a group that is made now runs first, in whatever legal entity. Somebody whose month is opened in his present group already comes into it later (`movable_from` of the people). Always sent. */
+            new_group_month?: string;
         };
         /** @description One payroll manager of the group. */
         PayGroupManager: {
@@ -22929,7 +23726,11 @@ export interface components {
              * @description The `version` that was read.
              */
             expected_version: number;
-            /** @description Needed with FORMULA (REQUIRED), NOT_ALLOWED without it. At most 400 parts. */
+            /**
+             * @description Needed with FORMULA (REQUIRED), NOT_ALLOWED without it. At most 400 parts.
+             *     The item's own code in it means the amount entered for the employee, as FIXED_AMOUNT does, and cannot loop. Items that use
+             *     each other in a circle are refused (CIRCLE).
+             */
             formula?: components["schemas"]["FormulaPart"][] | null;
             /** @description For an addition also OUTSIDE_RUN or BOTH. Entries that exist keep their way. */
             payment_way?: components["schemas"]["PaymentWay"] | null;
@@ -23017,6 +23818,50 @@ export interface components {
             rate_bp: number | null;
             unit: components["schemas"]["LineUnit"] | null;
         };
+        /** @description A salary of a block. */
+        PaymentBlockPerson: {
+            amount: components["schemas"]["Money"];
+            employee: components["schemas"]["PayslipEmployee"];
+            /** @description The caller's own salary: somebody else pays it. */
+            is_own: boolean;
+            /** @description The month of the payslip, `YYYY-MM`. */
+            month: string;
+            /** Format: uuid */
+            payslip_id: string;
+            problems: components["schemas"]["PaymentProblem"][];
+            /**
+             * Format: uuid
+             * @description The run of the payslip; of an earlier month not the one that was asked for.
+             */
+            run_id: string;
+            status: components["schemas"]["SalaryPaymentStatus"];
+            /**
+             * Format: uuid
+             * @description The live transfer that has it. Null: it is still open, or it was recorded before there were transfers.
+             */
+            transfer_id: string | null;
+            /**
+             * Format: int32
+             * @description Send it back as `expected_version`, as in RunPaymentItem.
+             */
+            version: number;
+        };
+        /**
+         * @description NOT_PAID: nobody is paid yet. PARTLY: some are paid, somebody is not or says that nothing arrived. PAID: everybody is.
+         * @enum {string}
+         */
+        PaymentBlockState: "NOT_PAID" | "PARTLY" | "PAID";
+        /** @description How the blocks lead to the net of the run: `blocks` = `net_total` − `below_zero` − `with_later` + `earlier`. Without the last three it is the net. */
+        PaymentBlockTotals: {
+            /** @description Net pay below zero: the amount is the negative sum. */
+            below_zero: components["schemas"]["RunPaymentSum"];
+            blocks: components["schemas"]["RunPaymentSum"];
+            /** @description Unpaid salaries of earlier months that are paid with this run. */
+            earlier: components["schemas"]["RunPaymentSum"];
+            net_total: components["schemas"]["Money"];
+            /** @description They go with a later salary. */
+            with_later: components["schemas"]["RunPaymentSum"];
+        };
         /**
          * @description Where a person's salary goes as the payroll reads it (T-0244 S8).
          * @enum {string}
@@ -23033,6 +23878,11 @@ export interface components {
          * @enum {string}
          */
         PaymentMethod: "BANK_TRANSFER" | "NO_BANK_ACCOUNT";
+        /**
+         * @description What stands in the way of a payment; it is repaired in the employee's file. NO_ACCOUNT: no account, or not complete. NO_ID_NUMBER: the bank file leaves him out. REGISTRATION_UNKNOWN: nobody recorded whether he is registered in the social insurance. OTHER_WAY_NOW: he is in a prepared transfer, and his file names another way by now.
+         * @enum {string}
+         */
+        PaymentProblem: "NO_ACCOUNT" | "NO_ID_NUMBER" | "REGISTRATION_UNKNOWN" | "OTHER_WAY_NOW";
         /**
          * @description How an addition, an allowance or a deduction reaches the employee. IN_RUN: with the salary, in the payroll run.
          *     OUTSIDE_RUN: by hand, outside the run. BOTH: the one or the other, chosen each time. The last two only for an
@@ -23405,6 +24255,8 @@ export interface components {
              *     start.
              */
             items: components["schemas"]["PayrollCheckPerson"][];
+            /** @description Locked payslips of earlier months of this legal entity that took another unpaid leave than is right today and that nobody answered (T-0294): `/v1/payroll/late-unpaid-leave`. They stop nothing. Always sent. */
+            late_unpaid_leave?: components["schemas"]["LateUnpaidLeaveSum"];
             /** Format: uuid */
             legal_entity_id: string;
             /** @description `YYYY-MM`. */
@@ -24050,12 +24902,318 @@ export interface components {
             name_ar?: string | null;
             name_en?: string | null;
         };
+        /** @description The flight tickets of one employee for one calendar year (T-0297). */
+        PayrollTicket: {
+            /** @description While it waits: what it pays if it is approved now, null while `problem` says why not. Frozen at the approval. */
+            amount: components["schemas"]["Money"] | null;
+            /** @description false: `paid_in_month`, `terms`, `amount` and `payment` are null because the caller is neither the employee nor a step of its approval chain nor holds `payroll.run.read` on him. A list shows a step nothing more than his rights; getPayrollTicket does. */
+            amounts_shown: boolean;
+            /**
+             * Format: uuid
+             * @description The approvals request (decide / cancel / history at `/v1/approvals/requests/{id}`).
+             */
+            approval_request_id: string | null;
+            created_at: components["schemas"]["Timestamp"];
+            decided_at: components["schemas"]["Timestamp"] | null;
+            employee: components["schemas"]["EmployeeRef"];
+            /**
+             * Format: int32
+             * @description Tickets besides his own.
+             */
+            family_members: number;
+            hire_date: components["schemas"]["CivilDate"];
+            /** Format: uuid */
+            id: string;
+            /** @description A settlement of his that is not cancelled pays it, by an addition for this request or by the item typed by hand, so no payroll run takes this request while `payment` is null: it is paid there. Said only to who holds `payroll.run.read` on him and is not he himself: a settlement can be prepared before he knows. Otherwise false. */
+            in_settlement: boolean;
+            /** @description APPROVED and the caller has the right to cancel it. The run that carries its amount can still refuse it. */
+            may_withdraw: boolean;
+            /** @description `YYYY-MM`: the month of the locked run that paid a ticket of his for this year, the last one if several did. A request is paid for its own year, also by a run of a later year; an item typed by hand counts for the year of its run. Null: no ticket of the year was paid, or `amounts_shown` is false. */
+            paid_in_month: string | null;
+            /** @description Null while no run carries it: an approved request with an amount above 0 enters the next calculation of an open run that does not end before its year begins, unless a settlement pays it (`in_settlement`). */
+            payment: components["schemas"]["PayrollTripPayment"] | null;
+            /** @description PENDING: why it cannot be approved now. APPROVED or WITHDRAWN: the policy changed at the moment of the approval, so there is no amount and nothing is paid. Null: nothing stops it. */
+            problem: components["schemas"]["PayrollTicketProblem"] | null;
+            /** @description Null: a user without an employee file. */
+            requested_by: components["schemas"]["EmployeeRef"] | null;
+            /** Format: uuid */
+            requested_by_membership_id: string;
+            /**
+             * Format: int32
+             * @description Full months from the hire date to the day of the request. No waiting time is checked: who approves decides.
+             */
+            service_months: number;
+            status: components["schemas"]["PayrollTripStatus"];
+            /** @description Null also while there is a `problem`, and for a request that was never approved. */
+            terms: components["schemas"]["PayrollTicketTerms"] | null;
+            /**
+             * Format: int32
+             * @description `family_members` and his own.
+             */
+            tickets: number;
+            /** @description WITHDRAWN only. */
+            withdrawal: components["schemas"]["PayrollTripWithdrawal"] | null;
+            /**
+             * Format: int32
+             * @description The calendar year.
+             */
+            year: number;
+        };
+        /** @description What a new ticket request of one employee can be. */
+        PayrollTicketForm: {
+            /** @description A request of his for this year waits or is approved (409 ONE_A_YEAR). */
+            already_requested: boolean;
+            /** @description false: `cost` and `paid_in_month` are null because the caller may not see it. */
+            amounts_shown: boolean;
+            /** @description Of one ticket for his nationality; null also when none is written. */
+            cost: components["schemas"]["Money"] | null;
+            employee: components["schemas"]["EmployeeRef"];
+            hire_date: components["schemas"]["CivilDate"];
+            /**
+             * Format: int32
+             * @description Most `family_members` he can ask for: the family members his file has for travel tickets, up to the number of the policy; 0 when the policy has no family.
+             */
+            max_family_members: number;
+            /** @description As in PayrollTicket. It refuses nothing: who approves sees it. */
+            paid_in_month: string | null;
+            /** @description NO_TICKET_POLICY and TICKET_BY_CONTRACT_OPEN refuse the request; with NO_TICKET_COST it can be sent, and waits until a cost is written. Null: nothing. */
+            problem: components["schemas"]["PayrollTicketProblem"] | null;
+            /**
+             * Format: int32
+             * @description Full months from the hire date to today. No waiting time is checked.
+             */
+            service_months: number;
+            /**
+             * @description Flight tickets are switched off in the pay items, for the company or his pay group of this month: none can be asked for
+             *     (409 TICKETS_STOPPED).
+             */
+            stopped: boolean;
+            /**
+             * Format: int32
+             * @description The year to ask for: the calendar year of today.
+             */
+            year: number;
+        };
+        /** @description A new request for the flight tickets of a year. */
+        PayrollTicketInput: {
+            /**
+             * Format: uuid
+             * @description Omit for yourself (your user must be linked to an employee).
+             */
+            employee_id?: string | null;
+            /**
+             * Format: int32
+             * @description Tickets besides his own: 0 to `max_family_members`.
+             */
+            family_members: number;
+            /**
+             * Format: int32
+             * @description The `year` of getPayrollTicketForm.
+             */
+            year: number;
+        };
+        /** @description A page of ticket requests. */
+        PayrollTicketPage: {
+            items: components["schemas"]["PayrollTicket"][];
+            /** @description The caller may ask for tickets of his own. */
+            may_request: boolean;
+            /** @description The caller may ask for tickets of somebody else; of whom, the server checks. */
+            may_request_for_others: boolean;
+            page: components["schemas"]["PageInfo"];
+            /**
+             * Format: int64
+             * @description How many match, on all pages.
+             */
+            total: number;
+        };
+        /**
+         * @description Why a ticket request cannot be approved now (409 on the last approval, field `ticket`, with this code).
+         *     NO_TICKET_POLICY: the company has not chosen when a ticket is paid. TICKET_BY_CONTRACT_OPEN: the policy says "by the contract", and
+         *     no contract says yet how many tickets it gives and how often, so nobody is paid a guessed amount. TOO_MANY_FAMILY_MEMBERS: more
+         *     family members than the policy allows, or than his file has for travel tickets. NO_TICKET_COST: no cost is written for his
+         *     nationality; who holds `payroll.component.manage` writes it in the ticket policy (setTicketCost), and the request can wait for it. Only NO_TICKET_COST can stand in a request that was just sent; the others refuse the request itself.
+         * @enum {string}
+         */
+        PayrollTicketProblem: "NO_TICKET_POLICY" | "TICKET_BY_CONTRACT_OPEN" | "TOO_MANY_FAMILY_MEMBERS" | "NO_TICKET_COST";
+        /** @description What the amount comes from: as it is today while the request waits, as it was from the approval on. */
+        PayrollTicketTerms: {
+            /** @description Of one ticket for this nationality. A family member costs the same. */
+            cost: components["schemas"]["Money"];
+            /** @description The employee's, ISO 3166-1 alpha-3 code. */
+            nationality: string;
+            /**
+             * Format: int32
+             * @description The `version` of the ticket policy.
+             */
+            policy_version: number;
+            /**
+             * Format: int32
+             * @description His own and those of his family.
+             */
+            tickets: number;
+        };
+        /** @description Salaries that are paid together: one way, one day (T-0261). It records what somebody does at the bank or by hand; the system sends no money. */
+        PayrollTransfer: {
+            allowed_actions: components["schemas"]["PayrollTransferAction"][];
+            /** @description Their sum. */
+            amount: components["schemas"]["Money"];
+            cancel_reason: string | null;
+            cancelled_at: components["schemas"]["Timestamp"] | null;
+            cancelled_by: components["schemas"]["EmployeeRef"] | null;
+            created_at: components["schemas"]["Timestamp"];
+            /** @description Null for a user without an employee record, as the two below. */
+            created_by: components["schemas"]["EmployeeRef"] | null;
+            /** @description The last bank file made of it. */
+            file_exported_at: components["schemas"]["Timestamp"] | null;
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            legal_entity_id: string;
+            legal_entity_name_ar: string;
+            legal_entity_name_en: string;
+            /** @description Of the run it is paid with, `YYYY-MM`. */
+            month: string;
+            /**
+             * Format: int64
+             * @description Counts up in the company.
+             */
+            number: number;
+            /** @description When it was marked paid. */
+            paid_at: components["schemas"]["Timestamp"] | null;
+            paid_by: components["schemas"]["EmployeeRef"] | null;
+            paid_on: components["schemas"]["CivilDate"] | null;
+            /** Format: uuid */
+            pay_group_id: string;
+            pay_group_name_ar: string;
+            pay_group_name_en: string | null;
+            /**
+             * Format: int64
+             * @description Those it has; of a cancelled one those it had when it was cancelled.
+             */
+            people: number;
+            /** @description The day the money is to be there, when somebody said so. */
+            planned_on: components["schemas"]["CivilDate"] | null;
+            /** @description What was written when it was marked paid. HR only. */
+            reason: string | null;
+            /** @description Made by recordRunPayments, from payments recorded for people and not for a block. */
+            recorded_singly: boolean;
+            /** @description The number of the bank. HR only. */
+            reference: string | null;
+            /** Format: uuid */
+            run_id: string;
+            state: components["schemas"]["PayrollTransferState"];
+            /**
+             * Format: int32
+             * @description Send it back as `expected_version`.
+             */
+            version: number;
+            way: components["schemas"]["SalaryPaymentWay"];
+        };
+        /**
+         * @description What the caller may do with a transfer now.
+         * @enum {string}
+         */
+        PayrollTransferAction: "PAY" | "CANCEL" | "CHANGE_DAY" | "EXPORT";
+        /** @description Cancels a transfer: all its salaries are to be paid again. It brings no money back. */
+        PayrollTransferCancelInput: {
+            /** @description True = the person knows that the bank file of this PREPARED transfer was made and may be at the bank. Without it such a transfer is 409 `acknowledge_bank_file` BANK_FILE_EXPORTED. Default false. */
+            acknowledge_bank_file?: boolean;
+            /**
+             * Format: int32
+             * @description 409 STALE when it changed since it was read.
+             */
+            expected_version: number;
+            /** @description 10–300 characters (LENGTH). HR only. */
+            reason: string;
+        };
+        /** @description Another day for a PREPARED transfer. */
+        PayrollTransferDayInput: {
+            /**
+             * Format: int32
+             * @description 409 STALE when it changed since it was read.
+             */
+            expected_version: number;
+            /** @description Null takes the day away. 400 OUT_OF_RANGE as in PayrollTransferInput. */
+            planned_on: components["schemas"]["CivilDate"] | null;
+        };
+        /** @description A transfer with everybody it has or had. */
+        PayrollTransferDetail: {
+            /** @description By employee code. The masked account and identity numbers are in listPayslips. */
+            people: components["schemas"]["PayrollTransferPerson"][];
+            transfer: components["schemas"]["PayrollTransfer"];
+        };
+        /** @description A transfer of a block: the whole rest of it or some of its people. Without `paid` it is PREPARED and holds its salaries: nobody pays or moves them elsewhere. The caller's own salary is left out and named in the answer. Refusals name the person as `payslips[n]`, and then nothing is stored: 400 NOT_IN_RUN, DUPLICATE; 409 ALREADY_PAID, IN_TRANSFER, CARRIED, NOTHING_TO_PAY, OTHER_WAY (he is in another block now), STALE. 400 `payslips` REQUIRED, TOO_MANY, OWN_SALARY (only himself); `way` NOT_ALLOWED (NO_WAY, CHEQUE), CASH_NOT_EXEMPT. */
+        PayrollTransferInput: {
+            /**
+             * Format: uuid
+             * @description One per opened form, sent again with every retry. With other content: 409 `idempotency_key` KEY_REUSED.
+             */
+            idempotency_key: string;
+            /** @description It is paid already: the transfer is PAID at once. 400 as `paid.paid_on`, `paid.reason`, `paid.reference`. */
+            paid?: components["schemas"]["PayrollTransferPaid"] | null;
+            /** @description 1–5,000. */
+            payslips: components["schemas"]["SalaryPaymentTarget"][];
+            /** @description 400 OUT_OF_RANGE: before the run's month or more than a year after it. */
+            planned_on?: components["schemas"]["CivilDate"] | null;
+            way: components["schemas"]["SalaryPaymentWay"];
+        };
+        /** @description A page of transfers, the newest first. */
+        PayrollTransferPage: {
+            items: components["schemas"]["PayrollTransfer"][];
+            page: components["schemas"]["PageInfo"];
+        };
+        /** @description That the money was given or sent, BEFORE this is saved. */
+        PayrollTransferPaid: {
+            /** @description From the first day of the run's month (DATE_BEFORE_MONTH) to today in Saudi Arabia (FUTURE_DATE). */
+            paid_on: components["schemas"]["CivilDate"];
+            /** @description 10–300 characters (LENGTH). HR only. */
+            reason: string;
+            /** @description The number of the bank, up to 60 characters (TOO_LONG). */
+            reference?: string | null;
+        };
+        /** @description Marks a PREPARED transfer paid. */
+        PayrollTransferPayInput: {
+            /**
+             * Format: int32
+             * @description 409 STALE when it changed since it was read.
+             */
+            expected_version: number;
+            paid: components["schemas"]["PayrollTransferPaid"];
+        };
+        /** @description A salary of a transfer. */
+        PayrollTransferPerson: {
+            amount: components["schemas"]["Money"];
+            employee: components["schemas"]["PayslipEmployee"];
+            left: components["schemas"]["TransferLeave"] | null;
+            left_at: components["schemas"]["Timestamp"] | null;
+            month: string;
+            /** Format: uuid */
+            payslip_id: string;
+            /** Format: uuid */
+            run_id: string;
+            /** @description Where it is now; null once it left the transfer. */
+            status: components["schemas"]["SalaryPaymentStatus"] | null;
+        };
+        /** @description The transfer after a change, and the page of its run. */
+        PayrollTransferResult: {
+            /** @description The caller himself, when his own salary was among them: it stays in the rest and somebody else pays it. */
+            left_out: components["schemas"]["EmployeeRef"][];
+            page: components["schemas"]["RunPaymentBlocks"];
+            transfer: components["schemas"]["PayrollTransfer"];
+        };
+        /**
+         * @description PREPARED: the people are chosen, nothing is paid. PAID. CANCELLED: its salaries are free again.
+         * @enum {string}
+         */
+        PayrollTransferState: "PREPARED" | "PAID" | "CANCELLED";
         /** @description A business trip of one employee to one city (T-0270). */
         PayrollTrip: {
             allowances: components["schemas"]["PayrollTripAllowances"];
-            /** @description While it waits: what it pays if it is approved now, null while `problem` says why not. Frozen at the approval. */
+            /** @description What it pays: the amount HR typed, otherwise `working.total`. While it waits: as of now; the decision sends it as `seen_amount`. From the approval on it stays. Null while `problem` says why. */
             amount: components["schemas"]["Money"] | null;
-            /** @description false: `terms`, `amount` and `payment` are null because the caller is neither the employee nor a step of its approval chain nor holds `payroll.run.read` on him. A list shows a step nothing more than his rights; getPayrollTrip does. */
+            /** @description Null: nobody changed anything. */
+            amount_change: components["schemas"]["PayrollTripAmountChange"] | null;
+            /** @description false: `terms`, `working`, `amount`, `amount_change` and `payment` are null because the caller is neither the employee nor a step of its approval chain nor holds `payroll.run.read` on him. A list shows a step nothing more than his rights; getPayrollTrip does. */
             amounts_shown: boolean;
             /**
              * Format: uuid
@@ -24064,7 +25222,7 @@ export interface components {
             approval_request_id: string | null;
             /**
              * Format: int32
-             * @description From the first day to the last, both counted. For reading only: no amount is worked out from it here.
+             * @description From the first day to the last, both counted. How many are paid: `working`.
              */
             calendar_days: number;
             city: components["schemas"]["TripCity"];
@@ -24074,16 +25232,16 @@ export interface components {
             first_day: components["schemas"]["CivilDate"];
             /** Format: uuid */
             id: string;
-            /** @description A settlement of his that is not cancelled has the item of business trips, so no payroll run takes this trip while `payment` is null: it is paid there. Said only to who holds `payroll.run.read` on him and is not he himself: a settlement can be prepared before he knows. Otherwise false. */
+            /** @description A settlement of his that is not cancelled pays it, by an addition for this trip or by the item typed by hand, so no payroll run takes this trip while `payment` is null: it is paid there. Said only to who holds `payroll.run.read` on him and is not he himself: a settlement can be prepared before he knows. Otherwise false. */
             in_settlement: boolean;
             last_day: components["schemas"]["CivilDate"];
+            /** @description The caller has the right to use `setPayrollTripAmount` on this trip as it is now. */
+            may_change_amount: boolean;
             /** @description APPROVED and the caller has the right to cancel it today. The run that carries its amount can still refuse it. */
             may_withdraw: boolean;
-            /** @description With `problem` TRIP_AMOUNT_RULE_OPEN of a waiting trip the allowances that stop the approval; otherwise empty. */
-            open_allowances: components["schemas"]["PayrollTripAllowance"][];
-            /** @description Null while no run carries it: an approved trip with an amount above 0 enters the next calculation of an open run of its first month or a later one, unless a settlement pays it (`in_settlement`). */
+            /** @description Null while no run carries it: an approved trip with an amount above 0 that was not paid outside payroll enters the next calculation of an open run of its first month or a later one, unless a settlement pays it (`in_settlement`). */
             payment: components["schemas"]["PayrollTripPayment"] | null;
-            /** @description PENDING: why it cannot be approved now. APPROVED or WITHDRAWN: his policy changed at the moment of the approval, so there is no amount and nothing is paid. Null: nothing stops it. */
+            /** @description Why there is no amount: the policy gives none and nobody typed one. It stops no approval; nothing is paid until somebody types it. Null: there is an amount, or the trip was never approved. */
             problem: components["schemas"]["PayrollTripProblem"] | null;
             purpose: string;
             /** @description Null: a user without an employee file. */
@@ -24091,10 +25249,12 @@ export interface components {
             /** Format: uuid */
             requested_by_membership_id: string;
             status: components["schemas"]["PayrollTripStatus"];
-            /** @description Null also while the trip waits and `problem` is NO_TRIP_POLICY or CITY_NOT_IN_POLICY, and for a trip that was never approved. */
+            /** @description Null also when no trip policy has him or it does not have the city, and for a trip that was never approved. */
             terms: components["schemas"]["PayrollTripTerms"] | null;
             /** @description WITHDRAWN only. */
             withdrawal: components["schemas"]["PayrollTripWithdrawal"] | null;
+            /** @description How the policy's amount is worked out from `terms`; `working.total` is the proposal. Null with `terms`. */
+            working: components["schemas"]["PayrollTripWorking"] | null;
         };
         /**
          * @description One allowance of a trip policy.
@@ -24107,20 +25267,42 @@ export interface components {
             food: boolean;
             transport: boolean;
         };
+        /** @description What HR said about the amount of a trip, when and why. */
+        PayrollTripAmountChange: {
+            /** @description Typed in place of the policy's amount; null: the amount was left as it is. */
+            amount: components["schemas"]["Money"] | null;
+            at: components["schemas"]["Timestamp"];
+            /** @description Null: a user without an employee file. */
+            by: components["schemas"]["EmployeeRef"] | null;
+            /** Format: uuid */
+            by_membership_id: string;
+            note: string;
+            /** @description He got the amount outside payroll, so no run pays it and no settlement names it. */
+            paid_outside_run: boolean;
+        };
+        /** @description What HR says about the amount of a trip; it replaces what was said before. */
+        PayrollTripAmountInput: {
+            /** @description What the trip pays, 0 to 10,000,000 SAR. Null or omitted: what the policy gives. Send the amount of `amount_change` again when only `paid_outside_run` changes: another one after the approval is ALREADY_APPROVED. */
+            amount?: components["schemas"]["Money"] | null;
+            /** @description 3–300 characters; who may see the amount reads it. Required with an amount or `paid_outside_run`, otherwise ignored. */
+            note?: string | null;
+            /** @description He got it outside payroll: no run pays it. */
+            paid_outside_run: boolean;
+        };
         /** @description A city a trip can go to. */
         PayrollTripChoice: {
             city: components["schemas"]["TripCity"];
-            /** @description What the policy pays there; null for a caller who may not see it. */
+            /** @description What the policy pays there for a day; null for a caller who may not see it, and for a city his policy does not have. */
             destination: components["schemas"]["TripDestination"] | null;
+            /** @description His policy has it. false: the trip can be asked for, and HR types what it pays. */
+            in_policy: boolean;
         };
         /** @description What a new trip of one employee can be. */
         PayrollTripForm: {
-            /** @description The cities of his policy, in the order of the policy. */
+            /** @description The cities of his policy, in the order of the policy, then the other trip cities of the company by name. */
             destinations: components["schemas"]["PayrollTripChoice"][];
             employee: components["schemas"]["EmployeeRef"];
-            /** @description The allowances whose amount for several days is not settled yet: a trip that has one of them, where the policy pays more than 0 for it, can be asked for but not approved (TRIP_AMOUNT_RULE_OPEN). */
-            open_allowances: components["schemas"]["PayrollTripAllowance"][];
-            /** @description Null: no trip policy has him, so no trip can be asked for (409 NO_TRIP_POLICY). */
+            /** @description Null: no trip policy has him. He can ask for a trip, and HR types what it pays. */
             policy: components["schemas"]["TripPolicyRef"] | null;
             /** @description Of the policy. */
             stay_basis: components["schemas"]["TripStayBasis"] | null;
@@ -24135,7 +25317,7 @@ export interface components {
             allowances: components["schemas"]["PayrollTripAllowances"];
             /**
              * Format: uuid
-             * @description A city of his trip policy.
+             * @description A trip city of the company.
              */
             city_id: string;
             /**
@@ -24163,24 +25345,34 @@ export interface components {
              */
             total: number;
         };
-        /** @description The run that carries the amount of the trip. */
+        /** @description One allowance of a trip: what the policy has for a day or a night, how many of them, and what that makes. */
+        PayrollTripPart: {
+            allowance: components["schemas"]["PayrollTripAllowance"];
+            /** @description `rate` × `units`. */
+            amount: components["schemas"]["Money"];
+            /** @description Of the policy, for one day or one night. */
+            rate: components["schemas"]["Money"];
+            /**
+             * Format: int32
+             * @description Days, or nights for accommodation that is paid by the night.
+             */
+            units: number;
+        };
+        /** @description The run that carries the amount of a business trip or a ticket request. */
         PayrollTripPayment: {
             /** @description `YYYY-MM`. */
             month: string;
             /** Format: uuid */
             run_id: string;
-            /** @description As the business trip item said when the run was calculated. */
+            /** @description As the pay item said when the run was calculated. */
             way: components["schemas"]["EntryPaymentWay"];
         };
         /**
-         * @description Why the last approval of a waiting trip is refused now (409 on the decision, field `trip`, with this code).
-         *     NO_TRIP_POLICY: no trip policy has him any more. CITY_NOT_IN_POLICY: his policy no longer has the city.
-         *     TRIP_AMOUNT_RULE_OPEN: how the amount of a chosen allowance follows from the days of the trip is not settled yet
-         *     (`open_allowances` says of which; the 409 names each one in a field `allowance`), so nobody is paid a guessed amount. An allowance
-         *     for which the policy pays 0 stops nothing.
+         * @description Why a trip has no amount. NO_TRIP_POLICY: no trip policy has him. CITY_NOT_IN_POLICY: his policy does not have the city. HR types the
+         *     amount (`setPayrollTripAmount`); it stops no approval.
          * @enum {string}
          */
-        PayrollTripProblem: "NO_TRIP_POLICY" | "CITY_NOT_IN_POLICY" | "TRIP_AMOUNT_RULE_OPEN";
+        PayrollTripProblem: "NO_TRIP_POLICY" | "CITY_NOT_IN_POLICY";
         /**
          * @description PENDING = in approval; CANCELLED = cancelled before it was decided; WITHDRAWN = approved, then cancelled.
          * @enum {string}
@@ -24192,7 +25384,7 @@ export interface components {
             policy: components["schemas"]["TripPolicyRef"];
             stay_basis: components["schemas"]["TripStayBasis"];
         };
-        /** @description Who cancelled an approved trip, when and why. */
+        /** @description Who cancelled an approved business trip or ticket request, when and why. */
         PayrollTripWithdrawal: {
             at: components["schemas"]["Timestamp"];
             /** @description Null: a user without an employee file. */
@@ -24201,10 +25393,22 @@ export interface components {
             by_membership_id: string;
             reason: string;
         };
-        /** @description Cancel an approved trip. */
+        /** @description Cancel an approved business trip or ticket request. */
         PayrollTripWithdrawInput: {
             /** @description 3–300 characters; the employee can read it. */
             reason: string;
+        };
+        /** @description How the policy's amount of a trip is worked out. */
+        PayrollTripWorking: {
+            /**
+             * Format: int32
+             * @description The days that are paid: those of the trip, at most the travel days of the city in the policy (`terms.destination.travel_days`; 0 = no limit).
+             */
+            counted_days: number;
+            /** @description The chosen allowances, in a fixed order. */
+            parts: components["schemas"]["PayrollTripPart"][];
+            /** @description The parts added. */
+            total: components["schemas"]["Money"];
         };
         /** @description The oldest earlier month of a pay group that is neither LOCKED nor SKIPPED: a new run waits for it. */
         PayrollUnclosedMonth: {
@@ -26126,8 +27330,8 @@ export interface components {
              */
             can_decide?: boolean;
             /**
-             * @description You may remind him now (`remindRequestApprover`): `approvals.request.read` covers the subject, the
-             *     request waits for somebody else and no reminder went out today.
+             * @description You may remind him now (`remindRequestApprover`): you sent the request or `approvals.request.read` covers the
+             *     subject, the request waits for somebody else and no reminder went out today.
              */
             can_remind?: boolean;
             /** @description It came back to you: you may change it and send it again (`resubmitRequest`) (T-0236). */
@@ -26153,7 +27357,31 @@ export interface components {
             /** @description When the approver was last reminded; null = never (T-0206). */
             last_reminded_at?: null | components["schemas"]["Timestamp"];
             request: components["schemas"]["ApprovalRequest"];
+            /**
+             * @description Where the one who sent it works today. Null when he has no employee record, and for the person the request is
+             *     about when somebody else sent it.
+             */
+            requester_work?: components["schemas"]["RequesterWork"] | null;
             steps: components["schemas"]["StepSpec"][];
+        };
+        /**
+         * @description Full time or part time, as the newest contract says.
+         * @enum {string}
+         */
+        RequesterEmploymentKind: "FULL_TIME" | "PART_TIME";
+        /** @description A department or a work location, by its names. */
+        RequesterUnit: {
+            /** Format: uuid */
+            id: string;
+            name_ar: string;
+            name_en: string;
+        };
+        /** @description Where the sender of a request works today. */
+        RequesterWork: {
+            department: components["schemas"]["RequesterUnit"] | null;
+            /** @description Null without a contract. */
+            employment_kind: components["schemas"]["RequesterEmploymentKind"] | null;
+            work_location: components["schemas"]["RequesterUnit"] | null;
         };
         RequestForm: {
             fields: components["schemas"]["FormField"][];
@@ -26239,6 +27467,21 @@ export interface components {
         };
         /** @enum {string} */
         RequestStatus: "IN_APPROVAL" | "APPROVED" | "REJECTED" | "RETURNED" | "CANCELLED";
+        /** @description How many requests are in each state, for the chips above a list. */
+        RequestStatusCounts: {
+            /** Format: int64 */
+            all: number;
+            /** Format: int64 */
+            approved: number;
+            /** Format: int64 */
+            cancelled: number;
+            /** Format: int64 */
+            in_approval: number;
+            /** Format: int64 */
+            rejected: number;
+            /** Format: int64 */
+            returned: number;
+        };
         /**
          * @description Starter templates (spec 10 §8.4).
          * @enum {string}
@@ -27359,7 +28602,8 @@ export interface components {
             /**
              * @description A deduction that the system may also take by itself: the code of that line, ABSENCE, GOSI_EMPLOYEE or DISCIPLINARY_DEDUCTION
              *     (T-0280). A warning: when it does, both are taken, each on its own line. ADD_READY_BUSINESS_TRIP on an addition of that
-             *     code: an approved trip of his is not paid yet and comes into a run by itself. Not sent for any other entry.
+             *     code: an approved trip of his is not paid yet and comes into a run by itself; ADD_READY_FLIGHT_TICKET the same of an approved
+             *     ticket request. Not sent for any other entry.
              */
             also_taken_by_system?: string | null;
             amount: components["schemas"]["Money"] | null;
@@ -27634,6 +28878,38 @@ export interface components {
             name_ar: string;
             name_en: string | null;
         };
+        /** @description The salaries of a run with one way of payment. Always `to_pay` = `paid` + `not_received` + `prepared` + `rest`. */
+        RunPaymentBlock: {
+            /** @description The caller may prepare a transfer of this block or mark it paid now. False for NO_WAY and CHEQUE, and for CASH without the recorded exemption. */
+            may_transfer: boolean;
+            /** @description Recorded as paid, but these employees say that nothing arrived. */
+            not_received: components["schemas"]["RunPaymentSum"];
+            /** @description Paid, whether the employee answered or not. */
+            paid: components["schemas"]["RunPaymentSum"];
+            /** @description By employee code. */
+            people: components["schemas"]["PaymentBlockPerson"][];
+            /** @description In a prepared transfer, not paid yet. */
+            prepared: components["schemas"]["RunPaymentSum"];
+            /** @description Neither paid nor in a transfer. */
+            rest: components["schemas"]["RunPaymentSum"];
+            state: components["schemas"]["PaymentBlockState"];
+            to_pay: components["schemas"]["RunPaymentSum"];
+            /** @description The live ones, the newest first. The cancelled ones are in listPayrollTransfers. */
+            transfers: components["schemas"]["PayrollTransfer"][];
+            way: components["schemas"]["SalaryPaymentWay"];
+        };
+        /** @description The payment page of a locked run (T-0261). Every salary to pay is in exactly one block, and in one live transfer at most. */
+        RunPaymentBlocks: {
+            /** @description Those that have somebody, in the order of SalaryPaymentWay. */
+            blocks: components["schemas"]["RunPaymentBlock"][];
+            /** @description `YYYY-MM`. */
+            month: string;
+            /** Format: uuid */
+            run_id: string;
+            /** @description Of the whole run, as in RunPaymentSummary. NOT_TRACKED: no blocks. */
+            state: components["schemas"]["RunPaymentState"];
+            totals: components["schemas"]["PaymentBlockTotals"];
+        };
         /** @description The salaries of earlier months that are paid with a run. Always `to_pay` = `due` + `paid` + `not_received`. */
         RunPaymentEarlier: {
             due: components["schemas"]["RunPaymentSum"];
@@ -27671,6 +28947,11 @@ export interface components {
              */
             run_id?: string;
             status: components["schemas"]["SalaryPaymentStatus"];
+            /**
+             * Format: uuid
+             * @description The live transfer that has it (T-0261). With DUE it is prepared: `allowed_actions` has neither RECORD nor CARRY. Always sent.
+             */
+            transfer_id?: string | null;
             /**
              * Format: int32
              * @description Send it back as `expected_version`. 0 = nothing was ever recorded; grows with every change.
@@ -28428,6 +29709,11 @@ export interface components {
             /** @description 10–300 characters (LENGTH). HR only. */
             reason: string;
         };
+        /**
+         * @description How a salary of a run is paid (T-0261). WAGE_FILE: to his account in the Kingdom, registered in the social insurance; so is one whose registration is not recorded. DIRECT: to his account in the Kingdom, recorded as not registered. ABROAD: to an account abroad. PAYROLL_CARD. CASH. NO_WAY: his account is not complete; he is paid once it is. CHEQUE: only salaries recorded so before.
+         * @enum {string}
+         */
+        SalaryPaymentWay: "WAGE_FILE" | "DIRECT" | "PAYROLL_CARD" | "ABROAD" | "CASH" | "NO_WAY" | "CHEQUE";
         /** @description The last answer to a payment: the money arrived, or it did not. For HR only. */
         SalaryReceipt: {
             at: components["schemas"]["Timestamp"];
@@ -28677,7 +29963,9 @@ export interface components {
         };
         /** @description A settlement. */
         Settlement: {
-            /** @description Sum of the ADDITION `entries`, paid by this settlement. Always sent. */
+            /** @description Sum of the ADDITION `entries` that are paid by hand outside it (`payment_way` OUTSIDE_RUN): in no other amount here. Always sent. */
+            additions_outside_total?: components["schemas"]["Money"];
+            /** @description Sum of the ADDITION `entries` that are paid by this settlement. Always sent. */
             additions_total?: components["schemas"]["Money"];
             /** @description The months that were answered in this settlement, oldest first, and those a cancelled one of his answered. Filled where `owed_months` is. Always sent. */
             answered_months?: components["schemas"]["AnsweredEarlierMonth"][];
@@ -28766,6 +30054,8 @@ export interface components {
             /** Format: uuid */
             id: string;
             last_working_day: components["schemas"]["CivilDate"];
+            /** @description Locked payslips of his that took another unpaid leave than is right today and that nobody answered (warning LATE_UNPAID_LEAVE, T-0294): `/v1/payroll/late-unpaid-leave`. Not in `net_amount`: a correction of the payslip brings it here. Filled where `attendance_differences` is; null when there is none. Always sent. */
+            late_unpaid_leave?: components["schemas"]["LateUnpaidLeaveSum"] | null;
             /** @description Calculated from the leave balance. Always sent. */
             leave_calculated?: components["schemas"]["Money"];
             /**
@@ -28779,7 +30069,7 @@ export interface components {
             leave_encashment: components["schemas"]["Money"];
             /**
              * @description The calculated lines. With an edited amount AWARD_EDITED / LEAVE_EDITED (EARNING or DEDUCTION) carry the difference to the
-             *     calculated one. The lines and `entries` together are the net.
+             *     calculated one. The lines and `entries` together are the net, without the entries that are paid outside.
              */
             lines: components["schemas"]["EosLine"][];
             /**
@@ -28798,8 +30088,8 @@ export interface components {
             /** @description Installments a calculated payroll run already holds (deducted by that run, not here). */
             loans_in_payroll: components["schemas"]["Money"];
             /**
-             * @description award + leave encashment + notice pay + compensation + additions + attendance to pay − loan deduction −
-             *     custody deduction − notice owed − deductions − attendance to take (may be negative: the employee owes the rest; see `loan_uncovered`).
+             * @description award + leave encashment + notice pay + compensation + additions + attendance to pay + `salary_to_pay` − loan deduction −
+             *     custody deduction − notice owed − deductions − attendance to take − `salary_to_take` (may be negative: the employee owes the rest; see `loan_uncovered`).
              */
             net_amount: components["schemas"]["Money"];
             note: string | null;
@@ -28853,6 +30143,17 @@ export interface components {
              *     could be corrected: the version of that day was used.
              */
             rules_version_id?: string | null;
+            /**
+             * @description The salary up to the last working day (T-0290), oldest month first: each month no sent or locked payroll run has paid, calculated as a run
+             *     of his pay group calculates it, with its penalties, custody charges and court holds under the same limits. Frozen once the settlement is
+             *     sent: from then on no payroll run pays these months or takes what stands here. Empty when his pay group never had a payroll run, and
+             *     for a settlement calculated before this existed. Always sent.
+             */
+            salary_months?: components["schemas"]["SettlementSalaryMonth"][];
+            /** @description Sum of the `amount` above zero of the `salary_months` with `counts`, paid by this settlement. Always sent. */
+            salary_to_pay?: components["schemas"]["Money"];
+            /** @description Sum of the `amount` below zero of the `salary_months` with `counts`, as a positive number, taken by this settlement. Always sent. */
+            salary_to_take?: components["schemas"]["Money"];
             service: components["schemas"]["ServicePeriod"];
             /**
              * Format: int32
@@ -28864,7 +30165,9 @@ export interface components {
             termination_type: components["schemas"]["TerminationType"];
             /** @description Monthly sheets that are still open although a run was sent without them (warning PAID_WITHOUT_SHEET), oldest first. What they will say about him is not known yet. Filled where `attendance_differences` is. Always sent. */
             unconfirmed_sheets?: components["schemas"]["UnconfirmedSheet"][];
-            /** @description Approved business trips of his that no payroll run has or will have, each with its days, and their sum. They are in no amount of this settlement by themselves: add the item of business trips (ADD_READY_BUSINESS_TRIP) to it. From then on no run takes a trip that began up to the last working day, until the addition is deleted or the settlement cancelled. Warning BUSINESS_TRIPS_UNPAID while the additions with that item are not exactly the sum of the trips. Null when there is none. Filled where `attendance_differences` is. Always sent. */
+            /** @description The same for his approved flight tickets and their item (ADD_READY_FLIGHT_TICKET, warning FLIGHT_TICKETS_UNPAID). Always sent. */
+            unpaid_tickets?: components["schemas"]["SettlementUnpaidTickets"] | null;
+            /** @description Approved business trips of his that no payroll run has or will have, each with its days, and their sum. As soon as one of `salary_months` counts: every one that began up to the last working day, also one that the open run of such a month carries, for the months never pay a trip. They are in no amount of this settlement until somebody takes them into it (`POST …/requests`): each is an addition of its own then, no longer here, and no run takes it until that addition is deleted or the settlement cancelled. Warning BUSINESS_TRIPS_UNPAID while there is one. The item of business trips (ADD_READY_BUSINESS_TRIP) typed by hand still stands for every trip that began up to the last working day: no run takes them, and the warning is silent only when it is exactly their sum. Null when there is none. Filled where `attendance_differences` is. Always sent. */
             unpaid_trips?: components["schemas"]["SettlementUnpaidTrips"] | null;
             /**
              * @description Monthly wage the award is based on: the rules' `wage_components` of the last contract and every recurring
@@ -28882,15 +30185,20 @@ export interface components {
              *     to the last working day, then recalculate; one that starts on that very day is corrected), RULES_CORRECTED (the version
              *     used was corrected after the calculation: a draft takes the correction at its next calculation; one already sent keeps its
              *     amounts, and to take the correction its approval is rejected or withdrawn: it is a draft then, to be calculated again; said by the settlement and its document until it is confirmed, not in the list), NET_NEGATIVE, LOANS_IN_PAYROLL, RULES_NEED_VERIFICATION, NO_ANNUAL_LEAVE_TYPE,
-             *     BUSINESS_TRIPS_UNPAID (`unpaid_trips`: approved trips that no run pays any more, and the additions with that item are not exactly
-             *     their sum; it stops nothing; not in the list), BUSINESS_TRIP_BY_HAND (an addition of this settlement is the item of business trips
+             *     BUSINESS_TRIPS_UNPAID (`unpaid_trips`: approved trips that no run pays any more and this settlement does not
+             *     either; it stops nothing; not in the list), BUSINESS_TRIPS_NO_AMOUNT (an approved trip has no amount, so nobody pays it until HR
+             *     types it on the trip; it stops nothing; not in the list), BUSINESS_TRIP_BY_HAND (an addition typed by hand is the item of business trips
              *     while a run that is not locked, or was locked after it was added, carries a trip of his, or those additions are more than his
-             *     unpaid trips: see that he is not paid twice. A run that was
+             *     unpaid trips; or that item was typed into the run of one of `salary_months` that counts, while a trip is unpaid: see that he is
+             *     not paid twice. A run that was
              *     never locked can be neither sent nor locked with it, 409 `run` INPUTS_CHANGED with SETTLED_BY_HAND, and lets it go when it is
              *     calculated again; one that was locked before keeps it. It stops nothing here; not in the list),
+             *     FLIGHT_TICKETS_UNPAID (`unpaid_tickets`) and FLIGHT_TICKET_BY_HAND: the same two for approved flight tickets and their item,
              *     CUSTODY_OUTSTANDING (blocks sending), CUSTODY_WAIVED, LOANS_CHANGED, CUSTODY_CHANGED,
              *     ATTENDANCE_DIFFERENCES_OPEN (`attendance_differences`: changed attendance days that neither a run nor this settlement has; they
              *     are not in `net_amount`; it stops nothing; read on its own or as a document, this is the state of now, also after the payment),
+             *     LATE_UNPAID_LEAVE (`late_unpaid_leave`: an unpaid leave his salaries do not show, or show and should not; its amounts say what is still
+             *     open, 0 where the salary took the day as an absence already; it stops nothing),
              *     ATTENDANCE_CHOICE_OUTDATED (a day changed after somebody chose about its difference: blocks sending until he chooses again, line
              *     CHANGED), ATTENDANCE_OVERTIME_BY_HAND (a TAKEN line has `by_hand`, or a NOT_TAKEN_BACK one has it in his favour: HR settles that
              *     part by hand), ATTENDANCE_DIFFERENCES_CHANGED (one of `attendance_lines` was worth
@@ -28917,7 +30225,17 @@ export interface components {
              *     confirm it: hand it to somebody). These three are said by the settlement and its document, not in the list,
              *     EARLIER_MONTH_OWED
              *     (`owed_months`: blocks sending while nobody decided about one of them, and confirming and paying while one is left), EARLIER_MONTH_PAID_LESS (an
-             *     addition is lower than what a payroll run was to pay for the months it pays: `answered_months`, `run_amount`).
+             *     addition is lower than what a payroll run was to pay for the months it pays: `answered_months`, `run_amount`),
+             *     SALARY_IN_SENT_RUN (`salary_months`, RUN_NOT_LOCKED: that run pays the month, this settlement does not), SALARY_NOT_CALCULATED (a month
+             *     that is not left out has a `problem`: blocks sending), SALARY_SENT_RUN_TOO_LONG (`salary_months`, SENT_RUN_TOO_LONG:
+             *     nothing is paid yet, the run can be returned), SALARY_PAID_TOO_LONG (`salary_months`, PAID_TOO_LONG: nothing is taken back by itself;
+             *     enter it as a deduction), SALARY_CHANGED (a month was worth something else when it was approved, so it went back to
+             *     DRAFT: read the months and send it again), SALARY_PART_BY_HAND (`outside_amount` of a month this settlement pays: HR pays it by hand, for
+             *     no run lists it any more), SALARY_DEDUCTIONS_LEFT (`kept_back` of such a month: penalties or custody charges stay open, and no later
+             *     run takes them), SALARY_BANK_FILE_EXPORTED (`bank_file_exported`). The last three stop nothing.
+             *     SALARY_RUN_CLOSED (the payroll run of one of `salary_months` that counts was sent or locked after this settlement was sent, so
+             *     the month was not calculated again: check whether his salary, leave or attendance of that month changed since; it stops nothing.
+             *     Said by the settlement and its document while it waits for approval, kept once it is confirmed; in the list only then).
              */
             warnings: string[];
         };
@@ -29142,6 +30460,10 @@ export interface components {
             /** @description Null: no English name, show the Arabic one. */
             name_en: string | null;
             note: string | null;
+            /** @description Of an ADDITION. IN_RUN: paid with this settlement. OUTSIDE_RUN: by hand outside it: recorded, in `additions_outside_total` and not in `net_amount`. Null for a deduction. Always sent. */
+            payment_way?: components["schemas"]["EntryPaymentWay"] | null;
+            /** @description The approved trip or ticket request it pays (`POST …/requests`): its amount cannot be changed here. Null for what somebody typed. Always sent. */
+            request?: components["schemas"]["SettlementEntryRequest"] | null;
             /**
              * Format: int64
              * @description Files that nobody can open: refused as harmful, or the check could not be done. Not in `file_count`.
@@ -29168,10 +30490,24 @@ export interface components {
             kind: components["schemas"]["EntryKind"];
             /** @description Up to 500 characters (TOO_LONG). */
             note?: string | null;
+            /** @description Of an ADDITION (a deduction: NOT_ALLOWED): IN_RUN = with this settlement, OUTSIDE_RUN = by hand outside it, in no total. Both are free to choose. Null or absent = as the item says in his pay group. */
+            payment_way?: components["schemas"]["EntryPaymentWay"] | null;
         };
-        /** @description Replaces the amount and the note of an entry. Its item stays: delete it and add another one. */
+        /** @description The approved request an addition pays. */
+        SettlementEntryRequest: {
+            /** @description The days of the trip, or of the year of the tickets. */
+            first_day: components["schemas"]["CivilDate"];
+            kind: components["schemas"]["SettlementRequestKind"];
+            last_day: components["schemas"]["CivilDate"];
+            /**
+             * Format: uuid
+             * @description The id of the trip or of the ticket request.
+             */
+            request_id: string;
+        };
+        /** @description Replaces the amount, the note and the payout way of an entry. Its item stays: delete it and add another one. */
         SettlementEntryUpdate: {
-            /** @description Halalas 1 – 100 000 000 000 (OUT_OF_RANGE). */
+            /** @description Halalas 1 – 100 000 000 000 (OUT_OF_RANGE). With a `request` it stays as it is: another one is 409 FROM_REQUEST. */
             amount: components["schemas"]["Money"];
             /**
              * Format: int32
@@ -29180,6 +30516,8 @@ export interface components {
             expected_version: number;
             /** @description Up to 500 characters (TOO_LONG); null or absent = no note. */
             note?: string | null;
+            /** @description As in the input; null or absent = it stays. */
+            payment_way?: components["schemas"]["EntryPaymentWay"] | null;
         };
         /** @description What the settlement keeps of its exit case, frozen with the amounts. */
         SettlementExit: {
@@ -29554,6 +30892,117 @@ export interface components {
              */
             expected_version: number;
         };
+        /** @description Which approved request the settlement pays. */
+        SettlementRequestInput: {
+            kind: components["schemas"]["SettlementRequestKind"];
+            /**
+             * Format: uuid
+             * @description `trip_id` of `unpaid_trips`, or `ticket_request_id` of `unpaid_tickets`.
+             */
+            request_id: string;
+        };
+        /**
+         * @description What an addition of a settlement pays: an approved business trip or an approved ticket request.
+         * @enum {string}
+         */
+        SettlementRequestKind: "BUSINESS_TRIP" | "FLIGHT_TICKET";
+        SettlementRequestsInput: {
+            /** @description 1–50 (REQUIRED, TOO_MANY). One that this settlement has already changes nothing. */
+            requests: components["schemas"]["SettlementRequestInput"][];
+        };
+        /**
+         * @description Where the attendance of the month comes from. MONTHLY_SHEET: the confirmed monthly sheet. SETTLEMENT_SHEET: the confirmed sheet of this settlement. RECORDS: what is recorded, for a pay group that takes it without a sheet. NOT_REVIEWED: nobody confirmed the days, so nothing is added or taken off for attendance. NOT_USED: his pay group takes nothing from attendance. Unpaid leave counts in every case.
+         * @enum {string}
+         */
+        SettlementSalaryAttendance: "MONTHLY_SHEET" | "SETTLEMENT_SHEET" | "RECORDS" | "NOT_REVIEWED" | "NOT_USED";
+        /**
+         * @description PAY: pay it (UNPAID, SKIPPED). LEAVE_OUT: not here, with a reason; a payroll run that covers him pays it (UNPAID, SKIPPED).
+         * @enum {string}
+         */
+        SettlementSalaryDecision: "PAY" | "LEAVE_OUT";
+        /** @description One month of the salary up to the last working day (T-0290). */
+        SettlementSalaryMonth: {
+            /**
+             * Format: int64
+             * @description Halalas: the earnings less the deductions of `lines`; below zero it is taken. 0 when it cannot be calculated.
+             */
+            amount: number;
+            attendance: components["schemas"]["SettlementSalaryAttendance"];
+            /** @description The last day whose attendance counts; before `to` when his pay group closes attendance earlier. Null when attendance counts for nothing. */
+            attendance_to: components["schemas"]["CivilDate"] | null;
+            /** @description The run of the month was locked once and its bank file was exported, then it was reopened: make sure that the bank did not pay him. */
+            bank_file_exported: boolean;
+            /** @description The company's names of the codes in `lines` that are its own, as they were at the calculation: a sent settlement keeps them. */
+            component_names: components["schemas"]["PayComponentName"][];
+            /** @description The `amount` is in `net_amount`. */
+            counts: boolean;
+            /** @description What somebody decided; null when nobody did. */
+            decision: components["schemas"]["SettlementSalaryDecision"] | null;
+            /** @description The first day of his employment in the month. With PAID_TOO_LONG and SENT_RUN_TOO_LONG the day after the last working day. */
+            from: components["schemas"]["CivilDate"];
+            /** @description What a court hold keeps of this month; it is a line of `lines`. */
+            held_amount: components["schemas"]["Money"];
+            /** @description Penalties and custody charges that the limits of a month did not let through. Not in `amount`; they stay open. */
+            kept_back: components["schemas"]["Money"];
+            /**
+             * @description The lines as on a payslip of that month, with absence, lateness, overtime, unpaid leave, social insurance, penalties, custody charges and
+             *     court holds; also the employer's share of the social insurance (EMPLOYER), which is no part of `amount`. Loan installments are not
+             *     here: the settlement takes the whole loan in its own `lines`.
+             */
+            lines: components["schemas"]["PayLine"][];
+            /** @description `YYYY-MM`. */
+            month: string;
+            /**
+             * Format: int64
+             * @description How many days the month is paid as, by the day rules of his pay group.
+             */
+            month_days: number;
+            /** @description Overtime and additions his pay group pays by hand. Not in `amount`; HR pays them by hand, as after a run. */
+            outside_amount: components["schemas"]["Money"];
+            /**
+             * Format: int64
+             * @description The days paid, of `month_days`.
+             */
+            paid_days: number;
+            /** @description Why the settlement cannot pay the month as it stands; it blocks sending until it is repaired or the month is left out. */
+            problem: components["schemas"]["SettlementSalaryProblem"] | null;
+            /** @description Why it is left out. */
+            reason: string | null;
+            /**
+             * Format: uuid
+             * @description The payroll run of that month of his pay group; null when none was opened.
+             */
+            run_id: string | null;
+            state: components["schemas"]["SettlementSalaryMonthState"];
+            /** @description The last day that is paid, at most the last working day. With PAID_TOO_LONG and SENT_RUN_TOO_LONG the last day of the month that is in the run. */
+            to: components["schemas"]["CivilDate"];
+            /**
+             * Format: int32
+             * @description The words of ours the other lines are named with: `words` of the facts of a payslip.
+             */
+            words: number;
+        };
+        /** @description What the settlement does with one month of `salary_months`. */
+        SettlementSalaryMonthInput: {
+            decision: components["schemas"]["SettlementSalaryDecision"];
+            /** @description LEAVE_OUT only, and required there, 10 to 300 characters after trimming. For HR only. */
+            reason?: string | null;
+            /**
+             * Format: int64
+             * @description The `amount` of the month the caller saw. Another one by now: 409 AMOUNTS_CHANGED.
+             */
+            seen_amount: number;
+        };
+        /**
+         * @description UNPAID: no run paid it, the settlement does. SKIPPED: the month was skipped; it is paid here only after PAY. RUN_NOT_LOCKED: a run that was sent or approved has him and pays it; the settlement does not. PAID_TOO_LONG: a locked run paid days after the last working day; only said, nothing is taken back. SENT_RUN_TOO_LONG: a run that was sent or approved, and is not locked, has days after the last working day, and the days of that month before it as well. Nothing is paid yet, so nothing is to be deducted: return the run and calculate it again.
+         * @enum {string}
+         */
+        SettlementSalaryMonthState: "UNPAID" | "SKIPPED" | "RUN_NOT_LOCKED" | "PAID_TOO_LONG" | "SENT_RUN_TOO_LONG";
+        /**
+         * @description NO_CONTRACT: no contract covers the month. FORMULA_STOPPED: a formula of his pay cannot be worked out. OTHER_LEGAL_ENTITY: he belonged to another legal entity then, which owes him the month. RUN_CLOSED: the run of the month was sent or locked without him. OVER_LIMIT: the deductions entered for him are above what may be taken of a month, or need his consent; change them as for a run. OTHER_AMOUNTS: a correction, an earlier month or a given-back penalty waits for him in the month, which only a run can pay; or its run was locked before, is open again and carries a business trip or flight tickets of his: leave the month out, and that run pays both. NOT_CALCULATED: the payroll calculation refuses the month; a run of it would be refused as well.
+         * @enum {string}
+         */
+        SettlementSalaryProblem: "NO_CONTRACT" | "FORMULA_STOPPED" | "OTHER_LEGAL_ENTITY" | "RUN_CLOSED" | "OVER_LIMIT" | "OTHER_AMOUNTS" | "NOT_CALCULATED";
         /**
          * @description A setting of this module.
          * @enum {string}
@@ -29654,6 +31103,31 @@ export interface components {
         SettlementSheetState: "NOT_ASKED" | "PENDING" | "CONFIRMED" | "DISMISSED";
         /** @enum {string} */
         SettlementStatus: "DRAFT" | "PENDING_APPROVAL" | "CONFIRMED" | "CANCELLED";
+        /** @description One approved ticket request that no payroll run pays any more. */
+        SettlementUnpaidTicket: {
+            amount: components["schemas"]["Money"];
+            /** Format: uuid */
+            ticket_request_id: string;
+            /**
+             * Format: int32
+             * @description The year the tickets are for.
+             */
+            year: number;
+        };
+        /** @description Approved ticket requests that neither a payroll run nor this settlement pays. */
+        SettlementUnpaidTickets: {
+            /** @description Their sum. */
+            amount: components["schemas"]["Money"];
+            /** @description Sum of the additions with the item of flight tickets that were typed by hand, for no request by name. Another sum than `amount`: FLIGHT_TICKETS_UNPAID; more: FLIGHT_TICKET_BY_HAND too. 0 = none. */
+            by_hand: components["schemas"]["Money"];
+            /**
+             * Format: int64
+             * @description 1 or more.
+             */
+            count: number;
+            /** @description Each of them, by its year. Nothing says which ones `by_hand` is for. */
+            tickets: components["schemas"]["SettlementUnpaidTicket"][];
+        };
         /** @description One approved business trip that no payroll run pays any more. */
         SettlementUnpaidTrip: {
             amount: components["schemas"]["Money"];
@@ -29662,11 +31136,11 @@ export interface components {
             /** Format: uuid */
             trip_id: string;
         };
-        /** @description Approved business trips that no payroll run pays any more. */
+        /** @description Approved business trips that neither a payroll run nor this settlement pays. */
         SettlementUnpaidTrips: {
             /** @description Their sum. */
             amount: components["schemas"]["Money"];
-            /** @description Sum of the additions of this settlement that are the item of business trips. Another sum than `amount`: BUSINESS_TRIPS_UNPAID; more: BUSINESS_TRIP_BY_HAND too. 0 = none. */
+            /** @description Sum of the additions with the item of business trips that were typed by hand, for no trip by name. Another sum than `amount`: BUSINESS_TRIPS_UNPAID; more: BUSINESS_TRIP_BY_HAND too. 0 = none. */
             by_hand: components["schemas"]["Money"];
             /**
              * Format: int64
@@ -30884,10 +32358,10 @@ export interface components {
             schedule_version: number;
         };
         /**
-         * @description Why an employee is left out of the file. ALREADY_PAID: his payment is already recorded (T-0150). WITH_LATER_SALARY: His salary goes with a later one that is not locked yet. Once it is, this month's file has him again (T-0150).
+         * @description Why an employee is left out of the file. ALREADY_PAID: his payment is already recorded (T-0150). WITH_LATER_SALARY: His salary goes with a later one that is not locked yet. Once it is, this month's file has him again (T-0150). IN_TRANSFER: a prepared transfer has him, ask for its file (T-0261).
          * @enum {string}
          */
-        SkipReason: "NET_NOT_POSITIVE" | "NO_IBAN" | "NO_ID_NUMBER" | "ALREADY_PAID" | "WITH_LATER_SALARY" | "CASH" | "MISSING_ACCOUNT" | "SPLIT_MISMATCH";
+        SkipReason: "NET_NOT_POSITIVE" | "NO_IBAN" | "NO_ID_NUMBER" | "ALREADY_PAID" | "WITH_LATER_SALARY" | "CASH" | "MISSING_ACCOUNT" | "SPLIT_MISMATCH" | "IN_TRANSFER";
         /**
          * @description STARTTLS = connect, then upgrade (ports 587, 25, 2525); TLS = TLS from the first byte (port 465). Plain SMTP is never a choice.
          * @enum {string}
@@ -30940,10 +32414,10 @@ export interface components {
             text: string;
         };
         /**
-         * @description Who decides a step. DEPARTMENT_HEAD = the head of the employee's org unit, else of the nearest unit above with one (T-0171). MAIN_DEPARTMENT_HEAD = only the head of the top unit of the employee's tree; BRANCH_MANAGER = only the manager of his work location (T-0236; history reason `no_actor` when nobody). A head kind never answers with the requester or the person the request is about: then nobody, and the step's `if_no_actor` applies. AUTO_APPROVE / AUTO_REJECT (T-0236): the system decides the moment the step becomes active (approve = the path goes on, after the last step the request is approved; reject = the request ends rejected). They name nobody, have `sla_days` 0 and no `if_no_actor`. A money type (payroll, loans, end of service) refuses AUTO_APPROVE (`NOT_ALLOWED_FOR_MONEY`); a rule of the owning module that refuses the approval now hands the step to HR admin (history reason `auto_held`).
+         * @description Who decides a step. DEPARTMENT_HEAD = the head of the employee's org unit, else of the nearest unit above with one (T-0171). MAIN_DEPARTMENT_HEAD = only the head of the top unit of the employee's tree; BRANCH_MANAGER = only the manager of his work location; AREA_MANAGER = only the manager of the area of his work location; BUSINESS_UNIT_MANAGER = only the manager of his business unit; GROUP_MANAGER = the main manager of an employee group he is a member of today, of several groups the oldest one whose manager can approve (T-0236; history reason `no_actor` when nobody). A head kind never answers with the requester or the person the request is about: then nobody, and the step's `if_no_actor` applies. AUTO_APPROVE / AUTO_REJECT (T-0236): the system decides the moment the step becomes active (approve = the path goes on, after the last step the request is approved; reject = the request ends rejected). They name nobody, have `sla_days` 0 and no `if_no_actor`. A money type (payroll, loans, end of service) refuses AUTO_APPROVE (`NOT_ALLOWED_FOR_MONEY`); a rule of the owning module that refuses the approval now hands the step to HR admin (history reason `auto_held`).
          * @enum {string}
          */
-        StepActor: "PERSON" | "ROLE" | "DIRECT_MANAGER" | "DEPARTMENT_HEAD" | "MAIN_DEPARTMENT_HEAD" | "BRANCH_MANAGER" | "AUTO_APPROVE" | "AUTO_REJECT";
+        StepActor: "PERSON" | "ROLE" | "DIRECT_MANAGER" | "DEPARTMENT_HEAD" | "MAIN_DEPARTMENT_HEAD" | "BRANCH_MANAGER" | "AREA_MANAGER" | "BUSINESS_UNIT_MANAGER" | "GROUP_MANAGER" | "AUTO_APPROVE" | "AUTO_REJECT";
         /** @description One step of a chain (stored as JSON in the chain and copied into each request at submit). */
         StepSpec: {
             actor: components["schemas"]["StepActor"];
@@ -31326,6 +32800,17 @@ export interface components {
         };
         TaskCommentUpdateInput: {
             body: string;
+        };
+        /** @description Who does a task, and what happens when he is not there. A named person who has left (his access is off, or his last working day has passed) gets no task: it opens in the pool of `stand_in`, the HR admins, or the owners when no HR admin is active. The log of the rules then says ASSIGNEE_FALLBACK. A role that nobody active holds keeps its task in the pool (`missing` true, `stand_in` null). Kind PERSON with `person` null = nobody is named yet: the task opens for `stand_in` too. */
+        TaskDoer: {
+            kind: components["schemas"]["TaskAssigneeKind"];
+            /** @description Nobody would do it today. */
+            missing: boolean;
+            /** @description The person, when he is known now. Null for a role and for LAST_APPROVER. */
+            person: components["schemas"]["TaskMember"] | null;
+            role: components["schemas"]["TaskRoleRef"] | null;
+            /** @description The role whose members get the task instead. */
+            stand_in: components["schemas"]["TaskRoleRef"] | null;
         };
         /** @description Closing a task by hand. `result` = the answers by field key, as `result_fields` of the task asks (the answer shapes of FormField); omit it when the task asks for nothing. `reason` is accepted for older clients, not used. */
         TaskDoneInput: {
@@ -31863,11 +33348,11 @@ export interface components {
             expected_version: number;
         };
         /**
-         * @description When a ticket is paid. YEARLY: every year. BY_CONTRACT: as the contract of the employee says.
+         * @description When a ticket is paid. YEARLY: one request every calendar year. BY_CONTRACT: as the contract of the employee says; no ticket can be asked for with it yet (409 TICKET_BY_CONTRACT_OPEN).
          * @enum {string}
          */
         TicketPayment: "YEARLY" | "BY_CONTRACT";
-        /** @description The annual ticket policy of the company (T-0282). Stored only: no run pays a ticket yet. */
+        /** @description The annual ticket policy of the company (T-0282). An approved ticket request takes its amount from it (T-0297). BY_CONTRACT: no ticket can be asked for yet. */
         TicketPolicy: {
             /** @description Every nationality of an active employee, and every one with a cost; most employees first. */
             costs: components["schemas"]["TicketCost"][];
@@ -32139,6 +33624,11 @@ export interface components {
             week_start: components["schemas"]["CivilDate"];
         };
         /**
+         * @description Why a salary is not in a transfer any more. CANCELLED: with the whole transfer. UNDONE: its payment was taken back alone. OWN_SALARY: the one who marked the transfer paid does not pay himself. NOT_IN_FILE: its bank file left him out.
+         * @enum {string}
+         */
+        TransferLeave: "CANCELLED" | "UNDONE" | "OWN_SALARY" | "NOT_IN_FILE";
+        /**
          * @description The result of the last test mail, reset to UNTESTED when the server is saved.
          * @enum {string}
          */
@@ -32394,6 +33884,37 @@ export interface components {
          * @enum {string}
          */
         UnpricedAttendance: "EARLY_LEAVE" | "SHORT_HOURS" | "MISSING_PUNCH" | "OVERTIME";
+        /** @description One task that comes after the approval. */
+        UpcomingTask: {
+            /** @description It opens when an earlier task of this list is done, not with the approval. */
+            after_another: boolean;
+            /** @description Whether it opens depends on the answer of that task. */
+            conditional: boolean;
+            doer: components["schemas"]["TaskDoer"];
+            /**
+             * Format: int32
+             * @description Due so many days after it opens.
+             */
+            due_days: number;
+            origin: components["schemas"]["UpcomingTaskOrigin"];
+            title_ar: string;
+            /** @description The same as `title_ar` for a rule of the type, whose tasks have one title. */
+            title_en: string;
+            /** @description The translated title of a ready rule, as on a task; show it instead when it is set. */
+            title_key: string | null;
+        };
+        /**
+         * @description TYPE = a rule of the request type; CHAIN = the approval path of this request.
+         * @enum {string}
+         */
+        UpcomingTaskOrigin: "TYPE" | "CHAIN";
+        UpcomingTasks: {
+            items: components["schemas"]["UpcomingTask"][];
+            /** @description The request waits for approval. False: `items` is empty. */
+            waiting: boolean;
+            /** @description The list is not whole for this reader. Say only that, never what is left out. */
+            withheld: boolean;
+        };
         /**
          * @description Whether the employee is linked to a user of the system. A user exists only after the person
          *     signed in once (an invite is accepted after a sign-in), so NONE = never signed in.
@@ -33044,6 +34565,11 @@ export interface components {
             /** @description Employees of the run; omit for everyone. 400 `employee_ids` REQUIRED (an empty list); `employee_ids[n]` NOT_IN_RUN. */
             employee_ids?: string[] | null;
             language?: null | components["schemas"]["FileLanguage"];
+            /**
+             * Format: uuid
+             * @description Only the people of this PREPARED transfer of the run (T-0261); not with `employee_ids` (400 `transfer_id` NOT_ALLOWED). 400 `transfer_id` NOT_IN_RUN; 409 `transfer_id` NOT_PREPARED; whom the file leaves out (`skipped`, with the reason) leaves the transfer too and is to be paid again, because paying the transfer pays everybody in it; 409 `people[<employee id>]` with the reason when nobody would be left. Without it, people of a prepared transfer are left out (IN_TRANSFER).
+             */
+            transfer_id?: string | null;
             value_date?: null | components["schemas"]["CivilDate"];
             wage_type?: null | components["schemas"]["WageType"];
         };
@@ -34248,6 +35774,45 @@ export interface operations {
             };
         };
     };
+    countAllRequests: {
+        parameters: {
+            query?: {
+                /** @description Sent on or after this day (`YYYY-MM-DD`, Saudi time). */
+                from?: string;
+                /** @description Only requests whose approver is past the time limit. */
+                overdue?: boolean;
+                /** @description Part of the name or the employee code of the person the request is about (at most 100 characters). */
+                q?: string;
+                request_type_code?: string;
+                /** @description Sent on or before this day (`YYYY-MM-DD`, Saudi time). */
+                to?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description How many requests of `listAllRequests` are in each state under the same filter. Needs `approvals.request.read`; only those you may see are counted. 400 `q` TOO_LONG, `from` AFTER_TO. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RequestStatusCounts"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     exportAllRequests: {
         parameters: {
             query?: {
@@ -34313,6 +35878,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Chain"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    setChainTasks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                chain_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChainTasksInput"];
+            };
+        };
+        responses: {
+            /** @description The path with its new tasks. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChainTasks"];
                 };
             };
             /** @description Any error, in the standard error format. */
@@ -34481,6 +36081,78 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RequestPage"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listMyApprovals: {
+        parameters: {
+            query?: {
+                /** @description `page.next_cursor` of the previous page; omit for the first page. */
+                cursor?: string;
+                /** @description Page size, 1–200 (default 50). */
+                limit?: number;
+                /** @description Part of the name of the request type, the number of the request (its last 8 characters, or the first 4 or more of them), or part of the name or employee code of the person it is about or of the one who sent it (at most 100 characters; longer: 400 `q` TOO_LONG). */
+                q?: string;
+                /** @description Only requests in this state. */
+                status?: "IN_APPROVAL" | "APPROVED" | "REJECTED" | "RETURNED" | "CANCELLED";
+                /** @description true: only what waits for your decision now. false: only what does not. With `status`, both must hold. */
+                waiting?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Requests that wait for your decision (`listApprovalInbox`) and those on which a step was decided by you or in your name, newest first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyApprovalPage"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    countMyApprovals: {
+        parameters: {
+            query?: {
+                /** @description Part of the name of the request type, the number of the request (its last 8 characters, or the first 4 or more of them), or part of the name or employee code of the person it is about or of the one who sent it (at most 100 characters; longer: 400 `q` TOO_LONG). */
+                q?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description How many requests of `listMyApprovals` that fit `q` wait for you, and how many are in each state. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyApprovalCounts"];
                 };
             };
             /** @description Any error, in the standard error format. */
@@ -34743,6 +36415,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AudiencePreview"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listChainTasks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                request_type_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Every approval path of the type with its tasks. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChainTasksList"];
                 };
             };
             /** @description Any error, in the standard error format. */
@@ -35056,6 +36759,12 @@ export interface operations {
                 cursor?: string;
                 /** @description Page size, 1–200 (default 50). */
                 limit?: number;
+                /** @description Part of the name of the request type, the number of the request (its last 8 characters, or the first 4 or more of them), or part of the name or employee code of the person it is about or of the one who sent it (at most 100 characters; longer: 400 `q` TOO_LONG). */
+                q?: string;
+                /** @description OPEN: waiting for a decision or sent back to you. CLOSED: approved, rejected or cancelled. With `status`, both must hold. */
+                state?: "OPEN" | "CLOSED";
+                /** @description Only requests in this state. */
+                status?: "IN_APPROVAL" | "APPROVED" | "REJECTED" | "RETURNED" | "CANCELLED";
             };
             header?: never;
             path?: never;
@@ -35063,7 +36772,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Your own requests, newest first. */
+            /** @description Your own requests that fit the filter, newest first. The filter works over all of them, so a page is empty only when none fits. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -35232,7 +36941,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The request after the decision. After a step of the request was given away or decided in somebody's place: 409 `member` DECIDES_TWICE (you approved another step of this round or gave it away) or PREPARED_THE_RUN (you prepared or calculated the payroll run). On an end-of-service settlement, always: PREPARED_THE_SETTLEMENT (you set an amount of it or changed its additions and deductions; the account owner may). The last approval of a leave request whose days the balance no longer covers (a holiday edit counted it again): 409 `request_id` INSUFFICIENT_BALANCE. */
+            /** @description The request after the decision. After a step of the request was given away or decided in somebody's place: 409 `member` DECIDES_TWICE (you approved another step of this round or gave it away) or PREPARED_THE_RUN (you prepared or calculated the payroll run). On an end-of-service settlement, always: PREPARED_THE_SETTLEMENT (you set an amount of it or changed its additions and deductions; the account owner may). The last approval of a leave request whose days the balance no longer covers (a holiday edit counted it again): 409 `request_id` INSUFFICIENT_BALANCE. The approval that approves a business trip or a flight ticket request: 409 `seen_amount` AMOUNT_CHANGED (the amount is not the `seen_amount` you sent), 409 `member` CHANGED_THE_AMOUNT (you changed the amount of the trip; the account owner may). */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -35332,7 +37041,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Whoever the request waits for was told again (APPROVAL_REMINDER). Needs `approvals.request.read`; 404 for an unknown request and for one out of your reach. At most once a day (Saudi time) for a request, whoever presses, the automatic reminder included: 409 `reminder` ALREADY_SENT_TODAY. 409 `status` NOT_WAITING; `assignee` NOBODY_TO_REMIND (nobody, or only you). Audited. */
+            /** @description Whoever the request waits for was told again (APPROVAL_REMINDER). For a request you sent yourself no permission is needed; any other needs `approvals.request.read`; 404 for an unknown request and for one out of your reach. At most once a day (Saudi time) for a request, whoever presses, the automatic reminder included: 409 `reminder` ALREADY_SENT_TODAY. 409 `status` NOT_WAITING; `assignee` NOBODY_TO_REMIND (nobody, or only you). Audited. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -35374,6 +37083,102 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApprovalRequest"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getTasksAfterApproval: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What the approval will open, and for whom. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UpcomingTasks"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    countMyRequests: {
+        parameters: {
+            query?: {
+                /** @description Part of the name of the request type, the number of the request (its last 8 characters, or the first 4 or more of them), or part of the name or employee code of the person it is about or of the one who sent it (at most 100 characters; longer: 400 `q` TOO_LONG). */
+                q?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description How many of your own requests that fit `q` are in each state (`listMyRequests`). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RequestStatusCounts"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    decideRequests: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BulkDecisionInput"];
+            };
+        };
+        responses: {
+            /** @description What happened to each request, in the order asked. Each one is decided by itself with every check of `decideRequest`, so one that is refused holds up no other, and those decided stay decided. Requests that carry money are left for their own page (CARRIES_MONEY). 400 `requests` REQUIRED, TOO_MANY (more than 50), DUPLICATE; `comment` TOO_LONG: nothing was decided. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BulkDecisionResult"];
                 };
             };
             /** @description Any error, in the standard error format. */
@@ -35641,6 +37446,170 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AuthResult"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listCompanyTasks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Every task of the company. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CompanyTaskList"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createCompanyTask: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CompanyTaskInput"];
+            };
+        };
+        responses: {
+            /** @description The new task. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CompanyTask"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    updateCompanyTask: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CompanyTaskInput"];
+            };
+        };
+        responses: {
+            /** @description The changed task. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CompanyTask"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    removeCompanyTask: {
+        parameters: {
+            query: {
+                /** @description The `version` the person saw. */
+                version: number;
+            };
+            header?: never;
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    setCompanyTaskActive: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CompanyTaskActiveInput"];
+            };
+        };
+        responses: {
+            /** @description The task, on or off. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CompanyTask"];
                 };
             };
             /** @description Any error, in the standard error format. */
@@ -38646,7 +40615,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The DRAFT recalculated with the addition or deduction: paid or taken with this settlement only, no part of any wage. 400 `settlement_id` OWN_SETTLEMENT (the account owner excepted); 400 `code` NOT_FOUND / NAME_STOPPED / RESERVED_CODE, `kind` NOT_ALLOWED, `amount` OUT_OF_RANGE, `note` TOO_LONG, `entries` TOO_MANY (50); 404 unknown; 409 `status` NOT_DRAFT, `idempotency_key` KEY_REUSED. The same key and content again changes nothing. */
+            /** @description The DRAFT recalculated with the addition or deduction: paid or taken with this settlement only, no part of any wage. 400 `settlement_id` OWN_SETTLEMENT (the account owner excepted); 400 `code` NOT_FOUND / NAME_STOPPED / RESERVED_CODE, `kind` NOT_ALLOWED, `amount` OUT_OF_RANGE, `note` TOO_LONG, `entries` TOO_MANY (50); 404 unknown; 409 `status` NOT_DRAFT, `idempotency_key` KEY_REUSED; 400 `payment_way` NOT_ALLOWED (a deduction). The same key and content again changes nothing. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -38682,7 +40651,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The DRAFT recalculated with the changed amount and note. 400 `settlement_id` OWN_SETTLEMENT (the account owner excepted); 400 `amount` OUT_OF_RANGE, `note` TOO_LONG; 404 unknown; 409 `status` NOT_DRAFT, `expected_version` STALE_VERSION. */
+            /** @description The DRAFT recalculated with the changed amount, note and payout way. 400 `settlement_id` OWN_SETTLEMENT (the account owner excepted); 400 `amount` OUT_OF_RANGE, `note` TOO_LONG, `payment_way` NOT_ALLOWED (a deduction); 404 unknown; 409 `status` NOT_DRAFT, `expected_version` STALE_VERSION, `amount` FROM_REQUEST (it pays an approved request). */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -38717,7 +40686,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The DRAFT recalculated without it. Its files go with it. 400 `settlement_id` OWN_SETTLEMENT (the account owner excepted); 404 unknown; 409 `status` NOT_DRAFT, `expected_version` STALE_VERSION. */
+            /** @description The DRAFT recalculated without it. Its files go with it, and the request it paid is free again. 400 `settlement_id` OWN_SETTLEMENT (the account owner excepted); 404 unknown; 409 `status` NOT_DRAFT, `expected_version` STALE_VERSION. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -39019,6 +40988,78 @@ export interface operations {
             };
         };
     };
+    addEosSettlementRequests: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                settlement_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SettlementRequestsInput"];
+            };
+        };
+        responses: {
+            /** @description The DRAFT recalculated, with an addition for each of these approved trips and ticket requests of his (`unpaid_trips`, `unpaid_tickets`): its amount, the payout way of its item, and `request`. All or none; one that it has already changes nothing. From now on no payroll run takes them and nobody cancels them, until the addition is deleted or the settlement cancelled. Needs eos.settlement.manage. 400 `settlement_id` OWN_SETTLEMENT (the account owner excepted), `requests` REQUIRED / TOO_MANY (50), `entries` TOO_MANY (50), `requests.<request_id>` NOT_FOUND (unknown, or not his); 404 unknown; 409 `status` NOT_DRAFT, `requests.<request_id>` NOT_APPROVED, PAID_OUTSIDE (HR marked the trip as paid outside payroll), NO_AMOUNT, AFTER_LAST_DAY (it began after the last working day), IN_PAYROLL (its run is locked, or was: it may be paid), IN_SETTLEMENT (another settlement has it), CHANGED (a run took it at this moment: try again). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Settlement"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    decideEosSettlementSalaryMonth: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description `YYYY-MM`. */
+                month: string;
+                settlement_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SettlementSalaryMonthInput"];
+            };
+        };
+        responses: {
+            /** @description The DRAFT, calculated again. The same decision again changes nothing. 400 `settlement_id` OWN_SETTLEMENT (the account owner excepted), `month` INVALID_FORMAT, `reason` LENGTH (10 to 300) / NOT_ALLOWED; 404 unknown; 409 `status` NOT_DRAFT, `month` NOT_IN_SETTLEMENT or PAYROLL_BUSY (try again), `seen_amount` AMOUNTS_CHANGED (read it again). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Settlement"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     submitEosSettlement: {
         parameters: {
             query?: never;
@@ -39030,7 +41071,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The settlement, recalculated and PENDING_APPROVAL (a person confirms it in the approvals inbox). Nothing is sent and nothing of the recalculation is stored when it is refused: 409 `custody` CUSTODY_OUTSTANDING; `wage` NO_CONTRACT (no contract covers his last working day) or FORMULA_STOPPED (a formula of his pay cannot be worked out for him); `rules` RULES_BELOW_LAW (a value in the rules version of his last working day is below the legal minimum: the values, their articles and what to do in the message; when that version starts on the last working day itself it is corrected for that day, T-0290); `exit_lines` CONFIRMATION_OUTDATED (an amount HR confirmed on the exit lines changed since, or an earlier change took the notice deduction back and HR has not answered, warning NOTICE_CONFIRMATION_TAKEN_BACK: recalculate, read the new amounts, set the exit lines again); `exit_lines` NOTICE_AND_COMPENSATION_BOTH (both lines, not confirmed); `award` / `leave` EDIT_OUTDATED (set by hand for another calculated amount); `attendance_lines` ATTENDANCE_CHOICE_OUTDATED (a day changed after the choice about it) or ATTENDANCE_LINES_CHANGED (a line that takes money from him is new or takes more than when the draft was calculated: recalculate and read the lines); `owed_months.YYYY-MM` EARLIER_MONTH_UNDECIDED, one for each month that is owed and nobody decided about (`PUT …/earlier-months/{month}`); NOT_DRAFT. 400 `settlement_id` OWN_SETTLEMENT: nobody sends his own, the account owner excepted. */
+            /** @description The settlement, recalculated and PENDING_APPROVAL (a person confirms it in the approvals inbox). Nothing is sent and nothing of the recalculation is stored when it is refused: 409 `custody` CUSTODY_OUTSTANDING; `wage` NO_CONTRACT (no contract covers his last working day) or FORMULA_STOPPED (a formula of his pay cannot be worked out for him); `rules` RULES_BELOW_LAW (a value in the rules version of his last working day is below the legal minimum: the values, their articles and what to do in the message; when that version starts on the last working day itself it is corrected for that day, T-0290); `exit_lines` CONFIRMATION_OUTDATED (an amount HR confirmed on the exit lines changed since, or an earlier change took the notice deduction back and HR has not answered, warning NOTICE_CONFIRMATION_TAKEN_BACK: recalculate, read the new amounts, set the exit lines again); `exit_lines` NOTICE_AND_COMPENSATION_BOTH (both lines, not confirmed); `award` / `leave` EDIT_OUTDATED (set by hand for another calculated amount); `attendance_lines` ATTENDANCE_CHOICE_OUTDATED (a day changed after the choice about it) or ATTENDANCE_LINES_CHANGED (a line that takes money from him is new or takes more than when the draft was calculated: recalculate and read the lines); `owed_months.YYYY-MM` EARLIER_MONTH_UNDECIDED, one for each month that is owed and nobody decided about (`PUT …/earlier-months/{month}`); `salary_months` SALARY_NOT_CALCULATED (a month of the last salary has a `problem` and is not left out) or SALARY_CHANGED (one is not worth what the draft says: recalculate and read it); `month` PAYROLL_BUSY (a payroll run is being worked on: try again); NOT_DRAFT. 400 `settlement_id` OWN_SETTLEMENT: nobody sends his own, the account owner excepted. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -44613,6 +46654,116 @@ export interface operations {
             };
         };
     };
+    listLateUnpaidLeave: {
+        parameters: {
+            query?: {
+                /** @description `page.next_cursor` of the previous page; omit for the first page. */
+                cursor?: string;
+                employee_id?: string;
+                legal_entity_id?: string;
+                /** @description Page size, 1–200 (default 50). */
+                limit?: number;
+                /** @description The month of the payslip (`YYYY-MM`). */
+                month?: string;
+                /** @description Part of the name or the employee code (at most 100 characters). */
+                q?: string;
+                /** @description OPEN (default) or LEFT. */
+                state?: "OPEN" | "LEFT";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Locked payslips that took another unpaid leave than is right today, on days no attendance sheet settles: leave that was approved after the lock, or taken back after it (T-0294). The oldest month first, also of people who left. A day with an attendance difference is never here. Nothing is taken by itself: correct the payslip (`/v1/payroll/runs/{run_id}/payslips/{employee_id}/corrections`), and the row is gone, or leave it with a reason. Needs payroll.run.read. 400 `month` INVALID_FORMAT, `q` TOO_LONG, `cursor` INVALID. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LateUnpaidLeavePage"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    leaveLateUnpaidLeave: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                employee_id: string;
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LateUnpaidLeaveInput"];
+            };
+        };
+        responses: {
+            /** @description The row, left as it was paid. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LateUnpaidLeave"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    takeBackLeftUnpaidLeave: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                employee_id: string;
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The row, open again. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LateUnpaidLeave"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     getPayrollMonthCheck: {
         parameters: {
             query: {
@@ -45210,6 +47361,8 @@ export interface operations {
                 cursor?: string;
                 /** @description FULL_TIME or PART_TIME of the contract, comma-separated. */
                 employment_type?: string;
+                /** @description Only whom one of these groups pays in that month: ids of groups of the same legal entity, comma-separated, at most 100 (400 INVALID_VALUE, TOO_MANY). */
+                from_pay_group_id?: string;
                 /** @description REGISTERED or NOT_REGISTERED, comma-separated: whether the wage registered at GOSI is recorded in the employee's file (T-0280 S6b). */
                 insurance?: string;
                 /** @description Items per page (1-200, default 50). */
@@ -47339,6 +49492,70 @@ export interface operations {
             };
         };
     };
+    getRunPaymentBlocks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The salaries of a LOCKED run by way of payment, with the transfers of each and how the sums lead to the net of the run (T-0261). Needs payroll.run.read, or a role in the pay group of the run. 404 unknown run; 409 `status` RUN_NOT_LOCKED. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunPaymentBlocks"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    exportRunPaymentBlock: {
+        parameters: {
+            query: {
+                way: components["schemas"]["SalaryPaymentWay"];
+            };
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One block of getRunPaymentBlocks as an Excel workbook (attachment, not cached): its people in the same order and their sum. Account and identity numbers stand masked to the last 4, only for readers with people.employee.read for the whole company; the columns are empty for others. Needs payroll.run.read and payroll.run.export, or a role in the pay group that exports. 404 unknown run; 409 `status` RUN_NOT_LOCKED; 400 `way` EMPTY (nobody is in that block). Audited. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": components["schemas"]["XlsxWorkbook"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     listRunPayments: {
         parameters: {
             query?: never;
@@ -47902,7 +50119,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The run, CALCULATED again with `needs_recalculation` and one more `reopen_count` (T-0244 S2): calculate it, send it as a new approval request through the company's chain, then lock it again. Its payslips are not shown to the employees until then. Needs `payroll.run.reopen`, which no default role holds. 400 `reason` LENGTH (10-500 characters); 404 unknown run; 409 `expected_reopen_count` STALE_VERSION (read the run again); 409 `status` RUN_NOT_LOCKED; 409 `acknowledge_bank_file` BANK_FILE_EXPORTED (its bank file was exported after the last lock: send `acknowledge_bank_file: true` and say in the reason what happens to that file); 409 `run` RUN_HAS_PAYMENTS (a payment of it is recorded, or something was paid with it), RUN_PAID_BY_HAND (an amount outside it is recorded as paid by hand: take that record back first), RUN_HAS_CORRECTIONS (a payslip of it was corrected; for each salary change that left a difference there also the detail `salary_change:<YYYY-MM-DD>` with UNPAID or SETTLED: an unpaid one can be taken back in the corrections of the payslip), RUN_HAS_LATE_JOINERS (the pay of somebody who joined in its month and has no payslip in it was decided: take that decision back first), LATER_RUN_SENT (a later run of the legal entity was sent for approval) or RUN_SETTLED_DEDUCTIONS (its lock deducted loan installments, penalties or custody charges for good): the run stays locked, correct a payslip instead. Every later open run asks for a new calculation. The payslips of the locked version are kept (listReopenedPayslips). Audited with the reason. */
+            /** @description The run, CALCULATED again with `needs_recalculation` and one more `reopen_count` (T-0244 S2): calculate it, send it as a new approval request through the company's chain, then lock it again. Its payslips are not shown to the employees until then. Needs `payroll.run.reopen`, which no default role holds. 400 `reason` LENGTH (10-500 characters); 404 unknown run; 409 `expected_reopen_count` STALE_VERSION (read the run again); 409 `status` RUN_NOT_LOCKED; 409 `acknowledge_bank_file` BANK_FILE_EXPORTED (its bank file was exported after the last lock: send `acknowledge_bank_file: true` and say in the reason what happens to that file); 409 `run` RUN_HAS_PAYMENTS (a payment of it is recorded, or something was paid with it), RUN_HAS_TRANSFER (a prepared transfer has one of its salaries: cancel it first, T-0261), RUN_PAID_BY_HAND (an amount outside it is recorded as paid by hand: take that record back first), RUN_HAS_CORRECTIONS (a payslip of it was corrected; for each salary change that left a difference there also the detail `salary_change:<YYYY-MM-DD>` with UNPAID or SETTLED: an unpaid one can be taken back in the corrections of the payslip), RUN_HAS_LATE_JOINERS (the pay of somebody who joined in its month and has no payslip in it was decided: take that decision back first), LATER_RUN_SENT (a later run of the legal entity was sent for approval) or RUN_SETTLED_DEDUCTIONS (its lock deducted loan installments, penalties or custody charges for good): the run stays locked, correct a payslip instead. Every later open run asks for a new calculation. The payslips of the locked version are kept (listReopenedPayslips). Audited with the reason. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -48324,6 +50541,41 @@ export interface operations {
             };
         };
     };
+    createPayrollTransfer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PayrollTransferInput"];
+            };
+        };
+        responses: {
+            /** @description Prepares a transfer of a block, or records it as paid at once: all of its people or nobody, without the caller himself. Each paid salary is recorded as by recordRunPayments. Needs payroll.run.manage, or a role in the pay group that records payments. 404 unknown run; 409 `status` RUN_NOT_LOCKED / NOT_TRACKED; the other refusals are in PayrollTransferInput. Audited. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayrollTransferResult"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     unskipPayrollRun: {
         parameters: {
             query?: never;
@@ -48399,7 +50651,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The annual ticket policy of the company (T-0282): when a ticket is paid, family members, and the cost per nationality with the number of its active employees. Stored only: no run pays a ticket yet. Needs payroll.run.read. */
+            /** @description The annual ticket policy of the company (T-0282): when a ticket is paid, family members, and the cost per nationality with the number of its active employees. An approved ticket request takes its amount from it (T-0297). Needs payroll.run.read. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -48475,6 +50727,357 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TicketPolicy"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listPayrollTickets: {
+        parameters: {
+            query?: {
+                /** @description `page.next_cursor` of the previous page; omit for the first page. */
+                cursor?: string;
+                /** @description One employee (scope-checked). Omit: the whole company with a company-wide `payroll.ticket.read`, otherwise your own. */
+                employee_id?: string;
+                /** @description Page size, 1–200 (default 50). */
+                limit?: number;
+                /** @description Part of the employee's name or number, at most 100 characters. */
+                q?: string;
+                status?: "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED" | "WITHDRAWN";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of ticket requests. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayrollTicketPage"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    submitPayrollTicket: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PayrollTicketInput"];
+            };
+        };
+        responses: {
+            /** @description The request, PENDING in its approval chain. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayrollTicket"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getPayrollTicket: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ticket_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The request. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayrollTicket"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    withdrawPayrollTicket: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ticket_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PayrollTripWithdrawInput"];
+            };
+        };
+        responses: {
+            /** @description The request, WITHDRAWN. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayrollTicket"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getPayrollTicketForm: {
+        parameters: {
+            query?: {
+                /** @description Omit for yourself. */
+                employee_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description How many of his family he can ask for, what one ticket costs, and what stands in the way. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayrollTicketForm"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listPayrollTransfers: {
+        parameters: {
+            query?: {
+                /** @description `page.next_cursor` of the previous page; omit for the first page. */
+                cursor?: string;
+                /** @description From this day on, the day itself too: when it was paid, else the planned day, else the day it was made. */
+                from?: components["schemas"]["CivilDate"];
+                legal_entity_id?: string;
+                /** @description Page size; default 50. */
+                limit?: number;
+                /** @description The month of the run, `YYYY-MM`. */
+                month?: string;
+                pay_group_id?: string;
+                run_id?: string;
+                state?: components["schemas"]["PayrollTransferState"];
+                /** @description Up to this day, as `from`. */
+                to?: components["schemas"]["CivilDate"];
+                way?: components["schemas"]["SalaryPaymentWay"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The log of transfers of all runs the caller may see, the newest first, the cancelled ones too. Salaries recorded before there were transfers are not in it. Needs payroll.run.read, or a role in a pay group for the transfers of its runs. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayrollTransferPage"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getPayrollTransfer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                transfer_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A transfer with everybody it has or had. Needs payroll.run.read, or a role in the pay group of the run. 404 unknown transfer. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayrollTransferDetail"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    changePayrollTransferDay: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                transfer_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PayrollTransferDayInput"];
+            };
+        };
+        responses: {
+            /** @description Another planned day for a PREPARED transfer. Needs payroll.run.manage, or a role in the pay group that records payments. 404 unknown transfer; 409 `state` NOT_PREPARED. Audited. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayrollTransferResult"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    cancelPayrollTransfer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                transfer_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PayrollTransferCancelInput"];
+            };
+        };
+        responses: {
+            /** @description Cancels a PREPARED or PAID transfer with a reason: every salary of it is to be paid again, a loan paid with one waits again, and the transfer stays in the log. All of it or nothing. Needs payroll.run.manage, or a role in the pay group that records payments. 404 unknown transfer; 409 `state` CANCELLED; 409 `acknowledge_bank_file` BANK_FILE_EXPORTED (see the input); 409 `people[<employee id>]` RECEIVED_BY_EMPLOYEE, RECEIPT_RECORDED (take the signed sheet back first), LOAN_REPAID; 400 `people` OWN_SALARY (a paid one has the caller's own salary). Audited. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayrollTransferResult"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    payPayrollTransfer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                transfer_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PayrollTransferPayInput"];
+            };
+        };
+        responses: {
+            /** @description Marks a PREPARED transfer paid, with the day and a reason. The caller's own salary leaves it, stays to be paid, and is named in the answer. Needs payroll.run.manage, or a role in the pay group that records payments. 404 unknown transfer; 409 `state` NOT_PREPARED; 409 `people` OWN_SALARY_IN_FILE: the bank file of it was made with the caller's own salary in it, so somebody else marks it paid (then PAY is not in `allowed_actions` either); 400 `people` OWN_SALARY (it has only himself), `way` CASH_NOT_EXEMPT. The same answer for the same save sent again. Audited. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayrollTransferResult"];
                 };
             };
             /** @description Any error, in the standard error format. */
@@ -48798,6 +51401,8 @@ export interface operations {
                 employee_id?: string;
                 /** @description Page size, 1–200 (default 50). */
                 limit?: number;
+                /** @description true: only approved trips without an amount that were not paid outside payroll. */
+                needs_amount?: boolean;
                 /** @description Part of the employee's name or number, at most 100 characters. */
                 q?: string;
                 status?: "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED" | "WITHDRAWN";
@@ -48892,6 +51497,41 @@ export interface operations {
             };
         };
     };
+    setPayrollTripAmount: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                trip_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PayrollTripAmountInput"];
+            };
+        };
+        responses: {
+            /** @description The trip. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayrollTrip"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     withdrawPayrollTrip: {
         parameters: {
             query?: never;
@@ -48939,7 +51579,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description His trip policy with its cities and amounts, or null when none has him. */
+            /** @description His trip policy, or null when none has him, and the cities a trip can go to. */
             200: {
                 headers: {
                     [name: string]: unknown;

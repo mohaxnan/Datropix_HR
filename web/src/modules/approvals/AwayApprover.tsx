@@ -8,6 +8,7 @@ import { approvalsApi } from './approvalsApi';
 import type { ApprovalRequest, Decision, Member, RequestDetail } from './approvalsTypes';
 import { FormDialog, useMemberLabel, useMyMembershipId, usePersonLabel, useRoleName, useRoleNamesFor } from './approvalsUi';
 import { LoanPaperLink } from './requestFactsUi';
+import { SeenAmount, useSeenAmount } from './SeenAmount';
 import { REASON_MAX, REASON_MIN, type Refusal, allMembers, reasonError, refusalOf } from './standIn';
 import { useApprovalsTranslation } from './useApprovalsTranslation';
 
@@ -83,7 +84,7 @@ function useStandIn(who: 'you' | 'them') {
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<ApiFailure | null>(null);
   const [refusal, setRefusal] = useState<Refusal | null>(null);
-  async function send(call: () => Promise<CallOutcome<ApprovalRequest>>, done: (request: ApprovalRequest) => void): Promise<boolean> {
+  async function send(call: () => Promise<CallOutcome<ApprovalRequest>>, done: (request: ApprovalRequest) => void, onAmount?: () => void): Promise<boolean> {
     setSaving(true);
     setFailure(null);
     setRefusal(null);
@@ -95,6 +96,7 @@ function useStandIn(who: 'you' | 'them') {
     }
     const known = refusalOf(outcome.failure, who);
     setRefusal(known);
+    if (known?.amount) onAmount?.();
     if (!known) setFailure(outcome.failure);
     return known !== null && known.at !== 'form';
   }
@@ -257,6 +259,7 @@ function DecideForDialog({ request, approver, onClose, onDone, onStale }: Dialog
   const { saving, failure, refusal, clear, send } = useStandIn('you');
   // Nothing is chosen beforehand: a decision in another's place is never the result of a quick second press.
   const [decision, setDecision] = useState<Decision | null>(null);
+  const pays = useSeenAmount(request, decision === 'APPROVE');
   const [reason, setReason] = useState('');
   const [errors, setErrors] = useState<{ decision?: string; reason?: string }>({});
 
@@ -267,8 +270,9 @@ function DecideForDialog({ request, approver, onClose, onDone, onStale }: Dialog
     clear();
     if (!decision || found.reason) return true;
     return send(
-      () => callApi(() => approvalsApi.decideFor(client, request.id, { decision, activation: request.activation, reason: reason.trim() })),
+      () => callApi(() => approvalsApi.decideFor(client, request.id, { decision, activation: request.activation, reason: reason.trim(), ...(decision === 'APPROVE' ? pays.body : {}) })),
       () => onDone(t(`away.decideFor.done_${decision}`, { approver })),
+      pays.reload,
     );
   }
 
@@ -279,12 +283,13 @@ function DecideForDialog({ request, approver, onClose, onDone, onStale }: Dialog
       saving={saving}
       failure={failure}
       hasErrors={!!errors.decision || !!errors.reason || refusal?.at === 'reason'}
-      onClose={refusal?.stale ? onStale : onClose}
+      onClose={refusal?.stale || refusal?.amount ? onStale : onClose}
       onSubmit={submit}
+      submitDisabled={pays.waits}
       submitLabel={t('away.decideFor.confirm')}
       submitVariant={decision === 'REJECT' ? 'destructive' : 'default'}
     >
-      <RefusalMessage refusal={refusal} request={request} onStale={onStale} />
+      <RefusalMessage refusal={refusal?.amount && pays.hidden ? { ...refusal, key: 'approvals:decide.amountHidden' } : refusal} request={request} onStale={onStale} />
       <fieldset aria-describedby={errors.decision ? errorId : undefined} className="flex flex-col gap-1">
         <legend className="mb-1 text-sm font-medium">
           {t('away.decideFor.decision')}
@@ -314,6 +319,7 @@ function DecideForDialog({ request, approver, onClose, onDone, onStale }: Dialog
           </p>
         ) : null}
       </fieldset>
+      <SeenAmount of={pays} />
       <ReasonField
         value={reason}
         error={errors.reason ?? (refusal?.at === 'reason' ? t(refusal.key, { min: REASON_MIN, max: REASON_MAX }) : undefined)}

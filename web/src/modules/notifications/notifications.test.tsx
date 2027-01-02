@@ -385,6 +385,12 @@ describe('/notifications', () => {
     expect(screen.getByText(/^تغيّر راتبك من .*2027.*للتفاصيل راجع الموارد البشرية\./).closest('a')).toBeNull();
   });
 
+  it('approved flight tickets that somebody cancelled: the year, and the way to the request (T-0297)', async () => {
+    const items = [notification({ id: notificationId(1), kind: 'FLIGHT_TICKET_WITHDRAWN', entity_type: 'APPROVAL_REQUEST', entity_id: 'r1', params: { period: '2027' } })];
+    renderScreen(<NotificationsPage />, { client: mockApi(createNotificationsDb(items)).client });
+    expect(await screen.findByRole('link', { name: /^أُلغيت تذاكر طيرانك المعتمدة لسنة 2027\./ })).toHaveAttribute('href', '/requests/r1');
+  });
+
   it('says why a waiting request was closed when the roster removed its shift, and opens the request (T-0262 S3)', async () => {
     const closed = (n: number, request_type_code: string) =>
       notification({ id: notificationId(n), kind: 'REQUEST_CLOSED_SHIFT_REMOVED', entity_type: 'APPROVAL_REQUEST', entity_id: `r${n}`, params: { request_type_code, due_date: '2027-01-11' } });

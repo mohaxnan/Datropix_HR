@@ -55,6 +55,7 @@ export type SettlementPaymentReversalInput = Schemas['SettlementPaymentReversalI
 /** What HR adds to a draft by hand, and the amounts it sets instead of the calculated ones (T-0290 S-G). */
 export type SettlementEntry = Schemas['SettlementEntry'];
 export type SettlementEntryInput = Schemas['SettlementEntryInput'];
+export type SettlementRequestInput = Schemas['SettlementRequestInput'];
 export type SettlementEntryUpdate = Schemas['SettlementEntryUpdate'];
 export type SettlementRemark = Schemas['SettlementRemark'];
 export type OwedEarlierMonth = Schemas['OwedEarlierMonth'];

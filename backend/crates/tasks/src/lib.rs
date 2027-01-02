@@ -8,6 +8,9 @@
 //! - [`templates`], [`rules`] — templates and automatic rules (seeded per company on first use);
 //! - [`exit_plans`] — the company's exit plans: who each applies to, draft / published, the default, and
 //!   which one plan a leaver gets (T-0258);
+//! - [`company_tasks`] — the company's own list of named tasks, one assignee each; [`chain_tasks`] — which
+//!   of them an approval path opens; [`upcoming`] — what a waiting request will open; [`doers`] — who
+//!   does a task, and who stands in when he has left (T-0209, T-0236);
 //! - [`engine`] — the outbox subscriber: creates rule tasks idempotently, closes RECORD tasks on proof,
 //!   cancels open tasks of a cancelled source, and opens the next line of a plan when a task closes;
 //! - `results`, [`runs`] — what a task gives back, and the log of what each rule did (T-0199);
@@ -24,9 +27,12 @@
 //!   none of them; their records are read through [`records::RecordReader`] with the caller's rights).
 
 pub mod actions;
+pub mod chain_tasks;
 pub mod checklist;
 pub mod comments;
+pub mod company_tasks;
 pub mod daily;
+pub mod doers;
 pub mod engine;
 pub mod exit_plans;
 pub mod model;
@@ -41,6 +47,7 @@ mod store;
 pub mod tasks;
 pub mod templates;
 mod time;
+pub mod upcoming;
 
 use std::sync::Arc;
 

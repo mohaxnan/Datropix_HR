@@ -453,6 +453,10 @@ INSERT INTO payroll_trips (tenant_id, employee_id, city_id, first_day, last_day,
 SELECT e.tenant_id, e.id, c.id, DATE '2026-03-10', DATE '2026-03-12', 'Synthetic trip', true, true, false,
        (SELECT id FROM user_memberships WHERE tenant_id = e.tenant_id ORDER BY id LIMIT 1)
 FROM employees e JOIN payroll_trip_cities c ON c.tenant_id = e.tenant_id WHERE e.tenant_id = :'tenant'::uuid;
+-- T-0297 (migration 0175): the tickets of every employee for a year; the worker approves them at the end of this file.
+INSERT INTO payroll_ticket_requests (tenant_id, employee_id, year, family_members, requested_by_membership_id)
+SELECT e.tenant_id, e.id, 2026, 0, (SELECT id FROM user_memberships WHERE tenant_id = e.tenant_id ORDER BY id LIMIT 1)
+FROM employees e WHERE e.tenant_id = :'tenant'::uuid;
 -- T-0285 (migration 0150): an hour policy with every employee.
 INSERT INTO payroll_hour_policies (tenant_id, name_ar, name_en, name_ar_key, name_en_key, hours, is_default)
 VALUES (:'tenant'::uuid, 'دوام تجريبي', 'Synthetic hours', 'دوام تجريبي', 'synthetic hours', 8, true);
@@ -496,6 +500,12 @@ WHERE e.tenant_id = :'tenant'::uuid;
 INSERT INTO payroll_late_joiners (tenant_id, run_id, employee_id, month_start, decided_in_month, joined_on, decision, amount, items, employed_days, attendance, decided_by_membership_id)
 SELECT r.tenant_id, r.id, e.id, r.period_start, (r.period_start + interval '1 month')::date, r.period_start + 10, 'PAY', 1000,
        '[{"code": "BASIC", "kind": "EARNING", "name_ar": "الراتب الأساسي", "name_en": "Basic salary", "amount": 1000}]', 21, 'NO_SHEET',
+       (SELECT m.id FROM user_memberships AS m WHERE m.tenant_id = r.tenant_id ORDER BY m.id LIMIT 1)
+FROM employees AS e JOIN payroll_runs AS r ON r.tenant_id = e.tenant_id AND r.legal_entity_id = e.legal_entity_id
+WHERE e.tenant_id = :'tenant'::uuid;
+-- T-0294 (migration 0178): a payslip with a late unpaid leave that HR left as it was paid.
+INSERT INTO payroll_late_leave_left (tenant_id, run_id, employee_id, days_x100, amount, facts_digest, reason, left_by_membership_id)
+SELECT r.tenant_id, r.id, e.id, 100, -1000, repeat('a', 64), 'Synthetic reason',
        (SELECT m.id FROM user_memberships AS m WHERE m.tenant_id = r.tenant_id ORDER BY m.id LIMIT 1)
 FROM employees AS e JOIN payroll_runs AS r ON r.tenant_id = e.tenant_id AND r.legal_entity_id = e.legal_entity_id
 WHERE e.tenant_id = :'tenant'::uuid;
@@ -584,6 +594,10 @@ FROM employees WHERE tenant_id = :'tenant'::uuid;
 INSERT INTO eos_settlement_entries (tenant_id, settlement_id, kind, code, name_ar, amount, note, idempotency_key, created_by_membership_id)
 SELECT s.tenant_id, s.id, 'ADDITION', 'SYNTHETIC', 'إضافة', 100, 'Synthetic', gen_random_uuid(), (SELECT m.id FROM user_memberships AS m WHERE m.tenant_id = s.tenant_id ORDER BY m.id LIMIT 1)
 FROM eos_settlements AS s WHERE s.tenant_id = :'tenant'::uuid;
+-- T-0290 (migration 0181): the approved request each of them pays.
+INSERT INTO eos_settlement_requests (tenant_id, settlement_id, entry_id, request_kind, request_id, first_day, last_day)
+SELECT e.tenant_id, e.settlement_id, e.id, 'BUSINESS_TRIP', gen_random_uuid(), DATE '2026-12-01', DATE '2026-12-02'
+FROM eos_settlement_entries AS e WHERE e.tenant_id = :'tenant'::uuid;
 INSERT INTO eos_settlement_edits (tenant_id, settlement_id, part, calculated, amount, reason, edited_by_membership_id)
 SELECT s.tenant_id, s.id, 'AWARD', 100, 90, left('Synthetic reason ' || 'Synthetic', 300), (SELECT m.id FROM user_memberships AS m WHERE m.tenant_id = s.tenant_id ORDER BY m.id LIMIT 1)
 FROM eos_settlements AS s WHERE s.tenant_id = :'tenant'::uuid;
@@ -742,6 +756,17 @@ WHERE r.tenant_id = :'tenant'::uuid;
 -- T-0258 S1 (migration 0113): an exit plan on the synthetic rule (a draft for everyone).
 INSERT INTO exit_plans (tenant_id, rule_id)
 SELECT tenant_id, id FROM task_rules WHERE tenant_id = :'tenant'::uuid;
+-- T-0209 (migration 0179): a task of the company, and the rule of the approval path that opens it.
+INSERT INTO company_tasks (tenant_id, module, name_ar, name_en, due_days, assignee_kind, assignee_membership_id)
+SELECT tenant_id, 'GENERAL', 'مهمة تجريبية', 'Synthetic company task', 3, 'PERSON', id
+FROM user_memberships WHERE tenant_id = :'tenant'::uuid ORDER BY id LIMIT 1;
+INSERT INTO task_rules (tenant_id, event_code, name_ar, name_en, lines, chain_id)
+SELECT tenant_id, 'REQUEST_CHAIN_APPROVED', 'مهام تجريبية', 'Synthetic path tasks', '[]', id
+FROM approval_chains WHERE tenant_id = :'tenant'::uuid AND bound_to IS NULL ORDER BY id LIMIT 1;
+INSERT INTO approval_chain_tasks (tenant_id, rule_id, company_task_id, position)
+SELECT r.tenant_id, r.id, c.id, 0
+FROM task_rules AS r JOIN company_tasks AS c ON c.tenant_id = r.tenant_id
+WHERE r.tenant_id = :'tenant'::uuid AND r.chain_id IS NOT NULL;
 -- T-0111 files (migration 0040): metadata only; the encrypted bytes live in object storage, outside this drill.
 INSERT INTO files (tenant_id, owner_type, owner_id, file_name, content_type, size_bytes, sha256, uploaded_by_membership_id)
 SELECT tenant_id, 'synthetic_record', gen_random_uuid(), 'synthetic.pdf', 'application/pdf', 10,
@@ -809,6 +834,9 @@ INSERT INTO payroll_settlement_differences (tenant_id, settlement_id, difference
 SELECT d.tenant_id, s.id, d.id, d.employee_id, 'TAKE', repeat('0', 64), (SELECT m.id FROM user_memberships AS m WHERE m.tenant_id = d.tenant_id ORDER BY m.id LIMIT 1), now()
 FROM time_sheet_differences AS d JOIN eos_settlements AS s ON s.tenant_id = d.tenant_id AND s.employee_id = d.employee_id
 WHERE d.tenant_id = :'tenant'::uuid;
+-- T-0290 (migration 0176): each of them pays the last day of its person.
+INSERT INTO payroll_settled_days (tenant_id, settlement_id, employee_id, work_date)
+SELECT tenant_id, id, employee_id, last_working_day FROM eos_settlements WHERE tenant_id = :'tenant'::uuid;
 -- T-0152 S2 (migration 0118): each settlement confirmed (the way the approval decision moves it) and its one payment.
 UPDATE eos_settlements SET status = 'PENDING_APPROVAL' WHERE tenant_id = :'tenant'::uuid;
 UPDATE eos_settlements SET status = 'CONFIRMED', confirmed_at = now() WHERE tenant_id = :'tenant'::uuid;
@@ -901,6 +929,16 @@ SELECT tenant_id, place_id, run_id, employee_id, 2, 'UNDONE', 'Synthetic reason'
 FROM payroll_payment_events WHERE tenant_id = :'tenant'::uuid ORDER BY place_id LIMIT 1;
 UPDATE payroll_salary_places SET closed_at = now(), closed_as = 'UNDONE'
 WHERE tenant_id = :'tenant'::uuid AND id IN (SELECT place_id FROM payroll_payment_events WHERE kind = 'UNDONE');
+-- T-0261 (migration 0177): the payment that was undone is in a prepared transfer now.
+WITH s AS (SELECT p.tenant_id, p.run_id, p.employee_id, p.id, p.net_amount
+           FROM payroll_salary_places AS c JOIN payroll_payslips AS p ON p.tenant_id = c.tenant_id AND p.run_id = c.run_id AND p.employee_id = c.employee_id
+           WHERE c.tenant_id = :'tenant'::uuid AND c.closed_as = 'UNDONE' ORDER BY p.id LIMIT 1),
+     t AS (INSERT INTO payroll_transfers (tenant_id, number, run_id, way, state, recorded_singly, created_by_membership_id)
+           SELECT s.tenant_id, 1, s.run_id, 'DIRECT', 'PREPARED', true,
+                  (SELECT m.id FROM user_memberships AS m WHERE m.tenant_id = s.tenant_id ORDER BY m.id LIMIT 1)
+           FROM s RETURNING tenant_id, id)
+INSERT INTO payroll_transfer_people (tenant_id, transfer_id, run_id, employee_id, payslip_id, amount)
+SELECT t.tenant_id, t.id, s.run_id, s.employee_id, s.id, s.net_amount FROM t, s;
 -- T-0244 S5 safeguards (migration 0105): items a skip gave back, one per employee on the January run; the first is
 -- closed as settled outside. Fixed skip time and synthetic item ids (deterministic fingerprint).
 INSERT INTO payroll_skip_items (tenant_id, run_id, skipped_at, kind, item_id, employee_id, amount, deducted_before)
@@ -926,5 +964,8 @@ UPDATE payroll_trips SET status = 'APPROVED', decided_at = now(), terms = '{"syn
 WHERE tenant_id = :'tenant'::uuid;
 INSERT INTO time_trip_days (tenant_id, employee_id, trip_id, first_day, last_day)
 SELECT tenant_id, employee_id, id, first_day, last_day FROM payroll_trips WHERE tenant_id = :'tenant'::uuid;
+-- T-0297: the same of a ticket request.
+UPDATE payroll_ticket_requests SET status = 'APPROVED', decided_at = now(), terms = '{"synthetic": true}'::jsonb, amount = 90000
+WHERE tenant_id = :'tenant'::uuid;
 COMMIT;
 \connect datropix app_user

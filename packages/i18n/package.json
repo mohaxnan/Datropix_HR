@@ -28,6 +28,7 @@
     "./tasks": "./src/tasks.ts",
     "./attachments": "./src/attachments.ts",
     "./trips": "./src/trips.ts",
+    "./tickets": "./src/tickets.ts",
     "./payrun": "./src/payrun.ts"
   },
   "scripts": {

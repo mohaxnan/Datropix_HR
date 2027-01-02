@@ -382,7 +382,8 @@ pub struct RunEntry {
     pub payment_way: EntryPaymentWay,
     /// A deduction that the system may also take by itself: the code of that line, ABSENCE, GOSI_EMPLOYEE or DISCIPLINARY_DEDUCTION
     /// (T-0280). A warning: when it does, both are taken, each on its own line. ADD_READY_BUSINESS_TRIP on an addition of that code:
-    /// an approved trip of his is not paid yet and comes into a run by itself. Not sent for any other entry.
+    /// an approved trip of his is not paid yet and comes into a run by itself; ADD_READY_FLIGHT_TICKET the same of an approved ticket
+    /// request. Not sent for any other entry.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub also_taken_by_system: Option<String>,
 }
@@ -502,7 +503,7 @@ pub(crate) async fn create_for(
     // q852-5: the group may have been turned off since [`crate::pay_groups::resolve`] read it; decided under the lock.
     crate::pay_groups::refuse_turned_off(&mut tx, group).await?;
     let by = caller.principal.membership_id;
-    let id = insert_run(&mut tx, legal_entity_id, group, (from, to), by).await?;
+    let id = insert_run(&mut tx, legal_entity_id, group, (from, to), Some(by)).await?;
     let Some(id) = id else {
         return Err(conflict(
             "This legal entity already has a payroll run for that month.",
@@ -543,7 +544,7 @@ pub(crate) async fn insert_run(
     legal_entity_id: Uuid,
     pay_group_id: Uuid,
     (from, to): (NaiveDate, NaiveDate),
-    created_by: Uuid,
+    created_by: Option<Uuid>,
 ) -> Result<Option<Uuid>, AppError> {
     sqlx::query_scalar(
         "INSERT INTO payroll_runs (tenant_id, legal_entity_id, period_start, period_end, created_by_membership_id, \
@@ -2148,7 +2149,10 @@ pub(crate) async fn months_of(
 ) -> Result<Months, AppError> {
     let (from, to) = (run.period_start.as_naive(), run.period_end.as_naive());
     let days_in_period = (to - from).num_days() + 1;
-    let mut employees = crate::pay_groups::crew(tx, run, None).await?;
+    let mut employees = match basis.leaver {
+        Some(_) => crate::pay_groups::crew_with_settled(tx, run, None).await?,
+        None => crate::pay_groups::crew(tx, run, None).await?,
+    };
     let crew: Vec<Uuid> = employees.iter().map(|e| e.id).collect();
     if let Some(one) = only {
         employees.retain(|e| e.id == one);
@@ -2182,7 +2186,10 @@ pub(crate) async fn months_of(
     let switches = crate::item_switches::of_run(tx, run.id, run.pay_group_id, kept).await?;
     let reading = attendance_month::reading_of(tx, run, basis).await?;
     // The days each of them is counted for; the salary stays that of the month (T-0288).
-    let windows = crate::windows::of_people(tx, run, &employees).await?;
+    let mut windows = crate::windows::of_people(tx, run, &employees).await?;
+    if let Some(leaver) = basis.leaver.filter(|leaver| leaver.is_last) {
+        windows.until(leaver.employee, leaver.last_day);
+    }
     let last_days = crate::components::last_paid_days(&employees, to);
     let recurring = crate::components::recurring_on(tx, &last_days).await?;
     // The pay of the days before a change inside the month, where the run pays a change from its day (T-0280 S7).
@@ -2564,16 +2571,25 @@ pub(crate) async fn calculate_up_to(
     let (from, to) = (run.period_start.as_naive(), run.period_end.as_naive());
     let days_in_period = (to - from).num_days() + 1;
     let mut entries = entries_of(tx, run_id).await?;
+    if basis.leaver.is_some() && run.is_trial {
+        // What was typed to try something pays nobody.
+        entries.clear();
+    }
     use_current_names(tx, entries.iter_mut()).await?;
-    // The approved business trips it pays (T-0270), as additions; which of them it really carries is said at the end.
-    let trips = crate::trip_pay::for_run(
-        tx,
-        module.leavers.as_deref(),
-        &run,
-        basis.sent_at.is_some(),
-        basis.keep_rules || run.reopen_count > 0,
-    )
-    .await?;
+    // The approved business trips (T-0270) and flight tickets (T-0297) it pays, as additions; which of them it really carries is said at the end.
+    // A month for a settlement has none: HR takes each of them into the settlement by name (q1138-9).
+    let trips = if basis.leaver.is_some() {
+        Vec::new()
+    } else {
+        crate::trip_pay::for_run(
+            tx,
+            module.leavers.as_deref(),
+            &run,
+            basis.sent_at.is_some(),
+            basis.keep_rules || run.reopen_count > 0,
+        )
+        .await?
+    };
     entries.extend(trips.iter().cloned());
     let free_names = free_names_of(&entries);
     let allowance_names = crate::components::current_names(tx).await?;
@@ -2585,7 +2601,15 @@ pub(crate) async fn calculate_up_to(
         policy_hours,
         sheet_overtime,
         day_rules,
-    } = months_of(module, tx, &run, &entries, basis, None).await?;
+    } = months_of(
+        module,
+        tx,
+        &run,
+        &entries,
+        basis,
+        basis.leaver.map(|leaver| leaver.employee),
+    )
+    .await?;
     let ids: Vec<Uuid> = prepared.iter().map(|p| p.employee.id).collect();
     let salaries = prepared
         .iter()

@@ -138,11 +138,13 @@ macro_rules! sheet_probe_cte {
 /// one (no or another tenant context) `f` is all null and the row is still written: the refusal is then RLS.
 macro_rules! unpaid_payslip {
     () => {
-        " FROM p LEFT JOIN LATERAL (SELECT s.run_id, s.employee_id, s.net_amount FROM payroll_payslips s \
+        " FROM p LEFT JOIN LATERAL (SELECT s.id, s.run_id, s.employee_id, s.net_amount FROM payroll_payslips s \
              JOIN payroll_runs r ON r.tenant_id = s.tenant_id AND r.id = s.run_id \
              WHERE r.payments_tracked AND NOT EXISTS (SELECT 1 FROM payroll_salary_places o \
                WHERE o.tenant_id = s.tenant_id AND o.run_id = s.run_id AND o.employee_id = s.employee_id \
                  AND o.closed_at IS NULL) \
+               AND NOT EXISTS (SELECT 1 FROM payroll_transfer_people h WHERE h.tenant_id = s.tenant_id \
+                 AND h.run_id = s.run_id AND h.employee_id = s.employee_id AND h.closed_at IS NULL) \
              ORDER BY r.period_start LIMIT 1) AS f ON true"
     };
 }
@@ -1088,6 +1090,16 @@ pub const TENANT_TABLES: &[TenantTable] = &[
                  WHERE NOT EXISTS (SELECT 1 FROM time_trip_days d WHERE d.trip_id = t.id) ORDER BY t.id LIMIT 1) t ON true"
         ),
     },
+    // T-0297 (0175): the tickets of a new employee for a year.
+    TenantTable {
+        name: "public.payroll_ticket_requests",
+        insert: with_params!(
+            employee_cte!(),
+            " INSERT INTO payroll_ticket_requests (tenant_id, employee_id, year, family_members, requested_by_membership_id) \
+             SELECT e.tenant_id, e.id, 2026, 1, m.id \
+             FROM e, p, LATERAL (SELECT id FROM user_memberships WHERE tenant_id = p.tenant_id LIMIT 1) m"
+        ),
+    },
     TenantTable {
         name: "public.payroll_hour_policies",
         insert: with_params!(
@@ -1138,6 +1150,31 @@ pub const TENANT_TABLES: &[TenantTable] = &[
              COALESCE(f.employee_id, gen_random_uuid()), COALESCE(f.net_amount, 100), 'HANDED_OVER', \
              DATE '2025-06-01', 'BANK_TRANSFER', 'TRX-1', p.marker",
             unpaid_payslip!()
+        ),
+    },
+    // T-0261 (0177): a transfer of one of them, and the salary in it.
+    TenantTable {
+        name: "public.payroll_transfers",
+        insert: with_params!(
+            "INSERT INTO payroll_transfers (tenant_id, number, run_id, way, state, recorded_singly, paid_on, paid_at, \
+             paid_by_membership_id, reference, created_by_membership_id) SELECT p.tenant_id, \
+             1 + abs(hashtext(gen_random_uuid()::text)::bigint), COALESCE(f.run_id, gen_random_uuid()), 'DIRECT', 'PAID', true, \
+             DATE '2025-06-01', now(), p.membership_id, p.marker, p.membership_id",
+            unpaid_payslip!()
+        ),
+    },
+    TenantTable {
+        name: "public.payroll_transfer_people",
+        insert: with_params!(
+            ", f AS (SELECT f.*",
+            unpaid_payslip!(),
+            "), t AS (INSERT INTO payroll_transfers (tenant_id, number, run_id, way, state, recorded_singly, \
+                    created_by_membership_id) SELECT p.tenant_id, 1 + abs(hashtext(gen_random_uuid()::text)::bigint), \
+                    COALESCE(f.run_id, gen_random_uuid()), 'DIRECT', 'PREPARED', true, p.membership_id FROM f, p \
+                    RETURNING tenant_id, id) \
+             INSERT INTO payroll_transfer_people (tenant_id, transfer_id, run_id, employee_id, payslip_id, amount) \
+             SELECT t.tenant_id, t.id, COALESCE(f.run_id, gen_random_uuid()), COALESCE(f.employee_id, gen_random_uuid()), \
+             COALESCE(f.id, gen_random_uuid()), COALESCE(f.net_amount, 100) FROM f, t"
         ),
     },
     TenantTable {
@@ -1377,6 +1414,19 @@ pub const TENANT_TABLES: &[TenantTable] = &[
                     LATERAL (SELECT id FROM user_memberships WHERE tenant_id = p.tenant_id LIMIT 1) m"
         ),
     },
+    // T-0294 (0178): a locked payslip that HR left as it was paid.
+    TenantTable {
+        name: "public.payroll_late_leave_left",
+        insert: with_params!(
+            employee_cte!(),
+            ", r AS (INSERT INTO payroll_runs (tenant_id, legal_entity_id, period_start, period_end) \
+                    SELECT tenant_id, id, DATE '2026-01-01', DATE '2026-01-31' FROM l RETURNING tenant_id, id) \
+             INSERT INTO payroll_late_leave_left (tenant_id, run_id, employee_id, days_x100, amount, facts_digest, reason, \
+                    left_by_membership_id) \
+             SELECT r.tenant_id, r.id, e.id, 100, -100, repeat('a', 64), 'Synthetic ' || p.marker, m.id FROM r, e, p, \
+                    LATERAL (SELECT id FROM user_memberships WHERE tenant_id = p.tenant_id LIMIT 1) m"
+        ),
+    },
     // T-0280 S3m-3 (0148): an amount of a run that was paid by hand.
     TenantTable {
         name: "public.payroll_outside_payments",
@@ -1490,6 +1540,22 @@ pub const TENANT_TABLES: &[TenantTable] = &[
              SELECT s.tenant_id, s.id, 'ADDITION', 'SYNTHETIC', 'إضافة', 100, p.marker, gen_random_uuid(), p.membership_id FROM s, p"
         ),
     },
+    // T-0290 (0181): the request an addition pays, both made in the same statement.
+    TenantTable {
+        name: "public.eos_settlement_requests",
+        insert: with_params!(
+            employee_cte!(),
+            ", s AS (INSERT INTO eos_settlements (tenant_id, employee_id, termination_type, last_working_day, service_days, \
+               wage_base, award_amount, leave_encashment, loan_deduction, net_amount, calculation) \
+               SELECT tenant_id, id, 'RESIGNATION', DATE '2026-12-31', 365, 100, 0, 0, 0, 0, '{}' FROM e \
+               RETURNING tenant_id, id), \
+             n AS (INSERT INTO eos_settlement_entries (tenant_id, settlement_id, kind, code, name_ar, amount, note, idempotency_key, created_by_membership_id) \
+               SELECT s.tenant_id, s.id, 'ADDITION', 'SYNTHETIC', 'إضافة', 100, p.marker, gen_random_uuid(), p.membership_id FROM s, p \
+               RETURNING tenant_id, settlement_id, id) \
+             INSERT INTO eos_settlement_requests (tenant_id, settlement_id, entry_id, request_kind, request_id, first_day, last_day) \
+             SELECT tenant_id, settlement_id, id, 'BUSINESS_TRIP', gen_random_uuid(), DATE '2026-12-01', DATE '2026-12-02' FROM n"
+        ),
+    },
     TenantTable {
         name: "public.eos_settlement_edits",
         insert: with_params!(
@@ -1544,6 +1610,19 @@ pub const TENANT_TABLES: &[TenantTable] = &[
                     facts_digest, chosen_by_membership_id) \
              SELECT s.tenant_id, s.id, d.id, e.id, 'LEAVE_OUT', 'Synthetic ' || left(p.marker, 250), repeat('0', 64), p.membership_id \
              FROM s, d, e, p"
+        ),
+    },
+    // T-0290 (0176): a day whose salary a DRAFT settlement pays.
+    TenantTable {
+        name: "public.payroll_settled_days",
+        insert: with_params!(
+            employee_cte!(),
+            ", s AS (INSERT INTO eos_settlements (tenant_id, employee_id, termination_type, last_working_day, service_days, \
+               wage_base, award_amount, leave_encashment, loan_deduction, net_amount, calculation) \
+               SELECT tenant_id, id, 'RESIGNATION', DATE '2026-12-31', 365, 100, 0, 0, 0, 0, '{}' FROM e \
+               RETURNING tenant_id, id, employee_id) \
+             INSERT INTO payroll_settled_days (tenant_id, settlement_id, employee_id, work_date) \
+             SELECT tenant_id, id, employee_id, DATE '2026-12-31' FROM s"
         ),
     },
     // T-0152 S2 (0118): the payment of a CONFIRMED settlement that has none yet. An INSERT fixture cannot confirm a
@@ -2008,6 +2087,27 @@ pub const TENANT_TABLES: &[TenantTable] = &[
              SELECT r.tenant_id, r.id, jsonb_build_object('marker', p.marker) FROM r, p"
         ),
     },
+    // T-0209 (0179): a task of the company, and the same as a task of an approval path.
+    TenantTable {
+        name: "public.company_tasks",
+        insert: with_params!(
+            " INSERT INTO company_tasks (tenant_id, module, name_ar, name_en, due_days, assignee_kind, \
+             assignee_membership_id) \
+             SELECT tenant_id, 'GENERAL', 'مهمة', marker, 3, 'PERSON', membership_id FROM p"
+        ),
+    },
+    TenantTable {
+        name: "public.approval_chain_tasks",
+        insert: with_params!(
+            rule_cte!(),
+            ", c AS (INSERT INTO company_tasks (tenant_id, module, name_ar, name_en, due_days, assignee_kind, \
+                    assignee_membership_id) \
+                    SELECT tenant_id, 'GENERAL', 'مهمة', marker, 3, 'PERSON', membership_id FROM p \
+                    RETURNING tenant_id, id) \
+             INSERT INTO approval_chain_tasks (tenant_id, rule_id, company_task_id, position) \
+             SELECT r.tenant_id, r.id, c.id, 0 FROM r, c"
+        ),
+    },
     TenantTable {
         name: "public.task_series",
         insert: with_params!(
@@ -2217,6 +2317,8 @@ pub enum FkTarget {
     Shift,
     /// A payroll run of B (T-0121).
     PayrollRun,
+    /// A transfer of salaries of B (T-0261).
+    PayrollTransfer,
     /// A loan of B (T-0122).
     Loan,
     /// A trip policy and a trip city of B (T-0283).
@@ -2249,6 +2351,8 @@ pub enum FkTarget {
     /// T-0148 tasks targets: a template, a rule, a series and a task of B.
     TaskTemplate,
     TaskRule,
+    /// T-0209: a task of the company of B.
+    CompanyTask,
     TaskSeries,
     TaskRuleRun,
     Task,
@@ -2281,6 +2385,8 @@ pub enum FkTarget {
     EosRules,
     /// T-0152 S2: a CONFIRMED settlement of B.
     EosSettlement,
+    /// T-0290 (0181): an addition of that settlement.
+    EosSettlementEntry,
     /// T-0152 (0123): a payment of a settlement of B that is not reversed, and a reversal of B.
     EosSettlementPayment,
     EosSettlementPaymentReversal,
@@ -3399,6 +3505,14 @@ pub const FK_PROBES: &[FkProbe] = &[
                     withdrawn_by_membership_id = $1::uuid, withdraw_reason = 'Synthetic reason' WHERE tenant_id = $2 \
                     AND id = (SELECT id FROM payroll_trips WHERE tenant_id = $2 AND status = 'APPROVED' ORDER BY id LIMIT 1)",
     },
+    // 0180: who set what the trip pays.
+    FkProbe {
+        constraint: "public.payroll_trips.payroll_trips_amount_set_by_fk",
+        target: FkTarget::Membership,
+        statement: "UPDATE payroll_trips SET paid_outside_run = true, amount_note = 'Synthetic note', amount_set_at = now(), \
+                    amount_set_by_membership_id = $1::uuid WHERE tenant_id = $2 \
+                    AND id = (SELECT id FROM payroll_trips WHERE tenant_id = $2 AND status = 'APPROVED' AND pay_run_id IS NULL ORDER BY id LIMIT 1)",
+    },
     FkProbe {
         constraint: "public.payroll_trips.payroll_trips_run_fk",
         target: FkTarget::PayrollRun,
@@ -3418,6 +3532,40 @@ pub const FK_PROBES: &[FkProbe] = &[
         statement: "INSERT INTO time_trip_days (tenant_id, employee_id, trip_id, first_day, last_day) \
                     SELECT $2, e.id, $1::uuid, DATE '2026-02-01', DATE '2026-02-01' FROM employees e WHERE e.tenant_id = $2 \
                     ORDER BY e.id LIMIT 1",
+    },
+    // T-0297 (0175): tickets of B's employee, asked for by B's member; the approval request, who cancelled it and the run that carries it
+    // (the fixture has an approved request with an amount, and one that waits).
+    FkProbe {
+        constraint: "public.payroll_ticket_requests.payroll_ticket_requests_employee_fk",
+        target: FkTarget::Employee,
+        statement: "INSERT INTO payroll_ticket_requests (tenant_id, employee_id, year, family_members, requested_by_membership_id) \
+                    SELECT $2, $1::uuid, 2030, 0, t.requested_by_membership_id FROM payroll_ticket_requests t \
+                    WHERE t.tenant_id = $2 LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.payroll_ticket_requests.payroll_ticket_requests_requested_by_fk",
+        target: FkTarget::Membership,
+        statement: "INSERT INTO payroll_ticket_requests (tenant_id, employee_id, year, family_members, requested_by_membership_id) \
+                    SELECT $2, t.employee_id, 2031, 0, $1::uuid FROM payroll_ticket_requests t WHERE t.tenant_id = $2 LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.payroll_ticket_requests.payroll_ticket_requests_approval_fk",
+        target: FkTarget::ApprovalRequest,
+        statement: "UPDATE payroll_ticket_requests SET approval_request_id = $1::uuid WHERE tenant_id = $2 AND id = ( \
+                    SELECT id FROM payroll_ticket_requests WHERE tenant_id = $2 AND approval_request_id IS NULL ORDER BY id LIMIT 1)",
+    },
+    FkProbe {
+        constraint: "public.payroll_ticket_requests.payroll_ticket_requests_withdrawn_by_fk",
+        target: FkTarget::Membership,
+        statement: "UPDATE payroll_ticket_requests SET status = 'WITHDRAWN', withdrawn_at = now(), \
+                    withdrawn_by_membership_id = $1::uuid, withdraw_reason = 'Synthetic reason' WHERE tenant_id = $2 AND id = ( \
+                    SELECT id FROM payroll_ticket_requests WHERE tenant_id = $2 AND status = 'APPROVED' ORDER BY id LIMIT 1)",
+    },
+    FkProbe {
+        constraint: "public.payroll_ticket_requests.payroll_ticket_requests_run_fk",
+        target: FkTarget::PayrollRun,
+        statement: "UPDATE payroll_ticket_requests SET pay_run_id = $1::uuid, pay_way = 'IN_RUN' WHERE tenant_id = $2 AND id = ( \
+                    SELECT id FROM payroll_ticket_requests WHERE tenant_id = $2 AND status = 'APPROVED' ORDER BY id LIMIT 1)",
     },
     // T-0285: B's hour policy, and B's employee. The employee next to B's policy is one without a policy.
     FkProbe {
@@ -3561,6 +3709,33 @@ pub const FK_PROBES: &[FkProbe] = &[
                     AND id = (SELECT id FROM payroll_late_joiners WHERE tenant_id = $2 ORDER BY id LIMIT 1)",
     },
     FkProbe {
+        constraint: "public.payroll_late_leave_left.payroll_late_leave_left_run_fk",
+        target: FkTarget::PayrollRun,
+        statement: "INSERT INTO payroll_late_leave_left (tenant_id, run_id, employee_id, days_x100, amount, facts_digest, reason, left_by_membership_id) \
+                    SELECT $2, $1::uuid, e.id, 100, -100, repeat('a', 64), 'Synthetic reason', $3 FROM employees e WHERE e.tenant_id = $2 LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.payroll_late_leave_left.payroll_late_leave_left_employee_fk",
+        target: FkTarget::Employee,
+        statement: "INSERT INTO payroll_late_leave_left (tenant_id, run_id, employee_id, days_x100, amount, facts_digest, reason, left_by_membership_id) \
+                    SELECT $2, r.id, $1::uuid, 100, -100, repeat('a', 64), 'Synthetic reason', $3 FROM payroll_runs r WHERE r.tenant_id = $2 LIMIT 1",
+    },
+    // Of a run with no such row: the index of the standing one would answer before the key.
+    FkProbe {
+        constraint: "public.payroll_late_leave_left.payroll_late_leave_left_left_by_fk",
+        target: FkTarget::Membership,
+        statement: "INSERT INTO payroll_late_leave_left (tenant_id, run_id, employee_id, days_x100, amount, facts_digest, reason, left_by_membership_id) \
+                    SELECT $2, r.id, e.id, 100, -100, repeat('a', 64), 'Synthetic reason', $1::uuid FROM payroll_runs r JOIN employees e ON e.tenant_id = r.tenant_id \
+                    WHERE r.tenant_id = $2 AND NOT EXISTS (SELECT 1 FROM payroll_late_leave_left l \
+                    WHERE l.tenant_id = r.tenant_id AND l.run_id = r.id) LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.payroll_late_leave_left.payroll_late_leave_left_ended_by_fk",
+        target: FkTarget::Membership,
+        statement: "UPDATE payroll_late_leave_left SET ended_by_membership_id = $1::uuid, ended_at = now() WHERE tenant_id = $2 \
+                    AND id = (SELECT id FROM payroll_late_leave_left WHERE tenant_id = $2 ORDER BY id LIMIT 1)",
+    },
+    FkProbe {
         constraint: "public.payroll_outside_payments.payroll_outside_payments_run_fk",
         target: FkTarget::PayrollRun,
         statement: "INSERT INTO payroll_outside_payments (tenant_id, run_id, employee_id, code, amount, paid_on, idempotency_key, recorded_by_membership_id) \
@@ -3632,7 +3807,75 @@ pub const FK_PROBES: &[FkProbe] = &[
                     JOIN payroll_runs r ON r.tenant_id = s.tenant_id AND r.id = s.run_id \
                     WHERE s.tenant_id = $2 AND r.payments_tracked AND $3::uuid IS NOT NULL \
                     AND NOT EXISTS (SELECT 1 FROM payroll_salary_places o WHERE o.tenant_id = s.tenant_id \
-                    AND o.run_id = s.run_id AND o.employee_id = s.employee_id AND o.closed_at IS NULL) LIMIT 1",
+                    AND o.run_id = s.run_id AND o.employee_id = s.employee_id AND o.closed_at IS NULL) \
+                    AND NOT EXISTS (SELECT 1 FROM payroll_transfer_people h WHERE h.tenant_id = s.tenant_id \
+                    AND h.run_id = s.run_id AND h.employee_id = s.employee_id AND h.closed_at IS NULL) LIMIT 1",
+    },
+    // T-0261 (0177): an own unpaid salary said to be paid with a transfer of another company.
+    FkProbe {
+        constraint: "public.payroll_salary_places.payroll_salary_places_transfer_fk",
+        target: FkTarget::PayrollTransfer,
+        statement: "INSERT INTO payroll_salary_places (tenant_id, run_id, employee_id, amount, state, paid_on, method, transfer_id) \
+                    SELECT $2, s.run_id, s.employee_id, s.net_amount, 'HANDED_OVER', DATE '2025-06-01', 'BANK_TRANSFER', $1::uuid \
+                    FROM payroll_payslips s JOIN payroll_runs r ON r.tenant_id = s.tenant_id AND r.id = s.run_id \
+                    WHERE s.tenant_id = $2 AND r.payments_tracked AND $3::uuid IS NOT NULL \
+                    AND NOT EXISTS (SELECT 1 FROM payroll_salary_places o WHERE o.tenant_id = s.tenant_id \
+                    AND o.run_id = s.run_id AND o.employee_id = s.employee_id AND o.closed_at IS NULL) \
+                    AND NOT EXISTS (SELECT 1 FROM payroll_transfer_people h WHERE h.tenant_id = s.tenant_id \
+                    AND h.run_id = s.run_id AND h.employee_id = s.employee_id AND h.closed_at IS NULL) LIMIT 1",
+    },
+    // T-0261: the run, the people and the salaries of a transfer are of its own company.
+    FkProbe {
+        constraint: "public.payroll_transfers.payroll_transfers_run_fk",
+        target: FkTarget::PayrollRun,
+        statement: "INSERT INTO payroll_transfers (tenant_id, number, run_id, way, state, recorded_singly, created_by_membership_id) \
+                    VALUES ($2, 900001, $1::uuid, 'DIRECT', 'PREPARED', true, $3)",
+    },
+    FkProbe {
+        constraint: "public.payroll_transfers.payroll_transfers_created_by_fk",
+        target: FkTarget::Membership,
+        statement: "INSERT INTO payroll_transfers (tenant_id, number, run_id, way, state, recorded_singly, created_by_membership_id) \
+                    SELECT $2, 900001, r.id, 'DIRECT', 'PREPARED', true, $1::uuid FROM payroll_runs r \
+                    WHERE r.tenant_id = $2 AND r.payments_tracked AND $3::uuid IS NOT NULL LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.payroll_transfers.payroll_transfers_paid_by_fk",
+        target: FkTarget::Membership,
+        statement: "INSERT INTO payroll_transfers (tenant_id, number, run_id, way, state, recorded_singly, created_by_membership_id, \
+                    paid_on, paid_at, paid_by_membership_id) \
+                    SELECT $2, 900001, r.id, 'DIRECT', 'PAID', true, $3, DATE '2025-06-01', now(), $1::uuid FROM payroll_runs r \
+                    WHERE r.tenant_id = $2 AND r.payments_tracked LIMIT 1",
+    },
+    // The prepared transfer of the fixture has nobody, so it can be cancelled.
+    FkProbe {
+        constraint: "public.payroll_transfers.payroll_transfers_cancelled_by_fk",
+        target: FkTarget::Membership,
+        statement: "UPDATE payroll_transfers SET state = 'CANCELLED', version = version + 1, cancelled_at = now(), \
+                    cancel_reason = 'Synthetic probe', cancelled_by_membership_id = $1::uuid \
+                    WHERE tenant_id = $2 AND number = 800001 AND $3::uuid IS NOT NULL",
+    },
+    FkProbe {
+        constraint: "public.payroll_transfer_people.payroll_transfer_people_transfer_fk",
+        target: FkTarget::PayrollTransfer,
+        statement: "INSERT INTO payroll_transfer_people (tenant_id, transfer_id, run_id, employee_id, payslip_id, amount) \
+                    SELECT $2, $1::uuid, s.run_id, s.employee_id, s.id, s.net_amount FROM payroll_payslips s \
+                    WHERE s.tenant_id = $2 AND $3::uuid IS NOT NULL AND NOT EXISTS (SELECT 1 FROM payroll_transfer_people h \
+                    WHERE h.tenant_id = s.tenant_id AND h.run_id = s.run_id AND h.employee_id = s.employee_id \
+                    AND h.closed_at IS NULL) LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.payroll_transfer_people.payroll_transfer_people_run_fk",
+        target: FkTarget::PayrollRun,
+        statement: "INSERT INTO payroll_transfer_people (tenant_id, transfer_id, run_id, employee_id, payslip_id, amount) \
+                    SELECT $2, t.id, $1::uuid, e.id, gen_random_uuid(), 1 FROM payroll_transfers t \
+                    JOIN employees e ON e.tenant_id = t.tenant_id WHERE t.tenant_id = $2 AND $3::uuid IS NOT NULL LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.payroll_transfer_people.payroll_transfer_people_employee_fk",
+        target: FkTarget::Employee,
+        statement: "INSERT INTO payroll_transfer_people (tenant_id, transfer_id, run_id, employee_id, payslip_id, amount) \
+                    SELECT $2, t.id, t.run_id, $1::uuid, gen_random_uuid(), 1 FROM payroll_transfers t \
+                    WHERE t.tenant_id = $2 AND $3::uuid IS NOT NULL LIMIT 1",
     },
     FkProbe {
         constraint: "public.payroll_payment_events.payroll_payment_events_place_fk",
@@ -4497,6 +4740,22 @@ pub const FK_PROBES: &[FkProbe] = &[
                     WHERE s.tenant_id = $2 AND s.status = 'DRAFT' ORDER BY s.id LIMIT 1",
     },
     FkProbe {
+        constraint: "public.eos_settlement_requests.eos_settlement_requests_settlement_fk",
+        target: FkTarget::EosSettlement,
+        statement: "WITH n AS (INSERT INTO eos_settlement_entries (tenant_id, settlement_id, kind, code, name_ar, amount, idempotency_key, created_by_membership_id) \
+                      SELECT $2, s.id, 'ADDITION', 'SYNTHETIC', 'إضافة', 100, gen_random_uuid(), $3 FROM eos_settlements s \
+                      WHERE s.tenant_id = $2 AND s.status = 'DRAFT' ORDER BY s.id LIMIT 1 RETURNING id) \
+                    INSERT INTO eos_settlement_requests (tenant_id, settlement_id, entry_id, request_kind, request_id, first_day, last_day) \
+                    SELECT $2, $1::uuid, n.id, 'BUSINESS_TRIP', gen_random_uuid(), DATE '2026-12-01', DATE '2026-12-02' FROM n",
+    },
+    FkProbe {
+        constraint: "public.eos_settlement_requests.eos_settlement_requests_entry_fk",
+        target: FkTarget::EosSettlementEntry,
+        statement: "INSERT INTO eos_settlement_requests (tenant_id, settlement_id, entry_id, request_kind, request_id, first_day, last_day) \
+                    SELECT $2, s.id, $1::uuid, 'BUSINESS_TRIP', gen_random_uuid(), DATE '2026-12-01', DATE '2026-12-02' FROM eos_settlements s \
+                    WHERE s.tenant_id = $2 AND s.status = 'DRAFT' ORDER BY s.id LIMIT 1",
+    },
+    FkProbe {
         constraint: "public.eos_settlement_edits.eos_settlement_edits_settlement_fk",
         target: FkTarget::EosSettlement,
         statement: "INSERT INTO eos_settlement_edits (tenant_id, settlement_id, part, calculated, amount, reason, edited_by_membership_id) \
@@ -4577,6 +4836,20 @@ pub const FK_PROBES: &[FkProbe] = &[
         statement: "INSERT INTO payroll_settlement_differences (tenant_id, settlement_id, difference_id, employee_id, choice, facts_digest, chosen_by_membership_id) \
                     SELECT $2, s.id, d.id, d.employee_id, 'TAKE', repeat('0', 64), $1::uuid FROM time_sheet_differences d JOIN eos_settlements s ON s.tenant_id = d.tenant_id AND s.status = 'DRAFT' \
                     WHERE d.tenant_id = $2 AND NOT EXISTS (SELECT 1 FROM payroll_settlement_differences w WHERE w.tenant_id = d.tenant_id AND w.difference_id = d.id) ORDER BY d.id, s.id LIMIT 1",
+    },
+    // T-0290 (0176): a paid day and a deducted penalty belong to a settlement of the same company and person.
+    FkProbe {
+        constraint: "public.payroll_settled_days.payroll_settled_days_settlement_fk",
+        target: FkTarget::EosSettlement,
+        statement: "INSERT INTO payroll_settled_days (tenant_id, settlement_id, employee_id, work_date) \
+                    SELECT $2, $1::uuid, id, DATE '2020-02-02' FROM employees WHERE tenant_id = $2 AND $3::uuid IS NOT NULL ORDER BY id LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.discipline_violations.discipline_violations_settlement_fk",
+        target: FkTarget::EosSettlement,
+        statement: "UPDATE discipline_violations SET deducted_by_settlement_id = $1::uuid WHERE tenant_id = $2 AND $3::uuid IS NOT NULL \
+                    AND id = (SELECT id FROM discipline_violations WHERE tenant_id = $2 AND deducted_at IS NULL \
+                              AND status IN ('PENDING_APPROVAL', 'APPROVED') ORDER BY id LIMIT 1)",
     },
     // T-0290 (0160): a correction belongs to a version and a writer of the same company.
     FkProbe {
@@ -5133,6 +5406,48 @@ pub const FK_PROBES: &[FkProbe] = &[
                     VALUES ($2, 'EOS_CASE_OPENED', 'x', 'x', '[{}]', false) RETURNING id) \
                     INSERT INTO exit_plans (tenant_id, rule_id, created_by_membership_id) \
                     SELECT $2, id, $1::uuid FROM r",
+    },
+    // T-0209 (0179): who does a company task and who added it; the path of a rule; what a path opens.
+    FkProbe {
+        constraint: "public.company_tasks.company_tasks_assignee_membership_fk",
+        target: FkTarget::Membership,
+        statement: "INSERT INTO company_tasks (tenant_id, module, name_ar, name_en, due_days, assignee_kind, \
+                    assignee_membership_id) VALUES ($2, 'GENERAL', 'xxx', 'xxx', 3, 'PERSON', $1::uuid)",
+    },
+    FkProbe {
+        constraint: "public.company_tasks.company_tasks_assignee_role_fk",
+        target: FkTarget::RoleId,
+        statement: "INSERT INTO company_tasks (tenant_id, module, name_ar, name_en, due_days, assignee_kind, \
+                    assignee_role_id) VALUES ($2, 'GENERAL', 'xxx', 'xxx', 3, 'ROLE', $1::uuid)",
+    },
+    FkProbe {
+        constraint: "public.company_tasks.company_tasks_created_by_fk",
+        target: FkTarget::Membership,
+        statement: "INSERT INTO company_tasks (tenant_id, module, name_ar, name_en, due_days, assignee_kind, \
+                    assignee_membership_id, created_by_membership_id) \
+                    VALUES ($2, 'GENERAL', 'xxx', 'xxx', 3, 'PERSON', $3, $1::uuid)",
+    },
+    FkProbe {
+        constraint: "public.task_rules.task_rules_chain_fk",
+        target: FkTarget::ApprovalChain,
+        statement: "INSERT INTO task_rules (tenant_id, event_code, name_ar, name_en, lines, chain_id) \
+                    VALUES ($2, 'REQUEST_CHAIN_APPROVED', 'x', 'x', '[]', $1::uuid)",
+    },
+    FkProbe {
+        constraint: "public.approval_chain_tasks.approval_chain_tasks_rule_fk",
+        target: FkTarget::TaskRule,
+        statement: "WITH c AS (INSERT INTO company_tasks (tenant_id, module, name_ar, name_en, due_days, assignee_kind, \
+                    assignee_membership_id) VALUES ($2, 'GENERAL', 'xxx', 'xxx', 3, 'PERSON', $3) RETURNING id) \
+                    INSERT INTO approval_chain_tasks (tenant_id, rule_id, company_task_id, position) \
+                    SELECT $2, $1::uuid, id, 0 FROM c",
+    },
+    FkProbe {
+        constraint: "public.approval_chain_tasks.approval_chain_tasks_task_fk",
+        target: FkTarget::CompanyTask,
+        statement: "WITH r AS (INSERT INTO task_rules (tenant_id, event_code, name_ar, name_en, lines, enabled) \
+                    VALUES ($2, 'REQUEST_APPROVED', 'x', 'x', '[{}]', false) RETURNING id) \
+                    INSERT INTO approval_chain_tasks (tenant_id, rule_id, company_task_id, position) \
+                    SELECT $2, id, $1::uuid, 0 FROM r",
     },
     FkProbe {
         constraint: "public.task_series.task_series_creator_fk",

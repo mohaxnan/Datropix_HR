@@ -12,6 +12,7 @@ pub mod alerts;
 pub mod approvals;
 pub mod audit;
 pub mod auth;
+pub mod company_tasks;
 pub mod custody;
 pub mod discipline;
 pub mod eos;
@@ -38,6 +39,7 @@ pub mod payroll_holds;
 pub mod payroll_hour_policies;
 pub mod payroll_insurance;
 pub mod payroll_late_joiners;
+pub mod payroll_late_unpaid_leave;
 pub mod payroll_limits;
 pub mod payroll_month;
 pub mod payroll_month_order;
@@ -49,6 +51,8 @@ pub mod payroll_payments;
 pub mod payroll_run_notes;
 pub mod payroll_salary;
 pub mod payroll_ticket_policy;
+pub mod payroll_tickets;
+pub mod payroll_transfers;
 pub mod payroll_trip_policies;
 pub mod payroll_trips;
 pub mod people;
@@ -247,7 +251,10 @@ fn company_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
             approvals::list_my_requests,
             approvals::submit_request
         ))
+        .routes(routes!(approvals::count_my_requests))
+        .routes(routes!(approvals::decide_requests))
         .routes(routes!(approvals::list_all_requests))
+        .routes(routes!(approvals::count_all_requests))
         .routes(routes!(approvals::export_all_requests))
         .routes(routes!(approvals::get_request))
         .routes(routes!(approvals::remind_request))
@@ -258,6 +265,8 @@ fn company_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
         .routes(routes!(approvals::cancel_request))
         .routes(routes!(approvals::resubmit_request))
         .routes(routes!(approvals::list_inbox))
+        .routes(routes!(approvals::list_my_approvals))
+        .routes(routes!(approvals::count_my_approvals))
         .routes(routes!(approvals::list_history))
         .routes(routes!(
             approvals::list_delegations,
@@ -683,7 +692,15 @@ fn payroll_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
         ))
         .routes(routes!(payroll_trips::get_payroll_trip_form))
         .routes(routes!(payroll_trips::get_payroll_trip))
+        .routes(routes!(payroll_trips::set_payroll_trip_amount))
         .routes(routes!(payroll_trips::withdraw_payroll_trip))
+        .routes(routes!(
+            payroll_tickets::list_payroll_tickets,
+            payroll_tickets::submit_payroll_ticket
+        ))
+        .routes(routes!(payroll_tickets::get_payroll_ticket_form))
+        .routes(routes!(payroll_tickets::get_payroll_ticket))
+        .routes(routes!(payroll_tickets::withdraw_payroll_ticket))
         .routes(routes!(
             payroll_pay_items::get_pay_item_setting,
             payroll_pay_items::set_pay_item_setting
@@ -846,10 +863,25 @@ fn payroll_run_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState
         .routes(routes!(
             payroll_outside_payments::take_back_outside_payments
         ))
+        .routes(routes!(payroll_transfers::get_run_payment_blocks))
+        .routes(routes!(payroll_transfers::export_run_payment_block))
+        .routes(routes!(payroll_transfers::create_payroll_transfer))
+        .routes(routes!(payroll_transfers::list_payroll_transfers))
+        .routes(routes!(
+            payroll_transfers::get_payroll_transfer,
+            payroll_transfers::change_payroll_transfer_day
+        ))
+        .routes(routes!(payroll_transfers::cancel_payroll_transfer))
+        .routes(routes!(payroll_transfers::pay_payroll_transfer))
         .routes(routes!(payroll_salary::list_raises_without_past_pay))
         .routes(routes!(payroll_late_joiners::list_payroll_late_joiners))
         .routes(routes!(payroll_late_joiners::decide_payroll_late_joiner))
         .routes(routes!(payroll_late_joiners::take_back_payroll_late_joiner))
+        .routes(routes!(payroll_late_unpaid_leave::list_late_unpaid_leave))
+        .routes(routes!(
+            payroll_late_unpaid_leave::leave_late_unpaid_leave,
+            payroll_late_unpaid_leave::take_back_left_unpaid_leave
+        ))
         .routes(routes!(payroll_open::list_open_attendance_differences))
         .routes(routes!(payroll_open::list_open_salaries))
         .routes(routes!(payroll_holds::list_payroll_run_exclusions))
@@ -926,6 +958,7 @@ fn benefit_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
         // T-0290 S-G: what somebody puts into a draft by hand.
         .routes(routes!(eos::list_eos_settlement_items))
         .routes(routes!(eos::add_eos_settlement_entry))
+        .routes(routes!(eos::add_eos_settlement_requests))
         .routes(routes!(
             eos::change_eos_settlement_entry,
             eos::delete_eos_settlement_entry
@@ -944,6 +977,7 @@ fn benefit_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
         .routes(routes!(eos::hand_over_eos_settlement_attendance))
         .routes(routes!(eos::answer_eos_settlement_month))
         .routes(routes!(eos::choose_eos_settlement_difference))
+        .routes(routes!(eos::decide_eos_settlement_salary_month))
         .routes(routes!(eos::add_eos_settlement_remark))
         .routes(routes!(
             eos::change_eos_settlement_remark,
@@ -1240,6 +1274,18 @@ fn task_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
         .routes(routes!(exit_plans::set_exit_plan_default))
         .routes(routes!(exit_plans::duplicate_exit_plan))
         .routes(routes!(exit_plans::get_exit_plan_match))
+        .routes(routes!(
+            company_tasks::list_company_tasks,
+            company_tasks::create_company_task
+        ))
+        .routes(routes!(
+            company_tasks::update_company_task,
+            company_tasks::remove_company_task
+        ))
+        .routes(routes!(company_tasks::set_company_task_active))
+        .routes(routes!(company_tasks::list_chain_tasks))
+        .routes(routes!(company_tasks::set_chain_tasks))
+        .routes(routes!(company_tasks::get_tasks_after_approval))
 }
 
 /// The routes of [`documented`], ready to serve (without the shared middleware), with the

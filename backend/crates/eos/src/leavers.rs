@@ -75,6 +75,7 @@ impl payroll::Leavers for KnownLeavers {
                  JOIN eos_settlement_entries e ON e.tenant_id = s.tenant_id AND e.settlement_id = s.id \
                  WHERE s.tenant_id = $1 AND s.employee_id = ANY($2) AND s.status <> 'CANCELLED' \
                    AND e.kind = 'ADDITION' AND e.code = $3 \
+                   AND NOT EXISTS (SELECT 1 FROM eos_settlement_requests q WHERE q.tenant_id = e.tenant_id AND q.entry_id = e.id) \
                  GROUP BY s.employee_id",
             )
             .bind(tx.tenant().tenant_id.as_uuid())
@@ -85,5 +86,14 @@ impl payroll::Leavers for KnownLeavers {
             .map_err(query_failed("read what settlements pay by hand"))?;
             Ok(found.into_iter().collect())
         })
+    }
+
+    fn requests_in_settlement<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        code: &'a str,
+        requests: &'a [Uuid],
+    ) -> MonthsFuture<'a, HashSet<Uuid>> {
+        Box::pin(crate::settlement_requests::settled(tx, code, requests))
     }
 }

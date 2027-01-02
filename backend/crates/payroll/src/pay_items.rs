@@ -22,8 +22,8 @@
 //! that refuses an item that is off refuses it, and it waits in [`PayItemList::removed_items`] to be put back. Its names stay, for
 //! what was printed.
 //!
-//! **Business trips** are no entries: a trip comes into the run by itself. What keeps that item on, and what it stops while it is off,
-//! is in [`crate::trip_switch`].
+//! **Business trips and flight tickets** are no entries: an approved one comes into the run by itself. What keeps these items on, and
+//! what they stop while they are off, is in [`crate::trip_switch`].
 //!
 //! **Locked.** Nothing in the program fills [`NOT_FILLED`] yet: one that is on stays as it is ([`SwitchLock`]).
 //!
@@ -61,7 +61,7 @@ use crate::name_join::is_joined;
 use crate::open_differences::month_text;
 use crate::runs::{EntryKind, RunStatus, load};
 use crate::salary::may_change_allowances;
-use crate::trip_pay::BUSINESS_TRIP;
+use crate::trip_pay::{BUSINESS_TRIP, FLIGHT_TICKET};
 use crate::trip_switch::{self, Reach};
 use crate::{COMPONENT_MANAGE, Payroll, RUN_READ, conflict, field_error, invalid, query_failed};
 
@@ -609,7 +609,14 @@ pub(crate) async fn update_in(
             refuse_in_contracts(tx).await?;
         }
         refuse_in_open_run(tx, &before, None).await?;
-        trip_switch::refuse_in_open_trips(tx, &before, Reach::Company, module.today()).await?;
+        trip_switch::refuse_in_open_trips(
+            tx,
+            module.leavers.as_deref(),
+            &before,
+            Reach::Company,
+            module.today(),
+        )
+        .await?;
         refuse_in_formula(tx, &before, "stopped").await?;
     }
     let ready_type = before.source == PayItemSource::Ready && kind != PayItemKind::Allowance;
@@ -642,7 +649,7 @@ pub(crate) async fn update_in(
 
 /// Needs `payroll.component.manage`. Deletes an item nobody ever used; a ready one is taken off the list ([`restore`] puts it
 /// back). 404 unknown item; 409 `code` CONTRACT_ITEM, READY_ITEM (one of the two fixed ready allowances), NAME_JOINED,
-/// [`SWITCH_LOCKED`], [`ITEM_USED`] with the numbers, [`trip_switch::IN_OPEN_TRIPS`], or [`crate::item_settings::IN_FORMULA`]; `expected_version` STALE_VERSION. Audited.
+/// [`SWITCH_LOCKED`], [`ITEM_USED`] with the numbers, [`trip_switch::IN_OPEN_TRIPS`] / [`trip_switch::IN_OPEN_TICKETS`], or [`crate::item_settings::IN_FORMULA`]; `expected_version` STALE_VERSION. Audited.
 pub async fn delete(
     module: &Payroll,
     caller: &Caller<'_>,
@@ -669,7 +676,14 @@ pub async fn delete(
     if before.use_count > 0 || uses != Uses::default() {
         return Err(used(&before, uses));
     }
-    trip_switch::refuse_in_open_trips(&mut tx, &before, Reach::Everybody, module.today()).await?;
+    trip_switch::refuse_in_open_trips(
+        &mut tx,
+        module.leavers.as_deref(),
+        &before,
+        Reach::Everybody,
+        module.today(),
+    )
+    .await?;
     refuse_in_formula(&mut tx, &before, "code").await?;
     let id = if before.source == PayItemSource::Ready {
         take_off_the_list(&mut tx, caller, &before).await?
@@ -1739,6 +1753,8 @@ async fn open_use(tx: &mut TenantTx, kind: PayItemKind) -> Result<OpenUse, AppEr
              FROM payroll_runs r JOIN ( \
                  SELECT run_id, employee_id, kind, code FROM payroll_run_entries WHERE tenant_id = $1 \
                  UNION ALL SELECT pay_run_id, employee_id, 'ADDITION', $3::text FROM payroll_trips \
+                   WHERE tenant_id = $1 AND pay_run_id IS NOT NULL \
+                 UNION ALL SELECT pay_run_id, employee_id, 'ADDITION', $4::text FROM payroll_ticket_requests \
                    WHERE tenant_id = $1 AND pay_run_id IS NOT NULL) e ON e.run_id = r.id \
              JOIN payroll_pay_groups g ON g.tenant_id = r.tenant_id AND g.id = r.pay_group_id \
              WHERE r.tenant_id = $1 AND r.status IN ('DRAFT', 'CALCULATED') AND e.kind = $2 \
@@ -1747,6 +1763,7 @@ async fn open_use(tx: &mut TenantTx, kind: PayItemKind) -> Result<OpenUse, AppEr
         .bind(tx.tenant().tenant_id.as_uuid())
         .bind(entry.db_value())
         .bind(BUSINESS_TRIP)
+        .bind(FLIGHT_TICKET)
         .fetch_all(&mut **tx)
         .await
         .map_err(query_failed("read pay items of open runs"))?;

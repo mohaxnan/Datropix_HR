@@ -33,6 +33,7 @@ use sqlx::Row;
 use uuid::Uuid;
 
 use crate::group_rights::{self, GroupRight};
+use crate::pay_group_members::first_of_new_group;
 use crate::pay_group_settings::pay_date;
 use crate::runs::{PayrollRun, RunStatus};
 use crate::{Payroll, RUN_MANAGE, conflict, field_error, invalid, query_failed, windows};
@@ -88,6 +89,13 @@ pub struct PayGroup {
 pub struct PayGroupList {
     /// By legal entity, the default group first, then by Arabic name.
     pub items: Vec<PayGroup>,
+    /// ISO 4217: the currency of every group, that of the company (`SAR` in v1). Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub currency: String,
+    /// `YYYY-MM`: the month a group that is made now runs first, in whatever legal entity. Somebody whose month is opened in his present
+    /// group already comes into it later (`movable_from` of the people). Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub new_group_month: String,
 }
 
 /// A new pay group.
@@ -319,8 +327,13 @@ pub async fn list(
     if let Some(seen) = seen {
         items.retain(|group| seen.contains(&group.id));
     }
+    let currency = tenancy::settings::current_settings(&mut tx).await?.currency;
     tx.commit().await?;
-    Ok(PayGroupList { items })
+    Ok(PayGroupList {
+        items,
+        currency,
+        new_group_month: month_of(first_of_new_group(module.today())),
+    })
 }
 
 /// The groups of every legal entity (or of one) in the order of [`PayGroupList`], also those turned off; a missing
@@ -1135,7 +1148,24 @@ pub(crate) async fn moved_into(
 
 /// Who a run makes a payslip for: the employees of its legal entity employed in its month (only `only` when given)
 /// whose group in that month is the run's group.
+///
+/// Nobody whose final settlement pays the month (T-0290).
 pub(crate) async fn crew(
+    tx: &mut TenantTx,
+    run: &PayrollRun,
+    only: Option<Uuid>,
+) -> Result<Vec<PayrollEmployee>, AppError> {
+    let mut employees = crew_with_settled(tx, run, only).await?;
+    if !employees.is_empty() {
+        let days = (run.period_start.as_naive(), run.period_end.as_naive());
+        let settled = crate::last_salary::settled_between(tx, days).await?;
+        employees.retain(|employee| !settled.contains(&employee.id));
+    }
+    Ok(employees)
+}
+
+/// [`crew`], also with those whose settlement pays the month.
+pub(crate) async fn crew_with_settled(
     tx: &mut TenantTx,
     run: &PayrollRun,
     only: Option<Uuid>,

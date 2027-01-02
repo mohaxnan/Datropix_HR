@@ -47,14 +47,14 @@ pub enum EntryPaymentWay {
 }
 
 impl EntryPaymentWay {
-    pub(crate) const fn as_db(self) -> &'static str {
+    pub const fn as_db(self) -> &'static str {
         match self {
             EntryPaymentWay::InRun => "IN_RUN",
             EntryPaymentWay::OutsideRun => "OUTSIDE_RUN",
         }
     }
 
-    pub(crate) fn from_db(value: &str) -> Option<Self> {
+    pub fn from_db(value: &str) -> Option<Self> {
         [EntryPaymentWay::InRun, EntryPaymentWay::OutsideRun]
             .into_iter()
             .find(|way| way.as_db() == value)

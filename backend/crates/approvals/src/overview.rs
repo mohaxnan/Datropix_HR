@@ -17,6 +17,7 @@ use serde_json::json;
 use sqlx::Row;
 use uuid::Uuid;
 
+use crate::counts::RequestStatusCounts;
 use crate::engine::{self, request_columns};
 use crate::remind::may_remind;
 use crate::requests::{ApprovalRequest, RequestStatus, to_api};
@@ -156,6 +157,26 @@ pub async fn list(
     })
 }
 
+/// How many requests of [`list`] are in each state under `filter`, its `status` left aside. The same errors.
+pub async fn counts(
+    engine: &Approvals,
+    caller: &Caller<'_>,
+    filter: &OverviewFilter,
+) -> Result<RequestStatusCounts, AppError> {
+    let filter = OverviewFilter {
+        status: None,
+        ..filter.clone()
+    };
+    let mut tx = engine
+        .database
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    let search = open(engine, &mut tx, caller, &filter).await?;
+    let rows = search.count_by_status(&mut tx).await?;
+    tx.commit().await?;
+    RequestStatusCounts::of(rows)
+}
+
 /// [`list`] without pages, for a file: at most `max` rows, 400 `from` TOO_MANY_ROWS above it.
 pub async fn export_rows(
     engine: &Approvals,
@@ -208,7 +229,7 @@ pub async fn record_export(
                 "overdue": filter.overdue,
                 "from": filter.from,
                 "to": filter.to,
-                "searched": search_text(filter)?.is_some(),
+                "searched": search_text(filter.q.as_deref())?.is_some(),
                 "row_count": row_count,
             })),
         },
@@ -241,8 +262,9 @@ struct Found {
     created_at: DateTime<Utc>,
 }
 
-fn search_text(filter: &OverviewFilter) -> Result<Option<&str>, AppError> {
-    let text = filter.q.as_deref().map(str::trim).filter(|q| !q.is_empty());
+/// What was typed in a search field; `None` = nothing. 400 `q` TOO_LONG.
+pub(crate) fn search_text(q: Option<&str>) -> Result<Option<&str>, AppError> {
+    let text = q.map(str::trim).filter(|q| !q.is_empty());
     if text.is_some_and(|text| text.chars().count() > Q_MAX) {
         return Err(AppError::validation(vec![field_error("q", "TOO_LONG")]));
     }
@@ -257,7 +279,7 @@ async fn open(
 ) -> Result<Search, AppError> {
     require_module_access(tx, caller).await?;
     let grants = caller.grants(tx, REQUEST_READ).await?;
-    let text = search_text(filter)?;
+    let text = search_text(filter.q.as_deref())?;
     if filter
         .from
         .zip(filter.to)
@@ -321,6 +343,26 @@ impl Search {
             .fetch_one(&mut **tx)
             .await
             .map_err(query_failed("count all requests"))
+    }
+
+    async fn count_by_status(&self, tx: &mut TenantTx) -> Result<Vec<(String, i64)>, AppError> {
+        sqlx::query_as(concat!(
+            "SELECT r.status, count(*)",
+            overview_rows!(),
+            " GROUP BY r.status"
+        ))
+        .bind(tx.tenant().tenant_id.as_uuid())
+        .bind(&self.reach)
+        .bind(&self.type_code)
+        .bind(self.status)
+        .bind(self.overdue)
+        .bind(self.now)
+        .bind(self.from)
+        .bind(self.before)
+        .bind(&self.named)
+        .fetch_all(&mut **tx)
+        .await
+        .map_err(query_failed("count all requests by state"))
     }
 
     async fn rows(

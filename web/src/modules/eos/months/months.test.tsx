@@ -103,6 +103,31 @@ describe('the months a leaver is still owed from before (T-0280 S7)', () => {
     expect(within(await card()).getByRole('button', { name: 'Say how it was settled February 2026' })).toBeInTheDocument();
   });
 
+  it('an addition paid by hand outside is never said to be paid by the settlement, and one of a request is not offered', async () => {
+    const w = world([owedMonth('2026-02', { state: 'DECIDED_NOT_PAID', amount: 500_000 })]);
+    const trip = await w.addition(70_000);
+    const entry = await w.addition(500_000);
+    // The settlement has its own copies of what was added.
+    const both = (id: string) => [w.db.byHand.get(w.settlement.id)!.entries, w.settlement.entries!].map((list) => list.find((one) => one.id === id)!);
+    for (const one of both(trip.id)) Object.assign(one, { request: { kind: 'BUSINESS_TRIP', request_id: 'a9000000-0000-4000-8000-000000000001', first_day: '2026-03-01', last_day: '2026-03-02' } });
+    for (const one of both(entry.id)) one.payment_way = 'OUTSIDE_RUN';
+    const first = w.show();
+    const dialog = await open(first.user, 'Say how it was settled February 2026');
+    await first.user.selectOptions(dialog.getByLabelText(/Answer/), 'IN_SETTLEMENT');
+    expect(within(dialog.getByLabelText(/Which addition pays it/)).getAllByRole('option')).toHaveLength(2);
+    await first.user.selectOptions(dialog.getByLabelText(/Which addition pays it/), entry.id);
+    expect(dialog.getByText(/^HR pays it by hand outside this settlement/)).toBeInTheDocument();
+    await first.user.type(dialog.getByLabelText(/Reason/), 'Handed over by HR');
+    await first.user.click(dialog.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('The answer was saved.')).toBeInTheDocument();
+    expect(await card()).toHaveTextContent('HR pays it by hand outside this settlement');
+    first.unmount();
+    Object.assign(w.settlement, { status: 'CONFIRMED', payment: { id: 'b3000000-0000-4000-8000-000000000001', amount: w.settlement.net_amount, paid_on: '2026-04-05', method: 'CASH', reference: null, method_reason: null, payee_note: null, recorded_by_membership_id: null, recorded_by: null, recorded_at: '2026-04-05T08:00:00Z' } });
+    w.show();
+    expect(await card()).toHaveTextContent('HR pays it by hand outside this settlement');
+    expect(await card()).not.toHaveTextContent('Paid by an addition of this settlement');
+  });
+
   it('a lost answer: the same is sent again and stored once; changed by somebody else, it says so', async () => {
     const w = world([owedMonth('2026-01')]);
     let lost = true;

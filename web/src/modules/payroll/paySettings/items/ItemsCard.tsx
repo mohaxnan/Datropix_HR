@@ -31,7 +31,7 @@ type Section = PayItem['section'];
 const sorted = ({ name_ar, name_en }: PayItem) => (name_en ?? name_ar).toLowerCase();
 const byNameDown = (a: PayItem, b: PayItem) => (sorted(a) < sorted(b) ? 1 : sorted(a) > sorted(b) ? -1 : 0);
 /** What comes from another part of the company stands before what is a matter of pay alone. */
-const FIRST: readonly string[] = ['ADD_READY_EXPENSE_CLAIM', 'ADD_READY_BUSINESS_TRIP'];
+const FIRST: readonly string[] = ['ADD_READY_EXPENSE_CLAIM', 'ADD_READY_BUSINESS_TRIP', 'ADD_READY_FLIGHT_TICKET'];
 const byFirst = (a: PayItem, b: PayItem) => FIRST.toReversed().indexOf(b.code) - FIRST.toReversed().indexOf(a.code);
 /** Somebody has it, or it was used: turning it off is asked first. Everything else is saved at once. */
 const isHad = (item: PayItem) => (item.employee_count ?? 0) > 0 || item.use_count > 0 || item.open_runs.length > 0;

@@ -18,6 +18,7 @@
 //! - [`settlement_settings`] — what the company states about settlements (T-0290, migration 0156);
 //! - [`settlement_sheets`] — the attendance of the last days of a leaver, reviewed for his settlement (T-0290 S-SHEET,
 //!   migration 0170);
+//! - [`last_salary`] — the salary up to the last working day that no payroll run has paid (T-0290 S-F1, migration 0176);
 //! - [`settlement_list`] — the list: search, filters, order, and its rows for the Excel file (T-0290);
 //! - [`decision`] — the worker job that applies the approval decision: CONFIRMED (and the loans
 //!   settled) or back to DRAFT;
@@ -39,6 +40,7 @@ pub mod exit_lines;
 pub mod exit_list;
 pub mod exit_rules;
 pub mod formula_rules;
+pub mod last_salary;
 pub mod leavers;
 pub mod open_attendance;
 pub mod reporting;
@@ -53,6 +55,7 @@ pub mod settlement_list;
 pub mod settlement_makers;
 pub mod settlement_payments;
 pub mod settlement_remarks;
+pub mod settlement_requests;
 pub mod settlement_settings;
 pub mod settlement_sheets;
 pub mod settlements;
@@ -67,6 +70,7 @@ use approvals::config::BuiltinType;
 use chrono::NaiveDate;
 use db::{Database, DbError, TenantTx};
 use kernel::{AppError, Clock, FieldError};
+use payroll::Payroll;
 use people::directory::PeopleDirectory;
 
 /// View settlements and rules.
@@ -146,16 +150,25 @@ pub fn approval_type() -> BuiltinType {
     }
 }
 
-/// The module: database, the approvals engine (with the people directory) and the clock.
+/// The module: database, the approvals engine (with the people directory and the clock), and payroll, which works out the last salary.
 #[derive(Clone)]
 pub struct Eos {
     pub database: Database,
     pub approvals: Approvals,
+    pub payroll: Payroll,
 }
 
 impl Eos {
     pub fn new(database: Database, clock: Arc<dyn Clock>) -> Self {
+        let payroll = Payroll::new(
+            database.clone(),
+            clock.clone(),
+            Arc::new(leave::calendar::LeaveCalendar),
+            None,
+        )
+        .with_leavers(Arc::new(leavers::KnownLeavers));
         Eos {
+            payroll,
             approvals: Approvals::new(database.clone(), Arc::new(PeopleDirectory), clock.clone())
                 .with_decide_guard(resignations::decide_guard(clock))
                 .with_decide_guard(Arc::new(settlement_makers::MakersGuard))

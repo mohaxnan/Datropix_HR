@@ -53,7 +53,7 @@ use crate::calc::LineKind;
 use crate::group_rights::{GroupRight, on_run};
 use crate::payments::not_to_send;
 use crate::payslips::{Payslip, payslips_of};
-use crate::runs::{PayrollRun, RunStatus, lock_status};
+use crate::runs::{PayrollRun, RunStatus, load, lock_status};
 use crate::{Payroll, conflict, field_error, invalid, query_failed};
 
 pub const WPS_EXPORTED: Action = Action::new("payroll.run.export_wps");
@@ -78,6 +78,25 @@ pub enum SkipReason {
     MissingAccount,
     /// The payslip's lines do not add up to its net: basic + housing + other earnings − deductions ≠ net (T-0244 S9).
     SplitMismatch,
+    /// A prepared transfer has him, ask for its file (T-0261).
+    InTransfer,
+}
+
+impl SkipReason {
+    /// As it is sent.
+    const fn code(self) -> &'static str {
+        match self {
+            SkipReason::NetNotPositive => "NET_NOT_POSITIVE",
+            SkipReason::NoIban => "NO_IBAN",
+            SkipReason::NoIdNumber => "NO_ID_NUMBER",
+            SkipReason::AlreadyPaid => "ALREADY_PAID",
+            SkipReason::WithLaterSalary => "WITH_LATER_SALARY",
+            SkipReason::Cash => "CASH",
+            SkipReason::MissingAccount => "MISSING_ACCOUNT",
+            SkipReason::SplitMismatch => "SPLIT_MISMATCH",
+            SkipReason::InTransfer => "IN_TRANSFER",
+        }
+    }
 }
 
 /// The kind of money in the file (the Mudad upload asks the same).
@@ -129,6 +148,13 @@ pub struct WpsFileInput {
     /// Names and description in Arabic or English; omit for EN.
     #[serde(default)]
     pub language: Option<FileLanguage>,
+    /// Only the people of this PREPARED transfer of the run (T-0261); not with `employee_ids` (400 `transfer_id` NOT_ALLOWED).
+    /// 400 `transfer_id` NOT_IN_RUN; 409 `transfer_id` NOT_PREPARED; whom the file leaves out (`skipped`, with the
+    /// reason) leaves the transfer too and is to be paid again, because paying the transfer pays everybody in it; 409
+    /// `people[<employee id>]` with the reason when nobody would be left. Without it, people of a prepared transfer are left out
+    /// (IN_TRANSFER).
+    #[serde(default)]
+    pub transfer_id: Option<Uuid>,
 }
 
 /// The chosen people only; all of them must be in the run.
@@ -477,6 +503,9 @@ pub async fn export(
         .await?;
     on_run(&mut tx, caller, GroupRight::Export, run_id).await?;
     let today = saudi_today(module);
+    if input.transfer_id.is_some() && input.employee_ids.is_some() {
+        return Err(invalid("transfer_id", "NOT_ALLOWED"));
+    }
     let value_date = input.value_date.map_or(today, |date| date.as_naive());
     if value_date < today {
         return Err(invalid("value_date", "IN_THE_PAST"));
@@ -484,6 +513,9 @@ pub async fn export(
     let wage_type = input.wage_type.unwrap_or_default();
     let language = input.language.unwrap_or_default();
     // Row-locked: a reopening (T-0244 S2) waits for the export, or the export finds the run open.
+    if let Some(transfer) = input.transfer_id {
+        crate::transfers::lock_for_file(&mut tx, run_id, transfer).await?;
+    }
     let run = lock_status(&mut tx, run_id).await?;
     if run.status != RunStatus::Locked {
         return Err(conflict(
@@ -502,9 +534,19 @@ pub async fn export(
     )
     .await?
     .unwrap_or_default();
-    let payslips = payslips_of(&mut tx, run_id, None).await?;
-    let payslips = choose(payslips, input.employee_ids.as_deref())?;
-    let (rows, skipped) = rows_of(module, &mut tx, &run, &payslips, wage_type, language).await?;
+    let (rows, skipped, of_runs) = match input.transfer_id {
+        None => {
+            let payslips = payslips_of(&mut tx, run_id, None).await?;
+            let payslips = choose(payslips, input.employee_ids.as_deref())?;
+            let words = (wage_type, language);
+            let (rows, skipped) = rows_of(module, &mut tx, &run, &payslips, words, None).await?;
+            (rows, skipped, Vec::new())
+        }
+        Some(transfer) => {
+            let words = (wage_type, language);
+            rows_of_transfer(module, &mut tx, &run, transfer, words).await?
+        }
+    };
     let paid: Vec<Uuid> = rows.iter().map(|(id, _)| *id).collect();
     let reference = file_reference(&mut tx, run_id, wage_type, value_date, &paid).await?;
     let header = WpsHeader {
@@ -553,13 +595,16 @@ pub async fn export(
         },
     )
     .await?;
-    // A reopening after this export must say so (T-0244 S2, d776-5).
-    sqlx::query("UPDATE payroll_runs SET wps_exported_at = now() WHERE tenant_id = $1 AND id = $2")
-        .bind(tx.tenant().tenant_id.as_uuid())
-        .bind(run_id)
-        .execute(&mut *tx)
-        .await
-        .map_err(query_failed("record the bank file export"))?;
+    // A reopening after this export must say so (T-0244 S2, d776-5); of a transfer, also the earlier months in it.
+    let runs: Vec<Uuid> = of_runs.into_iter().chain([run_id]).collect();
+    sqlx::query(
+        "UPDATE payroll_runs SET wps_exported_at = now() WHERE tenant_id = $1 AND id = ANY($2)",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(&runs)
+    .execute(&mut *tx)
+    .await
+    .map_err(query_failed("record the bank file export"))?;
     tx.commit().await?;
     let establishment = header
         .mhrsd_establishment_no
@@ -583,16 +628,54 @@ pub async fn export(
     })
 }
 
+/// The file rows of a prepared transfer, and the runs they are of. A salary of an earlier month is in it with its own month, beside those of `run`.
+async fn rows_of_transfer(
+    module: &Payroll,
+    tx: &mut TenantTx,
+    run: &PayrollRun,
+    transfer: Uuid,
+    words: (WageType, FileLanguage),
+) -> Result<(Vec<(Uuid, WpsRow)>, Vec<WpsSkipped>, Vec<Uuid>), AppError> {
+    let (mut rows, mut skipped, mut runs) = (Vec::new(), Vec::new(), Vec::new());
+    let mut left_out = Vec::new();
+    for (run_id, people) in crate::transfers::for_file(tx, run.id, transfer).await? {
+        let of_earlier;
+        let its_run = if run_id == run.id {
+            run
+        } else {
+            of_earlier = load(tx, run_id).await?.ok_or_else(AppError::internal)?;
+            &of_earlier
+        };
+        let mut payslips = payslips_of(tx, run_id, None).await?;
+        payslips.retain(|payslip| people.contains(&payslip.employee_id));
+        let (more, left) = rows_of(module, tx, its_run, &payslips, words, Some(transfer)).await?;
+        rows.extend(more);
+        left_out.extend(left.iter().map(|one| (run_id, one.employee_id)));
+        skipped.extend(left);
+        runs.push(run_id);
+    }
+    // Nobody is left: no file, and the transfer stays as it is.
+    if rows.is_empty() {
+        let refused = skipped.iter().map(|one: &WpsSkipped| {
+            field_error(format!("people[{}]", one.employee_id), one.reason.code())
+        });
+        return Err(crate::payments::refused_people(refused.collect()));
+    }
+    // Paying the transfer pays everybody in it: whom its file leaves out is no longer in it, and is open again (q1153-2).
+    crate::transfers::file_made(tx, transfer, &left_out).await?;
+    Ok((rows, skipped, runs))
+}
+
 /// The file rows of `payslips` (by employee id) and the people left out, with their reason.
 async fn rows_of(
     module: &Payroll,
     tx: &mut TenantTx,
     run: &PayrollRun,
     payslips: &[Payslip],
-    wage_type: WageType,
-    language: FileLanguage,
+    (wage_type, language): (WageType, FileLanguage),
+    transfer: Option<Uuid>,
 ) -> Result<(Vec<(Uuid, WpsRow)>, Vec<WpsSkipped>), AppError> {
-    let left_out = not_to_send(tx, run.id).await?;
+    let left_out = not_to_send(tx, run.id, transfer).await?;
     let ids: Vec<Uuid> = payslips.iter().map(|p| p.employee_id).collect();
     let bank = people::payroll::bank_details(tx, module.keyring.as_deref(), &ids).await?;
     let names: HashMap<Uuid, (String, String)> = people::payroll::row_facts(tx, &ids)

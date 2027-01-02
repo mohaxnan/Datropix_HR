@@ -121,6 +121,76 @@ pub async fn unpaid_day_x100_at(
     })
 }
 
+/// A leave without pay that was approved, also one that was taken back later (T-0294).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnpaidLeave {
+    pub employee_id: Uuid,
+    pub start: NaiveDate,
+    pub end: NaiveDate,
+    /// What each of its days takes, in hundredths: 100, or 50 for a half-day request.
+    pub day_x100: i64,
+    /// It counts today.
+    pub approved: bool,
+    pub decided_at: DateTime<Utc>,
+    pub cancelled_at: Option<DateTime<Utc>>,
+}
+
+impl UnpaidLeave {
+    pub fn in_force(&self, at: DateTime<Utc>) -> bool {
+        self.decided_at <= at && self.cancelled_at.is_none_or(|taken_back| taken_back > at)
+    }
+
+    /// The last time it began or stopped to count.
+    pub fn changed_at(&self) -> DateTime<Utc> {
+        self.cancelled_at.map_or(self.decided_at, |taken_back| {
+            taken_back.max(self.decided_at)
+        })
+    }
+}
+
+/// The leaves without pay of the company, or of one person, as [`unpaid_days_x100`] counts them: what counts today and what once did.
+pub async fn unpaid_leaves(
+    tx: &mut TenantTx,
+    employee: Option<Uuid>,
+) -> Result<Vec<UnpaidLeave>, AppError> {
+    type Row = (
+        Uuid,
+        NaiveDate,
+        NaiveDate,
+        i64,
+        bool,
+        DateTime<Utc>,
+        Option<DateTime<Utc>>,
+    );
+    let rows: Vec<Row> = sqlx::query_as(
+        "SELECT r.employee_id, r.start_date, r.end_date, (CASE WHEN r.day_part IS NULL THEN 100 ELSE r.days_x100 END)::bigint, \
+                r.status = 'APPROVED', r.decided_at, r.cancelled_at \
+         FROM leave_requests r JOIN leave_types t ON t.tenant_id = r.tenant_id AND t.id = r.leave_type_id \
+         WHERE r.tenant_id = $1 AND ($2::uuid IS NULL OR r.employee_id = $2) AND r.decided_at IS NOT NULL \
+           AND (r.status = 'APPROVED' OR r.cancelled_at IS NOT NULL) AND t.pay_bp = 0 AND t.pay_tiers IS NULL \
+         ORDER BY r.employee_id, r.start_date, r.id",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(employee)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read the leaves without pay"))?;
+    Ok(rows
+        .into_iter()
+        .map(
+            |(employee_id, start, end, day_x100, approved, decided_at, cancelled_at)| UnpaidLeave {
+                employee_id,
+                start,
+                end,
+                day_x100,
+                approved,
+                decided_at,
+                cancelled_at,
+            },
+        )
+        .collect())
+}
+
 /// The codes of the leave types that pay nothing, as [`unpaid_days_x100`] counts them (T-0149).
 pub async fn unpaid_type_codes(tx: &mut TenantTx) -> Result<HashSet<String>, AppError> {
     let codes: Vec<String> = sqlx::query_scalar(

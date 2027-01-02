@@ -24,6 +24,7 @@ import { seedDrafts } from './draftHandlers';
 import { createDisciplineDb, createDisciplineHandlers } from './disciplineHandlers';
 import { configuredEmailDb, createEmailHandlers, demoEmailLog } from './emailHandlers';
 import { differenceLine } from './settlementDifferencesMock';
+import { salaryMonth } from './settlementSalaryMock';
 import { addMockSettlement, createEosDb, createEosHandlers, giveMockExit, recalculateMockSettlement } from './eosHandlers';
 import { addMockExitCase, confirmMockExitCase, createExitCasesDb, createExitCasesHandlers } from './exitCasesMock';
 import { confirmMockExit, createExitPlansDb, createExitPlansHandlers } from './exitPlansMock';
@@ -63,6 +64,7 @@ import { createSheetDb, createSheetHandlers } from './sheetHandlers';
 import { createTaskRulesDb, createTaskRulesHandlers } from './taskRulesMock';
 import { linkTaskRules } from './taskRunsMock';
 import { createTasksDb, createTasksHandlers, seedAnswerTasks } from './tasksHandlers';
+import { createTicketRequestHandlers, createTicketRequestsDb, seedTickets } from './ticketRequestHandlers';
 import { createTripRequestHandlers, createTripRequestsDb, seedTrips } from './tripRequestHandlers';
 import { seedOutsidePunches } from './outsidePunchHandlers';
 import { seedOvertimeRequests } from './overtimeRequestHandlers';
@@ -210,6 +212,8 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
   seedOutsidePunches(time);
   const tripRequests = createTripRequestsDb({ trips: payroll.trips, employees: people.employees, approvals, today: people.today });
   seedTrips(tripRequests);
+  const ticketRequests = createTicketRequestsDb({ tickets: payroll.tickets, employees: people.employees, approvals, today: people.today });
+  seedTickets(ticketRequests);
   approvals.departmentHead = (subjectRef, requester) => departmentHeadFor(people, subjectRef, requester);
   linkGroupsToApprovals(people.groups, approvals);
   const tasks = createTasksDb({ people });
@@ -249,6 +253,11 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
   giveMockExit(eos, leaverSettlement, { initiated_by: 'EMPLOYEE', notice_owed_by: 'EMPLOYEE', required: 30, given: 10 });
   const unlawful = addMockSettlement(eos, { employee_id: people.employees[6]!.id, termination_type: 'ART_77_UNLAWFUL', last_working_day: people.today });
   giveMockExit(eos, unlawful, { initiated_by: 'EMPLOYER', notice_owed_by: 'EMPLOYER', required: 60, given: 15, compensation: { amount: Math.round((1_110_000 * unlawful.service_days) / (2 * 365)), basis: '15_DAYS_PER_YEAR', days: unlawful.service_days } });
+  // 0181: an approved trip and tickets no run pays; HR takes them into the settlement.
+  const trips = [{ trip_id: '9a000000-0000-4000-8000-000000000001', first_day: addDays(people.today, -12), last_day: addDays(people.today, -10), amount: 171_000 }];
+  const tickets = [{ ticket_request_id: '9a000000-0000-4000-8000-000000000002', year: Number(people.today.slice(0, 4)), amount: 240_000 }];
+  eos.unpaid = new Map([[unlawful.id, { trips, tickets }]]);
+  Object.assign(unlawful, { unpaid_trips: { count: 1, amount: 171_000, by_hand: 0, trips }, unpaid_tickets: { count: 1, amount: 240_000, by_hand: 0, tickets }, warnings: [...unlawful.warnings, 'BUSINESS_TRIPS_UNPAID', 'FLIGHT_TICKETS_UNPAID'] });
   // T-0290 W4: one that is confirmed and not paid two days after the last day to pay, and one that was rejected.
   const unpaid = addMockSettlement(eos, { employee_id: people.employees[2]!.id, termination_type: 'CONTRACT_END', last_working_day: addDays(people.today, -9) });
   giveMockExit(eos, unpaid, { initiated_by: 'EMPLOYER', notice_owed_by: null, required: 0, given: 0 });
@@ -274,6 +283,13 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
     differenceLine(addDays(people.today, -52), { amount: 18_500 }),
     differenceLine(addDays(people.today, -47), { amount: 6_000, state: 'LEFT_OUT', choice: { choice: 'LEAVE_OUT', accepted_minutes: null, reason: 'صُرف له نقدًا الشهر الماضي', chosen_at: rejected.created_at, chosen_by: null } }),
     differenceLine(addDays(people.today, -45), { cause: 'PUNCH', state: 'OVERTIME_OPEN', amount: null, priced: 9_000, overtime_waiting_minutes: 90, overtime_offered_minutes: 60 }),
+  ]);
+  // The last salary: a month whose run was skipped, and the one he left in.
+  const lastMonth = rejected.last_working_day.slice(0, 7);
+  const before = addDays(`${lastMonth}-01`, -1);
+  eos.salary.set(rejected.id, [
+    salaryMonth(before.slice(0, 7), { state: 'SKIPPED', to: before, paid_days: 30, attendance: 'NOT_REVIEWED', attendance_to: null, lines: salaryMonth(lastMonth).lines.slice(0, 1), amount: 400_000 }),
+    salaryMonth(lastMonth, { to: rejected.last_working_day, paid_days: Number(rejected.last_working_day.slice(8)), attendance_to: rejected.last_working_day, outside_amount: 12_000 }),
   ]);
   recalculateMockSettlement(eos, rejected);
   const draftOnly = (ownerId: string, action: string) => {
@@ -384,6 +400,7 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
     ...createTodayHandlers(),
     ...createSickReviewHandlers(payroll),
     ...createTripRequestHandlers(tripRequests),
+    ...createTicketRequestHandlers(ticketRequests),
     ...createPayrollHandlers(payroll),
     ...createLoansHandlers(loans),
     ...createEosHandlers(eos),

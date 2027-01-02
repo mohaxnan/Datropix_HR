@@ -22,7 +22,9 @@ use chrono::{DateTime, Datelike, Months, NaiveDate, Utc};
 use db::TenantTx;
 use kernel::{AppError, CivilDate, EmployeeRef, Money, PageInfo, Timestamp};
 use loans::loans::PayoutMethod;
+use payroll::last_salary::{KeptSalaryMonth, SettlementSalaryMonth};
 use payroll::late_joiners::OwedEarlierMonth;
+use payroll::late_unpaid_leave::LateUnpaidLeaveSum;
 use payroll::open_differences::OpenDifferenceSum;
 use payroll::settlement_differences::SettlementDifferenceLine;
 use serde::{Deserialize, Serialize};
@@ -34,7 +36,10 @@ use crate::decision::LOAN_PAYOUT_IN_PAYROLL;
 use crate::earlier_months::{self, AnsweredEarlierMonth, Step, refuse_owed};
 use crate::exit_lines::{self, CompensationBasis, CompensationTerm, SettlementExit};
 use crate::formula_rules::{self, SettlementFormulaKind, SettlementFormulaUse, StatedFormula};
-use crate::open_attendance::{self, SettlementUnpaidTrips, UnconfirmedSheet};
+use crate::last_salary;
+use crate::open_attendance::{
+    self, SettlementUnpaidTickets, SettlementUnpaidTrips, UnconfirmedSheet,
+};
 use crate::rule_versions::{self, EosRulesUse, rules_on};
 use crate::rules::{
     EosInput, EosLine, EosLineKind, EosRuleBelowLaw, EosRules, QuantityUnit, TerminationType,
@@ -111,7 +116,7 @@ macro_rules! settlement_columns {
          calculated_at, submitted_at, confirmed_at, created_at, custody_deduction, custody_override_reason, \
          notice_pay, notice_owed, compensation, notice_owed_confirmed, notice_and_compensation_confirmed, \
          contract_compensation, exit_case_id, additions_total, deductions_total, attendance_to_pay, \
-         attendance_to_take"
+         attendance_to_take, salary_to_pay, salary_to_take"
     };
 }
 pub(crate) use settlement_columns;
@@ -206,6 +211,9 @@ struct Calculation {
     /// His attendance differences (T-0290). Absent in rows calculated before the settlement took them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     attendance: Option<Vec<SettlementDifferenceLine>>,
+    /// The months of his last salary (T-0290 S-F1). Absent in rows calculated before the settlement paid it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    salary: Option<Vec<KeptSalaryMonth>>,
 }
 
 /// One un-returned custody item of the employee on the settlement (T-0125).
@@ -398,31 +406,61 @@ pub struct Settlement {
     /// also once it is paid, and in the answer of sending it; null when there is none. Always sent.
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub attendance_differences: Option<OpenDifferenceSum>,
+    /// Locked payslips of his that took another unpaid leave than is right today and that nobody answered (warning LATE_UNPAID_LEAVE,
+    /// T-0294): `/v1/payroll/late-unpaid-leave`. Not in `net_amount`: a correction of the payslip brings it here. Filled where
+    /// `attendance_differences` is; null when there is none. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub late_unpaid_leave: Option<LateUnpaidLeaveSum>,
     /// Monthly sheets that are still open although a run was sent without them (warning PAID_WITHOUT_SHEET), oldest first. What they will say
     /// about him is not known yet. Filled where `attendance_differences` is. Always sent.
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub unconfirmed_sheets: Vec<UnconfirmedSheet>,
-    /// Approved business trips of his that no payroll run has or will have, each with its days, and their sum. They are in no amount of this
-    /// settlement by themselves: add the item of business trips (ADD_READY_BUSINESS_TRIP) to it. From then on no run takes a trip that began up
-    /// to the last working day, until the addition is deleted or the settlement cancelled. Warning BUSINESS_TRIPS_UNPAID while the additions
-    /// with that item are not exactly the sum of the trips. Null when there is none. Filled where `attendance_differences` is. Always sent.
+    /// Approved business trips of his that no payroll run has or will have, each with its days, and their sum. As soon as one of `salary_months`
+    /// counts: every one that began up to the last working day, also one that the open run of such a month carries, for the months never pay a
+    /// trip. They are in no amount of this
+    /// settlement until somebody takes them into it (`POST …/requests`): each is an addition of its own then, no longer here, and no run takes
+    /// it until that addition is deleted or the settlement cancelled. Warning BUSINESS_TRIPS_UNPAID while there is one. The item of business
+    /// trips (ADD_READY_BUSINESS_TRIP) typed by hand still stands for every trip that began up to the last working day: no run takes them,
+    /// and the warning is silent only when it is exactly their sum. Null when there is none. Filled where `attendance_differences` is. Always sent.
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub unpaid_trips: Option<SettlementUnpaidTrips>,
-    /// Sum of the ADDITION `entries`, paid by this settlement. Always sent.
+    /// The same for his approved flight tickets and their item (ADD_READY_FLIGHT_TICKET, warning FLIGHT_TICKETS_UNPAID). Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub unpaid_tickets: Option<SettlementUnpaidTickets>,
+    /// The salary up to the last working day (T-0290), oldest month first: each month no sent or locked payroll run has paid, calculated as a run
+    /// of his pay group calculates it, with its penalties, custody charges and court holds under the same limits. Frozen once the
+    /// settlement is sent: from then on no payroll run pays these months or takes what stands here. Empty when his pay group never had a
+    /// payroll run, and for a settlement calculated before this existed. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub salary_months: Vec<SettlementSalaryMonth>,
+    /// Sum of the `amount` above zero of the `salary_months` with `counts`, paid by this settlement. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub salary_to_pay: Money,
+    /// Sum of the `amount` below zero of the `salary_months` with `counts`, as a positive number, taken by this settlement. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub salary_to_take: Money,
+    /// `salary_months` with the records behind them.
+    #[serde(skip)]
+    pub(crate) salary_kept: Vec<KeptSalaryMonth>,
+    /// Sum of the ADDITION `entries` that are paid by this settlement. Always sent.
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub additions_total: Money,
+    /// Sum of the ADDITION `entries` that are paid by hand outside it (`payment_way` OUTSIDE_RUN): in no other amount here. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub additions_outside_total: Money,
     /// Sum of the DEDUCTION `entries`, deducted by this settlement. Always sent.
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub deductions_total: Money,
-    /// award + leave encashment + notice pay + compensation + additions + attendance to pay − loan deduction − custody
-    /// deduction − notice owed − deductions − attendance to take (may be negative: the employee owes the rest; see `loan_uncovered`).
+    /// award + leave encashment + notice pay + compensation + additions + attendance to pay + `salary_to_pay` − loan deduction − custody
+    /// deduction − notice owed − deductions − attendance to take − `salary_to_take` (may be negative: the employee owes the rest; see `loan_uncovered`).
     pub net_amount: Money,
     /// The exit case the settlement belongs to (the column; `exit` is what was calculated from it).
     #[serde(skip)]
     pub(crate) exit_case_id: Option<Uuid>,
     /// The calculated lines. AWARD_BY_FORMULA and LEAVE_BY_FORMULA are what a formula of his pay group gives above the lines of the
     /// rules (`formulas`). With an edited amount AWARD_EDITED / LEAVE_EDITED (EARNING or DEDUCTION) carry the difference to the
-    /// calculated one. The lines and `entries` together are the net.
+    /// calculated one. The lines and `entries` together are the net,
+    /// without the entries that are paid outside.
     pub lines: Vec<EosLine>,
     /// The rules version used.
     pub rules_effective_from: CivilDate,
@@ -445,15 +483,17 @@ pub struct Settlement {
     /// to the last working day, then recalculate; one that starts on that very day is corrected), RULES_CORRECTED (the version
     /// used was corrected after the calculation: a draft takes the correction at its next calculation; one already sent keeps its
     /// amounts, and to take the correction its approval is rejected or withdrawn: it is a draft then, to be calculated again; said by the settlement and its document until it is confirmed, not in the list), NET_NEGATIVE, LOANS_IN_PAYROLL, RULES_NEED_VERIFICATION, NO_ANNUAL_LEAVE_TYPE,
-    /// BUSINESS_TRIPS_UNPAID (`unpaid_trips`: approved trips that no run pays any more, and the additions with that item are not exactly their
-    /// sum; it stops nothing; not in the list), BUSINESS_TRIP_BY_HAND (an addition of this settlement is the item of business trips while a run
-    /// that is not locked, or was locked after it was added, carries a trip of his, or those additions are more than his unpaid trips: see
-    /// that he is not paid twice. A run that was never locked can be
+    /// BUSINESS_TRIPS_UNPAID (`unpaid_trips`: approved trips that no run pays any more and this settlement does not either; it stops nothing; not in the list), BUSINESS_TRIPS_NO_AMOUNT (an approved trip has no amount, so nobody pays it until HR types it on the trip; it stops nothing; not in the list), BUSINESS_TRIP_BY_HAND (an addition typed by hand is the item of business trips while a run
+    /// that is not locked, or was locked after it was added, carries a trip of his, or those additions are more than his unpaid trips; or
+    /// that item was typed into the run of one of `salary_months` that counts, while a trip is unpaid: see that he is not paid twice. A run that was never locked can be
     /// neither sent nor locked with it, 409 `run` INPUTS_CHANGED with SETTLED_BY_HAND, and lets it go when it is calculated again; one that
     /// was locked before keeps it. It stops nothing here; not in the list),
+    /// FLIGHT_TICKETS_UNPAID (`unpaid_tickets`) and FLIGHT_TICKET_BY_HAND: the same two for approved flight tickets and their item,
     /// CUSTODY_OUTSTANDING (blocks sending), CUSTODY_WAIVED, LOANS_CHANGED, CUSTODY_CHANGED,
     /// ATTENDANCE_DIFFERENCES_OPEN (`attendance_differences`: changed attendance days that neither a run nor this settlement has; they are not in
     /// `net_amount`; it stops nothing; read on its own or as a document, this is the state of now, also after the payment),
+    /// LATE_UNPAID_LEAVE (`late_unpaid_leave`: an unpaid leave his salaries do not show, or show and should not; its amounts say what is still
+    /// open, 0 where the salary took the day as an absence already; it stops nothing),
     /// ATTENDANCE_CHOICE_OUTDATED (a day changed after somebody chose about its difference: blocks sending until he chooses again, line CHANGED),
     /// ATTENDANCE_OVERTIME_BY_HAND (a TAKEN line has `by_hand`, or a NOT_TAKEN_BACK one has it in his favour: HR settles that part by hand),
     /// ATTENDANCE_DIFFERENCES_CHANGED (one of `attendance_lines` was worth something else when it was approved, so it went back to DRAFT: read
@@ -479,7 +519,17 @@ pub struct Settlement {
     /// it: hand it to somebody). These three are said by the settlement and its document, not in the list,
     /// EARLIER_MONTH_OWED (`owed_months`: blocks sending while nobody decided about one of them, and confirming and paying while one
     /// is left; said where `owed_months` is filled, and by one that came back to DRAFT because of it), EARLIER_MONTH_PAID_LESS (an
-    /// addition is lower than what a payroll run was to pay for the months it pays: `answered_months`, `run_amount`; said there too).
+    /// addition is lower than what a payroll run was to pay for the months it pays: `answered_months`, `run_amount`; said there too),
+    /// SALARY_IN_SENT_RUN (`salary_months`, RUN_NOT_LOCKED: that run pays the month, this settlement does not), SALARY_NOT_CALCULATED (a month
+    /// that is not left out has a `problem`: blocks sending), SALARY_SENT_RUN_TOO_LONG (`salary_months`, SENT_RUN_TOO_LONG: nothing is
+    /// paid yet, the run can be returned), SALARY_PAID_TOO_LONG (`salary_months`, PAID_TOO_LONG: nothing is taken back by
+    /// itself; enter it as a deduction), SALARY_CHANGED (a month was worth something else when it was approved, so it went back to DRAFT:
+    /// recalculate; the same code refuses the sending), SALARY_PART_BY_HAND (`outside_amount` of a month this settlement pays: HR pays it by
+    /// hand, for no run lists it any more), SALARY_DEDUCTIONS_LEFT (`kept_back` of such a month: penalties or custody charges stay open, and no
+    /// later run takes them), SALARY_BANK_FILE_EXPORTED (`bank_file_exported`). All of them as of the last calculation or decision.
+    /// SALARY_RUN_CLOSED (the payroll run of one of `salary_months` that counts was sent or locked after this settlement was sent, so the month was
+    /// not calculated again: check whether his salary, leave or attendance of that month changed since; it stops nothing. Said by the settlement
+    /// and its document while it waits for approval, kept once it is confirmed; in the list only then).
     pub warnings: Vec<String>,
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub approval_request_id: Option<Uuid>,
@@ -700,6 +750,8 @@ struct Computed {
     deductions: i64,
     /// (to pay, to take).
     attendance: (i64, i64),
+    /// (to pay, to take).
+    salary: (i64, i64),
     net: i64,
     calculation: Calculation,
     warnings: Vec<&'static str>,
@@ -803,7 +855,7 @@ async fn compute(
     last_day: NaiveDate,
     (charges, waived): (&[CustodyCharge], bool),
     (exit_case_id, said): (Option<Uuid>, ExitSaid),
-    (by_hand, attendance): (&ByHand, Vec<SettlementDifferenceLine>),
+    (by_hand, attendance, salary): (&ByHand, Vec<SettlementDifferenceLine>, Vec<KeptSalaryMonth>),
 ) -> Result<Computed, AppError> {
     let facts = people::directory::employee_facts(tx, employee_id)
         .await?
@@ -840,7 +892,8 @@ async fn compute(
     if leave.is_none() {
         warnings.push("NO_ANNUAL_LEAVE_TYPE");
     }
-    let owed = loans::settlement::outstanding_of(tx, employee_id).await?;
+    let of_salary_runs = payroll::last_salary::runs_of(&salary);
+    let owed = loans::settlement::outstanding_of(tx, employee_id, &of_salary_runs).await?;
     if owed.in_payroll > 0 {
         warnings.push("LOANS_IN_PAYROLL");
     }
@@ -849,6 +902,7 @@ async fn compute(
     }
     // He may never be in a run again, so what neither a run nor these lines have is said here (T-0231).
     warnings.extend(settlement_differences::warnings_of(&attendance));
+    warnings.extend(last_salary::warnings_of(&salary));
     let handled = settlement_differences::handled(&attendance);
     if payroll::open_differences::waits_beside(tx, employee_id, &handled).await? {
         warnings.push(open_attendance::DIFFERENCES_OPEN);
@@ -1051,6 +1105,8 @@ async fn compute(
     }
     let (to_pay, to_take) = payroll::settlement_differences::sums(&attendance);
     lines.extend(settlement_differences::net_lines((to_pay, to_take)));
+    let of_salary = payroll::last_salary::sums(&salary);
+    lines.extend(last_salary::net_lines(of_salary));
     // `result.net` has what the rules give: the formulas and the amounts set by hand are on top of it.
     let by_hand_more = applied.award - result.award + applied.leave - result.leave_encashment
         + by_hand.additions
@@ -1058,7 +1114,9 @@ async fn compute(
     let attendance_more = to_pay - to_take;
     let net = result.net - custody_deduction + notice_pay + compensation - notice_owed
         + by_hand_more
-        + attendance_more;
+        + attendance_more
+        + of_salary.0
+        - of_salary.1;
     if net < 0 {
         warnings.push("NET_NEGATIVE");
     }
@@ -1100,8 +1158,10 @@ async fn compute(
             compensation_calculated,
             formulas,
             attendance: Some(attendance),
+            salary: Some(salary),
         },
         attendance: (to_pay, to_take),
+        salary: of_salary,
         additions: by_hand.additions,
         deductions: by_hand.deductions,
         warnings,
@@ -1278,6 +1338,7 @@ pub async fn create(
     caller.require(&mut tx, SETTLEMENT_MANAGE).await?;
     refuse_own(&mut tx, caller, input.employee_id, "employee_id").await?;
     let created = create_in(
+        module,
         &mut tx,
         input.employee_id,
         input.termination_type,
@@ -1321,6 +1382,7 @@ pub(crate) fn amounts(s: &Settlement) -> serde_json::Value {
         "award_calculated": s.award_calculated, "leave_calculated": s.leave_calculated,
         "additions_total": s.additions_total, "deductions_total": s.deductions_total,
         "attendance_to_pay": s.attendance_to_pay, "attendance_to_take": s.attendance_to_take,
+        "salary_to_pay": s.salary_to_pay, "salary_to_take": s.salary_to_take,
         "net_amount": s.net_amount,
     })
 }
@@ -1328,6 +1390,7 @@ pub(crate) fn amounts(s: &Settlement) -> serde_json::Value {
 /// Calculates and stores a DRAFT in the caller's transaction, WITHOUT permission check or audit
 /// (the API service and the demo seed call it).
 pub async fn create_in(
+    module: &Eos,
     tx: &mut TenantTx,
     employee_id: Uuid,
     termination: TerminationType,
@@ -1336,10 +1399,10 @@ pub async fn create_in(
     created_by: Option<Uuid>,
 ) -> Result<Settlement, AppError> {
     create_for(
+        module,
         tx,
         employee_id,
-        termination,
-        last_day,
+        (termination, last_day),
         note,
         created_by,
         None,
@@ -1350,6 +1413,7 @@ pub async fn create_in(
 /// The DRAFT of an exit case (T-0152): as [`create_in`], tied to the case from its first
 /// calculation, so it carries the notice money of the case.
 pub(crate) async fn create_for_case_in(
+    module: &Eos,
     tx: &mut TenantTx,
     employee_id: Uuid,
     termination: TerminationType,
@@ -1358,10 +1422,10 @@ pub(crate) async fn create_for_case_in(
     case_id: Uuid,
 ) -> Result<Settlement, AppError> {
     create_for(
+        module,
         tx,
         employee_id,
-        termination,
-        last_day,
+        (termination, last_day),
         None,
         created_by,
         Some(case_id),
@@ -1370,15 +1434,16 @@ pub(crate) async fn create_for_case_in(
 }
 
 async fn create_for(
+    module: &Eos,
     tx: &mut TenantTx,
     employee_id: Uuid,
-    termination: TerminationType,
-    last_day: NaiveDate,
+    (termination, last_day): (TerminationType, NaiveDate),
     note: Option<&str>,
     created_by: Option<Uuid>,
     exit_case_id: Option<Uuid>,
 ) -> Result<Settlement, AppError> {
     let attendance = payroll::settlement_differences::lines(tx, employee_id, None).await?;
+    let salary = last_salary::months_of(module, tx, (employee_id, last_day), None).await?;
     let computed = compute(
         tx,
         employee_id,
@@ -1386,7 +1451,7 @@ async fn create_for(
         last_day,
         (&[], false),
         (exit_case_id, ExitSaid::default()),
-        (&ByHand::default(), attendance),
+        (&ByHand::default(), attendance, salary),
     )
     .await?;
     let open: bool = sqlx::query_scalar(
@@ -1405,8 +1470,8 @@ async fn create_for(
         "INSERT INTO eos_settlements (tenant_id, employee_id, termination_type, last_working_day, service_days, \
          wage_base, award_amount, leave_encashment, loan_deduction, net_amount, calculation, warnings, \
          created_by_membership_id, note, custody_deduction, notice_pay, compensation, exit_case_id, \
-         attendance_to_pay, attendance_to_take) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20) \
+         attendance_to_pay, attendance_to_take, salary_to_pay, salary_to_take) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22) \
          ON CONFLICT (tenant_id, employee_id) WHERE status <> 'CANCELLED' DO NOTHING RETURNING id",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
@@ -1429,6 +1494,8 @@ async fn create_for(
     .bind(exit_case_id)
     .bind(computed.attendance.0)
     .bind(computed.attendance.1)
+    .bind(computed.salary.0)
+    .bind(computed.salary.1)
     .fetch_optional(&mut **tx)
     .await
     .map_err(query_failed("insert settlement"))?;
@@ -1481,7 +1548,7 @@ pub async fn recalculate(
             }
         }
     }
-    let after = recalculate_in(&mut tx, &before, termination, last_day.as_naive()).await?;
+    let after = recalculate_in(module, &mut tx, &before, termination, last_day.as_naive()).await?;
     audit::record(
         &mut tx,
         &Actor::from_principal(&caller.principal),
@@ -1500,6 +1567,7 @@ pub async fn recalculate(
 }
 
 pub(crate) async fn recalculate_in(
+    module: &Eos,
     tx: &mut TenantTx,
     current: &Settlement,
     termination: TerminationType,
@@ -1507,10 +1575,10 @@ pub(crate) async fn recalculate_in(
 ) -> Result<Settlement, AppError> {
     let charges = charges_of(current);
     recalculate_with(
+        module,
         tx,
         current,
-        termination,
-        last_day,
+        (termination, last_day),
         &charges,
         current.custody_override_reason.as_deref(),
         said_on(current),
@@ -1533,10 +1601,10 @@ fn charges_of(settlement: &Settlement) -> Vec<CustodyCharge> {
 }
 
 async fn recalculate_with(
+    module: &Eos,
     tx: &mut TenantTx,
     current: &Settlement,
-    termination: TerminationType,
-    last_day: NaiveDate,
+    (termination, last_day): (TerminationType, NaiveDate),
     charges: &[CustodyCharge],
     override_reason: Option<&str>,
     said: ExitSaid,
@@ -1545,6 +1613,8 @@ async fn recalculate_with(
         settlement_amounts::by_hand_of(tx, current.id, current.employee_id, last_day).await?;
     let attendance =
         payroll::settlement_differences::lines(tx, current.employee_id, Some(current.id)).await?;
+    let whose = (current.employee_id, last_day);
+    let salary = last_salary::months_of(module, tx, whose, Some(current)).await?;
     let computed = compute(
         tx,
         current.employee_id,
@@ -1552,7 +1622,7 @@ async fn recalculate_with(
         last_day,
         (charges, override_reason.is_some()),
         (current.exit_case_id, said),
-        (&by_hand, attendance),
+        (&by_hand, attendance, salary),
     )
     .await?;
     sqlx::query(
@@ -1562,6 +1632,7 @@ async fn recalculate_with(
          notice_pay = $16, notice_owed = $17, compensation = $18, notice_owed_confirmed = $19, \
          notice_and_compensation_confirmed = $20, contract_compensation = $21, \
          additions_total = $22, deductions_total = $23, attendance_to_pay = $24, attendance_to_take = $25, \
+         salary_to_pay = $26, salary_to_take = $27, \
          calculated_at = now() WHERE tenant_id = $1 AND id = $2",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
@@ -1589,6 +1660,8 @@ async fn recalculate_with(
     .bind(computed.deductions)
     .bind(computed.attendance.0)
     .bind(computed.attendance.1)
+    .bind(computed.salary.0)
+    .bind(computed.salary.1)
     .execute(&mut **tx)
     .await
     .map_err(query_failed("update settlement"))?;
@@ -1745,6 +1818,9 @@ pub async fn submit(
     // From here on no run and no sheet settles one of his attendance differences (T-0290). Before any loan is locked, as whoever locks a run
     // does (q1142-5).
     payroll::settlement_differences::hold(&mut tx, before.employee_id, true).await?;
+    // And no run is calculated, sent or locked while his last salary is read and claimed.
+    let last_day = before.last_working_day.as_naive();
+    payroll::last_salary::hold(&mut tx, before.employee_id, last_day).await?;
     // No run pays him a loan from now on (T-0279 S5); one that a sent or locked run carries stops the sending below.
     loans::run_payout::leaves(
         &mut tx,
@@ -1754,6 +1830,7 @@ pub async fn submit(
     )
     .await?;
     let fresh = recalculate_in(
+        module,
         &mut tx,
         &before,
         before.termination_type,
@@ -1809,6 +1886,7 @@ pub async fn submit(
     // nothing left to answer.
     settlement_amounts::refuse_outdated(&fresh)?;
     settlement_differences::refuse_unseen(&before, &fresh)?;
+    last_salary::refuse_unready(&before, &fresh)?;
     let waits = fresh
         .warnings
         .iter()
@@ -1869,6 +1947,7 @@ pub async fn submit(
         &fresh.attendance_lines,
     )
     .await?;
+    payroll::last_salary::claim(&mut tx, (id, fresh.employee_id), &fresh.salary_kept).await?;
     sqlx::query(
         "UPDATE eos_settlements SET status = 'PENDING_APPROVAL', approval_request_id = $3, submitted_at = now() \
          WHERE tenant_id = $1 AND id = $2",
@@ -1882,7 +1961,7 @@ pub async fn submit(
     let mut after = load(&mut tx, id).await?.ok_or_else(AppError::internal)?;
     say_no_free_approver(module, &mut tx, &mut after).await?;
     earlier_months::say(&mut tx, &mut after).await?;
-    open_attendance::say(&mut tx, &mut after).await?;
+    open_attendance::say(module, &mut tx, &mut after).await?;
     audit::record(
         &mut tx,
         &Actor::from_principal(&caller.principal),
@@ -2018,10 +2097,10 @@ pub async fn resolve_custody_of(
         return Err(AppError::validation(unknown));
     }
     let after = recalculate_with(
+        module,
         &mut tx,
         &before,
-        before.termination_type,
-        before.last_working_day.as_naive(),
+        (before.termination_type, before.last_working_day.as_naive()),
         &input.charges,
         reason,
         said_on(&before),
@@ -2110,10 +2189,10 @@ pub async fn resolve_exit_lines_of(
     }
     let charges = charges_of(&before);
     let after = recalculate_with(
+        module,
         &mut tx,
         &before,
-        before.termination_type,
-        before.last_working_day.as_naive(),
+        (before.termination_type, before.last_working_day.as_naive()),
         &charges,
         before.custody_override_reason.as_deref(),
         ExitSaid {
@@ -2207,11 +2286,12 @@ pub async fn get(module: &Eos, caller: &Caller<'_>, id: Uuid) -> Result<Settleme
     let mut found = load(&mut tx, id).await?.ok_or_else(AppError::not_found)?;
     say_wage_changed(&mut tx, &mut found).await?;
     say_open_run(&mut tx, &mut found).await?;
+    last_salary::say_run_closed(&mut tx, &mut found).await?;
     say_no_free_approver(module, &mut tx, &mut found).await?;
     say_rules(&mut tx, &mut found).await?;
     settlement_sheets::say(module, &mut tx, &mut found).await?;
     earlier_months::say(&mut tx, &mut found).await?;
-    open_attendance::say(&mut tx, &mut found).await?;
+    open_attendance::say(module, &mut tx, &mut found).await?;
     tx.commit().await?;
     Ok(found)
 }
@@ -2231,11 +2311,12 @@ pub async fn document(
     let mut settlement = load(&mut tx, id).await?.ok_or_else(AppError::not_found)?;
     say_wage_changed(&mut tx, &mut settlement).await?;
     say_open_run(&mut tx, &mut settlement).await?;
+    last_salary::say_run_closed(&mut tx, &mut settlement).await?;
     say_no_free_approver(module, &mut tx, &mut settlement).await?;
     say_rules(&mut tx, &mut settlement).await?;
     settlement_sheets::say(module, &mut tx, &mut settlement).await?;
     earlier_months::say(&mut tx, &mut settlement).await?;
-    open_attendance::say(&mut tx, &mut settlement).await?;
+    open_attendance::say(module, &mut tx, &mut settlement).await?;
     let facts = people::directory::employee_facts(&mut tx, settlement.employee_id)
         .await?
         .ok_or_else(AppError::internal)?;
@@ -2321,6 +2402,7 @@ pub(crate) fn to_settlement(row: &sqlx::postgres::PgRow) -> Result<Settlement, s
         .try_get::<Option<i64>, _>("contract_compensation")?
         .map(Money::from_halalas);
     let unlawful = termination == TerminationType::Art77Unlawful.db_value();
+    let salary_kept = calculation.salary.unwrap_or_default();
     Ok(Settlement {
         id: row.try_get("id")?,
         employee_id: row.try_get("employee_id")?,
@@ -2375,12 +2457,20 @@ pub(crate) fn to_settlement(row: &sqlx::postgres::PgRow) -> Result<Settlement, s
         owed_months: Vec::new(),
         answered_months: Vec::new(),
         attendance_lines: calculation.attendance.unwrap_or_default(),
+        salary_months: salary_kept.iter().map(|one| one.month.clone()).collect(),
+        salary_to_pay: money("salary_to_pay")?,
+        salary_to_take: money("salary_to_take")?,
+        salary_kept,
         attendance_to_pay: money("attendance_to_pay")?,
         attendance_to_take: money("attendance_to_take")?,
         attendance_differences: None,
+        late_unpaid_leave: None,
         unconfirmed_sheets: Vec::new(),
         unpaid_trips: None,
+        unpaid_tickets: None,
         additions_total: money("additions_total")?,
+        // Summed when the entries are read.
+        additions_outside_total: Money::from_halalas(0),
         deductions_total: money("deductions_total")?,
         net_amount,
         exit_case_id: row.try_get("exit_case_id")?,

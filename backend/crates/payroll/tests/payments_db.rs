@@ -876,6 +876,11 @@ async fn the_database_keeps_one_whole_amount_per_payslip() {
     const WHOLE: &str = "INSERT INTO payroll_salary_places (tenant_id, run_id, employee_id, amount, state, paid_on, \
          method, method_reason) SELECT tenant_id, run_id, employee_id, net_amount, 'HANDED_OVER', \
          DATE '2026-12-01', 'CASH', 'Synthetic reason' FROM payroll_payslips WHERE run_id = $1 AND employee_id = $2";
+    // Both rows in one statement: no transfer has the salary, so only the unique index stands in the way.
+    const TWICE: &str = "INSERT INTO payroll_salary_places (tenant_id, run_id, employee_id, amount, state, paid_on, \
+         method, method_reason) SELECT tenant_id, run_id, employee_id, net_amount, 'HANDED_OVER', \
+         DATE '2026-12-01', 'CASH', 'Synthetic reason' FROM payroll_payslips, generate_series(1, 2) \
+         WHERE run_id = $1 AND employee_id = $2";
     const PART: &str = "INSERT INTO payroll_salary_places (tenant_id, run_id, employee_id, amount, state, paid_on, \
          method, method_reason) SELECT tenant_id, run_id, employee_id, net_amount - 1, 'HANDED_OVER', \
          DATE '2026-12-01', 'CASH', 'Synthetic reason' FROM payroll_payslips WHERE run_id = $1 AND employee_id = $2";
@@ -888,7 +893,8 @@ async fn the_database_keeps_one_whole_amount_per_payslip() {
          WHERE id = $1 AND $2::uuid IS NOT NULL";
     let (e1, e2) = (w.people[E1], w.people[E2]);
     for (what, statement, run, person, expected) in [
-        ("paid twice", WHOLE, run, e1, Some("23505")),
+        ("paid beside its transfer", WHOLE, run, e1, Some("23514")),
+        ("paid twice", TWICE, run, e2, Some("23505")),
         ("paid once", WHOLE, run, e2, None),
         ("a part", PART, run, e2, Some("23514")),
         ("not locked", WHOLE, open, e2, Some("23514")),
@@ -1400,3 +1406,6 @@ async fn who_is_still_due_is_one_list_over_the_months() {
     assert_eq!(refused(error).0, ErrorCode::Forbidden);
     w.db.drop_database().await;
 }
+
+/// T-0261 slice 1: what is paid together.
+mod payment_transfers;

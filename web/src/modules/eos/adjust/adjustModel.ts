@@ -1,6 +1,6 @@
 import type { ApiFailure } from '@/lib/apiResult';
 import { readUnits } from '@/lib/numbers';
-import type { Settlement, SettlementEdit, SettlementEntry, SettlementRemark } from '../eosTypes';
+import type { Settlement, SettlementEdit, SettlementEntry, SettlementRemark, SettlementRequestInput } from '../eosTypes';
 
 // What HR does by hand to a draft settlement (T-0290 S-G): another award or leave amount, additions, deductions, remarks.
 
@@ -73,16 +73,23 @@ export function amountStands(now: Settlement, part: Part, sent: { amount: number
   return sent.amount === null ? edit === null : edit !== null && edit.amount === sent.amount && edit.reason === sent.reason && !edit.outdated;
 }
 
+export type EntryWay = NonNullable<SettlementEntry['payment_way']>;
+export const WAYS: readonly EntryWay[] = ['IN_RUN', 'OUTSIDE_RUN'];
+/** By hand, outside the settlement: recorded here, and in no total of it. */
+export const isOutside = (entry: Pick<SettlementEntry, 'payment_way'>): boolean => entry.payment_way === 'OUTSIDE_RUN';
+
 export interface EntryValues {
   name: string;
   /** Of the offered name that was picked or typed in full. */
   code: string;
   amount: string;
   note: string;
+  /** Of an addition; null: as its item says, and the form does not know how. */
+  way?: EntryWay | null;
 }
 export type EntryErrors = Partial<Record<'code' | 'amount' | 'note', string>>;
 
-export function checkEntry(values: EntryValues): { errors: EntryErrors; body: { code: string; amount: number; note: string | null } | null } {
+export function checkEntry(values: EntryValues): { errors: EntryErrors; body: { code: string; amount: number; note: string | null; payment_way: EntryWay | null } | null } {
   const errors: EntryErrors = {};
   const note = values.note.trim();
   if (!values.code) errors.code = values.name.trim() ? 'adjust.error.pick' : 'form.required';
@@ -90,7 +97,7 @@ export function checkEntry(values: EntryValues): { errors: EntryErrors; body: { 
   if (wrong) errors.amount = wrong;
   if (length(note) > NOTE_MAX) errors.note = 'form.tooLong';
   const amount = sarOf(values.amount);
-  return Object.keys(errors).length > 0 || amount === null ? { errors, body: null } : { errors, body: { code: values.code, amount, note: note || null } };
+  return Object.keys(errors).length > 0 || amount === null ? { errors, body: null } : { errors, body: { code: values.code, amount, note: note || null, payment_way: values.way ?? null } };
 }
 
 export function bodyProblem(text: string): string | undefined {
@@ -105,8 +112,8 @@ export function added<T extends { id: string; created_at: string }>(now: readonl
   return now.filter((one) => !known.has(one.id) && isSent(one)).sort((a, b) => b.created_at.localeCompare(a.created_at))[0] ?? null;
 }
 
-export const isEntry = (kind: SettlementEntry['kind'], sent: { code: string; amount: number; note: string | null }) => (one: SettlementEntry) =>
-  one.kind === kind && one.code === sent.code && one.amount === sent.amount && one.note === sent.note;
+export const isEntry = (kind: SettlementEntry['kind'], sent: { code: string; amount: number; note: string | null; payment_way?: EntryWay | null }) => (one: SettlementEntry) =>
+  one.kind === kind && one.code === sent.code && one.amount === sent.amount && one.note === sent.note && (!sent.payment_way || one.payment_way === sent.payment_way);
 export const isRemark = (body: string) => (one: SettlementRemark) => one.body === body;
 
 // --- what the server refuses ------------------------------------------------------------------------
@@ -132,8 +139,32 @@ export function fieldErrors<F extends string>({ details }: ApiFailure, fields: r
 }
 
 /** Refusals about the settlement or the record itself: said as a sentence, and the settlement is read again. */
-const REFUSALS: readonly string[] = ['OWN_SETTLEMENT', 'NOT_DRAFT', 'STALE_VERSION', 'AMOUNTS_CHANGED', 'NOTHING_TO_UNDO', 'KEY_REUSED', 'TOO_MANY', 'CANCELLED', 'ALREADY_PAID', 'NOT_OWED', 'CHANGED', 'ANSWERED_MEANWHILE', 'DAY_CHANGED', 'NOT_HERE', 'IN_REVIEW', 'NOT_TAKEN_BACK', 'PAYROLL_BUSY'];
+const REFUSALS: readonly string[] = ['FROM_REQUEST', 'OWN_SETTLEMENT', 'NOT_DRAFT', 'STALE_VERSION', 'AMOUNTS_CHANGED', 'NOTHING_TO_UNDO', 'KEY_REUSED', 'TOO_MANY', 'CANCELLED', 'ALREADY_PAID', 'NOT_OWED', 'CHANGED', 'ANSWERED_MEANWHILE', 'DAY_CHANGED', 'NOT_HERE', 'IN_REVIEW', 'NOT_TAKEN_BACK', 'PAYROLL_BUSY', 'NOT_IN_SETTLEMENT'];
 export function refusalOf(failure: ApiFailure): string | null {
   const code = failure.details.find((detail) => REFUSALS.includes(detail.code))?.code ?? (failure.code === 'NOT_FOUND' ? 'GONE' : null);
   return code ? `adjust.refused.${code}` : null;
+}
+
+// --- approved trips and tickets that are paid nowhere (T-0290) ------------------------------------------
+
+/** One of them, by the kind and the id it is taken with. */
+export interface UnpaidRequest extends SettlementRequestInput {
+  amount: number;
+  /** Of a trip. */
+  days?: { first: string; last: string };
+  /** Of tickets. */
+  year?: number;
+}
+export const unpaidOf = (s: Settlement): UnpaidRequest[] => [
+  ...(s.unpaid_trips?.trips ?? []).map(({ trip_id, first_day: first, last_day: last, amount }) => ({ kind: 'BUSINESS_TRIP' as const, request_id: trip_id, amount, days: { first, last } })),
+  ...(s.unpaid_tickets?.tickets ?? []).map(({ ticket_request_id, year, amount }) => ({ kind: 'FLIGHT_TICKET' as const, request_id: ticket_request_id, amount, year })),
+];
+/** The additions that pay these. */
+export const entriesFor = (s: Settlement, asked: readonly SettlementRequestInput[]) => entriesOf(s).filter(({ request }) => asked.some((one) => one.request_id === request?.request_id));
+
+const NOT_TAKEN = ['NOT_FOUND', 'NOT_APPROVED', 'PAID_OUTSIDE', 'NO_AMOUNT', 'AFTER_LAST_DAY', 'IN_PAYROLL', 'IN_SETTLEMENT', 'CHANGED'] as const;
+/** Why one of them was not taken, by its id: keys of `adjust.requests.refused`. None of the others was either. */
+export function notTaken({ details }: Pick<ApiFailure, 'details'>): Record<string, string> {
+  const found = details.filter(({ field, code }) => field.startsWith('requests.') && NOT_TAKEN.some((known) => known === code));
+  return Object.fromEntries(found.map(({ field, code }) => [field.slice('requests.'.length), `adjust.requests.refused.${code}`]));
 }
