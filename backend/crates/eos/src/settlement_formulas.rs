@@ -497,14 +497,14 @@ fn case_text(kind: SettlementFormulaKind, sample: &SettlementFormulaSample) -> S
         SettlementFormulaKind::Award | SettlementFormulaKind::ResignationAward => {}
         SettlementFormulaKind::LeaveBalance => {
             text.push_str(&format!(
-                " with {}.{:02} days of leave",
+                " and {}.{:02} days of leave",
                 sample.leave_days_x100 / 100,
                 sample.leave_days_x100 % 100
             ));
         }
         SettlementFormulaKind::Art77 if sample.fixed_term => {
             text.push_str(&format!(
-                " with {} days left of a fixed-term contract",
+                " and {} days left of a fixed-term contract",
                 sample.remaining_contract_days
             ));
         }
