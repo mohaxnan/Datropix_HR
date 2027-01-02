@@ -968,3 +968,4 @@ Merge order: after #1028 and #1023.
   - Who may neither manage runs nor read employee files is not offered a month after the one the group runs next.
   - The link to the additions carries the group, as the one to the deductions.
   - Checks: focused tests, tsc, lint, private paths. Not run: the full suite, CI, a real server.
+  - Review rows of #1053 done: who is chosen and not in the list on screen is counted, named and can be left out, and everybody is named before the move (q1053-1); the month limit comes only from the answer that named the month itself, and no month can be asked for before it (-2); the reason names the group it is about (-3). The list says how many of the group are chosen. Checks: payGroups, calcSettings and tools tests, tsc, lint, private paths. Not run: the full suite, CI, a real server.

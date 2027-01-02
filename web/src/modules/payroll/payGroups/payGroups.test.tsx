@@ -471,7 +471,7 @@ describe('placing an employee in a pay group (T-0250 S1)', () => {
     expect(api.store.members.at(-1)).toEqual({ employee_id: person.id, pay_group_id: defaultGroupOf(api.payroll, LIVE.id).id, from_month: next });
 
     // This month he is still paid here, and the move that is kept is said; in the next month he is not in the list.
-    expect(await screen.findByText(`له نقل محفوظ إلى «${MAIN}» ابتداءً من ${arMonth(next)}. لا شهر متاح لنقله قبل نقله المحفوظ.`)).toBeInTheDocument();
+    expect(await screen.findByText(`له نقل محفوظ إلى «${MAIN}» ابتداءً من ${arMonth(next)}. لا شهر متاح لنقله إلى «${MAIN}» قبل نقله المحفوظ.`)).toBeInTheDocument();
     await user.clear(screen.getByRole('searchbox', { name: 'ابحث عن الموظف' }));
     fireEvent.change(screen.getByLabelText('الشهر'), { target: { value: next } });
     expect(await screen.findByText(`عدد من تدفع لهم المجموعة في ${arMonth(next)}: 1`)).toBeInTheDocument();

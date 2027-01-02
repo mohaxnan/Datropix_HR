@@ -158,23 +158,50 @@ describe('the filters of the list', () => {
     expect(panel.queryByRole('alert')).toBeNull();
   });
 
-  it('works the same where people are chosen for the group, and who was chosen stays chosen', async () => {
+  it('works the same where people are chosen for the group, and who was chosen stays chosen, by name and with a way out', async () => {
     const api = setup();
     const { user } = await open(api);
     await user.click(screen.getByRole('button', { name: 'إضافة موظفين' }));
     const picker = within(await screen.findByRole('dialog', { name: 'إختر الموظفين' }));
     const all = await picker.findByRole('checkbox', { name: 'اختيار كل من في القائمة' });
     await waitFor(() => expect(all).toBeEnabled());
-    await user.click(picker.getAllByRole('checkbox')[1]!);
+    const first = picker.getAllByRole('checkbox')[1]!;
+    const name = first.getAttribute('aria-label')!;
+    await user.click(first);
+    expect(picker.queryByText(/^عدد من اخترتهم وليسوا/)).toBeNull();
     expect(picker.getByText('عدد المختارين: 1')).toBeInTheDocument();
     await user.click(picker.getByRole('button', { name: /^تصفية/ }));
     const panel = within(await screen.findByRole('dialog', { name: 'تصفية الموظفين' }));
     await user.click(part(panel, 'التأمينات الاجتماعية'));
-    await user.click(panel.getByRole('checkbox', { name: 'لا أجر مسجل له في التأمينات' }));
+    await user.click(panel.getByRole('checkbox', { name: 'له أجر مسجل في التأمينات' }));
     await user.click(panel.getByRole('button', { name: 'تطبيق' }));
-    await waitFor(() => expect(Object.fromEntries(api.asked.at(-1)!)).toMatchObject({ who: 'OTHERS', insurance: 'NOT_REGISTERED' }));
+    await waitFor(() => expect(Object.fromEntries(api.asked.at(-1)!)).toMatchObject({ who: 'OTHERS', insurance: 'REGISTERED' }));
     expect(screen.getByRole('dialog', { name: 'إختر الموظفين' })).toBeInTheDocument();
     expect(picker.getByText('عدد المختارين: 1')).toBeInTheDocument();
+    // He is not among those on screen and would still be moved.
+    expect(await picker.findByText('عدد من اخترتهم وليسوا في القائمة المعروضة: 1')).toBeInTheDocument();
+    expect(within(picker.getByRole('list', { name: 'من سيُنقلون' })).getByRole('listitem')).toHaveTextContent(`${name} (ليس في القائمة المعروضة)`);
+    await user.click(picker.getByRole('button', { name: 'إلغاء اختيارهم' }));
+    expect(picker.queryByText(/^عدد المختارين/)).toBeNull();
+    expect(picker.queryByRole('list', { name: 'من سيُنقلون' })).toBeNull();
+  });
+
+  it('the list says how many of the group are chosen, and how many of them are filtered out', async () => {
+    const api = setup();
+    const { user } = await open(api);
+    const box = (code: string) => screen.getByRole('checkbox', { name: new RegExp(code) });
+    const [one, two] = api.members as [(typeof api.members)[number], (typeof api.members)[number]];
+    await user.click(box(one.employee_code));
+    await user.click(box(two.employee_code));
+    expect(screen.getByText('عدد المختارين: 2 من 5')).toBeInTheDocument();
+    await user.type(screen.getByRole('searchbox', { name: 'ابحث عن الموظف' }), two.employee_code);
+    expect(await screen.findByText('عدد من اخترتهم وليسوا في القائمة المعروضة: 1')).toBeInTheDocument();
+    expect(screen.getByText('عدد المختارين: 2')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'إلغاء اختيارهم' }));
+    expect(screen.getByText('عدد المختارين: 1')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'إلغاء الاختيار' }));
+    expect(screen.queryByText(/^عدد المختارين/)).toBeNull();
+    expect(box(two.employee_code)).not.toBeChecked();
   });
 });
 
@@ -190,10 +217,23 @@ describe('why somebody cannot be moved', () => {
     await open(api);
     const box = (code: string) => screen.getByRole('checkbox', { name: new RegExp(code) });
     expect(box(leaving.employee_code)).toBeDisabled();
-    expect(box(leaving.employee_code)).toHaveAccessibleDescription('تنتهي خدمته قبل أول شهر يمكن نقله فيه.');
+    expect(box(leaving.employee_code)).toHaveAccessibleDescription('تنتهي خدمته قبل أول شهر يمكن نقله فيه إلى «المجموعة الأساسية».');
     expect(box(moved.employee_code)).toBeDisabled();
-    expect(box(moved.employee_code)).toHaveAccessibleDescription(/^له نقل محفوظ إلى «السائقون» ابتداءً من .+\. لا شهر متاح لنقله قبل نقله المحفوظ\.$/);
+    expect(box(moved.employee_code)).toHaveAccessibleDescription(/^له نقل محفوظ إلى «السائقون» ابتداءً من .+\. لا شهر متاح لنقله إلى «المجموعة الأساسية» قبل نقله المحفوظ\.$/);
     expect(box(api.members[2]!.employee_code)).toBeEnabled();
+  });
+
+  it('while the month the group runs next is not known, no other one can be asked for, so the limit is never a wrong one', async () => {
+    let answer = () => {};
+    const waiting = new Promise<void>((resolve) => (answer = resolve));
+    const api = setup([http.get('*/v1/payroll/pay-groups/:id/members', async () => void (await waiting))]);
+    Object.assign(api.store, { manageAllowed: false, filesAllowed: false });
+    window.history.replaceState(null, '', PAYROLL_PATHS.payGroup(api.group.id, 'people'));
+    renderScreen(<GroupSettingsPage />, { client: api.client, permissions: grantedPermissions([PERMISSION.payrollRunRead]) });
+    expect(await screen.findByLabelText('الشهر')).toBeDisabled();
+    answer();
+    await waitFor(() => expect(screen.getByLabelText('الشهر')).toBeEnabled());
+    expect(screen.getByLabelText('الشهر')).toHaveAttribute('max', api.thisMonth);
   });
 
   it('who may neither run payroll nor read files sees no reason, and no month after the one that runs next', async () => {
