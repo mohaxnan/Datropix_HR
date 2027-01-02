@@ -170,7 +170,7 @@ Open rows:
    tasks that open later count, cancelled ones do not). Filters: `q` (name, number), `last_day_from` / `last_day_to`, `legal_reason`,
    `initiated_by`, `settlement` (NONE too), `source` (HR, RESIGNATION), `legal_entity_id`, `org_unit_id` (with the units below),
    `work_location_id`, `position_id`. `sort` CREATED or LAST_WORKING_DAY, `order`.
-   - **Open:** the filter by attendance state. Its values were never written down; asked claude-orch. Not built.
+   - No filter by attendance state: it is the state of the settlement's own attendance sheet, which does not exist yet (S-SHEET).
    - For the web: `total`, `counts` and `updated_at` are required, so the mock of the exit list needs them.
 5. Later, a slice of its own: documents of the case, and undoing a completed case beyond the undone payment.
 6. Waits for T-0152 S4: a filter by the state of his access, because no case closes the access yet.
@@ -184,7 +184,29 @@ Open rows:
   formula and result. Sent and confirmed settlements stay as they are.
 - No row = today's amounts to the halala (a test proves it). The liability report reads the same formula.
 - GET and PUT per group, and a preview with typed sample amounts that reads no employee. Read `eos.settlement.read`, change
-  `eos.rule.manage`, audited. Needs a migration; the number comes from claude-orch.
+  `eos.rule.manage`, audited. Migration 0167.
+- **Cut, agreed with claude-orch on 2027-01-02.** Starts once S-G and S-H are green; stands on #1059.
+  - **B1:** migration 0167, the new words of the formula engine, save, read and preview. **B2:** calculation, lines, liability report.
+  - Four formulas, each optional: award, award on resignation, leave balance, Art. 77 compensation. The screen starts from today's
+    rules of the company written as a formula.
+  - Words only for these formulas: the monthly wage of the award and the one of the leave balance (two words when the settlement uses
+    two wages; the contract and the screen say which wage each is), service days, service years (exact), leave days, days left of the
+    contract, fixed-term contract.
+  - The law side of the check at saving is the one of S-A (`default_rules`, its arithmetic, BELOW_LEGAL_MINIMUM with the article), never a
+    second one. That check is a guard over sample cases. What protects is the floor at calculation: test it with a formula that passes the
+    samples and is too low for a real case between two of them.
+  - "Raised to today's rules" stands on the line for the approver too. A formula that cannot be worked out for him falls back to today's
+    rules, says so, and stops nothing.
+  - Several versions for one day: the newest counts, as in 0166.
+  - An amount typed from the contract for Art. 77 stands before the formula, its legal minimum checked as today.
+
+## S-SHEET, server: the attendance sheet of a settlement (from claude-orch, 2027-01-02; after S-B, not started)
+- Somebody asks for a sheet of one leaver, up to his last working day; the reviewer confirms it or dismisses it with a reason. After a
+  dismissal it can be asked for again.
+- A switch of the company: a settlement is sent only with a confirmed sheet. Off = it only warns.
+- A changed last working day voids the sheet. Nothing to review (0 days) = no sheet.
+- Then the state of the sheet as a badge and a filter on the list of **settlements**: not asked for, pending, confirmed, dismissed.
+- First read what T-0288 S2 (sheets of a group with its own period) leaves to reuse: today a sheet is one group and one month.
 
 ## Log
 - 2027-01-02 claude-backend: S-A written. Formatted, contract linted, client generated. The local build slot was busy: CI is the build.
