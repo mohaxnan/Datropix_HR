@@ -144,12 +144,23 @@ describe('a raise inside the month, paid from its day', () => {
     expect(screen.queryByText(/^تسوية زيادة الرواتب بأثر رجعي/)).toBeNull();
   });
 
+  it('with a cut in the run the column and the drawer do not speak of an increase (q1145-2)', async () => {
+    const api = setup('FROM_ITS_DAY', -40_000);
+    const { user } = renderScreen(<PayrollRunPage runId={api.run.id} />, { client: api.client, permissions });
+    const heads = within(await table()).getAllByRole('columnheader').map((head) => head.textContent ?? '');
+    expect(heads.some((head) => head.startsWith('تسوية تغيير الراتب'))).toBe(true);
+    expect(heads.some((head) => head.startsWith(BASIC))).toBe(false);
+    await user.click(within(document.querySelector<HTMLElement>(`tr[data-employee="${api.who}"]`)!).getByRole('button', { name: new RegExp(formatSar(api.share).replace('.', '\\.')) }));
+    expect(await screen.findByRole('dialog', { name: 'تسوية تغيير الراتب' })).toBeInTheDocument();
+  });
+
   it('a cut is above zero; the payslip names both lines, in English too', async () => {
     const { client, run, who, slip } = setup('FROM_ITS_DAY', -40_000);
     expect(slip.lines.filter(({ code }) => code.startsWith('SALARY_CHANGE_')).every(({ amount }) => amount > 0)).toBe(true);
     renderScreen(<PayslipPage runId={run.id} employeeId={who} />, { client, permissions, locale: 'en' });
-    expect(await screen.findByRole('row', { name: /^Retroactive salary increase adjustment 10 days/ })).toBeInTheDocument();
-    expect(screen.getByRole('row', { name: /^Retroactive salary increase adjustment: Housing/ })).toBeInTheDocument();
+    expect(await screen.findByRole('row', { name: /^Salary change adjustment 10 days/ })).toBeInTheDocument();
+    expect(screen.getByRole('row', { name: /^Salary change adjustment: Housing/ })).toBeInTheDocument();
+    expect(screen.queryByText(/increase/)).toBeNull();
   });
 
   it('the payslip says how days and hours are priced, only when it has some', async () => {
@@ -189,7 +200,8 @@ describe('its lines in the model', () => {
     expect(columnRule('basic', rules)).toContain('change.inside');
     expect(columnRule('basic', { ...rules, salary_change_in_month: 'WHOLE_MONTH' })).not.toContain('change.inside');
     expect(columnRule('EARNING:SALARY_CHANGE_BASIC', rules)).toEqual(['change.basic', 'change.calendar']);
-    expect(columnRule('EARNING:SALARY_CHANGE_ALLOWANCE', { ...rules, proration: 'DAY_BASIS' })).toEqual(['change.allowances', 'change.thirty', 'change.formula']);
+    expect(columnRule('EARNING:SALARY_CHANGE_ALLOWANCE', { ...rules, proration: 'DAY_BASIS' })).toEqual(['change.allowances', 'change.share', 'change.formula']);
+    expect(columnRule('EARNING:SALARY_CHANGE_BASIC', { ...rules, proration: 'BY_PARTS' })).toEqual(['change.basic', 'change.share']);
   });
 
   it('a change belongs to the items it moved, and its author only to the same amounts', () => {
