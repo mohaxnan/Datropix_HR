@@ -551,10 +551,7 @@ async fn pay_group_of(tx: &mut TenantTx, settlement: &Settlement) -> Result<Uuid
         .await?
         .ok_or_else(AppError::internal)?;
     let day = settlement.last_working_day.as_naive();
-    let entity = people::entities::entity_histories(tx, std::slice::from_ref(&facts))
-        .await?
-        .get(&facts.id)
-        .map_or(facts.legal_entity_id, |history| history.on(day));
+    let entity = people::entities::entity_on(tx, &facts, day).await?;
     for_settlement::pay_group_on(tx, settlement.employee_id, entity, day).await
 }
 

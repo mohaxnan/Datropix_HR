@@ -971,8 +971,9 @@ pub(crate) async fn employee_group_at(
     group_at(tx, employee_id, legal_entity_id, month, default).await
 }
 
-/// The group of each of `people` (employee, his legal entity) on `day`: the one that pays him in the month of that day. No permission
-/// check: for a module above that made its own. Missing default groups are made.
+/// The group of each of `people` (employee, his legal entity on `day`) on `day`: the one that pays him in the month of that day. Who moved
+/// later in that month and is placed in a group of his next legal entity from that month on stays in the one he was in ([`Placed::OnDay`]).
+/// No permission check: for a module above that made its own. Missing default groups are made.
 pub async fn of_people_on(
     tx: &mut TenantTx,
     day: NaiveDate,
@@ -984,7 +985,8 @@ pub async fn of_people_on(
         .filter(|group| group.is_default)
         .map(|group| (group.legal_entity_id, group.id))
         .collect();
-    groups_of_people(tx, day.with_day(1).unwrap_or(day), people, &defaults).await
+    let month = day.with_day(1).unwrap_or(day);
+    placed(tx, month, people, &defaults, Placed::OnDay).await
 }
 
 /// The group that pays each of `employees` in the month starting `month` for `legal_entity_id` (its default group made
@@ -1027,15 +1029,44 @@ pub(crate) async fn groups_of_people(
     people: &[(Uuid, Uuid)],
     defaults: &HashMap<Uuid, Uuid>,
 ) -> Result<HashMap<Uuid, Uuid>, AppError> {
-    let employees: Vec<Uuid> = people.iter().map(|(employee, _)| *employee).collect();
+    placed(tx, month, people, defaults, Placed::InMonth).await
+}
+
+/// Which placements count for a month.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Placed {
+    /// The newest up to the month, as a run reads them (`run_pays` in SQL).
+    InMonth,
+    /// For one day, with the legal entity of that day: one of the month itself in another legal entity belongs to a move on another day
+    /// of it, so it says nothing of this day and the one before it counts. There is one placement a month: where he was placed twice from
+    /// the same month on, only the last is known.
+    ///
+    /// Who goes from A to B and back to A, with a placement in B from that same month on: on a day in A this is the group of A he had
+    /// before, while a run ([`Placed::InMonth`]) pays him in the default group of A.
+    OnDay,
+}
+
+pub(crate) async fn placed(
+    tx: &mut TenantTx,
+    month: NaiveDate,
+    people: &[(Uuid, Uuid)],
+    defaults: &HashMap<Uuid, Uuid>,
+    which: Placed,
+) -> Result<HashMap<Uuid, Uuid>, AppError> {
+    let (employees, entities): (Vec<Uuid>, Vec<Uuid>) = people.iter().copied().unzip();
     let rows: Vec<(Uuid, Uuid, Uuid)> = sqlx::query_as(
-        "SELECT DISTINCT ON (employee_id) employee_id, legal_entity_id, pay_group_id FROM payroll_pay_group_members \
-         WHERE tenant_id = $1 AND employee_id = ANY($2) AND from_month <= $3 \
-         ORDER BY employee_id, from_month DESC",
+        "SELECT DISTINCT ON (m.employee_id) m.employee_id, m.legal_entity_id, m.pay_group_id \
+         FROM payroll_pay_group_members m \
+         JOIN unnest($2::uuid[], $4::uuid[]) AS who (employee_id, legal_entity_id) ON who.employee_id = m.employee_id \
+         WHERE m.tenant_id = $1 AND m.from_month <= $3 \
+           AND ($5::boolean OR m.from_month < $3 OR m.legal_entity_id = who.legal_entity_id) \
+         ORDER BY m.employee_id, m.from_month DESC",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(employees)
     .bind(month)
+    .bind(entities)
+    .bind(which == Placed::InMonth)
     .fetch_all(&mut **tx)
     .await
     .map_err(query_failed("find the pay groups of employees"))?;
