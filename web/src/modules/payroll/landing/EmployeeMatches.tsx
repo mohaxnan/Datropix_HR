@@ -93,6 +93,8 @@ export function EmployeeMatches({ found, month }: { found: ReturnType<typeof use
                 <Link href={PAYROLL_PATHS.payslip(one.run_id, employee.id)} className={textLinkClasses}>
                   {t(one.is_trial ? 'landing.matches.trialPayslip' : 'landing.matches.payslip')}
                 </Link>
+                {/* A payslip alone does not say that he is paid (q1133-2). */}
+                {one.left_out ? <span className="text-muted-foreground"> · {t('landing.matches.leftOut')}</span> : null}
               </>
             ) : one?.run_id ? (
               <span className="text-muted-foreground"> · {t(`landing.matches.${withoutPayslip(one.run_status)}`)}</span>

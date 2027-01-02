@@ -3828,7 +3828,8 @@
       "failed": "We could not search the employees. The results below are for groups only.",
       "trialPayslip": "Payslip in the trial run",
       "notIn": "Not in this run, which is locked",
-      "skipped": "The run of this month was skipped"
+      "skipped": "The run of this month was skipped",
+      "leftOut": "Left out of the run, which does not pay him"
     }
   },
   "reason": {

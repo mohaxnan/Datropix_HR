@@ -1602,6 +1602,12 @@ Branch `task/T-0280-months-groups-log-server`, on `task/T-0280-joined-0162`. Ser
 
 **Left out.** (a) A check of a month without a run stores no share: that needs a table. (b) No limit on how far ahead a run may be opened: our notes of the reference say only that the months of a group follow one another, which the server does already; to be looked at again in the reference.
 
+**Rows of the review of #1133, done on `task/T-0287-batch-rows-server`:** q1133-2 (`left_out` in the months of an employee: a payslip the run does not pay), q1133-6 (`run_status` beside who came to a run, and what it means once the run is sent), q1133-8 (tests).
+
+**Open rows:**
+- q1133-5: `getPayrollMonthState` counts the waiting requests of the whole legal entity for the default group, the overview only those of the group. The two can show different numbers for the same group.
+- q1133-7: whoever decides through a role or a delegation does not see the earlier comments in the log of the run (`reason_withheld`), though he sees them in the request itself.
+
 ### Months page and log of a run, web (claude-web, 2027-01-02)
 
 Branch `task/T-0280-months-log-web`, on `task/T-0280-joined-payroll-web`. Web of the server slice "Months of every group, log of a run, search by employee". Draft PR, waits for CI and one reviewer.
@@ -1617,7 +1623,7 @@ Branch `task/T-0280-months-log-web`, on `task/T-0280-joined-payroll-web`. Web of
 
 Review of #1141 (text of the employee search, and q1141-1, -3, -4, -5): done in the web. A closed or skipped run no longer says "yet"; a trial is not in the share and its payslip is called a trial; locked and skipped runs are named as not in the share; "no group pays him" is never said, because the page cannot know whether the server told this reader everything. Open rows:
 - **q1141-2** the stored health does not name a group whose attendance sheet is not confirmed; the card after a check does. The overview already sends the step.
-- **q1141-6** after a skip is taken back `calculated_at` stays on the draft, and the panel of added people speaks of a last calculation. Decide by the status DRAFT, as the server does.
+- **q1141-6** closed, see the run table part below.
 
 ### Run table: names, cut-off date in the list, a column for each type of loan (claude-web, 2027-01-02)
 
@@ -1630,6 +1636,6 @@ Branch `task/T-0280-run-table-names-web`, on `task/T-0280-months-log-web` with t
 
 **Open, server:** (a) PDF, Excel and `/columns` still print the old names of the difference lines (`payslip_pdf.rs`: `JOINER_*`, `CHANGE_*`, `LEAVE_*`, `SYSTEM_LABELS`; the notes in `run_table.rs`). Until they follow, the screen and the file differ. (b) In the file the payout and the installment of one type have the same name, the type alone; the screen says "paid out" for the first. (c) The employee columns for labels and document number: the server has no labels on an employee and sends no such number with a run, so nothing was built.
 
-**Next, web, when the batch `task/T-0287-joined-batch-server` is joined:** `PayrollEmployeeMonth.left_out` (the search names who has a payslip but is not paid by the run), `PayrollRunAddedPeople.run_status`, and sums by hand that may be missing.
+With the server batch of `task/T-0287-joined-batch-server`: the employee search says when the run left somebody out although he has a payslip (`left_out`), and the panel of added people goes by the status the server sends with its answer (`run_status`). A draft counts from its opening, also after a skip was taken back (q1141-6).
 
 - Tests: `run/newColumns.test.tsx`, `requestFacts.test.tsx`, `landing/attendanceDays.test.tsx`, and the names in the tests of leave and raises. Not run: the full suite, the build, CI, a browser, a real server. No pictures.

@@ -916,5 +916,37 @@ async fn each_pay_group_pays_by_its_own_formula() {
     let moved = settle(&w, employee, ended).await;
     // 9,000 x 2536 / 365 x 2, rounded once.
     assert_eq!(moved.award_amount.halalas(), 12_506_301);
+    cancel(&w, moved.id).await;
+
+    // He goes to another legal entity the day after: the formula of his last working day stays, in the settlement and in the report.
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let other: Uuid = sqlx::query_scalar(
+        "INSERT INTO legal_entities (tenant_id, name_ar, name_en) VALUES ($1, 'منشأة أخرى', 'Synthetic Two') RETURNING id",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    // As `people::employees::update` writes it.
+    sqlx::query(
+        "INSERT INTO employment_events (tenant_id, employee_id, event_type, effective_date, changes) \
+         SELECT tenant_id, id, 'TRANSFER', DATE '2026-12-11', jsonb_build_array(jsonb_build_object('field', \
+           'legal_entity_id', 'before', legal_entity_id, 'after', $2::uuid)) FROM employees WHERE id = $1",
+    )
+    .bind(employee)
+    .bind(other)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query("UPDATE employees SET legal_entity_id = $2 WHERE id = $1")
+        .bind(employee)
+        .bind(other)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let left = settle(&w, employee, ended).await;
+    assert_eq!(left.award_amount.halalas(), 12_506_301);
+    assert_eq!(liabilities(&w).await[0].award, 12_506_301);
     w.db.drop_database().await;
 }

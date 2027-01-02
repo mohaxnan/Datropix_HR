@@ -100,8 +100,9 @@ pub struct WorkDays {
     /// joins on the 16th of a month of 31 days has 15 paid days.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub month_counted_as: Option<i64>,
-    /// What a day taken off (absence, leave, days taken off by hand) divides the monthly wage by, at least 30. Days outside
-    /// the employment (JOINED, LEFT) use `days_in_month` instead.
+    /// What a day taken off (absence, leave, days taken off by hand) divides the monthly wage by, at least 30. The
+    /// amounts of days outside the employment (JOINED, LEFT) do not use it: they are what the proration of the run leaves out
+    /// of the month.
     pub day_divisor: i64,
     /// What a day added divides the monthly wage by (T-0286): the days the company divides its months by, at most 30, where
     /// `day_divisor` is at least 30. Below 30, the law lowers what a day taken off would cost by the same number. Always sent.

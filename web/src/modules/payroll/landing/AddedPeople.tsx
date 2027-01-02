@@ -28,10 +28,12 @@ export function AddedPeople({ run, onClose }: { run: PayrollRun; onClose: () => 
   // Where only people were moved here the panel does not open on an empty list.
   const tab = chosen ?? (addedIn(all, 'new').length === 0 && all.length > 0 ? 'moved' : 'new');
   const shown = addedIn(all, tab);
+  // The server's own word first: the page may have read the run before it was sent. A draft counts from its opening, also one whose skip was taken back (q1141-6).
+  const status = (state.status === 'ready' ? state.data.run_status : undefined) ?? run.status;
   return (
     <RunDrawer
       title={t('addedPeople.title')}
-      description={state.status === 'ready' ? t(!run.calculated_at ? 'addedPeople.sinceOpened' : run.status === 'REVIEWED' || run.status === 'APPROVED' ? 'addedPeople.sinceSent' : 'addedPeople.sinceCalculated', { at: dates.instant(state.data.since) }) : undefined}
+      description={state.status === 'ready' ? t(status === 'DRAFT' ? 'addedPeople.sinceOpened' : status === 'REVIEWED' || status === 'APPROVED' ? 'addedPeople.sinceSent' : 'addedPeople.sinceCalculated', { at: dates.instant(state.data.since) }) : undefined}
       onClose={onClose}
     >
       {state.status === 'loading' ? (

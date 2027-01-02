@@ -1704,6 +1704,14 @@ impl EmployeeMonth {
             .then(|| self.fixed_lines().iter().map(|line| line.amount).sum())
     }
 
+    /// How many days without pay take everything the month pays, for its payslip to keep: all the days somebody worked in a month he
+    /// was there for in part, where the parts of a month decide its pay (q1134-1). Counted from 30 days or raised to the calendar,
+    /// that pay can be more than his days cost, and nothing stays of it without a day worked. None for every other month.
+    pub(crate) fn days_that_take_all(&self) -> Option<i64> {
+        let in_part = (1..self.days_in_period).contains(&self.employed_days);
+        (self.rules.proration == Proration::ByParts && in_part).then_some(self.employed_days)
+    }
+
     /// The unpaid days of this month never take more together than its fixed components pay: after a change of pay inside it, and with a
     /// day basis or a part month that somebody chose (T-0286).
     pub(crate) fn days_off_are_limited(&self) -> bool {
@@ -2415,22 +2423,46 @@ fn hold_to(lines: &mut [PayLine], salary: i64) -> i64 {
     over
 }
 
+/// A line of days without any pay.
+fn takes_whole_days(line: &PayLine) -> bool {
+    let code = line.code.as_str();
+    line.kind == LineKind::Deduction
+        && ([ABSENCE, MISSING_PUNCH, UNPAID_LEAVE, WORK_DAYS_DEDUCTED].contains(&code)
+            || (code == SICK_LEAVE_REDUCED && line.rate_bp == Some(WHOLE_DAY_BP)))
+}
+
+/// What the unpaid days take together, and the largest of their lines that is no deduction by hand.
+fn taken_by_days(lines: &mut [PayLine]) -> (i64, Option<&mut PayLine>) {
+    let days = || |line: &&mut PayLine| takes_whole_days(line);
+    let taken = lines
+        .iter_mut()
+        .filter(days())
+        .map(|line| line.amount)
+        .sum();
+    let largest = lines
+        .iter_mut()
+        .filter(days())
+        .max_by_key(|line| (line.code != WORK_DAYS_DEDUCTED, line.amount));
+    (taken, largest)
+}
+
+/// The unpaid days take all of `fixed`, for a month without a day worked ([`EmployeeMonth::days_that_take_all`]). What is missing goes
+/// on the largest line.
+fn at_least_all_of(fixed: i64, lines: &mut [PayLine]) {
+    if let (taken, Some(line)) = taken_by_days(lines)
+        && taken < fixed
+    {
+        line.amount += fixed - taken;
+        // Its printed steps end at less than what is taken.
+        line.formula = None;
+    }
+}
+
 /// The unpaid days of a month never take more together than `fixed`, what its fixed components pay (ADR-0018: 31 days at a
 /// thirtieth). What is above comes off the largest line that is no deduction by hand. Less stays less: a month of 28 days keeps
 /// the same rest as one without a change of pay.
 fn at_most_all_of(fixed: i64, lines: &mut [PayLine]) {
-    let of_days = |line: &PayLine| {
-        let code = line.code.as_str();
-        line.kind == LineKind::Deduction
-            && ([ABSENCE, MISSING_PUNCH, UNPAID_LEAVE, WORK_DAYS_DEDUCTED].contains(&code)
-                || (code == SICK_LEAVE_REDUCED && line.rate_bp == Some(WHOLE_DAY_BP)))
-    };
-    let taken: i64 = lines.iter().filter(|l| of_days(l)).map(|l| l.amount).sum();
-    let largest = lines
-        .iter_mut()
-        .filter(|line| of_days(line))
-        .max_by_key(|line| (line.code != WORK_DAYS_DEDUCTED, line.amount));
-    if let Some(line) = largest {
+    if let (taken, Some(line)) = taken_by_days(lines) {
         let amount = (line.amount - (taken - fixed).max(0)).max(0);
         if amount < line.amount {
             line.amount = amount;
@@ -2444,13 +2476,22 @@ fn at_most_all_of(fixed: i64, lines: &mut [PayLine]) {
 
 /// Calculates one employee's month.
 pub fn calculate(input: &EmployeeMonth) -> Calculated {
-    calculate_up_to(input, None)
+    calculate_up_to(input, KeptPay::default())
 }
 
-/// [`calculate`] of a month that was built again from what its payslip kept: its unpaid days take together at most `fixed_pay`, what
-/// that month really paid, where a payslip kept it (q1094-1). A formula decides itself what a part month pays, so it is not worked out
+/// What a payslip kept of the pay of its month, for the days that change later. Both None where it kept nothing.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct KeptPay {
+    /// [`EmployeeMonth::kept_fixed_pay`].
+    pub(crate) fixed: Option<i64>,
+    /// [`EmployeeMonth::days_that_take_all`].
+    pub(crate) all_at: Option<i64>,
+}
+
+/// [`calculate`] of a month that was built again from what its payslip kept: its unpaid days take together at most `kept.fixed`, what
+/// that month really paid, where a payslip kept it (q1094-1), and all of it from `kept.all_at` days on (q1134-1). A formula decides itself what a part month pays, so it is not worked out
 /// again from the wages.
-pub(crate) fn calculate_up_to(input: &EmployeeMonth, fixed_pay: Option<i64>) -> Calculated {
+pub(crate) fn calculate_up_to(input: &EmployeeMonth, kept: KeptPay) -> Calculated {
     // Earnings: fixed components (pro rata), overtime, one-off additions.
     let mut lines = input.fixed_lines();
     let fixed: i64 = lines.iter().map(|line| line.amount).sum();
@@ -2492,6 +2533,11 @@ pub(crate) fn calculate_up_to(input: &EmployeeMonth, fixed_pay: Option<i64>) -> 
     }
     let by_hand = lines.split_off(first_by_hand);
     lines.extend(by_hand.into_iter().map(|line| input.at_own_base(line)));
+    let to_take = kept.fixed.unwrap_or(fixed);
+    let all_at = kept.all_at.or_else(|| input.days_that_take_all());
+    if all_at.is_some_and(|days| input.unpaid_x100() >= days * DAY_X100) {
+        at_least_all_of(to_take, &mut lines);
+    }
     let not_taken = if input.within_the_salary {
         // Holds what the next one holds, and says what it left out.
         hold_to(&mut lines, fixed)
@@ -2499,8 +2545,8 @@ pub(crate) fn calculate_up_to(input: &EmployeeMonth, fixed_pay: Option<i64>) -> 
         0
     };
     // For everybody else it is row q953-2, which waits for its own decision.
-    if fixed_pay.is_some() || input.days_off_are_limited() {
-        at_most_all_of(fixed_pay.unwrap_or(fixed), &mut lines);
+    if kept.fixed.is_some() || input.days_off_are_limited() {
+        at_most_all_of(to_take, &mut lines);
     }
     let mut insurable_wage = None;
     if let Some(gosi) = input.gosi {
@@ -4071,6 +4117,108 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// BASIC alone, `basic` of a month of `days` days, joined after `before` days.
+    fn by_parts(
+        days: i64,
+        before: i64,
+        basic: i64,
+        day_basis: DayBasis,
+        worked: WorkedDays,
+    ) -> EmployeeMonth {
+        let rules = DayRules {
+            day_basis,
+            proration: Proration::ByParts,
+            worked_days: worked,
+            ..THIRTY
+        };
+        EmployeeMonth {
+            basic,
+            housing: 0,
+            other: 0,
+            recurring: Vec::new(),
+            ..joiner(days, before, 0, rules)
+        }
+    }
+
+    /// q1134-4, worked out by hand: 9 300.00, then 12 400.00 from the 16th of a month of 31 days or the 15th of one of 28. A month he was
+    /// there for whole is its days of the calendar at each pay, whatever a part month is counted by.
+    #[test]
+    fn a_raise_in_a_month_by_parts_pays_each_day_its_own_pay() {
+        let (calendar, thirty) = (WorkedDays::CALENDAR, WorkedDays::fixed(30));
+        let (d30, by_month) = (DayBasis::Days30, DayBasis::CalendarDays);
+        let pays = |days: i64, before: i64, then: i64, day_basis, worked| {
+            let mut month = by_parts(days, before, 1_240_000, day_basis, worked);
+            let old = EmployeeMonth {
+                basic: 930_000,
+                ..month.clone()
+            };
+            month.set_earlier_pay(vec![EarlierPay::of(&old, then)]);
+            calculate(&month).gross
+        };
+        for (day_basis, worked) in [
+            (d30, calendar),
+            (d30, thirty),
+            (by_month, calendar),
+            (by_month, thirty),
+        ] {
+            // 15 / 31 of 9 300 and 16 / 31 of 12 400; the halves of February.
+            assert_eq!(pays(31, 0, 15, day_basis, worked), 1_090_000);
+            assert_eq!(pays(28, 0, 14, day_basis, worked), 1_085_000);
+        }
+        // Joined on the 2nd: 14 and 16 of 31 days; by 30 his 30 days are the whole month, 14 / 30 and 16 / 30.
+        assert_eq!(pays(31, 1, 14, by_month, calendar), 1_060_000);
+        assert_eq!(pays(31, 1, 14, d30, calendar), 1_095_333);
+    }
+
+    /// q1134-1: paid 16 days of 30 for 14 days of February, or 3 for one, he keeps nothing of it without a day worked; with one day
+    /// worked each day takes its own wage. No other month moves.
+    #[test]
+    fn no_day_worked_in_a_part_month_by_parts_leaves_nothing() {
+        let (d30, thirty) = (DayBasis::Days30, WorkedDays::fixed(30));
+        let result = |before: i64, change: &dyn Fn(&mut EmployeeMonth)| {
+            let mut month = by_parts(28, before, 930_000, d30, thirty);
+            change(&mut month);
+            calculate(&month)
+        };
+        let absent = |before, days| result(before, &|month| month.absent_days = days);
+        let all = absent(14, 14);
+        assert_eq!((all.gross, all.deductions, all.net), (496_000, 496_000, 0));
+        let one_worked = absent(14, 13);
+        assert_eq!((one_worked.deductions, one_worked.net), (403_000, 93_000));
+        let last_day = absent(27, 1);
+        assert_eq!((last_day.gross, last_day.deductions), (93_000, 93_000));
+        // Ten days of leave and four of absence: the rest goes on the larger line, by hand or not.
+        for by_hand in [false, true] {
+            let both = result(14, &|month| {
+                month.unpaid_leave_days = 10;
+                if by_hand {
+                    month.days_deducted = 4;
+                } else {
+                    month.absent_days = 4;
+                }
+            });
+            let other = if by_hand { WORK_DAYS_DEDUCTED } else { ABSENCE };
+            assert_eq!(amount_of(&both, UNPAID_LEAVE), 372_000);
+            assert_eq!(amount_of(&both, other), 124_000);
+            assert_eq!(both.net, 0);
+        }
+        // Inside a deduction that is held to the salary too, and never above it.
+        let held = result(14, &|month| {
+            month.absent_days = 14;
+            month.within_the_salary = true;
+        });
+        assert_eq!((held.net, held.not_taken), (0, 0));
+        // By the days of the calendar, and a whole February by parts: what they were.
+        let plain = |before: i64, proration| {
+            let mut month = by_parts(28, before, 930_000, d30, WorkedDays::CALENDAR);
+            month.rules.proration = proration;
+            month.absent_days = 28 - before;
+            calculate(&month).net
+        };
+        assert_eq!(plain(14, Proration::CalendarDays), 465_000 - 434_000);
+        assert_eq!(plain(0, Proration::ByParts), 930_000 - 868_000);
     }
 
     /// T-0251 S1: the minute wage follows the day basis; the GOSI wage of a part month does not. Overtime in 31 days keeps 1 / 30.
