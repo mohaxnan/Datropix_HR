@@ -10,6 +10,7 @@ import { EntryList, type EntryListProps } from './EntryList';
 import { entriesOfLine, lineSource } from './lineSource';
 import { OvertimeRow, byUsualHour } from './OvertimeExplanation';
 import { LineFormulaRow, WarningDetail } from './formula/LineFormula';
+import { PersonByHand } from './outsidePayments/outsidePaymentsUi';
 import { OutsideRunSection } from './OutsideRun';
 import { PAYROLL_PATHS } from './paths';
 import { PaymentBlock } from './payments/PaymentBlock';
@@ -101,7 +102,7 @@ export function EmployeePayPanel({
                 </span>
               </div>
               <PayLines {...pay} payslip={payslip} lineLabel={lineLabel} />
-              <OutsideRunSection facts={payslip.facts} heading="h2" />
+              <OutsideRunSection facts={payslip.facts} heading="h2">{pay.run.status === 'LOCKED' ? <PersonByHand run={pay.run} employeeId={pay.employeeId} /> : null}</OutsideRunSection>
             </>
           ) : null}
           <PayDetails {...pay} />

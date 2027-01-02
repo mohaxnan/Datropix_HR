@@ -26,6 +26,7 @@ import { FilterFields } from '../RunTableView';
 import { type FilterFact, type FilterOptions, type Filters, filterOptions, passes, validFilters } from '../tableView';
 import { RiyalText } from '../RiyalText';
 import { usePayrollTranslation } from '../usePayrollTranslation';
+import { ByHandLine } from '../outsidePayments/outsidePaymentsUi';
 import { Objections } from './Objections';
 import { DIALOGS, type PaymentStep } from './paymentSteps';
 import {
@@ -57,7 +58,10 @@ export function PaymentsPage({ runId }: { runId: string }) {
         </Link>
       </p>
       {current.status === 'LOCKED' ? (
-        <Payments run={current} />
+        <>
+          <ByHandLine run={current} />
+          <Payments run={current} />
+        </>
       ) : (
         <InlineMessage tone="info" role="status">
           {t('payments.refused.RUN_NOT_LOCKED')}

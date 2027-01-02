@@ -2,6 +2,7 @@ import type { Schemas } from '@datropix/api-client';
 import { http, HttpResponse, type RequestHandler } from 'msw';
 import type { PayrollRun, Payslip } from '@/modules/payroll/payrollTypes';
 import { REOPEN_ACTION, REOPEN_BY_HAND, REOPEN_REASON, RUN_ENTITY } from '@/modules/payroll/reopen/reopenModel';
+import { paidByHand } from './outsidePaymentsMock';
 import type { PayrollDb } from './payrollHandlers';
 
 /**
@@ -52,6 +53,7 @@ export function keptLocked(db: PayrollDb, run: PayrollRun): string | null {
   });
   const paidWithIt = [...db.places.values()].some((place) => place.carry?.to === run.id && place.open !== null);
   if (paidHere || paidWithIt) return 'RUN_HAS_PAYMENTS';
+  if (paidByHand(db, run.id)) return 'RUN_PAID_BY_HAND';
   if (db.fixes.some((fix) => fix.run_id === run.id)) return 'RUN_HAS_CORRECTIONS';
   const laterSent = db.runs.some(
     (other) => other.legal_entity_id === run.legal_entity_id && other.period_start > run.period_start && other.reviewed_at !== null,

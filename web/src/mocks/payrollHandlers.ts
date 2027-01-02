@@ -39,6 +39,7 @@ import { type AttendanceMock, attendanceOf, attendanceRefusal, createAttendanceM
 import { type MockEntryName, companyNameHandlers, legalWarnings } from './companyNameHandlers';
 import { type StoredCorrection, correctionLines, correctionsIn, createCorrectionHandlers } from './correctionHandlers';
 import { type LawMock, createLawMock, lawHandlers, lockOverHalf, sendingStops } from './sendingStopsMock';
+import { type OutsideMock, createOutsideMock, outsidePaymentHandlers } from './outsidePaymentsMock';
 import { type MockPlace, paymentHandlers, paymentOfSlip, trackRun } from './paymentsMock';
 import { type ReopenMock, createReopenHandlers, createReopenMock } from './payrollReopenHandlers';
 import { createCalcSettingsHandlers, dayRulesOf } from './calcSettingsMock';
@@ -108,6 +109,8 @@ export interface PayrollDb {
   /** Locked runs whose payments are followed, and the payment of each payslip (T-0150, `paymentsMock`). */
   tracked: Set<string>;
   places: Map<string, MockPlace>;
+  /** What was paid by hand outside locked runs (T-0280 S3m-3, `outsidePaymentsMock`). */
+  outside: OutsideMock;
   /** What was sent with each `idempotency_key` of a payment. */
   paymentKeys: Map<string, string>;
   /** The exemption from paying through a bank is recorded in the settings (T-0229). */
@@ -202,7 +205,7 @@ export function createPayrollDb({
   withRuns = true,
   files = null,
 }: { people?: PeopleDb; today?: string; withRuns?: boolean; files?: FilesDb | null } = {}): PayrollDb {
-  const db: PayrollDb = { files, people, components: [], runs: [], entries: [], entryKeys: new Map(), bulkKeys: new Map(), entryNames: [], payItems: createPayItemsMock(), tickets: createTicketsMock(), trips: createTripsMock(), attendanceRecorded: true, fixes: [], attendance: createAttendanceMock(), payslips: new Map(), tracked: new Set(), places: new Map(), paymentKeys: new Map(), cashExempt: false, law: createLawMock(), carried: new Map(), unpaid: new Map(), today, seq: 0, history: createEntryHistoryMock(), reopen: createReopenMock() };
+  const db: PayrollDb = { files, people, components: [], runs: [], entries: [], entryKeys: new Map(), bulkKeys: new Map(), entryNames: [], payItems: createPayItemsMock(), tickets: createTicketsMock(), trips: createTripsMock(), attendanceRecorded: true, fixes: [], attendance: createAttendanceMock(), payslips: new Map(), tracked: new Set(), places: new Map(), paymentKeys: new Map(), cashExempt: false, law: createLawMock(), carried: new Map(), unpaid: new Map(), today, seq: 0, history: createEntryHistoryMock(), reopen: createReopenMock(), outside: createOutsideMock() };
   people.employees.forEach((employee, i) => {
     if (i % 2 === 0) {
       db.components.push({
@@ -1470,6 +1473,7 @@ export function createPayrollHandlers(db: PayrollDb): RequestHandler[] {
       });
     }),
     ...paymentHandlers(db, rowFacts),
+    ...outsidePaymentHandlers(db, rowFacts),
     // The bank file (WPS) and the Mudad pre-check (T-0244 S9a): `payrollExportMock`.
     ...createPayrollExportHandlers(db, {
       findRun,

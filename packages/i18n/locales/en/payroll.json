@@ -289,13 +289,13 @@
     "way": {
       "label": "Payment way",
       "standard": "default",
-      "onlyOutside": "This addition is to be paid by hand outside the run. The amount is recorded here and is not part of the net pay, and nothing records that it was paid.",
+      "onlyOutside": "This addition is to be paid by hand outside the run. The amount is recorded here and is not part of the net pay. Its payment is recorded after the run is locked.",
       "about": {
         "IN_RUN": "The amount is added to the employee's salary.",
         "OUTSIDE_RUN": "The amount is recorded in the run and is not part of the net pay. The company pays it itself."
       },
       "outside": "Outside the run",
-      "onlyOutsideOvertime": "Overtime is to be paid by hand outside the run. Its amount is worked out here and is not part of the net pay, and nothing records that it was paid.",
+      "onlyOutsideOvertime": "Overtime is to be paid by hand outside the run. Its amount is worked out here and is not part of the net pay. Its payment is recorded after the run is locked.",
       "aboutOvertime": {
         "IN_RUN": "The pay of the hours is added to the employee's salary.",
         "OUTSIDE_RUN": "The amount of the hours is worked out and shown in the run, and is not part of the net pay. The company pays it itself."
@@ -362,7 +362,9 @@
     "ADD_READY_RETENTION": "Retention bonus",
     "ADD_READY_RAMADAN": "Ramadan bonus",
     "ADD_READY_EID": "Eid bonus",
-    "ADD_READY_TRIP_EXPENSES": "Business trip expenses"
+    "ADD_READY_TRIP_EXPENSES": "Business trip expenses",
+    "ADD_READY_BUSINESS_TRIP": "Business trip",
+    "ADD_READY_EXPENSE_CLAIM": "Expense claim"
   },
   "pay": {
     "contractTitle": "Contract components",
@@ -2672,7 +2674,7 @@
     "laterRuns": "Open runs of later months need a new calculation.",
     "versionKept": "The payslips of the locked version are kept as they were and can be read later from the run page.",
     "whenNot": "When the run stays locked",
-    "whenNotText": "A run is not reopened when a salary payment from it was recorded, a payslip of it was corrected, a later month's run of the same legal entity was sent for approval, or its lock deducted loan installments, penalties, custody charges or a court-ordered salary hold, or gave penalty amounts back. Then correct the wrong payslip instead.",
+    "whenNotText": "A run is not reopened when a salary payment from it was recorded, a payslip of it was corrected, a later month's run of the same legal entity was sent for approval, or its lock deducted loan installments, penalties, custody charges or a court-ordered salary hold, or gave penalty amounts back. Then correct the wrong payslip instead. When an amount outside the run is recorded as paid by hand, take that record back first.",
     "reason": "Reason for reopening",
     "reasonHint": "Say what is wrong and what will be corrected. The reason is shown in the audit log only.",
     "reasonHintBank": "Say what is wrong and what will be corrected, and what happens to the bank file that was exported. The reason is shown in the audit log only.",
@@ -2703,7 +2705,8 @@
       "notLocked": "The run is no longer locked: someone else may have just reopened it. The page shows the run as it is now.",
       "stale": "Someone else changed this run after the page was opened. The page shows the run as it is now; check it and try again.",
       "gone": "This run was not found. Go back to the list of runs.",
-      "denied": "You do not have the right to reopen locked runs."
+      "denied": "You do not have the right to reopen locked runs.",
+      "paidByHand": "An amount outside this run is recorded as paid by hand. First take that record back on the page of what is paid by hand, then reopen the run."
     },
     "correctInstead": "Correct the wrong payslip instead: open the employee's payslip from the run table and choose \"Correct this payslip\". The difference is paid in the next open run.",
     "history": {
@@ -4370,6 +4373,7 @@
         "LOCK": "Lock the run after its approval",
         "EXPORT": "Download the bank file and the run summary",
         "RECORD_PAYMENTS": "Record salaries as paid or received, and take it back",
+        "PAY_OUTSIDE": "Record what was paid by hand outside a locked run, and take it back",
         "CHANGE_SETTINGS": "Change the calculation settings of the group",
         "other": "Another right this version of the page does not know"
       },
@@ -4827,7 +4831,7 @@
         },
         "about": {
           "IN_RUN": "The amount is added to the salary of the employee in the run.",
-          "OUTSIDE_RUN": "The amount is recorded in the run and is not in the net salary. The company pays it itself, and nothing here says that it was paid."
+          "OUTSIDE_RUN": "The amount is recorded in the run and is not in the net salary. The company pays it itself, then records the payment after the run is locked."
         },
         "companyOne": "The way of the company: {{way}}.",
         "companyBoth": "The company allows both ways. Default: {{way}}.",
@@ -4850,7 +4854,7 @@
         "noteOvertime": "Hours of the attendance sheet take the default way when the run is calculated. Hours entered before keep their way; change it by editing that entry while the run is open.",
         "aboutOvertime": {
           "IN_RUN": "The pay of the hours is added to the salary of the employee in the run.",
-          "OUTSIDE_RUN": "The hours are priced and their amount is shown in the run, but it is not in the net salary or the bank file. The company pays it itself, and nothing here says that it was paid."
+          "OUTSIDE_RUN": "The hours are priced and their amount is shown in the run, but it is not in the net salary or the bank file. The company pays it itself, then records the payment after the run is locked."
         },
         "nowPaid": "payment way: {{way}}"
       },
@@ -5358,7 +5362,7 @@
     },
     "outsideRun": {
       "what": "Additions and overtime of the run that the company pays by hand. They are not in the net, in any total or in the bank file.",
-      "handed": "Nothing records here whether they were paid."
+      "handed": "Their payment is recorded after the run is locked, on the page of what is paid by hand."
     },
     "allowance": {
       "full": "The monthly amount of the item, as on the last paid day of the month.",
@@ -5544,7 +5548,7 @@
   },
   "outsideRun": {
     "title": "To pay by hand outside the run",
-    "note": "Recorded for information and not part of the net. Nothing records here whether it was paid.",
+    "note": "Not part of the net pay. Its payment is recorded after the run is locked.",
     "total": "Total",
     "also": "With the same name {{amount}} SAR is to be paid to this employee by hand outside the run and is not in this amount. It is in the list of what was entered.",
     "over": "By this amount more is recorded by hand than is due.",
@@ -5552,5 +5556,83 @@
     "partOver": "And more is recorded by hand than is due, by:",
     "alsoOvertime": "There is also overtime ({{hours}}) of {{amount}} SAR to be paid by hand outside the run. It is not in the amount above. This is how it was worked out:",
     "allHours": "The formula and its values are for all hours of the month. The amount here is what comes on top of the hours the run pays."
+  },
+  "byHand": {
+    "title": "To pay by hand outside the run: {{month}}",
+    "lead": "These amounts are recorded in the run and the company pays them itself. They are not in the net pay or in the bank file. None of them counts as paid until its payment is recorded here.",
+    "toSalaries": "Salary payments of this run",
+    "open": "Record of what is paid by hand",
+    "unread": "We could not read which of it was paid.",
+    "readOnly": "You can only look. Payments are recorded by someone with the right to record what is paid outside the run.",
+    "denied": "You do not have the right to record what is paid outside the run.",
+    "nothing": "Nothing is paid outside this run",
+    "nothingText": "Every amount of this run is paid with the salary.",
+    "status": {
+      "DUE": "Not recorded as paid",
+      "PAID": "Paid",
+      "NOTHING_TO_PAY": "Nothing to pay"
+    },
+    "tabs": "Payment status",
+    "tab": {
+      "due": "Not recorded as paid",
+      "paid": "Paid",
+      "none": "Nothing to pay",
+      "all": "All"
+    },
+    "count_one": "1 amount",
+    "count_other": "{{count}} amounts",
+    "search": "Search by employee name or number",
+    "item": "Item",
+    "allItems": "All items",
+    "amount": "Amount",
+    "statusLabel": "Status",
+    "shown": "Total shown",
+    "dueEmpty": "Every amount is recorded as paid",
+    "noMatch": "No amounts match your choice",
+    "pick": "Choose {{item}}: {{name}}",
+    "pickAll": "Choose all shown ({{n}})",
+    "pickAllShort": "Choose all",
+    "bar": "Chosen amounts",
+    "hidden": "{{n}} of them are not in the list now. The action is for them too.",
+    "fact": "Paid on {{date}}. Recorded by {{by}} on {{at}}.",
+    "number": "Number:",
+    "own": "This is your own amount. Someone else records its payment.",
+    "takenBack": "Records taken back ({{n}})",
+    "takenBackBy": "Taken back by {{by}} on {{at}}. Reason:",
+    "which": "The amounts",
+    "date": "Payment date",
+    "reference": "Transfer or receipt number",
+    "referenceHint": "Optional. It is saved with every chosen amount.",
+    "record": {
+      "open": "Record payment",
+      "title": "Record what was paid by hand: {{month}}",
+      "save": "Record {{amount}} as paid",
+      "rest": "Record the rest: {{amount}}",
+      "done": "Payment recorded. Amounts: {{n}}. Still not recorded: {{still}}."
+    },
+    "back": {
+      "open": "Take the record back",
+      "title": "Take payment records back: {{month}}",
+      "text": "The amount goes back to \"Not recorded as paid\". The record that was taken back stays in the history with its reason. This does not bring back money that was really paid.",
+      "reason": "Reason",
+      "save": "Take the record back",
+      "done": "Record taken back. Amounts: {{n}}. Still not recorded: {{still}}."
+    },
+    "error": {
+      "FUTURE_DATE": "Record a payment after it was made, not before.",
+      "TOO_EARLY": "This date is older than allowed: one year before the month of the run.",
+      "reasonShort": "Write a reason of at least 10 characters."
+    },
+    "refused": {
+      "RUN_NOT_LOCKED": "What is paid outside the run can be recorded only after the run is locked, because amounts may still change.",
+      "KEY_REUSED": "Your earlier try was saved although the answer never came. Close this window and check the list.",
+      "TOO_MANY": "You can save {{max}} amounts at a time. Choose fewer, then do the rest.",
+      "ALREADY_PAID": "{{what}}: recorded as paid on {{date}}, by {{by}} on {{at}}.",
+      "STALE": "{{what}}: it changed after you opened the page. It is now {{amount}} SAR, with status: {{status}}.",
+      "OWN_AMOUNT": "{{what}}: nobody records their own amount.",
+      "NOTHING_TO_PAY": "{{what}}: the amount is zero or below, so there is nothing to pay.",
+      "NOT_IN_RUN": "{{what}}: not in this run.",
+      "DUPLICATE": "{{what}}: named twice. Close this window and choose again."
+    }
   }
 }

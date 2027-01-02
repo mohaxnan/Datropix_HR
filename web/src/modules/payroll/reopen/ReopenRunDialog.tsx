@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
+import { Link } from '@/app/router';
 import { InlineMessage } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import { type ApiFailure, callApi } from '@/lib/apiResult';
@@ -6,6 +7,7 @@ import { useDateFormatters } from '@/lib/date';
 import { CheckboxField, FormDialog } from '@/modules/approvals/approvalsUi';
 import { ReasonField } from '@/modules/people/reviews/ReasonField';
 import { useMonthLabel } from '@/modules/time/timeUi';
+import { PAYROLL_PATHS } from '../paths';
 import { payrollApi } from '../payrollApi';
 import type { PayrollRun } from '../payrollTypes';
 import { refusalClasses } from '../skip/skipModel';
@@ -119,6 +121,11 @@ export function ReopenRunDialog({
             <p className="font-semibold">{t('reopen.refusedTitle')}</p>
             <p className="mt-1">{t(`reopen.refused.${refusal}`)}</p>
             {CORRECT_INSTEAD.has(refusal) ? <p className="mt-2">{t('reopen.correctInstead')}</p> : null}
+            {refusal === 'paidByHand' ? (
+              <Link href={PAYROLL_PATHS.outsidePayments(run.id)} className="mt-2 inline-block underline underline-offset-4 max-md:py-3">
+                {t('byHand.open')}
+              </Link>
+            ) : null}
           </InlineMessage>
         </div>
       ) : (

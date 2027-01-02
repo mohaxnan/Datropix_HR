@@ -140,6 +140,26 @@ describe('the way in the form of an entry', () => {
     expect(form.queryByText(/^هذه الإضافة تُصرف يدويًا/)).toBeNull();
   });
 
+  // q1047-4: nobody is surprised after the save by where the amount went.
+  it.each(['رحلة عمل', 'مطالبه ماليه'])('a name typed in full that is paid by hand from the start says so before it is saved: %s', async (name) => {
+    const api = setup();
+    const { user } = api.show();
+    const form = await openAdd(api, user, name);
+    expect(await form.findByText(/^هذه الإضافة تُصرف يدويًا خارج المسير/)).toBeInTheDocument();
+    expect(form.getByText(/للصرف يدويًا خارج المسير\. لا يدخل في صافي الراتب/)).toBeInTheDocument();
+    await submit(user, form);
+    await waitFor(() => expect(api.sent[0]?.body).toMatchObject({ payment_way: 'OUTSIDE_RUN' }));
+  });
+
+  it("the company's own item of that name is paid as it says", async () => {
+    const api = setup();
+    api.db.entryNames.push({ code: 'NAME_TRIP', kind: 'ADDITION', name_ar: 'رحلة عمل', name_en: null, listed: false });
+    const { user } = api.show();
+    const form = await openAdd(api, user, 'رحلة عمل');
+    expect(await form.findByText(/سيُضاف 500\.00 .* إلى راتب/)).toBeInTheDocument();
+    expect(form.queryByText(/^هذه الإضافة تُصرف يدويًا/)).toBeNull();
+  });
+
   it('a way the item lost meanwhile is refused at the choice, which then shows the ways of now', async () => {
     const api = setup();
     await api.ways({ payment_way: 'BOTH', default_payment_way: 'OUTSIDE_RUN' });
@@ -388,7 +408,7 @@ describe('what is paid outside, beside the run', () => {
     const section = within(drawer.getByRole('region', { name: 'يُصرف يدويًا خارج المسير' }));
     expect(section.getByText('مكافأة')).toBeInTheDocument();
     expect(section.getByText(/500\.00/)).toBeInTheDocument();
-    expect(section.getByText('مُسجَّل للعلم ولا يدخل في الصافي. لا يُسجَّل هنا هل دُفع.')).toBeInTheDocument();
+    expect(section.getByText('لا يدخل في صافي الراتب. يُسجَّل دفعه بعد قفل المسير.')).toBeInTheDocument();
   });
 
   it('the payslip page has it under the net, also on paper', async () => {
@@ -432,6 +452,18 @@ describe('the file of entries', () => {
     expect(dialog.getAllByText('خارج المسير')).toHaveLength(1);
     await user.click(dialog.getByRole('button', { name: /^احفظ/ }));
     await waitFor(() => expect(api.db.entries.map(({ code, payment_way }) => [code, payment_way])).toEqual([['BONUS', 'OUTSIDE_RUN'], ['COMMISSION', 'IN_RUN']]));
+  });
+
+  it('marks a trip and an expense claim before the save, which are paid by hand from the start (q1047-4)', async () => {
+    const api = setup();
+    const { user } = api.show();
+    await openUpload(user);
+    const dialog = within(screen.getByRole('dialog'));
+    const lines = [`${api.paid[0]!.employee_code},,إضافة,رحلة عمل,500,,,`, `${api.paid[1]!.employee_code},,إضافة,مطالبة مالية,300,,,`, `${api.paid[1]!.employee_code},,إضافة,مكافأة,100,,,`];
+    await user.upload(screen.getByRole('dialog').querySelector<HTMLInputElement>('input[type="file"]')!, new File([[MOCK_FILE_HEADER, ...lines].join('\n')], 'items.xlsx'));
+    expect(await dialog.findByText(/^يُصرف منها يدويًا خارج المسير/)).toHaveTextContent(/800\.00/);
+    expect(dialog.getAllByText('خارج المسير')).toHaveLength(2);
+    expect(api.db.entries).toHaveLength(0);
   });
 });
 

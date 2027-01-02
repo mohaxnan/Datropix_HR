@@ -1,5 +1,6 @@
 import type { ApiClient, Schemas } from '@datropix/api-client';
 import { type CallOutcome, type ClientResult, NETWORK_FAILURE, failureFromResponse } from '@/lib/apiResult';
+import type { OutsidePaymentInput, OutsidePaymentTakeBackInput } from './outsidePayments/outsidePaymentsModel';
 import type { SalaryCarryInput, SalaryPaymentInput, SalaryPaymentUndoInput, SalaryReceiptInput } from './payments/paymentsModel';
 import type {
   CompanyEntryNamePatch,
@@ -356,6 +357,11 @@ export const payrollApi = {
     client.GET('/v1/payroll/runs/{run_id}/mudad-check', { params: { path: { run_id: runId }, query: { wage_type: wageType } } }),
   /** Who was paid from a LOCKED run: everybody in one answer (T-0150). Recording sends no money. */
   payments: (client: ApiClient, runId: string) => client.GET('/v1/payroll/runs/{run_id}/payments', { params: run(runId) }),
+  outsidePayments: (client: ApiClient, runId: string) => client.GET('/v1/payroll/runs/{run_id}/outside-payments', { params: run(runId) }),
+  recordOutsidePayments: (client: ApiClient, runId: string, body: OutsidePaymentInput) =>
+    client.POST('/v1/payroll/runs/{run_id}/outside-payments/record', { params: run(runId), body }),
+  takeBackOutsidePayments: (client: ApiClient, runId: string, body: OutsidePaymentTakeBackInput) =>
+    client.POST('/v1/payroll/runs/{run_id}/outside-payments/take-back', { params: run(runId), body }),
   recordPayments: (client: ApiClient, runId: string, body: SalaryPaymentInput) =>
     client.POST('/v1/payroll/runs/{run_id}/payments/record', { params: run(runId), body }),
   undoPayments: (client: ApiClient, runId: string, body: SalaryPaymentUndoInput) =>

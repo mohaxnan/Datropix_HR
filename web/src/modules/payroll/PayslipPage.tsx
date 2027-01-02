@@ -16,6 +16,7 @@ import { OvertimeRow } from './OvertimeExplanation';
 import { overtimeMinutes } from './overtimeHours';
 import { BaseProblems, LineFormulaRow, WarningDetail } from './formula/LineFormula';
 import { useRunOwner } from './payGroups/PayGroupUi';
+import { PersonByHand } from './outsidePayments/outsidePaymentsUi';
 import { OutsideRunSection } from './OutsideRun';
 import { PAYROLL_PATHS } from './paths';
 import { PaymentBlock } from './payments/PaymentBlock';
@@ -254,7 +255,7 @@ export function PayslipPage({ runId, employeeId }: { runId: string; employeeId: 
         ) : null}
 
         {/* Not part of the net either; on paper as in the server's PDF (T-0280 S3f). */}
-        <OutsideRunSection facts={slip.facts} heading="h2" />
+        <OutsideRunSection facts={slip.facts} heading="h2">{current.status === 'LOCKED' ? <PersonByHand run={current} employeeId={slip.employee_id} /> : null}</OutsideRunSection>
 
         {/* Under the net and not part of it: unpaid salaries of earlier months that are handed over with this one. */}
         <EarlierSalaries net={slip.net_amount} earlier={slip.payment?.earlier} />

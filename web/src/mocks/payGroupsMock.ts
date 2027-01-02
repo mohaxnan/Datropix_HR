@@ -57,11 +57,11 @@ export interface TeamMock {
 
 /** As the server's `GroupRole::rights`. */
 export const ROLE_RIGHTS: Record<GroupRole, Array<Schemas['GroupRight']>> = {
-  PAYROLL_ADMIN: ['VIEW', 'PREPARE', 'EDIT_AMOUNTS', 'LOCK', 'EXPORT', 'RECORD_PAYMENTS', 'CHANGE_SETTINGS'],
+  PAYROLL_ADMIN: ['VIEW', 'PREPARE', 'EDIT_AMOUNTS', 'LOCK', 'EXPORT', 'RECORD_PAYMENTS', 'PAY_OUTSIDE', 'CHANGE_SETTINGS'],
   RUN_EXECUTOR: ['VIEW', 'PREPARE', 'EDIT_AMOUNTS', 'LOCK', 'EXPORT'],
   RUN_VIEWER: ['VIEW', 'EXPORT'],
   PAYROLL_ACCOUNTANT: ['VIEW', 'EXPORT'],
-  PAYMENT_OFFICER: ['VIEW', 'RECORD_PAYMENTS'],
+  PAYMENT_OFFICER: ['VIEW', 'RECORD_PAYMENTS', 'PAY_OUTSIDE'],
 };
 export const GROUP_ROLES = Object.keys(ROLE_RIGHTS) as GroupRole[];
 

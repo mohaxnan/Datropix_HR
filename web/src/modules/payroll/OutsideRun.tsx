@@ -1,4 +1,4 @@
-import { useId } from 'react';
+import { type ReactNode, useId } from 'react';
 import { HandCoinsIcon } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Badge, usePick } from '@/modules/approvals/approvalsUi';
@@ -12,7 +12,7 @@ import { Sar } from './payrollUi';
 import { usePayrollTranslation } from './usePayrollTranslation';
 
 // Additions and overtime (S3o) recorded in the run and paid by hand outside it (T-0280 S3f): always beside the pay, never part of it, and
-// never called paid, because nothing records the handing over.
+// never called paid here: what was paid is recorded once the run is locked (`outsidePayments`, S3m-4).
 
 /** Beside an entry of a list; nothing for one the run pays. */
 export function OutsideMark({ entry }: { entry: Pick<RunEntry, 'payment_way'> }) {
@@ -52,7 +52,7 @@ export function ByHandPart({ amount }: { amount: number | null | undefined }) {
 }
 
 /** What one person is paid by hand, under his net. Nothing when there is none. */
-export function OutsideRunSection({ facts, heading: Heading = 'h3', className }: { facts: Payslip['facts']; heading?: 'h2' | 'h3'; className?: string }) {
+export function OutsideRunSection({ facts, heading: Heading = 'h3', className, children }: { /** Once the run is locked: what of it is recorded as paid (`PersonByHand`). */ children?: ReactNode; facts: Payslip['facts']; heading?: 'h2' | 'h3'; className?: string }) {
   const { t } = usePayrollTranslation();
   const pick = usePick();
   const id = useId();
@@ -91,6 +91,7 @@ export function OutsideRunSection({ facts, heading: Heading = 'h3', className }:
           </div>
         ) : null}
       </dl>
+      {children}
     </section>
   );
 }
@@ -101,7 +102,9 @@ export function OutsideApart({
   items = [],
   leftOut,
   className,
+  children,
 }: {
+  children?: ReactNode;
   total: number | null | undefined;
   items?: RunColumns['outside_run'];
   /** What of it belongs to people the run does not pay: leaving somebody out does not hold this back. */
@@ -125,6 +128,7 @@ export function OutsideApart({
           {pick(name_ar, name_en)} <Sar halalas={amount} unit />
         </span>
       ))}
+      {children}
       {leftOut ? <span data-outside-left-out="" className="basis-full">{t('runPage.figures.outsideLeftOut', { amount: `${formatSar(leftOut)} ${t('common.sar')}` })}</span> : null}
     </p>
   );
