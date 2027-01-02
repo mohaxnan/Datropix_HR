@@ -191,6 +191,8 @@ pub struct SheetDay {
     pub overtime_requested_minutes: Option<i64>,
     /// Attendance deducts nothing for it (T-0284); the minutes and the status above are as found.
     pub deduction_exempt: bool,
+    /// He need not punch on it, so it is not judged and has no row. Not known of a confirmed day.
+    pub punch_exempt: bool,
 }
 
 impl From<&ComputedDay> for SheetDay {
@@ -232,6 +234,7 @@ impl From<&ComputedDay> for SheetDay {
             excused_minutes: if absent { 0 } else { result.excused_minutes },
             overtime_requested_minutes: day.overtime_requested_minutes,
             deduction_exempt: day.deduction_exempt,
+            punch_exempt: result.exempt,
         }
     }
 }

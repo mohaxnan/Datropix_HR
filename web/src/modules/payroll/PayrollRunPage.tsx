@@ -506,6 +506,7 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
           onChosen={setChosen}
           onEndSelecting={selecting ? endSelecting : null}
           onUpload={() => setUploading(true)}
+          onSaid={say}
           onReport={hasSummary ? report.open : null}
           onBankFile={() => setMakingBankFile(true)}
         />
@@ -702,6 +703,7 @@ function EmployeesSection({
   onChosen,
   onEndSelecting,
   onUpload,
+  onSaid,
   onReport,
   onBankFile,
 }: {
@@ -716,6 +718,7 @@ function EmployeesSection({
   /** Null = nobody is choosing people. */
   onEndSelecting: (() => void) | null;
   onUpload: () => void;
+  onSaid: (message: string) => void;
   onReport: (() => void) | null;
   onBankFile: () => void;
 }) {
@@ -742,7 +745,7 @@ function EmployeesSection({
       ) : null}
       {run.last_entry_file ? <LastEntryFile run={run} file={run.last_entry_file} onUpload={editable ? onUpload : null} /> : null}
       {run.calculated_at ? (
-        <EmployeesTable key={warned.turn} warningsOnly={warned.on} onWarningsOnly={onWarnedOnly} month={month} data={data} tableView={tableView} changedEntries={changedEntries} onShow={onShow} onAdd={onAdd} onUpload={editable ? onUpload : null} onReport={onReport} onBankFile={onBankFile} picking={picking} />
+        <EmployeesTable key={warned.turn} warningsOnly={warned.on} onWarningsOnly={onWarnedOnly} month={month} data={data} tableView={tableView} changedEntries={changedEntries} onShow={onShow} onAdd={onAdd} onUpload={editable ? onUpload : null} onSaid={onSaid} onReport={onReport} onBankFile={onBankFile} picking={picking} />
       ) : (
         <DraftTable month={month} onShow={onShow} onAdd={onAdd} onUpload={onUpload} picking={picking} />
       )}

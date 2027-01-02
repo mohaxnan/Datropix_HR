@@ -348,7 +348,9 @@ async fn refuse_open(
 }
 
 /// Ends the answers that no longer count, so that everything in force is part of the version: a
-/// decision on a day that changed, and the answers about people who are not on the sheet any more.
+/// decision on a day that changed, and the answers about people who are not on the sheet any more. A day he is exempt from
+/// punching is not judged, which changes nothing about it: its decisions wait, and hold again when the exemption is taken back
+/// (without this a day somebody settled as not worked was paid after that, and waived minutes were taken, both unsaid).
 async fn end_stale(
     tx: &mut TenantTx,
     caller: &Caller<'_>,
@@ -360,9 +362,9 @@ async fn end_stale(
         .decisions
         .iter()
         .filter(|((employee, date, item), decision)| {
-            records
-                .day(*employee, *date)
-                .is_none_or(|day| !day.has(*item) || decision.facts != day.facts(*item))
+            records.day(*employee, *date).is_none_or(|day| {
+                !day.punch_exempt && (!day.has(*item) || decision.facts != day.facts(*item))
+            })
         })
         .map(|(_, decision)| decision.id)
         .collect();

@@ -1089,3 +1089,16 @@ Merge order: after #1028 and #1023.
   - Review of #1041: q1041-1 to -5, each with a test.
   - What the server still has to send stands in `ai-workspace/reports/issues/2027-01-02_run-page-server-parts.md` (rows 2 and 3).
   - Checks: full web suite 279 files, 5044 passed, on main 9e2f74318 with #1041 and #1044 merged in; tsc, lint, build, private paths. Not run: CI, a real server, any Rust test of #1044 here.
+  - Review of #1049: q1049-1 to -7 and s5-demo-2, head 1b121246a. Known limit, accepted: a new note that was saved without an answer and then changed by a colleague before the next save is not recognised, so a second note is added; nothing is written over. Focused tests only; not run: the full suite, CI, a real server.
+- 2027-01-02 claude-web: S7a + s6b-2, branch `task/T-0280-s7a-joiner-choice-web`, on #1049. Draft PR, waits for CI and one reviewer.
+  - How the days before joining are shown (in the pay, or in a column of their own) is chosen per pay group in the customise drawer of the run table, by who may change the settings of the group. It holds from the next run and changes no figure.
+  - s6b-2: the page of the calculation settings shows the choice and sends it back; before, each save cleared what the group had stated.
+  - The heads of the table "item by item" are the name of the item alone; only a name that is both an addition and a deduction says which of the two it is.
+  - From the re-check of #1049: q1049-8 (a colleague's note with the same words is never taken for the one that was sent, with a test) and q1049-9 ("before this run" in the words of the moved sign).
+  - A phone has no customise drawer: there the choice is on the page of the calculation settings.
+  - Checks: focused tests, tsc, lint, private paths. Not run: the full suite, CI, a real server.
+  - Review rows of #1051 done: a setting the page does not know goes back as it was read (q1051-1), the settings page reads again before a save and changes only what was touched (-2), a formula's allowance shows what is paid (-3), "runs created from now on" (-4), a failed read before the save says that nothing was saved (-5), a choice dropped by the standard table or hidden by the short one is not saved and that is said (-6). Run: calcSettings and tools tests 62 passed, tsc, lint. Not run: full suite, CI, real server.
+
+**Entry bundle (claude-web, 2027-01-02, branch `task/T-0280-entry-bundle-web`, by claude-orch's order).** Entry chunk 100.1 kB before, 53.1 kB after; start-up 449.0 and 402.0 kB.
+No strings or code of single pages were in it. A third was the list of files each lazy page needs, and about as much the table of the pages. The lists no longer name files that start-up has loaded; the table is a chunk of its own (`web/src/app/pages.tsx`, 46 kB), asked for together with the session. So a first visit downloads about the same in all, and a new page no longer makes the entry larger. The budgets were lowered to 60 and 445 kB.
+Checked: full web suite 279 files, 5,043 tests; typecheck, lint, build; the order of the requests in a browser on a slowed line, signed out. Not run: CI, a real server.

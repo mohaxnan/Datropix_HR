@@ -79,6 +79,15 @@ Server part, draft PR on `task/T-0284-exempt-deductions-server`, with main 5846f
   - q1032-4: 403 `OWN_RECORD` for both exemptions in create, change, delete, batch and end, except the account owner.
   - q1032-5: the five tests. For #1021: a sent run of a sheet without `switches` is refused at the lock.
 - The whole workspace compiles with its tests (`cargo check`, 2027-01-02). No Rust test has run yet.
+- q1034-6, found by the first CI run (red `sheet_pay_db`): **an older fault, also in main before this card.** Confirming a month in which somebody is exempt from
+  *punching* ended what had been decided on his days, because such a day has no row. After the exemption was taken back and the month confirmed again, a day settled as not
+  worked was paid, waived minutes were taken, and the answer about a day without a pattern was gone, all unsaid; absence and overtime had to be decided again. Under the exemption
+  from deductions alone nothing was lost.
+  - Now: these decisions are kept, count for nothing while he is exempt (also not in the accepted overtime of the year) and hold again afterwards. Tests:
+    `decisions_wait_while_he_is_exempt_from_punching` (`attendance/tests/sheet_confirm_db.rs`) and the red one.
+  - Existing data: what a past confirmation ended stays ended, nobody is told, nothing is repaired by itself. It can be found, not with certainty: the end carries no reason, but
+    it has the very time of the confirmation (`time_sheet_decisions.ended_at = time_sheet_versions.confirmed_at` of the same sheet). Those also hold the decisions ended rightly because the day
+    had changed; of them the ones to look at have an audit event `time.employee_rule.delete` or `.update` of the same employee later on, whose state before has `punch_exempt` and covers the day, and no decision in force on the day.
 - Next: first CI run: tests of attendance, payroll, reports, api (slot from claude-orch), clippy, contract check against the server, web typecheck and
   `schedule.test.tsx`. Then the tab of exempt employees in the pay settings (claude-web), which still offers `punch_exempt` only.
 

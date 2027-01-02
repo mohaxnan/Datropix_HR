@@ -7,6 +7,7 @@ import { useApiClient } from '@/lib/api';
 import { type ApiFailure, callApi, useApiLoad } from '@/lib/apiResult';
 import { useDateFormatters } from '@/lib/date';
 import { FormDialog, usePick } from '@/modules/approvals/approvalsUi';
+import { leaveApi } from '@/modules/leave/leaveApi';
 import { useMonthLabel } from '@/modules/time/timeUi';
 import { textareaClasses } from '@/modules/time/scheduleUi';
 import { isUnsure } from '../correctionModel';
@@ -199,7 +200,13 @@ function NoteForm({ run, person, note, known, onClose, onRefused, onSaved }: { r
     if (!now.ok) return { failed: now.failure };
     const isSent = (one: RunNote) => sent.texts.includes(one.text);
     // Another text in it is the change of somebody else: the version stays the old one, so the server refuses to write over it.
-    return { note: now.data.items.find((one) => isSent(one) && (own ? one.id === own.id && one.version > own.version : !sent.before.has(one.id))) ?? null };
+    if (own) return { note: now.data.items.find((one) => isSent(one) && one.id === own.id && one.version > own.version) ?? null };
+    const added = now.data.items.filter((one) => isSent(one) && !sent.before.has(one.id));
+    if (added.length === 0) return { note: null };
+    // A colleague may have added the very same words meanwhile: only a note of this user is the one that was sent (q1049-8).
+    const me = await callApi(() => leaveApi.me(client));
+    if (!me.ok) return { failed: me.failure };
+    return { note: added.find((one) => (one.created_by?.id ?? null) === (me.data.employee_id ?? null)) ?? null };
   }
 
   async function submit() {
