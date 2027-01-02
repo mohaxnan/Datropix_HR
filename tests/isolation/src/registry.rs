@@ -1271,6 +1271,31 @@ pub const TENANT_TABLES: &[TenantTable] = &[
                     LATERAL (SELECT id FROM user_memberships WHERE tenant_id = p.tenant_id LIMIT 1) m"
         ),
     },
+    // T-0280 S3m-3 (0148): an amount of a run that was paid by hand.
+    TenantTable {
+        name: "public.payroll_outside_payments",
+        insert: with_params!(
+            employee_cte!(),
+            ", r AS (INSERT INTO payroll_runs (tenant_id, legal_entity_id, period_start, period_end) \
+                    SELECT tenant_id, id, DATE '2026-01-01', DATE '2026-01-31' FROM l RETURNING tenant_id, id) \
+             INSERT INTO payroll_outside_payments (tenant_id, run_id, employee_id, code, amount, paid_on, reference, \
+                    idempotency_key, recorded_by_membership_id) \
+             SELECT r.tenant_id, r.id, e.id, 'BONUS', 100, DATE '2026-01-31', p.marker, gen_random_uuid(), m.id FROM r, e, p, \
+                    LATERAL (SELECT id FROM user_memberships WHERE tenant_id = p.tenant_id LIMIT 1) m"
+        ),
+    },
+    // T-0280 S5 (0147): what the last file of entries of a run did.
+    TenantTable {
+        name: "public.payroll_run_entry_files",
+        insert: with_params!(
+            employee_cte!(),
+            ", r AS (INSERT INTO payroll_runs (tenant_id, legal_entity_id, period_start, period_end) \
+                    SELECT tenant_id, id, DATE '2026-01-01', DATE '2026-01-31' FROM l RETURNING tenant_id, id) \
+             INSERT INTO payroll_run_entry_files (tenant_id, run_id, saved_by_membership_id, saved, already_saved, refused) \
+             SELECT r.tenant_id, r.id, m.id, 1, 0, 0 FROM r, p, \
+                    LATERAL (SELECT id FROM user_memberships WHERE tenant_id = p.tenant_id LIMIT 1) m"
+        ),
+    },
     TenantTable {
         name: "public.payroll_runs",
         insert: with_params!(
@@ -3130,6 +3155,45 @@ pub const FK_PROBES: &[FkProbe] = &[
         target: FkTarget::Membership,
         statement: "UPDATE payroll_run_notes SET updated_by_membership_id = $1::uuid, updated_at = now() WHERE tenant_id = $2 \
                     AND id = (SELECT id FROM payroll_run_notes WHERE tenant_id = $2 ORDER BY id LIMIT 1)",
+    },
+    FkProbe {
+        constraint: "public.payroll_outside_payments.payroll_outside_payments_run_fk",
+        target: FkTarget::PayrollRun,
+        statement: "INSERT INTO payroll_outside_payments (tenant_id, run_id, employee_id, code, amount, paid_on, idempotency_key, recorded_by_membership_id) \
+                    SELECT $2, $1::uuid, e.id, 'PROBE', 1, DATE '2026-01-31', gen_random_uuid(), $3 FROM payroll_runs r \
+                    JOIN employees e ON e.tenant_id = r.tenant_id WHERE r.tenant_id = $2 LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.payroll_outside_payments.payroll_outside_payments_employee_fk",
+        target: FkTarget::Employee,
+        statement: "INSERT INTO payroll_outside_payments (tenant_id, run_id, employee_id, code, amount, paid_on, idempotency_key, recorded_by_membership_id) \
+                    SELECT $2, r.id, $1::uuid, 'PROBE', 1, DATE '2026-01-31', gen_random_uuid(), $3 FROM payroll_runs r \
+                    JOIN employees e ON e.tenant_id = r.tenant_id WHERE r.tenant_id = $2 LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.payroll_outside_payments.payroll_outside_payments_recorded_by_fk",
+        target: FkTarget::Membership,
+        statement: "INSERT INTO payroll_outside_payments (tenant_id, run_id, employee_id, code, amount, paid_on, idempotency_key, recorded_by_membership_id) \
+                    SELECT $2, r.id, e.id, 'PROBE', 1, DATE '2026-01-31', gen_random_uuid(), $1::uuid FROM payroll_runs r \
+                    JOIN employees e ON e.tenant_id = r.tenant_id WHERE r.tenant_id = $2 LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.payroll_outside_payments.payroll_outside_payments_taken_back_by_fk",
+        target: FkTarget::Membership,
+        statement: "UPDATE payroll_outside_payments SET taken_back_by_membership_id = $1::uuid, taken_back_at = now(), \
+                    taken_back_reason = 'Synthetic probe' WHERE tenant_id = $2 \
+                    AND id = (SELECT id FROM payroll_outside_payments WHERE tenant_id = $2 ORDER BY id LIMIT 1)",
+    },
+    FkProbe {
+        constraint: "public.payroll_run_entry_files.payroll_run_entry_files_run_fk",
+        target: FkTarget::PayrollRun,
+        statement: "INSERT INTO payroll_run_entry_files (tenant_id, run_id, saved_by_membership_id, saved, already_saved, refused) \
+                    SELECT $2, $1::uuid, $3, 1, 0, 0",
+    },
+    FkProbe {
+        constraint: "public.payroll_run_entry_files.payroll_run_entry_files_saved_by_fk",
+        target: FkTarget::Membership,
+        statement: "UPDATE payroll_run_entry_files SET saved_by_membership_id = $1::uuid WHERE tenant_id = $2",
     },
     FkProbe {
         constraint: "public.payroll_payslips.payroll_payslips_run_fk",

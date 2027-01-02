@@ -81,6 +81,7 @@ mod custody_damage;
 pub mod decision;
 pub mod deduction_limit;
 pub mod demo;
+pub mod entry_file_record;
 pub mod entry_files;
 pub mod entry_history;
 pub mod entry_import;
@@ -108,6 +109,7 @@ pub mod name_join;
 mod one_calculation;
 pub mod open_differences;
 pub mod open_payments;
+pub mod outside_payments;
 mod overtime;
 pub mod pay_group_members;
 pub mod pay_group_people;
@@ -170,6 +172,8 @@ pub const RUN_LOCK: Permission = Permission::new("payroll.run.lock");
 pub const RUN_REOPEN: Permission = Permission::new("payroll.run.reopen");
 /// Export the files of a run: the bank transfer (WPS) file and the run summary PDF (T-0244 S9).
 pub const RUN_EXPORT: Permission = Permission::new("payroll.run.export");
+/// Record what was paid by hand outside a locked run, and take it back (T-0280 S3m-3). Apart from approving the run.
+pub const RUN_PAY_OUTSIDE: Permission = Permission::new("payroll.run.pay_outside");
 /// Manage recurring pay components and GOSI rates.
 pub const COMPONENT_MANAGE: Permission = Permission::new("payroll.component.manage");
 /// View and download one's OWN payslips of locked runs (T-0126). Held at any scope; the data is
@@ -177,7 +181,7 @@ pub const COMPONENT_MANAGE: Permission = Permission::new("payroll.component.mana
 pub const PAYSLIP_READ_OWN: Permission = Permission::new("payroll.payslip.read_own");
 
 /// Every permission this crate checks, with its default roles (OWNER holds every permission). The
-/// descriptions equal the catalog rows of migrations 0020, 0099 and 0104.
+/// descriptions equal the catalog rows of migrations 0020, 0099, 0104 and 0148.
 pub const PERMISSIONS: &[PermissionDef] = &[
     PermissionDef {
         permission: RUN_READ,
@@ -208,6 +212,12 @@ pub const PERMISSIONS: &[PermissionDef] = &[
     PermissionDef {
         permission: RUN_EXPORT,
         description: "Export the files of a payroll run: the bank transfer (WPS) file and the run summary PDF",
+        roles: &[DefaultRole::HrAdmin],
+    },
+    // T-0280 S3m-3: the roles of `RUN_MANAGE`, which records salaries as paid; migration 0148 gives it to every role that held that one.
+    PermissionDef {
+        permission: RUN_PAY_OUTSIDE,
+        description: "Record what was paid by hand outside a locked payroll run, and take it back with a reason (never one's own, the account owner excepted)",
         roles: &[DefaultRole::HrAdmin],
     },
     PermissionDef {

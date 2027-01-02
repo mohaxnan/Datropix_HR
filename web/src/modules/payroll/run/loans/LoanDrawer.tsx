@@ -109,7 +109,7 @@ export function LoanDrawer({
         <LoanCard key={loan.id} loan={loan} title={titleOf(loan)} putOff={putOff(loan, run, payslip)} month={month} own={own} editable={editable && loan.stage === 'REPAYING'} onOpen={(tab, first) => setOpened({ id: loan.id, tab, first: first ?? null })} />
       ))}
       {over.length > 0 ? (
-        <Folded title={t('runLoans.over', { count: over.length })}>
+        <Folded title={t(over.some(({ stage }) => stage === 'FORGIVEN') ? 'runLoans.overForgiven' : 'runLoans.over', { count: over.length })}>
           <ul className="flex flex-col gap-2">
             {over.map((loan) => (
               <li key={loan.id}>

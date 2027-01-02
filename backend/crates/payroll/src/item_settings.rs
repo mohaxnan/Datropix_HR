@@ -47,6 +47,7 @@ use crate::item_rules::{self, StatedFormulas, in_force, uses};
 use crate::pay_items::{
     self, PayItem, PayItemCalculation, PayItemKind, PayItemPatch, PayItemSource,
 };
+use crate::runs::EntryKind;
 use crate::{COMPONENT_MANAGE, Payroll, RUN_READ, conflict, field_error, invalid, query_failed};
 
 pub const ITEM_SETTING_UPDATED: Action = Action::new("payroll.pay_item_setting.update");
@@ -87,7 +88,7 @@ impl PaymentWay {
 }
 
 /// The payment ways that can be chosen for an item of this kind.
-const fn offered_payment_ways(kind: PayItemKind) -> &'static [PaymentWay] {
+pub(crate) const fn offered_payment_ways(kind: PayItemKind) -> &'static [PaymentWay] {
     match kind {
         PayItemKind::Addition => &[PaymentWay::InRun, PaymentWay::OutsideRun, PaymentWay::Both],
         PayItemKind::Allowance | PayItemKind::Deduction => &[PaymentWay::InRun],
@@ -169,8 +170,10 @@ pub struct PayItemSettingInput {
 }
 
 /// A field that is there (`Some`), with its value or null.
-fn present<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Option<bool>>, D::Error> {
-    Option::<bool>::deserialize(deserializer).map(Some)
+pub(crate) fn present<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
+    deserializer: D,
+) -> Result<Option<Option<T>>, D::Error> {
+    Option::<T>::deserialize(deserializer).map(Some)
 }
 
 /// A formula to look at without saving it.
@@ -276,7 +279,7 @@ const OF_AN_ALLOWANCE: [Variable; 7] = [
 pub(crate) struct Stated {
     pub version: i32,
     pub enabled: Option<bool>,
-    ways: Option<ItemWays>,
+    pub ways: Option<ItemWays>,
     calculation: Option<PayItemCalculation>,
     pub formula: Option<Vec<Part>>,
     /// Of the company's row only: what it says about an item without a row of its own.
@@ -400,7 +403,11 @@ fn answer(
             None => (PayItemCalculation::FixedAmount, None),
         },
     };
-    let paid = own.ways.or(company.ways).unwrap_or(ItemWays::BUILT_IN);
+    let built_in = match item.kind {
+        PayItemKind::Addition => ItemWays::built_in(EntryKind::Addition, &item.code),
+        PayItemKind::Allowance | PayItemKind::Deduction => ItemWays::BUILT_IN,
+    };
+    let paid = own.ways.or(company.ways).unwrap_or(built_in);
     PayItemSetting {
         kind: item.kind,
         code: item.code.clone(),

@@ -70,6 +70,10 @@ pub struct OpenAttendanceDifference {
     /// payslip from its attendance sheet, and always with NOT_PRICED.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub amount: Option<Money>,
+    /// The part for overtime when the month of the day paid it by hand (T-0280): in neither `amount` nor a sum; below zero = he got
+    /// more by hand than is right now. Not sent when there is none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub by_hand: Option<Money>,
     /// Overtime of the day that nobody accepted or refused; it is not in `amount`.
     pub overtime_waiting_minutes: i64,
     /// The month whose salary HR added it to (`YYYY-MM`); null with UNDECIDED.
@@ -349,7 +353,7 @@ async fn read(
         if settled || expected {
             continue;
         }
-        let amount = attendance_difference::worth(tx, &day, &unpaid_types).await?;
+        let worth = attendance_difference::worth(tx, &day, &unpaid_types).await?;
         let paid = runs
             .get(&(day.entity, day.month))
             .is_some_and(|run| run.status == RunStatus::Locked);
@@ -358,7 +362,7 @@ async fn read(
             .and_then(|month| runs.get(&(day.entity, month)))
             .copied();
         let facts = Facts {
-            priced: amount.is_some(),
+            priced: worth.is_some(),
             paid,
             left: waits.get(&day.employee) == Some(&PayslipCorrectionWaitsFor::FinalSettlement),
             held_back: held_back
@@ -374,7 +378,7 @@ async fn read(
         if told && check.is_some() {
             continue;
         }
-        open.push((day, state, run, amount));
+        open.push((day, state, run, worth));
     }
 
     let people: HashSet<Uuid> = open.iter().map(|(day, ..)| day.employee).collect();
@@ -385,7 +389,7 @@ async fn read(
     // The run a check calculated for itself is gone after it.
     let gone = |run: Run| is_own(run) && check.is_some_and(|check| !check.stored);
     open.into_iter()
-        .map(|(day, state, run, amount)| {
+        .map(|(day, state, run, worth)| {
             let employee = names.get(&day.employee).cloned();
             Ok(OpenAttendanceDifference {
                 difference_id: day.id,
@@ -394,7 +398,10 @@ async fn read(
                 work_date: CivilDate::from_naive(day.date),
                 month: month_text(day.month),
                 state,
-                amount: amount.map(Money::from_halalas),
+                amount: worth.map(|(amount, _)| Money::from_halalas(amount)),
+                by_hand: worth
+                    .filter(|(_, by_hand)| *by_hand != 0)
+                    .map(|(_, by_hand)| Money::from_halalas(by_hand)),
                 overtime_waiting_minutes: day.overtime_waiting_minutes,
                 salary_month: day.salary_month.map(month_text),
                 run_month: run.map(|run| month_text(run.month)),

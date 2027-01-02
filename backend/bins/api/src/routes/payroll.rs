@@ -17,6 +17,7 @@ use payroll::Payroll;
 use payroll::columns::RunColumns;
 use payroll::company_names::{CompanyEntryName, CompanyEntryNameList, CompanyEntryNamePatch};
 use payroll::components::{EmployeePay, PayComponent, PayComponentInput};
+use payroll::entry_file_record::{self, EntryFileRefusals};
 use payroll::entry_history::PayrollEntryHistory;
 use payroll::entry_import::{self, EntryFileCheck, EntryFileSaved};
 use payroll::entry_names::EntryNameList;
@@ -807,7 +808,7 @@ pub async fn lock_payroll_run(
     ),
     request_body = PayrollRunReopenInput,
     responses(
-        (status = 200, description = "The run, CALCULATED again with `needs_recalculation` and one more `reopen_count` (T-0244 S2): calculate it, send it as a new approval request through the company's chain, then lock it again. Its payslips are not shown to the employees until then. Needs `payroll.run.reopen`, which no default role holds. 400 `reason` LENGTH (10-500 characters); 404 unknown run; 409 `expected_reopen_count` STALE_VERSION (read the run again); 409 `status` RUN_NOT_LOCKED; 409 `acknowledge_bank_file` BANK_FILE_EXPORTED (its bank file was exported after the last lock: send `acknowledge_bank_file: true` and say in the reason what happens to that file); 409 `run` RUN_HAS_PAYMENTS (a payment of it is recorded, or something was paid with it), RUN_HAS_CORRECTIONS (a payslip of it was corrected), LATER_RUN_SENT (a later run of the legal entity was sent for approval) or RUN_SETTLED_DEDUCTIONS (its lock deducted loan installments, penalties or custody charges for good): the run stays locked, correct a payslip instead. Every later open run asks for a new calculation. The payslips of the locked version are kept (listReopenedPayslips). Audited with the reason.", body = PayrollRun),
+        (status = 200, description = "The run, CALCULATED again with `needs_recalculation` and one more `reopen_count` (T-0244 S2): calculate it, send it as a new approval request through the company's chain, then lock it again. Its payslips are not shown to the employees until then. Needs `payroll.run.reopen`, which no default role holds. 400 `reason` LENGTH (10-500 characters); 404 unknown run; 409 `expected_reopen_count` STALE_VERSION (read the run again); 409 `status` RUN_NOT_LOCKED; 409 `acknowledge_bank_file` BANK_FILE_EXPORTED (its bank file was exported after the last lock: send `acknowledge_bank_file: true` and say in the reason what happens to that file); 409 `run` RUN_HAS_PAYMENTS (a payment of it is recorded, or something was paid with it), RUN_PAID_BY_HAND (an amount outside it is recorded as paid by hand: take that record back first), RUN_HAS_CORRECTIONS (a payslip of it was corrected), LATER_RUN_SENT (a later run of the legal entity was sent for approval) or RUN_SETTLED_DEDUCTIONS (its lock deducted loan installments, penalties or custody charges for good): the run stays locked, correct a payslip instead. Every later open run asks for a new calculation. The payslips of the locked version are kept (listReopenedPayslips). Audited with the reason.", body = PayrollRun),
         (status = 202, description = "Queued (`Prefer: respond-async`): the operation, with `Retry-After` (seconds), `Location` (getAsyncOperation) and `Preference-Applied: respond-async`. Its result is what this endpoint would have answered: SUCCEEDED with the run's new status (CALCULATED), or FAILED with the same error code and details (STALE_VERSION, RUN_NOT_LOCKED, RUN_HAS_PAYMENTS, ... ). The right and the reason are checked before it is queued and the right again when it runs.", body = crate::routes::operations::AsyncOperation),
         (status = 422, description = "`idempotency_key` IDEMPOTENCY_KEY_REUSED: the key started another request (another run, other terms or another person). Nothing was queued.", body = ErrorResponse),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
@@ -994,6 +995,28 @@ pub async fn download_refused_payroll_entries(
     let file = entry_file(&module, &caller, path.run_id, body).await?;
     let refused = entry_import::refused(&module, &caller, path.run_id, file).await?;
     xlsx_attachment(&refused.file_name, refused.bytes)
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/payroll/runs/{run_id}/entries-excel/refused",
+    tag = "payroll",
+    operation_id = "listRefusedPayrollEntries",
+    params(PayrollRunPath),
+    responses(
+        (status = 200, description = "The refused rows of the last saved file.", body = EntryFileRefusals),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn list_refused_payroll_entries(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiPath(path): ApiPath<PayrollRunPath>,
+) -> Result<ApiJson<EntryFileRefusals>, ApiError> {
+    let (caller, module) = (caller(&state, principal), module(&state));
+    Ok(ApiJson(
+        entry_file_record::refusals(&module, &caller, path.run_id).await?,
+    ))
 }
 
 #[utoipa::path(
@@ -1371,6 +1394,7 @@ pub async fn get_payroll_run_summary(
         nationality: query.nationality,
         payment: query.payment,
         employment_kind: query.employment_kind,
+        ..RunPeopleText::default()
     })?;
     let caller = caller(&state, principal);
     Ok(ApiJson(

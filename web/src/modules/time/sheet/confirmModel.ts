@@ -69,6 +69,8 @@ export interface SheetSummary {
   readonly early_leave_minutes: number;
   readonly short_minutes: number;
   readonly missing_punch_days: number;
+  /** Of these days nothing is deducted (T-0284): what was found on them is in the numbers above. */
+  readonly deduction_exempt_days: number;
   readonly overtime_accepted_minutes: number;
   readonly overtime_people: number;
   readonly overtime_refused_minutes: number;
@@ -76,8 +78,8 @@ export interface SheetSummary {
 
 export function summaryOf(rows: readonly SheetEmployee[]): SheetSummary {
   const counted = rows.filter((row) => row.state !== 'EXCLUDED');
-  const sum = (field: keyof SheetEmployee['totals']) => counted.reduce((total, row) => total + row.totals[field], 0);
-  const having = (field: keyof SheetEmployee['totals']) => counted.filter((row) => row.totals[field] > 0).length;
+  const sum = (field: keyof SheetEmployee['totals']) => counted.reduce((total, row) => total + (row.totals[field] ?? 0), 0);
+  const having = (field: keyof SheetEmployee['totals']) => counted.filter((row) => (row.totals[field] ?? 0) > 0).length;
   return {
     people: rows.length,
     excluded: rows.length - counted.length,
@@ -89,6 +91,7 @@ export function summaryOf(rows: readonly SheetEmployee[]): SheetSummary {
     early_leave_minutes: sum('early_leave_minutes'),
     short_minutes: sum('short_minutes'),
     missing_punch_days: sum('missing_punch_days'),
+    deduction_exempt_days: sum('deduction_exempt_days'),
     overtime_accepted_minutes: sum('overtime_accepted_minutes'),
     overtime_people: having('overtime_accepted_minutes'),
     overtime_refused_minutes: sum('overtime_refused_minutes'),

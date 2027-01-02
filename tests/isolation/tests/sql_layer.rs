@@ -459,13 +459,18 @@ async fn sql7_a_real_b_parent_and_a_random_id_give_the_same_fk_error() {
                 errors.push(failure(&error));
             }
             let (with_real, with_random) = (&errors[0], &errors[1]);
-            // A role that may not write the table is refused before the FK is looked at, for both values.
-            let table = fk.constraint.rsplit_once('.').expect("schema.table").0;
+            // A role that may not write the child's own column is refused before the FK is looked at, for both values.
+            // Asked per column: a role may be granted another column of the table only.
+            let (table, constraint) = fk.constraint.rsplit_once('.').expect("schema.table.fk");
             let writes: bool = sqlx::query_scalar(
-                "SELECT has_any_column_privilege($1, $2::regclass, 'INSERT, UPDATE')",
+                "SELECT bool_or(has_column_privilege($1, c.conrelid, a.attnum, 'INSERT, UPDATE'))
+                 FROM pg_constraint c
+                 JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = ANY (c.conkey)
+                 WHERE c.conrelid = $2::regclass AND c.conname = $3 AND a.attname <> 'tenant_id'",
             )
             .bind(*role)
             .bind(table)
+            .bind(constraint)
             .fetch_one(&world.admin)
             .await
             .unwrap();

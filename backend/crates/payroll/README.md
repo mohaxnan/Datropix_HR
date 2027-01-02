@@ -348,6 +348,9 @@ Only for an open run, all with `payroll.run.edit_amounts`. No table and no file 
   Two equal rows inside one file: the second is refused (REPEATED_IN_FILE). Another amount = one more entry, `same_name_in_run` warns.
 - Overtime is typed as hours (`2:30`, a time cell of Excel, or whole hours) or in the minutes column of older files; both in one row is
   refused, and so is 2.5 or 2,5 (`overtime_hours: DECIMAL_HOURS`). The hours column is a text column, so Excel changes nothing in it.
+- **The last saved file** (T-0280 S5, `src/entry_file_record.rs`, migration 0147): the run answers `last_entry_file` (when, by whom, counts) to whoever reads it, and `GET …/entries-excel/refused` the
+  refused rows (row, employee number, reason codes) to whoever may upload. No amount, name or note is kept; what does not look like an employee number (a name, ten digits or more, an IBAN) is not kept either. The next file replaces them; the
+  lock, a reopening and the job `payroll.run.refused_rows_expire` after 30 days empty the rows and keep the counts; skipping or deleting the run deletes all. A file sent again saves nothing and leaves the record.
 - Rows follow the rules of an entry typed by hand (`runs::entry_problems`, `stored_item`, `insert_entry`). Amounts are never rounded.
 - Reading: `calamine` (rust_xlsxwriter only writes). The file is untrusted: 2 MiB, 10 MiB unpacked (measured before it is parsed), 1000
   filled rows, at most two files read at once. Formulas are never evaluated, the saved value counts. Text is written as text cells.
@@ -384,7 +387,7 @@ way HOUSING is worked out is set here (next section).
 ## How a pay item is set, and formulas (src/item_settings.rs, src/item_rules.rs, src/formula/, T-0280 S3a, migration 0131)
 `/v1/payroll/pay-items/{kind}/{code}/setting` (`?pay_group_id=`), `…/formula-variables`, `…/formula-check`. ADR-0018 with amendment 1.
 - **One setting, two levels.** `payroll_item_settings`: one row per item and scope (company = `pay_group_id` NULL, or a pay group, which wins, value by
-  value) with switch, payment way, way of working out and formula, under one `version`. No row = built in: on, IN_RUN, FIXED_AMOUNT, so a company that
+  value) with switch, payment way, way of working out and formula, under one `version`. No row = built in: on, IN_RUN (`ItemWays::built_in`: OUTSIDE_RUN for two ready additions), FIXED_AMOUNT, so a company that
   exists is paid as before. The company's switch is `stopped_at` of the item (one truth); a trigger raises the version of this row with it.
 - **Only what has an effect can be chosen** (`offered_…`, 400 NOT_OFFERED): FORMULA for an allowance of the list and for HOUSING of the contract; OUTSIDE_RUN and BOTH for an addition (next section). Not yet:
   formulas of additions, a switch of an allowance per pay group. Deductions of attendance and leave: next section.
@@ -422,18 +425,39 @@ way HOUSING is worked out is set here (next section).
   PAYMENT_WAY_NOT_ALLOWED. A later change of the setting moves no entry and marks no run; only a change of the entry's way or item is checked again.
 - **Outside the run** = recorded, in nothing that is calculated: `runs::months_of` leaves it out, which the run and the corrections both use. So it is not in a line, gross, net, the bank file,
   the cost, the reports, the half-wage limit, the wage of the social insurance or of the end of service. It is in `facts.outside_run`, `RunColumns.outside_run`, the summary and the
-  Excel table (column OUTSIDE_RUN and a note). Nowhere does it say that it was paid: nobody records that yet.
+  Excel table (column OUTSIDE_RUN and a note). Whether it was paid is recorded apart (next section).
 - **On paper** (s3f-3): the payslip PDF shows them in a box of its own under the net (`payslip_pdf::outside_inputs`), the summary PDF in a section after the items. Both say "on record, to be paid by
   hand", outside every total. The approver of the run reads people and sum in the request (`outside_run_people`, `outside_run_total`), those of left-out people too.
 - **The switch per pay group** (`src/entry_switches.rs`, s3a-5): `enabled` of the group's row, for a ready type and an own name, wins over the company both ways; null = follows. Every place that
   refuses or offers a name takes `EntrySwitches`. Off is refused (`IN_OPEN_RUN`) while an open run it reaches has an amount, so no switch moves an amount and no run is marked.
 - A new reader of `payroll_run_entries` that adds amounts must leave OUTSIDE_RUN out.
+- **Business trip and expense claim** (S3m-3) start outside the run; the company may choose another way. Their amount is entered by hand until the approved
+  request brings it (T-0270, T-0177).
 - **Ready additions** (`entry_names::READY_ADDITIONS`): codes `ADD_READY_…`, which no company can have. A company that has one of these names as its own keeps it, and is not offered the ready one.
 - **Ready deductions of S3l** (`READY_DEDUCTIONS`, same rule): `DED_READY_PENALTY` for a penalty that was not recorded as a violation (a recorded one is taken by the discipline module, line
   `DISCIPLINARY_DEDUCTION`), and `DED_READY_ADJUSTMENT`. The penalty, and an own deduction called absence or social insurance, answer `also_taken_by_system`: a warning, the system may take it too, and then both lines are taken.
   On a payslip, in the columns of a run and in its file such an own name has «(يدوي)» / "(manual)" behind it (`entry_names::on_a_line`), from the next calculation on.
 - **Own descriptions without a row of the item**: housing and OTHER of the contract (`PATCH`, description only), and what attendance works out (`AttendanceItemInput.description`); in
   `payroll_item_settings.description` of the company's row (0134).
+
+### Overtime by hand (T-0280 S3o, migration 0146)
+
+- The item OVERTIME has the same ways (`attendance_items`: `payment_way`, `default_payment_way`), for the company or a pay group. Built in: in the run, so nobody's pay changes.
+- An **entry** keeps its way. The overtime of the **attendance sheets** takes the default at the calculation (`entry_ways::sheet_overtime_way`); `payroll_runs.sheet_overtime_way` keeps it, and a run
+  that was sent, or was ever locked, is calculated with what it kept.
+- All hours are priced together, so the floor of the law and a formula that depends on the hours hold over both; by hand = all − what the run pays (`EmployeeMonth::overtime_by_hand`). It stands in
+  `facts.outside_run` (code OVERTIME, with minutes), never in a line, the net or the bank file. Overtime is in no social insurance, end of service or leave pay, whichever way it is paid.
+- A **later difference** of a sheet goes the way its month went (`PaidDifference.by_hand`). A **correction** cannot type overtime of a month that paid all of it by hand (409 PAYMENT_WAY_NOT_ALLOWED). The preview of a correction shows the hours by hand and says when the data of today gives others.
+- It counts as pay in `inputs::pay`: a run whose amount by hand is outdated is neither sent nor locked.
+
+## What was paid by hand outside a run (src/outside_payments.rs, T-0280 S3m-3, migration 0148)
+`GET /v1/payroll/runs/{id}/outside-payments`, `POST …/record`, `POST …/take-back`.
+- **One amount** = one person, one code, one run: the sum of that code in `facts.outside_run` of his payslip, whatever it is for. A new kind of amount
+  outside the run is covered as soon as it stands there, with a code of its own. People the run leaves out are included.
+- **No record = due.** Only of a LOCKED run; the day of payment may be earlier. No run, payslip or total changes, and the system sends no money.
+- **Taken back** with a reason: due again, the record stays in the history. A standing record keeps the run locked (409 RUN_PAID_BY_HAND, and a trigger).
+- The right is its own: `payroll.run.pay_outside`, or the role of a pay group with PAY_OUTSIDE. Nobody does it for himself, the account owner excepted.
+- Not built: a list over all months, the employee's own view and the payslip PDF (it says "to be paid by hand", also after it was).
 
 ## What a day or an hour taken off is priced from (src/attendance_items.rs, src/item_base.rs, T-0280 S3d, migration 0135)
 `GET /v1/payroll/attendance-items` (`?pay_group_id=`), `PUT …/{code}`, `POST …/{code}/base-check`. Unpaid leave, sick days below full pay, absence, lateness, early leave, short hours.
@@ -443,6 +467,8 @@ way HOUSING is worked out is set here (next section).
 - **In a run.** `SpokenRules::apply` works out the monthly base of each person into `EmployeeMonth::bases`; `calc::calculate` writes every line at the full wage as always, then
   `at_its_base` prices it from the base and takes the LOWER of the two (`LineFormula::lowered_to`). So no base can take more than today, sick days never more than Art. 117 leaves unpaid.
 - In a month worked in part an allowance counts in a base with what its paid days give, like `days_wage`.
+- A day exempt from attendance deductions (T-0284) is in none of the amounts and numbers of a payslip; `facts.attendance.exempt` says what was
+  found on such days. Overtime and unpaid leave are untouched. Run, trial run and differences read it in one place, `attendance_month`.
 - **Kept.** Formulas in `payroll_runs.item_rules`, the result per person in `facts.attendance.rates.bases`: later attendance differences, corrections that start from what was paid and the
   review of sick days read it there. A second correction of a month whose wage was read anew does not know the base: WAGE_UNKNOWN, start from the data.
 - Below zero or a division by zero: FORMULA_STOPPED, only for who has such a line.
@@ -460,6 +486,10 @@ way HOUSING is worked out is set here (next section).
 - **Overtime** (OVERTIME, T-0280 S3h, migration 0139, an ADDITION row): base over the hour of the full wage, plus the premium of his overtime policy on the basic hour, which the base does not
   change. Floor (Art. 107): hour of the full wage + 50 % of the basic hour, with a day of at most 8 hours also where the company divides by the contract's day; below it the line is raised
   (`LineFormula::raised_to`, `calc::overtime_at`). Built in, the full wage is paid as before, without this floor for the contract's day. The base reads the full wage also in a month worked in part.
+- **The whole formula of overtime** (T-0280 S3n, no migration): while the company setting `payroll.overtime_whole_formula` is on (off at the start), OVERTIME takes `formula` in place of `base`, for
+  the company or a pay group, stored in the same place (`item_base::written` tells the two apart). It names the full wage, the basic salary, the days of the month (30), the hours of a day, the rate, the hours and
+  every allowance in use, with all functions of the engine. Same floor and `raised_to`. A result that cannot be worked out for the hours of this month stops the line (`EmployeeMonth::overtime_problem`).
+  Switching the setting off changes no pay: the formula stays in force, and a base can replace it. `ItemBase::own` keeps it with the rates of the month, so a later difference asks it for all hours of that month.
 - **Penalties** (DISCIPLINARY_DEDUCTION, every penalty that takes money): built in is the BASIC salary. No run reads it and no change marks one. `full_month::PenaltyWages` answers the discipline
   module (port `discipline::PenaltyWage`, wired by the api) when a violation is previewed or recorded, with the group and the amounts of the day it occurred, at most the full wage; the amount is frozen
   there. The caps of a month stay counted on the basic salary (`calc::monthly_penalty_cap`).
@@ -570,7 +600,9 @@ left-out people and `calculated_at` are read by `one_calculation.rs`: `calculate
 PAYROLL_BUSY after five attempts. Whoever reads figures of a run in several statements uses it.
 
 **Filters of a group's people (T-0280 S6).** `GET …/pay-groups/{id}/members` takes the same filters as `/summary` (`run_people.rs`) under the names of that page
-(`org_unit_id`, `work_location_id`, `nationality`, `employment_type`, `payment_method`), before the count and the pages. An org unit or work location the company does not have is 400.
+(`org_unit_id`, `work_location_id`, `nationality`, `employment_type`, `payment_method`, `business_unit_id`, `insurance`), before the count and the pages. An org unit,
+work location or business unit the company does not have is 400. `insurance` asks only whether a registered wage is recorded, never how much. `not_movable` says why
+`movable_from` is null. Both tell who leaves and when, so without `payroll.run.manage` and `people.employee.read` they are null and `month` ends with the next run.
 
 **Notes, bank, part of the people, names of the month (T-0280 S5, migration 0141).**
 - `src/run_notes.rs`: notes of the payroll team on a person in a run. Read by who reads the run, written, changed and deleted by who edits its
@@ -694,6 +726,9 @@ numbers and is never logged (the audit row holds counts only).
 - Still per legal entity (T-0116): holds `create` MONTH_SENT and `mark_stale` (q852-2), `time_locks` and `reopen`
   (q852-3, over-strict), `carry::next_start` (LEAVES_BEFORE / NO_OPEN_RUN look at any group's open run: over-strict, or
   the salary comes back NOT_IN_RUN with a notice).
+- "Moved from another group" in the payslips of a run (`moved_from_group`, T-0280 S5) reads his latest payslip in an earlier
+  LOCKED run. An earlier month that is open or was reopened does not count, so until it is locked (again) the sign can name an
+  older group, or be missing.
 - A group is turned off only under the month-order lock of its legal entity (`update`), and everything that puts a
   person or a run into a group decides `active` again under that lock (`refuse_turned_off` in `place`,
   `runs::create_for`, `trial::create_for`; q852-5). Turning off is refused 409 `active` HAS_MEMBERS (somebody is placed

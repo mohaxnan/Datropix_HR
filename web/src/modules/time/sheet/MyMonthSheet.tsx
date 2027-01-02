@@ -7,6 +7,7 @@ import { useDateFormatters } from '@/lib/date';
 import { Badge } from '@/modules/approvals/approvalsUi';
 import { isCorrectable } from '../timeModel';
 import { useMonthLabel } from '../timeUi';
+import { costsNothing, hasMinutes } from './sheetModel';
 import { SheetTotalsList } from './SheetTotalsList';
 import type { MyAttendanceMonth, MyAttendanceMonthItem } from './sheetTypes';
 import { useSheetText } from './sheetUi';
@@ -54,9 +55,12 @@ export function MyMonthSheet({
   const month = state.data;
   const confirmed = month.status === 'CONFIRMED';
   const open = month.days.filter((day) => day.state === 'OPEN');
-  const decided = month.days.filter((day) => day.state === 'DECIDED');
+  const decided = month.days.filter((day) => day.state === 'DECIDED' && !costsNothing(day));
   /** Once a day however many rows it has. */
   const covered = [...new Map(month.days.filter((day) => (day.excused_minutes ?? 0) > 0).map((day) => [day.work_date, day])).values()];
+
+  /** What was found on days that cost him nothing (T-0284). */
+  const exempt = month.days.filter((day) => costsNothing(day) && day.state !== 'OPEN' && (day.type !== 'POLICY' || hasMinutes(day)));
 
   const facts = (day: MyAttendanceMonthItem) => {
     const what =
@@ -123,6 +127,20 @@ export function MyMonthSheet({
                 <span className="block">
                   {[t('short.covered', { value: text.duration(day.excused_minutes ?? 0) }), ...text.times(day.check_in, day.check_out)].join(' · ')}
                 </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+      {exempt.length > 0 ? (
+        <div>
+          <h3 className="mb-1 text-sm font-semibold">{t('me.exempt')}</h3>
+          <p className="mb-2 text-xs text-muted-foreground">{t('me.exemptNote')}</p>
+          <ul aria-label={t('me.exempt')} className="flex flex-col divide-y divide-border rounded-input border border-border text-sm">
+            {exempt.map((day) => (
+              <li key={`${day.work_date}|${day.type}`} className="px-4 py-2">
+                <span className="block font-medium">{text.day(day.work_date)}</span>
+                <span className="block">{facts(day)}</span>
               </li>
             ))}
           </ul>

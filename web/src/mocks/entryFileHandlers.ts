@@ -164,6 +164,7 @@ function result(judged: Judged[]): EntryFileCheck {
 }
 
 export function createEntryFileHandlers(db: PayrollDb, rules: Rules): RequestHandler[] {
+  const refusedRows = new Map<string, Array<Pick<EntryFileRow, 'row' | 'problems'> & { employee_code: string | null }>>();
   const openRun = (id: string) => {
     const run = db.runs.find((candidate) => candidate.id === id);
     if (!run) return error(404, 'NOT_FOUND');
@@ -210,7 +211,16 @@ export function createEntryFileHandlers(db: PayrollDb, rules: Rules): RequestHan
       if (check !== new URL(request.url).searchParams.get('check')) return error(409, 'CONFLICT', [{ field: 'check', code: 'CHANGED' }]);
       const ready = file.judged.flatMap((row) => (row.ready ? [row.ready] : []));
       for (const input of ready) rules.addEntry(db, file.run, input);
+      const at = new Date().toISOString();
+      file.run.last_entry_file = { at, by: { id: 'mock-user', employee_code: 'EMP-0001', full_name_ar: 'سارة الاختبارية', full_name_en: 'Sara Test' }, saved: ready.length, already_saved, refused };
+      refusedRows.set(file.run.id, file.judged.filter(({ shown }) => shown.status === 'REFUSED').map(({ shown }) => ({ row: shown.row, employee_code: shown.employee_code || null, problems: shown.problems })));
       return HttpResponse.json({ saved: ready.length, already_saved, refused });
+    }),
+    http.get('*/v1/payroll/runs/:runId/entries-excel/refused', ({ params }) => {
+      const run = db.runs.find((candidate) => candidate.id === params.runId);
+      if (!run) return error(404, 'NOT_FOUND');
+      const open = run.status === 'DRAFT' || run.status === 'CALCULATED';
+      return HttpResponse.json({ at: run.last_entry_file?.at ?? null, items: open ? (refusedRows.get(run.id) ?? []) : [] });
     }),
     http.post('*/v1/payroll/runs/:runId/entries-excel/refused', async ({ params, request }) => {
       const file = await read(params.runId, request);

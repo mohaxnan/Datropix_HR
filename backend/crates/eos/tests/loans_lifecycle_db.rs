@@ -44,8 +44,10 @@ use uuid::Uuid;
 
 mod loan_entity;
 mod loan_file;
+mod loan_forgive;
 mod loan_months;
 mod loan_payout;
+mod loan_repeat;
 mod loan_types;
 
 /// T-0244 S5: `payroll::runs::create`, also behind an earlier month that is still open (409 PREVIOUS_UNCLOSED) or
@@ -314,6 +316,7 @@ fn input(employee: Option<Uuid>, principal: i64, count: i32, first: &str) -> Loa
         payout_way: None,
         payout_due_on: None,
         file_ids: Vec::new(),
+        idempotency_key: None,
     }
 }
 
@@ -842,6 +845,7 @@ async fn a_loan_from_request_to_repaid() {
         note: None,
         schedule_version: version,
         change_request_id: None,
+        idempotency_key: None,
     };
     let version = loan.schedule_version;
     let partial = loans::lifecycle::settle(
@@ -1774,6 +1778,7 @@ fn payment(loan: &Loan, amount: i64, request: Option<Uuid>) -> SettleInput {
         note: None,
         schedule_version: loan.schedule_version,
         change_request_id: request,
+        idempotency_key: None,
     }
 }
 

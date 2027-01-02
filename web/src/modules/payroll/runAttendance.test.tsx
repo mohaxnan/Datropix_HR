@@ -579,6 +579,17 @@ describe('adding overtime', () => {
 });
 
 describe('the payslip', () => {
+  it('says what was found on days exempt from deductions, and that nothing was deducted (T-0284)', async () => {
+    const api = await setup({ calculated: false });
+    api.confirm();
+    api.db.attendance.exempt.set(api.first.id, { days: 2, absent_x100: 150, late_minutes: 35, early_leave_minutes: 0, short_minutes: 0, missing_punch_days: 0 });
+    await api.calculate();
+    renderScreen(<PayslipPage runId={api.run.id} employeeId={api.first.id} />, { client: api.client, permissions: ALL, locale: 'en' });
+    const part = within(await screen.findByRole('region', { name: 'Exempt days: nothing deducted for attendance' }));
+    expect(part.getByText('Found on 2 of the exempt days:')).toBeInTheDocument();
+    expect(part.getAllByRole('definition').map((one) => one.textContent)).toEqual(['1.5', '35']);
+  });
+
   it('names the lines, where the attendance came from and what changed no pay', async () => {
     const api = await setup({ calculated: false });
     api.confirm();

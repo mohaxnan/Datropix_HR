@@ -5428,10 +5428,7 @@ async fn the_salary_table_downloads_as_it_was_asked_for() {
     let above = format!("{:?}", &rows[..head]);
     assert!(above.contains(&format!("2 of {} in the run", slips.len())));
     assert!(above.contains("not approved yet"));
-    assert_eq!(
-        rows[head][4],
-        Data::String("Of deductions: =1+1".to_owned())
-    );
+    assert_eq!(rows[head][4], Data::String("=1+1".to_owned()));
     assert_eq!(rows[head + 1][0], Data::String("EGY01".to_owned()));
     assert_eq!(rows[head + 1][2], riyals(expat));
     assert_eq!(rows[head + 1][3], Data::String("Egypt".to_owned()));
@@ -5484,7 +5481,7 @@ async fn the_salary_table_downloads_as_it_was_asked_for() {
             text("Total fixed pay"),
             text("Total additions"),
             text("Gross pay"),
-            text("Of deductions: =1+1"),
+            text("=1+1"),
             text("Total deductions"),
         ]
     );
@@ -6827,6 +6824,75 @@ async fn an_approved_run_with_the_old_overtime_hour_is_not_locked() {
     assert_eq!(error.code, ErrorCode::Conflict);
     assert_eq!(state(&w, locked).await, (RunStatus::Locked, false));
     assert_eq!(payslip_of(&w, locked, w.saudi).await, paid);
+    w.db.drop_database().await;
+}
+
+/// The same with overtime that is paid by hand (T-0280 S3o): its amount is in no line, and no correction could repair it later.
+#[tokio::test]
+async fn an_approved_run_with_the_old_hour_of_overtime_by_hand_is_not_locked() {
+    use payroll::attendance_items::{self, AttendanceItemInput};
+    use payroll::entry_ways::EntryPaymentWay;
+    use payroll::item_settings::PaymentWay;
+    let w = world().await;
+    let hr = caller(&w.hr);
+    elsewhere(
+        &w,
+        &[
+            "UPDATE contracts SET basic_salary = 1200000, housing_allowance = 400000, other_allowances = 85000, \
+           weekly_hours = 48 WHERE tenant_id = $1 AND employee_id = $2",
+        ],
+        w.saudi,
+    )
+    .await;
+    set_overtime_day(&w, Some("CONTRACT")).await;
+    let list = attendance_items::list(&w.module, &hr, None).await.unwrap();
+    let item = list.items.iter().find(|item| item.code == "OVERTIME");
+    let input = AttendanceItemInput {
+        expected_version: item.unwrap().version,
+        payment_way: Some(Some(PaymentWay::OutsideRun)),
+        ..Default::default()
+    };
+    attendance_items::set(&w.module, &hr, &meta(), "OVERTIME", None, &input)
+        .await
+        .unwrap();
+    let run = calculated_for(&w, w.entity, "2026-11").await;
+    let overtime = RunEntryInput {
+        payment_way: Some(EntryPaymentWay::OutsideRun),
+        ..entry(w.saudi, EntryKind::Overtime, "OVERTIME", 0, 120)
+    };
+    add(&w, run, &overtime).await;
+    let by_hand = async || {
+        let slip = payslip_of(&w, run, w.saudi).await;
+        assert_eq!(amount(&slip, "OVERTIME"), None);
+        let outside = slip.facts.outside_run.iter();
+        outside
+            .map(|one| (one.minutes, one.amount))
+            .collect::<Vec<_>>()
+    };
+    calculate(&w, run).await;
+    approve(&w, run).await;
+    assert_eq!(by_hand().await, [(Some(120), 15_868)]);
+
+    set_overtime_day(&w, None).await;
+    let error = payroll::runs::lock(&w.module, &hr, &meta(), run)
+        .await
+        .unwrap_err();
+    let (code, details) = refusal_of(error);
+    assert_eq!(code, ErrorCode::Conflict);
+    assert_eq!(
+        details,
+        [
+            detail("run", "INPUTS_CHANGED"),
+            detail("employee:SAU01", "PAY_CHANGED")
+        ]
+    );
+    assert_eq!(state(&w, run).await, (RunStatus::Calculated, true));
+    assert_eq!(by_hand().await, [(Some(120), 15_868)]);
+
+    calculate(&w, run).await;
+    approve(&w, run).await;
+    lock(&w, run).await;
+    assert_eq!(by_hand().await, [(Some(120), 19_042)]);
     w.db.drop_database().await;
 }
 

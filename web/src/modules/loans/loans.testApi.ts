@@ -15,6 +15,8 @@ export const ALL = grantedPermissions([
   PERMISSION.loansManage,
   PERMISSION.loansDisburse,
 ]);
+/** And the right that no ready role but the company owner's holds. */
+export const FORGIVES = grantedPermissions([PERMISSION.employeeRead, PERMISSION.loansRead, PERMISSION.loansManage, PERMISSION.loansForgive]);
 
 /** Signed in as someone without a loan in the list: an HR person acting on others. */
 export const HR = { meIndex: 7 };

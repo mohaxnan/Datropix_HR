@@ -881,6 +881,25 @@ pub const TENANT_TABLES: &[TenantTable] = &[
                  INSERT INTO payroll_run_notes (tenant_id, run_id, employee_id, body, created_by_membership_id) \
                  SELECT r.tenant_id, r.id, e.id, 'Synthetic', m.id FROM r, employees e, user_memberships m LIMIT 1",
     },
+    // T-0280 S3m-3 (0148): an amount of a run that was paid by hand.
+    TenantTable {
+        name: "payroll_outside_payments",
+        insert: "WITH r AS (INSERT INTO payroll_runs (tenant_id, legal_entity_id, period_start, period_end) \
+                 SELECT $1, id, DATE '2080-01-01' + (('x' || left(md5($2::text), 6))::bit(24)::int % 3000), DATE '2099-01-01' \
+                 FROM legal_entities LIMIT 1 RETURNING tenant_id, id) \
+                 INSERT INTO payroll_outside_payments (tenant_id, run_id, employee_id, code, amount, paid_on, idempotency_key, recorded_by_membership_id) \
+                 SELECT r.tenant_id, r.id, e.id, 'BONUS', 100, DATE '2026-01-31', gen_random_uuid(), m.id \
+                 FROM r, employees e, user_memberships m LIMIT 1",
+    },
+    // T-0280 S5 (0147): what the last file of entries of a run did.
+    TenantTable {
+        name: "payroll_run_entry_files",
+        insert: "WITH r AS (INSERT INTO payroll_runs (tenant_id, legal_entity_id, period_start, period_end) \
+                 SELECT $1, id, DATE '2070-01-01' + (('x' || left(md5($2::text), 6))::bit(24)::int % 3000), DATE '2090-01-01' \
+                 FROM legal_entities LIMIT 1 RETURNING tenant_id, id) \
+                 INSERT INTO payroll_run_entry_files (tenant_id, run_id, saved_by_membership_id, saved, already_saved, refused) \
+                 SELECT r.tenant_id, r.id, m.id, 1, 0, 0 FROM r, user_memberships m LIMIT 1",
+    },
     TenantTable {
         name: "payroll_runs",
         insert: "INSERT INTO payroll_runs (tenant_id, legal_entity_id, period_start, period_end) \
@@ -1733,9 +1752,14 @@ pub async fn insert_platform_rows(pool: &PgPool, tenant: Uuid, user: Uuid, membe
         "INSERT INTO payroll_run_entries (tenant_id, run_id, employee_id, kind, code, overtime_minutes, created_by_membership_id) \
          SELECT $1, r.id, e.id, 'OVERTIME', 'OVERTIME', 60, $3 FROM payroll_runs r JOIN employees e ON e.tenant_id = r.tenant_id \
          WHERE r.tenant_id = $1",
+        "INSERT INTO payroll_run_entry_files (tenant_id, run_id, saved_by_membership_id, saved, already_saved, refused) \
+         SELECT $1, r.id, $3, 1, 0, 0 FROM payroll_runs r WHERE r.tenant_id = $1",
         "INSERT INTO payroll_run_notes (tenant_id, run_id, employee_id, body, created_by_membership_id) \
          SELECT $1, r.id, e.id, 'Synthetic', $3 FROM payroll_runs r JOIN employees e ON e.tenant_id = r.tenant_id \
          WHERE r.tenant_id = $1",
+        "INSERT INTO payroll_outside_payments (tenant_id, run_id, employee_id, code, amount, paid_on, idempotency_key, recorded_by_membership_id) \
+         SELECT $1, r.id, e.id, 'BONUS', 100, DATE '2026-03-31', gen_random_uuid(), $3 FROM payroll_runs r \
+         JOIN employees e ON e.tenant_id = r.tenant_id WHERE r.tenant_id = $1",
         "INSERT INTO payroll_payslips (tenant_id, run_id, employee_id, employee_code, days_in_period, employed_days, \
          gross_amount, deduction_amount, net_amount, employer_contribution, lines, facts) \
          SELECT $1, r.id, e.id, e.employee_code, 31, 31, 100000, 0, 100000, 0, '[]', '{}' \

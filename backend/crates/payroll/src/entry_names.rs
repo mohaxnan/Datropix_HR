@@ -45,6 +45,8 @@ pub(crate) struct ReadyType {
     pub code: &'static str,
     pub name_ar: &'static str,
     pub name_en: &'static str,
+    /// How it is paid until the company says otherwise (T-0280 S3m-3).
+    pub way: PaymentWay,
 }
 
 const fn ready(code: &'static str, name_ar: &'static str, name_en: &'static str) -> ReadyType {
@@ -52,11 +54,13 @@ const fn ready(code: &'static str, name_ar: &'static str, name_en: &'static str)
         code,
         name_ar,
         name_en,
+        way: PaymentWay::InRun,
     }
 }
 
-/// In the order of the list. Not here yet: the expense claim and the business trip itself, whose amounts come from other parts.
-const READY_ADDITIONS: [ReadyType; 8] = [
+/// In the order of the list. The trip and the expense claim have no amount of their own yet: it is entered by hand until the
+/// approved request brings it (T-0270, T-0177).
+const READY_ADDITIONS: [ReadyType; 10] = [
     ready(
         "ADD_READY_SPECIAL_ALLOWANCE",
         "بدل خاص",
@@ -81,6 +85,14 @@ const READY_ADDITIONS: [ReadyType; 8] = [
         "مصاريف رحلة عمل",
         "Business trip expenses",
     ),
+    ReadyType {
+        way: PaymentWay::OutsideRun,
+        ..ready("ADD_READY_BUSINESS_TRIP", "رحلة عمل", "Business trip")
+    },
+    ReadyType {
+        way: PaymentWay::OutsideRun,
+        ..ready("ADD_READY_EXPENSE_CLAIM", "مطالبة مالية", "Expense claim")
+    },
 ];
 
 /// A penalty typed by hand. One that was recorded as a violation is taken by the discipline module, on a line of its own.
@@ -140,6 +152,14 @@ pub(crate) fn about_type(code: &str) -> Option<(&'static str, &'static str)> {
             "تعويض ما صرفه الموظف في رحلة عمل",
             "Money back for what the employee spent on a business trip",
         ),
+        "ADD_READY_BUSINESS_TRIP" => (
+            "ما يستحقه الموظف عن رحلة عمل كلفه بها صاحب العمل",
+            "What the employee is due for a business trip he was sent on",
+        ),
+        "ADD_READY_EXPENSE_CLAIM" => (
+            "مبلغ دفعه الموظف عن العمل ويُعاد إليه",
+            "Money the employee paid for work and gets back",
+        ),
         "ALLOWANCE_DIFFERENCE" => (
             "فرق في بدل لم يُصرف كاملًا",
             "The missing part of an allowance that was not paid in full",
@@ -165,7 +185,7 @@ pub(crate) fn about_type(code: &str) -> Option<(&'static str, &'static str)> {
 }
 
 /// The listed types of each kind, in the order the web offers them.
-const LISTED_ADDITIONS: [&str; 13] = [
+const LISTED_ADDITIONS: [&str; 15] = [
     "BONUS",
     "COMMISSION",
     "ADD_READY_SPECIAL_ALLOWANCE",
@@ -176,6 +196,8 @@ const LISTED_ADDITIONS: [&str; 13] = [
     "ADD_READY_RAMADAN",
     "ADD_READY_EID",
     "ADD_READY_TRIP_EXPENSES",
+    "ADD_READY_BUSINESS_TRIP",
+    "ADD_READY_EXPENSE_CLAIM",
     "ALLOWANCE_DIFFERENCE",
     "PRIOR_UNDERPAYMENT",
     OTHER_ADDITION,
@@ -296,9 +318,15 @@ pub(crate) fn taken_by_system(
     if code == PENALTY_BY_HAND {
         return Some("DISCIPLINARY_DEDUCTION".to_owned());
     }
-    let named = name_ar.and_then(by_hand_too);
-    named
-        .or_else(|| name_en.and_then(by_hand_too))
+    // A penalty of the company's own is the same as the ready one (q1035-8).
+    let line = |name: &str| {
+        by_hand_too(name).or_else(|| {
+            (ready_named(kind, name) == Some(PENALTY_BY_HAND)).then_some("DISCIPLINARY_DEDUCTION")
+        })
+    };
+    name_ar
+        .and_then(line)
+        .or_else(|| name_en.and_then(line))
         .map(str::to_owned)
 }
 
@@ -1333,6 +1361,15 @@ mod tests {
         assert_eq!(of(Deduction, "غياب مستند", None), None);
         let penalty = taken_by_system(Deduction, PENALTY_BY_HAND, None, None);
         assert_eq!(penalty.as_deref(), Some("DISCIPLINARY_DEDUCTION"));
+        for (ar, en) in [
+            ("خصم جزائي", None),
+            ("حسم جزائي", None),
+            ("بند", Some("penalty deduction")),
+        ] {
+            assert_eq!(of(Deduction, ar, en), penalty, "{ar}");
+            assert_eq!(of(Addition, ar, en), None);
+        }
+        assert_eq!(of(Deduction, "تسوية يدوية", None), None);
         assert!(about_type(PENALTY_BY_HAND).is_some());
         // The text names the other type as the list does.
         let (ar, en) = about_type("DED_READY_ADJUSTMENT").unwrap();

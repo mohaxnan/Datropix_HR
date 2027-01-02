@@ -36,7 +36,7 @@ use crate::deduction_limit::{self, Consents, PayslipDeductionLimit, hold_differe
 use crate::entry_files::{ENTRY_OWNER_TYPE, count_files};
 use crate::entry_names::{self, EntryItem, KnownName};
 use crate::entry_switches::EntrySwitches;
-use crate::entry_ways::{EntryPaymentWay, OutsideRunAmount, Ways};
+use crate::entry_ways::{EntryPaymentWay, OutsideRunAmount, Ways, sheet_overtime_way};
 use crate::gosi::{GosiRegime, terms_on};
 use crate::group_rights::{GroupRight, groups_with, on_run};
 use crate::payslips::{
@@ -251,6 +251,10 @@ pub struct PayrollRun {
     /// yet. A group that does not share payslips shows none (T-0280). Always sent.
     #[cfg_attr(feature = "openapi", schema(required = false, value_type = Option<CivilDate>))]
     pub payslips_shared_from: Option<NaiveDate>,
+    /// The last file of entries that was saved in this run (T-0280 S5): when, by whom and the counts; null when none was. Always
+    /// sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub last_entry_file: Option<crate::entry_file_record::RunEntryFile>,
     /// What the group chose when the run was opened; None = the company's setting
     /// ([`crate::attendance_month::source_of_run`]). The answer is `source` of the run's attendance.
     #[serde(skip)]
@@ -433,7 +437,7 @@ pub struct RunEntryInput {
     /// agreed to give this amount back, not in the future (IN_THE_FUTURE). The entry is saved without it, but the
     /// run cannot be sent for approval until it is recorded (T-0229).
     pub consent_on: Option<CivilDate>,
-    /// An ADDITION with an amount: in the run or outside it (T-0280), one of the ways the item has in the run's pay group (else
+    /// An ADDITION with an amount, or OVERTIME: in the run or outside it (T-0280), one of the ways the item has in the run's pay group (else
     /// 409 `payment_way` PAYMENT_WAY_NOT_ALLOWED). Without it the entry takes the default of the item. OUTSIDE_RUN for anything
     /// else: NOT_ALLOWED.
     pub payment_way: Option<EntryPaymentWay>,
@@ -611,6 +615,7 @@ async fn complete(tx: &mut TenantTx, runs: &mut [PayrollRun]) -> Result<(), AppE
     flag_outdated(tx, runs).await?;
     crate::payments::fill_summaries(tx, runs).await?;
     crate::skip_items::fill_previous_skipped(tx, runs).await?;
+    crate::entry_file_record::fill(tx, runs).await?;
     crate::pay_groups::fill(tx, runs).await
 }
 
@@ -869,6 +874,7 @@ fn to_run(row: &sqlx::postgres::PgRow) -> Result<PayrollRun, sqlx::Error> {
         },
         pay_date: pay_date.map(CivilDate::from_naive),
         payslips_shared_from: row.try_get("payslips_shared_from")?,
+        last_entry_file: None,
         attendance_source: crate::pay_group_settings::source_from(attendance_source.as_deref())?,
     })
 }
@@ -1408,9 +1414,9 @@ pub(crate) fn entry_problems(
     if input.consent_on.is_some() && !overpaid {
         problems.push(field_error("consent_on", "NOT_ALLOWED"));
     }
-    // Days are priced by the run, and a deduction or overtime is always a part of it.
+    // Days are priced by the run, and a deduction is always a part of it.
     if input.payment_way == Some(EntryPaymentWay::OutsideRun)
-        && (input.kind != EntryKind::Addition || input.days.is_some())
+        && (input.kind == EntryKind::Deduction || input.days.is_some())
     {
         problems.push(field_error("payment_way", "NOT_ALLOWED"));
     }
@@ -1479,7 +1485,7 @@ pub struct RunEntryUpdate {
     /// PRIOR_OVERPAYMENT: the date of the employee's written consent, as in RunEntryInput. It belongs to the amount:
     /// another amount without it removes the recorded date.
     pub consent_on: Option<CivilDate>,
-    /// An ADDITION with an amount: the other way, as in RunEntryInput. Without it the entry keeps its way, also when the item
+    /// An ADDITION with an amount, or OVERTIME: the other way, as in RunEntryInput. Without it the entry keeps its way, also when the item
     /// lost it since; with another item or in `days` the way has to fit (409 PAYMENT_WAY_NOT_ALLOWED, 400 NOT_ALLOWED).
     pub payment_way: Option<EntryPaymentWay>,
     /// Why it changes, 3–300 characters after trimming (else 400 `reason` LENGTH). For HR only: kept in the audit row and shown
@@ -2067,6 +2073,8 @@ pub(crate) struct Months {
     attendance: RunMonth,
     /// The formulas of the allowances it was worked out with (T-0280).
     rules: crate::item_rules::RunRules,
+    /// How the overtime of the sheets is paid, for the run to keep (T-0280).
+    sheet_overtime: EntryPaymentWay,
 }
 
 /// What the modules say today about the month of `run`, for everyone it covers or for `only` one person (T-0203),
@@ -2126,6 +2134,8 @@ pub(crate) async fn months_of(
     let rules = crate::item_rules::of_run(tx, run.id, run.pay_group_id, kept).await?;
     let item_names = crate::item_rules::names_of(&crate::components::current_names(tx).await?);
     let spoken_rules = rules.in_words(item_names);
+    let sheet_overtime = sheet_overtime_way(tx, run.id, run.pay_group_id, kept).await?;
+    let sheet_by_hand = sheet_overtime == EntryPaymentWay::OutsideRun;
     let takes_absence = month_read.takes_absence();
     let mut people = Vec::with_capacity(employees.len());
     for employee in employees {
@@ -2151,7 +2161,11 @@ pub(crate) async fn months_of(
         let mine = entries.iter().filter(|e| e.employee_id == employee.id);
         let mut additions = Vec::new();
         let mut minus = month_read.taken(employee.id);
-        let mut overtime_minutes = 0i64;
+        // What HR entered, and what of all overtime is paid by hand.
+        let (mut overtime_minutes, mut by_hand) = (0i64, 0i64);
+        if sheet_by_hand {
+            by_hand += attendance.overtime_minutes;
+        }
         let (mut days_added, mut days_deducted) = (0i64, 0i64);
         let mut outside_run = Vec::new();
         for entry in mine {
@@ -2171,7 +2185,11 @@ pub(crate) async fn months_of(
                     minus.push((entry.code.clone(), entry.amount.map_or(0, Money::halalas)));
                 }
                 EntryKind::Overtime => {
-                    overtime_minutes += i64::from(entry.overtime_minutes.unwrap_or(0));
+                    let minutes = i64::from(entry.overtime_minutes.unwrap_or(0));
+                    overtime_minutes += minutes;
+                    if entry.payment_way == EntryPaymentWay::OutsideRun {
+                        by_hand += minutes;
+                    }
                 }
             }
         }
@@ -2247,7 +2265,7 @@ pub(crate) async fn months_of(
                     deducted_bp: leave::law::FULL_PAY_BP - tier.pay_bp,
                 })
                 .collect(),
-            overtime_minutes: overtime_minutes + attendance.overtime_minutes,
+            overtime_minutes: overtime_minutes + attendance.overtime_minutes - by_hand,
             days_added,
             days_deducted,
             additions,
@@ -2263,6 +2281,16 @@ pub(crate) async fn months_of(
         });
         if let Some(month) = &mut month {
             facts.formula_stops = spoken_rules.apply(month);
+            facts.outside_run.extend(
+                month
+                    .overtime_by_hand(by_hand)
+                    .map(OutsideRunAmount::of_overtime),
+            );
+            // All hours are priced together, so those by hand can stop the formula as well.
+            let stopped = month.overtime_problem(month.overtime_minutes + by_hand);
+            if let Some(problem) = stopped.filter(|_| by_hand > 0) {
+                crate::item_rules::stop_overtime(&mut facts.formula_stops, problem);
+            }
         }
         facts.employment = Some(Employment {
             first_day: CivilDate::from_naive(first),
@@ -2275,6 +2303,7 @@ pub(crate) async fn months_of(
             overtime_minutes,
             days_added,
             days_deducted,
+            sheet_by_hand,
         };
         facts.attendance = month_read.record(
             employee.id,
@@ -2294,6 +2323,7 @@ pub(crate) async fn months_of(
         people,
         attendance: month_read,
         rules,
+        sheet_overtime,
     })
 }
 
@@ -2319,6 +2349,7 @@ pub(crate) async fn calculate_up_to(
         people: mut prepared,
         attendance: month_read,
         rules,
+        sheet_overtime,
     } = months_of(module, tx, &run, &entries, basis, None).await?;
     let ids: Vec<Uuid> = prepared.iter().map(|p| p.employee.id).collect();
     let consents = Consents::read(tx, &ids).await?;
@@ -2358,6 +2389,11 @@ pub(crate) async fn calculate_up_to(
             if !basis.before_limits {
                 let decision = decisions.get(&employee.id);
                 hold_differences(employee.id, month, facts, &consents, decision, &base);
+            }
+            // Of the differences that do not wait.
+            if let Some(attendance) = &facts.attendance {
+                let settled = crate::attendance_difference::outside_run(&attendance.differences);
+                facts.outside_run.extend(settled);
             }
             let half = deduction_budget(&base);
             own.insert(employee.id, base);
@@ -2647,7 +2683,8 @@ pub(crate) async fn calculate_up_to(
     sqlx::query(
         "UPDATE payroll_runs SET status = 'CALCULATED', employee_count = $3, gross_total = $4, \
          deduction_total = $5, net_total = $6, employer_contribution_total = $7, warning_count = $8, \
-         needs_recalculation = false, calculated_at = now(), item_rules = $9, item_switches = $10 WHERE tenant_id = $1 AND id = $2",
+         needs_recalculation = false, calculated_at = now(), item_rules = $9, item_switches = $10, \
+         sheet_overtime_way = $11 WHERE tenant_id = $1 AND id = $2",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(run_id)
@@ -2665,6 +2702,7 @@ pub(crate) async fn calculate_up_to(
             .transpose()
             .map_err(|_| AppError::internal())?,
     )
+    .bind(sheet_overtime.as_db())
     .execute(&mut **tx)
     .await
     .map_err(query_failed("update run totals"))?;
@@ -3119,6 +3157,7 @@ async fn lock_once(
     .execute(&mut *tx)
     .await
     .map_err(query_failed("lock run"))?;
+    crate::entry_file_record::forget_rows(&mut tx, run_id).await?;
     // The loan installments this run held are now deducted (T-0122).
     let installments = loans::payroll::confirm_run(&mut tx, run_id).await?;
     // The disciplinary penalties this run held are now deducted (T-0124).

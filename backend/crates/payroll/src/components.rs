@@ -107,7 +107,7 @@ pub(crate) const READY_ALLOWANCES: [ReadyAllowance; 7] = [
         own_codes: &["PHONE", "MOBILE"],
         ..ready(
             "PAY_READY_MOBILE",
-            ("بدل الهاتف", "Mobile allowance"),
+            ("بدل هاتف", "Mobile allowance"),
             (
                 "مبلغ شهري للمكالمات والإنترنت لأغراض العمل",
                 "A monthly amount for calls and data used for work",
@@ -126,7 +126,7 @@ pub(crate) const READY_ALLOWANCES: [ReadyAllowance; 7] = [
         own_codes: &["EDUCATION", "EDUCATIONAL"],
         ..ready(
             "PAY_READY_EDUCATION",
-            ("بدل التعليم", "Education allowance"),
+            ("بدل تعليم", "Education allowance"),
             (
                 "مبلغ شهري لتعليم الموظف أو أبنائه",
                 "A monthly amount for the education of the employee or the children",

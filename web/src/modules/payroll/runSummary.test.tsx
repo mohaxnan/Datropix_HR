@@ -78,7 +78,7 @@ describe('the run summary on the run page (T-0244 S1)', () => {
     expect(card('FIXED_PAY').querySelector('[data-summary-total]')).toHaveTextContent(sar(data.totals.fixed_pay));
     expect(card('ADDITION').querySelector('[data-summary-total]')).toHaveTextContent(sar(data.totals.additions));
     expect(card('DEDUCTION').querySelector('[data-summary-total]')).toHaveTextContent(sar(data.totals.deductions));
-    expect(card('GOSI').querySelector('[data-summary-total]')).toHaveTextContent(sar(data.totals.employer));
+    expect(card('GOSI').querySelector('[data-summary-total]')).toHaveTextContent(sar(data.totals.employer + data.by_item.find(({ code }) => code === 'GOSI_EMPLOYEE')!.amount));
 
     const methods = within(report.getByRole('region', { name: 'طريقة الدفع' }));
     // Whoever is paid in cash is not called "no bank account" (F8); the two together are the server's row.
@@ -142,6 +142,46 @@ describe('the run summary on the run page (T-0244 S1)', () => {
     const line = (await screen.findByText(/^بنود أخرى/, { selector: 'li span' })).closest('li')!;
     expect(line).toHaveTextContent('123.45');
     expect(line).toHaveTextContent('3 موظفين');
+  });
+
+  const showReport = (data: Schemas['RunSummary']) =>
+    renderScreen(<Panel run={setup().run} outdated={false} />, { client: createMockApiClient([http.get(`*${SUMMARY}`, () => HttpResponse.json(data))]) });
+  const ring = (group: string) => document.querySelector<HTMLElement>(`[data-summary-group="${group}"]`)!;
+
+  it('every ring without an item says which part is empty', async () => {
+    showReport({ ...setup().summary(), by_item: [] });
+    for (const text of ['لا توجد مستحقات في هذا المسير.', 'لا توجد إضافات في هذا المسير.', 'لا توجد استقطاعات في هذا المسير.', 'لا توجد تأمينات في هذا المسير.'])
+      expect(await screen.findByText(text)).toBeInTheDocument();
+  });
+
+  it('a million and more is short, and whole at the focus, at a tap and for a screen reader', async () => {
+    const data = setup().summary();
+    const basic = data.by_item.find(({ code }) => code === 'BASIC')!;
+    const { user } = showReport({ ...data, by_item: [{ ...basic, amount: 123_456_789 }], totals: { ...data.totals, fixed_pay: 123_456_789, net: 234_567_891 } });
+    const amounts = await within(await screen.findByRole('region', { name: 'المستحقات' })).findAllByRole('button', { name: '1,234,567.89' });
+    // In the middle of the ring and in its list.
+    expect(amounts).toHaveLength(2);
+    expect(amounts[1]).toHaveTextContent('1.2M');
+    expect(screen.getByText(/^المبالغ المختصرة، مثل 1\.2M/)).toBeInTheDocument();
+    await user.click(amounts[1]!);
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('1,234,567.89');
+    expect(within(screen.getByRole('region', { name: 'طريقة الدفع' })).getByRole('row', { name: /^الإجمالي/ })).toHaveTextContent('2.3M');
+    // The two figures on top are never short.
+    expect(document.querySelector('[data-report-figure="net"]')).not.toHaveTextContent('M');
+  });
+
+  it('the largest item comes first, equal ones by name; a very small one still has a piece that is seen', async () => {
+    const data = setup().summary();
+    const basic = data.by_item.find(({ code }) => code === 'BASIC')!;
+    const item = (code: string, name_ar: string, amount: number) => ({ ...basic, code, name_ar, amount });
+    showReport({ ...data, by_item: [item('A', 'صغير', 1), item('B', 'ياء', 50_000), item('C', 'ألف', 50_000), item('D', 'الأكبر', 900_000)] });
+    await screen.findByText(/^الأكبر/, { selector: 'li span' });
+    expect(within(ring('FIXED_PAY')).getAllByRole('listitem').map((one) => one.textContent!.split(' ')[0])).toEqual(['الأكبر', 'ألف', 'ياء', 'صغير']);
+    const pieces = [...ring('FIXED_PAY').querySelectorAll('circle title')].map((title) => ({ text: title.textContent, length: Number(title.parentElement!.getAttribute('stroke-dasharray')!.split(' ')[0]) }));
+    expect(pieces.at(-1)!.text).toBe('صغير: 0.01');
+    expect(pieces.at(-1)!.length).toBeGreaterThan(0.5);
+    // No larger than it takes to be seen: the ring would not be true.
+    expect(pieces.at(-1)!.length).toBeLessThan(1);
   });
 });
 

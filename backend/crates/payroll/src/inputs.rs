@@ -52,7 +52,7 @@ const NO_INPUT: [&str; 7] = [
 /// thought of counts and costs a second look, never a wrong payslip. Whoever makes the calculation
 /// read more takes its name out. The attendance sheet is missing on purpose: payroll will read it
 /// (T-0149 part 3).
-const NO_INPUT_ACTIONS: [&str; 53] = [
+const NO_INPUT_ACTIONS: [&str; 55] = [
     "discipline.violation.acknowledge",
     "discipline.violation.record",
     "discipline.violation.statement",
@@ -62,6 +62,8 @@ const NO_INPUT_ACTIONS: [&str; 53] = [
     "loans.loan.statement",
     "payroll.calculation_setting.update",
     "payroll.entry_file.template",
+    "payroll.outside_payment.record",
+    "payroll.outside_payment.take_back",
     "payroll.pay_group.create",
     "payroll.pay_group.update",
     "payroll.pay_group.update_approval",
@@ -365,8 +367,11 @@ fn reasons(old: &Payslip, new: &Payslip) -> Vec<&'static str> {
 /// (kind, code, amount, quantity, rate) of a line.
 type Priced<'a> = (LineKind, &'a str, i64, Option<i64>, Option<i32>);
 
-/// Everything of a payslip that is pay, or is carried to a later month; without names, in one order.
-fn pay(p: &Payslip) -> (i32, Vec<Priced<'_>>, BTreeMap<&str, i64>) {
+/// (code, minutes, amount) of what is paid by hand, outside the run.
+type ByHand<'a> = (&'a str, Option<i64>, i64);
+
+/// Everything of a payslip that is pay, is to be paid by hand, or is carried to a later month; without names, in one order.
+fn pay(p: &Payslip) -> (i32, Vec<Priced<'_>>, BTreeMap<&str, i64>, Vec<ByHand<'_>>) {
     let mut lines: Vec<Priced<'_>> = p
         .lines
         .iter()
@@ -378,7 +383,12 @@ fn pay(p: &Payslip) -> (i32, Vec<Priced<'_>>, BTreeMap<&str, i64>) {
     for line in p.facts.carried_forward.iter().filter(|line| !notes(line)) {
         *carried.entry(line.code.as_str()).or_default() += line.amount;
     }
-    (p.employed_days, lines, carried)
+    let by_hand = p.facts.outside_run.iter();
+    let mut by_hand: Vec<ByHand<'_>> = by_hand
+        .map(|one| (one.code.as_str(), one.minutes, one.amount))
+        .collect();
+    by_hand.sort_unstable();
+    (p.employed_days, lines, carried, by_hand)
 }
 
 fn full_wage(p: &Payslip) -> Option<i64> {
@@ -710,6 +720,51 @@ mod tests {
             counts(many, json!({ "imported": 9 })),
             "an older row without its times"
         );
+    }
+
+    /// What is paid by hand is in no line: an approved run with the old amount of it is outdated all the same.
+    #[test]
+    fn an_amount_outside_the_run_is_compared_too() {
+        let by_hand = |code: &str, minutes, amount| crate::entry_ways::OutsideRunAmount {
+            code: code.to_owned(),
+            name_ar: "قديم".to_owned(),
+            name_en: "Old".to_owned(),
+            amount,
+            minutes,
+            overtime: None,
+            formula: None,
+        };
+        let with = |outside: Vec<_>| {
+            let mut slip = slip(1, &month());
+            slip.facts.outside_run = outside;
+            slip
+        };
+        let overtime = by_hand("OVERTIME", Some(120), 15_868);
+        let bonus = by_hand("BONUS", None, 50_000);
+        let old = with(vec![overtime.clone(), bonus.clone()]);
+        let found = |new: &Payslip| {
+            compare(std::slice::from_ref(&old), std::slice::from_ref(new))
+                .into_iter()
+                .map(|changed| changed.code)
+                .collect::<Vec<_>>()
+        };
+        // Another name or another order is no change.
+        let mut named = overtime.clone();
+        named.name_en = "New".to_owned();
+        assert!(found(&with(vec![bonus.clone(), named])).is_empty());
+        for outside in [
+            vec![by_hand("OVERTIME", Some(120), 19_042), bonus.clone()],
+            vec![by_hand("OVERTIME", Some(180), 15_868), bonus.clone()],
+            vec![overtime.clone(), by_hand("BONUS", None, 50_001)],
+            vec![overtime.clone()],
+            vec![
+                overtime.clone(),
+                bonus.clone(),
+                by_hand("ATTENDANCE_DIFFERENCE_2026_10", None, -7_083),
+            ],
+        ] {
+            assert_eq!(found(&with(outside)), ["PAY_CHANGED"]);
+        }
     }
 
     #[test]

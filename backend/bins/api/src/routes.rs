@@ -39,6 +39,7 @@ pub mod payroll_limits;
 pub mod payroll_month;
 pub mod payroll_month_order;
 pub mod payroll_open;
+pub mod payroll_outside_payments;
 pub mod payroll_pay_groups;
 pub mod payroll_pay_items;
 pub mod payroll_payments;
@@ -611,6 +612,8 @@ fn time_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
             time::list_employee_rules,
             time::create_employee_rule
         ))
+        .routes(routes!(time::create_employee_rules))
+        .routes(routes!(time::end_employee_rules))
         .routes(routes!(
             time::update_employee_rule,
             time::delete_employee_rule
@@ -751,7 +754,10 @@ fn payroll_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
         .routes(routes!(payroll::download_payroll_entry_template))
         .routes(routes!(payroll::check_payroll_entry_file))
         .routes(routes!(payroll::save_payroll_entry_file))
-        .routes(routes!(payroll::download_refused_payroll_entries))
+        .routes(routes!(
+            payroll::download_refused_payroll_entries,
+            payroll::list_refused_payroll_entries
+        ))
         .routes(routes!(payroll::calculate_payroll_run))
         .routes(routes!(payroll::review_payroll_run))
         .routes(routes!(payroll::lock_payroll_run))
@@ -792,6 +798,11 @@ fn payroll_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
         .routes(routes!(payroll_payments::undo_carried_run_salaries))
         .routes(routes!(payroll_payments::list_carried_salaries))
         .routes(routes!(payroll_payments::get_payslip_payment_history))
+        .routes(routes!(payroll_outside_payments::list_outside_payments))
+        .routes(routes!(payroll_outside_payments::record_outside_payments))
+        .routes(routes!(
+            payroll_outside_payments::take_back_outside_payments
+        ))
         .routes(routes!(payroll_open::list_open_attendance_differences))
         .routes(routes!(payroll_open::list_open_salaries))
         .routes(routes!(payroll_holds::list_payroll_run_exclusions))
@@ -842,6 +853,7 @@ fn benefit_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
         .routes(routes!(loans::close_loan_change_request))
         .routes(routes!(loans::withdraw_loan_change_request))
         .routes(routes!(loans::get_loan_timeline))
+        .routes(routes!(loans::forgive_loan))
         .routes(routes!(loans::add_to_loan))
         .routes(routes!(loans::list_loan_settlements))
         .routes(routes!(loans::download_loan_statement_pdf))

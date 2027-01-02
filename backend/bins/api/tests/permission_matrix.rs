@@ -923,6 +923,8 @@ struct PayrollIds {
     /// LOCKED (2026-03), the employee's payment recorded.
     paid: Uuid,
     paid_payslip: Uuid,
+    /// T-0280 S3m-3: both runs have an amount outside the run; in `paid` it is recorded as paid by hand.
+    paid_by_hand: Uuid,
     /// T-0229: a court decision of somebody else, to end.
     court_decision: Uuid,
     /// T-0244 S7: an open salary hold of that other employee (from 2030-01, so no run is touched), to release.
@@ -1985,6 +1987,26 @@ fn roster_cases(fixture: &Fixture) -> Vec<Case> {
             ADMINS,
         ),
         case(
+            "POST",
+            "/v1/time/employee-rules/batch",
+            "/v1/time/employee-rules/batch".into(),
+            Some(json!({
+                "employee_ids": [employee],
+                "rule": {
+                    "punch_exempt": false, "deduction_exempt": true, "ramadan_reduced": false,
+                    "effective_from": "2029-07-01", "effective_to": "2029-07-31", "reason_code": "ARRANGEMENT"
+                }
+            })),
+            ADMINS,
+        ),
+        case(
+            "POST",
+            "/v1/time/employee-rules/end",
+            "/v1/time/employee-rules/end".into(),
+            Some(json!({ "rule_ids": [rule], "effective_to": "2030-12-31" })),
+            ADMINS,
+        ),
+        case(
             "PUT",
             "/v1/time/employee-rules/{rule_id}",
             format!("/v1/time/employee-rules/{rule}"),
@@ -2032,6 +2054,7 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
         unpaid_payslip,
         paid,
         paid_payslip,
+        paid_by_hand,
         court_decision,
         salary_hold,
         salary_holder,
@@ -2799,6 +2822,31 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
             })),
             ADMINS,
         ),
+        // T-0280 S3m-3: what was paid by hand outside a locked run.
+        case(
+            "GET",
+            "/v1/payroll/runs/{run_id}/outside-payments",
+            format!("/v1/payroll/runs/{unpaid}/outside-payments"),
+            None,
+            HR,
+        ),
+        case(
+            "POST",
+            "/v1/payroll/runs/{run_id}/outside-payments/record",
+            format!("/v1/payroll/runs/{unpaid}/outside-payments/record"),
+            Some(json!({
+                "items": [{"employee_id": employee, "code": "ADD_READY_BUSINESS_TRIP", "expected_amount": 40_000}],
+                "paid_on": "2026-04-28", "idempotency_key": Uuid::now_v7()
+            })),
+            ADMINS,
+        ),
+        case(
+            "POST",
+            "/v1/payroll/runs/{run_id}/outside-payments/take-back",
+            format!("/v1/payroll/runs/{paid}/outside-payments/take-back"),
+            Some(json!({ "payment_ids": [paid_by_hand], "reason": "Synthetic reason" })),
+            ADMINS,
+        ),
         case(
             "GET",
             "/v1/payroll/runs/{run_id}/carried-salaries",
@@ -3089,6 +3137,25 @@ async fn payroll_ids(
             .await
             .unwrap()
             .id;
+        // T-0280 S3m-3: an amount he gets by hand outside the run.
+        let trip = payroll::runs::RunEntryInput {
+            employee_id,
+            kind: payroll::runs::EntryKind::Addition,
+            code: Some("ADD_READY_BUSINESS_TRIP".into()),
+            name_ar: None,
+            name_en: None,
+            amount: Some(kernel::Money::from_halalas(40_000)),
+            overtime_minutes: None,
+            days: None,
+            note: None,
+            idempotency_key: None,
+            consent_on: None,
+            payment_way: None,
+            reason: None,
+        };
+        payroll::runs::add_entry(&module, &as_owner, &meta, id, &trip)
+            .await
+            .unwrap();
         payroll::runs::calculate_run(&module, &as_owner, &meta, id)
             .await
             .unwrap();
@@ -3115,6 +3182,25 @@ async fn payroll_ids(
     let [(unpaid, unpaid_payslip), (paid, paid_payslip)] = locked[..] else {
         panic!("two locked runs");
     };
+    let by_hand = payroll::outside_payments::record(
+        &module,
+        &as_owner,
+        &meta,
+        paid,
+        &payroll::outside_payments::OutsidePaymentInput {
+            items: vec![payroll::outside_payments::OutsidePaymentTarget {
+                employee_id,
+                code: "ADD_READY_BUSINESS_TRIP".into(),
+                expected_amount: kernel::Money::from_halalas(40_000),
+            }],
+            paid_on: kernel::CivilDate::from_ymd(2026, 3, 30).unwrap(),
+            reference: None,
+            idempotency_key: Uuid::now_v7(),
+        },
+    )
+    .await
+    .unwrap();
+    let paid_by_hand = by_hand.items[0].payment.as_ref().unwrap().id;
     payroll::payments::record(
         &module,
         &as_owner,
@@ -3267,6 +3353,7 @@ async fn payroll_ids(
         unpaid_payslip,
         paid,
         paid_payslip,
+        paid_by_hand,
         court_decision,
         salary_hold,
         salary_holder: other,
@@ -3517,6 +3604,14 @@ fn eos_loans_cases(fixture: &Fixture) -> Vec<Case> {
             format!("/v1/loans/{months_loan}/skipped-months"),
             Some(json!({"installment_seq": 5, "schedule_version": 3})),
             ADMINS,
+        ),
+        // T-0279 S4: no ready role but the company owner's.
+        case(
+            "POST",
+            "/v1/loans/{loan_id}/forgive",
+            format!("/v1/loans/{months_loan}/forgive"),
+            Some(json!({"reason": "Synthetic forgiving reason", "schedule_version": 4})),
+            OWNER,
         ),
         case(
             "POST",
@@ -6589,6 +6684,7 @@ async fn time_ids(
         &attendance::rules::EmployeeRuleInput {
             employee_id,
             punch_exempt: true,
+            deduction_exempt: false,
             ramadan_reduced: false,
             effective_from: date(2030, 6, 1),
             effective_to: None,
@@ -7032,6 +7128,7 @@ fn the_matrix_lists_every_documented_operation() {
             unpaid_payslip: Uuid::nil(),
             paid: Uuid::nil(),
             paid_payslip: Uuid::nil(),
+            paid_by_hand: Uuid::nil(),
             court_decision: Uuid::nil(),
             salary_hold: Uuid::nil(),
             salary_holder: Uuid::nil(),

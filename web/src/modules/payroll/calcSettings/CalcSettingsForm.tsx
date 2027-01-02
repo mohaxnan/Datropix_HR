@@ -6,24 +6,23 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { InlineMessage } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
-import { type ApiFailure, callApi } from '@/lib/apiResult';
+import type { ApiFailure } from '@/lib/apiResult';
 import { shiftMonth } from '@/modules/leave/leaveModel';
 import { useMonthLabel } from '@/modules/time/timeUi';
 import { PAYROLL_PATHS } from '../paths';
 import type { PayrollRun } from '../payrollTypes';
 import { usePayrollTranslation } from '../usePayrollTranslation';
-import { calcSettingsApi } from './calcSettingsApi';
+import { changeSettings } from './calcSettingsApi';
 import {
   type CalculationSettings,
   SETTINGS,
   type Setting,
   type Stated,
+  changeOf,
   hasChoice,
-  inputOf,
   isInherited,
   notOffered,
   offeredOf,
-  sameStated,
   statedOf,
   valueOf,
 } from './calcSettingsModel';
@@ -59,6 +58,8 @@ export function CalcSettingsForm({
   const [draft, setDraft] = useState<Stated>(() => statedOf(settings));
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<ApiFailure | null>(null);
+  /** The read before the save failed: nothing was sent. */
+  const [unread, setUnread] = useState(false);
   const [done, setDone] = useState<Done | null>(null);
   const doneRef = useRef<HTMLDivElement>(null);
   const refused = notOffered(failure);
@@ -73,18 +74,20 @@ export function CalcSettingsForm({
     if (saving) return;
     setDone(null);
     setFailure(null);
-    if (sameStated(next, statedOf(settings))) {
+    const change = changeOf(settings, next);
+    if (Object.keys(change).length === 0) {
       setDone('unchanged');
       return;
     }
     setSaving(true);
-    const outcome = await callApi(() => calcSettingsApi.save(client, groupId, inputOf(next)));
+    const outcome = await changeSettings(client, groupId, change);
     setSaving(false);
     if (outcome.ok) {
       setDraft(statedOf(outcome.data));
       onSaved(outcome.data);
       setDone(outcomeText);
     } else {
+      setUnread(outcome.unread);
       setFailure(outcome.failure);
     }
   }
@@ -128,7 +131,11 @@ export function CalcSettingsForm({
             {t(`calc.done.${done}`)}
           </InlineMessage>
         ) : null}
-        {failure && refused.length > 0 ? (
+        {failure && unread ? (
+          <InlineMessage tone="danger" role="alert">
+            {t('calc.unread')}
+          </InlineMessage>
+        ) : failure && refused.length > 0 ? (
           <InlineMessage tone="danger" role="alert">
             <p>{t('calc.notOffered', { setting: refused.map((setting) => t(`calc.${setting}.title`)).join(t('common.comma')) })}</p>
             <Button type="button" variant="outline" size="sm" className="mt-2 max-md:h-11" onClick={onStale}>

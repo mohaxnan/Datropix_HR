@@ -30,6 +30,7 @@ import { ReturnNotice, runReturnOf, useRunRequest } from './ReturnedRun';
 import type { DrawerPerson } from './run/AmountDrawer';
 import { EmployeesTable } from './run/EmployeesTable';
 import { DraftTable } from './run/DraftTable';
+import { LastEntryFile } from './run/LastEntryFile';
 import { payNotesOf } from './run/payNotes';
 import { readPayslips } from './run/payslips';
 import type { Picking } from './run/picking';
@@ -115,7 +116,8 @@ function RunLoader({ runId }: { runId: string }) {
 function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: PayrollRun) => void; onReload: () => void }) {
   const { t } = usePayrollTranslation();
   const client = useApiClient();
-  const ownerOf = useRunOwner(useLegalEntities());
+  const entities = useLegalEntities();
+  const ownerOf = useRunOwner(entities);
   // T-0250 S1: the run names its pay group once its legal entity has one besides the default group.
   const payGroups = usePayGroups(run.legal_entity_id);
   const permissions = usePermissions();
@@ -504,7 +506,8 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
           onChosen={setChosen}
           onEndSelecting={selecting ? endSelecting : null}
           onUpload={() => setUploading(true)}
-          onReport={hasSummary && files.summary ? report.open : null}
+          onSaid={say}
+          onReport={hasSummary ? report.open : null}
           onBankFile={() => setMakingBankFile(true)}
         />
       ) : (
@@ -531,7 +534,7 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
       ) : null}
       {report.isOpen && hasSummary ? (
         <Suspense fallback={null}>
-          <RunReport run={run} entityName={entityName} summary={summary} outdated={outdated} download={summaryPdf} onClose={report.close} />
+          <RunReport run={run} entityName={entityName} company={entities.list.find(({ id }) => id === run.legal_entity_id)} summary={summary} outdated={outdated} download={summaryPdf} onClose={report.close} />
         </Suspense>
       ) : null}
       {panel?.kind === 'leftOut' ? (
@@ -700,6 +703,7 @@ function EmployeesSection({
   onChosen,
   onEndSelecting,
   onUpload,
+  onSaid,
   onReport,
   onBankFile,
 }: {
@@ -714,6 +718,7 @@ function EmployeesSection({
   /** Null = nobody is choosing people. */
   onEndSelecting: (() => void) | null;
   onUpload: () => void;
+  onSaid: (message: string) => void;
   onReport: (() => void) | null;
   onBankFile: () => void;
 }) {
@@ -738,8 +743,9 @@ function EmployeesSection({
           {t('row.entriesFailed')}
         </RunLine>
       ) : null}
+      {run.last_entry_file ? <LastEntryFile run={run} file={run.last_entry_file} onUpload={editable ? onUpload : null} /> : null}
       {run.calculated_at ? (
-        <EmployeesTable key={warned.turn} warningsOnly={warned.on} onWarningsOnly={onWarnedOnly} month={month} data={data} tableView={tableView} changedEntries={changedEntries} onShow={onShow} onAdd={onAdd} onUpload={editable ? onUpload : null} onReport={onReport} onBankFile={onBankFile} picking={picking} />
+        <EmployeesTable key={warned.turn} warningsOnly={warned.on} onWarningsOnly={onWarnedOnly} month={month} data={data} tableView={tableView} changedEntries={changedEntries} onShow={onShow} onAdd={onAdd} onUpload={editable ? onUpload : null} onSaid={onSaid} onReport={onReport} onBankFile={onBankFile} picking={picking} />
       ) : (
         <DraftTable month={month} onShow={onShow} onAdd={onAdd} onUpload={onUpload} picking={picking} />
       )}

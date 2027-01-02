@@ -23,6 +23,7 @@ const OF_RUN: ReadonlyArray<readonly [method: string, rest: RegExp, right: Right
   ['PATCH', /^\/entries\/[^/]+$/, 'EDIT_AMOUNTS'],
   ['DELETE', /^\/entries\/[^/]+$/, 'EDIT_AMOUNTS'],
   ['GET', /^\/entries-excel\/template$/, 'EDIT_AMOUNTS'],
+  ['GET', /^\/entries-excel\/refused$/, 'EDIT_AMOUNTS'],
   ['POST', /^\/entries-excel(\/check|\/refused)?$/, 'EDIT_AMOUNTS'],
   ['POST', /^\/lock$/, 'LOCK'],
   ['GET', /^\/summary\/pdf$/, 'EXPORT'],

@@ -18,6 +18,16 @@ export function AttendanceFacts({ payslip }: { payslip: Pick<Payslip, 'facts'> }
     { key: 'short', value: short },
     { key: 'waiting', value: attendance.overtime_waiting_minutes },
   ].filter(({ value }) => value > 0);
+  const found = attendance.exempt;
+  const exempt = found
+    ? [
+        { key: 'absent', value: found.absent_x100 / 100 },
+        { key: 'late', value: found.late_minutes },
+        { key: 'early', value: found.early_leave_minutes },
+        { key: 'short', value: found.short_minutes },
+        { key: 'missing', value: found.missing_punch_days },
+      ].filter(({ value }) => value > 0)
+    : [];
   return (
     <div className="mt-2 flex flex-col gap-1 text-sm">
       {facts.length > 0 ? (
@@ -29,6 +39,22 @@ export function AttendanceFacts({ payslip }: { payslip: Pick<Payslip, 'facts'> }
             </div>
           ))}
         </dl>
+      ) : null}
+      {found ? (
+        <section aria-label={t('fact.exempt.title')} className="my-1 rounded-input bg-muted px-3 py-2">
+          <p className="font-medium">{t('fact.exempt.title')}</p>
+          <p className="text-xs text-muted-foreground">{t('fact.exempt.days', { count: found.days })}</p>
+          {exempt.length > 0 ? (
+            <dl className="mt-2 grid grid-cols-2 gap-x-6 gap-y-1 sm:grid-cols-4">
+              {exempt.map(({ key, value }) => (
+                <div key={key}>
+                  <dt className="text-muted-foreground">{t(`fact.${key}`)}</dt>
+                  <dd className="tabular-nums">{value}</dd>
+                </div>
+              ))}
+            </dl>
+          ) : null}
+        </section>
       ) : null}
       <p className="text-xs text-muted-foreground">{t(`fact.source.${trial ? 'OPEN' : attendance.source}`)}</p>
       {attendance.left_out ? <p className="text-xs text-muted-foreground">{t('fact.leftOut')}</p> : null}

@@ -6,8 +6,9 @@ import { type CallOutcome, NETWORK_FAILURE, isUnsure } from '@/lib/apiResult';
 /** The code loans registered for the files of an early payment. */
 export const SETTLEMENT_FILE_OWNER_TYPE = 'loan_settlement';
 
-/** What went wrong with the file; `MAYBE`: no answer came, and the payment does not show it. `LOST`: the dialog that had it was closed. */
-export type FileResult = Problem | 'MAYBE' | 'LOST';
+/** What went wrong with the file; `MAYBE`: no answer came, and the payment does not show it. `LOST`: the dialog that had it was closed.
+ * `HELD_BACK` (`OTHER` is a problem of an upload): it was chosen for a changed payment, and the one that is recorded is an earlier try. */
+export type FileResult = Problem | 'MAYBE' | 'LOST' | 'HELD_BACK';
 
 /** An upload that stands still this long is given up. */
 const STILL_MS = 30_000;

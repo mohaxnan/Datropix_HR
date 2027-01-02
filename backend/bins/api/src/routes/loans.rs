@@ -20,6 +20,7 @@ use loans::changes::{
 };
 use loans::consent::LoanMissingConsentList;
 use loans::consent_answer::{self, LoanConsentInput, LoanConsentQuestion};
+use loans::forgive::{self, ForgiveInput, LoanForgiving};
 use loans::lifecycle::{
     CancelLoanInput, CorrectDisbursementInput, DisburseInput, PostponeInput, RescheduleInput,
     ReschedulePlanInput, ReschedulePreview, SettleInput,
@@ -753,6 +754,31 @@ pub async fn withdraw_loan_change_request(
     let (loan, request) = (path.loan_id, path.request_id);
     Ok(ApiJson(
         loans::changes::withdraw(&module, &caller, &meta, loan, request, &input).await?,
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/loans/{loan_id}/forgive",
+    tag = "loans",
+    operation_id = "forgiveLoan",
+    params(LoanPath),
+    request_body = ForgiveInput,
+    responses(
+        (status = 200, description = "What is left of the loan is forgiven (T-0279): no longer owed and never paid, so it stands in `forgiven` and not in `repaid`. Always everything that is open. A run that is only calculated lets its installment go and asks for a new calculation; what a run holds that was sent, approved or locked, or whose bank file was exported, is still deducted (`left_in_payroll`) and closes the loan then. The loan is COMPLETED (FORGIVEN, stage FORGIVEN) when nothing is left. Needs `loans.loan.forgive` on the employee, which no ready role holds but the company owner; never one's own loan. 400 `reason` LENGTH (10-300 characters), `loan_id` OWN_LOAN; 409 `status` NOT_DISBURSED (not paid out yet: cancel it) / NOT_ACTIVE (closed) / NOTHING_TO_FORGIVE (runs hold every open installment), `schedule_version` STALE, `change_request_id` APPROVED_REQUEST_OPEN (record or close the approved early payment first), `month` PAYROLL_BUSY (try again), `idempotency_key` KEY_REUSED. Audited without the reason; notice LOAN_FORGIVEN.", body = LoanForgiving),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn forgive_loan(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<LoanPath>,
+    ApiJson(input): ApiJson<ForgiveInput>,
+) -> Result<ApiJson<LoanForgiving>, ApiError> {
+    let (caller, module) = (caller(&state, principal), module(&state));
+    Ok(ApiJson(
+        forgive::forgive(&module, &caller, &meta, path.loan_id, &input).await?,
     ))
 }
 

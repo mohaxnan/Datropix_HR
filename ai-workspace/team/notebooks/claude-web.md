@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-web
 
-> Role: React/Vite web app, UI system (Tailwind/shadcn/Motion), RTL, i18n, Hijri display (team/ROSTER.md) · Last updated: 2027-01-02 (T-0279 S3: loans in the file)
+> Role: React/Vite web app, UI system (Tailwind/shadcn/Motion), RTL, i18n, Hijri display (team/ROSTER.md) · Last updated: 2027-01-02 (T-0279 S4: forgiving a loan)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: `web/**`, `packages/i18n/**`, `packages/design-tokens/**`, `packages/date-utils/**` (`packages/ui/**` if created).
@@ -9,8 +9,16 @@
   Outside my zone → issue in reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2027-01-02, T-0279 S4, forgiving: `loans/ForgiveDialog.tsx`, `ForgivenNote.tsx`; what a run keeps is worked out from `useHeldRuns`, and a run the reader may not see is said as unknown, never guessed. A new stage needs a place in
+  both status maps, the filter, the totals, the run's drawer, the report, the history and the notices. A forgiven amount is never added to what was paid. Keys of `thisTab` are `<user>.<membership>`; `forgetThisTab(user)` clears one person.
+- 2027-01-02, entry bundle: a new page goes into `app/pages.tsx` (ROUTES, PREFIX_ROUTES, `routeFor`), never into `App.tsx`; only sign-in, public and pre-hire pages are there. The `start-up report` of the build shows modules only: what Vite adds later
+  (the lists of files of every lazy import) has to be read from the built file. `vite.config.ts` leaves files of start-up out of those lists.
 - 2027-01-02, T-0280 S3m, second part: the list of pay items takes the pay group (`usePayItems(kind, group)`); the answer to a PATCH has no `pay_group_setting`, so `put` keeps the one that was known. `PUT …/setting` still replaces everything: read it right before. Words for `also_taken_by_system` are `names.twice.<code of the line>`; an unknown code is not shown. A new ready type in `entry_names.rs` needs `ENTRY_TYPES`, `line.*` and `allItems.ts` at the same time, because `payrollModel.test.ts` compares them.
 - 2027-01-02, T-0280 S3m: `usePageTitle` (`app/pageTitle.ts`) names the browser tab; the youngest mounted head wins, because a list can stay mounted behind its form. Other areas can call it from their own head. The insurance rates are at `/admin/settings/social-insurance` and are a part of the section PAY_COMPONENTS (`PART_OF` in `SettingsRoutePage`).
+- 2027-01-02, T-0284 web (#1034, on #1032): two kinds of exempt employees. `NoDeductionNote` (`time/timeUi.tsx`) is the one line for an exempt day; `costsNothing` in `sheetModel.ts` takes the
+  decision away from an exempt absence or missing punch. Lesson: the decisions board and the sheet show nothing until a legal entity is chosen, a picture script must choose one first.
+- 2027-01-02, T-0279 S3, key slice: `randomId` (`lib/randomId.ts`) is the one maker of keys. The key lives in the attempt that `useKeptInTab` keeps; a definite refusal keeps it, an answer ends it.
+  `forgetThisTab(membership)` runs at every sign-in. `useLoanSave` handles KEY_REUSED for every dialog that gives it a `look`.
 - 2027-01-02, T-0279 S3, second review: what must outlive a dialog, a page and a reload goes through `useKeptInTab` (`lib/thisTab.ts`): write it BEFORE sending, drop it when the server answered. Look up in this order: the record with its version first,
   then its rows, and retry with that version. A warning above a long form is out of sight for who presses at the bottom: `InSight`. Mock mode has no service worker: to lose an answer in Playwright, route `mockApiClient.ts`.
 - 2027-01-02, T-0279 S3, PR #1029: loans in the employee's file (`loans/file/`), the drawer of the run opened without a run (`run: null`, `inFile`). Lessons: a file of a settlement is uploaded after the
@@ -2372,6 +2380,7 @@
 - A drawer with previous and next: whatever it reads or keeps of one person needs `key={employee id}` on that part. Not on the whole drawer, or the button just pressed loses the focus.
 - `lib/personalParams.ts`: a page names the address keys that belong to the person; the way back after sign-in drops them.
 - `run/rowKeys.ts`: a cell that opens but is no Tab stop must carry `data-amount` or `data-cell-button`, or the arrows miss it.
+
 - 2027-01-02, stop for the weekly balance: #1037 answered and pushed; part 4 of the run table is a work-in-progress branch (`task/T-0280-s5-run-table-web-4`), the order of what is left stands in the handoff at the end of card T-0280.
 - 2027-01-02: run table part 4 is built (`task/T-0280-s5-run-table-web-4`). A dialog hides the table from `getByRole`: read its cells with `hidden: true`. A new standard column needs a new `SINCE` in `tableView.ts` and its own step in `loadView`.
 
@@ -2382,3 +2391,5 @@
 - `useApiLoad`: a `setData` belongs to the inputs it was made for and does nothing after they change. Keep it in the dependencies of a callback.
 - Pictures with the keyboard: after a choice in a list wait until the field has the focus again, or the first keys are lost.
 - zsh: `$C:refs/...` applies the modifier `:r`; write `${C}:refs/...`.
+- 2027-01-02: run page part 5 (`task/T-0280-s5-run-page-rest-web`). Something that opens the next dialog from a drawer waits until the drawer has given the focus back (an effect with a timeout after closing), or the focus is lost later. `HttpResponse.error()` in the mock client is INTERNAL, not NETWORK: a lost answer is `isUnsure` of `correctionModel`, never one code. An upload in the mock keeps its refused rows per set of handlers, the counts on the run.
+- 2027-01-02: S7a (`task/T-0280-s7a-joiner-choice-web`). A setting that the server replaces as a whole must be sent back with every field it has, also one the page does not show. After a lost answer keep the id that was found and look for every text that was sent, not only the last one.
