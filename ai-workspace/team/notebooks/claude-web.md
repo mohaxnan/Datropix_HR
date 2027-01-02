@@ -2414,3 +2414,9 @@
 - Amounts by hand: `byHandSums` (`overtimeHours.ts`) gives what is to be paid and the excess; never add them with their signs.
 - A choice in a list is kept with the state it was made for (`stateOfItem`), or a list read again turns it into another action.
 - Tests that fail only when the machine is loaded (load above 60) pass with `--maxWorkers=3`; run them again alone before looking for a fault.
+
+## 2027-01-02 — T-0280: run page as a whole, deciding on it, months page
+- A net beside a number of people paid comes from `paidFiguresOf` (`run/paidFigures.ts`, shown by `PaidFacts.tsx`), never from `run.net_total` or from the facts of the request: both hold the left-out people.
+- A decision is stored when the server answers; the run follows later by a job. `run/useDecision.ts` closes the question at once and reads on.
+- The month check can find nobody stopped and the month still cannot be sent: read `month_notes` too.
+- In the mock a request is assigned to the owner role: set `assignee_membership_id` to let the reader decide; an empty `approvals.onClosed` plays the job that has not run.

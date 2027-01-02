@@ -108,11 +108,12 @@
   },
   "send": {
     "busy": "Data that affects the pay of this run is being changed right now, so it was not sent for approval and nothing in it changed. Wait a moment, then press “Yes, send for approval” again.",
-    "title": "Send this run for approval?",
+    "title": "Send run for approval",
     "description": "After sending, the run and its items can't be edited or recalculated unless the request is rejected, returned for changes or cancelled.",
     "confirm": "Yes, send for approval",
     "refusedTitle": "The run was not sent for approval.",
-    "refused": "Something that affects pay changed after the last calculation, so its numbers are out of date. Press “Recalculate”, check the numbers, then send it again."
+    "refused": "Something that affects pay changed after the last calculation, so its numbers are out of date. Press “Recalculate”, check the numbers, then send it again.",
+    "saving": "Sending…"
   },
   "late": {
     "refusedUnnamed": "Something that affects pay changed after the last calculation, so the numbers of this run are out of date.",
@@ -3460,7 +3461,19 @@
       "checking": "Checking who is paid and who is left out…",
       "failed": "Who is left out of the run could not be checked. The run is not sent before that is checked.",
       "netHidden": "Your rights do not show the net of the employees paid.",
-      "whole": "The employees and the net are of the whole run, which may hold people who are left out and not paid. Your rights do not show how many."
+      "whole": "The employees and the net are of the whole run, which may hold people who are left out and not paid. Your rights do not show how many.",
+      "failedApprove": "We could not check who is left out of the run. It cannot be approved before that.",
+      "failedOther": "We could not check who is left out of the run."
+    },
+    "approve": "Approve the run",
+    "reject": "Reject the run",
+    "return": "Send back for changes",
+    "decided": {
+      "APPROVE": "Your decision was recorded: approved.",
+      "REJECT": "Your decision was recorded: rejected.",
+      "RETURN": "Your decision was recorded: returned for changes.",
+      "late": "Your decision is saved, and the run has not changed its state yet. It will in a moment; no other decision is needed.",
+      "again": "Refresh"
     }
   },
   "landing": {
@@ -3562,7 +3575,15 @@
       "failed": "Could not be checked: {{names}}.",
       "denied": "You may not check: {{names}}.",
       "busy": "Being calculated now, check again in a moment: {{names}}.",
-      "mainOnly": "The check covers only the default group, not the other groups, of: {{names}}."
+      "mainOnly": "The check covers only the default group, not the other groups, of: {{names}}.",
+      "noShare": "The share of sound salaries is not known yet",
+      "share": "Salaries with nothing stopping them: {{percent}}%",
+      "level": {
+        "good": "Good",
+        "fair": "Fair",
+        "poor": "Needs review"
+      },
+      "ofPart": "{{text}} (only what was checked)"
     },
     "group": {
       "title": "Payroll of {{group}}",
