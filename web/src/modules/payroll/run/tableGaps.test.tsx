@@ -89,6 +89,17 @@ describe('who is shown', () => {
     expect(shownPeople().at(-1)).toBe(out);
   });
 
+  it('sending says how many people are left out', async () => {
+    const api = setup();
+    leaveOut(api.db, api.run.id, api.slips()[1]!.employee_id, 'NO_CONTRACT');
+    const { user } = api.show();
+    await table();
+    await screen.findByRole('button', { name: 'الموظفون المستبعدون (1)' });
+    await user.click(screen.getByRole('button', { name: 'إرسال المسير للموافقة' }));
+    const label = within(await screen.findByRole('dialog', { name: 'إرسال المسير للموافقة؟' })).getByText('الموظفون المستبعدون');
+    expect(label.nextElementSibling).toHaveTextContent(/^1$/);
+  });
+
   it('a dash stands for all his amounts and days, while his calculated pay stays in the totals', async () => {
     const api = setup();
     const slip = api.slips()[1]!;

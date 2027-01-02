@@ -448,6 +448,7 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
         }
         sendNotes={<SendNotes run={run} notes={payNotesOf(data.payslipsNow)} attendance={attendance} stops={stops} entries={items} />}
         payslips={data.payslipsNow}
+        leftOut={leftOutCount}
         onPayslipsAgain={data.reloadPayslips}
         stops={stops}
         run={run}

@@ -80,6 +80,7 @@ export function RunActions({
   lines,
   sendNotes,
   payslips,
+  leftOut,
   onPayslipsAgain,
   late,
   onLateDetails,
@@ -108,6 +109,8 @@ export function RunActions({
   sendNotes: ReactNode;
   /** Of the calculation the run has now. */
   payslips: RunData['payslipsNow'];
+  /** How many people the run does not pay; null = not known. */
+  leftOut: number | null;
   onPayslipsAgain: () => void;
   /** The pay changed after the calculation: who, why and, once calculated again, by how much. */
   late: LateChanges | null;
@@ -533,6 +536,7 @@ export function RunActions({
                 { label: t('col.month'), value: monthLabel(run.month) },
                 { label: t('totals.employees'), value: <span className="tabular-nums">{run.employee_count}</span> },
                 { label: t('totals.net'), value: <Sar halalas={run.net_total} unit /> },
+                ...(leftOut === null ? [] : [{ label: t('runPage.leftOut'), value: <span className="tabular-nums">{leftOut}</span> }]),
               ].map(({ label, value }) => (
                 <div key={label}>
                   <dt className="text-xs text-muted-foreground">{label}</dt>
