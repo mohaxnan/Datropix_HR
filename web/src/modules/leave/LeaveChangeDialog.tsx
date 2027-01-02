@@ -284,6 +284,7 @@ function ChangeEffect({ effect, own }: { effect: LeaveChangePreview; own: boolea
           </ul>
         )}
       </div>
+      {effect.pay_may_differ ? <InlineMessage tone="warning">{t(`change.payMayDiffer.${own ? 'mine' : 'hr'}`)}</InlineMessage> : null}
     </section>
   );
 }

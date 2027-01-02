@@ -177,6 +177,7 @@ function check(db: LeaveDb, leave: LeaveRequest, input: LeaveChangeInput): { end
       days_after_x100: after,
       balance: available === undefined ? null : { as_of: db.today, available_before_x100: available, available_after_x100: available - (after - before) },
       pay_runs: runs,
+      pay_may_differ: runs.some((run) => run.status === 'LOCKED'),
     },
   };
 }

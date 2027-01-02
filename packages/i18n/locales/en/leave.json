@@ -801,6 +801,10 @@
       "punch": "First punch after the leave",
       "noPunch": "None yet"
     },
+    "payMayDiffer": {
+      "mine": "After this change, the salary you were paid may not match your leave.",
+      "hr": "After this change, the locked salary may not match the leave. Check the payslip of that month once it is approved."
+    },
     "notApplied": {
       "PAYROLL_LOCKED": "Approved, but not applied: the payroll month was locked first. The leave stays as it was, and HR corrects the difference with an entry in the next run.",
       "LEAVE_CHANGED": "Approved, but not applied: the leave was cancelled first."

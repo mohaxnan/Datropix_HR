@@ -94,6 +94,7 @@ describe('my leave: asking for a change of an approved leave', () => {
     expect(within(days).getAllByRole('cell').map((cell) => cell.textContent)).toEqual(['6 days', '4 days']);
     expect(within(effect).getByText('March 2027 · Locked')).toBeInTheDocument();
     expect(within(effect).getByText(/locked and does not change/)).toBeInTheDocument();
+    expect(within(effect).getByText(/the salary you were paid may not match your leave/)).toBeInTheDocument();
     await user.dblClick(within(dialog).getByRole('button', { name: 'Send for approval' }));
     expect(await screen.findByText(/The early return was sent for approval/)).toBeInTheDocument();
     expect(api.sent).toEqual([{ kind: 'EARLY_RETURN', return_date: '2027-03-24' }]);
@@ -113,6 +114,7 @@ describe('my leave: asking for a change of an approved leave', () => {
     const effect = await within(dialog).findByRole('region', { name: 'Effect once approved' });
     expect(within(effect).getByText('No leave')).toBeInTheDocument();
     expect(within(effect).getByText('No payroll run has a changed day.')).toBeInTheDocument();
+    expect(within(effect).queryByText(/may not match/)).not.toBeInTheDocument();
     await user.click(within(dialog).getByRole('button', { name: 'Send for approval' }));
     expect(await within(dialog).findByText('This field is required.')).toBeInTheDocument();
     await user.type(within(dialog).getByLabelText(/^Reason/), REASON);
