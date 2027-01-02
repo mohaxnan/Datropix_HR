@@ -337,12 +337,14 @@ describe('the attendance of the last days before a settlement (T-0290 W9)', () =
 
   it('what can still be done follows where the settlement and its sheet stand', () => {
     const sheet = (state: SheetState, changed = false) => ({ state, changed, left_out: null, overtime_unpaid_minutes: 90 });
-    const ways = (status: Settlement['status'], state: SheetState, { changed = false, source = 'CONFIRMED_SHEET' as SettlementAttendance['attendance_source'] | null, attendance = 'LEFT_OUT' as SalaryMonth['attendance'] } = {}) =>
-      overtimeWays({ status, attendance_sheet: sheet(state, changed), salary_months: [salaryMonth('2026-03', { attendance, overtime_unpaid_minutes: 90 })] }, source);
+    const ways = (status: Settlement['status'], state: SheetState, { changed = false, source = 'CONFIRMED_SHEET' as SettlementAttendance['attendance_source'] | null, attendance = 'LEFT_OUT' as SalaryMonth['attendance'], days = [mockLeaverDay('2026-03-31')] } = {}) =>
+      overtimeWays({ status, attendance_sheet: sheet(state, changed), salary_months: [salaryMonth('2026-03', { attendance, overtime_unpaid_minutes: 90 })] }, source && { state, days_over: true, days, attendance_source: source });
     expect(ways('DRAFT', 'PENDING')).toEqual(['undecided']);
     expect(ways('DRAFT', 'NOT_ASKED')).toEqual(['undecided']);
     expect(ways('DRAFT', 'CONFIRMED', { changed: true })).toEqual(['undecided']);
     expect(ways('DRAFT', 'DISMISSED')).toEqual(['bySheet', 'after']);
+    // A confirmed sheet has the days by now, and may have refused the overtime: asking again promises nothing.
+    expect(ways('DRAFT', 'DISMISSED', { days: [] })).toEqual(['after']);
     expect(ways('DRAFT', 'CONFIRMED')).toEqual(['after']);
     expect(ways('DRAFT', 'CONFIRMED', { attendance: 'NOT_REVIEWED' })).toEqual(['monthly', 'after']);
     // Confirming brings no overtime in, whatever became of the sheet.
@@ -380,17 +382,26 @@ describe('the attendance of the last days before a settlement (T-0290 W9)', () =
     expect(card.queryByText(/ask for the review again/)).toBeNull();
   });
 
-  it('left out, and the monthly sheet has the days by now: what asking again does is said at the button and in the dialog', async () => {
+  it('left out, and a monthly sheet or a locked run has the days by now: what asking again does is said at the button and in the dialog', async () => {
     const w = await withoutOvertime();
     w.given.days.length = 0;
     const { user } = w.show(1, HR);
-    const SAID = /they count as the monthly sheet has them, and the settlement can no longer go on without them\.$/;
+    const SAID = /they count as they stand there, and the settlement can no longer go on without them\.$/;
     expect(await screen.findByText(SAID)).toBeInTheDocument();
     await press(user, 'Ask for the review again');
     expect(within(await screen.findByRole('dialog')).getByText(SAID)).toBeInTheDocument();
     await inDialog(user, 'Ask for the review');
     expect(await screen.findByText('The attendance review was asked for.')).toBeInTheDocument();
     expect(screen.queryByText(SAID)).toBeNull();
+  });
+
+  it('pay that does not depend on attendance: no days are left for another reason, and nothing is said of a sheet or a run', async () => {
+    const w = await withoutOvertime();
+    w.given.days.length = 0;
+    w.given.source = 'NONE';
+    w.show(1, HR);
+    expect(await screen.findByRole('button', { name: 'Ask for the review again' })).toBeInTheDocument();
+    expect(screen.queryByText(/in a confirmed monthly sheet or a locked payroll run by now/)).toBeNull();
   });
 
   it('a dismissal from before it meant to go on without the days is shown as a rejection', async () => {

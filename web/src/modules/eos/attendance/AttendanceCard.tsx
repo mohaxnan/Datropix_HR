@@ -71,7 +71,7 @@ export function AttendanceCard({
 function DraftWays({ settlement: s }: { settlement: Settlement }) {
   const client = useApiClient();
   const { state } = useApiLoad(() => eosApi.attendance(client, s.id), [client, s.id, s.calculated_at]);
-  return <Ways of={overtimeWays(s, state.status === 'ready' ? state.data.attendance_source : null)} />;
+  return <Ways of={overtimeWays(s, state.status === 'ready' ? state.data : null)} />;
 }
 
 function Ways({ of: ways }: { of: ReturnType<typeof overtimeWays> }) {

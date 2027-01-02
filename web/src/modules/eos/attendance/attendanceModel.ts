@@ -25,21 +25,29 @@ export type Act = { kind: 'ask' } | { kind: 'confirm' } | { kind: 'dismiss'; rea
 export const overtimeOf = (totals: Pick<SheetTotals, 'overtime_approved_minutes' | 'overtime_waiting_minutes'>): number => totals.overtime_approved_minutes + totals.overtime_waiting_minutes;
 
 /**
+ * The settlement goes on without days that a confirmed monthly sheet or a locked run has by now: none is left to show here. Asked again,
+ * they count as they stand there, for good.
+ */
+export const takenElsewhere = (sheet: Pick<SettlementAttendance, 'state' | 'days_over' | 'days' | 'attendance_source'>): boolean =>
+  sheet.state === 'DISMISSED' && sheet.days_over && sheet.days.length === 0 && sheet.attendance_source !== 'NONE';
+
+/**
  * What is said about overtime the settlement does not count, by where the settlement and its sheet stand and where the pay group takes
- * attendance from (`source`; null = not read yet or not readable: then no way is promised). Never "add it here": an addition typed by hand
+ * attendance from (`review`; null = not read yet or not readable: then no way is promised). Never "add it here": an addition typed by hand
  * is not tied to the overtime, so nobody would know that it was paid. Nothing was settled by a cancelled one.
  */
 export function overtimeWays(
   { status, attendance_sheet: sheet, salary_months }: Pick<Settlement, 'status' | 'attendance_sheet' | 'salary_months'>,
-  source: SettlementAttendance['attendance_source'] | null,
+  review: Pick<SettlementAttendance, 'state' | 'days_over' | 'days' | 'attendance_source'> | null,
 ): Array<'undecided' | 'bySheet' | 'monthly' | 'byHand' | 'pending' | 'after' | 'closed'> {
   if (status === 'CANCELLED') return [];
   if (status === 'PENDING_APPROVAL') return ['pending', 'after'];
   if (status !== 'DRAFT') return ['closed'];
+  const source = review?.attendance_source;
   // Confirming the days brings no overtime in.
   if (source === 'LIVE') return ['byHand', 'after'];
   if (source !== 'CONFIRMED_SHEET') return ['after'];
-  if (sheet?.state === 'DISMISSED' && !sheet.changed) return ['bySheet', 'after'];
+  if (sheet?.state === 'DISMISSED' && !sheet.changed) return review && takenElsewhere(review) ? ['after'] : ['bySheet', 'after'];
   if (sheet?.state !== 'CONFIRMED' || sheet.changed) return ['undecided'];
   // An earlier month is not in the sheet of the settlement.
   const earlier = (salary_months ?? []).some((one) => one.counts && one.overtime_unpaid_minutes > 0 && one.attendance === 'NOT_REVIEWED');

@@ -23,7 +23,7 @@ import { PersonSelect } from '../exit/ExitFields';
 import { Fact, FactCard } from '../exit/exitUi';
 import { EOS_PATHS } from '../paths';
 import { useEosTranslation } from '../useEosTranslation';
-import { type Act, type LeaverDay, REASON_MAX, REASON_MIN, type SettlementAttendance, type SheetRequest, type SheetTotals, isDone, overtimeOf, personRefusal, refusalOf } from './attendanceModel';
+import { type Act, type LeaverDay, REASON_MAX, REASON_MIN, type SettlementAttendance, type SheetRequest, type SheetTotals, isDone, overtimeOf, personRefusal, refusalOf, takenElsewhere } from './attendanceModel';
 import { LeftOut } from './LeftOut';
 import { SheetBadge } from './SheetBadge';
 
@@ -38,9 +38,6 @@ export function AttendancePage({ id }: { id: string }) {
   if (load.state.status === 'failed') return <ApiFailureState failure={load.state.failure} onRetry={load.reload} />;
   return <Review id={id} sheet={load.state.data} onChange={load.setData} onReload={load.reload} />;
 }
-
-/** The settlement goes on without days that a confirmed monthly sheet has by now: asking again takes them from there, for good. */
-const allInSheet = (sheet: SettlementAttendance) => sheet.state === 'DISMISSED' && sheet.days_over && sheet.days.length === 0;
 
 type Said = { text: string; tone: 'success' | 'warning' };
 
@@ -114,7 +111,7 @@ function Review({ id, sheet, onChange, onReload }: { id: string; sheet: Settleme
       {said ? <Notice text={said.text} tone={said.tone} /> : null}
       <div className="flex flex-col gap-4">
         {sheet.changed ? <InlineMessage tone="warning">{`${t('attendance.warning.ATTENDANCE_SHEET_CHANGED')}${sheet.may_ask ? ` ${t('attendance.askAgain')}` : ''}`}</InlineMessage> : null}
-        {sheet.may_ask && allInSheet(sheet) ? <InlineMessage tone="info">{t('attendance.ask.allInSheet')}</InlineMessage> : null}
+        {sheet.may_ask && takenElsewhere(sheet) ? <InlineMessage tone="info">{t('attendance.ask.allInSheet')}</InlineMessage> : null}
         {pending && !sheet.days_over ? <InlineMessage tone="info">{t('attendance.notOver', { date: lastDay })}</InlineMessage> : null}
         {pending && !sheet.may_decide && mine && sheet.requests[0]?.asked_by?.id === mine ? <InlineMessage tone="info">{t(sheet.requests[0].by_system ? 'attendance.youCaused' : 'attendance.youAsked')}</InlineMessage> : null}
         {sheet.no_reviewer ? <InlineMessage tone="warning">{t(sheet.may_hand_over ? 'attendance.noReviewer' : 'attendance.noReviewerAsk')}</InlineMessage> : null}
@@ -442,7 +439,7 @@ function ActDialog({ kind, id, sheet, name, mine, onClose, onDoubt }: { kind: Ac
   return (
     <FormDialog
       title={t(`attendance.${kind}.title`, { name })}
-      description={[t(`attendance.${kind}.text`), ...(kind === 'confirm' ? [t(`attendance.confirm.by.${sheet.attendance_source}`)] : kind === 'ask' && allInSheet(sheet) ? [t('attendance.ask.allInSheet')] : [])].join(' ')}
+      description={[t(`attendance.${kind}.text`), ...(kind === 'confirm' ? [t(`attendance.confirm.by.${sheet.attendance_source}`)] : kind === 'ask' && takenElsewhere(sheet) ? [t('attendance.ask.allInSheet')] : [])].join(' ')}
       saving={saving}
       failure={failure}
       denied={t('attendance.denied')}

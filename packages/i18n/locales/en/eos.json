@@ -1354,7 +1354,7 @@
       "text": "Whoever can confirm this attendance is notified. You cannot confirm what you asked for yourself, unless you are the account owner.",
       "submit": "Ask for the review",
       "done": "The attendance review was asked for.",
-      "allInSheet": "The monthly sheet has all of these days by now. If you ask again, they count as the monthly sheet has them, and the settlement can no longer go on without them."
+      "allInSheet": "All of these days are in a confirmed monthly sheet or a locked payroll run by now. If you ask again, they count as they stand there, and the settlement can no longer go on without them."
     },
     "confirm": {
       "open": "Confirm the days",
