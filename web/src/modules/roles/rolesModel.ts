@@ -50,6 +50,7 @@ export const SELF_ONLY_CODES: ReadonlySet<string> = new Set([
   'time.correction.submit',
   'leave.request.submit',
   'payroll.payslip.read_own',
+  'payroll.trip.request',
   'loans.loan.request',
   'letters.letter.request',
   'approvals.request.submit',

@@ -1,3 +1,5 @@
+import type { SettlementDifferenceInput } from '@/modules/eos/differences/differencesModel';
+import { type MockDifference, chooseDifference, differencesIn } from './settlementDifferencesMock';
 import { http, HttpResponse, type RequestHandler } from 'msw';
 import { calculateSettlement } from '@/modules/eos/eosModel';
 import {
@@ -122,11 +124,13 @@ export interface EosDb {
   rights: { read: boolean; manage: boolean };
   /** The months owed from before, and how each was settled (T-0280 S7). */
   months: Map<string, MockMonths>;
+  /** The changed attendance days of a leaver, by settlement (`settlementDifferencesMock`). */
+  differences: Map<string, MockDifference[]>;
   seq: number;
 }
 
 export function createEosDb({ loans = createLoansDb(), custody = null }: { loans?: LoansDb; custody?: CustodyDb | null } = {}): EosDb {
-  return { rules: { from: '2005-01-01', below: [] }, loans, custody, settlements: [], resolutions: new Map(), frozen: new Map(), fromExitCase: new Set(), outdatedConfirmation: new Set(), exits: new Map(), exitSaid: new Map(), pay: new Map(), otherInAward: true, cashExempt: false, me: null, owner: false, byHand: new Map(), inOpenRun: new Set(), files: null, paymentKeys: new Map(), months: new Map(), sheets: new Map(), needsSheet: false, rights: { read: true, manage: true }, seq: 0 };
+  return { rules: { from: '2005-01-01', below: [] }, loans, custody, settlements: [], resolutions: new Map(), frozen: new Map(), fromExitCase: new Set(), outdatedConfirmation: new Set(), exits: new Map(), exitSaid: new Map(), pay: new Map(), otherInAward: true, cashExempt: false, me: null, owner: false, byHand: new Map(), inOpenRun: new Set(), files: null, paymentKeys: new Map(), months: new Map(), differences: new Map(), sheets: new Map(), needsSheet: false, rights: { read: true, manage: true }, seq: 0 };
 }
 
 /** The OPEN custody assignments of an employee, oldest first (`custody::clearance::outstanding_of`). */
@@ -315,11 +319,15 @@ function compute(db: EosDb, input: Pick<SettlementInput, 'employee_id' | 'termin
   const additions = sumOf('ADDITION');
   const deductions = sumOf('DEDUCTION');
   net += (award?.amount ?? result.award_amount) - result.award_amount + (leave?.amount ?? result.leave_encashment) - result.leave_encashment + additions - deductions;
+  const attendance = differencesIn(db, settlementId);
+  result.lines.push(...attendance.lines);
+  net += attendance.net;
   const open = custody.some((item) => item.charge === null);
   const warnings = result.warnings.filter((warning) => warning !== 'NET_NEGATIVE');
   if (net < 0) warnings.push('NET_NEGATIVE');
   if (open) warnings.push(resolution.reason ? 'CUSTODY_WAIVED' : 'CUSTODY_OUTSTANDING');
   warnings.push(...exit.warnings);
+  warnings.push(...attendance.warnings);
   if (award?.outdated || leave?.outdated) warnings.push('EDIT_OUTDATED');
   if (hand?.entries.some(({ code }) => db.inOpenRun.has(code))) warnings.push('ENTRY_IN_OPEN_RUN');
   // A payslip that is not paid yet pays him a loan (T-0279 S5).
@@ -329,6 +337,7 @@ function compute(db: EosDb, input: Pick<SettlementInput, 'employee_id' | 'termin
   return {
     ...result,
     ...exit.fields,
+    ...attendance.fields,
     rules_effective_from: db.rules.from,
     rules_below_law: db.rules.below.length > 0 ? db.rules.below : undefined,
     wage_parts: parts,
@@ -641,6 +650,8 @@ export function createEosHandlers(db: EosDb): RequestHandler[] {
         if (fresh.warnings.includes('RULES_BELOW_LAW')) return error(409, 'CONFLICT', [{ field: 'rules', code: 'RULES_BELOW_LAW' }]);
         const stale = fresh.award_edit?.outdated ? 'award' : fresh.leave_edit?.outdated ? 'leave' : null;
         if (stale) return conflict(stale, 'EDIT_OUTDATED');
+        if (fresh.warnings.includes('ATTENDANCE_CHOICE_OUTDATED')) return conflict('attendance_lines', 'ATTENDANCE_CHOICE_OUTDATED');
+        if ((fresh.attendance_to_take ?? 0) > (settlement.attendance_to_take ?? 0)) return conflict('attendance_lines', 'ATTENDANCE_LINES_CHANGED');
         if (takenBack) return error(409, 'CONFLICT', [{ field: 'exit_lines', code: 'CONFIRMATION_OUTDATED' }]);
         if (fresh.warnings.includes('NOTICE_AND_COMPENSATION_BOTH') && !fresh.notice_and_compensation_confirmed) {
           return error(409, 'CONFLICT', [{ field: 'exit_lines', code: 'NOTICE_AND_COMPENSATION_BOTH' }]);
@@ -777,6 +788,13 @@ export function createEosHandlers(db: EosDb): RequestHandler[] {
       const wrong = answerMonth(db, settlement, String(params.month), input);
       if (wrong) return wrong.status === 400 ? invalid(wrong.field, wrong.code) : conflict(wrong.field, wrong.code);
       return HttpResponse.json(asRead(db, settlement));
+    }),
+    http.put('*/v1/eos/settlements/:id/attendance-differences/:difference', async ({ params, request }) => {
+      const input = (await request.json()) as SettlementDifferenceInput;
+      return change(params.id, (settlement) => {
+        const wrong = chooseDifference(db, settlement, String(params.difference), input);
+        return wrong ? (wrong.status === 400 ? invalid(wrong.field, wrong.code) : conflict(wrong.field, wrong.code)) : null;
+      });
     }),
     http.post('*/v1/eos/settlements/:id/remarks', async ({ params, request }) => {
       const input = (await request.json()) as SettlementRemarkInput;

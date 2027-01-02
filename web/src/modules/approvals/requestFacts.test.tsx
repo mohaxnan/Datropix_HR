@@ -140,6 +140,19 @@ const BUILT_IN: Array<{ code: string; facts: Record<string, unknown>; shown: Arr
     ],
     line: 'إضافات الأشهر السابقة أقل من المبلغ الذي تقرر صرفه بمقدار 300.00 ر.س · صافي المستحقات 45,000.00 ر.س',
   },
+  // Changed attendance days of closed months (T-0290): what he does not get comes first.
+  {
+    code: 'eos_settlement',
+    facts: { net_amount: 4_500_000, attendance_to_pay: 12_300, attendance_to_take: 4_500, attendance_days_left_out: 2, attendance_left_out_to_pay: 1_000, attendance_left_out_to_take: 2_000 },
+    shown: [
+      ['فروقات حضور لصالح الموظف تُركت خارج المخالصة', '10.00 ر.س'],
+      ['فروقات حضور من أشهر مقفلة تُصرف في المخالصة', '123.00 ر.س'],
+      ['فروقات حضور من أشهر مقفلة تُخصم في المخالصة', '45.00 ر.س'],
+      ['عدد أيام فروقات الحضور التي تُركت خارج المخالصة بسبب مكتوب', '2'],
+      ['فروقات حضور على الموظف تُركت خارج المخالصة', '20.00 ر.س'],
+    ],
+    line: 'فروقات حضور لصالح الموظف تُركت خارج المخالصة 10.00 ر.س · صافي المستحقات 45,000.00 ر.س',
+  },
   // Formulas of the pay group (T-0290 S-B).
   {
     code: 'eos_settlement',
@@ -295,6 +308,19 @@ describe('facts of the built-in request types (T-0184)', () => {
     expectNothingRaw(facts);
   });
 
+  it('business_trip: the line has the city, the first day and the number of days (T-0270)', async () => {
+    const facts = { city: 'الرياض', first_day: '2027-01-10', last_day: '2027-01-12', days: 3, allowances: 'ACCOMMODATION,FOOD' };
+    expect(readFacts('business_trip', facts)).toMatchObject({
+      rows: [{ label: 'trip_city' }, { label: 'trip_first_day' }, { label: 'trip_last_day' }, { label: 'days' }, { label: 'trip_allowances', value: { keys: ['tripAllowance.ACCOMMODATION', 'tripAllowance.FOOD'] } }],
+      texts: [],
+      hidden: 0,
+    });
+    const { client, db } = mockApi();
+    const request = makeBuiltIn(db, 'business_trip', facts);
+    renderScreen(<InboxPage />, { client, permissions: NOBODY });
+    await waitFor(() => expect(document.querySelector(`[data-request-link="${request.id}"]`)?.closest('tr')).toHaveTextContent(/الرياض · .*10 يناير 2027 · عدد الأيام 3/));
+  });
+
   it('the page says that something is missing instead of showing the key', async () => {
     const { client, db } = mockApi();
     const request = makeBuiltIn(db, 'loan', { principal: 100_000, brand_new_total: 999_999 });
@@ -362,7 +388,7 @@ describe('a payroll run waiting for approval (T-0184)', () => {
     expect(card.getByText('صافي المسير كله').nextElementSibling).toHaveTextContent('282,288.51');
     expect(card.getByText(/^عدد الموظفين والمبالغ للمسير كله/)).toBeInTheDocument();
     before.unmount();
-    Object.assign(request, { facts: { ...request.facts, gross_total: 30_000_000, left_out_people: 1, paid_net_total: 20_000_000, attendance_left_out_people: 3, attendance_left_out_days: 12 } });
+    Object.assign(request, { facts: { ...request.facts, gross_total: 30_000_000, left_out_people: 1, paid_net_total: 20_000_000, attendance_left_out_people: 3, attendance_left_out_days: 12, raises_without_past_count: 2 } });
     show();
     card = within(await screen.findByRole('region', { name: 'المسير المطلوب الموافقة عليه' }));
     const valueOf = (label: string) => card.getByText(label, { selector: 'dt' }).nextElementSibling;
@@ -370,6 +396,7 @@ describe('a payroll run waiting for approval (T-0184)', () => {
     expect(valueOf('المستبعدون')).toHaveTextContent(/^1$/);
     expect(valueOf('صافي الرواتب')).toHaveTextContent('200,000.00');
     expect(valueOf('أيام فيها بصمات لا يحسبها هذا المسير')).toHaveTextContent('12');
+    expect(valueOf('زيادات سُجّلت دون صرفها عن أشهر سابقة')).toHaveTextContent(/^2$/);
     expect(card.queryByText('282,288.51')).toBeNull();
     expect(card.getByText(/^إجمالي الاستحقاقات والخصومات للمسير كله/)).toBeInTheDocument();
   });
@@ -381,6 +408,9 @@ describe('a payroll run waiting for approval (T-0184)', () => {
     expect(line({ net_total: 9, paid_net_total: 9, left_out_people: 0 })).toEqual(['paid_net_total']);
     // The amounts are kept from this reader.
     expect(line({ left_out_people: 2 })).toEqual(['left_out_people']);
+    // Raises whose closed months are not paid: in the row of the inbox too, where the run can be approved (q1140-3).
+    expect(line({ net_total: 9, raises_without_past_count: 2 })).toEqual(['raises_without_past_count', 'net_total']);
+    expect(line({ net_total: 9, raises_without_past_count: 0 })).toEqual(['net_total']);
   });
 
   it('without the right to the run: month, employees and net from the request, no link', async () => {

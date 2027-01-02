@@ -28,6 +28,7 @@ import { scheduleResources } from '../src/schedule.ts';
 import { sheetResources } from '../src/sheet.ts';
 import { tasksResources } from '../src/tasks.ts';
 import { timeResources } from '../src/time.ts';
+import { tripsResources } from '../src/trips.ts';
 import { todayResources } from '../src/today.ts';
 
 function flattenKeys(value: unknown, prefix = ''): Map<string, unknown> {
@@ -81,6 +82,7 @@ describe('resources', () => {
     leave: leaveResources,
     time: timeResources,
     today: todayResources,
+    trips: tripsResources,
     admin: adminResources,
     payroll: payrollResources,
     eos: eosResources,

@@ -119,6 +119,8 @@ export interface RunEntry {
   file_count: number;
   /** Files nobody can open: harmful, or their check could not be done (T-0222). Not in `file_count`. */
   unusable_file_count?: number;
+  /** What the system takes or pays by itself as well, by its code; on an addition: an approved trip that is not paid yet. */
+  also_taken_by_system?: string | null;
   created_at: string;
 }
 
@@ -202,6 +204,7 @@ export type FormulaCheckInput = Schemas['FormulaCheckInput'];
 /** The items of a run with their printed names, one per code and kind (T-0180). */
 export type RunColumn = Schemas['RunColumn'];
 export type RunColumns = Schemas['RunColumns'];
+export type RunRowTotals = Schemas['RunRowTotals'];
 /** A note of the payroll team on one person in one run (T-0280 S5). */
 export type RunNote = Schemas['PayrollRunNote'];
 export type RunEntryFile = Schemas['RunEntryFile'];

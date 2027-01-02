@@ -14,6 +14,8 @@ import { RunToast, type Said } from '../run/RunToast';
 import { wasLocked } from '../trial/trialModel';
 import { usePayrollTranslation } from '../usePayrollTranslation';
 import type { LandingData } from './landingData';
+import { AddedPeople } from './AddedPeople';
+import { RunActivity } from './RunActivity';
 import { RunPeople } from './RunPeople';
 import { useGroupRights } from '../groupRights';
 import { RunPeopleOf } from '../run/RunPeopleOf';
@@ -33,7 +35,7 @@ export type GroupTask =
   | { what: 'window'; group: PayGroup; month: string }
   /** `name`: of the group of the run. */
   | { what: 'people'; run: PayrollRun; name: string }
-  | { what: 'skip' | 'unskip' | 'leftOut' | 'bankFile'; run: PayrollRun };
+  | { what: 'skip' | 'unskip' | 'leftOut' | 'bankFile' | 'activity' | 'added'; run: PayrollRun };
 
 export interface GroupTasks {
   open: (task: GroupTask) => void;
@@ -195,6 +197,8 @@ export function useGroupTasks({ data, entities, first = null, onFirstDone, onCha
           ) : null}
         </Suspense>
         {task?.what === 'people' ? <RunPeople run={task.run} group={task.name} groupId={task.run.pay_group_id ?? null} settings={maySettings} onClose={close} /> : null}
+        {task?.what === 'activity' ? <RunActivity run={task.run} onClose={close} /> : null}
+        {task?.what === 'added' ? <AddedPeople run={task.run} onClose={close} /> : null}
         {task?.what === 'leftOut' ? <LeftOut run={task.run} onClose={close} /> : null}
       </>
     ),

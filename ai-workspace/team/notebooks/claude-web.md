@@ -9,9 +9,12 @@
   Outside my zone → issue in reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2027-01-02, T-0290, attendance differences in a settlement: `eos/differences/` (rules in `differencesModel.ts`), mock `settlementDifferencesMock.ts` (a test fills `db.differences`, then `recalculateMockSettlement`). The same choice sent twice changes nothing, so there is no key; `stands` recognises a choice whose answer was lost. `IN_SETTLEMENT` is the refusal of the attendance sheet and of the open differences for a day that a sent settlement holds.
 - 2027-01-02, T-0290: all webs of the settlements are in `task/T-0290-settlement-web-joined`. What a settlement knows only at reading (open months, differences, open sheets, the attendance review) is missing in the answer of a change: `useSettlementNow.ts` reads it again, and `rest` says whether it is known. The page reads `/document`, so a test that changes a settlement answer must change that one. The mock's `asAnswered` does as the contract says. `FormulaSentence` has `foldable`. The word is «المخالصة»; only the settings page and its first tab keep «تسوية».
+- 2027-01-02, T-0293: `days_left_alone` of a run opened again stands in the attendance panel of the run page (`RunAttendanceBlock.tsx`); the mock gives it by `db.attendance.daysLeftAlone`. Run `npm run build` before a push: its CSS check refuses `float-*`, lint and tests do not.
+- 2027-01-02, T-0287 web: in `calcSettingsModel.ts` the worked days are a part of the value of `proration` (`BY_PARTS_26`); `statedParts` splits it for the server. A setting of the server that hangs on another one must travel in its value, or a save of a third setting clears it. `columnRules.ts` gives a rule without a sentence no note, never another rule's.
 - 2027-01-02, joined payroll web (`task/T-0280-joined-payroll-web`): words about a pay run say «الموافقة» for the act and the request («للموافقة», «بانتظار الموافقة»); the button «اعتماد المسير», the adjective «معتمد» and the verb «اعتمد» stay. Settlements, loans and leave keep their own words.
-  Before a question that states figures, read the run again when the consent is older than the page (`isReadAgain` in `run/RunActions.tsx`). Joining: merge the locales key by key, generate the client, never by hand. `proration: BY_PARTS` has no words yet, so the page does not offer it.
+  Before a question that states figures, read the run again when the consent is older than the page (`isReadAgain` in `run/RunActions.tsx`). Joining: merge the locales key by key, generate the client, never by hand. 
 - 2027-01-02, T-0280 S3q: settings of pay items save at once. `useAtOnce(atOnce, submit)` sends without showing the dialog and shows it only when the change did not end well. `InfoMark` (`components/ui/info-mark.tsx`) holds what a list does not say; its popover has the role dialog, so a test must name the dialog it wants.
   A payslip with `facts.words` below 3 has the old names (`oldItemLine.*`). A field that asks the server about a formula must stay mounted while the formula is wrong for a moment, or what was typed is lost.
 - 2027-01-02, run page as a whole: `LOAN_PAYOUT` is an addition for the server and stands in the band of the loans in the new table only (`isPayout` in `groupedTable.ts`). `daysToPay` (`landing/landingModel.ts`) says nothing for a month that is finished, nor for an older month that was never run.
@@ -2425,6 +2428,7 @@
 - Amounts by hand: `byHandSums` (`overtimeHours.ts`) gives what is to be paid and the excess; never add them with their signs.
 - A choice in a list is kept with the state it was made for (`stateOfItem`), or a list read again turns it into another action.
 - Tests that fail only when the machine is loaded (load above 60) pass with `--maxWorkers=3`; run them again alone before looking for a fault.
+- 2027-01-02: leave lines (`task/T-0280-s7b-paid-leave-lines-web`). A count of days on a payslip goes through `quantityText` (`payrollUi.tsx`): `quantity` alone is rounded down in a month with half a day. A run line that is a part of a component is listed once, in `PARTS` of `lineSource.ts`.
 
 ## 2027-01-02 — T-0280: run page as a whole, deciding on it, months page
 - A net beside a number of people paid comes from `paidFiguresOf` (`run/paidFigures.ts`, shown by `PaidFacts.tsx`), never from `run.net_total` or from the facts of the request: both hold the left-out people.
@@ -2450,3 +2454,15 @@
 - What a rate version says on a day: `versionOn()` in `GosiRateDialog.tsx`; a ready version carries the commission of the one before it, so never read it from "the newest entered".
 - A setting a payroll manager of one group may read needs two entries: `payItems(can, byRole)` and, for an employee without settings, `navModel.ts`.
 - 2027-01-02: kind of a salary change and telling people (`task/T-0280-s7j-kind-and-tell-web`). In `EditSalary.tsx` `day` is what is in the field and `target` the day the pay changes on: they differ while closed months are left unpaid. The list of the approver (`payroll/unpaidRaises/`) does not depend on the calculation, so `reread` of the run page reads it again. The mock keeps refused bodies in `sent` too.
+- 2027-01-02: hour rate example (`hours/HourExample.tsx`, T-0285). The days of an hour come from `day_basis_choices[].day_cost.by_month` of the group: `taken_off` for what is deducted, `added` for overtime; never work them out. The
+  salary calculation method of a group is on the first part of its page (`PAYROLL_PATHS.payGroup(id)`), not on `calc`.
+- 2027-01-02: months page (`task/T-0280-months-log-web`). What the server says of the groups of a month comes from `useGroupPeople` (`landing/landingData.ts`), one read. An empty `unrun_months` is not "no month missing", a payslip is not a payment, and a placed person may have left: never call a month unpaid.
+- 2027-01-02: run table (`task/T-0280-run-table-names-web`). A column may be a part of an item: `DEDUCTION:LOAN_INSTALLMENT:<type id|rest>`; use `wholeItem(id)` of `tableView.ts` wherever the lines of a payslip are meant. Parts exist only in the grouped table.
+
+## 2027-01-02 — T-0270: trip request (branch `task/T-0270-s1-trip-request-web`)
+- `modules/trips/`. The problem of a trip comes from `problem` and `open_allowances` of the trip; `approve_refusal` of the request carries one code only and never the names of the allowances.
+- A new request kind needs: `ownScreen.ts`, `requestFacts.ts`, `requestFactsUi.tsx`, `resubmitFacts.tsx`, `ApproveRefused.tsx`, `standIn.ts`, the notifications model, `conditionSources.ts`, and both languages.
+- A new lazy i18n namespace is listed in the i18n test as well.
+- Two calendars make a range too long for a table cell: `TripDayLines` puts from, to and the count on lines of their own.
+- 2027-01-02: controls of the payroll settings (`task/T-0280-pay-settings-looks-web`). Their look comes from `useControlLook()` in `lib/themeScope.tsx`, set by the shell; `Select` is then a box with the control inside, so `className` sizes the box.
+- The loaders of the settings, catalogue and access pages are in `web/src/app/settingsPages.ts`, loaded with the first of them; new pages of that kind go there, not into `pages.tsx` (budget of the page table: 45 kB).
