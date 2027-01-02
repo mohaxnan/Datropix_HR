@@ -4,6 +4,7 @@
 
 use super::*;
 use loans::additions::{self, LoanAdditionField, LoanAdditionInput};
+use loans::paper::{LoanRequestFiles, REQUEST_FILE_OWNER_TYPE};
 use loans::run_payout::{self, LoanPayoutWayInput};
 use loans::settlements::{self, LoanSettlementFiles, SETTLEMENT_OWNER_TYPE};
 use loans::timeline::LoanTimelineEntry;
@@ -642,9 +643,10 @@ async fn a_request_says_how_and_when_it_is_paid_out() {
     w.db.drop_database().await;
 }
 
-/// A file sent before the request goes with it and becomes a paper of the loan; somebody else's does not, and then nothing is written.
+/// A file sent before the request goes with it and stays a file of the request; somebody else's does not, and then nothing is written.
+/// However clean it is, it is not his signed consent (q1030-6): that stays the signed paper.
 #[tokio::test]
-async fn a_request_takes_its_papers_along() {
+async fn a_request_takes_its_files_along_and_they_are_no_consent() {
     let w = world().await;
     let unsent = async |by: &Principal| -> Uuid {
         let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
@@ -664,19 +666,19 @@ async fn a_request_takes_its_papers_along() {
     };
     let (mine, his) = (unsent(&w.staff).await, unsent(&w.hr).await);
     let with = |papers: Vec<Uuid>| LoanInput {
-        paper_file_ids: papers,
+        file_ids: papers,
         ..input(None, 60_000, 3, "2027-03")
     };
     let ask = async |input: &LoanInput| {
         loans::loans::request(&w.loans, &caller(&w.staff), &meta(), input).await
     };
     let refused = ask(&with(vec![mine, his])).await.unwrap_err();
-    assert_eq!(refused.details[0].field, "paper_file_ids[1]");
+    assert_eq!(refused.details[0].field, "file_ids[1]");
     assert_eq!(first(&refused), (ErrorCode::ValidationFailed, "NOT_FOUND"));
     let refused = ask(&with(vec![Uuid::now_v7(); 11])).await.unwrap_err();
     assert_eq!(first(&refused), (ErrorCode::ValidationFailed, "TOO_MANY"));
     let loan = ask(&with(vec![mine])).await.unwrap();
-    assert_eq!(loan.file_count, 1);
+    assert_eq!((loan.request_file_count, loan.file_count), (1, 0));
     let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
     let owner: (String, Uuid) =
         sqlx::query_as("SELECT owner_type, owner_id FROM files WHERE tenant_id = $1 AND id = $2")
@@ -685,7 +687,48 @@ async fn a_request_takes_its_papers_along() {
             .fetch_one(&mut *tx)
             .await
             .unwrap();
-    assert_eq!(owner, (PAPER_OWNER_TYPE.to_owned(), loan.id));
+    assert_eq!(owner, (REQUEST_FILE_OWNER_TYPE.to_owned(), loan.id));
     drop(tx);
+
+    // 1,500.00 a month of 13,000.00 is above a tenth of the wage.
+    let invoice = unsent(&w.hr).await;
+    paper_is(&w, invoice, "CLEAN").await;
+    let heavy = LoanInput {
+        file_ids: vec![invoice],
+        ..input(Some(w.senior), 300_000, 2, "2027-09")
+    };
+    let heavy = loans::loans::request(&w.loans, &caller(&w.hr), &meta(), &heavy)
+        .await
+        .unwrap();
+    assert_eq!(heavy.request_file_count, 1);
+    assert_eq!(
+        heavy.consent_check.unwrap().state,
+        LoanConsentState::Missing
+    );
+    let signed = add_paper(&w, heavy.id).await;
+    paper_is(&w, signed, "CLEAN").await;
+    let heavy = loans::loans::get(&w.loans, &caller(&w.hr), heavy.id)
+        .await
+        .unwrap();
+    assert_eq!((heavy.request_file_count, heavy.file_count), (1, 1));
+    assert_eq!(
+        heavy.consent_check.unwrap().state,
+        LoanConsentState::SignedPaper
+    );
+    // Opened, added and removed by whom the signed papers are.
+    let stranger = stranger(&w).await;
+    for (who, action, wanted) in [
+        (&w.staff, FileAction::Open, Ok(())),
+        (&w.staff, FileAction::Remove, Err(ErrorCode::Forbidden)),
+        (&w.officer, FileAction::Open, Ok(())),
+        (&w.hr, FileAction::Remove, Ok(())),
+        (&stranger, FileAction::Open, Err(ErrorCode::NotFound)),
+    ] {
+        let mut tx = w.db.app_user().begin_tenant(&who.tenant).await.unwrap();
+        let answer = LoanRequestFiles
+            .authorize(&mut tx, &caller(who), loan.id, action)
+            .await;
+        assert_eq!(answer.map_err(|error| error.code), wanted, "{action:?}");
+    }
     w.db.drop_database().await;
 }

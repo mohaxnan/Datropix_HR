@@ -542,6 +542,13 @@ pub struct Loan {
     /// Papers nobody can open: harmful, or the check could not be done.
     #[serde(default)]
     pub unusable_file_count: i64,
+    /// Files that came with the request and can be opened or are still being checked (T-0279 S3): `/v1/files`, owner type
+    /// `loan_request_file`, for who opens the signed papers. They are never the signed consent.
+    #[serde(default)]
+    pub request_file_count: i64,
+    /// Files of the request nobody can open.
+    #[serde(default)]
+    pub unusable_request_file_count: i64,
     /// The months that take 0, in month order (T-0279). A month that got an installment again is not here.
     #[serde(default)]
     pub skipped_months: Vec<LoanSkippedMonth>,
@@ -657,9 +664,10 @@ pub struct LoanInput {
     /// not allowed when it is paid with the run. The same senders as `payout_way`. The payment itself is recorded after the approval.
     #[serde(default)]
     pub payout_due_on: Option<CivilDate>,
-    /// Papers of the loan, at most 10 files, sent before as `unsent` files. They become its files of owner type `loan_paper`.
+    /// Files with the request, such as an invoice: at most 10, sent before as `unsent` files. They become files of the loan of owner
+    /// type `loan_request_file` and never count as the signed consent.
     #[serde(default)]
-    pub paper_file_ids: Vec<Uuid>,
+    pub file_ids: Vec<Uuid>,
 }
 
 /// The list filter.
@@ -732,7 +740,7 @@ pub(crate) fn format_month(date: NaiveDate) -> String {
 /// (T-0154): amount limits → 400 `principal` BELOW_MIN / ABOVE_MAX, instalments → 400
 /// `installment_count` ABOVE_MAX, any other FAIL line → 409 NOT_ELIGIBLE with one detail per line
 /// (field `eligibility`). The payout as [`crate::run_payout::start_of`] says, with `payout_due_on` REQUIRED when the request states
-/// OUTSIDE; its papers as [`crate::paper::take`] says. Audited (no note text in the audit row).
+/// OUTSIDE; its files as [`crate::paper::take`] says. Audited (no note text in the audit row).
 pub async fn request(
     module: &Loans,
     caller: &Caller<'_>,
@@ -807,7 +815,7 @@ pub async fn request(
             .await
             .map_err(query_failed("store the due date of a payout"))?;
     }
-    crate::paper::take(&mut tx, caller, meta, id, &input.paper_file_ids).await?;
+    crate::paper::take(&mut tx, caller, meta, id, &input.file_ids).await?;
     for planned in &planned {
         sqlx::query(
             "INSERT INTO loan_installments (tenant_id, loan_id, seq, due_month, amount) VALUES ($1, $2, $3, $4, $5)",
@@ -877,7 +885,7 @@ pub async fn request(
                 "employee_id": employee.id, "kind": input.kind, "loan_type_id": loan_type, "principal": principal,
                 "installment_count": count, "first_month": input.first_month,
                 "approval_request_id": approval.id, "consent": consent_at.is_some(), "payout_way": payout_way,
-                "payout_due_on": start.due_on, "papers": input.paper_file_ids.len(),
+                "payout_due_on": start.due_on, "files": input.file_ids.len(),
                 "has_guarantors": text(&input.guarantor_names).is_some(),
             })),
         },
@@ -1038,8 +1046,8 @@ fn check_input(input: &LoanInput, today: NaiveDate) -> Result<(NaiveDate, Vec<Pl
             problems.push(field_error(field, "TOO_LONG"));
         }
     }
-    if i64::try_from(input.paper_file_ids.len()).unwrap_or(i64::MAX) > files::MAX_FILES_PER_RECORD {
-        problems.push(field_error("paper_file_ids", "TOO_MANY"));
+    if i64::try_from(input.file_ids.len()).unwrap_or(i64::MAX) > files::MAX_FILES_PER_RECORD {
+        problems.push(field_error("file_ids", "TOO_MANY"));
     }
     match first {
         Some(first) if problems.is_empty() => {
@@ -1613,6 +1621,8 @@ fn to_loan(row: &sqlx::postgres::PgRow, rows: Vec<InstallmentRow>) -> Result<Loa
         consent_check: None,
         file_count: 0,
         unusable_file_count: 0,
+        request_file_count: 0,
+        unusable_request_file_count: 0,
         payout_required,
     })
 }
@@ -1736,7 +1746,7 @@ mod tests {
             consent: None,
             payout_way: None,
             payout_due_on: None,
-            paper_file_ids: Vec::new(),
+            file_ids: Vec::new(),
         }
     }
 

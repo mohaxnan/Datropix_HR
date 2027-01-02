@@ -89,6 +89,7 @@ pub fn file_owners(database: &Database) -> files::Owners {
         .with(std::sync::Arc::new(leave::paper::LeavePapers))
         .with(std::sync::Arc::new(custody::damage_files::DamageFiles))
         .with(std::sync::Arc::new(loans::paper::LoanPapers))
+        .with(std::sync::Arc::new(loans::paper::LoanRequestFiles))
         .with(std::sync::Arc::new(loans::settlements::LoanSettlementFiles))
         .with(std::sync::Arc::new(people::papers::ChangePapers))
         .with(std::sync::Arc::new(people::papers::EventPapers))
@@ -101,6 +102,8 @@ pub fn file_owners(database: &Database) -> files::Owners {
             approvals::REQUEST_SUBMIT_ON_BEHALF,
             leave::REQUEST_SUBMIT,
             leave::REQUEST_SUBMIT_ON_BEHALF,
+            loans::LOAN_REQUEST,
+            loans::LOAN_REQUEST_ON_BEHALF,
         ])
 }
 
