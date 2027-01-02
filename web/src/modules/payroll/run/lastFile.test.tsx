@@ -1,6 +1,6 @@
 import { todayCivilDate } from '@datropix/date-utils';
 import { screen, waitFor, within } from '@testing-library/react';
-import { http, type RequestHandler } from 'msw';
+import { http, HttpResponse, type RequestHandler } from 'msw';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { PERMISSION, grantedPermissions } from '@/lib/permissions';
 import { MOCK_FILE_HEADER } from '@/mocks/entryFileHandlers';
@@ -81,7 +81,7 @@ it('says who uploaded it, and which rows were refused and why; the corrected fil
   expect(rows).toHaveLength(2);
   expect(rows[0]).toHaveTextContent(`صف 3 ${api.paid[1]!.full_name_ar}`);
   expect(rows[0]).toHaveTextContent('اكتب المبلغ.');
-  expect(rows[1]).toHaveTextContent('صف 4 بلا رقم وظيفي');
+  expect(rows[1]).toHaveTextContent('صف 4 الرقم الوظيفي فارغ أو ليس رقمًا وظيفيًا');
   await user.click(drawer.getByRole('button', { name: 'ارفع الملف بعد تصحيحه' }));
   expect(await screen.findByRole('dialog', { name: /^رفع ملف الإضافات والخصومات/ })).toBeVisible();
   await closePanel(user);
@@ -123,4 +123,13 @@ it('stands before the first calculation too, and without refused rows asks for n
   expect(drawer.getByText('Sara Test')).toBeVisible();
   expect(drawer.getByRole('button', { name: 'Upload another file' })).toBeVisible();
   expect(asked).toBe(0);
+});
+
+it('says that the rows are no longer kept, 30 days after the file', async () => {
+  const api = setup({ extra: [http.get('*/v1/payroll/runs/:runId/entries-excel/refused', () => HttpResponse.json({ at: api.run.last_entry_file!.at, items: [] }))] });
+  await api.save(api.mixed);
+  const { user } = await api.start();
+  const drawer = await details(user);
+  expect(await drawer.findByText(/تُحفظ 30 يومًا/)).toBeVisible();
+  expect(drawer.queryByRole('listitem')).toBeNull();
 });

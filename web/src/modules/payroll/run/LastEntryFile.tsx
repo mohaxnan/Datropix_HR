@@ -117,7 +117,9 @@ function RefusedRows({ run, file }: { run: PayrollRun; file: RunEntryFile }) {
   if (state.status === 'failed') return <ApiFailureState failure={state.failure} onRetry={reload} headingLevel={3} />;
   const { at, items } = state.data;
   // Somebody saved another file, or sent the run, since the page was read.
-  if (at !== file.at || items.length === 0) return <InlineMessage tone="info">{t('lastFile.moved')}</InlineMessage>;
+  if (at !== file.at) return <InlineMessage tone="info">{t('lastFile.moved')}</InlineMessage>;
+  // The server forgets them after 30 days, and when the run is sent.
+  if (items.length === 0) return <InlineMessage tone="info">{t('lastFile.gone')}</InlineMessage>;
   return (
     <section aria-label={t('excel.refused', { count: items.length })} className="flex flex-col gap-2 text-sm">
       <h3 className="font-semibold">{t('excel.refused', { count: items.length })}</h3>
@@ -129,7 +131,7 @@ function RefusedRows({ run, file }: { run: PayrollRun; file: RunEntryFile }) {
             <li key={row} className="flex flex-col gap-1 px-3.5 py-3">
               <p>
                 <span className="text-muted-foreground tabular-nums">{t('excel.row', { n: row })}</span>{' '}
-                <span className="font-medium wrap-anywhere">{name ?? (code ? t('excel.unknownCode', { code }) : t('excel.noCode'))}</span>{' '}
+                <span className="font-medium wrap-anywhere">{name ?? (code ? t('excel.unknownCode', { code }) : t('lastFile.noCode'))}</span>{' '}
                 {name ? (
                   <bdi dir="ltr" className="text-xs text-muted-foreground">
                     {code}

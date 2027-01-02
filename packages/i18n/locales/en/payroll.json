@@ -5509,6 +5509,8 @@
     "uploadOther": "Upload another file",
     "noRight": "Only people who can enter amounts in this run can see the refused rows.",
     "closed": "Refused rows are shown only while the run is open.",
-    "moved": "The last file changed or the run was closed since this page was opened. Refresh the page to see where it stands now."
+    "moved": "The last file changed or the run was closed since this page was opened. Refresh the page to see where it stands now.",
+    "gone": "The details of refused rows are kept for 30 days after the upload, and while the run is open. They are no longer kept: upload your file again to see what is refused.",
+    "noCode": "The employee number is empty or isn't one"
   }
 }
