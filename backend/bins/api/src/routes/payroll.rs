@@ -188,6 +188,8 @@ pub struct EntryNameQuery {
     pub kind: EntryKind,
     /// The letters typed so far (at most 60 characters); spelling variants find the same names. Omit for all.
     pub q: Option<String>,
+    /// The pay group of the run: `payment_way` of each name is then the one of this group. Omit for the company's.
+    pub pay_group_id: Option<Uuid>,
 }
 
 // --- pay components -------------------------------------------------------------------------------
@@ -1008,9 +1010,9 @@ pub async fn suggest_payroll_entry_names(
     ApiQuery(query): ApiQuery<EntryNameQuery>,
 ) -> Result<ApiJson<EntryNameList>, ApiError> {
     let caller = caller(&state, principal);
+    let (q, group) = (query.q.as_deref(), query.pay_group_id);
     Ok(ApiJson(
-        payroll::entry_names::suggest(&module(&state), &caller, query.kind, query.q.as_deref())
-            .await?,
+        payroll::entry_names::suggest(&module(&state), &caller, query.kind, q, group).await?,
     ))
 }
 

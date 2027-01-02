@@ -17,7 +17,9 @@ use unicode_normalization::UnicodeNormalization;
 use uuid::Uuid;
 
 use crate::calc::{WORK_DAYS_ADDED, WORK_DAYS_DEDUCTED};
+use crate::entry_ways::{EntryPaymentWay, Ways};
 use crate::group_rights::{GroupRight, groups_with};
+use crate::item_settings::{PaymentWay, known_group};
 use crate::payslip_pdf::{ENTRY_LABELS, SYSTEM_LABELS};
 use crate::runs::{EntryKind, OTHER_ADDITION, OTHER_DEDUCTION};
 use crate::{Payroll, field_error, invalid, is_code, query_failed};
@@ -34,10 +36,122 @@ const RESERVED_NAME: &str = "RESERVED_NAME";
 /// The codes of remembered names; no other code may start like this.
 const REMEMBERED_PREFIX: &str = "NAME_";
 
+/// A ready addition of T-0280 S3f. Its code is one no company can have for an allowance or an entry of its own: until S3a a code
+/// could be sent by hand, so EID_BONUS may stand for an item of a company.
+pub(crate) struct ReadyAddition {
+    pub code: &'static str,
+    pub name_ar: &'static str,
+    pub name_en: &'static str,
+}
+
+const fn ready(code: &'static str, name_ar: &'static str, name_en: &'static str) -> ReadyAddition {
+    ReadyAddition {
+        code,
+        name_ar,
+        name_en,
+    }
+}
+
+/// In the order of the list. Not here yet: the expense claim and the business trip itself, whose amounts come from other parts.
+const READY_ADDITIONS: [ReadyAddition; 8] = [
+    ready(
+        "ADD_READY_SPECIAL_ALLOWANCE",
+        "بدل خاص",
+        "Special allowance",
+    ),
+    ready(
+        "ADD_READY_SALES_INCENTIVE",
+        "حافز المبيعات",
+        "Sales incentive",
+    ),
+    ready("ADD_READY_PERFORMANCE", "مكافأة الأداء", "Performance bonus"),
+    ready("ADD_READY_KPI", "مكافأة مؤشرات الأداء", "KPI bonus"),
+    ready(
+        "ADD_READY_RETENTION",
+        "مكافأة الاستمرار في العمل",
+        "Retention bonus",
+    ),
+    ready("ADD_READY_RAMADAN", "مكافأة رمضان", "Ramadan bonus"),
+    ready("ADD_READY_EID", "مكافأة العيد", "Eid bonus"),
+    ready(
+        "ADD_READY_TRIP_EXPENSES",
+        "مصاريف رحلة عمل",
+        "Business trip expenses",
+    ),
+];
+
+pub(crate) fn ready_addition(code: &str) -> Option<&'static ReadyAddition> {
+    READY_ADDITIONS.iter().find(|ready| ready.code == code)
+}
+
+/// What an addition every company has is for, in our words (Arabic, English), until the company writes its own.
+pub(crate) fn about_addition(code: &str) -> Option<(&'static str, &'static str)> {
+    Some(match code {
+        "BONUS" => (
+            "مبلغ يُصرف مرة واحدة تقديرًا للموظف",
+            "A single amount to thank the employee",
+        ),
+        "COMMISSION" => (
+            "عمولة تتغير من شهر لآخر بحسب ما أنجزه الموظف",
+            "A commission that changes from month to month with what the employee achieved",
+        ),
+        "ADD_READY_SPECIAL_ALLOWANCE" => (
+            "مبلغ لظرف أو تكليف خاص في هذا الشهر",
+            "An amount for a special circumstance or task of this month",
+        ),
+        "ADD_READY_SALES_INCENTIVE" => (
+            "مبلغ عند بلوغ هدف المبيعات أو تجاوزه",
+            "An amount for reaching or passing a sales target",
+        ),
+        "ADD_READY_PERFORMANCE" => (
+            "مكافأة بعد تقييم أداء الموظف",
+            "A bonus after the employee's performance review",
+        ),
+        "ADD_READY_KPI" => (
+            "مكافأة مرتبطة بنتائج مؤشرات محددة مسبقًا",
+            "A bonus tied to results of indicators agreed beforehand",
+        ),
+        "ADD_READY_RETENTION" => (
+            "مكافأة لمن يبقى في العمل حتى تاريخ متفق عليه",
+            "A bonus for staying in the job until an agreed date",
+        ),
+        "ADD_READY_RAMADAN" => (
+            "مكافأة بمناسبة شهر رمضان",
+            "A bonus for the month of Ramadan",
+        ),
+        "ADD_READY_EID" => ("مكافأة بمناسبة العيد", "A bonus for Eid"),
+        "ADD_READY_TRIP_EXPENSES" => (
+            "تعويض ما صرفه الموظف في رحلة عمل",
+            "Money back for what the employee spent on a business trip",
+        ),
+        "ALLOWANCE_DIFFERENCE" => (
+            "فرق في بدل لم يُصرف كاملًا",
+            "The missing part of an allowance that was not paid in full",
+        ),
+        "PRIOR_UNDERPAYMENT" => (
+            "مبلغ مستحق للموظف من شهر سابق ولم يُصرف فيه",
+            "An amount the employee was due in an earlier month and did not get",
+        ),
+        OTHER_ADDITION => (
+            "إضافة لا تناسبها الأنواع الأخرى، وتُكتب معها ملاحظة توضحها",
+            "An addition that fits no other type; a note says what it is",
+        ),
+        _ => return None,
+    })
+}
+
 /// The listed types of each kind, in the order the web offers them.
-const LISTED_ADDITIONS: [&str; 5] = [
+const LISTED_ADDITIONS: [&str; 13] = [
     "BONUS",
     "COMMISSION",
+    "ADD_READY_SPECIAL_ALLOWANCE",
+    "ADD_READY_SALES_INCENTIVE",
+    "ADD_READY_PERFORMANCE",
+    "ADD_READY_KPI",
+    "ADD_READY_RETENTION",
+    "ADD_READY_RAMADAN",
+    "ADD_READY_EID",
+    "ADD_READY_TRIP_EXPENSES",
     "ALLOWANCE_DIFFERENCE",
     "PRIOR_UNDERPAYMENT",
     OTHER_ADDITION,
@@ -354,6 +468,7 @@ pub(crate) fn label(code: &str) -> Option<(&'static str, &'static str)> {
         .chain(SYSTEM_LABELS)
         .find(|(c, _, _)| *c == code)
         .map(|(_, ar, en)| (*ar, *en))
+        .or_else(|| ready_addition(code).map(|ready| (ready.name_ar, ready.name_en)))
 }
 
 /// The listed type of `kind` with this Arabic or English name, with either word for a deduction.
@@ -377,6 +492,21 @@ pub struct EntryName {
     pub name_en: Option<String>,
     /// true: a type every company has; false: a name this company remembers.
     pub listed: bool,
+    /// The ways the entry can take (T-0280), in the pay group that was asked for, else as the company states them. Anything but an
+    /// addition: IN_RUN. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub payment_way: PaymentWay,
+    /// The way it takes when none is sent. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub default_payment_way: EntryPaymentWay,
+}
+
+impl EntryName {
+    fn with_ways(mut self, ways: &Ways) -> Self {
+        let item = ways.of(self.kind, &self.code);
+        (self.payment_way, self.default_payment_way) = (item.way, item.default);
+        self
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -401,6 +531,8 @@ fn listed_entry(kind: EntryKind, code: &str) -> Option<EntryName> {
         name_ar: ar.to_owned(),
         name_en: Some(en.to_owned()),
         listed: true,
+        payment_way: PaymentWay::InRun,
+        default_payment_way: EntryPaymentWay::InRun,
     })
 }
 
@@ -411,16 +543,19 @@ fn remembered_entry(kind: EntryKind, (code, name_ar, name_en): Remembered) -> En
         name_ar,
         name_en,
         listed: false,
+        payment_way: PaymentWay::InRun,
+        default_payment_way: EntryPaymentWay::InRun,
     }
 }
 
 /// Needs `payroll.run.edit_amounts` (T-0244 S3: only who writes entries types their names). The names
-/// offered while HR types: `q` = the letters so far.
+/// offered while HR types: `q` = the letters so far. `pay_group_id`: how the additions are paid there (404 unknown).
 pub async fn suggest(
     module: &Payroll,
     caller: &Caller<'_>,
     kind: EntryKind,
     q: Option<&str>,
+    pay_group_id: Option<Uuid>,
 ) -> Result<EntryNameList, AppError> {
     let other_kind = match kind {
         EntryKind::Addition => EntryKind::Deduction,
@@ -438,9 +573,13 @@ pub async fn suggest(
         .await?;
     // The names are those of the company, without a person: enough to write entries in one pay group.
     groups_with(&mut tx, caller, GroupRight::EditAmounts).await?;
+    known_group(&mut tx, pay_group_id).await?;
+    let ways = Ways::read(&mut tx, pay_group_id).await?;
     let off = stopped_types(&mut tx).await?;
-    let is_off =
-        |kind: EntryKind, code: &str| off.contains(&(kind.db_value().to_owned(), code.to_owned()));
+    let own_instead = own_instead(&mut tx).await?;
+    let is_off = |kind: EntryKind, code: &str| {
+        off.contains(&(kind.db_value().to_owned(), code.to_owned())) || own_instead.contains(code)
+    };
     let mut items: Vec<EntryName> = listed(kind)
         .iter()
         .filter(|code| !is_off(kind, code))
@@ -494,8 +633,11 @@ pub async fn suggest(
     };
     tx.commit().await?;
     Ok(EntryNameList {
-        items,
-        other_kind: other,
+        items: items
+            .into_iter()
+            .map(|name| name.with_ways(&ways))
+            .collect(),
+        other_kind: other.map(|name| name.with_ways(&ways)),
     })
 }
 
@@ -520,6 +662,54 @@ pub(crate) async fn stopped_types(
     .await
     .map_err(query_failed("list ready types that are off"))?;
     Ok(rows.into_iter().collect())
+}
+
+/// The ready additions of S3f whose name an addition of the company already has, in Arabic or English and in any spelling, also
+/// one that is off or joined: the company has its own item instead, and is not offered the ready one beside it.
+pub(crate) async fn own_instead(tx: &mut TenantTx) -> Result<HashSet<&'static str>, AppError> {
+    Ok(all_remembered(tx)
+        .await?
+        .into_iter()
+        .filter(|known| known.kind == EntryKind::Addition)
+        .flat_map(|known| {
+            [Some(known.name.1), known.name.2]
+                .into_iter()
+                .flatten()
+                .filter_map(|name| ready_named(known.kind, &name))
+                .collect::<Vec<_>>()
+        })
+        .collect())
+}
+
+/// The ready addition of S3f with this name, in either language. Such a name can be older than the ready type: then the item of
+/// the company that has it, also as its English name, comes first. The older listed types were always found before that.
+pub(crate) fn ready_named(kind: EntryKind, name: &str) -> Option<&'static str> {
+    listed_named(kind, name).filter(|code| ready_addition(code).is_some())
+}
+
+/// The company's own addition whose English name is typed, when a ready one of S3f has that name too ([`ready_named`]); a joined
+/// one gives the one it was joined into, a living one comes first.
+pub(crate) async fn own_by_english(
+    tx: &mut TenantTx,
+    kind: EntryKind,
+    name: Option<&str>,
+) -> Result<Option<String>, AppError> {
+    let Some(name) = name.filter(|name| ready_named(kind, name).is_some()) else {
+        return Ok(None);
+    };
+    sqlx::query_scalar(
+        "SELECT COALESCE(joined_into, code) FROM payroll_entry_names \
+         WHERE tenant_id = $1 AND kind = $2 AND match_key_en = $3 \
+         ORDER BY joined_into IS NOT NULL, created_at, id LIMIT 1",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(kind.db_value())
+    .bind(match_key(name))
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(query_failed(
+        "find the company's own addition by its English name",
+    ))
 }
 
 /// 400 `code` NAME_STOPPED when `code` is a ready type the company switched off. The caller holds the lock of the run.
@@ -1002,7 +1192,7 @@ mod tests {
         }
         // The types with a printed name are exactly the listed ones (the advance is a system line).
         assert_eq!(
-            ENTRY_LABELS.len() + 1,
+            ENTRY_LABELS.len() + READY_ADDITIONS.len() + 1,
             LISTED_ADDITIONS.len() + LISTED_DEDUCTIONS.len()
         );
     }

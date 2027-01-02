@@ -857,6 +857,7 @@ async fn a_carried_salary_goes_through_the_bank_and_lifts_no_limit() {
             idempotency_key: None,
             consent_on: None,
             reason: None,
+            payment_way: None,
         };
         payroll::runs::add_entry(&w.module, &caller(&w.hr), &meta(), november, &entry)
             .await

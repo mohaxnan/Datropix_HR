@@ -49,6 +49,7 @@ mod ready;
 mod reconcile;
 mod review;
 mod shapes;
+mod switches;
 mod value;
 mod waiting;
 mod write;
@@ -93,6 +94,8 @@ pub use review::{
     apply as apply_review, approval_type as review_type,
 };
 pub use shapes::*;
+pub(crate) use switches::policy_at;
+pub use switches::{SheetSwitches, SwitchesOf};
 pub use waiting::{
     SheetForPay, SheetReminder, SheetsWaitFor, for_pay, may_confirm, remind, waits_for,
 };
@@ -266,6 +269,8 @@ struct Records {
     overtime_requests: HashMap<(Uuid, NaiveDate), Vec<SheetOvertimeRequest>>,
     leaves: HashMap<Uuid, Vec<PendingLeave>>,
     accepted_this_year: HashMap<Uuid, i64>,
+    /// What the pay groups state: kept with the version, or now on an open sheet. None: not known.
+    switches: Option<SwitchesOf>,
 }
 
 impl Records {
@@ -409,6 +414,17 @@ async fn scope_of(
         policy,
         stored,
     })
+}
+
+/// [`scope_of`] the month of `date`.
+async fn sheet_scope(
+    tx: &mut TenantTx,
+    entity: Uuid,
+    date: NaiveDate,
+    now: DateTime<Utc>,
+) -> Result<Scope, AppError> {
+    let first = date.with_day(1).unwrap_or(date);
+    scope_of(tx, entity, (first, last_day(first)), now).await
 }
 
 /// The columns [`to_stored`] reads, from `time_sheets s LEFT JOIN time_sheet_versions v` (the version
@@ -632,7 +648,15 @@ async fn records_of(
     people: &[Person],
 ) -> Result<Records, AppError> {
     let facts: Vec<EmployeeFacts> = people.iter().map(|p| p.facts.clone()).collect();
-    records_with(module.calendar.as_ref(), tx, scope, &facts).await
+    let mut records = records_with(module.calendar.as_ref(), tx, scope, &facts).await?;
+    if scope.version().is_none() {
+        let ids: Vec<Uuid> = facts.iter().map(|person| person.id).collect();
+        records.switches = module
+            .payroll_locks
+            .sheet_switches(tx, scope.from, &ids)
+            .await?;
+    }
+    Ok(records)
 }
 
 /// [`records_of`] for callers without a user (the monthly job).
@@ -710,6 +734,7 @@ async fn confirmed_records(
         short_absences: crate::short_absence::on_sheet(tx, ids, scope.from, scope.last).await?,
         overtime_requests: crate::overtime_request::on_sheet(tx, ids, scope.from, scope.last)
             .await?,
+        switches: switches::kept(tx, version.id).await?,
         ..Records::default()
     };
     let rows = sqlx::query(concat!(

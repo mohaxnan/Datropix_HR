@@ -33,6 +33,7 @@ use uuid::Uuid;
 use crate::entry_names::{
     self, EntryItem, KnownName, Remembered, match_key, same_item_key, spellings,
 };
+use crate::entry_ways::{EntryPaymentWay, ItemWays, Ways};
 use crate::group_rights::{GroupRight, on_run};
 use crate::runs::{self, EntryKind, EntrySource, PayrollRun, RunEntry, RunEntryInput};
 use crate::{Payroll, conflict, field_error, invalid, name_join};
@@ -120,6 +121,10 @@ pub struct EntryFileRow {
     pub overtime_minutes: Option<i32>,
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub note: Option<String>,
+    /// The way the entry takes: the default of the addition in the run's pay group (T-0280); the file has no column for it.
+    /// ALREADY_SAVED: the way of the entry the run holds. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub payment_way: EntryPaymentWay,
     /// The run already holds an entry of this employee with this name, with another amount or note: show
     /// it as a warning. The row is saved as one more entry; nothing is replaced.
     pub same_name_in_run: bool,
@@ -139,6 +144,9 @@ pub struct EntryFileCheck {
     pub already_saved: i64,
     /// Sum of the READY additions.
     pub ready_additions: Money,
+    /// Of `ready_additions`, what is paid by hand outside the run (T-0280). Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub ready_outside_run: Money,
     /// Sum of the READY deductions.
     pub ready_deductions: Money,
     /// Sum of the minutes of the READY overtime rows. Always sent.
@@ -177,7 +185,7 @@ pub async fn template(
 ) -> Result<EntryWorkbook, AppError> {
     let (mut tx, run) = open_run(module, caller, run_id, false).await?;
     let staff = Staff::of(&mut tx, &run).await?;
-    let names = Names::load(&mut tx).await?;
+    let names = Names::load(&mut tx, Some(run.pay_group_id)).await?;
     audit::record(
         &mut tx,
         &Actor::from_principal(&caller.principal),
@@ -219,11 +227,11 @@ pub async fn check(
     let (mut tx, run) = open_run(module, caller, run_id, false).await?;
     let judged = judge(&mut tx, &run, rows).await?;
     tx.commit().await?;
-    let sum = |wanted: EntryKind| {
+    let sum = |wanted: &dyn Fn(&ReadyEntry) -> bool| {
         judged
             .iter()
             .filter_map(|row| row.ready.as_ref())
-            .filter(|ready| ready.input.kind == wanted)
+            .filter(|ready| wanted(ready))
             .filter_map(|ready| ready.input.amount)
             .map(Money::halalas)
             .sum::<i64>()
@@ -232,8 +240,9 @@ pub async fn check(
         ready: count(&judged, EntryRowStatus::Ready),
         refused: count(&judged, EntryRowStatus::Refused),
         already_saved: count(&judged, EntryRowStatus::AlreadySaved),
-        ready_additions: Money::from_halalas(sum(EntryKind::Addition)),
-        ready_deductions: Money::from_halalas(sum(EntryKind::Deduction)),
+        ready_additions: Money::from_halalas(sum(&|one| one.input.kind == EntryKind::Addition)),
+        ready_outside_run: Money::from_halalas(sum(&|one| one.way == EntryPaymentWay::OutsideRun)),
+        ready_deductions: Money::from_halalas(sum(&|one| one.input.kind == EntryKind::Deduction)),
         ready_overtime_minutes: judged
             .iter()
             .filter_map(|row| row.ready.as_ref()?.input.overtime_minutes)
@@ -282,7 +291,7 @@ pub async fn save(
             meta,
             run_id,
             &ready.input,
-            &item,
+            (&item, ready.way),
             EntrySource::Excel,
         )
         .await?;
@@ -318,7 +327,7 @@ pub async fn refused(
     let rows = read(file).await?;
     let (mut tx, run) = open_run(module, caller, run_id, false).await?;
     let judged = judge(&mut tx, &run, rows).await?;
-    let names = Names::load(&mut tx).await?;
+    let names = Names::load(&mut tx, Some(run.pay_group_id)).await?;
     tx.commit().await?;
     let rows: Vec<RowOut> = judged
         .into_iter()
@@ -437,18 +446,22 @@ impl Staff {
 struct Names {
     /// (kind, key of the Arabic or English name) → the name, and whether the company stopped using it.
     remembered: HashMap<(&'static str, String), (Remembered, bool)>,
-    /// (kind, key of the Arabic name) of every name of the company: it comes before a listed type, as for a name typed by hand.
+    /// (kind, key) of every Arabic name of the company, and of an English one that is also the name of a ready addition of S3f: it
+    /// comes before a listed type, as for a name typed by hand.
     own: HashSet<(&'static str, String)>,
     /// The ready types the company switched off (T-0280 S2): (kind, code).
     stopped_types: HashSet<(String, String)>,
+    /// How each addition is paid in the run's pay group (T-0280).
+    ways: Ways,
     /// For the list in the file.
     offered: BTreeSet<String>,
 }
 
 impl Names {
-    async fn load(tx: &mut TenantTx) -> Result<Names, AppError> {
+    async fn load(tx: &mut TenantTx, pay_group_id: Option<Uuid>) -> Result<Names, AppError> {
         let all = entry_names::all_remembered(tx).await?;
         let stopped_types = entry_names::stopped_types(tx).await?;
+        let own_instead = entry_names::own_instead(tx).await?;
         let mut offered: BTreeSet<String> = [EntryKind::Addition, EntryKind::Deduction]
             .into_iter()
             .flat_map(|kind| {
@@ -458,6 +471,7 @@ impl Names {
             })
             .filter(|(kind, code)| {
                 !stopped_types.contains(&(kind.db_value().to_owned(), (*code).to_owned()))
+                    && !own_instead.contains(code)
             })
             .filter_map(|(_, code)| entry_names::label(code))
             .map(|(name_ar, _)| name_ar.to_owned())
@@ -471,9 +485,19 @@ impl Names {
             remembered: by_typed_name(&all),
             own: all
                 .iter()
-                .map(|known| (known.kind.db_value(), match_key(&known.name.1)))
+                .flat_map(|known| {
+                    let kind = known.kind;
+                    let english = known.name.2.as_deref();
+                    let english =
+                        english.filter(|name| entry_names::ready_named(kind, name).is_some());
+                    [Some(known.name.1.as_str()), english]
+                        .into_iter()
+                        .flatten()
+                        .map(move |name| (kind.db_value(), match_key(name)))
+                })
                 .collect(),
             stopped_types,
+            ways: Ways::read(tx, pay_group_id).await?,
             offered,
         })
     }
@@ -553,14 +577,15 @@ fn typed_item(name_ar: &str) -> String {
 
 /// The entries the run holds, by code and by the name saved with them.
 struct Stored {
-    meanings: HashSet<Meaning>,
+    /// With the way of the first entry that says so.
+    meanings: HashMap<Meaning, EntryPaymentWay>,
     named: HashSet<(Uuid, &'static str, String)>,
 }
 
 impl Stored {
     fn new(entries: &[RunEntry]) -> Stored {
         let mut stored = Stored {
-            meanings: HashSet::new(),
+            meanings: HashMap::new(),
             named: HashSet::new(),
         };
         for entry in entries {
@@ -579,13 +604,14 @@ impl Stored {
                 stored
                     .named
                     .insert((entry.employee_id, entry.kind.db_value(), item.clone()));
-                stored.meanings.insert(Meaning::new(
+                let meaning = Meaning::new(
                     entry.employee_id,
                     entry.kind,
                     item,
                     value,
                     entry.note.as_deref(),
-                ));
+                );
+                stored.meanings.entry(meaning).or_insert(entry.payment_way);
             }
         }
         stored
@@ -595,6 +621,7 @@ impl Stored {
 struct ReadyEntry {
     input: RunEntryInput,
     item: EntryItem,
+    way: EntryPaymentWay,
     meaning: Meaning,
     /// The company stopped using the name: refused, unless the run holds the entry already.
     stopped: bool,
@@ -615,10 +642,10 @@ fn count(judged: &[Judged], status: EntryRowStatus) -> i64 {
 
 /// SHA-256 over the rows that are ready, for this run; `None` when there is none.
 fn fingerprint(run_id: Uuid, judged: &[Judged]) -> Result<Option<String>, AppError> {
-    let ready: Vec<&Meaning> = judged
+    let ready: Vec<(&Meaning, EntryPaymentWay)> = judged
         .iter()
         .filter_map(|row| row.ready.as_ref())
-        .map(|ready| &ready.meaning)
+        .map(|ready| (&ready.meaning, ready.way))
         .collect();
     if ready.is_empty() {
         return Ok(None);
@@ -639,7 +666,7 @@ async fn judge(
     rows: Vec<SheetRow>,
 ) -> Result<Vec<Judged>, AppError> {
     let staff = Staff::of(tx, run).await?;
-    let names = Names::load(tx).await?;
+    let names = Names::load(tx, Some(run.pay_group_id)).await?;
     let mut entries = runs::entries_of(tx, run.id).await?;
     // An entry that still carries a joined name is the same entry as a row with the name that stayed.
     let joined = name_join::joined_codes(tx).await?;
@@ -668,7 +695,8 @@ fn judge_rows(staff: &Staff, names: &Names, stored: &Stored, rows: Vec<SheetRow>
                     shown.status = EntryRowStatus::Refused;
                     shown.problems = vec![field_error("row", "REPEATED_IN_FILE")];
                     ready = None;
-                } else if stored.meanings.contains(&entry.meaning) {
+                } else if let Some(way) = stored.meanings.get(&entry.meaning) {
+                    shown.payment_way = *way;
                     shown.status = EntryRowStatus::AlreadySaved;
                     shown.same_name_in_run = false;
                     ready = None;
@@ -759,6 +787,7 @@ fn judge_row(staff: &Staff, names: &Names, row: &SheetRow) -> (EntryFileRow, Opt
             .filter(|_| !both)
             .and_then(|minutes| i32::try_from(minutes).ok()),
         note: (!note.is_empty()).then(|| note.clone()),
+        payment_way: EntryPaymentWay::InRun,
         same_name_in_run: false,
         problems: Vec::new(),
     };
@@ -804,6 +833,7 @@ fn judge_row(staff: &Staff, names: &Names, row: &SheetRow) -> (EntryFileRow, Opt
             note: Some(note),
             idempotency_key: None,
             consent_on: None,
+            payment_way: None,
             reason: None,
         };
         let own = names.own.contains(&(kind.db_value(), match_key(&name)));
@@ -850,7 +880,15 @@ fn judge_row(staff: &Staff, names: &Names, row: &SheetRow) -> (EntryFileRow, Opt
                         typed_item(name_ar)
                     }
                 };
+                // A name the company does not know yet has no setting either.
+                let way = match &item {
+                    EntryItem::Code(code) => names.ways.of(kind, code),
+                    EntryItem::Name { .. } => ItemWays::BUILT_IN,
+                }
+                .default;
+                shown.payment_way = way;
                 entry = Some(ReadyEntry {
+                    way,
                     meaning: Meaning::new(
                         input.employee_id,
                         kind,
@@ -909,6 +947,7 @@ mod tests {
         Names {
             own: HashSet::new(),
             stopped_types: HashSet::new(),
+            ways: Ways::default(),
             remembered: HashMap::from([
                 (("DEDUCTION", match_key("عجز الصندوق")), till.clone()),
                 (("DEDUCTION", match_key("Till shortage")), till),

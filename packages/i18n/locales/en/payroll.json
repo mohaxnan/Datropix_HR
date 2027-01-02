@@ -211,7 +211,13 @@
     "notCalculatedTitle": "The run isn't calculated yet",
     "notCalculated": "After calculating, each employee's pay and its items appear here.",
     "emptyDraft": "Change the search.",
-    "totalShown": "Total of those shown ({{n}})"
+    "totalShown": "Total of those shown ({{n}})",
+    "nobody": {
+      "in": "Nobody is in this run",
+      "inSay": "Every employee is left out. Open \"Left out\" to see why.",
+      "out": "Nobody is left out",
+      "outSay": "Every employee is paid in this run."
+    }
   },
   "diff": {
     "NEW": "New this month",
@@ -3189,7 +3195,12 @@
       "withLeftOut_one": "These amounts are for the whole run and include 1 left-out employee who isn't paid.",
       "withLeftOut_other": "These amounts are for the whole run and include {{count}} left-out employees who aren't paid.",
       "newer": "The run was calculated again since you opened this page. Refresh to see all the new figures.",
-      "refresh": "Refresh the figures"
+      "refresh": "Refresh the figures",
+      "beforeAmount": "In the {{month}} run: SAR {{amount}}",
+      "noBefore": "There is no earlier locked run to compare with.",
+      "unknownBefore": "This amount is not known for the {{month}} run.",
+      "showMore": "Show more ({{n}})",
+      "showLess": "Show less"
     },
     "table": {
       "title": "Salary details of all employees",
@@ -3204,7 +3215,8 @@
       "back": "Back to the employee table",
       "ended": "Service ended",
       "ending": "Service is ending",
-      "lastDay": "Last day of service: {{date}}"
+      "lastDay": "Last day of service: {{date}}",
+      "own": "Custom"
     },
     "tabs": {
       "label": "Who the table shows",
@@ -3245,6 +3257,8 @@
       "people_other": "{{count}} employees",
       "total": "Total amount",
       "shown": "Total of those shown",
+      "shownLeftOut_one": "with the calculated amounts of {{count}} left out",
+      "shownLeftOut_other": "with the calculated amounts of {{count}} left out",
       "run": "total of the run",
       "wholeOnly": "Whole run",
       "whole_one": "Whole run, 1 of them left out",
@@ -3440,7 +3454,14 @@
       "peopleText": "The group was created. For each employee choose the month from which the group pays them. You can add others later from the page of the group.",
       "add": "Add employee",
       "nobody": "Nobody was added yet.",
-      "denied": "Creating a payroll group needs the right to prepare payroll runs."
+      "denied": "Creating a payroll group needs the right to prepare payroll runs.",
+      "team": "Approvers and managers",
+      "teamTitle": "Who approves the runs of this group, and who works on them?",
+      "teamText": "This step is optional, and each card has its own save button. You can change it later in the settings of the group.",
+      "choices": "Payment and attendance",
+      "choicesText": "Optional. You can change them later in the settings of the group.",
+      "choicesLost": "The group was created, but we could not confirm that the pay day and the attendance choice were saved. Check them in the",
+      "choicesLink": "settings of the group"
     },
     "calculation": "Show the calculation",
     "payment": "Show the payment",
@@ -3702,6 +3723,7 @@
     "nothing": "None",
     "data": "Employee data",
     "more": "More about this month’s pay",
+    "calculatedNet": "Calculated net:",
     "fact": {
       "job": "Job title",
       "hired": "Joining date",
@@ -3747,7 +3769,11 @@
       "hideEmptyHint": "An item nobody has an amount of in this run gets no column.",
       "summary": "Salary summary",
       "reset": "Reset the table",
-      "save": "Save changes"
+      "save": "Save changes",
+      "search": "Search columns",
+      "noColumn": "No column has this name.",
+      "changes_one": "{{count}} change",
+      "changes_other": "{{count}} changes"
     },
     "filter": {
       "title": "Filter the run",
@@ -4155,7 +4181,10 @@
         "leftOut": "These people were not moved and keep their saved move: {{names}}.",
         "nobodyLeft": "Everybody you chose has a saved move from this month. Say that they are moved too, or choose another month.",
         "unread": "The saved moves of those you chose could not be read, so nobody is moved before that."
-      }
+      },
+      "actions": "Actions",
+      "profile": "Open the file of {{name}}",
+      "salary": "Edit the salary of {{name}}"
     },
     "roles": {
       "link": "See and change the approval path"
@@ -4681,6 +4710,72 @@
       "wageAbout": {
         "FULL_WAGE": "Full wage: the basic wage, housing and the other allowances of the contract. It concerns this limit only; the employee's consent to the deduction always counts the full wage.",
         "BASIC_WAGE": "The basic wage alone, without housing and the other allowances. It concerns this limit only; the employee's consent to the deduction always counts the full wage."
+      },
+      "entity": {
+        "pick": "Legal entity",
+        "company": "The company's setting (every legal entity)",
+        "companyAll": "This is the company's setting and holds in every legal entity. None has a setting of its own.",
+        "companySome": "This is the company's setting. It holds in every legal entity for what that entity does not set itself. With a setting of their own: {{names}}.",
+        "follows": "“{{name}}” has no policy of its own, so the company's setting holds. What you change here becomes its own, and no other legal entity changes.",
+        "ownAll": "All of this policy is the own setting of “{{name}}”. A change of the company's setting does not change it.",
+        "ownSome": "“{{name}}” has a setting of its own for: {{names}}. The rest is the company's.",
+        "whose": {
+          "company": "The company's setting.",
+          "own": "This legal entity's own.",
+          "changed": "Becomes this legal entity's own once saved."
+        },
+        "noLimit": "The company has no limit. A single legal entity cannot be set to “no limit”.",
+        "saved": "The loan policy of “{{name}}” is saved. It holds for new requests only.",
+        "stale": "Nothing was saved, because someone else changed the setting of this legal entity before you. Check it, then save.",
+        "reset": "Go back to the company's setting",
+        "resetAction": "Use the company's setting",
+        "resetAbout": "The values “{{name}}” has of its own are removed: {{names}}. The company's setting then holds for it, now and whenever it changes. The types of loan are not part of this.",
+        "resetDone": "“{{name}}” is back on the company's setting.",
+        "unset": "the company's setting",
+        "leave": "If you choose another legal entity now, what you changed in the loan policy and did not save is lost.",
+        "leaveGo": "Switch without saving",
+        "types": {
+          "about": "On, off and the way of payout are set here for “{{name}}” alone. The names and descriptions of the types are the same in the whole company.",
+          "added": "“{{name}}” is added for every legal entity of the company.",
+          "act": {
+            "payout": "Change how it is paid out",
+            "reset": "Go back to the company's setting"
+          },
+          "whose": {
+            "company": "All as the company has it",
+            "switch": "This legal entity's own: on or off",
+            "payout": "This legal entity's own: how it is paid out",
+            "both": "This legal entity's own: on or off, and how it is paid out"
+          },
+          "heldBack": "Cannot be asked for now, because the company setting “Salary advance” is off.",
+          "stillHeld": "The change is saved, but “{{name}}” cannot be asked for yet, because the company setting “Salary advance” is off. Whoever changes the company's setting can turn it on.",
+          "stalePayout": "Nothing was saved, because someone else changed this type before you. Their values are shown now. Check them, then save if you still want the change.",
+          "lastOne": "This is the last type on offer in “{{name}}”. Once it is off, none of its employees can ask for a loan.",
+          "title": {
+            "payout": "How “{{name}}” is paid out",
+            "off": "Turn off “{{name}}”?",
+            "on": "Turn on “{{name}}”?",
+            "reset": "Go back to the company's setting for “{{name}}”?"
+          },
+          "effect": {
+            "payout": "This holds for the employees of “{{name}}” only.",
+            "off": "The employees of “{{name}}” can no longer ask for it, even while the company has it on. The other legal entities do not change.",
+            "on": "The employees of “{{name}}” can ask for it, even if the company turns it off. The other legal entities do not change.",
+            "reset": "What “{{name}}” has of its own for this type is removed. On or off and the way of payout are then as the company has them."
+          },
+          "done": {
+            "payout": "How “{{name}}” is paid out in “{{where}}” is saved.",
+            "off": "“{{name}}” is off in “{{where}}”.",
+            "on": "“{{name}}” is on in “{{where}}”.",
+            "reset": "“{{name}}” in “{{where}}” is back on the company's setting."
+          },
+          "companyKeeps": "A legal entity with a setting of its own for this type keeps it.",
+          "companyLast": "This is the last type on offer in the company's setting. Once it is off, only employees of a legal entity that has a type on by its own setting can ask for a loan."
+        },
+        "quoted": "“{{name}}”",
+        "limitsAbout": "These limits are the company's and hold in every legal entity.",
+        "pin": "Make it this legal entity's own",
+        "resetOne": "“{{name}}” is back on the company's setting for: {{names}}."
       }
     },
     "policies": {
@@ -4690,7 +4785,11 @@
       "payingAbout": "Confirming that a wage was received, and the exemption for paying in cash.",
       "rules": "Deductions from attendance",
       "rulesAbout": "Late arrival, early leave, short hours and missing punches, and where the run takes attendance from.",
-      "rulesLink": "Open the attendance settings"
+      "rulesLink": "Open the attendance settings",
+      "tab": {
+        "hours": "Hour rate",
+        "exempt": "Exemption from deductions"
+      }
     },
     "payDay": {
       "name": "Pay day",
@@ -4874,6 +4973,68 @@
         "openFailed": "The policy could not be opened. Try again.",
         "openGone": "Somebody else deleted this policy."
       }
+    },
+    "exempt": {
+      "title": "Exempt employees",
+      "about": "The days of an exempt employee are not judged: nothing is deducted for lateness, early leave, absence or a missing punch, and no overtime is counted, except for work on a public holiday when his schedule counts overtime.",
+      "more": "Change dates, reasons and reduced Ramadan hours in",
+      "moreLink": "Special cases",
+      "add": "Add employees",
+      "remove": "Remove from exemption",
+      "removeOne": "Remove {{name}} from exemption",
+      "empty": "Nobody is exempt yet",
+      "noMatch": "Nobody matches the search and the filters.",
+      "search": "Search by name or number",
+      "job": "Job title",
+      "unit": "Department",
+      "location": "Location",
+      "area": "Area",
+      "allUnits": "All departments",
+      "allLocations": "All locations",
+      "since": "Exempt since {{from}}",
+      "until": "Exempt until {{to}}",
+      "starts": "Exempt from {{from}}",
+      "both": "One of his cases also holds reduced Ramadan hours. Change it in special cases.",
+      "unknown": "An employee whose details you cannot see",
+      "noneChosen": "Choose at least one employee.",
+      "addTitle": "Exempt employees from deductions",
+      "addAbout": "Whoever is exempt now, or will be from a later day, is not in this list.",
+      "from": "From",
+      "to": "To",
+      "toHint": "Leave it empty to keep the exemption until you remove it.",
+      "reason": "Reason",
+      "reasonText": "Explain the reason",
+      "reasonHint": "Do not write health or religious reasons.",
+      "submit": "Exempt employees",
+      "saving": "Saving: {{at}} of {{of}}",
+      "nobody": "There is no employee to add.",
+      "removeTitle": "Remove from exemption",
+      "removeAbout": "Their attendance is judged from today on, so deductions and overtime come back. Their earlier days stay as they are.",
+      "removeList": "Who is removed from exemption",
+      "err": {
+        "from": "Choose the first day.",
+        "to": "The last day is before the first one.",
+        "reasonText": "Write the reason in 200 characters or fewer.",
+        "PAST_DATE": "The change touches past days, which needs the right to change them.",
+        "PAYROLL_LOCKED": "The change touches a month whose payroll run is locked.",
+        "SHEET_CONFIRMED": "The change touches days of a confirmed attendance sheet.",
+        "FORBIDDEN": "You have no right on this employee.",
+        "OTHER": "The server refused this change."
+      },
+      "result": {
+        "refused": "Not changed:",
+        "unknown": "The server did not answer, so we do not know whether it was saved:",
+        "untried": "We did not get to them:",
+        "done": "Done:"
+      },
+      "added_one": "One employee was added to the exemption.",
+      "added_other": "{{count}} employees were added to the exemption.",
+      "removed_one": "One employee was removed from exemption.",
+      "removed_other": "{{count}} employees were removed from exemption.",
+      "endErr": {
+        "PAYROLL_LOCKED": "This exemption began before or in a month whose payroll run is locked, and the system cannot end it yet.",
+        "PAST_DATE": "This exemption began before today, and the system cannot end it yet without the right to change past days."
+      }
     }
   },
   "unread": {
@@ -4949,6 +5110,26 @@
     },
     "insurable": {
       "wage": "The basic salary and the housing allowance, between the lowest and the highest wage of social insurance. For part of a month, by the days employed in it."
+    },
+    "allowance": {
+      "full": "The monthly amount of the item, as on the last paid day of the month.",
+      "ownColumn": "For somebody who joined in the month the allowance stands here as if he had been there from the first day. What he is not paid for the days before joining has a column of its own.",
+      "formula": "The amount is what the formula of this item gives for each employee."
+    },
+    "total": {
+      "allowances": "All monthly allowances together, after what is taken off for the days before joining.",
+      "additions": "Everything paid on top of the salary and the allowances in this run, overtime included.",
+      "payouts": "Loans paid out with the salary are part of this total.",
+      "deductions": "Everything taken off in this run, loan installments and the employee's social insurance share included.",
+      "gross": "Salary, allowances and additions, before any deduction."
+    },
+    "overtime": {
+      "pay": "The pay of the overtime hours counted in this run."
+    },
+    "insurance": {
+      "employer": "What the company pays to social insurance for the employee. It is not taken from his pay.",
+      "employee": "The employee's social insurance share. It is taken from his pay.",
+      "both": "The employee's share and the company's share together."
     }
   },
   "formula": {

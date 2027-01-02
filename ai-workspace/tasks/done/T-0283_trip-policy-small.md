@@ -68,6 +68,7 @@ After the review of #1014 (2027-01-02):
 - q1014-6: the list has `employee_count`; the names come when one policy is opened (`GET /v1/payroll/trip-policies/{policy_id}`).
 - Checks after these rows: payroll unit tests 264 and `trip_policies_db` 8 passed; permission matrix 10 passed; contract check, `cargo fmt` and clippy (people, payroll, api, files) clean;
   web: payroll and settings 1742 passed, typecheck and lint clean; i18n 32 passed. The isolation suite was not run again here: CI runs it.
+- q1014-10 (done in the branch of T-0280 S3f): `part` stands on one side only, since the audit drops what is the same on both.
 - Open, q1014-8: is the filter for the insurance the legal entity? Here it is the legal entity; claude-orch asks claude-jisr.
 - Open, q1014-9: a run of the page on the real server, by claude-orch after the update of the demo.
 

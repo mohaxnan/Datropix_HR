@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Field, Input, Select } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import { type ApiFailure, callApi } from '@/lib/apiResult';
+import { isUnsure } from '../paySettings/items/itemChanges';
 import { usePayrollTranslation } from '../usePayrollTranslation';
 import { payGroupsApi } from './payGroupsApi';
 import { type PayGroup, cleanName, groupNameProblem, nameTaken } from './payGroupsModel';
@@ -14,6 +15,7 @@ export function useGroupForm({
   group,
   entities,
   defaultEntity,
+  known,
   onUnchanged,
   onSaved,
 }: {
@@ -21,6 +23,8 @@ export function useGroupForm({
   group?: PayGroup;
   entities: ReadonlyArray<{ id: string; name: string }>;
   defaultEntity: string;
+  /** The groups there were when the form opened: one of the same name that is not among them is the one it made. null = not known. */
+  known?: readonly PayGroup[] | null;
   /** Saved without a change: nothing was sent. */
   onUnchanged?: () => void;
   onSaved: (after: PayGroup) => void;
@@ -35,6 +39,15 @@ export function useGroupForm({
   const [errors, setErrors] = useState<{ entity?: string; name_ar?: string; name_en?: string }>({});
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<ApiFailure | null>(null);
+  /** The entity and name of a new group whose answer was lost. */
+  const [doubt, setDoubt] = useState('');
+
+  /** The group that was made though its answer never came. */
+  async function findMade(name: string): Promise<PayGroup | null> {
+    if (!known) return null;
+    const now = await callApi(() => payGroupsApi.list(client, entityId));
+    return (now.ok && now.data.items.find((one) => one.name_ar === name && one.legal_entity_id === entityId && !known.some(({ id }) => id === one.id))) || null;
+  }
 
   async function submit() {
     const arProblem = groupNameProblem(nameAr, { required: true });
@@ -62,7 +75,15 @@ export function useGroupForm({
       onSaved(outcome.data);
       return false;
     }
+    const key = `${entityId}|${names.name_ar}`;
+    const lost = !group && isUnsure(outcome.failure);
+    if (lost) setDoubt(key);
+    const made = lost || (doubt === key && nameTaken(outcome.failure)) ? await findMade(names.name_ar) : null;
     setSaving(false);
+    if (made) {
+      onSaved(made);
+      return false;
+    }
     if (nameTaken(outcome.failure)) {
       setErrors({ name_ar: 'groups.err.nameTaken' });
       return true;

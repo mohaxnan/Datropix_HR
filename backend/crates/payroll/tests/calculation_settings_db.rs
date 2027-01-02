@@ -531,6 +531,7 @@ async fn a_run_takes_the_settings_of_its_group_when_opened_and_keeps_them() {
             idempotency_key: None,
             consent_on: None,
             reason: None,
+            payment_way: None,
         },
     )
     .await

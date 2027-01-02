@@ -15,7 +15,7 @@ import { ENTRY_TYPES, type RunItem, formatSar } from '../payrollModel';
 import type { RunColumn } from '../payrollTypes';
 import { DEFAULT_VIEW, loadView, viewKey } from '../tableView';
 import { allItems } from './allItems';
-import { customise, exportTable, saveView, toggleColumns } from './runPageTestKit';
+import { customise, exportTable, headText, saveView, toggleColumns } from './runPageTestKit';
 import { WindowedRows } from './WindowedRows';
 
 // Every pay item of the company is a column of the run, 0.00 where nobody has it (T-0278 S8).
@@ -60,7 +60,7 @@ const table = () => screen.findByRole('table', TABLE);
 /** The heads under each band, as a person reads them. */
 function groups() {
   const [bands, heads] = within(screen.getByRole('table', TABLE)).getAllByRole('row');
-  const names = within(heads!).getAllByRole('columnheader').map((head) => head.textContent!);
+  const names = within(heads!).getAllByRole('columnheader').map(headText);
   let at = 0;
   return Object.fromEntries(
     within(bands!).getAllByRole('columnheader').map((band) => {
@@ -71,7 +71,7 @@ function groups() {
   );
 }
 const ready = () => waitFor(() => expect(within(screen.getByRole('table', TABLE)).getAllByRole('columnheader', { name: 'حافز المبيعات' }).length).toBeGreaterThan(0));
-const columnOf = (head: string) => within(within(screen.getByRole('table', TABLE)).getAllByRole('row')[1]!).getAllByRole('columnheader').findIndex((one) => one.textContent === head);
+const columnOf = (head: string) => within(within(screen.getByRole('table', TABLE)).getAllByRole('row')[1]!).getAllByRole('columnheader').findIndex((one) => headText(one) === head);
 
 describe('every item is a column', () => {
   it('new look: each group in its order, items nobody has too, and the summary at the end', async () => {

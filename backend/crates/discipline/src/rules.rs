@@ -18,7 +18,7 @@ pub const STEPS: usize = 4;
 pub const MAX_DEDUCTION_BP: i32 = 50_000;
 /// Suspension without pay: at most 5 days (Labour Law Art. 70).
 pub const MAX_SUSPENSION_DAYS: i32 = 5;
-/// The daily wage is the monthly basic salary / 30.
+/// The daily wage is the monthly base / 30: the basic salary, unless the company chose another base (T-0280).
 pub const DAYS_PER_MONTH: i64 = 30;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -186,15 +186,15 @@ impl Penalty {
         out
     }
 
-    /// The money this penalty takes, in halalas, from the monthly basic salary: basic / 30 × the
+    /// The money this penalty takes, in halalas, from the monthly base ([`crate::PenaltyWage`]): base / 30 × the
     /// share (DEDUCTION) or × the days (SUSPENSION), rounded half up once. 0 for every other kind.
-    pub fn amount(&self, monthly_basic: i64) -> i64 {
+    pub fn amount(&self, monthly: i64) -> i64 {
         let numerator: i128 = match self.kind {
             PenaltyKind::Deduction => {
-                i128::from(monthly_basic) * i128::from(self.deduction_bp.unwrap_or(0))
+                i128::from(monthly) * i128::from(self.deduction_bp.unwrap_or(0))
             }
             PenaltyKind::Suspension => {
-                i128::from(monthly_basic) * i128::from(self.suspension_days.unwrap_or(0)) * 10_000
+                i128::from(monthly) * i128::from(self.suspension_days.unwrap_or(0)) * 10_000
             }
             _ => return 0,
         };
@@ -203,9 +203,9 @@ impl Penalty {
     }
 }
 
-/// The daily wage (basic / 30, rounded half up), shown on the violation.
-pub fn daily_wage(monthly_basic: i64) -> i64 {
-    (monthly_basic * 2 + DAYS_PER_MONTH) / (DAYS_PER_MONTH * 2)
+/// The daily wage (base / 30, rounded half up), shown on the violation.
+pub fn daily_wage(monthly: i64) -> i64 {
+    (monthly * 2 + DAYS_PER_MONTH) / (DAYS_PER_MONTH * 2)
 }
 
 /// The problem codes of a 4-step table, as `penalties[i].<code>`.

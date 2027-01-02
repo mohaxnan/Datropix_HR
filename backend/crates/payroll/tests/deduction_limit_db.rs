@@ -215,6 +215,7 @@ fn typed(w: &World, code: &str, amount: i64) -> RunEntryInput {
         idempotency_key: None,
         consent_on: None,
         reason: None,
+        payment_way: None,
     }
 }
 
