@@ -178,7 +178,7 @@
     "status": {
       "DRAFT": "مسودة",
       "CALCULATED": "محسوب",
-      "REVIEWED": "بانتظار الاعتماد",
+      "REVIEWED": "بانتظار الموافقة",
       "APPROVED": "معتمد",
       "LOCKED": "مقفل"
     }

@@ -73,7 +73,7 @@ describe('where the run takes attendance from', () => {
     // One look at the chip; the rest is behind it.
     await waitFor(async () => expect(await sheetChip()).toHaveAccessibleName(/^Attendance sheet:\s*Waiting$/));
     const region = await openAttendance(user);
-    expect(await region.findByText(/attendance sheet is not confirmed\. You can calculate as a trial/)).toBeInTheDocument();
+    expect(await region.findByText(/attendance sheet is not confirmed\. Confirm it and calculate the run again before you send it/)).toBeInTheDocument();
     expect(region.getByRole('link', { name: 'Open the attendance sheet' })).toHaveAttribute(
       'href',
       `/time/sheet?entity=${api.run.legal_entity_id}&month=${MONTH}`,

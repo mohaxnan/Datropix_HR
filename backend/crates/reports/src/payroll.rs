@@ -232,7 +232,7 @@ async fn build(opened: &mut Opened, filter: &ReportFilter) -> Result<PayrollRepo
     // Of the whole run: the names of a month do not depend on whom the reader may see.
     let words = payroll::payslips::words_of(&payslips);
     let labels = payroll::reporting::component_labels(&mut opened.tx, &codes, words).await?;
-    let frozen = payroll::payslips::free_names(&payslips);
+    let frozen = payroll::payslips::column_names(&payslips);
     // A free name is already there: the one frozen on the payslips (T-0180).
     for component in by_component.iter_mut().filter(|c| c.name_ar.is_empty()) {
         if let Some(name) = frozen.get(&component.code) {

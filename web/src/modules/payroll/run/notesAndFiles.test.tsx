@@ -520,6 +520,20 @@ it('a part of the filter with more than twelve choices has its own search', asyn
   expect(screen.getAllByRole('checkbox').filter((box) => (box as HTMLInputElement).name === 'filter-jobTitle')).toHaveLength(12);
 });
 
+it('a long part shows its first ten, and whatever was chosen further down, until all are asked for', async () => {
+  const many = Array.from({ length: 13 }, (_, n) => ({ value: `d${n}`, label: `قسم ${n}` }));
+  const { user } = renderScreen(<FilterDrawer filters={{ department: ['d12'] }} options={{ department: many }} onFilters={() => {}} onClose={() => {}} />, { client: createMockApiClient([]) });
+  expect(screen.getAllByRole('checkbox')).toHaveLength(11);
+  expect(screen.getByRole('checkbox', { name: 'قسم 12' })).toBeChecked();
+  await user.click(screen.getByRole('button', { name: 'عرض الكل (13)' }));
+  expect(screen.getAllByRole('checkbox')).toHaveLength(13);
+  // Ticked now and not yet applied, it counts as well, so it stays in sight (q1110-1).
+  await user.click(screen.getByRole('checkbox', { name: 'قسم 11' }));
+  await user.click(screen.getByRole('button', { name: 'عرض أول 10 فقط' }));
+  expect(screen.getAllByRole('checkbox')).toHaveLength(12);
+  expect(screen.getByRole('checkbox', { name: 'قسم 11' })).toBeChecked();
+});
+
 describe('the filter drawer with a limit (q1041-5)', () => {
   it('a choice that no longer fits is off, and it is said why', async () => {
     const onFilters = vi.fn();

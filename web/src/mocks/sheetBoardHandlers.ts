@@ -261,13 +261,13 @@ const BASE = '*/v1/time/sheets/:entity/:month';
 
 export function createSheetBoardHandlers(db: SheetDb): RequestHandler[] {
   type Params = Record<string, string | readonly string[] | undefined>;
-  const scope = (params: Params) => scopeOf(db, String(params.entity), String(params.month));
+  const scope = (params: Params, request: Request) => scopeOf(db, String(params.entity), String(params.month), new URL(request.url).searchParams.get('pay_group_id'));
   const unitOf = (id: string) => db.time.employees.find((employee) => employee.id === id)?.org_unit_id ?? null;
 
   return [
     http.get(`${BASE}/board`, ({ params, request }) =>
       guard(() => {
-        const current = scope(params);
+        const current = scope(params, request);
         const url = new URL(request.url);
         const read = (name: string) => url.searchParams.get(name);
         const range = windowOf(current, read('from'), read('to'));
@@ -305,14 +305,14 @@ export function createSheetBoardHandlers(db: SheetDb): RequestHandler[] {
     ),
     http.post(`${BASE}/board/actions`, ({ params, request }) =>
       guard(async () => {
-        const current = scope(params);
+        const current = scope(params, request);
         return HttpResponse.json(act(db, current, (await request.json()) as SheetBoardActionInput));
       }),
     ),
-    http.get(`${BASE}/ready-days`, ({ params }) => guard(() => HttpResponse.json(readinessOf(db, scope(params))))),
+    http.get(`${BASE}/ready-days`, ({ params, request }) => guard(() => HttpResponse.json(readinessOf(db, scope(params, request))))),
     http.post(`${BASE}/ready-days`, ({ params, request }) =>
       guard(async () => {
-        const current = scope(params);
+        const current = scope(params, request);
         const body = (await request.json()) as { from?: string; to?: string };
         const range = writable(db, current, body.from ?? null, body.to ?? null);
         if (!current.computedTo || range[1] > current.computedTo) throw conflict('to', 'NOT_JUDGED');
@@ -334,7 +334,7 @@ export function createSheetBoardHandlers(db: SheetDb): RequestHandler[] {
     ),
     http.delete(`${BASE}/ready-days`, ({ params, request }) =>
       guard(() => {
-        const current = scope(params);
+        const current = scope(params, request);
         const url = new URL(request.url);
         const range = writable(db, current, url.searchParams.get('from'), url.searchParams.get('to'));
         const marks = db.readyMarks.get(current.key) ?? new Map<string, string>();

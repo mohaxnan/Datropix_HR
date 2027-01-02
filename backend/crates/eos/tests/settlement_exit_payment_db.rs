@@ -45,6 +45,7 @@ const REGISTRY: Registry = Registry::new(&[
     leave::PERMISSIONS,
     loans::PERMISSIONS,
     custody::PERMISSIONS,
+    payroll::PERMISSIONS,
     eos::PERMISSIONS,
 ]);
 

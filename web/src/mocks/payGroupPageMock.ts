@@ -1,4 +1,5 @@
 import type { Schemas } from '@datropix/api-client';
+import { daysBetween } from '@datropix/date-utils';
 import { http, HttpResponse, type RequestHandler } from 'msw';
 import { monthOf, shiftMonth } from '@/modules/leave/leaveModel';
 import { isMonth } from '@/modules/payroll/paths';
@@ -17,7 +18,11 @@ type Settings = Schemas['PayGroupSettings'];
 type SettingsInput = Schemas['PayGroupSettingsInput'];
 type Employee = PayrollDb['people']['employees'][number];
 /** What a group chose; untouched it behaves as before there was a choice. */
-export type GroupSettingsMock = Pick<Settings, 'version' | 'pay_day' | 'attendance_source' | 'payslip_sharing'>;
+export type GroupSettingsMock = Pick<Settings, 'version' | 'pay_day' | 'attendance_source' | 'payslip_sharing'> & {
+  cutoff_day: number | null;
+  /** The last day set by hand for one month (T-0288). */
+  windows: Record<string, string>;
+};
 
 function error(status: number, code: string, details: Array<{ field: string; code: string }> = []) {
   return HttpResponse.json({ error: { code, message: 'mock', request_id: 'mock-request', details } }, { status });
@@ -26,7 +31,7 @@ const invalid = (field: string, code: string) => error(400, 'VALIDATION_FAILED',
 
 export function groupSettingsOf(db: PayrollDb, groupId: string): GroupSettingsMock {
   const { settings } = payGroupsOf(db);
-  const own = settings.get(groupId) ?? { version: 1, pay_day: null, attendance_source: null, payslip_sharing: { enabled: true, share_after_days: null, email: true } };
+  const own = settings.get(groupId) ?? { version: 1, pay_day: null, cutoff_day: null, windows: {}, attendance_source: null, payslip_sharing: { enabled: true, share_after_days: null, email: true } };
   settings.set(groupId, own);
   return own;
 }
@@ -41,7 +46,8 @@ export function payDateIn(month: string, payDay: number | null): string | null {
 
 /** An open run shows the pay day its group has today and no day of sharing; a locked one keeps what the lock wrote. */
 function datesOfRuns(db: PayrollDb): void {
-  for (const run of db.runs) {
+  for (const run of [...db.runs].sort((a, b) => a.month.localeCompare(b.month))) {
+    windowOfRun(db, run);
     if (run.status !== 'LOCKED') Object.assign(run, { pay_date: payDateIn(run.month, groupSettingsOf(db, groupIdOfRun(db, run)).pay_day), payslips_shared_from: null });
     else Object.assign(run, { pay_date: run.pay_date ?? null, payslips_shared_from: run.payslips_shared_from ?? null });
   }
@@ -58,9 +64,45 @@ export function writeDatesAtLock(db: PayrollDb, run: PayrollRun): void {
   Object.assign(run, { pay_date: payDate, payslips_shared_from: days !== null && shared > db.today ? shared : null });
 }
 
+const nextDay = (date: string) => new Date(Date.parse(`${date}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+
+/** Its live runs, the latest month first. */
+const liveRuns = (db: PayrollDb, groupId: string) => db.runs.filter((run) => !run.is_trial && groupIdOfRun(db, run) === groupId).sort((a, b) => b.month.localeCompare(a.month));
+
+/** The days a month without a run would count (as `windows.rs`): from the day after the month before, when that had a run. */
+export function windowsFrom(db: PayrollDb, groupId: string, month: string, count: number, cutoff = groupSettingsOf(db, groupId).cutoff_day): Array<Schemas['PayGroupWindow']> {
+  const { windows } = groupSettingsOf(db, groupId);
+  const before = liveRuns(db, groupId).find((run) => run.month === shiftMonth(month, -1));
+  let from = before ? nextDay(before.attendance_window?.to ?? before.period_end) : `${month}-01`;
+  return Array.from({ length: count }, (_, index) => {
+    const of = shiftMonth(month, index);
+    const to = windows[of] ?? payDateIn(of, cutoff ?? 31)!;
+    const one = { month: of, from, to, days: daysBetween(from, to) + 1, set_by_hand: of in windows };
+    from = nextDay(to);
+    return one;
+  });
+}
+
+/** The days of a run are set when it is opened. */
+export function windowOfRun(db: PayrollDb, run: PayrollRun): Schemas['AttendanceWindow'] {
+  if (!run.attendance_window) {
+    const [{ from, to }] = windowsFrom(db, groupIdOfRun(db, run), run.month, 1) as [Schemas['PayGroupWindow']];
+    run.attendance_window = { from, to };
+  }
+  return run.attendance_window;
+}
+
+function nextWindow(db: PayrollDb, groupId: string): Schemas['PayGroupWindow'] {
+  const open = liveRuns(db, groupId)[0];
+  if (!open || open.status === 'LOCKED' || open.status === 'SKIPPED') return windowsFrom(db, groupId, nextMonth(db, groupId), 1)[0]!;
+  const { from, to } = windowOfRun(db, open);
+  return { month: open.month, from, to, days: daysBetween(from, to) + 1, set_by_hand: open.month in groupSettingsOf(db, groupId).windows };
+}
+
 function settingsView(db: PayrollDb, groupId: string): Settings {
   const store = payGroupsOf(db);
-  return { pay_group_id: groupId, ...structuredClone(groupSettingsOf(db, groupId)), company_attendance_source: store.companySource, email_ready: store.emailReady, may_change: store.settingsAllowed };
+  const { version, pay_day, cutoff_day, attendance_source, payslip_sharing } = structuredClone(groupSettingsOf(db, groupId));
+  return { pay_group_id: groupId, version, pay_day, cutoff_day, attendance_source, payslip_sharing, next_window: nextWindow(db, groupId), company_attendance_source: store.companySource, email_ready: store.emailReady, may_change: store.settingsAllowed };
 }
 
 /** Whom the cursor names is the last one shown; when he is no longer in the list the reader begins again. */
@@ -162,8 +204,41 @@ export function createPayGroupPageHandlers(db: PayrollDb): RequestHandler[] {
       if (!group) return error(404, 'NOT_FOUND');
       const own = groupSettingsOf(db, group.id);
       if (input.expected_version !== own.version) return error(409, 'CONFLICT', [{ field: 'expected_version', code: 'STALE_VERSION' }]);
-      const next = { pay_day, attendance_source, payslip_sharing };
-      if (JSON.stringify(next) !== JSON.stringify({ pay_day: own.pay_day, attendance_source: own.attendance_source, payslip_sharing: own.payslip_sharing })) Object.assign(own, next, { version: own.version + 1 });
+      const cutoff = input.cutoff_day === undefined ? own.cutoff_day : input.cutoff_day;
+      if (cutoff !== null && (cutoff < 1 || cutoff > 31)) return invalid('cutoff_day', 'OUT_OF_RANGE');
+      const open = liveRuns(db, group.id)[0];
+      if (cutoff !== own.cutoff_day && open && open.status !== 'LOCKED' && open.status !== 'SKIPPED') return error(409, 'CONFLICT', [{ field: 'cutoff_day', code: 'GROUP_RUN_OPEN' }]);
+      const next = { pay_day, cutoff_day: cutoff, attendance_source, payslip_sharing };
+      if (JSON.stringify(next) !== JSON.stringify({ pay_day: own.pay_day, cutoff_day: own.cutoff_day, attendance_source: own.attendance_source, payslip_sharing: own.payslip_sharing })) Object.assign(own, next, { version: own.version + 1 });
+      return HttpResponse.json(settingsView(db, group.id));
+    }),
+    http.get('*/v1/payroll/pay-groups/:groupId/settings/cutoff-preview', ({ params, request }) => {
+      if (!store.readAllowed) return error(403, 'FORBIDDEN');
+      const group = find(params.groupId);
+      if (!group) return error(404, 'NOT_FOUND');
+      const given = new URL(request.url).searchParams.get('day');
+      const day = given === null ? null : Number(given);
+      if (day !== null && !(day >= 1 && day <= 31)) return invalid('day', 'OUT_OF_RANGE');
+      const latest = liveRuns(db, group.id)[0];
+      return HttpResponse.json({ items: windowsFrom(db, group.id, latest ? shiftMonth(latest.month, 1) : monthOf(db.today), 3, day) });
+    }),
+    http.put('*/v1/payroll/pay-groups/:groupId/windows/:month', async ({ params, request }) => {
+      const input = (await request.json()) as Schemas['PayGroupWindowInput'];
+      if (!store.settingsAllowed) return error(403, 'FORBIDDEN');
+      const group = find(params.groupId);
+      if (!group) return error(404, 'NOT_FOUND');
+      const month = String(params.month);
+      if (input.to !== null && monthOf(input.to) !== month) return invalid('to', 'OUT_OF_RANGE');
+      const own = groupSettingsOf(db, group.id);
+      if (input.expected_version !== own.version) return error(409, 'CONFLICT', [{ field: 'expected_version', code: 'STALE_VERSION' }]);
+      const runs = liveRuns(db, group.id);
+      if (runs.some((run) => run.month > month)) return error(409, 'CONFLICT', [{ field: 'month', code: 'LATER_MONTH_OPENED' }]);
+      const run = runs.find((one) => one.month === month);
+      if (run && run.status !== 'DRAFT' && run.status !== 'CALCULATED') return error(409, 'CONFLICT', [{ field: 'month', code: 'GROUP_RUN_SENT' }]);
+      if (input.to === null) delete own.windows[month];
+      else own.windows[month] = input.to;
+      own.version += 1;
+      if (run) Object.assign(run, { attendance_window: { ...windowOfRun(db, run), to: own.windows[month] ?? payDateIn(month, own.cutoff_day ?? 31)! }, needs_recalculation: run.calculated_at !== null });
       return HttpResponse.json(settingsView(db, group.id));
     }),
     http.get('*/v1/payroll/pay-groups/:groupId/members', ({ params, request }) => {

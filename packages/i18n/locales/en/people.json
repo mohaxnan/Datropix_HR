@@ -351,7 +351,12 @@
       "caption": "Employment history",
       "change": "{{field}}: from {{before}} to {{after}}",
       "emptyTitle": "No history",
-      "empty": "No employment events are recorded for this employee."
+      "empty": "No employment events are recorded for this employee.",
+      "kind": {
+        "RAISE": "Kind: a raise or another change of the salary",
+        "CORRECTION": "Kind: correction of an amount that was entered wrong"
+      },
+      "notPaid": "The raise was agreed from {{from}} and is paid from {{paid}}. The locked months between are not paid. Reason:"
     },
     "deactivate": {
       "action": "End employment",
@@ -2600,7 +2605,9 @@
       "gosi_registered_on": "Registered on",
       "gosi_case": "Status at GOSI",
       "gosi_change_reason": "Reason for the change",
-      "gosi_last_reason": "Reason for the last change"
+      "gosi_last_reason": "Reason for the last change",
+      "gosi_applies_from": "Applies from",
+      "gosi_from_month": "Month"
     },
     "destination": {
       "BANK_ACCOUNT_KSA": "Bank account in the Kingdom",
@@ -2660,7 +2667,9 @@
       "NOT_SAUDI": "This status is for Saudis only.",
       "WITHOUT_REGISTRATION": "This is recorded only for somebody registered at GOSI.",
       "reason": "Write the reason for the change.",
-      "reasonLong": "Enter at most 500 characters."
+      "reasonLong": "Enter at most 500 characters.",
+      "fromMonth": "Say from when it applies: choose the month, or “From the beginning”.",
+      "fromTooMany": "The most changes possible are recorded for him. Remove what comes after this date, or correct the date of the last change."
     },
     "dropCard": "Saving removes the payroll card number on file.",
     "dropForeign": "Saving removes the account abroad on file, with its SWIFT code and bank name.",
@@ -2709,7 +2718,10 @@
       "noShare": "No share is calculated, neither his nor the company’s, because he is recorded here as not registered at GOSI. If he has to be registered, register him at GOSI and then change his details here: a missing registration may delay his salary and affect the company’s compliance.",
       "assumed": "Whether he is registered at GOSI is not recorded, so his insurance is calculated as if he were.",
       "assumedLaw": "Whether he had periods before 3 July 2024 is not recorded, so his GOSI scheme is chosen by his hire date.",
-      "whichMonths": "It applies to every month that is not locked, and to a closed month if it is corrected or reopened."
+      "timeline": "Registration and status by month",
+      "today": "applies today",
+      "locked": "The change may reach these locked months. Their payslips stay as they were paid. Check them, and correct those where the deduction is wrong.",
+      "correctMonth": "Correct the payslip of {{month}}"
     },
     "refused": {
       "unread": "Nothing was saved: the details on file could not be read before saving. Press save again.",
@@ -2720,7 +2732,28 @@
     },
     "clearCardShort": "Remove the payroll card number on file when saving",
     "clearForeignShort": "Remove the account abroad on file when saving",
-    "clearGosiShort": "Remove his GOSI number on file when saving"
+    "clearGosiShort": "Remove his GOSI number on file when saving",
+    "from": {
+      "RECORDED": "As recorded: {{from}}",
+      "choose": "Choose from when",
+      "BEGINNING": "From the beginning",
+      "MONTH": "From a certain month",
+      "month": "From {{month}}",
+      "before": "Before {{month}}",
+      "hint": {
+        "RECORDED": "This is about the registration and the status at GOSI.",
+        "CHOOSE": "Choose the month in which the registration or status changed, or “From the beginning” if it was always so.",
+        "BEGINNING": "Every month that is not locked is calculated with it, earlier and later ones. A locked month does not change unless it is corrected or reopened. If details that begin later are kept, it applies until they begin.",
+        "MONTH": "From the first day of this month. What was before it stays as it was.",
+        "MOVED": "Only the recorded date is corrected. If you choose a later month, the months between the two dates are calculated with what was recorded before it, or as if he were registered when nothing was."
+      }
+    },
+    "later": {
+      "title": "Nothing is saved yet. This employee has details recorded that begin later:",
+      "KEEP": "Keep them: the new ones apply until {{month}} begins",
+      "DROP": "Remove them: the new ones apply to those months too",
+      "again": "Choose, then press “Save” again."
+    }
   },
   "maskedNumber": "Hidden number ending in {{last4}}",
   "fileUpdate": {
@@ -2891,5 +2924,31 @@
       "submit": "Yes, save"
     }
   },
-  "maskedNumberShort": "Hidden number"
+  "maskedNumberShort": "Hidden number",
+  "tell": {
+    "open": "Tell people",
+    "title": "Tell people of: {{of}}",
+    "about": "They get a notice in the app that the pay changed and from which day. It has no amount, no reason and no paper. Add the paper of the decision first.",
+    "learn": "Everybody you choose learns that the pay of this employee changed, also people who may not open the employee file.",
+    "people": "Whom to tell",
+    "missing": "Choose at least one person.",
+    "send": "Tell them",
+    "close": "Close",
+    "result": "What came of it",
+    "denied": "Telling people needs the rights to read and to change employees.",
+    "state": {
+      "TOLD": "Got the notice.",
+      "TOLD_BEFORE": "Was told of this change before, so nothing new was sent.",
+      "NO_USER": "Has no user that can sign in, so was not told."
+    },
+    "opens": "May open the employment history and the paper of the decision.",
+    "opensNot": "May not open the employment history or the paper. The notice gives no right.",
+    "opensNotOwn": "It is this employee’s own pay. The paper cannot be opened in the app.",
+    "refused": {
+      "unsure": "The server did not answer, so the notice may have been sent. Send it again: nobody gets it twice.",
+      "own": "You cannot tell people of your own pay.",
+      "gone": "This change can no longer be found. Refresh the page.",
+      "person": "One of the people you chose can no longer be found. Nobody was told. Remove that person, then send."
+    }
+  }
 }

@@ -119,7 +119,7 @@ describe('on the payments page', () => {
     api.next.status = 'REVIEWED';
     const { user } = api.open(PAYROLL_PATHS.payments(api.run.id));
     await user.click(await screen.findByRole('button', { name: new RegExp(`^اجعله مع الراتب القادم ${api.nameOf(1)}`) }, { timeout: 10_000 }));
-    expect(await dialog().findByText(/أُرسل للاعتماد أو أُقفل، ولا يقبل إضافة. اصرف هذا المبلغ وحده الآن/)).toBeInTheDocument();
+    expect(await dialog().findByText(/أُرسل للموافقة أو أُقفل، ولا يقبل إضافة. اصرف هذا المبلغ وحده الآن/)).toBeInTheDocument();
     expect(dialog().queryByRole('button', { name: /^مع راتب|^مع الراتب القادم/ })).toBeNull();
   });
 
@@ -131,7 +131,7 @@ describe('on the payments page', () => {
     api.next.status = 'REVIEWED';
     await user.type(within(await screen.findByRole('dialog')).getByLabelText(/^سبب التراجع/), 'وصل رقم الحساب الصحيح');
     await user.click(dialog().getByRole('button', { name: 'أعده إلى شهره' }));
-    expect(await dialog().findByText(new RegExp(`^${api.nameOf(2)}: راتب .* أُرسل للاعتماد أو أُقفل، فلا يُتراجع عن هذا`))).toBeInTheDocument();
+    expect(await dialog().findByText(new RegExp(`^${api.nameOf(2)}: راتب .* أُرسل للموافقة أو أُقفل، فلا يُتراجع عن هذا`))).toBeInTheDocument();
     expect(api.placeOf(2)?.carry).toEqual({ to: api.next.id });
   });
 });

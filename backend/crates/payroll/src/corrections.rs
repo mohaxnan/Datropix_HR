@@ -1469,7 +1469,9 @@ async fn names_of(
 ) -> Result<HashMap<String, (String, String)>, AppError> {
     let codes: BTreeSet<String> = lines.iter().map(|l| l.code.clone()).collect();
     let codes: Vec<String> = codes.into_iter().collect();
-    let free = free_names_of_lines(lines.iter());
+    let mut free = free_names_of_lines(lines.iter());
+    let cuts = crate::payslip_pdf::cut_names(lines.iter());
+    free.extend(cuts.into_iter().map(|name| (name.code.clone(), name)));
     // By today's words: [`with_payslip_names`] puts those of each payslip in.
     Ok(
         crate::reporting::printed_names(tx, &codes, &free, PRINTED_WORDS)

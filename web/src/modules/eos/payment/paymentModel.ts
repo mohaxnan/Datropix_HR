@@ -82,7 +82,7 @@ export function serverFieldErrors<F extends string>(failure: ApiFailure, fields:
 }
 
 /** A refusal about the settlement itself: it is said as a sentence, and the settlement is read again. */
-const REFUSALS = ['OWN_SETTLEMENT', 'NOT_CONFIRMED', 'ALREADY_PAID', 'NOTHING_TO_PAY', 'ALREADY_REVERSED', 'OTHER_OPEN_CASE'];
+const REFUSALS = ['OWN_SETTLEMENT', 'NOT_CONFIRMED', 'ALREADY_PAID', 'NOTHING_TO_PAY', 'ALREADY_REVERSED', 'OTHER_OPEN_CASE', 'EARLIER_MONTH_UNDECIDED', 'EARLIER_MONTH_NOT_PAID', 'EARLIER_MONTH_RUN_NOT_LOCKED'];
 export function refusalOf(failure: ApiFailure): string | null {
   if (failure.details.some(({ field, code }) => field === 'payment_id' && code === 'NOT_FOUND')) return 'payment.refused.NO_SUCH_PAYMENT';
   const code = failure.details.find((detail) => REFUSALS.includes(detail.code))?.code;

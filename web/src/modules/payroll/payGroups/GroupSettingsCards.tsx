@@ -8,7 +8,8 @@ import { cn } from '@/lib/utils';
 import { ATTENDANCE_SOURCE_KEY } from '@/modules/settings/settingsModel';
 import { FactStrips, SettingsCard } from '../paySettings/SettingsHead';
 import { usePayrollTranslation } from '../usePayrollTranslation';
-import { type AttendanceSource, type GroupSettings, PAY_DAYS, SHARE_DAYS, SOURCES, type Sharing, outOfRange } from './groupSettingsModel';
+import { type AttendanceSource, type GroupSettings, SHARE_DAYS, SOURCES, type Sharing, outOfRange } from './groupSettingsModel';
+import { payDaysAfter } from './cutoffModel';
 import { SaveLine } from './SaveLine';
 import type { Editing } from './useSavedPart';
 
@@ -68,7 +69,7 @@ export function PayDayRow({ settings, editing }: { settings: GroupSettings; edit
     <>
       <ChoiceRow label={t('paySettings.payDay.name')} value={editing.value === null ? '' : String(editing.value)} disabled={editing.saving} wrong={wrong} onChange={(value) => editing.change(value ? Number(value) : null)}>
         <option value="">{say(null)}</option>
-        {PAY_DAYS.map((day) => (
+        {payDaysAfter(settings.cutoff_day, editing.value).map((day) => (
           <option key={day} value={day}>
             {say(day)}
           </option>

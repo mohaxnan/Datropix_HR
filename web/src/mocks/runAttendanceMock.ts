@@ -38,6 +38,12 @@ export interface AttendanceMock {
   remindedAt: string | null;
   /** The days of the month are over: before that nobody can confirm its sheet. */
   monthOver: (month: string) => boolean;
+  /** A run may be sent without its sheet (T-0288); false, the default here, = the server before that, which says nothing of it. */
+  sendsWithout: boolean;
+  /** The yes of each run: for exactly whom it was said. */
+  accepted: Map<string, NonNullable<RunAttendance['attendance_accepted']>>;
+  /** An earlier month with a confirmed sheet and no run: sending a run names it. */
+  unpaidMonth: string | null;
 }
 
 export const createAttendanceMock = (over: Partial<AttendanceMock> = {}): AttendanceMock => ({
@@ -52,6 +58,9 @@ export const createAttendanceMock = (over: Partial<AttendanceMock> = {}): Attend
   waitsForYou: false,
   remindedAt: null,
   monthOver: (month) => month < todayCivilDate().slice(0, 7),
+  sendsWithout: false,
+  accepted: new Map(),
+  unpaidMonth: null,
   ...over,
 });
 
@@ -65,7 +74,9 @@ export function attendanceOf(db: PayrollDb, run: PayrollRun, employeeId: string,
   const fromSheet = source === 'CONFIRMED_SHEET';
   const version = fromSheet ? sheet(run) : null;
   const left = fromSheet && leftOut.has(employeeId);
-  const minutes = fromSheet && !left ? (overtime.get(employeeId) ?? 0) : 0;
+  const agreed = fromSheet && !version && db.attendance.accepted.has(run.id);
+  const shown = fromSheet && !left ? (overtime.get(employeeId) ?? 0) : 0;
+  const minutes = agreed ? 0 : shown;
   const all = fromSheet ? (differences.get(employeeId) ?? []) : [];
   // Against him it waits for the date of his written consent (T-0229).
   const consentOf = (one: { month: string; amount: number }) => (one.amount < 0 ? db.law.consents.get(`${employeeId}|${one.month}|${one.amount}`) : undefined);
@@ -78,7 +89,7 @@ export function attendanceOf(db: PayrollDb, run: PayrollRun, employeeId: string,
     excused_days: 0,
     excused_minutes: 0,
     overtime_minutes: minutes,
-    overtime_waiting_minutes: 0,
+    overtime_waiting_minutes: agreed ? shown : 0,
     not_priced: [],
     ...(fromSheet && !left && db.attendance.exempt.has(employeeId) ? { exempt: db.attendance.exempt.get(employeeId)! } : {}),
     differences: due.map(({ month, amount, by_hand }) => ({ month, amount, ...(by_hand ? { by_hand } : {}), sheet_id: SHEET_ID, difference_ids: [SHEET_ID], consent_on: consentOf({ month, amount }) ?? null })),
@@ -132,10 +143,52 @@ export function markOutdated(db: PayrollDb, run: PayrollRun): void {
   if (moved) run.needs_recalculation = true;
 }
 
-/** 409 of sending: the sheet is open, or not the one the run used. */
-export function attendanceRefusal(db: PayrollDb, run: PayrollRun): Detail[] | null {
+/** The people of the run who stand on the open sheet, as the last calculation has them; undefined = the server before T-0288. */
+function unconfirmedOf(db: PayrollDb, run: PayrollRun): RunAttendance['unconfirmed'] {
+  if (!db.attendance.sendsWithout) return undefined;
+  const slips = (db.payslips.get(run.id) ?? []).filter(({ facts }) => facts.attendance?.source === 'CONFIRMED_SHEET' && facts.attendance.sheets.some((one) => one.version_id === null));
+  if (slips.length === 0) return null;
+  return {
+    people: slips.length,
+    employees: slips.slice(0, 10).flatMap(({ employee_id }) => db.people.employees.filter(({ id }) => id === employee_id).map(ref)),
+    check: `open${slips.map(({ employee_id }) => employee_id.slice(-4)).join('')}`,
+    overtime_minutes: slips.reduce((sum, { facts }) => sum + facts.attendance!.overtime_minutes + facts.attendance!.overtime_waiting_minutes, 0),
+  };
+}
+
+/** What the request says of them to the approver; nothing when there are none. */
+export function unconfirmedFacts(db: PayrollDb, run: PayrollRun) {
+  const now = unconfirmedOf(db, run);
+  return now ? { attendance_unconfirmed_people: now.people, attendance_unconfirmed_sheets: 1, attendance_unconfirmed_overtime_minutes: now.overtime_minutes } : {};
+}
+
+/** The yes of a calculation is kept with the run, and a calculation without it takes it back. 409 = the people are others. */
+export function acceptUnconfirmed(db: PayrollDb, run: PayrollRun, mark: string | null, calculate: () => void): Detail[] | null {
+  const now = unconfirmedOf(db, run);
+  if (mark !== null && now && now.check !== mark) return unconfirmedDetails({ field: 'accept_unconfirmed', code: 'CHANGED' }, now);
+  db.attendance.accepted.delete(run.id);
+  if (mark !== null && now) db.attendance.accepted.set(run.id, { check: mark, people: now.people, at: new Date().toISOString(), by: null });
+  calculate();
+  return null;
+}
+
+const unconfirmedDetails = (first: Detail, now: NonNullable<RunAttendance['unconfirmed']>): Detail[] => [
+  first,
+  { field: `unconfirmed_people:${now.people}`, code: first.code },
+  { field: `unconfirmed_check:${now.check}`, code: first.code },
+];
+
+/** 409 of sending: the sheet is open and that was not agreed to (`accepted` = the mark), or it is not the one the run used. */
+export function attendanceRefusal(db: PayrollDb, run: PayrollRun, accepted: string | null): Detail[] | null {
   const state = stateOf(db, run);
-  if (state === 'OPEN') return [{ field: 'run', code: 'ATTENDANCE_NOT_CONFIRMED' }];
+  if (db.attendance.unpaidMonth) return ['run', `days:${run.period_start}/${run.period_end}`, `unpaid_month:${db.attendance.unpaidMonth}`].map((field) => ({ field, code: 'ATTENDANCE_CHANGED' }));
+  if (state === 'OPEN') {
+    const now = unconfirmedOf(db, run);
+    if (!now) return now === null ? null : [{ field: 'run', code: 'ATTENDANCE_NOT_CONFIRMED' }];
+    const agreed = db.attendance.accepted.get(run.id)?.check;
+    if (accepted === null || agreed === undefined) return unconfirmedDetails({ field: 'run', code: 'ATTENDANCE_NOT_CONFIRMED' }, now);
+    return accepted === agreed && agreed === now.check ? null : unconfirmedDetails({ field: 'accept_unconfirmed', code: 'CHANGED' }, now);
+  }
   return state === 'CHANGED' ? [{ field: 'run', code: 'ATTENDANCE_CHANGED' }] : null;
 }
 
@@ -204,6 +257,10 @@ function read(db: PayrollDb, run: PayrollRun): RunAttendance {
               confirmed_at: version?.confirmed_at ?? null,
               confirmed_by: version?.confirmed_by ? ref(version.confirmed_by) : null,
               without_effect: version?.without_effect ?? false,
+              pay_group_id: null,
+              from: run.attendance_window?.from ?? run.period_start,
+              to: run.attendance_window?.to ?? run.period_end,
+              left_out: null,
             },
           ]
         : [],
@@ -213,6 +270,7 @@ function read(db: PayrollDb, run: PayrollRun): RunAttendance {
         : [],
     ),
     ...waiting(db, run),
+    ...(db.attendance.sendsWithout ? { unconfirmed: unconfirmedOf(db, run), attendance_accepted: db.attendance.accepted.get(run.id) ?? null } : {}),
     repeats_check: repeatsCheck(db, run),
     left_out: slips.filter(({ facts }) => facts.attendance?.left_out).map(({ employee_id }) => person(employee_id)),
     differences: slips.flatMap(({ employee_id, facts }) =>

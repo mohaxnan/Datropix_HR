@@ -105,6 +105,13 @@ Data comes only through `people::payroll` (contract), `leave::payroll::annual_av
   PAID_WITHOUT_SHEET with `unconfirmed_sheets`, without an amount, for nobody knows yet what it says. Changed days that neither
   a run nor the settlement has: ATTENDANCE_DIFFERENCES_OPEN with what they are worth and the overtime that waits (`attendance_differences`).
 
+- Business trips (q1128-3): `unpaid_trips` names the approved ones that no run has or will have, with their days. Somebody adds the trip item to
+  the settlement; from then on no run takes a trip that began up to the last working day, also not one that is returned or reopened
+  (`leavers::settled_by_hand`, q1150-1), until the item is deleted or the settlement cancelled. Nothing links the item to a trip:
+  BUSINESS_TRIPS_UNPAID stays while it is not exactly their sum. A run that carries a trip beside the item, or an item above the sum of the
+  unpaid trips (also when there is none, for a locked run may have paid it): BUSINESS_TRIP_BY_HAND. An item of exactly that sum which is
+  meant for another journey is not noticed (q1150-3). A line of its own waits for the rule of the amount (T-0270, step 2).
+
 ## The settlement takes the attendance differences (T-0290, `settlement_differences`; payroll's migration 0174)
 
 - `attendance_lines`: one line for each changed day of a closed month that no run has, once no later run covers him, with day, cause, state
@@ -116,6 +123,8 @@ Data comes only through `people::payroll` (contract), `leave::payroll::annual_av
 - Once: sending holds his sheets, then the runs that are not locked, prices again and claims. At the approval the days are priced again; one
   that moved sends it back to DRAFT. Confirmed, each gets its final decision on its sheet. Draft again or cancelled: runs and sheets have them.
 - Whoever chose does not approve. A settlement sent before this release is confirmed as it was sent.
+- Only what was taken is given back (q1142-8): a day that HR had added to a salary and that is left out or not taken back counts as nothing when
+  the same day changes again, in this settlement and after it. Each amount is what the day adds to those before it that are taken.
 - Known limit: a raise for the past that is entered after the confirmation does not price such a day again.
 - Release: api and worker both on it before a settlement with differences is sent.
 

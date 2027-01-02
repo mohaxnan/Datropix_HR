@@ -71,6 +71,15 @@ interface StoredDifference extends Omit<SheetDifference, 'own_record' | 'target_
   person: string;
 }
 
+export interface GroupSheetMock {
+  entity: string;
+  month: string;
+  group: Schemas['SheetPayGroup'];
+  from: string;
+  to: string;
+  people: readonly string[];
+}
+
 export interface SheetDb {
   time: TimeDb;
   /** Who calls: the mock's signed-in user is employee 0. An account owner may decide his own record. */
@@ -85,7 +94,9 @@ export interface SheetDb {
   exclusions: Map<string, NonNullable<SheetEmployee['exclusion']>>;
   opinions: Map<string, NonNullable<SheetItem['opinion']>>;
   reviewedAt: Map<string, string>;
-  /** Confirmed versions and the history, by `entity|month`. */
+  /** Sheets of pay groups with a cut-off day (T-0288): their own days and people, who are on no other sheet of the month. */
+  groupSheets: GroupSheetMock[];
+  /** Confirmed versions and the history, by `entity|month`, for the sheet of a pay group `entity|month|group`. */
   records: Map<string, SheetRecord>;
   /** The pay run of `entity|month`. */
   payRuns: Map<string, SheetPayRunState>;
@@ -133,6 +144,7 @@ export function createSheetDb(time: TimeDb, { owner = false, seed = false }: { o
     exclusions: new Map(),
     opinions: new Map(),
     reviewedAt: new Map(),
+    groupSheets: [],
     records: new Map(),
     payRuns: new Map(),
     differences: [],
@@ -293,29 +305,32 @@ export interface Scope {
   key: string;
   entity: string;
   month: string;
+  group: Schemas['SheetPayGroup'] | null;
   from: string;
   to: string;
   computedTo: string | null;
   people: Employee[];
 }
 
-export function scopeOf(db: SheetDb, entity: string, month: string): Scope {
+export function scopeOf(db: SheetDb, entity: string, month: string, group: string | null = null): Scope {
   if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) throw new Refused(400, 'VALIDATION_FAILED', [{ field: 'month', code: 'INVALID_FORMAT' }]);
-  if (month > db.time.today.slice(0, 7)) throw new Refused(400, 'VALIDATION_FAILED', [{ field: 'month', code: 'IN_THE_FUTURE' }]);
-  if (!db.time.employees.some((employee) => employee.legal_entity_id === entity)) throw new Refused(404, 'NOT_FOUND');
-  const from = `${month}-01`;
+  const own = group ? db.groupSheets.find((one) => one.entity === entity && one.month === month && one.group.id === group) : undefined;
+  if (own ? own.from > db.time.today : month > db.time.today.slice(0, 7)) throw new Refused(400, 'VALIDATION_FAILED', [{ field: 'month', code: 'IN_THE_FUTURE' }]);
+  if (!db.time.employees.some((employee) => employee.legal_entity_id === entity) || (group && !own)) throw new Refused(404, 'NOT_FOUND');
+  const from = own?.from ?? `${month}-01`;
   const [year, number] = month.split('-').map(Number) as [number, number];
-  const to = addDays(number === 12 ? `${year + 1}-01-01` : `${year}-${String(number + 1).padStart(2, '0')}-01`, -1);
+  const to = own?.to ?? addDays(number === 12 ? `${year + 1}-01-01` : `${year}-${String(number + 1).padStart(2, '0')}-01`, -1);
   const yesterday = addDays(db.time.today, -1);
   const last = to < yesterday ? to : yesterday;
   const people = db.time.employees.filter(
     (employee) =>
       employee.legal_entity_id === entity &&
+      (own ? own.people.includes(employee.id) : !db.groupSheets.some((one) => one.entity === entity && one.month === month && one.people.includes(employee.id))) &&
       employee.hire_date <= to &&
       (!employee.end_date || employee.end_date >= from) &&
       (employee.status === 'ACTIVE' || Boolean(employee.end_date)),
   );
-  return { key: `${entity}|${month}`, entity, month, from, to, computedTo: last < from ? null : last, people };
+  return { key: `${entity}|${month}${own ? `|${own.group.id}` : ''}`, entity, month, group: own?.group ?? null, from, to, computedTo: last < from ? null : last, people };
 }
 
 export interface Day {
@@ -591,6 +606,7 @@ function liveSheet(db: SheetDb, scope: Scope): TimeSheet {
   const record = db.records.get(scope.key);
   return {
     legal_entity_id: scope.entity,
+    pay_group: scope.group,
     month: scope.month,
     from: scope.from,
     to: scope.to,
@@ -634,6 +650,7 @@ function liveSheet(db: SheetDb, scope: Scope): TimeSheet {
         ]
       : [],
     without_effect: false,
+    left_out: false,
     facts_key: db.narrowReach ? null : keyOf([items.map((item) => [item.employee.id, item.facts_key, item.decision?.id]), [...db.exclusions.keys()]]),
     pay_run_state: db.payRuns.get(scope.key) ?? 'NONE',
     differences: countsOf(db, scope),
@@ -708,10 +725,10 @@ function recordOf(db: SheetDb, scope: Scope): SheetRecord {
 }
 
 /** Stores the sheet as it is now as its next version (no checks: the handler and the demo data do those). */
-export function confirmSheet(db: SheetDb, scope: Scope, withoutEffect: boolean, reason: string | null) {
+export function confirmSheet(db: SheetDb, scope: Scope, withoutEffect: boolean, reason: string | null, leftOut = false) {
   const live = liveSheet(db, scope);
   const record = recordOf(db, scope);
-  const event = eventOf(db, { kind: 'CONFIRMED', version_no: record.version + 1, closed_through: scope.computedTo, without_effect: withoutEffect, reason });
+  const event = eventOf(db, { kind: 'CONFIRMED', version_no: record.version + 1, closed_through: scope.computedTo, without_effect: withoutEffect, left_out: leftOut, reason });
   const days = new Map<string, SheetDayValue>();
   for (const employee of scope.people) {
     if (withoutEffect || db.exclusions.has(`${scope.key}|${employee.id}`)) continue;
@@ -727,6 +744,7 @@ export function confirmSheet(db: SheetDb, scope: Scope, withoutEffect: boolean, 
       confirmed_at: event.at,
       confirmed_by: event.actor,
       without_effect: withoutEffect,
+      left_out: leftOut,
       facts_key: null,
     },
     people: scope.people.map((employee) => personOf(db, scope, employee)),
@@ -747,8 +765,9 @@ const hasEffect = (value: SheetDayValue) =>
 function reconcile(db: SheetDb, entity: string) {
   for (const [key, record] of db.records) {
     const version = record.confirmed;
-    if (!version || !key.startsWith(`${entity}|`)) continue;
-    const scope = scopeOf(db, entity, key.slice(entity.length + 1));
+    if (!version || version.sheet.left_out || !key.startsWith(`${entity}|`)) continue;
+    const [, month = '', group = null] = key.split('|');
+    const scope = scopeOf(db, entity, month, group);
     for (const employee of scope.people) {
       for (const day of daysOf(db, scope, employee)) {
         const before = version.days.get(`${employee.id}|${day.date}`) ?? null;
@@ -1045,7 +1064,7 @@ const BASE = '*/v1/time/sheets/:entity/:month';
 
 export function createSheetHandlers(db: SheetDb): RequestHandler[] {
   type Params = Record<string, string | readonly string[] | undefined>;
-  const scope = (params: Params) => scopeOf(db, String(params.entity), String(params.month));
+  const scope = (params: Params, request: Request) => scopeOf(db, String(params.entity), String(params.month), new URL(request.url).searchParams.get('pay_group_id'));
   const matches = (employee: Ref & { unit?: string | null }, url: URL) => {
     const q = url.searchParams.get('q')?.toLowerCase();
     const unit = url.searchParams.get('org_unit_id');
@@ -1067,9 +1086,9 @@ export function createSheetHandlers(db: SheetDb): RequestHandler[] {
   };
 
   const file = (kind: string) =>
-    http.get(`${BASE}/${kind}`, ({ params }) =>
+    http.get(`${BASE}/${kind}`, ({ params, request }) =>
       guard(() => {
-        scope(params);
+        scope(params, request);
         if (db.tooManyRows) throw new Refused(400, 'VALIDATION_FAILED', [{ field: 'org_unit_id', code: 'TOO_MANY_ROWS' }]);
         return new HttpResponse('mock file', { headers: { 'content-type': 'application/octet-stream' } });
       }),
@@ -1080,13 +1099,18 @@ export function createSheetHandlers(db: SheetDb): RequestHandler[] {
       guard(() => {
         const month = new URL(request.url).searchParams.get('month') ?? '';
         const items: TimeSheetListItem[] = MOCK_LEGAL_ENTITIES.filter((entity) => db.time.employees.some((row) => row.legal_entity_id === entity.id))
-          .map((entity) => {
-            const current = scopeOf(db, entity.id, month);
+          .flatMap((entity) => [null, ...db.groupSheets.filter((one) => one.entity === entity.id && one.month === month && one.from <= db.time.today)].map((one) => ({ entity, group: one?.group.id ?? null })))
+          .filter(({ group }) => group !== null || month <= db.time.today.slice(0, 7))
+          .map(({ entity, group }) => {
+            const current = scopeOf(db, entity.id, month, group);
             return {
               legal_entity_id: entity.id,
               name_ar: entity.name_ar,
               name_en: entity.name_en,
+              pay_group: current.group,
               month,
+              from: current.from,
+              to: current.to,
               status: versionOf(db, current) ? ('CONFIRMED' as const) : ('OPEN' as const),
               employees: current.people.length,
             };
@@ -1097,26 +1121,27 @@ export function createSheetHandlers(db: SheetDb): RequestHandler[] {
     ),
     http.post(`${BASE}/confirm`, ({ params, request }) =>
       guard(async () => {
-        const current = scope(params);
+        const current = scope(params, request);
         const input = (await request.json()) as SheetConfirmInput;
-        const reason = input.without_effect ? reasonOf(input.reason) : null;
+        const without = Boolean(input.without_effect || input.left_out);
+        const reason = without ? reasonOf(input.reason) : null;
         const sheet = sheetOf(db, current);
         if (db.narrowReach) throw new Refused(403, 'FORBIDDEN', [{ field: 'employees', code: 'OUT_OF_REACH' }]);
         if (sheet.status === 'CONFIRMED') throw conflict('month', 'ALREADY_CONFIRMED');
         if (db.time.today <= sheet.closes_on) throw conflict('month', 'NOT_OVER');
         if (db.payrollBusy) throw conflict('month', 'PAYROLL_BUSY');
-        if (input.without_effect && !sheet.no_punches) throw conflict('without_effect', 'HAS_PUNCHES');
+        if (input.without_effect && !input.left_out && !sheet.no_punches) throw conflict('without_effect', 'HAS_PUNCHES');
         if (input.facts_key !== sheet.facts_key) throw conflict('facts_key', 'SHEET_CHANGED');
         if (sheet.differences.earlier > 0) throw conflict('differences', 'ITEMS_OPEN');
         const open = db.policy.open_exceptions === 'STOP' ? sheet.counts.open_items : sheet.counts.must_items;
-        if (!input.without_effect && open > 0) throw conflict('items', 'ITEMS_OPEN');
-        const event = confirmSheet(db, current, Boolean(input.without_effect), reason);
+        if (!without && open > 0) throw conflict('items', 'ITEMS_OPEN');
+        const event = confirmSheet(db, current, without, reason, Boolean(input.left_out));
         return HttpResponse.json({ status: 'CONFIRMED', version_no: event.version_no, at: event.at });
       }),
     ),
     http.post(`${BASE}/reopen`, ({ params, request }) =>
       guard(async () => {
-        const current = scope(params);
+        const current = scope(params, request);
         const reason = reasonOf(((await request.json()) as { reason?: string }).reason, 10);
         const record = recordOf(db, current);
         if (db.narrowReach) throw new Refused(403, 'FORBIDDEN', [{ field: 'employees', code: 'OUT_OF_REACH' }]);
@@ -1132,7 +1157,7 @@ export function createSheetHandlers(db: SheetDb): RequestHandler[] {
         return HttpResponse.json({ status: 'OPEN', version_no: record.version, at: event.at });
       }),
     ),
-    http.get(`${BASE}/history`, ({ params }) => guard(() => HttpResponse.json({ items: db.records.get(scope(params).key)?.events ?? [] }))),
+    http.get(`${BASE}/history`, ({ params, request }) => guard(() => HttpResponse.json({ items: db.records.get(scope(params, request).key)?.events ?? [] }))),
     file('pdf'),
     file('xlsx'),
     http.get('*/v1/time/sheet-differences', ({ request }) =>
@@ -1176,10 +1201,10 @@ export function createSheetHandlers(db: SheetDb): RequestHandler[] {
       }),
     ),
     http.get('*/v1/me/attendance-months/:month', ({ params }) => guard(() => HttpResponse.json(myMonth(db, String(params.month))))),
-    http.get(BASE, ({ params }) => guard(() => HttpResponse.json(sheetOf(db, scope(params))))),
+    http.get(BASE, ({ params, request }) => guard(() => HttpResponse.json(sheetOf(db, scope(params, request))))),
     http.get(`${BASE}/employees`, ({ params, request }) =>
       guard(() => {
-        const current = scope(params);
+        const current = scope(params, request);
         const url = new URL(request.url);
         const state = url.searchParams.get('state');
         const people = peopleOf(db, current)
@@ -1190,7 +1215,7 @@ export function createSheetHandlers(db: SheetDb): RequestHandler[] {
     ),
     http.get(`${BASE}/items`, ({ params, request }) =>
       guard(() => {
-        const current = scope(params);
+        const current = scope(params, request);
         const url = new URL(request.url);
         const read = (name: string) => url.searchParams.get(name);
         const type = read('type');
@@ -1219,7 +1244,7 @@ export function createSheetHandlers(db: SheetDb): RequestHandler[] {
     ),
     http.post(`${BASE}/decisions`, ({ params, request }) =>
       guard(async () => {
-        const current = scope(params);
+        const current = scope(params, request);
         mustBeOpen(db, current);
         const { decisions } = (await request.json()) as { decisions: SheetDecisionInput[] };
         if (decisions.length === 0) throw new Refused(400, 'VALIDATION_FAILED', [{ field: 'decisions', code: 'REQUIRED' }]);
@@ -1241,9 +1266,9 @@ export function createSheetHandlers(db: SheetDb): RequestHandler[] {
         return HttpResponse.json({ saved, refused: results.length - saved, results });
       }),
     ),
-    http.delete(`${BASE}/decisions/:decision`, ({ params }) =>
+    http.delete(`${BASE}/decisions/:decision`, ({ params, request }) =>
       guard(() => {
-        const current = scope(params);
+        const current = scope(params, request);
         mustBeOpen(db, current);
         const row = db.decisions.find((decision) => decision.id === params.decision && decision.sheet === current.key);
         if (!row) throw new Refused(404, 'NOT_FOUND');
@@ -1255,7 +1280,7 @@ export function createSheetHandlers(db: SheetDb): RequestHandler[] {
     ),
     http.put(`${BASE}/exclusions/:employee`, ({ params, request }) =>
       guard(async () => {
-        const current = scope(params);
+        const current = scope(params, request);
         mustBeOpen(db, current);
         const reason = reasonOf(((await request.json()) as { reason?: string }).reason);
         const employee = person(current, String(params.employee));
@@ -1265,9 +1290,9 @@ export function createSheetHandlers(db: SheetDb): RequestHandler[] {
         return HttpResponse.json(exclusion);
       }),
     ),
-    http.delete(`${BASE}/exclusions/:employee`, ({ params }) =>
+    http.delete(`${BASE}/exclusions/:employee`, ({ params, request }) =>
       guard(() => {
-        const current = scope(params);
+        const current = scope(params, request);
         mustBeOpen(db, current);
         const employee = person(current, String(params.employee));
         if (!db.exclusions.delete(`${current.key}|${employee.id}`)) throw new Refused(404, 'NOT_FOUND');
@@ -1276,7 +1301,7 @@ export function createSheetHandlers(db: SheetDb): RequestHandler[] {
     ),
     http.post(`${BASE}/opinions`, ({ params, request }) =>
       guard(async () => {
-        const current = scope(params);
+        const current = scope(params, request);
         mustBeOpen(db, current);
         const body = (await request.json()) as SheetOpinionInput;
         const employee = person(current, body.employee_id);
@@ -1290,9 +1315,9 @@ export function createSheetHandlers(db: SheetDb): RequestHandler[] {
         return HttpResponse.json(opinion);
       }),
     ),
-    http.post(`${BASE}/team-review`, ({ params }) =>
+    http.post(`${BASE}/team-review`, ({ params, request }) =>
       guard(() => {
-        const current = scope(params);
+        const current = scope(params, request);
         mustBeOpen(db, current);
         const at = db.now();
         recordOf(db, current).events.unshift(eventOf(db, { kind: 'TEAM_REVIEWED', at }));

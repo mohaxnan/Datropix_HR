@@ -616,6 +616,14 @@ pub fn free_names(payslips: &[Payslip]) -> BTreeMap<String, PayComponentName> {
     names
 }
 
+/// [`free_names`] for the heads of a table of `payslips`, with the name of a salary cut where one of them has it (q1145-2).
+pub fn column_names(payslips: &[Payslip]) -> BTreeMap<String, PayComponentName> {
+    let mut names = free_names(payslips);
+    let cuts = payslip_pdf::cut_names(payslips.iter().flat_map(|p| &p.lines));
+    names.extend(cuts.into_iter().map(|name| (name.code.clone(), name)));
+    names
+}
+
 /// [`free_names`] of single lines. The name of a line that pays an earlier month carries the month (T-0203): it is the name of
 /// that line, not of its code.
 pub(crate) fn free_names_of_lines<'a>(

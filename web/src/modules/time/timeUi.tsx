@@ -227,7 +227,7 @@ export function useMonthLabel() {
 }
 
 /** Previous / next month, back to this month. Never past the current month (no future attendance). */
-export function MonthNav({ month, today, onChange }: { month: string; today: string; onChange: (month: string) => void }) {
+export function MonthNav({ month, today, last, onChange }: { month: string; today: string; /** The latest month that can be shown; this one when left out. */ last?: string; onChange: (month: string) => void }) {
   const { t } = useTimeTranslation();
   const label = useMonthLabel();
   const current = monthOf(today);
@@ -240,7 +240,7 @@ export function MonthNav({ month, today, onChange }: { month: string; today: str
       <h2 className="min-w-40 text-center text-base font-semibold" aria-live="polite">
         {label(month)}
       </h2>
-      <Button type="button" variant="outline" size="sm" disabled={month >= current} onClick={() => onChange(shiftMonth(month, 1))}>
+      <Button type="button" variant="outline" size="sm" disabled={month >= (last ?? current)} onClick={() => onChange(shiftMonth(month, 1))}>
         {t('month.next')}
         <ChevronLeftIcon className="ltr:rotate-180" aria-hidden="true" />
       </Button>

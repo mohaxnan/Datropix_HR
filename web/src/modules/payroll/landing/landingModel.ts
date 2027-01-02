@@ -159,6 +159,22 @@ export interface StepPeople {
   runId: string | null;
   people: Array<Schemas['EmployeeRef']>;
   count: number;
+  /** The run waits for the decision of the reader himself. */
+  decides?: boolean;
+}
+
+/** What the server says of the steps of a month, for the default group of a legal entity. */
+export interface MonthSteps {
+  runId: string | null;
+  attendance: Schemas['PayrollMonthStepState'];
+  /** The sheet is confirmed and no request that touches the month waits. */
+  collected: boolean;
+}
+
+/** The steps of this very row; null when the server speaks of another run, or says nothing of the group. */
+export function monthStepsOf(row: GroupRow, of: ReadonlyMap<string, MonthSteps>): MonthSteps | null {
+  const found = of.get(row.group.id);
+  return found && !row.run?.is_trial && found.runId === (row.run?.id ?? null) ? found : null;
 }
 
 /** Whom the row waits for; null when nothing can be done in it now, or the server speaks of another run. */
@@ -181,6 +197,17 @@ const addDays = (date: string, days: number) => new Date(at(date) + days * DAY_M
 export function daysOf(month: string, today: string): string[] {
   const first = addDays(monthOf(today) === month ? today : monthRange(month).to, -LEAD);
   return Array.from({ length: TIMELINE_DAYS }, (_, index) => addDays(first, index));
+}
+
+/** The months over the days, each from its first to its last day shown, as grid lines. */
+export function monthsOver(days: readonly string[]): Array<{ month: string; start: number; end: number }> {
+  const found: Array<{ month: string; start: number; end: number }> = [];
+  days.forEach((day, index) => {
+    const last = found.at(-1);
+    if (last?.month === monthOf(day)) last.end = index + 2;
+    else found.push({ month: monthOf(day), start: index + 1, end: index + 2 });
+  });
+  return found;
 }
 
 /** Where the bar of a period stands in the days shown, as grid lines; `starts` / `ends`: that end is in sight. */
@@ -210,13 +237,33 @@ export function currentMonthOf(runs: readonly PayrollRun[], today: string): stri
   return months[0] ?? monthOf(today);
 }
 
-export type RunsFilter = 'all' | 'finished' | 'open';
-export const RUNS_FILTERS: readonly RunsFilter[] = ['all', 'finished', 'open'];
+/**
+ * The month that can be started once the one shown is finished: the one after this month, not further. Null while the
+ * month of today itself has no run, or a later one has.
+ */
+export function nextStartOf({ group, run, later }: GroupRow, month: string, today: string): string | null {
+  if (!group.active || later || month !== monthOf(today) || !run || run.is_trial || isUnfinished(run)) return null;
+  return shiftMonth(month, 1);
+}
 
-/** "Confirmed" is what the chip calls so: locked. A skipped month was not confirmed. */
-export const filterRuns = (runs: readonly PayrollRun[], filter: RunsFilter): PayrollRun[] =>
+export const RUN_STATES = ['all', 'preparing', 'review', 'confirmed', 'skipped'] as const;
+export type RunState = (typeof RUN_STATES)[number];
+/** `from` and `to` are months, both included; '' = no limit. */
+export interface RunsFilter {
+  state: RunState;
+  from: string;
+  to: string;
+}
+export const NO_FILTER: RunsFilter = { state: 'all', from: '', to: '' };
+
+/** By the word of the chip: whatever is locked is "confirmed", paid or not. */
+export const filterRuns = (runs: readonly PayrollRun[], { state, from, to }: RunsFilter): PayrollRun[] =>
   [...runs]
-    .filter((run) => filter === 'all' || (run.status === 'LOCKED') === (filter === 'finished'))
+    .filter((run) => {
+      const status = statusOf(run);
+      const word = status === 'toPay' || status === 'locked' ? 'confirmed' : status;
+      return (state === 'all' || word === state) && (!from || run.month >= from) && (!to || run.month <= to);
+    })
     .sort((a, b) => b.month.localeCompare(a.month));
 
 export const RUNS_PER_PAGE = 10;

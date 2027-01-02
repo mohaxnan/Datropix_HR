@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import type { PayGroup } from '../payGroups/payGroupsModel';
 import type { PayrollRun } from '../payrollTypes';
-import { GROUP_STATES, type StepPeople, alertOf, barOf, currentMonthOf, daysOf, daysToPay, employeesIn, employeesOf, filterRuns, hasState, isPutOff, mayBeLate, isWeekend, monthSteps, putOff, readGroupState, rowOf, rowsOf, startOf, statusOf, stepPeopleOf } from './landingModel';
+import { GROUP_STATES, NO_FILTER, type StepPeople, alertOf, barOf, currentMonthOf, daysOf, daysToPay, employeesIn, employeesOf, filterRuns, hasState, isPutOff, mayBeLate, isWeekend, monthSteps, monthStepsOf, monthsOver, nextStartOf, putOff, readGroupState, rowOf, rowsOf, startOf, statusOf, stepPeopleOf } from './landingModel';
 
 const TODAY = '2026-12-29';
 const group = (id: string, active = true) => ({ id, legal_entity_id: 'e', name_ar: id, name_en: null, is_default: false, active }) as PayGroup;
@@ -100,12 +100,42 @@ it('the month to work on, the list of a group and the months that can be shown',
   const runs = [run('2026-10'), run('2026-11', { status: 'DRAFT' }), run('2026-12', { status: 'DRAFT' })];
   expect(currentMonthOf(runs, TODAY)).toBe('2026-11');
   expect(currentMonthOf([], TODAY)).toBe('2026-12');
-  expect(filterRuns(runs, 'all').map(({ month }) => month)).toEqual(['2026-12', '2026-11', '2026-10']);
-  expect(filterRuns(runs, 'finished').map(({ month }) => month)).toEqual(['2026-10']);
+  expect(filterRuns(runs, NO_FILTER).map(({ month }) => month)).toEqual(['2026-12', '2026-11', '2026-10']);
+  expect(filterRuns(runs, { ...NO_FILTER, state: 'confirmed' }).map(({ month }) => month)).toEqual(['2026-10']);
   // A skipped month was not confirmed.
-  expect(filterRuns([...runs, run('2026-09', { status: 'SKIPPED' })], 'open').map(({ month }) => month)).toEqual(['2026-12', '2026-11', '2026-09']);
+  expect(filterRuns([...runs, run('2026-09', { status: 'SKIPPED' })], { ...NO_FILTER, state: 'confirmed' }).map(({ month }) => month)).toEqual(['2026-10']);
+  expect(filterRuns([...runs, run('2026-09', { status: 'SKIPPED' })], { ...NO_FILTER, state: 'skipped' }).map(({ month }) => month)).toEqual(['2026-09']);
   expect(monthSteps('2026-12', runs, TODAY)).toEqual({ last: '2026-12', next: null, previous: '2026-11' });
   expect(monthSteps('2026-11', runs, TODAY).next).toBe('2026-12');
+});
+
+it('runs are filtered by month too, both ends included', () => {
+  const runs = ['2026-08', '2026-09', '2026-10', '2026-11'].map((month) => run(month));
+  const of = (from: string, to: string) => filterRuns(runs, { ...NO_FILTER, from, to }).map(({ month }) => month);
+  expect(of('2026-09', '2026-10')).toEqual(['2026-10', '2026-09']);
+  expect(of('2026-10', '')).toEqual(['2026-11', '2026-10']);
+  expect(of('2026-10', '2026-09')).toEqual([]);
+});
+
+it('the next month is offered once this one is finished, and no month further on', () => {
+  const next = (runs: PayrollRun[], month = '2026-12') => nextStartOf(row(runs, month), month, TODAY);
+  expect(next([run('2026-12')])).toBe('2027-01');
+  expect(next([run('2026-12', { status: 'SKIPPED' })])).toBe('2027-01');
+  expect(next([run('2026-12', { status: 'APPROVED' })])).toBeNull();
+  expect(next([])).toBeNull();
+  expect(next([run('2026-12'), run('2027-01', { status: 'DRAFT' })])).toBeNull();
+  expect(next([run('2026-11')], '2026-11')).toBeNull();
+});
+
+it('the months stand over their own days', () => {
+  expect(monthsOver(['2026-12-30', '2026-12-31', '2027-01-01'])).toEqual([{ month: '2026-12', start: 1, end: 3 }, { month: '2027-01', start: 3, end: 4 }]);
+});
+
+it('the steps of a month count only for the run they were said of', () => {
+  const steps = new Map([['g', { runId: 'g-2026-12', attendance: 'DONE' as const, collected: true }]]);
+  expect(monthStepsOf(row([run('2026-12')]), steps)?.collected).toBe(true);
+  expect(monthStepsOf(row([]), steps)).toBeNull();
+  expect(monthStepsOf(row([run('2026-12', { is_trial: true })]), steps)).toBeNull();
 });
 
 describe('"remind me later"', () => {

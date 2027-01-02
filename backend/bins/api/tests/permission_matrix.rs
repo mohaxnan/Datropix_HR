@@ -864,6 +864,8 @@ struct Fixture {
     position_id: Uuid,
     document_id: Uuid,
     contract_id: Uuid,
+    /// T-0280 S7: the line of a pay change in the history of the fixture employee, to tell people of.
+    pay_change: Uuid,
     /// T-0113: ids the approvals cases point at (requests and delegation by `target`).
     approvals: ApprovalIds,
     /// T-0118: a holiday to delete and a leave request (for the fixture employee) to read.
@@ -5681,11 +5683,11 @@ fn people_cases(fixture: &Fixture) -> Vec<Case> {
             format!("/v1/people/employees/{employee}/events"),
             None,
         ),
-        // T-0280 S7: no such line of his, so 404 with the rights.
+        // T-0280 S7: nobody is told, as he has no user; the line of the pay change is his.
         case(
             "POST",
             "/v1/people/employees/{employee_id}/events/{event_id}/notify",
-            format!("/v1/people/employees/{employee}/events/{}/notify", Uuid::nil()),
+            format!("/v1/people/employees/{employee}/events/{}/notify", fixture.pay_change),
             Some(json!({"employee_ids": [employee]})),
         ),
         case(
@@ -6885,6 +6887,13 @@ async fn make_fixture(db: &TestDb) -> (TenantContext, Fixture) {
     .fetch_one(&mut *tx)
     .await
     .unwrap();
+    let pay_change = one(
+        "INSERT INTO employment_events (tenant_id, employee_id, event_type, effective_date) \
+         SELECT $1, id, 'SALARY_CHANGE', DATE '2026-02-01' FROM employees WHERE tenant_id = $1 RETURNING id",
+    )
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
     // As the daily job would write it (the job itself is tested in the today crate).
     let today_alert = one(
         "INSERT INTO today_alerts (tenant_id, kind, threshold_days, employee_id, subject_id, detail_code, due_date) \
@@ -6930,6 +6939,7 @@ async fn make_fixture(db: &TestDb) -> (TenantContext, Fixture) {
             position_id,
             document_id,
             contract_id,
+            pay_change,
             approvals,
             leave,
             time,
@@ -7631,6 +7641,7 @@ fn the_matrix_lists_every_documented_operation() {
         position_id: Uuid::nil(),
         document_id: Uuid::nil(),
         contract_id: Uuid::nil(),
+        pay_change: Uuid::nil(),
         approvals: ApprovalIds {
             request_type: Uuid::nil(),
             chain: Uuid::nil(),

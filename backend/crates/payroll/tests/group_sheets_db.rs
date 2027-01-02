@@ -1784,7 +1784,10 @@ async fn a_late_leave_of_who_was_left_out_of_the_sheet_of_his_group_is_taken_onc
     let date = day(2, 24);
     unpaid_leave(&w, 0, date, date).await;
     leave_changed(&w, 0, date, date).await;
-    assert_eq!(of_whom(&w, &waiting(&w).await), [(0, date)]);
+    // His days of rest with punches wait beside it: nothing of somebody left out was paid.
+    let mut waits = of_whom(&w, &waiting(&w).await);
+    waits.retain(|(_, one)| *one == date);
+    assert_eq!(waits, [(0, date)]);
     let draft = payroll::corrections::PayslipCorrectionDraft::default();
     let owner = caller(&w.owner);
     let preview = payroll::corrections::preview(&w.module, &owner, run, w.people[0], &draft)
@@ -2403,6 +2406,8 @@ async fn nobody_names_a_reviewer_with_a_right_he_does_not_have() {
     let t = *w.tenant.tenant_id.as_uuid();
     let rights = [
         "platform.role.assign",
+        // To see the group he names somebody for.
+        "payroll.run.read",
         "time.attendance.read",
         "time.sheet.review",
         "time.sheet.manage",

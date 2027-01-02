@@ -237,7 +237,7 @@ describe('what the page says, and where (T-0278 S2)', () => {
     const said = await openSheetState(user);
     expect(await said.findByText('كشف الحضور ينتظر التأكيد')).toBeVisible();
     // Confirming calculates nothing by itself (attendance/src/sheet/confirm.rs): somebody calculates the run.
-    expect(said.getByText('بعد تأكيده أعد حساب المسير لتدخل أرقامه في الرواتب.')).toBeVisible();
+    expect(said.getByText('أكّده ثم أعد حساب المسير قبل إرساله، ليدخل الحضور في الرواتب.')).toBeVisible();
     expect(said.getAllByRole('link').map((link) => link.textContent)).toEqual(['عرض كشف الحضور']);
     expect(said.queryAllByRole('button')).toEqual([]);
   });
