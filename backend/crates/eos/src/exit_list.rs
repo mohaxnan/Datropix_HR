@@ -356,7 +356,9 @@ async fn cases_of_group(
     let places = people::insights::places_of(tx, people).await?;
     let asked: Vec<(Uuid, Uuid, NaiveDate)> = cases
         .iter()
-        .filter_map(|(_, person, day)| Some((*person, places.get(person)?.legal_entity_id, *day)))
+        .filter_map(|(_, person, day)| {
+            Some((*person, places.get(person)?.legal_entities.on(*day), *day))
+        })
         .collect();
     let groups = pay_groups_on(tx, &asked).await?;
     Ok(cases
@@ -600,19 +602,21 @@ async fn name_places(tx: &mut TenantTx, cases: &mut [ExitCase]) -> Result<(), Ap
     let asked: Vec<(Uuid, Uuid, NaiveDate)> = cases
         .iter()
         .filter_map(|case| {
-            let entity = places.get(&case.employee_id)?.legal_entity_id;
-            Some((case.employee_id, entity, case.last_working_day.as_naive()))
+            let day = case.last_working_day.as_naive();
+            let entity = places.get(&case.employee_id)?.legal_entities.on(day);
+            Some((case.employee_id, entity, day))
         })
         .collect();
     let groups = pay_groups_on(tx, &asked).await?;
     for case in cases {
-        case.business_unit = places.get(&case.employee_id).and_then(|place| {
-            Some(ExitCasePlace {
-                id: place.business_unit_id?,
-                name_ar: place.business_unit_name_ar.clone()?,
-                name_en: place.business_unit_name_en.clone(),
-            })
-        });
+        case.business_unit = places
+            .get(&case.employee_id)
+            .and_then(|place| place.business_unit.as_ref())
+            .map(|unit| ExitCasePlace {
+                id: unit.id,
+                name_ar: unit.name_ar.clone(),
+                name_en: Some(unit.name_en.clone()),
+            });
         case.pay_group = groups
             .get(&(case.employee_id, case.last_working_day.as_naive()))
             .map(|group| ExitCasePlace {
