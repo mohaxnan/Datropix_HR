@@ -7,7 +7,7 @@ Branch `task/T-0279-s3-loans-in-file-server`, draft PR #1030, migration 0142.
   every step in the history, what a month took before and after a new plan, the figures the list needs, the monthly amount in the request, the due
   date of a payout by hand.
 - The database refuses another guarantor or description for every user.
-- The request takes the way of payout, its due date by hand (now also a past one) and its papers; no SQL change. Two differences from the
+- The request takes the way of payout, its due date by hand (now also a past one) and its files; no SQL change. Two differences from the
   reference on purpose are on the card.
 - Tests: `backend/crates/eos/tests/loan_file/mod.rs` (8), two unit tests, permission matrix, isolation registry and seed.
 
@@ -19,7 +19,7 @@ Branch `task/T-0279-s3-loans-in-file-server`, draft PR #1030, migration 0142.
 - All migrations up to 0142 applied with plain psql on PostgreSQL 17.6; its CHECKs, column rights and trigger tried by hand.
 
 ## Review of #1030 (approved on reading)
-q1030-1, -4, -5 written with tests; q1030-2 is a row on the card and in the PDPL checklist.
+q1030-1, -4, -5, -6, -7 written with tests (files of a request are no consent; the loan rights send files first); q1030-2 is a row on the card and in the PDPL checklist.
 
 ## HANDOFF
 1. In the slot: compile; `-p loans`; `-p eos --test loans_lifecycle_db`, `--test eos_loans_db`; `-p db`; `-p api` permission matrix and files;

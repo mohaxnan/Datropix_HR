@@ -49978,6 +49978,14 @@ components:
           type: integer
           format: int64
           description: "Papers nobody can open: harmful, or the check could not be done."
+        request_file_count:
+          type: integer
+          format: int64
+          description: "Files that came with the request and can be opened or are still being checked (`/v1/files`, owner type `loan_request_file`, `owner_id` the loan). Opened, added and removed by the rules of the signed papers. They are never the signed consent."
+        unusable_request_file_count:
+          type: integer
+          format: int64
+          description: Files of the request nobody can open.
         first_month:
           type: string
           description: "`YYYY-MM` of the first installment."
@@ -50344,12 +50352,12 @@ components:
             - type: "null"
             - $ref: "#/components/schemas/CivilDate"
           description: "The day it is to be paid by hand, at most two years before or after today. Needed when the request states `payout_way` OUTSIDE, not allowed when it is paid with the run. The same senders as `payout_way`. The payment itself is recorded after the approval (`disburseLoan`)."
-        paper_file_ids:
+        file_ids:
           type: array
           items:
             type: string
             format: uuid
-          description: "Papers of the loan, at most 10 files, sent before as `unsent` files (registerFile). They become its files of owner type `loan_paper`. 400 `paper_file_ids` TOO_MANY; 400 `paper_file_ids[i]` NOT_FOUND, NOT_UPLOADED, HARMFUL or CHECK_FAILED. One still being checked may go along. The preview does not look at them."
+          description: "Files with the request, such as an invoice: at most 10, sent before as `unsent` files (registerFile). They become files of the loan of owner type `loan_request_file` and never count as the signed consent: that is a file of owner type `loan_paper`, added to the loan. 400 `file_ids` TOO_MANY; 400 `file_ids[i]` NOT_FOUND, NOT_UPLOADED, HARMFUL or CHECK_FAILED. One still being checked may go along. The preview does not look at them."
       additionalProperties: false
     LoanInstallment:
       type: object

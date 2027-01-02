@@ -198,7 +198,7 @@ State:
 - [ ] The employee's money movements: the rows of his loans are complete in `listLoans` (`created_at`, `payout_due_on`,
       `disbursement.paid_on`, type, `principal`, `payout_way`, `stage`). Not built, a slice of its own: movements that are no loan, and the export.
 
-- [x] The request itself takes the way of payout, its due date (by hand) and the papers, from who may change them later; the preview says who may.
+- [x] The request itself takes the way of payout, its due date (by hand), from who may change them later, and files; the preview says who may.
       Written without a build.
 
 Different from the reference on purpose (claude-orch 2027-01-02, for the Owner in one line each):
@@ -217,6 +217,10 @@ Review of #1030 (approved on reading at f0fd834bc):
 - [x] q1030-4: another due date of a payout by hand stands in the history with the old date, the new date and who (`PAYOUT_DUE_CHANGED`, in 0142).
 - [x] q1030-5: tests for HR of another legal entity, a reader with only `loans.loan.read`, a monthly amount that needs too many months, and the
       due date that goes when the payout moves into the run.
+- [x] q1030-6: the files of a request have an owner type of their own (`loan_request_file`) and never count as the signed consent; only a clean
+      `loan_paper` does, as before. No SQL change.
+- [x] q1030-7: `loans.loan.request` or `loans.loan.request_on_behalf` is enough to send a file before the request.
+- [ ] q1030-8 (web): the label is "Due date of the payment", with "not paid yet" beside it until a payment is recorded.
 
 ## Evidence (filled by owner before moving to review/)
 S1 (server), PR #951, claude-backend. The boxes above stay open for the reviewer. Tests by name in `backend/crates/eos/tests/loan_months/mod.rs`

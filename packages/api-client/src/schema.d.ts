@@ -17606,6 +17606,11 @@ export interface components {
             /** @description Deducted by payroll or settled. */
             repaid: components["schemas"]["Money"];
             /**
+             * Format: int64
+             * @description Files that came with the request and can be opened or are still being checked (`/v1/files`, owner type `loan_request_file`, `owner_id` the loan). Opened, added and removed by the rules of the signed papers. They are never the signed consent.
+             */
+            request_file_count?: number;
+            /**
              * Format: int32
              * @description Revision of the schedule; sent back by postpone / reschedule / settle (409 STALE when it moved).
              */
@@ -17619,6 +17624,11 @@ export interface components {
              * @description Papers nobody can open: harmful, or the check could not be done.
              */
             unusable_file_count?: number;
+            /**
+             * Format: int64
+             * @description Files of the request nobody can open.
+             */
+            unusable_request_file_count?: number;
         };
         /** @description One text added to a loan after the request was sent. It is never changed or taken away. */
         LoanAddition: {
@@ -17824,6 +17834,8 @@ export interface components {
              * @description The employee; omit for yourself.
              */
             employee_id?: string | null;
+            /** @description Files with the request, such as an invoice: at most 10, sent before as `unsent` files (registerFile). They become files of the loan of owner type `loan_request_file` and never count as the signed consent: that is a file of owner type `loan_paper`, added to the loan. 400 `file_ids` TOO_MANY; 400 `file_ids[i]` NOT_FOUND, NOT_UPLOADED, HARMFUL or CHECK_FAILED. One still being checked may go along. The preview does not look at them. */
+            file_ids?: string[];
             /** @description `YYYY-MM` of the first installment: this month or later. */
             first_month: string;
             /** @description The names of the guarantors, separated by commas, up to 500 characters (T-0279 S3). Plain text, not linked to employees. Never changed after the request is sent: `addToLoan`. */
@@ -17844,8 +17856,6 @@ export interface components {
             monthly_amount?: null | components["schemas"]["Money"];
             /** @description The description, up to 500 characters. Never changed after the request is sent: `addToLoan`. */
             note?: string | null;
-            /** @description Papers of the loan, at most 10 files, sent before as `unsent` files (registerFile). They become its files of owner type `loan_paper`. 400 `paper_file_ids` TOO_MANY; 400 `paper_file_ids[i]` NOT_FOUND, NOT_UPLOADED, HARMFUL or CHECK_FAILED. One still being checked may go along. The preview does not look at them. */
-            paper_file_ids?: string[];
             /** @description The day it is to be paid by hand, at most two years before or after today. Needed when the request states `payout_way` OUTSIDE, not allowed when it is paid with the run. The same senders as `payout_way`. The payment itself is recorded after the approval (`disburseLoan`). */
             payout_due_on?: null | components["schemas"]["CivilDate"];
             /** @description How it is to be paid out (T-0279 S3): one of the preview's `payout.payout_ways`. Left out: the default of the type. Only from who may change it later (`changeLoanPayoutWay`), never for oneself. */

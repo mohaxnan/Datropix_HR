@@ -21,10 +21,13 @@ use crate::{
 
 /// The `owner_type` of these files. Stored with every file: never changes.
 pub const PAPER_OWNER_TYPE: &str = "loan_paper";
+/// The `owner_type` of the files that came with the request (T-0279 S3), such as an invoice; the `owner_id` is the loan. They are
+/// never the signed paper, so they are no consent ([`crate::consent`]). Stored with every file: never changes.
+pub const REQUEST_FILE_OWNER_TYPE: &str = "loan_request_file";
 /// 409 detail code: the loan is repaid, was refused or cancelled.
 pub const LOAN_CLOSED: &str = "LOAN_CLOSED";
 
-/// The new loan takes over the files its sender sent before it (T-0279 S3). 400 `paper_file_ids[i]` with `NOT_FOUND`,
+/// The new loan takes over the files its sender sent before it (T-0279 S3). 400 `file_ids[i]` with `NOT_FOUND`,
 /// `NOT_UPLOADED`, `HARMFUL` or `CHECK_FAILED` for a file that cannot go with it.
 pub(crate) async fn take(
     tx: &mut TenantTx,
@@ -38,11 +41,12 @@ pub(crate) async fn take(
     }
     let by = &caller.principal;
     let refused =
-        files::lifecycle::set_of_record(tx, by, meta, PAPER_OWNER_TYPE, loan_id, file_ids).await?;
+        files::lifecycle::set_of_record(tx, by, meta, REQUEST_FILE_OWNER_TYPE, loan_id, file_ids)
+            .await?;
     let mut problems = Vec::new();
     for (index, id) in file_ids.iter().enumerate() {
         if let Some(file) = refused.iter().find(|file| file.file_id == *id) {
-            problems.push(field_error(format!("paper_file_ids[{index}]"), file.reason));
+            problems.push(field_error(format!("file_ids[{index}]"), file.reason));
         }
     }
     if problems.is_empty() {
@@ -59,6 +63,26 @@ pub struct LoanPapers;
 impl FileOwner for LoanPapers {
     fn owner_type(&self) -> &'static str {
         PAPER_OWNER_TYPE
+    }
+
+    fn authorize<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        caller: &'a Caller<'a>,
+        owner_id: Uuid,
+        action: FileAction,
+    ) -> OwnerFuture<'a> {
+        Box::pin(authorize(tx, caller, owner_id, action))
+    }
+}
+
+/// The files of the request ([`REQUEST_FILE_OWNER_TYPE`]), by the rules of [`LoanPapers`]. Registered in `api::file_owners()`.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct LoanRequestFiles;
+
+impl FileOwner for LoanRequestFiles {
+    fn owner_type(&self) -> &'static str {
+        REQUEST_FILE_OWNER_TYPE
     }
 
     fn authorize<'a>(
@@ -153,14 +177,18 @@ pub(crate) async fn holds_on(
     }
 }
 
-/// Fills [`Loan::file_count`] and [`Loan::unusable_file_count`].
+/// Fills the file counts of [`Loan`]: its signed papers and the files of its request.
 pub(crate) async fn count_files(tx: &mut TenantTx, loans: &mut [Loan]) -> Result<(), AppError> {
     if loans.is_empty() {
         return Ok(());
     }
     let ids: Vec<Uuid> = loans.iter().map(|loan| loan.id).collect();
     let counts = files::lifecycle::count_of_records(tx, PAPER_OWNER_TYPE, &ids).await?;
+    let sent = files::lifecycle::count_of_records(tx, REQUEST_FILE_OWNER_TYPE, &ids).await?;
     for loan in loans {
+        let with_request = sent.get(&loan.id).copied().unwrap_or_default();
+        loan.request_file_count = with_request.usable;
+        loan.unusable_request_file_count = with_request.unusable;
         let count = counts.get(&loan.id).copied().unwrap_or_default();
         loan.file_count = count.usable;
         loan.unusable_file_count = count.unusable;

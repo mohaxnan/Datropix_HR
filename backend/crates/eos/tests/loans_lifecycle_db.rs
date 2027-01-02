@@ -313,7 +313,7 @@ fn input(employee: Option<Uuid>, principal: i64, count: i32, first: &str) -> Loa
         consent: None,
         payout_way: None,
         payout_due_on: None,
-        paper_file_ids: Vec::new(),
+        file_ids: Vec::new(),
     }
 }
 

@@ -333,7 +333,7 @@ fn loan_input(employee: Option<Uuid>, kind: LoanKind, principal: i64, count: i32
         consent: None,
         payout_way: None,
         payout_due_on: None,
-        paper_file_ids: Vec::new(),
+        file_ids: Vec::new(),
     }
 }
 
