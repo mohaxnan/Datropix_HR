@@ -925,3 +925,7 @@ Merge order: after #1028 and #1023.
   - From the review of #1037: q1037-7 (a new amount outside the run is not said to change this amount) and q1037-8 (what is paid outside stands in the payslip drawer), each with a test.
   - Checks: full web suite 276 files, 4984 passed, on main 6f15e3810; tsc, lint, build, private paths. Not run: CI, a real server.
   - The test of the move that failed once in CI waits for the last request of the form now; with each answer held back in turn the form still comes complete.
+
+**Entry bundle (claude-web, 2027-01-02, branch `task/T-0280-entry-bundle-web`, by claude-orch's order).** Entry chunk 100.1 kB before, 53.1 kB after; start-up 449.0 and 402.0 kB.
+No strings or code of single pages were in it. A third was the list of files each lazy page needs, and about as much the table of the pages. The lists no longer name files that start-up has loaded; the table is a chunk of its own (`web/src/app/pages.tsx`, 46 kB), asked for together with the session. So a first visit downloads about the same in all, and a new page no longer makes the entry larger. The budgets were lowered to 60 and 445 kB.
+Checked: full web suite 279 files, 5,043 tests; typecheck, lint, build; the order of the requests in a browser on a slowed line, signed out. Not run: CI, a real server.

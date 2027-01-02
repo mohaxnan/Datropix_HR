@@ -9,6 +9,8 @@
   Outside my zone → issue in reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2027-01-02, entry bundle: a new page goes into `app/pages.tsx` (ROUTES, PREFIX_ROUTES, `routeFor`), never into `App.tsx`; only sign-in, public and pre-hire pages are there. The `start-up report` of the build shows modules only: what Vite adds later
+  (the lists of files of every lazy import) has to be read from the built file. `vite.config.ts` leaves files of start-up out of those lists.
 - 2027-01-02, T-0280 S3m, second part: the list of pay items takes the pay group (`usePayItems(kind, group)`); the answer to a PATCH has no `pay_group_setting`, so `put` keeps the one that was known. `PUT …/setting` still replaces everything: read it right before. Words for `also_taken_by_system` are `names.twice.<code of the line>`; an unknown code is not shown. A new ready type in `entry_names.rs` needs `ENTRY_TYPES`, `line.*` and `allItems.ts` at the same time, because `payrollModel.test.ts` compares them.
 - 2027-01-02, T-0280 S3m: `usePageTitle` (`app/pageTitle.ts`) names the browser tab; the youngest mounted head wins, because a list can stay mounted behind its form. Other areas can call it from their own head. The insurance rates are at `/admin/settings/social-insurance` and are a part of the section PAY_COMPONENTS (`PART_OF` in `SettingsRoutePage`).
 - 2027-01-02, T-0279 S3, second review: what must outlive a dialog, a page and a reload goes through `useKeptInTab` (`lib/thisTab.ts`): write it BEFORE sending, drop it when the server answered. Look up in this order: the record with its version first,
