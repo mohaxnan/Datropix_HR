@@ -1121,6 +1121,20 @@ async fn approval_rechecks_the_last_wage() {
     tx.commit().await.unwrap();
     assert_eq!(again.wage_base.halalas(), paid);
 
+    // The run pays his December: a salary of the settlement would follow the formula below (SALARY_CHANGED).
+    let again =
+        eos::settlements::recalculate(&w.eos, &hr, &meta(), draft.id, &RecalculateInput::default())
+            .await
+            .unwrap();
+    let to_the_run = payroll::last_salary::SettlementSalaryMonthInput {
+        decision: payroll::last_salary::SettlementSalaryDecision::LeaveOut,
+        reason: Some("Synthetic: the run pays it".to_owned()),
+        seen_amount: again.salary_months[0].amount,
+    };
+    let of_december = (draft.id, "2026-12");
+    let again = eos::last_salary::decide(&w.eos, &hr, &meta(), of_december, &to_the_run)
+        .await
+        .unwrap();
     let pending = eos::settlements::submit(&w.eos, &hr, &meta(), draft.id)
         .await
         .unwrap();

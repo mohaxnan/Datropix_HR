@@ -8,6 +8,8 @@
 //!   instalment takes its room under the limits as in a run, but its line is left out: the settlement takes the whole loan.
 //! - **Attendance** is the confirmed monthly sheet. While that one is open, the confirmed sheet of the settlement. Else nothing of it counts,
 //!   and that is said. Changed days of earlier months are not here: [`crate::settlement_differences`].
+//! - **Closed meanwhile.** A run that is sent or locked without him while a sent settlement has the month ends nothing: that month stands
+//!   in the settlement as it was sent, for no calculation opens a closed month again.
 //! - **One day, one payment.** From the sending on, the days stand in `payroll_settled_days`: no run has him in their months
 //!   ([`crate::pay_groups::crew`]), and the database refuses to lock one that has. Sending holds the open runs first, then reads the payslips,
 //!   then claims. A run that was sent with him keeps him, and the settlement does not pay that month.
@@ -204,6 +206,8 @@ pub struct Asked<'a> {
     pub reviewed: bool,
     /// The months as they stand in the settlement: their decisions are kept.
     pub before: &'a [KeptSalaryMonth],
+    /// The settlement, once it is sent: it has the days of the months of `before` that count.
+    pub sent: Option<Uuid>,
 }
 
 impl SettlementSalaryMonth {
@@ -419,6 +423,7 @@ pub async fn months(
         }
     }
     let mut open = Vec::new();
+    let mut stands = Vec::new();
     let home = payer(tx, &person, last, last_day).await?;
     let first = first_month(tx, &person, &paid, last_day).await?;
     let months = std::iter::successors(first, |month| Some(after(*month)));
@@ -432,6 +437,16 @@ pub async fn months(
         let run = run_of(tx, payer, month).await?;
         let run_id = run.as_ref().filter(|run| !run.is_trial).map(|run| run.id);
         let status = run.as_ref().and_then(|run| RunStatus::from_db(&run.status));
+        // Sent or locked without him while this settlement has the month: nothing of it can be calculated any more, and what was sent stands.
+        let closed = matches!(
+            status,
+            Some(RunStatus::Locked | RunStatus::Approved | RunStatus::Reviewed)
+        );
+        if let Some(kept) = of_sent(asked, month).filter(|_| closed) {
+            stands.push(kept.clone());
+            found.push(kept.clone());
+            continue;
+        }
         let unpaid = SettlementSalaryMonthState::Unpaid;
         if payer.0 != home.0 {
             let problem = Some(SettlementSalaryProblem::OtherLegalEntity);
@@ -476,21 +491,30 @@ pub async fn months(
         }
     }
     if !open.is_empty() {
-        calculate_all(module, tx, asked.last_day, &open, &mut found).await?;
+        let taken = asked.sent.map(|settlement| (settlement, stands.as_slice()));
+        calculate_all(module, tx, asked.last_day, (&open, taken), &mut found).await?;
     }
     found.sort_by(|a, b| a.month.month.cmp(&b.month.month));
     Ok(found)
 }
 
+/// `month` as it was sent, when the sent settlement of `asked` pays it.
+fn of_sent<'a>(asked: &Asked<'a>, month: NaiveDate) -> Option<&'a KeptSalaryMonth> {
+    asked.sent?;
+    let text = month_text(month);
+    let mut counting = asked.before.iter().filter(|one| one.month.counts);
+    counting.find(|one| one.month.month == text)
+}
+
 // --- the amounts ----------------------------------------------------------------------------------
 
 /// Calculates the `open` months one after the other in a savepoint that is undone. What a month that counts takes is taken before the next
-/// one is calculated.
+/// one is calculated; that of the months of a sent settlement that stand (`taken`) before all of them.
 async fn calculate_all(
     module: &Payroll,
     tx: &mut TenantTx,
     last_day: NaiveDate,
-    open: &[Open],
+    (open, taken): (&[Open], Option<(Uuid, &[KeptSalaryMonth])>),
     found: &mut [KeptSalaryMonth],
 ) -> Result<(), AppError> {
     // Before the savepoint: undoing it would let go of a lock that was taken after it (q1116-1).
@@ -500,7 +524,7 @@ async fn calculate_all(
         .execute(&mut **tx)
         .await
         .map_err(query_failed("open the savepoint of a last salary"))?;
-    let done = calculate_each(module, tx, last_day, open, found).await;
+    let done = calculate_each(module, tx, last_day, (open, taken), found).await;
     // After a failed statement too: then only this is accepted.
     sqlx::query("ROLLBACK TO SAVEPOINT payroll_last_salary")
         .execute(&mut **tx)
@@ -517,7 +541,7 @@ async fn calculate_each(
     module: &Payroll,
     tx: &mut TenantTx,
     last_day: NaiveDate,
-    open: &[Open],
+    (open, taken): (&[Open], Option<(Uuid, &[KeptSalaryMonth])>),
     found: &mut [KeptSalaryMonth],
 ) -> Result<(), AppError> {
     let Some(employee) = open.first().map(|one| one.leaver.employee) else {
@@ -551,6 +575,9 @@ async fn calculate_each(
     discipline::payroll::release_of(tx, employee, &runs).await?;
     custody::payroll::release_of(tx, employee, &runs).await?;
     loans::payroll::release_of(tx, employee, &runs).await?;
+    if let Some((settlement, months)) = taken {
+        settle(tx, (settlement, employee), months).await?;
+    }
     for one in open {
         let run = opened(tx, one).await?;
         // Before the calculation, which takes them off the run.

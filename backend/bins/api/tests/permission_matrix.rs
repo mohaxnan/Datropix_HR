@@ -8509,7 +8509,9 @@ async fn the_builtin_request_fact_check_lists_only_what_differs() {
         .unwrap();
     let settlement: serde_json::Value = sqlx::query_scalar(
         "SELECT jsonb_build_object('termination_type', termination_type, 'service_days', service_days, \
-           'net_amount', net_amount) FROM eos_settlements WHERE tenant_id = $1 AND id = $2",
+           'net_amount', net_amount, 'settlement_additions_outside', (SELECT sum(e.amount)::bigint FROM eos_settlement_entries e \
+             WHERE e.tenant_id = s.tenant_id AND e.settlement_id = s.id AND e.payment_way = 'OUTSIDE_RUN')) \
+         FROM eos_settlements s WHERE s.tenant_id = $1 AND s.id = $2",
     )
     .bind(t)
     .bind(fixture.eos.draft)

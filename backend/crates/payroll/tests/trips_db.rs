@@ -1659,7 +1659,14 @@ async fn the_database_keeps_what_was_decided() {
             "the way in a locked run",
         ),
     ] {
-        let mut tx = w.db.app_worker().begin_tenant(&w.tenant).await.unwrap();
+        // Only the api says something about the amount, and what the approver agreed to (0180).
+        let of_api = statement.contains("amount_note") || statement.contains("agreed");
+        let role = if of_api {
+            w.db.app_user()
+        } else {
+            w.db.app_worker()
+        };
+        let mut tx = role.begin_tenant(&w.tenant).await.unwrap();
         let error = sqlx::query(statement)
             .bind(trip)
             .execute(&mut *tx)

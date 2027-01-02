@@ -59,6 +59,9 @@ pub(crate) async fn months_of(
         last_day,
         reviewed,
         before: current.map_or(&[], |s| &s.salary_kept),
+        sent: current
+            .filter(|s| s.status == SettlementStatus::PendingApproval)
+            .map(|s| s.id),
     };
     last_salary::months(&module.payroll, tx, &asked).await
 }

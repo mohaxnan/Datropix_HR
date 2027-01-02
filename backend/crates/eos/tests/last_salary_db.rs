@@ -804,6 +804,32 @@ async fn a_month_is_paid_once() {
     w.db.drop_database().await;
 }
 
+/// The run of February is locked between the sending and the approval, and March has none: February stands as it was sent, March is worked out
+/// again without what February took, and the penalty is deducted once.
+#[tokio::test]
+async fn a_month_locked_while_the_settlement_waits_stands() {
+    let w = world().await;
+    let one = w.people[0];
+    let february = open(&w, "2027-02").await;
+    let fine = penalty(&w, one, 10_000).await;
+    let s = draft(&w, one, day(3, 10)).await;
+    assert!(month(&s, "2027-02").counts && month(&s, "2027-03").counts);
+    let sent = submit(&w, s.id).await.unwrap();
+    locked(&w, february).await;
+    answer(&w, sent.approval_request_id.unwrap(), Decision::Approve).await;
+    let done = read(&w, s.id).await;
+    let found = (done.status, paid(&done));
+    assert_eq!(
+        found,
+        (SettlementStatus::Confirmed, paid(&s)),
+        "{:?}",
+        done.warnings
+    );
+    const FINE: &str = "SELECT deducted_total FROM discipline_violations WHERE id = $1 AND deducted_at IS NOT NULL";
+    assert_eq!(number(&w, FINE, fine).await, 10_000);
+    w.db.drop_database().await;
+}
+
 /// q1138-2: the open run held an instalment when the settlement was drafted. The settlement takes the whole loan and is confirmed, whether or
 /// not the run is calculated in between.
 #[tokio::test]
