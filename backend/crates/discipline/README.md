@@ -28,6 +28,9 @@ approval through the approvals engine, and the payroll deduction of approved mon
   What no run took is given up (`payroll::waive`); a calculated run lets go and is calculated again, a sent run
   refuses (IN_RUN); what locked runs took is kept or paid back as chosen, without what an objection gives back
   already, once, through `DISCIPLINARY_REFUND`. Payroll comes in through the port `PenaltyRuns`.
+- `reports` — T-0299: what a manager reported (`discipline.violation.report`), approved by its own request `violation_report`
+  before it is a violation. The person it is about learns nothing of it until then, in the approvals neither
+  (`subject_told: false`). Returned, who sent it changes it; approved, the worker records the violation in his name.
 - `attachments` — T-0299: the files of a violation (`owner_type` `discipline_violation`), the answer to `files`.
 - `demo` — three synthetic violations + four employee-side cases (local demo only).
 

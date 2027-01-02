@@ -41,6 +41,9 @@ pub struct RequestKindDescriptor {
     pub needs_person: bool,
     /// A person rejects it too: no AUTO_REJECT step (s938-2). Only with `needs_person`.
     pub person_rejects: bool,
+    /// The person it is about is a party: he opens it and is told how it ended. `false` (T-0299): he learns nothing of it
+    /// here, whatever his rights, because the module tells him itself once it is his case. He never decides it either way.
+    pub subject_told: bool,
     /// Who opens a request of it without being a party or a step of its path: the company-wide right of the
     /// owning module, besides `approvals.request.read` (s876-1). `None` = `approvals.request.read` alone.
     pub reader_right: Option<Permission>,
@@ -130,6 +133,7 @@ pub const REQUEST_KINDS: &[RequestKindDescriptor] = &[
         money: false,
         needs_person: false,
         person_rejects: false,
+        subject_told: true,
         reader_right: None,
         pay_facts: None,
         share_fact: None,
@@ -151,6 +155,7 @@ pub const REQUEST_KINDS: &[RequestKindDescriptor] = &[
         money: false,
         needs_person: false,
         person_rejects: false,
+        subject_told: true,
         reader_right: None,
         pay_facts: None,
         share_fact: None,
@@ -165,6 +170,7 @@ pub const REQUEST_KINDS: &[RequestKindDescriptor] = &[
         money: false,
         needs_person: false,
         person_rejects: false,
+        subject_told: true,
         reader_right: None,
         pay_facts: None,
         share_fact: None,
@@ -187,6 +193,7 @@ pub const REQUEST_KINDS: &[RequestKindDescriptor] = &[
         money: false,
         needs_person: false,
         person_rejects: false,
+        subject_told: true,
         reader_right: None,
         pay_facts: None,
         share_fact: None,
@@ -202,6 +209,7 @@ pub const REQUEST_KINDS: &[RequestKindDescriptor] = &[
         money: false,
         needs_person: false,
         person_rejects: false,
+        subject_told: true,
         reader_right: None,
         pay_facts: None,
         share_fact: None,
@@ -219,6 +227,7 @@ pub const REQUEST_KINDS: &[RequestKindDescriptor] = &[
         money: false,
         needs_person: true,
         person_rejects: false,
+        subject_told: true,
         reader_right: None,
         pay_facts: None,
         share_fact: None,
@@ -242,6 +251,7 @@ pub const REQUEST_KINDS: &[RequestKindDescriptor] = &[
         money: true,
         needs_person: false,
         person_rejects: false,
+        subject_told: true,
         reader_right: None,
         pay_facts: pay(
             "payroll.run.read",
@@ -298,6 +308,7 @@ pub const REQUEST_KINDS: &[RequestKindDescriptor] = &[
         money: true,
         needs_person: false,
         person_rejects: false,
+        subject_told: true,
         reader_right: None,
         pay_facts: pay("payroll.run.read", true, &[]),
         share_fact: None,
@@ -316,6 +327,7 @@ pub const REQUEST_KINDS: &[RequestKindDescriptor] = &[
         money: true,
         needs_person: false,
         person_rejects: false,
+        subject_told: true,
         reader_right: None,
         pay_facts: pay(
             "loans.loan.read",
@@ -350,6 +362,7 @@ pub const REQUEST_KINDS: &[RequestKindDescriptor] = &[
         money: true,
         needs_person: false,
         person_rejects: false,
+        subject_told: true,
         reader_right: None,
         pay_facts: pay(
             "loans.loan.read",
@@ -381,6 +394,7 @@ pub const REQUEST_KINDS: &[RequestKindDescriptor] = &[
         money: true,
         needs_person: false,
         person_rejects: false,
+        subject_told: true,
         reader_right: None,
         pay_facts: pay(
             "eos.settlement.read",
@@ -448,6 +462,7 @@ pub const REQUEST_KINDS: &[RequestKindDescriptor] = &[
         money: false,
         needs_person: false,
         person_rejects: false,
+        subject_told: true,
         reader_right: None,
         pay_facts: None,
         share_fact: None,
@@ -462,6 +477,7 @@ pub const REQUEST_KINDS: &[RequestKindDescriptor] = &[
         money: false,
         needs_person: false,
         person_rejects: false,
+        subject_told: true,
         reader_right: None,
         pay_facts: None,
         share_fact: None,
@@ -483,6 +499,7 @@ pub const REQUEST_KINDS: &[RequestKindDescriptor] = &[
         money: false,
         needs_person: false,
         person_rejects: false,
+        subject_told: true,
         reader_right: None,
         pay_facts: pay("discipline.violation.read", false, &["deduction_amount"]),
         share_fact: None,
@@ -493,6 +510,23 @@ pub const REQUEST_KINDS: &[RequestKindDescriptor] = &[
             "deduction_amount",
         ],
         record_type: Some("VIOLATION"),
+        task_event: None,
+        decision: decided("discipline.violation.decided"),
+    },
+    // What a manager reported about somebody (T-0299): approved, it becomes a violation whose penalty is approved by its own
+    // request. The person it is about hears of it only then. What was written is NOT a fact.
+    RequestKindDescriptor {
+        code: "violation_report",
+        module: "discipline",
+        money: false,
+        needs_person: true,
+        person_rejects: false,
+        subject_told: false,
+        reader_right: None,
+        pay_facts: None,
+        share_fact: None,
+        condition_facts: &["violation_code", "severity"],
+        record_type: None,
         task_event: None,
         decision: decided("discipline.violation.decided"),
     },
@@ -507,6 +541,7 @@ pub const REQUEST_KINDS: &[RequestKindDescriptor] = &[
         money: false,
         needs_person: true,
         person_rejects: true,
+        subject_told: true,
         reader_right: Some(Permission::new("eos.exit.read")),
         pay_facts: None,
         share_fact: None,
@@ -586,6 +621,15 @@ pub fn decision_jobs() -> Vec<DecisionJob> {
         }
     }
     found
+}
+
+/// The kinds the person they are about must not learn of from the approvals (`subject_told`).
+pub(crate) fn untold_codes() -> Vec<&'static str> {
+    REQUEST_KINDS
+        .iter()
+        .filter(|kind| !kind.subject_told)
+        .map(|kind| kind.code)
+        .collect()
 }
 
 #[cfg(test)]

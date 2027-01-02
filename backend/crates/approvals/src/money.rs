@@ -257,6 +257,7 @@ mod tests {
         "attendance_review",
         "letter",
         "discipline_penalty",
+        "violation_report",
         "custody_request",
         "resignation",
     ];

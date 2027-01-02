@@ -4,15 +4,21 @@
 //! is then due in the next payroll run of the occurrence month or later; REJECTED / CANCELLED
 //! close it.
 //!
+//! The request of a manager's report (T-0299) comes here too, because one job belongs to one module: its record is no
+//! violation yet, so what is not found there is looked up in [`crate::reports`].
+//!
 //! Idempotent: a violation that is no longer PENDING_APPROVAL with that request is left alone (the
 //! row is locked while the job decides). Events of other modules are ignored.
+
+use std::sync::Arc;
 
 use jobs::{BoxFuture, JobContext, JobFailure, JobHandler, JobKind};
 use serde::Deserialize;
 use uuid::Uuid;
 
-use crate::MODULE;
+use crate::reports::ViolationReportStatus;
 use crate::violations::ViolationStatus;
+use crate::{Discipline, MODULE};
 
 /// The job every approvals decision event is fanned out to.
 pub const DECISION_JOB: JobKind = JobKind::from_static("discipline.violation.decided");
@@ -37,22 +43,33 @@ struct Event {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Applied {
     Moved(ViolationStatus),
+    /// A report was closed; approved, it is a violation now.
+    Report(ViolationReportStatus),
     /// Not a discipline event, unknown violation, or already decided.
     Ignored,
 }
 
 /// The [`DECISION_JOB`] handler (registered and subscribed in `bins/worker`).
-#[derive(Debug, Clone, Copy, Default)]
-pub struct DecisionHandler;
+pub struct DecisionHandler {
+    /// Prices the penalty of an approved report, as the api does when a violation is recorded.
+    module: Discipline,
+    access: Arc<dyn access::AccessControl>,
+}
+
+impl DecisionHandler {
+    pub fn new(module: Discipline, access: Arc<dyn access::AccessControl>) -> Self {
+        DecisionHandler { module, access }
+    }
+}
 
 impl JobHandler for DecisionHandler {
     fn run<'a>(&'a self, job: &'a JobContext) -> BoxFuture<'a, Result<(), JobFailure>> {
-        Box::pin(async move { apply(job).await.map(|_| ()) })
+        Box::pin(async move { apply(self, job).await.map(|_| ()) })
     }
 }
 
 /// Applies one decision event (see the module docs).
-pub async fn apply(job: &JobContext) -> Result<Applied, JobFailure> {
+pub async fn apply(handler: &DecisionHandler, job: &JobContext) -> Result<Applied, JobFailure> {
     let payload: Payload = job.payload_as()?;
     let next = match payload.event_type.as_str() {
         "request.approved" => ViolationStatus::Approved,
@@ -78,7 +95,25 @@ pub async fn apply(job: &JobContext) -> Result<Applied, JobFailure> {
     .await
     .map_err(failed)?;
     let Some((status, employee_id)) = current else {
-        return Ok(Applied::Ignored);
+        let next = match next {
+            ViolationStatus::Approved => ViolationReportStatus::Approved,
+            ViolationStatus::Rejected => ViolationReportStatus::Rejected,
+            _ => ViolationReportStatus::Cancelled,
+        };
+        let request = payload.event.request_id;
+        let access = handler.access.as_ref();
+        let report = violation_id;
+        // Boxed: recording a violation is a large future.
+        let closed = crate::reports::close(&handler.module, access, &mut tx, report, request, next);
+        let closed = Box::pin(closed)
+            .await
+            .map_err(|_| JobFailure::retry("the decision of a report failed"))?;
+        if !closed {
+            return Ok(Applied::Ignored);
+        }
+        tx.commit().await?;
+        tracing::info!(report_id = %report, status = next.db_value(), "violation report decided");
+        return Ok(Applied::Report(next));
     };
     if status != ViolationStatus::PendingApproval.db_value() {
         return Ok(Applied::Ignored);

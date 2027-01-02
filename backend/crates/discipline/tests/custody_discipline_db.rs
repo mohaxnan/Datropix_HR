@@ -224,7 +224,7 @@ async fn drain(w: &World) {
     registry
         .register_job(
             discipline::decision::DECISION_JOB,
-            discipline::decision::DecisionHandler,
+            discipline::decision::DecisionHandler::new(w.discipline.clone(), Arc::new(RoleAccess)),
             jobs::JobOptions::default(),
         )
         .unwrap();

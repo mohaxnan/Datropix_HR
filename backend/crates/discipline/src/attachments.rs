@@ -2,6 +2,10 @@
 //! Who reads the violation opens them, and so do the steps of its approval path. The employee it is about opens them only
 //! when the company chose to show him what was written. Whoever may record on him adds files, never to his own case,
 //! while the penalty waits or stands; he takes one away only before the decision, so what it rests on stays.
+//!
+//! The files of a report ([`crate::reports`]) have the same owner type and the id of the report, and stay there when it
+//! becomes a violation: from then on the rules above hold for them. Before that whoever reads the report opens them, and who
+//! sent it changes them while it is returned to him. The violation that came from a report takes none under its own id.
 
 use access::Caller;
 use approvals::Approvals;
@@ -11,6 +15,7 @@ use files::{FileAction, FileOwner, OwnerFuture};
 use kernel::AppError;
 use uuid::Uuid;
 
+use crate::reports::Report;
 use crate::violations::{ViolationStatus, forbid_own_record};
 use crate::{VIOLATION_READ, VIOLATION_RECORD, conflict, field_error, holds_on, query_failed};
 
@@ -83,6 +88,8 @@ struct Case {
     approval: Option<Uuid>,
     shared: bool,
     exempted: bool,
+    /// It came from a report, which holds its files.
+    reported: bool,
 }
 
 /// 404 for an unknown case and for everyone who may not read it.
@@ -93,10 +100,19 @@ async fn authorize(
     owner_id: Uuid,
     action: FileAction,
 ) -> Result<(), AppError> {
-    let case = case_of(tx, owner_id)
-        .await?
-        .ok_or_else(AppError::not_found)?;
+    let report = crate::reports::by_id(tx, owner_id, false).await?;
     let me = caller.principal.membership_id;
+    let violation = match &report {
+        None => owner_id,
+        Some(report) => match report.violation_id {
+            Some(violation) => violation,
+            None => return of_report(engine, tx, caller, report, action).await,
+        },
+    };
+    let case = case_of(tx, violation)
+        .await?
+        .filter(|case| report.is_some() || !case.reported)
+        .ok_or_else(AppError::not_found)?;
     if people::directory::employee_of_membership(tx, me).await? == Some(case.employee_id) {
         let opens = matches!(action, FileAction::Open) && case.shared;
         return if opens {
@@ -105,7 +121,8 @@ async fn authorize(
             Err(AppError::not_found())
         };
     }
-    let reads = holds_on(tx, caller, VIOLATION_READ, case.employee_id).await?
+    let reads = report.is_some_and(|report| report.reporter == me)
+        || holds_on(tx, caller, VIOLATION_READ, case.employee_id).await?
         || match case.approval {
             Some(request) => {
                 approvals::requests::is_in_path(engine, tx, &caller.principal, request).await?
@@ -121,8 +138,8 @@ async fn authorize(
     crate::require_on_employee(tx, caller, VIOLATION_RECORD, case.employee_id).await?;
     forbid_own_record(tx, caller, case.employee_id).await?;
     // Read again under the lock: the case is not decided or exempted until the file's change is committed.
-    crate::case::lock_violation(tx, owner_id).await?;
-    let case = case_of(tx, owner_id)
+    crate::case::lock_violation(tx, violation).await?;
+    let case = case_of(tx, violation)
         .await?
         .ok_or_else(AppError::not_found)?;
     let open = match action {
@@ -135,19 +152,48 @@ async fn authorize(
     if open && !case.exempted {
         Ok(())
     } else {
-        Err(conflict(
-            "The files of this case no longer change.",
-            "owner_id",
-            VIOLATION_CLOSED,
-        ))
+        Err(closed())
+    }
+}
+
+fn closed() -> AppError {
+    conflict(
+        "The files of this case no longer change.",
+        "owner_id",
+        VIOLATION_CLOSED,
+    )
+}
+
+/// The files of a report that is no violation.
+async fn of_report(
+    engine: &Approvals,
+    tx: &mut TenantTx,
+    caller: &Caller<'_>,
+    report: &Report,
+    action: FileAction,
+) -> Result<(), AppError> {
+    if !crate::reports::reads(engine, tx, caller, report).await? {
+        return Err(AppError::not_found());
+    }
+    if matches!(action, FileAction::Open | FileAction::CheckAgain) {
+        return Ok(());
+    }
+    if report.reporter != caller.principal.membership_id {
+        return Err(access::AccessDenied.into());
+    }
+    match crate::reports::lock_returned(tx, report).await? {
+        Some(_) => Ok(()),
+        None => Err(closed()),
     }
 }
 
 async fn case_of(tx: &mut TenantTx, id: Uuid) -> Result<Option<Case>, AppError> {
-    let row: Option<(Uuid, String, Option<Uuid>, bool, bool)> = sqlx::query_as(
-        "SELECT v.employee_id, v.status, v.approval_request_id, v.share_with_employee, x.violation_id IS NOT NULL \
+    let row: Option<(Uuid, String, Option<Uuid>, bool, bool, bool)> = sqlx::query_as(
+        "SELECT v.employee_id, v.status, v.approval_request_id, v.share_with_employee, x.violation_id IS NOT NULL, \
+                p.id IS NOT NULL \
          FROM discipline_violations v \
          LEFT JOIN discipline_exemptions x ON x.tenant_id = v.tenant_id AND x.violation_id = v.id \
+         LEFT JOIN discipline_reports p ON p.tenant_id = v.tenant_id AND p.violation_id = v.id \
          WHERE v.tenant_id = $1 AND v.id = $2",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
@@ -155,14 +201,17 @@ async fn case_of(tx: &mut TenantTx, id: Uuid) -> Result<Option<Case>, AppError> 
     .fetch_optional(&mut **tx)
     .await
     .map_err(query_failed("find the case of a file"))?;
-    row.map(|(employee_id, status, approval, shared, exempted)| {
-        Ok(Case {
-            employee_id,
-            status: ViolationStatus::from_db(&status).ok_or_else(AppError::internal)?,
-            approval,
-            shared,
-            exempted,
-        })
-    })
+    row.map(
+        |(employee_id, status, approval, shared, exempted, reported)| {
+            Ok(Case {
+                employee_id,
+                status: ViolationStatus::from_db(&status).ok_or_else(AppError::internal)?,
+                approval,
+                shared,
+                exempted,
+                reported,
+            })
+        },
+    )
     .transpose()
 }

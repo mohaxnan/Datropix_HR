@@ -32,7 +32,8 @@ const Q_MAX: usize = 100;
 
 /// The rows the reader may see, filtered: `$1` tenant, `$2` the subjects in reach (null = the whole
 /// company), `$3` type code, `$4` status, `$5` late only, `$6` now, `$7` sent from, `$8` sent before,
-/// `$9` the subjects whose name matches.
+/// `$9` the subjects whose name matches, `$10` the kinds their subject is not told of, `$11` the reader and `$12` his own
+/// subject: he finds none of those about himself (T-0299).
 macro_rules! overview_rows {
     () => {
         " FROM approval_requests r JOIN approval_request_types t \
@@ -42,7 +43,9 @@ macro_rules! overview_rows {
             AND (NOT $5::boolean OR (r.status = 'IN_APPROVAL' AND r.step_due_at < $6::timestamptz)) \
             AND ($7::timestamptz IS NULL OR r.submitted_at >= $7) \
             AND ($8::timestamptz IS NULL OR r.submitted_at < $8) \
-            AND ($9::uuid[] IS NULL OR r.subject_ref = ANY($9))"
+            AND ($9::uuid[] IS NULL OR r.subject_ref = ANY($9)) \
+            AND NOT (t.code = ANY($10) AND (r.subject_membership_id IS NOT DISTINCT FROM $11 \
+                                            OR r.subject_ref IS NOT DISTINCT FROM $12))"
     };
 }
 
@@ -230,6 +233,8 @@ struct Search {
     from: Option<DateTime<Utc>>,
     before: Option<DateTime<Utc>>,
     named: Option<Vec<Uuid>>,
+    reader: Uuid,
+    own: Option<Uuid>,
 }
 
 struct Found {
@@ -291,7 +296,11 @@ async fn open(
         Some(text) => Some(engine.org.matching(tx, text).await?),
         None => None,
     };
+    let reader = caller.principal.membership_id;
+    let own = engine.org.subject_of_membership(tx, reader).await?;
     Ok(Search {
+        reader,
+        own,
         reach,
         type_code: filter.request_type_code.clone(),
         status: filter.status.map(RequestStatus::db_value),
@@ -318,6 +327,9 @@ impl Search {
             .bind(self.from)
             .bind(self.before)
             .bind(&self.named)
+            .bind(crate::kinds::untold_codes())
+            .bind(self.reader)
+            .bind(self.own)
             .fetch_one(&mut **tx)
             .await
             .map_err(query_failed("count all requests"))
@@ -339,8 +351,8 @@ impl Search {
             ", t.name_ar, t.name_en, (SELECT max(h.occurred_at) FROM approval_history h \
                  WHERE h.tenant_id = r.tenant_id AND h.request_id = r.id AND h.event <> 'REMIND') AS last_event_at",
             overview_rows!(),
-            " AND ($10::timestamptz IS NULL OR (r.created_at, r.id) < ($10, $11)) \
-              ORDER BY r.created_at DESC, r.id DESC LIMIT $12"
+            " AND ($13::timestamptz IS NULL OR (r.created_at, r.id) < ($13, $14)) \
+              ORDER BY r.created_at DESC, r.id DESC LIMIT $15"
         ))
         .bind(tx.tenant().tenant_id.as_uuid())
         .bind(&self.reach)
@@ -351,6 +363,9 @@ impl Search {
         .bind(self.from)
         .bind(self.before)
         .bind(&self.named)
+        .bind(crate::kinds::untold_codes())
+        .bind(self.reader)
+        .bind(self.own)
         .bind(after_at)
         .bind(after_id)
         .bind(limit)

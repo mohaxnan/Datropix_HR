@@ -16,6 +16,7 @@
 //!   decided by a holder of `discipline.objection.decide` (never the employee, never the recorder);
 //! - [`log`] — every violation in reach: searched, filtered, sorted, counted, with the place of each in the list (T-0299);
 //! - [`exemptions`] — exempting from an approved penalty, and what it does to the money (T-0299);
+//! - [`reports`] — what a manager reported, a violation only once it is approved (T-0299);
 //! - [`attachments`] — the files of a violation (T-0299);
 //! - [`deadlines`] — the statement / objection / answer deadlines (official holidays from leave);
 //! - [`demo`] — synthetic demo data (local demo only).
@@ -35,6 +36,7 @@ pub mod objections;
 pub mod open_cases;
 pub mod payroll;
 pub mod reporting;
+pub mod reports;
 pub mod rules;
 pub mod types;
 pub mod violations;
@@ -160,7 +162,7 @@ pub struct OwnPenaltyCancelGuard;
 
 impl approvals::CancelGuard for OwnPenaltyCancelGuard {
     fn check(&self, attempt: &approvals::CancelAttempt<'_>) -> Result<(), AppError> {
-        if attempt.request_type_code == APPROVAL_TYPE_CODE
+        if [APPROVAL_TYPE_CODE, reports::APPROVAL_TYPE_CODE].contains(&attempt.request_type_code)
             && attempt.subject_membership == Some(attempt.caller_membership)
         {
             return Err(AppError {
@@ -275,6 +277,7 @@ impl Discipline {
 /// Runs in the caller's transaction; concurrent first uses are safe (ON CONFLICT).
 pub async fn ensure_setup(tx: &mut TenantTx) -> Result<(), AppError> {
     approvals::config::ensure_builtin_type(tx, &approval_type()).await?;
+    approvals::config::ensure_builtin_type(tx, &reports::approval_type()).await?;
     types::seed_defaults(tx).await
 }
 

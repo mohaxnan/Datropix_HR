@@ -174,6 +174,7 @@ mod tests {
             "loan",
             "loan_change",
             "discipline_penalty",
+            "violation_report",
             "eos_settlement",
             "new",
         ] {

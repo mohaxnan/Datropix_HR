@@ -283,6 +283,7 @@ pub async fn get(
         0
     };
     let shared_with_employee = violation.case.shared;
+    let report_id = violation.case.report_id;
     let entry = entries_of(&mut tx, vec![violation])
         .await?
         .pop()
@@ -293,7 +294,7 @@ pub async fn get(
         position,
         exemption,
         shared_with_employee,
-        report_id: None,
+        report_id,
         can_exempt,
         exempt_taken_amount: Money::from_halalas(taken),
     })
@@ -482,6 +483,11 @@ fn compare(
     first.then_with(|| turned(a.number.cmp(&b.number)))
 }
 
+/// The record its files are under: the report it came from, else the violation.
+fn files_of(violation: &Violation) -> Uuid {
+    violation.case.report_id.unwrap_or(violation.id)
+}
+
 async fn entries_of(
     tx: &mut TenantTx,
     violations: Vec<Violation>,
@@ -506,7 +512,7 @@ async fn entries_of(
     }
     let members: Vec<Uuid> = recorders.values().copied().collect();
     let reporters = people::insights::refs_by_employee_or_membership(tx, &members).await?;
-    let ids: Vec<Uuid> = violations.iter().map(|v| v.id).collect();
+    let ids: Vec<Uuid> = violations.iter().map(files_of).collect();
     let files =
         files::lifecycle::count_of_records(tx, crate::attachments::OWNER_TYPE, &ids).await?;
     violations
@@ -524,9 +530,9 @@ async fn entries_of(
                     .get(&v.id)
                     .and_then(|who| reporters.get(who))
                     .cloned(),
-                state: state_of(v.status, v.objection_status, v.case.exempted_at.is_some()),
-                attachment_owner_id: v.id,
-                attachment_count: files.get(&v.id).map_or(0, |count| count.usable),
+                state: state_of(v.status, v.objection_status, v.exempted_at.is_some()),
+                attachment_owner_id: files_of(&v),
+                attachment_count: files.get(&files_of(&v)).map_or(0, |count| count.usable),
                 id: v.id,
                 number: v.case.number,
                 violation_code: v.violation_code,
@@ -545,7 +551,7 @@ async fn entries_of(
                 deduction_amount: v.deduction_amount,
                 deducted_amount: v.deducted_amount,
                 objection_status: v.objection_status,
-                exempted_at: v.case.exempted_at,
+                exempted_at: v.exempted_at,
             })
         })
         .collect()

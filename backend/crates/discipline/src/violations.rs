@@ -29,10 +29,10 @@ use crate::{
 };
 
 pub const VIOLATION_RECORDED: Action = Action::new("discipline.violation.record");
-const MAX_NOTES: usize = 4000;
+pub(crate) const MAX_NOTES: usize = 4000;
 /// Labour Law Art. 69: no charge for a violation discovered more than 30 days ago — recording one
 /// is refused (422 `discovered_on: DISCOVERED_OVER_30_DAYS_AGO`, T-0128).
-const DISCOVERY_WINDOW_DAYS: i64 = 30;
+pub(crate) const DISCOVERY_WINDOW_DAYS: i64 = 30;
 /// A violation may be recorded at most this many days after it occurred.
 const MAX_BACKDATE_DAYS: i64 = 366;
 /// Files one violation is recorded with.
@@ -47,7 +47,8 @@ macro_rules! violation_columns {
          r.acknowledged_at, o.id AS objection_id, o.status AS objection_status, o.outcome_amount, v.waived_at, \
          v.waive_reason, v.number, v.severity, v.occurred_time, v.share_with_employee, \
          v.recorded_by_membership_id, t.category, x.exempted_at, \
-         o.refunded_total AS objection_refunded, x.taken_amount, x.taken_money, x.refunded_total AS exemption_refunded"
+         o.refunded_total AS objection_refunded, x.taken_amount, x.taken_money, x.refunded_total AS exemption_refunded, \
+         p.id AS report_id"
     };
 }
 
@@ -56,7 +57,8 @@ macro_rules! type_join {
         " LEFT JOIN discipline_violation_types t ON t.tenant_id = v.tenant_id AND t.code = v.violation_code \
          LEFT JOIN discipline_violation_responses r ON r.tenant_id = v.tenant_id AND r.violation_id = v.id \
          LEFT JOIN discipline_objections o ON o.tenant_id = v.tenant_id AND o.violation_id = v.id \
-         LEFT JOIN discipline_exemptions x ON x.tenant_id = v.tenant_id AND x.violation_id = v.id"
+         LEFT JOIN discipline_exemptions x ON x.tenant_id = v.tenant_id AND x.violation_id = v.id \
+         LEFT JOIN discipline_reports p ON p.tenant_id = v.tenant_id AND p.violation_id = v.id"
     };
 }
 
@@ -222,6 +224,8 @@ pub struct Violation {
     /// violations recorded before T-0142.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub decision_due_on: Option<CivilDate>,
+    /// Somebody exempted him: the penalty no longer stands and there is nothing to object to (T-0299).
+    pub exempted_at: Option<Timestamp>,
     /// What the log shows of it (`/v1/discipline/log`).
     #[serde(skip)]
     pub(crate) case: CaseFacts,
@@ -238,7 +242,8 @@ pub(crate) struct CaseFacts {
     /// The employee sees the notes and the files.
     pub(crate) shared: bool,
     pub(crate) recorded_by: Option<Uuid>,
-    pub(crate) exempted_at: Option<Timestamp>,
+    /// The report it came from; its files stay under it.
+    pub(crate) report_id: Option<Uuid>,
     /// Halalas a coming run pays back, for an exemption and a decided objection together.
     pub(crate) refund_due: i64,
     /// Halalas locked runs paid back.
@@ -366,8 +371,8 @@ impl From<Violation> for MyViolation {
             number: v.case.number,
             occurred_time: v.case.occurred_time,
             shared_reason: v.investigation_notes.filter(|_| v.case.shared),
-            attachment_owner_id: v.case.shared.then_some(v.id),
-            exempted_at: v.case.exempted_at,
+            attachment_owner_id: v.case.shared.then_some(v.case.report_id.unwrap_or(v.id)),
+            exempted_at: v.exempted_at,
             refund_due: Money::from_halalas(v.case.refund_due),
             refunded_amount: Money::from_halalas(v.case.refunded),
         }
@@ -677,6 +682,7 @@ pub async fn record(
         },
         time,
         shared: input.share_with_employee.unwrap_or(false),
+        reported: false,
     };
     let (id, statement_due_on) = open_case(module, &mut tx, caller, meta, &new).await?;
     crate::attachments::take(&mut tx, caller, meta, id, files).await?;
@@ -696,6 +702,8 @@ pub(crate) struct NewCase<'a> {
     pub(crate) severity: Option<ViolationSeverity>,
     pub(crate) time: Option<NaiveTime>,
     pub(crate) shared: bool,
+    /// From an approved report: who reported it may lack the right to send penalties, and need not hold it (T-0299).
+    pub(crate) reported: bool,
 }
 
 /// Writes the violation with its frozen penalty and sends the penalty for approval in the name of `caller`. Returns its
@@ -755,23 +763,22 @@ pub(crate) async fn open_case(
     .fetch_one(&mut **tx)
     .await
     .map_err(query_failed("insert violation"))?;
-    let approval = approvals::requests::submit_in(
-        &module.approvals,
-        tx,
-        caller,
-        meta,
-        &SubmitInput {
-            request_type_code: APPROVAL_TYPE_CODE.to_owned(),
-            subject_ref: Some(employee.id),
-            entity_ref: Some(id),
-            facts: Some(json!({
-                "violation_code": proposal.violation_code, "occurrence": proposal.occurrence,
-                "penalty_kind": proposal.penalty.kind.db_value(),
-                "deduction_amount": proposal.deduction_amount.halalas(),
-            })),
-        },
-    )
-    .await?;
+    let request = SubmitInput {
+        request_type_code: APPROVAL_TYPE_CODE.to_owned(),
+        subject_ref: Some(employee.id),
+        entity_ref: Some(id),
+        facts: Some(json!({
+            "violation_code": proposal.violation_code, "occurrence": proposal.occurrence,
+            "penalty_kind": proposal.penalty.kind.db_value(),
+            "deduction_amount": proposal.deduction_amount.halalas(),
+        })),
+    };
+    let engine = &module.approvals;
+    let approval = if new.reported {
+        approvals::requests::submit_in_allowed(engine, tx, caller, meta, &request).await?
+    } else {
+        approvals::requests::submit_in(engine, tx, caller, meta, &request).await?
+    };
     sqlx::query(
         "UPDATE discipline_violations SET approval_request_id = $3 WHERE tenant_id = $1 AND id = $2",
     )
@@ -997,7 +1004,7 @@ pub async fn list_own(
     Ok(result)
 }
 
-fn decode_cursor(cursor: &str) -> Result<(DateTime<Utc>, Uuid), AppError> {
+pub(crate) fn decode_cursor(cursor: &str) -> Result<(DateTime<Utc>, Uuid), AppError> {
     let bad = || invalid("cursor", "INVALID_VALUE");
     let (micros, id) = cursor.split_once('_').ok_or_else(bad)?;
     let at = DateTime::from_timestamp_micros(micros.parse().map_err(|_| bad())?).ok_or_else(bad)?;
@@ -1154,6 +1161,7 @@ fn to_violation(row: &sqlx::postgres::PgRow) -> Result<Violation, sqlx::Error> {
         statement: row.try_get("statement")?,
         statement_submitted_at: at("statement_at")?,
         acknowledged_at: at("acknowledged_at")?,
+        exempted_at: at("exempted_at")?,
         // Filled by `fill_deadlines` (it reads the holiday list).
         objection_deadline: None,
         objection_id: row.try_get("objection_id")?,
@@ -1169,7 +1177,7 @@ fn to_violation(row: &sqlx::postgres::PgRow) -> Result<Violation, sqlx::Error> {
                 .map(|time| time.format("%H:%M").to_string()),
             shared: row.try_get("share_with_employee")?,
             recorded_by: row.try_get("recorded_by_membership_id")?,
-            exempted_at: at("exempted_at")?,
+            report_id: row.try_get("report_id")?,
             refund_due,
             refunded,
         },

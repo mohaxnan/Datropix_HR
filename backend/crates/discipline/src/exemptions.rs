@@ -155,7 +155,7 @@ fn refusal(violation: &Violation) -> Option<AppError> {
             "NOT_APPROVED",
         ));
     }
-    if violation.case.exempted_at.is_some()
+    if violation.exempted_at.is_some()
         || violation.objection_status == Some(ObjectionStatus::Accepted)
     {
         return Some(conflict(

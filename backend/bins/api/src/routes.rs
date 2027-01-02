@@ -1110,6 +1110,14 @@ fn workplace_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> 
         .routes(routes!(discipline::exempt_violation))
         .routes(routes!(discipline::list_violation_log))
         .routes(routes!(discipline::get_violation_log_entry))
+        .routes(routes!(
+            discipline::list_violation_reports,
+            discipline::create_violation_report
+        ))
+        .routes(routes!(
+            discipline::get_violation_report,
+            discipline::update_violation_report
+        ))
         .routes(routes!(discipline::list_objections))
         .routes(routes!(discipline::get_objection))
         .routes(routes!(discipline::decide_objection))

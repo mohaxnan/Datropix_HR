@@ -222,7 +222,8 @@ pub(crate) async fn decided(
         }
     };
     let mut recipients = vec![request.requester];
-    recipients.extend(request.subject_membership);
+    let told = crate::kinds::kind(&request.type_code).is_none_or(|kind| kind.subject_told);
+    recipients.extend(request.subject_membership.filter(|_| told));
     let subject = subject_of(tx, request).await?;
     let notice = Notice::new(kind, EntityType::ApprovalRequest, request.id)
         .about(subject.employee_id)

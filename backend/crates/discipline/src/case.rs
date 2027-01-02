@@ -491,6 +491,18 @@ impl approvals::DecideGuard for StatementWindowGuard {
         attempt: approvals::DecideAttempt<'a>,
     ) -> approvals::GuardFuture<'a> {
         Box::pin(async move {
+            if let (
+                crate::reports::APPROVAL_TYPE_CODE,
+                approvals::requests::Decision::Approve,
+                Some(report),
+            ) = (
+                attempt.request_type_code,
+                attempt.decision,
+                attempt.entity_ref,
+            ) {
+                let today = approvals::saudi_date(self.clock.now());
+                return crate::reports::check_approval(tx, report, today).await;
+            }
             let (APPROVAL_TYPE_CODE, approvals::requests::Decision::Approve, Some(violation)) = (
                 attempt.request_type_code,
                 attempt.decision,

@@ -54,6 +54,8 @@ const OWNER: &[&str] = &["owner"];
 const ADMINS: &[&str] = &["owner", "hr_admin"];
 const HR: &[&str] = &["owner", "hr_admin", "hr_officer"];
 const EVERYONE: &[&str] = &["owner", "hr_admin", "hr_officer", "manager", "employee"];
+/// T-0299: who may report a violation.
+const HR_AND_MANAGER: &[&str] = &["owner", "hr_admin", "hr_officer", "manager"];
 const NOBODY: &[&str] = &[];
 
 /// Endpoints with no permission code: no authentication (`/health`, `/openapi.json`), or the
@@ -243,6 +245,13 @@ const OBJECTION_OWNED: [(&str, &str); 2] = [
 /// crates/discipline tests/employee_side_db.rs.
 const EXEMPTION_ONCE: [(&str, &str); 1] =
     [("POST", "/v1/discipline/violations/{violation_id}/exemption")];
+
+/// T-0299: one report, read by who sent it and its path, changed only while it is returned. Tested per person in
+/// crates/discipline tests/employee_side_db.rs.
+const REPORT_ELSEWHERE: [(&str, &str); 2] = [
+    ("GET", "/v1/discipline/reports/{report_id}"),
+    ("PUT", "/v1/discipline/reports/{report_id}"),
+];
 
 /// T-0149: operations that succeed once per sheet or difference (confirm with the numbers just read,
 /// reopen, settle), so no second role could get a 2xx here, and reading one difference, which needs
@@ -5267,6 +5276,24 @@ fn custody_discipline_cases(fixture: &Fixture) -> Vec<Case> {
             None,
             HR,
         ),
+        // T-0299: a manager's list holds what he sent; the fixture employee is in no team, so only HR reports about him.
+        case(
+            "GET",
+            "/v1/discipline/reports",
+            "/v1/discipline/reports?status=PENDING".into(),
+            None,
+            HR_AND_MANAGER,
+        ),
+        case(
+            "POST",
+            "/v1/discipline/reports",
+            "/v1/discipline/reports".into(),
+            Some(json!({
+                "employee_id": employee, "violation_code": "absence_day", "occurred_on": recent,
+                "description": "Matrix report"
+            })),
+            HR,
+        ),
         case(
             "GET",
             "/v1/discipline/objections",
@@ -7767,6 +7794,7 @@ fn the_matrix_lists_every_documented_operation() {
         .chain(OPERATION_OWNED.iter())
         .chain(OBJECTION_OWNED.iter())
         .chain(EXEMPTION_ONCE.iter())
+        .chain(REPORT_ELSEWHERE.iter())
         .chain(TASK_OWNED.iter())
         .chain(EXIT_PLAN_OWNED.iter())
         .chain(SHEET_ONCE.iter())
@@ -8094,6 +8122,7 @@ async fn the_builtin_request_fact_check_lists_only_what_differs() {
                 custody::approval_type(),
                 attendance::devices::binding_type(),
                 attendance::sheet::review_type(),
+                discipline::reports::approval_type(),
             ] {
                 approvals::config::ensure_builtin_type(&mut tx, &builtin)
                     .await
@@ -8144,6 +8173,14 @@ async fn the_builtin_request_fact_check_lists_only_what_differs() {
         "custody_request",
         custody_record,
         json!({"kind": "ISSUE", "category": "LAPTOP"}),
+    )
+    .await;
+    // T-0299: what a manager reported, without a severity.
+    let report_record = Uuid::now_v7();
+    let report_request = send(
+        "violation_report",
+        report_record,
+        json!({"violation_code": "absence_day"}),
     )
     .await;
     // T-0242 S3: a phone binding request and its PENDING phone row (synthetic key hash).
@@ -8289,6 +8326,19 @@ async fn the_builtin_request_fact_check_lists_only_what_differs() {
     .await
     .unwrap();
     sqlx::query(
+        "INSERT INTO discipline_reports (id, tenant_id, employee_id, violation_code, occurred_on, reported_on, \
+           description, reported_by_membership_id, approval_request_id) \
+         VALUES ($1, $2, $3, 'absence_day', DATE '2027-01-01', DATE '2027-01-02', 'Synthetic report', $4, $5)",
+    )
+    .bind(report_record)
+    .bind(t)
+    .bind(fixture.employee_id)
+    .bind(owner.membership_id)
+    .bind(report_request)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query(
         "INSERT INTO resignation_requests (id, tenant_id, employee_id, requested_on, last_working_day, reason_code, \
            notice_required_days, notice_given_days, notice_shortfall_days, approval_request_id) \
          VALUES ($1, $2, $3, DATE '2027-01-11', DATE '2027-01-31', 'PERSONAL', 30, 20, 10, $4)",
@@ -8385,6 +8435,11 @@ async fn the_builtin_request_fact_check_lists_only_what_differs() {
         ("attendance_correction", json!({"work_date": "2020-01-01"})),
         ("custody_request", json!({"category": "PHONE"})),
         ("discipline_penalty", json!({"deduction_amount": 1})),
+        // What was written is never a fact: one that appears is reported.
+        (
+            "violation_report",
+            json!({"violation_code": "other", "description": "x"}),
+        ),
         ("eos_settlement", json!({"service_days": -1})),
         ("leave", json!({"amount": 1, "days": 300})),
         ("letter", json!({"letter_type": "NOC"})),

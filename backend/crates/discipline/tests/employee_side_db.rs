@@ -26,6 +26,9 @@ use discipline::log::{
 use discipline::objections::{
     ObjectionDecisionInput, ObjectionFilter, ObjectionInput, ObjectionOutcome, ObjectionStatus,
 };
+use discipline::reports::{
+    self, ViolationReportFilter, ViolationReportInput, ViolationReportStatus, ViolationReportUpdate,
+};
 use discipline::types::ViolationSeverity;
 use discipline::violations::{DeductionStatus, ViolationInput, ViolationStatus};
 use files::{FileAction, FileOwner};
@@ -247,7 +250,7 @@ async fn drain(w: &World) {
     registry
         .register_job(
             discipline::decision::DECISION_JOB,
-            discipline::decision::DecisionHandler,
+            discipline::decision::DecisionHandler::new(w.discipline.clone(), Arc::new(RoleAccess)),
             jobs::JobOptions::default(),
         )
         .unwrap();
@@ -2062,4 +2065,361 @@ async fn unsent_file(w: &World, who: &Principal) -> Uuid {
         .unwrap();
     tx.commit().await.unwrap();
     id
+}
+
+/// A report about `employee` by `who`, of the day before the clock's.
+fn report_of(employee: Uuid, files: Option<Vec<Uuid>>) -> ViolationReportInput {
+    ViolationReportInput {
+        employee_id: employee,
+        violation_code: "absence_day".into(),
+        occurred_on: day(2026, 12, 10),
+        occurred_time: Some("08:15".into()),
+        severity: Some(ViolationSeverity::High),
+        description: "SECRET-REPORT synthetic text.".into(),
+        attachment_file_ids: files,
+    }
+}
+
+/// Gives `request` the decision of whichever of `deciders` may; the last refusal when nobody may.
+async fn decided_by(
+    w: &World,
+    deciders: &[Principal],
+    request: Uuid,
+    decision: Decision,
+) -> Result<Principal, AppError> {
+    let detail = approvals::requests::get(&w.generic, &caller(&w.owner), request)
+        .await
+        .unwrap();
+    let mut last = AppError::internal();
+    for who in deciders {
+        let input = DecisionInput {
+            decision,
+            activation: detail.request.activation,
+            comment: Some("Synthetic comment.".into()),
+        };
+        match approvals::requests::decide(&w.generic, &caller(who), &meta(), request, &input).await
+        {
+            Ok(_) => return Ok(*who),
+            Err(error) => last = error,
+        }
+    }
+    Err(last)
+}
+
+/// A manager who may report anybody and record nobody.
+async fn manager(w: &World) -> Principal {
+    member(
+        w.db.migrator(),
+        w.db.app_user(),
+        w.tenant,
+        &[("manager", DataScope::All)],
+    )
+    .await
+}
+
+async fn violations_of(w: &World, employee: Uuid) -> i64 {
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let count: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM discipline_violations WHERE tenant_id = $1 AND employee_id = $2",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(employee)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    count
+}
+
+/// T-0299: returned, changed and sent again; approved it is one violation in the name of who reported it, with its files,
+/// and the penalty goes its own way.
+#[tokio::test]
+async fn a_report_becomes_one_violation_only_once_it_is_approved() {
+    let w = world().await;
+    let boss = manager(&w).await;
+    let by_boss = caller(&boss);
+    let file = unsent_file(&w, &boss).await;
+    let report = reports::create(
+        &w.discipline,
+        &by_boss,
+        &meta(),
+        &report_of(w.senior, Some(vec![file])),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        (report.number, report.status, report.attachment_count),
+        (1, ViolationReportStatus::Pending, 1)
+    );
+    assert!(!report.can_edit);
+    assert_eq!(report.violation_id, None);
+    let request = report.approval_request_id.unwrap();
+    let change = ViolationReportUpdate {
+        occurred_on: day(2026, 12, 9),
+        occurred_time: None,
+        description: "SECRET-REPORT corrected text.".into(),
+    };
+    let update = |who: Principal| {
+        let (w, change) = (&w, &change);
+        async move { reports::update(&w.discipline, &caller(&who), &meta(), report.id, change).await }
+    };
+    // Only while it is returned, and only by who sent it.
+    let refused = update(boss).await.unwrap_err();
+    assert_eq!(code_of(&refused), Some("NOT_RETURNED"));
+    assert_eq!(
+        update(w.hr).await.unwrap_err().code,
+        ErrorCode::Forbidden
+    );
+    // He never decides what he reported.
+    assert!(
+        decided_by(&w, &[boss], request, Decision::Approve)
+            .await
+            .is_err()
+    );
+    let deciders = [w.hr2, w.owner, w.hr];
+    decided_by(&w, &deciders, request, Decision::Return)
+        .await
+        .unwrap();
+    assert!(
+        reports::get(&w.discipline, &by_boss, report.id)
+            .await
+            .unwrap()
+            .can_edit
+    );
+    let changed = update(boss).await.unwrap();
+    assert_eq!(
+        (changed.occurred_on, changed.occurred_time),
+        (day(2026, 12, 9), None)
+    );
+    approvals::requests::resubmit(
+        &w.generic,
+        &by_boss,
+        &meta(),
+        request,
+        &approvals::requests::ResubmitInput {
+            facts: None,
+            comment: None,
+            answers: None,
+        },
+    )
+    .await
+    .unwrap();
+    drain(&w).await;
+    assert_eq!(violations_of(&w, w.senior).await, 0);
+    assert!(
+        decide_all(&w.generic, &w, request, Decision::Approve)
+            .await
+            .is_none()
+    );
+    drain(&w).await;
+    drain(&w).await;
+    assert_eq!(violations_of(&w, w.senior).await, 1);
+    let report = reports::get(&w.discipline, &by_boss, report.id)
+        .await
+        .unwrap();
+    assert_eq!(report.status, ViolationReportStatus::Approved);
+    assert!(report.decided_at.is_some());
+    let violation = read(&w, report.violation_id.unwrap()).await;
+    assert_eq!(violation.occurred_on, day(2026, 12, 9));
+    assert_eq!(violation.discovered_on, day(2026, 12, 11));
+    assert_eq!(violation.status, ViolationStatus::PendingApproval);
+    assert_ne!(violation.approval_request_id, Some(request));
+    // He is charged now, and has his days to answer before the penalty is decided.
+    assert_eq!(
+        kinds_for(&w, w.staff.membership_id).await,
+        ["VIOLATION_RECORDED"]
+    );
+    let early = decide_all(
+        &w.generic,
+        &w,
+        violation.approval_request_id.unwrap(),
+        Decision::Approve,
+    )
+    .await
+    .unwrap();
+    assert_eq!(code_of(&early), Some("STATEMENT_WINDOW_OPEN"));
+    // The log shows who reported it and finds the files under the report.
+    let entry = discipline::log::get(
+        &w.discipline,
+        &caller(&w.hr),
+        violation.id,
+        &ViolationLogFilter::default(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(entry.report_id, Some(report.id));
+    assert_eq!(entry.entry.attachment_owner_id, report.id);
+    assert_eq!(entry.entry.attachment_count, 1);
+    assert_eq!(entry.entry.severity, Some(ViolationSeverity::High));
+    // What was written is in no audit row.
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let told: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM audit_events WHERE tenant_id = $1 AND concat(before_data::text, after_data::text) LIKE '%SECRET%'",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(told, 0);
+    w.db.drop_database().await;
+}
+
+/// T-0299: the person it is about learns nothing of a report, whatever his rights, before it is a violation.
+#[tokio::test]
+async fn nobody_learns_of_or_decides_a_report_about_himself() {
+    let w = world().await;
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let accused: Uuid = sqlx::query_scalar(
+        "INSERT INTO employees (tenant_id, employee_code, first_name_ar, family_name_ar, first_name_en, \
+         family_name_en, nationality, gender, hire_date, legal_entity_id) \
+         VALUES ($1, 'SAU13', 'موظف', 'تجريبي', 'Synthetic', 'Officer', 'SAU', 'MALE', '2020-01-01', $2) RETURNING id",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(w.entity)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    people::directory::seed_user_link(&mut tx, accused, w.hr2.membership_id)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let boss = manager(&w).await;
+    let by_boss = caller(&boss);
+    let report = reports::create(&w.discipline, &by_boss, &meta(), &report_of(accused, None))
+        .await
+        .unwrap();
+    let request = report.approval_request_id.unwrap();
+    let himself = caller(&w.hr2);
+    let not_found = |error: AppError| assert_eq!(error.code, ErrorCode::NotFound);
+    not_found(
+        reports::get(&w.discipline, &himself, report.id)
+            .await
+            .unwrap_err(),
+    );
+    not_found(
+        approvals::requests::get(&w.generic, &himself, request)
+            .await
+            .unwrap_err(),
+    );
+    assert!(
+        decided_by(&w, &[w.hr2], request, Decision::Approve)
+            .await
+            .is_err()
+    );
+    let page = PageRequest::new(None, None).unwrap();
+    let all = ViolationReportFilter::default();
+    let listed = |who: Principal| {
+        let (w, page) = (&w, &page);
+        async move {
+            let found = reports::list(&w.discipline, &caller(&who), all, page)
+                .await
+                .unwrap();
+            let overview = approvals::overview::list(
+                &w.generic,
+                &caller(&who),
+                &approvals::overview::OverviewFilter::default(),
+                page,
+            )
+            .await
+            .unwrap();
+            let inbox = approvals::requests::inbox(&w.generic, &caller(&who), page)
+                .await
+                .unwrap();
+            (found.items.len(), overview.items.len(), inbox.items.len())
+        }
+    };
+    assert_eq!(listed(w.hr2).await, (0, 0, 0));
+    let (reports_of_hr, overview_of_hr, _) = listed(w.hr).await;
+    assert_eq!((reports_of_hr, overview_of_hr), (1, 1));
+    let files = discipline::attachments::ViolationFiles(w.generic.clone());
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    for (who, action, allowed) in [
+        (&w.hr2, FileAction::Open, false),
+        (&w.staff, FileAction::Open, false),
+        (&w.hr, FileAction::Open, true),
+        (&w.hr, FileAction::Attach, false),
+        (&boss, FileAction::Open, true),
+        (&boss, FileAction::Attach, false),
+    ] {
+        let answer = files
+            .authorize(&mut tx, &caller(who), report.id, action)
+            .await;
+        assert_eq!(answer.is_ok(), allowed, "{action:?}");
+    }
+    tx.rollback().await.unwrap();
+    // Refused: no violation, nobody is charged.
+    assert!(
+        decide_all(&w.generic, &w, request, Decision::Reject)
+            .await
+            .is_none()
+    );
+    drain(&w).await;
+    assert_eq!(violations_of(&w, accused).await, 0);
+    assert!(kinds_for(&w, w.hr2.membership_id).await.is_empty());
+    let report = reports::get(&w.discipline, &by_boss, report.id)
+        .await
+        .unwrap();
+    assert_eq!(report.status, ViolationReportStatus::Rejected);
+
+    // Nobody reports himself; an employee reports nobody.
+    let own = reports::create(&w.discipline, &himself, &meta(), &report_of(accused, None))
+        .await
+        .unwrap_err();
+    assert_eq!(code_of(&own), Some("OWN_VIOLATION_RECORD"));
+    for error in [
+        reports::create(
+            &w.discipline,
+            &caller(&w.staff),
+            &meta(),
+            &report_of(w.junior, None),
+        )
+        .await
+        .unwrap_err(),
+        reports::list(&w.discipline, &caller(&w.staff), all, &page)
+            .await
+            .unwrap_err(),
+    ] {
+        assert_eq!(error.code, ErrorCode::Forbidden);
+    }
+    w.db.drop_database().await;
+}
+
+/// T-0299: 30 days after the report it is too late for a charge (Art. 69): approving is refused, rejecting stays possible.
+#[tokio::test]
+async fn a_report_is_not_approved_after_thirty_days() {
+    let w = world().await;
+    let boss = manager(&w).await;
+    let create = |input: ViolationReportInput| {
+        let w = &w;
+        async move { reports::create(&w.discipline, &caller(&boss), &meta(), &input).await }
+    };
+    for (occurred_on, code) in [
+        (day(2026, 12, 12), "IN_THE_FUTURE"),
+        (day(2026, 11, 10), "TOO_FAR_BACK"),
+    ] {
+        let refused = create(ViolationReportInput {
+            occurred_on,
+            ..report_of(w.senior, None)
+        })
+        .await
+        .unwrap_err();
+        assert_eq!(code_of(&refused), Some(code));
+    }
+    let report = create(report_of(w.senior, None)).await.unwrap();
+    let request = report.approval_request_id.unwrap();
+    w.clock
+        .set(Utc.with_ymd_and_hms(2027, 1, 11, 9, 0, 0).unwrap());
+    let late = decide_all(&w.generic, &w, request, Decision::Approve)
+        .await
+        .unwrap();
+    assert_eq!(code_of(&late), Some(reports::OVER_30_DAYS));
+    assert!(
+        decide_all(&w.generic, &w, request, Decision::Reject)
+            .await
+            .is_none()
+    );
+    drain(&w).await;
+    assert_eq!(violations_of(&w, w.senior).await, 0);
+    w.db.drop_database().await;
 }

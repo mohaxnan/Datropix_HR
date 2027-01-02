@@ -284,10 +284,14 @@ fn registry(
         JobOptions::default(),
     )?;
     // Discipline (T-0124): approved → the penalty stands (money penalties go to payroll);
-    // rejected / cancelled → closed.
+    // rejected / cancelled → closed. An approved report becomes a violation (T-0299).
     registry.register_job(
         discipline::decision::DECISION_JOB,
-        discipline::decision::DecisionHandler,
+        discipline::decision::DecisionHandler::new(
+            discipline::Discipline::new(database.clone(), Arc::new(kernel::SystemClock))
+                .with_penalty_wage(Arc::new(payroll::full_month::PenaltyWages)),
+            Arc::new(access::RoleAccess),
+        ),
         JobOptions::default(),
     )?;
     // Resignation requests (T-0257): approved → one exit case is opened and tied to the request;
@@ -456,6 +460,10 @@ mod tests {
             (letters::approval_type(), letters::decision::DECISION_JOB),
             (
                 discipline::approval_type(),
+                discipline::decision::DECISION_JOB,
+            ),
+            (
+                discipline::reports::approval_type(),
                 discipline::decision::DECISION_JOB,
             ),
             (

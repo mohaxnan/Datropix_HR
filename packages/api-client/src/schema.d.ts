@@ -32577,6 +32577,8 @@ export interface components {
             effective_amount: components["schemas"]["Money"];
             /** Format: uuid */
             employee_id: string;
+            /** @description Somebody exempted him: the penalty no longer stands and there is nothing to object to. */
+            exempted_at?: components["schemas"]["Timestamp"] | null;
             /** Format: uuid */
             id: string;
             /**
@@ -37772,7 +37774,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The report, waiting for approval. Needs `discipline.violation.report` on the employee. 400 `employee_id` OWN_VIOLATION_RECORD or INACTIVE; `violation_code` UNKNOWN, INACTIVE or NOT_FOR_EMPLOYEE; `attachment_file_ids` REQUIRED when the rule asks for a file, `attachment_file_ids[i]` NOT_FOUND, NOT_UPLOADED, HARMFUL or CHECK_FAILED. The employee is told nothing before it is approved. */
+            /** @description The report, waiting for approval. Needs `discipline.violation.report` on the employee. 400 `employee_id` OWN_VIOLATION_RECORD or INACTIVE; `violation_code` UNKNOWN, INACTIVE or NOT_FOR_EMPLOYEE; `attachment_file_ids` REQUIRED when the rule asks for a file, `attachment_file_ids[i]` NOT_FOUND, NOT_UPLOADED, HARMFUL or CHECK_FAILED. The employee is told nothing before it is approved. Approving its request answers 409 `request_id` REPORTED_OVER_30_DAYS_AGO, REPORT_RULE_INACTIVE or REPORT_EMPLOYEE_INACTIVE when it comes too late; rejecting stays possible. */
             201: {
                 headers: {
                     [name: string]: unknown;

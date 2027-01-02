@@ -19,6 +19,10 @@ use discipline::log::{
 use discipline::objections::{
     Objection, ObjectionDecisionInput, ObjectionFilter, ObjectionPage, ObjectionStatus,
 };
+use discipline::reports::{
+    ViolationReport, ViolationReportFilter, ViolationReportInput, ViolationReportPage,
+    ViolationReportStatus, ViolationReportUpdate,
+};
 use discipline::types::{
     ViolationSeverity, ViolationType, ViolationTypeInput, ViolationTypeList, ViolationTypeUpdate,
 };
@@ -521,6 +525,128 @@ pub async fn decide_objection(
     let caller = caller(&state, principal);
     Ok(ApiJson(
         discipline::objections::decide(&module(&state), &caller, &meta, path.objection_id, &input)
+            .await?,
+    ))
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Path)]
+pub struct ViolationReportPath {
+    pub report_id: Uuid,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(deny_unknown_fields)]
+pub struct ViolationReportQuery {
+    /// Default: all.
+    #[param(inline)]
+    pub status: Option<ViolationReportStatus>,
+    /// Reports about this employee.
+    pub employee_id: Option<Uuid>,
+    /// `true`: only those the caller sent.
+    pub mine: Option<bool>,
+    /// Page size, 1–200 (default 50).
+    #[param(minimum = 1, maximum = 200)]
+    pub limit: Option<u32>,
+    /// `page.next_cursor` of the previous page, with the same filters; omit for the first page.
+    pub cursor: Option<String>,
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/discipline/reports",
+    tag = "discipline",
+    operation_id = "listViolationReports",
+    params(ViolationReportQuery),
+    responses(
+        (status = 200, description = "Reports the caller sent and those of the people he may record violations of, newest first.", body = ViolationReportPage),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn list_violation_reports(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiQuery(query): ApiQuery<ViolationReportQuery>,
+) -> Result<ApiJson<ViolationReportPage>, ApiError> {
+    let page = PageRequest::new(query.limit, query.cursor)?;
+    let filter = ViolationReportFilter {
+        status: query.status,
+        employee_id: query.employee_id,
+        mine: query.mine.unwrap_or(false),
+    };
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        discipline::reports::list(&module(&state), &caller, filter, &page).await?,
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/discipline/reports",
+    tag = "discipline",
+    operation_id = "createViolationReport",
+    request_body = ViolationReportInput,
+    responses(
+        (status = 201, description = "The report, waiting for approval.", body = ViolationReport),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn create_violation_report(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiJson(input): ApiJson<ViolationReportInput>,
+) -> Result<(StatusCode, ApiJson<ViolationReport>), ApiError> {
+    let caller = caller(&state, principal);
+    let report = discipline::reports::create(&module(&state), &caller, &meta, &input).await?;
+    Ok((StatusCode::CREATED, ApiJson(report)))
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/discipline/reports/{report_id}",
+    tag = "discipline",
+    operation_id = "getViolationReport",
+    params(ViolationReportPath),
+    responses(
+        (status = 200, description = "One report.", body = ViolationReport),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn get_violation_report(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiPath(path): ApiPath<ViolationReportPath>,
+) -> Result<ApiJson<ViolationReport>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        discipline::reports::get(&module(&state), &caller, path.report_id).await?,
+    ))
+}
+
+#[utoipa::path(
+    put,
+    path = "/v1/discipline/reports/{report_id}",
+    tag = "discipline",
+    operation_id = "updateViolationReport",
+    params(ViolationReportPath),
+    request_body = ViolationReportUpdate,
+    responses(
+        (status = 200, description = "The changed report.", body = ViolationReport),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn update_violation_report(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<ViolationReportPath>,
+    ApiJson(input): ApiJson<ViolationReportUpdate>,
+) -> Result<ApiJson<ViolationReport>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        discipline::reports::update(&module(&state), &caller, &meta, path.report_id, &input)
             .await?,
     ))
 }
