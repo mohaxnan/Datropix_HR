@@ -9,6 +9,8 @@
   Outside my zone → issue in reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2027-01-02, T-0200: `leave/EmployeeLeaveHistory.tsx` reads all pages of one person (`readLeaveHistory`), so groups, filters and totals are counted in the browser; a page that fails is said, never counted as all.
+  Days of different leave types are never added together. A leave over the turn of the year is divided by `counted_dates`, or named as not divided.
 - 2027-01-02, T-0252: year ends of a balance (`leave/YearEndLines.tsx`, `yearEndCorrectionModel.ts`): the newest correction is what stands; a correction is insert-only without a key, so a send without an answer is looked
   for (`wasWritten`) before it is sent again. A new worktree has no `packages/design-tokens/dist`: run `npm run tokens` before `vite`, or every page waits on a broken stylesheet.
 - 2027-01-02, T-0290, attendance differences in a settlement: `eos/differences/` (rules in `differencesModel.ts`), mock `settlementDifferencesMock.ts` (a test fills `db.differences`, then `recalculateMockSettlement`). The same choice sent twice changes nothing, so there is no key; `stands` recognises a choice whose answer was lost. `IN_SETTLEMENT` is the refusal of the attendance sheet and of the open differences for a day that a sent settlement holds.
