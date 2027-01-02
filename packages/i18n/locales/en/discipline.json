@@ -64,11 +64,6 @@
     "other": "System notice: {{code}}",
     "PENALTY_BASE_NOT_WORKED_OUT": "The day wage could not be worked out from the base the company chose for this employee, so the penalty was worked out from the basic salary."
   },
-  "category": {
-    "WORK_HOURS": "Working hours",
-    "WORK_ORGANISATION": "Work organisation",
-    "BEHAVIOUR": "Conduct"
-  },
   "table": {
     "title": "Violations and penalties table",
     "subtitle": "The penalty of each violation by how often it was repeated within 180 days. The last step counts for every later time.",
@@ -106,7 +101,7 @@
     },
     "error": {
       "code": "The code starts with a lower-case letter and has only lower-case letters, digits and underscores.",
-      "category": "The category uses capital letters, digits and underscores, e.g. WORK_HOURS.",
+      "category": "This category was deleted. Choose another one.",
       "deduction": "The percentage is between 0.01 and 500 (five days' wage at most).",
       "suspension": "Suspension days are a whole number from 1 to 5.",
       "duplicate": "Another row already has this code."
@@ -664,9 +659,22 @@
     "inUse": "It can't be deleted, because a recorded violation or a report names it. You can switch it off, so that it is no longer offered.",
     "inUseOff": "It can't be deleted, because a recorded violation or a report names it. It is switched off, so it is not offered.",
     "switchOffInstead": "Switch it off",
-    "chooseCategory": "Choose a category",
-    "otherCategory": "Another category",
-    "newCategory": "New category",
-    "newCategoryHint": "In English letters, such as SAFETY. It is shown under this name in the lists."
+    "chooseCategory": "Choose a category"
+  },
+  "categories": {
+    "title": "Violation categories",
+    "hint": "The names the violations stand under in the table and in the log. A category with violations can't be deleted: move them to another one first.",
+    "close": "Close",
+    "rules": "Violations: {{n}}",
+    "rename": "Rename",
+    "remove": "Delete",
+    "add": "Add a category",
+    "newTitle": "New category",
+    "renameTitle": "Rename the category",
+    "name_ar": "Name in Arabic",
+    "name_en": "Name in English",
+    "removeTitle": "Delete the category “{{name}}”",
+    "removeHint": "No violation is in this category.",
+    "inUse": "A violation was added to this category, so it can't be deleted."
   }
 }

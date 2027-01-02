@@ -20,7 +20,7 @@ function setup(permissions = HR_ADMIN) {
   const people = createPeopleDb({ count: 8 });
   const db = createDisciplineDb({ people });
   const saved: Array<Record<string, unknown>> = [];
-  const watch = http.put('*/v1/discipline/violation-types/:code', async ({ request }) => {
+  const watch = http.put('*/v1/discipline/violation-types/:code*', async ({ request }) => {
     saved.push((await request.clone().json()) as Record<string, unknown>);
     return undefined;
   });
@@ -56,7 +56,8 @@ describe('the list of the rules', () => {
     await user.click(within(await rule(/Smoking/)).getByRole('switch'));
     expect(await screen.findByText(/“Smoking in a banned area” was switched off/)).toBeInTheDocument();
     expect(db.types[2]).toMatchObject({ active: false, needs_verification: true });
-    expect(Object.keys(saved[0]!).sort()).toEqual(['active', 'category', 'name_ar', 'name_en', 'penalties']);
+    // Nothing but the switch goes: what somebody else changed meanwhile stays (q1184-5).
+    expect(saved).toEqual([{ active: false }]);
     unmount();
     setup(READER);
     expect(within(await rule(/Smoking/)).queryByRole('switch')).toBeNull();
@@ -140,10 +141,16 @@ describe('rules of the company', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Add a violation to the table' });
     await user.type(within(dialog).getByLabelText(/^Name in Arabic/), 'استخدام الجوال أثناء العمل');
     await user.type(within(dialog).getByLabelText(/^Name in English/), 'Phone use at work');
-    // The code comes from the English name; a category of the company's own is typed.
+    // The code comes from the English name; a category can be added on the way.
     expect(within(dialog).getByLabelText(/^Code/)).toHaveValue('phone_use_at_work');
-    await user.selectOptions(within(dialog).getByLabelText(/^Category/), 'Another category');
-    await user.type(within(dialog).getByLabelText(/^New category/), 'devices at work');
+    await user.click(within(dialog).getByRole('button', { name: 'Add a category' }));
+    const category = await screen.findByRole('dialog', { name: 'New category' });
+    await user.type(within(category).getByLabelText(/^Name in Arabic/), 'الأجهزة');
+    await user.click(within(category).getByRole('button', { name: 'Save' }));
+    expect(within(category).getByLabelText(/^Name in English/)).toBeInvalid();
+    await user.type(within(category).getByLabelText(/^Name in English/), 'Devices');
+    await user.click(within(category).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(within(dialog).getByLabelText(/^Category/)).toHaveDisplayValue('Devices'));
     await user.click(within(dialog).getByRole('button', { name: 'Add a step' }));
     await user.selectOptions(within(dialog).getByLabelText('Penalty (time 2)'), 'DEDUCTION');
     await user.type(within(dialog).getByLabelText(/Deduction.*\(time 2\)|time 2\).*/, { selector: 'input' }), '10');
@@ -154,7 +161,7 @@ describe('rules of the company', () => {
   it('are added with their own steps and deleted again', async () => {
     const { db, user } = setup();
     await add(user, db);
-    expect(db.types[4]).toMatchObject({ code: 'phone_use_at_work', category: 'DEVICES_AT_WORK', active: true, source: 'OWN' });
+    expect(db.types[4]).toMatchObject({ code: 'phone_use_at_work', category: db.categories[3]!.code, active: true, source: 'OWN' });
     expect(db.types[4]!.penalties.map((p) => p.kind)).toEqual(['WRITTEN_WARNING', 'DEDUCTION']);
     const dialog = await edit(user, /Phone use/);
     expect(within(dialog).queryByRole('button', { name: /Back to the penalties/ })).toBeNull();
@@ -180,5 +187,62 @@ describe('rules of the company', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     dialog = await edit(user, /Late up to/);
     expect(within(dialog).queryByRole('button', { name: 'Delete the violation' })).toBeNull();
+  });
+});
+
+describe('the categories of the company', () => {
+  it('are named again, and deleted only when no rule is in them', async () => {
+    const { db, user } = setup();
+    db.categories.push({ code: 'SAFETY', name_ar: 'السلامة', name_en: 'Safety' });
+    await rule(/Smoking/);
+    await user.click(screen.getByRole('button', { name: 'Violation categories' }));
+    const list = await screen.findByRole('dialog', { name: 'Violation categories' });
+    const renameIt = await within(list).findByRole('button', { name: 'Rename Conduct' });
+    expect(within(list).queryByRole('button', { name: 'Delete Conduct' })).toBeNull();
+    await user.click(renameIt);
+    const rename = await screen.findByRole('dialog', { name: 'Rename the category' });
+    const name = within(rename).getByLabelText(/^Name in English/);
+    await user.clear(name);
+    await user.type(name, 'Behaviour');
+    await user.click(within(rename).getByRole('button', { name: 'Save' }));
+    const again = await screen.findByRole('dialog', { name: 'Violation categories' });
+    expect(within(again).getByText('Behaviour')).toBeInTheDocument();
+    await user.click(within(again).getByRole('button', { name: 'Delete Safety' }));
+    const ask = await screen.findByRole('dialog', { name: 'Delete the category “Safety”' });
+    // Somebody puts a rule into it meanwhile.
+    db.types[3]!.category = 'SAFETY';
+    await user.click(within(ask).getByRole('button', { name: 'Delete' }));
+    expect(await within(ask).findByText(/A violation was added to this category/)).toBeInTheDocument();
+    expect(within(ask).queryByRole('button', { name: 'Delete' })).toBeNull();
+    db.types[3]!.category = 'BEHAVIOUR';
+    await user.click(within(ask).getByRole('button', { name: 'Cancel' }));
+    await user.click(within(await screen.findByRole('dialog', { name: 'Violation categories' })).getByRole('button', { name: 'Delete Safety' }));
+    await user.click(within(await screen.findByRole('dialog', { name: /Safety/ })).getByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(db.categories.map(({ code }) => code)).toEqual(['WORK_HOURS', 'WORK_ORGANISATION', 'BEHAVIOUR']));
+    await user.click(within(await screen.findByRole('dialog', { name: 'Violation categories' })).getAllByRole('button', { name: 'Close' })[0]!);
+    expect(screen.getByRole('button', { name: 'Behaviour (1 of 1 on)' })).toBeInTheDocument();
+  });
+
+  it('one without a name is known by its code until it is named', async () => {
+    const { db, user } = setup();
+    db.types[3]!.category = 'OLD_ONE';
+    expect(await screen.findByRole('button', { name: 'OLD_ONE (1 of 1 on)' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Violation categories' }));
+    await user.click(within(await screen.findByRole('dialog', { name: 'Violation categories' })).getByRole('button', { name: 'Rename OLD_ONE' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Rename the category' });
+    await user.type(within(dialog).getByLabelText(/^Name in Arabic/), 'قديم');
+    await user.type(within(dialog).getByLabelText(/^Name in English/), 'Old one');
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(db.categories[3]).toEqual({ code: 'OLD_ONE', name_ar: 'قديم', name_en: 'Old one' }));
+  });
+
+  it('a stated severity can be taken away again', async () => {
+    const { db, saved, user } = setup();
+    db.types[2]!.severity = 'HIGH';
+    const dialog = await edit(user, /Smoking/);
+    await user.selectOptions(within(dialog).getByLabelText(/^Severity/), 'Not stated');
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(db.types[2]!.severity).toBeNull());
+    expect(saved[0]).toMatchObject({ severity: null });
   });
 });

@@ -1,5 +1,6 @@
 import { ArrowLeftIcon, ArrowRightIcon, PlusIcon, Trash2Icon } from 'lucide-react';
 import { useState } from 'react';
+import { ApiFailureState } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { Field, InlineMessage, Input, Select } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
@@ -8,6 +9,8 @@ import { CheckboxField, FormDialog } from '@/modules/approvals/approvalsUi';
 import { LeaveAudienceFields } from '@/modules/leave/LeaveAudienceFields';
 import { audienceValuesOf, toLeaveAudience } from '@/modules/leave/leaveTypesModel';
 import { DrawerForm } from '@/modules/payroll/run/SideDrawer';
+import type { Categories } from './categories';
+import { CategoryDialog } from './CategoryDialogs';
 import { disciplineApi } from './disciplineApi';
 import {
   EMPTY_TYPE_FORM,
@@ -22,14 +25,9 @@ import {
   validateType,
 } from './disciplineModel';
 import { PENALTY_KINDS, type PenaltyKind, SEVERITIES, type ViolationSeverity, type ViolationType } from './disciplineTypes';
-import { useCategoryName, usePenaltyLabel, useTypeName } from './disciplineUi';
+import { usePenaltyLabel, useTypeName } from './disciplineUi';
 import { codeFromName, differsFromLaw, isLawRule } from './ruleModel';
 import { useDisciplineTranslation } from './useDisciplineTranslation';
-
-/** The sections of the model regulation; a company may add its own. */
-const LAW_CATEGORIES = ['WORK_HOURS', 'WORK_ORGANISATION', 'BEHAVIOUR'];
-/** Not a code of a section: those are in capitals. */
-const OTHER = 'other';
 
 /** The server names a step as `penalties[3]…`. */
 const STEP_FIELD = /^penalties(?:\[|\.)(\d+)/;
@@ -48,8 +46,7 @@ export function RuleDrawer({
   onRemoved,
 }: {
   type: ViolationType | null;
-  /** The sections that are in use. */
-  categories: readonly string[];
+  categories: Categories;
   /** The rule before and the one after in the list as it is filtered; null at an end. */
   step: { previous: ViolationType | null; next: ViolationType | null };
   onStep: (type: ViolationType) => void;
@@ -60,7 +57,6 @@ export function RuleDrawer({
   const { t } = useDisciplineTranslation();
   const client = useApiClient();
   const typeName = useTypeName();
-  const categoryName = useCategoryName();
   const [initial] = useState<TypeFormValues>(() => (type ? typeFormOf(type) : EMPTY_TYPE_FORM));
   const [values, setValues] = useState(initial);
   const [firstAudience] = useState(() => audienceValuesOf(type?.applies_to));
@@ -68,13 +64,11 @@ export function RuleDrawer({
   const [monthsError, setMonthsError] = useState<string | undefined>();
   const [audienceFailure, setAudienceFailure] = useState<ApiFailure | null>(null);
   const [errors, setErrors] = useState<TypeFormErrors>({});
-  /** The section is none of the list: it is typed. */
-  const [otherCategory, setOtherCategory] = useState(false);
   /** The code follows the English name until somebody types one. */
   const [codeTyped, setCodeTyped] = useState(false);
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<ApiFailure | null>(null);
-  const [asking, setAsking] = useState<'reset' | 'remove' | null>(null);
+  const [asking, setAsking] = useState<'reset' | 'remove' | 'category' | null>(null);
   const set = <K extends keyof TypeFormValues>(key: K, value: TypeFormValues[K]) => setValues((current) => ({ ...current, [key]: value }));
   const setStep = (index: number, change: Partial<StepValues>) =>
     setValues((current) => ({ ...current, steps: current.steps.map((item, at) => (at === index ? { ...item, ...change } : item)) }));
@@ -104,7 +98,7 @@ export function RuleDrawer({
     for (const detail of outcome.failure.details) {
       const at = STEP_FIELD.exec(detail.field)?.[1];
       const key = at !== undefined ? (`step${Number(at)}` as const) : (['code', 'category', 'name_ar', 'name_en'] as const).find((name) => name === detail.field);
-      if (key) fields[key] = SERVER_CODE[detail.code] ?? 'form.invalid';
+      if (key) fields[key] = key === 'category' && detail.code === 'NOT_FOUND' ? 'table.error.category' : (SERVER_CODE[detail.code] ?? 'form.invalid');
     }
     setErrors(fields);
     const audienceRefused = outcome.failure.details.some(({ field }) => field.startsWith('applies_to'));
@@ -139,33 +133,28 @@ export function RuleDrawer({
             set('code', event.target.value);
           }} />}
         </Field>
-        <Field label={t('table.field.category')} required error={otherCategory ? undefined : err('category')}>
-          {(control) => (
-            <Select
-              {...control}
-              name="category"
-              value={otherCategory ? OTHER : values.category}
-              onChange={(event) => {
-                const other = event.target.value === OTHER;
-                setOtherCategory(other);
-                set('category', other ? '' : event.target.value);
-              }}
-            >
-              {type ? null : <option value="">{t('rule.chooseCategory')}</option>}
-              {[...new Set([...LAW_CATEGORIES, ...categories])].map((category) => (
-                <option key={category} value={category}>
-                  {categoryName(category)}
-                </option>
-              ))}
-              <option value={OTHER}>{t('rule.otherCategory')}</option>
-            </Select>
-          )}
-        </Field>
-        {otherCategory ? (
-          <Field label={t('rule.newCategory')} hint={t('rule.newCategoryHint')} required error={err('category')}>
-            {(control) => <Input {...control} name="category_new" dir="ltr" value={values.category} onChange={(event) => set('category', event.target.value.toUpperCase().replace(/[\s-]+/g, '_'))} />}
+        <div className="flex flex-col gap-2">
+          <Field label={t('table.field.category')} required error={err('category')}>
+            {(control) => (
+              <Select {...control} name="category" value={values.category} onChange={(event) => set('category', event.target.value)}>
+                {type ? null : <option value="">{t('rule.chooseCategory')}</option>}
+                {/* Its own one stands there also while the names are read. */}
+                {[...new Set([...(type ? [type.category] : []), ...categories.items.map(({ code }) => code)])].map((code) => (
+                  <option key={code} value={code}>
+                    {categories.name(code)}
+                  </option>
+                ))}
+              </Select>
+            )}
           </Field>
-        ) : null}
+          {categories.state.status === 'failed' ? <ApiFailureState failure={categories.state.failure} onRetry={categories.reload} /> : null}
+          <div>
+            <Button type="button" size="sm" variant="outline" onClick={() => setAsking('category')}>
+              <PlusIcon aria-hidden="true" />
+              {t('categories.add')}
+            </Button>
+          </div>
+        </div>
         <CheckboxField name="active" label={t('table.field.active')} checked={values.active} onChange={(checked) => set('active', checked)} />
 
         <fieldset className="flex flex-col gap-3">
@@ -209,8 +198,7 @@ export function RuleDrawer({
         <Field label={t('severity.label')} hint={t('rule.severityHint')}>
           {(control) => (
             <Select {...control} name="severity" value={values.severity} onChange={(event) => set('severity', event.target.value as ViolationSeverity | '')}>
-              {/* The server cannot take a severity back, so "not stated" is offered only where none is stated. */}
-              {type?.severity ? null : <option value="">{t('severity.none')}</option>}
+              <option value="">{t('severity.none')}</option>
               {SEVERITIES.map((severity) => (
                 <option key={severity} value={severity}>
                   {t(`severity.${severity}`)}
@@ -247,6 +235,17 @@ export function RuleDrawer({
           </Button>
         ) : null}
       </DrawerForm>
+      {asking === 'category' ? (
+        <CategoryDialog
+          category={null}
+          onClose={() => setAsking(null)}
+          onSaved={(added) => {
+            categories.put(added);
+            set('category', added.code);
+            setAsking(null);
+          }}
+        />
+      ) : null}
       {asking === 'reset' && type ? <ResetDialog type={type} onClose={() => setAsking(null)} onDone={onSaved} /> : null}
       {asking === 'remove' && type ? <RemoveDialog type={type} name={typeName(type)} onClose={() => setAsking(null)} onRemoved={onRemoved} onSwitchedOff={onSaved} /> : null}
     </>
@@ -389,7 +388,7 @@ function RemoveDialog({
     setSaving(true);
     setFailure(null);
     if (inUse) {
-      const off = await callApi(() => disciplineApi.switchType(client, type, false));
+      const off = await callApi(() => disciplineApi.switchType(client, type.code, false));
       setSaving(false);
       if (off.ok) onSwitchedOff(off.data);
       else setFailure(off.failure);

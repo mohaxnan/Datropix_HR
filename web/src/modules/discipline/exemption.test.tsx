@@ -215,5 +215,7 @@ describe('after the exemption', () => {
     expect(screen.queryByText(/objection period open/)).toBeNull();
     expect(screen.queryByText('Nothing will be deducted')).toBeNull();
     expect(screen.queryByText(/HR and the decision maker only/)).toBeNull();
+    // No paper that leaves out the last day to object (q1184-11).
+    expect(screen.queryByText('Notice of an exemption from a penalty')).toBeNull();
   });
 });

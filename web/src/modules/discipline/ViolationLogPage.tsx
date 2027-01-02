@@ -15,11 +15,12 @@ import { cn } from '@/lib/utils';
 import { FilterTabs, LoadMore, Ltr, TableRegion, usePick } from '@/modules/approvals/approvalsUi';
 import { usePaged } from '@/modules/approvals/usePaged';
 import { formatSar } from '@/modules/payroll/payrollModel';
+import { type Categories, useCategories } from './categories';
 import { disciplineApi } from './disciplineApi';
 import { takesMoney } from './disciplineModel';
 import { DisciplineTabs } from './DisciplineTabs';
 import type { ViolationLogEntry, ViolationLogPage } from './disciplineTypes';
-import { LogStateBadge, Money, SeverityBadge, tdClasses, thClasses, useCategoryName, useOccurrenceLabel, usePenaltyLabel, useTypeName } from './disciplineUi';
+import { LogStateBadge, Money, SeverityBadge, tdClasses, thClasses, useOccurrenceLabel, usePenaltyLabel, useTypeName } from './disciplineUi';
 import { LogFilterBar } from './LogFilterBar';
 import { LOG_STATES, type LogFilters, type LogSort, isFiltered, keepSearch, logEntryHref, logHref, logQuery, readLogFilters, reasonOfState } from './logModel';
 import { DISCIPLINE_PATHS } from './paths';
@@ -70,8 +71,7 @@ export function ViolationsPage() {
   const filters = readLogFilters(useLocationSearch());
   const query = logQuery(filters, currentLocale(i18n));
   const list = usePaged<ViolationLogEntry, ViolationLogPage>((cursor) => disciplineApi.log(client, query, cursor), [client, JSON.stringify(query)]);
-  const types = useApiLoad(() => disciplineApi.listTypes(client), [client]);
-  const categories = types.state.status === 'ready' ? [...new Set(types.state.data.items.map((type) => type.category))] : [];
+  const categories = useCategories();
   const [recording, setRecording] = useState(false);
   const mayRecord = can(PERMISSION.disciplineRecord);
   const filtered = isFiltered(filters);
@@ -152,7 +152,7 @@ export function ViolationsPage() {
         />
       ) : (
         <>
-          <LogTable items={list.items} filters={filters} onSort={(sort, order) => apply({ ...filters, sort, order })} />
+          <LogTable items={list.items} categories={categories} filters={filters} onSort={(sort, order) => apply({ ...filters, sort, order })} />
           <LoadMore hasMore={list.hasMore} loading={list.loadingMore} failure={list.moreFailure} onClick={() => void list.loadMore()} />
         </>
       )}
@@ -200,12 +200,11 @@ function PenaltyCell({ entry }: { entry: ViolationLogEntry }) {
   );
 }
 
-function LogTable({ items, filters, onSort }: { items: readonly ViolationLogEntry[]; filters: LogFilters; onSort: (sort: LogSort, order: 'ASC' | 'DESC') => void }) {
+function LogTable({ items, categories, filters, onSort }: { items: readonly ViolationLogEntry[]; categories: Categories; filters: LogFilters; onSort: (sort: LogSort, order: 'ASC' | 'DESC') => void }) {
   const { t } = useDisciplineTranslation();
   const dates = useDateFormatters();
   const pick = usePick();
   const typeName = useTypeName();
-  const categoryName = useCategoryName();
   const occurrenceLabel = useOccurrenceLabel();
   const caption = t('list.caption');
   const nameOf = (person: { full_name_ar: string; full_name_en: string }) => pick(person.full_name_ar, person.full_name_en);
@@ -234,7 +233,7 @@ function LogTable({ items, filters, onSort }: { items: readonly ViolationLogEntr
             <span>
               {typeName(entry)}
               <span className="block text-xs text-muted-foreground">
-                {entry.category ? <>{categoryName(entry.category)} · </> : null}
+                {entry.category ? <>{categories.name(entry.category)} · </> : null}
                 {occurrenceLabel(entry.prior_count + 1)}
               </span>
             </span>
@@ -292,7 +291,7 @@ function LogTable({ items, filters, onSort }: { items: readonly ViolationLogEntr
                     <span className="line-clamp-2">{typeName(entry)}</span>
                     <span className="block text-xs text-muted-foreground">{occurrenceLabel(entry.prior_count + 1)}</span>
                   </td>
-                  <td className={tdClasses}>{entry.category ? categoryName(entry.category) : '—'}</td>
+                  <td className={tdClasses}>{entry.category ? categories.name(entry.category) : '—'}</td>
                   <td className={tdClasses}>
                     {dates.civil(entry.occurred_on)}
                     {entry.occurred_time ? (

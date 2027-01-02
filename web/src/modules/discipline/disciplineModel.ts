@@ -13,7 +13,6 @@ export const MAX_SUSPENSION_DAYS = 5;
 /** A violation may be recorded up to a year back. */
 export const RECORD_BACK_DAYS = 365;
 export const CODE_PATTERN = /^[a-z][a-z0-9_]{1,59}$/;
-export const CATEGORY_PATTERN = /^[A-Z][A-Z0-9_]{1,39}$/;
 /** A rule has 1 to 10 steps; the last one counts for every later time (T-0299). */
 export const MAX_STEPS = 10;
 
@@ -136,7 +135,6 @@ export function validateType(values: TypeFormValues, { isNew, law = [] }: { isNe
   }
   const category = values.category.trim();
   if (!category) errors.category = 'form.required';
-  else if (!CATEGORY_PATTERN.test(category)) errors.category = 'table.error.category';
   for (const key of ['name_ar', 'name_en'] as const) {
     const name = values[key].trim();
     if (!name) errors[key] = 'form.required';
@@ -160,7 +158,8 @@ export function validateType(values: TypeFormValues, { isNew, law = [] }: { isNe
       active: values.active,
       penalties,
       attachments_required: values.attachments_required,
-      ...(values.severity ? { severity: values.severity } : {}),
+      // Null takes a stated one away again.
+      severity: values.severity || null,
     },
   };
 }

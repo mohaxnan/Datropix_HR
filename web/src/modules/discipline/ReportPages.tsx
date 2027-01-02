@@ -15,10 +15,11 @@ import { Badge, CheckboxField, FilterTabs, LoadMore, Ltr, TableRegion, usePerson
 import { usePaged } from '@/modules/approvals/usePaged';
 import { NotFoundPage } from '@/modules/home/NotFoundPage';
 import { useMyEmployee } from '@/modules/time/timeUi';
+import { useCategories } from './categories';
 import { disciplineApi } from './disciplineApi';
 import { DisciplineTabs } from './DisciplineTabs';
 import { VIOLATION_FILES, type ViolationReport, type ViolationReportStatus } from './disciplineTypes';
-import { SeverityBadge, tdClasses, thClasses, useCategoryName, useTypeName } from './disciplineUi';
+import { SeverityBadge, tdClasses, thClasses, useTypeName } from './disciplineUi';
 import { DISCIPLINE_PATHS, readReportPath } from './paths';
 import { CorrectReportDialog, ReportDialog } from './ReportDialogs';
 import { REPORT_STATUSES, reportState } from './reportModel';
@@ -193,7 +194,7 @@ export function ReportFacts({ report }: { report: ViolationReport }) {
   const dates = useDateFormatters();
   const person = usePersonLabel();
   const typeName = useTypeName();
-  const categoryName = useCategoryName();
+  const { name: categoryName } = useCategories();
   const rows: Array<[string, ReactNode]> = [
     [t('report.col.number'), <Ltr key="n">{report.number}</Ltr>],
     [t('report.col.employee'), person(report.employee)],

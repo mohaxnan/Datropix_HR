@@ -3,8 +3,8 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Field, Input, Select } from '@/components/ui/field';
 import { EmployeeSelect, useEmployeeDirectory } from '@/modules/time/timeUi';
+import type { Categories } from './categories';
 import { SEVERITIES, type ViolationSeverity } from './disciplineTypes';
-import { useCategoryName } from './disciplineUi';
 import { LOG_SEARCH_MAX, type LogFilters, NO_LOG_FILTERS, foldedFilters, isFiltered } from './logModel';
 import { useDisciplineTranslation } from './useDisciplineTranslation';
 
@@ -12,9 +12,8 @@ import { useDisciplineTranslation } from './useDisciplineTranslation';
 const TYPING_MS = 400;
 
 /** The search and the filters of the log. Each choice asks at once, the search when the typing stops. */
-export function LogFilterBar({ filters, categories, onApply }: { filters: LogFilters; categories: readonly string[]; onApply: (next: LogFilters) => void }) {
+export function LogFilterBar({ filters, categories, onApply }: { filters: LogFilters; categories: Categories; onApply: (next: LogFilters) => void }) {
   const { t } = useDisciplineTranslation();
-  const categoryName = useCategoryName();
   const directory = useEmployeeDirectory();
   const fieldsId = useId();
   const [typed, setTyped] = useState(filters.q);
@@ -46,8 +45,8 @@ export function LogFilterBar({ filters, categories, onApply }: { filters: LogFil
     setDays(next);
     if (!next.from || !next.to || next.from <= next.to) onApply({ ...filters, ...next });
   };
-  // A category of the address that no rule has any more stays chosen, so that it can be seen and removed.
-  const known = filters.category && !categories.includes(filters.category) ? [...categories, filters.category] : categories;
+  // A category of the address that is not there any more stays chosen, so that it can be seen and removed.
+  const known = [...new Set([...categories.items.map(({ code }) => code), ...(filters.category ? [filters.category] : [])])];
 
   return (
     <form
@@ -98,7 +97,7 @@ export function LogFilterBar({ filters, categories, onApply }: { filters: LogFil
                 <option value="">{t('log.anyCategory')}</option>
                 {known.map((category) => (
                   <option key={category} value={category}>
-                    {categoryName(category)}
+                    {categories.name(category)}
                   </option>
                 ))}
               </Select>

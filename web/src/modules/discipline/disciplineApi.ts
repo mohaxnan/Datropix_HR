@@ -1,4 +1,5 @@
 import type { ApiClient } from '@datropix/api-client';
+import type { CategoryNames } from './categories';
 import type { LogQuery } from './logModel';
 import type {
   ObjectionDecisionInput,
@@ -9,7 +10,6 @@ import type {
   ViolationReportInput,
   ViolationReportStatus,
   ViolationReportUpdate,
-  ViolationType,
   ViolationStatus,
   ViolationTypeInput,
   ViolationTypeUpdate,
@@ -28,9 +28,9 @@ export const disciplineApi = {
   /** Only the active ones that apply to this employee: for recording or reporting one. */
   listTypesFor: (client: ApiClient, employeeId: string) =>
     client.GET('/v1/discipline/violation-types', { params: { query: { employee_id: employeeId } } }),
-  /** On or off and nothing else: the rest goes as it came, so the server does not take the rule for checked. */
-  switchType: (client: ApiClient, { code, category, name_ar, name_en, penalties }: ViolationType, active: boolean) =>
-    client.PUT('/v1/discipline/violation-types/{violation_code}', { params: { path: { violation_code: code } }, body: { category, name_ar, name_en, penalties, active } }),
+  /** On or off and nothing else: a change of the rule that somebody else made meanwhile stays. */
+  switchType: (client: ApiClient, code: string, active: boolean) =>
+    client.PUT('/v1/discipline/violation-types/{violation_code}/active', { params: { path: { violation_code: code } }, body: { active } }),
   /** Only a rule the company added and that nothing names. */
   deleteType: async (client: ApiClient, code: string) => {
     const result = await client.DELETE('/v1/discipline/violation-types/{violation_code}', { params: { path: { violation_code: code } } });
@@ -40,6 +40,16 @@ export const disciplineApi = {
   /** The law's penalties of a rule again, all of them. */
   resetType: (client: ApiClient, code: string) =>
     client.POST('/v1/discipline/violation-types/{violation_code}/reset', { params: { path: { violation_code: code } }, body: {} }),
+  listCategories: (client: ApiClient) => client.GET('/v1/discipline/categories'),
+  /** The server makes the code; `code` names one that rules are in already without a name. */
+  createCategory: (client: ApiClient, body: CategoryNames & { code?: string }) => client.POST('/v1/discipline/categories', { body }),
+  updateCategory: (client: ApiClient, code: string, body: CategoryNames) =>
+    client.PUT('/v1/discipline/categories/{category_code}', { params: { path: { category_code: code } }, body }),
+  /** Only one that no rule is in. */
+  deleteCategory: async (client: ApiClient, code: string) => {
+    const result = await client.DELETE('/v1/discipline/categories/{category_code}', { params: { path: { category_code: code } } });
+    return { ...result, data: result.response.ok ? true : undefined };
+  },
   log: (client: ApiClient, query: LogQuery, cursor?: string) =>
     client.GET('/v1/discipline/log', { params: { query: compact({ ...query, limit: DISCIPLINE_PAGE_SIZE, cursor }) } }),
   /** One violation of the log and its place in the list with the same filters. */

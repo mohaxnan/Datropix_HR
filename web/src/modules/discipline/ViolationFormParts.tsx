@@ -3,9 +3,10 @@ import { Attachments, UNSENT_OWNER_TYPE, type UnsentFiles, unsentIds, unsentProb
 import { Field, type FieldControlProps, Input, Select } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import { type ApiFailure, type ClientResult, useApiLoad } from '@/lib/apiResult';
+import { useCategories } from './categories';
 import { disciplineApi } from './disciplineApi';
 import { SEVERITIES, type ViolationSeverity, type ViolationType } from './disciplineTypes';
-import { useCategoryName, useTypeName } from './disciplineUi';
+import { useTypeName } from './disciplineUi';
 import { useDisciplineTranslation } from './useDisciplineTranslation';
 
 // What recording a violation (HR) and reporting one (a manager) ask in the same way (T-0299).
@@ -38,7 +39,7 @@ export function TypeSelect({
 }) {
   const { t } = useDisciplineTranslation();
   const typeName = useTypeName();
-  const categoryName = useCategoryName();
+  const { name: categoryName } = useCategories();
   const categories = [...new Set(types.items.map((type) => type.category))];
   const first = !employeeId ? t('record.pickEmployeeFirst') : types.state.status === 'loading' ? t('common.loading') : t('record.pickType');
   return (

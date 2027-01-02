@@ -16,8 +16,8 @@ export interface CategoryCount {
   total: number;
 }
 
-/** The categories in the order of the list, each with how many of its rules are on. */
-export function countCategories(types: readonly ViolationType[]): CategoryCount[] {
+/** The categories that have rules, in the company's order, each with how many of its rules are on. */
+export function countCategories(types: readonly ViolationType[], order: readonly string[] = []): CategoryCount[] {
   const counts = new Map<string, CategoryCount>();
   for (const type of types) {
     const count = counts.get(type.category) ?? { category: type.category, on: 0, total: 0 };
@@ -25,7 +25,9 @@ export function countCategories(types: readonly ViolationType[]): CategoryCount[
     if (type.active) count.on += 1;
     counts.set(type.category, count);
   }
-  return [...counts.values()];
+  // One that is not in the list (yet) goes last.
+  const at = (category: string) => (order.includes(category) ? order.indexOf(category) : order.length);
+  return [...counts.values()].sort((a, b) => at(a.category) - at(b.category));
 }
 
 /** The penalty of the nth time (from 0): after the last step it stays the last. */

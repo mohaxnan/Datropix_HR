@@ -22,11 +22,12 @@ import { useEmployeeDirectory } from '@/modules/time/timeUi';
 import { AnswerObjectionDialog, CancelViolationDialog } from './CaseDialogs';
 import { caseStage, decisionDueOn, exemptedMoney, isLifted, moneyState, objectionStep, type Stage } from './caseModel';
 import { CaseStepper, CaseTimeline, Countdown, MoneyChip, OverdueChip, StageBadge } from './caseUi';
+import { useCategories } from './categories';
 import { disciplineApi } from './disciplineApi';
 import { isDismissal, takesMoney } from './disciplineModel';
 import { type Objection, VIOLATION_FILES, type Violation, type ViolationExemption, type ViolationLogDetail, type ViolationTimeline } from './disciplineTypes';
 import { ExemptDialog } from './ExemptDialog';
-import { Money, SeverityBadge, WarningsList, useCategoryName, useOccurrenceLabel, usePenaltyLabel, useTypeName } from './disciplineUi';
+import { Money, SeverityBadge, WarningsList, useOccurrenceLabel, usePenaltyLabel, useTypeName } from './disciplineUi';
 import { type LogFilters, logEntryHref, logHref, logQuery, readLogFilters } from './logModel';
 import { DISCIPLINE_PATHS, readViolationPath } from './paths';
 import { useDisciplineTranslation } from './useDisciplineTranslation';
@@ -184,7 +185,7 @@ function CaseView({
   const typeName = useTypeName();
   const penaltyLabel = usePenaltyLabel();
   const occurrenceLabel = useOccurrenceLabel();
-  const categoryName = useCategoryName();
+  const { name: categoryName } = useCategories();
   const person = usePersonLabel();
   const pick = usePick();
   // While it is read again after an action the last answer stays.
@@ -223,7 +224,9 @@ function CaseView({
     actions.push({ key: 'request', label: t('case.openRequest'), run: () => undefined, href: `/requests/${v.approval_request_id}` });
   if (objectionNow === 'submitted' && obj && can(PERMISSION.disciplineObjectionDecide)) actions.push({ key: 'answer', label: t('obj.answer'), run: () => setDialog('answer') });
   if ((stage === 'S1' || stage === 'S2') && mayRecord && v.approval_request_id) actions.push({ key: 'cancel', label: t('cancel.action'), run: () => setDialog('cancel') });
-  actions.push({ key: 'print', label: t('case.print'), run: () => window.print() });
+  // The paper of an exempted case says whether he may still object: that stands in the exemption (q1184-11).
+  const mayPrint = !v.exempted_at || exemption !== null;
+  if (mayPrint) actions.push({ key: 'print', label: t('case.print'), run: () => window.print() });
 
   const clock = clockLine(stage, objectionNow, v, decisionDue, obj);
   const occurredAt = entry?.occurred_time;
@@ -321,7 +324,7 @@ function CaseView({
                 {t('exempt.action')}
               </Button>
             ) : null}
-            {actionMenu}
+            {actions.length > 0 ? actionMenu : null}
           </div>
         </div>
         {isNew ? (
@@ -459,7 +462,7 @@ function CaseView({
         </Section>
         </div>
       </div>
-      <NoticeForm violation={v} stage={stage} mayObject={objectionNow === 'open'} employeeName={employeeName} />
+      {mayPrint ? <NoticeForm violation={v} stage={stage} mayObject={objectionNow === 'open'} employeeName={employeeName} /> : null}
       {dialog === 'answer' && obj ? (
         <AnswerObjectionDialog
           objection={obj}

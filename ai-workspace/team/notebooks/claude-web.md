@@ -2476,3 +2476,8 @@
 - A call that answers 204 has no `data`: `callApi` takes it for a failure unless the api file gives one.
 - `LeaveAudienceFields` serves "applies to" of a rule too; everyone is sent as `{}`, null would leave it as it was.
 - The demo of the mock: `mocks/disciplineDemo.ts`; tests use the plain `createDisciplineDb`.
+
+## 2027-01-02 — T-0299: after the review
+- Names of violation categories come from the server (`discipline/categories.ts`); a rule may carry a code without a name, then the code is shown.
+- "Exempted" does not end the objection when the money was kept: ask `objectionStep` in `caseModel.ts`, never the stage alone.
+- A hidden word after a button's text gives a name without the space ("RenameConduct"): use `aria-label`.

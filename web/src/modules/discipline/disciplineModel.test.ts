@@ -54,7 +54,7 @@ describe('validateType', () => {
       },
       { isNew: true },
     );
-    expect(errors).toEqual({ code: 'table.error.code', category: 'table.error.category', name_en: 'form.required', ...Object.fromEntries(Array.from({ length: 9 }, (_, index) => [`step${index + 1}`, 'form.required'])) });
+    expect(errors).toEqual({ code: 'table.error.code', name_en: 'form.required', ...Object.fromEntries(Array.from({ length: 9 }, (_, index) => [`step${index + 1}`, 'form.required'])) });
   });
 
   it('sends the penalty of the law for a step that follows it, whatever else was typed before', () => {

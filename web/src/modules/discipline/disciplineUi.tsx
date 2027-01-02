@@ -91,12 +91,6 @@ export function useOccurrenceLabel() {
   return (occurrence: number) => t(`occurrence.${occurrence}`, { defaultValue: t('occurrence.more', { n: occurrence }) });
 }
 
-/** The name of a category; one the company wrote itself is shown as it is. */
-export function useCategoryName() {
-  const { t } = useDisciplineTranslation();
-  return (category: string) => t(`category.${category}`, { defaultValue: category });
-}
-
 const SEVERITY_LOOK: Record<ViolationSeverity, { tone: Tone; icon: LucideIcon }> = {
   LOW: { tone: 'muted', icon: ChevronDownIcon },
   MEDIUM: { tone: 'warning', icon: EqualIcon },

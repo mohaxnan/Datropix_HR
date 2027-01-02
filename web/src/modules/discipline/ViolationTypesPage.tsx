@@ -10,9 +10,11 @@ import { type ApiFailure, callApi, useApiLoad } from '@/lib/apiResult';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { cn } from '@/lib/utils';
 import { Badge, FilterTabs, Ltr, Notice, TableRegion } from '@/modules/approvals/approvalsUi';
+import { type Categories, useCategories } from './categories';
+import { CategoriesDialog } from './CategoryDialogs';
 import { disciplineApi } from './disciplineApi';
 import type { ViolationType } from './disciplineTypes';
-import { SeverityBadge, tdClasses, thClasses, useCategoryName, usePenaltyLabel, useTypeName } from './disciplineUi';
+import { SeverityBadge, tdClasses, thClasses, usePenaltyLabel, useTypeName } from './disciplineUi';
 import { RuleDrawer } from './RuleDrawer';
 import { countCategories, isOwnStep, matchesRule, penaltyAt } from './ruleModel';
 import { useDisciplineTranslation } from './useDisciplineTranslation';
@@ -30,7 +32,8 @@ export function ViolationTypesPage() {
   const client = useApiClient();
   const { can } = usePermissions();
   const typeName = useTypeName();
-  const categoryName = useCategoryName();
+  const named = useCategories();
+  const [sorting, setSorting] = useState(false);
   const { state, reload, setData } = useApiLoad(() => disciplineApi.listTypes(client), [client]);
   const [category, setCategory] = useState('ALL');
   const [search, setSearch] = useState('');
@@ -41,7 +44,7 @@ export function ViolationTypesPage() {
   const mayManage = can(PERMISSION.disciplineRuleManage);
 
   const items = state.status === 'ready' ? state.data.items : [];
-  const categories = countCategories(items);
+  const categories = countCategories(items, named.items.map(({ code }) => code));
   // The last rule of a category may be gone.
   const chosen = categories.some((one) => one.category === category) ? category : 'ALL';
   const shown = items.filter((type) => (chosen === 'ALL' || type.category === chosen) && matchesRule(type, search));
@@ -52,7 +55,7 @@ export function ViolationTypesPage() {
     setSwitching(type.code);
     setFailure(null);
     setNotice(null);
-    const outcome = await callApi(() => disciplineApi.switchType(client, type, active));
+    const outcome = await callApi(() => disciplineApi.switchType(client, type.code, active));
     setSwitching(null);
     if (!outcome.ok) return setFailure(outcome.failure);
     setData({ items: items.map((one) => (one.code === type.code ? outcome.data : one)) });
@@ -66,10 +69,15 @@ export function ViolationTypesPage() {
         subtitle={t('table.subtitle')}
         actions={
           mayManage ? (
-            <Button type="button" onClick={() => setEditing('new')}>
-              <PlusIcon aria-hidden="true" />
-              {t('table.add')}
-            </Button>
+            <>
+              <Button type="button" variant="outline" disabled={state.status !== 'ready'} onClick={() => setSorting(true)}>
+                {t('categories.title')}
+              </Button>
+              <Button type="button" onClick={() => setEditing('new')}>
+                <PlusIcon aria-hidden="true" />
+                {t('table.add')}
+              </Button>
+            </>
           ) : null
         }
       />
@@ -100,7 +108,7 @@ export function ViolationTypesPage() {
             label={t('rule.categories')}
             tabs={[
               { key: 'ALL', label: t('rule.count', { name: t('list.all'), on: allOn, total: items.length }) },
-              ...categories.map((one) => ({ key: one.category, label: t('rule.count', { name: categoryName(one.category), on: one.on, total: one.total }) })),
+              ...categories.map((one) => ({ key: one.category, label: t('rule.count', { name: named.name(one.category), on: one.on, total: one.total }) })),
             ]}
             value={chosen}
             onChange={setCategory}
@@ -108,16 +116,17 @@ export function ViolationTypesPage() {
           {shown.length === 0 ? (
             <EmptyState icon={SearchIcon} title={t('rule.noneFound')} />
           ) : (
-            <RuleList items={shown} mayManage={mayManage} switching={switching} onSwitch={(type, active) => void turn(type, active)} onEdit={setEditing} />
+            <RuleList items={shown} categories={named} mayManage={mayManage} switching={switching} onSwitch={(type, active) => void turn(type, active)} onEdit={setEditing} />
           )}
         </>
       )}
       <p className="mt-4 text-xs text-muted-foreground">{t('table.footnote')}</p>
+      {sorting ? <CategoriesDialog categories={named} used={items.map((type) => type.category)} rulesIn={(code) => items.filter((type) => type.category === code).length} onClose={() => setSorting(false)} /> : null}
       {editing ? (
         <RuleDrawer
           key={editing === 'new' ? 'new' : editing.code}
           type={editing === 'new' ? null : editing}
-          categories={categories.map((one) => one.category)}
+          categories={named}
           step={{ previous: shown[at - 1] ?? null, next: at < 0 ? null : (shown[at + 1] ?? null) }}
           onStep={setEditing}
           onClose={() => setEditing(null)}
@@ -138,6 +147,7 @@ export function ViolationTypesPage() {
 }
 
 interface RuleListProps {
+  categories: Categories;
   items: readonly ViolationType[];
   mayManage: boolean;
   /** The code of the rule that is being switched. */
@@ -147,14 +157,13 @@ interface RuleListProps {
 }
 
 /** Number, whose rule it is, and what else is true of it. */
-function Marks({ type }: { type: ViolationType }) {
+function Marks({ type, categories }: { type: ViolationType; categories: Categories }) {
   const { t } = useDisciplineTranslation();
-  const categoryName = useCategoryName();
   return (
     <span className="mt-1 flex flex-wrap items-center gap-1.5 text-xs font-normal text-muted-foreground">
       {type.number ? <Ltr>{type.number}</Ltr> : null}
       {type.number ? <span aria-hidden="true">·</span> : null}
-      {categoryName(type.category)}
+      {categories.name(type.category)}
       {type.source ? (
         <>
           <span aria-hidden="true">·</span>
@@ -176,7 +185,7 @@ function Marks({ type }: { type: ViolationType }) {
   );
 }
 
-function RuleList({ items, mayManage, switching, onSwitch, onEdit }: RuleListProps) {
+function RuleList({ items, categories, mayManage, switching, onSwitch, onEdit }: RuleListProps) {
   const { t } = useDisciplineTranslation();
   const typeName = useTypeName();
   const penaltyLabel = usePenaltyLabel();
@@ -185,10 +194,9 @@ function RuleList({ items, mayManage, switching, onSwitch, onEdit }: RuleListPro
     <Switch checked={type.active} disabled={switching !== null} aria-label={t('rule.switch', { name: typeName(type) })} onCheckedChange={(active) => onSwitch(type, active)} />
   );
   const edit = (type: ViolationType) => (
-    <Button type="button" size="sm" variant="outline" onClick={() => onEdit(type)}>
+    <Button type="button" size="sm" variant="outline" aria-label={`${t('table.edit')} ${typeName(type)}`} onClick={() => onEdit(type)}>
       <PencilIcon aria-hidden="true" />
       {t('table.edit')}
-      <span className="sr-only"> {typeName(type)}</span>
     </Button>
   );
   const own = (type: ViolationType, index: number) => (isOwnStep(type, index) ? <span className="block text-xs text-muted-foreground">{t('rule.ownStep')}</span> : null);
@@ -200,7 +208,7 @@ function RuleList({ items, mayManage, switching, onSwitch, onEdit }: RuleListPro
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0 font-medium">
                 {typeName(type)}
-                <Marks type={type} />
+                <Marks type={type} categories={categories} />
               </div>
               {mayManage ? turn(type) : null}
             </div>
@@ -244,7 +252,7 @@ function RuleList({ items, mayManage, switching, onSwitch, onEdit }: RuleListPro
                 <tr key={type.id} className="border-t border-border">
                   <th scope="row" className={cn(thClasses, 'min-w-56')}>
                     {typeName(type)}
-                    <Marks type={type} />
+                    <Marks type={type} categories={categories} />
                   </th>
                   {Array.from({ length: COLUMNS }, (_, index) => {
                     const penalty = penaltyAt(type, index);

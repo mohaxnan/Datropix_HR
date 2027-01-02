@@ -8,6 +8,8 @@ import type {
   PenaltyPreviewInput,
   PenaltyProposal,
   Violation,
+  ViolationCategory,
+  ViolationCategoryInput,
   ViolationEvent,
   ViolationEventKind,
   ViolationExemption,
@@ -48,6 +50,7 @@ const ANSWER_DAYS = 15;
 export interface DisciplineDb {
   people: PeopleDb;
   types: ViolationType[];
+  categories: ViolationCategory[];
   violations: Violation[];
   objections: Objection[];
   /** Case events per violation id (the timeline). */
@@ -484,6 +487,11 @@ export function createDisciplineDb({
     violations: [],
     objections: [],
     events: new Map(),
+    categories: [
+      { code: 'WORK_HOURS', name_ar: 'مواعيد العمل', name_en: 'Working hours' },
+      { code: 'WORK_ORGANISATION', name_ar: 'تنظيم العمل', name_en: 'Work organisation' },
+      { code: 'BEHAVIOUR', name_ar: 'سلوك العامل', name_en: 'Conduct' },
+    ],
     types: [
       type(1, 'late_up_to_15_min', 'WORK_HOURS', 'التأخر عن العمل حتى 15 دقيقة', 'Late up to 15 minutes', [warning, deduction(500), deduction(1_000), deduction(2_000)]),
       type(2, 'absence_one_day', 'WORK_HOURS', 'الغياب يومًا دون عذر', 'Absence of one day without excuse', [deduction(20_000), deduction(30_000), suspension(4), dismissal]),
@@ -597,6 +605,7 @@ export function createDisciplineHandlers(db: DisciplineDb): RequestHandler[] {
     }),
     http.post('*/v1/discipline/violation-types', async ({ request }) => {
       const input = (await request.json()) as ViolationTypeInput;
+      if (!db.categories.some(({ code }) => code === input.category)) return error(400, 'VALIDATION_FAILED', [{ field: 'category', code: 'NOT_FOUND' }]);
       if (db.types.some((candidate) => candidate.code === input.code)) return error(409, 'CONFLICT', [{ field: 'code', code: 'DUPLICATE' }]);
       const created = withSources({
         ...type(db.types.length + 1, input.code, input.category, input.name_ar, input.name_en, input.penalties),
@@ -610,16 +619,41 @@ export function createDisciplineHandlers(db: DisciplineDb): RequestHandler[] {
       db.types.push(created);
       return HttpResponse.json(created, { status: 201 });
     }),
+    http.put('*/v1/discipline/violation-types/:code/active', async ({ params, request }) => {
+      const existing = db.types.find((candidate) => candidate.code === String(params.code));
+      if (!existing) return error(404, 'NOT_FOUND');
+      existing.active = ((await request.json()) as { active: boolean }).active;
+      return HttpResponse.json(existing);
+    }),
     http.put('*/v1/discipline/violation-types/:code', async ({ params, request }) => {
       const existing = db.types.find((candidate) => candidate.code === String(params.code));
       if (!existing) return error(404, 'NOT_FOUND');
       const input = (await request.json()) as ViolationTypeUpdate;
+      if (input.category !== existing.category && !db.categories.some(({ code }) => code === input.category)) return error(400, 'VALIDATION_FAILED', [{ field: 'category', code: 'NOT_FOUND' }]);
       if (input.penalties.length < 1 || input.penalties.length > 10) return error(400, 'VALIDATION_FAILED', [{ field: 'penalties', code: 'OUT_OF_RANGE' }]);
-      // What is left out or null stays as it is.
-      const stated = Object.fromEntries(Object.entries(input).filter(([, value]) => value !== null));
-      const onlySwitched = input.active !== existing.active && Object.entries(input).every(([key, value]) => key === 'active' || value === null || JSON.stringify(value) === JSON.stringify(existing[key as keyof ViolationType]));
-      Object.assign(existing, withSources({ ...existing, ...stated, needs_verification: onlySwitched && existing.needs_verification, updated_at: T0 }));
+      // What is left out stays; null takes only a severity away.
+      const stated = Object.fromEntries(Object.entries(input).filter(([key, value]) => value !== undefined && (value !== null || key === 'severity')));
+      Object.assign(existing, withSources({ ...existing, ...stated, needs_verification: false, updated_at: T0 }));
       return HttpResponse.json(existing);
+    }),
+    http.get('*/v1/discipline/categories', () => HttpResponse.json({ items: db.categories })),
+    http.post('*/v1/discipline/categories', async ({ request }) => {
+      const { code: named, name_ar, name_en } = (await request.json()) as ViolationCategoryInput;
+      const code = named ?? `CATEGORY_${++db.seq}`;
+      if (db.categories.some((one) => one.code === code)) return error(409, 'CONFLICT', [{ field: 'code', code: 'DUPLICATE' }]);
+      const created = { code, name_ar, name_en };
+      db.categories.push(created);
+      return HttpResponse.json(created, { status: 201 });
+    }),
+    http.put('*/v1/discipline/categories/:code', async ({ params, request }) => {
+      const one = db.categories.find(({ code }) => code === params.code);
+      if (!one) return error(404, 'NOT_FOUND');
+      return HttpResponse.json(Object.assign(one, (await request.json()) as object));
+    }),
+    http.delete('*/v1/discipline/categories/:code', ({ params }) => {
+      if (db.types.some(({ category }) => category === params.code)) return error(409, 'CONFLICT', [{ field: 'category_code', code: 'IN_USE' }]);
+      db.categories = db.categories.filter(({ code }) => code !== params.code);
+      return new HttpResponse(null, { status: 204 });
     }),
     http.post('*/v1/discipline/violations/preview', async ({ request }) => {
       const input = (await request.json()) as PenaltyPreviewInput;

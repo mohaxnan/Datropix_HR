@@ -2,6 +2,8 @@ import type { Schemas } from '@datropix/api-client';
 
 /** Discipline shapes — the T-0124 contract (`contracts/openapi.yaml`, generated client). Money = integer halalas. */
 export type ViolationType = Schemas['ViolationType'];
+export type ViolationCategory = Schemas['ViolationCategory'];
+export type ViolationCategoryInput = Schemas['ViolationCategoryInput'];
 export type ViolationTypeInput = Schemas['ViolationTypeInput'];
 export type ViolationTypeUpdate = Schemas['ViolationTypeUpdate'];
 export type Violation = Schemas['Violation'];
