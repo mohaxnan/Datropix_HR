@@ -997,7 +997,7 @@ Branch `task/T-0280-s3o-overtime-payment-way-web`: main (ee3a66cb0) with #1046 m
 | s3o-6 | Later changes of hours paid by hand: shown apart in the salary that takes them, in the run's attendance and in the open differences; below zero it is said that more is on record by hand than is due | built |
 | s3o-7 | Correction of a payslip: the hours paid by hand are shown, and only those paid with the salary can be typed; when there are none, overtime is not offered. It is said when the data of today give other hours by hand | built |
 | s3o-8 | The upload of entries: overtime takes the default way. The sum "to pay by hand" counts amounts alone, because hours have none before the calculation | as the contract has it |
-| s3o-9 | Who has his right in one pay group alone cannot read the ways of overtime, so he cannot choose | open, issue `2027-01-02_overtime-ways-unreadable-for-group-rights.md` |
+| s3o-9 | Who has his right in one pay group alone cannot read the ways of overtime, so he cannot choose | done with #1069: the ways come beside the names (`overtime_ways`) |
 
 - Nothing says that an amount was paid: that comes with "paid by hand" (S3m-4).
 - Checks (2027-01-02): Whole web suite 5094 passed (282 files), i18n 32 passed, tsc, lint, build with budget and private-paths clean.
