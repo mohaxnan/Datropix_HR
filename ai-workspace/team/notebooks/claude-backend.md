@@ -2298,3 +2298,5 @@
 - 2027-01-02 T-0288 S1 cut-off day of a pay group (branch `task/T-0288-s1-cutoff-server`, migration 0154). Lessons: (1) "every day counted once" comes from how the days are worked out (the day after the last covered one),
   not from a check. (2) A ceiling on what attendance takes is set in every place that builds a month of calculation (`within_the_salary`: run, preview, leave lines). (3) "Nothing changes without it" = one stored payslip of everything
   (`whole_payslip_db.rs`), written by the code before. NEXT: S2 (own sheet of the group, 0163), S2b, S2c, S3.
+- 2027-01-02 T-0290 S-B formulas of a settlement (branches `task/T-0290-settlement-formulas-server`, migration 0166, and `…-formulas-pay`). Lessons: (1) a check of samples on saving proves nothing for the next
+  person: the floor belongs in the calculation, and the test needs a formula that passes the samples and fails him. (2) "Calculated" is no longer "legal" once a formula can give more: every text that said so had to change.

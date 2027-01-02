@@ -229,7 +229,7 @@ pub struct FormulaVariable {
     pub description_ar: Option<String>,
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub description_en: Option<String>,
-    /// The texts it can be compared with, by `=` only. Empty: it is a number.
+    /// The texts it can be compared with, by `=` only. Empty: it is a number, or for FIXED_TERM_CONTRACT a condition.
     pub texts: Vec<FormulaText>,
 }
 
@@ -545,6 +545,12 @@ pub async fn words(
     Ok(words_of(&OF_AN_ALLOWANCE, allowances, code, Limits::WHOLE))
 }
 
+/// `variables` alone in words: what a formula that belongs to no pay item may be made of (the formulas of a settlement, module
+/// `eos`).
+pub fn words_without_items(variables: &[Variable]) -> FormulaWords {
+    words_of(variables, Vec::new(), "", Limits::WHOLE)
+}
+
 /// `variables` and the allowances in use in words, without `own`.
 pub(crate) fn words_of(
     variables: &[Variable],
@@ -671,7 +677,7 @@ pub async fn check(
 }
 
 impl FormulaCheck {
-    pub(crate) fn of(problems: &[Problem], sentence: Sentence) -> Self {
+    pub fn of(problems: &[Problem], sentence: Sentence) -> Self {
         FormulaCheck {
             valid: problems.is_empty(),
             problems: problems.iter().map(|p| in_words(p, Vec::new())).collect(),
@@ -817,7 +823,7 @@ pub async fn set(
 }
 
 /// `field`, or `field.<place of the part>`.
-pub(crate) fn as_detail(field: &str, problem: &Problem) -> FieldError {
+pub fn as_detail(field: &str, problem: &Problem) -> FieldError {
     let field = problem
         .at
         .map_or_else(|| field.to_owned(), |at| format!("{field}.{at}"));

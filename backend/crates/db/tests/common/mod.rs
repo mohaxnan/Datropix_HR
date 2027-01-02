@@ -975,6 +975,13 @@ pub const TENANT_TABLES: &[TenantTable] = &[
                  INSERT INTO eos_group_leave_pay (tenant_id, pay_group_id, basis, updated_by_membership_id) \
                  SELECT g.tenant_id, g.id, 'FULL', $3 FROM g",
     },
+    TenantTable {
+        name: "eos_settlement_formulas",
+        insert: "WITH g AS (INSERT INTO payroll_pay_groups (tenant_id, legal_entity_id, name_ar) \
+                 SELECT $1, id, 'qa formulas ' || $2::text FROM legal_entities LIMIT 1 RETURNING tenant_id, id) \
+                 INSERT INTO eos_settlement_formulas (tenant_id, pay_group_id, formula, effective_from, seq, created_by_membership_id) \
+                 SELECT g.tenant_id, g.id, 'AWARD', DATE '2026-01-01', 1, $3 FROM g",
+    },
     // T-0290 S-G (0158): what hangs on a DRAFT settlement, made in the same statement.
     TenantTable {
         name: "eos_settlement_entries",
@@ -1887,6 +1894,10 @@ pub async fn insert_platform_rows(pool: &PgPool, tenant: Uuid, user: Uuid, membe
         "INSERT INTO eos_settlement_settings (tenant_id, final_needs_sheet, updated_by_membership_id) VALUES ($1, true, $3)",
         "INSERT INTO eos_group_leave_pay (tenant_id, pay_group_id, basis, allowance_codes, updated_by_membership_id) \
          SELECT $1, id, 'BASIC_PLUS', '{HOUSING}', $3 FROM payroll_pay_groups WHERE tenant_id = $1 AND is_default LIMIT 1",
+        // T-0290 S-B: that group states a formula for its leave balance.
+        "INSERT INTO eos_settlement_formulas (tenant_id, pay_group_id, formula, effective_from, seq, parts, created_by_membership_id) \
+         SELECT $1, id, 'LEAVE_BALANCE', DATE '2026-01-01', 1, '[{\"type\": \"VARIABLE\", \"key\": \"LEAVE_WAGE\"}]', $3 \
+         FROM payroll_pay_groups WHERE tenant_id = $1 AND is_default LIMIT 1",
         // T-0251 S1: the company states its payroll day basis (the built-in value).
         "INSERT INTO payroll_calculation_settings (tenant_id, day_basis) VALUES ($1, 'DAYS_30')",
         // T-0282: the ticket policy and one cost.

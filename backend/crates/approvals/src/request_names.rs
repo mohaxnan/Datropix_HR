@@ -115,6 +115,13 @@ const OLD_BUILTIN: &[(&str, &str, &[&str])] = &[
             "leave_edited",
             "settlement_additions",
             "settlement_deductions",
+            "award_by_formula",
+            "award_raised_to_rules",
+            "leave_by_formula",
+            "leave_raised_to_rules",
+            "compensation_by_formula",
+            "compensation_raised_to_rules",
+            "formulas_not_worked_out",
         ],
     ),
     (

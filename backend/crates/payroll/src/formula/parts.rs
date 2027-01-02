@@ -2,7 +2,8 @@
 
 use serde::{Deserialize, Serialize};
 
-/// What the calculation itself knows about the month of one person.
+/// What the calculation itself knows about one person: about his month, or, from [`Variable::AwardWage`] on, about the end of his
+/// service. Those of the end of service are only for the formulas of a settlement (module `eos`, T-0290); no pay item may use them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema), schema(as = FormulaVariableKey))]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
@@ -24,10 +25,23 @@ pub enum Variable {
     /// The full wage.
     FullPackage,
     BasicSalary,
+    /// The monthly wage his end-of-service award is counted on.
+    AwardWage,
+    /// The monthly wage his unused annual leave is paid at.
+    LeaveWage,
+    ServiceDays,
+    /// The days of his service divided by the days of a service year, as an exact fraction.
+    ServiceYears,
+    /// The unused days of his annual leave, fractions included.
+    LeaveDays,
+    /// 0 for a contract without an end.
+    RemainingContractDays,
+    /// A condition: true or false.
+    FixedTermContract,
 }
 
 impl Variable {
-    pub const ALL: [Variable; 13] = [
+    pub const ALL: [Variable; 20] = [
         Variable::DaysInMonth,
         Variable::WorkingDays,
         Variable::VacationDays,
@@ -41,6 +55,13 @@ impl Variable {
         Variable::FixedAmount,
         Variable::FullPackage,
         Variable::BasicSalary,
+        Variable::AwardWage,
+        Variable::LeaveWage,
+        Variable::ServiceDays,
+        Variable::ServiceYears,
+        Variable::LeaveDays,
+        Variable::RemainingContractDays,
+        Variable::FixedTermContract,
     ];
 
     pub const fn key(self) -> &'static str {
@@ -58,6 +79,13 @@ impl Variable {
             Variable::FixedAmount => "FIXED_AMOUNT",
             Variable::FullPackage => "FULL_PACKAGE",
             Variable::BasicSalary => "BASIC_SALARY",
+            Variable::AwardWage => "AWARD_WAGE",
+            Variable::LeaveWage => "LEAVE_WAGE",
+            Variable::ServiceDays => "SERVICE_DAYS",
+            Variable::ServiceYears => "SERVICE_YEARS",
+            Variable::LeaveDays => "LEAVE_DAYS",
+            Variable::RemainingContractDays => "REMAINING_CONTRACT_DAYS",
+            Variable::FixedTermContract => "FIXED_TERM_CONTRACT",
         }
     }
 
@@ -83,6 +111,18 @@ impl Variable {
             Variable::FixedAmount => ("المبلغ المحدد للموظف", "Amount entered for the employee"),
             Variable::FullPackage => ("كامل الراتب", "Full wage"),
             Variable::BasicSalary => ("الراتب الأساسي", "Basic salary"),
+            Variable::AwardWage => ("الأجر الشهري للمكافأة", "Monthly wage of the award"),
+            Variable::LeaveWage => (
+                "الأجر الشهري لرصيد الإجازات",
+                "Monthly wage of the leave balance",
+            ),
+            Variable::ServiceDays => ("أيام الخدمة", "Days of service"),
+            Variable::ServiceYears => ("سنوات الخدمة", "Years of service"),
+            Variable::LeaveDays => ("أيام الإجازة المتبقية", "Unused leave days"),
+            Variable::RemainingContractDays => {
+                ("الأيام الباقية من العقد", "Days left of the contract")
+            }
+            Variable::FixedTermContract => ("عقد محدد المدة", "Fixed-term contract"),
         }
     }
 
@@ -97,12 +137,44 @@ impl Variable {
                 "يحدد هل الراتب لأيام شهر عادي أم لأيام إجازة يُصرف راتبها مقدمًا. في المسير العادي هو دائمًا «أيام عمل»، حتى لمن أخذ إجازة سنوية هذا الشهر.",
                 "Whether the salary is for the days of an ordinary month or for a leave that is paid ahead. Always \"Working days\" in an ordinary run, also for somebody on annual leave this month.",
             )),
+            Variable::AwardWage => Some((
+                "أجره الشهري في آخر يوم عمل كما تحدده قواعد نهاية الخدمة للمكافأة، ومعه كل بدلاته الثابتة. تحسب عليه المكافأة وحدها.",
+                "His monthly wage on the last working day, as the end-of-service rules set it for the award, with all his recurring allowances. Only the award is counted on it.",
+            )),
+            Variable::LeaveWage => Some((
+                "أجره الشهري في آخر يوم عمل كما تحدده قواعد نهاية الخدمة لرصيد الإجازات، ومعه كل بدلاته الثابتة. يُصرف به رصيد الإجازات وحده.",
+                "His monthly wage on the last working day, as the end-of-service rules set it for the leave balance, with all his recurring allowances. Only the leave balance is paid at it.",
+            )),
+            Variable::ServiceDays => Some((
+                "من تاريخ التعيين إلى آخر يوم عمل، واليومان محسوبان.",
+                "From the hire date to the last working day, both counted.",
+            )),
+            Variable::ServiceYears => Some((
+                "أيام الخدمة مقسومة على أيام سنة الخدمة في القواعد، بكسورها: 3.5 تعني ثلاث سنوات ونصف.",
+                "The days of service divided by the days of a service year in the rules, fractions included: 3.5 is three years and a half.",
+            )),
+            Variable::LeaveDays => Some((
+                "ما بقي من رصيد إجازته السنوية في آخر يوم عمل، بكسوره.",
+                "What is left of his annual leave on the last working day, fractions included.",
+            )),
+            Variable::RemainingContractDays => Some((
+                "من بعد آخر يوم عمل إلى نهاية العقد، والشهر الكامل 30 يومًا. قيمتها 0 إذا كان العقد غير محدد المدة.",
+                "From after the last working day to the end of the contract, a whole month as 30 days. 0 for a contract without an end.",
+            )),
+            Variable::FixedTermContract => Some((
+                "شرط: صحيح إذا كان للعقد مدة محددة، وخطأ إذا كان غير محدد المدة. يُستخدم داخل «إذا».",
+                "A condition: TRUE when the contract has an end, FALSE when it has none. Used inside IF.",
+            )),
             _ => None,
         }
     }
 
     pub(super) const fn is_text(self) -> bool {
         matches!(self, Variable::DaysType)
+    }
+
+    pub(super) const fn is_condition(self) -> bool {
+        matches!(self, Variable::FixedTermContract)
     }
 }
 
