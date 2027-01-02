@@ -1,3 +1,4 @@
+import type { Schemas } from '@datropix/api-client';
 import { PencilLineIcon, UserRoundXIcon } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link, navigate, useLocationSearch } from '@/app/router';
@@ -6,7 +7,7 @@ import { ApiFailureState, EmptyState, LoadingState } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { InlineMessage } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
-import { useApiLoad } from '@/lib/apiResult';
+import { type ClientResult, useApiLoad } from '@/lib/apiResult';
 import { useDateFormatters, useTodayCivilDate } from '@/lib/date';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { Notice, NotSet, TableRegion, usePick } from '@/modules/approvals/approvalsUi';
@@ -18,6 +19,7 @@ import { CorrectionDialog } from './CorrectionDialog';
 import { EmployeePicker } from './EmployeePicker';
 import { MyMonthSheet, useLateCorrectionNote } from './sheet/MyMonthSheet';
 import { sheetApi } from './sheet/sheetApi';
+import { waitingByDay } from './outsidePunchesModel';
 import { TIME_PATHS, readAttendanceQuery } from './paths';
 import { ISO_WEEK_ORDER, formatDuration, isCorrectable, monthWeeks } from './timeModel';
 import { timeApi } from './timeApi';
@@ -35,6 +37,8 @@ import {
   useShifts,
 } from './timeUi';
 import { useTimeTranslation } from './useTimeTranslation';
+
+const NONE_OUTSIDE: ClientResult<Schemas['OutsidePunchPage']> = { data: { items: [], page: { has_more: false, next_cursor: null } }, response: new Response() };
 
 /**
  * `/time/attendance` — one employee's month as a calendar (status, in / out, late minutes), the
@@ -118,6 +122,13 @@ function EmployeeMonth({
   const name = person.state.status === 'ready' ? pick(person.state.data.full_name_ar, person.state.data.full_name_en) : undefined;
   const canCorrect = isMe ? permissions.can(PERMISSION.timeCorrectionSubmit) : permissions.can(PERMISSION.timeCorrectionSubmitOnBehalf);
 
+  // HR sees on the day why a punch is missing: one waits outside the windows (T-0255). The page that accepts it needs both rights.
+  const mayAccept = permissions.can(PERMISSION.timeAttendanceRead) && permissions.can(PERMISSION.timePunchManage);
+  const outside = useApiLoad(
+    () => (mayAccept ? timeApi.listOutsidePunches(client, { employee_id: employeeId, from, to, state: 'OPEN', limit: 200 }) : Promise.resolve(NONE_OUTSIDE)),
+    [client, employeeId, from, to, mayAccept],
+  );
+
   const byDate = (date: string) =>
     attendance.state.status === 'ready' ? (attendance.state.data.days.find((day) => day.date === date) ?? null) : null;
 
@@ -152,8 +163,13 @@ function EmployeeMonth({
                 : t('calendar.nothingComputed')}
             </InlineMessage>
           ) : null}
+          {outside.state.status === 'failed' && outside.state.failure.kind !== 'denied' ? (
+            <InlineMessage tone="warning" className="mb-4">{t('outsideWindow.unread')}</InlineMessage>
+          ) : null}
           <MonthGrid
             month={month}
+            waiting={outside.state.status === 'ready' ? waitingByDay(outside.state.data.items) : undefined}
+            waitingPath={(date) => TIME_PATHS.outsidePunches({ employee: employeeId, from: date, to: date })}
             label={monthLabel(month)}
             days={attendance.state.data.days}
             canCorrect={canCorrect}
@@ -214,6 +230,8 @@ function MyMonth({
 /** The month as a Sunday-first calendar table; each day cell = status + times + late minutes. */
 function MonthGrid({
   month,
+  waiting,
+  waitingPath,
   label,
   days,
   canCorrect,
@@ -221,6 +239,9 @@ function MonthGrid({
   askPath,
 }: {
   month: string;
+  /** Punches that wait outside the windows, by day. */
+  waiting?: ReadonlyMap<string, number>;
+  waitingPath: (date: string) => string;
   label: string;
   days: readonly AttendanceDay[];
   canCorrect: boolean;
@@ -285,6 +306,15 @@ function MonthGrid({
                         {day.excused_minutes ? <span className="text-success-fg">{t('short.coveredDay', { n: day.excused_minutes })}</span> : null}
                         {day.missing_punch ? <span className="text-muted-foreground">{t('day.missingPunch')}</span> : null}
                         <NoDeductionNote day={day} />
+                        {waiting?.get(date) ? (
+                          <Link
+                            href={waitingPath(date)}
+                            className="inline-flex items-center self-start text-xs font-medium text-warning-fg underline underline-offset-4 max-sm:min-h-11 max-sm:text-sm"
+                            aria-label={t('outsideWindow.onDayLink', { date: dates.civil(date), n: waiting.get(date) })}
+                          >
+                            {t('outsideWindow.onDay', { n: waiting.get(date) })}
+                          </Link>
+                        ) : null}
                         {day.shift_id && day.status === 'PRESENT' ? (
                           <span className="sr-only">{t('calendar.shift', { name: shifts.name(day.shift_id) })}</span>
                         ) : null}

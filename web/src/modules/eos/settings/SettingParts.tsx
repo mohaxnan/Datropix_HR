@@ -1,3 +1,4 @@
+import { ChevronDownIcon } from 'lucide-react';
 import { type ReactNode, useId } from 'react';
 import { InlineMessage, Select } from '@/components/ui/field';
 import { Switch } from '@/components/ui/switch';
@@ -13,6 +14,20 @@ export function SaidLine({ said }: { said: Said }) {
     <div role={said?.tone === 'danger' ? 'alert' : 'status'} aria-live="polite" className="empty:hidden">
       {said ? <InlineMessage tone={said.tone}>{said.text}</InlineMessage> : null}
     </div>
+  );
+}
+
+/** What is seldom needed, closed under the cards. Its content stays there while it is closed, so nothing typed in it is lost. */
+export function Folded({ title, mark, children }: { title: string; /** What nobody may miss although it is closed. */ mark?: string | null; children: ReactNode }) {
+  return (
+    <details className="group rounded-card border border-border bg-card">
+      <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 px-4 py-2.5 text-sm font-semibold md:px-6 [&::-webkit-details-marker]:hidden">
+        <ChevronDownIcon aria-hidden="true" className="size-4 shrink-0 transition-transform group-open:rotate-180 motion-reduce:transition-none" />
+        <span>{title}</span>
+        {mark ? <span className="font-normal text-muted-foreground">{mark}</span> : null}
+      </summary>
+      <div className="flex flex-col gap-4 border-t border-border p-4 md:p-6">{children}</div>
+    </details>
   );
 }
 

@@ -103,7 +103,7 @@ export type HeadActor = (typeof HEAD_ACTORS)[number];
 export function isHeadActor(actor: StepActor): actor is HeadActor {
   return (HEAD_ACTORS as readonly StepActor[]).includes(actor);
 }
-export const ON_TIMEOUTS: readonly OnTimeout[] = ['ESCALATE', 'AUTO_SKIP', 'DELEGATE', 'AUTO_APPROVE'];
+export const ON_TIMEOUTS: readonly OnTimeout[] = ['ESCALATE', 'AUTO_SKIP', 'DELEGATE', 'REASSIGN', 'AUTO_APPROVE'];
 
 /** Line manager levels a step may ask for (server `chain::MAX_MANAGER_LEVEL`, T-0236). */
 export const MAX_MANAGER_LEVEL = 5;

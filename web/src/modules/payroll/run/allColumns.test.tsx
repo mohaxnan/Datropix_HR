@@ -92,6 +92,8 @@ describe('every item is a column', () => {
   });
 
   it('old look: three money groups, each with its total last, and the net alone under its own words', async () => {
+    // Every item, also those nobody has: he showed them (they are hidden there by default, emptyColumns.test.tsx).
+    window.localStorage.setItem(viewKey('member-1'), JSON.stringify({ ...DEFAULT_VIEW, since: 13, hideEmptyOld: false }));
     const { user } = setup().show();
     await table();
     await user.click(screen.getByRole('switch', OLD_LOOK));

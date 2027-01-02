@@ -3,9 +3,10 @@ import { useApiClient } from '@/lib/api';
 import { useTodayCivilDate } from '@/lib/date';
 import { monthOf } from '@/modules/leave/leaveModel';
 import { readAllPages } from '@/lib/apiPages';
-import { type ClientResult, useApiLoad } from '@/lib/apiResult';
+import { type ClientResult, callApi, useApiLoad } from '@/lib/apiResult';
 import { payGroupsApi } from '../payGroups/payGroupsApi';
 import type { PayGroup } from '../payGroups/payGroupsModel';
+import type { PayWindow } from '../payGroups/cutoffModel';
 import { PAYROLL_MAX_PAGE, payrollApi } from '../payrollApi';
 import type { PayrollRun } from '../payrollTypes';
 import type { MonthSteps, StepPeople } from './landingModel';
@@ -118,4 +119,36 @@ export function useGroupPeople(month: string) {
     loading: !known && !failed,
     reload,
   };
+}
+
+interface ComingWindows {
+  windows: ReadonlyMap<string, PayWindow>;
+  /** The groups whose settings could not be read; not those the reader may not read. */
+  failed: readonly string[];
+}
+const NO_WINDOWS: ComingWindows = { windows: new Map(), failed: [] };
+
+/**
+ * The days whose attendance the run of this month will count, of each group that has no run of it yet (T-0278). The server names them
+ * for the month a group runs next only, in the settings of each group; of another month nothing is said. A group whose runs take no
+ * attendance, by its own choice or by that of the company, has none (q1177-1).
+ */
+export function useComingWindows(groupIds: readonly string[], month: string, /** Another value reads them again. */ turn: unknown): ComingWindows & { reload: () => void } {
+  const client = useApiClient();
+  const asked = groupIds.join();
+  const { state, reload } = useApiLoad<ComingWindows>(async () => {
+    const answers = await Promise.all(asked.split(',').filter(Boolean).map(async (id) => ({ id, answer: await callApi(() => payGroupsApi.settings(client, id)) })));
+    const windows = new Map<string, PayWindow>();
+    const failed: string[] = [];
+    for (const { id, answer } of answers) {
+      if (!answer.ok) {
+        if (answer.failure.kind !== 'denied') failed.push(id);
+        continue;
+      }
+      const { next_window: next, attendance_source: own, company_attendance_source: company } = answer.data;
+      if (next?.month === month && (own ?? company) !== 'NONE') windows.set(id, next);
+    }
+    return { data: { windows, failed }, response: new Response() };
+  }, [client, asked, month, turn]);
+  return { ...(state.status === 'ready' ? state.data : NO_WINDOWS), reload };
 }
