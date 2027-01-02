@@ -83,6 +83,7 @@ async fn set(w: &World, scope: Option<Uuid>, base: Option<Vec<Part>>) -> Attenda
         expected_version: item(w, UNPAID_LEAVE, scope).await.version,
         enabled: None,
         base,
+        description: None,
     };
     attendance_items::set(
         &w.module,
@@ -271,6 +272,7 @@ async fn a_switch_is_offered_only_where_it_works_and_an_approved_month_keeps_it(
             expected_version: item(&w, code, scope).await.version,
             enabled: Some(enabled),
             base: None,
+            description: None,
         };
         attendance_items::set(&w.module, &caller(&w.hr), &meta(), code, scope, &input).await
     };
@@ -363,6 +365,7 @@ async fn what_cannot_be_a_base_is_refused_and_an_allowance_in_it_stays() {
             expected_version: version,
             enabled: None,
             base: Some(base),
+            description: None,
         };
         attendance_items::set(&w.module, &who, &meta(), UNPAID_LEAVE, scope, &input).await
     };
@@ -469,6 +472,7 @@ async fn overtime_follows_its_base_and_a_penalty_marks_no_run() {
             expected_version: item(&w, code, scope).await.version,
             enabled: None,
             base,
+            description: None,
         };
         attendance_items::set(&w.module, &caller(&w.hr), &meta(), code, scope, &input)
             .await
@@ -509,5 +513,68 @@ async fn overtime_follows_its_base_and_a_penalty_marks_no_run() {
     };
     let kept: Vec<&String> = rules.as_object().unwrap().keys().collect();
     assert_eq!(kept, ["OVERTIME"]);
+    w.db.drop_database().await;
+}
+
+/// T-0280 S3l: the company describes an item that attendance works out. It moves no run and no base, and a client that does not know
+/// the field takes nothing away; the pay group reads it and states none.
+#[tokio::test]
+async fn the_company_describes_an_attendance_item() {
+    let w = on_leave().await;
+    let a = group(&w, "مجموعة أ").await;
+    let run = w.open(w.default_group().await, "2027-01").await;
+    w.calculate(run).await;
+    let write =
+        async |scope: Option<Uuid>, code: &str, base: Option<Vec<Part>>, text: Option<&str>| {
+            let input = AttendanceItemInput {
+                expected_version: item(&w, code, scope).await.version,
+                enabled: None,
+                base,
+                description: text.map(str::to_owned),
+            };
+            attendance_items::set(&w.module, &caller(&w.hr), &meta(), code, scope, &input).await
+        };
+    for code in BASE_ITEMS {
+        assert_eq!(item(&w, code, None).await.description, None);
+        let text = format!("  synthetic words on {code} ");
+        let now = write(None, code, None, Some(&text)).await.unwrap();
+        assert_eq!(now.description.as_deref(), Some(text.trim()));
+        assert!(now.base_inherited && now.version == 1, "{code}");
+        // The same again writes nothing.
+        assert_eq!(write(None, code, None, Some(&text)).await.unwrap(), now);
+    }
+    assert!(!w.run(run).await.needs_recalculation);
+    let words = Some("synthetic words on UNPAID_LEAVE");
+    let of_group = item(&w, UNPAID_LEAVE, Some(a)).await;
+    assert_eq!(
+        (of_group.description.as_deref(), of_group.version),
+        (words, 0)
+    );
+
+    // A base alone keeps the words, also when it goes again; the group's setting does not touch them.
+    for base in [Some(basic()), None] {
+        let now = write(None, UNPAID_LEAVE, base.clone(), None).await.unwrap();
+        assert_eq!(
+            (now.description.as_deref(), now.base_inherited),
+            (words, base.is_none())
+        );
+        let theirs = write(Some(a), UNPAID_LEAVE, base, None).await.unwrap();
+        assert_eq!(theirs.description.as_deref(), words);
+    }
+    let bad = ErrorCode::ValidationFailed;
+    let long = "x".repeat(501);
+    for (scope, text, code) in [
+        (Some(a), "x", "NOT_OFFERED"),
+        (None, long.as_str(), "TOO_LONG"),
+    ] {
+        refused(
+            write(scope, UNPAID_LEAVE, None, Some(text)).await,
+            bad,
+            "description",
+            code,
+        );
+    }
+    let gone = write(None, UNPAID_LEAVE, None, Some(" ")).await.unwrap();
+    assert_eq!(gone.description, None);
     w.db.drop_database().await;
 }

@@ -360,6 +360,10 @@ pub struct RunEntry {
     /// OUTSIDE_RUN: recorded here and paid by hand (T-0280); in no payslip amount, total or bank file. Always sent.
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub payment_way: EntryPaymentWay,
+    /// A deduction that the system also takes by itself: the code of that line, ABSENCE, GOSI_EMPLOYEE or DISCIPLINARY_DEDUCTION
+    /// (T-0280). A warning: both are taken, each on its own line. Not sent for any other entry.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub also_taken_by_system: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -400,8 +404,8 @@ pub struct RunEntryInput {
     /// printed in the run, the payslip and the reports, and the company remembers it: a spelling variant
     /// (spaces, letter forms, diacritics, upper or lower case) finds the same name, and the name of a
     /// listed type finds that type. Refused with RESERVED_NAME: the name of a line that the calculation
-    /// writes itself (absence, lateness, loan, insurance, …); with NAME_STOPPED: a name the company stopped
-    /// using. Not for OVERTIME.
+    /// writes itself (lateness, loan, sick leave, …; absence and social insurance are allowed for a DEDUCTION, see
+    /// `also_taken_by_system`); with NAME_STOPPED: a name the company stopped using. Not for OVERTIME.
     pub name_ar: Option<String>,
     /// The English name that goes with `name_ar`, same limits. Optional: without it the Arabic name is
     /// shown everywhere. A name remembered with an English name keeps that one.
@@ -1873,6 +1877,7 @@ pub(crate) async fn use_current_names(
         if let Some(KnownName { name, .. }) = joined.or(known) {
             entry.name_ar = Some(name.1.clone());
             entry.name_en.clone_from(&name.2);
+            entry.also_taken_by_system = taken_by_system(entry);
         }
     }
     Ok(())
@@ -1908,7 +1913,7 @@ fn to_entry(row: &sqlx::postgres::PgRow) -> Result<RunEntry, sqlx::Error> {
     let created: DateTime<Utc> = row.try_get("created_at")?;
     let consent_on: Option<NaiveDate> = row.try_get("consent_on")?;
     let way: String = row.try_get("payment_way")?;
-    Ok(RunEntry {
+    let mut entry = RunEntry {
         id: row.try_get("id")?,
         run_id: row.try_get("run_id")?,
         employee_id: row.try_get("employee_id")?,
@@ -1929,7 +1934,19 @@ fn to_entry(row: &sqlx::postgres::PgRow) -> Result<RunEntry, sqlx::Error> {
         file_count: 0,
         unusable_file_count: 0,
         created_at: Timestamp::from_datetime(created),
-    })
+        also_taken_by_system: None,
+    };
+    entry.also_taken_by_system = taken_by_system(&entry);
+    Ok(entry)
+}
+
+fn taken_by_system(entry: &RunEntry) -> Option<String> {
+    entry_names::taken_by_system(
+        entry.kind,
+        &entry.code,
+        entry.name_ar.as_deref(),
+        entry.name_en.as_deref(),
+    )
 }
 
 // --- calculate ----------------------------------------------------------------------------------
@@ -3302,6 +3319,7 @@ mod tests {
             version: 1,
             consent_on: Some(day),
             payment_way: EntryPaymentWay::InRun,
+            also_taken_by_system: None,
         };
         let note = RunEntryUpdate {
             note: Some("Signed on paper".to_owned()),
@@ -3395,6 +3413,7 @@ mod tests {
             version: 1,
             consent_on: None,
             payment_way: EntryPaymentWay::InRun,
+            also_taken_by_system: None,
         };
         let entries = [
             named("NAME_1", Some(("عجز الصندوق", None))),

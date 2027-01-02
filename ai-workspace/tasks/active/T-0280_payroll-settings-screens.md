@@ -539,6 +539,14 @@ Checks on 2027-01-02 (Mac) at 9db7a1ead, after the rows of the review and the me
 - Months confirmed before 0140 are paid as before: no calculated or locked run changes. What a group switches on, a missing punch too, is not taken over such a sheet (q1021-3).
 - Somebody moved to another pay group after the confirmation is paid by the switches of the confirmation: the confirmed sheet is the truth (claude-orch, q1021-1).
 
+**S3l, gaps of the pay items, server (claude-backend, 2027-01-02, branch `task/T-0280-s3l-item-gaps-server`, on main 7fe10bbb7).** Rows s3k-1 to s3k-5. No migration: 0144 goes back.
+- Done in code and tests, **nothing is compiled or run yet**: own description of the attendance items and of OTHER; ready deductions `DED_READY_PENALTY` and `DED_READY_ADJUSTMENT`; «كامل الراتب» as the one
+  name of the full wage (variable, sentence, payslip PDF); own deductions called absence or social insurance with the warning `also_taken_by_system`; `pay_group_id` of the list with `pay_group_setting`; the pay
+  group in `open_runs`.
+- Next: first build and tests of payroll, discipline, api (slot from claude-orch), contract check against the server.
+- With #1023 (the group's own switch): the same files, `entry_names.rs` and `pay_items.rs`, are changed there. `pay_group_setting` reads the stored switch already.
+- Open: a penalty typed by hand passes no limit of the discipline rules (only the limit on all deductions). The expense claim and the business trip wait for their parts.
+
 **Deploy notes (S3h, S3i).** Until the last api AND worker of the release before are gone: no pay group switched ON for lateness, early leave, short hours or a missing punch, and no base for overtime or penalties.
 
 | Row | For | What |

@@ -31,6 +31,8 @@ pub struct PayItemQuery {
     /// Only the items of this kind.
     #[param(inline)]
     pub kind: Option<PayItemKind>,
+    /// Adds to each item how it stands for this pay group (`pay_group_setting`).
+    pub pay_group_id: Option<Uuid>,
 }
 
 #[derive(Debug, Deserialize, IntoParams)]
@@ -69,7 +71,7 @@ pub async fn list_pay_items(
 ) -> Result<ApiJson<PayItemList>, ApiError> {
     let caller = caller(&state, principal);
     Ok(ApiJson(
-        pay_items::list(&module(&state), &caller, query.kind).await?,
+        pay_items::list(&module(&state), &caller, query.kind, query.pay_group_id).await?,
     ))
 }
 

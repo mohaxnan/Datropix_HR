@@ -3631,12 +3631,12 @@ async fn calculated_lines_cannot_be_entered_by_hand() {
             "NOT_FOUND",
         ),
         (
-            named(w.saudi, EntryKind::Deduction, "Absence", 100),
+            named(w.saudi, EntryKind::Deduction, "Lateness", 100),
             "name_ar",
             "RESERVED_NAME",
         ),
         (
-            named(w.saudi, EntryKind::Deduction, "حسم الغياب", 100),
+            named(w.saudi, EntryKind::Deduction, "حسم التأخير", 100),
             "name_ar",
             "RESERVED_NAME",
         ),
@@ -4306,7 +4306,7 @@ async fn a_new_name_follows_the_rules_of_a_typed_one() {
             (ErrorCode::Conflict, "name_ar:LISTED_NAME"),
         ),
         (
-            "الغياب",
+            "التأخير",
             (ErrorCode::ValidationFailed, "name_ar:RESERVED_NAME"),
         ),
         (" ", (ErrorCode::ValidationFailed, "name_ar:REQUIRED")),
