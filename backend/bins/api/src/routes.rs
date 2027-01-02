@@ -844,6 +844,7 @@ fn benefit_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
         .routes(routes!(loans::close_loan_change_request))
         .routes(routes!(loans::withdraw_loan_change_request))
         .routes(routes!(loans::get_loan_timeline))
+        .routes(routes!(loans::forgive_loan))
         .routes(routes!(loans::add_to_loan))
         .routes(routes!(loans::list_loan_settlements))
         .routes(routes!(loans::download_loan_statement_pdf))

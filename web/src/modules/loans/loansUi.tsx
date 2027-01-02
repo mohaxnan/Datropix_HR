@@ -8,13 +8,14 @@ import {
   CircleXIcon,
   ClockIcon,
   HandCoinsIcon,
+  HandHeartIcon,
   type LucideIcon,
 } from 'lucide-react';
 import { Badge } from '@/modules/approvals/approvalsUi';
 import { formatSar } from '@/modules/payroll/payrollModel';
 import { useMonthLabel } from '@/modules/time/timeUi';
 import { repaidPercent } from './loansModel';
-import type { InstallmentState, LoanInstallment, LoanStage } from './loanTypes';
+import type { InstallmentState, Loan, LoanInstallment, LoanStage } from './loanTypes';
 import { useLoansTranslation } from './useLoansTranslation';
 
 export const thClasses = 'px-3 py-2.5 text-start font-medium';
@@ -39,6 +40,7 @@ const STAGE_LOOK: Record<LoanStage, { tone: Tone; icon: LucideIcon }> = {
   AWAITING_PAYOUT: { tone: 'warning', icon: HandCoinsIcon },
   REPAYING: { tone: 'info', icon: CircleCheckIcon },
   REPAID: { tone: 'success', icon: BadgeCheckIcon },
+  FORGIVEN: { tone: 'muted', icon: HandHeartIcon },
   REJECTED: { tone: 'danger', icon: CircleXIcon },
   CANCELLED: { tone: 'muted', icon: CircleMinusIcon },
 };
@@ -62,6 +64,7 @@ const STATE_LOOK: Record<InstallmentState, { tone: Tone; icon: LucideIcon }> = {
   POSTPONED: { tone: 'warning', icon: CalendarClockIcon },
   SETTLED_EARLY: { tone: 'success', icon: BadgeCheckIcon },
   SETTLED_EOS: { tone: 'success', icon: BadgeCheckIcon },
+  FORGIVEN: { tone: 'muted', icon: HandHeartIcon },
   CANCELLED: { tone: 'muted', icon: CircleMinusIcon },
   RESCHEDULED: { tone: 'muted', icon: CircleMinusIcon },
 };
@@ -95,6 +98,16 @@ export function RepaidBar({ loan }: { loan: { principal: number; repaid: number 
       <span className="text-xs tabular-nums text-muted-foreground">{t('common.repaid', { percent })}</span>
     </div>
   );
+}
+
+/** What the company forgave, under what was repaid and never in it; nothing where nothing was forgiven. */
+export function ForgivenLine({ loan }: { loan: Pick<Loan, 'forgiven'> }) {
+  const { t } = useLoansTranslation();
+  return loan.forgiven ? (
+    <span className="mt-1 block text-xs font-normal text-muted-foreground">
+      {t('forgiven.label')} <Money halalas={loan.forgiven} />
+    </span>
+  ) : null;
 }
 
 declare module 'react' {

@@ -107,6 +107,7 @@ export type CloseRefusal =
   | 'installmentDeducted'
   | 'installmentSettled'
   | 'installmentChanged'
+  | 'installmentForgiven'
   | 'loanReplanned'
   | 'loanNotActive'
   | 'skipUndone'
@@ -125,6 +126,7 @@ const CLOSE_CODES: ReadonlyArray<[field: string, code: string, refusal: CloseRef
   ['item', 'NOT_WAITING', 'notWaiting'],
   ['item', 'INSTALLMENT_DEDUCTED', 'installmentDeducted'],
   ['item', 'INSTALLMENT_SETTLED', 'installmentSettled'],
+  ['item', 'INSTALLMENT_FORGIVEN', 'installmentForgiven'],
   ['item', 'INSTALLMENT_CHANGED', 'installmentChanged'],
   ['item', 'LOAN_REPLANNED', 'loanReplanned'],
   ['item', 'LOAN_NOT_ACTIVE', 'loanNotActive'],

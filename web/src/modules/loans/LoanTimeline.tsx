@@ -9,7 +9,7 @@ import type { LoanTimelineEntry } from './loanTypes';
 import { useLoansTranslation } from './useLoansTranslation';
 
 /** One event in words, from the values the server gives. */
-export function useSentence(): (entry: LoanTimelineEntry) => string {
+export function useSentence(): (entry: LoanTimelineEntry, all: readonly LoanTimelineEntry[]) => string {
   const { t } = useLoansTranslation();
   const dates = useDateFormatters();
   const monthLabel = useMonthLabel();
@@ -23,7 +23,10 @@ export function useSentence(): (entry: LoanTimelineEntry) => string {
       count: entry.count ?? 0,
       defaultValue: t('timeline.OTHER'),
     });
-  return (entry) => {
+  return (entry, all) => {
+    // A loan that was forgiven in part or whole is closed, never repaid.
+    if (entry.kind === 'COMPLETED' && all.some(({ kind }) => kind === 'FORGIVEN')) return t('timeline.closed');
+    if (entry.kind === 'FORGIVEN' && entry.month === entry.to_month) return t('timeline.forgivenOne', { amount: entry.amount === null ? '—' : formatSar(entry.amount), month: entry.month ? monthLabel(entry.month) : '—' });
     if (entry.kind === 'PAYOUT_DUE_CHANGED') {
       const { due_before: was, due_after: now } = entry;
       return t(now ? (was ? 'timeline.PAYOUT_DUE_CHANGED' : 'timeline.dueSet') : 'timeline.dueGone', { before: was ? dates.civil(was) : '—', after: now ? dates.civil(now) : '—' });
@@ -54,7 +57,7 @@ export function LoanTimeline({ id, revision }: { id: string; revision: number })
         <ol aria-labelledby="loan-timeline" className="flex flex-col gap-3 border-s border-border ps-4 text-sm">
           {state.data.items.map((entry, index) => (
             <li key={index}>
-              <p>{sentence(entry)}</p>
+              <p>{sentence(entry, state.data.items)}</p>
               {entry.reason ? <p className="text-muted-foreground">{t('change.because', { reason: entry.reason })}</p> : null}
               <p className="text-xs text-muted-foreground">{dates.instant(entry.at)}</p>
             </li>

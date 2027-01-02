@@ -41,7 +41,7 @@ export const isFree = (item: LoanInstallment) => item.status === 'SCHEDULED' && 
 export const sumOf = (items: ReadonlyArray<{ amount: number }>) => items.reduce((sum, item) => sum + item.amount, 0);
 
 /** Steps somebody takes on the loan itself: the server names him, and nobody in the employee's own view. */
-const STEPS: readonly Event['kind'][] = ['DISBURSED', 'DISBURSEMENT_CORRECTED', 'PAYOUT_SET_IN_RUN', 'PAYOUT_SET_OUTSIDE', 'PAYOUT_DUE_CHANGED', 'POSTPONED', 'RESCHEDULED', 'SETTLED_EARLY', 'CANCELLED', 'GUARANTORS_ADDED', 'DESCRIPTION_ADDED'];
+const STEPS: readonly Event['kind'][] = ['DISBURSED', 'DISBURSEMENT_CORRECTED', 'PAYOUT_SET_IN_RUN', 'PAYOUT_SET_OUTSIDE', 'PAYOUT_DUE_CHANGED', 'POSTPONED', 'RESCHEDULED', 'SETTLED_EARLY', 'CANCELLED', 'GUARANTORS_ADDED', 'DESCRIPTION_ADDED', 'FORGIVEN'];
 
 export function record(db: LoansDb, loan: Loan, kind: Event['kind'], more: Partial<Event> = {}) {
   const entry: Event = { at: now(), kind, month: null, to_month: null, amount: null, count: null, reason: null, change_request_id: null, ...(STEPS.includes(kind) && loan.employee_id !== db.meEmployeeId ? { actor: loanActor(db) } : {}), ...more };
@@ -86,23 +86,26 @@ export function previewLoan(db: LoansDb, employeeId: string, input: Schemas['Loa
 function ofMonths(loan: Loan): Pick<Loan, 'monthly_amount' | 'first_deduction_month' | 'last_deduction_month'> {
   const rows = loan.installments.filter((item) => item.state !== 'RESCHEDULED' && !isEarlyPayment(item, loan.installments));
   const open = rows.filter((item) => item.status === 'SCHEDULED');
+  // A forgiven month only when nothing was repaid.
+  const taken = rows.filter((item) => item.status !== 'FORGIVEN');
+  const span = taken.length > 0 ? taken : rows;
   const counts = new Map<number, number>();
-  for (const { amount } of open.length > 0 ? open : rows) counts.set(amount, (counts.get(amount) ?? 0) + 1);
+  for (const { amount } of open.length > 0 ? open : span) counts.set(amount, (counts.get(amount) ?? 0) + 1);
   return {
     monthly_amount: [...counts].sort((a, b) => b[1] - a[1] || b[0] - a[0])[0]?.[0] ?? null,
-    first_deduction_month: rows[0]?.due_month ?? null,
-    last_deduction_month: rows.at(-1)?.due_month ?? null,
+    first_deduction_month: span[0]?.due_month ?? null,
+    last_deduction_month: span.at(-1)?.due_month ?? null,
   };
 }
 
 /** Everything the server derives on a read: stage, states, balances, the next installment, the order. */
 export function refresh(db: LoansDb, loan: Loan, via: Loan['completed_via'] = 'PAYROLL') {
   if (loan.status === 'ACTIVE' && loan.disbursement && !loan.installments.some((item) => item.status === 'SCHEDULED')) {
-    Object.assign(loan, { status: 'COMPLETED', completed_via: via, completed_at: now() });
+    Object.assign(loan, { status: 'COMPLETED', completed_via: loan.installments.some((item) => item.status === 'FORGIVEN') ? 'FORGIVEN' : via, completed_at: now() });
     record(db, loan, 'COMPLETED');
   }
   loan.payout_ways = waysOf(db, loan);
-  loan.stage = loan.status === 'ACTIVE' ? (loan.disbursement ? 'REPAYING' : 'AWAITING_PAYOUT') : STAGES[loan.status];
+  loan.stage = loan.status === 'ACTIVE' ? (loan.disbursement ? 'REPAYING' : 'AWAITING_PAYOUT') : loan.completed_via === 'FORGIVEN' ? 'FORGIVEN' : STAGES[loan.status];
   const current = monthOf(db.today);
   for (const item of loan.installments) {
     if (item.status === 'DEDUCTED') item.state = 'DEDUCTED';
@@ -114,10 +117,12 @@ export function refresh(db: LoansDb, loan: Loan, via: Loan['completed_via'] = 'P
   loan.installments.sort((a, b) => a.due_month.localeCompare(b.due_month) || a.seq - b.seq);
   const open = loan.status === 'ACTIVE' ? loan.installments.filter((item) => item.status === 'SCHEDULED') : [];
   loan.repaid = sumOf(loan.installments.filter((item) => item.status === 'DEDUCTED' || item.status === 'SETTLED'));
+  loan.forgiven = sumOf(loan.installments.filter((item) => item.status === 'FORGIVEN'));
   const unpaid = loan.stage === 'AWAITING_PAYOUT';
   loan.outstanding = unpaid ? 0 : sumOf(open);
   if (unpaid) loan.awaiting_payout_amount = sumOf(open);
   else delete loan.awaiting_payout_amount;
+  loan.open_after_forgiving = loan.forgiven > 0 ? loan.outstanding : null;
   loan.in_payroll = sumOf(open.filter((item) => item.payroll_run_id));
   refreshSkips(db, loan);
   Object.assign(loan, ofMonths(loan));
@@ -432,6 +437,31 @@ function settleOnce(db: LoansDb, loan: Loan, body: Schemas['SettleInput'] | null
   return answer;
 }
 
+/** As `forgive.rs`: all that is open and that no run keeps; a run that is only calculated lets its installment go. */
+function forgive(db: LoansDb, loan: Loan, input: Schemas['ForgiveInput']): Schemas['LoanForgiving'] {
+  notOwn(db, loan);
+  const reason = checkReason(input.reason);
+  const key = input.idempotency_key;
+  const before = key ? db.sent.get(key) : undefined;
+  if (before && (before.content !== reason || before.loan !== loan.id)) throw conflict('idempotency_key', 'KEY_REUSED');
+  if (before) return { forgiven_amount: before.forgiven!, left_in_payroll: loan.in_payroll, loan, repeated: true };
+  repaying(loan);
+  sameVersion(loan, input.schedule_version);
+  if (db.changes.some((change) => change.loan_id === loan.id && change.kind === 'SETTLE' && change.status === 'APPROVED')) throw conflict('change_request_id', 'APPROVED_REQUEST_OPEN');
+  // A run that this mock does not know (`holdInRun`) was sent.
+  const keeps = (run: string) => !db.runs || db.runs.closed(run) || Boolean(db.runs.bankFile?.(run));
+  const rows = loan.installments.filter((item) => item.status === 'SCHEDULED' && !(item.payroll_run_id && keeps(item.payroll_run_id)));
+  if (rows.length === 0) throw conflict('status', 'NOTHING_TO_FORGIVE');
+  const forgiven_amount = sumOf(rows);
+  db.runs?.recalculate(new Set(rows.flatMap((item) => item.payroll_run_id ?? [])));
+  for (const item of rows) Object.assign(item, { status: 'FORGIVEN', state: 'FORGIVEN', payroll_run_id: null, closed_at: now() });
+  loan.schedule_version += 1;
+  record(db, loan, 'FORGIVEN', { month: rows[0]!.due_month, to_month: rows.at(-1)!.due_month, amount: forgiven_amount, count: rows.length, reason });
+  refresh(db, loan);
+  if (key) db.sent.set(key, { content: reason, loan: loan.id, forgiven: forgiven_amount });
+  return { forgiven_amount, left_in_payroll: loan.in_payroll, loan };
+}
+
 function settle(db: LoansDb, loan: Loan, input: Schemas['SettleInput'] | null): Schemas['EarlySettlement'] {
   notOwn(db, loan);
   repaying(loan);
@@ -610,6 +640,8 @@ export function actOnLoan(db: LoansDb, loan: Loan, call: string, body: unknown, 
       return planReschedule(db, loan, body as PlanInput);
     case 'post /settle':
       return settleOnce(db, loan, body as Schemas['SettleInput'] | null);
+    case 'post /forgive':
+      return forgive(db, loan, body as Schemas['ForgiveInput']);
     case 'get /change-requests':
       return { items: db.changes.filter((change) => change.loan_id === loan.id) };
     case 'post /change-requests':

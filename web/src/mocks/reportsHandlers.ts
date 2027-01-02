@@ -386,7 +386,10 @@ function loans(db: ReportsDb, url: URL): Schemas['LoansReport'] {
       // The last one is approved and not paid out yet (T-0193).
       ...(i > 0 && i === all.length - 1
         ? { repaid: 0, outstanding: 0, awaiting_payout: 600_000, open_installments: 6 }
-        : { repaid: 200_000, outstanding: 400_000, open_installments: 4 }),
+        : // Of the second one a part is forgiven, and a payroll run still deducts the rest (T-0279 S4).
+          i === 1
+          ? { repaid: 200_000, forgiven: 300_000, outstanding: 100_000, open_installments: 1 }
+          : { repaid: 200_000, outstanding: 400_000, open_installments: 4 }),
       installment_count: 6,
       next_due_month: db.people.today.slice(0, 7),
     }));

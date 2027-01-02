@@ -44,8 +44,8 @@ export function SettleDialog({
   requests: LoadState<unknown>['status'];
   onReadRequests: () => void;
   onClose: () => void;
-  /** `problem`: it is recorded, and its file did not get there. */
-  onSettled: (result: EarlySettlement, problem: FileResult | null) => void;
+  /** `problem`: it is recorded, and its file did not get there. `changed`: recorded as it was sent first, not as it was changed after. */
+  onSettled: (result: EarlySettlement, problem: FileResult | null, changed: boolean) => void;
   onRefused: () => void;
 }) {
   const { t } = useLoansTranslation();
@@ -95,13 +95,14 @@ export function SettleDialog({
   }
 
   async function look() {
-    const looked = await lookForPayment(client, loanId, attempt.current!);
+    const [what, paid] = [validateSettle(amounts).body, validatePayment(payment, today).body];
+    const looked = await lookForPayment(client, loanId, attempt.current!, what && paid ? { ...what, ...paid } : null);
     remember(looked.attempt);
     return looked.seen;
   }
 
   async function submit() {
-    if (looks) return save(() => Promise.reject(new Error('nothing is sent in doubt')), (result: EarlySettlement) => void finish(result), look);
+    if (looks) return save(() => Promise.reject(new Error('nothing is sent in doubt')), (result: EarlySettlement, changed) => void finish(result, changed), look);
     if (before.state.status !== 'ready' || unread) {
       if (before.state.status === 'failed') before.reload();
       if (!answers && requests === 'failed') onReadRequests();
@@ -125,19 +126,21 @@ export function SettleDialog({
         remember({ ...now, sent: [...now.sent, mine], file: file !== null });
         return loansApi.settle(client, loan.id, { ...body, idempotency_key: now.key });
       },
-      (result, repeated) => void finish(repeated ? { ...result, repeated } : result),
+      (result, changed) => void finish(result, changed),
       look,
       () => remember({ ...attempt.current!, sent: attempt.current!.sent.slice(0, -1) }),
     );
   }
 
   /** It is recorded; what happens to its file changes nothing about that. */
-  async function finish(result: EarlySettlement) {
+  async function finish(result: EarlySettlement, changed = false) {
     const had = attempt.current?.file ?? false;
     kept.drop();
-    if (!file || !result.payment_id) return onSettled(result, had && !file ? 'LOST' : null);
+    // A file chosen for a changed payment is not the one of the payment that is recorded.
+    if (file && changed) return onSettled(result, 'OTHER', true);
+    if (!file || !result.payment_id) return onSettled(result, had && !file ? 'LOST' : null, changed);
     setAttaching(true);
-    onSettled(result, await attachToSettlement(client, result.payment_id, file));
+    onSettled(result, await attachToSettlement(client, result.payment_id, file), changed);
   }
 
   return (

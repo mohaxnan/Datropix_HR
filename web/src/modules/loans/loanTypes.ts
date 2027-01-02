@@ -47,6 +47,9 @@ export type RescheduleInput = Schemas['RescheduleInput'];
 export type ReschedulePreview = Schemas['ReschedulePreview'];
 export type EligibilityCheck = Schemas['EligibilityCheck'];
 export type SettleInput = Schemas['SettleInput'];
+export type ForgiveInput = Schemas['ForgiveInput'];
+/** What was forgiven, and the loan after it (T-0279 S4). */
+export type LoanForgiving = Schemas['LoanForgiving'];
 export type SettleEffect = Schemas['SettleEffect'];
 export type LoanChangeKind = Schemas['LoanChangeKind'];
 export type LoanChangeStatus = Schemas['LoanChangeStatus'];

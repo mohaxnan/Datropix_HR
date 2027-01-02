@@ -294,12 +294,16 @@ describe('one key for one early payment, until its answer is known (q1040-1)', (
   const LOOK = 'Check whether it was recorded';
   /** A server that notes the keys; `hides`: what is recorded is not among the payments it shows; `down`: nothing arrives. */
   function listening(lost = false) {
-    const seen = { bodies: [] as SettleInput[], hides: false, down: false, lost };
+    const seen = { bodies: [] as SettleInput[], files: 0, hides: false, down: false, lost };
     const api = mockApi(
       [
         http.post('*/v1/loans/:id/settle', async ({ request }) => {
           seen.bodies.push((await request.clone().json()) as SettleInput);
           return seen.down ? HttpResponse.error() : undefined;
+        }),
+        http.post('*/v1/files*', () => {
+          seen.files += 1;
+          return undefined;
         }),
         http.get('*/v1/loans/:id/settlements', () => (seen.hides ? HttpResponse.json({ items: [] }) : undefined)),
       ],
@@ -373,9 +377,34 @@ describe('one key for one early payment, until its answer is known (q1040-1)', (
     const amount = dialog.getByLabelText(/^Amount in SAR/);
     await at.user.clear(amount);
     await at.user.type(amount, '1500');
+    await at.user.upload(dialog.getByLabelText(/^File of the payment/), new File(['%PDF-1.7 synthetic'], 'other.pdf', { type: 'application/pdf' }));
     await press();
-    expect(await screen.findByText(/^This payment was already recorded the first time: 2,000\.00 SAR/)).toBeInTheDocument();
+    // What was changed is not saved, and its file is not put to the first payment (q1045-2, -3).
+    const said = await screen.findByText(/^This payment was already recorded the first time: 2,000\.00 SAR.*What you changed after that was not saved\. The file you chose was not added/);
+    expect(said.closest('[class*="warning"]')).not.toBeNull();
+    expect(at.seen.files).toBe(0);
     expect(at.recorded()).toHaveLength(1);
+  });
+
+  it('changed while it is not known what became of the first: what is found is said to be the first', async () => {
+    let blind = false;
+    const api = mockApi([http.get('*/v1/loans/:id/settlements', () => (blind ? HttpResponse.error() : undefined))], { ...HR, lost: (request) => posts('/settle')(request) && (blind = true) });
+    const { user } = open(api, REPAYING);
+    await user.click(await button('Early settlement'));
+    const dialog = await dialogOf('Settle the loan early');
+    await waitFor(() => expect(dialog.getByLabelText(/^Payment date/)).toBeEnabled());
+    await user.click(dialog.getByRole('radio', { name: 'A part of it' }));
+    const amount = dialog.getByLabelText(/^Amount in SAR/);
+    await user.type(amount, '2000');
+    await user.type(dialog.getByLabelText(/^Payment date/), api.db.today);
+    await user.selectOptions(dialog.getByLabelText(/^Payment method/), 'CASH');
+    await user.click(dialog.getByRole('button', { name: 'Record payment' }));
+    await dialog.findByRole('button', { name: LOOK });
+    await user.clear(amount);
+    await user.type(amount, '1500');
+    blind = false;
+    await user.click(dialog.getByRole('button', { name: LOOK }));
+    expect(await screen.findByText(/^This payment was already recorded the first time: 2,000\.00 SAR.*What you changed after that was not saved\./)).toBeInTheDocument();
   });
 
   it('another amount, and the first payment cannot be found: nothing more can be sent from here', async () => {

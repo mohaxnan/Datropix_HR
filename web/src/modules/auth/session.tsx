@@ -55,8 +55,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const apply = useCallback((next: SessionState) => {
     version.current += 1;
     csrfToken.current = next.status === 'signed-in' ? next.session.csrf_token : null;
-    // What another person or company left in this tab is not for who is signed in now (q1029-13).
-    if (next.status === 'signed-in') forgetThisTab(next.session.membership_id);
+    // What another person left in this tab is not for who is signed in now (q1029-13).
+    if (next.status === 'signed-in') forgetThisTab(next.session.user_id);
     setState(next);
   }, []);
 

@@ -487,7 +487,7 @@ describe('a request for somebody chosen in the form, whose answer is lost (q1029
 describe('one key for one request, for who may not see the loans (q1040-1)', () => {
   it.each([
     ['the same again is stored once, and its page says that it was there', '1200', null],
-    ['something else under it is not sent', '1300', /^The first request was recorded with what was in it then/],
+    ['something else under it is not sent', '1300', /^The first request was recorded with what was in it then.*ask whoever manages the loans/],
   ])('%s', async (_what, second, said) => {
     let lost = true;
     const keys: unknown[] = [];
@@ -537,4 +537,16 @@ describe('one key for one request, for who may not see the loans (q1040-1)', () 
     expect(db.loans).toHaveLength(count + 1);
     expect(new Set(keys).size).toBe(1);
   }, 20_000);
+});
+
+it.each([
+  ['1', /^This request was already recorded the first time\. You see it as it is now\.$/],
+  ['changed', /What you changed after that was not sent\.$/],
+])('the page of a repeated request (%s) says so once, and its address does not keep it (q1045-3, -5)', async (repeated, said) => {
+  const { client, db } = mockApi([], HR);
+  const id = db.loans[0]!.id;
+  window.history.replaceState(null, '', `/loans/${id}?repeated=${repeated}`);
+  renderScreen(<LoanPage id={id} />, { client, permissions: ALL, locale: 'en' });
+  expect(await screen.findByText(said)).toBeInTheDocument();
+  expect(window.location.pathname + window.location.search).toBe(`/loans/${id}`);
 });

@@ -264,6 +264,15 @@ const FILTERED: Array<{ code: Code; others: Array<[label: string, param: string,
   { code: 'EOS_LIABILITY', others: [['On', 'as_of', '2026-11-30']] },
 ];
 
+it('what the company forgave has its own column beside what was repaid (T-0279 S4)', async () => {
+  const api = mockApi();
+  open('/reports/loans', 'en', api);
+  const table = await screen.findByRole('table', { name: 'Loans per employee' });
+  const heads = within(table).getAllByRole('columnheader').map((cell) => cell.textContent);
+  expect(heads.slice(heads.indexOf('Repaid'), heads.indexOf('Repaid') + 2)).toEqual(['Repaid', 'Forgiven']);
+  expect(within(table).getAllByRole('row').some((row) => row.textContent!.includes('2,000.003,000.001,000.00'))).toBe(true);
+});
+
 describe('loans not paid out yet (T-0193)', () => {
   it('have their own figure beside what is owed', async () => {
     open('/reports/loans', 'en');

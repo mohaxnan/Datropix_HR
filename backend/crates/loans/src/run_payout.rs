@@ -667,7 +667,7 @@ pub async fn paid(
 }
 
 /// The payment of `payslips` is taken back: the loans on them wait for it again, on the same payslips. Returns the employees
-/// whose loan is repaid already, or stands in a run that was sent or locked: then nothing may be taken back, and the caller
+/// whose loan is repaid or forgiven already, or stands in a run that was sent or locked: then nothing may be taken back, and the caller
 /// drops the transaction. An installment in a run that is only calculated is free again and that run asks for a new
 /// calculation. Audited per loan.
 pub async fn unpaid(
@@ -682,7 +682,9 @@ pub async fn unpaid(
             || loan.installments.iter().any(|row| {
                 matches!(
                     row.status,
-                    InstallmentStatus::Deducted | InstallmentStatus::Settled
+                    InstallmentStatus::Deducted
+                        | InstallmentStatus::Settled
+                        | InstallmentStatus::Forgiven
                 )
             });
         let open = || {

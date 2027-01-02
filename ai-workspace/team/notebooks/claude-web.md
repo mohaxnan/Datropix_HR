@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-web
 
-> Role: React/Vite web app, UI system (Tailwind/shadcn/Motion), RTL, i18n, Hijri display (team/ROSTER.md) · Last updated: 2027-01-02 (T-0279 S3: loans in the file)
+> Role: React/Vite web app, UI system (Tailwind/shadcn/Motion), RTL, i18n, Hijri display (team/ROSTER.md) · Last updated: 2027-01-02 (T-0279 S4: forgiving a loan)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: `web/**`, `packages/i18n/**`, `packages/design-tokens/**`, `packages/date-utils/**` (`packages/ui/**` if created).
@@ -9,6 +9,8 @@
   Outside my zone → issue in reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2027-01-02, T-0279 S4, forgiving: `loans/ForgiveDialog.tsx`, `ForgivenNote.tsx`; what a run keeps is worked out from `useHeldRuns`, and a run the reader may not see is said as unknown, never guessed. A new stage needs a place in
+  both status maps, the filter, the totals, the run's drawer, the report, the history and the notices. A forgiven amount is never added to what was paid. Keys of `thisTab` are `<user>.<membership>`; `forgetThisTab(user)` clears one person.
 - 2027-01-02, T-0280 S3m, second part: the list of pay items takes the pay group (`usePayItems(kind, group)`); the answer to a PATCH has no `pay_group_setting`, so `put` keeps the one that was known. `PUT …/setting` still replaces everything: read it right before. Words for `also_taken_by_system` are `names.twice.<code of the line>`; an unknown code is not shown. A new ready type in `entry_names.rs` needs `ENTRY_TYPES`, `line.*` and `allItems.ts` at the same time, because `payrollModel.test.ts` compares them.
 - 2027-01-02, T-0280 S3m: `usePageTitle` (`app/pageTitle.ts`) names the browser tab; the youngest mounted head wins, because a list can stay mounted behind its form. Other areas can call it from their own head. The insurance rates are at `/admin/settings/social-insurance` and are a part of the section PAY_COMPONENTS (`PART_OF` in `SettingsRoutePage`).
 - 2027-01-02, T-0284 web (#1034, on #1032): two kinds of exempt employees. `NoDeductionNote` (`time/timeUi.tsx`) is the one line for an exempt day; `costsNothing` in `sheetModel.ts` takes the

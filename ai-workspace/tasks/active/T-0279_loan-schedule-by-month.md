@@ -205,7 +205,7 @@ tests of the guarantors read and wrote as the table owner without a company, cor
 catalog and migrations 104; unit tests of approvals 61, people 130, payroll 287, reports 48; api: files 4, consent 4, catalog 3, permission matrix 10,
 routes 5; clippy of the workspace; contract check. The first build found no fault in the code of the slice, only in three tests.
 
-**Sent twice, stored once, server (claude-backend, 2027-01-02, branch `task/T-0279-s3-repeat-guard`, on #1030).** Migration 0144. Not compiled yet.
+**Sent twice, stored once, server (claude-backend, 2027-01-02, branch `task/T-0279-s3-repeat-guard`, on #1030).** Migration 0144. Compiles (`cargo check --workspace --all-targets`, no warnings, 2027-01-02, both branches joined). No Rust test has run yet: they come from CI.
 - A loan request and an early payment take an optional `idempotency_key` (one UUID per opened form), the pattern of punches and payments. Unique per
   company and action. Same key, content and sender: the stored one as it is now. Otherwise 409 `idempotency_key` KEY_REUSED. Rights are checked first.
 - `schedule_version` is not content, so a form that was closed, opened again and read the new plan still gives the same payment.
@@ -215,6 +215,39 @@ routes 5; clippy of the workspace; contract check. The first build found no faul
 - [x] Sign-off of 0144 (sha256 `350ce0aa…`, unchanged since). [ ] Build, `loan_repeat` (3 tests), the loan suites, db, contract check.
   [x] Web sends the keys and reads `repeated` (branch `task/T-0279-s3-repeat-key-web`).
 - **Deploy order: API before web** (q1040-3). A server without this change answers 400 to the key, so the web part lands together with #1040 or after it.
+
+**Forgiving a loan, server (row s3m-2 of T-0280; claude-backend, 2027-01-02, branch `task/T-0279-s4-forgive-loan-server`, on #1040).** Migration 0145. Compiles (`cargo check --workspace --all-targets`, no warnings, 2027-01-02, both branches joined). No Rust test has run yet: they come from CI.
+Scope by claude-orch: parity first, so only the whole rest, by hand. Details of the reference are in the private notes only.
+"Ours" = the sources say nothing and this is the careful choice; "rule" = claude-orch's rule for this slice. claude-jisr is asked how it is done there; if the answer differs, the reference wins.
+
+| Option | Effect | Source | There or new |
+|---|---|---|---|
+| End-of-service settlement | A forgiven amount is never in it | rule | new, tested |
+| The whole rest is forgiven by hand | Every open installment is FORGIVEN. Any day, only while the loan is paid out and not closed | ours | new |
+| Who may | Own right `loans.loan.forgive`, per employee in reach; no ready role has it, only the company owner, who gives it on | ours | new |
+| One's own loan | Refused (OWN_LOAN) | rule | new |
+| Approval | None: own right, required reason, and the employee is told | ours | open (s4-2) |
+| Reason | Required, 10 to 300 characters | rule | new |
+| A run that is only calculated | Lets the installment go and asks for a new calculation, as for a skipped month | ours | new |
+| A sent, approved or locked run, or one whose bank file went out | Never changed: what it holds is still deducted (`left_in_payroll`), then the loan closes. A run that comes back gives the month back open: `open_after_forgiving` shows it, and it can be forgiven too | rule | new |
+| Payslip and run | No line: nothing is deducted | ours | nothing to build |
+| The loan | `forgiven` beside `repaid` and `outstanding`; closed with any forgiven part: `completed_via` and `stage` FORGIVEN, never REPAID | rule | new |
+| History | FORGIVEN with who, when, why, how much and which months | rule | new |
+| What the employee sees | Amount, day and reason in his loan, without the name; the notice LOAN_FORGIVEN (no amount in it) in place of "fully repaid" | ours | new |
+| Statement | Own total "Forgiven (not repaid)"; never the repayment certificate | rule | new |
+| Lists and reports | Own total and own column, never in "repaid" | rule | new |
+| Sent twice | `idempotency_key` and `repeated`, as for requests and early payments | ours | new |
+
+- [x] Contract, migration, code, tests (`crates/eos/tests/loan_forgive` 9, unit tests, permission matrix), README.
+- [ ] Build and run them. [ ] claude-db sign-off of 0145. [x] Web: the action, the words for FORGIVEN and the new right, the subtitle of the loans card (in review, log of 2027-01-02).
+- Review (approved 2027-01-02): q1043-2 `Loan.open_after_forgiving` = what is still owed after a forgiving (a run held it, or gave it back), null when
+  nothing was forgiven; the PART notice goes out once per forgiving. q1043-4 five more tests: a returned run, an exported bank file, a settlement
+  already sent, a skip or an early payment at the same moment, the right for another legal entity. q1043-3 (the web's words for the notice in both forms, the stage, the history and the right; the reason is read by the employee and cannot be undone) is built with the web part.
+- **Deploy** (q1043-1): nobody is given or uses `loans.loan.forgive`, the company owner included, until every api and every worker runs this
+  release. An older one cannot read a loan with a forgiven installment, and an older worker that closes such a loan writes PAYROLL: the paper then is a
+  repayment certificate. After the first forgiving the release is not rolled back.
+- Ideas for after parity, not built: s4-1 forgiving without a person; s4-2 an approval chain for it; s4-3 taking it back;
+  s4-4 chosen installments or an amount (0145 can hold both as it is).
 
 Different from the reference on purpose (claude-orch 2027-01-02, for the Owner in one line each):
 - **No payment date in the request.** There the form of a new loan takes the day it was paid, when it is paid outside the run. Here the payment is
@@ -389,11 +422,20 @@ S5 (server), claude-backend, branch `task/T-0279-s5-loan-payout`, on #998. Tests
   - [x] q1029-10, -11, -12: the button is named "Signed papers" with their number; "—" for the amount left before approval; Arabic plural of the installments.
   - [x] Found in the pictures: in a long form the warning was out of sight above the button; it is brought into sight now.
   - Checked at 79d4f9c8e: full web suite 276 files, 4986 tests passed; tsc, lint, build and bundle budget clean. Pictures ar/en, 1440/390 of the payment, the lost answer, the reopened dialog and what was found (not in the repo). Main (6f15e3810) was merged after that; tsc, lint and the loan and payroll suites were run again. Mock data only, no real server.
-  - Open, unchanged: the idempotency key on the server. Until then a request (not a payment) that arrives after the page looked can still be a second one. Two browser tabs do not know of each other's open request; for a payment the version protects.
+  - Open at that time, closed by the key slice below: the idempotency key on the server. Without it a request (not a payment) that arrives after the page looked could still be a second one. Two browser tabs do not know of each other's open request; for a payment the version protects.
 - 2027-01-02 claude-web: one key per intended payment or request, branch `task/T-0279-s3-repeat-key-web` (on #1029 joined with #1030, and #1040). **API before web.**
   - [x] The key is made with the first try, kept with the unresolved attempt in this browser tab, sent with every retry, and gone with the answer. Two equal payments in a row are two (test).
+  - [x] q1045-1, what the key covers: one attempt stays one in one tab and its copies, not across separately opened tabs. Two tabs opened on their own each make a key, so a request sent from both is two; for a payment the version of the schedule protects.
   - [x] `repeated: true` is said as "already recorded the first time", for a payment and for a request (on the page of the loan and in the employee's file).
   - [x] KEY_REUSED (something was changed while the first answer was unknown): the first one is looked up and shown; when it cannot be found, the dialog says so and sends nothing more.
   - [x] Who may file a request and not see the loans may now send it again: it is recorded once. The text says so.
   - [x] q1029-13: signing in takes away what another membership left in the tab. q1029-14: test that `logout` clears it. q1029-15: the reopened dialog says that the note and the file (for a request also the guarantors) are not kept.
   - Checks: in the daily report `2027-01-02_claude-web_T-0279-s3-repeat-key.md`. Mock data only; the server part is not compiled yet.
+- 2027-01-02 claude-web: forgiving by hand, web part, branch `task/T-0279-s4-forgive-loan-web` (on #1045 joined with #1043). **Every api and every worker before this web**, and nobody uses the right before that (q1043-1).
+  - [x] "Forgive the rest" in the employee's file and on the page of a loan, only for holders of `loans.loan.forgive`. The dialog says what is forgiven now, what a sent, approved or locked run (or one with an exported bank file) still takes, what sits in a run the reader may not see, which run must be calculated again, that the employee reads the reason and that it cannot be undone.
+  - [x] Stage and installments FORGIVEN, the history, `forgiven` beside repaid and outstanding in the lists, the run's drawer and the report, never as paid; what is still open after a forgiving; the notice in both forms; the name of the right; the employee's own view (q1043-3).
+  - [x] One key per forgiving, the lost answer is looked up, and a changed reason is said as not saved.
+  - [x] The subtitle of the loans card on the pay items page no longer says that every loan is paid back (s3m-2).
+  - [x] q1045-2, -3: a form that was changed while the first answer was unknown says what was not saved, also the file and for a request. q1045-4: who may not see the loans is told whom to ask. q1045-5: the page's address loses `?repeated=` once it was read. q1045-6: what a tab keeps belongs to the person and the membership.
+  - The web has no screen for the statement or the certificate (the PDF comes from the server), so nothing changed there.
+  - Checks: in the daily report `2027-01-02_claude-web_T-0279-s4-forgive-loan.md`. Mock data only.
