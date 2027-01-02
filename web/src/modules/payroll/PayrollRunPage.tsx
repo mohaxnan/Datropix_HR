@@ -457,6 +457,7 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
         onPayslipsAgain={data.reloadPayslips}
         stops={stops}
         run={run}
+        entityName={entityName}
         returned={returned}
         request={request}
         late={late}

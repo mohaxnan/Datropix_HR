@@ -7,8 +7,10 @@ import { createMockApiClient } from '@/mocks/mockApiClient';
 import { createPayrollDb, createPayrollHandlers, linkPayrollApprovals, sendRun } from '@/mocks/payrollHandlers';
 import { createPeopleDb } from '@/mocks/peopleData';
 import { createPeopleHandlers } from '@/mocks/peopleHandlers';
+import { leaveOut } from '@/mocks/salaryHoldsMock';
 import { renderScreen } from '@/test/fakeApi';
 import { payrollApi } from '../payrollApi';
+import { formatSar } from '../payrollModel';
 import { PayrollRunPage } from '../PayrollRunPage';
 import { runAction, runActions } from './runPageTestKit';
 
@@ -19,7 +21,7 @@ beforeEach(() => window.history.replaceState(null, '', '/payroll/runs/x'));
 
 const READER = grantedPermissions([PERMISSION.payrollRunRead, PERMISSION.employeeRead]);
 
-async function setup({ sender = MOCK_COLLEAGUE, extra = [] as RequestHandler[] } = {}) {
+async function setup({ sender = MOCK_COLLEAGUE, extra = [] as RequestHandler[], facts = {} as Record<string, number>, leftOut = false } = {}) {
   const people = createPeopleDb({ count: 6 });
   const payroll = createPayrollDb({ people });
   const approvals = createApprovalsDb({ withRequests: false });
@@ -27,10 +29,13 @@ async function setup({ sender = MOCK_COLLEAGUE, extra = [] as RequestHandler[] }
   const client = createMockApiClient([...extra, ...createPeopleHandlers(people), ...createPayrollHandlers(payroll), ...createApprovalsHandlers(approvals)]);
   const run = payroll.runs.find((candidate) => candidate.status === 'DRAFT')!;
   await payrollApi.calculate(client, run.id);
+  const out = payroll.payslips.get(run.id)![1]!;
+  if (leftOut) leaveOut(payroll, run.id, out.employee_id, 'NO_CONTRACT');
   sendRun(payroll, run, sender);
   const request = approvals.requests.at(-1)!;
   if (sender !== MOCK_ME) request.assignee_membership_id = MOCK_ME;
-  return { run, request, show: () => renderScreen(<PayrollRunPage runId={run.id} />, { client, permissions: READER }) };
+  Object.assign(request.facts, facts);
+  return { approvals, slips: payroll.payslips.get(run.id)!, out, run, request, show: () => renderScreen(<PayrollRunPage runId={run.id} />, { client, permissions: READER }) };
 }
 
 const button = (name: string) => screen.findByRole('button', { name });
@@ -48,6 +53,70 @@ describe('a run that waits for this reader', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(screen.queryByRole('button', { name: 'اعتماد المسير' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'رفض المسير' })).toBeNull();
+  });
+
+  it('the question says whom the run pays and the net they get, not the net of the whole run (q1098-2)', async () => {
+    const api = await setup({ leftOut: true });
+    expect(api.out.net_amount).toBeGreaterThan(0);
+    const { user } = api.show();
+    await user.click(await button('اعتماد المسير'));
+    const dialog = within(await screen.findByRole('dialog'));
+    const whole = api.slips.reduce((sum, one) => sum + one.net_amount, 0);
+    expect((await dialog.findByText('موظفون يُصرف لهم')).nextElementSibling).toHaveTextContent(new RegExp(`^${api.slips.length - 1}$`));
+    expect(dialog.getByText('صافي الرواتب').nextElementSibling).toHaveTextContent(formatSar(whole - api.out.net_amount));
+    expect(dialog.getByText('المستبعدون').nextElementSibling).toHaveTextContent(/^1$/);
+    expect(screen.getByRole('dialog')).not.toHaveTextContent(formatSar(whole));
+  });
+
+  it('nobody approves while who is left out cannot be read; he may still reject (q1098-2)', async () => {
+    let broken = true;
+    const api = await setup({ leftOut: true, extra: [http.get('*/v1/payroll/runs/:runId/summary', () => (broken ? HttpResponse.json({ error: { code: 'INTERNAL', message: 'x', request_id: 'r', details: [] } }, { status: 500 }) : undefined))] });
+    const { user } = api.show();
+    await user.click(await button('رفض المسير'));
+    expect(within(await screen.findByRole('dialog')).getByRole('button', { name: 'رفض' })).toBeEnabled();
+    await user.keyboard('{Escape}');
+    await user.click(await button('اعتماد المسير'));
+    const dialog = within(await screen.findByRole('dialog'));
+    const doubt = (await dialog.findByText(/ولا يُعتمد قبل التحقق منهم/)).closest<HTMLElement>('[role=alert]')!;
+    expect(dialog.getByRole('button', { name: 'اعتماد' })).toBeDisabled();
+    expect(dialog.queryByText('صافي الرواتب')).toBeNull();
+    broken = false;
+    await user.click(within(doubt).getByRole('button'));
+    await dialog.findByText('المستبعدون');
+    expect(dialog.getByRole('button', { name: 'اعتماد' })).toBeEnabled();
+  });
+
+  it('the question tells what the request tells: the run, court deductions, earlier salaries, amounts outside the run (q1098-5)', async () => {
+    const api = await setup({ facts: { above_half_count: 2, above_half_total: 150_00, earlier_salary_people: 3, earlier_salary_total: 4_100_00, outside_run_people: 4, outside_run_total: 970_00 } });
+    const { user } = api.show();
+    await user.click(await button('اعتماد المسير'));
+    const box = await screen.findByRole('dialog');
+    expect(box.querySelector('[data-which-run]')).toHaveTextContent(String(api.request.facts.legal_entity_name_ar));
+    const valueOf = (label: string) => within(box).getByText(label).nextElementSibling;
+    expect(valueOf('موظفون يُخصم منهم فوق النصف بحكم قضائي')).toHaveTextContent('2');
+    expect(valueOf('لهم رواتب أشهر سابقة تُصرف مع هذا الراتب')).toHaveTextContent('3');
+    expect(valueOf('مجموعها، وليس ضمن الصافي')).toHaveTextContent(formatSar(4_100_00));
+    expect(valueOf('لهم مبالغ تُصرف يدويًا خارج المسير')).toHaveTextContent('4');
+    expect(valueOf('مجموع ما يُصرف خارج المسير، وليس ضمن الصافي')).toHaveTextContent(formatSar(970_00));
+  });
+
+  it('once decided the question closes and is not asked again, though the run has not followed yet; then the page says so (q1098-3)', async () => {
+    const api = await setup();
+    // The job of the server that moves the run has not run.
+    const job = api.approvals.onClosed;
+    api.approvals.onClosed = () => null as never;
+    const { user } = api.show();
+    await user.click(await button('اعتماد المسير'));
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'اعتماد' }));
+    expect(await screen.findByText('تم تسجيل قرارك: اعتماد.')).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(api.run.status).toBe('REVIEWED');
+    expect(screen.queryByRole('button', { name: /^(اعتماد|رفض) المسير$/ })).toBeNull();
+    const late = (await screen.findByText(/^سُجّل قرارك، ولم تتغيّر حالة المسير بعد/, {}, { timeout: 9_000 })).closest<HTMLElement>('[data-run-line]')!;
+    expect(screen.queryByRole('button', { name: /^(اعتماد|رفض) المسير$/ })).toBeNull();
+    job?.(api.request);
+    await user.click(within(late).getByRole('button'));
+    await waitFor(() => expect(screen.queryByText(/^سُجّل قرارك/)).toBeNull());
   });
 
   it('is rejected only with a reason', async () => {
