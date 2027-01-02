@@ -3,7 +3,7 @@
 > Only claude-orch edits this file (after every phase change, assignment change, or Owner decision).
 > Every other file links here instead of repeating the current phase.
 
-**Last updated:** 2027-01-02 by claude-orch (merged since 12-30: #994 to #1021, #1025, #1026, migrations 0130 to 0140; see item 0)
+**Last updated:** 2027-01-02 by claude-orch (merged since 12-30: #994 to #1028, #1031, #1033, migrations 0130 to 0141; see item 0)
 **Project location:** `~/dev/Datropix_HR` on the Owner's Mac since 2026-12-27 (before: `C:\dev\Datropix_HR`) (outside any cloud-synced folder). Private companion repo: see PRIVATE-REPO.md.
 
 ---
@@ -95,17 +95,17 @@ First of all, check item 1 (CI on main).
    Also merged that day: screen of the pay items (#992), details of the run table (#993). Closed on the Owner's word on 2026-12-30 in the evening.
    **Way of working from 2027-01-02:** one page of the reference at a time, copied whole (screen and server together, every form, menu and rule), then a side-by-side table and a
    real-server save; only then the next page, and only then "ready". First read everything claude-jisr has delivered (private repo) and account for each point as built or not.
-   **State on 2027-01-02, 03:50 (the week's balance was used up on the Owner's word; work goes on after the reset at 08:00):**
-   - **Merged since 12-30:** all of #994 to #1021, #1025 and #1026; migrations to 0140. Run columns, loan types, paying a loan out in the run, formulas, ticket and trip policies, allowances,
+   **State on 2027-01-02, 04:30 (the week's balance was used up on the Owner's word; work goes on after the reset at 08:00):**
+   - **Merged since 12-30:** all of #994 to #1028, #1031 and #1033; migrations to 0141. Run columns, loan types, paying a loan out in the run, formulas, ticket and trip policies, allowances,
      end of service, settlements, deductions per pay group, loan policy per legal entity, how an addition is paid (server), base of overtime and penalties, group switches on the
      attendance sheet, run table part 1, pay group settings.
-   - **One joined tree, lands as #1031:** #1022 (0141), #1023, #1027, #1024, #1028, #1031, #1033 on branch `task/T-0280-s3k-group-item-switch-web`, head 65dc5f9dc, all approved.
-     If #1031 is still open: look at its CI; the permission matrix is the part that had never run to its end. Merge with the merge tool, the others then close by themselves.
+   - **Merged in the night as one joined tree, #1031 (main ffe10686d), all checks green:** #1022 (0141), #1023, #1027, #1024, #1028, #1031, #1033: pay items pages, a switch per pay group for
+     an addition or deduction, run table part 2, notes of a run, printed papers (server).
    - **Then, in this order:**
-     1. #1030 loans in the employee's file, server (0142 signed, approved at 486da1ed4, **never compiled**), then #1029 its web (must not merge without row q1029-1: a payment recorded twice after a lost answer).
+     1. #1030 loans in the employee's file, server (0142 signed, approved at 486da1ed4, **never compiled**), then #1029 its web (q1029-1, a payment recorded twice after a lost answer, is fixed in dd52fe3f0 and needs its re-check; the web on main still has that fault until #1029 lands).
      2. #1035 server gaps of the pay items page (approved at b889d5f64, rows in 706708754, never compiled), then #1036 its web (approved at f6e203676; rows q1036-2 to -4 and s3m-1).
      3. #1032 exemption from deductions only, T-0284 (0143 signed, approved, never compiled), then its web (branch `task/T-0284-exempt-deductions-web`).
-     4. #1037 run table part 3 (blocker B1: the 0.00 of a loan paid out), then part 4 (notes, printing, bank filter).
+     4. #1037 run table part 3 (blocker B1, the 0.00 of a loan paid out, is fixed in 3d20849a9 and needs its re-check, the full suite and CI), then part 4 (notes, printing, bank filter; draft on `task/T-0280-s5-run-table-web-4`, tests not written).
      5. Not started: full overtime editor, paying tickets and trips in the run, expense claims, a loan that is forgiven, the server's own guard against a repeated payment.
    - One build at a time; a shared CARGO_TARGET_DIR saves a full build, but touch the sources when another worktree built it. The disk is the limit (about 10 GB free).
    - **Page 1, pay components:** the comparison of all five tabs with the reference is written (private, orch's evidence folder). The page is not "ready" before its rows are in.
@@ -114,7 +114,8 @@ First of all, check item 1 (CI on main).
      overtime or penalties (0139), the first group switch turned ON (0140), the first exemption from deductions only (0143), the two ready deductions (#1035). Before the release of 0140 lock the runs
      that are sent; an open month whose sheet was confirmed before it is confirmed again before group switches are used. Guarantors (0142): a way to correct and erase them, and a retention period, before real data.
    Demo: see the last line of this item for the version in it.
-   Demo at the time of writing: main at 4847d87df (#1012), migration 0134, checked on 2027-01-02.
+   Demo at the time of writing: main at ffe10686d (#1031), migration 0141, checked on 2027-01-02 on the real server: pages opened (85 of 86, the known 404 of `/me/schedule`), totals of
+   three runs unchanged, an addition paid outside the run leaves the net alone, a pay group's switch leaves the company and the other group alone, a run note is added, changed and deleted.
    Scope = the acceptance list named in the cards. A slice gets a run against the real server before the Owner sees it in the demo. Items 1–8 follow, or run beside it only where
    they do not touch the payroll or loan files.
 1. Check that CI on main passed in full on its last commit.
@@ -130,7 +131,7 @@ First of all, check item 1 (CI on main).
 7. T-0151 S3: completeness per employee and the filter "what is missing" (server, then web).
 8. Row q942-2: cancelling somebody else's request. T-0265 mobile part.
 
-**Migration numbers:** merged to 0140 · given and signed: 0141 (#1022), 0142 (#1030), 0143 (#1032) · next free 0144 (T-0264 S5 and T-0253 S2 part B take a number when they are close to merging). A number never goes to a slice nobody has started.
+**Migration numbers:** merged to 0141 · given and signed: 0142 (#1030), 0143 (#1032) · next free 0144 (T-0264 S5 and T-0253 S2 part B take a number when they are close to merging). A number never goes to a slice nobody has started.
 
 Building follows `phases/ROADMAP_CORE_HR.md`. Owner questions #36 and #37 are still open.
 
