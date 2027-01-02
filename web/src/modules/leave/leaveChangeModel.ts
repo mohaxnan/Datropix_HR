@@ -120,3 +120,8 @@ export function leaveIdOf(facts: unknown): string | null {
   const id = facts && typeof facts === 'object' ? (facts as Record<string, unknown>).leave_request_id : null;
   return typeof id === 'string' && id ? id : null;
 }
+
+/** The fact `pay_may_differ`: a changed day was in a locked pay run when the change was sent. Absent = not known, and nothing is said. */
+export function payMayDifferOf(facts: unknown): boolean {
+  return typeof facts === 'object' && facts !== null && (facts as Record<string, unknown>).pay_may_differ === true;
+}

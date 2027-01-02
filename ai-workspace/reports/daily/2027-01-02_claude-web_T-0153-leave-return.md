@@ -14,3 +14,4 @@ Branch `task/T-0153-leave-return-web`, on the server branch `task/T-0153-leave-r
 
 ## After the review (q1182-1 to -8)
 - The text of a change that was not applied promises no pay entry: own words and HR words. Absence is said for a cancellation and an early return. Nothing is sent before its effect is shown, and no change is offered before it is known who the reader is. The approval card says when a changed day is in a locked month (fact `pay_may_differ`).
+- Checked after it: words 33, typecheck, lint, 830 tests of leave, approvals, notifications, today and tasks admin, and the build in its budgets. No new pictures.

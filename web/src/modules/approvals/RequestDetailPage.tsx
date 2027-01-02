@@ -9,7 +9,7 @@ import { callApi, useApiLoad } from '@/lib/apiResult';
 import { useDateFormatters } from '@/lib/date';
 import { cn } from '@/lib/utils';
 import { LeaveChangeApprovalDetails } from '@/modules/leave/LeaveChanges';
-import { isLeaveChangeApproval, leaveIdOf } from '@/modules/leave/leaveChangeModel';
+import { isLeaveChangeApproval, leaveIdOf, payMayDifferOf } from '@/modules/leave/leaveChangeModel';
 import { LeaveApprovalDetails, isLeaveApproval } from '@/modules/leave/LeaveApprovalDetails';
 import { CorrectionApprovalDetails, isCorrectionApproval } from '@/modules/time/CorrectionApprovalDetails';
 import { OvertimeRequestApprovalDetails, isOvertimeRequestApproval } from '@/modules/time/OvertimeRequestApprovalDetails';
@@ -144,7 +144,7 @@ export function RequestDetailPage({ id }: { id: string }) {
           requestId={request.id}
           leaveId={leaveIdOf(request.facts)}
           requestStatus={request.status}
-          payMayDiffer={request.facts?.pay_may_differ === true}
+          payMayDiffer={payMayDifferOf(request.facts)}
           fallback={<RequestFactsList request={request} withheld={state.data.facts_withheld === true} />}
         />
       ) : null}
