@@ -876,6 +876,8 @@
         "monthly_minutes": "Monthly limit {{value}}"
       },
       "kinds": "Kinds of excuse allowed: {{n}}",
+      "wholeLateness": "Whole lateness from {{date}}",
+      "wholeLatenessNoDay": "Whole lateness: no start day, counts nothing until it is saved again",
       "noCap": "No monthly cap on requests",
       "cap": "Requests a month: {{n}}",
       "noWindow": "No deadline to send",
@@ -913,6 +915,8 @@
       "NAME_TAKEN": "Another policy of the same kind has this name. Choose another.",
       "STALE_VERSION": "Someone else changed this policy or its order a moment ago. Close and open it again to see the latest version.",
       "LAST_POLICY": "This is the last policy of its kind and cannot be deleted: every employee needs a policy that applies to him. Edit it instead.",
+      "LATENESS_DAY": "Choose a day within 366 days of today, before or after.",
+      "LATENESS_CONFIRMED": "A day this changes is in a confirmed attendance sheet, so nothing was saved. If a start day was saved before, keep it. Otherwise choose a day after that sheet. Or reopen the sheet first if the pay run of its month was not sent.",
       "NOT_THE_SAME_SET": "The list of policies changed while you were ordering it. It was reloaded; order it again.",
       "KIND_FIXED": "The kind of a policy cannot change after it is created.",
       "NOT_FOR_KIND": "The request carries rules that do not belong to this kind of policy. Close the form and open it again.",
@@ -931,6 +935,7 @@
       "range": "The value is out of the allowed range.",
       "multiplier": "Enter the rate as a number, such as 1.75.",
       "duration": "Enter hours, such as 10 or 10:30.",
+      "day": "Choose a day.",
       "kinds": "Choose at least one kind.",
       "channels": "Choose at least one channel.",
       "group": "Choose the location group."
@@ -1009,7 +1014,7 @@
       },
       "lateness": "Lateness",
       "wholeLateness": "Lateness beyond the grace counts in full from the start of the shift",
-      "wholeLatenessHint": "Without this, only the minutes beyond the grace count.",
+      "wholeLatenessHint": "Without this, every shift keeps its own rule: lateness counts from the start of the shift, or only what is beyond the grace.",
       "correctionRules": "Punch-correction rules",
       "emptyIsFree": "An empty field means no limit.",
       "cap": "Requests a month",
@@ -1022,8 +1027,15 @@
       "groupsNone": "The company has no employee groups yet.",
       "groupsOpen": "Open employee groups",
       "unknownGroup": "A group that no longer exists, or that you may not see",
-      "fullDayNotYet": "A whole-day excuse is saved here but not accepted yet: a whole day is still asked for as a leave.",
-      "wholeLatenessNotYet": "This choice is saved but not applied yet: the day is still counted with the minutes beyond the grace only."
+      "fullDayEffect": "Once approved, a day without a punch is an excused absence: nothing is deducted for it and no leave balance is used. The limits in hours count it by the work hours of the day. It holds for requests sent after you save. On a work schedule with hours per week a whole day cannot be asked for, because the day has no hours of its own.",
+      "wholeLatenessEffect": "This raises the lateness deduction for employees whose shift counts only what is beyond the grace. Example: with a grace of 15 minutes, somebody 20 minutes late is counted 20 minutes late, not 5. Lateness within the grace still counts as none.",
+      "latenessFrom": "Counts from",
+      "latenessFromHint": "The first work day it counts on. Days before it stay as they are.",
+      "latenessFromPast": "The days from {{date}} until yesterday are counted again this way too, and their lateness can go up. This cannot be saved when one of them is in a confirmed attendance sheet.",
+      "latenessFromMoved": "It counts from {{date}} now. Moving the start changes how the past days between the two dates are counted. This cannot be saved when one of them is in a confirmed attendance sheet.",
+      "latenessFromMissing": "This choice was switched on earlier without a start day and counts nothing so far. Once you save, it counts from the day below.",
+      "latenessPeople": "It also counts on earlier days since the start day, for whoever the policy covers: employee groups are read as they are at the end of the month of each day, the rest as it is now. So a later change of its people or of the order of the policies counts for those days too, except days in a confirmed attendance sheet.",
+      "latenessOff": "The days from {{date}} until yesterday stay counted in full. From today every shift keeps its own rule."
     },
     "location": {
       "orderDefault": "The policy marked “default” applies to every employee no other policy covers, new hires included.",
@@ -1084,7 +1096,8 @@
     "deleteConfirmHidden": "After deleting, the next policy in the list that covers its employees applies to them. How many they are is hidden from you.",
     "excuse": {
       "applied": "A short-absence request is checked against the employee's excuse policy: the kinds and reasons allowed, how far back a request may reach, and the limits of each kind of reason. Personal and work requests are counted apart.",
-      "notYet": "Two choices are saved but not applied yet: a whole-day excuse (a whole day is still asked for as a leave), and counting the whole lateness once the grace is passed."
+      "effects": "Two choices change how a day is counted: an approved whole-day excuse deducts nothing for a day without a punch, and counting the whole lateness raises the lateness deduction from the start day in the policy.",
+      "deleteWholeLateness": "This policy counted lateness in full. After deleting, its days are counted by the next policy that covers these employees, or by the rule of each shift, earlier days too. Days in a confirmed attendance sheet stay as they are."
     },
     "conflicts": {
       "title": "Employees named by a policy that does not apply to them: {{n}}",

@@ -136,16 +136,17 @@ macro_rules! sheet_probe_cte {
 
 /// T-0150: the start of an INSERT … SELECT over `p` and `f` = one locked payslip that is not paid yet. Without
 /// one (no or another tenant context) `f` is all null and the row is still written: the refusal is then RLS.
+/// A payslip of 0 is paid to nobody (the amount is above 0), so it is never `f`.
 macro_rules! unpaid_payslip {
     () => {
         " FROM p LEFT JOIN LATERAL (SELECT s.id, s.run_id, s.employee_id, s.net_amount FROM payroll_payslips s \
              JOIN payroll_runs r ON r.tenant_id = s.tenant_id AND r.id = s.run_id \
-             WHERE r.payments_tracked AND NOT EXISTS (SELECT 1 FROM payroll_salary_places o \
+             WHERE r.payments_tracked AND s.net_amount > 0 AND NOT EXISTS (SELECT 1 FROM payroll_salary_places o \
                WHERE o.tenant_id = s.tenant_id AND o.run_id = s.run_id AND o.employee_id = s.employee_id \
                  AND o.closed_at IS NULL) \
                AND NOT EXISTS (SELECT 1 FROM payroll_transfer_people h WHERE h.tenant_id = s.tenant_id \
                  AND h.run_id = s.run_id AND h.employee_id = s.employee_id AND h.closed_at IS NULL) \
-             ORDER BY r.period_start LIMIT 1) AS f ON true"
+             ORDER BY r.period_start, s.run_id, s.employee_id LIMIT 1) AS f ON true"
     };
 }
 
@@ -3925,11 +3926,12 @@ pub const FK_PROBES: &[FkProbe] = &[
         statement: "INSERT INTO payroll_salary_places (tenant_id, run_id, employee_id, amount, state, home_run_id) \
                     SELECT $2, s.run_id, s.employee_id, s.net_amount, 'CARRIED', $1::uuid FROM payroll_payslips s \
                     JOIN payroll_runs r ON r.tenant_id = s.tenant_id AND r.id = s.run_id \
-                    WHERE s.tenant_id = $2 AND r.payments_tracked AND $3::uuid IS NOT NULL \
+                    WHERE s.tenant_id = $2 AND s.net_amount > 0 AND r.payments_tracked AND $3::uuid IS NOT NULL \
                     AND NOT EXISTS (SELECT 1 FROM payroll_salary_places o WHERE o.tenant_id = s.tenant_id \
                     AND o.run_id = s.run_id AND o.employee_id = s.employee_id AND o.closed_at IS NULL) \
                     AND NOT EXISTS (SELECT 1 FROM payroll_transfer_people h WHERE h.tenant_id = s.tenant_id \
-                    AND h.run_id = s.run_id AND h.employee_id = s.employee_id AND h.closed_at IS NULL) LIMIT 1",
+                    AND h.run_id = s.run_id AND h.employee_id = s.employee_id AND h.closed_at IS NULL) \
+                    ORDER BY r.period_start, s.run_id, s.employee_id LIMIT 1",
     },
     // T-0261 (0177): an own unpaid salary said to be paid with a transfer of another company.
     FkProbe {
@@ -3938,11 +3940,12 @@ pub const FK_PROBES: &[FkProbe] = &[
         statement: "INSERT INTO payroll_salary_places (tenant_id, run_id, employee_id, amount, state, paid_on, method, transfer_id) \
                     SELECT $2, s.run_id, s.employee_id, s.net_amount, 'HANDED_OVER', DATE '2025-06-01', 'BANK_TRANSFER', $1::uuid \
                     FROM payroll_payslips s JOIN payroll_runs r ON r.tenant_id = s.tenant_id AND r.id = s.run_id \
-                    WHERE s.tenant_id = $2 AND r.payments_tracked AND $3::uuid IS NOT NULL \
+                    WHERE s.tenant_id = $2 AND s.net_amount > 0 AND r.payments_tracked AND $3::uuid IS NOT NULL \
                     AND NOT EXISTS (SELECT 1 FROM payroll_salary_places o WHERE o.tenant_id = s.tenant_id \
                     AND o.run_id = s.run_id AND o.employee_id = s.employee_id AND o.closed_at IS NULL) \
                     AND NOT EXISTS (SELECT 1 FROM payroll_transfer_people h WHERE h.tenant_id = s.tenant_id \
-                    AND h.run_id = s.run_id AND h.employee_id = s.employee_id AND h.closed_at IS NULL) LIMIT 1",
+                    AND h.run_id = s.run_id AND h.employee_id = s.employee_id AND h.closed_at IS NULL) \
+                    ORDER BY r.period_start, s.run_id, s.employee_id LIMIT 1",
     },
     // T-0261: the run, the people and the salaries of a transfer are of its own company.
     FkProbe {
@@ -3979,9 +3982,10 @@ pub const FK_PROBES: &[FkProbe] = &[
         target: FkTarget::PayrollTransfer,
         statement: "INSERT INTO payroll_transfer_people (tenant_id, transfer_id, run_id, employee_id, payslip_id, amount) \
                     SELECT $2, $1::uuid, s.run_id, s.employee_id, s.id, s.net_amount FROM payroll_payslips s \
-                    WHERE s.tenant_id = $2 AND $3::uuid IS NOT NULL AND NOT EXISTS (SELECT 1 FROM payroll_transfer_people h \
-                    WHERE h.tenant_id = s.tenant_id AND h.run_id = s.run_id AND h.employee_id = s.employee_id \
-                    AND h.closed_at IS NULL) LIMIT 1",
+                    WHERE s.tenant_id = $2 AND s.net_amount > 0 AND $3::uuid IS NOT NULL \
+                    AND NOT EXISTS (SELECT 1 FROM payroll_transfer_people h WHERE h.tenant_id = s.tenant_id \
+                    AND h.run_id = s.run_id AND h.employee_id = s.employee_id AND h.closed_at IS NULL) \
+                    ORDER BY s.run_id, s.employee_id LIMIT 1",
     },
     FkProbe {
         constraint: "public.payroll_transfer_people.payroll_transfer_people_run_fk",

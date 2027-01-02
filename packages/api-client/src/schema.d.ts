@@ -17938,7 +17938,10 @@ export interface components {
         FormulaVariableKey: "DAYS_IN_MONTH" | "WORKING_DAYS" | "VACATION_DAYS" | "DAYS_TYPE" | "HOURS_IN_DAY" | "HOURS" | "DAYS" | "VALUE" | "MULTIPLIER" | "RATE" | "FIXED_AMOUNT" | "FULL_PACKAGE" | "BASIC_SALARY" | "AWARD_WAGE" | "LEAVE_WAGE" | "SERVICE_DAYS" | "SERVICE_YEARS" | "LEAVE_DAYS" | "REMAINING_CONTRACT_DAYS" | "FIXED_TERM_CONTRACT";
         /** @description What a formula of this item may be made of. */
         FormulaWords: {
-            /** @description The allowances in use, without the item itself: the amount entered for the employee is the variable `FIXED_AMOUNT`. */
+            /**
+             * @description The allowances in use, without the item itself: the amount entered for the employee is the variable `FIXED_AMOUNT`. For a
+             *     formula of a settlement: all allowances in use.
+             */
             items: components["schemas"]["FormulaItem"][];
             /** @description Brackets inside each other, those of functions included. */
             max_depth: number;
@@ -24299,6 +24302,12 @@ export interface components {
              *     entry. SICK_LEAVE_REDUCED comes once per sick-pay tier of the month (T-0169).
              */
             code: string;
+            /**
+             * @description Only with EARLIER_MONTH_PAY and CORRECTION_ADDED that pay the basic salary or one allowance of an earlier month (T-0278): which
+             *     `RunColumn` of their code they are in. Written by the calculation, so a payslip calculated before keeps its columns. Not sent
+             *     for payslips calculated before, without such a part, for DAYS_AND_HOURS, and for any other line.
+             */
+            column_part?: components["schemas"]["RunColumnPart"] | null;
             /** @description Only with CORRECTION_ADDED and CORRECTION_DEDUCTED: whose difference this is (T-0203). Not sent for any other line. */
             correction?: components["schemas"]["CorrectedPayslip"] | null;
             /** @description Only with EARLIER_MONTH_PAY: which month this is the pay of (T-0280 S7). Not sent for any other line. */
@@ -26532,7 +26541,8 @@ export interface components {
              * Format: int32
              * @description Which words of ours the payslip is printed with: 0 (not sent) = «حسم», as payslips calculated before T-0278 S10 were
              *     printed and stay; 1 = «خصم»; 2 = also the names of basic, housing and transport since T-0280 S3c; 3 = also those
-             *     of the attendance items and of the ready additions and deductions since T-0280 S3q.
+             *     of the attendance items and of the ready additions and deductions since T-0280 S3q; 4 = also the one of
+             *     ADD_READY_KPI (ML-1066).
              */
             words?: number;
         };
@@ -28945,7 +28955,10 @@ export interface components {
         RunColumn: {
             /** @description The sum over the run. */
             amount: components["schemas"]["Money"];
-            /** @description The line code. An employee's cell is the sum of his payslip `lines` with this `code` and `kind`. */
+            /**
+             * @description The line code. An employee's cell is the sum of his payslip `lines` with this `code` and `kind` and the `part` as their
+             *     `column_part`. One code may have up to three columns: without a part, BASIC and ALLOWANCES.
+             */
             code: string;
             /**
              * Format: int64
@@ -28964,6 +28977,11 @@ export interface components {
             name_ar: string;
             /** @description As `name_ar`, in English (the Arabic name when there is no English one). */
             name_en: string;
+            /**
+             * @description Only of EARLIER_MONTH_PAY and CORRECTION_ADDED (T-0278): the lines with this `column_part`, in group FIXED_PAY, and the name says
+             *     which part it is. Null = the lines without one, and every other item. Always sent.
+             */
+            part?: components["schemas"]["RunColumnPart"] | null;
         };
         /**
          * @description Where an item of a run stands on the run page and in its Excel file (T-0235).
@@ -28971,8 +28989,9 @@ export interface components {
          *     employee, and what the days before joining take off them (JOINER_DIFFERENCE_BASIC, JOINER_DIFFERENCE_ALLOWANCE,
          *     last in the group and below zero, so that the total of the group is what is paid; T-0278 S7), and the days of annual
          *     leave shown apart from them (PAID_LEAVE_BASIC, PAID_LEAVE_ALLOWANCE; T-0280 S7), and what the days before a salary change move (SALARY_CHANGE_BASIC,
-         *     SALARY_CHANGE_ALLOWANCE; T-0280 S7); ADDITION = any other earning (overtime, entries of the month, days added, differences of earlier
-         *     months, corrections, refunds); DEDUCTION = every line of kind DEDUCTION; EMPLOYER = the employer's share;
+         *     SALARY_CHANGE_ALLOWANCE; T-0280 S7), and last the basic salary and the allowances of earlier months (`part` of EARLIER_MONTH_PAY
+         *     and CORRECTION_ADDED; T-0278); ADDITION = any other earning (overtime, entries of the month, days added, differences of earlier
+         *     months and corrections without a `part`, refunds); DEDUCTION = every line of kind DEDUCTION; EMPLOYER = the employer's share;
          *     PAYMENT = net and how it is paid, never the group of an item.
          * @enum {string}
          */
@@ -28999,6 +29018,11 @@ export interface components {
             name_ar: string;
             name_en: string;
         };
+        /**
+         * @description The fixed pay that money of an earlier month belongs to (T-0278): BASIC = the basic salary, ALLOWANCES = an allowance.
+         * @enum {string}
+         */
+        RunColumnPart: "BASIC" | "ALLOWANCES";
         /**
          * @description The named items of a run (T-0180). The amounts of kind EARNING add up exactly to the run's
          *     `gross_total`, DEDUCTION to `deduction_total`, EMPLOYER to `employer_contribution_total`.
@@ -29345,7 +29369,10 @@ export interface components {
         RunGroupTotals: {
             /** @description The items of group ADDITION: the total additions. */
             additions: components["schemas"]["Money"];
-            /** @description `fixed_pay` without the basic wage (BASIC, PAID_LEAVE_BASIC, JOINER_DIFFERENCE_BASIC, SALARY_CHANGE_BASIC): the total allowances (T-0278 S10). Always sent. */
+            /**
+             * @description `fixed_pay` without the basic wage (BASIC, PAID_LEAVE_BASIC, JOINER_DIFFERENCE_BASIC, SALARY_CHANGE_BASIC, and every line with
+             *     `column_part` BASIC): the total allowances (T-0278 S10). Always sent.
+             */
             allowances?: components["schemas"]["Money"];
             /**
              * @description What the month costs the company (T-0278 S10, T-0280): earnings + additions without `loan_payouts` − deductions without
@@ -29752,13 +29779,18 @@ export interface components {
             loan_type_id?: string | null;
             /** @description As `loan_type_id`, for the part without a loan type. Default false; never both. */
             loan_type_rest?: boolean;
+            /**
+             * @description Only with an ITEM: the `part` of the `RunColumn`. Without it the column without a part, never the whole code, so
+             *     that no amount is in two columns (T-0278).
+             */
+            part?: components["schemas"]["RunColumnPart"] | null;
         };
         /**
          * @description A column of the salary table. The employee (number and name) always comes first and is not named.
          *     WORK_DAYS = days paid; BASIC = the basic wage; ALLOWANCES = every earning but the basic wage and overtime. Both hold the
          *     lines that carry a part of them (JOINER_DIFFERENCE_BASIC, PAID_LEAVE_BASIC and SALARY_CHANGE_BASIC in BASIC,
          *     JOINER_DIFFERENCE_ALLOWANCE, PAID_LEAVE_ALLOWANCE and SALARY_CHANGE_ALLOWANCE in ALLOWANCES), so BASIC, ALLOWANCES
-         *     and OVERTIME add up to GROSS. Such a line that is asked for as an ITEM too is still counted in its group, as an allowance is. An ITEM of one component (BASIC, HOUSING)
+         *     and OVERTIME add up to GROSS. A line with `column_part` is in BASIC or in ALLOWANCES by it. Such a line that is asked for as an ITEM too is still counted in its group, as an allowance is. An ITEM of one component (BASIC, HOUSING)
          *     is without those lines, and the file says so when they have no column in it; DEDUCTIONS = every
          *     deduction but the GOSI share; GOSI = the employee's GOSI share; DIFFERENCE = net of this month less the
          *     net of the previous month; ITEM = one item of the run, `code` and `kind` as in `RunColumn`;
@@ -29774,7 +29806,8 @@ export interface components {
          *     (the run was calculated again since the table was read); 400 `employee_ids` OUT_OF_RANGE, `employee_ids[n]`
          *     NOT_IN_RUN / DUPLICATE, `columns` OUT_OF_RANGE, `columns[n]` NOT_IN_RUN (no such item in the run) / NOT_ALLOWED
          *     (ITEM without `code` and `kind`, of kind EMPLOYER, or either of them with another column; `loan_type_id` or
-         *     `loan_type_rest` with anything but an item of a loan, or both) / DUPLICATE.
+         *     `loan_type_rest` with anything but an item of a loan, or both; `part` with anything but ITEM) / DUPLICATE. An item with a `part` the
+         *     run does not have is NOT_IN_RUN, and so is one without it when all its lines have one.
          */
         RunTableInput: {
             /** @description `calculated_at` of the run whose payslips the table shows. */
@@ -30637,6 +30670,8 @@ export interface components {
             notice_owed_confirmed?: boolean;
             /** @description Art. 76: the wage of the notice days the employer did not give (line NOTICE_PAY), from the exit case. Always sent. */
             notice_pay?: components["schemas"]["Money"];
+            /** @description Leave requests and changes of approved leaves of his that are not final yet and that this settlement counts (warning LEAVE_WAITING), by their first day: those with a day up to the last working day, and every one with an earned balance. It is not sent while there is one: 409 `open_leaves`. Filled by the settlement and its document until it is cancelled, and in the answer of creating, recalculating and sending it; elsewhere, as in the list, empty. Always sent. */
+            open_leaves?: components["schemas"]["SettlementOpenLeave"][];
             /**
              * @description Months since he joined whose payroll run was locked without him and that nothing has paid (warning EARLIER_MONTH_OWED), oldest
              *     first. Answer each with `PUT …/earlier-months/{month}`. Filled by the settlement and its document until it is paid, and in the
@@ -30764,6 +30799,10 @@ export interface components {
              *     SALARY_RUN_CLOSED (the payroll run of one of `salary_months` that counts was sent or locked after this settlement was sent, so
              *     the month was not calculated again: check whether his salary, leave or attendance of that month changed since; it stops nothing.
              *     Said by the settlement and its document while it waits for approval, kept once it is confirmed; in the list only then).
+             *     LEAVE_WAITING (`open_leaves`: a leave is not final yet. Decide or withdraw it first: it blocks sending. The approval of a
+             *     settlement sends it back to DRAFT then; in the list only after that, until the next calculation), LEAVE_BALANCE_CHANGED (not confirmed yet, and his annual
+             *     leave balance on the last working day is not the one it was calculated with, for example because it was corrected by hand:
+             *     recalculate. Its approval sends it back to DRAFT then; in the list only after that).
              */
             warnings: string[];
         };
@@ -31106,6 +31145,13 @@ export interface components {
             /** @description The `notice_pay` HR saw: 409 `seen_notice_pay` AMOUNTS_CHANGED. */
             seen_notice_pay?: components["schemas"]["Money"] | null;
         };
+        /** @description An allowance of an example. */
+        SettlementFormulaAllowance: {
+            /** @description A month, in halalas. */
+            amount: components["schemas"]["Money"];
+            /** @description `code` of a part ITEM. */
+            code: string;
+        };
         /** @description What one formula may be made of, and what pays when a group states none. */
         SettlementFormulaBase: {
             /** @description The article of the Labour Law that sets its least amount: 84, 85, 111 or 77. */
@@ -31119,7 +31165,13 @@ export interface components {
             /** @description The numbers of an example to start with. */
             sample: components["schemas"]["SettlementFormulaSample"];
             /**
-             * @description `items` is empty: no allowance is named. The first variable is the monthly wage of this formula, and it is the only
+             * @description `items`: the allowances in use (ML-1206). One counts with its amount of a month on the last working day, as it stands in
+             *     the wage of the settlement (`wage_parts`): of one with a formula what that gives for a full month; 0 for somebody who
+             *     does not have it. The monthly wage already holds every allowance of the company's list. HOUSING and OTHER of the contract
+             *     are in it too, except in AWARD_WAGE and LEAVE_WAGE under rules of the company that leave them out (`in_award` and
+             *     `in_leave` of `wage_parts` say it): named here they still count. A formula that names an allowance which is switched off
+             *     later stays as it is, and the allowance counts for whoever still has it; a new version cannot name it (ITEM_OFF). The
+             *     first variable is the monthly wage of this formula, and it is the only
              *     one it has: AWARD_WAGE, LEAVE_WAGE, or FULL_PACKAGE for ART_77. Show its description, which says what it counts.
              */
             words: components["schemas"]["FormulaWords"];
@@ -31204,8 +31256,9 @@ export interface components {
             parts: components["schemas"]["FormulaPart"][];
             /**
              * @description Null or left out: the numbers of `sample` in SettlementFormulaBase. Field `sample.<name>` OUT_OF_RANGE: a wage from 0.01 to
-             *     1,000,000,000 SAR, service of 1 to 21,960 days, leave of 0 to 2,000 days, 0 to 21,960 days left;
-             *     `sample.basic_salary` ABOVE_WAGE.
+             *     1,000,000,000 SAR, service of 1 to 21,960 days, leave of 0 to 2,000 days, 0 to 21,960 days left, at most 400
+             *     `allowances`, each `sample.allowances.<n>.amount` from 0 to 1,000,000,000 SAR; `sample.basic_salary` ABOVE_WAGE;
+             *     `sample.allowances.<n>.code` DUPLICATE.
              */
             sample?: components["schemas"]["SettlementFormulaSample"] | null;
         };
@@ -31216,11 +31269,21 @@ export interface components {
             groups: components["schemas"]["GroupSettlementFormulas"][];
             /** @description Settlements are calculated with them. Always true since they are. */
             in_effect: boolean;
+            /**
+             * @description The names of the allowances that a version in `groups` names and that are switched off, so not in `words.items`: to show a saved
+             *     formula, not to offer them. Not sent when there are none.
+             */
+            items_off?: components["schemas"]["FormulaItem"][];
             /** @description The caller may save a version. */
             may_change: boolean;
         };
         /** @description The numbers a formula is worked out with. Of a contract without an end only that it has none counts. */
         SettlementFormulaSample: {
+            /**
+             * @description The allowances he has, for a formula that names them: one that is not here counts 0. They are not added to
+             *     `monthly_wage` and not compared with it. Empty when left out.
+             */
+            allowances?: components["schemas"]["SettlementFormulaAllowance"][];
             basic_salary: components["schemas"]["Money"];
             /** @description The contract has an end. Only ART_77 reads it, and the next one. */
             fixed_term?: boolean;
@@ -31290,6 +31353,46 @@ export interface components {
             /** @description Up to 500 characters. */
             note?: string | null;
             termination_type: components["schemas"]["TerminationType"];
+        };
+        /** @description A leave request, or a change of an approved leave, that is still open. Its type is not said: it can be private. */
+        SettlementOpenLeave: {
+            /**
+             * Format: uuid
+             * @description Where it is decided. Not sent for one that is in no approval.
+             */
+            approval_request_id?: string | null;
+            /** @description The change of an approved leave that waits. Not sent for a leave request. */
+            change?: components["schemas"]["LeaveChangeKind"] | null;
+            /**
+             * Format: int64
+             * @description Hundredths of a day of the leave; for a change, how many it adds (below 0 = takes away).
+             */
+            days_x100: number;
+            /** @description It is decided, and the answer is applied in a moment: the sending is refused until then. `false` = it waits for an answer. */
+            decided: boolean;
+            end_date: components["schemas"]["CivilDate"];
+            /**
+             * Format: int64
+             * @description Hundredths of a day that his annual balance has less now because this is open (0 = none): they are off the balance already. `leave_days_x100` of this settlement lacks them too, unless this was asked for after the last calculation. Then `warnings` has LEAVE_BALANCE_CHANGED, and the next calculation takes them off.
+             */
+            held_x100: number;
+            /**
+             * Format: uuid
+             * @description The leave request, or the change.
+             */
+            id: string;
+            /**
+             * Format: uuid
+             * @description The leave: the same as `id` unless `change` is there.
+             */
+            leave_request_id: string;
+            /**
+             * Format: int64
+             * @description Hundredths of a day that his annual balance has more when this is approved than when it is refused. Below 0: a request or an extension, whose days (`held_x100`) come back when it is refused. Above 0: a cancellation or an early return, whose days come back when it is approved. 0: the answer does not move that balance.
+             */
+            moves_x100: number;
+            /** @description The leave as it stands. */
+            start_date: components["schemas"]["CivilDate"];
         };
         SettlementPage: {
             items: components["schemas"]["Settlement"][];
@@ -42709,7 +42812,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The settlement, recalculated and PENDING_APPROVAL (a person confirms it in the approvals inbox). Nothing is sent and nothing of the recalculation is stored when it is refused: 409 `custody` CUSTODY_OUTSTANDING; `wage` NO_CONTRACT (no contract covers his last working day) or FORMULA_STOPPED (a formula of his pay cannot be worked out for him); `rules` RULES_BELOW_LAW (a value in the rules version of his last working day is below the legal minimum: the values, their articles and what to do in the message; when that version starts on the last working day itself it is corrected for that day, T-0290); `exit_lines` CONFIRMATION_OUTDATED (an amount HR confirmed on the exit lines changed since, or an earlier change took the notice deduction back and HR has not answered, warning NOTICE_CONFIRMATION_TAKEN_BACK: recalculate, read the new amounts, set the exit lines again); `exit_lines` NOTICE_AND_COMPENSATION_BOTH (both lines, not confirmed); `award` / `leave` EDIT_OUTDATED (set by hand for another calculated amount); `attendance_lines` ATTENDANCE_CHOICE_OUTDATED (a day changed after the choice about it) or ATTENDANCE_LINES_CHANGED (a line that takes money from him is new or takes more than when the draft was calculated: recalculate and read the lines); `owed_months.YYYY-MM` EARLIER_MONTH_UNDECIDED, one for each month that is owed and nobody decided about (`PUT …/earlier-months/{month}`); `salary_months` SALARY_NOT_CALCULATED (a month of the last salary has a `problem` and is not left out) or SALARY_CHANGED (one is not worth what the draft says: recalculate and read it); `month` PAYROLL_BUSY (a payroll run is being worked on: try again); NOT_DRAFT. 400 `settlement_id` OWN_SETTLEMENT: nobody sends his own, the account owner excepted. */
+            /** @description The settlement, recalculated and PENDING_APPROVAL (a person confirms it in the approvals inbox). Nothing is sent and nothing of the recalculation is stored when it is refused: 409 `custody` CUSTODY_OUTSTANDING; `wage` NO_CONTRACT (no contract covers his last working day) or FORMULA_STOPPED (a formula of his pay cannot be worked out for him); `rules` RULES_BELOW_LAW (a value in the rules version of his last working day is below the legal minimum: the values, their articles and what to do in the message; when that version starts on the last working day itself it is corrected for that day, T-0290); `exit_lines` CONFIRMATION_OUTDATED (an amount HR confirmed on the exit lines changed since, or an earlier change took the notice deduction back and HR has not answered, warning NOTICE_CONFIRMATION_TAKEN_BACK: recalculate, read the new amounts, set the exit lines again); `exit_lines` NOTICE_AND_COMPENSATION_BOTH (both lines, not confirmed); `award` / `leave` EDIT_OUTDATED (set by hand for another calculated amount); `attendance_lines` ATTENDANCE_CHOICE_OUTDATED (a day changed after the choice about it) or ATTENDANCE_LINES_CHANGED (a line that takes money from him is new or takes more than when the draft was calculated: recalculate and read the lines); `owed_months.YYYY-MM` EARLIER_MONTH_UNDECIDED, one for each month that is owed and nobody decided about (`PUT …/earlier-months/{month}`); `salary_months` SALARY_NOT_CALCULATED (a month of the last salary has a `problem` and is not left out) or SALARY_CHANGED (one is not worth what the draft says: recalculate and read it); `open_leaves` LEAVE_NOT_APPLIED (a leave was decided and is being applied: try again in a moment) or OPEN_LEAVES_WAITING (one waits for an answer: decide or withdraw it first); `month` PAYROLL_BUSY (a payroll run or a leave of his is being worked on: try again); NOT_DRAFT. 400 `settlement_id` OWN_SETTLEMENT: nobody sends his own, the account owner excepted. */
             200: {
                 headers: {
                     [name: string]: unknown;

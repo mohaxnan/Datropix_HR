@@ -548,10 +548,54 @@ pub async fn words(
     Ok(words_of(&OF_AN_ALLOWANCE, allowances, code, Limits::WHOLE))
 }
 
-/// `variables` alone in words: what a formula that belongs to no pay item may be made of (the formulas of a settlement, module
-/// `eos`).
-pub fn words_without_items(variables: &[Variable]) -> FormulaWords {
-    words_of(variables, Vec::new(), "", Limits::WHOLE)
+/// The allowances that a formula which belongs to no pay item may name (the formulas of a settlement, module `eos`).
+#[derive(Debug, Clone, Default)]
+pub struct FormulaAllowances(Vec<PayItem>);
+
+impl FormulaAllowances {
+    /// No permission check: the caller checks its own.
+    pub async fn read(module: &Payroll, tx: &mut TenantTx) -> Result<Self, AppError> {
+        Ok(Self(allowances(module, tx).await?))
+    }
+
+    /// `variables` and the allowances in use in words.
+    pub fn words(&self, variables: &[Variable]) -> FormulaWords {
+        words_of(variables, self.0.clone(), "", Limits::WHOLE)
+    }
+
+    /// What a new formula may name: an allowance that is off is refused (ITEM_OFF).
+    pub fn vocabulary(&self, variables: Vec<Variable>) -> Vocabulary {
+        Vocabulary {
+            variables,
+            items: items_in_use(&self.0),
+            own: String::new(),
+        }
+    }
+}
+
+/// The names of everything a formula can name as an allowance, also of one that is off or taken off the list: a stored formula may
+/// still name it.
+pub async fn formula_names(tx: &mut TenantTx) -> Result<BTreeMap<String, ItemName>, AppError> {
+    let name = |ar: &str, en: &str| ItemName {
+        ar: ar.to_owned(),
+        en: en.to_owned(),
+    };
+    let of_contract = [HOUSING, "OTHER"]
+        .into_iter()
+        .filter_map(|code| crate::entry_names::label(code).map(|(ar, en)| (code, ar, en)));
+    let ready = crate::components::READY_ALLOWANCES
+        .iter()
+        .map(|ready| (ready.code, ready.name_ar, ready.name_en));
+    let mut names: BTreeMap<String, ItemName> = of_contract
+        .chain(ready)
+        .map(|(code, ar, en)| (code.to_owned(), name(ar, en)))
+        .collect();
+    let own = crate::components::current_names(tx).await?;
+    names.extend(
+        own.into_values()
+            .map(|own| (own.code, name(&own.name_ar, &own.name_en))),
+    );
+    Ok(names)
 }
 
 /// `variables` and the allowances in use in words, without `own`.

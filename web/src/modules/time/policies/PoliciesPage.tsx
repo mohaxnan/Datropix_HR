@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { InlineMessage } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import { type ApiFailure, callApi, useApiLoad } from '@/lib/apiResult';
+import { useDateFormatters } from '@/lib/date';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { cn } from '@/lib/utils';
 import { Notice } from '@/modules/approvals/approvalsUi';
@@ -17,7 +18,7 @@ import { useScheduleTranslation } from '../useScheduleTranslation';
 import { PolicyConflicts } from './PolicyConflicts';
 import { PolicyDialog } from './PolicyDialog';
 import { policiesApi } from './policiesApi';
-import { POLICY_KINDS, type TimePolicy, type TimePolicyKind, limitsOf, movedIds, multiplierText, placedIds } from './policyModel';
+import { POLICY_KINDS, type TimePolicy, type TimePolicyKind, countsWholeLateness, limitsOf, movedIds, multiplierText, placedIds } from './policyModel';
 import { DeletePolicyDialog, NoStartDateNotice, PolicyRefusal } from './policyUi';
 import { RelatedSettings } from './RelatedSettings';
 import { TimeOffDays } from './TimeOffDays';
@@ -175,7 +176,7 @@ export function PolicyList({ kind, onCount }: { kind: TimePolicyKind; onCount?: 
       {kind === 'EXCUSE' ? (
         <InlineMessage tone="info" className="mb-4">
           <p>{t('policies.excuse.applied')}</p>
-          <p className="mt-1">{t('policies.excuse.notYet')}</p>
+          <p className="mt-1">{t('policies.excuse.effects')}</p>
         </InlineMessage>
       ) : null}
       <Notice text={notice} />
@@ -301,6 +302,7 @@ export function PolicyList({ kind, onCount }: { kind: TimePolicyKind; onCount?: 
                   : t('policies.deleteConfirm', { n: removing.employee_count })}
           </p>
           {items.length === 1 || removing.is_default ? null : <NoStartDateNotice kind={kind} deleting />}
+          {items.length > 1 && countsWholeLateness(removing.excuse) ? <InlineMessage tone="warning">{t('policies.excuse.deleteWholeLateness')}</InlineMessage> : null}
         </DeletePolicyDialog>
       ) : null}
     </>
@@ -374,10 +376,13 @@ function useCovers() {
 function PolicySummary({ policy }: { policy: TimePolicy }) {
   const { t } = useScheduleTranslation();
   const covers = useCovers()(policy);
+  const dates = useDateFormatters();
   const facts: string[] = [];
   if (policy.excuse) {
     facts.push(t('policies.fact.kinds', { n: policy.excuse.kinds.length }));
     facts.push(t(`policies.reasons.${policy.excuse.reasons}`));
+    const { whole_lateness_over_grace: whole, whole_lateness_from: from } = policy.excuse;
+    if (whole) facts.push(from ? t('policies.fact.wholeLateness', { date: dates.civil(from) }) : t('policies.fact.wholeLatenessNoDay'));
   }
   if (policy.punch_correction) {
     const { monthly_requests: cap, submit_within_days: window } = policy.punch_correction;

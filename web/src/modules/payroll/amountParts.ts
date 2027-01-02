@@ -81,9 +81,10 @@ const API_COLUMNS: Partial<Record<Exclude<ColumnId, `${string}:${string}`>, Tabl
 export const fileColumns = (shown: readonly ColumnId[]): RunTableColumn[] =>
   shown.flatMap((id): RunTableColumn[] => {
     if (!isItemColumn(id)) return API_COLUMNS[id] ? [{ column: API_COLUMNS[id] }] : [];
-    const [kind, code] = wholeItem(id).split(':') as ['EARNING' | 'DEDUCTION', string];
+    const [kind, item] = wholeItem(id).split(':') as ['EARNING' | 'DEDUCTION', string];
+    const [code, part] = item.split('/') as [string, RunTableColumn['part']];
     const type = loanTypeOf(id);
-    return [{ column: 'ITEM', code, kind, ...(type === 'rest' ? { loan_type_rest: true } : type ? { loan_type_id: type } : {}) }];
+    return [{ column: 'ITEM', code, kind, ...(part ? { part } : {}), ...(type === 'rest' ? { loan_type_rest: true } : type ? { loan_type_id: type } : {}) }];
   });
 
 /** The columns on screen that the file cannot have. */

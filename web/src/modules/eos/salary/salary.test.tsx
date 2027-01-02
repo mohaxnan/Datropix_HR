@@ -165,7 +165,7 @@ describe('the last salary in the settlement (T-0290 S-F1)', () => {
   it.each([
     ['salary_months', 'SALARY_CHANGED', /the salary up to the last working day changed since the last calculation/],
     ['salary_months', 'SALARY_NOT_CALCULATED', /Recalculate to see which month and why/],
-    ['month', 'PAYROLL_BUSY', /a payroll run of this employee is being processed\. Wait a moment, then send it again/],
+    ['month', 'PAYROLL_BUSY', /a payroll run or a leave of this employee is being processed\. Wait a moment, then send it again/],
   ])('sending refused with %s %s says so', async (field, code, text) => {
     const w = world([salaryMonth('2026-03')]);
     w.extra.push(http.post('*/v1/eos/settlements/:id/submit', () => refusal(409, field, code)));

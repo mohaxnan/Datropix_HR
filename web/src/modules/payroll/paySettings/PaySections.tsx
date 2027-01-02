@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { Link, navigate, useLocationSearch } from '@/app/router';
 import { DeniedState, LoadingSpinner } from '@/components/states';
 import { usePayGroupRoles } from '@/lib/payGroupRoles';
@@ -19,7 +19,9 @@ import { AllowancesTab } from './items/AllowancesTab';
 import { AttendanceTab } from './items/AttendanceTab';
 import { mayReadSettings } from './items/companySettings';
 import { LoansTab } from './items/LoansTab';
+import { Button } from '@/components/ui/button';
 import { SettingsHead } from './SettingsHead';
+import { SETUP_STEPS, SetupHead, type SetupStep, setupHref } from './SetupSteps';
 import { useSettingsGroup } from './settingsGroup';
 import '@/modules/payroll/words/settings';
 import '@/modules/payroll/words/work';
@@ -32,14 +34,16 @@ const COMPONENT_TABS = ['allowances', 'loans', 'additions', 'deductions', 'expen
 type ComponentTab = (typeof COMPONENT_TABS)[number];
 
 /**
- * `/admin/settings/pay-components` — what a wage is made of, a tab for each kind of amount. `?tab=insurance` was the address
+ * `/admin/settings/pay-components` — what a wage is made of, a tab for each kind of amount; with `&setup=1` the same tabs as the
+ * steps of a set-up, without the expenses and with nothing to delete. `?tab=insurance` was the address
  * of the insurance rates before they had a page of their own: it leads there.
  */
 export function PayComponentsPage({ def }: { def: SectionDef }) {
   const { t } = usePayrollTranslation();
   const { can } = usePermissions();
   const asked = new URLSearchParams(useLocationSearch()).get('tab');
-  const { keep } = useSettingsGroup();
+  const { keep, inSetup } = useSettingsGroup();
+  const askedStep = useRef<SetupStep | null>(null);
   const mayPay = def.readCodes.some(can);
   const tabs = COMPONENT_TABS.filter((tab) => (tab === 'loans' ? mayReadSettings(can, PERMISSION.loansManage) : mayPay));
   const insurance = asked === 'insurance';
@@ -48,7 +52,24 @@ export function PayComponentsPage({ def }: { def: SectionDef }) {
   }, [insurance]);
   const tab: ComponentTab | undefined = tabs.find((one) => one === asked) ?? tabs[0];
   if (insurance) return <LoadingSpinner />;
-  const head = <SettingsHead title={t('paySettings.menu.components')} tab={tab} tabs={tabs.map((key) => ({ key, label: t(`paySettings.items.tab.${key}`), href: keep(`/admin/settings/pay-components?tab=${key}`) }))} />;
+  const steps = SETUP_STEPS.filter((one) => tabs.includes(one));
+  const step = inSetup ? steps.find((one) => one === tab) : undefined;
+  const head = step ? (
+    <SetupHead steps={steps} step={step} asked={askedStep} />
+  ) : (
+    <SettingsHead
+      title={t('paySettings.menu.components')}
+      tab={tab}
+      tabs={tabs.map((key) => ({ key, label: t(`paySettings.items.tab.${key}`), href: keep(`/admin/settings/pay-components?tab=${key}`) }))}
+      actions={
+        mayPay && can(PERMISSION.payrollComponentManage) ? (
+          <Button asChild variant="outline" className="max-md:h-11">
+            <Link href={setupHref('allowances')}>{t('paySettings.setup.open')}</Link>
+          </Button>
+        ) : null
+      }
+    />
+  );
   if (tab === 'allowances') return <AllowancesTab head={head} />;
   if (tab === 'loans') return <LoansTab head={head} />;
   if (tab === 'additions' || tab === 'deductions') return <AttendanceTab key={tab} kind={tab === 'additions' ? 'ADDITION' : 'DEDUCTION'} head={head} />;

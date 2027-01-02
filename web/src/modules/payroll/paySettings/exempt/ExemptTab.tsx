@@ -55,6 +55,7 @@ export function ExemptTab({ head }: { head: ReactNode }) {
   const [typed, setTyped] = useState('');
   const [kind, setKind] = useState<ExemptionKind | ''>('');
   const [unit, setUnit] = useState('');
+  const [area, setArea] = useState('');
   const [place, setPlace] = useState('');
   const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
   const [none, setNone] = useState(false);
@@ -73,11 +74,12 @@ export function ExemptTab({ head }: { head: ReactNode }) {
   const inWords = (name: { name_ar: string; name_en: string } | null | undefined) => (name ? pick(name.name_ar, name.name_en) : '');
   const jobOf = ({ rule }: Exemption) => inWords(rule.job_title);
   const unitOf = ({ rule }: Exemption) => inWords(rule.org_unit);
+  const areaOf = ({ person }: Exemption) => pick(person?.area_name_ar ?? '', person?.area_name_en ?? '');
   const placeOf = ({ rule }: Exemption) => inWords(rule.work_location);
   const choicesOf = (read: (one: Exemption) => string) => [...new Set(all.map(read).filter(Boolean))].sort((a, b) => a.localeCompare(b));
   const wanted = typed.trim().toLowerCase();
   const shown = all.filter(
-    (one) => (!kind || one.kind === kind) && (!unit || unitOf(one) === unit) && (!place || placeOf(one) === place) && [one.person?.full_name_ar, one.person?.full_name_en, one.person?.employee_code].some((word) => (word ?? '').toLowerCase().includes(wanted)),
+    (one) => (!kind || one.kind === kind) && (!unit || unitOf(one) === unit) && (!area || areaOf(one) === area) && (!place || placeOf(one) === place) && [one.person?.full_name_ar, one.person?.full_name_en, one.person?.employee_code].some((word) => (word ?? '').toLowerCase().includes(wanted)),
   );
   // A case that also holds reduced Ramadan hours is not ended here, and with it he would stay exempt whatever else ends.
   const held = new Set(all.filter(({ rule }) => rule.ramadan_reduced).map(({ rule }) => rule.employee_id));
@@ -176,6 +178,7 @@ export function ExemptTab({ head }: { head: ReactNode }) {
                 <Input type="search" className="w-auto min-w-0 grow basis-52 sm:max-w-67" aria-label={t('paySettings.exempt.search')} placeholder={t('paySettings.exempt.search')} value={typed} onChange={(event) => setTyped(event.target.value)} />
                 <Filter label={t('paySettings.exempt.kind')} every={t('paySettings.exempt.allKinds')} choices={EXEMPTION_KINDS} nameOf={kindOf} value={kind} onChange={setKind} />
                 <Filter label={t('paySettings.exempt.unit')} every={t('paySettings.exempt.allUnits')} choices={choicesOf(unitOf)} value={unit} onChange={setUnit} />
+                <Filter label={t('paySettings.exempt.area')} every={t('paySettings.exempt.allAreas')} choices={choicesOf(areaOf)} value={area} onChange={setArea} />
                 <Filter label={t('paySettings.exempt.location')} every={t('paySettings.exempt.allLocations')} choices={choicesOf(placeOf)} value={place} onChange={setPlace} />
                 {mayManage ? (
                   <Button type="button" variant="ghost" className="ms-auto max-md:h-11" aria-haspopup="dialog" onClick={() => (picked.length === 0 ? setNone(true) : open(() => setRemoving(picked)))}>
@@ -230,7 +233,7 @@ export function ExemptTab({ head }: { head: ReactNode }) {
                             ) : null}
                             <PersonCell name={nameOf(one)} code={person?.employee_code ?? '—'} about={noteOf(one)} note={isHeld && mayManage ? t('paySettings.exempt.both') : null} noteId={`exempt-${rule.id}`} />
                             <td className={cellClasses}>{unitOf(one) || '—'}</td>
-                            <td className={cellClasses}>{pick(person?.area_name_ar ?? '', person?.area_name_en ?? '') || '—'}</td>
+                            <td className={cellClasses}>{areaOf(one) || '—'}</td>
                             <td className={cellClasses}>{placeOf(one) || '—'}</td>
                             <td className={cn(cellClasses, 'min-w-36')}>{kindOf(one.kind)}</td>
                             <td className={cellClasses}>{jobOf(one) || '—'}</td>

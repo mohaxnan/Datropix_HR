@@ -137,6 +137,7 @@ pub async fn liabilities(
         let person = Person {
             termination: input.termination,
             basic: wage.basic,
+            items: last.map(LastWage::items).unwrap_or_default(),
             service_days,
             leave_exact: input.leave_exact(),
             // Only the compensation of Art. 77 asks for the contract.

@@ -82,6 +82,8 @@ describe('who is shown', () => {
     const { user } = api.show();
     await table();
     await waitFor(() => expect(cellOf(out, 'net')).toHaveTextContent('مستبعد'));
+    // Greyed as his dashes are; the others stand out.
+    expect([...document.querySelectorAll('tr[data-employee] [data-person-button]')].filter((one) => one.classList.contains('text-muted-foreground')).map((one) => one.closest('tr')!.dataset.employee)).toEqual([out]);
     const sort = () => within(document.querySelector<HTMLElement>('[data-column="net"]')!).getByRole('button', { name: 'الراتب الصافي' });
     await user.click(sort());
     expect(shownPeople()[0]).toBe(byNet[1]!.employee_id);
@@ -158,10 +160,35 @@ describe('who is shown', () => {
     storeView('member-1', { ...DEFAULT_VIEW, extra: [...DEFAULT_VIEW.extra, 'diff'] });
     api.show();
     await table();
-    await waitFor(() => expect(cellOf(slip.employee_id, 'net')).toHaveTextContent('—مستبعد'));
+    await waitFor(() => expect(cellOf(slip.employee_id, 'net')).toHaveTextContent(/^مستبعد$/));
     for (const column of ['EARNING:BASIC', 'deductionTotal', 'workDays', 'diff']) expect(cellOf(slip.employee_id, column), column).toHaveTextContent(/^—$/);
     expect(slip.net_amount).toBeGreaterThan(0);
     expect(within(await table()).getAllByRole('row').at(-1)!).toHaveTextContent(formatSar(api.slips().reduce((sum, one) => sum + one.net_amount, 0)));
+  });
+
+  it('the sign of a heading stands after its name, and the old look has none', async () => {
+    const api = setup();
+    const { user } = api.show();
+    await table();
+    const head = () => document.querySelector<HTMLElement>('th[data-column="EARNING:BASIC"]')!;
+    const buttons = () => within(head()).getAllByRole('button');
+    await waitFor(() => expect(buttons()).toHaveLength(2));
+    expect(buttons()[0]).toHaveTextContent('الراتب الأساسي');
+    await user.click(screen.getByRole('switch', { name: 'جدول الرواتب الجديد' }));
+    await waitFor(() => expect(buttons()).toHaveLength(1));
+    expect(buttons()[0]).toHaveTextContent('الراتب الأساسي');
+  });
+
+  it('on a phone his tag stands under his name, where his net would be', async () => {
+    vi.spyOn(window, 'matchMedia').mockImplementation((query) => ({ matches: false, media: query, addEventListener: () => {}, removeEventListener: () => {} }) as unknown as MediaQueryList);
+    const api = setup();
+    const slip = api.slips()[1]!;
+    leaveOut(api.db, api.run.id, slip.employee_id, 'NO_CONTRACT');
+    api.show();
+    await table();
+    const name = () => document.querySelector<HTMLElement>(`tr[data-employee="${slip.employee_id}"] th`)!;
+    await waitFor(() => expect(name()).toHaveTextContent('مستبعد'));
+    expect(name()).not.toHaveTextContent('الصافي');
   });
 
   it('the last row says whose amounts it holds: of those found, also the left-out ones, and only them in their tab', async () => {
@@ -259,6 +286,39 @@ describe('what the table says beside its figures', () => {
     }
     await user.click(rest[0]!);
     expect(await screen.findByRole('dialog')).toBeVisible();
+  });
+
+  it('how an allowance is worked out stands in the drawer of its amount, not in the head; the basic salary keeps its sign', async () => {
+    const api = setup();
+    const slip = api.slips()[0]!;
+    const housing = slip.lines.find(({ code }) => code === 'HOUSING')!;
+    const { user } = api.show();
+    await table();
+    expect(document.querySelector('[data-column="EARNING:BASIC"] [data-column-info]')).not.toBeNull();
+    expect(document.querySelector('[data-column="EARNING:HOUSING"]')).not.toBeNull();
+    expect(document.querySelector('[data-column="EARNING:HOUSING"] [data-column-info]')).toBeNull();
+    await user.click(cellOf(slip.employee_id, 'EARNING:HOUSING').querySelector<HTMLElement>('button[data-amount]')!);
+    const drawer = await screen.findByRole('dialog');
+    expect(drawer).toHaveTextContent(formatSar(housing.amount));
+    const how = within(drawer).getByRole('region', { name: 'طريقة الحساب' });
+    expect(how).toHaveTextContent('المبلغ الشهري للبند، كما هو في آخر يوم مدفوع من الشهر.');
+    expect(how).toHaveTextContent('من باشر أو انتهت خدمته خلال الشهر');
+  });
+
+  it('an entered amount and the 0.00 of an allowance explain nothing', async () => {
+    const api = setup();
+    const [none, entered] = api.slips();
+    none!.lines = none!.lines.filter(({ code }) => code !== 'HOUSING');
+    entered!.lines.push({ ...LINE, code: 'BONUS', kind: 'EARNING', amount: 12_500 });
+    const { user } = api.show();
+    await table();
+    for (const [slip, column] of [[none!, 'EARNING:HOUSING'], [entered!, 'EARNING:BONUS']] as const) {
+      await user.click(cellOf(slip.employee_id, column).querySelector<HTMLElement>('button[data-amount]')!);
+      const drawer = await screen.findByRole('dialog');
+      expect(within(drawer).queryByRole('region', { name: 'طريقة الحساب' })).toBeNull();
+      await user.keyboard('{Escape}');
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    }
   });
 
   it('a loan paid out stands with the loans, and the total that holds it says so', async () => {

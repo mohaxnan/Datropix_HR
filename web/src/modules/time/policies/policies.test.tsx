@@ -1,3 +1,4 @@
+import { addDays, todayCivilDate } from '@datropix/date-utils';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse, type RequestHandler } from 'msw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -11,6 +12,7 @@ import { createTimeDb, createTimeHandlers } from '@/mocks/timeHandlers';
 import { addPolicy, linkPolicyGroups } from '@/mocks/timePoliciesHandlers';
 import { renderScreen } from '@/test/fakeApi';
 import { PoliciesPage, PolicyList } from './PoliciesPage';
+import { EXCUSE_KINDS } from './policyModel';
 
 vi.setConfig({ testTimeout: 30_000 });
 
@@ -372,9 +374,9 @@ describe('attendance policies page (T-0237)', () => {
     const lines = within(report).getByRole('list', { name: 'Who is named by a policy that does not apply, and which policy applies' });
     expect(within(lines).getByText('Employees: 1. Applies: policy “Sales”. Names them and does not apply: policy “Night”.')).toBeInTheDocument();
     expect(await within(lines).findByText(new RegExp(person.full_name_en))).toBeInTheDocument();
-    // It also says that the excuse policy is applied to requests now, and what is still only stored.
+    // It also says that the excuse policy is applied to requests now, and that two choices change how a day is counted.
     expect(screen.getByText(/A short-absence request is checked against the employee's excuse policy/)).toBeInTheDocument();
-    expect(screen.getByText(/Two choices are saved but not applied yet: a whole-day excuse/)).toBeInTheDocument();
+    expect(screen.getByText(/Two choices change how a day is counted/)).toBeInTheDocument();
   });
 
   it('a group whose personal data the reader may not see hides the count and the report, and says so', async () => {
@@ -476,16 +478,95 @@ describe('attendance policies page (T-0237)', () => {
     expect(api.sent).toHaveLength(1);
   });
 
-  it('the excuse form says which choices are stored and not applied yet', async () => {
+  const WHOLE = /^Lateness beyond the grace counts in full/;
+  const today = todayCivilDate();
+  const lately = (from: string | undefined) => ({
+    kinds: [...EXCUSE_KINDS],
+    reasons: 'PERSONAL_AND_WORK' as const,
+    personal: null,
+    work: null,
+    whole_lateness_over_grace: true,
+    ...(from ? { whole_lateness_from: from } : {}),
+  });
+
+  it('the excuse form says what the whole day and the whole lateness do, and sends the start day, today unless changed', async () => {
     const api = setup();
     const { user } = open(api, MANAGE, '/admin/time/policies?kind=EXCUSE');
     await list('Excuse policies in order');
     await user.click(screen.getByRole('button', { name: 'New excuse policy' }));
-    const dialog = await screen.findByRole('dialog', { name: 'New excuse policy' });
-    expect(within(dialog).getByText(/^A whole-day excuse is saved here but not accepted yet/)).toBeInTheDocument();
-    expect(within(dialog).queryByText(/^This choice is saved but not applied yet/)).toBeNull();
-    await user.click(within(dialog).getByRole('checkbox', { name: /^Lateness beyond the grace counts in full/ }));
-    expect(within(dialog).getByText(/^This choice is saved but not applied yet/)).toBeInTheDocument();
+    const dialog = within(await screen.findByRole('dialog', { name: 'New excuse policy' }));
+    expect(dialog.getByText(/a day without a punch is an excused absence: nothing is deducted for it and no leave balance is used/)).toBeInTheDocument();
+    expect(dialog.queryByLabelText(/^Counts from/)).toBeNull();
+    await user.type(dialog.getByLabelText(/^Policy name/), 'Office');
+    await user.click(dialog.getByRole('radio', { name: 'All employees' }));
+    await user.click(dialog.getByRole('checkbox', { name: WHOLE }));
+    expect(dialog.getByText(/^This raises the lateness deduction/)).toBeInTheDocument();
+    expect(dialog.queryByText(/not applied yet|not accepted yet/)).toBeNull();
+    const from = dialog.getByLabelText(/^Counts from/);
+    expect(from).toHaveValue(today);
+    expect(dialog.queryByText(/until yesterday are counted again/)).toBeNull();
+    fireEvent.change(from, { target: { value: '' } });
+    await user.click(dialog.getByRole('button', { name: 'Save' }));
+    expect(from).toHaveAccessibleDescription(/Choose a day\./);
+    expect(api.sent).toEqual([]);
+    fireEvent.change(from, { target: { value: addDays(today, -3) } });
+    expect(dialog.getByText(/until yesterday are counted again this way too, and their lateness can go up/)).toBeInTheDocument();
+    await user.click(dialog.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Policy “Office” saved.')).toBeInTheDocument();
+    expect(api.sent[0]!.body).toMatchObject({ excuse: { whole_lateness_over_grace: true, whole_lateness_from: addDays(today, -3) } });
+    expect(await screen.findByText(/Whole lateness from /)).toBeInTheDocument();
+  });
+
+  it('a start day that touches a confirmed sheet is refused at the field', async () => {
+    const api = setup([
+      http.post('*/v1/time/policies', () =>
+        HttpResponse.json({ error: { code: 'CONFLICT', message: '', details: [{ field: 'excuse.whole_lateness_from', code: 'SHEET_CONFIRMED' }] } }, { status: 409 }),
+      ),
+    ]);
+    const { user } = open(api, MANAGE, '/admin/time/policies?kind=EXCUSE');
+    await list('Excuse policies in order');
+    await user.click(screen.getByRole('button', { name: 'New excuse policy' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'New excuse policy' }));
+    await user.type(dialog.getByLabelText(/^Policy name/), 'Office');
+    await user.click(dialog.getByRole('radio', { name: 'All employees' }));
+    await user.click(dialog.getByRole('checkbox', { name: WHOLE }));
+    await user.click(dialog.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(dialog.getByLabelText(/^Counts from/)).toHaveAccessibleDescription(/in a confirmed attendance sheet, so nothing was saved/));
+  });
+
+  it('a policy switched on before without a start day says it counts nothing; one that counts says what switching off and deleting do', async () => {
+    const api = setup();
+    addPolicy(api.time.policies, 'EXCUSE', { name: 'Old', applies_to_all: false, employee_ids: [api.people.employees[1]!.id], excuse: lately(undefined) });
+    addPolicy(api.time.policies, 'EXCUSE', { name: 'Running', applies_to_all: false, employee_ids: [api.people.employees[2]!.id], excuse: lately(addDays(today, -9)) });
+    const { user } = open(api, MANAGE, '/admin/time/policies?kind=EXCUSE');
+    const policies = within(await list('Excuse policies in order'));
+    expect(policies.getByText(/no start day, counts nothing until it is saved again/)).toBeInTheDocument();
+    await user.click(policies.getByRole('button', { name: 'Edit Old' }));
+    const old = within(await screen.findByRole('dialog', { name: /Old/ }));
+    expect(old.getByText(/^This choice was switched on earlier without a start day/)).toBeInTheDocument();
+    expect(old.getByLabelText(/^Counts from/)).toHaveValue(today);
+    await user.keyboard('{Escape}');
+    await user.click(policies.getByRole('button', { name: 'Edit Running' }));
+    const running = within(await screen.findByRole('dialog', { name: /Running/ }));
+    expect(running.getByLabelText(/^Counts from/)).toHaveValue(addDays(today, -9));
+    await user.click(running.getByRole('checkbox', { name: WHOLE }));
+    expect(running.getByText(/until yesterday stay counted in full\. From today every shift keeps its own rule/)).toBeInTheDocument();
+    await user.click(running.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.sent).toHaveLength(1));
+    expect((api.sent[0]!.body as { excuse: object }).excuse).not.toHaveProperty('whole_lateness_from');
+    await screen.findByText('Policy “Running” saved.');
+    await user.click(within(await list('Excuse policies in order')).getByRole('button', { name: 'Delete Running' }));
+    expect(within(await screen.findByRole('dialog', { name: 'Delete policy “Running”' })).getByText(/^This policy counted lateness in full/)).toBeInTheDocument();
+  });
+
+  it('Arabic: what the two choices do, and the start day', async () => {
+    const { user } = open(setup(), MANAGE, '/admin/time/policies?kind=EXCUSE', 'ar');
+    await user.click(await screen.findByRole('button', { name: 'سياسة استئذان جديدة' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'سياسة استئذان جديدة' }));
+    expect(dialog.getByText(/لا يُخصم عنه شيء ولا يُستخدم له رصيد إجازة/)).toBeInTheDocument();
+    await user.click(dialog.getByRole('checkbox', { name: /^إذا تجاوز التأخر السماح/ }));
+    expect(dialog.getByText(/^هذا الخيار يزيد خصم التأخر/)).toBeInTheDocument();
+    expect(dialog.getByLabelText(/^يبدأ الاحتساب من/)).toHaveValue(today);
   });
 
   it('Arabic: the conflict report names the winner and the one that does not apply', async () => {

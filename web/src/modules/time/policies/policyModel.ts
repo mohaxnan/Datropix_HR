@@ -1,4 +1,5 @@
 import type { Schemas } from '@datropix/api-client';
+import { daysBetween as daysFromTo, isCivilDate, todayCivilDate } from '@datropix/date-utils';
 import { toLatinDigits } from '@/lib/digits';
 
 /**
@@ -40,7 +41,8 @@ export const OVERTIME_RATES: readonly OvertimeRate[] = ['NORMAL', 'DOUBLE', 'CUS
  *   month of the run, so a run that is not locked yet prices earlier days with what is saved now; a confirmed
  *   attendance sheet keeps minutes, not the rate. A locked run is not calculated again.
  * - EXCUSE and PUNCH_CORRECTION: no. They are read only when a request is previewed or sent; a request already sent
- *   is not checked again, and nothing that was counted is counted anew.
+ *   is not checked again. The one exception, the whole lateness of an excuse policy, has a start day of its own and
+ *   says what it changes at its field (`latenessNotes`).
  * - PUNCH_LOCATION: no. It is read at the moment of a punch.
  */
 export function countsForEarlierDays(kind: TimePolicyKind): boolean {
@@ -58,6 +60,8 @@ export const LEGAL_MINIMUM_BP = 15_000;
 export const MAX_MULTIPLIER_BP = 50_000;
 export const RATE_BP: Readonly<Record<Exclude<OvertimeRate, 'CUSTOM'>, number>> = { NORMAL: 15_000, DOUBLE: 20_000 };
 export const NAME_MAX = 100;
+/** How far from today the start day of the whole lateness may be, in days (server: MAX_LATENESS_DAYS). */
+export const LATENESS_DAYS_MAX = 366;
 /** The company setting of how long time off earned by overtime may be used (T-0237). */
 export const TIME_OFF_DAYS_KEY = 'time.overtime_time_off_valid_days';
 export const TIME_OFF_DAYS = { min: 1, max: 365, fallback: 90 } as const;
@@ -93,6 +97,8 @@ export interface PolicyForm {
   personal: ReasonLimitsForm;
   work: ReasonLimitsForm;
   whole_lateness: boolean;
+  /** The first work day the whole lateness counts on; '' = not chosen. */
+  whole_lateness_from: string;
   monthly_requests: string;
   submit_within_days: string;
   /** PUNCH_LOCATION (T-0242). */
@@ -153,8 +159,11 @@ const reasonForm = (limits: ExcuseReasonLimits | null | undefined): ReasonLimits
       }
     : { ...EMPTY_LIMITS };
 
-/** The form of a policy, or of a new one of `kind` (the defaults are the behaviour before policies). */
-export function formOf(policy: TimePolicy | null): PolicyForm {
+/**
+ * The form of a policy, or of a new one of `kind` (the defaults are the behaviour before policies). `today` is the
+ * start day offered where the policy has none.
+ */
+export function formOf(policy: TimePolicy | null, today: string = todayCivilDate()): PolicyForm {
   const overtime = policy?.overtime;
   const excuse = policy?.excuse;
   const correction = policy?.punch_correction;
@@ -182,6 +191,7 @@ export function formOf(policy: TimePolicy | null): PolicyForm {
     personal: reasonForm(excuse?.personal),
     work: reasonForm(excuse?.work),
     whole_lateness: excuse?.whole_lateness_over_grace ?? false,
+    whole_lateness_from: excuse?.whole_lateness_from ?? today,
     monthly_requests: correction?.monthly_requests == null ? '' : String(correction.monthly_requests),
     submit_within_days: correction?.submit_within_days == null ? '' : String(correction.submit_within_days),
     // A new location policy is closed until HR opens it (fail closed, like the default); the phone only (O2).
@@ -202,6 +212,7 @@ export function chosenBasisPoints(form: Pick<PolicyForm, 'rate' | 'custom'>): nu
 }
 
 const ERR = 'policies.err';
+const LATENESS_FROM = 'excuse.whole_lateness_from';
 
 function checkRange(errors: PolicyErrors, path: string, value: number | null, [min, max]: readonly [number, number]) {
   if (value === null) return;
@@ -210,7 +221,7 @@ function checkRange(errors: PolicyErrors, path: string, value: number | null, [m
 }
 
 /** What the form itself can tell; every key is a contract path and an i18n key of the `schedule` namespace. */
-export function validatePolicy(kind: TimePolicyKind, form: PolicyForm): PolicyErrors {
+export function validatePolicy(kind: TimePolicyKind, form: PolicyForm, today: string = todayCivilDate(), savedFrom: string | null = null): PolicyErrors {
   const errors: PolicyErrors = {};
   const name = form.name.trim();
   if (!name) errors.name = `${ERR}.required`;
@@ -236,6 +247,12 @@ export function validatePolicy(kind: TimePolicyKind, form: PolicyForm): PolicyEr
   }
   if (kind === 'EXCUSE') {
     if (form.kinds.length === 0) errors['excuse.kinds'] = `${ERR}.kinds`;
+    if (form.whole_lateness) {
+      const from = form.whole_lateness_from;
+      if (!isCivilDate(from)) errors[LATENESS_FROM] = `${ERR}.day`;
+      // The day the policy has already is never refused.
+      else if (from !== savedFrom && Math.abs(daysFromTo(today, from)) > LATENESS_DAYS_MAX) errors[LATENESS_FROM] = 'policies.refused.LATENESS_DAY';
+    }
     for (const reason of ['personal', 'work'] as const) {
       if (reason === 'personal' ? !allowsPersonal(form.reasons) : !allowsWork(form.reasons)) continue;
       for (const limit of REASON_LIMITS) {
@@ -299,6 +316,7 @@ export function toPolicyInput(kind: TimePolicyKind, form: PolicyForm, expectedVe
       personal: allowsPersonal(form.reasons) ? reasonLimits(form.personal) : null,
       work: allowsWork(form.reasons) ? reasonLimits(form.work) : null,
       whole_lateness_over_grace: form.whole_lateness,
+      ...(form.whole_lateness ? { whole_lateness_from: form.whole_lateness_from } : {}),
     };
   }
   if (kind === 'PUNCH_CORRECTION') {
@@ -347,6 +365,8 @@ export const POLICY_REFUSALS: ReadonlySet<string> = new Set([
 
 /** A code whose sentence depends on the field (`<field>:<code>` → i18n key of the `schedule` namespace). */
 const FIELD_REFUSALS: Readonly<Record<string, string>> = {
+  'excuse.whole_lateness_from:INVALID_VALUE': 'policies.refused.LATENESS_DAY',
+  'excuse.whole_lateness_from:SHEET_CONFIRMED': 'policies.refused.LATENESS_CONFIRMED',
   'group_ids:UNKNOWN_ID': 'policies.refused.TARGET_GROUP_UNKNOWN',
   'punch_location.location_group_id:UNKNOWN_ID': 'policies.refused.GROUP_UNKNOWN',
   'punch_location.location_group_id:REQUIRED': `${ERR}.group`,
@@ -382,6 +402,7 @@ export function shownPaths(kind: TimePolicyKind, form: PolicyForm): ReadonlySet<
   }
   if (kind === 'EXCUSE') {
     paths.push('excuse.kinds', 'excuse.personal', 'excuse.work');
+    if (form.whole_lateness) paths.push(LATENESS_FROM);
     for (const reason of ['personal', 'work'] as const) {
       if (reason === 'personal' ? allowsPersonal(form.reasons) : allowsWork(form.reasons)) paths.push(...REASON_LIMITS.map((limit) => `excuse.${reason}.${limit}`));
     }
@@ -390,6 +411,34 @@ export function shownPaths(kind: TimePolicyKind, form: PolicyForm): ReadonlySet<
   if (kind === 'PUNCH_LOCATION') paths.push('punch_location.channels', 'punch_location.location_group_id', 'is_default');
   return new Set(paths);
 }
+
+export interface LatenessNote {
+  key: 'latenessFromMissing' | 'latenessFromPast' | 'latenessFromMoved' | 'latenessPeople' | 'latenessOff';
+  /** The day the sentence names. */
+  date?: string;
+}
+
+/**
+ * What saving does to days already counted, by the rule of the server (attendance `ExcuseRules::dated`): a start day in
+ * the past counts the days since it again, moving it changes the past days between the two, and switching off keeps what
+ * was counted until yesterday.
+ */
+export function latenessNotes(saved: ExcuseRules | null | undefined, form: Pick<PolicyForm, 'whole_lateness' | 'whole_lateness_from'>, today: string): LatenessNote[] {
+  const on = saved?.whole_lateness_over_grace ?? false;
+  const was = on ? (saved?.whole_lateness_from ?? null) : null;
+  if (!form.whole_lateness) return was && was < today ? [{ key: 'latenessOff', date: was }] : [];
+  const from = form.whole_lateness_from;
+  const notes: LatenessNote[] = on && !was ? [{ key: 'latenessFromMissing' }] : [];
+  if (isCivilDate(from)) {
+    if (!was && from < today) notes.push({ key: 'latenessFromPast', date: from });
+    if (was && was !== from && (was < today || from < today)) notes.push({ key: 'latenessFromMoved', date: was });
+  }
+  return [...notes, { key: 'latenessPeople' }];
+}
+
+/** True when the policy counts the whole lateness on some day, now or in an earlier time: a delete changes those days. */
+export const countsWholeLateness = (rules: ExcuseRules | null | undefined): boolean =>
+  Boolean(rules && ((rules.whole_lateness_over_grace && rules.whole_lateness_from) || (rules.whole_lateness_before ?? []).length > 0));
 
 /** The ids of a kind after moving one by `step` (−1 = up, +1 = down); null when it cannot move. */
 export function movedIds(ids: readonly string[], id: string, step: -1 | 1): string[] | null {

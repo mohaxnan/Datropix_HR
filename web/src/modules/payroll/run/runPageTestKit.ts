@@ -42,10 +42,20 @@ export const headText = (head: Element) => head.textContent!.replace(head.queryS
 /** The equation of the new view leads to the net instead of the cost. */
 export const showNet = async (user: UserEvent) => user.click(await screen.findByRole('button', { name: /^(صافي الرواتب|Net pay)$/, pressed: false }));
 
+/**
+ * The report is a part the page loads when it is first asked for. On a busy machine that takes longer than `findBy` waits,
+ * so a test loads the part first; the dialog then only has to be drawn.
+ */
+export const loadReport = () => import('./RunReport');
+
+/** The report of the run, once it is asked for. */
+export const findReport = () => screen.findByRole('dialog', { name: / — / });
+
 /** Opens the report of the run. */
 export async function openSummary(user: UserEvent) {
+  await loadReport();
   await user.click(await screen.findByRole('button', REPORT));
-  return within(await screen.findByRole('dialog', { name: / — / }));
+  return within(await findReport());
 }
 
 /** The chip of the attendance sheet, once its state is read. */

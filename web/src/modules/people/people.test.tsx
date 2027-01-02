@@ -246,7 +246,7 @@ describe('Employee form', () => {
     await user.click(screen.getByRole('button', { name: 'Save' }));
     expect(await screen.findByText('Another employee already uses this value.')).toBeInTheDocument();
     expect(code).toHaveAttribute('aria-invalid', 'true');
-  }, 15_000);
+  });
 });
 
 describe('Org chart, positions, expiring documents', () => {

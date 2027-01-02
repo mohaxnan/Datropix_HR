@@ -4,7 +4,7 @@ import { todayCivilDate } from '@datropix/date-utils';
 import { http, HttpResponse, type RequestHandler } from 'msw';
 import { monthOf, shiftMonth } from '@/modules/leave/leaveModel';
 import { isAllowance } from '@/modules/payroll/groupedTable';
-import { comparedCode, ENTRY_TYPES, OTHER_ENTRY_CODE, isOtherEntryCode } from '@/modules/payroll/payrollModel';
+import { type Parted, comparedCode, ENTRY_TYPES, OTHER_ENTRY_CODE, isOtherEntryCode, itemKey, partOf } from '@/modules/payroll/payrollModel';
 import type {
   CarriedLine,
   ComparisonItem,
@@ -636,7 +636,7 @@ export function calculate(db: PayrollDb, run: PayrollRun) {
       ...(insured ? { social_insurance: { insurable_wage: gosiWage, employee_share: ownShare, employer_share: employer, total: ownShare + employer, ...(pays ? { branches: branchesOf(gosiWage, ownShare, employer) } : {}) } } : {}),
       ...heldAmountField(lines),
       lines,
-      facts: { absent_days: 0, late_minutes: 0, unpaid_leave_days: 0, overtime_minutes: overtimeMinutes, attendance_computed_to: null, words: 3, carried_forward: carried, attendance: attended.facts, ...insurance, ...(sources.length > 0 ? { sources } : {}), ...(stops.length > 0 ? { formula_stops: stops } : {}), ...(outside.length > 0 ? { outside_run: outside } : {}), ...(salaryChanges.length > 0 ? { salary_changes: salaryChanges } : {}), ...(beforeStart.length > 0 ? { employment: { first_day: `${run.month}-${String(late + 1).padStart(2, '0')}`, last_day: run.period_end, monthly_wage: monthly } } : {}) },
+      facts: { absent_days: 0, late_minutes: 0, unpaid_leave_days: 0, overtime_minutes: overtimeMinutes, attendance_computed_to: null, words: 4, carried_forward: carried, attendance: attended.facts, ...insurance, ...(sources.length > 0 ? { sources } : {}), ...(stops.length > 0 ? { formula_stops: stops } : {}), ...(outside.length > 0 ? { outside_run: outside } : {}), ...(salaryChanges.length > 0 ? { salary_changes: salaryChanges } : {}), ...(beforeStart.length > 0 ? { employment: { first_day: `${run.month}-${String(late + 1).padStart(2, '0')}`, last_day: run.period_end, monthly_wage: monthly } } : {}) },
       work_days: {
         days_in_month: days,
         days_not_paid: notPaid,
@@ -778,6 +778,10 @@ function namesOf(db: PayrollDb, slips: readonly Payslip[]) {
   };
 }
 
+/** The name of a column that holds one part of an item (`part_name` in columns.rs). */
+const partName = <N extends { name_ar: string; name_en: string }>(name: N, part: PayLine['column_part']): N =>
+  part ? { ...name, name_ar: `${name.name_ar}: ${part === 'BASIC' ? 'الراتب الأساسي' : 'البدلات'}`, name_en: `${name.name_en}: ${part === 'BASIC' ? 'basic salary' : 'allowances'}` } : name;
+
 /** `GET …/columns`: one column per code and kind, earnings first (the server also puts its own lines first). */
 function runColumns(db: PayrollDb, slips: readonly Payslip[]): RunColumn[] {
   const nameOf = namesOf(db, slips);
@@ -785,8 +789,8 @@ function runColumns(db: PayrollDb, slips: readonly Payslip[]): RunColumn[] {
   for (const slip of slips) {
     const counted = new Set<string>();
     for (const line of slip.lines) {
-      const key = `${line.kind}:${line.code}`;
-      const column = columns.get(key) ?? { ...nameOf(line.code), kind: line.kind, amount: 0, employee_count: 0 };
+      const key = itemKey(line);
+      const column = columns.get(key) ?? { ...partName(nameOf(line.code), line.column_part), kind: line.kind, part: line.column_part ?? null, amount: 0, employee_count: 0 };
       columns.set(key, { ...column, amount: column.amount + line.amount, employee_count: column.employee_count + (counted.has(key) ? 0 : 1) });
       counted.add(key);
     }
@@ -800,9 +804,11 @@ function runColumns(db: PayrollDb, slips: readonly Payslip[]): RunColumn[] {
  * The server's group of an item (`payroll::columns::Groups`, T-0235): an earning of the contract or of a company
  * component is salary; every other earning is an addition.
  */
-function groupOf(db: PayrollDb, { code, kind }: Pick<RunColumn, 'code' | 'kind'>): RunColumnGroup {
+function groupOf(db: PayrollDb, item: Pick<RunColumn, 'code' | 'kind'> & Parted): RunColumnGroup {
+  const { code, kind } = item;
   if (kind === 'DEDUCTION') return 'DEDUCTION';
   if (kind === 'EMPLOYER') return 'EMPLOYER';
+  if (partOf(item)) return 'FIXED_PAY';
   return ['BASIC', 'HOUSING', 'OTHER', 'JOINER_DIFFERENCE_BASIC', 'JOINER_DIFFERENCE_ALLOWANCE', 'PAID_LEAVE_BASIC', 'PAID_LEAVE_ALLOWANCE', 'SALARY_CHANGE_BASIC', 'SALARY_CHANGE_ALLOWANCE'].includes(code) || db.components.some((component) => component.code === code) ? 'FIXED_PAY' : 'ADDITION';
 }
 

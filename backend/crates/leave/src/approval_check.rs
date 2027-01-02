@@ -95,7 +95,7 @@ impl approvals::DecideGuard for SettlementGuard {
             let employee = people::directory::employee_facts(tx, request.employee_id)
                 .await?
                 .ok_or_else(AppError::internal)?;
-            crate::cancel::refuse_settled_leave(&self.leave, tx, &employee, &request, false)
+            crate::cancel::refuse_settled_leave(&self.leave, tx, &employee, &request, true)
                 .await
                 .map_err(crate::change_decision::to_approver)
         })
