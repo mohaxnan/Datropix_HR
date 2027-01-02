@@ -937,6 +937,43 @@ pub const TENANT_TABLES: &[TenantTable] = &[
                  INSERT INTO eos_group_leave_pay (tenant_id, pay_group_id, basis, updated_by_membership_id) \
                  SELECT g.tenant_id, g.id, 'FULL', $3 FROM g",
     },
+    // T-0290 S-G (0160): what hangs on a DRAFT settlement, made in the same statement.
+    TenantTable {
+        name: "eos_settlement_entries",
+        insert: "WITH e AS (INSERT INTO employees (tenant_id, employee_code, first_name_ar, family_name_ar, first_name_en, \
+                 family_name_en, nationality, gender, hire_date, legal_entity_id) \
+                 SELECT $1, 'fen_' || left(md5($2::text), 10), 'أ', 'ب', 'Fixture', 'Employee', 'SAU', 'MALE', \
+                 DATE '2020-01-01', id FROM legal_entities LIMIT 1 RETURNING tenant_id, id), \
+                 s AS (INSERT INTO eos_settlements (tenant_id, employee_id, termination_type, last_working_day, service_days, \
+                 wage_base, award_amount, leave_encashment, loan_deduction, net_amount, calculation) \
+                 SELECT tenant_id, id, 'RESIGNATION', DATE '2026-12-31', 2557, 100, 0, 0, 0, 0, '{}' FROM e RETURNING tenant_id, id) \
+                 INSERT INTO eos_settlement_entries (tenant_id, settlement_id, kind, code, name_ar, amount, note, idempotency_key, created_by_membership_id) \
+                 SELECT s.tenant_id, s.id, 'ADDITION', 'SYNTHETIC', 'إضافة', 100, left($2::text, 8), gen_random_uuid(), $3 FROM s",
+    },
+    TenantTable {
+        name: "eos_settlement_edits",
+        insert: "WITH e AS (INSERT INTO employees (tenant_id, employee_code, first_name_ar, family_name_ar, first_name_en, \
+                 family_name_en, nationality, gender, hire_date, legal_entity_id) \
+                 SELECT $1, 'fed_' || left(md5($2::text), 10), 'أ', 'ب', 'Fixture', 'Employee', 'SAU', 'MALE', \
+                 DATE '2020-01-01', id FROM legal_entities LIMIT 1 RETURNING tenant_id, id), \
+                 s AS (INSERT INTO eos_settlements (tenant_id, employee_id, termination_type, last_working_day, service_days, \
+                 wage_base, award_amount, leave_encashment, loan_deduction, net_amount, calculation) \
+                 SELECT tenant_id, id, 'RESIGNATION', DATE '2026-12-31', 2557, 100, 0, 0, 0, 0, '{}' FROM e RETURNING tenant_id, id) \
+                 INSERT INTO eos_settlement_edits (tenant_id, settlement_id, part, calculated, amount, reason, edited_by_membership_id) \
+                 SELECT s.tenant_id, s.id, 'AWARD', 100, 90, left('Synthetic reason ' || left($2::text, 8), 300), $3 FROM s",
+    },
+    TenantTable {
+        name: "eos_settlement_remarks",
+        insert: "WITH e AS (INSERT INTO employees (tenant_id, employee_code, first_name_ar, family_name_ar, first_name_en, \
+                 family_name_en, nationality, gender, hire_date, legal_entity_id) \
+                 SELECT $1, 'fre_' || left(md5($2::text), 10), 'أ', 'ب', 'Fixture', 'Employee', 'SAU', 'MALE', \
+                 DATE '2020-01-01', id FROM legal_entities LIMIT 1 RETURNING tenant_id, id), \
+                 s AS (INSERT INTO eos_settlements (tenant_id, employee_id, termination_type, last_working_day, service_days, \
+                 wage_base, award_amount, leave_encashment, loan_deduction, net_amount, calculation) \
+                 SELECT tenant_id, id, 'RESIGNATION', DATE '2026-12-31', 2557, 100, 0, 0, 0, 0, '{}' FROM e RETURNING tenant_id, id) \
+                 INSERT INTO eos_settlement_remarks (tenant_id, settlement_id, body, idempotency_key, created_by_membership_id) \
+                 SELECT s.tenant_id, s.id, left(left($2::text, 8), 300), gen_random_uuid(), $3 FROM s",
+    },
     // T-0152 S2 (0118): the one payment of a CONFIRMED settlement. The seeded settlement is paid already and a
     // statement cannot confirm another one, so the own-tenant insert meets the one-per-settlement key
     // (`OWN_INSERT_REFUSED` in isolation.rs); with another tenant id the same row is refused by RLS first.
@@ -1872,6 +1909,13 @@ pub async fn insert_platform_rows(pool: &PgPool, tenant: Uuid, user: Uuid, membe
          award_amount, leave_encashment, loan_deduction, net_amount, calculation, created_by_membership_id) \
          SELECT $1, id, 'CONTRACT_END', DATE '2026-12-31', 365, 100000, 50000, 0, 0, 50000, '{}', $3 \
          FROM employees WHERE tenant_id = $1",
+        // T-0290 S-G (0160): what somebody put into it by hand, while it is a DRAFT.
+        "INSERT INTO eos_settlement_entries (tenant_id, settlement_id, kind, code, name_ar, amount, note, idempotency_key, created_by_membership_id) \
+         SELECT tenant_id, id, 'ADDITION', 'SYNTHETIC', 'إضافة', 100, 'Synthetic', gen_random_uuid(), $3 FROM eos_settlements WHERE tenant_id = $1",
+        "INSERT INTO eos_settlement_edits (tenant_id, settlement_id, part, calculated, amount, reason, edited_by_membership_id) \
+         SELECT tenant_id, id, 'AWARD', 100, 90, left('Synthetic reason ' || 'Synthetic', 300), $3 FROM eos_settlements WHERE tenant_id = $1",
+        "INSERT INTO eos_settlement_remarks (tenant_id, settlement_id, body, idempotency_key, created_by_membership_id) \
+         SELECT tenant_id, id, left('Synthetic', 300), gen_random_uuid(), $3 FROM eos_settlements WHERE tenant_id = $1",
         // T-0152 S2 (0118): that settlement confirmed and paid (a payment exists only for a CONFIRMED one).
         "UPDATE eos_settlements SET status = 'PENDING_APPROVAL' WHERE tenant_id = $1",
         "UPDATE eos_settlements SET status = 'CONFIRMED', confirmed_at = now() WHERE tenant_id = $1",

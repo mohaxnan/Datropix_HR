@@ -302,7 +302,7 @@ pub enum EntryKind {
 }
 
 impl EntryKind {
-    pub(crate) const fn db_value(self) -> &'static str {
+    pub const fn db_value(self) -> &'static str {
         match self {
             EntryKind::Addition => "ADDITION",
             EntryKind::Deduction => "DEDUCTION",
@@ -310,7 +310,7 @@ impl EntryKind {
         }
     }
 
-    pub(crate) fn from_db(value: &str) -> Option<Self> {
+    pub fn from_db(value: &str) -> Option<Self> {
         match value {
             "ADDITION" => Some(EntryKind::Addition),
             "DEDUCTION" => Some(EntryKind::Deduction),

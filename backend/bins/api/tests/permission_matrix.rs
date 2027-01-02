@@ -890,6 +890,10 @@ struct EosIds {
     exit_employee: Uuid,
     /// T-0152: a DRAFT exit case of another employee: cancel.
     exit_to_cancel: Uuid,
+    /// T-0290 S-G: the calculated award of `draft`, and its entry and remark (version 1).
+    award: kernel::Money,
+    entry: Uuid,
+    remark: Uuid,
 }
 
 #[derive(Clone, Copy)]
@@ -3433,6 +3437,9 @@ fn eos_loans_cases(fixture: &Fixture) -> Vec<Case> {
         exit_case,
         exit_employee,
         exit_to_cancel,
+        award,
+        entry,
+        remark,
     } = fixture.eos;
     // Today in Saudi Arabia (the payment date may not be in the future).
     let today = (chrono::Utc::now() + chrono::TimeDelta::hours(3)).date_naive();
@@ -3761,6 +3768,85 @@ fn eos_loans_cases(fixture: &Fixture) -> Vec<Case> {
             format!("/v1/eos/settlements/{draft}/document"),
             None,
             HR,
+        ),
+        // T-0290 S-G: what somebody puts into a draft by hand. Before the recalculation: the award is the one that was read.
+        case(
+            "GET",
+            "/v1/eos/settlements/{settlement_id}/items",
+            format!("/v1/eos/settlements/{draft}/items?kind=ADDITION"),
+            None,
+            ADMINS,
+        ),
+        case(
+            "POST",
+            "/v1/eos/settlements/{settlement_id}/entries",
+            format!("/v1/eos/settlements/{draft}/entries"),
+            Some(json!({
+                "kind": "ADDITION", "code": "BONUS", "amount": 1_000, "idempotency_key": Uuid::now_v7()
+            })),
+            ADMINS,
+        ),
+        case(
+            "PUT",
+            "/v1/eos/settlements/{settlement_id}/entries/{entry_id}",
+            format!("/v1/eos/settlements/{draft}/entries/{entry}"),
+            Some(json!({"amount": 2_000, "expected_version": 1})),
+            ADMINS,
+        ),
+        case(
+            "DELETE",
+            "/v1/eos/settlements/{settlement_id}/entries/{entry_id}",
+            format!("/v1/eos/settlements/{draft}/entries/{entry}?expected_version=2"),
+            None,
+            ADMINS,
+        ),
+        case(
+            "PUT",
+            "/v1/eos/settlements/{settlement_id}/amounts",
+            format!("/v1/eos/settlements/{draft}/amounts"),
+            Some(json!({
+                "part": "AWARD", "amount": award.halalas() + 1, "seen_calculated": award,
+                "reason": "Synthetic matrix reason"
+            })),
+            ADMINS,
+        ),
+        // Back to the calculated amount, so that the draft is sent below after its recalculation.
+        case(
+            "PUT",
+            "/v1/eos/settlements/{settlement_id}/amounts",
+            format!("/v1/eos/settlements/{draft}/amounts"),
+            Some(json!({
+                "part": "AWARD", "amount": null, "seen_calculated": award, "reason": "Synthetic matrix reason"
+            })),
+            ADMINS,
+        ),
+        case(
+            "GET",
+            "/v1/eos/settlements/{settlement_id}/amounts",
+            format!("/v1/eos/settlements/{draft}/amounts"),
+            None,
+            HR,
+        ),
+        case(
+            "POST",
+            "/v1/eos/settlements/{settlement_id}/remarks",
+            format!("/v1/eos/settlements/{draft}/remarks"),
+            Some(json!({"body": "Synthetic remark", "idempotency_key": Uuid::now_v7()})),
+            ADMINS,
+        ),
+        case(
+            "PUT",
+            "/v1/eos/settlements/{settlement_id}/remarks/{remark_id}",
+            format!("/v1/eos/settlements/{draft}/remarks/{remark}"),
+            Some(json!({"body": "Synthetic remark", "expected_version": 1})),
+            ADMINS,
+        ),
+        case(
+            "DELETE",
+            "/v1/eos/settlements/{settlement_id}/remarks/{remark_id}",
+            format!("/v1/eos/settlements/{draft}/remarks/{remark}?expected_version=2"),
+            None,
+            ADMINS,
         ),
         case(
             "POST",
@@ -4286,8 +4372,31 @@ async fn eos_ids(db: &TestDb, tenant: TenantContext, entity: Uuid, employee_id: 
         )
         .await
         .unwrap();
-        drafts.push(draft.id);
+        drafts.push((draft.id, draft.award_calculated));
     }
+    let (draft, award) = drafts[0];
+    // T-0290 S-G: an entry and a remark of the first one.
+    let entry: Uuid = sqlx::query_scalar(
+        "INSERT INTO eos_settlement_entries (tenant_id, settlement_id, kind, code, name_ar, amount, idempotency_key, \
+         created_by_membership_id) \
+         SELECT $1, $2, 'ADDITION', 'BONUS', 'إضافة', 100, gen_random_uuid(), m.id FROM user_memberships m \
+         WHERE m.tenant_id = $1 ORDER BY m.id LIMIT 1 RETURNING id",
+    )
+    .bind(t)
+    .bind(draft)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    let remark: Uuid = sqlx::query_scalar(
+        "INSERT INTO eos_settlement_remarks (tenant_id, settlement_id, body, idempotency_key, created_by_membership_id) \
+         SELECT $1, $2, 'Synthetic', gen_random_uuid(), m.id FROM user_memberships m \
+         WHERE m.tenant_id = $1 ORDER BY m.id LIMIT 1 RETURNING id",
+    )
+    .bind(t)
+    .bind(draft)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
     // T-0152 S2: two settlements, each of an employee of its own (EOS06, EOS07), confirmed the way the approval
     // decision leaves them, with a net to pay. The second is paid: its payment is the one to reverse.
     let mut confirmed = Vec::new();
@@ -4361,8 +4470,11 @@ async fn eos_ids(db: &TestDb, tenant: TenantContext, entity: Uuid, employee_id: 
         loan_to_cancel: awaiting[1],
         loan_months: loan_months(db, tenant, entity).await,
         loan_type,
-        draft: drafts[0],
-        to_cancel: drafts[1],
+        draft,
+        award,
+        entry,
+        remark,
+        to_cancel: drafts[1].0,
         to_pay: confirmed[0],
         to_reverse: (confirmed[1], paid),
         free_employee: employees[1],
@@ -7189,6 +7301,9 @@ fn the_matrix_lists_every_documented_operation() {
             draft: Uuid::nil(),
             to_cancel: Uuid::nil(),
             to_pay: Uuid::nil(),
+            award: kernel::Money::from_halalas(0),
+            entry: Uuid::nil(),
+            remark: Uuid::nil(),
             to_reverse: (Uuid::nil(), Uuid::nil()),
             free_employee: Uuid::nil(),
             exit_free_employee: Uuid::nil(),

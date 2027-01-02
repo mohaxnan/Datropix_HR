@@ -33,7 +33,9 @@ use crate::rules::{
     EosInput, EosLine, EosLineKind, EosRules, QuantityUnit, TerminationType,
     calculate as calculate_award,
 };
+use crate::settlement_amounts::{self, ByHand, SettlementEdit, SettlementEntry, refuse_own};
 use crate::settlement_payments::{self, SettlementPayment, SettlementPaymentReversal};
+use crate::settlement_remarks::SettlementRemark;
 use crate::wage::{SettlementWagePart, last_wages};
 use crate::{
     APPROVAL_TYPE_CODE, Eos, RULE_MANAGE, SETTLEMENT_MANAGE, SETTLEMENT_READ, conflict,
@@ -87,7 +89,7 @@ macro_rules! settlement_columns {
          leave_encashment, loan_deduction, net_amount, calculation, warnings, approval_request_id, note, \
          calculated_at, submitted_at, confirmed_at, created_at, custody_deduction, custody_override_reason, \
          notice_pay, notice_owed, compensation, notice_owed_confirmed, notice_and_compensation_confirmed, \
-         contract_compensation, exit_case_id"
+         contract_compensation, exit_case_id, additions_total, deductions_total"
     };
 }
 pub(crate) use settlement_columns;
@@ -162,6 +164,14 @@ struct Calculation {
     /// contract.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     wage_parts: Option<Vec<SettlementWagePart>>,
+    /// The calculated award and leave amount while somebody set another one (T-0290 S-G). Absent: the paid one is calculated.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    award_calculated: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    leave_calculated: Option<i64>,
+    /// The law's Art. 77 compensation, for the type that has one. Absent in rows calculated before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    compensation_calculated: Option<i64>,
 }
 
 /// One un-returned custody item of the employee on the settlement (T-0125).
@@ -232,10 +242,24 @@ pub struct Settlement {
     pub full_award: Money,
     /// The fraction applied ("1/1", "1/3", "0/1", …).
     pub award_fraction: String,
+    /// The award that is paid: `award_calculated`, or the amount of `award_edit`.
     pub award_amount: Money,
+    /// What the law and the rules of the company give, calculated. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub award_calculated: Money,
+    /// Somebody set another amount for the award (`PUT …/amounts`). Absent: nobody did. Show both amounts beside each other.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub award_edit: Option<SettlementEdit>,
     /// Unused annual leave on the last working day, hundredths of a day, as the balance shows it. The leave encashment is paid on these days before they are cut to a hundredth (the leave line can be a few halalas above days x rate) and rounded once, on the money.
     pub leave_days_x100: i64,
+    /// The pay of the leave balance that is paid: `leave_calculated`, or the amount of `leave_edit`.
     pub leave_encashment: Money,
+    /// Calculated from the leave balance. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub leave_calculated: Money,
+    /// As `award_edit`, for the leave balance.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub leave_edit: Option<SettlementEdit>,
     /// Outstanding loans deducted by this settlement.
     pub loan_deduction: Money,
     /// Installments a calculated payroll run already holds (deducted by that run, not here).
@@ -275,6 +299,10 @@ pub struct Settlement {
     /// The compensation the contract fixes, typed by HR; absent = the law's amount is calculated.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub contract_compensation: Option<Money>,
+    /// The law's compensation (Art. 77), also while `contract_compensation` is paid instead. Absent for every other type, and while a
+    /// settlement calculated by an earlier release pays the contract's amount.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub compensation_calculated: Option<Money>,
     /// HR confirmed that both the Art. 76 notice pay and the Art. 77 compensation are due (warning
     /// NOTICE_AND_COMPENSATION_BOTH; needed to send it). Taken back when a recalculation changes
     /// either amount. Always sent.
@@ -300,12 +328,27 @@ pub struct Settlement {
     /// wages through a bank. Offer no other one. Always sent.
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub payment_methods: Vec<PayoutMethod>,
-    /// award + leave encashment + notice pay + compensation − loan deduction − custody deduction −
-    /// notice owed (may be negative: the employee owes the rest; see `loan_uncovered`).
+    /// Additions and deductions somebody added by hand (`POST …/entries`), in the order they were added. They are not in `lines`.
+    /// Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub entries: Vec<SettlementEntry>,
+    /// Remarks of HR (`POST …/remarks`), in the order they were written. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub remarks: Vec<SettlementRemark>,
+    /// Sum of the ADDITION `entries`, paid by this settlement. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub additions_total: Money,
+    /// Sum of the DEDUCTION `entries`, deducted by this settlement. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub deductions_total: Money,
+    /// award + leave encashment + notice pay + compensation + additions − loan deduction − custody deduction −
+    /// notice owed − deductions (may be negative: the employee owes the rest; see `loan_uncovered`).
     pub net_amount: Money,
     /// The exit case the settlement belongs to (the column; `exit` is what was calculated from it).
     #[serde(skip)]
     pub(crate) exit_case_id: Option<Uuid>,
+    /// The calculated lines. With an edited amount AWARD_EDITED / LEAVE_EDITED (EARNING or DEDUCTION) carry the difference to the
+    /// calculated one. The lines and `entries` together are the net.
     pub lines: Vec<EosLine>,
     /// The rules version used.
     pub rules_effective_from: CivilDate,
@@ -320,7 +363,9 @@ pub struct Settlement {
     /// recorded payment is dated before the last working day), FORMULA_STOPPED (a formula of his wage cannot be worked out
     /// for him: the amount entered stands in for it, blocks sending), WAGE_CHANGED (not confirmed yet, and the wage of
     /// the last working day is not the one it was calculated with: recalculate. Once sent only an amount entered in the contract or the
-    /// allowances counts, not a formula changed since; its approval then sends it back to DRAFT).
+    /// allowances counts, not a formula changed since; its approval then sends it back to DRAFT), EDIT_OUTDATED (an amount set by
+    /// hand was made for another calculated amount: blocks sending until an amount is saved again), ENTRY_IN_OPEN_RUN (the same
+    /// addition or deduction also stands for him in a payroll run that is not locked: he would get or lose it twice).
     pub warnings: Vec<String>,
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub approval_request_id: Option<Uuid>,
@@ -510,6 +555,8 @@ struct Computed {
     /// Kept only for the type it belongs to.
     contract_compensation: Option<i64>,
     notice_and_compensation_confirmed: bool,
+    additions: i64,
+    deductions: i64,
     net: i64,
     calculation: Calculation,
     warnings: Vec<&'static str>,
@@ -614,9 +661,9 @@ async fn compute(
     employee_id: Uuid,
     termination: TerminationType,
     last_day: NaiveDate,
-    charges: &[CustodyCharge],
-    waived: bool,
+    (charges, waived): (&[CustodyCharge], bool),
     (exit_case_id, said): (Option<Uuid>, ExitSaid),
+    by_hand: &ByHand,
 ) -> Result<Computed, AppError> {
     let facts = people::directory::employee_facts(tx, employee_id)
         .await?
@@ -673,6 +720,10 @@ async fn compute(
         resolve_custody(&outstanding, charges, waived);
     warnings.extend(custody_warning);
     let mut lines = result.lines;
+    // What somebody set by hand (T-0290 S-G); the calculated amounts stay in `calculation`.
+    let applied = by_hand.apply(result.award, result.leave_encashment);
+    warnings.extend(applied.warnings);
+    lines.extend(applied.lines);
     if custody_deduction > 0 {
         lines.push(EosLine {
             code: "CUSTODY_CHARGE".to_owned(),
@@ -715,8 +766,11 @@ async fn compute(
                 days_per_year: rules.days_per_year,
             },
         };
-        exit_lines::compensation(exit_wage, term, contract_compensation)
+        let of = |typed| exit_lines::compensation(exit_wage, term, typed);
+        (of(contract_compensation), of(None).amount)
     });
+    let compensation_calculated = compensated.map(|(_, by_law)| by_law);
+    let compensated = compensated.map(|(paid, _)| paid);
     let compensation = compensated.map_or(0, |c| c.amount);
     // A confirmation holds for the amounts HR saw (`confirmed_for`), never for new ones.
     let notice_owed_confirmed = said.deduct_notice_owed
@@ -779,7 +833,11 @@ async fn compute(
     if both_lines {
         warnings.push(NOTICE_AND_COMPENSATION_BOTH);
     }
-    let net = result.net - custody_deduction + notice_pay + compensation - notice_owed;
+    let by_hand_more = applied.award - result.award + applied.leave - result.leave_encashment
+        + by_hand.additions
+        - by_hand.deductions;
+    let net =
+        result.net - custody_deduction + notice_pay + compensation - notice_owed + by_hand_more;
     if net < 0 {
         warnings.push("NET_NEGATIVE");
     }
@@ -789,8 +847,8 @@ async fn compute(
     Ok(Computed {
         service_days,
         wage_base: result.wage_base,
-        award: result.award,
-        leave_encashment: result.leave_encashment,
+        award: applied.award,
+        leave_encashment: applied.leave,
         loan_deduction: result.loan_deduction,
         custody_deduction,
         custody_charges,
@@ -814,7 +872,13 @@ async fn compute(
             custody,
             exit: notice.map(|n| n.exit),
             wage_parts: Some(last.parts(&rules)),
+            award_calculated: (applied.award != result.award).then_some(result.award),
+            leave_calculated: (applied.leave != result.leave_encashment)
+                .then_some(result.leave_encashment),
+            compensation_calculated,
         },
+        additions: by_hand.additions,
+        deductions: by_hand.deductions,
         warnings,
     })
 }
@@ -896,7 +960,7 @@ async fn say_wage_changed(tx: &mut TenantTx, s: &mut Settlement) -> Result<(), A
 // --- create / recalculate -----------------------------------------------------------------------
 
 /// Needs `eos.settlement.manage`. 400 unknown employee / last day before hire; 409 OPEN_SETTLEMENT
-/// when the employee already has an open settlement. Audited (amounts only).
+/// when the employee already has an open settlement; 400 `employee_id` OWN_SETTLEMENT. Audited (amounts only).
 pub async fn create(
     module: &Eos,
     caller: &Caller<'_>,
@@ -909,6 +973,7 @@ pub async fn create(
         .begin_tenant(&caller.principal.tenant)
         .await?;
     caller.require(&mut tx, SETTLEMENT_MANAGE).await?;
+    refuse_own(&mut tx, caller, input.employee_id, "employee_id").await?;
     let created = create_in(
         &mut tx,
         input.employee_id,
@@ -950,6 +1015,8 @@ pub(crate) fn amounts(s: &Settlement) -> serde_json::Value {
         "award_amount": s.award_amount, "leave_encashment": s.leave_encashment,
         "loan_deduction": s.loan_deduction, "custody_deduction": s.custody_deduction,
         "notice_pay": s.notice_pay, "notice_owed": s.notice_owed, "compensation": s.compensation,
+        "award_calculated": s.award_calculated, "leave_calculated": s.leave_calculated,
+        "additions_total": s.additions_total, "deductions_total": s.deductions_total,
         "net_amount": s.net_amount,
     })
 }
@@ -1012,9 +1079,9 @@ async fn create_for(
         employee_id,
         termination,
         last_day,
-        &[],
-        false,
+        (&[], false),
         (exit_case_id, ExitSaid::default()),
+        &ByHand::default(),
     )
     .await?;
     let open: bool = sqlx::query_scalar(
@@ -1088,6 +1155,7 @@ pub async fn recalculate(
         .await?;
     caller.require(&mut tx, SETTLEMENT_MANAGE).await?;
     let before = lock_draft(&mut tx, id).await?;
+    refuse_own(&mut tx, caller, before.employee_id, "settlement_id").await?;
     let termination = input.termination_type.unwrap_or(before.termination_type);
     let last_day = input.last_working_day.unwrap_or(before.last_working_day);
     if before.exit_case_id.is_some() {
@@ -1165,14 +1233,15 @@ async fn recalculate_with(
     override_reason: Option<&str>,
     said: ExitSaid,
 ) -> Result<Settlement, AppError> {
+    let by_hand = settlement_amounts::by_hand_of(tx, current.id, current.employee_id).await?;
     let computed = compute(
         tx,
         current.employee_id,
         termination,
         last_day,
-        charges,
-        override_reason.is_some(),
+        (charges, override_reason.is_some()),
         (current.exit_case_id, said),
+        &by_hand,
     )
     .await?;
     sqlx::query(
@@ -1181,6 +1250,7 @@ async fn recalculate_with(
          warnings = $12, custody_deduction = $13, custody_charges = $14, custody_override_reason = $15, \
          notice_pay = $16, notice_owed = $17, compensation = $18, notice_owed_confirmed = $19, \
          notice_and_compensation_confirmed = $20, contract_compensation = $21, \
+         additions_total = $22, deductions_total = $23, \
          calculated_at = now() WHERE tenant_id = $1 AND id = $2",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
@@ -1204,6 +1274,8 @@ async fn recalculate_with(
     .bind(computed.notice_owed_confirmed)
     .bind(computed.notice_and_compensation_confirmed)
     .bind(computed.contract_compensation)
+    .bind(computed.additions)
+    .bind(computed.deductions)
     .execute(&mut **tx)
     .await
     .map_err(query_failed("update settlement"))?;
@@ -1321,6 +1393,7 @@ pub async fn submit(
         .await?;
     caller.require(&mut tx, SETTLEMENT_MANAGE).await?;
     let before = lock_draft(&mut tx, id).await?;
+    refuse_own(&mut tx, caller, before.employee_id, "settlement_id").await?;
     // No run pays him a loan from now on (T-0279 S5); one that a sent or locked run carries stops the sending below.
     loans::run_payout::leaves(
         &mut tx,
@@ -1369,6 +1442,7 @@ pub async fn submit(
     // or sets the exit lines again, sees the amounts of today and confirms them.
     // The same while a deduction taken back earlier waits for HR's answer. Without a debt there is
     // nothing left to answer.
+    settlement_amounts::refuse_outdated(&fresh)?;
     let waits = fresh
         .warnings
         .iter()
@@ -1397,6 +1471,13 @@ pub async fn submit(
             NOTICE_AND_COMPENSATION_BOTH,
         ));
     }
+    let mut facts = settlement_amounts::facts_of(&fresh);
+    facts.insert(
+        "termination_type".to_owned(),
+        json!(fresh.termination_type.db_value()),
+    );
+    facts.insert("service_days".to_owned(), json!(fresh.service_days));
+    facts.insert("net_amount".to_owned(), json!(fresh.net_amount.halalas()));
     let approval = approvals::requests::submit_in(
         &module.approvals,
         &mut tx,
@@ -1406,11 +1487,7 @@ pub async fn submit(
             request_type_code: APPROVAL_TYPE_CODE.to_owned(),
             subject_ref: Some(fresh.employee_id),
             entity_ref: Some(id),
-            facts: Some(json!({
-                "termination_type": fresh.termination_type.db_value(),
-                "service_days": fresh.service_days,
-                "net_amount": fresh.net_amount.halalas(),
-            })),
+            facts: Some(serde_json::Value::Object(facts)),
         },
     )
     .await?;
@@ -1457,6 +1534,7 @@ pub async fn cancel(
         .await?;
     caller.require(&mut tx, SETTLEMENT_MANAGE).await?;
     let before = lock_draft(&mut tx, id).await?;
+    refuse_own(&mut tx, caller, before.employee_id, "settlement_id").await?;
     sqlx::query("UPDATE eos_settlements SET status = 'CANCELLED' WHERE tenant_id = $1 AND id = $2")
         .bind(tx.tenant().tenant_id.as_uuid())
         .bind(id)
@@ -1541,6 +1619,7 @@ pub async fn resolve_custody_of(
         .await?;
     caller.require(&mut tx, SETTLEMENT_MANAGE).await?;
     let before = lock_draft(&mut tx, id).await?;
+    refuse_own(&mut tx, caller, before.employee_id, "settlement_id").await?;
     let outstanding = custody::clearance::outstanding_of(&mut tx, before.employee_id).await?;
     let unknown: Vec<_> = input
         .charges
@@ -1643,6 +1722,7 @@ pub async fn resolve_exit_lines_of(
         .await?;
     caller.require(&mut tx, SETTLEMENT_MANAGE).await?;
     let before = lock_draft(&mut tx, id).await?;
+    refuse_own(&mut tx, caller, before.employee_id, "settlement_id").await?;
     if typed.is_some() && before.termination_type != TerminationType::Art77Unlawful {
         return Err(invalid("contract_compensation", "NOT_FOR_TYPE"));
     }
@@ -1688,6 +1768,7 @@ pub async fn resolve_exit_lines_of(
     if !problems.is_empty() {
         return Err(AppError::validation(problems));
     }
+    settlement_amounts::note_compensation(&mut tx, caller, &before, &after).await?;
     let said = |s: &Settlement| {
         json!({
             "notice_pay": s.notice_pay, "notice_owed": s.notice_owed,
@@ -1807,7 +1888,9 @@ pub(crate) async fn load(tx: &mut TenantTx, id: Uuid) -> Result<Option<Settlemen
         .transpose()
         .map_err(query_failed("decode settlement"))?;
     if let Some(settlement) = found.as_mut() {
-        settlement_payments::fill(tx, std::slice::from_mut(settlement)).await?;
+        let one = std::slice::from_mut(settlement);
+        settlement_payments::fill(tx, one).await?;
+        settlement_amounts::fill(tx, one).await?;
     }
     Ok(found)
 }
@@ -1832,6 +1915,13 @@ pub(crate) fn to_settlement(row: &sqlx::postgres::PgRow) -> Result<Settlement, s
     let loan_deduction = money("loan_deduction")?;
     let net_amount = money("net_amount")?;
     let (loan_covered, loan_uncovered) = loan_cover(loan_deduction, net_amount);
+    let award_amount = money("award_amount")?;
+    let leave_encashment = money("leave_encashment")?;
+    let compensation = money("compensation")?;
+    let contract_compensation = row
+        .try_get::<Option<i64>, _>("contract_compensation")?
+        .map(Money::from_halalas);
+    let unlawful = termination == TerminationType::Art77Unlawful.db_value();
     Ok(Settlement {
         id: row.try_get("id")?,
         employee_id: row.try_get("employee_id")?,
@@ -1846,9 +1936,17 @@ pub(crate) fn to_settlement(row: &sqlx::postgres::PgRow) -> Result<Settlement, s
         wage_parts: calculation.wage_parts,
         full_award: Money::from_halalas(calculation.full_award),
         award_fraction: format!("{}/{}", calculation.fraction.0, calculation.fraction.1),
-        award_amount: money("award_amount")?,
+        award_amount,
+        award_calculated: calculation
+            .award_calculated
+            .map_or(award_amount, Money::from_halalas),
+        award_edit: None,
         leave_days_x100: calculation.leave_days_x100,
-        leave_encashment: money("leave_encashment")?,
+        leave_encashment,
+        leave_calculated: calculation
+            .leave_calculated
+            .map_or(leave_encashment, Money::from_halalas),
+        leave_edit: None,
         loan_deduction,
         loans_in_payroll: Money::from_halalas(calculation.loans_in_payroll),
         loan_covered,
@@ -1859,16 +1957,23 @@ pub(crate) fn to_settlement(row: &sqlx::postgres::PgRow) -> Result<Settlement, s
         notice_pay: money("notice_pay")?,
         notice_owed: money("notice_owed")?,
         notice_owed_confirmed: row.try_get("notice_owed_confirmed")?,
-        compensation: money("compensation")?,
-        contract_compensation: row
-            .try_get::<Option<i64>, _>("contract_compensation")?
-            .map(Money::from_halalas),
+        compensation,
+        contract_compensation,
+        compensation_calculated: calculation
+            .compensation_calculated
+            .map(Money::from_halalas)
+            // An older row: what it pays is the law's amount unless the contract's was typed.
+            .or((unlawful && contract_compensation.is_none()).then_some(compensation)),
         notice_and_compensation_confirmed: row.try_get("notice_and_compensation_confirmed")?,
         exit: calculation.exit,
         due_by: calculation.exit.map(|exit| exit.due_by),
         payment: None,
         payment_reversals: Vec::new(),
         payment_methods: Vec::new(),
+        entries: Vec::new(),
+        remarks: Vec::new(),
+        additions_total: money("additions_total")?,
+        deductions_total: money("deductions_total")?,
         net_amount,
         exit_case_id: row.try_get("exit_case_id")?,
         lines: calculation.lines,

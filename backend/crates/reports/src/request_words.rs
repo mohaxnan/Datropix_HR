@@ -67,8 +67,17 @@ pub(crate) const FACTS: &[(&str, &str, &str, Kind)] = &[
     ("occurrence", "التكرار", "Occurrence", Kind::Count),
     ("penalty_kind", "الجزاء", "Penalty", Kind::Code),
     ("deduction_amount", "مبلغ الخصم", "Deduction", Kind::Money),
+    // T-0290 S-G: amounts somebody set by hand on a settlement. The first two before everything else of it, and never as the legal amount.
+    ("award_below_calculated", "مكافأة نهاية الخدمة أقل من المبلغ النظامي المحسوب بمقدار", "The end-of-service award is below the calculated legal amount by", Kind::Money),
+    ("leave_below_calculated", "بدل رصيد الإجازات أقل من المبلغ النظامي المحسوب بمقدار", "The pay of the leave balance is below the calculated legal amount by", Kind::Money),
     ("termination_type", "سبب انتهاء الخدمة", "Reason for leaving", Kind::Code),
     ("service_days", "مدة الخدمة بالأيام", "Service in days", Kind::Count),
+    ("award_calculated", "مكافأة نهاية الخدمة المحسوبة", "Calculated end-of-service award", Kind::Money),
+    ("award_edited", "مكافأة نهاية الخدمة بعد التعديل", "End-of-service award after the edit", Kind::Money),
+    ("leave_calculated", "بدل رصيد الإجازات المحسوب", "Calculated pay of the leave balance", Kind::Money),
+    ("leave_edited", "بدل رصيد الإجازات بعد التعديل", "Pay of the leave balance after the edit", Kind::Money),
+    ("settlement_additions", "إضافات على المخالصة", "Additions to the settlement", Kind::Money),
+    ("settlement_deductions", "خصومات على المخالصة", "Deductions from the settlement", Kind::Money),
     ("net_amount", "صافي المستحقات", "Net due", Kind::Money),
     ("platform", "نظام الجوال", "Phone system", Kind::Code),
     // T-0257: the employee's own resignation.
